@@ -1,10 +1,33 @@
 import { resolveEnv } from '@getstrata/core/config/envSchema';
+import {
+	normalizeTenantHostname,
+	type PublicTenancyOptions,
+} from '@getstrata/core/tenant/publicTenantHost';
 
 export interface ApplicationConfig {
 	readonly port: number;
 	readonly hostname?: string;
 	readonly appUrl: string;
 	readonly databaseUrl: string;
+}
+
+export function resolveApplicationPublicTenancy(
+	appUrl: string,
+	production: boolean,
+	configured?: PublicTenancyOptions,
+): PublicTenancyOptions | undefined {
+	if (!production) {
+		return configured;
+	}
+
+	const hostname = normalizeTenantHostname(new URL(appUrl).host);
+
+	return (
+		configured ??
+		Object.freeze({
+			resolveTenantId: async (host: string) => (host === hostname ? 1 : null),
+		})
+	);
 }
 
 export function loadApplicationConfig(

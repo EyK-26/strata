@@ -72,7 +72,7 @@ import type { WebErrorView } from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 import type { Server } from 'bun';
 
-import { loadApplicationConfig } from './application/config';
+import { loadApplicationConfig, resolveApplicationPublicTenancy } from './application/config';
 import {
 	APPLICATION_AUDIT_EXPORT,
 	APPLICATION_BILLING,
@@ -269,6 +269,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		}
 
 		const config = loadApplicationConfig(env);
+
+		const tenantHosts = resolveApplicationPublicTenancy(
+			config.appUrl,
+			production,
+			definition.publicTenancy,
+		);
 
 		const dbOptions = databaseOptions(env);
 
@@ -496,14 +502,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				allowTenantDevHeaders: !production && env.TENANT_DEV_HEADERS === 'true',
 				signatureSecret: auth.config.signatureSecret,
 				passwordConfirmation: auth.config.passwordConfirmation,
-				publicTenancy:
-					definition.publicTenancy ??
-					(production
-						? {
-								resolveTenantId: async (host: string) =>
-									host === new URL(config.appUrl).hostname ? 1 : null,
-							}
-						: undefined),
+				publicTenancy: tenantHosts,
 				scim: definition.scim
 					? createScimAuthenticator({
 							resolveToken: (token) => resolveScimTenantFromToken(token, env),
@@ -543,6 +542,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						scope.resolve(APPLICATION_STORAGE),
 						readyRegistry,
 						config,
+						tenantHosts,
 					),
 					...modules.flatMap((module) => module.providers ?? []),
 					...(definition.outbox.token

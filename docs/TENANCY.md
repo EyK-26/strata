@@ -118,7 +118,7 @@ const { bootstrapApp, createApp, createAppServer } = defineApp({
 });
 ```
 
-The same `PublicTenancyOptions` contract supports an application-owned lookup service. Apps using `createApplicationContext` directly pass it as `http.publicTenancy`.
+The same `PublicTenancyOptions` contract supports an application-owned lookup service. In `defineApp`, HTTP admission and `CORE_PUBLIC_TENANCY_TOKEN` use the same configured resolver or production default. Apps using `createApplicationContext` directly pass the resolver as `http.publicTenancy`.
 
 The application owns the approved-domain directory, its uniqueness, administrative changes and persistence. The framework passes only a normalized hostname (case folded, IDNA encoded, one terminal dot removed, port omitted), validates the positive safe-integer identity, then uses the ordinary tenant resolver and RLS scope. Use the exported `normalizeTenantHostname` for domain storage. Unknown hosts or missing tenants return 403, with no default-tenant fallback. Resolver outages propagate through the normal error boundary and never select another tenant. Production/staging anonymous requests without a public resolver are denied, including login pages; single-tenant `TENANCY_DRIVER=none` retains its existing synthetic identity.
 
