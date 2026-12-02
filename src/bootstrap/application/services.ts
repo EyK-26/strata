@@ -36,7 +36,7 @@ import {
 	resolveStorageConfig,
 	StorageManager,
 } from '@getstrata/core/storage/storage';
-import { normalizeTenantHostname } from '@getstrata/core/tenant/tenantMiddleware';
+import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 
 import type { AppDefinition, ApplicationAuthServices } from '../application';
 import {
@@ -53,7 +53,7 @@ import policyProvider from '../providers/policy';
 import { createTracingProvider } from '../providers/tracing';
 import { createViewProvider } from '../providers/view';
 
-import { loadApplicationConfig } from './config';
+import { loadApplicationConfig, resolveApplicationPublicTenancy } from './config';
 
 export const APPLICATION_STORAGE = createServiceToken<StorageManager>('starter.storage');
 
@@ -191,12 +191,13 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 	storage: StorageManager,
 	registry: JobRegistry,
 	appConfig: ReturnType<typeof loadApplicationConfig> = loadApplicationConfig(env),
+	publicTenancy: PublicTenancyOptions | undefined = definition.publicTenancy,
 ): readonly ServiceProvider[] {
 	env = Object.freeze({ ...env });
 	const dispatchQueue = Object.freeze({ dispatch: queue.dispatch.bind(queue) });
 
 	return Object.freeze([
-		createConfigProvider(appConfig, env),
+		createConfigProvider(appConfig, env, publicTenancy),
 		{
 			name: 'starter.billing-config',
 			register({ container }) {
@@ -271,6 +272,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 export function createConfigProvider(
 	appConfig: ReturnType<typeof loadApplicationConfig>,
 	env: Readonly<Record<string, string | undefined>>,
+	publicTenancy?: PublicTenancyOptions,
 ): ServiceProvider {
 	env = Object.freeze({ ...env });
 	appConfig = Object.freeze({ ...appConfig });
@@ -284,12 +286,11 @@ export function createConfigProvider(
 				config.set(CSRF_TARGET_ORIGIN_CONFIG_KEY, env.CSRF_TARGET_ORIGIN);
 			}
 
-			if (isProductionEnv(env)) {
-				const publicHost = normalizeTenantHostname(new URL(appConfig.appUrl).host);
+			const tenantHosts =
+				publicTenancy ?? resolveApplicationPublicTenancy(appConfig.appUrl, isProductionEnv(env));
 
-				container.set(CORE_PUBLIC_TENANCY_TOKEN, {
-					resolveTenantId: async (hostname) => (hostname === publicHost ? 1 : null),
-				});
+			if (tenantHosts) {
+				container.set(CORE_PUBLIC_TENANCY_TOKEN, tenantHosts);
 			}
 
 			config.set(DATABASE_URL_CONFIG_KEY, appConfig.databaseUrl);

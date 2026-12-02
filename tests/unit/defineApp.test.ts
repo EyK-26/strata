@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { Application } from '@getstrata/core/contracts/application';
+import { CORE_PUBLIC_TENANCY_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { defineProvider } from '@getstrata/core/runtime/application';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
@@ -302,7 +303,10 @@ test('invalid config and missing worker transport reject before schema side effe
 	expect(schemaChanges).toBe(0);
 });
 
-async function startPublicTenantServer(publicTenancy?: PublicTenancyOptions) {
+async function startPublicTenantServer(
+	publicTenancy?: PublicTenancyOptions,
+	appUrl = 'https://app.example.test',
+) {
 	const { definition } = await fixture({
 		tenancy: 'column',
 		routes: (dependencies) => ({
@@ -315,7 +319,7 @@ async function startPublicTenantServer(publicTenancy?: PublicTenancyOptions) {
 
 	Object.assign(process.env, {
 		APP_ENV: 'production',
-		APP_URL: 'https://app.example.test',
+		APP_URL: appUrl,
 		DATABASE_URL: 'sqlite:production.sqlite',
 		APP_DEBUG: 'false',
 		AUTH_DEV_HEADERS: 'false',
@@ -354,7 +358,7 @@ async function startPublicTenantServer(publicTenancy?: PublicTenancyOptions) {
 		},
 	});
 
-	const { server } = await app.createAppServer({
+	const { server, context } = await app.createAppServer({
 		server: { port: 0, native: { hostname: '127.0.0.1' } },
 		onConstructed: (owner) => {
 			owners.push(owner);
@@ -363,12 +367,14 @@ async function startPublicTenantServer(publicTenancy?: PublicTenancyOptions) {
 
 	ok(server, 'Expected a native HTTP listener');
 
-	return (host: string, headers?: Record<string, string>) =>
+	const request = (host: string, headers?: Record<string, string>) =>
 		fetch(new URL('/tenant', server.url), { headers: { host, ...headers } });
+
+	return { request, tenancy: context.container.resolve(CORE_PUBLIC_TENANCY_TOKEN) };
 }
 
 test('starter native HTTP defaults to the APP_URL host and ignores forwarding', async () => {
-	const request = await startPublicTenantServer();
+	const { request } = await startPublicTenantServer();
 
 	const approved = await request('app.example.test', { 'x-forwarded-host': 'other.example.test' });
 
@@ -379,6 +385,22 @@ test('starter native HTTP defaults to the APP_URL host and ignores forwarding', 
 	).toBe(403);
 });
 
+test('starter normalizes the configured canonical host in both public tenancy paths', async () => {
+	const { request, tenancy } = await startPublicTenantServer(
+		undefined,
+		'https://APP.example.test.:8443',
+	);
+
+	expect(await tenancy.resolveTenantId('app.example.test')).toBe(1);
+	expect(await tenancy.resolveTenantId('other.example.test')).toBeNull();
+	const canonical = await request('app.example.test');
+
+	expect(canonical.status).toBe(200);
+	expect(await canonical.json()).toEqual({ tenant: 1 });
+	expect((await request('APP.example.test.:8443')).status).toBe(200);
+	expect((await request('other.example.test')).status).toBe(403);
+});
+
 for (const trusted of [false, true]) {
 	test(`starter native HTTP resolves app-owned hosts with proxy trust ${trusted}`, async () => {
 		const domains = new Map([
@@ -387,7 +409,7 @@ for (const trusted of [false, true]) {
 			['missing.example.test', 9],
 		]);
 
-		const request = await startPublicTenantServer({
+		const { request, tenancy } = await startPublicTenantServer({
 			resolveTenantId: async (host) => domains.get(host) ?? null,
 			...(trusted ? { trustedProxyAddresses: ['127.0.0.1'] } : {}),
 		});
@@ -416,6 +438,9 @@ for (const trusted of [false, true]) {
 		expect(account.status).toBe(200);
 		expect(await account.json()).toEqual({ tenant: 7 });
 		expect((await request('unknown.example.test', authorization)).status).toBe(403);
+		expect(await tenancy.resolveTenantId('catalog.example.test')).toBe(7);
+		expect(await tenancy.resolveTenantId('app.example.test')).toBeNull();
+		expect(tenancy.trustedProxyAddresses).toEqual(trusted ? ['127.0.0.1'] : []);
 	});
 }
 
