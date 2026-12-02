@@ -9,6 +9,7 @@ import { removeOwnedDockerContainers } from '../tests/helpers/ownedDockerContain
 import { WORKER_ENVIRONMENT_KEYS } from '../tests/helpers/testWorkerEnvironment';
 
 import { collectSpawnOutput } from './bun-test-output';
+import { mysqlFixtureUrl } from './mysql-fixture-url';
 
 const ROOT = resolve(import.meta.dir, '..');
 
@@ -258,6 +259,14 @@ async function withTestWorkers<T>(
 			const [postgres, mysql, redis] = ports;
 
 			assert.ok(postgres && mysql && redis);
+			const mysqlCa = await command([
+				'docker',
+				'exec',
+				`${owner}-${worker}-mysql`,
+				'cat',
+				'/var/lib/mysql/ca.pem',
+			]);
+
 			const sql = new SQL(`postgresql://postgres:${PASSWORD}@127.0.0.1:${postgres}/postgres`);
 
 			try {
@@ -284,8 +293,14 @@ async function withTestWorkers<T>(
 				APP_DATABASE_URL: `postgresql://strata_app:${APP_PASSWORD}@127.0.0.1:${postgres}/hiroapp_test`,
 				RLS_TEST_DATABASE_URL: `postgresql://strata_app:${APP_PASSWORD}@127.0.0.1:${postgres}/hiroapp_test`,
 				REDIS_URL: `redis://:dev-redis-change-me@127.0.0.1:${redis}`,
-				MYSQL_URL: `mysql://strata:dev-mysql-change-me@127.0.0.1:${mysql}/strata`,
-				MYSQL_OBSERVABILITY_ADMIN_URL: `mysql://root:dev-mysql-change-me@127.0.0.1:${mysql}/mysql`,
+				MYSQL_URL: mysqlFixtureUrl(
+					`mysql://strata:dev-mysql-change-me@127.0.0.1:${mysql}/strata`,
+					mysqlCa,
+				),
+				MYSQL_OBSERVABILITY_ADMIN_URL: mysqlFixtureUrl(
+					`mysql://root:dev-mysql-change-me@127.0.0.1:${mysql}/mysql`,
+					mysqlCa,
+				),
 				POSTGRES_PASSWORD: PASSWORD,
 				STRATA_APP_PASSWORD: APP_PASSWORD,
 			};
