@@ -22,6 +22,12 @@ option. For a production administrator, use [initial-admin provisioning](INITIAL
 The CLI is installed in the app: run package scripts or `bunx strata <command>`.
 See [starter options](STARTER.md) for noninteractive generation and feature flags.
 
+For tests and programs that boot multiple application instances, pass an explicit
+`environment` to `bootstrapApp`, `createApp`, or `createAppServer` returned by
+`defineApp`. Strata copies it before startup, applies the app's defaults, and
+validates the resulting configuration. When omitted, Strata uses `process.env`
+as the input. Supply a runtime database URL explicitly for production and staging.
+
 ## Find application code
 
 ```text

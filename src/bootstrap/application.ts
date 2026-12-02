@@ -90,6 +90,8 @@ import type { HttpPersistenceOptions } from './persistenceContracts';
 import type { MetadataAuthOptions } from './providers/auth';
 
 export interface BootstrapOptions {
+	/** Complete environment input for this boot. Defaults to process.env. */
+	environment?: Readonly<Record<string, string | undefined>>;
 	migrate?: boolean;
 	transports?: readonly import('@getstrata/core/contracts/application').TransportDefinition[];
 	providers?: readonly ProviderDefinition[];
@@ -223,13 +225,16 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	async function bootstrapApp(options: BootstrapOptions = {}): Promise<BootstrappedApp> {
 		const defaults = { ...definition.defaults };
 
-		const supplied = { ...process.env };
+		const supplied = { ...(options.environment ?? process.env) };
+
+		const production = isProductionEnv({ ...defaults, ...supplied });
 
 		if (supplied.APP_DATABASE_URL || supplied.DATABASE_URL) {
 			delete defaults.MIGRATION_DATABASE_URL;
 		}
 
-		if (isProductionEnv(supplied)) {
+		if (production) {
+			delete defaults.APP_DATABASE_URL;
 			delete defaults.DATABASE_URL;
 			delete defaults.MIGRATION_DATABASE_URL;
 		}
@@ -256,8 +261,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const queueRuntime = resolveQueueRuntimeConfig(env);
 
 		const retryPolicy = resolveQueueConfig(env);
-
-		const production = isProductionEnv(env);
 
 		const runMigrate = options.migrate ?? !production;
 
