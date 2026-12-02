@@ -1,5 +1,11 @@
 # @getstrata/bootstrap changelog
 
+## 3.5.0
+
+Add optional `createPublicTenancy` for per-boot public host lookups that respect HTTP request cancellation. Existing `publicTenancy` resolver objects keep their type and behavior.
+
+Accept an application-owned tenant metadata resolver for SCIM and durable outbox delivery. Commands can opt into scoped outbox inspection and operator replay.
+
 ## 3.4.0
 
 Accept an optional `environment` snapshot in `bootstrapApp()`. Each boot uses that input or a snapshot of `process.env`. Production and staging ignore `APP_DATABASE_URL`, `DATABASE_URL` and `MIGRATION_DATABASE_URL` from application defaults. If your app supplied a runtime URL through `defineApp({ defaults })`, move `APP_DATABASE_URL` or `DATABASE_URL` to the boot environment. Supply `MIGRATION_DATABASE_URL` there too if your app uses a separate migration connection.

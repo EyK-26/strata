@@ -1,5 +1,9 @@
 # @getstrata/core changelog
 
+## 3.5.0
+
+Align the core version with the Strata 3.5.0 bootstrap, CLI, and starter.
+
 ## 3.4.0
 
 Align the core version with the Strata 3.4.0 bootstrap and starter packages.

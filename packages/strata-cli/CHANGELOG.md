@@ -1,5 +1,9 @@
 # @getstrata/cli changelog
 
+## 3.5.0
+
+Generated projects target Strata 3.5.0.
+
 ## 3.4.0
 
 Generated projects target Strata 3.4.0 and use React Router 7.18.7 in the React frontend template.

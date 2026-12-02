@@ -1,5 +1,9 @@
 # create-strata changelog
 
+## 3.5.0
+
+Generated apps install the 3.5.0 bootstrap and CLI. Multi-domain apps can opt into per-boot public tenancy through `defineApp`.
+
 ## 3.4.0
 
 Generated apps use the 3.4.0 bootstrap and CLI. React frontend templates use React Router 7.18.7.
