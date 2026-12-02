@@ -11,6 +11,17 @@ export interface ApplicationConfig {
 	readonly databaseUrl: string;
 }
 
+export function snapshotPublicTenancy(
+	options?: PublicTenancyOptions,
+): PublicTenancyOptions | undefined {
+	return options
+		? Object.freeze({
+				resolveTenantId: options.resolveTenantId.bind(options),
+				trustedProxyAddresses: Object.freeze([...(options.trustedProxyAddresses ?? [])]),
+			})
+		: undefined;
+}
+
 export function resolveApplicationPublicTenancy(
 	appUrl: string,
 	production: boolean,

@@ -33,7 +33,7 @@ import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/in
 import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
 import { clearSessionCookie } from '@getstrata/core/auth/sessionCookie';
 import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
-import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import {
 	CORE_POLICY_REGISTRY_TOKEN,
 	CORE_QUEUE_TOKEN,
@@ -51,6 +51,7 @@ import {
 } from '@getstrata/core/events/outbox';
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
+import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
@@ -68,11 +69,17 @@ import {
 import { resolveScimTenantFromToken } from '@getstrata/core/security/scimTenantTokens';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
+import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
 import type { WebErrorView } from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 import type { Server } from 'bun';
 
-import { loadApplicationConfig, resolveApplicationPublicTenancy } from './application/config';
+import { normalizeExecutionEnvelope } from '../core/runtime/executionContext';
+import {
+	loadApplicationConfig,
+	resolveApplicationPublicTenancy,
+	snapshotPublicTenancy,
+} from './application/config';
 import {
 	APPLICATION_AUDIT_EXPORT,
 	APPLICATION_BILLING,
@@ -144,6 +151,14 @@ export type ApplicationAuthOptions = Omit<
 	readonly signatureSecret?: string;
 };
 
+export type PublicTenancyFactory = (options: {
+	readonly environment: Readonly<Record<string, string | undefined>>;
+	/** HTTP lookups inherit request cancellation alongside any caller-supplied signal. */
+	readonly invoke: PersistenceInvocation;
+}) => PublicTenancyOptions | undefined;
+
+export type OutboxOperations = Readonly<Pick<SqlOutbox, 'getDelivery' | 'replay'>>;
+
 export interface AppDefinition<A extends ApplicationAuthServices> {
 	readonly root: string;
 	readonly database: (
@@ -168,9 +183,15 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 	readonly outbox: {
 		readonly listeners: readonly DurableListener[];
 		readonly token?: ServiceToken<Readonly<Pick<SqlOutbox, 'publish'>>>;
+		/** Registered only for command boots. */
+		readonly operationsToken?: ServiceToken<OutboxOperations>;
 	};
 	readonly tenancy: 'none' | 'column' | 'rls';
 	readonly publicTenancy?: PublicTenancyOptions;
+	/** Supply per-boot public tenancy, falling back to the static options when omitted. */
+	readonly createPublicTenancy?: PublicTenancyFactory;
+	/** Resolve application tenant metadata for SCIM and durable delivery. */
+	readonly resolveTenant?: (database: SelectedSession, id: number) => Promise<TenantContext | null>;
 	readonly frontend: 'api' | 'spa-react' | 'server-htmx' | 'hybrid';
 	readonly views?: boolean;
 	readonly scim?: boolean;
@@ -184,18 +205,11 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 }
 
 export function defineApp<A extends ApplicationAuthServices>(input: AppDefinition<A>) {
-	const { publicTenancy } = input;
-
 	const definition = Object.freeze({
 		...input,
 		root: resolve(input.root),
 		auth: Object.freeze({ ...input.auth }),
-		publicTenancy: publicTenancy
-			? Object.freeze({
-					resolveTenantId: publicTenancy.resolveTenantId.bind(publicTenancy),
-					trustedProxyAddresses: Object.freeze([...(publicTenancy.trustedProxyAddresses ?? [])]),
-				})
-			: undefined,
+		publicTenancy: snapshotPublicTenancy(input.publicTenancy),
 		models: Object.freeze([...input.models]),
 		repositories: Object.freeze([...(input.repositories ?? [])]),
 		outbox: Object.freeze({
@@ -270,10 +284,43 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const config = loadApplicationConfig(env);
 
+		let invoke: PersistenceInvocation | undefined;
+
+		const run: PersistenceInvocation = (...args) => {
+			if (!invoke) {
+				throw new Error('Application persistence is not available during tenancy configuration.');
+			}
+
+			return invoke(...args);
+		};
+
+		const invokePublicTenancy: PersistenceInvocation = (envelope, work, options) => {
+			const requestSignal = currentRequestMeta().request?.signal;
+
+			if (!requestSignal) {
+				return run(envelope, work, options);
+			}
+
+			const execution = normalizeExecutionEnvelope(envelope);
+
+			const signal = execution.signal
+				? AbortSignal.any([requestSignal, execution.signal])
+				: requestSignal;
+
+			return run({ ...execution, signal }, work, options);
+		};
+
+		const configuredTenancy =
+			snapshotPublicTenancy(
+				definition.createPublicTenancy?.(
+					Object.freeze({ environment: env, invoke: invokePublicTenancy }),
+				),
+			) ?? definition.publicTenancy;
+
 		const tenantHosts = resolveApplicationPublicTenancy(
 			config.appUrl,
 			production,
-			definition.publicTenancy,
+			configuredTenancy,
 		);
 
 		const dbOptions = databaseOptions(env);
@@ -332,12 +379,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const catalog = [cacheEffects, ...listenerDeclarations];
 
-		// Construction captures invocation before the application can start.
-		let invoke!: PersistenceInvocation;
-
 		let auditExport: (() => Promise<number>) | undefined;
-
-		const run: PersistenceInvocation = (...args) => invoke(...args);
 
 		let readyQueueServices!: QueueServices;
 
@@ -348,12 +390,19 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			runAttempt: (...args) => readyQueueServices.runAttempt(...args),
 		};
 
+		const tenantResolver = definition.resolveTenant ?? resolveTenant;
+
 		const outbox = createSqlOutboxBindings({
 			invoke: run,
 			connection: 'main',
 			tenancy: definition.tenancy,
 			listeners: durableListeners,
+			resolveTenant: tenantResolver,
 		});
+
+		const { token: publisherToken } = definition.outbox;
+
+		const operationsToken = mode === 'command' ? definition.outbox.operationsToken : undefined;
 
 		let publisher!: BootstrappedApp['outbox'];
 
@@ -506,7 +555,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				scim: definition.scim
 					? createScimAuthenticator({
 							resolveToken: (token) => resolveScimTenantFromToken(token, env),
-							resolveTenant,
+							resolveTenant: tenantResolver,
 						})
 					: undefined,
 			},
@@ -545,12 +594,24 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						tenantHosts,
 					),
 					...modules.flatMap((module) => module.providers ?? []),
-					...(definition.outbox.token
+					...(publisherToken || operationsToken
 						? ([
 								{
 									name: 'app.outbox',
 									register({ container }) {
-										container.set(definition.outbox.token!, publisher);
+										if (publisherToken) {
+											container.set(publisherToken, publisher);
+										}
+
+										if (operationsToken) {
+											container.set(
+												operationsToken,
+												Object.freeze({
+													getDelivery: coordinator.getDelivery.bind(coordinator),
+													replay: coordinator.replay.bind(coordinator),
+												}),
+											);
+										}
 									},
 								},
 							] satisfies ServiceProvider[])
