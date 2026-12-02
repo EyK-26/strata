@@ -2,7 +2,7 @@
 
 ## 3.4.0
 
-Accept an optional `environment` snapshot in `bootstrapApp()`. Each boot uses that input or a snapshot of `process.env`. Production boots reject fallback development database URLs.
+Accept an optional `environment` snapshot in `bootstrapApp()`. Each boot uses that input or a snapshot of `process.env`. Production and staging ignore `APP_DATABASE_URL`, `DATABASE_URL` and `MIGRATION_DATABASE_URL` from application defaults. If your app supplied a runtime URL through `defineApp({ defaults })`, move `APP_DATABASE_URL` or `DATABASE_URL` to the boot environment. Supply `MIGRATION_DATABASE_URL` there too if your app uses a separate migration connection.
 
 Use the same public host-to-tenant resolver for server and application bootstrap, including the single-host `APP_URL` fallback.
 

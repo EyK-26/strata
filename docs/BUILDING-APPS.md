@@ -26,7 +26,10 @@ For tests and programs that boot multiple application instances, pass an explici
 `environment` to `bootstrapApp`, `createApp`, or `createAppServer` returned by
 `defineApp`. Strata copies it before startup, applies the app's defaults, and
 validates the resulting configuration. When omitted, Strata uses `process.env`
-as the input. Supply a runtime database URL explicitly for production and staging.
+as the input. For production and staging, supply `APP_DATABASE_URL` or
+`DATABASE_URL` in the boot environment. These boots ignore database URLs in
+`defineApp({ defaults })`. Supply `MIGRATION_DATABASE_URL` in the boot
+environment if the app uses a separate migration connection.
 
 ## Find application code
 

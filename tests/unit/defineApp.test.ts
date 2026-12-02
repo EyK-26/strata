@@ -10,13 +10,17 @@ import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { Application } from '@getstrata/core/contracts/application';
 import { CORE_PUBLIC_TENANCY_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createServiceToken } from '@getstrata/core/contracts/token';
+import type { SqlOutbox } from '@getstrata/core/events/outbox';
+import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { defineProvider } from '@getstrata/core/runtime/application';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
+import { currentTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
 
 import {
 	type AppDefinition,
 	type ApplicationAuthServices,
 	type BootstrapOptions,
+	type PublicTenancyFactory,
 	defineApp,
 } from '../../src/bootstrap/application';
 
@@ -440,6 +444,192 @@ test('outbox worker acquires and releases its polling resource', async () => {
 	await polling;
 });
 
+test('starter shares selected tenant metadata between SCIM and durable delivery', async () => {
+	const delivered: (TenantContext | null)[] = [];
+
+	const expected = { id: 7, slug: 'fixture', metadata: { locale: 'fr' } };
+
+	const { app, definition, root } = await fixture({
+		tenancy: 'column',
+		scim: true,
+		async resolveTenant(database, id) {
+			const [row] = await database.execute<{ id: number; slug: string; locale: string }>({
+				text: 'SELECT id, slug, locale FROM tenant WHERE id = ?',
+				params: [id],
+			});
+
+			return row ? { id: row.id, slug: row.slug, metadata: { locale: row.locale } } : null;
+		},
+		outbox: {
+			listeners: [
+				{
+					name: 'fixture.deliver',
+					event: 'fixture.created',
+					async handle() {
+						delivered.push(currentTenant());
+					},
+				},
+			],
+		},
+		routes: (dependencies) => ({
+			'/directory': createHttpKernel(dependencies).wrapScim(async (_request, { established }) =>
+				Response.json(established.tenant),
+			),
+		}),
+	});
+
+	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
+
+	const { createOutboxMigration } = await import('@getstrata/core/events/outbox');
+
+	await withMigrationDatabase(definition.database({}), (db) =>
+		createOutboxMigration('test', 'sqlite').up(db),
+	);
+	const seed = new Database(join(root, 'database.sqlite'));
+
+	try {
+		seed.run('CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT, locale TEXT)');
+		seed.run("INSERT INTO tenant VALUES (7, 'fixture', 'fr')");
+	} finally {
+		seed.close();
+	}
+
+	const environment = {
+		APP_ENV: 'development',
+		CACHE_DRIVER: 'array',
+		QUEUE_DRIVER: 'sync',
+		SCIM_TENANT_TOKENS: '7:fixture-directory-token,8:missing-tenant-token',
+	};
+
+	const onConstructed: NonNullable<BootstrapOptions['onConstructed']> = (owner) => {
+		owners.push(owner);
+	};
+
+	const boot = await app.createAppServer({
+		environment,
+		migrate: false,
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		onConstructed,
+	});
+
+	ok(boot.server);
+	const url = new URL('/directory', boot.server.url);
+
+	const response = await fetch(url, { headers: { authorization: 'Bearer fixture-directory-token' } });
+
+	expect(response.status).toBe(200);
+	expect(await response.json()).toEqual(expected);
+	expect((await fetch(url)).status).toBe(401);
+	expect(
+		(await fetch(url, { headers: { authorization: 'Bearer missing-tenant-token' } })).status,
+	).toBe(401);
+	await boot.invoke(
+		{ kind: 'command', actor: { kind: 'system', policy: 'fixture' }, tenant: expected },
+		({ database }) =>
+			database.transaction((tx) =>
+				boot.outbox.publish(tx, 'fixture.created', {}, { tenantId: expected.id }),
+			),
+	);
+	const worker = await app.bootstrapApp({
+		environment,
+		migrate: false,
+		mode: 'outbox-worker',
+		onConstructed,
+	});
+
+	const polling = worker.outboxWorker.start();
+
+	try {
+		const deadline = Date.now() + 5000;
+
+		while (!delivered.length && Date.now() < deadline) {
+			await Bun.sleep(10);
+		}
+
+		expect(delivered).toEqual([expected]);
+	} finally {
+		await worker.outboxWorker.stop();
+		await polling;
+	}
+});
+
+test('starter command outbox operations reuse the publishing owner and stay out of HTTP and workers', async () => {
+	const operationsToken = createServiceToken<Readonly<Pick<SqlOutbox, 'getDelivery' | 'replay'>>>(
+		'fixture.outbox.operations',
+	);
+
+	const publisherToken = createServiceToken<Readonly<Pick<SqlOutbox, 'publish'>>>(
+		'fixture.outbox.publisher',
+	);
+
+	const listener = 'fixture.effect';
+
+	const { app, definition } = await fixture({
+		outbox: {
+			listeners: [{ name: listener, event: 'fixture.created', async handle() {} }],
+			token: publisherToken,
+			operationsToken,
+		},
+	});
+
+	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
+
+	const { createOutboxMigration } = await import('@getstrata/core/events/outbox');
+
+	await withMigrationDatabase(definition.database({}), (db) =>
+		createOutboxMigration('test', 'sqlite').up(db),
+	);
+	const onConstructed: NonNullable<BootstrapOptions['onConstructed']> = (owner) => {
+		owners.push(owner);
+	};
+
+	const command = await app.createApp({ onConstructed });
+
+	const operations = command.context.container.resolve(operationsToken);
+
+	expect(Object.keys(operations).sort()).toEqual(['getDelivery', 'replay']);
+	expect(Object.isFrozen(operations)).toBe(true);
+	expect(command.context.container.resolve(publisherToken)).toBe(command.outbox);
+	expect(Object.keys(command.outbox)).toEqual(['publish']);
+	const envelope = { kind: 'command', actor: { kind: 'system', policy: 'fixture' } } as const;
+
+	const id = await command.invoke(envelope, ({ database }) =>
+		database.transaction((tx) => command.outbox.publish(tx, 'fixture.created', {}, { tenantId: null })),
+	);
+
+	const read = () => command.invoke(envelope, ({ database }) =>
+		operations.getDelivery(database, id, listener),
+	);
+
+	expect(await read()).toMatchObject({ status: 'pending', attempts: 0 });
+	await command.invoke(envelope, async ({ database }) => {
+		await database.execute({
+			text: "UPDATE strata_outbox_delivery SET status = 'failed', attempts = 5 WHERE event_id = ?",
+			params: [id],
+		});
+	});
+	expect(await read()).toMatchObject({ status: 'failed', attempts: 5 });
+	await operations.replay(id, listener);
+	expect(await read()).toMatchObject({ status: 'pending', attempts: 0 });
+	const http = await app.createAppServer({
+		migrate: false,
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		onConstructed,
+	});
+
+	const worker = await app.bootstrapApp({ mode: 'outbox-worker', migrate: false, onConstructed });
+
+	for (const other of [http, worker]) {
+		expect(other.context.container.has(operationsToken)).toBe(false);
+		expect(other.context.container.resolve(publisherToken)).toBe(other.outbox);
+		expect(Object.keys(other.outbox)).toEqual(['publish']);
+	}
+
+	await expect(
+		http.invoke(envelope, ({ database }) => operations.getDelivery(database, id, listener)),
+	).rejects.toThrow();
+});
+
 test('invalid config and missing worker transport reject before schema side effects', async () => {
 	let schemaChanges = 0;
 
@@ -462,6 +652,7 @@ test('invalid config and missing worker transport reject before schema side effe
 async function startPublicTenantServer(
 	publicTenancy?: PublicTenancyOptions,
 	appUrl = 'https://app.example.test',
+	createPublicTenancy?: PublicTenancyFactory,
 ) {
 	const { definition } = await fixture({
 		tenancy: 'column',
@@ -489,6 +680,7 @@ async function startPublicTenantServer(
 	const app = defineApp({
 		...definition,
 		publicTenancy,
+		createPublicTenancy,
 		auth: {
 			...definition.auth,
 			create(options) {
@@ -523,11 +715,260 @@ async function startPublicTenantServer(
 
 	ok(server, 'Expected a native HTTP listener');
 
-	const request = (host: string, headers?: Record<string, string>) =>
-		fetch(new URL('/tenant', server.url), { headers: { host, ...headers } });
+	const request = (host: string, headers?: Record<string, string>, signal?: AbortSignal) =>
+		fetch(new URL('/tenant', server.url), { headers: { host, ...headers }, signal });
 
 	return { request, tenancy: context.container.resolve(CORE_PUBLIC_TENANCY_TOKEN) };
 }
+
+test('starter resolves app-owned domains from each boot database and proxy policy', async () => {
+	const { definition, root } = await fixture();
+
+	for (const [name, id] of [['one', 7], ['two', 8]] as const) {
+		const seed = new Database(join(root, `${name}.sqlite`));
+
+		try {
+			seed.run('CREATE TABLE approved_domains (hostname TEXT PRIMARY KEY, tenant_id INTEGER)');
+			seed.run('INSERT INTO approved_domains VALUES (?, ?), (?, ?)', [
+				'primary.example.test',
+				id,
+				'forwarded.example.test',
+				9,
+			]);
+		} finally {
+			seed.close();
+		}
+	}
+
+	const app = defineApp({
+		...definition,
+		tenancy: 'column',
+		database: (env) => ({ driver: 'sqlite', filename: join(root, `${env.FIXTURE_NAME}.sqlite`) }),
+		createPublicTenancy({ environment, invoke }) {
+			expect(Object.isFrozen(environment)).toBe(true);
+
+			if (environment.TENANT_DEV_HEADERS === 'true') {
+				return undefined;
+			}
+
+			return {
+				trustedProxyAddresses: environment.FIXTURE_TRUST_PROXY === 'true' ? ['127.0.0.1'] : [],
+				async resolveTenantId(hostname) {
+					return invoke(
+						{ kind: 'request', actor: { kind: 'system', policy: 'fixture.domain-directory' } },
+						async ({ database }) => {
+							const [row] = await database.execute<{ tenant_id: number }>({
+								text: 'SELECT tenant_id FROM approved_domains WHERE hostname = ?',
+								params: [hostname],
+							});
+
+							return row?.tenant_id ?? null;
+						},
+					);
+				},
+			};
+		},
+		auth: {
+			...definition.auth,
+			create(options) {
+				const auth = definition.auth.create(options);
+
+				return {
+					...auth,
+					metadata: (ports) => ({
+						...auth.metadata(ports),
+						tenant: async (id) => ({ id, slug: `tenant-${id}` }),
+					}),
+				};
+			},
+		},
+		routes: (dependencies) => ({
+			'/tenant': createHttpKernel(dependencies).wrapPublicRead(
+				async (_request, { established }) => Response.json({ tenant: established.tenant.id }),
+				{ allowAnonymous: true },
+			),
+		}),
+	});
+
+	const start = (name: string, trustProxy: boolean, devHeaders = false) =>
+		app.createAppServer({
+			migrate: false,
+			environment: {
+				APP_ENV: 'development',
+				CACHE_DRIVER: 'array',
+				QUEUE_DRIVER: 'sync',
+				FIXTURE_NAME: name,
+				FIXTURE_TRUST_PROXY: String(trustProxy),
+				TENANT_DEV_HEADERS: String(devHeaders),
+			},
+			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			onConstructed(owner) {
+				owners.push(owner);
+			},
+		});
+
+	const [first, second] = await Promise.all([start('one', true), start('two', false)]);
+
+	for (const [boot, direct, forwarded] of [[first, 7, 9], [second, 8, 8]] as const) {
+		ok(boot.server);
+		const url = new URL('/tenant', boot.server.url);
+
+		const tenancy = boot.context.container.resolve(CORE_PUBLIC_TENANCY_TOKEN);
+
+		expect(await tenancy.resolveTenantId('primary.example.test')).toBe(direct);
+		const response = await fetch(url, { headers: { host: 'PRIMARY.example.test.:443' } });
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ tenant: direct });
+		const proxy = await fetch(url, {
+			headers: { host: 'primary.example.test', 'x-forwarded-host': 'forwarded.example.test' },
+		});
+
+		expect(proxy.status).toBe(200);
+		expect(await proxy.json()).toEqual({ tenant: forwarded });
+		expect((await fetch(url, { headers: { host: 'unknown.example.test' } })).status).toBe(403);
+	}
+
+	const development = await start('one', false, true);
+
+	ok(development.server);
+	expect(development.context.container.has(CORE_PUBLIC_TENANCY_TOKEN)).toBe(false);
+	const response = await fetch(new URL('/tenant', development.server.url), {
+		headers: { host: 'unconfigured.example.test', 'x-tenant-id': '8' },
+	});
+
+	expect(response.status).toBe(200);
+	expect(await response.json()).toEqual({ tenant: 8 });
+});
+
+test.each(['request', 'request with caller signal', 'caller'] as const)(
+	'starter cancels a database-backed host lookup from %s',
+	async (cancelFrom) => {
+		const started = Promise.withResolvers<void>();
+
+		const disconnected = Promise.withResolvers<void>();
+
+		const resume = Promise.withResolvers<void>();
+
+		const finished = Promise.withResolvers<void>();
+
+		const client = new AbortController();
+
+		const caller = new AbortController();
+
+		let queryCompleted = false;
+
+		const { request } = await startPublicTenantServer(undefined, undefined, ({ invoke }) => ({
+			async resolveTenantId() {
+				const signal = currentRequestMeta().request?.signal;
+
+				ok(signal, 'Expected a native request signal');
+				signal.addEventListener('abort', () => disconnected.resolve(), { once: true });
+
+				try {
+					return await invoke(
+						{
+							kind: 'request',
+							actor: { kind: 'system', policy: 'fixture.domain-directory' },
+							...(cancelFrom === 'request' ? {} : { signal: caller.signal }),
+						},
+						async ({ database }) => {
+							started.resolve();
+							await resume.promise;
+
+							const [row] = await database.execute<{ id: number }>({
+								text: 'SELECT 7 AS id',
+								params: [],
+							});
+
+							queryCompleted = true;
+
+							return row?.id ?? null;
+						},
+					);
+				} finally {
+					finished.resolve();
+				}
+			},
+		}));
+
+		const response = request('approved.example.test', undefined, client.signal);
+
+		void response.catch(() => {});
+
+		const deadline = Promise.withResolvers<never>();
+
+		const timeout = setTimeout(() => {
+			deadline.reject(new Error('The server did not observe the expected request event.'));
+		}, 2_000);
+
+		try {
+			await Promise.race([
+				started.promise,
+				deadline.promise,
+				response.then(() => {
+					throw new Error('The request completed before the lookup started.');
+				}),
+			]);
+
+			if (cancelFrom === 'caller') {
+				caller.abort();
+			} else {
+				client.abort();
+				await Promise.race([disconnected.promise, deadline.promise]);
+			}
+		} finally {
+			clearTimeout(timeout);
+			resume.resolve();
+		}
+
+		await finished.promise;
+		await response.catch(() => {});
+		expect(queryCompleted).toBe(false);
+	},
+);
+
+test('starter tenancy factories can configure persistence before startup but cannot use it yet', async () => {
+	let provisioned = false;
+
+	const { app } = await fixture({
+		ensureDatabase: async () => {
+			provisioned = true;
+		},
+		createPublicTenancy({ invoke }) {
+			void invoke({ kind: 'command', actor: { kind: 'system', policy: 'fixture' } }, () => null);
+
+			return undefined;
+		},
+	});
+
+	await expect(app.bootstrapApp()).rejects.toThrow('Application persistence is not available');
+	expect(provisioned).toBe(false);
+});
+
+test('starter falls back to static public tenancy only when the boot factory returns undefined', async () => {
+	const staticTenancy: PublicTenancyOptions = {
+		resolveTenantId: async (host) => (host === 'static.example.test' ? 7 : null),
+	};
+
+	const fallback = await startPublicTenantServer(staticTenancy, undefined, () => undefined);
+
+	const staticResponse = await fallback.request('static.example.test');
+
+	expect(staticResponse.status).toBe(200);
+	expect(await staticResponse.json()).toEqual({ tenant: 7 });
+	expect(await fallback.tenancy.resolveTenantId('static.example.test')).toBe(7);
+	const active = await startPublicTenantServer(staticTenancy, undefined, () => ({
+		resolveTenantId: async (host) => (host === 'dynamic.example.test' ? 8 : null),
+	}));
+
+	const dynamicResponse = await active.request('dynamic.example.test');
+
+	expect(dynamicResponse.status).toBe(200);
+	expect(await dynamicResponse.json()).toEqual({ tenant: 8 });
+	expect(await active.tenancy.resolveTenantId('static.example.test')).toBeNull();
+	expect((await active.request('static.example.test')).status).toBe(403);
+});
 
 test('starter native HTTP defaults to the APP_URL host and ignores forwarding', async () => {
 	const { request } = await startPublicTenantServer();

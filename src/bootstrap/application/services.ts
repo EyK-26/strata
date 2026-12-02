@@ -191,7 +191,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 	storage: StorageManager,
 	registry: JobRegistry,
 	appConfig: ReturnType<typeof loadApplicationConfig> = loadApplicationConfig(env),
-	publicTenancy: PublicTenancyOptions | undefined = definition.publicTenancy,
+	publicTenancy?: PublicTenancyOptions,
 ): readonly ServiceProvider[] {
 	env = Object.freeze({ ...env });
 	const dispatchQueue = Object.freeze({ dispatch: queue.dispatch.bind(queue) });
