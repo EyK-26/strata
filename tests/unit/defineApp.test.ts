@@ -1,9 +1,11 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
 import { ok } from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { Application } from '@getstrata/core/contracts/application';
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -13,6 +15,7 @@ import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHo
 import {
 	type AppDefinition,
 	type ApplicationAuthServices,
+	type BootstrapOptions,
 	defineApp,
 } from '../../src/bootstrap/application';
 
@@ -173,6 +176,159 @@ test('invalid deployment choices fail before provisioning', async () => {
 	process.env.FRONTEND_MODE = 'unsupported';
 	await expect(app.createApp()).rejects.toThrow('FRONTEND_MODE');
 	expect(provisions).toBe(0);
+});
+
+test('explicit boot environments isolate concurrent apps and discard later input changes', async () => {
+	const { root, definition } = await fixture();
+
+	process.env.APP_ENV = 'production';
+	process.env.APP_DATABASE_URL = 'sqlite:ambient.sqlite';
+	process.env.MIGRATION_DATABASE_URL = 'sqlite:ambient-migration.sqlite';
+	process.env.AUTH_DEV_HEADERS = 'true';
+	const snapshots: Readonly<Record<string, string | undefined>>[] = [];
+
+	const app = defineApp({
+		...definition,
+		defaults: {
+			...definition.defaults,
+			MIGRATION_DATABASE_URL: 'sqlite:development-migration.sqlite',
+		},
+		ensureDatabase({ environment }) {
+			ok(environment);
+			snapshots.push(environment);
+
+			return Promise.resolve();
+		},
+		database: (env) => {
+			const databaseUrl = env.DATABASE_URL;
+
+			ok(databaseUrl && databaseUrl.startsWith('sqlite:'));
+
+			return { driver: 'sqlite', filename: join(root, databaseUrl.slice('sqlite:'.length)) };
+		},
+		routes: (dependencies) => ({
+			'/owner': createHttpKernel(dependencies).wrapPublicRead(
+				async (_request, { database }) => {
+					const rows = await database.execute<{ name: string }>({
+						text: 'SELECT name FROM boot_owner',
+						params: [],
+					});
+
+					return Response.json(rows[0]);
+				},
+				{ allowAnonymous: true },
+			),
+		}),
+	});
+
+	for (const name of ['first', 'second']) {
+		using database = new Database(join(root, `${name}.sqlite`));
+
+		database.run('CREATE TABLE boot_owner (name TEXT NOT NULL)');
+		database.run('INSERT INTO boot_owner VALUES (?)', [name]);
+	}
+
+	const first = {
+		APP_ENV: 'test',
+		APP_URL: 'http://first.example.test',
+		DATABASE_URL: 'sqlite:first.sqlite',
+		REDIS_URL: 'redis://127.0.0.1:6101',
+	};
+
+	const second = {
+		APP_ENV: 'test',
+		APP_URL: 'http://second.example.test',
+		DATABASE_URL: 'sqlite:second.sqlite',
+		REDIS_URL: 'redis://127.0.0.1:6102',
+	};
+
+	const start = (environment: NonNullable<BootstrapOptions['environment']>) =>
+		app.createAppServer({
+			environment,
+			migrate: false,
+			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			onConstructed(owner) {
+				owners.push(owner);
+			},
+		});
+
+	const opening = [start(first), start(second)] as const;
+
+	first.APP_URL = 'http://mutated.example.test';
+	first.DATABASE_URL = second.DATABASE_URL;
+	first.REDIS_URL = second.REDIS_URL;
+	process.env.APP_URL = 'https://ambient.example.test';
+	const [a, b] = await Promise.all(opening);
+
+	ok(a.server);
+	ok(b.server);
+	expect(a.config.appUrl).toBe('http://first.example.test');
+	expect(b.config.appUrl).toBe('http://second.example.test');
+	expect(a.context.config.get(REDIS_URL_CONFIG_KEY)).toBe('redis://127.0.0.1:6101');
+	expect(b.context.config.get(REDIS_URL_CONFIG_KEY)).toBe('redis://127.0.0.1:6102');
+
+	for (const snapshot of snapshots) {
+		expect(Object.isFrozen(snapshot)).toBe(true);
+		expect(snapshot.APP_DATABASE_URL).toBeUndefined();
+		expect(snapshot.MIGRATION_DATABASE_URL).toBeUndefined();
+		expect(snapshot.AUTH_DEV_HEADERS).toBeUndefined();
+	}
+
+	expect(snapshots).toHaveLength(2);
+	expect(await (await fetch(new URL('/owner', a.server.url))).json()).toEqual({ name: 'first' });
+	expect(await (await fetch(new URL('/owner', b.server.url))).json()).toEqual({ name: 'second' });
+});
+
+test('production derived from defaults never provisions from a development database default', async () => {
+	let provisions = 0;
+
+	let configured: Readonly<Record<string, string | undefined>> | undefined;
+
+	const { definition } = await fixture({
+		ensureDatabase: async ({ environment }) => {
+			provisions++;
+			configured = environment;
+		},
+		defaults: {
+			APP_ENV: 'staging',
+			APP_DATABASE_URL: 'sqlite:development-runtime.sqlite',
+			DATABASE_URL: 'sqlite:development.sqlite',
+			MIGRATION_DATABASE_URL: 'sqlite:development-migration.sqlite',
+		},
+	});
+
+	const app = defineApp(definition);
+
+	const environment = {
+		APP_URL: 'https://staging.example.test',
+		AUTH_DEV_HEADERS: 'false',
+		TENANT_DEV_HEADERS: 'false',
+		SESSION_SECRET: 'staging-fixture-session-secret-of-sufficient-length',
+	};
+
+	process.env.APP_DATABASE_URL = 'sqlite:ambient.sqlite';
+	const onConstructed: BootstrapOptions['onConstructed'] = (owner) => {
+		owners.push(owner);
+	};
+
+	await expect(app.createApp({ environment, onConstructed })).rejects.toThrow(
+		'Missing required environment variable "DATABASE_URL"',
+	);
+	expect(provisions).toBe(0);
+
+	const boot = await app.createApp({
+		environment: {
+			...environment,
+			APP_DATABASE_URL: 'sqlite:explicit-runtime.sqlite',
+			MIGRATION_DATABASE_URL: 'sqlite:explicit-migration.sqlite',
+		},
+		onConstructed,
+	});
+
+	expect(boot.config.databaseUrl).toBe('sqlite:explicit-runtime.sqlite');
+	expect(configured?.DATABASE_URL).toBeUndefined();
+	expect(configured?.MIGRATION_DATABASE_URL).toBe('sqlite:explicit-migration.sqlite');
+	expect(provisions).toBe(1);
 });
 
 test('canonical provider boot completes before application route factories', async () => {
