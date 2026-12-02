@@ -1,5 +1,9 @@
 # @getstrata/cli changelog
 
+## 3.4.0
+
+Generated projects target Strata 3.4.0 and use React Router 7.18.7 in the React frontend template.
+
 ## 3.3.0
 
 Add `make:module --rls` to generate API routes, a model, validation, a deny-by-default policy and a reviewable migration for a new PostgreSQL tenant-owned table.

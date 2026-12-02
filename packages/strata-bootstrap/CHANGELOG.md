@@ -1,5 +1,11 @@
 # @getstrata/bootstrap changelog
 
+## 3.4.0
+
+Accept an optional `environment` snapshot in `bootstrapApp()`. Each boot uses that input or a snapshot of `process.env`. Production boots reject fallback development database URLs.
+
+Use the same public host-to-tenant resolver for server and application bootstrap, including the single-host `APP_URL` fallback.
+
 ## 3.3.0
 
 Accept an application-owned `PublicTenancyOptions` resolver in `defineApp` for multi-domain tenancy. Apps that omit it retain the single-host `APP_URL` default.

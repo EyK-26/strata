@@ -1,5 +1,9 @@
 # create-strata changelog
 
+## 3.4.0
+
+Generated apps use the 3.4.0 bootstrap and CLI. React frontend templates use React Router 7.18.7.
+
 ## 3.3.0
 
 Generated apps install the 3.3.0 bootstrap and CLI, including the optional multi-domain resolver and API-only PostgreSQL RLS module scaffold.
