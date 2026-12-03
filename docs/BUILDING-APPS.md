@@ -37,7 +37,44 @@ that boot and returns `ServiceProvider` objects from `@getstrata/bootstrap/contr
 They register after the default, module and configured outbox bindings. Their
 `boot` hooks finish before route assembly and transport startup. Use the
 provider context's `onCleanup` to release resources on shutdown or failed startup.
-Declarative services and runtime resources use the existing `providers` option.
+Keep resource acquisition in lifecycle hooks.
+
+Declare application services in `providers`. List the tokens that context
+providers and routes need in `contextServices`. They receive the existing
+instances, with initialization and cleanup still owned by Strata. An
+execution-scoped token, including an alias to one, cannot be exposed. A token
+already registered in the context causes startup to fail.
+
+For example, add a shared banner to an existing app definition:
+
+```ts
+import { defineApp } from '@getstrata/bootstrap/application';
+import { valueService } from '@getstrata/core/contracts/services';
+import { createServiceToken } from '@getstrata/core/contracts/token';
+import { defineProvider } from '@getstrata/core/runtime/application';
+
+const banner = createServiceToken<string>('app.banner');
+
+const app = defineApp({
+	...definition,
+	providers: [
+		...(definition.providers ?? []),
+		defineProvider({
+			name: 'app.banner',
+			services: [valueService(banner, 'Welcome')],
+		}),
+	],
+	contextServices: [banner],
+	createContextProviders: () => [
+		{
+			name: 'app.banner-config',
+			register({ container, config }) {
+				config.set('site.banner', container.resolve(banner));
+			},
+		},
+	],
+});
+```
 
 ## Find application code
 
