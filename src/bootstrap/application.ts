@@ -202,6 +202,10 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 	readonly modulesDirectory?: string;
 	readonly defaults?: Readonly<Record<string, string | undefined>>;
 	readonly providers?: readonly ProviderDefinition[];
+	/** Assemble app context providers per boot, before route factories and transports. */
+	readonly createContextProviders?: (
+		environment: Readonly<Record<string, string | undefined>>,
+	) => readonly ServiceProvider[];
 }
 
 export function defineApp<A extends ApplicationAuthServices>(input: AppDefinition<A>) {
@@ -628,6 +632,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							}
 						},
 					},
+					...(definition.createContextProviders?.(env) ?? []),
 					assembly,
 				];
 			},

@@ -31,6 +31,14 @@ as the input. For production and staging, supply `APP_DATABASE_URL` or
 `defineApp({ defaults })`. Supply `MIGRATION_DATABASE_URL` in the boot
 environment if the app uses a separate migration connection.
 
+Use `defineApp({ createContextProviders })` when routes or commands need
+application-owned bindings. The factory receives the frozen environment for
+that boot and returns `ServiceProvider` objects from `@getstrata/bootstrap/contracts`.
+They register after the default, module and configured outbox bindings. Their
+`boot` hooks finish before route assembly and transport startup. Use the
+provider context's `onCleanup` to release resources on shutdown or failed startup.
+Declarative services and runtime resources use the existing `providers` option.
+
 ## Find application code
 
 ```text

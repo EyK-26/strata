@@ -7,3 +7,14 @@ export function staticPublicTenancy(
 ): ReturnType<PublicTenancyOptions['resolveTenantId']> | undefined {
 	return definition.publicTenancy?.resolveTenantId(hostname);
 }
+
+export const createContextProviders: NonNullable<
+	AppDefinition<ApplicationAuthServices>['createContextProviders']
+> = (environment) => [
+	{
+		name: 'fixture.label',
+		register({ config }) {
+			config.set('fixture.label', environment.FIXTURE_LABEL ?? '');
+		},
+	},
+];

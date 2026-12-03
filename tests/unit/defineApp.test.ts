@@ -365,6 +365,133 @@ test('canonical provider boot completes before application route factories', asy
 	await boot.application.stop({ reason: 'TEST_DONE' });
 });
 
+test('per-boot context providers register after framework bindings and boot before native routes', async () => {
+	const label = createServiceToken<string>('fixture.boot-label');
+
+	const publisher = createServiceToken<Readonly<Pick<SqlOutbox, 'publish'>>>('fixture.publisher');
+
+	const configured: string[] = [];
+
+	const closed: string[] = [];
+
+	const { app } = await fixture({
+		outbox: { listeners: [], token: publisher },
+		createContextProviders(environment) {
+			expect(Object.isFrozen(environment)).toBe(true);
+
+			const name = environment.FIXTURE_OWNER;
+
+			ok(name);
+			configured.push(name);
+
+			return [
+				{
+					name: 'fixture.owner',
+					register({ container, onCleanup }) {
+						expect(typeof container.resolve(publisher).publish).toBe('function');
+						container.set(label, name);
+						onCleanup(() => {
+							closed.push(name);
+						});
+					},
+					async boot({ container }) {
+						await Promise.resolve();
+						container.set(label, `ready:${container.resolve(label)}`);
+					},
+				},
+			];
+		},
+		routes(dependencies) {
+			const owner = dependencies.container.resolve(label);
+
+			return {
+				'/context-owner': createHttpKernel(dependencies).wrapPublicRead(
+					async () => Response.json({ owner }),
+					{ allowAnonymous: true },
+				),
+			};
+		},
+	});
+
+	const start = (owner: string) =>
+		app.createAppServer({
+			migrate: false,
+			environment: {
+				APP_ENV: 'test',
+				CACHE_DRIVER: 'array',
+				QUEUE_DRIVER: 'sync',
+				FEATURE_PUBLIC_READS: 'true',
+				FIXTURE_OWNER: owner,
+			},
+			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			onConstructed(application) {
+				owners.push(application);
+			},
+		});
+
+	const [first, second] = await Promise.all([start('first'), start('second')]);
+
+	ok(first.server);
+	ok(second.server);
+	expect(configured.toSorted()).toEqual(['first', 'second']);
+	expect(await (await fetch(new URL('/context-owner', first.server.url))).json()).toEqual({
+		owner: 'ready:first',
+	});
+	await first.context.dispose();
+	expect(closed).toEqual(['first']);
+	expect(await (await fetch(new URL('/context-owner', second.server.url))).json()).toEqual({
+		owner: 'ready:second',
+	});
+	await second.context.dispose();
+	expect(closed).toEqual(['first', 'second']);
+});
+
+test('context provider startup failure cleans up before route assembly or transport admission', async () => {
+	const events: string[] = [];
+
+	const { app } = await fixture({
+		createContextProviders() {
+			return [
+				{
+					name: 'fixture.failure',
+					register({ onCleanup }) {
+						onCleanup(() => {
+							events.push('cleanup');
+						});
+					},
+					boot() {
+						throw new Error('Context provider boot failed.');
+					},
+				},
+			];
+		},
+		routes() {
+			events.push('routes');
+
+			return {};
+		},
+	});
+
+	await expect(
+		app.createAppServer({
+			migrate: false,
+			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			onConstructed(application) {
+				owners.push(application);
+			},
+			transports: [
+				{
+					name: 'fixture.transport',
+					setup() {
+						events.push('transport');
+					},
+				},
+			],
+		}),
+	).rejects.toThrow('Context provider boot failed.');
+	expect(events).toEqual(['cleanup']);
+});
+
 test('native HTTP owns health/metrics, public routes and cleanup independently of ambient env', async () => {
 	let healthy = true;
 
@@ -564,12 +691,22 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 
 	const listener = 'fixture.effect';
 
+	const operatorAtRegistration: boolean[] = [];
+
 	const { app, definition } = await fixture({
 		outbox: {
 			listeners: [{ name: listener, event: 'fixture.created', async handle() {} }],
 			token: publisherToken,
 			operationsToken,
 		},
+		createContextProviders: () => [
+			{
+				name: 'fixture.outbox-mode',
+				register({ container }) {
+					operatorAtRegistration.push(container.has(operationsToken));
+				},
+			},
+		],
 	});
 
 	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
@@ -618,6 +755,8 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 	});
 
 	const worker = await app.bootstrapApp({ mode: 'outbox-worker', migrate: false, onConstructed });
+
+	expect(operatorAtRegistration).toEqual([true, false, false]);
 
 	for (const other of [http, worker]) {
 		expect(other.context.container.has(operationsToken)).toBe(false);
