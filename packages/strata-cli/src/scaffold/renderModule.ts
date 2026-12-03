@@ -310,7 +310,11 @@ function create${moduleName}Routes(
       GET: kernel.wrapApi((request: Request, ports: BusinessRequestPorts) => controller(ports).index(request)),
       POST: kernel.wrapAbility(
         "${pluralSlug}:create",
-        (request: Request, ports: BusinessRequestPorts) => controller(ports).store(request),
+        kernel.wrapPolicy(
+          "${moduleSlug}",
+          "create",
+          (request: Request, ports: BusinessRequestPorts) => controller(ports).store(request),
+        ),
       ),
     },
     ${withWeb ? `[\`\${apiBase}/:id\`]` : `"/${pluralSlug}/:id"`}: {
