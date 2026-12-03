@@ -237,34 +237,36 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 				container.set(CORE_ABILITY_CHECKER_TOKEN, createTokenAbilityChecker());
 			},
 		},
-		createViewProvider({
-			env,
-			enabled:
-				definition.views === true ||
-				isViewsMode(parseFrontendMode(env.FRONTEND_MODE ?? definition.frontend)),
-			directory: join(definition.root, 'views'),
-			data: {
-				userKey: 'currentUser',
-				loadUser: async (_container, request) => {
-					const user = await establishedAuthReader.user(request);
+		definition.createViewProvider
+			? definition.createViewProvider(env)
+			: createViewProvider({
+					env,
+					enabled:
+						definition.views === true ||
+						isViewsMode(parseFrontendMode(env.FRONTEND_MODE ?? definition.frontend)),
+					directory: join(definition.root, 'views'),
+					data: {
+						userKey: 'currentUser',
+						loadUser: async (_container, request) => {
+							const user = await establishedAuthReader.user(request);
 
-					return user
-						? {
-								id: Number(user.id),
-								name: user.name ?? '',
-								email: user.email ?? '',
-								role: user.role ?? 'member',
-							}
-						: null;
-				},
-				extra: {
-					appName: env.APP_NAME?.trim() || 'Strata',
-					oidcLogin:
-						env.FEATURE_OAUTH === 'true' &&
-						Boolean(env.OIDC_CLIENT_ID?.trim() && env.OIDC_CLIENT_SECRET?.trim()),
-				},
-			},
-		}),
+							return user
+								? {
+										id: Number(user.id),
+										name: user.name ?? '',
+										email: user.email ?? '',
+										role: user.role ?? 'member',
+									}
+								: null;
+						},
+						extra: {
+							appName: env.APP_NAME?.trim() || 'Strata',
+							oidcLogin:
+								env.FEATURE_OAUTH === 'true' &&
+								Boolean(env.OIDC_CLIENT_ID?.trim() && env.OIDC_CLIENT_SECRET?.trim()),
+						},
+					},
+				}),
 		policyProvider,
 		createEventsProvider(events),
 	]);

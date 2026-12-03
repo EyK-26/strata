@@ -199,6 +199,10 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 	readonly resolveTenant?: (database: SelectedSession, id: number) => Promise<TenantContext | null>;
 	readonly frontend: 'api' | 'spa-react' | 'server-htmx' | 'hybrid';
 	readonly views?: boolean;
+	/** Replace the default view provider using the frozen environment for this boot. */
+	readonly createViewProvider?: (
+		environment: Readonly<Record<string, string | undefined>>,
+	) => ServiceProvider;
 	readonly scim?: boolean;
 	readonly metrics?: boolean;
 	readonly health?: (
