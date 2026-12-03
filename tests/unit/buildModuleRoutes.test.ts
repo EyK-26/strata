@@ -7,8 +7,10 @@ import {
 	CORE_POLICY_GATE_TOKEN,
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/bootstrap/config';
+import { createAppContext } from '@getstrata/bootstrap/context';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { createCoreProviders } from '@getstrata/bootstrap/providers';
 import { composeRouteMaps, getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { registerAppOpenApiRoutes } from '@getstrata/cli/openapi';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -17,6 +19,7 @@ import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { CORE_ABILITY_CHECKER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
 	csrfTokenOptionsFromEnvironment,
 	resolveCsrfTokenForRequest,
@@ -169,6 +172,81 @@ describe('buildModuleRoutes', () => {
 		});
 
 		expect(typeof routes['/api/reports/summary']).toBe('function');
+	});
+
+	test.each([
+		['trailing slash', '/backend/', undefined, '/backend/badges'],
+		['surrounding whitespace', '  backend///  ', undefined, '/backend/badges'],
+		['explicit mount', '  /backend/  ', '/mounted', '/mounted/badges'],
+	] as const)('uses the core-provider prefix with %s', async (_label, configured, mount, path) => {
+		const module: AppModule = {
+			name: 'badges',
+			routes({ apiPrefix = '/api/v1' }) {
+				return { [`${apiPrefix}/badges`]: { GET: () => Response.json({ badges: [] }) } };
+			},
+		};
+
+		const context = await createAppContext(
+			createCoreProviders({
+				APP_ENV: 'test',
+				API_PREFIX: configured,
+				DATABASE_URL: 'sqlite::memory:',
+				CACHE_DRIVER: 'array',
+				QUEUE_DRIVER: 'sync',
+				OTEL_SDK_DISABLED: 'true',
+			}),
+			{
+				connection: 'main',
+				definition: {
+					providers: [],
+					services: createDatabaseBindings({
+						default: 'main',
+						connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+					}),
+				},
+				http: {
+					tenancy: 'none',
+					production: false,
+					allowTenantDevHeaders: false,
+					csrf: { token: csrfTokenOptionsFromEnvironment({ APP_ENV: 'test' }) },
+					metadata: () => ({
+						authenticate: async () => ({ status: 'absent', user: null, credentialSource: null }),
+						memberships: async () => [],
+						userTenantId: async () => 1,
+						tenant: async () => null,
+					}),
+				},
+			},
+		);
+
+		try {
+			const routes = buildModuleRoutes(context.dependencies, { apiPrefix: mount, modules: [module] });
+
+			expect(getRouteInventory(routes)).toEqual([
+				{ method: 'GET', path, middleware: ['global', 'api'] },
+				{ method: 'HEAD', path, middleware: ['global', 'api'] },
+			]);
+
+			const server = Bun.serve({
+				hostname: '127.0.0.1',
+				port: 0,
+				routes: routes as never,
+				fetch: () => new Response(null, { status: 404 }),
+			});
+
+			try {
+				const response = await fetch(new URL(path, server.url));
+
+				expect(response.status).toBe(200);
+				expect(await response.json()).toEqual({ badges: [] });
+				expect((await fetch(new URL(path, server.url), { method: 'HEAD' })).status).toBe(200);
+				expect((await fetch(new URL('/mounted/backend/badges', server.url))).status).toBe(404);
+			} finally {
+				await server.stop(true);
+			}
+		} finally {
+			await context.dispose();
+		}
 	});
 
 	test('creates independent inventories for separate route maps', () => {
