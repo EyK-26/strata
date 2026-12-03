@@ -8,9 +8,9 @@ import { Database } from 'bun:sqlite';
 
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 
-test('installed generated module authorizes record creation before writing', async () => {
+test('installed generated modules enforce create policy and use their boot API prefix', async () => {
 	const fixture = await createGeneratedSecurityApp('sqlite', [
-		'--frontend=api', '--auth=token', '--tenancy=none', '--cache=array',
+		'--frontend=server-htmx', '--auth=cookie-token', '--tenancy=none', '--cache=array',
 		'--queue=sync', '--mail=log', '--no-docker', '--no-scim', '--no-mfa',
 		'--no-email-verification', '--no-metrics',
 	]);
@@ -54,6 +54,7 @@ test('installed generated module authorizes record creation before writing', asy
 	try {
 		await run(cli, 'migrate');
 		await run(cli, 'make:module', 'Article');
+		await run(cli, 'make:module', 'Badge', '--with-web');
 		const registry = join(fixture.app, 'src/models/register.ts');
 
 		const registration = await readFile(registry, 'utf8');
@@ -61,7 +62,8 @@ test('installed generated module authorizes record creation before writing', asy
 		await writeFile(
 			registry,
 			'import { Article } from "../modules/article/models/Article.ts";\n' +
-				registration.replace('Object.freeze([', 'Object.freeze([Article, '),
+				'import { Badge } from "../modules/badge/models/Badge.ts";\n' +
+				registration.replace('Object.freeze([', 'Object.freeze([Article, Badge, '),
 		);
 		const policyPath = join(fixture.app, 'src/modules/article/policies/ArticlePolicy.ts');
 
@@ -78,6 +80,7 @@ test('installed generated module authorizes record creation before writing', asy
 			using database = new Database(fixture.runtimeUrl.slice('sqlite:'.length));
 
 			database.exec('CREATE TABLE article (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');
+			database.exec('CREATE TABLE badge (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');
 			database.exec('CREATE TABLE article_writes (name TEXT NOT NULL)');
 			database.exec('CREATE TRIGGER log_article AFTER INSERT ON article BEGIN INSERT INTO article_writes VALUES (NEW.name); END');
 

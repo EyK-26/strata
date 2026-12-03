@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 
+import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
+import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
+
 import { createAppServer } from './bootstrap/createApp.ts';
+import badgeModule from './modules/badge/index.ts';
 
 const [denied, allowed, ungranted] = process.argv.slice(2);
 
@@ -51,4 +55,69 @@ try {
 	await call('DELETE', allowed, 204, undefined, `/${article.id}`);
 } finally {
 	assert.equal((await boot.application.stop({ reason: 'GENERATED_MODULE_TEST_DONE' })).successful, true);
+}
+
+process.env.API_PREFIX = '/ambient';
+
+const profiles = [
+	{ configured: '  backend/first///  ', expected: '/backend/first' },
+	{ configured: '/backend/second', expected: '/backend/second' },
+	{ configured: undefined, expected: '/api/v1' },
+];
+
+const openings = await Promise.allSettled(
+	profiles.map(({ configured }) => createAppServer({
+		migrate: false,
+		environment: { ...process.env, API_PREFIX: configured },
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
+	})),
+);
+
+try {
+	for (const [index, result] of openings.entries()) {
+		if (result.status === 'rejected') {
+			throw result.reason;
+		}
+
+		const app = result.value;
+
+		const profile = profiles[index];
+
+		assert.ok(app.server && profile);
+		const path = profile.expected + '/badges';
+
+		const request = (pathname: string) => fetch(new URL(pathname, app.server!.url), {
+			headers: { authorization: `Bearer ${allowed}` },
+			signal: AbortSignal.timeout(5000),
+		});
+
+		const api = await request(path);
+
+		assert.equal(api.status, 200, path);
+		assert.deepEqual((await api.json()).data, []);
+		assert.equal((await request('/ambient/badges')).status, 404);
+		assert.equal((await request('/articles')).status, 200);
+		assert.equal((await request(profile.expected + '/articles')).status, 404);
+		const web = await request('/badges');
+
+		assert.equal(web.status, 200);
+		assert.match(await web.text(), /Generated web view for badges/);
+		const inventory = getRouteInventory(app.routes);
+
+		assert.ok(inventory.some((route) => route.method === 'GET' && route.path === path));
+		assert.ok(!inventory.some((route) => route.path.startsWith('/ambient/')));
+		const mounted = buildModuleRoutes(app.context.dependencies, {
+			modules: [badgeModule],
+			apiPrefix: '/mounted',
+		});
+
+		assert.deepEqual(Object.keys(mounted).sort(), ['/mounted/badges', '/mounted/badges/:id']);
+
+	}
+} finally {
+	for (const result of openings) {
+		if (result.status === 'fulfilled') {
+			assert.equal((await result.value.application.stop({ reason: 'GENERATED_PREFIX_TEST_DONE' })).successful, true);
+		}
+	}
 }

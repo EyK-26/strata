@@ -79,8 +79,8 @@ function appUrl(): string {
 	return (process.env.APP_URL?.trim() || 'http://localhost:3000').replace(/\/$/, '');
 }
 
-function apiPrefix(): string {
-	const raw = process.env.API_PREFIX?.trim() || '/api/v1';
+function apiPrefix(env: EnvRecord = process.env): string {
+	const raw = env.API_PREFIX?.trim() || '/api/v1';
 
 	const withSlash = raw.startsWith('/') ? raw : `/${raw}`;
 

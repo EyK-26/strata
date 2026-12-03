@@ -32,6 +32,8 @@ import type {
 import type { HttpKernel } from './httpKernel.ts';
 
 interface ModuleRouteContext {
+	/** Local API prefix for modules that opt in. Empty when the composer prefixes every route. */
+	readonly apiPrefix?: string;
 	dependencies: AppDependencies;
 	cachedJson: CachedJson;
 	kernel: HttpKernel;
