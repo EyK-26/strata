@@ -1,5 +1,11 @@
 # @getstrata/cli changelog
 
+## 3.6.0
+
+Require both the create ability and the resource policy on generated module POST routes. Use the boot API prefix for generated `--with-web` API routes.
+
+Generate request-scoped controllers for `make:module --rls` with the existing validation, authorization, and tenant behavior.
+
 ## 3.5.0
 
 Generated projects target Strata 3.5.0.

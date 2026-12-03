@@ -1,5 +1,9 @@
 # @getstrata/core changelog
 
+## 3.6.0
+
+Use the shared `apiPrefix(environment)` normalizer for OpenAPI configuration and application route composition.
+
 ## 3.5.0
 
 Align the core version with the Strata 3.5.0 bootstrap, CLI, and starter.

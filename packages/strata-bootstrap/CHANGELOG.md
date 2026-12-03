@@ -1,5 +1,11 @@
 # @getstrata/bootstrap changelog
 
+## 3.6.0
+
+Add `createContextProviders` to `defineApp` for per-boot context providers. Use `contextServices` to expose selected application-lifetime services while their original provider retains lifecycle ownership.
+
+Normalize the module API prefix in both `defineApp` and `createCoreProviders`. An explicit composer mount supplies the prefix for the mounted routes.
+
 ## 3.5.0
 
 Add optional `createPublicTenancy` for per-boot public host lookups that respect HTTP request cancellation. Existing `publicTenancy` resolver objects keep their type and behavior.

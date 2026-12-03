@@ -1,5 +1,9 @@
 # create-strata changelog
 
+## 3.6.0
+
+Generated apps install Strata 3.6.0 and can use `defineApp` context providers and the updated CLI module scaffolds.
+
 ## 3.5.0
 
 Generated apps install the 3.5.0 bootstrap and CLI. Multi-domain apps can opt into per-boot public tenancy through `defineApp`.
