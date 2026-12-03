@@ -52,6 +52,7 @@ import {
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
@@ -124,7 +125,9 @@ export interface BootstrappedApp {
 	context: InitializedAppContext;
 	routes: AppRouteMap;
 	config: ReturnType<typeof loadApplicationConfig>;
-	queue: import('@getstrata/core/queue').QueueDispatcher;
+	queue: QueueDispatcher;
+	/** Bound replay operation for the configured queue in command boots. */
+	readonly queueReplay?: NonNullable<Queue['replay']>;
 	queueServices: import('@getstrata/core/queue/createAppQueue').QueueServices;
 	registry: JobRegistry;
 	server?: Server<unknown>;
@@ -169,6 +172,8 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 		readonly token: ServiceToken<A>;
 	};
 	readonly models: NonNullable<DatabaseDefinition['models']>;
+	/** Disable generated model-cache effects when the application owns cache invalidation. */
+	readonly automaticModelCacheInvalidation?: boolean;
 	readonly repositories?: NonNullable<DatabaseDefinition['repositories']>;
 	readonly migrate: (environment?: Readonly<Record<string, string | undefined>>) => Promise<void>;
 	readonly ensureDatabase?: (options: {
@@ -374,19 +379,22 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			directory: join(definition.root, 'src/listeners'),
 		});
 
-		const cacheEffects = createModelCacheInvalidationEffects(
-			repositoryDefinitions,
-			modules,
-			{
-				cache: APPLICATION_CACHE,
-				queue: APPLICATION_QUEUE,
-			},
-			modelDefinitions,
-		);
-
-		const catalog = [cacheEffects, ...listenerDeclarations];
+		const catalog =
+			definition.automaticModelCacheInvalidation === false
+				? listenerDeclarations
+				: [
+						createModelCacheInvalidationEffects(
+							repositoryDefinitions,
+							modules,
+							{ cache: APPLICATION_CACHE, queue: APPLICATION_QUEUE },
+							modelDefinitions,
+						),
+						...listenerDeclarations,
+					];
 
 		let auditExport: (() => Promise<number>) | undefined;
+
+		let commandQueue: { dispatcher: QueueDispatcher; owner: Queue } | undefined;
 
 		let readyQueueServices!: QueueServices;
 
@@ -576,6 +584,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				readyRegistry = scope.resolve(QUEUE_JOB_REGISTRY_TOKEN);
 				auditExport = scope.resolve(APPLICATION_AUDIT_EXPORT);
 				readyQueueServices = scope.resolve(APPLICATION_QUEUE_SERVICES);
+				const dispatcher = scope.resolve(CORE_QUEUE_TOKEN);
+
+				if (mode === 'command') {
+					commandQueue = { dispatcher, owner: scope.resolve(APPLICATION_QUEUE) };
+				}
+
 				const coordinator = scope.resolve(outbox.token);
 
 				const publish = coordinator.publish;
@@ -591,7 +605,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						env,
 						auth,
 						scope.resolve(APPLICATION_CACHE),
-						scope.resolve(APPLICATION_QUEUE),
+						dispatcher,
 						scope.resolve(APPLICATION_QUEUE_SERVICES),
 						scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
 						scope.resolve(APPLICATION_BILLING),
@@ -728,6 +742,16 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		// Provider setup publishes the outbox and the boot phase assembles routes.
 		try {
+			const queue: Queue = context.container.resolve(CORE_QUEUE_TOKEN);
+
+			let queueReplay: BootstrappedApp['queueReplay'];
+
+			if (commandQueue) {
+				const replayOwner = queue === commandQueue.dispatcher ? commandQueue.owner : queue;
+
+				queueReplay = replayOwner.replay?.bind(replayOwner);
+			}
+
 			return {
 				application: handle.application,
 				auditExport: auditExport!,
@@ -736,7 +760,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				context,
 				routes,
 				config,
-				queue: context.container.resolve(CORE_QUEUE_TOKEN),
+				queue,
+				...(queueReplay ? { queueReplay } : {}),
 				queueServices: readyQueueServices,
 				registry: readyRegistry,
 				...(server ? { server } : {}),

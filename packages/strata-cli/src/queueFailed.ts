@@ -10,6 +10,7 @@ interface QueueCommandApplication {
 	readonly invoke: QueueInvocation;
 	readonly queueServices: QueueServices;
 	readonly queue: Queue;
+	readonly queueReplay?: NonNullable<Queue['replay']>;
 	readonly registry: JobRegistry;
 	readonly worker?: { start(): Promise<void> };
 }
@@ -73,7 +74,7 @@ async function queueRetryCommand(id: string | undefined, boot: QueueFailedBoot):
 		throw new Error('queue:retry requires a positive integer failed job id.');
 	}
 
-	await withQueueApplication(boot, async ({ queueServices, queue, registry }) => {
+	await withQueueApplication(boot, async ({ queueServices, queue, queueReplay, registry }) => {
 		await queueServices.retry(jobId, async (failedJob) => {
 			const job = registry.create(failedJob.job_name);
 
@@ -85,11 +86,13 @@ async function queueRetryCommand(id: string | undefined, boot: QueueFailedBoot):
 			const options = failedJob.handoff == null ? undefined : { handoff: failedJob.handoff };
 
 			if (failedJob.job_id !== null && failedJob.job_id !== undefined) {
-				if (!queue.replay) {
+				const replay = queueReplay ?? queue.replay?.bind(queue);
+
+				if (!replay) {
 					throw new Error('Configured queue cannot preserve the failed-job identity');
 				}
 
-				await queue.replay(job, failedJob.payload, failedJob.job_id, options);
+				await replay(job, failedJob.payload, failedJob.job_id, options);
 			} else {
 				await queue.dispatch(job, failedJob.payload, options);
 			}
