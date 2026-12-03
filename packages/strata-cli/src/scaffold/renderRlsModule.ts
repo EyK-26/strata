@@ -75,98 +75,130 @@ export default ${moduleIdentifier}Module;
 `,
 		],
 		[
-			'routes.ts',
-			`import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
+			`http/controllers/${moduleName}Controller.ts`,
+			`import type { BusinessRequestPorts } from "@getstrata/bootstrap/persistenceContracts";
+import type { AuthUser } from "@getstrata/core/auth/authContext";
 import { NotFoundError } from "@getstrata/core/errors/http";
 import { parsePaginationQuery } from "@getstrata/core/http/pagination";
 import { noContentResponse, privateJsonResponse } from "@getstrata/core/http/response";
 import type { RouteRequest } from "@getstrata/core/http/route";
+import type { RouteModelBindingPorts } from "@getstrata/core/http/securedRouteModelBinding";
 import { parsePositiveIntParam } from "@getstrata/core/http/validation";
-import { Save${moduleName}Request } from "./http/requests/${moduleName}Request";
-import { ${moduleName} as ModuleModel } from "./models/${moduleName}";
+import { ${moduleName} as ModuleModel } from "../../models/${moduleName}";
+import { Save${moduleName}Request } from "../requests/${moduleName}Request";
 
-type RecordRequest = RouteRequest<{ id: string }>;
+export type RecordRequest = RouteRequest<{ id: string }>;
 
 const input = new Save${moduleName}Request();
 
+export class ${moduleName}Controller {
+  constructor(
+    private readonly database: BusinessRequestPorts["database"],
+    private readonly authorize: RouteModelBindingPorts["authorize"],
+    private readonly user: AuthUser | null,
+    private readonly tenantId: number,
+  ) {}
+
+  async index(request: Request) {
+    const page = parsePaginationQuery(request);
+
+    const { data, meta } = await this.database.model(ModuleModel).query().paginate(page);
+
+    return privateJsonResponse({ data: data.map(resource), meta });
+  }
+
+  async show(request: RecordRequest) {
+    const record = await this.find(request);
+
+    await this.authorize("${moduleSlug}", "view", this.user, record);
+
+    return privateJsonResponse(resource(record));
+  }
+
+  async store(request: Request) {
+    const data = await input.validate(request);
+
+    const record = await this.database.model(ModuleModel).create(data, {
+      tenant_id: this.tenantId,
+    });
+
+    return privateJsonResponse(resource(record), { status: 201 });
+  }
+
+  async update(request: RecordRequest) {
+    const record = await this.find(request);
+
+    await this.authorize("${moduleSlug}", "update", this.user, record);
+    await record.update(await input.validate(request));
+
+    return privateJsonResponse(resource(record));
+  }
+
+  async destroy(request: RecordRequest) {
+    const record = await this.find(request);
+
+    await this.authorize("${moduleSlug}", "delete", this.user, record);
+    await record.delete();
+
+    return noContentResponse();
+  }
+
+  private async find(request: RecordRequest) {
+    const record = await this.database.model(ModuleModel).find(parsePositiveIntParam(request.params.id, "id"));
+
+    if (!record) {
+      throw new NotFoundError();
+    }
+
+    return record;
+  }
+}
+
+function resource(record: ModuleModel) {
+  return { id: record.get("id"), name: record.get("name") };
+}
+`,
+		],
+		[
+			'routes.ts',
+			`import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
+import type { BusinessRequestPorts } from "@getstrata/bootstrap/persistenceContracts";
+import { ${moduleName}Controller, type RecordRequest } from "./http/controllers/${moduleName}Controller";
+
 export function create${moduleName}Routes(kernel: HttpKernel) {
+  const controller = ({ database, auth, established }: BusinessRequestPorts) => new ${moduleName}Controller(
+    database,
+    kernel.routeModelBindingPorts(auth).authorize,
+    established.auth.user,
+    established.tenant.id,
+  );
+
   return {
     "/${collection}": {
       GET: kernel.wrapAbility(
         "${collection}:list",
-        kernel.wrapPolicy("${moduleSlug}", "view", async (request, { database }) => {
-          const page = parsePaginationQuery(request);
-
-          const { data, meta } = await database.model(ModuleModel).query().paginate(page);
-
-          return privateJsonResponse({ data: data.map(resource), meta });
-        }),
+        kernel.wrapPolicy("${moduleSlug}", "view", (request, ports) => controller(ports).index(request)),
       ),
       POST: kernel.wrapAbility(
         "${collection}:create",
-        kernel.wrapPolicy("${moduleSlug}", "create", async (request, { database, established }) => {
-          const data = await input.validate(request);
-
-          const record = await database.model(ModuleModel).create(data, {
-            tenant_id: established.tenant.id,
-          });
-
-          return privateJsonResponse(resource(record), { status: 201 });
-        }),
+        kernel.wrapPolicy("${moduleSlug}", "create", (request, ports) => controller(ports).store(request)),
       ),
     },
     "/${collection}/:id": {
       GET: kernel.wrapAbility(
         "${collection}:view",
-        async (request: RecordRequest, { database, auth, established }) => {
-          const record = await find(database.model(ModuleModel), request);
-
-          await kernel.routeModelBindingPorts(auth).authorize("${moduleSlug}", "view", established.auth.user, record);
-
-          return privateJsonResponse(resource(record));
-        },
+        (request: RecordRequest, ports) => controller(ports).show(request),
       ),
       PATCH: kernel.wrapAbility(
         "${collection}:update",
-        async (request: RecordRequest, { database, auth, established }) => {
-          const record = await find(database.model(ModuleModel), request);
-
-          await kernel.routeModelBindingPorts(auth).authorize("${moduleSlug}", "update", established.auth.user, record);
-          await record.update(await input.validate(request));
-
-          return privateJsonResponse(resource(record));
-        },
+        (request: RecordRequest, ports) => controller(ports).update(request),
       ),
       DELETE: kernel.wrapAbility(
         "${collection}:delete",
-        async (request: RecordRequest, { database, auth, established }) => {
-          const record = await find(database.model(ModuleModel), request);
-
-          await kernel.routeModelBindingPorts(auth).authorize("${moduleSlug}", "delete", established.auth.user, record);
-          await record.delete();
-
-          return noContentResponse();
-        },
+        (request: RecordRequest, ports) => controller(ports).destroy(request),
       ),
     },
   };
-}
-
-async function find(
-  records: { find(id: number): Promise<ModuleModel | null> },
-  request: RecordRequest,
-) {
-  const record = await records.find(parsePositiveIntParam(request.params.id, "id"));
-
-  if (!record) {
-    throw new NotFoundError();
-  }
-
-  return record;
-}
-
-function resource(record: ModuleModel) {
-  return { id: record.get("id"), name: record.get("name") };
 }
 `,
 		],

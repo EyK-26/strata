@@ -172,6 +172,7 @@ export const repositoryDefinitions = [NoteRepository];
 			const module = join(workspace, 'src/modules/ticket');
 
 			expect(await Bun.file(join(module, 'models/Ticket.ts')).text()).toContain('tenant_id');
+			expect(await Bun.file(join(module, 'http/controllers/TicketController.ts')).exists()).toBe(true);
 			expect(await Bun.file(join(module, 'webRoutes.ts')).exists()).toBe(false);
 			const migrations = join(workspace, 'src/db/migrations');
 
