@@ -1,5 +1,9 @@
 # @getstrata/core changelog
 
+## 3.8.0
+
+Align the package version with the Strata 3.8.0 workspace release.
+
 ## 3.7.0
 
 Align the package version with the Strata 3.7.0 workspace release.

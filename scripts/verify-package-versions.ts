@@ -9,11 +9,11 @@ import { checkPackagePeerCompatibility, type PackageVersion } from './release-re
 const ROOT = join(import.meta.dir, '..');
 
 const EXPECTED: Record<string, string> = {
-	'@getstrata/core': '3.7.0',
-	'@getstrata/bootstrap': '3.7.0',
-	'@getstrata/cli': '3.7.0',
-	'@getstrata/starter': '3.7.0',
-	'create-strata': '3.7.0',
+	'@getstrata/core': '3.8.0',
+	'@getstrata/bootstrap': '3.8.0',
+	'@getstrata/cli': '3.8.0',
+	'@getstrata/starter': '3.8.0',
+	'create-strata': '3.8.0',
 };
 
 const PACKAGE_DIRS: Record<string, string> = {

@@ -1,5 +1,9 @@
 # @getstrata/cli changelog
 
+## 3.8.0
+
+Align the package version and framework peer dependencies with the Strata 3.8.0 workspace release.
+
 ## 3.7.0
 
 Fix `queue:retry` to replay through the configured queue with the saved job ID, payload, and handoff. If the configured queue cannot replay the job, the command leaves the failed-job record available for recovery.

@@ -1,5 +1,9 @@
 # @getstrata/bootstrap changelog
 
+## 3.8.0
+
+Add an optional `createViewProvider` factory to `defineApp` for application-owned view configuration. The factory receives the frozen environment for each boot and replaces the default view provider before module and context providers register. Apps that omit it retain the default rendering behavior.
+
 ## 3.7.0
 
 Add `automaticModelCacheInvalidation: false` to `defineApp` for applications that own cache invalidation. The default installs generated model-cache effects, and opting out preserves discovered listeners and explicitly registered effects.
