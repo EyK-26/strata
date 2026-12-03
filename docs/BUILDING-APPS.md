@@ -31,6 +31,11 @@ as the input. For production and staging, supply `APP_DATABASE_URL` or
 `defineApp({ defaults })`. Supply `MIGRATION_DATABASE_URL` in the boot
 environment if the app uses a separate migration connection.
 
+`defineApp` adds automatic cache invalidation for model writes by default. If
+your application already owns cache invalidation, for example through a durable
+outbox, set `automaticModelCacheInvalidation: false`. App-declared model listeners
+and repository effects still run.
+
 Use `defineApp({ createContextProviders })` when routes or commands need
 application-owned bindings. The factory receives the frozen environment for
 that boot and returns `ServiceProvider` objects from `@getstrata/bootstrap/contracts`.

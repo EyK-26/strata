@@ -6,16 +6,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
+import { defineModelListener } from '@getstrata/bootstrap/discoverListeners';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { Application } from '@getstrata/core/contracts/application';
 import { CORE_PUBLIC_TENANCY_TOKEN, CORE_QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { aliasService, resourceService, service, valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
+import { defineModel, field } from '@getstrata/core/database/model';
 import type { SqlOutbox } from '@getstrata/core/events/outbox';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { Job, type JobContext } from '@getstrata/core/queue';
+import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { defineProvider } from '@getstrata/core/runtime/application';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { currentTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
+
+import { queueRetryCommand } from '../../packages/strata-cli/src/queueFailed';
 
 import {
 	type AppDefinition,
@@ -165,6 +171,109 @@ test('application captures configuration before asynchronous provisioning and ho
 		)[0]?.value,
 	).toBe(7);
 	expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
+});
+
+test.each([
+	['keeps automatic invalidation by default', {}, 'fresh'],
+	['allows application-owned invalidation', { automaticModelCacheInvalidation: false }, 'cached'],
+] as const)('defineApp %s', async (_label, choices, expected) => {
+	class Note extends defineModel({
+		table: 'note',
+		fields: { id: field.number(), body: field.string() },
+	}) {
+		static $fillable = ['body'] as const;
+		static $timestamps = false;
+	}
+
+	let explicitEffects = 0;
+
+	const listener = defineModelListener(Note, 'created', () => {
+		explicitEffects++;
+	});
+
+	const { app, root } = await fixture({ models: [Note], ...choices });
+
+	using database = new Database(join(root, 'database.sqlite'));
+
+	database.run('CREATE TABLE note (id INTEGER PRIMARY KEY, body TEXT NOT NULL)');
+	const boot = await app.createApp({
+		services: listener.services,
+		persistence: { repositoryEffects: listener.repositoryEffects },
+		onConstructed(owner) {
+			owners.push(owner);
+		},
+	});
+
+	const cache = boot.context.dependencies.cache.tags('notes');
+
+	expect(await cache.remember('recent', async () => 'cached', 60_000)).toBe('cached');
+	await boot.invoke(
+		{ kind: 'command', actor: { kind: 'system', policy: 'test.cache-invalidation' } },
+		({ database }) => database.transaction((selected) => selected.model(Note).create({ body: 'test' })),
+	);
+	expect(explicitEffects).toBe(1);
+	expect(await cache.remember('recent', async () => 'fresh', 60_000)).toBe(expected);
+});
+
+test('defineApp queue retry preserves the recorded job identity only in command mode', async () => {
+	const received: string[] = [];
+
+	class RetryJob extends Job {
+		static override readonly jobName = 'define-app.retry';
+
+		async handle(_payload: object, context?: JobContext) {
+			ok(context);
+			received.push(context.jobId);
+		}
+	}
+
+	const { app, root } = await fixture({
+		createContextProviders: () => [
+			{
+				name: 'fixture.retry',
+				register({ container }) {
+					container.resolve(QUEUE_JOB_REGISTRY_TOKEN).register(RetryJob.jobName, () => new RetryJob());
+				},
+			},
+		],
+	});
+
+	using database = new Database(join(root, 'database.sqlite'));
+
+	database.run(
+		'CREATE TABLE failed_job(id INTEGER PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,payload TEXT NOT NULL,exception TEXT NOT NULL,failed_at DATETIME NOT NULL)',
+	);
+
+	const http = await app.createAppServer({
+		migrate: false,
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		onConstructed(owner) {
+			owners.push(owner);
+		},
+	});
+
+	expect(Object.keys(http.queue)).toEqual(['dispatch']);
+	expect('queueReplay' in http).toBe(false);
+
+	const boot = await app.bootstrapApp({
+		migrate: false,
+		mode: 'command',
+		onConstructed(owner) {
+			owners.push(owner);
+		},
+	});
+
+	const failed = await boot.queueServices.recordFailure({
+		jobName: RetryJob.jobName,
+		jobId: 'original-identity',
+		payload: {},
+		exception: 'fixture failure',
+	});
+
+	expect(Object.keys(boot.context.container.resolve(CORE_QUEUE_TOKEN))).toEqual(['dispatch']);
+	await queueRetryCommand(String(failed.id), () => boot);
+	expect(received).toEqual(['original-identity']);
+	expect(database.query('SELECT id FROM failed_job').all()).toEqual([]);
 });
 
 test('invalid deployment choices fail before provisioning', async () => {
