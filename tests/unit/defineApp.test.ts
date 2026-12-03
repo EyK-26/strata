@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from 'bun:test';
+import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { ok } from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -15,8 +15,10 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 import { defineModel, field } from '@getstrata/core/database/model';
 import type { SqlOutbox } from '@getstrata/core/events/outbox';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { Job, type JobContext } from '@getstrata/core/queue';
+import { Job, type JobContext, type Queue } from '@getstrata/core/queue';
+import { createSystemQueueServices } from '@getstrata/core/queue/createAppQueue';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
+import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { defineProvider } from '@getstrata/core/runtime/application';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { currentTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
@@ -30,6 +32,7 @@ import {
 	type PublicTenancyFactory,
 	defineApp,
 } from '../../src/bootstrap/application';
+import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
 
 const roots: string[] = [];
 
@@ -215,6 +218,9 @@ test.each([
 	expect(await cache.remember('recent', async () => 'fresh', 60_000)).toBe(expected);
 });
 
+const failedJobSchema =
+	'CREATE TABLE failed_job(id INTEGER PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,payload TEXT NOT NULL,exception TEXT NOT NULL,failed_at DATETIME NOT NULL)';
+
 test('defineApp queue retry preserves the recorded job identity only in command mode', async () => {
 	const received: string[] = [];
 
@@ -240,9 +246,7 @@ test('defineApp queue retry preserves the recorded job identity only in command 
 
 	using database = new Database(join(root, 'database.sqlite'));
 
-	database.run(
-		'CREATE TABLE failed_job(id INTEGER PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,payload TEXT NOT NULL,exception TEXT NOT NULL,failed_at DATETIME NOT NULL)',
-	);
+	database.run(failedJobSchema);
 
 	const http = await app.createAppServer({
 		migrate: false,
@@ -275,6 +279,102 @@ test('defineApp queue retry preserves the recorded job identity only in command 
 	expect(received).toEqual(['original-identity']);
 	expect(database.query('SELECT id FROM failed_job').all()).toEqual([]);
 });
+
+test.each(['replay', 'dispatch-only'] as const)(
+	'defineApp queue retry uses the effective %s queue',
+	async (replacementKind) => {
+		const dispatch = mock(async () => {});
+
+		const replay = mock(async function (this: Queue) {
+			expect(this).toBe(replacement);
+		});
+
+		const replacement: Queue = {
+			dispatch,
+			...(replacementKind === 'replay' ? { replay } : {}),
+		};
+
+		let frameworkQueue: Queue | undefined;
+
+		class RetryJob extends Job {
+			static override readonly jobName = 'define-app.retry-replacement';
+
+			async handle() {}
+		}
+
+		const { app, root } = await fixture({
+			providers: [
+				defineProvider({
+					name: 'fixture.observe-default-replay',
+					setup(scope) {
+						frameworkQueue = scope.resolve(APPLICATION_QUEUE);
+						spyOn(frameworkQueue, 'replay');
+					},
+				}),
+			],
+			createContextProviders: () => [
+				{
+					name: 'fixture.replacement-queue',
+					register({ container }) {
+						container.set(CORE_QUEUE_TOKEN, replacement);
+						container.resolve(QUEUE_JOB_REGISTRY_TOKEN).register(RetryJob.jobName, () => new RetryJob());
+					},
+				},
+			],
+		});
+
+		using database = new Database(join(root, 'database.sqlite'));
+
+		database.run(failedJobSchema);
+
+		const boot = await app.bootstrapApp({
+			migrate: false,
+			mode: 'command',
+			onConstructed(owner) {
+				owners.push(owner);
+			},
+		});
+
+		const jobId = 'original-identity';
+
+		const payload = { orderId: 42 };
+
+		const signer = createQueueHandoff({ key: new Uint8Array(32).fill(1), audience: 'fixture' });
+
+		const handoff = signer.seal(RetryJob.jobName, payload, {
+			actor: { kind: 'system', policy: 'fixture.retry' },
+		});
+
+		const queueServices = createSystemQueueServices(boot.invoke, {}, signer, [RetryJob.jobName]);
+
+		const failed = await queueServices.recordFailure({
+			jobName: RetryJob.jobName,
+			jobId,
+			payload,
+			...(replacementKind === 'replay' ? { handoff } : {}),
+			exception: 'fixture failure',
+		});
+
+		const retry = queueRetryCommand(String(failed.id), () => ({ ...boot, queueServices }));
+
+		expect(boot.queue).toBe(replacement);
+
+		if (replacementKind === 'replay') {
+			await retry;
+			expect(replay).toHaveBeenCalledTimes(1);
+			expect(replay).toHaveBeenCalledWith(expect.any(RetryJob), payload, jobId, { handoff });
+			expect(database.query('SELECT id FROM failed_job').all()).toEqual([]);
+		} else {
+			await expect(retry).rejects.toThrow('Configured queue cannot preserve the failed-job identity');
+			expect(database.query('SELECT id, job_id FROM failed_job').all()).toEqual([
+				{ id: failed.id, job_id: jobId },
+			]);
+		}
+
+		expect(dispatch).not.toHaveBeenCalled();
+		expect(frameworkQueue?.replay).not.toHaveBeenCalled();
+	},
+);
 
 test('invalid deployment choices fail before provisioning', async () => {
 	let provisions = 0;

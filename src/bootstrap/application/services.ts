@@ -20,7 +20,7 @@ import {
 	valueService,
 } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import type { Queue } from '@getstrata/core/queue';
+import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
 import {
 	createAppQueue,
 	createSystemQueueServices,
@@ -186,7 +186,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 	env: Readonly<Record<string, string | undefined>>,
 	auth: A,
 	cache: CacheRepository,
-	queue: Queue,
+	dispatchQueue: QueueDispatcher,
 	queueServices: QueueServices,
 	events: import('@getstrata/core/events').EventBus,
 	billing: Readonly<{ enabled: boolean; stripeSecret: string }>,
@@ -196,7 +196,6 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 	publicTenancy?: PublicTenancyOptions,
 ): readonly ServiceProvider[] {
 	env = Object.freeze({ ...env });
-	const dispatchQueue = Object.freeze({ dispatch: queue.dispatch.bind(queue) });
 
 	return Object.freeze([
 		createConfigProvider(appConfig, env, publicTenancy),
