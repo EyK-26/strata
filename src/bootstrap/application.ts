@@ -38,7 +38,7 @@ import {
 	CORE_POLICY_REGISTRY_TOKEN,
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
+import { type AnyServiceToken, type ServiceToken, serviceTokenName } from '@getstrata/core/contracts/token';
 import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { createOwnedReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
@@ -202,6 +202,8 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 	readonly modulesDirectory?: string;
 	readonly defaults?: Readonly<Record<string, string | undefined>>;
 	readonly providers?: readonly ProviderDefinition[];
+	/** Application services made available in the bootstrap context. */
+	readonly contextServices?: readonly AnyServiceToken[];
 	/** Assemble app context providers per boot, before route factories and transports. */
 	readonly createContextProviders?: (
 		environment: Readonly<Record<string, string | undefined>>,
@@ -222,6 +224,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		}),
 		defaults: Object.freeze({ ...input.defaults }),
 		providers: Object.freeze([...(input.providers ?? [])]),
+		contextServices: Object.freeze([...(input.contextServices ?? [])]),
 	});
 
 	const repositoryDefinitions = definition.repositories;
@@ -632,6 +635,24 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							}
 						},
 					},
+					...(definition.contextServices.length
+						? ([
+								{
+									name: 'app.context-services',
+									register({ container }) {
+										for (const token of definition.contextServices) {
+											if (container.has(token)) {
+												throw new Error(`Context service "${serviceTokenName(token)}" is already registered.`);
+											}
+
+											const selected = token as ServiceToken<unknown>;
+
+											container.set(selected, scope.resolve(selected));
+										}
+									},
+								},
+							] satisfies ServiceProvider[])
+						: []),
 					...(definition.createContextProviders?.(env) ?? []),
 					assembly,
 				];
