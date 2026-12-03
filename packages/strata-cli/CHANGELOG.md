@@ -1,5 +1,9 @@
 # @getstrata/cli changelog
 
+## 3.7.0
+
+Fix `queue:retry` to replay through the configured queue with the saved job ID, payload, and handoff. If the configured queue cannot replay the job, the command leaves the failed-job record available for recovery.
+
 ## 3.6.0
 
 Require both the create ability and the resource policy on generated module POST routes. Use the boot API prefix for generated `--with-web` API routes.

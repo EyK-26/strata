@@ -1,5 +1,11 @@
 # @getstrata/bootstrap changelog
 
+## 3.7.0
+
+Add `automaticModelCacheInvalidation: false` to `defineApp` for applications that own cache invalidation. The default installs generated model-cache effects, and opting out preserves discovered listeners and explicitly registered effects.
+
+Command boots expose failed-job replay for the effective queue. The default dispatch interface exposes only dispatch.
+
 ## 3.6.0
 
 Add `createContextProviders` to `defineApp` for per-boot context providers. Use `contextServices` to expose selected application-lifetime services while their original provider retains lifecycle ownership.

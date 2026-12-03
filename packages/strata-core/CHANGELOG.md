@@ -1,5 +1,9 @@
 # @getstrata/core changelog
 
+## 3.7.0
+
+Align the package version with the Strata 3.7.0 workspace release.
+
 ## 3.6.0
 
 Use the shared `apiPrefix(environment)` normalizer for OpenAPI configuration and application route composition.
