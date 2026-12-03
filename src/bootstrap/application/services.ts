@@ -30,6 +30,7 @@ import {
 import { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { resolveQueueConfig, resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
 import {
 	createStorageDriver,
@@ -40,6 +41,7 @@ import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHo
 
 import type { AppDefinition, ApplicationAuthServices } from '../application';
 import {
+	APP_API_PREFIX_CONFIG_KEY,
 	APP_PORT_CONFIG_KEY,
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
@@ -295,6 +297,7 @@ export function createConfigProvider(
 
 			config.set(DATABASE_URL_CONFIG_KEY, appConfig.databaseUrl);
 			config.set(APP_PORT_CONFIG_KEY, appConfig.port);
+			config.set(APP_API_PREFIX_CONFIG_KEY, apiPrefix(env));
 			config.set(REDIS_URL_CONFIG_KEY, env.REDIS_URL ?? '');
 			config.set('app.url', appConfig.appUrl);
 			config.set('app.debug', env.APP_DEBUG === 'true');

@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+
+import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
+import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
+
+import { createAppServer } from './bootstrap/createApp.ts';
+import badgeModule from './modules/badge/index.ts';
+
+const [denied, allowed, ungranted] = process.argv.slice(2);
+
+assert.ok(denied && allowed && ungranted);
+
+const boot = await createAppServer({
+	migrate: false,
+	server: { port: 0, native: { hostname: '127.0.0.1' } },
+});
+
+try {
+	assert.ok(boot.server);
+	const origin = boot.server.url;
+
+	async function call(method: string, token: string | undefined, expected: number, name?: string, suffix = '') {
+		const response = await fetch(new URL('/articles' + suffix, origin), {
+			method,
+			headers: {
+				accept: 'application/json',
+				...(token ? { authorization: `Bearer ${token}` } : {}),
+				...(name ? { 'content-type': 'application/json' } : {}),
+				...(['PATCH', 'DELETE'].includes(method) ? { 'if-match': '*' } : {}),
+			},
+			body: name ? JSON.stringify({ name }) : undefined,
+			signal: AbortSignal.timeout(5000),
+		});
+
+		const text = await response.text();
+
+		assert.equal(response.status, expected, `${method} /articles${suffix}: ${text}`);
+
+		return text ? JSON.parse(text) : null;
+	}
+
+	await call('GET', undefined, 401);
+	await call('POST', undefined, 403, 'Unauthenticated article');
+	await call('POST', denied, 403, 'Denied by policy');
+	await call('POST', ungranted, 403, 'Denied by ability');
+	const article = await call('POST', allowed, 201, 'Allowed article');
+
+	assert.equal(article.name, 'Allowed article');
+	await call('PATCH', ungranted, 403, 'Cannot update', `/${article.id}`);
+	assert.deepEqual(await call('PATCH', allowed, 200, 'Updated article', `/${article.id}`), {
+		id: article.id,
+		name: 'Updated article',
+	});
+	await call('DELETE', ungranted, 403, undefined, `/${article.id}`);
+	await call('DELETE', allowed, 204, undefined, `/${article.id}`);
+} finally {
+	assert.equal((await boot.application.stop({ reason: 'GENERATED_MODULE_TEST_DONE' })).successful, true);
+}
+
+process.env.API_PREFIX = '/ambient';
+
+const profiles = [
+	{ configured: '  backend/first///  ', expected: '/backend/first' },
+	{ configured: '/backend/second', expected: '/backend/second' },
+	{ configured: undefined, expected: '/api/v1' },
+];
+
+const openings = await Promise.allSettled(
+	profiles.map(({ configured }) => createAppServer({
+		migrate: false,
+		environment: { ...process.env, API_PREFIX: configured },
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
+	})),
+);
+
+try {
+	for (const [index, result] of openings.entries()) {
+		if (result.status === 'rejected') {
+			throw result.reason;
+		}
+
+		const app = result.value;
+
+		const profile = profiles[index];
+
+		assert.ok(app.server && profile);
+		const path = profile.expected + '/badges';
+
+		const request = (pathname: string) => fetch(new URL(pathname, app.server!.url), {
+			headers: { authorization: `Bearer ${allowed}` },
+			signal: AbortSignal.timeout(5000),
+		});
+
+		const api = await request(path);
+
+		assert.equal(api.status, 200, path);
+		assert.deepEqual((await api.json()).data, []);
+		assert.equal((await request('/ambient/badges')).status, 404);
+		assert.equal((await request('/articles')).status, 200);
+		assert.equal((await request(profile.expected + '/articles')).status, 404);
+		const web = await request('/badges');
+
+		assert.equal(web.status, 200);
+		assert.match(await web.text(), /Generated web view for badges/);
+		const inventory = getRouteInventory(app.routes);
+
+		assert.ok(inventory.some((route) => route.method === 'GET' && route.path === path));
+		assert.ok(!inventory.some((route) => route.path.startsWith('/ambient/')));
+		const mounted = buildModuleRoutes(app.context.dependencies, {
+			modules: [badgeModule],
+			apiPrefix: '/mounted',
+		});
+
+		assert.deepEqual(Object.keys(mounted).sort(), ['/mounted/badges', '/mounted/badges/:id']);
+
+	}
+} finally {
+	for (const result of openings) {
+		if (result.status === 'fulfilled') {
+			assert.equal((await result.value.application.stop({ reason: 'GENERATED_PREFIX_TEST_DONE' })).successful, true);
+		}
+	}
+}

@@ -1,8 +1,10 @@
 import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
+import { apiPrefix as configuredApiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 
 import { identityModes, scimMiddleware } from '#strata-http-route';
 
 import { createApplicationCachedJson } from './cachedJson';
+import { APP_API_PREFIX_CONFIG_KEY, CORE_CONFIG_TOKEN } from './config';
 import type { AppDependencies, AppModule, AppRouteMap } from './contracts';
 import { createHttpKernel } from './httpKernel';
 import { enterModuleRoutes } from './moduleRouteMiddleware';
@@ -22,6 +24,16 @@ function buildModuleRoutes(
 ): AppRouteMap {
 	const { apiPrefix = '', modules } = options;
 
+	const { container } = dependencies;
+
+	const configuration = container.has(CORE_CONFIG_TOKEN)
+		? container.resolve(CORE_CONFIG_TOKEN)
+		: undefined;
+
+	const modulePrefix = apiPrefix
+		? ''
+		: (configuration?.get<string>(APP_API_PREFIX_CONFIG_KEY) ?? configuredApiPrefix());
+
 	const kernel = createHttpKernel(dependencies);
 
 	const middleware = kernel.group('api');
@@ -37,7 +49,7 @@ function buildModuleRoutes(
 
 		sources.push({
 			name: module.name,
-			routes: module.routes?.({ dependencies, cachedJson, kernel }) ?? {},
+			routes: module.routes?.({ dependencies, cachedJson, kernel, apiPrefix: modulePrefix }) ?? {},
 			metadata: module.openApi,
 			middleware: ['global', 'api'],
 		});

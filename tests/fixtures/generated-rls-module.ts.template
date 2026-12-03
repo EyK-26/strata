@@ -33,6 +33,10 @@ try {
 		const text = await response.text();
 
 		assert.equal(response.status, status, `${method} /tickets${suffix}: ${text}`);
+		if (status === 200 || status === 201) {
+			assert.equal(response.headers.get('cache-control'), 'private, no-store');
+		}
+
 
 		return text ? JSON.parse(text) : null;
 	}
@@ -53,6 +57,13 @@ try {
 		const other = await call(second, 201, 'POST', '', { name: 'Second', tenant_id: 1 });
 
 		assert.deepEqual((await call(first, 200)).data, [owned]);
+		const nextPage = await call(first, 200, 'GET', '?page=2&per_page=1');
+
+		assert.deepEqual(nextPage.data, []);
+		assert.equal(nextPage.meta.total, 1);
+		await call(first, 400, 'GET', '?per_page=101');
+		await call(first, 422, 'POST', '', { name: '' });
+
 		assert.deepEqual((await call(second, 200)).data, [other]);
 		assert.deepEqual(await call(first, 200, 'GET', `/${owned.id}`), owned);
 		await call(second, 404, 'GET', `/${owned.id}`);

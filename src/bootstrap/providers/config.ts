@@ -4,11 +4,13 @@ import { resolveMaxBodyBytes } from '@getstrata/core/http/bodySizeLimitMiddlewar
 import { type CorsOptions, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
 import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
 import { envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 import { parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
 import { resolveQueueConfig } from '../../config/queue';
 import {
+	APP_API_PREFIX_CONFIG_KEY,
 	APP_PORT_CONFIG_KEY,
 	CACHE_DRIVER_CONFIG_KEY,
 	CACHE_MAX_ENTRIES_CONFIG_KEY,
@@ -99,7 +101,7 @@ function createConfigProvider(
 		'app.env': env.APP_ENV,
 		'app.debug': source.APP_DEBUG === 'true',
 		'app.url': env.APP_URL,
-		'app.apiPrefix': env.API_PREFIX,
+		[APP_API_PREFIX_CONFIG_KEY]: apiPrefix(env),
 		'auth.allowDevHeaders': envFlagEnabled(env.AUTH_DEV_HEADERS),
 		'queue.driver': queue.driver,
 		'queue.maxAttempts': queue.maxAttempts,

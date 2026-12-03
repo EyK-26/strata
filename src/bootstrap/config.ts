@@ -1,3 +1,5 @@
+const APP_API_PREFIX_CONFIG_KEY = 'app.apiPrefix';
+
 const APP_PORT_CONFIG_KEY = 'app.port';
 
 const CACHE_TTL_MS_CONFIG_KEY = 'cache.ttlMs';
@@ -43,6 +45,7 @@ const DEFAULT_API_TOKEN = '';
 const DEFAULT_QUEUE_DRIVER = 'sync';
 
 export {
+	APP_API_PREFIX_CONFIG_KEY,
 	APP_PORT_CONFIG_KEY,
 	AUTH_DEV_HEADERS_CONFIG_KEY,
 	CACHE_DRIVER_CONFIG_KEY,

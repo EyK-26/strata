@@ -297,20 +297,24 @@ import type { BusinessRequestPorts } from "@getstrata/bootstrap/persistenceContr
 import type { RouteRequest } from "@getstrata/core/http/route";
 import type { ${moduleName}IdParams } from "./http/requests/${moduleName}Requests";
 import type { CachedJson } from "@getstrata/core/contracts/di";
-${withWeb ? 'import { apiPrefix } from "@getstrata/core/runtime/appKeyPrefix";\n' : ''}import ${moduleName}Controller from "./http/controllers/${moduleName}Controller";
+import ${moduleName}Controller from "./http/controllers/${moduleName}Controller";
 
 function create${moduleName}Routes(
   cachedJson: CachedJson,
-  kernel: HttpKernel,
+  kernel: HttpKernel,${withWeb ? '\n  apiPrefix = "/api/v1",' : ''}
 ) {
-  const controller = (ports: BusinessRequestPorts) => new ${moduleName}Controller(ports.database, cachedJson, kernel.routeModelBindingPorts(ports.auth));${withWeb ? `\n\n  const apiBase = \`\${apiPrefix()}/${pluralSlug}\`;` : ''}
+  const controller = (ports: BusinessRequestPorts) => new ${moduleName}Controller(ports.database, cachedJson, kernel.routeModelBindingPorts(ports.auth));${withWeb ? `\n\n  const apiBase = \`\${apiPrefix}/${pluralSlug}\`;` : ''}
 
   return {
     ${withWeb ? '[apiBase]' : `"/${pluralSlug}"`}: {
       GET: kernel.wrapApi((request: Request, ports: BusinessRequestPorts) => controller(ports).index(request)),
       POST: kernel.wrapAbility(
         "${pluralSlug}:create",
-        (request: Request, ports: BusinessRequestPorts) => controller(ports).store(request),
+        kernel.wrapPolicy(
+          "${moduleSlug}",
+          "create",
+          (request: Request, ports: BusinessRequestPorts) => controller(ports).store(request),
+        ),
       ),
     },
     ${withWeb ? `[\`\${apiBase}/:id\`]` : `"/${pluralSlug}/:id"`}: {
@@ -348,8 +352,8 @@ const ${moduleVariable}: AppModule = {
   tableName: "${moduleSlug}",
   cacheTags: ["${pluralSlug}"],
   policies: { "${moduleSlug}": new ${moduleName}Policy() },
-  routes({ cachedJson, kernel }) {
-    return create${moduleName}Routes(cachedJson, kernel);
+  routes({ cachedJson, kernel${withWeb ? ', apiPrefix' : ''} }) {
+    return create${moduleName}Routes(cachedJson, kernel${withWeb ? ', apiPrefix' : ''});
   },${
 		withWeb
 			? `

@@ -6,8 +6,9 @@ migrations and jobs with Bun's native HTTP, SQL, file, image and build capabilit
 
 ## Create an application
 
-Install [Bun](https://bun.sh) **1.4.4 or later**. The repository and generated Docker
-images pin the tested runtime in [.bun-version](.bun-version).
+Install [Bun](https://bun.sh) **1.4.4 or later**. The framework repository and its
+Docker stages use the version in [.bun-version](.bun-version). Generated apps
+carry their own runtime and Docker pins.
 
 This local HTML starter uses SQLite and needs no database container:
 

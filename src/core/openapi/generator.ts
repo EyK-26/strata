@@ -1,3 +1,4 @@
+import { apiPrefix } from '../runtime/appKeyPrefix';
 import type { RegisteredRoute } from './registeredRoute';
 
 interface OpenApiConfig {
@@ -11,11 +12,6 @@ interface OpenApiConfig {
 function resolveOpenApiConfig(env: Readonly<Record<string, string | undefined>>): OpenApiConfig {
 	const appName = env.APP_NAME?.trim() || 'Strata';
 
-	const rawPrefix = env.API_PREFIX?.trim() || '/api/v1';
-
-	const prefix =
-		(rawPrefix.startsWith('/') ? rawPrefix : `/${rawPrefix}`).replace(/\/+$/, '') || '/api/v1';
-
 	const override = env.APP_SDK_CLASS?.trim();
 
 	const name = appName.replace(/[^A-Za-z0-9]/g, '');
@@ -23,7 +19,7 @@ function resolveOpenApiConfig(env: Readonly<Record<string, string | undefined>>)
 	return Object.freeze({
 		appName,
 		appUrl: (env.APP_URL?.trim() || 'http://localhost:3000').replace(/\/$/, ''),
-		apiPrefix: prefix,
+		apiPrefix: apiPrefix(env),
 		sdkClassName:
 			override && /^[A-Za-z_][A-Za-z0-9_]*$/.test(override)
 				? override
