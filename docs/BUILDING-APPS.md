@@ -261,6 +261,13 @@ renderer in route composition and call `views.render()` or `views.renderHtmx()`
 with the request. Ordinary HTMX targets receive fragments; boosted/history requests
 retain the layout. Escape user values with `<%= value %>`.
 
+To supply the app's view provider directly, set `defineApp({ createViewProvider })`.
+The factory receives the frozen environment for each boot and returns a
+`ServiceProvider`, such as the result of `createViewProvider` from
+`@getstrata/bootstrap/providers/view`. It fills the default view provider's
+registration slot, before module and context providers. When omitted, Strata
+selects the default provider using the frontend mode and the `views` option.
+
 Keep browser endpoints in `web.ts` behind the appropriate web/auth middleware.
 Cookie forms need CSRF protection. JSON boundaries retain JSON error responses;
 production errors must not expose secrets or stacks. Auth pages and credential

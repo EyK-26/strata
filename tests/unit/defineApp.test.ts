@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
 import { defineModelListener } from '@getstrata/bootstrap/discoverListeners';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
+import { createViewProvider } from '@getstrata/bootstrap/providers/view';
 import type { Application } from '@getstrata/core/contracts/application';
 import { CORE_PUBLIC_TENANCY_TOKEN, CORE_QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { aliasService, resourceService, service, valueService } from '@getstrata/core/contracts/services';
@@ -22,6 +23,11 @@ import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { defineProvider } from '@getstrata/core/runtime/application';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { currentTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
+import {
+	CORE_VIEW_RENDERER_TOKEN,
+	CORE_VIEW_TOKEN,
+	CORE_WEB_ERROR_VIEW_TOKEN,
+} from '@getstrata/core/view/tokens';
 
 import { queueRetryCommand } from '../../packages/strata-cli/src/queueFailed';
 
@@ -573,6 +579,96 @@ test('canonical provider boot completes before application route factories', asy
 
 	expect(ready).toBe(true);
 	await boot.application.stop({ reason: 'TEST_DONE' });
+});
+
+test('defineApp registers one custom view provider per boot and renders its pages and errors', async () => {
+	const { definition, root } = await fixture();
+
+	const directory = join(root, 'custom-views');
+
+	await mkdir(join(directory, 'errors'), { recursive: true });
+	await writeFile(join(directory, 'home.eta'), '<main>Welcome to <%= it.appName %></main>');
+	await writeFile(
+		join(directory, 'errors/not-found.eta'),
+		'<main><%= it.appName %>: <%= it.message %></main>',
+	);
+
+	const configured: (string | undefined)[] = [];
+
+	const registered: (string | undefined)[] = [];
+
+	const app = defineApp({
+		...definition,
+		frontend: 'hybrid',
+		createViewProvider(environment) {
+			expect(Object.isFrozen(environment)).toBe(true);
+			configured.push(environment.APP_NAME);
+
+			const provider = createViewProvider({ env: environment, directory, layout: false });
+
+			return {
+				...provider,
+				async register(context) {
+					const { container } = context;
+
+					expect(container.has(CORE_VIEW_TOKEN)).toBe(false);
+					expect(container.has(CORE_VIEW_RENDERER_TOKEN)).toBe(false);
+					expect(container.has(CORE_WEB_ERROR_VIEW_TOKEN)).toBe(false);
+					await provider.register?.(context);
+					registered.push(environment.APP_NAME);
+				},
+			};
+		},
+		routes(dependencies) {
+			const renderer = dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN);
+
+			return {
+				'/home': createHttpKernel(dependencies).wrapPublicDocument((request) =>
+					renderer.render('home', {}, { request }),
+				),
+			};
+		},
+	});
+
+	const start = (name: string) =>
+		app.createAppServer({
+			migrate: false,
+			environment: {
+				APP_ENV: 'test',
+				APP_NAME: name,
+				CACHE_DRIVER: 'array',
+				QUEUE_DRIVER: 'sync',
+				SESSION_SECRET: 'test-view-provider-secret-of-sufficient-length',
+			},
+			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			onConstructed(owner) {
+				owners.push(owner);
+			},
+		});
+
+	const [first, second] = await Promise.all([start('First'), start('Second')]);
+
+	expect(configured.toSorted()).toEqual(['First', 'Second']);
+	expect(registered.toSorted()).toEqual(['First', 'Second']);
+
+	for (const [boot, name] of [[first, 'First'], [second, 'Second']] as const) {
+		ok(boot.server);
+
+		const page = await fetch(new URL('/home', boot.server.url));
+
+		expect(page.status).toBe(200);
+		expect(page.headers.get('content-type')).toContain('text/html');
+		expect(await page.text()).toBe(`<main>Welcome to ${name}</main>`);
+
+		const missing = await fetch(new URL('/missing', boot.server.url));
+
+		expect(missing.status).toBe(404);
+		expect(missing.headers.get('content-type')).toContain('text/html');
+		expect(missing.headers.get('cache-control')).toBe('no-store');
+		expect(await missing.text()).toBe(
+			`<main>${name}: The page you requested was not found.</main>`,
+		);
+	}
 });
 
 test('per-boot context providers register after framework bindings and boot before native routes', async () => {
