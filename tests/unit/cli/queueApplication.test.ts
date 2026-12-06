@@ -14,7 +14,7 @@ import { RedisClient } from 'bun';
 
 import { bootQueueApplication } from '../../../src/cli/commands/queueApplication';
 import { bounded } from '../../fixtures/applicationOwnershipSupport';
-import { testWithInfrastructure } from '../../helpers/infrastructure';
+import { redisTest, serviceReachable, testWithInfrastructure } from '../../helpers/infrastructure';
 
 type LiveApplication = Awaited<ReturnType<typeof bootQueueApplication>>;
 
@@ -336,141 +336,144 @@ async function ownedRedisKeys(client: RedisClient, prefix: string): Promise<stri
 	throw new Error('Owned Redis SCAN did not settle within its finite budget');
 }
 
-test('live Redis worker performs bounded isolated polls and selected SQLite failure recovery before owned shutdown', async () => {
-	const redisUrl = process.env.REDIS_URL;
+redisTest(
+	'live Redis worker performs bounded isolated polls and selected SQLite failure recovery before owned shutdown',
+	async () => {
+		const redisUrl = process.env.REDIS_URL;
 
-	if (!redisUrl) {
-		throw new Error('Existing owned Redis fixture is required');
-	}
+		if (!redisUrl) {
+			throw new Error('Existing owned Redis fixture is required');
+		}
 
-	await liveWorkspace(async ({ boot, hooks, filename, prefix }) => {
-		process.env.QUEUE_DRIVER = 'redis';
-		const client = new RedisClient(redisUrl);
+		await liveWorkspace(async ({ boot, hooks, filename, prefix }) => {
+			process.env.QUEUE_DRIVER = 'redis';
+			const client = new RedisClient(redisUrl);
 
-		let app: LiveApplication | undefined;
+			let app: LiveApplication | undefined;
 
-		let failure: unknown;
+			let failure: unknown;
 
-		try {
-			expect(await ownedRedisKeys(client, prefix)).toEqual([]);
-			app = await boot(true);
-			await schema(app);
-			const actual = app.worker;
+			try {
+				expect(await ownedRedisKeys(client, prefix)).toEqual([]);
+				app = await boot(true);
+				await schema(app);
+				const actual = app.worker;
 
-			if (!actual || !('processNext' in actual) || typeof actual.processNext !== 'function') {
-				throw new Error('Original application-owned worker lacks bounded polling');
+				if (!actual || !('processNext' in actual) || typeof actual.processNext !== 'function') {
+					throw new Error('Original application-owned worker lacks bounded polling');
+				}
+
+				const worker = actual as QueueWorkerTransport;
+
+				const contexts: JobContext[] = [];
+
+				const CompositionJob = liveJob(`${prefix}.native`, contexts, app.registry);
+
+				const foreign = `${prefix}:foreign:queue:default:stream`;
+
+				await client.send('XADD', [
+					foreign,
+					'*',
+					'payload',
+					JSON.stringify({ name: CompositionJob.jobName, payload: { id: 99 }, attempts: 0 }),
+				]);
+				await app.queue.dispatch(new CompositionJob(), { id: 1 });
+				expect(await bounded(worker.processNext(), 'native bounded Redis job')).toBe(true);
+				expect(nativeEffects(filename)).toEqual([{ id: 1 }]);
+				await app.queue.dispatch(new CompositionJob(), { id: 2, fail: true });
+				expect(await bounded(worker.processNext(), 'native bounded Redis failure')).toBe(true);
+				const failures = await app.queueServices.listRecent();
+
+				expect(failures).toHaveLength(1);
+				const failed = failures[0];
+
+				if (!failed?.job_id) {
+					throw new Error('Native worker did not preserve failed job identity');
+				}
+
+				expect(failed.exception).toContain('queue composition failure sentinel');
+				expect(failed.payload).toEqual({ id: 2, fail: true });
+				expect(failed.job_id.startsWith(`${prefix}:queue:default:stream/`)).toBe(true);
+				const queue = app.queue;
+
+				if (!queue.replay) {
+					throw new Error('Actual Streams queue lacks identity replay');
+				}
+
+				const replay = queue.replay.bind(queue);
+
+				const identity = failed.job_id;
+
+				await app.queueServices.retry(failed.id, async (row) => {
+					expect(row.job_id).toBe(failed.job_id);
+					await replay(new CompositionJob(), { id: 2 }, identity);
+				});
+				expect(await bounded(worker.processNext(), 'native recovered Redis job')).toBe(true);
+				expect(await app.queueServices.listRecent()).toEqual([]);
+				expect(nativeEffects(filename)).toEqual([{ id: 1 }, { id: 2 }]);
+				expect(contexts).toHaveLength(3);
+				expect(contexts[2]?.jobId).toBe(failed.job_id);
+				expect(await client.send('XLEN', [foreign])).toBe(1);
+				const stopped = await app.application.stop();
+
+				expect(stopped.successful).toBe(true);
+				expect(stopped.snapshot.retainedResources).toEqual([]);
+				expect(hooks.closes).toBe(1);
+				expect(await app.application.stop()).toBe(stopped);
+				await expect(worker.processNext()).rejects.toThrow('bounded admission');
+				await expect(worker.start()).rejects.toThrow('not available for admission');
+				expect(await client.send('XLEN', [foreign])).toBe(1);
+			} catch (error) {
+				failure = error;
+			}
+			const cleanupErrors: unknown[] = failure === undefined ? [] : [failure];
+
+			try {
+				if (app && !(await app.application.stop()).successful) {
+					throw new Error('Live Redis queue application did not stop cleanly');
+				}
+			} catch (error) {
+				cleanupErrors.push(error);
+			}
+			try {
+				const keys = await ownedRedisKeys(client, prefix);
+
+				if (keys.length) {
+					await client.send('DEL', keys);
+				}
+
+				expect(await ownedRedisKeys(client, prefix)).toEqual([]);
+			} catch (error) {
+				cleanupErrors.push(error);
+			}
+			try {
+				client.close();
+			} catch (error) {
+				cleanupErrors.push(error);
 			}
 
-			const worker = actual as QueueWorkerTransport;
-
-			const contexts: JobContext[] = [];
-
-			const CompositionJob = liveJob(`${prefix}.native`, contexts, app.registry);
-
-			const foreign = `${prefix}:foreign:queue:default:stream`;
-
-			await client.send('XADD', [
-				foreign,
-				'*',
-				'payload',
-				JSON.stringify({ name: CompositionJob.jobName, payload: { id: 99 }, attempts: 0 }),
-			]);
-			await app.queue.dispatch(new CompositionJob(), { id: 1 });
-			expect(await bounded(worker.processNext(), 'native bounded Redis job')).toBe(true);
-			expect(nativeEffects(filename)).toEqual([{ id: 1 }]);
-			await app.queue.dispatch(new CompositionJob(), { id: 2, fail: true });
-			expect(await bounded(worker.processNext(), 'native bounded Redis failure')).toBe(true);
-			const failures = await app.queueServices.listRecent();
-
-			expect(failures).toHaveLength(1);
-			const failed = failures[0];
-
-			if (!failed?.job_id) {
-				throw new Error('Native worker did not preserve failed job identity');
+			if (cleanupErrors.length === 1) {
+				throw cleanupErrors[0];
 			}
 
-			expect(failed.exception).toContain('queue composition failure sentinel');
-			expect(failed.payload).toEqual({ id: 2, fail: true });
-			expect(failed.job_id.startsWith(`${prefix}:queue:default:stream/`)).toBe(true);
-			const queue = app.queue;
-
-			if (!queue.replay) {
-				throw new Error('Actual Streams queue lacks identity replay');
+			if (cleanupErrors.length) {
+				throw new AggregateError(
+					cleanupErrors,
+					'Live Redis queue operation and owned cleanup failed',
+				);
 			}
-
-			const replay = queue.replay.bind(queue);
-
-			const identity = failed.job_id;
-
-			await app.queueServices.retry(failed.id, async (row) => {
-				expect(row.job_id).toBe(failed.job_id);
-				await replay(new CompositionJob(), { id: 2 }, identity);
-			});
-			expect(await bounded(worker.processNext(), 'native recovered Redis job')).toBe(true);
-			expect(await app.queueServices.listRecent()).toEqual([]);
-			expect(nativeEffects(filename)).toEqual([{ id: 1 }, { id: 2 }]);
-			expect(contexts).toHaveLength(3);
-			expect(contexts[2]?.jobId).toBe(failed.job_id);
-			expect(await client.send('XLEN', [foreign])).toBe(1);
-			const stopped = await app.application.stop();
-
-			expect(stopped.successful).toBe(true);
-			expect(stopped.snapshot.retainedResources).toEqual([]);
-			expect(hooks.closes).toBe(1);
-			expect(await app.application.stop()).toBe(stopped);
-			await expect(worker.processNext()).rejects.toThrow('bounded admission');
-			await expect(worker.start()).rejects.toThrow('not available for admission');
-			expect(await client.send('XLEN', [foreign])).toBe(1);
-		} catch (error) {
-			failure = error;
-		}
-		const cleanupErrors: unknown[] = failure === undefined ? [] : [failure];
-
-		try {
-			if (app && !(await app.application.stop()).successful) {
-				throw new Error('Live Redis queue application did not stop cleanly');
-			}
-		} catch (error) {
-			cleanupErrors.push(error);
-		}
-		try {
-			const keys = await ownedRedisKeys(client, prefix);
-
-			if (keys.length) {
-				await client.send('DEL', keys);
-			}
-
-			expect(await ownedRedisKeys(client, prefix)).toEqual([]);
-		} catch (error) {
-			cleanupErrors.push(error);
-		}
-		try {
-			client.close();
-		} catch (error) {
-			cleanupErrors.push(error);
-		}
-
-		if (cleanupErrors.length === 1) {
-			throw cleanupErrors[0];
-		}
-
-		if (cleanupErrors.length) {
-			throw new AggregateError(
-				cleanupErrors,
-				'Live Redis queue operation and owned cleanup failed',
-			);
-		}
-	});
-});
+		});
+	},
+);
 
 for (const alias of ['postgresql', 'mariadb'] as const) {
 	testWithInfrastructure(
-		Boolean(
+		await serviceReachable(
 			alias === 'postgresql'
 				? (process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL)
 				: (process.env.MYSQL_OBSERVABILITY_ADMIN_URL ?? process.env.MYSQL_URL),
 		),
-		`${alias} database URL is not set`,
+		`${alias} database URL is not set or not reachable`,
 	)(
 		`live ${alias} driver alias boots its original native pool for read-only selection and owned stop`,
 		async () => {
