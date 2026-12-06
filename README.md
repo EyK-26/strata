@@ -123,4 +123,7 @@ and version checks. The pre-push hook always runs those and adds `validate:host`
 Docker is reachable. Locally, tests whose services are missing are skipped with a
 reason; CI (`CI=true`) always runs them.
 
+`bun run unit:parallel` runs the unit suite across one worker per CPU core (about 1.5×
+faster on four cores); `bun run unit` keeps the sequential run CI uses.
+
 MIT licensed.
