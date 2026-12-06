@@ -77,6 +77,13 @@ too.
 - Upgrading moves new entries under scoped keys. Entries cached before the upgrade
   become cold misses and expire on their own TTL.
 
+Commands and scheduled tasks are application-wide work: they run outside any tenant, even
+when the execution envelope names one. To do per-tenant work in a command or scheduled task,
+enter the tenant with `runWithTenantDatabase(database, policy, tenant, work)`. That
+establishes the tenant database scope and the tenant context together, so cache reads and
+writes inside it use that tenant's partition. Without it, they use the application-wide
+cache.
+
 To share one cache across tenants, opt out: `defineApp({ tenantScopedCache: false })`,
 or `tenantScoped: false` for `createCacheStore`/`createCacheBindings`. Do this only if
 every key and tag your application uses is already tenant-qualified or genuinely
