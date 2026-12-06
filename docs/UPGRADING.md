@@ -1,0 +1,118 @@
+# Upgrading
+
+Each section lists what changes for an existing application and what to do about it.
+Read every section between your current version and the target before deploying.
+
+## 3.8 → 4.0
+
+4.0 makes the cache tenant-aware and tightens authentication. Most applications need no
+code changes, but several defaults and runtime limits change. Review each item below and
+plan the cache rollout before deploying.
+
+### Cache: partitioned by tenant (tenancy enabled)
+
+With `tenancy: 'rls'` or `'column'`, the application cache is now partitioned by tenant.
+Keys and tags written inside a tenant are visible only to that tenant. See
+[tenant-scoped cache](./TENANCY.md#tenant-scoped-cache).
+
+- **Cold cache on deploy.** Entries cached before the upgrade are not read again; expect
+  extra database load until the cache refills. They expire on their own TTL.
+- **Work outside any tenant uses the application-wide cache.** This covers boot, CLI
+  commands, scheduled tasks and system jobs. A tenant cannot read it.
+- **A tag flush outside any tenant reaches every tenant.** System writes (commands,
+  seeders, scheduled tasks) invalidate every tenant's copies. A flush inside a tenant
+  reaches only that tenant. Key and prefix invalidations stay within the current partition.
+- **`clear()` inside a tenant clears only that tenant;** outside any tenant it clears
+  everything. `size()` always reports the whole store.
+- **Per-tenant work in commands and scheduled tasks** must enter the tenant with
+  `runWithTenantDatabase(database, policy, tenant, work)` to use that tenant's partition.
+- **Opting out.** `defineApp({ tenantScopedCache: false })`, or `tenantScoped: false` for
+  `createCacheStore` and `createCacheBindings`. Do this only if every key and tag is
+  already tenant-qualified or genuinely global.
+
+`tenancy: 'none'` applications keep one shared cache by default and are unaffected by
+this section. Set `tenantScopedCache: true` to partition anyway.
+
+### Cache: at most 15 tags per tenant-scoped entry on Redis
+
+A tenant-scoped entry stores each application tag twice (per tenant and across tenants)
+plus one membership tag, against Redis's limit of 32 tags per entry. Inside a tenant, a
+Redis entry can therefore carry **at most 15 distinct tags** (previously 32). An entry
+over the limit is rejected with:
+
+```text
+Tenant-scoped cache entries support at most 15 tags on this store (each tag is kept per tenant and across tenants); received N.
+```
+
+**Action:** find cache calls that attach more than 15 tags (`tags(...)`, `remember`,
+`attachTags`) and reduce them, for example by tagging a broader resource. The array
+driver and work outside any tenant are unaffected.
+
+### Cache: `defineApp` honours `CACHE_TTL_MS` and `CACHE_MAX_ENTRIES`
+
+`defineApp` applications previously ignored these variables and always used 3,600,000 ms
+and 100 entries. They now honour them, as the legacy provider already did. The defaults
+are unchanged.
+
+**Action:** if your environment sets either variable, check that its value suits the
+application cache.
+
+### Queue: tenant-signed jobs run inside their tenant
+
+A queued job whose verified handoff carries a tenant now runs inside that tenant's
+context. Its cache use is partitioned and its throttle and validation keys are tenant
+aware. A job whose tenant lacks a positive integer `id` is rejected with
+`Execution tenant requires a positive integer id.` Tenants attached by the framework's
+HTTP dispatch always carry one.
+
+Tenant context in a job does not make the database tenant-scoped. Call
+`runWithTenantDatabase` before tenant queries, as before.
+
+### Auth: the account record, not the token, decides role and verification
+
+For JWT authentication, role and email-verification state now come from the account
+record, not from token claims. When a role-ability resolver is configured (the HTTP
+kernel wires one), abilities claimed by a token are narrowed to what the account's
+current role grants.
+
+**Effect:** a token minted before a demotion or a role change loses abilities the role no
+longer grants, immediately rather than at token expiry. No action is needed unless a
+client relied on claims outliving role changes.
+
+### Errors: messages of non-framework errors are no longer exposed
+
+An error that is not a framework `HttpError` but carries a `status` (for example from an
+SDK or a `fetch` client) keeps its status code. Its own message and details are replaced
+by the framework's default message for that status.
+
+**Action:** if clients depended on those upstream messages, throw an `HttpError` with an
+explicit, safe message instead.
+
+### Database: projection expressions use the dialect's own identifier quoting
+
+Projection expressions passed to aggregates (`sum`, `avg`, `min`, `max`) are validated
+against the active dialect's identifier quoting. On MySQL, backtick-quoted identifiers
+now work, where they previously threw `Unsafe projection expression`. Double-quoted
+identifiers on MySQL are now rejected.
+
+**Action:** on MySQL, quote identifiers in projection expressions with backticks, or let
+the repository build the expression.
+
+### Rolling out the cache change
+
+During a rolling deploy, 3.8 and 4.0 processes disagree about cache partitions. 3.8
+workers ignore the invalidation job's new `scope` field and flush only unpartitioned
+tags, while 4.0 HTTP processes read and write tenant partitions. Until every process
+runs 4.0, a write handled by a 3.8 process can leave 4.0 tenant entries stale.
+
+Choose one:
+
+1. **Drain, then deploy (no staleness).** Stop 3.8 HTTP and queue workers, deploy 4.0
+   everywhere, then start. Invalidation jobs queued by 3.8 carry no `scope`; 4.0 workers
+   run them outside any tenant, which reaches every partition.
+2. **Rolling deploy (bounded staleness).** Accept that entries cached during the rollout
+   may be stale for up to one cache TTL (`CACHE_TTL_MS`, 1 hour by default). Shorten the
+   TTL before deploying to narrow the window.
+
+No database migration is required. Rolling back to 3.8 discards the partitioned entries:
+3.8 does not read them, and they expire on their own TTL.
