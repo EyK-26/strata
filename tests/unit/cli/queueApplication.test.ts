@@ -14,6 +14,7 @@ import { RedisClient } from 'bun';
 
 import { bootQueueApplication } from '../../../src/cli/commands/queueApplication';
 import { bounded } from '../../fixtures/applicationOwnershipSupport';
+import { testWithInfrastructure } from '../../helpers/infrastructure';
 
 type LiveApplication = Awaited<ReturnType<typeof bootQueueApplication>>;
 
@@ -463,43 +464,56 @@ test('live Redis worker performs bounded isolated polls and selected SQLite fail
 });
 
 for (const alias of ['postgresql', 'mariadb'] as const) {
-	test(`live ${alias} driver alias boots its original native pool for read-only selection and owned stop`, async () => {
-		const url =
+	testWithInfrastructure(
+		Boolean(
 			alias === 'postgresql'
 				? (process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL)
-				: (process.env.MYSQL_OBSERVABILITY_ADMIN_URL ?? process.env.MYSQL_URL);
+				: (process.env.MYSQL_OBSERVABILITY_ADMIN_URL ?? process.env.MYSQL_URL),
+		),
+		`${alias} database URL is not set`,
+	)(
+		`live ${alias} driver alias boots its original native pool for read-only selection and owned stop`,
+		async () => {
+			const url =
+				alias === 'postgresql'
+					? (process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL)
+					: (process.env.MYSQL_OBSERVABILITY_ADMIN_URL ?? process.env.MYSQL_URL);
 
-		if (!url) {
-			throw new Error(`Existing owned ${alias} fixture is required`);
-		}
+			if (!url) {
+				throw new Error(`Existing owned ${alias} fixture is required`);
+			}
 
-		await liveWorkspace(async ({ boot, hooks, filename }) => {
-			process.env.DATABASE_URL = url;
-			process.env.APP_DATABASE_URL = url;
-			process.env.DB_CONNECTION = alias;
-			const app = await boot();
+			await liveWorkspace(async ({ boot, hooks, filename }) => {
+				process.env.DATABASE_URL = url;
+				process.env.APP_DATABASE_URL = url;
+				process.env.DB_CONNECTION = alias;
+				const app = await boot();
 
-			expect(hooks).toEqual({ registers: 1, boots: 1, closes: 0 });
-			const result = await app.invoke({ kind: 'command' }, async ({ database }) => ({
-				driver: database.dialect.driver,
-				rows: await database.execute<{ value: number }>({ text: 'SELECT 1 AS value', params: [] }),
-			}));
+				expect(hooks).toEqual({ registers: 1, boots: 1, closes: 0 });
+				const result = await app.invoke({ kind: 'command' }, async ({ database }) => ({
+					driver: database.dialect.driver,
+					rows: await database.execute<{ value: number }>({
+						text: 'SELECT 1 AS value',
+						params: [],
+					}),
+				}));
 
-			expect(result).toEqual({
-				driver: alias === 'postgresql' ? 'pgsql' : 'mysql',
-				rows: [{ value: 1 }],
+				expect(result).toEqual({
+					driver: alias === 'postgresql' ? 'pgsql' : 'mysql',
+					rows: [{ value: 1 }],
+				});
+				expect(existsSync(filename)).toBe(false);
+				const stopped = await app.application.stop();
+
+				expect(stopped.successful).toBe(true);
+				expect(stopped.snapshot.retainedResources).toEqual([]);
+				expect(await app.application.stop()).toBe(stopped);
+				expect(hooks.closes).toBe(1);
+				// The MySQL fixture may be administrative: this is a native read/ownership
+				// witness, not a runtime restricted-role or privilege assertion.
 			});
-			expect(existsSync(filename)).toBe(false);
-			const stopped = await app.application.stop();
-
-			expect(stopped.successful).toBe(true);
-			expect(stopped.snapshot.retainedResources).toEqual([]);
-			expect(await app.application.stop()).toBe(stopped);
-			expect(hooks.closes).toBe(1);
-			// The MySQL fixture may be administrative: this is a native read/ownership
-			// witness, not a runtime restricted-role or privilege assertion.
-		});
-	});
+		},
+	);
 }
 
 test('live queue assembly rejects SQLite filename or foreign scheme before native acquisition and recovers with sqlite: URL', async () => {

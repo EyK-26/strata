@@ -523,6 +523,19 @@ async function updatePackageJson(
 	await writeFile(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`, 'utf8');
 }
 
+/** Generated files must already satisfy the repository formatter, so syncing never leaves style noise. */
+function formatGeneratedFiles(paths: readonly string[]): void {
+	const result = Bun.spawnSync(['bun', 'fmt', ...paths], {
+		cwd: ROOT,
+		stderr: 'pipe',
+		stdout: 'ignore',
+	});
+
+	if (!result.success) {
+		throw new Error(`Formatting generated subpath files failed:\n${result.stderr.toString()}`);
+	}
+}
+
 async function main(): Promise<void> {
 	const corePackageDir = join(ROOT, 'packages/strata-core');
 
@@ -542,6 +555,13 @@ async function main(): Promise<void> {
 		buildExports('bootstrap', BOOTSTRAP_SUBPATHS),
 		bootstrapEntries,
 	);
+
+	formatGeneratedFiles([
+		join(corePackageDir, 'entries'),
+		join(corePackageDir, 'package.json'),
+		join(bootstrapPackageDir, 'entries'),
+		join(bootstrapPackageDir, 'package.json'),
+	]);
 
 	console.log(
 		`Synced ${CORE_SUBPATHS.length} @getstrata/core subpaths and ${BOOTSTRAP_SUBPATHS.length} bootstrap subpaths.`,

@@ -43,6 +43,11 @@ test('invalid supplied Docker CA paths fail clearly without leaking their values
 			});
 		}
 
+		// Permission bits do not restrict root, so the unreadable case only holds for other users.
+		if (process.getuid?.() === 0) {
+			return;
+		}
+
 		const unreadable = join(directory, 'unreadable.crt');
 
 		writeFileSync(unreadable, 'fixture CA certificate');

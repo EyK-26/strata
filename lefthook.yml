@@ -3,8 +3,11 @@ pre-commit:
     biome:
       glob: '*.{js,ts,jsx,tsx,json,html,css}'
       run: bunx biome lint --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+    format:
+      glob: '*.{js,ts,jsx,tsx,json,md,css}'
+      run: bun fmt --check {staged_files}
 
 pre-push:
   commands:
     validate:
-      run: bun run validate:host
+      run: sh scripts/pre-push.sh

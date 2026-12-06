@@ -38,7 +38,11 @@ import {
 	CORE_POLICY_REGISTRY_TOKEN,
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
-import { type AnyServiceToken, type ServiceToken, serviceTokenName } from '@getstrata/core/contracts/token';
+import {
+	type AnyServiceToken,
+	type ServiceToken,
+	serviceTokenName,
+} from '@getstrata/core/contracts/token';
 import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { createOwnedReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
@@ -76,6 +80,7 @@ import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 import type { Server } from 'bun';
 
 import { normalizeExecutionEnvelope } from '../core/runtime/executionContext';
+
 import {
 	loadApplicationConfig,
 	resolveApplicationPublicTenancy,
@@ -665,7 +670,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 									register({ container }) {
 										for (const token of definition.contextServices) {
 											if (container.has(token)) {
-												throw new Error(`Context service "${serviceTokenName(token)}" is already registered.`);
+												throw new Error(
+													`Context service "${serviceTokenName(token)}" is already registered.`,
+												);
 											}
 
 											const selected = token as ServiceToken<unknown>;

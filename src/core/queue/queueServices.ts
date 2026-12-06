@@ -7,6 +7,7 @@ import {
 
 import type { ExecutionEnvelope, ExecutionOptions } from '../contracts/application';
 import type { DatabaseSession } from '../database/session';
+import { runWithTenant, type TenantContext } from '../tenant/tenantContext';
 
 import type FailedJobService from './failedJobService';
 import { FailedJobService as LiveFailedJobService } from './failedJobService';
@@ -44,6 +45,25 @@ interface QueueInvocationConfig {
 	readonly validateReplay?: (record: import('./types').FailedJobRecord) => void;
 }
 
+/**
+ * Jobs carrying a verified tenant run inside that tenant's context, as HTTP requests and
+ * outbox listeners do, so tenant-aware services (cache partitions, throttles) see it.
+ */
+function runInJobTenant<T>(
+	tenant: ExecutionEnvelope['tenant'],
+	work: () => Promise<T>,
+): Promise<T> {
+	if (tenant === undefined) {
+		return work();
+	}
+
+	if (!Number.isSafeInteger(tenant.id) || (tenant.id as number) <= 0) {
+		throw new TypeError('Queue job tenant requires a positive integer id.');
+	}
+
+	return Promise.resolve(runWithTenant(tenant as TenantContext, work));
+}
+
 function createFailedJobService(database: DatabaseSession): FailedJobService {
 	return new LiveFailedJobService(database.repository(failedJobRepository));
 }
@@ -79,14 +99,16 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 			return invoke(
 				envelope,
 				({ database, policy }) =>
-					work({
-						...context,
-						...jobContext,
-						database,
-						policy,
-						actor: envelope.actor,
-						tenant: envelope.tenant,
-					}),
+					runInJobTenant(envelope.tenant, () =>
+						work({
+							...context,
+							...jobContext,
+							database,
+							policy,
+							actor: envelope.actor,
+							tenant: envelope.tenant,
+						}),
+					),
 				{ drainOnStop: true },
 			);
 		},
