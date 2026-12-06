@@ -115,17 +115,22 @@ for (const [file, contents] of pending) {
 	await writeFile(join(ROOT, file), contents, 'utf8');
 }
 
-// Notes are written verbatim (for example `*` bullets pasted from GitHub), so
-// format every touched file; CI's format:check would otherwise reject the bump.
-const formatted = Bun.spawnSync(['bun', 'fmt', ...pending.keys()], {
-	cwd: ROOT,
-	stdout: 'ignore',
-	stderr: 'pipe',
-});
+// Notes are the only free text the bump writes, and they land verbatim (for
+// example `*` bullets pasted from GitHub). Format the changelogs it touched so
+// CI's format:check accepts the bump; every other edit is a targeted rewrite.
+const changelogs = CHANGELOGS.filter((file) => pending.has(file));
 
-if (!formatted.success) {
-	console.error(`Bumped the files but bun fmt failed:\n${formatted.stderr.toString()}`);
-	process.exit(1);
+if (changelogs.length > 0) {
+	const formatted = Bun.spawnSync(['bun', 'fmt', ...changelogs], {
+		cwd: ROOT,
+		stdout: 'ignore',
+		stderr: 'pipe',
+	});
+
+	if (!formatted.success) {
+		console.error(`Bumped the files but bun fmt failed:\n${formatted.stderr.toString()}`);
+		process.exit(1);
+	}
 }
 
 // Bun 1.4.2 updates workspace versions before refreshing their peer metadata.
