@@ -56,7 +56,7 @@ Owned session transactions defer after-commit repository/model effects until dur
 
 ## Tenant-scoped cache
 
-The cache is partitioned by tenant by default. `createCacheStore` wraps every driver
+When tenancy is enabled (`rls` or `column`), the cache is partitioned by tenant by default. A `tenancy: 'none'` application keeps one shared cache: HTTP runs as its single tenant while commands and jobs run outside it, and partitions would hide their invalidations from each other. `createCacheStore` wraps every driver
 (array or Redis) in a `ScopedCacheStore`. On each call it resolves the active tenant
 from the tenant context that middleware, owned executions and the outbox worker set.
 Keys, tags and prefix invalidations are qualified as `tenant:<id>:…`, so one tenant

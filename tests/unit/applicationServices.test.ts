@@ -558,13 +558,33 @@ test('application view data renders established users, guest state and captured 
 	}
 });
 
-for (const tenantScopedCache of [undefined, false] as const) {
-	test(`application cache ${tenantScopedCache === false ? 'shares entries across tenants when opted out' : 'is partitioned by tenant by default'}`, async () => {
+for (const { name, env, options, partitioned } of [
+	{ name: 'is partitioned by tenant by default', env: {}, options: {}, partitioned: true },
+	{
+		name: 'shares entries across tenants when opted out',
+		env: {},
+		options: { tenantScopedCache: false },
+		partitioned: false,
+	},
+	{
+		name: 'is one shared cache for a single-tenant application',
+		env: { TENANCY_DRIVER: 'none' },
+		options: {},
+		partitioned: false,
+	},
+	{
+		name: 'can still opt in to partitions for a single-tenant application',
+		env: { TENANCY_DRIVER: 'none' },
+		options: { tenantScopedCache: true },
+		partitioned: true,
+	},
+] as const) {
+	test(`application cache ${name}`, async () => {
 		const services = createApplicationServices(
-			{ QUEUE_DRIVER: 'sync', CACHE_DRIVER: 'array' },
+			{ QUEUE_DRIVER: 'sync', CACHE_DRIVER: 'array', ...env },
 			unusedInvoke,
 			tmpdir(),
-			tenantScopedCache === undefined ? {} : { tenantScopedCache },
+			options,
 		);
 
 		const declaration = services.find(
@@ -580,13 +600,21 @@ for (const tenantScopedCache of [undefined, false] as const) {
 
 		const cache = resource.open().value;
 
+		const one = { id: 1, slug: 'one' };
+
 		try {
-			await runWithTenant({ id: 1, slug: 'one' }, () => cache.put('shared', 'one'));
+			await runWithTenant(one, () => cache.tags('orgs').remember('shared', async () => 'one'));
 
 			expect(await runWithTenant({ id: 2, slug: 'two' }, () => cache.get('shared'))).toBe(
-				tenantScopedCache === false ? 'one' : undefined,
+				partitioned ? undefined : 'one',
 			);
-			expect(await runWithTenant({ id: 1, slug: 'one' }, () => cache.get('shared'))).toBe('one');
+			expect(await runWithTenant(one, () => cache.get('shared'))).toBe('one');
+
+			if (!partitioned) {
+				// A system write (outside any tenant) must invalidate what HTTP cached.
+				await cache.tags('orgs').flush();
+				expect(await runWithTenant(one, () => cache.get('shared'))).toBeUndefined();
+			}
 		} finally {
 			await resource.close(cache);
 		}
