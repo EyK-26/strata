@@ -4,7 +4,11 @@ type QueuePriority = 'high' | 'default' | 'low';
 interface JobContext {
 	/** Verified execution identity and owned policy supplied by application queue services. */
 	readonly actor?: import('../contracts/application').ExecutionActor;
-	readonly tenant?: import('../contracts/application').ApplicationConfig;
+	/**
+	 * Verified tenant of a tenant-signed job (positive integer `id`). Pass it with `database`
+	 * and `policy` to `runWithTenantDatabase` for tenant-scoped queries.
+	 */
+	readonly tenant?: import('../tenant/tenantContext').ExecutionTenant;
 	readonly policy?: import('../contracts/persistence').ScopedPolicy;
 	/** One-based execution attempt supplied by the framework retry owner. */
 	readonly auditExport?: () => Promise<number>;

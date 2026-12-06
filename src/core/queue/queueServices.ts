@@ -7,7 +7,7 @@ import {
 
 import type { ExecutionEnvelope, ExecutionOptions } from '../contracts/application';
 import type { DatabaseSession } from '../database/session';
-import { runWithTenant, type TenantContext } from '../tenant/tenantContext';
+import { type ExecutionTenant, runWithTenant, type TenantContext } from '../tenant/tenantContext';
 
 import type FailedJobService from './failedJobService';
 import { FailedJobService as LiveFailedJobService } from './failedJobService';
@@ -51,17 +51,19 @@ interface QueueInvocationConfig {
  */
 function runInJobTenant<T>(
 	tenant: ExecutionEnvelope['tenant'],
-	work: () => Promise<T>,
+	work: (tenant: ExecutionTenant | undefined) => Promise<T>,
 ): Promise<T> {
 	if (tenant === undefined) {
-		return work();
+		return work(undefined);
 	}
 
 	if (!Number.isSafeInteger(tenant.id) || (tenant.id as number) <= 0) {
 		throw new TypeError('Queue job tenant requires a positive integer id.');
 	}
 
-	return Promise.resolve(runWithTenant(tenant as TenantContext, work));
+	const verified = tenant as ExecutionTenant;
+
+	return Promise.resolve(runWithTenant(verified as TenantContext, () => work(verified)));
 }
 
 function createFailedJobService(database: DatabaseSession): FailedJobService {
@@ -99,14 +101,14 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 			return invoke(
 				envelope,
 				({ database, policy }) =>
-					runInJobTenant(envelope.tenant, () =>
+					runInJobTenant(envelope.tenant, (tenant) =>
 						work({
 							...context,
 							...jobContext,
 							database,
 							policy,
 							actor: envelope.actor,
-							tenant: envelope.tenant,
+							tenant,
 						}),
 					),
 				{ drainOnStop: true },
