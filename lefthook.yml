@@ -10,4 +10,4 @@ pre-commit:
 pre-push:
   commands:
     validate:
-      run: bun run validate:host
+      run: sh scripts/pre-push.sh

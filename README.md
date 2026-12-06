@@ -118,4 +118,9 @@ bun run validate:host
 The test suite exercises real PostgreSQL, MySQL and SQLite behavior and generated
 applications installed from candidate packages.
 
+Without Docker, `bun run validate:static` runs the type, format, lint, import-boundary
+and version checks. The pre-push hook always runs those and adds `validate:host` when
+Docker is reachable. Locally, tests whose services are missing are skipped with a
+reason; CI (`CI=true`) always runs them.
+
 MIT licensed.
