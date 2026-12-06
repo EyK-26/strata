@@ -1,15 +1,24 @@
-import { expect, test } from 'bun:test';
+import { expect } from 'bun:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../../helpers/generatedSecurityApp.ts';
-import { postgresAdminTest } from '../../helpers/infrastructure.ts';
+import {
+	postgresAdminReachable,
+	redisReachable,
+	testWithInfrastructure,
+} from '../../helpers/infrastructure.ts';
 
 for (const [database, transport, frontend] of [
 	['postgres', 'cookie', 'server-htmx'],
 	['sqlite', 'token', 'api'],
 ] as const) {
-	(database === 'postgres' ? postgresAdminTest : test)(
+	testWithInfrastructure(
+		redisReachable && (database !== 'postgres' || postgresAdminReachable),
+		database === 'postgres'
+			? 'Redis or the Postgres administrator (MIGRATION_DATABASE_URL) is not reachable'
+			: 'Redis at REDIS_URL is not set or not reachable',
+	)(
 		`installed work tracker ${database}/${transport} shares tenant-safe audited transactional workflow`,
 		async () => {
 			const fixture = await createGeneratedSecurityApp(
