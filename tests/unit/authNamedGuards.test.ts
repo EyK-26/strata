@@ -151,8 +151,8 @@ describe('JWT tokens', () => {
 
 			expect(await guard.resolve(request(old))).toBeNull();
 			expect(await guard.resolve(request(before))).toBeNull();
-			expect(await guard.resolve(request(equal))).toEqual({ id: 9 });
-			expect(await guard.resolve(request(after))).toEqual({ id: 9 });
+			expect(await guard.resolve(request(equal))).toEqual({ id: 9, role: 'admin' });
+			expect(await guard.resolve(request(after))).toEqual({ id: 9, role: 'admin' });
 			expect(verifyJwt(after, secret)?.iat).toBe((second + 501) / 1000);
 			expect(verifyJwt(after, secret)?.exp).toBe(second / 1000 + 60);
 			now = second;
@@ -168,7 +168,10 @@ describe('JWT tokens', () => {
 				})),
 			});
 
-			expect(await unchangedCutoff.resolve(request(integerIssued))).toEqual({ id: 9 });
+			expect(await unchangedCutoff.resolve(request(integerIssued))).toEqual({
+				id: 9,
+				role: 'admin',
+			});
 			expect(await guard.resolve(request(integerIssued))).toBeNull();
 			now = second + 60_000;
 			expect(await guard.resolve(request(after))).toBeNull();
@@ -231,7 +234,7 @@ describe('JWT tokens', () => {
 						},
 					}),
 				),
-			).toEqual({ id: 5 });
+			).toEqual({ id: 5, role: 'admin' });
 			expect(
 				() =>
 					new JwtGuard({
@@ -313,11 +316,12 @@ describe('named auth guards', () => {
 
 			const jwt = signJwt({ sub: 11, role: 'admin' }, jwtOptionsFromEnvironment(process.env));
 
+			// The account record, not the token claim, is authoritative for the role.
 			expect(
 				await auth.resolve(
 					new Request('http://example.test', { headers: { authorization: `Bearer ${jwt}` } }),
 				),
-			).toEqual({ id: 11, role: 'admin' });
+			).toEqual({ id: 11, role: 'recruiter' });
 
 			expect(auth.guardNames()).toContain('api');
 			expect(auth.use('jwt')).toBeInstanceOf(JwtGuard);

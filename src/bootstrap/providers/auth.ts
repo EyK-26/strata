@@ -82,6 +82,7 @@ export function createMetadataAuthManager(
 			new JwtGuard({
 				directory: requireAuthCapability<AuthAccountLookup>(directory, ['findByIdOrThrow'], 'JWT'),
 				secret: options.jwtSecret,
+				abilities: options.roleAbilities,
 			}),
 		);
 	}

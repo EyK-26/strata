@@ -818,7 +818,7 @@ function buildProjectionQuery<TEntity extends object>(
 	options: QueryOptions<TEntity> = {},
 	whereNodes: readonly WhereNode<TEntity>[] = [],
 ): { text: string; params: unknown[] } {
-	assertSafeProjectionExpression(expression);
+	assertSafeProjectionExpression(expression, dialect);
 	const params: unknown[] = [];
 
 	const { clause, params: whereParams } = buildQueryWhereClause(
@@ -843,11 +843,58 @@ function buildProjectionQuery<TEntity extends object>(
 	};
 }
 
-const SAFE_PROJECTION_EXPRESSION =
-	/^(COUNT\(\*\)|(?:"[\w_]+"(?:\."[\w_]+")?)|(?:AVG|SUM|MIN|MAX)\((?:"[\w_]+"(?:\."[\w_]+")?)\))$/;
+type IdentifierQuoting = Pick<SqlDialect, 'quoteIdentifier'>;
 
-function assertSafeProjectionExpression(expression: string): void {
-	if (!SAFE_PROJECTION_EXPRESSION.test(expression.trim())) {
+/** Historical default for callers that validate without naming a dialect. */
+const DOUBLE_QUOTED_IDENTIFIERS: IdentifierQuoting = Object.freeze({
+	quoteIdentifier: (identifier: string) => `"${identifier}"`,
+});
+
+const safeProjectionPatterns = new WeakMap<IdentifierQuoting, RegExp>();
+
+function escapeRegExp(value: string): string {
+	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Derives the accepted projection grammar from the dialect's own identifier quoting,
+ * so every engine (double quotes, backticks, future dialects) validates the
+ * expressions the framework itself compiles for it.
+ */
+function safeProjectionPattern(dialect: IdentifierQuoting): RegExp {
+	const cached = safeProjectionPatterns.get(dialect);
+
+	if (cached) {
+		return cached;
+	}
+
+	const sentinel = 'x';
+
+	const quoted = dialect.quoteIdentifier(sentinel);
+
+	const sentinelAt = quoted.indexOf(sentinel);
+
+	const open = escapeRegExp(quoted.slice(0, sentinelAt));
+
+	const close = escapeRegExp(quoted.slice(sentinelAt + sentinel.length));
+
+	const identifier = `${open}\\w+${close}`;
+
+	const column = `${identifier}(?:\\.${identifier})?`;
+
+	const pattern = new RegExp(`^(COUNT\\(\\*\\)|${column}|(?:AVG|SUM|MIN|MAX)\\(${column}\\))$`);
+
+	safeProjectionPatterns.set(dialect, pattern);
+
+	return pattern;
+}
+
+/** Validates a projection against `dialect` quoting; double-quoted identifiers when omitted. */
+function assertSafeProjectionExpression(
+	expression: string,
+	dialect: IdentifierQuoting = DOUBLE_QUOTED_IDENTIFIERS,
+): void {
+	if (!safeProjectionPattern(dialect).test(expression.trim())) {
 		throw new Error(`Unsafe projection expression: ${expression}`);
 	}
 }

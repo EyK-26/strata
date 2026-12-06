@@ -17,7 +17,7 @@ import { authorizationScheme, readBasicCredentials } from '../http/statelessAuth
 import { isAccountActive, isAuthUserActive } from './accountState';
 import type { AuthUser } from './authContext';
 import type { AuthGuard } from './guard';
-import { verifyPassword } from './password';
+import { verifyAccountPassword, verifyPassword } from './password';
 import { completePasswordLogin } from './passwordLogin';
 import { requireAuthCapability } from './requireAuthCapability';
 
@@ -101,7 +101,7 @@ class BasicAuthGuard implements AuthGuard {
 			: null;
 
 		if (record && !isAccountActive(record)) {
-			return null;
+			return await this.rejectWithUniformCost(credentials.password);
 		}
 
 		if (record?.password) {
@@ -184,6 +184,13 @@ class BasicAuthGuard implements AuthGuard {
 
 			return user;
 		}
+
+		return await this.rejectWithUniformCost(credentials.password);
+	}
+
+	/** Spend a full password check before rejecting, so timing does not reveal accounts. */
+	private async rejectWithUniformCost(password: string): Promise<null> {
+		await verifyAccountPassword(password, null);
 
 		return null;
 	}
