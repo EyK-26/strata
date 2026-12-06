@@ -83,7 +83,7 @@ imports such as `@getstrata/core/database/model` over the root barrel.
 
 ## Packages
 
-Package version: **3.8.0** (this checkout; publication is tracked on npm).
+Package version: **4.0.0** (this checkout; publication is tracked on npm).
 
 | Package                | Purpose                                                          |
 | ---------------------- | ---------------------------------------------------------------- |
