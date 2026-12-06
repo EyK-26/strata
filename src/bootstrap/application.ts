@@ -174,6 +174,11 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 	readonly models: NonNullable<DatabaseDefinition['models']>;
 	/** Disable generated model-cache effects when the application owns cache invalidation. */
 	readonly automaticModelCacheInvalidation?: boolean;
+	/**
+	 * Partition the application cache by the active tenant (default true). Disable only
+	 * when the application already qualifies every cache key and tag by tenant.
+	 */
+	readonly tenantScopedCache?: boolean;
 	readonly repositories?: NonNullable<DatabaseDefinition['repositories']>;
 	readonly migrate: (environment?: Readonly<Record<string, string | undefined>>) => Promise<void>;
 	readonly ensureDatabase?: (options: {
@@ -685,7 +690,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						services: [
 							...(options.services ?? []),
 							...outbox.services,
-							...createApplicationServices(env, run, definition.root),
+							...createApplicationServices(env, run, definition.root, {
+								tenantScopedCache: definition.tenantScopedCache !== false,
+							}),
 							...createDatabaseReadinessBindings('main', env),
 							...catalog.flatMap((declaration) => declaration.services),
 							...createDatabaseBindings({

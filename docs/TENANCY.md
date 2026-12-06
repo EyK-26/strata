@@ -54,6 +54,37 @@ Webhook dispatch jobs require `tenantId` and scope lookup and delivery to that t
 
 Owned session transactions defer after-commit repository/model effects until durability. A throw drops those events. Re-entering a same-tenant scope on an active connection uses a SQL savepoint and restores the outer tenant, bypass, and bypass-identifier settings. Switching tenants inside an active transaction is rejected. Await sibling scopes sequentially. An exception converted to an HTTP error response by framework error handling rolls the open transaction or savepoint back; a normal 4xx return does not. See [DATABASE.md](./DATABASE.md) and [INTEGRATIONS.md](./INTEGRATIONS.md#outbound-webhooks).
 
+## Tenant-scoped cache
+
+The cache is partitioned by tenant by default. `createCacheStore` wraps every driver
+(array or Redis) in a `ScopedCacheStore`. On each call it resolves the active tenant
+from the tenant context that middleware, owned executions and the outbox worker set.
+Keys, tags and prefix invalidations are qualified as `tenant:<id>:…`, so one tenant
+can neither read nor flush another tenant's entries. This applies to `cachedJson`
+too.
+
+- Work with no tenant context, such as boot, CLI commands and system jobs, uses the
+  application-wide cache, which no tenant can reach.
+- Inside a tenant, `clear()` removes only that tenant's partition. Outside any tenant,
+  `clear()` removes every entry, all tenants included. `size()` always reports the
+  whole store.
+- Automatic model-cache invalidation records the writer's partition in the
+  `cache.invalidate-tags` job payload as `scope`. The system job flushes that partition
+  through `runInCacheScope`, even though queue jobs carry no tenant context. Jobs queued
+  before upgrading have no `scope` and flush in whatever context the worker runs them.
+- Every scoped entry carries one internal membership tag. That leaves 31 application
+  tags per entry on the Redis driver.
+- Upgrading moves new entries under scoped keys. Entries cached before the upgrade
+  become cold misses and expire on their own TTL.
+
+To share one cache across tenants, opt out: `defineApp({ tenantScopedCache: false })`,
+or `tenantScoped: false` for `createCacheStore`/`createCacheBindings`. Do this only if
+every key and tag your application uses is already tenant-qualified or genuinely
+global. If code must target a known partition, wrap it in
+`runInCacheScope(tenantCacheScope(tenant), work)` from
+`@getstrata/core/cache/tenantCacheScope`. Pass `null` instead to target the
+application-wide cache.
+
 ### Application metadata and quota policies
 
 Core tenant context now requires only `id` and `slug`. Optional `metadata` is trusted application data (`Readonly<Record<string, unknown>>`); core does not interpret plans, regions, prices or entitlements. `resolveTenant(id)` selects only identity columns, so new generated tenant tables need no commerce columns. Existing plan/region columns and historical migrations can remain until the application explicitly migrates them. Additional context fields remain opaque extensions for source compatibility, but the default resolver no longer loads them.

@@ -1,3 +1,4 @@
+import { resolveTenantCacheScope } from '@getstrata/core/cache/tenantCacheScope';
 import type { CacheLike } from '@getstrata/core/cache/tokens';
 import { service, type ServiceDeclaration } from '@getstrata/core/contracts/services';
 import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
@@ -59,7 +60,10 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 					lifetime: 'application',
 					dependencies: [tokens.cache, tokens.queue] as const,
 					create: (cache, queue) => async () => {
-						await queue.dispatch(new InvalidateCacheTagsJob(cache), { tags: [...tags] });
+						await queue.dispatch(new InvalidateCacheTagsJob(cache), {
+							tags: [...tags],
+							scope: resolveTenantCacheScope(),
+						});
 					},
 				}),
 			);
