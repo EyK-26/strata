@@ -5,8 +5,14 @@ import { Job, type JobContext } from '../queue';
 interface InvalidateCacheTagsPayload {
 	tags: string[];
 	/**
-	 * Cache partition of the write that enqueued this job (null for the application-wide
-	 * cache). Omitted by producers that predate tenant-scoped caching.
+	 * Cache partition of the write that enqueued this job; null flushes the tags in every
+	 * partition. Omitted by producers that predate tenant-scoped caching.
+	 *
+	 * This is an unsigned system job, so the scope is not authenticated. It needs no
+	 * authentication: the job can only invalidate (never read or write values), and a null
+	 * scope, which system writes legitimately need, already reaches every partition. A
+	 * forged scope therefore grants nothing beyond what queue write access already does;
+	 * protect the queue transport itself.
 	 */
 	scope?: string | null;
 }

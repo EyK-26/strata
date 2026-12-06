@@ -65,6 +65,10 @@ too.
 
 - Work with no tenant context, such as boot, CLI commands and system jobs, uses the
   application-wide cache, which no tenant can reach.
+- A tag flush made outside any tenant reaches the tag in every partition, so a system
+  write (a command, a scheduled task, a seeder) cannot leave tenant copies stale. A flush
+  inside a tenant reaches only that tenant. Key and prefix invalidations stay within the
+  current partition.
 - Inside a tenant, `clear()` removes only that tenant's partition. Outside any tenant,
   `clear()` removes every entry, all tenants included. `size()` always reports the
   whole store.
@@ -72,8 +76,9 @@ too.
   `cache.invalidate-tags` job payload as `scope`. The system job flushes that partition
   through `runInCacheScope`, even though queue jobs carry no tenant context. Jobs queued
   before upgrading have no `scope` and flush in whatever context the worker runs them.
-- Every scoped entry carries one internal membership tag. That leaves 31 application
-  tags per entry on the Redis driver.
+- A scoped entry stores each application tag twice (in its partition and as a
+  cross-partition alias) plus one membership tag. On the Redis driver, whose limit is 32
+  tags per entry, that leaves 15 application tags per scoped entry.
 - Upgrading moves new entries under scoped keys. Entries cached before the upgrade
   become cold misses and expire on their own TTL.
 

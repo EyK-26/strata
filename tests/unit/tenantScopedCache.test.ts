@@ -116,6 +116,36 @@ describe('ScopedCacheStore', () => {
 		expect(await cache.get('/orgs')).toBe('global');
 	});
 
+	test('a tag flush outside any tenant reaches every partition', async () => {
+		const { store } = scoped();
+
+		const cache = new CacheRepository(store);
+
+		await asTenant(1, () => cache.tags('orgs').remember('/orgs', async () => 'one'));
+		await asTenant(2, () => cache.tags('orgs').remember('/orgs', async () => 'two'));
+		await asTenant(2, () => cache.tags('users').remember('/users', async () => 'two'));
+		await cache.tags('orgs').remember('/orgs', async () => 'global');
+
+		await cache.tags('orgs').flush();
+
+		expect(await cache.get('/orgs')).toBeUndefined();
+		expect(await asTenant(1, () => cache.get('/orgs'))).toBeUndefined();
+		expect(await asTenant(2, () => cache.get('/orgs'))).toBeUndefined();
+		expect(await asTenant(2, () => cache.get('/users'))).toBe('two');
+	});
+
+	test('tags attached in a tenant are also reached by a flush outside any tenant', async () => {
+		const { store } = scoped();
+
+		await asTenant(1, async () => {
+			await store.set('/report', 'r1');
+			await store.attachTags('/report', ['reports']);
+		});
+
+		expect(await store.flushTags(['reports'])).toBe(1);
+		expect(await asTenant(1, () => store.get('/report'))).toBeUndefined();
+	});
+
 	test('attached tags are scoped to the tenant that attached them', async () => {
 		const { store } = scoped();
 
@@ -235,7 +265,7 @@ describe('InvalidateCacheTagsJob tenant scope', () => {
 		expect(await cache.get('/orgs')).toBe('global');
 	});
 
-	test('a null scope flushes the application-wide partition only', async () => {
+	test('a null scope (a write outside any tenant) flushes the tags in every partition', async () => {
 		const cache = new CacheRepository(
 			createCacheStore({ driver: 'array', ttlMs: 60_000, maxEntries: 10 }),
 		);
@@ -244,7 +274,8 @@ describe('InvalidateCacheTagsJob tenant scope', () => {
 		await new InvalidateCacheTagsJob(cache).handle({ tags: ['orgs'], scope: null });
 
 		expect(await cache.get('/orgs')).toBeUndefined();
-		expect(await asTenant(1, () => cache.get('/orgs'))).toBe('one');
+		expect(await asTenant(1, () => cache.get('/orgs'))).toBeUndefined();
+		expect(await asTenant(2, () => cache.get('/orgs'))).toBeUndefined();
 	});
 
 	test('payloads queued before scoping flush wherever the job runs', async () => {
@@ -294,6 +325,13 @@ const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 
 			expect(await asTenant(1, () => cache.get('/orgs'))).toBeUndefined();
 			expect(await asTenant(2, () => cache.get('/orgs'))).toBe('two');
+
+			await asTenant(2, () => cache.tags('orgs').remember('/orgs', async () => 'two again'));
+			await asTenant(3, () => cache.tags('orgs').remember('/orgs', async () => 'three'));
+			await cache.tags('orgs').flush();
+
+			expect(await asTenant(2, () => cache.get('/orgs'))).toBeUndefined();
+			expect(await asTenant(3, () => cache.get('/orgs'))).toBeUndefined();
 
 			await asTenant(2, () => store.set('/other', 'x'));
 			await asTenant(2, () => store.clear());

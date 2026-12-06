@@ -8,6 +8,10 @@ type CacheScopeResolver = () => string | null;
  * qualified with the scope, and each scoped entry joins a membership tag so the
  * scope can be cleared without touching other partitions. With no scope, calls
  * pass through unchanged to the application-wide cache.
+ *
+ * Scoped entries also carry a cross-partition alias of each tag. A tag flush made with
+ * no scope (system work such as commands, scheduled tasks and system jobs) therefore
+ * reaches every partition: a write outside any tenant cannot leave tenant copies stale.
  */
 class ScopedCacheStore implements CacheStore {
 	constructor(
@@ -71,13 +75,19 @@ class ScopedCacheStore implements CacheStore {
 			return this.inner.attachTags(key, tags);
 		}
 
-		return this.inner.attachTags(scopedKey(scope, key), scopedTags(scope, tags));
+		return this.inner.attachTags(scopedKey(scope, key), [
+			...scopedTags(scope, tags),
+			...crossPartitionTags(tags),
+		]);
 	}
 
+	/** Within a scope, flushes that partition; without one, the tags in every partition. */
 	flushTags(tags: string[]): Promise<number> {
 		const scope = this.resolveScope();
 
-		return this.inner.flushTags(scope === null ? tags : scopedTags(scope, tags));
+		return this.inner.flushTags(
+			scope === null ? [...tags, ...crossPartitionTags(tags)] : scopedTags(scope, tags),
+		);
 	}
 
 	invalidate(key: string): Promise<boolean> {
@@ -119,12 +129,16 @@ function scopedTags(scope: string, tags: readonly string[]): string[] {
 	return tags.map((tag) => `${scope}:tag:${tag}`);
 }
 
+function crossPartitionTags(tags: readonly string[]): string[] {
+	return tags.map((tag) => `scope:*:tag:${tag}`);
+}
+
 function membershipTag(scope: string): string {
 	return `${scope}:all`;
 }
 
 function memberTags(scope: string, tags: readonly string[]): string[] {
-	return [...scopedTags(scope, tags), membershipTag(scope)];
+	return [...scopedTags(scope, tags), ...crossPartitionTags(tags), membershipTag(scope)];
 }
 
 export type { CacheScopeResolver };
