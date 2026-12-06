@@ -23,9 +23,15 @@ for (const [mode, flag, user, source, allowed] of [
 ] as const) {
 	test(`development-header CSRF policy ${mode}/${flag}/${user}/${source} preserves cookie and anonymous protections`, async () => {
 		const app = process.env.APP_ENV,
-			dev = process.env.AUTH_DEV_HEADERS;
+			dev = process.env.AUTH_DEV_HEADERS,
+			secret = process.env.SESSION_SECRET;
 
-		Object.assign(process.env, { APP_ENV: mode, AUTH_DEV_HEADERS: flag });
+		// Production-like modes require a configured secret; do not depend on the shell's.
+		Object.assign(process.env, {
+			APP_ENV: mode,
+			AUTH_DEV_HEADERS: flag,
+			SESSION_SECRET: 'csrf-guest-source-fixture-secret-32chars',
+		});
 		try {
 			const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
 
@@ -48,6 +54,7 @@ for (const [mode, flag, user, source, allowed] of [
 		} finally {
 			restoreEnvVar('APP_ENV', app);
 			restoreEnvVar('AUTH_DEV_HEADERS', dev);
+			restoreEnvVar('SESSION_SECRET', secret);
 		}
 	});
 }

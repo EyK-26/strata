@@ -28,6 +28,7 @@ import { createStorageDriver, StorageManager } from '@getstrata/core/storage/sto
 import { createTenantMiddleware } from '@getstrata/core/tenant/tenantMiddleware';
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
+import { chromiumAvailable, testWithInfrastructure } from '../helpers/infrastructure';
 import { createMockDependencies } from '../unit/testHelpers';
 
 // Retain the opt-out transport characterization and every original security control.
@@ -646,92 +647,96 @@ test('the app adapter does not authenticate the proxy: direct matching-host tran
 	}
 });
 
-test('a real browser sends Secure cookies and HTTPS Origin through the TLS-offload edge', async () => {
-	const { chromium } = await import('playwright');
+testWithInfrastructure(await chromiumAvailable(), 'No Chromium for the installed Playwright')(
+	'a real browser sends Secure cookies and HTTPS Origin through the TLS-offload edge',
+	async () => {
+		const { chromium } = await import('playwright');
 
-	let browser: import('playwright').Browser | undefined;
+		let browser: import('playwright').Browser | undefined;
 
-	const errors: unknown[] = [];
+		const errors: unknown[] = [];
 
-	try {
-		browser = await chromium.launch({
-			headless: true,
-			...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
-				? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
-				: {}),
-			timeout: 30_000,
-			args: ['--no-sandbox'],
-		});
-		for (const boundary of ['default', 'adapter', 'target', 'kernel'] as const) {
-			let f: Awaited<ReturnType<typeof fixture>> | undefined;
+		try {
+			browser = await chromium.launch({
+				headless: true,
+				...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+					? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
+					: {}),
+				timeout: 30_000,
+				args: ['--no-sandbox'],
+			});
+			for (const boundary of ['default', 'adapter', 'target', 'kernel'] as const) {
+				let f: Awaited<ReturnType<typeof fixture>> | undefined;
 
-			let context: import('playwright').BrowserContext | undefined;
+				let context: import('playwright').BrowserContext | undefined;
 
-			try {
-				f = await fixture({
-					adapter: boundary === 'adapter',
-					targetOrigin: boundary === 'target',
-					kernel: boundary === 'kernel',
-				});
-				context = await browser.newContext({ ignoreHTTPSErrors: true });
-				context.setDefaultTimeout(10_000);
-				context.setDefaultNavigationTimeout(10_000);
-				const page = await context.newPage();
+				try {
+					f = await fixture({
+						adapter: boundary === 'adapter',
+						targetOrigin: boundary === 'target',
+						kernel: boundary === 'kernel',
+					});
+					context = await browser.newContext({ ignoreHTTPSErrors: true });
+					context.setDefaultTimeout(10_000);
+					context.setDefaultNavigationTimeout(10_000);
+					const page = await context.newPage();
 
-				expect((await page.goto(`${f.publicOrigin}/etf`))?.status()).toBe(200);
-				const cookies = await context.cookies(f.publicOrigin);
+					expect((await page.goto(`${f.publicOrigin}/etf`))?.status()).toBe(200);
+					const cookies = await context.cookies(f.publicOrigin);
 
-				expect(cookies).toHaveLength(1);
-				expect(cookies[0]).toMatchObject({ secure: true, httpOnly: true, sameSite: 'Lax' });
-				const [response] = await Promise.all([
-					page.waitForResponse((response) => response.request().method() === 'POST'),
-					page.getByRole('button', { name: 'Submit' }).click(),
-				]);
+					expect(cookies).toHaveLength(1);
+					expect(cookies[0]).toMatchObject({ secure: true, httpOnly: true, sameSite: 'Lax' });
+					const [response] = await Promise.all([
+						page.waitForResponse((response) => response.request().method() === 'POST'),
+						page.getByRole('button', { name: 'Submit' }).click(),
+					]);
 
-				expect(response.status()).toBe(boundary === 'default' ? 403 : 422);
-				expect(f.observations.at(-1)).toMatchObject({
-					protocol: 'http:',
-					browserOrigin: f.publicOrigin,
-					forwardedProto: 'https',
-					tokenValidHandlerReached: boundary !== 'default',
-				});
-			} catch (error) {
-				errors.push(error);
-			} finally {
-				const cleanup = await Promise.allSettled([
-					Promise.resolve().then(() => context?.close()),
-					Promise.resolve().then(() => f?.close()),
-				]);
+					expect(response.status()).toBe(boundary === 'default' ? 403 : 422);
+					expect(f.observations.at(-1)).toMatchObject({
+						protocol: 'http:',
+						browserOrigin: f.publicOrigin,
+						forwardedProto: 'https',
+						tokenValidHandlerReached: boundary !== 'default',
+					});
+				} catch (error) {
+					errors.push(error);
+				} finally {
+					const cleanup = await Promise.allSettled([
+						Promise.resolve().then(() => context?.close()),
+						Promise.resolve().then(() => f?.close()),
+					]);
 
-				for (const result of cleanup) {
-					if (result.status === 'rejected') {
-						errors.push(result.reason);
+					for (const result of cleanup) {
+						if (result.status === 'rejected') {
+							errors.push(result.reason);
+						}
 					}
 				}
-			}
 
-			if (errors.length) {
-				break;
+				if (errors.length) {
+					break;
+				}
 			}
-		}
-	} catch (error) {
-		errors.push(error);
-	} finally {
-		try {
-			await browser?.close();
 		} catch (error) {
 			errors.push(error);
+		} finally {
+			try {
+				await browser?.close();
+			} catch (error) {
+				errors.push(error);
+			}
 		}
-	}
 
-	if (errors.length === 1) {
-		throw errors[0];
-	}
+		if (errors.length === 1) {
+			throw errors[0];
+		}
 
-	if (errors.length) {
-		throw new AggregateError(errors, 'Browser CSRF probe and cleanup failed.');
-	}
-}, 120_000);
+		if (errors.length) {
+			throw new AggregateError(errors, 'Browser CSRF probe and cleanup failed.');
+		}
+	},
+	120_000,
+);
 
 test('kernel target policy preserves native route params, original URL, body and request identity', async () => {
 	const f = await fixture({ kernel: true });
