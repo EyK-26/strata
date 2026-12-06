@@ -1,4 +1,5 @@
 import { apiPrefix } from '../runtime/appKeyPrefix';
+
 import type { RegisteredRoute } from './registeredRoute';
 
 interface OpenApiConfig {

@@ -1,5 +1,5 @@
-import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
+import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,8 +10,16 @@ import { defineModelListener } from '@getstrata/bootstrap/discoverListeners';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { createViewProvider } from '@getstrata/bootstrap/providers/view';
 import type { Application } from '@getstrata/core/contracts/application';
-import { CORE_PUBLIC_TENANCY_TOKEN, CORE_QUEUE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { aliasService, resourceService, service, valueService } from '@getstrata/core/contracts/services';
+import {
+	CORE_PUBLIC_TENANCY_TOKEN,
+	CORE_QUEUE_TOKEN,
+} from '@getstrata/core/contracts/serviceTokens';
+import {
+	aliasService,
+	resourceService,
+	service,
+	valueService,
+} from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { defineModel, field } from '@getstrata/core/database/model';
 import type { SqlOutbox } from '@getstrata/core/events/outbox';
@@ -30,13 +38,12 @@ import {
 } from '@getstrata/core/view/tokens';
 
 import { queueRetryCommand } from '../../packages/strata-cli/src/queueFailed';
-
 import {
 	type AppDefinition,
 	type ApplicationAuthServices,
 	type BootstrapOptions,
-	type PublicTenancyFactory,
 	defineApp,
+	type PublicTenancyFactory,
 } from '../../src/bootstrap/application';
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
 
@@ -218,7 +225,8 @@ test.each([
 	expect(await cache.remember('recent', async () => 'cached', 60_000)).toBe('cached');
 	await boot.invoke(
 		{ kind: 'command', actor: { kind: 'system', policy: 'test.cache-invalidation' } },
-		({ database }) => database.transaction((selected) => selected.model(Note).create({ body: 'test' })),
+		({ database }) =>
+			database.transaction((selected) => selected.model(Note).create({ body: 'test' })),
 	);
 	expect(explicitEffects).toBe(1);
 	expect(await cache.remember('recent', async () => 'fresh', 60_000)).toBe(expected);
@@ -244,7 +252,9 @@ test('defineApp queue retry preserves the recorded job identity only in command 
 			{
 				name: 'fixture.retry',
 				register({ container }) {
-					container.resolve(QUEUE_JOB_REGISTRY_TOKEN).register(RetryJob.jobName, () => new RetryJob());
+					container
+						.resolve(QUEUE_JOB_REGISTRY_TOKEN)
+						.register(RetryJob.jobName, () => new RetryJob());
 				},
 			},
 		],
@@ -323,7 +333,9 @@ test.each(['replay', 'dispatch-only'] as const)(
 					name: 'fixture.replacement-queue',
 					register({ container }) {
 						container.set(CORE_QUEUE_TOKEN, replacement);
-						container.resolve(QUEUE_JOB_REGISTRY_TOKEN).register(RetryJob.jobName, () => new RetryJob());
+						container
+							.resolve(QUEUE_JOB_REGISTRY_TOKEN)
+							.register(RetryJob.jobName, () => new RetryJob());
 					},
 				},
 			],
@@ -371,7 +383,9 @@ test.each(['replay', 'dispatch-only'] as const)(
 			expect(replay).toHaveBeenCalledWith(expect.any(RetryJob), payload, jobId, { handoff });
 			expect(database.query('SELECT id FROM failed_job').all()).toEqual([]);
 		} else {
-			await expect(retry).rejects.toThrow('Configured queue cannot preserve the failed-job identity');
+			await expect(retry).rejects.toThrow(
+				'Configured queue cannot preserve the failed-job identity',
+			);
 			expect(database.query('SELECT id, job_id FROM failed_job').all()).toEqual([
 				{ id: failed.id, job_id: jobId },
 			]);
@@ -651,7 +665,10 @@ test('defineApp registers one custom view provider per boot and renders its page
 	expect(configured.toSorted()).toEqual(['First', 'Second']);
 	expect(registered.toSorted()).toEqual(['First', 'Second']);
 
-	for (const [boot, name] of [[first, 'First'], [second, 'Second']] as const) {
+	for (const [boot, name] of [
+		[first, 'First'],
+		[second, 'Second'],
+	] as const) {
 		ok(boot.server);
 
 		const page = await fetch(new URL('/home', boot.server.url));
@@ -895,7 +912,9 @@ test('context providers share selected application services and their owner life
 
 		expect(boot.context.container.resolve(exposed)).toBe(instance);
 		ok(boot.server);
-		expect(await (await fetch(new URL('/context-service', boot.server.url))).json()).toEqual(instance);
+		expect(await (await fetch(new URL('/context-service', boot.server.url))).json()).toEqual(
+			instance,
+		);
 
 		return boot;
 	};
@@ -917,7 +936,8 @@ test.each(['execution', 'execution alias', 'context collision'] as const)(
 
 		const alias = createServiceToken<string>('fixture.execution-alias');
 
-		const selected = kind === 'context collision' ? CORE_QUEUE_TOKEN : kind === 'execution' ? execution : alias;
+		const selected =
+			kind === 'context collision' ? CORE_QUEUE_TOKEN : kind === 'execution' ? execution : alias;
 
 		let routes = 0;
 
@@ -930,15 +950,21 @@ test.each(['execution', 'execution alias', 'context collision'] as const)(
 			},
 		});
 
-		await expect(app.createApp({
-			services: [
-				service(execution, { lifetime: 'execution', dependencies: [] as const, create: () => 'execution' }),
-				aliasService(alias, execution),
-			],
-			onConstructed(application) {
-				owners.push(application);
-			},
-		})).rejects.toThrow(kind === 'context collision' ? 'already registered' : 'is not registered');
+		await expect(
+			app.createApp({
+				services: [
+					service(execution, {
+						lifetime: 'execution',
+						dependencies: [] as const,
+						create: () => 'execution',
+					}),
+					aliasService(alias, execution),
+				],
+				onConstructed(application) {
+					owners.push(application);
+				},
+			}),
+		).rejects.toThrow(kind === 'context collision' ? 'already registered' : 'is not registered');
 		expect(routes).toBe(0);
 	},
 );
@@ -1093,7 +1119,9 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 	ok(boot.server);
 	const url = new URL('/directory', boot.server.url);
 
-	const response = await fetch(url, { headers: { authorization: 'Bearer fixture-directory-token' } });
+	const response = await fetch(url, {
+		headers: { authorization: 'Bearer fixture-directory-token' },
+	});
 
 	expect(response.status).toBe(200);
 	expect(await response.json()).toEqual(expected);
@@ -1182,12 +1210,13 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 	const envelope = { kind: 'command', actor: { kind: 'system', policy: 'fixture' } } as const;
 
 	const id = await command.invoke(envelope, ({ database }) =>
-		database.transaction((tx) => command.outbox.publish(tx, 'fixture.created', {}, { tenantId: null })),
+		database.transaction((tx) =>
+			command.outbox.publish(tx, 'fixture.created', {}, { tenantId: null }),
+		),
 	);
 
-	const read = () => command.invoke(envelope, ({ database }) =>
-		operations.getDelivery(database, id, listener),
-	);
+	const read = () =>
+		command.invoke(envelope, ({ database }) => operations.getDelivery(database, id, listener));
 
 	expect(await read()).toMatchObject({ status: 'pending', attempts: 0 });
 	await command.invoke(envelope, async ({ database }) => {
@@ -1314,7 +1343,10 @@ async function startPublicTenantServer(
 test('starter resolves app-owned domains from each boot database and proxy policy', async () => {
 	const { definition, root } = await fixture();
 
-	for (const [name, id] of [['one', 7], ['two', 8]] as const) {
+	for (const [name, id] of [
+		['one', 7],
+		['two', 8],
+	] as const) {
 		const seed = new Database(join(root, `${name}.sqlite`));
 
 		try {
@@ -1399,7 +1431,10 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 
 	const [first, second] = await Promise.all([start('one', true), start('two', false)]);
 
-	for (const [boot, direct, forwarded] of [[first, 7, 9], [second, 8, 8]] as const) {
+	for (const [boot, direct, forwarded] of [
+		[first, 7, 9],
+		[second, 8, 8],
+	] as const) {
 		ok(boot.server);
 		const url = new URL('/tenant', boot.server.url);
 

@@ -220,7 +220,10 @@ describe('buildModuleRoutes', () => {
 		);
 
 		try {
-			const routes = buildModuleRoutes(context.dependencies, { apiPrefix: mount, modules: [module] });
+			const routes = buildModuleRoutes(context.dependencies, {
+				apiPrefix: mount,
+				modules: [module],
+			});
 
 			expect(getRouteInventory(routes)).toEqual([
 				{ method: 'GET', path, middleware: ['global', 'api'] },
