@@ -2,12 +2,27 @@ import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-describe('release.yml quality gate', () => {
+type Step = { name?: string; run?: string; if?: string; 'continue-on-error'?: boolean };
+
+type Workflow = {
+	jobs: Record<
+		string,
+		{
+			needs?: unknown;
+			if?: string;
+			permissions?: Record<string, string>;
+			'continue-on-error'?: boolean;
+			steps: Step[];
+		}
+	>;
+};
+
+const workflowSource = (name: string) =>
+	readFile(join(import.meta.dir, '../../.github/workflows', name), 'utf8');
+
+describe('ci.yml quality gate', () => {
 	test('HiroApp runtime is strata_app on compose, not the postgres service URL', async () => {
-		const text = await readFile(
-			join(import.meta.dir, '../../.github/workflows/release.yml'),
-			'utf8',
-		);
+		const text = await workflowSource('ci.yml');
 
 		expect(text).toContain('docker compose up -d postgres mysql redis --wait');
 		expect(text).toContain(
@@ -23,53 +38,76 @@ describe('release.yml quality gate', () => {
 		expect(text).not.toContain('@localhost:5432/bun_testing');
 		expect(text).not.toContain('@localhost:5432/hiroapp_test');
 	});
+
+	test('the workflows release admission requires run on every push to main', async () => {
+		for (const name of ['ci.yml', 'security.yml']) {
+			const workflow = Bun.YAML.parse(await workflowSource(name)) as {
+				on: { push?: { branches?: string[] } };
+			};
+
+			expect(workflow.on.push?.branches).toContain('main');
+		}
+	});
 });
 
-test('publication depends on its own mandatory quality gate, not a separate CI run', async () => {
-	const source = await readFile(
-		join(import.meta.dir, '../../.github/workflows/release.yml'),
-		'utf8',
-	);
+describe('release.yml admission', () => {
+	test('publication waits for main CI at the tagged commit instead of repeating the suite', async () => {
+		const source = await workflowSource('release.yml');
 
-	const workflow = Bun.YAML.parse(source) as {
-		jobs: Record<
-			string,
-			{
-				needs?: unknown;
-				'continue-on-error'?: boolean;
-				steps: { name?: string; run?: string; if?: string; 'continue-on-error'?: boolean }[];
-			}
-		>;
-	};
+		const workflow = Bun.YAML.parse(source) as Workflow;
 
-	const publisher = workflow.jobs['publish-framework'];
+		const admission = workflow.jobs['main-ci'];
 
-	expect(publisher).toBeDefined();
-	expect(publisher?.needs).toBeUndefined();
-	expect(publisher?.['continue-on-error']).not.toBe(true);
-	const steps = publisher?.steps ?? [];
+		const publisher = workflow.jobs['publish-framework'];
 
-	const qualityIndex = steps.findIndex((step) => step.name === 'Validate release quality gate');
+		expect(admission).toBeDefined();
+		expect(admission?.permissions).toEqual({ actions: 'read', contents: 'read' });
+		expect(admission?.['continue-on-error']).not.toBe(true);
 
-	const dryRunIndex = steps.findIndex(
-		(step) => step.run === 'bun scripts/release-publication.ts dry-run',
-	);
+		const tagCheckIndex = (admission?.steps ?? []).findIndex(
+			(step) => step.name === 'Check tag matches package versions',
+		);
 
-	const publishIndex = steps.findIndex(
-		(step) => step.run === 'bun scripts/release-publication.ts publish',
-	);
+		const awaitIndex = (admission?.steps ?? []).findIndex(
+			(step) => step.run === 'bun scripts/await-release-ci.ts',
+		);
 
-	expect(qualityIndex).toBeGreaterThan(-1);
-	expect(dryRunIndex).toBeGreaterThan(qualityIndex);
-	expect(publishIndex).toBeGreaterThan(dryRunIndex);
-	expect(steps[qualityIndex]?.run).toContain('bun run validate:ci');
-	for (const index of [qualityIndex, dryRunIndex, publishIndex]) {
-		expect(steps[index]?.if).toBeUndefined();
-		expect(steps[index]?.['continue-on-error']).not.toBe(true);
-	}
+		expect(tagCheckIndex).toBeGreaterThan(-1);
+		expect(awaitIndex).toBeGreaterThan(tagCheckIndex);
 
-	expect(source).not.toContain('recovery_run_id');
-	expect(source).not.toContain('release-archives');
-	expect(source).not.toContain('verify-release-ci');
-	expect(source).not.toContain('actions/workflows/ci.yml/runs');
+		expect(publisher).toBeDefined();
+		expect(publisher?.needs).toEqual(['main-ci']);
+		expect(publisher?.if).toBe(admission?.if);
+		expect(publisher?.['continue-on-error']).not.toBe(true);
+
+		const steps = publisher?.steps ?? [];
+
+		const dryRunIndex = steps.findIndex(
+			(step) => step.run === 'bun scripts/release-publication.ts dry-run',
+		);
+
+		const publishIndex = steps.findIndex(
+			(step) => step.run === 'bun scripts/release-publication.ts publish',
+		);
+
+		expect(dryRunIndex).toBeGreaterThan(-1);
+		expect(publishIndex).toBeGreaterThan(dryRunIndex);
+		for (const step of [...(admission?.steps ?? []), steps[dryRunIndex], steps[publishIndex]]) {
+			expect(step?.if).toBeUndefined();
+			expect(step?.['continue-on-error']).not.toBe(true);
+		}
+
+		// The suite runs once, in CI; the release does not start services to repeat it.
+		expect(source).not.toContain('validate:ci');
+		expect(source).not.toContain('docker compose up');
+		expect(source).not.toContain('recovery_run_id');
+		expect(source).not.toContain('release-archives');
+	});
+
+	test('the GitHub release and container image wait for publication, so for main CI too', async () => {
+		const workflow = Bun.YAML.parse(await workflowSource('release.yml')) as Workflow;
+
+		expect(workflow.jobs['github-release']?.needs).toEqual(['publish-framework']);
+		expect(workflow.jobs.container?.needs).toEqual(['publish-framework']);
+	});
 });
