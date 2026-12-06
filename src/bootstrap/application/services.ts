@@ -37,7 +37,7 @@ import {
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 
 import type { AppDefinition, ApplicationAuthServices } from '../application';
-import { cacheStoreOptionsFromEnvironment } from '../cache/cacheStoreOptions';
+import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
 import {
 	APP_API_PREFIX_CONFIG_KEY,
 	APP_PORT_CONFIG_KEY,

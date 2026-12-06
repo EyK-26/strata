@@ -1,7 +1,7 @@
 import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 
-import { cacheStoreOptionsFromEnvironment } from '../cache/cacheStoreOptions';
+import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
 import { CORE_CACHE_TOKEN } from '../config';
 import type { ServiceProvider } from '../contracts';
 
