@@ -62,7 +62,7 @@ application cache.
 A queued job whose verified handoff carries a tenant now runs inside that tenant's
 context. Its cache use is partitioned and its throttle and validation keys are tenant
 aware. A job whose tenant lacks a positive integer `id` is rejected with
-`Execution tenant requires a positive integer id.` Tenants attached by the framework's
+`Queue job tenant requires a positive integer id.` Tenants attached by the framework's
 HTTP dispatch always carry one.
 
 Tenant context in a job does not make the database tenant-scoped. Call

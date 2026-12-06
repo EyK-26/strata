@@ -3,9 +3,12 @@ import { describe, expect, test } from 'bun:test';
 import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import type { ExecutionEnvelope } from '@getstrata/core/contracts/application';
+import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
+import type { TransactionSession } from '@getstrata/core/database/session';
 import type { JobContext } from '@getstrata/core/queue';
 import { createQueueServices, type QueueInvocation } from '@getstrata/core/queue/queueServices';
 import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
+import { runWithTenantDatabase } from '@getstrata/core/tenant/tenantDatabaseScope';
 
 const invoke: QueueInvocation = async (_envelope, work) =>
 	work({ database: {} as Parameters<Parameters<QueueInvocation>[1]>[0]['database'] });
@@ -64,6 +67,47 @@ describe('queue job tenant context', () => {
 		expect(await runWithTenant({ id: 5, slug: 'five' }, () => cache.get('report'))).toBe(
 			'tenant five',
 		);
+	});
+
+	test('the job sees its verified tenant and can enter its database scope without a cast', async () => {
+		const scopes: unknown[] = [];
+
+		const policy = {
+			run: (_selected: unknown, scope: unknown, work: (child: TransactionSession) => unknown) => {
+				scopes.push(scope);
+
+				return Promise.resolve(work({} as TransactionSession));
+			},
+		} as unknown as ScopedPolicy;
+
+		let inScope: unknown;
+
+		// A dispatcher may attach only the id; the job still gets a typed, usable tenant.
+		await services({ id: 5 }).runAttempt(job, context, async (jobContext) => {
+			expect(jobContext.tenant).toEqual({ id: 5 });
+			const { database, tenant } = jobContext;
+
+			if (!database || !tenant) {
+				throw new Error('database and tenant expected');
+			}
+
+			await runWithTenantDatabase(database, policy, tenant, async () => {
+				inScope = currentTenant()?.id;
+			});
+		});
+
+		expect(scopes).toEqual([{ kind: 'tenant', tenantId: 5 }]);
+		expect(inScope).toBe(5);
+	});
+
+	test('a job without a tenant gets no tenant in its context', async () => {
+		let observed: unknown = 'unset';
+
+		await services().runAttempt(job, context, async (jobContext) => {
+			observed = jobContext.tenant;
+		});
+
+		expect(observed).toBeUndefined();
 	});
 
 	test('rejects a tenant without a positive integer id', async () => {

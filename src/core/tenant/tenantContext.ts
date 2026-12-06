@@ -9,6 +9,13 @@ type TenantContext = {
 	[key: string]: unknown;
 };
 
+/**
+ * A tenant attached to an execution (a queued job, command or outbox delivery). Only the
+ * positive integer `id` is guaranteed; `slug` and other fields are present when the
+ * dispatcher attached them. Every `TenantContext` is also an `ExecutionTenant`.
+ */
+type ExecutionTenant = Readonly<{ id: number; slug?: string; [key: string]: unknown }>;
+
 const tenantContext = createAsyncContextStore<TenantContext>('@getstrata/tenantContext');
 
 function runWithTenant<T>(tenant: TenantContext, callback: () => T | Promise<T>): T | Promise<T> {
@@ -29,5 +36,5 @@ function currentTenantId(): number {
 	return tenant.id;
 }
 
-export type { TenantContext };
+export type { ExecutionTenant, TenantContext };
 export { currentTenant, currentTenantId, runWithTenant, tenantContext };

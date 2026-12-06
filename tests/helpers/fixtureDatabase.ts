@@ -23,9 +23,10 @@ export class FixtureDatabase {
 
 		return this.current;
 	}
-	async ping(connection = this.connection()): Promise<boolean> {
+	/** False, never a throw, when no database is configured or reachable. */
+	async ping(connection?: DatabaseConnection): Promise<boolean> {
 		try {
-			await connection`SELECT 1`;
+			await (connection ?? this.connection())`SELECT 1`;
 
 			return true;
 		} catch {
