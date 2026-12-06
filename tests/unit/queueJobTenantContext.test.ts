@@ -85,13 +85,13 @@ describe('queue job tenant context', () => {
 		// A dispatcher may attach only the id; the job still gets a typed, usable tenant.
 		await services({ id: 5 }).runAttempt(job, context, async (jobContext) => {
 			expect(jobContext.tenant).toEqual({ id: 5 });
-			const tenant = jobContext.tenant;
+			const { database, tenant } = jobContext;
 
-			if (!tenant) {
-				throw new Error('tenant expected');
+			if (!database || !tenant) {
+				throw new Error('database and tenant expected');
 			}
 
-			await runWithTenantDatabase(jobContext.database!, policy, tenant, async () => {
+			await runWithTenantDatabase(database, policy, tenant, async () => {
 				inScope = currentTenant()?.id;
 			});
 		});
