@@ -1,5 +1,9 @@
 # @getstrata/cli changelog
 
+## 4.0.1
+
+- A job's tenant is typed so it can enter the tenant database scope
+
 ## 4.0.0
 
 - Fix verified security and dialect bugs from framework review by @EyK-26 in https://github.com/EyK-26/strata/pull/432

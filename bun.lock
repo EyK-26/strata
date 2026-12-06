@@ -37,33 +37,33 @@
     },
     "packages/create-strata": {
       "name": "create-strata",
-      "version": "4.0.0",
+      "version": "4.0.1",
       "bin": {
         "create-strata": "./dist/cli.js",
       },
     },
     "packages/strata-bootstrap": {
       "name": "@getstrata/bootstrap",
-      "version": "4.0.0",
+      "version": "4.0.1",
       "peerDependencies": {
-        "@getstrata/core": "^4.0.0",
+        "@getstrata/core": "^4.0.1",
         "typescript": "^5.9.0 || ^6.0.0 || ^7.0.0",
       },
     },
     "packages/strata-cli": {
       "name": "@getstrata/cli",
-      "version": "4.0.0",
+      "version": "4.0.1",
       "bin": {
         "strata": "./cli.ts",
       },
       "peerDependencies": {
-        "@getstrata/bootstrap": "^4.0.0",
-        "@getstrata/core": "^4.0.0",
+        "@getstrata/bootstrap": "^4.0.1",
+        "@getstrata/core": "^4.0.1",
       },
     },
     "packages/strata-core": {
       "name": "@getstrata/core",
-      "version": "4.0.0",
+      "version": "4.0.1",
       "dependencies": {
         "@opentelemetry/api": "1.9.1",
         "@opentelemetry/context-async-hooks": "2.12.0",
@@ -89,7 +89,7 @@
     },
     "packages/strata-starter": {
       "name": "@getstrata/starter",
-      "version": "4.0.0",
+      "version": "4.0.1",
       "bin": {
         "create-strata": "./dist/cli.js",
       },
