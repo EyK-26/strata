@@ -180,8 +180,9 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 	/** Disable generated model-cache effects when the application owns cache invalidation. */
 	readonly automaticModelCacheInvalidation?: boolean;
 	/**
-	 * Partition the application cache by the active tenant (default true). Disable only
-	 * when the application already qualifies every cache key and tag by tenant.
+	 * Partition the application cache by the active tenant. Defaults to true when tenancy is
+	 * enabled and false for `tenancy: 'none'`. Disable only when the application already
+	 * qualifies every cache key and tag by tenant.
 	 */
 	readonly tenantScopedCache?: boolean;
 	readonly repositories?: NonNullable<DatabaseDefinition['repositories']>;
@@ -698,7 +699,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							...(options.services ?? []),
 							...outbox.services,
 							...createApplicationServices(env, run, definition.root, {
-								tenantScopedCache: definition.tenantScopedCache !== false,
+								tenantScopedCache: definition.tenantScopedCache,
 							}),
 							...createDatabaseReadinessBindings('main', env),
 							...catalog.flatMap((declaration) => declaration.services),

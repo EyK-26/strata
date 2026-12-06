@@ -7,10 +7,7 @@ import { registerDefaultJobs } from '@getstrata/bootstrap/queue/defaultJobs';
 import { createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
-import {
-	createCacheStore,
-	snapshotCacheStoreOptions,
-} from '@getstrata/core/cache/createCacheStore';
+import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import type { ServiceProvider } from '@getstrata/core/contracts/di';
 import {
@@ -40,6 +37,7 @@ import {
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 
 import type { AppDefinition, ApplicationAuthServices } from '../application';
+import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
 import {
 	APP_API_PREFIX_CONFIG_KEY,
 	APP_PORT_CONFIG_KEY,
@@ -97,13 +95,8 @@ export function createApplicationServices(
 		STORAGE_PATH: storagePath.trim() ? resolve(root, storagePath) : storagePath,
 	});
 
-	const cacheOptions = snapshotCacheStoreOptions({
-		driver: (env.CACHE_DRIVER ?? 'array') as 'array' | 'redis',
-		ttlMs: 3600000,
-		maxEntries: 100,
-		redisUrl: env.REDIS_URL,
-		namespace: `${env.APP_KEY_PREFIX?.trim() || 'strata'}:cache:v3:`,
-		tenantScoped: options.tenantScopedCache !== false,
+	const cacheOptions = cacheStoreOptionsFromEnvironment(env, {
+		tenantScoped: options.tenantScopedCache,
 	});
 
 	const driver = retryPolicy.driver;

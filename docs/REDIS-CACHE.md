@@ -72,7 +72,7 @@ Redis eviction of an individual index/container conservatively discards orphaned
 All replicas sharing `APP_KEY_PREFIX` must use the same capacity and coordination options. The namespace is captured when the store is constructed. Supported bounds:
 
 - `maxEntries`: 1–10,000; identities: at most 4096 UTF-8 bytes and 32 query separators.
-- Tags: at most 32 distinct tags per entry/fill, each at most 1024 UTF-8 bytes. With the default tenant scoping, one of the 32 is the partition's membership tag, and scoped tags are prefixed with `tenant:<id>:tag:`. See [TENANCY.md](./TENANCY.md#tenant-scoped-cache).
+- Tags: at most 32 distinct tags per entry/fill, each at most 1024 UTF-8 bytes. With tenant scoping, each application tag on a scoped entry also has a cross-partition alias (`scope:*:tag:`) and the entry carries a membership tag, so a scoped entry can hold 15 application tags. Scoped tags are prefixed with `tenant:<id>:tag:`. See [TENANCY.md](./TENANCY.md#tenant-scoped-cache).
 - `metadataLimit`: 66–100,000 fields, default 4096.
 - `leaseMs`: at least 30 milliseconds, default 10,000.
 - `fillTimeoutMs`: at least `leaseMs`, default 30,000.
