@@ -12,20 +12,18 @@ function isAuthUserActive(user: AuthUser): boolean {
 	return user.isActive === undefined || user.isActive === true;
 }
 
+/** A credential epoch is a non-negative safe integer. */
+function isValidAuthVersion(version: unknown): version is number {
+	return typeof version === 'number' && Number.isSafeInteger(version) && version >= 0;
+}
+
 /** Opt-in epochs fence stateless credentials independently of wall-clock precision. */
 function matchesAuthVersion(issued: unknown, current: number | undefined): boolean {
 	if (current === undefined) {
 		return true;
 	}
 
-	return (
-		Number.isSafeInteger(current) &&
-		current >= 0 &&
-		typeof issued === 'number' &&
-		Number.isSafeInteger(issued) &&
-		issued >= 0 &&
-		issued === current
-	);
+	return isValidAuthVersion(current) && isValidAuthVersion(issued) && issued === current;
 }
 
-export { isAccountActive, isAuthUserActive, matchesAuthVersion };
+export { isAccountActive, isAuthUserActive, isValidAuthVersion, matchesAuthVersion };

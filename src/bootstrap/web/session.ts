@@ -1,6 +1,10 @@
 import { createHmac, randomBytes } from 'node:crypto';
 
-import { isAccountActive, matchesAuthVersion } from '@getstrata/core/auth/accountState';
+import {
+	isAccountActive,
+	isValidAuthVersion,
+	matchesAuthVersion,
+} from '@getstrata/core/auth/accountState';
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import {
 	authenticateProof,
@@ -279,7 +283,10 @@ export class CookieSessionStore {
 	}
 
 	async create(user: SessionUser, meta: SessionCreateMeta = {}): Promise<string> {
-		if (!isAccountActive(user) || !matchesAuthVersion(user.auth_version, user.auth_version)) {
+		const malformedVersion =
+			user.auth_version !== undefined && !isValidAuthVersion(user.auth_version);
+
+		if (!isAccountActive(user) || malformedVersion) {
 			throw new UnauthorizedError();
 		}
 

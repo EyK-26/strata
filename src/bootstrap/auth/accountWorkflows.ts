@@ -1,4 +1,4 @@
-import { verifyPassword } from '@getstrata/core/auth/password';
+import { verifyAccountPassword } from '@getstrata/core/auth/password';
 import {
 	completePasswordLogin,
 	type PasswordLoginResult,
@@ -89,7 +89,9 @@ export async function authenticatePasswordAccount<
 	secrets: MfaSecretCodec,
 	persistRecovery: (user: User, consumedHash: string | undefined) => Promise<void>,
 ): Promise<PasswordAccountResult<User>> {
-	if (!user?.password || !(await verifyPassword(password, user.password))) {
+	const verified = await verifyAccountPassword(password, user?.password);
+
+	if (!user || !verified) {
 		return { ok: false, error: 'invalid_credentials' };
 	}
 

@@ -78,7 +78,7 @@ A missing CSRF token on an API route is JSON 403, not a 500.
 
 Opaque tokens store an ability list. `*` means all.
 
-Generated applications JWT mint stores `[]` abilities. JwtGuard looks up the user and rejects tokens whose `iat` is before `session_valid_after`. Opaque login tokens are stored with `[]`.
+Generated applications JWT mint stores `[]` abilities. JwtGuard looks up the user and rejects tokens whose `iat` is before `session_valid_after`. The account record, not the token, supplies `role` and email verification state, so a demotion applies to existing JWTs immediately. Pass `abilities` (a role-to-abilities resolver, as the kernel's auth provider does) to narrow abilities claimed by a token to those the account's current role grants; a token can restrict its role's grants but never widen them. Opaque login tokens are stored with `[]`.
 
 Use policies (`Policy` / `PolicyGate`) for resource authorization. That is not the same as a token ability.
 

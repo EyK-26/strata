@@ -98,7 +98,7 @@ function asNullableString(value: unknown): string | null {
 	const mfaKeys = layers.extras.mfa ? ` | "mfa_enabled" | "mfa_secret" | "mfa_recovery_codes"` : '';
 
 	return `import type { AuthUser } from "@getstrata/core/auth/authContext";
-import { verifyPassword } from "@getstrata/core/auth/password";
+import { verifyAccountPassword } from "@getstrata/core/auth/password";
 import type { SelectedSession, ScopedPolicy } from "@getstrata/core/contracts/persistence";
 ${hashImport}import { AuthAccountNotFoundError, type AuthUserDirectory, type AuthUserRecord } from "@getstrata/core/contracts/authUserDirectory";
 
@@ -182,7 +182,9 @@ ${tokenLookup}
   async verifyCredentials(email: string, password: string): Promise<AuthUser | null> {
     const user = await findUserByEmail(email);
 
-    if (!user?.is_active || !user.password || !(await verifyPassword(password, user.password))) {
+    const verified = await verifyAccountPassword(password, user?.password);
+
+    if (!user?.is_active || !verified) {
       return null;
     }
 

@@ -4,7 +4,7 @@ import {
 	authUserFromOutcome,
 } from '@getstrata/core/auth/authOutcome';
 
-import type { AuthAccountLookup } from '../contracts/authUserDirectory';
+import type { AuthAccountLookup, AuthUserRecord } from '../contracts/authUserDirectory';
 import { authorizationScheme, readBearerToken } from '../http/statelessAuth';
 
 import { isAccountActive, matchesAuthVersion } from './accountState';
@@ -13,10 +13,16 @@ import type { AuthGuard } from './guard';
 import { type JwtPayload, verifyJwt } from './jwt';
 import { requireAuthCapability } from './requireAuthCapability';
 import { isSessionInvalidated } from './sessionCookie';
+import { type RoleAbilityResolver, scopeTokenAbilities } from './tokenAbilityScope';
 
 interface JwtGuardOptions {
 	secret: string;
 	directory: AuthAccountLookup;
+	/**
+	 * Current role grants. When supplied, abilities claimed by the token are narrowed to
+	 * them; without it, claimed abilities pass through as token scopes.
+	 */
+	abilities?: RoleAbilityResolver;
 }
 
 function authUserFromJwt(payload: JwtPayload): AuthUser {
@@ -108,9 +114,31 @@ class JwtGuard implements AuthGuard {
 			return null;
 		}
 
+		return this.projectAccount(authUserFromJwt(payload), record);
+	}
+
+	/**
+	 * The token proves identity; the account record stays authoritative for role and
+	 * verification state, so demotions and revocations apply without waiting for `exp`.
+	 */
+	private projectAccount(claims: AuthUser, record: AuthUserRecord): AuthUser {
+		const { abilities: claimed, ...identity } = claims;
+
+		const resolveAbilities = this.options.abilities;
+
+		const abilities =
+			claimed === undefined || resolveAbilities === undefined
+				? claimed
+				: scopeTokenAbilities(claimed, resolveAbilities(record.role));
+
 		return {
-			...authUserFromJwt(payload),
+			...identity,
 			id: record.id,
+			role: record.role,
+			...(abilities === undefined ? {} : { abilities }),
+			...(record.email_verified_at !== undefined
+				? { emailVerifiedAt: record.email_verified_at }
+				: {}),
 			...(record.auth_version !== undefined ? { authVersion: record.auth_version } : {}),
 		};
 	}
