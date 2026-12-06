@@ -214,6 +214,73 @@ describe('ScopedCacheStore', () => {
 	});
 });
 
+describe('ScopedCacheStore tag capacity', () => {
+	const limited = () =>
+		new ScopedCacheStore(arrayStore(), resolveTenantCacheScope, { maxStoreTags: 32 });
+
+	const tags = (count: number) => Array.from({ length: count }, (_, index) => `tag-${index}`);
+
+	const message =
+		'Tenant-scoped cache entries support at most 15 tags on this store (each tag is kept per tenant and across tenants); received 16.';
+
+	test('accepts up to the application tag limit inside a tenant', async () => {
+		const store = limited();
+
+		await asTenant(1, () => store.set('/at-limit', 'ok', null, tags(15)));
+
+		expect(await asTenant(1, () => store.get('/at-limit'))).toBe('ok');
+	});
+
+	test('rejects writes over the limit with an actionable message before loading', async () => {
+		const store = limited();
+
+		let loads = 0;
+
+		await expect(asTenant(1, () => store.set('/over', 'x', null, tags(16)))).rejects.toThrow(
+			message,
+		);
+		await expect(
+			asTenant(1, () =>
+				store.getOrSetTagged(
+					'/over',
+					async () => {
+						loads++;
+
+						return 'x';
+					},
+					tags(16),
+				),
+			),
+		).rejects.toThrow(message);
+		await expect(asTenant(1, () => store.attachTags('/over', tags(16)))).rejects.toThrow(message);
+		expect(loads).toBe(0);
+	});
+
+	test('counts distinct tags only', async () => {
+		const store = limited();
+
+		await asTenant(1, () => store.set('/dupes', 'ok', null, [...tags(15), ...tags(15)]));
+
+		expect(await asTenant(1, () => store.get('/dupes'))).toBe('ok');
+	});
+
+	test('applies no limit outside a tenant or when the store has none', async () => {
+		const store = limited();
+
+		await store.set('/global', 'ok', null, tags(20));
+		await store.attachTags('/global', ['extra']);
+		expect(await store.flushTags(['extra'])).toBe(1);
+		await asTenant(1, () =>
+			new ScopedCacheStore(arrayStore(), resolveTenantCacheScope).set(
+				'/unlimited',
+				'ok',
+				null,
+				tags(20),
+			),
+		);
+	});
+});
+
 describe('createCacheStore tenant scoping', () => {
 	const options = { driver: 'array' as const, ttlMs: 60_000, maxEntries: 10 };
 
@@ -332,6 +399,17 @@ const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 
 			expect(await asTenant(2, () => cache.get('/orgs'))).toBeUndefined();
 			expect(await asTenant(3, () => cache.get('/orgs'))).toBeUndefined();
+
+			await expect(
+				asTenant(2, () =>
+					store.set(
+						'/many',
+						'x',
+						null,
+						Array.from({ length: 16 }, (_, index) => `t${index}`),
+					),
+				),
+			).rejects.toThrow('Tenant-scoped cache entries support at most 15 tags');
 
 			await asTenant(2, () => store.set('/other', 'x'));
 			await asTenant(2, () => store.clear());
