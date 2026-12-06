@@ -48,7 +48,7 @@ Authenticated non-admin users are pinned to their account tenant. Global admins 
 
 ## Background jobs
 
-Jobs touching RLS tables must establish a fresh owned execution from a trusted actor/tenant envelope, then use its explicit scoped policy and selected session. A tenant ID in arbitrary queue payload data is not trusted identity. Authenticated queue handoffs bind the application audience, job name and payload; unsigned system work requires an explicit execution policy. Do not inherit a closed HTTP scope or leftover pooled tenant/bypass settings. A job whose verified envelope carries a tenant runs inside that tenant's context, as HTTP requests and outbox listeners do. Tenant-aware services such as the cache partition and throttles therefore apply to it.
+Jobs touching RLS tables must establish a fresh owned execution from a trusted actor/tenant envelope, then use its explicit scoped policy and selected session. A tenant ID in arbitrary queue payload data is not trusted identity. Authenticated queue handoffs bind the application audience, job name and payload; unsigned system work requires an explicit execution policy. Do not inherit a closed HTTP scope or leftover pooled tenant/bypass settings. A job whose verified envelope carries a tenant runs inside that tenant's context, as HTTP requests and outbox listeners do. Tenant-aware services such as the cache partition and throttles therefore apply to it. Tenant context in a job does not mean the database is tenant-scoped: call `runWithTenantDatabase(database, policy, tenant, work)` before tenant queries, as commands do.
 
 Webhook dispatch jobs require `tenantId` and scope lookup and delivery to that tenant. Blocked outbound URLs (`assertSafeOutboundUrl`) are recorded and do not fail the originating model write.
 
@@ -76,6 +76,13 @@ too.
   tags per entry on the Redis driver.
 - Upgrading moves new entries under scoped keys. Entries cached before the upgrade
   become cold misses and expire on their own TTL.
+
+Commands and scheduled tasks are application-wide work: they run outside any tenant, even
+when the execution envelope names one. To do per-tenant work in a command or scheduled task,
+enter the tenant with `runWithTenantDatabase(database, policy, tenant, work)`. That
+establishes the tenant database scope and the tenant context together, so cache reads and
+writes inside it use that tenant's partition. Without it, they use the application-wide
+cache.
 
 To share one cache across tenants, opt out: `defineApp({ tenantScopedCache: false })`,
 or `tenantScoped: false` for `createCacheStore`/`createCacheBindings`. Do this only if
