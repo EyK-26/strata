@@ -83,6 +83,7 @@ export function createApplicationServices(
 	env: Readonly<Record<string, string | undefined>>,
 	invoke: import('@getstrata/core/contracts/persistence').PersistenceInvocation,
 	root: string,
+	options: Readonly<{ tenantScopedCache?: boolean }> = {},
 ): readonly ServiceDeclaration[] {
 	env = Object.freeze({ ...env });
 	const retryPolicy = resolveQueueConfig(env);
@@ -102,6 +103,7 @@ export function createApplicationServices(
 		maxEntries: 100,
 		redisUrl: env.REDIS_URL,
 		namespace: `${env.APP_KEY_PREFIX?.trim() || 'strata'}:cache:v3:`,
+		tenantScoped: options.tenantScopedCache !== false,
 	});
 
 	const driver = retryPolicy.driver;

@@ -98,8 +98,10 @@ const neutralEdges: Readonly<
 	[PATH('cache/createCacheStore')]: {
 		values: [
 			'cache/redisCacheStore',
+			'cache/scopedCacheStore',
 			'cache/simpleCache',
 			'cache/simpleCacheStore',
+			'cache/tenantCacheScope',
 			'config/configSnapshot',
 		],
 		types: ['cache/store'],

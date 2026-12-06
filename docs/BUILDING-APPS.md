@@ -36,6 +36,10 @@ your application already owns cache invalidation, for example through a durable
 outbox, set `automaticModelCacheInvalidation: false`. App-declared model listeners
 and repository effects still run.
 
+The application cache is partitioned by the active tenant by default. Set
+`tenantScopedCache: false` only when every cache key and tag is already
+tenant-qualified. See [TENANCY.md](./TENANCY.md#tenant-scoped-cache).
+
 Use `defineApp({ createContextProviders })` when routes or commands need
 application-owned bindings. The factory receives the frozen environment for
 that boot and returns `ServiceProvider` objects from `@getstrata/bootstrap/contracts`.

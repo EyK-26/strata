@@ -17,6 +17,7 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 import { Job } from '@getstrata/core/queue';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { createApplication, defineProvider } from '@getstrata/core/runtime/application';
+import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 import { CORE_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
@@ -556,3 +557,38 @@ test('application view data renders established users, guest state and captured 
 		await rm(root, { recursive: true, force: true });
 	}
 });
+
+for (const tenantScopedCache of [undefined, false] as const) {
+	test(`application cache ${tenantScopedCache === false ? 'shares entries across tenants when opted out' : 'is partitioned by tenant by default'}`, async () => {
+		const services = createApplicationServices(
+			{ QUEUE_DRIVER: 'sync', CACHE_DRIVER: 'array' },
+			unusedInvoke,
+			tmpdir(),
+			tenantScopedCache === undefined ? {} : { tenantScopedCache },
+		);
+
+		const declaration = services.find(
+			(service) => service.kind === 'resource' && service.token === APPLICATION_CACHE,
+		) as unknown as {
+			create: () => {
+				open: () => { value: import('@getstrata/core/cache/repository').CacheRepository };
+				close: (cache: unknown) => Promise<void>;
+			};
+		};
+
+		const resource = declaration.create();
+
+		const cache = resource.open().value;
+
+		try {
+			await runWithTenant({ id: 1, slug: 'one' }, () => cache.put('shared', 'one'));
+
+			expect(await runWithTenant({ id: 2, slug: 'two' }, () => cache.get('shared'))).toBe(
+				tenantScopedCache === false ? 'one' : undefined,
+			);
+			expect(await runWithTenant({ id: 1, slug: 'one' }, () => cache.get('shared'))).toBe('one');
+		} finally {
+			await resource.close(cache);
+		}
+	});
+}

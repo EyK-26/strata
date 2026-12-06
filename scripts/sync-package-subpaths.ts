@@ -64,6 +64,7 @@ const CORE_SUBPATHS = [
 	'cache/repository',
 	'cache/simpleCache',
 	'cache/simpleCacheStore',
+	'cache/tenantCacheScope',
 	'config/envSchema',
 	'config/applicationConfig',
 	'contracts/token',
