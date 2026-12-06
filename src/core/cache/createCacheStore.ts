@@ -3,6 +3,7 @@ import { copyApplicationConfig } from '../config/configSnapshot';
 import RedisCacheStore, {
 	DEFAULT_CACHE_NAMESPACE,
 	normalizeRedisCacheOptions,
+	REDIS_CACHE_MAX_TAGS,
 	type RedisCacheOptions,
 	validateCacheNamespace,
 } from './redisCacheStore';
@@ -91,7 +92,9 @@ function createCacheStore(options: Readonly<CreateCacheStoreOptions>): CacheStor
 
 	return copied.tenantScoped === false
 		? store
-		: new ScopedCacheStore(store, resolveTenantCacheScope);
+		: new ScopedCacheStore(store, resolveTenantCacheScope, {
+				maxStoreTags: copied.driver === 'redis' ? REDIS_CACHE_MAX_TAGS : undefined,
+			});
 }
 
 function createDriverStore(copied: Readonly<CreateCacheStoreOptions>): CacheStore {

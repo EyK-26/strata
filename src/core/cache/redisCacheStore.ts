@@ -18,6 +18,9 @@ type RedisCacheOptions = {
 
 const DEFAULT_CACHE_NAMESPACE = 'strata:cache:v3:';
 
+/** Distinct tags one Redis cache entry or fill can carry. */
+const REDIS_CACHE_MAX_TAGS = 32;
+
 function validateCacheNamespace(namespace: string): void {
 	if (typeof namespace !== 'string' || namespace.length === 0) {
 		throw new TypeError('Cache namespace must be a nonempty string.');
@@ -318,7 +321,7 @@ class RedisCacheStore implements CacheStore {
 		const tags = Array.from(new Set((extra.tags ?? []) as string[]));
 
 		if (
-			tags.length > 32 ||
+			tags.length > REDIS_CACHE_MAX_TAGS ||
 			tags.some((tag) => typeof tag !== 'string' || Buffer.byteLength(tag) > 1024)
 		) {
 			throw new RangeError('Redis cache supports at most 32 tags of 1024 bytes each.');
@@ -414,5 +417,10 @@ class RedisCacheStore implements CacheStore {
 }
 
 export type { RedisCacheOptions };
-export { DEFAULT_CACHE_NAMESPACE, normalizeRedisCacheOptions, validateCacheNamespace };
+export {
+	DEFAULT_CACHE_NAMESPACE,
+	normalizeRedisCacheOptions,
+	REDIS_CACHE_MAX_TAGS,
+	validateCacheNamespace,
+};
 export default RedisCacheStore;

@@ -3,6 +3,11 @@ import type { CacheStore } from './store';
 /** The partition for the current call, or null for the application-wide cache. */
 type CacheScopeResolver = () => string | null;
 
+interface ScopedCacheStoreOptions {
+	/** Distinct tags the wrapped store accepts per entry, if it has a limit. */
+	readonly maxStoreTags?: number;
+}
+
 /**
  * Partitions any cache store by a scope resolved on every call. Keys and tags are
  * qualified with the scope, and each scoped entry joins a membership tag so the
@@ -17,6 +22,7 @@ class ScopedCacheStore implements CacheStore {
 	constructor(
 		private readonly inner: CacheStore,
 		private readonly resolveScope: CacheScopeResolver,
+		private readonly options: ScopedCacheStoreOptions = {},
 	) {}
 
 	close(): void | Promise<void> {
@@ -34,6 +40,12 @@ class ScopedCacheStore implements CacheStore {
 
 		if (scope === null) {
 			return this.inner.set(key, value, ttlMs, tags);
+		}
+
+		const overflow = this.tagCapacityError(tags);
+
+		if (overflow) {
+			return Promise.reject(overflow);
 		}
 
 		return this.inner.set(scopedKey(scope, key), value, ttlMs, memberTags(scope, tags));
@@ -65,6 +77,12 @@ class ScopedCacheStore implements CacheStore {
 			return this.inner.getOrSetTagged(key, loader, tags, ttlMs);
 		}
 
+		const overflow = this.tagCapacityError(tags);
+
+		if (overflow) {
+			return Promise.reject(overflow);
+		}
+
 		return this.inner.getOrSetTagged(scopedKey(scope, key), loader, memberTags(scope, tags), ttlMs);
 	}
 
@@ -73,6 +91,12 @@ class ScopedCacheStore implements CacheStore {
 
 		if (scope === null) {
 			return this.inner.attachTags(key, tags);
+		}
+
+		const overflow = this.tagCapacityError(tags);
+
+		if (overflow) {
+			return Promise.reject(overflow);
 		}
 
 		return this.inner.attachTags(scopedKey(scope, key), [
@@ -115,6 +139,32 @@ class ScopedCacheStore implements CacheStore {
 		await this.inner.flushTags([membershipTag(scope)]);
 	}
 
+	/**
+	 * Each application tag is stored twice on a scoped entry (in its partition and as a
+	 * cross-partition alias) next to one membership tag. Report a limit the caller can act
+	 * on instead of the wrapped store's raw count.
+	 */
+	private tagCapacityError(tags: readonly string[]): RangeError | undefined {
+		const { maxStoreTags } = this.options;
+
+		if (maxStoreTags === undefined) {
+			return undefined;
+		}
+
+		const allowed = Math.floor((maxStoreTags - 1) / 2);
+
+		const requested = new Set(tags).size;
+
+		if (requested <= allowed) {
+			return undefined;
+		}
+
+		return new RangeError(
+			`Tenant-scoped cache entries support at most ${allowed} tags on this store ` +
+				`(each tag is kept per tenant and across tenants); received ${requested}.`,
+		);
+	}
+
 	/** Entry counts are kept per store, not per scope, so this reports the whole store. */
 	size(): Promise<number> {
 		return this.inner.size();
@@ -141,5 +191,5 @@ function memberTags(scope: string, tags: readonly string[]): string[] {
 	return [...scopedTags(scope, tags), ...crossPartitionTags(tags), membershipTag(scope)];
 }
 
-export type { CacheScopeResolver };
+export type { CacheScopeResolver, ScopedCacheStoreOptions };
 export { ScopedCacheStore };
