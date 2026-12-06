@@ -120,8 +120,9 @@ The test suite exercises real PostgreSQL, MySQL and SQLite behavior and generate
 applications installed from candidate packages.
 
 Without Docker, `bun run validate:static` runs the type, format, lint, import-boundary
-and version checks. The pre-push hook always runs those and adds `validate:host` when
-Docker is reachable. Locally, tests whose services are missing are skipped with a
+and version checks, and `bun run test:tooling` runs the release, bump and tooling script
+tests (about a second, no database needed). The pre-push hook always runs both and adds
+`validate:host` when Docker is reachable. Locally, tests whose services are missing are skipped with a
 reason; CI (`CI=true`) always runs them.
 
 `bun run unit:parallel` runs the unit suite across one worker per CPU core (about 1.5×

@@ -13,6 +13,10 @@ esac
 # Static checks need no services, so they always gate a push.
 bun run validate:static
 
+# Tests for the release, bump and tooling scripts need no services either and run in about
+# a second, so a broken script fails here instead of minutes into CI's coverage run.
+bun run test:tooling
+
 # The full host suite needs Docker (Postgres, Redis and MySQL fixtures). Without it, say
 # so plainly and leave that gate to CI instead of blocking the push or skipping silently.
 if docker info >/dev/null 2>&1; then
