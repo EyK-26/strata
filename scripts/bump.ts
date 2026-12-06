@@ -115,6 +115,19 @@ for (const [file, contents] of pending) {
 	await writeFile(join(ROOT, file), contents, 'utf8');
 }
 
+// Notes are written verbatim (for example `*` bullets pasted from GitHub), so
+// format every touched file; CI's format:check would otherwise reject the bump.
+const formatted = Bun.spawnSync(['bun', 'fmt', ...pending.keys()], {
+	cwd: ROOT,
+	stdout: 'ignore',
+	stderr: 'pipe',
+});
+
+if (!formatted.success) {
+	console.error(`Bumped the files but bun fmt failed:\n${formatted.stderr.toString()}`);
+	process.exit(1);
+}
+
 // Bun 1.4.2 updates workspace versions before refreshing their peer metadata.
 // Two native install passes settle both; CI's dedupe gate proves consistency.
 for (const command of [
