@@ -125,6 +125,11 @@ tests (about a second, no database needed). The pre-push hook always runs both a
 `validate:host` when Docker is reachable. Locally, tests whose services are missing are skipped with a
 reason; CI (`CI=true`) always runs them.
 
+To release, run `bun run bump <version> --notes "..."`, push the commit to `main`, then
+push the matching `v<version>` tag (`bun run release:check v<version>` checks it first).
+The tag can be pushed right away: the release waits for the `CI` and `Security` runs on
+`main` at that exact commit and publishes only if both pass, without repeating the suite.
+
 `bun run unit:parallel` runs the unit suite across one worker per CPU core (about 1.5×
 faster on four cores); `bun run unit` keeps the sequential run CI uses.
 

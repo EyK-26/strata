@@ -96,6 +96,50 @@ jobs:
           name: sbom
           path: sbom.spdx.json
 
+  # Publication admits only a commit that main-branch CI (and Security) already proved,
+  # instead of repeating CI's suite here. CI also covers what this workflow never ran:
+  # the Docker install stage, the parallel unit run and SAST. A tag pushed while CI is
+  # still running waits; a failed run stops the release before anything is published.
+  main-ci:
+    if: ${{ github.event_name == 'push' || inputs.tag != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      actions: read
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: '.bun-version'
+
+      - name: Check tag matches package versions
+        run: |
+          for pkg in \
+            packages/strata-core/package.json \
+            packages/strata-bootstrap/package.json \
+            packages/strata-cli/package.json \
+            packages/strata-starter/package.json \
+            packages/create-strata/package.json
+          do
+            version="$(node -p "require('./${pkg}').version")"
+            if [ "v${version}" != "${RELEASE_TAG}" ]; then
+              echo "Tag ${RELEASE_TAG} does not match ${pkg} version ${version}" >&2
+              exit 1
+            fi
+          done
+
+      - name: Require successful main CI for the release commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun scripts/await-release-ci.ts
+
   # npm publish must not wait on GHCR: an earlier image failure blocked publication.
   # Keep every framework package manifest in the Docker install stage.
   # Retry skips confirmed existing versions. Unknown registry state aborts
@@ -104,6 +148,7 @@ jobs:
   # permissions: id-token: write is required; do not set NODE_AUTH_TOKEN.
   # setup-node registry-url writes an empty _authToken that blocks OIDC.
   publish-framework:
+    needs: [main-ci]
     if: ${{ github.event_name == 'push' || inputs.tag != '' }}
     runs-on: ubuntu-latest
     permissions:
@@ -133,49 +178,8 @@ jobs:
       - name: Install dependencies
         run: |
           bun install --frozen-lockfile
-          bunx playwright install --with-deps chromium
           bun dedupe
           git diff --exit-code -- bun.lock
-
-      - name: Start services
-        run: docker compose up -d postgres mysql redis --wait
-
-      - name: Check tag matches package versions
-        run: |
-          for pkg in \
-            packages/strata-core/package.json \
-            packages/strata-bootstrap/package.json \
-            packages/strata-cli/package.json \
-            packages/strata-starter/package.json \
-            packages/create-strata/package.json
-          do
-            version="$(node -p "require('./${pkg}').version")"
-            if [ "v${version}" != "${RELEASE_TAG}" ]; then
-              echo "Tag ${RELEASE_TAG} does not match ${pkg} version ${version}" >&2
-              exit 1
-            fi
-          done
-
-      - name: Validate release quality gate
-        env:
-          DATABASE_URL: postgresql://postgres:dev-postgres-change-me@localhost:54329/bun_testing_test
-          MIGRATION_DATABASE_URL: postgresql://postgres:dev-postgres-change-me@localhost:54329/hiroapp_test
-          APP_DATABASE_URL: postgresql://strata_app:dev-strata-app-change-me@localhost:54329/hiroapp_test
-          REDIS_URL: redis://:dev-redis-change-me@localhost:6379
-          SKIP_FIXTURE_TEST_BOOTSTRAP: 1
-          CACHE_DRIVER: array
-          QUEUE_DRIVER: sync
-          FEATURE_SCIM: 'true'
-          SCIM_BEARER_TOKEN: strata-scim-test-token
-          ADMIN_API_TOKEN: strata-admin-test-token
-          MEMBER_API_TOKEN: strata-member-test-token
-        run: |
-          scripts/with-host-env.sh sh -c "
-            bun run build:framework &&
-            bun run build:bootstrap &&
-            STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed &&
-            bun run validate:ci
-          "
 
       - name: Build framework packages
         run: |
