@@ -382,7 +382,7 @@ function createBoundRegistryFactory(
 				): T {
 					authority.assertActive();
 					assertDefinition(definition, 'repository');
-					const erased = definition as unknown as AnyRepositoryDefinition;
+					const erased = definition;
 
 					const template = prepared.repositories.get(erased);
 
@@ -393,13 +393,13 @@ function createBoundRegistryFactory(
 					const cached = repositories.get(erased);
 
 					if (cached) {
-						return cached as unknown as T;
+						return cached as T;
 					}
 
-					const binding = makeBinding(template) as unknown as RepositoryBinding<R, K>;
+					const binding = makeBinding(template) as RepositoryBinding<R, K>;
 
 					const result = (
-						template.definition.create as unknown as (
+						template.definition.create as (
 							binding: RepositoryBinding<R, K>,
 							...dependencies: unknown[]
 						) => T
@@ -411,7 +411,7 @@ function createBoundRegistryFactory(
 						throw new TypeError('Repository constructor returned the wrong binding.');
 					}
 
-					repositories.set(erased, result as unknown as Repo);
+					repositories.set(erased, result as Repo);
 
 					return result;
 				},
@@ -427,7 +427,7 @@ function createBoundRegistryFactory(
 					}
 
 					assertDefinition(resolved, 'model');
-					const erased = resolved as unknown as AnyModelDefinition;
+					const erased = resolved;
 
 					const template = prepared.models.get(erased);
 
@@ -444,7 +444,7 @@ function createBoundRegistryFactory(
 					// Snapshot validation requires a registered repository for every model.
 					const repository = prepared.repositories.get(erased.repository)!;
 
-					const binding = makeBinding(repository, template) as unknown as ModelBinding<
+					const binding = makeBinding(repository, template) as ModelBinding<
 						R,
 						K,
 						BaseRepository<R, K>
@@ -452,7 +452,7 @@ function createBoundRegistryFactory(
 
 					// R is the registered physical row; M extends Model<R,K>. The implementation
 					// retains legacy conditional generic overloads whose covariance TS cannot prove.
-					const facade = createBoundModel<R, K, M>(binding) as unknown as BoundModel<R, K, M>;
+					const facade = createBoundModel<R, K, M>(binding) as BoundModel<R, K, M>;
 
 					models.set(erased, facade as unknown as BoundModel<Row, string, Entity>);
 
@@ -475,10 +475,10 @@ function createBoundRegistryFactory(
 					...(model
 						? {
 								definition: model.definition,
-								repository: registry.repository(definition as unknown as RepoDef),
+								repository: registry.repository(definition as RepoDef),
 							}
 						: {}),
-				} as unknown as RepositoryBinding<Row, string>;
+				} as RepositoryBinding<Row, string>;
 
 				const ports: BindingPorts<Row, string> = {
 					app: prepared.app,
@@ -498,10 +498,10 @@ function createBoundRegistryFactory(
 							throw new TypeError('Unknown related model.');
 						}
 
-						return registry.model(def as unknown as ModelDefinition<R, K, M>);
+						return registry.model(def as ModelDefinition<R, K, M>);
 					},
 					reselect: <T extends Repo>(child: Session) =>
-						child.repository(definition as unknown as RepoDef) as T,
+						child.repository(definition as RepoDef) as T,
 					assertMutation: (action) => {
 						authority.assertActive();
 
@@ -516,14 +516,10 @@ function createBoundRegistryFactory(
 						ports.assertMutation(action);
 
 						if (!template.bus.hasTransactionalListeners(action)) {
-							return authority.run(() =>
-								work(registry.repository(definition as unknown as RepoDef)),
-							);
+							return authority.run(() => work(registry.repository(definition as RepoDef)));
 						}
 
-						return session.transaction((child) =>
-							work(child.repository(definition as unknown as RepoDef)),
-						);
+						return session.transaction((child) => work(child.repository(definition as RepoDef)));
 					},
 					publish: async (action, row) => {
 						authority.assertActive();
@@ -568,7 +564,7 @@ function createBoundRegistryFactory(
 					dehydrate: model?.definition.attributes.dehydrate
 						? (values) =>
 								(
-									model.definition.attributes.dehydrate as unknown as (
+									model.definition.attributes.dehydrate as (
 										values: Readonly<Partial<Row>>,
 										...deps: unknown[]
 									) => Partial<Row> | Promise<Partial<Row>>
@@ -578,7 +574,7 @@ function createBoundRegistryFactory(
 					scopes: model
 						? model.definition.scopes.map(
 								(scope) => (query: unknown) =>
-									(scope as unknown as (query: unknown, ...deps: unknown[]) => unknown)(
+									(scope as (query: unknown, ...deps: unknown[]) => unknown)(
 										query,
 										...model.dependencies,
 									),
@@ -589,7 +585,7 @@ function createBoundRegistryFactory(
 						? (state: ModelState<Row>, source: Entity | undefined) => {
 								authority.assertActive();
 								const result = (
-									model.definition.construct as unknown as (
+									model.definition.construct as (
 										state: ModelState<Row>,
 										binding: RepositoryBinding<Row, string>,
 										source: Entity | undefined,
