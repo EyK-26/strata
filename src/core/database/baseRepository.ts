@@ -1,11 +1,7 @@
-import type {
-	RepositoryAction,
-	RepositoryBinding,
-	RepositoryDefinition,
-} from '@getstrata/core/database/definitions';
+import type { RepositoryAction, RepositoryBinding } from '@getstrata/core/database/definitions';
 import { withDatabaseErrorHandling } from '@getstrata/core/database/errors';
 
-import { getBindingPorts } from '#strata-orm-internal';
+import { getBindingPorts, typedRepositoryDefinition } from '#strata-orm-internal';
 
 import type { KeysetCursor, KeysetOptions } from '../pagination/index.ts';
 import {
@@ -122,6 +118,17 @@ type DeletedRow = { deleted_id: string | number };
 
 type ErrorFactory<TValue> = (value: TValue) => Error;
 
+/**
+ * Equality (scalar) or IN (array) filter over key columns whose values come from ids or
+ * loaded rows (`TEntity[K]`, `TParent[LocalKey]`, pivot keys). QueryFilterValue cannot be
+ * related to arbitrary entity column types, but the where compiler binds such scalars and
+ * arrays as parameters unchanged, so this only re-labels the plan. It is the one place
+ * key-sourced filters enter the typed QueryWhere contract.
+ */
+function keyWhere<TTarget>(filter: Readonly<Record<string, unknown>>): QueryWhere<TTarget> {
+	return filter as QueryWhere<TTarget>;
+}
+
 // Enumerable symbol metadata survives ordinary subclass option spreading while
 // keeping this execution detail out of the public QueryOptions contract.
 const RELATION_WINDOW = Symbol('relationWindow');
@@ -184,6 +191,17 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		return getBindingPorts(this.#binding).publish(action, row);
 	}
 
+	/**
+	 * Force-deleted listeners receive an `{ id }` stub, not a row: the record is gone and is
+	 * not re-read. The listener contract still types every publication as `Readonly<TEntity>`,
+	 * so this is the single place the stub is presented under that type.
+	 */
+	private publishForceDeleted(id: TEntity[PrimaryKey]): Promise<void> {
+		const stub: Readonly<{ id: TEntity[PrimaryKey] }> = { id };
+
+		return this.publish('force-deleted', stub as unknown as TEntity);
+	}
+
 	private transformWrite(
 		action: RepositoryAction,
 		values: Partial<TEntity>,
@@ -224,9 +242,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 			throw new TypeError('Related repositories must belong to the exact same live session.');
 		}
 
-		return owner.repository(
-			related.definition as unknown as RepositoryDefinition<R, K, BaseRepository<R, K>>,
-		);
+		return owner.repository(typedRepositoryDefinition<R, K>(related.definition));
 	}
 
 	private runTerminal<A extends unknown[], V>(
@@ -660,9 +676,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 
 	findById(id: TEntity[PrimaryKey]): Promise<TEntity | null> {
 		return this.runTerminal([id] as [typeof id], async (id) => {
-			return await this.firstOrNull({
-				[this.table.primaryKey]: id,
-			} as unknown as QueryWhere<TEntity>);
+			return await this.firstOrNull(keyWhere<TEntity>({ [this.table.primaryKey]: id }));
 		});
 	}
 
@@ -692,9 +706,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 				return [];
 			}
 
-			return await this.findWhere({
-				[this.table.primaryKey]: uniqueIds,
-			} as unknown as QueryWhere<TEntity>);
+			return await this.findWhere(keyWhere<TEntity>({ [this.table.primaryKey]: uniqueIds }));
 		});
 	}
 
@@ -1163,9 +1175,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 							return false;
 						}
 
-						await repository.publish('force-deleted', {
-							id,
-						} as unknown as TEntity);
+						await repository.publishForceDeleted(id);
 
 						return true;
 					}),
@@ -1182,9 +1192,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 						return false;
 					}
 
-					await repository.publish('force-deleted', {
-						id,
-					} as unknown as TEntity);
+					await repository.publishForceDeleted(id);
 
 					return true;
 				}),
@@ -1506,9 +1514,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 			[relation, parentId, options] as [typeof relation, typeof parentId, typeof options],
 			async (relation, parentId, options) => {
 				return await this.findWhere(
-					{
-						[relation.foreignKey]: parentId,
-					} as unknown as QueryWhere<TEntity>,
+					keyWhere<TEntity>({ [relation.foreignKey]: parentId }),
 					options,
 				);
 			},
@@ -1533,9 +1539,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 
 				const parentIds = [...new Set(parents.map((parent) => parent[relation.localKey]))];
 
-				const where = {
-					[relation.foreignKey]: parentIds,
-				} as unknown as QueryWhere<TEntity>;
+				const where = keyWhere<TEntity>({ [relation.foreignKey]: parentIds });
 
 				const children = await this.findRelationRows(where, options, relation.foreignKey);
 
@@ -1665,9 +1669,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 				const ownerIds = [...new Set(children.map((child) => child[relation.foreignKey]))];
 
 				const parents = await this.relatedRepository(parentRepository).findWhere(
-					{
-						[relation.ownerKey]: ownerIds,
-					} as unknown as QueryWhere<TParent>,
+					keyWhere<TParent>({ [relation.ownerKey]: ownerIds }),
 					options,
 				);
 
@@ -1696,10 +1698,10 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 				const parentIds = [...new Set(parents.map((parent) => parent[relation.localKey]))];
 
 				const children = await this.findRelationRows(
-					{
+					keyWhere<TEntity>({
 						[relation.morphTypeKey]: relation.morphType,
 						[relation.morphIdKey]: parentIds,
-					} as unknown as QueryWhere<TEntity>,
+					}),
 					options,
 					relation.morphIdKey,
 				);
@@ -1742,13 +1744,8 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 			async (parents, relation, options) => {
 				const grouped = await this.loadMorphManyForParents(
 					parents,
-					relation as unknown as MorphManyRelation<
-						TParent,
-						TEntity,
-						LocalKey,
-						MorphTypeKey,
-						MorphIdKey
-					>,
+					// The many-loader keys only on localKey/morph keys/morphType, which morphOne shares.
+					{ ...relation, type: 'morphMany' },
 					options,
 				);
 
@@ -1789,14 +1786,14 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 					return new Map();
 				}
 
-				const idsByType = new Map<string, Set<TParent[OwnerKey]>>();
+				const idsByType = new Map<string, Set<TChild[MorphIdKey]>>();
 
 				for (const child of children) {
 					const morphType = String(child[relation.morphTypeKey]);
 
-					const morphId = child[relation.morphIdKey] as unknown as TParent[OwnerKey];
+					const morphId = child[relation.morphIdKey];
 
-					const ids = idsByType.get(morphType) ?? new Set<TParent[OwnerKey]>();
+					const ids = idsByType.get(morphType) ?? new Set<TChild[MorphIdKey]>();
 
 					ids.add(morphId);
 					idsByType.set(morphType, ids);
@@ -1815,9 +1812,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 						const ownerKey = repository.getTable().primaryKey as OwnerKey;
 
 						const parents = await this.relatedRepository(repository).findWhere(
-							{
-								[ownerKey]: [...ids],
-							} as unknown as QueryWhere<TParent>,
+							keyWhere<TParent>({ [ownerKey]: [...ids] }),
 							options,
 						);
 
@@ -1882,13 +1877,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 					return indexBelongsToManyRelation(parents, [], [], relation);
 				}
 
-				const relatedIds = [
-					...new Set(
-						pivotRows.map(
-							(row) => row[relation.relatedPivotKey] as unknown as TRelated[RelatedKey],
-						),
-					),
-				];
+				const relatedIds = [...new Set(pivotRows.map((row) => row[relation.relatedPivotKey]))];
 
 				const limited = options.limit !== undefined || options.offset !== undefined;
 
@@ -1920,9 +1909,9 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 								...(options.whereNodes ?? []),
 								{
 									kind: 'and',
-									where: {
+									where: keyWhere<TRelated>({
 										[`${relation.pivotTable}.${relation.foreignPivotKey}`]: parentIds,
-									} as unknown as QueryWhere<TRelated>,
+									}),
 								},
 							],
 							[RELATION_WINDOW]: {
@@ -1934,9 +1923,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 					: options;
 
 				const relatedRows = await this.relatedRepository(relatedRepository).findWhere(
-					{
-						[relation.relatedKey]: relatedIds,
-					} as unknown as QueryWhere<TRelated>,
+					keyWhere<TRelated>({ [relation.relatedKey]: relatedIds }),
 					bounded,
 				);
 

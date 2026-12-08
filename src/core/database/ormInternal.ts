@@ -91,6 +91,19 @@ function getBindingPorts<R extends object, K extends keyof R & string>(
 	return ports;
 }
 
+/**
+ * Re-attaches the row types that `BindingPorts.definition` erases. Invariant: callers pass
+ * a definition read from the ports of a binding for `R`/`K` (ports are only attached from
+ * that binding's own registered definition), so the narrowing restores the original type.
+ * The registry erases rows to `Record<string, unknown>`; the definition carries no runtime
+ * evidence of `R`, so this downcast is the single checked-by-construction boundary.
+ */
+function typedRepositoryDefinition<R extends object, K extends keyof R & string>(
+	definition: AnyRepositoryDefinition,
+): RepositoryDefinition<R, K, BaseRepository<R, K>> {
+	return definition as RepositoryDefinition<R, K, BaseRepository<R, K>>;
+}
+
 /** Per-attached-binding state, not a mutable per-class or app-global association. */
 function createMutationPorts(ownership: OwnedExecution, assertActive: () => void) {
 	const active = new WeakMap<object, OwnedBoundary | undefined>();
@@ -155,7 +168,7 @@ function createMutationPorts(ownership: OwnedExecution, assertActive: () => void
 }
 
 export type { BindingPorts, ModelBinding, Session };
-export { attachBindingPorts, createMutationPorts, getBindingPorts };
+export { attachBindingPorts, createMutationPorts, getBindingPorts, typedRepositoryDefinition };
 
 const sessionIdentityKey: unique symbol = Symbol('database.session.identity');
 

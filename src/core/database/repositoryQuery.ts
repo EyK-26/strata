@@ -1,9 +1,6 @@
-import type {
-	AnyRepositoryDefinition,
-	RepositoryDefinition,
-} from '@getstrata/core/database/definitions';
+import type { AnyRepositoryDefinition } from '@getstrata/core/database/definitions';
 
-import { getBindingPorts } from '#strata-orm-internal';
+import { getBindingPorts, typedRepositoryDefinition } from '#strata-orm-internal';
 
 import type { KeysetOptions, PaginatedResult } from '../pagination/index.ts';
 
@@ -719,7 +716,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 	private resolveRepository(definition: AnyRepositoryDefinition): StoredRepository {
 		return getBindingPorts(getRepositoryBinding(this.repository)).repository(
-			definition as unknown as RepositoryDefinition<LoadedRow, string, StoredRepository>,
+			typedRepositoryDefinition<LoadedRow, string>(definition),
 		);
 	}
 
