@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 import { CORE_CACHE_TOKEN } from '@getstrata/bootstrap/config';
+import { HTTP_PERSISTENCE_OPTIONS } from '@getstrata/bootstrap/httpPersistence';
+import type {
+	ExecutionPersistence,
+	HttpPersistenceOptions,
+} from '@getstrata/bootstrap/persistenceContracts';
 
 import { createTestApp } from '../../src/testing/createTestApp';
 import { pinSeededIntegrationEnv } from '../helpers/integrationEnv';
@@ -38,5 +43,26 @@ describe('createTestApp', () => {
 
 		expect(app.dependencies.container.resolve(CORE_CACHE_TOKEN)).toBeDefined();
 		expect(app.routes['/health']).toBeDefined();
+	});
+
+	test('default HTTP metadata is an anonymous single-tenant identity', async () => {
+		const app = await createTestApp();
+
+		apps.push(app);
+
+		const options =
+			app.dependencies.container.resolve<HttpPersistenceOptions>(HTTP_PERSISTENCE_OPTIONS);
+
+		expect(options.tenancy).toBe('none');
+		const lookup = options.metadata({} as ExecutionPersistence);
+
+		expect(await lookup.authenticate(new Request('http://test.local/'))).toEqual({
+			status: 'absent',
+			user: null,
+			credentialSource: null,
+		});
+		expect(await lookup.memberships({ id: 1 } as never)).toEqual([]);
+		expect(await lookup.userTenantId(42)).toBe(1);
+		expect(await lookup.tenant(7)).toEqual({ id: 7, slug: 'test' });
 	});
 });

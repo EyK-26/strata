@@ -5,23 +5,8 @@ export const COVERAGE_EXEMPT_FILES = [
 	'src/bootstrap/secretsGuard.ts',
 	'src/bootstrap/web/server.ts',
 	'src/bootstrap/web/session.ts',
-	'src/cli/commands/migrateStatus.ts',
 	'src/cli/commands/new.ts',
-	'src/cli/commands/openapiCheck.ts',
-	'src/cli/commands/openapiValidate.ts',
-	'src/cli/commands/queueFailed.ts',
-	'src/cli/commands/queueWork.ts',
-	'src/cli/commands/scheduleRun.ts',
-	'src/cli/commands/shell.ts',
 	'src/cli/commands/tinker.ts',
-	'src/cli/commands/tinkerPreload.ts',
-	'src/cli/cron/scheduleRunWorker.ts',
-	'src/cli/register.ts',
-	'src/config/app.ts',
-	'src/config/auth.ts',
-	'src/config/contentSecurityPolicy.ts',
-	'src/config/cors.ts',
-	'src/config/uploads.ts',
 	'src/core/cache/redisCacheStore.ts',
 	'src/core/database/model.ts',
 	'src/core/database/schema/grammars/compileStatements.ts',
@@ -33,15 +18,10 @@ export const COVERAGE_EXEMPT_FILES = [
 	'src/core/scheduler/osCron.ts',
 	'src/core/scheduler/schedule.ts',
 	'src/core/storage/storage.ts',
-	'src/db/migrations/index.ts',
 	'src/db/migrations/runner.ts',
-	'src/db/seeders/index.ts',
-	'src/db/seeders/runner.ts',
-	'src/testing/createTestApp.ts',
-	'src/testing/index.ts',
 	'src/testing/webViewSmoke.ts',
 ] as const;
 
-export const COVERAGE_EXEMPT_LIMIT = 41;
+export const COVERAGE_EXEMPT_LIMIT = 21;
 
 export const COVERAGE_EXEMPT_SET: ReadonlySet<string> = new Set(COVERAGE_EXEMPT_FILES);

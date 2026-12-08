@@ -12,18 +12,8 @@ coveragePathIgnorePatterns = [
 
 	# Process entrypoints, REPL, and code generators
 	# Preserve existing CLI exemptions; queueApplication.ts is enforced.
-	"src/cli/commands/migrateStatus.ts",
 	"src/cli/commands/new.ts",
-	"src/cli/commands/openapiCheck.ts",
-	"src/cli/commands/openapiValidate.ts",
-	"src/cli/commands/queueFailed.ts",
-	"src/cli/commands/queueWork.ts",
-	"src/cli/commands/scheduleRun.ts",
-	"src/cli/commands/shell.ts",
 	"src/cli/commands/tinker.ts",
-	"src/cli/commands/tinkerPreload.ts",
-	"src/cli/cron/scheduleRunWorker.ts",
-	"src/cli/register.ts",
 
 	# Application bootstrap and route wiring.
 	# discoverJobs.ts is enforced (see scripts/coverage-baseline.ts).
@@ -36,16 +26,11 @@ coveragePathIgnorePatterns = [
 
 	# Database migration/seed definitions and connection proxy
 	# Keep existing baseline exclusions explicit so new migrations are instrumented.
-	"src/db/migrations/index.ts",
 	"src/db/migrations/runner.ts",
-	"src/db/seeders/index.ts",
-	"src/db/seeders/runner.ts",
 	"src/core/database/schema/grammars/compileStatements.ts",
 	"src/core/database/schema/grammars/grammar.ts",
 
 	# Package surfaces and test harness
-	"src/testing/createTestApp.ts",
-	"src/testing/index.ts",
 	"src/testing/webViewSmoke.ts",
 
 	# ActiveRecord-style model wrapper (covered in tests/unit/model.test.ts)
@@ -62,11 +47,6 @@ coveragePathIgnorePatterns = [
 	"src/core/mail/mailer.ts",
 	"src/core/scheduler/osCron.ts",
 	"src/core/scheduler/schedule.ts",
-	"src/config/app.ts",
-	"src/config/auth.ts",
-	"src/config/contentSecurityPolicy.ts",
-	"src/config/cors.ts",
-	"src/config/uploads.ts",
 
 	# Queue transport wiring (job handlers and services remain in scope)
 	"src/core/queue/queueMetrics.ts",
