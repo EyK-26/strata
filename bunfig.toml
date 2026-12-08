@@ -27,7 +27,6 @@ coveragePathIgnorePatterns = [
 
 	# Application bootstrap and route wiring.
 	# discoverJobs.ts is enforced (see scripts/coverage-baseline.ts).
-	# Private M4/M5 bridge retains the former legacy cache provider exclusion.
 	"src/bootstrap/providers/listeners.ts",
 	"src/bootstrap/providers/queue.ts",
 	"src/bootstrap/web/**",
@@ -66,7 +65,6 @@ coveragePathIgnorePatterns = [
 
 	# ActiveRecord-style model wrapper (covered in tests/unit/model.test.ts)
 	"src/core/database/model.ts",
-	# Factory builder (covered in tests/unit/factory.test.ts; Bun function count is 16/17 with 100% lines)
 
 	# HTTP stack, views, and middleware (exercised via integration tests)
 	# Keep the existing HTTP exemptions explicit; new target-origin policy is enforced.
