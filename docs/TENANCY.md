@@ -50,6 +50,27 @@ Authenticated non-admin users are pinned to their account tenant. Global admins 
 
 Jobs touching RLS tables must establish a fresh owned execution from a trusted actor/tenant envelope, then use its explicit scoped policy and selected session. A tenant ID in arbitrary queue payload data is not trusted identity. Authenticated queue handoffs bind the application audience, job name and payload; unsigned system work requires an explicit execution policy. Do not inherit a closed HTTP scope or leftover pooled tenant/bypass settings. A job whose verified envelope carries a tenant runs inside that tenant's context, as HTTP requests and outbox listeners do. Tenant-aware services such as the cache partition and throttles therefore apply to it. Tenant context in a job does not mean the database is tenant-scoped: call `runWithTenantDatabase(database, policy, tenant, work)` before tenant queries, as commands do.
 
+To have the framework do that for a whole job, set `tenantScope = 'database'`:
+
+```ts
+class RebuildReport extends Job<{ reportId: number }> {
+	override readonly tenantScope = 'database';
+
+	override async handle(payload: { reportId: number }, context?: JobContext) {
+		const tx = context!.tenantDatabase!; // scoped to the job's verified tenant
+		await tx.execute({
+			text: 'UPDATE reports SET stale = false WHERE id = $1',
+			params: [payload.reportId],
+		});
+	}
+}
+```
+
+- Each attempt runs inside `runWithTenantDatabase` for the job's verified tenant, and the job receives that transaction as `context.tenantDatabase`. The unscoped `context.database` is not provided, so a tenant query cannot run unscoped by mistake.
+- The attempt is one transaction: its writes commit together or roll back together, and a retried attempt starts clean. Keep such jobs short, and avoid slow external calls inside them, since the transaction holds a connection for the whole attempt.
+- A scoped job dispatched without a tenant fails (and is recorded as a failed job) instead of running unscoped. Bare `SyncQueue` and `AsyncQueue`, which have no database or tenant, refuse to dispatch it.
+- Like `runWithTenantDatabase`, it needs PostgreSQL row-level security (`tenancy: 'rls'`).
+
 Webhook dispatch jobs require `tenantId` and scope lookup and delivery to that tenant. Blocked outbound URLs (`assertSafeOutboundUrl`) are recorded and do not fail the originating model write.
 
 Owned session transactions defer after-commit repository/model effects until durability. A throw drops those events. Re-entering a same-tenant scope on an active connection uses a SQL savepoint and restores the outer tenant, bypass, and bypass-identifier settings. Switching tenants inside an active transaction is rejected. Await sibling scopes sequentially. An exception converted to an HTTP error response by framework error handling rolls the open transaction or savepoint back; a normal 4xx return does not. See [DATABASE.md](./DATABASE.md) and [INTEGRATIONS.md](./INTEGRATIONS.md#outbound-webhooks).

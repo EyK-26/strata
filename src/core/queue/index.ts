@@ -13,20 +13,43 @@ interface JobContext {
 	/** One-based execution attempt supplied by the framework retry owner. */
 	readonly auditExport?: () => Promise<number>;
 	readonly cache?: import('../../types/services').CacheLike;
+	/** Unscoped application database. Absent for jobs with `tenantScope = 'database'`. */
 	readonly database?: import('../database/session').DatabaseSession;
+	/**
+	 * The tenant-scoped transaction of a job with `tenantScope = 'database'`: tenant queries
+	 * are filtered to the job's tenant, and the job's writes commit or roll back together.
+	 */
+	readonly tenantDatabase?: import('../database/session').TransactionSession;
 	readonly attempt?: number;
 	readonly jobId: string;
 	readonly signal: AbortSignal;
 	readonly deadlineAtMs?: number;
 }
 
+/**
+ * How a tenant-signed job reaches the database. Leave unset to receive `context.database`
+ * (unscoped; enter the tenant with `runWithTenantDatabase` yourself). Set `'database'` to
+ * run the whole attempt inside the tenant's database scope and receive
+ * `context.tenantDatabase` instead. That holds one transaction for the attempt, so keep
+ * such jobs short and avoid slow external calls inside them.
+ */
+type JobTenantScope = 'database';
+
 abstract class Job<TPayload extends object = object> {
 	static readonly jobName?: string;
 	readonly maxAttempts?: number;
 	readonly backoffMs?: number;
 	readonly priority?: QueuePriority;
+	readonly tenantScope?: JobTenantScope;
 
 	abstract handle(payload: TPayload, context?: JobContext): Promise<void>;
+}
+
+/** A bare queue has no database or tenant, so it cannot honour a tenant database scope. */
+function assertUnscopedJob(job: Job<never>): void {
+	if (job.tenantScope !== undefined) {
+		throw new Error('A job with tenantScope requires an application queue.');
+	}
 }
 
 interface QueueDispatchOptions {
@@ -64,6 +87,7 @@ class SyncQueue implements Queue {
 			throw new Error('Identity handoff requires an application queue.');
 		}
 
+		assertUnscopedJob(job);
 		await job.handle(payload);
 	}
 }
@@ -114,6 +138,7 @@ class AsyncQueue implements Queue {
 			throw new Error('Identity handoff requires an application queue.');
 		}
 
+		assertUnscopedJob(job);
 		this.enqueue(
 			() => job.handle(payload),
 			(error) => {
@@ -140,5 +165,12 @@ function createQueue(driver: 'sync' | 'async'): Queue {
 	return driver === 'async' ? new AsyncQueue() : new SyncQueue();
 }
 
-export type { JobContext, Queue, QueueDispatcher, QueueDispatchOptions, QueuePriority };
+export type {
+	JobContext,
+	JobTenantScope,
+	Queue,
+	QueueDispatcher,
+	QueueDispatchOptions,
+	QueuePriority,
+};
 export { AsyncQueue, createQueue, Job, SyncQueue };
