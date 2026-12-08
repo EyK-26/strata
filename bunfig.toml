@@ -49,8 +49,6 @@ coveragePathIgnorePatterns = [
 	"src/db/migrations/runner.ts",
 	"src/db/seeders/index.ts",
 	"src/db/seeders/runner.ts",
-	"src/core/database/schema/blueprint.ts",
-	"src/core/database/schema/columnDefinition.ts",
 	"src/core/database/schema/grammars/compileStatements.ts",
 	"src/core/database/schema/grammars/grammar.ts",
 
@@ -58,10 +56,6 @@ coveragePathIgnorePatterns = [
 	"src/testing/createTestApp.ts",
 	"src/testing/index.ts",
 	"src/testing/webViewSmoke.ts",
-
-	# Thin re-exports and optional telemetry
-	"src/core/contracts/serviceTokens.ts",
-	"src/core/tracing/otel.ts",
 
 	# ActiveRecord-style model wrapper (covered in tests/unit/model.test.ts)
 	"src/core/database/model.ts",
@@ -81,11 +75,9 @@ coveragePathIgnorePatterns = [
 
 	# Infrastructure drivers and observability plumbing
 	# Preserve the existing cache baseline; new protocol owners remain instrumented.
-	"src/core/cache/keys.ts",
 	"src/core/cache/redisCacheStore.ts",
 	"src/core/storage/**",
 	"src/core/mail/mailer.ts",
-	"src/core/openapi/validate.ts",
 	"src/core/scheduler/osCron.ts",
 	"src/core/scheduler/schedule.ts",
 	"src/config/app.ts",
@@ -95,10 +87,8 @@ coveragePathIgnorePatterns = [
 	"src/config/uploads.ts",
 
 	# Queue transport wiring (job handlers and services remain in scope)
-	"src/core/queue/index.ts",
 	"src/core/queue/queueMetrics.ts",
 	"src/core/queue/redisQueue.ts",
-	"src/core/queue/publicQueue.ts",
 
 	# Event listeners (side-effect wiring)
 	"src/listeners/**",

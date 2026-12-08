@@ -37,12 +37,8 @@ export const COVERAGE_EXEMPT_FILES = [
 	'src/config/cors.ts',
 	'src/config/uploads.ts',
 	'src/core/auth/guard.ts',
-	'src/core/cache/keys.ts',
 	'src/core/cache/redisCacheStore.ts',
-	'src/core/contracts/serviceTokens.ts',
 	'src/core/database/model.ts',
-	'src/core/database/schema/blueprint.ts',
-	'src/core/database/schema/columnDefinition.ts',
 	'src/core/database/schema/grammars/compileStatements.ts',
 	'src/core/database/schema/grammars/grammar.ts',
 	'src/core/http/flashSession.ts',
@@ -54,15 +50,11 @@ export const COVERAGE_EXEMPT_FILES = [
 	'src/core/http/statelessAuth.ts',
 	'src/core/http/validation.ts',
 	'src/core/mail/mailer.ts',
-	'src/core/openapi/validate.ts',
-	'src/core/queue/index.ts',
-	'src/core/queue/publicQueue.ts',
 	'src/core/queue/queueMetrics.ts',
 	'src/core/queue/redisQueue.ts',
 	'src/core/scheduler/osCron.ts',
 	'src/core/scheduler/schedule.ts',
 	'src/core/storage/storage.ts',
-	'src/core/tracing/otel.ts',
 	'src/core/view/assertEtaHtmlSource.ts',
 	'src/core/view/webLayoutData.ts',
 	'src/db/migrations/index.ts',
@@ -74,6 +66,6 @@ export const COVERAGE_EXEMPT_FILES = [
 	'src/testing/webViewSmoke.ts',
 ] as const;
 
-export const COVERAGE_EXEMPT_LIMIT = 73;
+export const COVERAGE_EXEMPT_LIMIT = 65;
 
 export const COVERAGE_EXEMPT_SET: ReadonlySet<string> = new Set(COVERAGE_EXEMPT_FILES);
