@@ -1,7 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
+import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
 
+import type { Job, JobContext } from './index';
 import type { JobRegistry } from './jobRegistry';
 import { type QueueRetryPolicy, resolveQueueConfig, snapshotQueueRetryPolicy } from './queueConfig';
 import type { QueueServices } from './queueServices';
@@ -172,6 +174,34 @@ function parseQueueJobEnvelope(rawPayload: string, registry: JobRegistry): Queue
 	};
 }
 
+/**
+ * Run one attempt. A job with `tenantScope = 'database'` runs inside its verified tenant's
+ * database scope and sees only `tenantDatabase`, never the unscoped `database`.
+ */
+function handleAttempt(job: Job, envelope: QueueJobEnvelope, context: JobContext): Promise<void> {
+	if (job.tenantScope !== 'database') {
+		return job.handle(envelope.payload, context);
+	}
+
+	const { database, policy, tenant, ...rest } = context;
+
+	if (!tenant) {
+		throw new Error(
+			`Job "${envelope.name}" runs in its tenant's database scope but was dispatched without a tenant.`,
+		);
+	}
+
+	if (!database || !policy) {
+		throw new Error(
+			`Job "${envelope.name}" runs in its tenant's database scope and needs an application queue.`,
+		);
+	}
+
+	return runWithTenantDatabase(database, policy, tenant, (tenantDatabase) =>
+		job.handle(envelope.payload, { ...rest, policy, tenant, tenantDatabase }),
+	);
+}
+
 async function runQueueJob(
 	envelope: QueueJobEnvelope,
 	failedJobs: Pick<QueueServices, 'recordFailure' | 'runAttempt'>,
@@ -179,7 +209,7 @@ async function runQueueJob(
 	options: {
 		retryPolicy?: QueueRetryPolicy;
 		onFailureRecorded?: () => void;
-		context?: import('./index').JobContext;
+		context?: JobContext;
 		deferRetry?: (envelope: QueueJobEnvelope, delayMs: number) => Promise<void>;
 	} = {},
 ): Promise<void> {
@@ -199,7 +229,7 @@ async function runQueueJob(
 		signal: new AbortController().signal,
 	};
 
-	let job: import('./index').Job | undefined;
+	let job: Job | undefined;
 
 	try {
 		await failedJobs.runAttempt(envelope, { ...context, attempt: attempts + 1 }, (scoped) => {
@@ -210,7 +240,7 @@ async function runQueueJob(
 				throw new Error(`Unknown job "${envelope.name}".`);
 			}
 
-			return job.handle(envelope.payload, scoped);
+			return handleAttempt(job, envelope, scoped);
 		});
 	} catch (error) {
 		options.context?.signal.throwIfAborted();

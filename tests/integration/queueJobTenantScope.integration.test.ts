@@ -1,0 +1,126 @@
+import { expect } from 'bun:test';
+
+import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
+import { createDatabaseBindings } from '../../src/core/database/bindings';
+import { failedJobRepository } from '../../src/core/queue/failedJobRepository';
+import { Job, type JobContext } from '../../src/core/queue/index';
+import { JobRegistry } from '../../src/core/queue/jobRegistry';
+import { runQueueJob } from '../../src/core/queue/jobRunner';
+import { createQueueHandoff } from '../../src/core/queue/queueHandoff';
+import { createSystemQueueServices } from '../../src/core/queue/queueServices';
+import { createApplication } from '../../src/core/runtime/application';
+import { generatedRlsBootstrapSql } from '../../src/core/tenant/enableTenantRls';
+import { postgresAdminTest } from '../helpers/infrastructure';
+import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
+
+type Payload = { fail?: boolean };
+
+postgresAdminTest(
+	'a tenantScope=database job sees and writes only its tenant rows, and rolls back on failure',
+	async () => {
+		await withPostgresProvisioningFixture(async (fixture) => {
+			await fixture.admin.unsafe(
+				`CREATE TABLE scoped_entries(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,value INTEGER NOT NULL); INSERT INTO scoped_entries VALUES(1,1,0),(2,1,0),(3,2,0); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)`,
+			);
+			await fixture.admin.unsafe(generatedRlsBootstrapSql(['scoped_entries']));
+			await fixture.admin.unsafe(
+				`GRANT USAGE ON SCHEMA public TO ${fixture.runtimeRole}; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${fixture.runtimeRole}; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${fixture.runtimeRole}`,
+			);
+			const url = new URL(String(process.env.MIGRATION_DATABASE_URL));
+
+			url.pathname = `/${fixture.databases[0]}`;
+			url.username = fixture.runtimeRole;
+			url.password = fixture.password;
+			const application = createApplication({
+				providers: [],
+				services: createDatabaseBindings({
+					default: 'queue',
+					connections: { queue: { driver: 'pgsql', url: url.href, max: 2 } },
+					repositories: [failedJobRepository],
+				}),
+			});
+
+			await application.start();
+
+			try {
+				const handoff = createQueueHandoff({
+					key: new Uint8Array(32).fill(23),
+					audience: 'queue-tenant-scope',
+				});
+
+				const services = createSystemQueueServices(
+					createPersistenceInvocation(application, 'queue'),
+					{},
+					handoff,
+				);
+
+				const seen: { visible: number; hasRootDatabase: boolean }[] = [];
+
+				class Increment extends Job<Payload> {
+					override readonly tenantScope = 'database' as const;
+					override readonly maxAttempts = 1;
+
+					override async handle(payload: Payload, context?: JobContext): Promise<void> {
+						const tx = context?.tenantDatabase;
+
+						if (!tx) {
+							throw new Error('tenant database expected');
+						}
+
+						const [row] = await tx.execute<{ visible: number }>({
+							text: 'SELECT count(*)::int AS visible FROM scoped_entries',
+							params: [],
+						});
+
+						seen.push({ visible: row?.visible ?? -1, hasRootDatabase: 'database' in context });
+						await tx.execute({ text: 'UPDATE scoped_entries SET value=value+1', params: [] });
+
+						if (payload.fail) {
+							throw new Error('fail after writing');
+						}
+					}
+				}
+
+				const registry = new JobRegistry();
+
+				registry.register('increment', () => new Increment());
+
+				const dispatch = (payload: Payload) =>
+					runQueueJob(
+						{
+							name: 'increment',
+							payload,
+							handoff: handoff.seal('increment', payload, {
+								actor: { kind: 'system', policy: 'fixture.tenant-scope' },
+								tenant: { id: 1 },
+							}),
+						},
+						services,
+						registry,
+					);
+
+				await dispatch({});
+				await expect(dispatch({ fail: true })).rejects.toThrow('fail after writing');
+
+				// Tenant 1 has two rows; tenant 2's row is invisible to the scoped transaction.
+				expect(seen).toEqual([
+					{ visible: 2, hasRootDatabase: false },
+					{ visible: 2, hasRootDatabase: false },
+				]);
+
+				const values = await fixture.admin.unsafe(
+					'SELECT id, value FROM scoped_entries ORDER BY id',
+				);
+
+				// The successful attempt incremented tenant 1 only; the failed one rolled back.
+				expect(values.map((row: { id: number; value: number }) => [row.id, row.value])).toEqual([
+					[1, 1],
+					[2, 1],
+					[3, 0],
+				]);
+			} finally {
+				await application.stop();
+			}
+		});
+	},
+);

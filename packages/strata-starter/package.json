@@ -9,7 +9,7 @@
 		"directory": "packages/strata-starter"
 	},
 	"bin": {
-		"create-strata": "./dist/cli.js"
+		"create-strata": "dist/cli.js"
 	},
 	"files": [
 		"dist",

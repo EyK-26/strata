@@ -421,21 +421,115 @@ const neutralEdges: Readonly<
 			'database/whereBuilder',
 		],
 	},
+	// Facade: re-exports one module per relation type from ./relations.
 	[PATH('database/relationQuery')]: {
 		values: [
-			'database/ormInternal',
+			'database/relations/belongsTo',
+			'database/relations/belongsToMany',
+			'database/relations/hasMany',
+			'database/relations/hasManyThrough',
+			'database/relations/hasOne',
+			'database/relations/morphMany',
+			'database/relations/morphOne',
+			'database/relations/morphTo',
+		],
+		types: ['database/relations/shared'],
+	},
+	[PATH('database/relations/shared')]: {
+		values: [
 			'database/baseRepository',
-			'database/model',
-			'database/pluck',
+			'database/ormInternal',
 			'database/query',
 			'database/queryPlanSnapshot',
 		],
+		types: ['database/repositoryQuery', 'database/sqlDialects', 'database/types'],
+	},
+	[PATH('database/relations/hasMany')]: {
+		values: [
+			'database/baseRepository',
+			'database/model',
+			'database/ormInternal',
+			'database/query',
+			'database/queryPlanSnapshot',
+			'database/relations/shared',
+		],
+		types: ['database/relationships', 'database/repositoryQuery', 'database/types'],
+	},
+	[PATH('database/relations/hasOne')]: {
+		values: [
+			'database/baseRepository',
+			'database/ormInternal',
+			'database/queryPlanSnapshot',
+			'database/relations/hasMany',
+			'database/relations/shared',
+		],
 		types: [
+			'database/model',
 			'database/relationships',
 			'database/repositoryQuery',
-			'database/sqlDialects',
 			'database/types',
 		],
+	},
+	[PATH('database/relations/belongsTo')]: {
+		values: [
+			'database/baseRepository',
+			'database/ormInternal',
+			'database/query',
+			'database/queryPlanSnapshot',
+			'database/relations/shared',
+		],
+		types: ['database/relationships', 'database/repositoryQuery', 'database/types'],
+	},
+	[PATH('database/relations/belongsToMany')]: {
+		values: [
+			'database/baseRepository',
+			'database/ormInternal',
+			'database/query',
+			'database/queryPlanSnapshot',
+			'database/relations/shared',
+		],
+		types: ['database/relationships', 'database/repositoryQuery', 'database/types'],
+	},
+	[PATH('database/relations/morphMany')]: {
+		values: [
+			'database/baseRepository',
+			'database/ormInternal',
+			'database/query',
+			'database/queryPlanSnapshot',
+			'database/relations/shared',
+		],
+		types: ['database/relationships', 'database/repositoryQuery', 'database/types'],
+	},
+	[PATH('database/relations/morphOne')]: {
+		values: [
+			'database/baseRepository',
+			'database/ormInternal',
+			'database/queryPlanSnapshot',
+			'database/relations/morphMany',
+			'database/relations/shared',
+		],
+		types: ['database/relationships', 'database/repositoryQuery', 'database/types'],
+	},
+	[PATH('database/relations/morphTo')]: {
+		values: [
+			'database/baseRepository',
+			'database/ormInternal',
+			'database/query',
+			'database/queryPlanSnapshot',
+			'database/relations/shared',
+		],
+		types: ['database/relationships', 'database/repositoryQuery', 'database/types'],
+	},
+	[PATH('database/relations/hasManyThrough')]: {
+		values: [
+			'database/baseRepository',
+			'database/ormInternal',
+			'database/pluck',
+			'database/query',
+			'database/queryPlanSnapshot',
+			'database/relations/shared',
+		],
+		types: ['database/relationships', 'database/repositoryQuery', 'database/types'],
 	},
 	[PATH('database/repositoryQuery')]: {
 		values: [

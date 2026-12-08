@@ -1,0 +1,243 @@
+import { getBindingPorts } from '#strata-orm-internal';
+import type { Session } from '#strata-orm-internal';
+
+/** Helpers and types shared by every relation query. */
+import type BaseRepository from '../baseRepository.ts';
+import { getRepositoryBinding } from '../baseRepository.ts';
+import { buildJoinClause, buildQueryWhereClause } from '../query.ts';
+import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
+import type { RepositoryQuery } from '../repositoryQuery.ts';
+import type { SqlDialect } from '../sqlDialects';
+import type { QueryOptions, QueryWhere } from '../types.ts';
+
+function reselectRelated<R extends object, K extends keyof R & string>(
+	repository: BaseRepository<R, K>,
+	session: Session,
+): BaseRepository<R, K> {
+	const binding = getRepositoryBinding(repository);
+
+	getBindingPorts(binding).assertActive();
+
+	if (binding.session !== session) {
+		throw new TypeError('Related repository requires the exact active session.');
+	}
+
+	return repository;
+}
+
+async function executeRows<R extends object = Record<string, unknown>>(
+	session: Session,
+	sql: string,
+	parameters: readonly unknown[] = [],
+): Promise<R[]> {
+	return [...(await session.execute<R>({ text: sql, params: parameters }))];
+}
+
+function snapshotHost<R extends object, K extends keyof R & string>(
+	host: RelationHost<R, K>,
+): RelationHost<R, K> {
+	const repository = host.getRepository();
+
+	const binding = getRepositoryBinding(repository);
+
+	getBindingPorts(binding).assertActive();
+	const values = Object.fromEntries(
+		binding.table.columns.map((key) => [key, host.get(key as keyof R)]),
+	) as R;
+
+	const detached = snapshotQueryPlan(values);
+
+	const id = snapshotQueryPlan(host.id);
+
+	return { id, get: <P extends keyof R>(key: P) => detached[key], getRepository: () => repository };
+}
+
+type RelatedRecord = {
+	id: unknown;
+	get<K extends string>(key: K): unknown;
+};
+
+interface RelatedModelClass<TRelated extends object, RelatedKey extends keyof TRelated & string> {
+	name: string;
+	repository(): BaseRepository<TRelated, RelatedKey>;
+	create(
+		attributes: Record<string, unknown>,
+		forced?: Record<string, unknown>,
+	): Promise<RelatedRecord>;
+	newFromRecord(record: TRelated, exists?: boolean): RelatedRecord;
+}
+
+interface RelationHost<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
+	readonly id: TEntity[PrimaryKey];
+	get<K extends keyof TEntity>(key: K): TEntity[K];
+	getRepository(): BaseRepository<TEntity, PrimaryKey>;
+}
+
+type RelationKind =
+	| 'hasMany'
+	| 'hasOne'
+	| 'belongsTo'
+	| 'belongsToMany'
+	| 'hasManyThrough'
+	| 'morphMany'
+	| 'morphOne'
+	| 'morphTo';
+
+type ExistsClause = { sql: string; params: unknown[] };
+
+function asWhere<T extends object>(where: Record<string, unknown>): QueryWhere<T> {
+	return where as QueryWhere<T>;
+}
+
+function ownerId(owner: { id?: unknown } | RelatedRecord, ownerKey: string): unknown {
+	if (typeof (owner as RelatedRecord).get === 'function') {
+		return (owner as RelatedRecord).get(ownerKey);
+	}
+
+	if (owner && typeof owner === 'object' && 'id' in owner && owner.id !== undefined) {
+		return owner.id;
+	}
+
+	throw new Error('belongsTo.associate() requires a related model or { id }.');
+}
+
+function thenGet<T>(
+	get: () => Promise<T>,
+	onfulfilled?: ((value: T) => unknown) | null,
+	onrejected?: ((reason: unknown) => unknown) | null,
+): Promise<unknown> {
+	return get().then(onfulfilled ?? undefined, onrejected ?? undefined);
+}
+
+function pluckFromQuery(
+	query: RepositoryQuery<Record<string, unknown>, string> | null | undefined,
+	column: string,
+	keyBy?: string,
+): Promise<unknown[] | Map<unknown, unknown>> {
+	if (!query) {
+		return Promise.resolve(keyBy === undefined ? [] : new Map());
+	}
+
+	return keyBy === undefined ? query.pluck(column) : query.pluck(column, keyBy);
+}
+
+function scopedRelatedQuery<T extends object, K extends keyof T & string>(
+	model: RelatedModelClass<T, K>,
+	repository = model.repository(),
+): RepositoryQuery<T, K> {
+	const query = repository.query();
+
+	const scopedModel = model as RelatedModelClass<T, K> & {
+		scopeQuery?: (query: RepositoryQuery<T, K>) => RepositoryQuery<T, K>;
+	};
+
+	return scopedModel.scopeQuery?.(query) ?? query;
+}
+
+function relatedOptions<T extends object, K extends keyof T & string>(
+	model: RelatedModelClass<T, K>,
+	filters: QueryWhere<T>[],
+	options: Omit<QueryOptions<T>, 'where'> = {},
+): QueryOptions<T> {
+	const query = scopedRelatedQuery(model);
+
+	for (const filter of filters) {
+		query.where(filter);
+	}
+
+	return { ...query.getOptions(), ...options };
+}
+
+function relatedRead<T extends object, K extends keyof T & string>(
+	model: RelatedModelClass<T, K>,
+	connection: Session,
+	binding: QueryWhere<T>,
+	filters: QueryWhere<T>[],
+	options: Omit<QueryOptions<T>, 'where'> = {},
+): RepositoryQuery<T, K> {
+	const query = scopedRelatedQuery(model, reselectRelated(model.repository(), connection));
+
+	query.where(binding).protectWhere();
+	for (const filter of filters) {
+		query.where(filter);
+	}
+
+	if (options.orderBy) {
+		query.orderBy(options.orderBy);
+	}
+
+	if (options.limit !== undefined) {
+		query.limit(options.limit);
+	}
+
+	return query;
+}
+
+function relatedConditions<T extends object, K extends keyof T & string>(
+	dialect: SqlDialect,
+	model: RelatedModelClass<T, K>,
+	filters: QueryWhere<T>[],
+	options: Omit<QueryOptions<T>, 'where'> = {},
+	parameters: unknown[] = [],
+	reservedTables: string[] = [],
+) {
+	const compiled = relatedOptions(model, filters, options);
+
+	if (compiled.joins?.some((join) => reservedTables.includes(join.table))) {
+		throw new Error(
+			'A related model scope joins a reserved relation table; use an explicitly aliased correlated predicate instead.',
+		);
+	}
+
+	const extra = buildQueryWhereClause(
+		dialect,
+		model.repository().getTable(),
+		compiled,
+		compiled.whereNodes,
+		parameters,
+	);
+
+	const predicate = extra.clause.replace(/^ WHERE /, '');
+
+	return {
+		sql: predicate ? ` AND (${predicate})` : '',
+		joins: buildJoinClause(dialect, compiled.joins),
+		params: extra.params,
+	};
+}
+
+type AnyRelationQuery = {
+	kind: RelationKind;
+	snapshot(): AnyRelationQuery;
+	applyEagerLoad(query: unknown, alias: string): void;
+	hydrateEager(row: Record<string, unknown>, alias: string, forNestedLoading?: boolean): unknown;
+	get(): Promise<unknown>;
+	toExistsClause(parentTable: string): ExistsClause;
+	where?(where: Record<string, unknown>): unknown;
+	then?: (
+		onfulfilled?: ((value: unknown) => unknown) | null,
+		onrejected?: ((reason: unknown) => unknown) | null,
+	) => Promise<unknown>;
+};
+
+export type {
+	AnyRelationQuery,
+	ExistsClause,
+	RelatedModelClass,
+	RelatedRecord,
+	RelationHost,
+	RelationKind,
+};
+export {
+	asWhere,
+	executeRows,
+	ownerId,
+	pluckFromQuery,
+	relatedConditions,
+	relatedOptions,
+	relatedRead,
+	reselectRelated,
+	scopedRelatedQuery,
+	snapshotHost,
+	thenGet,
+};
