@@ -179,7 +179,10 @@ function declarationName(value: unknown): asserts value is string {
 }
 
 function normalize(input: ApplicationDefinition): Definition {
-	const copied = copyApplicationConfig(input.config === undefined ? {} : input.config);
+	// Typed as unknown: untyped callers may pass anything, so the shape is checked below.
+	const config: unknown = input.config === undefined ? {} : input.config;
+
+	const copied = copyApplicationConfig(config);
 
 	if (copied === null || typeof copied !== 'object' || Array.isArray(copied)) {
 		throw new TypeError('Application config must be a plain object.');

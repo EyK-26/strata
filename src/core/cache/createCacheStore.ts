@@ -50,9 +50,13 @@ function snapshotCacheStoreOptions(
 		}
 	}
 
-	const data = Object.create(Object.getPrototypeOf(options), descriptors);
+	// Same fields as options, minus explicit undefined values.
+	const data: Readonly<CreateCacheStoreOptions> = Object.create(
+		Object.getPrototypeOf(options),
+		descriptors,
+	);
 
-	const copied = copyApplicationConfig(data) as unknown as CreateCacheStoreOptions;
+	const copied = copyApplicationConfig(data);
 
 	if (requireExplicitNamespace) {
 		validateCacheNamespace(copied.namespace as string);

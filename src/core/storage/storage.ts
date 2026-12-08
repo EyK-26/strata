@@ -302,7 +302,7 @@ type StorageConfig =
 	| { readonly driver: 's3'; readonly s3: Readonly<S3StorageConfig> };
 
 function snapshotStorageConfig(config: StorageConfig): StorageConfig {
-	const snapshot = copyApplicationConfig(config) as unknown as StorageConfig;
+	const snapshot = copyApplicationConfig(config);
 
 	if (snapshot.driver === 'local') {
 		if (
@@ -417,9 +417,7 @@ function resolveStorageConfig(
 }
 
 function createS3Client(config: Readonly<S3StorageConfig>): S3Client {
-	return new S3Client(
-		snapshotS3Config(copyApplicationConfig(config) as unknown as Readonly<S3StorageConfig>),
-	);
+	return new S3Client(snapshotS3Config(copyApplicationConfig(config)));
 }
 
 function createStorageDriver(config: StorageConfig): StorageDriver {
