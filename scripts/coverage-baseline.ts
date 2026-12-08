@@ -1,24 +1,10 @@
 export const COVERAGE_EXEMPT_FILES = [
-	'src/bootstrap/app.ts',
-	'src/bootstrap/dependencies.ts',
 	'src/bootstrap/httpKernel.ts',
 	'src/bootstrap/inProcessCron.ts',
-	'src/bootstrap/membershipService.ts',
-	'src/bootstrap/middleware.ts',
-	'src/bootstrap/modules.ts',
-	'src/bootstrap/prefixRouteMap.ts',
-	'src/bootstrap/providers/listeners.ts',
-	'src/bootstrap/providers/queue.ts',
-	'src/bootstrap/public-api.ts',
-	'src/bootstrap/routes.ts',
 	'src/bootstrap/schedule.ts',
 	'src/bootstrap/secretsGuard.ts',
-	'src/bootstrap/web/forms.ts',
-	'src/bootstrap/web/index.ts',
-	'src/bootstrap/web/routing.ts',
 	'src/bootstrap/web/server.ts',
 	'src/bootstrap/web/session.ts',
-	'src/bootstrap/web/slug.ts',
 	'src/cli/commands/migrateStatus.ts',
 	'src/cli/commands/new.ts',
 	'src/cli/commands/openapiCheck.ts',
@@ -66,6 +52,6 @@ export const COVERAGE_EXEMPT_FILES = [
 	'src/testing/webViewSmoke.ts',
 ] as const;
 
-export const COVERAGE_EXEMPT_LIMIT = 65;
+export const COVERAGE_EXEMPT_LIMIT = 51;
 
 export const COVERAGE_EXEMPT_SET: ReadonlySet<string> = new Set(COVERAGE_EXEMPT_FILES);

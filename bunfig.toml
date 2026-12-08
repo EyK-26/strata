@@ -27,19 +27,10 @@ coveragePathIgnorePatterns = [
 
 	# Application bootstrap and route wiring.
 	# discoverJobs.ts is enforced (see scripts/coverage-baseline.ts).
-	"src/bootstrap/providers/listeners.ts",
-	"src/bootstrap/providers/queue.ts",
-	"src/bootstrap/web/**",
-	"src/bootstrap/app.ts",
-	"src/bootstrap/dependencies.ts",
+	"src/bootstrap/web/server.ts",
+	"src/bootstrap/web/session.ts",
 	"src/bootstrap/httpKernel.ts",
 	"src/bootstrap/inProcessCron.ts",
-	"src/bootstrap/membershipService.ts",
-	"src/bootstrap/middleware.ts",
-	"src/bootstrap/modules.ts",
-	"src/bootstrap/prefixRouteMap.ts",
-	"src/bootstrap/public-api.ts",
-	"src/bootstrap/routes.ts",
 	"src/bootstrap/schedule.ts",
 	"src/bootstrap/secretsGuard.ts",
 
