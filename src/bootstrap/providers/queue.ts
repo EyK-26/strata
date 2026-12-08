@@ -8,12 +8,7 @@ import { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/job
 import { resolveQueueConfig, resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
 import type { QueueHandoff } from '@getstrata/core/queue/queueHandoff';
 
-import {
-	CORE_CACHE_TOKEN,
-	CORE_QUEUE_TOKEN,
-	DEFAULT_QUEUE_DRIVER,
-	REDIS_URL_CONFIG_KEY,
-} from '../config';
+import { CORE_CACHE_TOKEN, CORE_QUEUE_TOKEN, REDIS_URL_CONFIG_KEY } from '../config';
 import type { ServiceProvider } from '../contracts';
 import { discoverJobs } from '../discoverJobs';
 import { registerDefaultJobs, SYSTEM_JOB_NAMES } from '../queue/defaultJobs';
@@ -31,12 +26,8 @@ function createQueueProvider(
 	return {
 		name: 'core.queue',
 		async register({ container, config, onCleanup, invoke }) {
-			const configuredDriver = environment.QUEUE_DRIVER ?? DEFAULT_QUEUE_DRIVER;
-
-			const driver =
-				configuredDriver === 'async' || configuredDriver === 'redis' || configuredDriver === 'sync'
-					? configuredDriver
-					: DEFAULT_QUEUE_DRIVER;
+			// resolveQueueConfig already rejected unknown drivers and applied the sync default.
+			const driver = retryPolicy.driver;
 
 			config.set('queue.driver', driver);
 			const failedJobs = createSystemQueueServices(

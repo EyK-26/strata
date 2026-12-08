@@ -73,6 +73,17 @@ ADD COLUMN IF NOT EXISTS "deleted_at" TIMESTAMPTZ NULL`,
 			`CREATE INDEX IF NOT EXISTS "idx_users_deleted_at" ON "users"("deleted_at")`,
 		]);
 	});
+
+	test('compiles soft-delete removal as index and column drops', () => {
+		const blueprint = new Blueprint('users', 'alter');
+
+		blueprint.dropSoftDeletes();
+
+		expect(compileBlueprint('pgsql', blueprint)).toEqual([
+			`ALTER TABLE "users" DROP COLUMN IF EXISTS "deleted_at"`,
+			`DROP INDEX IF EXISTS "idx_users_deleted_at"`,
+		]);
+	});
 });
 
 describe('MySqlGrammar', () => {

@@ -30,7 +30,8 @@ class App {
 	private readonly owner: ApplicationContextHandle;
 	private uninstallSignals?: () => void;
 	constructor(options: AppOptions) {
-		let routes: AppRouteMap | undefined;
+		// Provider boot (which assigns this) always completes before any transport setup runs.
+		let routes!: AppRouteMap;
 
 		const cron = options.cron;
 
@@ -66,10 +67,6 @@ class App {
 					{
 						name: 'http',
 						setup: async (scope) => {
-							if (!routes) {
-								throw new Error('HTTP routes were not assembled before transport setup.');
-							}
-
 							await scope.acquire(
 								webServerResource({ port: options.port, native: options.native, routes }),
 							);

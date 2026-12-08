@@ -47,9 +47,11 @@ async function createTestApp(options: CreateTestAppOptions = {}): Promise<TestAp
 		},
 	};
 
-	let routes: AppRouteMap | undefined;
+	// createAppContext boots every provider (assigning routes) before any transport setup, and
+	// resolves only after every transport (assigning server) has started.
+	let routes!: AppRouteMap;
 
-	let server: ReturnType<typeof Bun.serve> | undefined;
+	let server!: ReturnType<typeof Bun.serve>;
 
 	const assemble: ServiceProvider = {
 		name: 'test.routes',
@@ -69,10 +71,6 @@ async function createTestApp(options: CreateTestAppOptions = {}): Promise<TestAp
 				{
 					name: 'test.http',
 					setup: async (scope) => {
-						if (!routes) {
-							throw new Error('Test routes must be assembled before transport startup.');
-						}
-
 						server = await scope.acquire(
 							webServerResource({ port: 0, native: { hostname: '127.0.0.1' }, routes }),
 						);
@@ -81,11 +79,6 @@ async function createTestApp(options: CreateTestAppOptions = {}): Promise<TestAp
 			],
 		},
 	});
-
-	if (!server || !routes) {
-		await context.dispose();
-		throw new Error('Test server did not start.');
-	}
 
 	return {
 		server,

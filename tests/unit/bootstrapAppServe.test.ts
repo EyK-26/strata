@@ -1,0 +1,173 @@
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import assert from 'node:assert/strict';
+
+import App, { type AppOptions } from '@getstrata/bootstrap/app';
+import { collectProviders } from '@getstrata/bootstrap/context';
+import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
+import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { Schedule } from '@getstrata/core/scheduler/schedule';
+
+async function unusedPort(): Promise<number> {
+	const reservation = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
+
+	const port = reservation.port;
+
+	assert.ok(port);
+	await reservation.stop(true);
+
+	return port;
+}
+
+function appOptions(port: number, overrides: Partial<AppOptions> = {}): AppOptions {
+	return {
+		port,
+		native: { hostname: '127.0.0.1' },
+		connection: 'main',
+		definition: {
+			providers: [],
+			services: createDatabaseBindings({
+				default: 'main',
+				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+			}),
+		},
+		...overrides,
+	};
+}
+
+const running: App[] = [];
+
+function track(app: App): App {
+	running.push(app);
+
+	return app;
+}
+
+afterEach(async () => {
+	for (const app of running.splice(0)) {
+		await app.stop();
+	}
+});
+
+/** The signal listeners `serve()` installs, found by diffing against the ones present before. */
+function addedListeners(signal: NodeJS.Signals, before: readonly unknown[]) {
+	return process.listeners(signal).filter((listener) => !before.includes(listener));
+}
+
+describe('bootstrap App', () => {
+	test('serve assembles framework routes behind the HTTP transport and stop releases the port', async () => {
+		const port = await unusedPort();
+
+		const app = track(new App(appOptions(port)));
+
+		expect(app.application.state.phase).toBe('constructed');
+		const startup = app.serve();
+
+		expect(app.serve()).toBe(startup);
+		await startup;
+		expect(app.application.state.phase).toBe('ready');
+
+		const missing = await fetch(`http://127.0.0.1:${port}/api/no-such-route`);
+
+		expect(missing.status).toBe(404);
+		expect(await missing.json()).toEqual({ error: 'Not Found' });
+
+		const stopped = await app.stop();
+
+		expect(stopped.successful).toBe(true);
+		await expect(fetch(`http://127.0.0.1:${port}/api/no-such-route`)).rejects.toThrow();
+	});
+
+	test('explicit providers and scope providers run before the HTTP routes are built', async () => {
+		const port = await unusedPort();
+
+		const booted: string[] = [];
+
+		const marker = (name: string): ServiceProvider => ({
+			name,
+			boot: () => {
+				booted.push(name);
+			},
+		});
+
+		const app = track(
+			new App(
+				appOptions(port, {
+					providers: [...collectProviders(), marker('explicit')],
+					providersFromScope: () => [marker('scoped')],
+				}),
+			),
+		);
+
+		await app.serve();
+		expect(booted).toEqual(['explicit', 'scoped']);
+		expect((await fetch(`http://127.0.0.1:${port}/api/none`)).status).toBe(404);
+	});
+
+	test('an optional in-process cron transport is owned by the same application', async () => {
+		const port = await unusedPort();
+
+		const app = track(
+			new App(
+				appOptions(port, {
+					cron: {
+						schedule: new Schedule(),
+						options: { coordination: 'single-runner', redisUrl: '', namespace: 'test:app-cron' },
+					},
+				}),
+			),
+		);
+
+		await app.serve();
+		expect(app.application.state.phase).toBe('ready');
+		expect((await app.shutdown()).successful).toBe(true);
+		expect(app.application.state.phase).toBe('stopped');
+	});
+
+	test('a termination signal stops the application and exits with its shutdown outcome', async () => {
+		const exit = spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+
+		try {
+			for (const [failCleanup, expectedCode] of [
+				[false, 0],
+				[true, 1],
+			] as const) {
+				const before = process.listeners('SIGTERM');
+
+				const port = await unusedPort();
+
+				const failing: ServiceProvider = {
+					name: 'test.failing-cleanup',
+					register: ({ onCleanup }) => {
+						onCleanup(() => {
+							if (failCleanup) {
+								throw new Error('cleanup failed');
+							}
+						});
+					},
+				};
+
+				const app = new App(appOptions(port, { providers: [...collectProviders(), failing] }));
+
+				await app.serve();
+				const [listener] = addedListeners('SIGTERM', before);
+
+				assert.ok(listener);
+				exit.mockClear();
+				(listener as () => void)();
+				// Signals during an in-flight shutdown are ignored.
+				(listener as () => void)();
+
+				while (exit.mock.calls.length === 0) {
+					await Bun.sleep(5);
+				}
+
+				expect(exit.mock.calls).toEqual([[expectedCode]]);
+				expect(app.application.state.phase).toBe(failCleanup ? 'failed' : 'stopped');
+				// Shutdown uninstalled the signal handlers.
+				expect(addedListeners('SIGTERM', before)).toEqual([]);
+			}
+		} finally {
+			exit.mockRestore();
+		}
+	});
+});
