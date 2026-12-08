@@ -9,6 +9,7 @@ import type { OwnedBoundary, OwnedExecution } from '../contracts/executionOwners
 import type { BaseRepository } from './baseRepository';
 import type {
 	AnyModelDefinition,
+	AnyRepositoryDefinition,
 	BoundModel,
 	ModelBinding,
 	ModelDefinition,
