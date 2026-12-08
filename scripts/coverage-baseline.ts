@@ -109,7 +109,6 @@ export const COVERAGE_EXEMPT_FILES = [
 	'src/core/database/model.ts',
 	'src/core/database/query.ts',
 	'src/core/database/queryProxy.ts',
-	'src/core/database/relationQuery.ts',
 	'src/core/database/schema/blueprint.ts',
 	'src/core/database/schema/columnDefinition.ts',
 	'src/core/database/schema/driver.ts',
@@ -259,6 +258,6 @@ export const COVERAGE_EXEMPT_FILES = [
 	'src/testing/webViewSmoke.ts',
 ] as const;
 
-export const COVERAGE_EXEMPT_LIMIT = 258;
+export const COVERAGE_EXEMPT_LIMIT = 257;
 
 export const COVERAGE_EXEMPT_SET: ReadonlySet<string> = new Set(COVERAGE_EXEMPT_FILES);

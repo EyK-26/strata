@@ -200,7 +200,7 @@ class HasManyRelationQuery<
 		);
 	}
 
-	save(related: RelatedRecord | Record<string, unknown>): Promise<RelatedRecord> {
+	save(related: Model<TChild, ChildKey> | Record<string, unknown>): Promise<RelatedRecord> {
 		let plan: ReturnType<this['snapshot']>;
 
 		const binding = getRepositoryBinding(this.parent.getRepository());

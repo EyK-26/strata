@@ -7,6 +7,7 @@ import {
 	type ModelDefinition,
 } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
+import { reselectRelated } from '@getstrata/core/database/relations/shared';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { createSqliteConnection } from '@getstrata/core/database/sqliteConnection';
 import { defineTable } from '@getstrata/core/database/table';
@@ -192,7 +193,7 @@ const ChildDefinition: ModelDefinition<C, 'id', ChildEntity> = defineModel({
 	name: 'children',
 	repository: ChildrenRepository,
 	dependencies: [],
-	attributes: { timestamps: false },
+	attributes: { timestamps: false, guarded: [] },
 	scopes: [(q) => q.where({ active: 1 })],
 	construct: (state, binding) => new ChildEntity(state, binding),
 });
@@ -611,6 +612,148 @@ describe('related target model scopes', () => {
 			);
 			await expect(JoinedHolder.query().with('throughConflict').get()).rejects.toThrow(
 				'through table twice',
+			);
+		});
+	});
+});
+
+describe('relation query terminals', () => {
+	test('relations used after their session ends reject without running', async () => {
+		let escaped: Array<{ get(): Promise<unknown> }> = [];
+
+		await withModels(async ({ Parent, Image }) => {
+			const parent = await Parent.findOrFail(1);
+			const image = await Image.findOrFail(1);
+
+			escaped = [
+				parent.children(),
+				parent.firstChild(),
+				parent.child(),
+				parent.tags(),
+				parent.far(),
+				parent.images(),
+				parent.image(),
+				image.imageable(),
+			];
+		});
+
+		expect(escaped).toHaveLength(8);
+
+		for (const relation of escaped) {
+			await expect(Promise.resolve().then(() => relation.get())).rejects.toThrow();
+		}
+	});
+	test('plans that cannot be snapshotted reject inside the active binding', async () => {
+		await withModels(async ({ trace, Parent, Image }) => {
+			const parent = await Parent.findOrFail(1);
+			const image = await Image.findOrFail(7);
+			const operand = Object.defineProperty({}, 'gte', { enumerable: true, get: () => 1 });
+			const where = { id: operand } as never;
+
+			trace.calls = 0;
+
+			for (const relation of [
+				parent.children(),
+				parent.firstChild(),
+				parent.child(),
+				parent.tags(),
+				parent.far(),
+				parent.images(),
+				parent.image(),
+				image.imageable(),
+			]) {
+				await expect(relation.where(where).get()).rejects.toThrow(
+					'Query plans cannot contain accessors.',
+				);
+			}
+
+			expect(trace.calls).toBe(0);
+		});
+	});
+	test('awaiting a relation reads it directly', async () => {
+		await withModels(async ({ Parent, Image }) => {
+			const parent = await Parent.findOrFail(1);
+
+			expect((await parent.children()).map((r) => r.id)).toEqual([1]);
+			expect((await parent.tags()).map((r) => r.id)).toEqual([1]);
+			expect((await parent.far()).map((r) => r.id)).toEqual([1]);
+			expect((await parent.images()).map((r) => r.id)).toEqual([1]);
+			expect((await parent.image())?.id).toBe(1);
+			expect((await (await Image.findOrFail(7)).imageable())?.id).toBe(1);
+		});
+	});
+	test('singular morphs and through relations expose every terminal', async () => {
+		await withModels(async ({ Parent, Image }) => {
+			const parent = await Parent.findOrFail(1);
+
+			expect((await parent.image().first())?.id).toBe(1);
+			expect(await parent.image().count()).toBe(1);
+			expect(await parent.image().pluck('active', 'id')).toEqual(new Map([[1, 1]]));
+			expect(await parent.firstChild().pluck('active', 'id')).toEqual(new Map([[1, 1]]));
+			expect((await parent.far().orderBy({ id: 'desc' }).first())?.id).toBe(1);
+			expect(await (await Parent.findOrFail(3)).far().first()).toBeNull();
+
+			const image = await Image.findOrFail(7);
+
+			expect((await image.imageable().where({ active: 1 }).get())?.id).toBe(1);
+			expect(await image.imageable().where({ active: 0 }).get()).toBeNull();
+		});
+	});
+	test('pivot values are written with attached rows', async () => {
+		await withModels(async ({ database, Parent }) => {
+			await database.execute({ text: 'ALTER TABLE scope_pivot ADD COLUMN note TEXT', params: [] });
+
+			const parent = await Parent.findOrFail(2);
+
+			await parent.tags().withPivotValues({ note: 'primary' }).attach([1]);
+
+			const rows = await database.execute({
+				text: 'SELECT parent_id, tag_id, note FROM scope_pivot WHERE parent_id = 2 ORDER BY tag_id',
+				params: [],
+			});
+
+			expect(rows).toEqual([
+				{ parent_id: 2, tag_id: 1, note: 'primary' },
+				{ parent_id: 2, tag_id: 4, note: null },
+			]);
+		});
+	});
+	test('saving through hasMany and hasOne sets the foreign key', async () => {
+		await withModels(async ({ Parent, Child }) => {
+			const parent = await Parent.findOrFail(4);
+
+			const moved = await Child.findOrFail(9);
+
+			expect((await parent.children().save(moved)).get('parent_id')).toBe(4);
+			expect((await Child.findOrFail(9)).get('parent_id')).toBe(4);
+
+			const created = await parent.children().save({ id: 20, active: 1, deleted_at: null });
+
+			expect(created.get('parent_id')).toBe(4);
+
+			const single = await parent.firstChild().save({ id: 21, active: 1, deleted_at: null });
+
+			expect(single.get('parent_id')).toBe(4);
+		});
+	});
+	test('saving a model from another session is rejected', async () => {
+		await withModels(async ({ Child }) => {
+			const foreign = await Child.findOrFail(1);
+
+			await withModels(async ({ Parent, Child: InnerChild }) => {
+				const parent = await Parent.findOrFail(4);
+
+				await expect(parent.children().save(foreign)).rejects.toThrow(
+					'Related model requires the exact active session.',
+				);
+				expect((await InnerChild.findOrFail(1)).get('parent_id')).toBe(1);
+			});
+		});
+	});
+	test('related reads refuse a repository bound to another session', async () => {
+		await withModels(async ({ Child }) => {
+			expect(() => reselectRelated(Child.repository(), {} as never)).toThrow(
+				'Related repository requires the exact active session.',
 			);
 		});
 	});

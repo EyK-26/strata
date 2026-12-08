@@ -1,6 +1,7 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
 import { getRepositoryBinding } from '../baseRepository.ts';
+import type { Model } from '../model.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { HasOneRelation } from '../relationships.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
@@ -159,7 +160,7 @@ class HasOneRelationQuery<
 		);
 	}
 
-	save(related: RelatedRecord | Record<string, unknown>): Promise<RelatedRecord> {
+	save(related: Model<TChild, ChildKey> | Record<string, unknown>): Promise<RelatedRecord> {
 		return this.terminal(
 			async (plan, _input) => {
 				return plan.inner.save(_input.related);
