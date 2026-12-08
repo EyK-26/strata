@@ -1,0 +1,41 @@
+import { describe, expect, test } from 'bun:test';
+
+import { createAppContext, createApplicationContext } from '@getstrata/bootstrap/context';
+import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
+import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+
+const contextOptions = () => ({
+	connection: 'main',
+	definition: {
+		providers: [],
+		services: createDatabaseBindings({
+			default: 'main',
+			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+		}),
+	},
+});
+
+describe('application context guards', () => {
+	test('untyped callers must pass an explicit definition and connection', () => {
+		expect(() => createApplicationContext([], undefined as never)).toThrow(
+			new TypeError('Explicit application definition and connection are required.'),
+		);
+	});
+
+	test('providers cannot register cleanup for an unknown shutdown phase', async () => {
+		let registered = false;
+
+		const provider: ServiceProvider = {
+			name: 'bad-phase',
+			register({ onCleanup }) {
+				onCleanup(() => {}, 'shutdown' as never);
+				registered = true;
+			},
+		};
+
+		await expect(createAppContext([provider], contextOptions())).rejects.toThrow(
+			new TypeError('Unknown provider cleanup phase.'),
+		);
+		expect(registered).toBe(false);
+	});
+});

@@ -1,26 +1,14 @@
 export const COVERAGE_EXEMPT_FILES = [
 	'src/bootstrap/app.ts',
-	'src/bootstrap/buildWebModuleRoutes.ts',
-	'src/bootstrap/context.ts',
-	'src/bootstrap/createRoutes.ts',
-	'src/bootstrap/createSpaRoutes.ts',
-	'src/bootstrap/createWebRoutes.ts',
 	'src/bootstrap/dependencies.ts',
-	'src/bootstrap/discoverListeners.ts',
-	'src/bootstrap/health.ts',
 	'src/bootstrap/httpKernel.ts',
 	'src/bootstrap/inProcessCron.ts',
-	'src/bootstrap/listeners/invalidateCacheOnModelWrite.ts',
 	'src/bootstrap/membershipService.ts',
-	'src/bootstrap/metricsRoutes.ts',
 	'src/bootstrap/middleware.ts',
 	'src/bootstrap/modules.ts',
 	'src/bootstrap/prefixRouteMap.ts',
-	'src/bootstrap/providers/auth.ts',
 	'src/bootstrap/providers/listeners.ts',
 	'src/bootstrap/providers/queue.ts',
-	'src/bootstrap/providers/storage.ts',
-	'src/bootstrap/providers/view.ts',
 	'src/bootstrap/public-api.ts',
 	'src/bootstrap/routes.ts',
 	'src/bootstrap/schedule.ts',
@@ -37,7 +25,6 @@ export const COVERAGE_EXEMPT_FILES = [
 	'src/cli/commands/openapiValidate.ts',
 	'src/cli/commands/queueFailed.ts',
 	'src/cli/commands/queueWork.ts',
-	'src/cli/commands/routeList.ts',
 	'src/cli/commands/scheduleRun.ts',
 	'src/cli/commands/shell.ts',
 	'src/cli/commands/tinker.ts',
@@ -134,6 +121,6 @@ export const COVERAGE_EXEMPT_FILES = [
 	'src/testing/webViewSmoke.ts',
 ] as const;
 
-export const COVERAGE_EXEMPT_LIMIT = 133;
+export const COVERAGE_EXEMPT_LIMIT = 120;
 
 export const COVERAGE_EXEMPT_SET: ReadonlySet<string> = new Set(COVERAGE_EXEMPT_FILES);

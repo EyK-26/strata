@@ -42,6 +42,12 @@ const session = {
 };
 
 describe('selected authentication capabilities', () => {
+	test('rejects unknown mechanism names from untyped configuration', () => {
+		expect(() =>
+			createMetadataAuthManager(accounts, options(['api', 'oauth'] as never), recover),
+		).toThrow(new TypeError('Unknown authentication mechanism.'));
+	});
+
 	test("requires each selected mechanism's adapter at assembly", () => {
 		for (const mechanism of ['api', 'jwt', 'basic', 'session'] as const) {
 			expect(() => createMetadataAuthManager({}, options([mechanism]), recover)).toThrow(TypeError);
