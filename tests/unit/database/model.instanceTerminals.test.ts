@@ -54,9 +54,7 @@ const subjectCalls: string[] = [];
 
 class PostEntity extends Model<Post, 'id'> {
 	subject() {
-		// Not a tail call: under strict-mode proper tail calls, `return this.morphTo()`
-		// drops this frame and the name cannot be inferred from the stack.
-		const relation = this.morphTo({ post: () => PostDefinition });
+		const relation = this.morphTo({ post: () => PostDefinition }, 'subject');
 
 		subjectCalls.push('subject');
 
@@ -219,30 +217,13 @@ describe('instance relation loaders', () => {
 	});
 });
 
-describe('morphTo name inference', () => {
-	test('infers the morph name from the calling method and resolves lazy targets', async () => {
+describe('morphTo', () => {
+	test('resolves lazy targets through the named morph columns', async () => {
 		await fixture(async (_db, Posts) => {
-			const post = (await findPost(Posts, 2));
+			const post = await findPost(Posts, 2);
 
 			expect((await post.subject().get())?.get('title')).toBe('first');
 			expect(subjectCalls).toContain('subject');
-		});
-	});
-
-	test('requires an explicit morph name when no caller is visible on the stack', async () => {
-		await fixture(async (_db, Posts) => {
-			const post = (await findPost(Posts, 2));
-
-			const limit = Error.stackTraceLimit;
-
-			Error.stackTraceLimit = 0;
-			try {
-				expect(() => post.subject()).toThrow(
-					'PostEntity.morphTo() needs an explicit morph name (the calling method name is not available at runtime).',
-				);
-			} finally {
-				Error.stackTraceLimit = limit;
-			}
 		});
 	});
 });

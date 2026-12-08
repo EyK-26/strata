@@ -127,36 +127,6 @@ function resolveRelated<
 	return modelFacade(owner).resolveRelated(related) as RelatedModelClass<TRelated, RelatedKey>;
 }
 
-function inferRelationMethodName(callee: string): string | undefined {
-	const stack = new Error().stack ?? '';
-
-	let seenCallee = false;
-
-	for (const line of stack.split('\n')) {
-		const match = /at (?:async )?(?:[^.\s]+\.)?(\w+)/.exec(line);
-
-		const name = match?.[1];
-
-		if (!name || name === 'Error' || name === 'inferRelationMethodName') {
-			continue;
-		}
-
-		if (!seenCallee) {
-			if (name === callee) {
-				seenCallee = true;
-			}
-
-			continue;
-		}
-
-		if (name !== callee) {
-			return name;
-		}
-	}
-
-	return undefined;
-}
-
 function morphClassOf(model: object): string {
 	return modelFacade(model).name;
 }
@@ -1109,17 +1079,10 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			string,
 			AnyModelDefinition | AnyModelClass | string | (() => AnyModelDefinition | AnyModelClass)
 		>,
-		morphName?: string,
+		morphName: string,
 		typeKey?: keyof TEntity & string,
 		idKey?: keyof TEntity & string,
 	): MorphToRelationQuery<TEntity, PrimaryKey> {
-		const resolvedName = morphName ?? inferRelationMethodName('morphTo');
-
-		if (!resolvedName) {
-			throw new Error(
-				`${this.constructor.name}.morphTo() needs an explicit morph name (the calling method name is not available at runtime).`,
-			);
-		}
 
 		const resolvedMap = Object.fromEntries(
 			Object.entries(relatedByType).map(([type, related]) => [
@@ -1136,9 +1099,9 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			this,
 			resolvedMap,
 			morphTo({
-				name: resolvedName,
-				morphTypeKey: typeKey ?? (`${resolvedName}_type` as keyof TEntity & string),
-				morphIdKey: idKey ?? (`${resolvedName}_id` as keyof TEntity & string),
+				name: morphName,
+				morphTypeKey: typeKey ?? (`${morphName}_type` as keyof TEntity & string),
+				morphIdKey: idKey ?? (`${morphName}_id` as keyof TEntity & string),
 			}),
 		);
 	}
