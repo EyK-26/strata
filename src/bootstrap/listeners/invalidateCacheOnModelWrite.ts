@@ -73,7 +73,7 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 			effects.push(
 				model
 					? modelEffects(model, [{ action, afterCommit: listener }])
-					: repositoryEffects(repository as unknown as Erased, [{ action, afterCommit: listener }]),
+					: repositoryEffects(repository as Erased, [{ action, afterCommit: listener }]),
 			);
 		}
 	}
