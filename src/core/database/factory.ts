@@ -91,10 +91,11 @@ type ParentAssociation<TRecord extends object> = {
 	value: unknown;
 };
 
-type RelatedFactory = {
-	factory: Factory<object>;
-	foreignKey?: string;
-};
+/** A child factory with its record type closed over, so children of any record type can share a list. */
+interface RelatedFactory {
+	fork(): RelatedFactory;
+	forParent(parent: FactoryParent): { create(): Promise<unknown> };
+}
 
 type FactoryMakeResult<TRecord extends object, Counted extends boolean> = Counted extends true
 	? TRecord[]
@@ -155,11 +156,21 @@ class Factory<TRecord extends object, Counted extends boolean = false> {
 		next.stateTransforms = [...this.stateTransforms];
 		next.sequenceItems = [...this.sequenceItems];
 		next.parentAssociations = [...this.parentAssociations];
-		next.children = this.children.map((child) => ({ ...child, factory: child.factory.fork() }));
+		next.children = this.children.map((child) => child.fork());
 		next.afterMakingCallbacks = [...this.afterMakingCallbacks];
 		next.afterCreatingCallbacks = [...this.afterCreatingCallbacks];
 
 		return next;
+	}
+
+	private static related<TRelated extends object, RelatedCounted extends boolean>(
+		factory: Factory<TRelated, RelatedCounted>,
+		foreignKey: (keyof TRelated & string) | undefined,
+	): RelatedFactory {
+		return {
+			fork: () => Factory.related(factory.fork(), foreignKey),
+			forParent: (parent) => factory.for(parent, foreignKey),
+		};
 	}
 
 	count(quantity: number): Factory<TRecord, true> {
@@ -241,10 +252,7 @@ class Factory<TRecord extends object, Counted extends boolean = false> {
 	): Factory<TRecord, Counted> {
 		const next = this.fork();
 
-		next.children = [
-			...this.children,
-			{ factory: factory.fork() as unknown as Factory<object>, foreignKey },
-		];
+		next.children = [...this.children, Factory.related(factory.fork(), foreignKey)];
 
 		return next;
 	}
@@ -316,12 +324,7 @@ class Factory<TRecord extends object, Counted extends boolean = false> {
 
 		// Validate every association before starting a child write. Every started
 		// sibling is then joined, including synchronous invocation failures.
-		const children = this.children.map((child) =>
-			(child.factory as Factory<Record<string, unknown>>).for(
-				created as FactoryParent,
-				child.foreignKey,
-			),
-		);
+		const children = this.children.map((child) => child.forParent(created as FactoryParent));
 
 		const outcomes = await Promise.allSettled(
 			children.map((child) => Promise.resolve().then(() => child.create())),

@@ -12,7 +12,6 @@ import { DATABASE_MANAGER_TOKEN, DATABASE_SESSION_TOKEN } from '@getstrata/core/
 
 import { createDatabaseOwnership, DATABASE_OWNERSHIP_TOKEN } from '#strata-orm-internal';
 
-import { copyApplicationConfig } from '../config/configSnapshot';
 import type { OpenOutcome } from '../contracts/application';
 
 import type { DatabaseConnectionOptions, DatabaseDefinition, RawPool } from './driverPorts';
@@ -143,21 +142,24 @@ function snapshotDatabaseDefinition(input: DatabaseDefinition): DatabaseDefiniti
 	nonempty(definition.default);
 	const connections = record(definition.connections);
 
-	const copied: Record<string, DatabaseConnectionOptions> = Object.create(null);
+	// Plain, deeply frozen config snapshot (as copyApplicationConfig would produce). Every
+	// field was already validated as a primitive by connectionOptions.
+	const copied: Record<string, DatabaseConnectionOptions> = {};
 
 	for (const [name, options] of Object.entries(connections)) {
 		nonempty(name);
-		copied[name] = connectionOptions(options);
+		// Defined, not assigned, so a connection named "__proto__" stays an own data key.
+		Object.defineProperty(copied, name, {
+			value: Object.freeze({ ...connectionOptions(options) }),
+			enumerable: true,
+		});
 	}
 
 	if (!Object.hasOwn(copied, definition.default)) {
 		invalid();
 	}
 
-	return copyApplicationConfig({
-		default: definition.default,
-		connections: copied,
-	}) as unknown as DatabaseDefinition;
+	return Object.freeze({ default: definition.default, connections: Object.freeze(copied) });
 }
 
 async function openPool(options: DatabaseConnectionOptions): Promise<OpenOutcome<RawPool>> {

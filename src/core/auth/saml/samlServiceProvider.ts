@@ -207,10 +207,24 @@ function readSamlEnvOptions(
 	};
 }
 
-export type NodeSamlModule = { SAML: new (options: Record<string, unknown>) => NodeSamlClient };
+/** The subset of node-saml's SamlConfig this provider sets. */
+type NodeSamlOptions = {
+	callbackUrl: string;
+	entryPoint: string;
+	issuer: string;
+	idpCert: string;
+	audience: string;
+	idpIssuer: string;
+	acceptedClockSkewMs: number;
+	wantAssertionsSigned: boolean;
+	wantAuthnResponseSigned: boolean;
+	disableRequestedAuthnContext: boolean;
+};
+
+export type NodeSamlModule = { SAML: new (options: NodeSamlOptions) => NodeSamlClient };
 
 async function defaultLoadNodeSaml(): Promise<NodeSamlModule> {
-	return (await import('@node-saml/node-saml')) as unknown as NodeSamlModule;
+	return await import('@node-saml/node-saml');
 }
 
 async function loadNodeSaml(): Promise<NodeSamlModule> {

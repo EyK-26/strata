@@ -29,7 +29,8 @@ function snapshotQueueJobEnvelope(input: QueueJobEnvelope): QueueJobEnvelope {
 		throw new TypeError('Queue envelope must be plain data.');
 	}
 
-	const data: Record<string, unknown> = {};
+	// A subset of input's own fields, so it keeps the envelope's field types.
+	const data: Partial<QueueJobEnvelope> = {};
 
 	for (const key of Reflect.ownKeys(input)) {
 		if (
@@ -52,19 +53,30 @@ function snapshotQueueJobEnvelope(input: QueueJobEnvelope): QueueJobEnvelope {
 		}
 	}
 
-	const captured = copyApplicationConfig(data) as unknown as QueueJobEnvelope;
+	const captured = copyApplicationConfig(data);
 
-	if (
-		typeof captured.name !== 'string' ||
-		!captured.name ||
-		!captured.payload ||
-		typeof captured.payload !== 'object' ||
-		Array.isArray(captured.payload)
-	) {
+	if (!hasJobNameAndPayload(captured)) {
 		throw new TypeError('Queue envelope requires a job name and payload record.');
 	}
 
 	return captured;
+}
+
+function hasJobNameAndPayload<
+	Envelope extends { readonly name?: unknown; readonly payload?: unknown },
+>(
+	envelope: Envelope,
+): envelope is Envelope & {
+	readonly name: string;
+	readonly payload: Readonly<Record<string, unknown>>;
+} {
+	return (
+		typeof envelope.name === 'string' &&
+		envelope.name !== '' &&
+		!!envelope.payload &&
+		typeof envelope.payload === 'object' &&
+		!Array.isArray(envelope.payload)
+	);
 }
 
 function parseQueueJobEnvelope(rawPayload: string, registry: JobRegistry): QueueJobEnvelope | null {

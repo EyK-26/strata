@@ -141,10 +141,11 @@ export function defineModelListener<
 				? modelEffects(repository, [
 						{
 							action,
-							afterCommit:
-								token as unknown as import('@getstrata/core/contracts/token').ServiceToken<
-									import('@getstrata/core/database/definitions').AfterCommitRepositoryListener<object>
-								>,
+							// The model overload ties the handler's row type to this model; the
+							// implementation signature cannot express that link, so it is erased here.
+							afterCommit: token as import('@getstrata/core/contracts/token').ServiceToken<
+								import('@getstrata/core/database/definitions').AfterCommitRepositoryListener<object>
+							>,
 						},
 					])
 				: repositoryEffects(repository, [{ action, afterCommit: token }]),

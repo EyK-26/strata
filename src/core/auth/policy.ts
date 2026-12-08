@@ -80,7 +80,7 @@ class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<str
 			return false;
 		}
 
-		const handler = (policy as unknown as Record<string, unknown>)[action];
+		const handler: unknown = Reflect.get(policy, action);
 
 		if (typeof handler !== 'function') {
 			return false;

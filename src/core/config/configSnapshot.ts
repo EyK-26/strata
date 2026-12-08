@@ -1,9 +1,22 @@
 import type { ApplicationConfigValue } from '../contracts/application';
 
-function copyApplicationConfig(
-	value: unknown,
-	ancestors = new Set<object>(),
-): ApplicationConfigValue {
+type DeepReadonly<T> = T extends object ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> } : T;
+
+/**
+ * Deep-copies and freezes acyclic plain data, throwing on anything else (accessors, class
+ * instances, functions, undefined, symbols, sparse arrays). A successful copy is therefore
+ * structurally identical to its input, so a typed input keeps its type, made deeply readonly.
+ */
+function copyApplicationConfig<T extends object | string | number | boolean | null>(
+	value: T,
+): DeepReadonly<T>;
+/** Unknown input yields the plain-data union. */
+function copyApplicationConfig(value: unknown): ApplicationConfigValue;
+function copyApplicationConfig(value: unknown): ApplicationConfigValue {
+	return copyPlainData(value, new Set<object>());
+}
+
+function copyPlainData(value: unknown, ancestors: Set<object>): ApplicationConfigValue {
 	if (value === null || typeof value === 'string' || typeof value === 'boolean') {
 		return value;
 	}
@@ -60,7 +73,7 @@ function copyApplicationConfig(
 					throw new TypeError('Application config arrays must be dense.');
 				}
 
-				result.push(copyApplicationConfig(descriptor.value, ancestors));
+				result.push(copyPlainData(descriptor.value, ancestors));
 			}
 
 			return Object.freeze(result);
@@ -70,7 +83,7 @@ function copyApplicationConfig(
 
 		for (const [key, descriptor] of Object.entries(descriptors)) {
 			Object.defineProperty(result, key, {
-				value: copyApplicationConfig(descriptor.value, ancestors),
+				value: copyPlainData(descriptor.value, ancestors),
 				enumerable: true,
 			});
 		}
@@ -81,4 +94,5 @@ function copyApplicationConfig(
 	}
 }
 
+export type { DeepReadonly };
 export { copyApplicationConfig };

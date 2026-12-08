@@ -1,9 +1,7 @@
 import { validateEnv } from '@getstrata/core/config/envSchema';
 
-import { copyApplicationConfig } from './configSnapshot';
+import { copyApplicationConfig, type DeepReadonly } from './configSnapshot';
 import type { EnvRule, EnvSchema } from './envSchema';
-
-type DeepReadonly<T> = T extends object ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> } : T;
 
 type ValidatedEnvironment<Schema extends EnvSchema> = {
 	readonly [Key in keyof Schema]: Schema[Key] extends { required: true } | { default: string }
@@ -162,7 +160,7 @@ function parseApplicationConfig<const Schema extends EnvSchema, Settings extends
 		);
 	}
 
-	return copied as unknown as DeepReadonly<Settings>;
+	return copied;
 }
 
 function configInteger(field: string, value: string, bounds: ConfigIntegerBounds = {}): number {

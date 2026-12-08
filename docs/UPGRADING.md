@@ -13,6 +13,21 @@ it could silently pick a wrong name. Pass the name explicitly, as in
 `this.morphTo({ post: PostDefinition }, 'subject')`. The type and id columns still default
 to `<name>_type` and `<name>_id`.
 
+### Type changes from removing unchecked casts
+
+These are type-level only; runtime behaviour is unchanged unless noted.
+
+- **`AuthUser.abilities` is `readonly string[]`.** It was always a frozen array at runtime.
+  Code that assigns it to a mutable `string[]` needs `[...user.abilities]`.
+- **`ModelDefinition.construct` receives `ModelBinding<R, K, never>`.** The concrete
+  repository type was never tracked there; custom constructors that read repository-specific
+  members from the binding must narrow it themselves.
+- **`repositoryEffects()` returns the exact definition type** instead of
+  `AnyRepositoryDefinition`.
+- **Reading `definition`, `name` or `$fillable` from a model facade over a plain repository
+  binding throws** `A model requires a registered definition.` It used to fail later with an
+  unrelated `undefined` error.
+
 ## 3.8 → 4.0
 
 4.0 makes the cache tenant-aware and tightens authentication. Most applications need no

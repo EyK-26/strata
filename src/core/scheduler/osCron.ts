@@ -63,7 +63,7 @@ function assertScheduleExpression(expression: string): void {
 function registerInProcessScheduleRunner(
 	run: () => void | Promise<void>,
 	expression = DEFAULT_SCHEDULE_RUN_EXPRESSION,
-	register: RegisterInProcessCron = Bun.cron as unknown as RegisterInProcessCron,
+	register: RegisterInProcessCron = Bun.cron,
 ): InProcessCronJob {
 	return register(expression, async () => {
 		await run();

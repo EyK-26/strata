@@ -39,14 +39,14 @@
 		"verify:bootstrap": "bun run build:bootstrap && bun -e \"import('./packages/strata-bootstrap/dist/index.js').then((m) => { if (typeof m.createWebServer !== 'function') throw new Error('missing createWebServer export'); })\"",
 		"verify:starter": "bun run build:starter && bun scripts/verify-starter-package.ts starter",
 		"verify:cli": "bun packages/strata-cli/cli.ts help",
-		"validate:static": "bun run check && bun run format:check && bun run lint:ci && bun run check:module-imports && bun run verify:versions",
+		"validate:static": "bun run check && bun run format:check && bun run lint:ci && bun run check:module-imports && bun run check:type-casts && bun run verify:versions",
 		"validate:host": "scripts/with-host-env.sh sh -c 'bun run build:framework && bun run build:bootstrap && STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed && SKIP_FIXTURE_TEST_BOOTSTRAP=1 bun run validate:ci'",
 		"test:host": "scripts/with-host-env.sh sh -c 'bun run build:framework && bun run build:bootstrap && STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed && SKIP_FIXTURE_TEST_BOOTSTRAP=1 QUEUE_DRIVER=sync bun run test:coverage'",
 		"fixture:fresh": "STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed",
 		"prepare": "lefthook install || true",
 		"unit": "bun test tests/unit",
 		"unit:parallel": "bun test --parallel tests/unit",
-		"test:tooling": "bun test tests/unit/applicationBoundary.test.ts tests/unit/awaitReleaseCi.test.ts tests/unit/bumpVersion.test.ts tests/unit/bunTestOutput.test.ts tests/unit/cli/starterQualificationRoot.test.ts tests/unit/cli/strataCli.test.ts tests/unit/coverageScope.test.ts tests/unit/dockerBuildProxyCa.test.ts tests/unit/exportSurface.test.ts tests/unit/generatedSecurityAppOwner.test.ts tests/unit/installerEnvironment.test.ts tests/unit/releaseInputBoundaries.test.ts tests/unit/releasePublication.test.ts tests/unit/releaseReadiness.test.ts tests/unit/releaseWorkflow.test.ts tests/unit/testExecutionPlan.test.ts",
+		"test:tooling": "bun test tests/unit/applicationBoundary.test.ts tests/unit/awaitReleaseCi.test.ts tests/unit/bumpVersion.test.ts tests/unit/bunTestOutput.test.ts tests/unit/cli/starterQualificationRoot.test.ts tests/unit/cli/strataCli.test.ts tests/unit/coverageScope.test.ts tests/unit/dockerBuildProxyCa.test.ts tests/unit/exportSurface.test.ts tests/unit/generatedSecurityAppOwner.test.ts tests/unit/installerEnvironment.test.ts tests/unit/releaseInputBoundaries.test.ts tests/unit/releasePublication.test.ts tests/unit/releaseReadiness.test.ts tests/unit/releaseWorkflow.test.ts tests/unit/testExecutionPlan.test.ts tests/unit/typeCastRatchet.test.ts",
 		"integration": "bun test ./tests/integration/redisCache.integration.test.ts ./tests/integration/queue.integration.test.ts",
 		"test:all": "QUEUE_DRIVER=sync bun run unit && QUEUE_DRIVER=sync bun run integration",
 		"test:coverage": "bun scripts/assert-core-coverage.ts",
@@ -67,7 +67,8 @@
 		"verify:create-strata": "bun run build:create-strata && bun scripts/verify-starter-package.ts create-strata",
 		"verify:generated-app": "bun scripts/verify-generated-app.ts",
 		"verify:docker-runtime": "bun test tests/e2e/generatedDocker.test.ts",
-		"check:application-boundary": "bun scripts/check-application-boundary.ts"
+		"check:application-boundary": "bun scripts/check-application-boundary.ts",
+		"check:type-casts": "bun scripts/check-type-casts.ts"
 	},
 	"dependencies": {
 		"@faker-js/faker": "^10.6.0",

@@ -203,9 +203,10 @@ type ModelDefinition<R extends object, K extends keyof R & string, M extends Mod
 > & {
 	readonly repository: AnyRepositoryDefinition;
 	readonly attributes: ModelAttributeOptions<R>;
+	/** The binding's concrete repository type is not tracked here, so it is erased to `never`. */
 	readonly construct: (
 		state: ModelState<R>,
-		binding: ModelBinding<R, K, BaseRepository<R, K>>,
+		binding: ModelBinding<R, K, never>,
 		source: M | undefined,
 		...dependencies: never[]
 	) => M;
@@ -315,10 +316,20 @@ function text(value: unknown): asserts value is string {
 	}
 }
 
-function brand<T extends object>(value: T): Readonly<T> {
+/** Members that exist only at the type level, or are attached by {@link brand} itself. */
+type PhantomDefinitionKeys =
+	typeof definitionBrand | typeof repositoryType | typeof modelType | typeof modelIdentityType;
+
+/**
+ * Freezes and self-brands a validated definition literal. The phantom members
+ * (`[repositoryType]`, `[modelType]`, `[modelIdentityType]`) carry no runtime value and
+ * `[definitionBrand]` is attached here, so this is the single place a literal that has every
+ * other member of `D` becomes `D`.
+ */
+function brand<D extends object>(value: Omit<D, PhantomDefinitionKeys>): D {
 	Object.defineProperty(value, definitionBrand, { value });
 
-	return Object.freeze(value);
+	return Object.freeze(value) as D;
 }
 
 function tokens(values: readonly AnyServiceToken[]): readonly AnyServiceToken[] {
@@ -335,10 +346,15 @@ function tokens(values: readonly AnyServiceToken[]): readonly AnyServiceToken[] 
 	return Object.freeze(copied);
 }
 
+/** Typed {@link fields}: the copy holds exactly the input's own string-keyed data values. */
+function snapshotFields<T extends object>(input: T): T {
+	return fields(input) as T;
+}
+
 function snapshotTable<R extends object, K extends keyof R & string>(
 	table: TableDefinition<R, K>,
 ): TableDefinition<R, K> {
-	const v = fields(table);
+	const v = snapshotFields(table);
 
 	text(v.name);
 	text(v.primaryKey);
@@ -357,16 +373,21 @@ function snapshotTable<R extends object, K extends keyof R & string>(
 		...(v.defaultOrderBy === undefined
 			? {}
 			: {
-					defaultOrderBy: Object.freeze(
-						Array.isArray(v.defaultOrderBy)
-							? array(v.defaultOrderBy).map((o) => Object.freeze(fields(o)))
-							: fields(v.defaultOrderBy as object),
-					),
+					defaultOrderBy: Array.isArray(v.defaultOrderBy)
+						? freezeArray(array(v.defaultOrderBy).map((o) => Object.freeze(snapshotFields(o))))
+						: Object.freeze(snapshotFields(v.defaultOrderBy)),
 				}),
 		...(typeof v.softDeletes === 'object' && v.softDeletes !== null
-			? { softDeletes: Object.freeze(fields(v.softDeletes)) }
+			? { softDeletes: Object.freeze(snapshotFields(v.softDeletes)) }
 			: {}),
-	}) as unknown as TableDefinition<R, K>;
+	});
+}
+
+/** Freezes in place and keeps the mutable element type that table metadata declares. */
+function freezeArray<T>(values: T[]): T[] {
+	Object.freeze(values);
+
+	return values;
 }
 
 function defineRepository<
@@ -409,15 +430,17 @@ function defineRepository<
 		throw new TypeError('Invalid repository hook.');
 	}
 
-	return brand({
+	return brand<RepositoryDefinition<R, K, T>>({
 		kind: 'repository',
 		name: s.name,
 		table: snapshotTable(s.table),
 		dependencies: tokens(s.dependencies),
-		create: s.create,
+		// The container resolves exactly the values of `dependencies` before calling `create`;
+		// the stored signature erases that tuple to `never[]`.
+		create: s.create as RepositoryDefinition<R, K, T>['create'],
 		effects: snapshotEffects(s.effects ?? []),
 		...(hooks ? { hooks: Object.freeze(hooks) } : {}),
-	}) as unknown as RepositoryDefinition<R, K, T>;
+	});
 }
 
 function defineModel<
@@ -531,7 +554,7 @@ function defineModel<
 		text(alias);
 	}
 
-	return brand({
+	return brand<ModelDefinition<R, K, M>>({
 		kind: 'model',
 		name: s.name,
 		aliases: Object.freeze(aliases),
@@ -548,8 +571,10 @@ function defineModel<
 				return scope;
 			}),
 		),
-		construct: s.construct,
-	}) as unknown as ModelDefinition<R, K, M>;
+		// The registry builds the binding from `repository` and resolves exactly the values of
+		// `dependencies`; the stored signature erases both to what the definition can track.
+		construct: s.construct as ModelDefinition<R, K, M>['construct'],
+	});
 }
 
 function assertDefinition(
@@ -625,13 +650,25 @@ function repositoryEffects<
 	effects: readonly TypedRepositoryEffect<R, K>[],
 ): RepositoryEffectsDeclaration & { readonly definition: AnyRepositoryDefinition } {
 	assertDefinition(definition, 'repository');
-	const declaration = { definition, effects: snapshotEffects(effects) };
 
-	Object.defineProperty(declaration, effectsBrand, { value: declaration });
+	return brandEffects({ definition, effects: snapshotEffects(effects) });
+}
 
-	return Object.freeze(declaration) as unknown as RepositoryEffectsDeclaration & {
-		readonly definition: AnyRepositoryDefinition;
-	};
+/** Freezes and self-brands an effects declaration, exactly as the assertion below expects. */
+function brandEffects<D extends Omit<RepositoryEffectsDeclaration, typeof effectsBrand>>(
+	body: D,
+): D & RepositoryEffectsDeclaration {
+	// The placeholder is replaced below by a non-enumerable, read-only self-reference.
+	const declaration = { ...body, [effectsBrand]: body };
+
+	Object.defineProperty(declaration, effectsBrand, {
+		value: declaration,
+		enumerable: false,
+		writable: false,
+		configurable: false,
+	});
+
+	return Object.freeze(declaration);
 }
 
 function assertRepositoryEffectsDeclaration(
@@ -655,11 +692,7 @@ function modelEffects<C extends AnyModelClass>(
 	model: C,
 	effects: readonly TypedRepositoryEffect<ClassModelRow<C>, ClassModelKey<C>>[],
 ): RepositoryEffectsDeclaration {
-	const declaration = { definition: model, effects: snapshotEffects(effects) };
-
-	Object.defineProperty(declaration, effectsBrand, { value: declaration });
-
-	return Object.freeze(declaration) as unknown as RepositoryEffectsDeclaration;
+	return brandEffects({ definition: model, effects: snapshotEffects(effects) });
 }
 
 export { modelEffects };

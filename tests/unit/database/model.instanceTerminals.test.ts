@@ -394,10 +394,12 @@ describe('prepared constructor guard', () => {
 			const binding = getRepositoryBinding(db.repository(posts));
 
 			const facade = createBoundModel(binding as never) as unknown as {
+				readonly name: string;
 				hydrate(values: object): unknown;
 				bind(source: unknown): unknown;
 			};
 
+			expect(() => facade.name).toThrow('A model requires a registered definition.');
 			expect(() => facade.hydrate({ id: 1, title: 'x' })).toThrow(
 				'A model requires a prepared constructor.',
 			);

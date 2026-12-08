@@ -10,7 +10,7 @@ class AdminResourceRegistry {
 			throw new Error(`Admin resource "${resource.name}" is already registered.`);
 		}
 
-		this.resources.set(resource.name, resource as unknown as AdminResource<object>);
+		this.resources.set(resource.name, resource);
 	}
 
 	get(name: string): AdminResource<object> | undefined {

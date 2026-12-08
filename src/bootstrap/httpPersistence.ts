@@ -51,9 +51,7 @@ function snapshotAuth(input: AuthOutcome): EstablishedRequest['auth'] {
 					...(user.isActive !== undefined ? { isActive: user.isActive } : {}),
 					...(user.authVersion !== undefined ? { authVersion: user.authVersion } : {}),
 					...(user.tokenId !== undefined ? { tokenId: user.tokenId } : {}),
-					...(user.abilities
-						? { abilities: Object.freeze([...user.abilities]) as unknown as string[] }
-						: {}),
+					...(user.abilities ? { abilities: Object.freeze([...user.abilities]) } : {}),
 					...(user.emailVerifiedAt !== undefined
 						? {
 								emailVerifiedAt:

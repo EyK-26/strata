@@ -351,6 +351,28 @@ interface BoundRegistry {
 	): BoundModel<R, K, M>;
 }
 
+/**
+ * Bound model facades keyed by definition identity. A definition fixes its row, key and model
+ * types, so the facade cached under it always has the types of any caller holding that definition.
+ */
+function createBoundModelCache() {
+	const entries = new Map<AnyModelDefinition, unknown>();
+
+	return {
+		get<R extends object, K extends keyof R & string, M extends Model<R, K>>(
+			definition: AnyModelDefinition,
+		): BoundModel<R, K, M> | undefined {
+			return entries.get(definition) as BoundModel<R, K, M> | undefined;
+		},
+		set<R extends object, K extends keyof R & string, M extends Model<R, K>>(
+			definition: AnyModelDefinition,
+			facade: BoundModel<R, K, M>,
+		): void {
+			entries.set(definition, facade);
+		},
+	};
+}
+
 /** One closure per execution; every facade attaches exactly one constructor cache. */
 function createBoundRegistryFactory(
 	prepared: PreparedRegistry,
@@ -370,7 +392,7 @@ function createBoundRegistryFactory(
 
 			const repositories = new Map<AnyRepositoryDefinition, Repo>();
 
-			const models = new Map<AnyModelDefinition, BoundModel<Row, string, Entity>>();
+			const models = createBoundModelCache();
 
 			const mutation = createMutationPorts(ownership, authority.assertActive);
 
@@ -435,10 +457,10 @@ function createBoundRegistryFactory(
 						throw new TypeError('Model is not registered in this application.');
 					}
 
-					const cached = models.get(erased);
+					const cached = models.get<R, K, M>(erased);
 
 					if (cached) {
-						return cached as unknown as BoundModel<R, K, M>;
+						return cached;
 					}
 
 					// Snapshot validation requires a registered repository for every model.
@@ -454,7 +476,7 @@ function createBoundRegistryFactory(
 					// retains legacy conditional generic overloads whose covariance TS cannot prove.
 					const facade = createBoundModel<R, K, M>(binding) as BoundModel<R, K, M>;
 
-					models.set(erased, facade as unknown as BoundModel<Row, string, Entity>);
+					models.set(erased, facade);
 
 					return facade;
 				},
@@ -485,7 +507,7 @@ function createBoundRegistryFactory(
 					pool: authority.pool,
 					branch: authority.branch,
 					tenant,
-					definition,
+					definition: definition as RepoDef,
 					hooks: definition.hooks as RepositoryHooks<Row, string> | undefined,
 					assertActive: authority.assertActive,
 					repository: registry.repository,

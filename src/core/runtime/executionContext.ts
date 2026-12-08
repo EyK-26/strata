@@ -6,8 +6,18 @@ import type {
 	ExecutionEnvelope,
 } from '../contracts/application';
 
+type EnvelopeHead = ExecutionEnvelope extends infer Envelope
+	? Envelope extends ExecutionEnvelope
+		? Pick<Envelope, 'kind' | 'actor'>
+		: never
+	: never;
+
+type EnvelopeFields = {
+	-readonly [Key in Exclude<keyof ExecutionEnvelope, 'kind' | 'actor'>]?: ExecutionEnvelope[Key];
+};
+
 // Capture platform operations once: envelope signals may override their public members.
-function signalAccessor(name: 'aborted' | 'reason'): (this: AbortSignal) => unknown {
+function signalAccessor(name: 'aborted' | 'reason'): (this: unknown) => unknown {
 	const getter = Object.getOwnPropertyDescriptor(AbortSignal.prototype, name)?.get;
 
 	if (!getter) {
@@ -31,6 +41,12 @@ function aborted(signal: AbortSignal): boolean {
 
 function reason(signal: AbortSignal): unknown {
 	return signalReason.call(signal);
+}
+
+/** Both accessors are intrinsic brand checks; proxies and lookalikes throw here. */
+function assertAbortSignal(value: unknown): asserts value is AbortSignal {
+	signalAborted.call(value);
+	signalReason.call(value);
 }
 
 function record(input: unknown, keys: readonly string[]): Record<string, unknown> {
@@ -123,13 +139,17 @@ function normalizeExecutionEnvelope(input: unknown): ExecutionEnvelope {
 		throw new TypeError('Invalid execution kind.');
 	}
 
-	const result: Record<string, unknown> = { kind: value.kind };
+	let head: EnvelopeHead;
 
 	if (value.actor !== undefined) {
-		result.actor = actor(value.actor);
+		head = { kind: value.kind, actor: actor(value.actor) };
 	} else if (value.kind === 'job') {
 		throw new TypeError('Job executions require an actor.');
+	} else {
+		head = { kind: value.kind };
 	}
+
+	const result: EnvelopeFields = {};
 
 	if (value.externalId !== undefined) {
 		nonempty(value.externalId);
@@ -143,9 +163,7 @@ function normalizeExecutionEnvelope(input: unknown): ExecutionEnvelope {
 	}
 
 	if (value.signal !== undefined) {
-		// Both accessors are intrinsic brand checks; proxies and lookalikes fail here.
-		aborted(value.signal as AbortSignal);
-		reason(value.signal as AbortSignal);
+		assertAbortSignal(value.signal);
 		result.signal = value.signal;
 	}
 
@@ -161,7 +179,7 @@ function normalizeExecutionEnvelope(input: unknown): ExecutionEnvelope {
 		result.deadlineAtMs = value.deadlineAtMs;
 	}
 
-	return Object.freeze(result) as unknown as ExecutionEnvelope;
+	return Object.freeze({ ...head, ...result });
 }
 
 class ExecutionDeadlineError extends Error {

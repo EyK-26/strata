@@ -138,7 +138,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		for (const path of flattenRelationNames(relations)) {
 			const name = path.split('.')[0] ?? path;
 
-			const method = (dummy as unknown as Record<string, unknown>)[name];
+			const method: unknown = Reflect.get(dummy, name);
 
 			if (typeof method !== 'function') {
 				throw new Error(
@@ -619,6 +619,8 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 		await eagerLoadOnModels(models.filter(isLoadableModel), nested, knownAbsentMorphRoots);
 
+		// Existential recovery: modelClass is erased to `object`, and TModel/TCounts are fixed by
+		// whoever created this query for that class and added each withCount alias to its select.
 		return models as unknown as ModelQueryResult<TModel, TCounts>[];
 	}
 
@@ -720,7 +722,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 		const dummy = statics.newFromRecord({});
 
-		const method = (dummy as unknown as Record<string, unknown>)[name];
+		const method: unknown = Reflect.get(dummy, name);
 
 		if (typeof method !== 'function') {
 			throw new Error(
@@ -756,7 +758,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 		const dummy = statics.newFromRecord({});
 
-		const method = (dummy as unknown as Record<string, unknown>)[name];
+		const method: unknown = Reflect.get(dummy, name);
 
 		if (typeof method !== 'function') {
 			throw new Error(
