@@ -53,16 +53,7 @@ coveragePathIgnorePatterns = [
 
 	# HTTP stack, views, and middleware (exercised via integration tests)
 	# Keep the existing HTTP exemptions explicit; new target-origin policy is enforced.
-	"src/core/http/flashSession.ts",
-	"src/core/http/loginThrottleMiddleware.ts",
-	"src/core/http/requireGlobalAdminMiddleware.ts",
 	"src/core/http/resources.ts",
-	"src/core/http/response.ts",
-	"src/core/http/signedUrl.ts",
-	"src/core/http/statelessAuth.ts",
-	"src/core/http/validation.ts",
-	"src/core/view/assertEtaHtmlSource.ts",
-	"src/core/view/webLayoutData.ts",
 
 	# Infrastructure drivers and observability plumbing
 	# Preserve the existing cache baseline; new protocol owners remain instrumented.
@@ -83,9 +74,6 @@ coveragePathIgnorePatterns = [
 
 	# Event listeners (side-effect wiring)
 	"src/listeners/**",
-
-	# Session guard implementations (integration-tested)
-	"src/core/auth/guard.ts",
 ]
 
 [fmt]

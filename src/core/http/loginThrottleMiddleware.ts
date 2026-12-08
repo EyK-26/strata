@@ -123,15 +123,10 @@ function createRedisLoginThrottleMiddleware(
 			options.namespace,
 		);
 
-		let attempts: number;
+		// A failed consume, or a disposal that lands after it resolves, must never admit the request.
+		const attempts = await consume(throttleKey, options.decaySeconds).catch(() => null);
 
-		try {
-			attempts = await consume(throttleKey, options.decaySeconds);
-		} catch {
-			return throttleUnavailableResponse();
-		}
-
-		if (consume.isDisposed()) {
+		if (attempts === null || consume.isDisposed()) {
 			return throttleUnavailableResponse();
 		}
 

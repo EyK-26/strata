@@ -33,6 +33,7 @@ class GuestGuard implements AuthGuard {
 			abilities: { admin: readonly string[]; member: readonly string[] };
 		},
 	) {}
+	/** Dev headers are read only here, behind the production and opt-in gate. */
 	authenticate(request: Request): AuthOutcome {
 		if (
 			this.options.production ||
@@ -42,40 +43,30 @@ class GuestGuard implements AuthGuard {
 			return absentAuth;
 		}
 
-		const user = this.resolveUser(request);
-
-		return user ? authenticatedAuth(user, 'guest') : invalidAuth('guest');
-	}
-	resolve(request: Request): AuthUser | null {
-		return authUserFromOutcome(this.authenticate(request));
-	}
-	private resolveUser(request: Request): AuthUser | null {
-		if (this.options.production) {
-			return null;
-		}
-
-		if (!this.options.allowDevHeaders) {
-			return null;
-		}
-
 		const userId = request.headers.get('x-authenticated-user-id');
 
 		if (!userId) {
-			return null;
+			return invalidAuth('guest');
 		}
 
 		const role = request.headers.get('x-authenticated-user-role');
 
 		const verified = request.headers.get('x-authenticated-email-verified');
 
-		return {
-			id: userId,
-			abilities: [
-				...(role === 'admin' ? this.options.abilities.admin : this.options.abilities.member),
-			],
-			...(role ? { role } : {}),
-			emailVerifiedAt: verified === 'true' ? new Date(0) : null,
-		};
+		return authenticatedAuth(
+			{
+				id: userId,
+				abilities: [
+					...(role === 'admin' ? this.options.abilities.admin : this.options.abilities.member),
+				],
+				...(role ? { role } : {}),
+				emailVerifiedAt: verified === 'true' ? new Date(0) : null,
+			},
+			'guest',
+		);
+	}
+	resolve(request: Request): AuthUser | null {
+		return authUserFromOutcome(this.authenticate(request));
 	}
 }
 

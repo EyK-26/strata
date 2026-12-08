@@ -31,28 +31,20 @@ function readBasicCredentials(request: Request): { username: string; password: s
 		return null;
 	}
 
-	const encoded = header.slice('Basic '.length).trim();
+	// The header is trimmed and starts with "basic ", so the encoded part is never empty, and
+	// base64 decoding of a string never throws (invalid characters are skipped).
+	const decoded = Buffer.from(header.slice('Basic '.length).trim(), 'base64').toString('utf8');
 
-	if (!encoded) {
+	const separator = decoded.indexOf(':');
+
+	if (separator < 0) {
 		return null;
 	}
 
-	try {
-		const decoded = Buffer.from(encoded, 'base64').toString('utf8');
-
-		const separator = decoded.indexOf(':');
-
-		if (separator < 0) {
-			return null;
-		}
-
-		return {
-			username: decoded.slice(0, separator),
-			password: decoded.slice(separator + 1),
-		};
-	} catch {
-		return null;
-	}
+	return {
+		username: decoded.slice(0, separator),
+		password: decoded.slice(separator + 1),
+	};
 }
 
 export { authorizationScheme, readBasicCredentials, readBearerToken, requestUsesHeaderCredentials };

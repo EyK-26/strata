@@ -36,12 +36,12 @@ interface FlashMessage {
 	message: string;
 }
 
-function signFlashPayload(payload: string, issuedAt: number, options: FlashSessionOptions): string {
-	const signature = createHmac('sha256', options.secret)
-		.update(`${payload}.${issuedAt}`)
-		.digest('hex');
+function flashSignature(payload: string, issuedAt: number, options: FlashSessionOptions): string {
+	return createHmac('sha256', options.secret).update(`${payload}.${issuedAt}`).digest('hex');
+}
 
-	return `${payload}.${issuedAt}.${signature}`;
+function signFlashPayload(payload: string, issuedAt: number, options: FlashSessionOptions): string {
+	return `${payload}.${issuedAt}.${flashSignature(payload, issuedAt, options)}`;
 }
 
 function parseFlashCookie(cookieValue: string, options: FlashSessionOptions): FlashMessage | null {
@@ -67,13 +67,7 @@ function parseFlashCookie(cookieValue: string, options: FlashSessionOptions): Fl
 		return null;
 	}
 
-	const expectedSignature = signFlashPayload(payload, issuedAt, options).split('.').pop();
-
-	if (!expectedSignature) {
-		return null;
-	}
-
-	const expectedBuffer = Buffer.from(expectedSignature);
+	const expectedBuffer = Buffer.from(flashSignature(payload, issuedAt, options));
 
 	const actualBuffer = Buffer.from(signature);
 
