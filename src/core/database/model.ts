@@ -1315,13 +1315,14 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		const ports = getBindingPorts(this.binding);
 
 		ports.assertActive();
-		const attributes = this.hydrateAttributes(
-			snapshotAttributes(values as LoadedAttributes),
-		) as Partial<R>;
 
 		if (!ports.construct) {
 			throw new TypeError('A model requires a prepared constructor.');
 		}
+
+		const attributes = this.hydrateAttributes(
+			snapshotAttributes(values as LoadedAttributes),
+		) as Partial<R>;
 
 		return ports.construct(
 			{
