@@ -26,9 +26,9 @@ function renderPackageJson(
 				'@getstrata/core': 'workspace:*',
 			}
 		: {
-				'@getstrata/bootstrap': '^4.0.1',
-				'@getstrata/cli': '^4.0.1',
-				'@getstrata/core': '^4.0.1',
+				'@getstrata/bootstrap': '^5.0.0',
+				'@getstrata/cli': '^5.0.0',
+				'@getstrata/core': '^5.0.0',
 			};
 
 	if (!options.plan || options.plan.decisions.serverViews || options.plan.decisions.mfaViews) {
