@@ -2,11 +2,11 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { migrateDatabase } from '../../src/db/migrations/runner';
+import { migrateDatabase, rollbackDatabase } from '../../src/db/migrations/runner';
 import { seedDatabase } from '../../src/db/seeders/runner';
 import { captureConsole } from '../unit/cli/helpers';
 
-test('seedDatabase runs every fixture seeder in the selected database and reports the count', async () => {
+test('the fixture schema migrates, seeds and rolls back completely in its own database', async () => {
 	if (!process.env.MIGRATION_DATABASE_URL) {
 		throw new Error('MIGRATION_DATABASE_URL required');
 	}
@@ -50,6 +50,24 @@ test('seedDatabase runs every fixture seeder in the selected database and report
 		);
 
 		expect(organizations?.n).toBe(2);
+
+		const rolledBack = captureConsole();
+
+		try {
+			await rollbackDatabase({ databaseUrl: url.href });
+		} finally {
+			rolledBack.restore();
+		}
+
+		const migrationCount = (await Array.fromAsync(new Bun.Glob('0*.ts').scan('src/db/migrations')))
+			.length;
+
+		expect(rolledBack.logs.at(-1)).toBe(`Rolled back ${migrationCount} migration(s).`);
+		const tables = await db.unsafe<{ name: string }[]>(
+			"SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'",
+		);
+
+		expect(tables.map(({ name }) => name)).toEqual(['framework_migrations']);
 	} finally {
 		await db?.close();
 		await control.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
