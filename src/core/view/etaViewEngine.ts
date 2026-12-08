@@ -1,6 +1,8 @@
 import { relative, resolve } from 'node:path';
 
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+// Type-only: erased at runtime, so eta stays an optional peer loaded by dynamic import.
+import type { Eta as EtaEngine } from 'eta';
 
 import { missingOptionalPeer } from '../runtime/optionalPeer.ts';
 
@@ -17,11 +19,6 @@ interface RenderOptions {
 }
 
 type LayoutDataResolver = (request?: Request) => Promise<Record<string, unknown>>;
-
-type EtaEngine = {
-	renderAsync(template: string, data: unknown): Promise<string> | string;
-	readFile?: (path: string) => string;
-};
 
 /**
  * Renders `.eta` files as HTML + Eta tags (`<% %>`, `<%= %>`, `<%~ include() %>`).
@@ -62,7 +59,7 @@ class EtaViewEngine implements ViewEngine {
 			eta = new mod.Eta({
 				views: this.viewsDirectory,
 				autoTrim: false,
-			}) as unknown as EtaEngine;
+			});
 		} catch (error) {
 			this.etaPending = null;
 			throw missingOptionalPeer('eta', 'to render HTML views', error);
