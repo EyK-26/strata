@@ -218,6 +218,19 @@ describe('morphTo', () => {
 			expect(subjectCalls).toContain('subject');
 		});
 	});
+
+	test('rejects a missing or blank morph name instead of guessing columns', async () => {
+		await fixture(async (_db, Posts) => {
+			const post = await findPost(Posts, 2);
+			const morphTo = Reflect.get(post, 'morphTo') as (...args: unknown[]) => unknown;
+
+			for (const name of [undefined, '', '  ']) {
+				expect(() => morphTo.call(post, { post: () => PostDefinition }, name)).toThrow(
+					'PostEntity.morphTo() requires a morph name.',
+				);
+			}
+		});
+	});
 });
 
 describe('instance writes', () => {
