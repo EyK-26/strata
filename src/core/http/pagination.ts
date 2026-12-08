@@ -13,11 +13,11 @@ interface PaginationQuery {
 	perPage: number;
 }
 
-function parseRequiredPositiveIntQueryParam(params: URLSearchParams, name: string): number {
+function positiveIntQueryParam(params: URLSearchParams, name: string, fallback: number): number {
 	const value = params.get(name);
 
 	if (value === null || value.trim() === '') {
-		throw new BadRequestError(`Invalid query parameter "${name}". Expected a positive integer.`);
+		return fallback;
 	}
 
 	const parsed = Number.parseInt(value, 10);
@@ -32,20 +32,9 @@ function parseRequiredPositiveIntQueryParam(params: URLSearchParams, name: strin
 function parsePaginationQuery(request?: Request): PaginationQuery {
 	const params = getQueryParams(request);
 
-	const pageParam = params.get('page');
+	const page = positiveIntQueryParam(params, 'page', 1);
 
-	const perPageParam = params.get('per_page');
-
-	const page =
-		pageParam === null || pageParam.trim() === ''
-			? 1
-			: parseRequiredPositiveIntQueryParam(params, 'page');
-
-	if (perPageParam === null || perPageParam.trim() === '') {
-		return { page, perPage: DEFAULT_PER_PAGE };
-	}
-
-	const perPage = parseRequiredPositiveIntQueryParam(params, 'per_page');
+	const perPage = positiveIntQueryParam(params, 'per_page', DEFAULT_PER_PAGE);
 
 	if (perPage > MAX_PER_PAGE) {
 		throw new BadRequestError(

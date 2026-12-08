@@ -144,20 +144,18 @@ function createRedisThrottleConsumer(
 
 	const controller = new AbortController();
 
+	const ownClient = (): RedisClient => {
+		ownedClient ??= new RedisClient(options.redisUrl, { autoReconnect: false, maxRetries: 0 });
+
+		return ownedClient;
+	};
+
 	const consume = async (key: string, decaySeconds: number): Promise<number> => {
 		if (controller.signal.aborted) {
 			throw new Error('Throttle consumer is disposed.');
 		}
 
-		if (!options.redisClient && !ownedClient) {
-			ownedClient = new RedisClient(options.redisUrl, { autoReconnect: false, maxRetries: 0 });
-		}
-
-		const client = options.redisClient ?? ownedClient;
-
-		if (!client) {
-			throw new Error('Throttle client is required.');
-		}
+		const client = options.redisClient ?? ownClient();
 
 		try {
 			const attempts = await consumeRedisThrottle(
