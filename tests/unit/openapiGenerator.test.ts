@@ -95,6 +95,25 @@ describe('generateOpenApiSpec', () => {
 		expect(operation(spec, '/auth/me', 'get')?.security).toEqual([{ bearerAuth: [] }]);
 	});
 
+	test('leaves the API root, SCIM and billing webhooks without bearer auth', () => {
+		const config = resolveOpenApiConfig({ API_PREFIX: '/api' });
+
+		const spec = generateOpenApiSpec(
+			[
+				{ method: 'POST', path: '/api', middleware: [] },
+				{ method: 'POST', path: '/api/scim/v2/Users', middleware: [] },
+				{ method: 'POST', path: '/billing/webhooks/stripe', middleware: [] },
+				{ method: 'POST', path: '/api/projects', middleware: [] },
+			],
+			config,
+		);
+
+		expect(operation(spec, '/api', 'post')?.security).toBeUndefined();
+		expect(operation(spec, '/api/scim/v2/Users', 'post')?.security).toBeUndefined();
+		expect(operation(spec, '/billing/webhooks/stripe', 'post')?.security).toBeUndefined();
+		expect(operation(spec, '/api/projects', 'post')?.security).toEqual([{ bearerAuth: [] }]);
+	});
+
 	test('marks GET /users/me/sessions as bearer-authenticated', () => {
 		const spec = generateOpenApiSpec([
 			{ method: 'GET', path: '/api/v1/users/me/sessions', middleware: ['global', 'api'] },

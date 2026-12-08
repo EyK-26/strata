@@ -1,0 +1,60 @@
+import { afterEach, expect, spyOn, test } from 'bun:test';
+
+import { Logger } from '@getstrata/core/logging/logger';
+
+const spies: Array<{ mockRestore(): void }> = [];
+
+afterEach(() => {
+	for (const spy of spies.splice(0)) {
+		spy.mockRestore();
+	}
+});
+
+function capture() {
+	const log = spyOn(console, 'log').mockImplementation(() => {});
+
+	const error = spyOn(console, 'error').mockImplementation(() => {});
+
+	spies.push(log, error);
+
+	const entries = (calls: unknown[][]) =>
+		calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
+
+	return { log: () => entries(log.mock.calls), error: () => entries(error.mock.calls) };
+}
+
+test('warnings are structured JSON lines on stdout with the channel and context', () => {
+	const output = capture();
+
+	new Logger('billing').warn('Card expiring soon', { requestId: 'req-1', customer: 7 });
+
+	expect(output.error()).toEqual([]);
+	expect(output.log()).toEqual([
+		{
+			level: 'warn',
+			channel: 'billing',
+			message: 'Card expiring soon',
+			timestamp: expect.any(String),
+			requestId: 'req-1',
+			customer: 7,
+		},
+	]);
+});
+
+test('only errors are written to stderr', () => {
+	const output = capture();
+
+	const logger = new Logger();
+
+	logger.debug('d');
+	logger.info('i');
+	logger.warn('w');
+	logger.error('e');
+
+	expect(output.log().map(({ level, channel }) => [level, channel])).toEqual([
+		['debug', 'app'],
+		['info', 'app'],
+		['warn', 'app'],
+	]);
+	expect(output.error().map(({ level, message }) => [level, message])).toEqual([['error', 'e']]);
+});

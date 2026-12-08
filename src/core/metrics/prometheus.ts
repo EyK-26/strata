@@ -29,13 +29,16 @@ class PrometheusRegistry {
 		}
 	}
 
-	private readonly httpRequestsTotal = new Map<string, number>();
+	private readonly httpRequestsTotal = new Map<string, { labels: MetricLabels; count: number }>();
 	private readonly httpRequestDurationMs = new Map<string, DurationHistogram>();
 
 	incrementHttpRequest(labels: MetricLabels): void {
-		const key = this.metricKey(labels);
+		const series = this.series(labels);
 
-		this.httpRequestsTotal.set(key, (this.httpRequestsTotal.get(key) ?? 0) + 1);
+		this.httpRequestsTotal.set(series.key, {
+			labels: series.labels,
+			count: (this.httpRequestsTotal.get(series.key)?.count ?? 0) + 1,
+		});
 	}
 
 	observeHttpDuration(labels: MetricLabels, durationMs: number): void {
@@ -43,7 +46,7 @@ class PrometheusRegistry {
 			return;
 		}
 
-		const key = this.metricKey(labels);
+		const { key } = this.series(labels);
 
 		const histogram = this.httpRequestDurationMs.get(key) ?? emptyHistogram();
 
@@ -69,8 +72,8 @@ class PrometheusRegistry {
 			'# TYPE http_requests_total counter',
 		];
 
-		for (const [key, value] of this.httpRequestsTotal) {
-			lines.push(`http_requests_total{${key}} ${value}`);
+		for (const [key, { count }] of this.httpRequestsTotal) {
+			lines.push(`http_requests_total{${key}} ${count}`);
 		}
 
 		lines.push(
@@ -112,14 +115,8 @@ class PrometheusRegistry {
 
 		let totalRequests = 0;
 
-		for (const [key, count] of this.httpRequestsTotal) {
+		for (const { labels, count } of this.httpRequestsTotal.values()) {
 			totalRequests += count;
-
-			const labels = this.seriesLabels.get(key);
-
-			if (!labels) {
-				continue;
-			}
 
 			const { method, path, status } = labels;
 
@@ -156,7 +153,7 @@ class PrometheusRegistry {
 		};
 	}
 
-	private metricKey(labels: MetricLabels): string {
+	private series(labels: MetricLabels): { key: string; labels: MetricLabels } {
 		const normalized = {
 			method: /^(GET|HEAD|POST|PUT|PATCH|DELETE|CONNECT|OPTIONS|TRACE)$/.test(labels.method)
 				? labels.method
@@ -171,20 +168,27 @@ class PrometheusRegistry {
 		const encode = (value: MetricLabels) =>
 			`method="${value.method}",path="${escapeLabel(value.path)}",status="${value.status}"`;
 
-		let key = encode(normalized);
+		const key = encode(normalized);
 
-		if (!this.seriesLabels.has(key)) {
-			if (this.seriesLabels.size >= this.maxSeries) {
-				const overflow = { method: 'OTHER', path: '__overflow__', status: '000' };
+		const known = this.seriesLabels.get(key);
 
-				key = encode(overflow);
-				this.seriesLabels.set(key, overflow);
-			} else {
-				this.seriesLabels.set(key, normalized);
-			}
+		if (known) {
+			return { key, labels: known };
 		}
 
-		return key;
+		if (this.seriesLabels.size >= this.maxSeries) {
+			const overflow = { method: 'OTHER', path: '__overflow__', status: '000' };
+
+			const overflowKey = encode(overflow);
+
+			this.seriesLabels.set(overflowKey, overflow);
+
+			return { key: overflowKey, labels: overflow };
+		}
+
+		this.seriesLabels.set(key, normalized);
+
+		return { key, labels: normalized };
 	}
 }
 

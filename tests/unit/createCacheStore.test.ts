@@ -3,6 +3,14 @@ import { describe, expect, test } from 'bun:test';
 import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 
 describe('createCacheStore', () => {
+	test('rejects options that are not a plain data record', () => {
+		for (const options of [null, undefined, 'array', 42, []]) {
+			expect(() => createCacheStore(options as never)).toThrow(
+				new TypeError('Cache options must be a plain data record.'),
+			);
+		}
+	});
+
 	test('creates an array-backed cache store by default', async () => {
 		const store = createCacheStore({
 			driver: 'array',
