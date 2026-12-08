@@ -1,0 +1,204 @@
+import { getBindingPorts } from '#strata-orm-internal';
+
+import { getRepositoryBinding } from '../baseRepository.ts';
+import { projectPluck } from '../pluck.ts';
+import { qualifyColumn, quoteIdentifier } from '../query.ts';
+import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
+import type { HasManyThroughRelation } from '../relationships.ts';
+import type { RepositoryQuery } from '../repositoryQuery.ts';
+import type { QueryOptions, QueryWhere } from '../types.ts';
+
+import {
+	type ExistsClause,
+	relatedConditions,
+	type RelatedModelClass,
+	relatedOptions,
+	type RelatedRecord,
+	type RelationHost,
+	type RelationKind,
+	snapshotHost,
+	thenGet,
+} from './shared.ts';
+
+class HasManyThroughRelationQuery<
+	TParent extends object,
+	ParentKey extends keyof TParent & string,
+	TFar extends object,
+	FarKey extends keyof TFar & string,
+> {
+	readonly kind: RelationKind = 'hasManyThrough';
+	private extraWhere: QueryWhere<TFar>[] = [];
+	private extraOptions: Omit<QueryOptions<TFar>, 'where'> = {};
+
+	constructor(
+		private readonly parent: RelationHost<TParent, ParentKey>,
+		private readonly related: RelatedModelClass<TFar, FarKey>,
+		readonly relation: HasManyThroughRelation<
+			TParent,
+			TFar,
+			ParentKey,
+			string,
+			string,
+			keyof TFar & string
+		>,
+	) {}
+
+	snapshot() {
+		const copy = new HasManyThroughRelationQuery(
+			snapshotHost(this.parent),
+			this.related,
+			snapshotQueryPlan(this.relation),
+		);
+
+		copy.extraWhere = snapshotQueryPlan(this.extraWhere);
+		copy.extraOptions = snapshotQueryPlan(this.extraOptions);
+
+		return copy;
+	}
+
+	private terminal<V, A = undefined>(
+		work: (plan: ReturnType<this['snapshot']>, input: A) => Promise<V>,
+		input?: A,
+	): Promise<V> {
+		const binding = getRepositoryBinding(this.parent.getRepository());
+
+		let plan: ReturnType<this['snapshot']>;
+
+		let captured: A;
+
+		try {
+			getBindingPorts(binding).assertActive();
+			plan = this.snapshot() as ReturnType<this['snapshot']>;
+			captured = snapshotQueryPlan(input as A);
+		} catch (error) {
+			return binding.run(() => {
+				throw error;
+			});
+		}
+
+		return binding.run(() => work(plan, captured));
+	}
+
+	where(where: QueryWhere<TFar>): this {
+		this.extraWhere.push({ ...where });
+
+		return this;
+	}
+
+	orderBy(orderBy: QueryOptions<TFar>['orderBy']): this {
+		this.extraOptions = { ...this.extraOptions, orderBy };
+
+		return this;
+	}
+
+	limit(limit: number): this {
+		this.extraOptions = { ...this.extraOptions, limit };
+
+		return this;
+	}
+
+	applyEagerLoad(query: RepositoryQuery<TParent, ParentKey>, alias: string): void {
+		query.withHasManyThrough(
+			alias,
+			this.relation,
+			this.related.repository() as never,
+			relatedOptions(this.related, this.extraWhere, this.extraOptions),
+		);
+	}
+
+	hydrateEager(row: Record<string, unknown>, alias: string): unknown {
+		const value = row[alias] ?? [];
+
+		const rows = Array.isArray(value) ? value : [];
+
+		return rows.map((item) => this.related.newFromRecord(item as TFar));
+	}
+
+	toExistsClause(parentTable: string): ExistsClause {
+		const dialect = getRepositoryBinding(this.parent.getRepository()).dialect;
+
+		const farTable = this.related.repository().getTable().name;
+
+		const extra = relatedConditions(
+			dialect,
+			this.related,
+			this.extraWhere,
+			this.extraOptions,
+			[],
+			[parentTable, this.relation.throughTable],
+		);
+
+		const sql = `SELECT 1 FROM ${quoteIdentifier(dialect, farTable)} INNER JOIN ${quoteIdentifier(dialect, this.relation.throughTable)} ON ${qualifyColumn(dialect, this.relation.throughTable, this.relation.secondLocalKey)} = ${qualifyColumn(dialect, farTable, this.relation.secondKey)}${extra.joins} WHERE ${qualifyColumn(dialect, this.relation.throughTable, this.relation.firstKey)} = ${qualifyColumn(dialect, parentTable, this.relation.localKey)}${extra.sql}`;
+
+		return { sql, params: extra.params };
+	}
+
+	get(): Promise<RelatedRecord[]> {
+		return this.terminal(async (plan, _input) => {
+			const rows = await plan.farRows();
+
+			return rows.map((row) => plan.related.newFromRecord(row as TFar));
+		}, {});
+	}
+
+	first(): Promise<RelatedRecord | null> {
+		return this.terminal(async (plan, _input) => {
+			const rows = await plan.limit(1).get();
+
+			return rows[0] ?? null;
+		}, {});
+	}
+
+	count(): Promise<number> {
+		return this.terminal(async (plan, _input) => {
+			const rows = await plan.get();
+
+			return rows.length;
+		}, {});
+	}
+
+	async pluck(column: string): Promise<unknown[]>;
+	async pluck(column: string, keyBy: string): Promise<Map<unknown, unknown>>;
+	pluck(column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
+		return this.terminal(
+			async (plan, _input) => {
+				const rows = (await plan.farRows()) as Array<Record<string, unknown>>;
+
+				return _input.keyBy === undefined
+					? projectPluck(rows, _input.column)
+					: projectPluck(rows, _input.column, _input.keyBy);
+			},
+			{ column, keyBy },
+		);
+	}
+
+	value(column: string): Promise<unknown> {
+		return this.terminal(
+			async (plan, _input) => {
+				const values = await plan.limit(1).pluck(_input.column);
+
+				return values[0] ?? null;
+			},
+			{ column },
+		);
+	}
+
+	private async farRows(): Promise<TFar[]> {
+		return this.related
+			.repository()
+
+			.findHasManyThrough(this.parent.get(this.relation.localKey), this.relation, {
+				...relatedOptions(this.related, this.extraWhere, this.extraOptions),
+			});
+	}
+
+	// biome-ignore lint/suspicious/noThenProperty: relation queries are thenable (`await department.applications()`).
+	then(
+		onfulfilled?: ((value: RelatedRecord[]) => unknown) | null,
+		onrejected?: ((reason: unknown) => unknown) | null,
+	): Promise<unknown> {
+		return thenGet(() => this.get(), onfulfilled, onrejected);
+	}
+}
+
+export { HasManyThroughRelationQuery };
