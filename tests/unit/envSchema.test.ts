@@ -109,6 +109,29 @@ describe('complete integer environment values', () => {
 			'Environment variable "COUNT" must be an integer.',
 		);
 	});
+
+	test('reports an upper-bound-only integer range', () => {
+		expect(validateEnv({ WORKERS: { integer: true, maximum: 8 } }, { WORKERS: '8' })).toEqual({
+			WORKERS: '8',
+		});
+		for (const value of ['9', '8.5']) {
+			expect(() =>
+				validateEnv({ WORKERS: { integer: true, maximum: 8 } }, { WORKERS: value }),
+			).toThrow('Environment variable "WORKERS" must be an integer <= 8.');
+		}
+	});
+
+	test('rejects non-string values from untyped environment maps and defaults', () => {
+		expect(() => validateEnv({ PORT: {} }, { PORT: 3000 as never })).toThrow(
+			new TypeError('Environment variable "PORT" must be a string.'),
+		);
+		expect(() => validateEnv({ PORT: { default: 3000 as never } }, {})).toThrow(
+			new TypeError('Environment variable "PORT" must resolve to a string.'),
+		);
+		expect(() => validateEnv({ PORT: { default: 3000 as never } }, { PORT: ' ' })).toThrow(
+			new TypeError('Environment variable "PORT" must resolve to a string.'),
+		);
+	});
 });
 
 describe('resolveEnv typed snapshot', () => {

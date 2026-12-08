@@ -56,4 +56,19 @@ describe('SimpleCache', () => {
 		expect(cache.get<number>('second')).toBeUndefined();
 		expect(cache.get<number>('third')).toBe(3);
 	});
+
+	test('size() prunes expired entries and their tag index', async () => {
+		const cache = new SimpleCache(1_000, 10);
+
+		cache.set('short', 'gone', 5, ['reports']);
+		cache.set('long', 'kept', 1_000, ['reports']);
+		expect(cache.size()).toBe(2);
+
+		await Bun.sleep(15);
+
+		expect(cache.size()).toBe(1);
+		expect(cache.get<string>('long')).toBe('kept');
+		expect(cache.flushTags(['reports'])).toBe(1);
+		expect(cache.size()).toBe(0);
+	});
 });

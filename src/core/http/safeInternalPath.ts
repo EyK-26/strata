@@ -71,11 +71,8 @@ function sanitizeInternalPath(raw: string, fallback = '/'): string {
 
 	const end = [queryIndex, hashIndex].filter((index) => index >= 0).sort((a, b) => a - b)[0];
 
+	// A prefix of an accepted target is accepted too: the cut is at ? or #, never inside %XX.
 	const pathname = end === undefined ? trimmed : trimmed.slice(0, end);
-
-	if (looksLikeExternalTarget(pathname)) {
-		return fallback;
-	}
 
 	const search =
 		queryIndex >= 0 ? trimmed.slice(queryIndex, hashIndex >= 0 ? hashIndex : undefined) : '';

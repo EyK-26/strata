@@ -84,4 +84,25 @@ describe('buildWebModuleRoutes', () => {
 			{ method: 'HEAD', path: '/shared', middleware: ['global', 'web'] },
 		]);
 	});
+	test('skips API-only modules that declare no webRoutes hook', () => {
+		let apiRoutesBuilt = false;
+
+		const routes = buildWebModuleRoutes(createTestDependencies(), {
+			modules: [
+				{
+					name: 'api-only',
+					routes() {
+						apiRoutesBuilt = true;
+
+						return { '/api/only': () => new Response('api') };
+					},
+				},
+				fixtureModule,
+			],
+		});
+
+		expect(apiRoutesBuilt).toBe(false);
+		expect(routes['/api/only']).toBeUndefined();
+		expect(getRouteInventory(routes).map((route) => route.path)).toEqual(['/home']);
+	});
 });

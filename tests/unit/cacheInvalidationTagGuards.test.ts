@@ -1,0 +1,82 @@
+import { describe, expect, test } from 'bun:test';
+
+import type { AppModule } from '@getstrata/bootstrap/contracts';
+import {
+	createModelCacheInvalidationEffects,
+	createModelCacheInvalidationListener,
+} from '@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite';
+import { CacheRepository } from '@getstrata/core/cache/repository';
+import { SimpleCache } from '@getstrata/core/cache/simpleCache';
+import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
+import { createServiceToken } from '@getstrata/core/contracts/token';
+import { BaseRepository } from '@getstrata/core/database/baseRepository';
+import { defineRepository } from '@getstrata/core/database/definitions';
+import type { Queue } from '@getstrata/core/queue';
+
+import type { CacheLike } from '../../src/types/services';
+
+describe('model cache invalidation tag guards', () => {
+	test('writes with no cache tags declare no listener; delete-only extras still invalidate', () => {
+		const definition = defineRepository({
+			name: 'AuditEntry',
+			table: { name: 'audit_entry', primaryKey: 'id', columns: ['id'] },
+			dependencies: [],
+			create: (binding) => new BaseRepository(binding),
+		});
+
+		const modules: AppModule[] = [
+			{
+				name: 'audit',
+				tableName: 'audit_entry',
+				cacheTags: [],
+				cacheDeleteExtraTags: ['audit-summary'],
+			},
+		];
+
+		const declarations = createModelCacheInvalidationEffects([definition], modules, {
+			cache: createServiceToken<CacheLike>('guard-cache'),
+			queue: createServiceToken<Queue>('guard-queue'),
+		});
+
+		expect(
+			declarations.repositoryEffects.flatMap((value) => value.effects.map((item) => item.action)),
+		).toEqual(['deleted', 'force-deleted']);
+		expect(declarations.services).toHaveLength(2);
+	});
+
+	test('durable listener rejects malformed payloads before touching the cache', async () => {
+		const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20)));
+
+		await cache.tags('orders').put('orders:list', 'cached', 60_000);
+		const listener = createModelCacheInvalidationListener(cache);
+
+		const signal = new AbortController().signal;
+
+		const event = (version: number, payload: unknown) => ({
+			id: 'evt-1',
+			name: listener.event,
+			version,
+			tenantId: null,
+			payload,
+		});
+
+		for (const invalid of [
+			event(2, { tags: ['orders'] }),
+			event(1, null),
+			event(1, { tags: 'orders' }),
+			event(1, { tags: [] }),
+			event(1, { tags: Array.from({ length: 129 }, (_, index) => `tag-${index}`) }),
+			event(1, { tags: [''] }),
+			event(1, { tags: ['x'.repeat(257)] }),
+			event(1, { tags: [42] }),
+		]) {
+			await expect(listener.handle(invalid, { signal, database: {} as never })).rejects.toThrow(
+				new Error('Invalid durable cache invalidation payload.'),
+			);
+		}
+
+		expect(await cache.get('orders:list')).toBe('cached');
+		await listener.handle(event(1, { tags: ['orders'] }), { signal, database: {} as never });
+		expect(await cache.get('orders:list')).toBeUndefined();
+	});
+});

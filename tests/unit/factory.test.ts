@@ -360,6 +360,25 @@ test('literal patches and parent ids are snapshotted and merge precedence is del
 	expect(() => base.for({ id: 1 })).toThrow('requires a foreign key or a parent Model');
 });
 
+test('for() completes a relation-name foreign key with the _id suffix', () => {
+	const comments = Factory.from(
+		defineFactory<{ id: number; body: string; post_id: number }>({
+			construct: () => ({ definition: () => ({ id: 0, body: 'First', post_id: 0 }) }),
+		}),
+	);
+
+	expect(comments.for({ id: 12 }, 'post' as never).make()).toEqual({
+		id: 0,
+		body: 'First',
+		post_id: 12,
+	});
+	expect(comments.for({ id: 12 }, 'post_id').make()).toEqual({
+		id: 0,
+		body: 'First',
+		post_id: 12,
+	});
+});
+
 test('has captures child state and cursor at registration and each parent forks that snapshot', async () => {
 	const inserted: Array<{ serial: number; sequence: number; parent_id?: number }> = [];
 

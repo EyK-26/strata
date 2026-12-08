@@ -191,3 +191,46 @@ test('built-in producer names resolve only through an explicitly registered owne
 		expect(empty.resolveName(job)).toBeUndefined();
 	}
 });
+
+test('dispatch and replay refuse unregistered jobs and missing replay identities before execution', async () => {
+	const registry = new JobRegistry();
+
+	let handled = 0;
+
+	class Registered extends Job {
+		static override readonly jobName = 'admission-registered';
+		async handle() {
+			handled++;
+		}
+	}
+
+	class Unregistered extends Job {
+		static override readonly jobName = 'admission-unregistered';
+		async handle() {
+			handled++;
+		}
+	}
+
+	registry.register(Registered.jobName, () => new Registered());
+	const queue = new ResilientQueue(admitted, registry, false, { maxAttempts: 1, backoffMs: 0 });
+
+	try {
+		await expect(queue.dispatch(new Unregistered(), {})).rejects.toThrow(
+			'Job is not registered with the queue worker registry.',
+		);
+		await expect(queue.replay(new Unregistered(), {}, 'failed-1')).rejects.toThrow(
+			'Job is not registered with the queue worker registry.',
+		);
+		for (const jobId of ['', undefined, 7]) {
+			await expect(queue.replay(new Registered(), {}, jobId as never)).rejects.toThrow(
+				new TypeError('Replay identity is required.'),
+			);
+		}
+
+		expect(handled).toBe(0);
+		await queue.replay(new Registered(), {}, 'failed-2');
+		expect(handled).toBe(1);
+	} finally {
+		await queue.close();
+	}
+});

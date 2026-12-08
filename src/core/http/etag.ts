@@ -45,11 +45,7 @@ function etagValuesMatch(left: string, right: string): boolean {
 	return normalizeEtag(left) === normalizeEtag(right);
 }
 
-function parseEtagList(header: string | null): string[] {
-	if (!header) {
-		return [];
-	}
-
+function parseEtagList(header: string): string[] {
 	return header
 		.split(',')
 		.map((value) => normalizeEtag(value))

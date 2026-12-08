@@ -63,6 +63,33 @@ describe('SessionGuard', () => {
 		).toBeNull();
 	});
 
+	test('treats a cookie header without a readable session as an invalid session credential', async () => {
+		let lookups = 0;
+
+		const guard = new SessionGuard(
+			directoryWith({
+				findByIdOrThrow: async () => {
+					lookups += 1;
+
+					return { id: 1, role: 'admin' };
+				},
+			}),
+			sessionPorts(),
+		);
+
+		const request = new Request('http://example.test/account', {
+			headers: { cookie: `${sessionCookieName(process.env)}=forged.value; theme=dark` },
+		});
+
+		expect(await guard.authenticate(request)).toEqual({
+			status: 'invalid',
+			user: null,
+			credentialSource: 'session',
+		});
+		expect(await guard.resolve(request)).toBeNull();
+		expect(lookups).toBe(0);
+	});
+
 	test('returns null when the user is missing or the session was invalidated', async () => {
 		const missing = new SessionGuard(
 			directoryWith({

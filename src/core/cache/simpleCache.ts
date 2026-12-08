@@ -211,13 +211,9 @@ class SimpleCache {
 		for (const tag of tags) {
 			const keys = this.tagIndex.get(tag);
 
-			if (!keys) {
-				continue;
-			}
+			keys?.delete(key);
 
-			keys.delete(key);
-
-			if (keys.size === 0) {
+			if (keys?.size === 0) {
 				this.tagIndex.delete(tag);
 			}
 		}
@@ -255,20 +251,10 @@ class SimpleCache {
 
 	private evictOverflow(): void {
 		while (this.cache.size > this.maxEntries) {
-			let oldestKey: string | undefined;
-
-			let oldestAccessTime = Number.POSITIVE_INFINITY;
-
-			for (const [key, entry] of this.cache.entries()) {
-				if (entry.lastAccessedAt < oldestAccessTime) {
-					oldestAccessTime = entry.lastAccessedAt;
-					oldestKey = key;
-				}
-			}
-
-			if (oldestKey === undefined) {
-				return;
-			}
+			// The cache is over capacity, so it has at least one entry to evict.
+			const [oldestKey] = [...this.cache.entries()].reduce((oldest, candidate) =>
+				candidate[1].lastAccessedAt < oldest[1].lastAccessedAt ? candidate : oldest,
+			);
 
 			this.invalidate(oldestKey);
 		}

@@ -97,6 +97,8 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 		) =>
 			`# HELP strata_${name}_collector_success Whether the configured ${name} collection succeeded.\n# TYPE strata_${name}_collector_success gauge\nstrata_${name}_collector_success 0\n`;
 
+		const { tracing, transactionAcquisition } = options;
+
 		collection ??= Promise.all([
 			options.queue
 				? readRedisQueueSnapshot(options.queue.redisUrl, options.queue)
@@ -109,18 +111,14 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 						.then((snapshot) => (snapshot ? renderOutboxMetrics(snapshot) : ''))
 						.catch(() => failure('outbox'))
 				: Promise.resolve(''),
-			options.tracing
+			tracing
 				? Promise.resolve()
-						.then(() => (options.tracing ? renderTracingMetrics(options.tracing.metrics()) : ''))
+						.then(() => renderTracingMetrics(tracing.metrics()))
 						.catch(() => failure('tracing'))
 				: Promise.resolve(''),
-			options.transactionAcquisition
+			transactionAcquisition
 				? Promise.resolve()
-						.then(() =>
-							options.transactionAcquisition
-								? renderTransactionAcquisitionMetrics(options.transactionAcquisition.snapshot())
-								: '',
-						)
+						.then(() => renderTransactionAcquisitionMetrics(transactionAcquisition.snapshot()))
 						.catch(() => failure('database_acquisition'))
 				: Promise.resolve(''),
 			options.failedJobs

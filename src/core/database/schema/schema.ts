@@ -70,7 +70,10 @@ class Schema {
 	}
 }
 
-function createSchemaBuilder(db: MigrationDatabase, driver?: DatabaseDriver): SchemaBuilder {
+function createSchemaBuilder(
+	db: MigrationDatabase,
+	driver?: DatabaseDriver,
+): SchemaBuilder & { commit(): Promise<void> } {
 	const builder = Schema.builder(driver);
 
 	return Object.assign(builder, {

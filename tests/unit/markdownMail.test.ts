@@ -28,6 +28,12 @@ describe('markdown mail', () => {
 		expect(html).not.toContain('&amp;amp;');
 	});
 
+	test('markdownToHtml normalizes void and self-closing tags without attributes', () => {
+		const html = markdownToHtml('one  \ntwo\n\n---\n\n<p class="x" />after');
+
+		expect(html).toBe('<p>one<br>\ntwo</p>\n<hr>\n<p>after\n');
+	});
+
 	test('markdownToHtml strips scripts and javascript links', () => {
 		const html = markdownToHtml(
 			'Hello <script>alert(1)</script>\n\n[xss](javascript:alert(1))\n\n<img src=x onerror=alert(1)>',
