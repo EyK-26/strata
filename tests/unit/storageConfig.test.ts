@@ -7,10 +7,10 @@ import {
 	LocalStorageDriver,
 	resolveS3Config,
 	resolveStorageConfig,
-	S3StorageDriver,
 	type S3StorageConfig,
-	StorageManager,
+	S3StorageDriver,
 	snapshotStorageConfig,
+	StorageManager,
 } from '@getstrata/core/storage/storage';
 
 const credentials = { accessKeyId: 'key', secretAccessKey: 'secret', bucket: 'bucket' };
@@ -32,7 +32,10 @@ describe('storage configuration', () => {
 	});
 
 	test('resolveStorageConfig resolves local and s3 drivers and rejects unknown drivers', () => {
-		expect(resolveStorageConfig({})).toEqual({ driver: 'local', rootDirectory: resolve('storage') });
+		expect(resolveStorageConfig({})).toEqual({
+			driver: 'local',
+			rootDirectory: resolve('storage'),
+		});
 		expect(resolveStorageConfig({ STORAGE_DRIVER: 'local', STORAGE_PATH: 'uploads' })).toEqual({
 			driver: 'local',
 			rootDirectory: resolve('uploads'),
@@ -49,7 +52,9 @@ describe('storage configuration', () => {
 			'Unknown storage driver.',
 		);
 		expect(() =>
-			snapshotStorageConfig(JSON.parse('{"driver":"ftp"}') as { driver: 'local'; rootDirectory: string }),
+			snapshotStorageConfig(
+				JSON.parse('{"driver":"ftp"}') as { driver: 'local'; rootDirectory: string },
+			),
 		).toThrow('Unknown storage driver.');
 	});
 
@@ -88,7 +93,9 @@ describe('storage configuration', () => {
 	});
 
 	test('s3 snapshots validate region, endpoint and session token', () => {
-		expect(() => s3Snapshot({ region: 'eu west 1' })).toThrow('S3 region must be a nonempty string.');
+		expect(() => s3Snapshot({ region: 'eu west 1' })).toThrow(
+			'S3 region must be a nonempty string.',
+		);
 		expect(() => s3Snapshot({ endpoint: 'ftp://files.example.test' })).toThrow(
 			'S3 endpoint must be an HTTP(S) URL without credentials.',
 		);

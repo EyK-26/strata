@@ -66,10 +66,10 @@ describe('runNewCommand', () => {
 			const output = captureConsole();
 
 			try {
-				await runNewCommand(
-					{ ...shippedPaths, templateRoot: emptyTemplates },
-					['--frontend=server-htmx', '--env=.env.test'],
-				);
+				await runNewCommand({ ...shippedPaths, templateRoot: emptyTemplates }, [
+					'--frontend=server-htmx',
+					'--env=.env.test',
+				]);
 			} finally {
 				output.restore();
 			}

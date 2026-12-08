@@ -100,7 +100,9 @@ function interceptOperation(
 
 describe('Redis cache configuration validation', () => {
 	test('rejects missing URLs, namespaces, capacities and option bounds before connecting', () => {
-		expect(() => new RedisCacheStore('', 1000, 10)).toThrow('Redis cache requires an explicit URL.');
+		expect(() => new RedisCacheStore('', 1000, 10)).toThrow(
+			'Redis cache requires an explicit URL.',
+		);
 		expect(() => validateCacheNamespace('')).toThrow('Cache namespace must be a nonempty string.');
 		expect(() => new RedisCacheStore(redisUrl, 1000, 10, {}, '')).toThrow(
 			'Cache namespace must be a nonempty string.',

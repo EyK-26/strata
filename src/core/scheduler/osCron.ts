@@ -14,7 +14,11 @@ type RegisterInProcessCron = (
 	handler: () => void | Promise<void>,
 ) => InProcessCronJob;
 
-type InstallOsCron = (workerScriptPath: string, schedule: string, title: string) => Promise<unknown>;
+type InstallOsCron = (
+	workerScriptPath: string,
+	schedule: string,
+	title: string,
+) => Promise<unknown>;
 
 type RemoveOsCron = (title: string) => Promise<unknown>;
 

@@ -167,20 +167,15 @@ describe('instance relation loaders', () => {
 				foreignKey: 'post_id',
 			});
 
-			const first = await (await findPost(Posts, 1)).loadHasOne(
-				'profile',
-				relation,
-				db.repository(profiles),
-				{ orderBy: { id: 'desc' } },
-			);
+			const first = await (
+				await findPost(Posts, 1)
+			).loadHasOne('profile', relation, db.repository(profiles), { orderBy: { id: 'desc' } });
 
 			expect(first.profile).toEqual({ id: 11, post_id: 1, bio: 'two' });
 
-			const third = await (await findPost(Posts, 3)).loadHasOne(
-				'profile',
-				relation,
-				db.repository(profiles),
-			);
+			const third = await (
+				await findPost(Posts, 3)
+			).loadHasOne('profile', relation, db.repository(profiles));
 
 			expect(third.profile).toBeUndefined();
 		});
@@ -197,20 +192,17 @@ describe('instance relation loaders', () => {
 				relatedPivotKey: 'tag_id',
 			});
 
-			const tagged = await (await findPost(Posts, 1)).loadBelongsToMany(
-				'tags',
-				relation as never,
-				db.repository(tags),
-				{ orderBy: { id: 'asc' } },
-			);
+			const tagged = await (
+				await findPost(Posts, 1)
+			).loadBelongsToMany('tags', relation as never, db.repository(tags), {
+				orderBy: { id: 'asc' },
+			});
 
 			expect((tagged.tags as Tag[]).map((tag) => tag.name).sort()).toEqual(['blue', 'red']);
 
-			const untagged = await (await findPost(Posts, 3)).loadBelongsToMany(
-				'tags',
-				relation as never,
-				db.repository(tags),
-			);
+			const untagged = await (
+				await findPost(Posts, 3)
+			).loadBelongsToMany('tags', relation as never, db.repository(tags));
 
 			expect(untagged.tags).toEqual([]);
 		});
@@ -231,10 +223,15 @@ describe('morphTo', () => {
 describe('instance writes', () => {
 	test('makeVisible without keys keeps the configured visibility', async () => {
 		await fixture(async (_db, Posts) => {
-			const post = (await findPost(Posts, 1));
+			const post = await findPost(Posts, 1);
 
 			expect(post.makeVisible()).toBe(post);
-			expect(post.toArray()).toEqual({ id: 1, title: 'first', subject_type: null, subject_id: null });
+			expect(post.toArray()).toEqual({
+				id: 1,
+				title: 'first',
+				subject_type: null,
+				subject_id: null,
+			});
 		});
 	});
 
@@ -248,13 +245,16 @@ describe('instance writes', () => {
 				expect(await created.save()).toBe(created);
 				expect(created.$exists).toBe(false);
 
-				const existing = (await findPost(Posts, 1));
+				const existing = await findPost(Posts, 1);
 
 				existing.set('title', 'renamed');
 				expect(await existing.save()).toBe(existing);
 
 				expect(
-					await db.execute<{ title: string }>({ text: 'SELECT title FROM posts ORDER BY id', params: [] }),
+					await db.execute<{ title: string }>({
+						text: 'SELECT title FROM posts ORDER BY id',
+						params: [],
+					}),
 				).toEqual([{ title: 'first' }, { title: 'second' }, { title: 'third' }]);
 				expect(events).toEqual(['creating', 'updating']);
 			},
@@ -275,7 +275,7 @@ describe('instance writes', () => {
 
 	test('attributes that cannot be snapshotted reject the write instead of throwing', async () => {
 		await fixture(async (_db, Posts) => {
-			const post = (await findPost(Posts, 1));
+			const post = await findPost(Posts, 1);
 
 			post.mergeAttributes({ title: (() => 'callback') as unknown as string });
 			const saving = post.save();
@@ -288,9 +288,9 @@ describe('instance writes', () => {
 	test('forceDelete removes the row permanently', async () => {
 		await fixture(async (db, Posts) => {
 			expect(await (await findPost(Posts, 3)).forceDelete()).toBe(true);
-			expect(
-				await db.execute({ text: 'SELECT id FROM posts WHERE id = 3', params: [] }),
-			).toEqual([]);
+			expect(await db.execute({ text: 'SELECT id FROM posts WHERE id = 3', params: [] })).toEqual(
+				[],
+			);
 		});
 	});
 

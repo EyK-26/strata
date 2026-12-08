@@ -1083,7 +1083,6 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		typeKey?: keyof TEntity & string,
 		idKey?: keyof TEntity & string,
 	): MorphToRelationQuery<TEntity, PrimaryKey> {
-
 		const resolvedMap = Object.fromEntries(
 			Object.entries(relatedByType).map(([type, related]) => [
 				type,

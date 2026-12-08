@@ -3,9 +3,9 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import {
 	collectQueueMetrics,
 	type QueuePrioritySnapshot,
-	type RedisQueueSnapshot,
 	readRedisQueueDepth,
 	readRedisQueueSnapshot,
+	type RedisQueueSnapshot,
 	renderRedisQueueMetrics,
 } from '@getstrata/core/queue/queueMetrics';
 import { queueKeyForPriority } from '@getstrata/core/queue/redisQueue';
@@ -108,9 +108,9 @@ describe('collectQueueMetrics with the Redis driver', () => {
 		await expect(readRedisQueueDepth(redisUrl, 'pubsub' as never)).rejects.toThrow(
 			'Invalid queue metrics transport.',
 		);
-		await expect(readRedisQueueSnapshot(redisUrl, { transport: 'pubsub' as never })).rejects.toThrow(
-			'Invalid queue metrics transport.',
-		);
+		await expect(
+			readRedisQueueSnapshot(redisUrl, { transport: 'pubsub' as never }),
+		).rejects.toThrow('Invalid queue metrics transport.');
 	});
 });
 
@@ -123,13 +123,17 @@ describe('readRedisQueueSnapshot rejects malformed Redis replies', () => {
 
 	test('non-numeric or out-of-range counters', async () => {
 		await expect(
-			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', 'NaN', '0', '0', '0', '0', '-1', '-1']))),
+			readRedisQueueSnapshot(
+				serveEval(evalReply(['0', '0', 'NaN', '0', '0', '0', '0', '-1', '-1'])),
+			),
 		).rejects.toThrow('Invalid queue metrics values.');
 	});
 
 	test('impossible lateness, capped flag or age values', async () => {
 		await expect(
-			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '-1', '-0.5']))),
+			readRedisQueueSnapshot(
+				serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '-1', '-0.5'])),
+			),
 		).rejects.toThrow('Invalid queue metrics values.');
 		scripted?.stop();
 		await expect(
@@ -137,9 +141,12 @@ describe('readRedisQueueSnapshot rejects malformed Redis replies', () => {
 		).rejects.toThrow('Invalid queue metrics values.');
 		scripted?.stop();
 		await expect(
-			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '-1', '-1'])), {
-				transport: 'streams',
-			}),
+			readRedisQueueSnapshot(
+				serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '-1', '-1'])),
+				{
+					transport: 'streams',
+				},
+			),
 		).rejects.toThrow('Invalid queue metrics values.');
 	});
 });
@@ -150,7 +157,10 @@ describe('renderRedisQueueMetrics rejects invalid snapshots', () => {
 			renderRedisQueueMetrics({ ...snapshotWith({}), transport: 'pubsub' as never }),
 		).toThrow('Invalid queue metrics snapshot.');
 		expect(() =>
-			renderRedisQueueMetrics({ transport: 'lists', priorities: [healthyRow, healthyRow, healthyRow] }),
+			renderRedisQueueMetrics({
+				transport: 'lists',
+				priorities: [healthyRow, healthyRow, healthyRow],
+			}),
 		).toThrow('Invalid queue metrics snapshot.');
 	});
 

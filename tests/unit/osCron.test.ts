@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { InProcessCronJob } from '@getstrata/core/scheduler/osCron';
-
 import {
 	assertScheduleExpression,
 	DEFAULT_SCHEDULE_RUN_EXPRESSION,
@@ -103,15 +102,19 @@ describe('osCron edge cases', () => {
 	});
 
 	test('install and uninstall delegate to the OS cron boundary without touching crontab', async () => {
-		const { installOsScheduleRunner, uninstallOsScheduleRunner } = await import(
-			'@getstrata/core/scheduler/osCron'
-		);
+		const { installOsScheduleRunner, uninstallOsScheduleRunner } =
+			await import('@getstrata/core/scheduler/osCron');
 
 		const calls: unknown[][] = [];
 
-		await installOsScheduleRunner('/srv/app/worker.ts', '*/5 * * * *', 'custom-title', async (...args) => {
-			calls.push(['install', ...args]);
-		});
+		await installOsScheduleRunner(
+			'/srv/app/worker.ts',
+			'*/5 * * * *',
+			'custom-title',
+			async (...args) => {
+				calls.push(['install', ...args]);
+			},
+		);
 		await installOsScheduleRunner('/srv/app/worker.ts', undefined, undefined, async (...args) => {
 			calls.push(['install', ...args]);
 		});

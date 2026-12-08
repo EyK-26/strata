@@ -37,9 +37,7 @@ describe('column types across drivers', () => {
 
 		(column as unknown as { kind: string }).kind = 'geometry';
 
-		expect(() => compileBlueprint('pgsql', blueprint)).toThrow(
-			'Unsupported column kind: geometry',
-		);
+		expect(() => compileBlueprint('pgsql', blueprint)).toThrow('Unsupported column kind: geometry');
 	});
 });
 

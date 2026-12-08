@@ -264,7 +264,9 @@ describe('countPendingQueueJobs', () => {
 		const [high, standard] = config.queueKeys;
 
 		cleanups.push(async () => {
-			await client.del(...config.queueKeys.flatMap((key) => [streamQueueKey(key), streamRetryKey(key)]));
+			await client.del(
+				...config.queueKeys.flatMap((key) => [streamQueueKey(key), streamRetryKey(key)]),
+			);
 			client.close();
 		});
 		await client.send('XADD', [streamQueueKey(high), '*', 'job', '{}']);

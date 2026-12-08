@@ -74,8 +74,7 @@ function startScriptedRedis(reply: ScriptedReply): ScriptedRedisServer {
 				for (const command of parsed.commands) {
 					commands.push(command);
 
-					const answer =
-						command[0]?.toUpperCase() === 'HELLO' ? HELLO_REPLY : reply(command);
+					const answer = command[0]?.toUpperCase() === 'HELLO' ? HELLO_REPLY : reply(command);
 
 					if (answer !== undefined) {
 						socket.write(answer);

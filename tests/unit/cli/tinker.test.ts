@@ -117,9 +117,9 @@ describe('tinkerCommand', () => {
 
 	// The REPL child process is the external boundary; replace it with a fake that exits.
 	function fakeRepl(exitCode: number) {
-		return spyOn(Bun, 'spawn').mockImplementation(
-			(() => ({ exited: Promise.resolve(exitCode) })) as unknown as typeof Bun.spawn,
-		);
+		return spyOn(Bun, 'spawn').mockImplementation((() => ({
+			exited: Promise.resolve(exitCode),
+		})) as unknown as typeof Bun.spawn);
 	}
 
 	test('refuses to start in production without the break-glass flag', async () => {
