@@ -1074,6 +1074,11 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		typeKey?: keyof TEntity & string,
 		idKey?: keyof TEntity & string,
 	): MorphToRelationQuery<TEntity, PrimaryKey> {
+		// Untyped callers could omit it and silently read `undefined_type` / `undefined_id`.
+		if (typeof morphName !== 'string' || morphName.trim() === '') {
+			throw new TypeError(`${this.constructor.name}.morphTo() requires a morph name.`);
+		}
+
 		const resolvedMap = Object.fromEntries(
 			Object.entries(relatedByType).map(([type, related]) => [
 				type,

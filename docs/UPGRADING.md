@@ -3,15 +3,19 @@
 Each section lists what changes for an existing application and what to do about it.
 Read every section between your current version and the target before deploying.
 
-## 4.x → next release
+## 4.0 → 5.0
+
+5.0 is a cleanup release: every framework source file is now held to 100% line coverage,
+and most unchecked type casts are gone. The breaking changes are small and mostly
+type-level. Check the `morphTo()` change first: it is the only one that can affect code that works today.
 
 ### `morphTo()` requires the morph name
 
 `Model.morphTo(map, morphName)` no longer infers the morph name from the calling method.
 The inference read the stack trace, which Bun shortens for `return this.morphTo(...)`, so
 it could silently pick a wrong name. Pass the name explicitly, as in
-`this.morphTo({ post: PostDefinition }, 'subject')`. The type and id columns still default
-to `<name>_type` and `<name>_id`.
+`this.morphTo({ post: PostDefinition }, 'subject')`. A missing or blank name throws
+`TypeError`. The type and id columns still default to `<name>_type` and `<name>_id`.
 
 ### Type changes from removing unchecked casts
 
@@ -27,6 +31,14 @@ These are type-level only; runtime behaviour is unchanged unless noted.
 - **Reading `definition`, `name` or `$fillable` from a model facade over a plain repository
   binding throws** `A model requires a registered definition.` It used to fail later with an
   unrelated `undefined` error.
+
+### New: jobs can run inside their tenant's database scope
+
+Opt-in, so existing jobs are unchanged. A tenant-signed job can set
+`tenantScope = 'database'`: each attempt then runs in one tenant-scoped transaction,
+passed as `context.tenantDatabase`, and the unscoped `context.database` is withheld. Keep
+such jobs short, because the transaction is held for the whole attempt. See
+[background jobs](./TENANCY.md#background-jobs).
 
 ## 3.8 → 4.0
 
