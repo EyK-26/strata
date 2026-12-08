@@ -1,11 +1,12 @@
-import { afterAll, describe, expect, mock, test } from 'bun:test';
+import { afterAll, describe, expect, mock, spyOn, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 
 import type { Mailer } from '@getstrata/core/mail/mailer';
 import type { StorageManager } from '@getstrata/core/storage/storage';
 
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 
-import { cliTestEnv, formatCliResult, repoRoot } from './helpers';
+import { cliTestEnv, formatCliResult, mockProcessExit, repoRoot } from './helpers';
 
 const contexts: Array<{ stop(): Promise<void> }> = [];
 
@@ -88,6 +89,98 @@ describe('tinker preload script', () => {
 		} finally {
 			restoreEnvVar('MAIL_DRIVER', previousMailDriver);
 			restoreEnvVar('MAIL_HOST', previousMailHost);
+		}
+	});
+});
+
+describe('tinkerCommand', () => {
+	async function withEnv(
+		values: Record<string, string | undefined>,
+		run: () => Promise<void>,
+	): Promise<void> {
+		const previous = Object.fromEntries(
+			Object.keys(values).map((key) => [key, process.env[key]] as const),
+		);
+
+		for (const [key, value] of Object.entries(values)) {
+			restoreEnvVar(key, value);
+		}
+
+		try {
+			await run();
+		} finally {
+			for (const [key, value] of Object.entries(previous)) {
+				restoreEnvVar(key, value);
+			}
+		}
+	}
+
+	// The REPL child process is the external boundary; replace it with a fake that exits.
+	function fakeRepl(exitCode: number) {
+		return spyOn(Bun, 'spawn').mockImplementation(
+			(() => ({ exited: Promise.resolve(exitCode) })) as unknown as typeof Bun.spawn,
+		);
+	}
+
+	test('refuses to start in production without the break-glass flag', async () => {
+		const { tinkerCommand } = await import('../../../src/cli/commands/tinker');
+
+		const spawn = fakeRepl(0);
+
+		try {
+			await withEnv({ APP_ENV: 'production', STRATA_TINKER_FORCE: undefined }, async () => {
+				await expect(tinkerCommand()).rejects.toThrow('tinker is disabled in production');
+			});
+			expect(spawn).not.toHaveBeenCalled();
+		} finally {
+			spawn.mockRestore();
+		}
+	});
+
+	test('starts a bun REPL with the tinker preload and inherited stdio', async () => {
+		const { tinkerCommand } = await import('../../../src/cli/commands/tinker');
+
+		const spawn = fakeRepl(0);
+
+		try {
+			await withEnv({ APP_ENV: 'production', STRATA_TINKER_FORCE: 'true' }, async () => {
+				await tinkerCommand();
+			});
+
+			expect(spawn).toHaveBeenCalledTimes(1);
+			const [command, options] = spawn.mock.calls[0] as unknown as [
+				string[],
+				{ cwd: string; env: Record<string, string>; stdin: string; stdout: string; stderr: string },
+			];
+
+			expect(command.slice(0, 3)).toEqual(['bun', 'repl', '--preload']);
+			expect(command[3]?.endsWith('src/cli/commands/tinkerPreload.ts')).toBe(true);
+			expect(existsSync(command[3] as string)).toBe(true);
+			expect(options).toMatchObject({
+				cwd: process.cwd(),
+				stdin: 'inherit',
+				stdout: 'inherit',
+				stderr: 'inherit',
+			});
+			expect(options.env.STRATA_TINKER_FORCE).toBe('true');
+		} finally {
+			spawn.mockRestore();
+		}
+	});
+
+	test('propagates a failing REPL exit code', async () => {
+		const { tinkerCommand } = await import('../../../src/cli/commands/tinker');
+
+		const spawn = fakeRepl(3);
+
+		const exit = mockProcessExit();
+
+		try {
+			await expect(tinkerCommand()).rejects.toThrow('process.exit');
+			expect(exit.getCode()).toBe(3);
+		} finally {
+			exit.restore();
+			spawn.mockRestore();
 		}
 	});
 });

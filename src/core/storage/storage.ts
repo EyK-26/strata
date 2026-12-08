@@ -320,8 +320,10 @@ function snapshotStorageConfig(config: StorageConfig): StorageConfig {
 		throw new TypeError('Unknown storage driver.');
 	}
 
-	const s3 = snapshot.s3;
+	return Object.freeze({ driver: 's3', s3: snapshotS3Config(snapshot.s3) });
+}
 
+function snapshotS3Config(s3: Readonly<S3StorageConfig>): Readonly<S3StorageConfig> {
 	if (
 		!s3 ||
 		[s3.accessKeyId, s3.secretAccessKey, s3.bucket].some(
@@ -357,15 +359,12 @@ function snapshotStorageConfig(config: StorageConfig): StorageConfig {
 	const region = s3.region ?? 'us-east-1';
 
 	return Object.freeze({
-		driver: 's3',
-		s3: Object.freeze({
-			...s3,
-			region,
-			endpoint:
-				s3.endpoint ?? `https://s3.${region}.amazonaws.com${region.startsWith('cn-') ? '.cn' : ''}`,
-			// Explicit empty token prevents Bun from consulting ambient AWS/S3 credentials later.
-			sessionToken: s3.sessionToken ?? '',
-		}),
+		...s3,
+		region,
+		endpoint:
+			s3.endpoint ?? `https://s3.${region}.amazonaws.com${region.startsWith('cn-') ? '.cn' : ''}`,
+		// Explicit empty token prevents Bun from consulting ambient AWS/S3 credentials later.
+		sessionToken: s3.sessionToken ?? '',
 	});
 }
 
@@ -418,13 +417,9 @@ function resolveStorageConfig(
 }
 
 function createS3Client(config: Readonly<S3StorageConfig>): S3Client {
-	const snapshot = snapshotStorageConfig({ driver: 's3', s3: config });
-
-	if (snapshot.driver !== 's3') {
-		throw new TypeError('S3 storage configuration required.');
-	}
-
-	return new S3Client(snapshot.s3);
+	return new S3Client(
+		snapshotS3Config(copyApplicationConfig(config) as unknown as Readonly<S3StorageConfig>),
+	);
 }
 
 function createStorageDriver(config: StorageConfig): StorageDriver {

@@ -4,6 +4,7 @@ import {
 	assertSafeSmtpAddress,
 	assertSafeSmtpField,
 	buildSmtpPayload,
+	createMailDriver,
 	defaultSmtpTransport,
 	LogMailDriver,
 	Mailer,
@@ -11,6 +12,7 @@ import {
 	resolveSmtpConfig,
 	smtpEnvelopeAddress,
 	SmtpMailDriver,
+	snapshotSmtpConfig,
 } from '@getstrata/core/mail/mailer';
 
 describe('Mailer', () => {
@@ -160,6 +162,67 @@ describe('Mailer', () => {
 				}
 			}
 		}
+	});
+
+	test('resolveSmtpConfig rejects ports outside the TCP range', () => {
+		const env = { MAIL_HOST: 'smtp.mail.test', MAIL_FROM: 'noreply@strata.test' };
+
+		for (const MAIL_PORT of ['0', '-25', '65536', '25.5', 'smtp']) {
+			expect(() => resolveSmtpConfig({ ...env, MAIL_PORT })).toThrow(
+				'Environment variable "MAIL_PORT" must be a positive integer.',
+			);
+		}
+
+		expect(resolveSmtpConfig({ ...env, MAIL_PORT: '65535' }).port).toBe(65535);
+	});
+
+	test('resolveSmtpConfig rejects MAIL_SECURE values other than true or false', () => {
+		expect(() =>
+			resolveSmtpConfig({
+				MAIL_HOST: 'smtp.mail.test',
+				MAIL_FROM: 'noreply@strata.test',
+				MAIL_SECURE: 'yes',
+			}),
+		).toThrow('MAIL_SECURE must be true or false.');
+	});
+
+	test('snapshotSmtpConfig freezes a copied list of TLS certificate authorities', () => {
+		const ca = ['-----BEGIN CERTIFICATE-----synthetic'];
+
+		const snapshot = snapshotSmtpConfig({
+			host: 'smtp.mail.test',
+			port: 465,
+			from: 'noreply@strata.test',
+			secure: true,
+			tls: { ca },
+		});
+
+		ca.push('-----BEGIN CERTIFICATE-----injected');
+		expect(snapshot.tls?.ca).toEqual(['-----BEGIN CERTIFICATE-----synthetic']);
+		expect(Object.isFrozen(snapshot.tls)).toBe(true);
+		expect(Object.isFrozen(snapshot.tls?.ca)).toBe(true);
+	});
+
+	test('createMailDriver selects log or smtp and rejects unknown drivers', () => {
+		expect(createMailDriver({})).toBeInstanceOf(LogMailDriver);
+		expect(
+			createMailDriver({
+				MAIL_DRIVER: 'smtp',
+				MAIL_HOST: 'smtp.mail.test',
+				MAIL_FROM: 'noreply@strata.test',
+			}),
+		).toBeInstanceOf(SmtpMailDriver);
+		expect(() => createMailDriver({ MAIL_DRIVER: 'carrier-pigeon' })).toThrow(
+			'Unknown mail driver.',
+		);
+	});
+
+	test('snapshotSmtpConfig rejects a non-boolean secure flag from untyped config', () => {
+		const config = JSON.parse(
+			'{"host":"smtp.mail.test","port":465,"from":"noreply@strata.test","secure":"true"}',
+		);
+
+		expect(() => snapshotSmtpConfig(config)).toThrow('SMTP secure must be a boolean.');
 	});
 
 	test('buildSmtpPayload emits multipart alternative when html is present', async () => {
