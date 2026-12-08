@@ -233,7 +233,7 @@ function indexHasManyRelation<
 >(
 	parents: readonly TParent[],
 	children: readonly TChild[],
-	relation: HasManyRelation<TParent, TChild, LocalKey, ForeignKey>,
+	relation: Pick<HasManyRelation<TParent, TChild, LocalKey, ForeignKey>, 'localKey' | 'foreignKey'>,
 ): Map<TParent[LocalKey], TChild[]> {
 	const groups = new Map<string, TChild[]>();
 
@@ -281,11 +281,7 @@ function indexHasOneRelation<
 	children: readonly TChild[],
 	relation: HasOneRelation<TParent, TChild, LocalKey, ForeignKey>,
 ): Map<TParent[LocalKey], TChild | undefined> {
-	const grouped = indexHasManyRelation(
-		parents,
-		children,
-		relation as unknown as HasManyRelation<TParent, TChild, LocalKey, ForeignKey>,
-	);
+	const grouped = indexHasManyRelation(parents, children, relation);
 
 	const result = new Map<TParent[LocalKey], TChild | undefined>();
 
@@ -498,7 +494,10 @@ function indexMorphManyRelation<
 >(
 	parents: readonly TParent[],
 	children: readonly TChild[],
-	relation: MorphManyRelation<TParent, TChild, LocalKey, MorphTypeKey, MorphIdKey>,
+	relation: Pick<
+		MorphManyRelation<TParent, TChild, LocalKey, MorphTypeKey, MorphIdKey>,
+		'localKey' | 'morphTypeKey' | 'morphIdKey' | 'morphType'
+	>,
 ): Map<TParent[LocalKey], TChild[]> {
 	const groups = new Map<string, TChild[]>();
 
@@ -551,11 +550,7 @@ function indexMorphOneRelation<
 	children: readonly TChild[],
 	relation: MorphOneRelation<TParent, TChild, LocalKey, MorphTypeKey, MorphIdKey>,
 ): Map<TParent[LocalKey], TChild | undefined> {
-	const grouped = indexMorphManyRelation(
-		parents,
-		children,
-		relation as unknown as MorphManyRelation<TParent, TChild, LocalKey, MorphTypeKey, MorphIdKey>,
-	);
+	const grouped = indexMorphManyRelation(parents, children, relation);
 
 	const result = new Map<TParent[LocalKey], TChild | undefined>();
 

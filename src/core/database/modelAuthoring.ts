@@ -201,11 +201,8 @@ function defineAuthoredModel<
 		}),
 	);
 
-	return AuthoredModel as unknown as AuthoredModelClass<
-		InferModelFields<F>,
-		K,
-		Model<InferModelFields<F>, K>
-	>;
+	// `[modelClassType]` is a type-only brand; the class has every runtime member of the view.
+	return AuthoredModel as AuthoredModelClass<InferModelFields<F>, K, Model<InferModelFields<F>, K>>;
 }
 
 function declarationFor(value: unknown): ClassDeclaration | undefined {
@@ -229,6 +226,17 @@ function declarationFor(value: unknown): ClassDeclaration | undefined {
 }
 
 function isModelClass(value: unknown): value is AnyModelClass {
+	return declarationFor(value) !== undefined;
+}
+
+type ErasedModelClass = AuthoredModelClass<
+	Record<string, unknown>,
+	string,
+	Model<Record<string, unknown>, string>
+>;
+
+/** A declaration is only recorded for classes {@link defineAuthoredModel} built, and their subclasses. */
+function isAuthoredModelClass(value: unknown): value is ErasedModelClass {
 	return declarationFor(value) !== undefined;
 }
 
@@ -256,7 +264,7 @@ function staticValue(model: object, key: string): unknown {
 function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
 	const declaration = declarationFor(model);
 
-	if (!declaration) {
+	if (!declaration || !isAuthoredModelClass(model)) {
 		throw new TypeError('Expected an authored model class.');
 	}
 
@@ -287,12 +295,6 @@ function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
 		}
 	}
 
-	const Class = model as unknown as AuthoredModelClass<
-		Record<string, unknown>,
-		string,
-		Model<Record<string, unknown>, string>
-	>;
-
 	return defineDefinition({
 		name,
 		repository,
@@ -302,7 +304,7 @@ function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
 		observers: staticValue(model, '$observers') as
 			readonly ServiceToken<ModelObserver<Model<Record<string, unknown>, string>>>[] | undefined,
 		// Static scopes are deliberately not executed or copied into runtime metadata.
-		construct: (state, binding) => new Class(state, binding),
+		construct: (state, binding) => new model(state, binding),
 	});
 }
 

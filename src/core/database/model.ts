@@ -135,9 +135,9 @@ function modelStatics(model: object): BoundModelFacade<Record<string, unknown>, 
 	return model as BoundModelFacade<Record<string, unknown>, 'id', AnyModel>;
 }
 
-let inspectModelBinding: (
-	entity: Model<object, never>,
-) => ModelBinding<object, never, BaseRepository<object, never>>;
+let inspectModelBinding: <R extends object, K extends keyof R & string>(
+	entity: Model<R, K>,
+) => ModelBinding<R, K, BaseRepository<R, K>>;
 
 let inspectModelState: (entity: Model<object, never>) => ModelState<object>;
 
@@ -148,11 +148,7 @@ let saveRelatedModel: (entity: AnyModel, forced: LoadedAttributes) => Promise<An
 function getModelBinding<R extends object, K extends keyof R & string>(
 	entity: Model<R, K>,
 ): ModelBinding<R, K, BaseRepository<R, K>> {
-	return inspectModelBinding(entity as never) as unknown as ModelBinding<
-		R,
-		K,
-		BaseRepository<R, K>
-	>;
+	return inspectModelBinding(entity);
 }
 
 function modelFacade(entity: object): BoundModelFacade<Record<string, unknown>, 'id', AnyModel> {
@@ -208,7 +204,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 
 	static {
-		inspectModelBinding = (entity) => entity.#binding as never;
+		inspectModelBinding = (entity) => entity.#binding;
 		inspectModelState = (entity) => ({
 			attributes: snapshotAttributes(entity.#attributes as LoadedAttributes),
 			original: snapshotAttributes(entity.#originalAttributes),
@@ -299,10 +295,10 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		}
 
 		for (const key of [...(ModelClass.$appends ?? []), ...this.#appended]) {
-			const accessor = (this as unknown as Record<string, unknown>)[accessorName(key)];
+			const accessor: unknown = Reflect.get(this, accessorName(key));
 
 			if (typeof accessor === 'function') {
-				data[key] = (accessor as () => unknown).call(this);
+				data[key] = accessor.call(this);
 			}
 		}
 
@@ -597,7 +593,8 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 				const grouped = await repository.loadHasManyForParents(
 					[attributes],
-					plan.relation as unknown as HasManyRelation<TEntity, TChild, LocalKey, ForeignKey>,
+					// A has-one loads exactly like a has-many and keeps the first match.
+					{ ...plan.relation, type: 'hasMany' },
 					plan.options,
 				);
 
@@ -688,13 +685,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 					return Object.assign(this, { [plan.as]: [] }) as this & Record<Alias, TRelated[]>;
 				}
 
-				const relatedIds = [
-					...new Set(
-						pivotRows.map(
-							(row) => row[plan.relation.relatedPivotKey] as unknown as TRelated[RelatedKey],
-						),
-					),
-				];
+				const relatedIds = [...new Set(pivotRows.map((row) => row[plan.relation.relatedPivotKey]))];
 
 				const relatedRows = await connection
 					.repository(plan.definition)
@@ -1113,7 +1104,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			plan = flattenRelationNames(names).map((name) => {
 				const root = name.split('.')[0] ?? name;
 
-				const method = (this as unknown as Record<string, unknown>)[root];
+				const method: unknown = Reflect.get(this, root);
 
 				if (typeof method !== 'function') {
 					throw new Error(`${this.constructor.name} has no relation method ${root}().`);
@@ -1192,7 +1183,7 @@ function relatedRepositoryDefinition<R extends object, K extends keyof R & strin
 		throw new TypeError('Related repository requires the exact active session.');
 	}
 
-	return ports.definition as unknown as RepositoryDefinition<R, K, BaseRepository<R, K>>;
+	return ports.definition;
 }
 
 class BoundModelFacade<R extends object, K extends keyof R & string, M extends Model<R, K>> {
@@ -1205,7 +1196,15 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		return this.#binding;
 	}
 	get definition(): ModelDefinition<R, K, M> {
-		return getBindingPorts(this.binding).modelDefinition as unknown as ModelDefinition<R, K, M>;
+		const definition = getBindingPorts(this.binding).modelDefinition;
+
+		if (!definition) {
+			throw new TypeError('A model requires a registered definition.');
+		}
+
+		// Existential recovery: the ports carry the binding's own model definition with its
+		// type parameters erased; the facade was created for exactly that definition.
+		return definition as ModelDefinition<R, K, M>;
 	}
 	get name(): string {
 		return this.definition.name;
@@ -1334,6 +1333,9 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 				? (reference as () => ModelDefinition<A, B, Related> | AuthoredModelClass<A, B, Related>)()
 				: reference;
 
+		// RelatedModelClass reads related records through `get(key: string)`; Model<A, B>.get only
+		// admits `keyof A`, which TS cannot relate while A is generic. Model.get accepts any string
+		// at runtime, so the bound model does satisfy the structural view.
 		return getBindingPorts(this.binding).model(
 			definition as ModelDefinition<A, B, Related> | AuthoredModelClass<A, B, Related> | string,
 		) as unknown as RelatedModelClass<A, B>;

@@ -9,7 +9,6 @@ import type { OwnedBoundary, OwnedExecution } from '../contracts/executionOwners
 import type { BaseRepository } from './baseRepository';
 import type {
 	AnyModelDefinition,
-	AnyRepositoryDefinition,
 	BoundModel,
 	ModelBinding,
 	ModelDefinition,
@@ -33,7 +32,8 @@ interface BindingPorts<R extends object, K extends keyof R & string> {
 	readonly pool: object;
 	readonly branch: object;
 	readonly tenant: unknown;
-	readonly definition: AnyRepositoryDefinition;
+	/** The definition this binding was created from; see {@link getBindingPorts}. */
+	readonly definition: RepositoryDefinition<R, K, BaseRepository<R, K>>;
 	readonly hooks: RepositoryHooks<R, K> | undefined;
 	readonly assertActive: () => void;
 	readonly repository: <
