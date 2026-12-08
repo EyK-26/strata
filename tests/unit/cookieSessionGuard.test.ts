@@ -782,3 +782,137 @@ describe('CookieSessionGuard', () => {
 		);
 	});
 });
+
+describe('CookieSessionStore boundaries', () => {
+	function rowsSql(sessionRow: Record<string, unknown>, statements: string[] = []) {
+		return {
+			async unsafe<T>(query: string, params: readonly unknown[] = []): Promise<T[]> {
+				statements.push(`${query} ${JSON.stringify(params)}`);
+
+				if (query.includes('FROM users')) {
+					return [{ id: 41, name: 'Row', email: 'row@example.test', is_admin: false }] as T[];
+				}
+
+				if (query.includes('FROM sessions')) {
+					return [{ expires_at: new Date(Date.now() + 60_000), ...sessionRow }] as T[];
+				}
+
+				return [] as T[];
+			},
+		};
+	}
+
+	async function resolveWith(sessionRow: Record<string, unknown>) {
+		return await withPolicyPersistence(
+			rowsSql(sessionRow),
+			async ({ database, policy }) => {
+				const store = new CookieSessionStore(database, policy, 'session-secret', {
+					production: false,
+					rls: false,
+				});
+
+				const cookie = store.cookieHeader({ id: 41, name: 'Row', email: '' }, 'sid').split(';')[0];
+
+				return await new CookieSessionAuthManager(store).resolve(
+					new Request('http://example.test/', { headers: { cookie: cookie ?? '' } }),
+				);
+			},
+			{ driver: 'sqlite' },
+		);
+	}
+
+	test('rejects session rows whose user_id is not a positive integer', async () => {
+		const createdAt = new Date(Date.now() - 1_000);
+
+		for (const user_id of [0, -3, 1.5, 'abc', null]) {
+			expect(await resolveWith({ user_id, session_created_at: createdAt })).toBeNull();
+		}
+
+		expect(await resolveWith({ user_id: 41, session_created_at: createdAt })).toEqual({
+			id: 41,
+			role: 'member',
+		});
+	});
+
+	test('parses a driver-supplied string created_at and fails closed when it is unparseable', async () => {
+		expect(
+			await resolveWith({
+				user_id: 41,
+				session_created_at: new Date(Date.now() - 1_000).toISOString(),
+			}),
+		).toEqual({ id: 41, role: 'member' });
+		expect(await resolveWith({ user_id: 41, session_created_at: 'not a timestamp' })).toBeNull();
+		expect(await resolveWith({ user_id: 41, session_created_at: null })).toBeNull();
+		expect(await resolveWith({ user_id: 41 })).toBeNull();
+	});
+
+	test('production cookies always carry Secure', async () => {
+		await withPolicyPersistence(
+			rowsSql({}),
+			async ({ database, policy }) => {
+				const store = new CookieSessionStore(database, policy, 'session-secret', {
+					production: true,
+					rls: false,
+				});
+
+				const set = store.cookieHeader({ id: 1, name: 'A', email: 'a@example.test' }, 'sid');
+
+				expect(set.endsWith('; Secure')).toBe(true);
+				expect(set.match(/Secure/g)).toHaveLength(1);
+				expect(store.clearCookieHeader()).toContain('Max-Age=0; Secure');
+
+				const named = new CookieSessionStore(
+					database,
+					policy,
+					'session-secret',
+					{ production: true, rls: false },
+					'Secure_session',
+				);
+
+				expect(named.clearCookieHeader()).toBe(
+					'Secure_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0',
+				);
+			},
+			{ driver: 'sqlite' },
+		);
+	});
+
+	test('destroyAllSessions deletes every session row for the user', async () => {
+		const statements: string[] = [];
+
+		await withPolicyPersistence(
+			rowsSql({}, statements),
+			async ({ database, policy }) => {
+				const store = new CookieSessionStore(database, policy, 'session-secret', {
+					production: false,
+					rls: false,
+				});
+
+				await store.destroyAllSessions(41);
+			},
+			{ driver: 'sqlite' },
+		);
+
+		expect(
+			statements.some((line) => /DELETE FROM sessions WHERE user_id = \S+ \[41\]$/.test(line)),
+		).toBe(true);
+	});
+
+	test('refuses to build a manager without an explicit secret', async () => {
+		await withPolicyPersistence(
+			rowsSql({}),
+			({ database, policy }) => {
+				expect(() =>
+					createCookieSessionAuthManager({
+						selected: database,
+						policy,
+						secret: '',
+						production: false,
+						rls: false,
+					}),
+				).toThrow('An explicit session secret is required.');
+			},
+			{ driver: 'sqlite' },
+		);
+	});
+});
