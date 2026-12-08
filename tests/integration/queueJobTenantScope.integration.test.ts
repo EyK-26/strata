@@ -26,7 +26,7 @@ postgresAdminTest(
 			await fixture.admin.unsafe(
 				`GRANT USAGE ON SCHEMA public TO ${fixture.runtimeRole}; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${fixture.runtimeRole}; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${fixture.runtimeRole}`,
 			);
-			const url = new URL(process.env.MIGRATION_DATABASE_URL!);
+			const url = new URL(String(process.env.MIGRATION_DATABASE_URL));
 
 			url.pathname = `/${fixture.databases[0]}`;
 			url.username = fixture.runtimeRole;
