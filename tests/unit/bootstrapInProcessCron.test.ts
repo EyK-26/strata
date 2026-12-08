@@ -1,0 +1,107 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+
+import { createInProcessCronResource } from '@getstrata/bootstrap/inProcessCron';
+import { createApplication } from '@getstrata/core/runtime/application';
+import { Schedule } from '@getstrata/core/scheduler/schedule';
+
+type CronHandler = () => void | Promise<void>;
+
+const nativeCron = Bun.cron;
+
+const runtime = Bun as { cron: typeof Bun.cron };
+
+/** Replaces only the native clock registration; parsing stays native so the schedule is real. */
+function captureNativeCron(): { handlers: CronHandler[]; stopped: () => number } {
+	const handlers: CronHandler[] = [];
+
+	let stops = 0;
+
+	const register = (_expression: string, handler: CronHandler) => {
+		handlers.push(handler);
+		const job = {
+			cron: _expression,
+			stop: () => {
+				stops++;
+
+				return job;
+			},
+			ref: () => job,
+			unref: () => job,
+		};
+
+		return job;
+	};
+
+	runtime.cron = Object.assign(register, {
+		parse: nativeCron.parse,
+		remove: nativeCron.remove,
+	}) as unknown as typeof Bun.cron;
+
+	return { handlers, stopped: () => stops };
+}
+
+afterEach(() => {
+	runtime.cron = nativeCron;
+});
+
+describe('in-process cron resource', () => {
+	test('each tick runs due tasks until application stop closes admission and drains', async () => {
+		const native = captureNativeCron();
+
+		const runs: string[] = [];
+
+		let release: (() => void) | undefined;
+
+		const schedule = new Schedule().command('* * * * *', 'tick', async (context) => {
+			runs.push(context.taskName);
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+		});
+
+		const app = createApplication({
+			providers: [
+				{
+					name: 'cron',
+					async setup(scope) {
+						await scope.acquire(
+							createInProcessCronResource(schedule, {
+								coordination: 'single-runner',
+								redisUrl: '',
+								namespace: 'test:in-process-cron',
+							}),
+						);
+					},
+				},
+			],
+		});
+
+		await app.start();
+		expect(native.handlers).toHaveLength(1);
+		const tick = native.handlers[0] as CronHandler;
+
+		const running = tick();
+
+		await Bun.sleep(0);
+		expect(runs).toEqual(['tick']);
+
+		let drained = false;
+
+		const stopping = app.stop().then((result) => {
+			drained = true;
+
+			return result;
+		});
+
+		await Bun.sleep(5);
+		expect(drained).toBe(false);
+		expect(native.stopped()).toBe(1);
+
+		release?.();
+		await running;
+		expect((await stopping).successful).toBe(true);
+
+		await tick();
+		expect(runs).toEqual(['tick']);
+	});
+});

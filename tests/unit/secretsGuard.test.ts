@@ -744,3 +744,121 @@ test('live-role guard no longer exports a mutable inspector override', async () 
 
 	expect('setLivePostgresRoleInspectorForTests' in guard).toBe(false);
 });
+
+describe('production feature and token checks', () => {
+	const base = {
+		APP_ENV: 'production',
+		APP_URL: 'https://app.example',
+		AUTH_DEV_HEADERS: 'false',
+		FRONTEND_MODE: 'api',
+		FEATURE_PUBLIC_READS: 'false',
+	};
+
+	const tokenAuth = {
+		...base,
+		ADMIN_API_TOKEN: 'rotated-admin-token',
+		MEMBER_API_TOKEN: 'rotated-member-token',
+		TOKEN_HASH_PEPPER: 'rotated-token-pepper',
+		API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
+	};
+
+	test('blocks the published member token as well as the admin token', () => {
+		expect(() =>
+			assertProductionSecrets({ ...tokenAuth, MEMBER_API_TOKEN: 'strata-member-test-token' }),
+		).toThrow(/rotate ADMIN_API_TOKEN and MEMBER_API_TOKEN/);
+		expect(() =>
+			assertProductionSecrets({ ...tokenAuth, ADMIN_API_TOKEN: TEST_ADMIN_API_TOKEN }),
+		).toThrow(/rotate ADMIN_API_TOKEN and MEMBER_API_TOKEN/);
+	});
+
+	test('blocks the published SCIM token whenever token auth is enabled', () => {
+		expect(() =>
+			assertProductionSecrets({ ...tokenAuth, SCIM_BEARER_TOKEN: 'strata-scim-test-token' }),
+		).toThrow(/rotate SCIM_BEARER_TOKEN/);
+	});
+
+	test('FEATURE_API_TOKENS alone enables the token checks, including TOKEN_HASH_PEPPER', () => {
+		expect(() => assertProductionSecrets({ ...base, FEATURE_API_TOKENS: 'true' })).toThrow(
+			/set TOKEN_HASH_PEPPER/,
+		);
+		expect(() => assertProductionSecrets({ ...tokenAuth, TOKEN_HASH_PEPPER: '   ' })).toThrow(
+			/set TOKEN_HASH_PEPPER/,
+		);
+	});
+
+	test('FEATURE_SCIM requires a configured, rotated SCIM bearer token', () => {
+		for (const SCIM_BEARER_TOKEN of [undefined, '  ', 'strata-scim-test-token']) {
+			expect(() =>
+				assertProductionSecrets({ ...base, FEATURE_SCIM: 'true', SCIM_BEARER_TOKEN }),
+			).toThrow(/rotate SCIM_BEARER_TOKEN away from published test defaults/);
+		}
+
+		expect(() =>
+			assertProductionSecrets({
+				...base,
+				FEATURE_SCIM: 'true',
+				SCIM_BEARER_TOKEN: 'rotated-scim-token',
+			}),
+		).not.toThrow();
+	});
+
+	test('FEATURE_MFA requires a KMS key or keyring', () => {
+		expect(() => assertProductionSecrets({ ...base, FEATURE_MFA: 'true' })).toThrow(
+			/KMS_ENCRYPTION_KEY or KMS_ENCRYPTION_KEYRING/,
+		);
+	});
+
+	test('blocks unknown upload MIME types', () => {
+		expect(() => assertProductionSecrets({ ...base, UPLOAD_ALLOW_UNKNOWN_MIME: 'true' })).toThrow(
+			/UPLOAD_ALLOW_UNKNOWN_MIME=false/,
+		);
+	});
+
+	test('every OAuth/SSO signal requires OAUTH_STATE_SECRET', () => {
+		const signals = [
+			{ FEATURE_OAUTH: 'true' },
+			{ GITHUB_CLIENT_ID: 'gh-client' },
+			{ OIDC_ISSUER: 'https://idp.example' },
+			{ SAML_LOGIN_URL: 'https://idp.example/login' },
+		];
+
+		for (const signal of signals) {
+			expect(() => assertProductionSecrets({ ...base, ...signal })).toThrow(
+				/set OAUTH_STATE_SECRET/,
+			);
+			expect(() =>
+				assertProductionSecrets({ ...base, ...signal, OAUTH_STATE_SECRET: 'rotated-state' }),
+			).not.toThrow();
+		}
+	});
+
+	test('warns when SIEM export is enabled without a destination', () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		try {
+			expect(() => assertProductionSecrets({ ...base, FEATURE_SIEM_EXPORT: 'true' })).not.toThrow();
+			expect(String(warn.mock.calls[0]?.[0])).toContain('SIEM_EXPORT_URL is not configured');
+			warn.mockClear();
+			assertProductionSecrets({
+				...base,
+				FEATURE_SIEM_EXPORT: 'true',
+				SIEM_EXPORT_URL: 'https://siem.example',
+			});
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('blocks header-only authentication', () => {
+		expect(() => assertProductionSecrets({ ...base, AUTH_MODE: 'headers' })).toThrow(
+			/header-only authentication is not allowed/,
+		);
+	});
+
+	test('rls tenancy accepts a non-PostgreSQL runtime URL without a role check', () => {
+		expect(() =>
+			assertProductionSecrets({ ...base, DATABASE_URL: 'sqlite:./storage/app.sqlite' }),
+		).not.toThrow();
+	});
+});

@@ -10,47 +10,8 @@ coveragePathIgnorePatterns = [
 	"tests/**",
 	"packages/**",
 
-	# Process entrypoints, REPL, and code generators
-	# Preserve existing CLI exemptions; queueApplication.ts is enforced.
-	"src/cli/commands/new.ts",
-	"src/cli/commands/tinker.ts",
-
-	# Application bootstrap and route wiring.
-	# discoverJobs.ts is enforced (see scripts/coverage-baseline.ts).
-	"src/bootstrap/web/server.ts",
-	"src/bootstrap/web/session.ts",
-	"src/bootstrap/httpKernel.ts",
-	"src/bootstrap/inProcessCron.ts",
-	"src/bootstrap/schedule.ts",
-	"src/bootstrap/secretsGuard.ts",
-
-	# Database migration/seed definitions and connection proxy
-	# Keep existing baseline exclusions explicit so new migrations are instrumented.
-	"src/db/migrations/runner.ts",
-	"src/core/database/schema/grammars/compileStatements.ts",
-	"src/core/database/schema/grammars/grammar.ts",
-
 	# Package surfaces and test harness
 	"src/testing/webViewSmoke.ts",
-
-	# ActiveRecord-style model wrapper (covered in tests/unit/model.test.ts)
-	"src/core/database/model.ts",
-
-	# HTTP stack, views, and middleware (exercised via integration tests)
-	# Keep the existing HTTP exemptions explicit; new target-origin policy is enforced.
-	"src/core/http/resources.ts",
-
-	# Infrastructure drivers and observability plumbing
-	# Preserve the existing cache baseline; new protocol owners remain instrumented.
-	"src/core/cache/redisCacheStore.ts",
-	"src/core/storage/**",
-	"src/core/mail/mailer.ts",
-	"src/core/scheduler/osCron.ts",
-	"src/core/scheduler/schedule.ts",
-
-	# Queue transport wiring (job handlers and services remain in scope)
-	"src/core/queue/queueMetrics.ts",
-	"src/core/queue/redisQueue.ts",
 
 	# Event listeners (side-effect wiring)
 	"src/listeners/**",

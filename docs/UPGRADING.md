@@ -3,6 +3,16 @@
 Each section lists what changes for an existing application and what to do about it.
 Read every section between your current version and the target before deploying.
 
+## 4.x → next release
+
+### `morphTo()` requires the morph name
+
+`Model.morphTo(map, morphName)` no longer infers the morph name from the calling method.
+The inference read the stack trace, which Bun shortens for `return this.morphTo(...)`, so
+it could silently pick a wrong name. Pass the name explicitly, as in
+`this.morphTo({ post: PostDefinition }, 'subject')`. The type and id columns still default
+to `<name>_type` and `<name>_id`.
+
 ## 3.8 → 4.0
 
 4.0 makes the cache tenant-aware and tightens authentication. Most applications need no

@@ -243,3 +243,139 @@ test('invalid namespace and JavaScript task handlers fail before admission', asy
 		'namespace',
 	);
 });
+
+test('a schedule caps its task count and exposes a defensive task list copy', async () => {
+	mock.restore();
+	const { Schedule } = await import('@getstrata/core/scheduler/schedule');
+
+	const schedule = new Schedule();
+
+	for (let index = 0; index < 4096; index++) {
+		schedule.command('* * * * *', `task-${index}`, () => {});
+	}
+
+	expect(() => schedule.command('* * * * *', 'overflow', () => {})).toThrow(RangeError);
+
+	const list = schedule.tasksList();
+
+	expect(list).toHaveLength(4096);
+	list.pop();
+	expect(schedule.tasksList()).toHaveLength(4096);
+});
+
+test('an already-aborted admission signal admits nothing even when tasks are due', async () => {
+	mock.restore();
+	const { Schedule, runDueScheduledTasks } = await import('@getstrata/core/scheduler/schedule');
+
+	let ran = false;
+
+	const schedule = new Schedule().command('* * * * *', 'task', () => {
+		ran = true;
+	});
+
+	expect(await runDueScheduledTasks(schedule, new Date(), { signal: AbortSignal.abort() })).toBe(0);
+	expect(ran).toBe(false);
+});
+
+test('unsupported coordination and missing REDIS_URL fail closed before running', async () => {
+	mock.restore();
+	const { Schedule, runDueScheduledTasks } = await import('@getstrata/core/scheduler/schedule');
+
+	let ran = false;
+
+	const schedule = new Schedule().command('* * * * *', 'task', () => {
+		ran = true;
+	});
+
+	await expect(
+		runDueScheduledTasks(schedule, new Date(), { coordination: 'memory' as never }),
+	).rejects.toThrow('Unsupported scheduler coordination.');
+
+	const previous = process.env.REDIS_URL;
+
+	process.env.REDIS_URL = '   ';
+	try {
+		await expect(
+			runDueScheduledTasks(schedule, new Date(), { coordination: 'redis' }),
+		).rejects.toThrow('Redis scheduler coordination requires REDIS_URL.');
+	} finally {
+		if (previous === undefined) {
+			delete process.env.REDIS_URL;
+		} else {
+			process.env.REDIS_URL = previous;
+		}
+	}
+
+	expect(ran).toBe(false);
+});
+
+test('a failed task whose lease release also fails reports both errors', async () => {
+	mock.restore();
+	const { Schedule, runDueScheduledTasks } = await import('@getstrata/core/scheduler/schedule');
+
+	const taskError = new Error('task failed');
+
+	const releaseError = new Error('release failed');
+
+	const store = {
+		acquire: async () => true,
+		renew: async () => true,
+		complete: async () => true,
+		release: async () => {
+			throw releaseError;
+		},
+	};
+
+	const schedule = new Schedule().command('* * * * *', 'task', () => {
+		throw taskError;
+	});
+
+	const failure = await runDueScheduledTasks(schedule, new Date(), { leaseStore: store }).catch(
+		(error: unknown) => error,
+	);
+
+	expect(failure).toBeInstanceOf(AggregateError);
+	expect((failure as AggregateError).message).toBe('Scheduled task and lease release failed.');
+	expect((failure as AggregateError).errors).toEqual([taskError, releaseError]);
+});
+
+test('successful renewals keep renewing until a long task completes', async () => {
+	mock.restore();
+	const { Schedule, runDueScheduledTasks } = await import('@getstrata/core/scheduler/schedule');
+
+	let renewals = 0;
+
+	let reachedTwo!: () => void;
+
+	const twoRenewals = new Promise<void>((resolve) => {
+		reachedTwo = resolve;
+	});
+
+	const store = {
+		acquire: async () => true,
+		renew: async () => {
+			renewals += 1;
+
+			if (renewals === 2) {
+				reachedTwo();
+			}
+
+			return true;
+		},
+		complete: async () => true,
+		release: async () => {},
+	};
+
+	const schedule = new Schedule().command('* * * * *', 'long', async () => {
+		await twoRenewals;
+	});
+
+	expect(
+		await runDueScheduledTasks(schedule, new Date(), {
+			leaseStore: store,
+			leaseMs: 100,
+			renewalMs: 5,
+		}),
+	).toBe(1);
+	expect(renewals).toBeGreaterThanOrEqual(2);
+});

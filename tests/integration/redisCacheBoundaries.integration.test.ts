@@ -1,0 +1,340 @@
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+
+import { RedisClient } from 'bun';
+
+import RedisCacheStore, {
+	normalizeRedisCacheOptions,
+	REDIS_CACHE_MAX_TAGS,
+	type RedisCacheOptions,
+	validateCacheNamespace,
+} from '../../src/core/cache/redisCacheStore';
+
+const redisUrl = process.env.REDIS_URL?.trim() || 'redis://127.0.0.1:6379';
+
+const fast = {
+	leaseMs: 30,
+	fillTimeoutMs: 2000,
+	waitTimeoutMs: 4000,
+	metadataTtlMs: 5000,
+	metadataLimit: 66,
+	pollMs: 10,
+} satisfies RedisCacheOptions;
+
+const stores: RedisCacheStore[] = [];
+
+const restores: Array<() => void> = [];
+
+afterEach(async () => {
+	for (const restore of restores.splice(0)) {
+		restore();
+	}
+
+	const [first] = stores;
+
+	if (first) {
+		const cleaner = new RedisCacheStore(redisUrl, 10_000, 10, fast, namespaceOf.get(first));
+
+		await cleaner.clear();
+		cleaner.close();
+	}
+
+	for (const store of stores.splice(0)) {
+		store.close();
+	}
+});
+
+const namespaceOf = new WeakMap<RedisCacheStore, string>();
+
+function sharedStores(
+	count: number,
+	options: RedisCacheOptions = fast,
+	capacity = 10,
+): RedisCacheStore[] {
+	const namespace = `cache-boundaries-${crypto.randomUUID()}:cache:v3:`;
+
+	return Array.from({ length: count }, () => {
+		const store = new RedisCacheStore(redisUrl, 10_000, capacity, options, namespace);
+
+		namespaceOf.set(store, namespace);
+		stores.push(store);
+
+		return store;
+	});
+}
+
+function gate() {
+	let open!: () => void;
+
+	const opened = new Promise<void>((resolve) => {
+		open = resolve;
+	});
+
+	return { open, opened };
+}
+
+/** Intercepts Redis cache script calls by operation; other calls reach Redis unchanged. */
+function interceptOperation(
+	op: string,
+	handle: (forward: () => Promise<unknown>) => Promise<unknown>,
+): void {
+	const original = RedisClient.prototype.send;
+
+	const spy = spyOn(RedisClient.prototype, 'send').mockImplementation(function (
+		this: RedisClient,
+		command: string,
+		args: string[],
+	) {
+		const forward = () => original.call(this, command, args);
+
+		const request = command === 'EVAL' ? args.at(-1) : undefined;
+
+		if (request && (JSON.parse(request) as { op?: string }).op === op) {
+			return handle(forward) as ReturnType<RedisClient['send']>;
+		}
+
+		return forward();
+	});
+
+	restores.push(() => spy.mockRestore());
+}
+
+describe('Redis cache configuration validation', () => {
+	test('rejects missing URLs, namespaces, capacities and option bounds before connecting', () => {
+		expect(() => new RedisCacheStore('', 1000, 10)).toThrow(
+			'Redis cache requires an explicit URL.',
+		);
+		expect(() => validateCacheNamespace('')).toThrow('Cache namespace must be a nonempty string.');
+		expect(() => new RedisCacheStore(redisUrl, 1000, 10, {}, '')).toThrow(
+			'Cache namespace must be a nonempty string.',
+		);
+
+		for (const maxEntries of [0, 10_001, 1.5]) {
+			expect(() => normalizeRedisCacheOptions(1000, maxEntries)).toThrow(
+				'maxEntries must be between 1 and 10000.',
+			);
+		}
+
+		expect(() => normalizeRedisCacheOptions(1000, 10, { pollMs: 0 })).toThrow(
+			'pollMs must be a positive safe integer.',
+		);
+		expect(() => normalizeRedisCacheOptions(1000, 10, { leaseMs: 20 })).toThrow(
+			'Invalid Redis cache lease, deadline or metadata bounds.',
+		);
+		expect(() => normalizeRedisCacheOptions(1000, 10, { metadataLimit: 100_001 })).toThrow(
+			'Invalid Redis cache lease, deadline or metadata bounds.',
+		);
+	});
+});
+
+describe('Redis cache input bounds', () => {
+	test('oversized identities, tag sets, query separators and unserializable values are rejected', async () => {
+		const [store] = sharedStores(1);
+
+		await expect(store?.get('k'.repeat(4097))).rejects.toThrow('Invalid Redis cache identity.');
+		await expect(
+			store?.set(
+				'item',
+				1,
+				undefined,
+				Array.from({ length: REDIS_CACHE_MAX_TAGS + 1 }, (_, index) => `tag-${index}`),
+			),
+		).rejects.toThrow('Redis cache supports at most 32 tags of 1024 bytes each.');
+		await expect(store?.attachTags('item', ['t'.repeat(1025)])).rejects.toThrow(
+			'Redis cache supports at most 32 tags of 1024 bytes each.',
+		);
+		await expect(store?.get(`item${'?'.repeat(33)}`)).rejects.toThrow(
+			'Redis cache identities support at most 32 query separators.',
+		);
+		await expect(store?.set('item', undefined)).rejects.toThrow(
+			'Redis cache values must be JSON serializable.',
+		);
+		expect(await store?.size()).toBe(0);
+	});
+});
+
+describe('Redis cache fill waiting', () => {
+	test('a waiter gives up at its wait deadline while another process holds the fill', async () => {
+		const [owner, waiter] = sharedStores(2, fast);
+
+		const limited = new RedisCacheStore(
+			redisUrl,
+			10_000,
+			10,
+			{ ...fast, waitTimeoutMs: 60 },
+			namespaceOf.get(waiter as RedisCacheStore),
+		);
+
+		stores.push(limited);
+		const started = gate();
+
+		const release = gate();
+
+		const filling = owner?.getOrSet('item', async () => {
+			started.open();
+			await release.opened;
+
+			return 'owned';
+		});
+
+		await started.opened;
+		let loaderCalled = false;
+
+		await expect(
+			limited.getOrSet('item', async () => {
+				loaderCalled = true;
+
+				return 'local';
+			}),
+		).rejects.toThrow('Redis cache fill wait deadline exceeded.');
+		expect(loaderCalled).toBe(false);
+		release.open();
+		expect(await filling).toBe('owned');
+	});
+
+	test('closing a waiting store ends its wait without loading', async () => {
+		const [owner] = sharedStores(1, fast);
+
+		const waiter = new RedisCacheStore(
+			redisUrl,
+			10_000,
+			10,
+			{ ...fast, pollMs: 200 },
+			namespaceOf.get(owner as RedisCacheStore),
+		);
+
+		stores.push(waiter);
+		const started = gate();
+
+		const release = gate();
+
+		const filling = owner?.getOrSet('item', async () => {
+			started.open();
+			await release.opened;
+
+			return 'owned';
+		});
+
+		await started.opened;
+		const waiting = waiter.getOrSet('item', async () => 'local').catch((error: Error) => error);
+
+		await Bun.sleep(80);
+		waiter.close();
+		expect(((await waiting) as Error).message).toBe('Redis cache store is closed.');
+		release.open();
+		expect(await filling).toBe('owned');
+	});
+
+	test('local fill capacity releases a granted claim instead of loading', async () => {
+		const [store, observer] = sharedStores(2, fast, 1);
+
+		const started = gate();
+
+		const release = gate();
+
+		const first = store?.getOrSet('first', async () => {
+			started.open();
+			await release.opened;
+
+			return 1;
+		});
+
+		await started.opened;
+		// Invalidation fences the first fill and frees its shared lease slot, but its loader
+		// is still running locally and keeps occupying this store's only fill slot.
+		await observer?.invalidate('first');
+		await Bun.sleep(60);
+		await expect(store?.getOrSet('second', async () => 2)).rejects.toThrow(
+			'Redis cache local fill capacity exceeded.',
+		);
+		// The released claim lets another store fill immediately.
+		expect(await observer?.getOrSet('second', async () => 'other')).toBe('other');
+		release.open();
+		expect(await first).toBe(1);
+	});
+});
+
+describe('Redis cache lease renewal', () => {
+	test('a renewal that finds the lease invalidated stops renewing and cannot publish', async () => {
+		const [owner, other] = sharedStores(2, fast);
+
+		const started = gate();
+
+		const release = gate();
+
+		const filling = owner?.getOrSet('item', async () => {
+			started.open();
+			await release.opened;
+
+			return 'stale';
+		});
+
+		await started.opened;
+		await other?.invalidate('item');
+		// Several renewal intervals pass after invalidation.
+		await Bun.sleep(60);
+		release.open();
+		expect(await filling).toBe('stale');
+		expect(await other?.get('item')).toBeUndefined();
+	});
+
+	test('an overlapping slow renewal is not duplicated', async () => {
+		const [owner] = sharedStores(1, fast);
+
+		let renewals = 0;
+
+		interceptOperation('renew', async (forward) => {
+			renewals += 1;
+			await Bun.sleep(45);
+
+			return forward();
+		});
+
+		const result = await owner?.getOrSet('item', async () => {
+			await Bun.sleep(70);
+
+			return 'value';
+		});
+
+		expect(result).toBe('value');
+		// Without the in-flight guard a 10ms interval would start about seven renewals.
+		expect(renewals).toBeLessThanOrEqual(2);
+	});
+
+	test('a failing renewal aborts the loader with the Redis error', async () => {
+		const [owner] = sharedStores(1, fast);
+
+		const failure = new Error('renewal transport failure');
+
+		interceptOperation('renew', async () => {
+			throw failure;
+		});
+
+		let signal: AbortSignal | undefined;
+
+		await expect(
+			owner?.getOrSet('item', async (value) => {
+				signal = value;
+
+				return new Promise<never>(() => {});
+			}),
+		).rejects.toBe(failure);
+		expect(signal?.reason).toBe(failure);
+	});
+});
+
+describe('Redis cache retirement', () => {
+	test('a reply that arrives after the store closed is discarded', async () => {
+		const [store] = sharedStores(1, fast);
+
+		await store?.set('item', 'value');
+		interceptOperation('get', async (forward) => {
+			const reply = await forward();
+
+			store?.close();
+
+			return reply;
+		});
+
+		await expect(store?.get('item')).rejects.toThrow('Redis cache connection was retired.');
+	});
+});

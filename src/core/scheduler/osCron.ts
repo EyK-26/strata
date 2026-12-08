@@ -14,6 +14,14 @@ type RegisterInProcessCron = (
 	handler: () => void | Promise<void>,
 ) => InProcessCronJob;
 
+type InstallOsCron = (
+	workerScriptPath: string,
+	schedule: string,
+	title: string,
+) => Promise<unknown>;
+
+type RemoveOsCron = (title: string) => Promise<unknown>;
+
 function parseScheduleExpression(expression: string, from: Date = new Date()): Date | null {
 	return Bun.cron.parse(expression, from);
 }
@@ -55,9 +63,8 @@ function assertScheduleExpression(expression: string): void {
 function registerInProcessScheduleRunner(
 	run: () => void | Promise<void>,
 	expression = DEFAULT_SCHEDULE_RUN_EXPRESSION,
+	register: RegisterInProcessCron = Bun.cron as unknown as RegisterInProcessCron,
 ): InProcessCronJob {
-	const register = Bun.cron as unknown as RegisterInProcessCron;
-
 	return register(expression, async () => {
 		await run();
 	}).unref();
@@ -67,15 +74,19 @@ async function installOsScheduleRunner(
 	workerScriptPath: string,
 	expression = DEFAULT_SCHEDULE_RUN_EXPRESSION,
 	title = OS_CRON_JOB_TITLE,
+	install: InstallOsCron = Bun.cron,
 ): Promise<void> {
-	await Bun.cron(workerScriptPath, expression, title);
+	await install(workerScriptPath, expression, title);
 }
 
-async function uninstallOsScheduleRunner(title = OS_CRON_JOB_TITLE): Promise<void> {
-	await Bun.cron.remove(title);
+async function uninstallOsScheduleRunner(
+	title = OS_CRON_JOB_TITLE,
+	remove: RemoveOsCron = Bun.cron.remove.bind(Bun.cron),
+): Promise<void> {
+	await remove(title);
 }
 
-export type { InProcessCronJob };
+export type { InProcessCronJob, InstallOsCron, RegisterInProcessCron, RemoveOsCron };
 export {
 	assertScheduleExpression,
 	DEFAULT_SCHEDULE_RUN_EXPRESSION,

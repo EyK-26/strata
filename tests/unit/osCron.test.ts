@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import type { InProcessCronJob } from '@getstrata/core/scheduler/osCron';
 import {
 	assertScheduleExpression,
 	DEFAULT_SCHEDULE_RUN_EXPRESSION,
@@ -49,5 +50,96 @@ describe('registerInProcessScheduleRunner', () => {
 		expect(job.cron).toBe('@hourly');
 		job.stop();
 		expect(runs).toBe(0);
+	});
+});
+
+describe('osCron edge cases', () => {
+	test('impossible calendar dates are never due and are rejected at registration', () => {
+		expect(parseScheduleExpression('0 0 30 2 *')).toBeNull();
+		expect(isScheduleExpressionDue('0 0 30 2 *', new Date('2026-02-28T00:00:00Z'))).toBe(false);
+		expect(() => assertScheduleExpression('0 0 30 2 *')).toThrow(
+			'Unsupported schedule expression "0 0 30 2 *".',
+		);
+	});
+
+	test('in-process runner awaits the scheduled callback and unrefs the job', async () => {
+		const { registerInProcessScheduleRunner } = await import('@getstrata/core/scheduler/osCron');
+
+		let fire: (() => void | Promise<void>) | undefined;
+
+		let unrefs = 0;
+
+		const job: InProcessCronJob = {
+			cron: '',
+			stop: () => job,
+			ref: () => job,
+			unref: () => {
+				unrefs += 1;
+
+				return job;
+			},
+		};
+
+		const runs: string[] = [];
+
+		const registered = registerInProcessScheduleRunner(
+			async () => {
+				runs.push('ran');
+			},
+			'@hourly',
+			(schedule, handler) => {
+				expect(schedule).toBe('@hourly');
+				fire = handler;
+
+				return job;
+			},
+		);
+
+		expect(registered).toBe(job);
+		expect(unrefs).toBe(1);
+		await fire?.();
+		expect(runs).toEqual(['ran']);
+	});
+
+	test('install and uninstall delegate to the OS cron boundary without touching crontab', async () => {
+		const { installOsScheduleRunner, uninstallOsScheduleRunner } =
+			await import('@getstrata/core/scheduler/osCron');
+
+		const calls: unknown[][] = [];
+
+		await installOsScheduleRunner(
+			'/srv/app/worker.ts',
+			'*/5 * * * *',
+			'custom-title',
+			async (...args) => {
+				calls.push(['install', ...args]);
+			},
+		);
+		await installOsScheduleRunner('/srv/app/worker.ts', undefined, undefined, async (...args) => {
+			calls.push(['install', ...args]);
+		});
+		await uninstallOsScheduleRunner('custom-title', async (title) => {
+			calls.push(['remove', title]);
+		});
+		await uninstallOsScheduleRunner(undefined, async (title) => {
+			calls.push(['remove', title]);
+		});
+
+		expect(calls).toEqual([
+			['install', '/srv/app/worker.ts', '*/5 * * * *', 'custom-title'],
+			['install', '/srv/app/worker.ts', DEFAULT_SCHEDULE_RUN_EXPRESSION, OS_CRON_JOB_TITLE],
+			['remove', 'custom-title'],
+			['remove', OS_CRON_JOB_TITLE],
+		]);
+	});
+
+	test('install failures propagate to the caller', async () => {
+		const { installOsScheduleRunner } = await import('@getstrata/core/scheduler/osCron');
+
+		await expect(
+			installOsScheduleRunner('/srv/app/worker.ts', undefined, undefined, async () => {
+				throw new Error('crontab unavailable');
+			}),
+		).rejects.toThrow('crontab unavailable');
 	});
 });

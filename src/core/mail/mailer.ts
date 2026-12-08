@@ -144,10 +144,8 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 	config = snapshotSmtpConfig(config);
 	const timeoutMs = smtpTimeout(config.timeoutMs);
 
-	const ehloHost =
-		config.ehloHost === undefined
-			? 'strata.local'
-			: config.ehloHost.replace(/[^a-zA-Z0-9.-]/g, '') || 'strata.local';
+	// snapshotSmtpConfig always sets a sanitized, non-empty EHLO host.
+	const ehloHost = config.ehloHost ?? 'strata.local';
 
 	const fromHeader = assertSafeSmtpAddress(config.from, 'from');
 
@@ -247,41 +245,6 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 
 		if (!expected.includes(code)) {
 			throw new Error(`Unexpected SMTP response code: ${code}`);
-		}
-	};
-
-	const write = async (text: string) => {
-		const bytes = Buffer.from(text, 'utf8');
-
-		let offset = 0;
-
-		while (offset < bytes.length) {
-			if (failed) {
-				throw failure;
-			}
-
-			const version = drainVersion;
-
-			if (!socket) {
-				throw new Error('SMTP socket is not connected.');
-			}
-
-			const written = socket.write(bytes.subarray(offset));
-
-			if (written < 0) {
-				throw new Error('SMTP socket write failed.');
-			}
-
-			offset += written;
-
-			if (offset < bytes.length && version === drainVersion) {
-				await Promise.race([
-					new Promise<void>((resolve) => {
-						drain = resolve;
-					}),
-					failurePromise,
-				]);
-			}
 		}
 	};
 
@@ -399,7 +362,41 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 			},
 			() => {},
 		);
-		socket = await Promise.race([connecting, failurePromise]);
+		const connected = await Promise.race([connecting, failurePromise]);
+
+		socket = connected;
+
+		const write = async (text: string) => {
+			const bytes = Buffer.from(text, 'utf8');
+
+			let offset = 0;
+
+			while (offset < bytes.length) {
+				if (failed) {
+					throw failure;
+				}
+
+				const version = drainVersion;
+
+				const written = connected.write(bytes.subarray(offset));
+
+				if (written < 0) {
+					throw new Error('SMTP socket write failed.');
+				}
+
+				offset += written;
+
+				if (offset < bytes.length && version === drainVersion) {
+					await Promise.race([
+						new Promise<void>((resolve) => {
+							drain = resolve;
+						}),
+						failurePromise,
+					]);
+				}
+			}
+		};
+
 		await readResponse(['220']);
 		await write(`EHLO ${ehloHost}\r\n`);
 		await readResponse(['250']);
@@ -424,7 +421,7 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 		// Final DATA 250 is known acceptance. QUIT failure must not turn it into a retry.
 		finished = true;
 		try {
-			socket.write('QUIT\r\n');
+			connected.write('QUIT\r\n');
 		} catch {
 			/* best-effort session cleanup */
 		}

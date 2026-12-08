@@ -305,11 +305,7 @@ class QueueWorker {
 
 		let reclaim = true;
 
-		do {
-			if (this.stopping) {
-				return null;
-			}
-
+		while (!this.stopping) {
 			const reserved = await pollListPriorities(
 				this.client,
 				this.queueKeys,
@@ -330,7 +326,7 @@ class QueueWorker {
 			}
 
 			await Bun.sleep(Math.min(100, Math.max(1, deadline - performance.now())));
-		} while (!this.stopping);
+		}
 
 		return null;
 	}

@@ -4,7 +4,17 @@ import { join } from 'node:path';
 
 import { type FrontendMode, parseFrontendMode } from '../../config/frontend';
 
-const TEMPLATE_ROOT = join(import.meta.dir, '../../../templates/scaffold');
+interface NewCommandPaths {
+	/** Root holding the `api`, `server-htmx` and `spa-react` scaffold trees. */
+	templateRoot: string;
+	/** create-strata generator used when a project name is given. */
+	starterGenerate: string;
+}
+
+const DEFAULT_NEW_COMMAND_PATHS: NewCommandPaths = {
+	templateRoot: join(import.meta.dir, '../../../templates/scaffold'),
+	starterGenerate: join(import.meta.dir, '../../../packages/strata-starter/src/generate.ts'),
+};
 
 type ScaffoldTemplate = FrontendMode;
 
@@ -121,14 +131,15 @@ function firstPositional(args: string[]): string | undefined {
 }
 
 async function newCommand(...args: string[]): Promise<void> {
+	await runNewCommand(DEFAULT_NEW_COMMAND_PATHS, args);
+}
+
+async function runNewCommand(paths: NewCommandPaths, args: string[]): Promise<void> {
+	const { templateRoot, starterGenerate } = paths;
+
 	const projectName = firstPositional(args);
 
 	if (projectName) {
-		const starterGenerate = join(
-			import.meta.dir,
-			'../../../packages/strata-starter/src/generate.ts',
-		);
-
 		if (!existsSync(starterGenerate)) {
 			console.error(
 				`Creating a new directory uses create-strata. Run: bunx create-strata ${projectName}`,
@@ -150,14 +161,14 @@ async function newCommand(...args: string[]): Promise<void> {
 	const { template, envPath } = parseArgs(args);
 
 	if (template === 'hybrid') {
-		await copyTemplateTree(join(TEMPLATE_ROOT, 'server-htmx'), process.cwd());
-		await copyTemplateTree(join(TEMPLATE_ROOT, 'spa-react'), process.cwd());
+		await copyTemplateTree(join(templateRoot, 'server-htmx'), process.cwd());
+		await copyTemplateTree(join(templateRoot, 'spa-react'), process.cwd());
 	} else if (template === 'server-htmx') {
-		await copyTemplateTree(join(TEMPLATE_ROOT, 'server-htmx'), process.cwd());
+		await copyTemplateTree(join(templateRoot, 'server-htmx'), process.cwd());
 	} else if (template === 'spa-react') {
-		await copyTemplateTree(join(TEMPLATE_ROOT, 'spa-react'), process.cwd());
+		await copyTemplateTree(join(templateRoot, 'spa-react'), process.cwd());
 	} else {
-		await copyTemplateTree(join(TEMPLATE_ROOT, 'api'), process.cwd());
+		await copyTemplateTree(join(templateRoot, 'api'), process.cwd());
 	}
 
 	await upsertEnvValue(envPath, 'FRONTEND_MODE', template);
@@ -198,4 +209,5 @@ async function newCommand(...args: string[]): Promise<void> {
 	console.log('- See docs/API.md scaffold notes from templates/scaffold/api/');
 }
 
-export { newCommand, parseFrontendMode, parseTemplateMode };
+export type { NewCommandPaths };
+export { newCommand, parseFrontendMode, parseTemplateMode, runNewCommand };

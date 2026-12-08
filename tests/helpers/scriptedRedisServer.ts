@@ -1,0 +1,95 @@
+/**
+ * Minimal RESP server for exercising client handling of malformed or hostile Redis replies
+ * that a real Redis never produces. Each parsed command is answered by `reply`, which returns
+ * raw RESP text (or `undefined` to stay silent).
+ */
+interface ScriptedRedisServer {
+	readonly url: string;
+	readonly commands: string[][];
+	stop(): void;
+}
+
+type ScriptedReply = (command: string[]) => string | undefined;
+
+const HELLO_REPLY = '%1\r\n+server\r\n+redis\r\n';
+
+function parseCommands(buffer: string): { commands: string[][]; rest: string } {
+	const commands: string[][] = [];
+
+	let offset = 0;
+
+	while (offset < buffer.length) {
+		const header = buffer.indexOf('\r\n', offset);
+
+		if (header < 0 || buffer[offset] !== '*') {
+			break;
+		}
+
+		const count = Number(buffer.slice(offset + 1, header));
+
+		let cursor = header + 2;
+
+		const parts: string[] = [];
+
+		for (let index = 0; index < count; index++) {
+			const lengthEnd = buffer.indexOf('\r\n', cursor);
+
+			if (lengthEnd < 0) {
+				return { commands, rest: buffer.slice(offset) };
+			}
+
+			const length = Number(buffer.slice(cursor + 1, lengthEnd));
+
+			const start = lengthEnd + 2;
+
+			if (buffer.length < start + length + 2) {
+				return { commands, rest: buffer.slice(offset) };
+			}
+
+			parts.push(buffer.slice(start, start + length));
+			cursor = start + length + 2;
+		}
+
+		commands.push(parts);
+		offset = cursor;
+	}
+
+	return { commands, rest: buffer.slice(offset) };
+}
+
+function startScriptedRedis(reply: ScriptedReply): ScriptedRedisServer {
+	const commands: string[][] = [];
+
+	const server = Bun.listen<{ pending: string }>({
+		hostname: '127.0.0.1',
+		port: 0,
+		socket: {
+			open(socket) {
+				socket.data = { pending: '' };
+			},
+			data(socket, data) {
+				const parsed = parseCommands(socket.data.pending + data.toString());
+
+				socket.data.pending = parsed.rest;
+				for (const command of parsed.commands) {
+					commands.push(command);
+
+					const answer = command[0]?.toUpperCase() === 'HELLO' ? HELLO_REPLY : reply(command);
+
+					if (answer !== undefined) {
+						socket.write(answer);
+					}
+				}
+			},
+		},
+	});
+
+	return {
+		url: `redis://127.0.0.1:${server.port}`,
+		commands,
+		stop: () => server.stop(true),
+	};
+}
+
+export type { ScriptedRedisServer, ScriptedReply };
+export { startScriptedRedis };

@@ -7,7 +7,11 @@ import {
 	resolveCorsConfig,
 } from '@getstrata/core/http/corsMiddleware';
 import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import type { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
+import type {
+	LifecycleCoordinator,
+	ShutdownHandler,
+	ShutdownPhase,
+} from '@getstrata/core/lifecycle/gracefulShutdown';
 import { assertUrlPathUnderRoot } from '@getstrata/core/security/safePath';
 import type { WebErrorView } from '@getstrata/core/view';
 import { notFoundHtmlResponse } from '@getstrata/core/view';
@@ -51,6 +55,12 @@ export interface WebServerOptions<T = unknown> {
 		ports?: BusinessRequestPorts,
 	) => Promise<RequestInterception> | RequestInterception;
 }
+
+/** What openWebServer needs from an owner: it registers hooks and never unregisters them. */
+type LifecycleHooks = {
+	readonly isShuttingDown: boolean;
+	register(name: string, handler: ShutdownHandler, phase: ShutdownPhase): unknown;
+};
 
 type TrackRequest = <T>(work: () => Promise<T>) => Promise<T>;
 
@@ -225,7 +235,7 @@ export function createWebServer<T = unknown>(options: WebServerOptions<T>): Serv
 
 /** Private acquisition witness; no application callbacks run between return and capture. */
 function openWebServer<T>(
-	options: WebServerOptions<T>,
+	options: Omit<WebServerOptions<T>, 'lifecycle'> & { lifecycle?: LifecycleHooks },
 	ownership?: { acquired(server: Server<T>): void; bindRejected(): void },
 ): Server<T> {
 	if (options.lifecycle?.isShuttingDown) {
@@ -420,13 +430,7 @@ function openWebServer<T>(
 									return options.enter(request, work);
 								}
 
-								const response = await work(request);
-
-								if (response === undefined && websocket) {
-									return undefined;
-								}
-
-								return response ?? (await missingHtmlResponse());
+								return await work(request);
 							}
 
 							return await missingHtmlResponse();
@@ -508,30 +512,20 @@ function openWebServer<T>(
 
 export { convertAppRoutesToBunRoutes };
 
-function scalarNativeOptions(options: object): boolean {
-	try {
-		for (const key of Reflect.ownKeys(options)) {
-			const descriptor = Object.getOwnPropertyDescriptor(options, key);
+/**
+ * `options` is the rest-spread snapshot taken in openWebServer: any caller accessor
+ * already ran there, so every own key is a plain data property of an ordinary object.
+ */
+function scalarNativeOptions(options: Readonly<Record<PropertyKey, unknown>>): boolean {
+	return Reflect.ownKeys(options).every((key) => {
+		const value = options[key];
 
-			if (!descriptor || !('value' in descriptor)) {
-				return false;
-			}
-
-			const value: unknown = descriptor.value;
-
-			if (
-				value !== null &&
-				value !== undefined &&
-				!['string', 'number', 'boolean'].includes(typeof value)
-			) {
-				return false;
-			}
-		}
-
-		return true;
-	} catch {
-		return false;
-	}
+		return (
+			value === null ||
+			value === undefined ||
+			['string', 'number', 'boolean'].includes(typeof value)
+		);
+	});
 }
 
 /** Read only own data metadata: arbitrary errors may contain accessors/proxies. */
@@ -562,36 +556,21 @@ function isNativeListenConflict(error: unknown): boolean {
 export function webServerResource<T = unknown>(
 	options: Omit<WebServerOptions<T>, 'lifecycle'>,
 ): import('@getstrata/core/contracts/application').ResourceSpec<Server<T>> {
-	type Hook = Parameters<LifecycleCoordinator['register']>[1];
-
-	type Phase = NonNullable<Parameters<LifecycleCoordinator['register']>[2]>;
-
-	const hooks = new Map<Phase, Hook[]>();
+	const hooks = new Map<ShutdownPhase, ShutdownHandler[]>();
 
 	let stopping = false;
 
-	const lifecycle: Pick<LifecycleCoordinator, 'isShuttingDown' | 'register'> = {
+	const lifecycle: LifecycleHooks = {
 		get isShuttingDown() {
 			return stopping;
 		},
-		register(_name, handler, phase = 'close') {
-			const group = hooks.get(phase) ?? [];
-
-			group.push(handler);
-			hooks.set(phase, group);
-
-			return () => {
-				const index = group.indexOf(handler);
-
-				if (index >= 0) {
-					group.splice(index, 1);
-				}
-			};
+		register(_name, handler, phase) {
+			hooks.set(phase, [...(hooks.get(phase) ?? []), handler]);
 		},
 	};
 
 	const run = async (
-		phase: Phase,
+		phase: ShutdownPhase,
 		context: import('@getstrata/core/contracts/application').CleanupContext,
 	) => {
 		for (const hook of hooks.get(phase) ?? []) {

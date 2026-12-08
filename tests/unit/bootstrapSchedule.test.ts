@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
 
-import { createAppSchedule } from '@getstrata/bootstrap/schedule';
+import { createAppSchedule, createScheduleRunOptions } from '@getstrata/bootstrap/schedule';
 import { type AuditExportSql, createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
@@ -173,5 +173,33 @@ describe('bootstrap schedule', () => {
 			output.restore();
 			restoreEnvVar('FEATURE_SIEM_EXPORT', previousSiemExport);
 		}
+	});
+});
+
+describe('schedule run options', () => {
+	test('defaults coordination from the environment and namespaces the schedule', () => {
+		const local = createScheduleRunOptions({ APP_ENV: 'local', REDIS_URL: ' redis://cache:6379 ' });
+
+		expect(local.coordination).toBe('single-runner');
+		expect(local.redisUrl).toBe('redis://cache:6379');
+		expect(local.namespace).toBe('strata:schedule');
+		expect(Object.isFrozen(local)).toBe(true);
+
+		const production = createScheduleRunOptions({ APP_ENV: 'production', APP_KEY_PREFIX: 'prod' });
+
+		expect(production.coordination).toBe('redis');
+		expect(production.redisUrl).toBe('');
+		expect(production.namespace).toBe('prod:schedule');
+
+		expect(
+			createScheduleRunOptions({ APP_ENV: 'production', SCHEDULER_COORDINATION: 'single-runner' })
+				.coordination,
+		).toBe('single-runner');
+	});
+
+	test('rejects unsupported coordination', () => {
+		expect(() => createScheduleRunOptions({ SCHEDULER_COORDINATION: 'gossip' })).toThrow(
+			'Unsupported scheduler coordination.',
+		);
 	});
 });

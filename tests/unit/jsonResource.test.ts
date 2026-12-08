@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { JsonResource, whenLoaded } from '@getstrata/core/http/resources';
+import {
+	JsonResource,
+	serializeDate,
+	toPaginatedResourceCollection,
+	toResourceCollection,
+	whenLoaded,
+} from '@getstrata/core/http/resources';
 
 describe('JsonResource', () => {
 	test('wraps toArray output and supports when/whenLoaded/additional', () => {
@@ -65,6 +71,38 @@ describe('JsonResource', () => {
 		});
 		expect(collection.toResponse()).toEqual({
 			data: [{ id: 1 }, { id: 2 }],
+		});
+	});
+
+	test('unwrapped collections still nest items under data', () => {
+		JsonResource.wrap = null;
+
+		try {
+			const collection = JsonResource.collection([JsonResource.make({ id: 1 }), { id: 2 }]);
+
+			expect(collection.additional({ links: {} }).toResponse()).toEqual({
+				data: [{ id: 1 }, { id: 2 }],
+				links: {},
+			});
+		} finally {
+			JsonResource.wrap = 'data';
+		}
+	});
+});
+
+describe('resource helpers', () => {
+	test('serializeDate renders Date instances as ISO strings and passes strings through', () => {
+		expect(serializeDate(new Date('2026-01-02T03:04:05.000Z'))).toBe('2026-01-02T03:04:05.000Z');
+		expect(serializeDate('2026-01-02')).toBe('2026-01-02');
+	});
+
+	test('toResourceCollection and toPaginatedResourceCollection transform each item', () => {
+		const items = [{ id: 1 }, { id: 2 }];
+
+		expect(toResourceCollection(items, (item) => item.id * 10)).toEqual([10, 20]);
+		expect(toPaginatedResourceCollection(items, { total: 2 }, (item) => `#${item.id}`)).toEqual({
+			data: ['#1', '#2'],
+			meta: { total: 2 },
 		});
 	});
 });
