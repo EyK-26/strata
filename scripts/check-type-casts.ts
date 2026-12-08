@@ -7,7 +7,7 @@
  */
 
 /** Exact number of `as unknown as` casts allowed under src/. */
-export const DOUBLE_CAST_LIMIT = 58;
+export const DOUBLE_CAST_LIMIT = 42;
 
 const DOUBLE_CAST = /\bas\s+unknown\s+as\b/g;
 
