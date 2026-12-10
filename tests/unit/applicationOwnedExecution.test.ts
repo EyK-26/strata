@@ -935,7 +935,6 @@ test('owned entry covers body then reflection and native assimilation and restor
 				const joined = await ownership.joined(
 					(task) => {
 						seen.push(storage.getStore());
-						// biome-ignore lint/suspicious/noThenProperty: Deliberate hostile thenable proves the whole invocation context covers reflection and native assimilation.
 						const thenable = Object.defineProperty({}, 'then', {
 							get() {
 								seen.push(storage.getStore());

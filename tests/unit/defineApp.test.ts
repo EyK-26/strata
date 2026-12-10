@@ -442,9 +442,9 @@ test('explicit boot environments isolate concurrent apps and discard later input
 			return Promise.resolve();
 		},
 		database: (env) => {
-			const databaseUrl = env.DATABASE_URL;
+			const databaseUrl = env.DATABASE_URL ?? '';
 
-			ok(databaseUrl && databaseUrl.startsWith('sqlite:'));
+			ok(databaseUrl.startsWith('sqlite:'));
 
 			return { driver: 'sqlite', filename: join(root, databaseUrl.slice('sqlite:'.length)) };
 		},

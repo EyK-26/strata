@@ -388,7 +388,6 @@ test('native thenables assimilate once and close lease before observers; noncall
 			root.spawn((scope) => {
 				saved = scope;
 
-				// biome-ignore lint/suspicious/noThenProperty: Exercise native thenable assimilation.
 				return Object.defineProperty({}, 'then', {
 					get() {
 						reads++;

@@ -822,7 +822,6 @@ test('managed payload rejection captures original handle before Promise assimila
 
 	let thenReads = 0;
 
-	// biome-ignore lint/suspicious/noThenProperty: Adversarial payload must be rejected before native then access.
 	const handle = Object.defineProperty({}, 'then', {
 		get() {
 			thenReads++;

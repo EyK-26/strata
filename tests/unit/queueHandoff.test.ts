@@ -208,7 +208,7 @@ describe('authenticated queue identity handoff', () => {
 				{ ...good, handoff: undefined },
 				{ ...good, payload: { value: 2 } },
 				{ ...good, name: 'other' },
-				{ ...good, handoff: good.handoff.slice(0, -2) + 'aa' },
+				{ ...good, handoff: `${good.handoff.slice(0, -2)}aa` },
 				{ ...good, handoff: 'x.y' },
 				{ ...good, handoff: 'a.b.c' },
 				{

@@ -6,5 +6,6 @@ import assert from 'node:assert/strict';
  */
 export function defined<T>(value: T, message = 'Expected a value'): NonNullable<T> {
 	assert.ok(value !== undefined && value !== null, message);
+
 	return value;
 }
