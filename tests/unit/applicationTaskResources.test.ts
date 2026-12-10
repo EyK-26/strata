@@ -716,8 +716,7 @@ for (const kind of ['getter', 'callable'] as const) {
 
 		const handle =
 			kind === 'getter'
-				? // biome-ignore lint/suspicious/noThenProperty: Hostile then accessor deliberately tests acquisition validation before assimilation.
-					Object.defineProperty({}, 'then', {
+				? Object.defineProperty({}, 'then', {
 						get() {
 							reads++;
 							throw new Error('must not assimilate');

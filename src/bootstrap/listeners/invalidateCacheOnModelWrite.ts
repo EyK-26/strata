@@ -54,13 +54,16 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 			}
 
 			const name = `cache.${table.name}.${action}`;
+
 			const invalidate = (cache: C, queue: Queue) => async (): Promise<void> => {
 				await queue.dispatch(new InvalidateCacheTagsJob(cache), {
 					tags: [...tags],
 					scope: resolveTenantCacheScope(),
 				});
 			};
+
 			const dependencies = [tokens.cache, tokens.queue] as const;
+
 			let effect: TypedRepositoryEffect<object, never>;
 
 			// The listener ignores the row, but its token still names the payload it is registered

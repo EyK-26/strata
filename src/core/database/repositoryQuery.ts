@@ -694,6 +694,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 	chunk(
 		count: number,
+		// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing (`async () => {}`) to keep going.
 		callback: (rows: Array<TEntity & LoadedRow>) => Promise<boolean | void>,
 	): Promise<void> {
 		return this.runTerminal([count, callback], async (plan, count, callback) => {

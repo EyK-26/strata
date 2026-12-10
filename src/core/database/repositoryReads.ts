@@ -245,6 +245,7 @@ export async function paginateRows<
 export async function chunkRows<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
 	ports: RepositoryPorts<TEntity, PrimaryKey>,
 	count: number,
+	// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing (`async () => {}`) to keep going.
 	callback: (rows: TEntity[]) => Promise<boolean | void>,
 	options: Omit<ExtendedQueryOptions<TEntity>, 'limit' | 'offset'>,
 ): Promise<void> {

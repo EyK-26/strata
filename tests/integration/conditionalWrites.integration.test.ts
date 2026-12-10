@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
@@ -6,6 +7,7 @@ import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
 
+import { defined } from '../helpers/defined';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 const url = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
@@ -56,10 +58,10 @@ describe.skipIf(!url || !adminUrl)('Postgres conditional writes under restricted
 	let native: Awaited<ReturnType<typeof createNativePersistenceApplication>>;
 
 	beforeAll(async () => {
-		owner = new SQL(adminUrl!);
+		owner = new SQL(defined(adminUrl));
 		native = await createNativePersistenceApplication({
 			default: 'test',
-			connections: { test: { driver: 'pgsql', url: url!, max: 5 } },
+			connections: { test: { driver: 'pgsql', url: defined(url), max: 5 } },
 			repositories: [repositoryDefinition, softRepositoryDefinition],
 		});
 		const [role] = await native.run((database) =>
@@ -69,7 +71,8 @@ describe.skipIf(!url || !adminUrl)('Postgres conditional writes under restricted
 			}),
 		);
 
-		expect(role!.rolsuper || role!.rolbypassrls).toBe(false);
+		assert.ok(role, 'Expected the current pg_roles row');
+		expect(role.rolsuper || role.rolbypassrls).toBe(false);
 		await owner.unsafe(
 			`CREATE TABLE ${name} (id INTEGER NOT NULL,tenant_id INTEGER NOT NULL,stock INTEGER NOT NULL,PRIMARY KEY (id,tenant_id)); ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY; ALTER TABLE ${name} FORCE ROW LEVEL SECURITY; CREATE POLICY tenant_scope ON ${name} USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer) WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer); GRANT SELECT,UPDATE,DELETE ON ${name} TO strata_app; INSERT INTO ${name} VALUES (1,1,10),(1,2,20)`,
 		);
@@ -127,7 +130,7 @@ for (const driver of ['sqlite', 'mysql'] as const) {
 						test:
 							driver === 'sqlite'
 								? { driver: 'sqlite', filename: ':memory:' }
-								: { driver: 'mysql', url: process.env.MYSQL_URL! },
+								: { driver: 'mysql', url: defined(process.env.MYSQL_URL) },
 					},
 					repositories: [repositoryDefinition, softRepositoryDefinition],
 				});

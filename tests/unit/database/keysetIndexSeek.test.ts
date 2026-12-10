@@ -10,6 +10,7 @@ import type { KeysetCursor } from '@getstrata/core/pagination';
 
 import { keysetBoundary } from '../../../src/core/database/keyset.ts';
 import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { defined } from '../../helpers/defined';
 
 const table = defineTable<{ id: number; stamp: string; tenant_id: number }, 'id'>({
 	name: 'seek_rows',
@@ -61,12 +62,12 @@ test('Postgres same-direction bounds become qualified, parameterized row compari
 test('mixed directions, scalar bounds and other dialects retain their lexicographic path', () => {
 	for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
 		runWithSqlDialect(driver, () => {
-			const mixed = [cursor.order[0]!, { column: 'id', direction: 'asc' as const }];
+			const mixed = [defined(cursor.order[0]), { column: 'id', direction: 'asc' as const }];
 
 			expect(
 				JSON.stringify(keysetBoundary(currentSqlDialect(), mixed, { ...cursor, order: mixed })),
 			).toContain('"group"');
-			const scalar = [cursor.order[1]!];
+			const scalar = [defined(cursor.order[1])];
 
 			expect(
 				JSON.stringify(

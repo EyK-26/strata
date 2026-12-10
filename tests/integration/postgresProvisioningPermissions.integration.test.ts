@@ -14,6 +14,7 @@ import {
 	ensurePostgresAppRole,
 	grantPostgresAppRolePrivileges,
 } from '../../src/core/tenant/postgresAppRole.ts';
+import { defined } from '../helpers/defined';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { withOutboxes } from '../helpers/outboxApplication';
 import {
@@ -201,7 +202,7 @@ postgresAdminTest(
 
 			const observed: unknown[] = [];
 
-			const runtimeUrl = new URL(process.env.MIGRATION_DATABASE_URL!);
+			const runtimeUrl = new URL(defined(process.env.MIGRATION_DATABASE_URL));
 
 			runtimeUrl.pathname = `/${f.databases[0]}`;
 			runtimeUrl.username = f.runtimeRole;

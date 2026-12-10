@@ -35,8 +35,10 @@ export function databaseSessionContracts(
 
 		const capabilities: DatabaseCapabilities = child.capabilities;
 
+		// biome-ignore lint/suspicious/noConfusingVoidType: asserts the public return type is exactly void.
 		const registration: void = child.afterCommit(async () => {});
 
+		// biome-ignore lint/suspicious/noConfusingVoidType: asserts the public return type is exactly void.
 		const rollback: void = child.requestRollback();
 
 		const nested: Promise<string> = child.transaction(() => 'child');

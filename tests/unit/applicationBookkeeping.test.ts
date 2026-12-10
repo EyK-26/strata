@@ -453,7 +453,6 @@ test('B4 bookkeeping blanks whole invocation and joins actual unsafe thenable re
 				}
 			};
 
-			// biome-ignore lint/suspicious/noThenProperty: Unsafe runtime thenable intentionally tests native assimilation and actual joining.
 			const target = Object.defineProperty({}, 'then', {
 				get() {
 					probe('getter');

@@ -154,7 +154,9 @@ export function defineModelListener<
 		| ['force-deleted', AfterCommitRepositoryListener<ForceDeletedRow<R, K>>]
 ): ListenerDeclarations {
 	const name = `${isListenerModel(repository) ? 'model' : repository.name}.${action}.listener`;
+
 	let declaration: ServiceDeclaration;
+
 	let effect: TypedRepositoryEffect<R, K>;
 
 	// Narrowing on the action ties each branch's handler, and so its token, to its row type.

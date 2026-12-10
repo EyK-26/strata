@@ -20,7 +20,7 @@
 	"scripts": {
 		"check": "tsc --noEmit",
 		"lint": "biome lint .",
-		"lint:ci": "bun run lint",
+		"lint:ci": "biome lint --error-on-warnings . && bun run lint:spacing",
 		"lint:fix": "biome lint --write .",
 		"lint:spacing": "eslint .",
 		"format": "bun fmt",

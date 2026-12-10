@@ -3,8 +3,6 @@ import type { AdminResource, AdminResourceDefinition } from './types.ts';
 class AdminResourceRegistry {
 	private readonly resources = new Map<string, AdminResource<object>>();
 
-	constructor() {}
-
 	register<TEntity extends object>(resource: AdminResource<TEntity>): void {
 		if (this.resources.has(resource.name)) {
 			throw new Error(`Admin resource "${resource.name}" is already registered.`);

@@ -222,6 +222,7 @@ describe('morphTo', () => {
 	test('rejects a missing or blank morph name instead of guessing columns', async () => {
 		await fixture(async (_db, Posts) => {
 			const post = await findPost(Posts, 2);
+
 			const morphTo = Reflect.get(post, 'morphTo') as (...args: unknown[]) => unknown;
 
 			for (const name of [undefined, '', '  ']) {

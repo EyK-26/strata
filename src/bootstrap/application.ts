@@ -354,8 +354,14 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const mode = options.mode ?? 'command';
 
-		if (mode === 'worker' && !env.REDIS_URL) {
-			throw new Error('queue:work requires REDIS_URL.');
+		let workerRedisUrl = '';
+
+		if (mode === 'worker') {
+			if (!env.REDIS_URL) {
+				throw new Error('queue:work requires REDIS_URL.');
+			}
+
+			workerRedisUrl = env.REDIS_URL;
 		}
 
 		const secret = env.SESSION_SECRET?.trim() ?? '';
@@ -407,7 +413,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						...listenerDeclarations,
 					];
 
-		let auditExport: (() => Promise<number>) | undefined;
+		let auditExport!: () => Promise<number>;
 
 		let commandQueue: { dispatcher: QueueDispatcher; owner: Queue } | undefined;
 
@@ -439,7 +445,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const worker =
 			mode === 'worker'
 				? createQueueWorkerTransport({
-						redisUrl: env.REDIS_URL!,
+						redisUrl: workerRedisUrl,
 						queueServices,
 						registry: () => readyRegistry,
 						runtime: queueRuntime,
@@ -456,7 +462,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		let errorView: WebErrorView | undefined;
 
-		let kernel: ReturnType<typeof createHttpKernel> | undefined;
+		let kernel!: ReturnType<typeof createHttpKernel>;
 
 		let metrics: MetricsRuntime | undefined;
 
@@ -501,8 +507,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					});
 				}
 
-				if (metrics) {
-					onCleanup(() => metrics!.close(), 'drain');
+				const runtimeMetrics = metrics;
+
+				if (runtimeMetrics) {
+					onCleanup(() => runtimeMetrics.close(), 'drain');
 				}
 
 				routes = mergeSpaRoutes(
@@ -525,7 +533,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 											},
 										),
 								}),
-							).map(([path, handler]) => [path, kernel!.wrapPublicDocument(handler)]),
+							).map(([path, handler]) => [path, kernel.wrapPublicDocument(handler)]),
 						),
 						buildRoutes(dependencies, modules, { frontend: frontend as FrontendMode }),
 						...(definition.metrics
@@ -536,7 +544,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 												...metrics?.options,
 												authorization: { token: env.METRICS_TOKEN, production },
 											}),
-										).map(([path, handler]) => [path, kernel!.wrapPublicDocument(handler)]),
+										).map(([path, handler]) => [path, kernel.wrapPublicDocument(handler)]),
 									),
 								]
 							: []),
@@ -546,7 +554,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						viewsEnabled: isViewsMode(frontend as FrontendMode),
 						prefix: validateSpaPrefix(env.SPA_PREFIX),
 						distDirectory: join(definition.root, 'frontend/dist'),
-						wrap: (handler) => kernel!.wrapPublicDocument(handler),
+						wrap: (handler) => kernel.wrapPublicDocument(handler),
 					},
 				);
 			},
@@ -743,10 +751,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 													...options.server?.native,
 												},
 												cors: resolveHttpResponsePolicy(env).cors,
-												routes: routes!,
+												routes,
 												errorView,
 												publicDir: join(definition.root, 'public'),
-												enter: (request, handler) => kernel!.run(request, handler),
+												enter: (request, handler) => kernel.run(request, handler),
 											}),
 										);
 									},
@@ -773,7 +781,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 			return {
 				application: handle.application,
-				auditExport: auditExport!,
+				auditExport,
 				invoke: handle.invoke,
 				outbox: publisher,
 				context,

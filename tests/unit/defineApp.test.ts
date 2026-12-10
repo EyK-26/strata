@@ -51,6 +51,7 @@ import {
 import type { ApplicationAuthOptions } from '../../src/bootstrap/application';
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
+import { defined } from '../helpers/defined';
 import { redisTest } from '../helpers/infrastructure';
 
 const roots: string[] = [];
@@ -441,9 +442,9 @@ test('explicit boot environments isolate concurrent apps and discard later input
 			return Promise.resolve();
 		},
 		database: (env) => {
-			const databaseUrl = env.DATABASE_URL;
+			const databaseUrl = env.DATABASE_URL ?? '';
 
-			ok(databaseUrl && databaseUrl.startsWith('sqlite:'));
+			ok(databaseUrl.startsWith('sqlite:'));
 
 			return { driver: 'sqlite', filename: join(root, databaseUrl.slice('sqlite:'.length)) };
 		},
@@ -1011,7 +1012,7 @@ test('native HTTP owns health/metrics, public routes and cleanup independently o
 	});
 
 	expect(boot.context.container.resolve(outboxToken)).toBe(boot.outbox);
-	const url = boot.server!.url;
+	const url = defined(boot.server).url;
 
 	expect(await (await fetch(new URL('/health', url))).text()).toBe('ok');
 	healthy = false;
@@ -1734,21 +1735,23 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		const options = boot.context.container.resolve(HTTP_PERSISTENCE_OPTIONS);
 
 		process.env.APP_URL = 'http://changed.example';
-		expect(await options.publicTenancy!.resolveTenantId('app.example.test')).toBe(1);
-		expect(await options.publicTenancy!.resolveTenantId('changed.example')).toBeNull();
+		const publicTenancy = defined(options.publicTenancy);
+
+		expect(await publicTenancy.resolveTenantId('app.example.test')).toBe(1);
+		expect(await publicTenancy.resolveTenantId('changed.example')).toBeNull();
 		const listener = process
 			.listeners('SIGTERM')
-			.find((item) => ![...previous.get('SIGTERM')!].some((old) => old === item));
+			.find((item) => ![...defined(previous.get('SIGTERM'))].some((old) => old === item));
 
-		expect(listener).toBeDefined();
-		listener!('SIGTERM');
+		ok(listener, 'Expected a new SIGTERM listener');
+		listener('SIGTERM');
 		expect(await exitCode).toBe(0);
 		expect((await boot.application.completion).successful).toBe(true);
 	} finally {
 		process.exit = originalExit;
 		for (const signal of signals) {
 			for (const listener of process.listeners(signal)) {
-				if (!previous.get(signal)!.has(listener)) {
+				if (!defined(previous.get(signal)).has(listener)) {
 					process.off(signal, listener);
 				}
 			}
@@ -1802,10 +1805,10 @@ test('entrypoint reports an unsuccessful owner shutdown through its installed si
 
 		const listener = process
 			.listeners('SIGTERM')
-			.find((item) => ![...previous.get('SIGTERM')!].some((old) => old === item));
+			.find((item) => ![...defined(previous.get('SIGTERM'))].some((old) => old === item));
 
-		expect(listener).toBeDefined();
-		listener!('SIGTERM');
+		ok(listener, 'Expected a new SIGTERM listener');
+		listener('SIGTERM');
 		expect(await exit.promise).toBe(1);
 		expect((await boot.application.completion).successful).toBe(false);
 	} finally {
@@ -1838,7 +1841,8 @@ test('entrypoint rejects non-HTTP startup after closing its owner', async () => 
 			}),
 		),
 	).rejects.toThrow('HTTP transport did not start');
-	expect((await owner!.completion).successful).toBe(true);
+	ok(owner, 'Expected the application owner to be constructed');
+	expect((await owner.completion).successful).toBe(true);
 });
 
 test('worker composition owns its configured Redis transport', async () => {
@@ -1895,7 +1899,8 @@ test('a consumer binding failure after startup still closes every application re
 	).rejects.toThrow('consumer binding failed');
 	expect(started).toBe(true);
 	expect(stopped).toBe(true);
-	expect((await owner!.completion).successful).toBe(true);
+	ok(owner, 'Expected the application owner to be constructed');
+	expect((await owner.completion).successful).toBe(true);
 });
 
 test('application auth factories receive no ambient session reader and role-scoped abilities', async () => {

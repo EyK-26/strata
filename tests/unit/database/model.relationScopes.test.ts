@@ -623,6 +623,7 @@ describe('relation query terminals', () => {
 
 		await withModels(async ({ Parent, Image }) => {
 			const parent = await Parent.findOrFail(1);
+
 			const image = await Image.findOrFail(1);
 
 			escaped = [
@@ -646,8 +647,11 @@ describe('relation query terminals', () => {
 	test('plans that cannot be snapshotted reject inside the active binding', async () => {
 		await withModels(async ({ trace, Parent, Image }) => {
 			const parent = await Parent.findOrFail(1);
+
 			const image = await Image.findOrFail(7);
+
 			const operand = Object.defineProperty({}, 'gte', { enumerable: true, get: () => 1 });
+
 			const where = { id: operand } as never;
 
 			trace.calls = 0;

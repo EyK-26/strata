@@ -664,7 +664,6 @@ test('operation invoke keeps child frame through descriptor then getter and nati
 	const run = app.run((scope) => {
 		const operations = scope.resolve(CORE_EXECUTION_OPERATIONS_TOKEN);
 
-		// biome-ignore lint/suspicious/noThenProperty: Intentional callback thenable exercises native assimilation under child authority.
 		const value = Object.defineProperty({}, 'then', {
 			get() {
 				reads++;

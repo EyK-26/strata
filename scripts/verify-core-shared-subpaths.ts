@@ -129,14 +129,12 @@ for (const scanRoot of CONSUMER_SCAN_ROOTS) {
 	for (const filePath of files) {
 		const source = await readFile(filePath, 'utf8');
 
-		for (const match of source.matchAll(IMPORT_PATTERN)) {
-			const subpath = match[2]!;
-
+		for (const [, imported = '', subpath = ''] of source.matchAll(IMPORT_PATTERN)) {
 			if (!sharedSubpathSet.has(subpath)) {
 				continue;
 			}
 
-			const names = parseImportNames(match[1]!);
+			const names = parseImportNames(imported);
 
 			const bucket = requiredExports.get(subpath) ?? new Set<string>();
 

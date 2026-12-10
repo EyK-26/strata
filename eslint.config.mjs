@@ -29,6 +29,7 @@ export default [
 		'packages/*/templates/',
 		'templates/',
 		'tests/fixtures/',
+		'.claude/',
 	]),
 	{
 		files: ['**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}'],

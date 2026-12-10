@@ -124,6 +124,11 @@ function actor(input: unknown): ExecutionActor {
 }
 
 /** Validation and copying perform no timer, listener, container or factory effects. */
+/** A job envelope always carries its actor: normalization throws without one. */
+function normalizeExecutionEnvelope(
+	input: Readonly<{ kind: 'job' }>,
+): Extract<ExecutionEnvelope, { kind: 'job' }>;
+function normalizeExecutionEnvelope(input: unknown): ExecutionEnvelope;
 function normalizeExecutionEnvelope(input: unknown): ExecutionEnvelope {
 	const value = record(input, [
 		'kind',

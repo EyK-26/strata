@@ -9,9 +9,11 @@ describe('docker-compose.prod.yml', () => {
 		expect(text).toContain('APP_DATABASE_URL: postgresql://strata_app:${STRATA_APP_PASSWORD');
 		expect(text).toContain('STRATA_APP_PASSWORD:?STRATA_APP_PASSWORD is required');
 		expect(text).toContain(
+			// biome-ignore lint/suspicious/noTemplateCurlyInString: compose variable interpolation, not a JS template.
 			'MIGRATION_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-app}',
 		);
 		expect(text).toContain(
+			// biome-ignore lint/suspicious/noTemplateCurlyInString: compose variable interpolation, not a JS template.
 			'DATABASE_URL: postgresql://strata_app:${STRATA_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-app}',
 		);
 		expect(text).not.toMatch(/(?:^|\n)\s+DATABASE_URL: postgresql:\/\/\$\{POSTGRES_USER/);
