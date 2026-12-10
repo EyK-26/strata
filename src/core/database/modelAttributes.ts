@@ -9,6 +9,8 @@ type LoadedAttributes = Record<string, unknown>;
 
 type ModelCasts = Partial<Record<string, CastType>>;
 
+/** Clones each own attribute, so the snapshot keeps the input record's keys and value types. */
+function snapshotAttributes<T extends object>(values: T): T;
 function snapshotAttributes(values: object): LoadedAttributes {
 	return Object.fromEntries(
 		Object.entries(values).map(([key, value]) => [
@@ -18,10 +20,12 @@ function snapshotAttributes(values: object): LoadedAttributes {
 	);
 }
 
-function changedAttributes(values: object, original: LoadedAttributes): LoadedAttributes {
+function changedAttributes(values: object, original: object): LoadedAttributes {
+	const before = new Map<string, unknown>(Object.entries(original));
+
 	return Object.fromEntries(
 		Object.entries(values).filter(
-			([key, value]) => !(key in original) || !isDeepStrictEqual(value, original[key]),
+			([key, value]) => !before.has(key) || !isDeepStrictEqual(value, before.get(key)),
 		),
 	);
 }

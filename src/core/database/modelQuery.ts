@@ -5,7 +5,7 @@ import { getBindingPorts } from '#strata-orm-internal';
 import type { CursorPaginatedResult, KeysetCursor, KeysetOptions } from '../pagination/index.ts';
 
 import type BaseRepository from './baseRepository.ts';
-import { type BoundModelFacade, getModelBinding, type Model, runObservers } from './model.ts';
+import { BoundModelFacade, getModelBinding, type Model, runObservers } from './model.ts';
 import { applyCasts, hydrateValue } from './modelAttributes.ts';
 import {
 	eagerLoadOnModels,
@@ -28,11 +28,23 @@ import type {
 import { type RepositoryQuery, snapshotRepositoryQuery } from './repositoryQuery.ts';
 import type { ModelWhere, QueryLockOptions, QueryOptions, QueryWhere } from './types.ts';
 
+/** The facade a query was built from, checked at use; row and key types are erased. */
 function modelStatics(model: object): BoundModelFacade<Record<string, unknown>, 'id', AnyModel> {
-	return model as BoundModelFacade<Record<string, unknown>, 'id', AnyModel>;
+	if (!(model instanceof BoundModelFacade)) {
+		throw new TypeError('Expected a bound model facade.');
+	}
+
+	return model;
 }
 
 type AnyModel = Model<Record<string, unknown>, 'id'>;
+
+/**
+ * What the erased repository query's where/orWhere accept. Typed model filters and builders are
+ * narrower at runtime, but TS cannot relate ModelWhere<ModelAttributes<TModel>> to it while TModel
+ * is generic.
+ */
+type ErasedWhereInput = Parameters<RepositoryQuery<Record<string, unknown>, 'id'>['where']>[0];
 
 type ModelAttributes<TModel> = TModel extends { toObject(): infer TRecord extends object }
 	? TRecord
@@ -107,19 +119,24 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return plan;
 	}
 
-	private terminal<V, A = undefined>(
+	private terminal<V>(work: (plan: ModelQuery<TModel, TCounts>) => Promise<V>): Promise<V>;
+	private terminal<V, A>(
 		work: (plan: ModelQuery<TModel, TCounts>, input: A) => Promise<V>,
+		input: A,
+	): Promise<V>;
+	private terminal<V, A>(
+		work: (plan: ModelQuery<TModel, TCounts>, input: A | undefined) => Promise<V>,
 		input?: A,
 	): Promise<V> {
 		const facade = modelStatics(this.modelClass);
 
 		let plan: ModelQuery<TModel, TCounts>;
 
-		let captured: A;
+		let captured: A | undefined;
 
 		try {
 			getBindingPorts(facade.binding).assertActive();
-			captured = snapshotQueryPlan(input as A);
+			captured = snapshotQueryPlan(input);
 			plan = this.snapshot();
 		} catch (error) {
 			return facade.binding.run(() => {
@@ -131,22 +148,12 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	}
 
 	with(...relations: RelationNameInput[]): this {
-		const statics = modelStatics(this.modelClass);
-
-		const dummy = statics.newFromRecord({}, false);
+		const dummy = modelStatics(this.modelClass).newFromRecord({}, false);
 
 		for (const path of flattenRelationNames(relations)) {
 			const name = path.split('.')[0] ?? path;
 
-			const method: unknown = Reflect.get(dummy, name);
-
-			if (typeof method !== 'function') {
-				throw new Error(
-					`${(this.modelClass as { name: string }).name} has no relation method ${name}().`,
-				);
-			}
-
-			const relationQuery = method.call(dummy) as AnyRelationQuery;
+			const relationQuery = this.relationQuery(dummy, name);
 
 			this.eager.push({ name, path, relationQuery });
 			relationQuery.applyEagerLoad(this.query, name);
@@ -165,7 +172,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 					>,
 			  ) => void),
 	): this {
-		this.query.where(input as never);
+		this.query.where(input as ErasedWhereInput);
 
 		return this;
 	}
@@ -180,14 +187,14 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 					>,
 			  ) => void),
 	): this {
-		this.query.orWhere(input as never);
+		this.query.orWhere(input as ErasedWhereInput);
 
 		return this;
 	}
 
 	/** Qualified/dynamic filters retain existing SQL semantics through an explicit escape hatch. */
 	whereDynamic(input: QueryWhere<object>): this {
-		this.query.where(input as never);
+		this.query.where(input);
 
 		return this;
 	}
@@ -195,19 +202,23 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	select<K extends keyof ModelAttributes<TModel> & string>(
 		...columns: readonly K[]
 	): ModelProjection<ModelAttributes<TModel>, K> {
+		// Raw selected columns become the model's declared (hydrated) attribute types here.
+		const hydrate = (
+			plan: ModelQuery<TModel, TCounts>,
+			row: Record<string, unknown>,
+		): Pick<ModelAttributes<TModel>, K> =>
+			applyCasts(row, modelStatics(plan.modelClass).$casts, 'hydrate') as Pick<
+				ModelAttributes<TModel>,
+				K
+			>;
+
 		return new ModelProjection(
 			(limit) =>
 				this.terminal(
 					async (plan, captured) => {
 						const rows = await plan.query.project(captured.columns, captured.limit);
 
-						return rows.map(
-							(row) =>
-								applyCasts(row, modelStatics(plan.modelClass).$casts, 'hydrate') as Pick<
-									ModelAttributes<TModel>,
-									K
-								>,
-						);
+						return rows.map((row) => hydrate(plan, row));
 					},
 					{ columns, limit },
 				),
@@ -216,18 +227,14 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 					async (plan, captured) => {
 						const page = await plan.query.projectKeyset(
 							captured.columns,
+							// The erased query's KeysetColumn<Record<string, unknown>> is `never`: no
+							// `unknown` column is provably orderable, so no typed options fit it.
 							captured.options as never,
 						);
 
 						return {
 							...page,
-							data: page.data.map(
-								(row) =>
-									applyCasts(row, modelStatics(plan.modelClass).$casts, 'hydrate') as Pick<
-										ModelAttributes<TModel>,
-										K
-									>,
-							),
+							data: page.data.map((row) => hydrate(plan, row)),
 						};
 					},
 					{ columns, options },
@@ -237,12 +244,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 					async (plan, captured) => {
 						const row = (await plan.query.project(captured.columns, 1))[0];
 
-						return row
-							? (applyCasts(row, modelStatics(plan.modelClass).$casts, 'hydrate') as Pick<
-									ModelAttributes<TModel>,
-									K
-								>)
-							: null;
+						return row ? hydrate(plan, row) : null;
 					},
 					{ columns },
 				),
@@ -262,7 +264,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	}
 
 	orderBy(orderBy: QueryOptions<ModelAttributes<TModel>>['orderBy']): this {
-		this.query.orderBy(orderBy as never);
+		this.query.orderBy(orderBy as QueryOptions<Record<string, unknown>>['orderBy']);
 
 		return this;
 	}
@@ -286,7 +288,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	}
 
 	whereNotNull(column: keyof ModelAttributes<TModel> & string): this {
-		this.query.whereNotNull(column as never);
+		this.query.whereNotNull(column);
 
 		return this;
 	}
@@ -304,7 +306,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		column: K,
 		values: readonly ModelAttributes<TModel>[K][],
 	): this {
-		this.query.whereNotIn(column as never, values);
+		this.query.whereNotIn(column, values);
 
 		return this;
 	}
@@ -316,7 +318,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	}
 
 	having(having: QueryWhere<object>): this {
-		this.query.having(having as QueryWhere<Record<string, unknown>>);
+		this.query.having(having);
 
 		return this;
 	}
@@ -559,6 +561,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this.terminal(async (plan, captured) => {
 			const eager = [...plan.eager];
 
+			// KeysetColumn of the erased row type is `never`; see select().
 			const page = await plan.query.keysetPaginate(captured as never);
 
 			return { ...page, data: await plan.hydrateRows(page.data, eager) };
@@ -582,7 +585,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		);
 
 		for (const row of rows) {
-			const model = statics.newFromRecord(row, true) as AnyModel;
+			const model = statics.newFromRecord(row, true);
 
 			const absentMorphRoots = new Set<string>();
 
@@ -613,7 +616,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 					knownAbsentMorphRoots.delete(model);
 				}
 
-				return runObservers(model as AnyModel, 'retrieved');
+				return runObservers(model, 'retrieved');
 			}),
 		);
 
@@ -695,7 +698,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 				throw (
 					captured.errorFactory?.(captured.id) ??
 					new RecordNotFoundError(
-						`${(plan.modelClass as { name: string }).name} ${String(captured.id)} not found.`,
+						`${modelStatics(plan.modelClass).name} ${String(captured.id)} not found.`,
 					)
 				);
 			},
@@ -720,17 +723,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 		const repository = modelStatics(this.modelClass).repository();
 
-		const dummy = statics.newFromRecord({});
-
-		const method: unknown = Reflect.get(dummy, name);
-
-		if (typeof method !== 'function') {
-			throw new Error(
-				`${(this.modelClass as { name: string }).name} has no relation method ${name}().`,
-			);
-		}
-
-		const relationQuery = method.call(dummy) as AnyRelationQuery;
+		const relationQuery = this.relationQuery(statics.newFromRecord({}), name);
 
 		const exists = relationQuery.toExistsClause(repository.getTable().name);
 
@@ -747,6 +740,18 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this;
 	}
 
+	/** Calls the relation method `name` on a throwaway model to obtain its relation query. */
+	private relationQuery(dummy: AnyModel, name: string): AnyRelationQuery {
+		const method: unknown = Reflect.get(dummy, name);
+
+		if (typeof method !== 'function') {
+			throw new Error(`${modelStatics(this.modelClass).name} has no relation method ${name}().`);
+		}
+
+		// Relation methods are user-declared model methods; their return is not checkable here.
+		return method.call(dummy) as AnyRelationQuery;
+	}
+
 	private constrainExists(
 		name: string,
 		constrain: ((query: AnyRelationQuery) => void) | undefined,
@@ -756,17 +761,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 		const repository = modelStatics(this.modelClass).repository();
 
-		const dummy = statics.newFromRecord({});
-
-		const method: unknown = Reflect.get(dummy, name);
-
-		if (typeof method !== 'function') {
-			throw new Error(
-				`${(this.modelClass as { name: string }).name} has no relation method ${name}().`,
-			);
-		}
-
-		const relationQuery = method.call(dummy) as AnyRelationQuery;
+		const relationQuery = this.relationQuery(statics.newFromRecord({}), name);
 
 		constrain?.(relationQuery);
 		const exists = relationQuery.toExistsClause(repository.getTable().name);

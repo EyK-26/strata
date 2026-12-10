@@ -1,10 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import type {
-	ModelBinding,
-	ModelDefinition,
-	ModelState,
-} from '@getstrata/core/database/definitions';
+import type { ModelBinding, ModelDefinition } from '@getstrata/core/database/definitions';
 import { isUniqueConstraintError, RecordNotFoundError } from '@getstrata/core/database/errors';
 
 import { getBindingPorts } from '#strata-orm-internal';
@@ -49,15 +45,35 @@ function resolveRelated<
 	owner: object,
 	related: RelatedRef<TRelated, RelatedKey, M>,
 ): RelatedModelClass<TRelated, RelatedKey> {
-	return modelFacade(owner).resolveRelated(related) as RelatedModelClass<TRelated, RelatedKey>;
+	return modelFacade(owner).resolveRelated(related);
+}
+
+/** The only callable RelatedRef members are authored classes (Model subclasses) and thunks. */
+function isLazyRelatedRef<
+	A extends object,
+	B extends keyof A & string,
+	Related extends Model<A, B>,
+>(
+	reference: RelatedRef<A, B, Related>,
+): reference is () => ModelDefinition<A, B, Related> | AuthoredModelClass<A, B, Related> {
+	return typeof reference === 'function' && !(reference.prototype instanceof Model);
 }
 
 function morphClassOf(model: object): string {
 	return modelFacade(model).name;
 }
 
+/**
+ * The query/terminal statics run with `this` bound to a facade, and ModelQuery keeps the facade it
+ * was built from as `object`. The class check is real; row and key types are erased to the
+ * `Record<string, unknown>` view because one implementation serves every bound model.
+ */
 function modelStatics(model: object): BoundModelFacade<Record<string, unknown>, 'id', AnyModel> {
-	return model as BoundModelFacade<Record<string, unknown>, 'id', AnyModel>;
+	if (!(model instanceof BoundModelFacade)) {
+		throw new TypeError('Expected a bound model facade.');
+	}
+
+	return model;
 }
 
 function modelFacade(entity: object): BoundModelFacade<Record<string, unknown>, 'id', AnyModel> {
@@ -126,7 +142,11 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		return scoped;
 	}
 	hydrateAttributes<A extends object>(values: A): A {
-		return applyCasts(values as LoadedAttributes, this.$casts, 'hydrate') as A;
+		// A partial attribute record widens to the erased record applyCasts transforms; the
+		// result carries A's declared (hydrated) value types, which only the casts establish.
+		const raw: Partial<A> = values;
+
+		return applyCasts(raw, this.$casts, 'hydrate') as A;
 	}
 	dehydrateAttributes(values: LoadedAttributes): Promise<LoadedAttributes> {
 		let captured: LoadedAttributes;
@@ -147,10 +167,10 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 
 			const written = hook ? await hook(snapshotAttributes(cast) as Readonly<Partial<R>>) : cast;
 
-			return snapshotAttributes(written as LoadedAttributes);
+			return snapshotAttributes<LoadedAttributes>(written);
 		});
 	}
-	hydrate(values: R, exists = true): M {
+	hydrate(values: Partial<R>, exists = true): M {
 		const ports = getBindingPorts(this.binding);
 
 		ports.assertActive();
@@ -159,14 +179,12 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 			throw new TypeError('A model requires a prepared constructor.');
 		}
 
-		const attributes = this.hydrateAttributes(
-			snapshotAttributes(values as LoadedAttributes),
-		) as Partial<R>;
+		const attributes = this.hydrateAttributes(snapshotAttributes(values));
 
 		return ports.construct(
 			{
 				attributes,
-				original: snapshotAttributes(attributes as LoadedAttributes) as Partial<R>,
+				original: snapshotAttributes(attributes),
 				exists,
 				hidden: [],
 				visible: undefined,
@@ -176,7 +194,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		) as M;
 	}
 	newRecord(values: Partial<R>): M {
-		return this.hydrate(values as R, false);
+		return this.hydrate(values, false);
 	}
 	bind(source: NoInfer<M>): M {
 		const sourceBinding = getModelBinding(source);
@@ -201,22 +219,17 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 			throw new TypeError('A model requires a prepared constructor.');
 		}
 
-		return target.construct(inspectModelState(source as never) as ModelState<R>, source) as M;
+		return target.construct(inspectModelState(source), source) as M;
 	}
 	resolveRelated<A extends object, B extends keyof A & string, Related extends Model<A, B>>(
 		reference: RelatedRef<A, B, Related>,
 	): RelatedModelClass<A, B> {
-		const definition =
-			typeof reference === 'function' && !(reference.prototype instanceof Model)
-				? (reference as () => ModelDefinition<A, B, Related> | AuthoredModelClass<A, B, Related>)()
-				: reference;
+		const definition = isLazyRelatedRef(reference) ? reference() : reference;
 
 		// RelatedModelClass reads related records through `get(key: string)`; Model<A, B>.get only
 		// admits `keyof A`, which TS cannot relate while A is generic. Model.get accepts any string
 		// at runtime, so the bound model does satisfy the structural view.
-		return getBindingPorts(this.binding).model(
-			definition as ModelDefinition<A, B, Related> | AuthoredModelClass<A, B, Related> | string,
-		) as unknown as RelatedModelClass<A, B>;
+		return getBindingPorts(this.binding).model(definition) as unknown as RelatedModelClass<A, B>;
 	}
 	private terminal<V, A>(
 		work: (facade: BoundModelFacade<R, K, M>, input: A, query: ModelQuery<M>) => Promise<V>,
@@ -260,8 +273,8 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		record: NoInfer<ModelAttributes<TModel>>,
 		exists?: boolean,
 	): TModel;
-	newFromRecord(this: object, record: object, exists = true): Model<Record<string, unknown>, 'id'> {
-		return modelStatics(this).hydrate(record as Record<string, unknown>, exists) as AnyModel;
+	newFromRecord(this: object, record: Record<string, unknown>, exists = true): AnyModel {
+		return modelStatics(this).hydrate(record, exists);
 	}
 
 	/** Trusted SQL/driver/partial-record hydration. Callers own shape and completeness. */
@@ -270,8 +283,8 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		record: object,
 		exists?: boolean,
 	): TModel;
-	newFromTrustedRecord(this: object, record: object, exists = true): AnyModel {
-		return modelStatics(this).hydrate(record as Record<string, unknown>, exists);
+	newFromTrustedRecord(this: object, record: Record<string, unknown>, exists = true): AnyModel {
+		return modelStatics(this).hydrate(record, exists);
 	}
 
 	create<TModel extends object>(
@@ -286,7 +299,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	): Promise<AnyModel> {
 		const facade = modelStatics(this);
 
-		return facade.createOwned(attributes, forced) as Promise<AnyModel>;
+		return facade.createOwned(attributes, forced);
 	}
 
 	with<TModel extends object>(
@@ -294,23 +307,19 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		...relations: RelationNameInput[]
 	): ModelQuery<TModel>;
 	with(this: object, ...relations: RelationNameInput[]): ModelQuery {
-		return (BoundModelFacade.prototype.query as (this: object) => ModelQuery)
-			.call(this)
+		return modelStatics(this)
+			.query()
 			.with(...relations);
 	}
 
 	withTrashed<TModel extends object>(this: { prototype: TModel }): ModelQuery<TModel>;
 	withTrashed(this: object): ModelQuery {
-		return (BoundModelFacade.prototype.query as (this: object) => ModelQuery)
-			.call(this)
-			.withTrashed();
+		return modelStatics(this).query().withTrashed();
 	}
 
 	onlyTrashed<TModel extends object>(this: { prototype: TModel }): ModelQuery<TModel>;
 	onlyTrashed(this: object): ModelQuery {
-		return (BoundModelFacade.prototype.query as (this: object) => ModelQuery)
-			.call(this)
-			.onlyTrashed();
+		return modelStatics(this).query().onlyTrashed();
 	}
 
 	chunk<TModel extends object>(
@@ -327,14 +336,8 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	): Promise<void> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				const statics = modelStatics(facade);
-
 				await capturedQuery.query.chunk(input.count, async (rows) => {
-					return await input.callback(
-						rows.map(
-							(row) => statics.newFromRecord(row, true) as Model<Record<string, unknown>, 'id'>,
-						),
-					);
+					return await input.callback(rows.map((row) => facade.newFromRecord(row, true)));
 				});
 			},
 			{ count, callback },
@@ -345,9 +348,9 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		this: { prototype: TModel },
 		options: KeysetOptions<ModelAttributes<TModel>>,
 	) {
-		return (BoundModelFacade.prototype.query as (this: object) => ModelQuery<TModel>)
-			.call(this)
-			.keysetPaginate(options);
+		const query = BoundModelFacade.prototype.query<TModel>;
+
+		return query.call(this).keysetPaginate(options);
 	}
 
 	cursorPaginate<TModel extends object>(
@@ -366,17 +369,13 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	}> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				const statics = modelStatics(facade);
-
 				const page = await capturedQuery.query.cursorPaginate({
 					perPage: input.options.perPage,
-					cursor: input.options.cursor as never,
+					cursor: input.options.cursor,
 				});
 
 				return {
-					data: page.data.map(
-						(row) => statics.newFromRecord(row, true) as Model<Record<string, unknown>, 'id'>,
-					),
+					data: page.data.map((row) => facade.newFromRecord(row, true)),
 					meta: page.meta,
 				};
 			},
@@ -390,21 +389,17 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		constrain?: (query: AnyRelationQuery) => void,
 	): ModelQuery<TModel>;
 	whereHas(this: object, name: string, constrain?: (query: AnyRelationQuery) => void): ModelQuery {
-		return (BoundModelFacade.prototype.query as (this: object) => ModelQuery)
-			.call(this)
-			.whereHas(name, constrain);
+		return modelStatics(this).query().whereHas(name, constrain);
 	}
 
 	has<TModel extends object>(this: { prototype: TModel }, name: string): ModelQuery<TModel>;
 	has(this: object, name: string): ModelQuery {
-		return (BoundModelFacade.prototype.query as (this: object) => ModelQuery).call(this).has(name);
+		return modelStatics(this).query().has(name);
 	}
 
 	doesntHave<TModel extends object>(this: { prototype: TModel }, name: string): ModelQuery<TModel>;
 	doesntHave(this: object, name: string): ModelQuery {
-		return (BoundModelFacade.prototype.query as (this: object) => ModelQuery)
-			.call(this)
-			.doesntHave(name);
+		return modelStatics(this).query().doesntHave(name);
 	}
 
 	whereDoesntHave<TModel extends object>(
@@ -417,9 +412,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		name: string,
 		constrain?: (query: AnyRelationQuery) => void,
 	): ModelQuery {
-		return (BoundModelFacade.prototype.query as (this: object) => ModelQuery)
-			.call(this)
-			.whereDoesntHave(name, constrain);
+		return modelStatics(this).query().whereDoesntHave(name, constrain);
 	}
 
 	find<TModel extends object>(
@@ -429,7 +422,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	find(this: object, id: unknown): Promise<Model<Record<string, unknown>, 'id'> | null> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				const primaryKey = modelStatics(facade).repository().getTable().primaryKey;
+				const primaryKey = facade.repository().getTable().primaryKey;
 
 				return capturedQuery.where({ [primaryKey]: input.id } as QueryWhere<object>).first();
 			},
@@ -457,9 +450,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 
 				throw (
 					input.errorFactory?.(input.id) ??
-					new RecordNotFoundError(
-						`${(facade as { name: string }).name} ${String(input.id)} not found.`,
-					)
+					new RecordNotFoundError(`${facade.name} ${String(input.id)} not found.`)
 				);
 			},
 			{ id, errorFactory },
@@ -497,9 +488,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		where: NoInfer<ModelWhere<ModelAttributes<TModel>>>,
 	): ModelQuery<TModel>;
 	where(this: object, where: QueryWhere<object>): ModelQuery {
-		return (BoundModelFacade.prototype.query as (this: object) => ModelQuery)
-			.call(this)
-			.where(where);
+		return modelStatics(this).query().where(where);
 	}
 
 	count(this: object): Promise<number> {
@@ -511,15 +500,13 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	pluck(this: object, column: string): Promise<unknown[]>;
 	pluck(this: object, column: string, keyBy: string): Promise<Map<unknown, unknown>>;
 	pluck(this: object, column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
-		const query = (BoundModelFacade.prototype.query as (this: object) => ModelQuery).call(this);
+		const query = modelStatics(this).query();
 
 		return keyBy === undefined ? query.pluck(column) : query.pluck(column, keyBy);
 	}
 
 	value(this: object, column: string): Promise<unknown> {
-		return (BoundModelFacade.prototype.query as (this: object) => ModelQuery)
-			.call(this)
-			.value(column);
+		return modelStatics(this).query().value(column);
 	}
 
 	firstWhere<TModel extends object>(
@@ -564,7 +551,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 					return existing;
 				}
 
-				return modelStatics(facade).newFromRecord({ ...input.where, ...input.values }, false);
+				return facade.newFromRecord({ ...input.where, ...input.values }, false);
 			},
 			{ where, values },
 		);
@@ -592,12 +579,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 				}
 
 				try {
-					return await (
-						BoundModelFacade.prototype.create as (
-							this: object,
-							attributes: Record<string, unknown>,
-						) => Promise<Model<Record<string, unknown>, 'id'>>
-					).call(facade, { ...input.where, ...input.values });
+					return await facade.create({ ...input.where, ...input.values });
 				} catch (error) {
 					if (!isUniqueConstraintError(error)) {
 						throw error;
@@ -634,12 +616,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 					return existing.update(input.values);
 				}
 
-				return (
-					BoundModelFacade.prototype.create as (
-						this: object,
-						attributes: Record<string, unknown>,
-					) => Promise<Model<Record<string, unknown>, 'id'>>
-				).call(facade, { ...input.where, ...input.values });
+				return facade.create({ ...input.where, ...input.values });
 			},
 			{ where, values },
 		);

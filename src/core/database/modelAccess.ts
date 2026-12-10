@@ -10,8 +10,8 @@ interface ModelAccess {
 	binding<R extends object, K extends keyof R & string>(
 		entity: Model<R, K>,
 	): ModelBinding<R, K, BaseRepository<R, K>>;
-	state(entity: Model<object, never>): ModelState<object>;
-	accept(entity: Model<object, never>, record: object): void;
+	state<R extends object, K extends keyof R & string>(entity: Model<R, K>): ModelState<R>;
+	accept<R extends object, K extends keyof R & string>(entity: Model<R, K>, record: R): void;
 	saveRelated(entity: AnyModel, forced: LoadedAttributes): Promise<AnyModel>;
 }
 
@@ -46,11 +46,16 @@ function getModelBinding<R extends object, K extends keyof R & string>(
 	return access.binding(entity);
 }
 
-function inspectModelState(entity: Model<object, never>): ModelState<object> {
+function inspectModelState<R extends object, K extends keyof R & string>(
+	entity: Model<R, K>,
+): ModelState<R> {
 	return access.state(entity);
 }
 
-function acceptModelRecord(entity: Model<object, never>, record: object): void {
+function acceptModelRecord<R extends object, K extends keyof R & string>(
+	entity: Model<R, K>,
+	record: R,
+): void {
 	access.accept(entity, record);
 }
 
