@@ -9,7 +9,14 @@ import {
 	createTracingRuntime,
 	type TracingRuntime,
 } from '@getstrata/core/tracing/tracingMiddleware';
-import { context, SpanStatusCode, trace } from '@opentelemetry/api';
+import {
+	type Context,
+	context,
+	SpanStatusCode,
+	type TextMapGetter,
+	trace,
+} from '@opentelemetry/api';
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { InMemorySpanExporter, type SpanExporter } from '@opentelemetry/sdk-trace-base';
 
 import { ConfigStore, type ProviderContext, ServiceContainer } from '../../src/bootstrap/contracts';
@@ -144,6 +151,35 @@ test('parent-based sampling preserves unsampled parents; invalid context and x-t
 	expect(sampled.headers.get('traceparent')?.endsWith('-01')).toBe(true);
 	await runtime.forceFlush();
 	expect(exporter.getFinishedSpans()).toHaveLength(1);
+});
+
+test('the request header getter exposes lowercase header names to key-enumerating propagators', async () => {
+	const { runtime } = memory();
+
+	const seen: string[][] = [];
+
+	// Propagators such as Jaeger or B3 multi-header enumerate carrier keys during extraction.
+	class EnumeratingPropagator extends W3CTraceContextPropagator {
+		override extract(parent: Context, carrier: unknown, getter: TextMapGetter): Context {
+			seen.push(getter.keys(carrier));
+
+			return super.extract(parent, carrier, getter);
+		}
+	}
+
+	const middleware = createTracingMiddleware({
+		...runtime,
+		propagator: new EnumeratingPropagator(),
+	});
+
+	const response = await middleware(
+		new Request('http://shop', { headers: { TraceParent: incoming, 'X-Custom': 'value' } }),
+		async () => new Response(),
+	);
+
+	expect(seen).toHaveLength(1);
+	expect(seen[0]).toEqual(expect.arrayContaining(['traceparent', 'x-custom']));
+	expect(response.headers.get('x-trace-id')).toBe('a'.repeat(32));
 });
 
 test('concurrent async handlers retain context, bounded names and exception redaction', async () => {

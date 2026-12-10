@@ -8,7 +8,9 @@ import { join } from 'node:path';
 import { REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
 import { defineModelListener } from '@getstrata/bootstrap/discoverListeners';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
+import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
 import { createViewProvider } from '@getstrata/bootstrap/providers/view';
+import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '@getstrata/core/auth/abilityCatalog';
 import type { Application } from '@getstrata/core/contracts/application';
 import {
 	CORE_PUBLIC_TENANCY_TOKEN,
@@ -36,6 +38,7 @@ import {
 	CORE_VIEW_TOKEN,
 	CORE_WEB_ERROR_VIEW_TOKEN,
 } from '@getstrata/core/view/tokens';
+import { RedisClient } from 'bun';
 
 import { queueRetryCommand } from '../../packages/strata-cli/src/queueFailed';
 import {
@@ -45,7 +48,10 @@ import {
 	defineApp,
 	type PublicTenancyFactory,
 } from '../../src/bootstrap/application';
+import type { ApplicationAuthOptions } from '../../src/bootstrap/application';
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
+import { bounded } from '../fixtures/applicationOwnershipSupport';
+import { redisTest } from '../helpers/infrastructure';
 
 const roots: string[] = [];
 
@@ -1890,4 +1896,156 @@ test('a consumer binding failure after startup still closes every application re
 	expect(started).toBe(true);
 	expect(stopped).toBe(true);
 	expect((await owner!.completion).successful).toBe(true);
+});
+
+test('application auth factories receive no ambient session reader and role-scoped abilities', async () => {
+	const { definition } = await fixture();
+
+	let captured: ApplicationAuthOptions | undefined;
+
+	const app = defineApp({
+		...definition,
+		auth: {
+			...definition.auth,
+			create: (options) => {
+				captured = options;
+
+				return definition.auth.create(options);
+			},
+		},
+	});
+
+	const boot = await app.createApp({
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	});
+
+	ok(captured);
+	// Sessions are read only by an application-supplied guard, never by the framework default.
+	expect(
+		captured.readSession(
+			new Request('http://localhost/', { headers: { cookie: 'test_session=forged' } }),
+		),
+	).toBeNull();
+	const admin = captured.roleAbilities('admin');
+
+	expect(admin).toEqual([...ADMIN_ABILITIES]);
+	admin.push('mutated');
+	expect(captured.roleAbilities('admin')).toEqual([...ADMIN_ABILITIES]);
+	expect(captured.roleAbilities('member')).toEqual([...MEMBER_ABILITIES]);
+	expect(captured.roleAbilities('unknown-role')).toEqual([...MEMBER_ABILITIES]);
+	await boot.application.stop({ reason: 'TEST_DONE' });
+});
+
+test('plain application route handlers run inside the HTTP kernel with request ports', async () => {
+	let received: BusinessRequestPorts | undefined;
+
+	const { app } = await fixture({
+		routes: () => ({
+			'/plain': (_request: Request, ports?: BusinessRequestPorts) => {
+				received = ports;
+
+				return new Response('plain');
+			},
+		}),
+	});
+
+	const boot = await app.createAppServer({
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	});
+
+	ok(boot.server);
+	const response = await fetch(new URL('/plain', boot.server.url));
+
+	expect(response.status).toBe(200);
+	expect(await response.text()).toBe('plain');
+	expect(received).toBeDefined();
+	expect(response.headers.get('x-request-id')).toBeTruthy();
+	expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
+});
+
+redisTest('worker mode runs Redis jobs through the application queue services', async () => {
+	const handled: unknown[] = [];
+
+	class WorkerJob extends Job {
+		static override readonly jobName = 'define-app.worker';
+
+		async handle(payload: { id?: number; fail?: boolean }) {
+			if (payload.fail) {
+				throw new Error('worker job failure sentinel');
+			}
+
+			handled.push(payload);
+		}
+	}
+
+	const { app, root } = await fixture({
+		createContextProviders: () => [
+			{
+				name: 'fixture.worker-job',
+				register({ container }) {
+					container
+						.resolve(QUEUE_JOB_REGISTRY_TOKEN)
+						.register(WorkerJob.jobName, () => new WorkerJob());
+				},
+			},
+		],
+	});
+
+	using database = new Database(join(root, 'database.sqlite'));
+
+	database.run(failedJobSchema);
+
+	const prefix = `define-app-worker-${crypto.randomUUID()}`;
+
+	const redisUrl = original.REDIS_URL ?? 'redis://127.0.0.1:6379';
+
+	Object.assign(process.env, {
+		REDIS_URL: redisUrl,
+		QUEUE_DRIVER: 'redis',
+		QUEUE_REDIS_TRANSPORT: 'streams',
+		APP_KEY_PREFIX: prefix,
+		QUEUE_MAX_ATTEMPTS: '1',
+		QUEUE_BACKOFF_MS: '0',
+	});
+
+	const client = new RedisClient(redisUrl);
+
+	const boot = await app.bootstrapApp({
+		migrate: false,
+		mode: 'worker',
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	});
+
+	try {
+		const worker = boot.worker;
+
+		ok(worker);
+		await boot.queue.dispatch(new WorkerJob(), { id: 1 });
+		expect(await bounded(worker.processNext(), 'worker job')).toBe(true);
+		expect(handled).toEqual([{ id: 1 }]);
+
+		await boot.queue.dispatch(new WorkerJob(), { fail: true });
+		expect(await bounded(worker.processNext(), 'failing worker job')).toBe(true);
+		const failures = await boot.queueServices.listRecent();
+
+		expect(failures).toHaveLength(1);
+		expect(failures[0]?.job_name).toBe(WorkerJob.jobName);
+		expect(failures[0]?.exception).toContain('worker job failure sentinel');
+		expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
+	} finally {
+		const keys = (await client.send('KEYS', [`${prefix}*`])) as string[];
+
+		if (keys.length) {
+			await client.send('DEL', keys);
+		}
+
+		client.close();
+	}
 });

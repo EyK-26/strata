@@ -192,6 +192,50 @@ describe('native registered-route preflights', () => {
 		}
 	});
 
+	test('directly converted routes dispatch without a tracker; synthesized preflights never run business handlers', async () => {
+		let business = 0;
+
+		const routes = convertAppRoutesToBunRoutes({
+			'/read': () => {
+				business++;
+
+				return new Response(currentRequestMeta().routeTemplate);
+			},
+		});
+
+		const handlers = routes['/read'];
+
+		if (!handlers?.GET || !handlers.OPTIONS) {
+			throw new Error('Expected GET and synthesized OPTIONS handlers.');
+		}
+
+		type NativeRequest = Parameters<typeof handlers.GET>[0];
+
+		// No native server: the converted handlers are invoked directly, as an embedding host would.
+		const server = undefined as unknown as Parameters<typeof handlers.GET>[1];
+
+		const read = await handlers.GET(new Request('http://local.test/read') as NativeRequest, server);
+
+		expect(await read.text()).toBe('/read');
+		expect(business).toBe(1);
+
+		const preflightResponse = await handlers.OPTIONS(
+			new Request('http://local.test/read', { method: 'OPTIONS' }) as NativeRequest,
+			server,
+		);
+
+		expect(preflightResponse.status).toBe(204);
+
+		// A host that misroutes a non-OPTIONS request to the synthesized preflight gets 405.
+		const misrouted = await handlers.OPTIONS(
+			new Request('http://local.test/read', { method: 'POST' }) as NativeRequest,
+			server,
+		);
+
+		expect(misrouted.status).toBe(405);
+		expect(business).toBe(1);
+	});
+
 	test('typed native server CORS options extend headers and invalid options fail before serving', async () => {
 		expect(() =>
 			createWebServer({

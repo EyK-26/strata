@@ -5,9 +5,14 @@ import { join } from 'node:path';
 
 import { generateOpenApiSpec, renderOpenApiDocument } from '@getstrata/core/openapi/generator';
 
+import type { AppRouteMap } from '../../../src/bootstrap/contracts';
+import { createWebServer } from '../../../src/bootstrap/web/server';
 import { openapiCheckCommand } from '../../../src/cli/commands/openapiCheck';
 import { openapiValidateCommand } from '../../../src/cli/commands/openapiValidate';
-import { registerOpenApiRoutes } from '../../../src/cli/commands/registerOpenApiRoutes';
+import {
+	bootstrapFixtureRoutes,
+	registerOpenApiRoutes,
+} from '../../../src/cli/commands/registerOpenApiRoutes';
 
 import { captureConsole, repoRoot } from './helpers';
 
@@ -58,5 +63,27 @@ describe('repository fixture OpenAPI commands', () => {
 
 		expect(output.errors).toEqual([]);
 		expect(output.logs).toEqual([`OpenAPI spec matches committed file (${routes.length} routes).`]);
+	});
+});
+
+describe('fixture route handlers', () => {
+	test('serve the documented fixture responses over HTTP', async () => {
+		const { routes } = await bootstrapFixtureRoutes();
+
+		const server = createWebServer({ port: 0, routes: routes as AppRouteMap });
+
+		try {
+			const health = await fetch(new URL('/health', server.url));
+
+			expect(health.status).toBe(200);
+			expect(await health.json()).toEqual({ status: 'ok' });
+
+			const fixture = await fetch(new URL('/api/fixture', server.url));
+
+			expect(fixture.status).toBe(200);
+			expect(await fixture.json()).toEqual({ fixture: true });
+		} finally {
+			await server.stop(true);
+		}
 	});
 });

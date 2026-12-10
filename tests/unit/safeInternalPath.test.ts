@@ -58,3 +58,10 @@ describe('redirect parsing boundaries', () => {
 		expect(url.searchParams.getAll('next')).toEqual(['/account', '/']);
 	});
 });
+
+describe('fragment handling', () => {
+	test('drops the fragment whether it follows or precedes the query string', () => {
+		expect(sanitizeInternalPath('/orders?page=2#summary')).toBe('/orders?page=2');
+		expect(sanitizeInternalPath('/orders#summary?page=2')).toBe('/orders');
+	});
+});
