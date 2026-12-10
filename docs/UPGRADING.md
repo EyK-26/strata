@@ -3,7 +3,11 @@
 Each section lists what changes for an existing application and what to do about it.
 Read every section between your current version and the target before deploying.
 
-## Unreleased
+## 5.0 → 6.0
+
+6.0 is a type-level release: runtime behaviour is unchanged except for one clearer error
+message. The major version is for the force-deleted listener types, which reject listener
+code that 5.0 accepted. Check that section first; everything else affects only unusual code.
 
 ### Force-deleted listeners are typed with the key they receive
 
@@ -25,9 +29,37 @@ Runtime behaviour is unchanged. What can stop compiling:
   if its parameter is typed `RepositoryRow<R, K, RepositoryAction>` (or
   `RepositoryPublication<R, K, RepositoryAction>` for transactional listeners).
 
-`Model.get()` and the relation host's `get()` now accept string keys only (`keyof R &
-string`). Entity keys are column names, so only code passing a number or symbol key is
-affected.
+New exported types: `ForceDeletedRow`, `RepositoryAction`, `RepositoryPublication` and
+`RepositoryRow` from `@getstrata/core/database`, and `ClassModelKey`/`ClassModelRow` from
+`@getstrata/core/database/model`.
+
+### Smaller type changes
+
+- **`Model.get()` and the relation host's `get()` take string keys only.** Their key type
+  is now `keyof R & string`. Entity keys are column names, so only code passing a number or
+  symbol key is affected.
+- **Widened, so existing code keeps compiling:** `BoundModelFacade.hydrate` accepts
+  `Partial<R>`. `RepositoryQuery.withHasMany`/`withMorphMany`/`withHasManyThrough` gain a
+  trailing key type parameter with a default. `RelatedModelClass` declares its optional
+  `scopeQuery()`. `FactoryDefinition`'s type-only brand is optional.
+- **`WhereBuilder`'s second type parameter is constrained to `QueryWhere<TEntity>`** (it
+  was `object`). The default is unchanged; only code naming an unrelated where type is
+  affected.
+
+### Clearer error for a misused model static
+
+Calling a model's static query methods with a `this` that is not a bound model facade (for
+example a detached `const { query } = Post; query()`) now throws
+`TypeError('Expected a bound model facade.')` up front. It failed with a less specific
+`TypeError` a moment later before.
+
+### For contributors
+
+- `check:type-casts` also limits single-step `as T` casts in `src` (`SINGLE_CAST_LIMIT`),
+  and the double-cast limit is down to 1. Both limits must equal the current count.
+- The coverage gate requires 100% functions as well as 100% lines.
+- `model.ts` and `baseRepository.ts` were split into responsibility modules; import paths
+  and exports are unchanged.
 
 ## 4.0 → 5.0
 
