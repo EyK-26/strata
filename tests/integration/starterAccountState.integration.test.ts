@@ -26,6 +26,7 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../packages/strata-starter/src/parseArgs.ts';
+import { bootOnFreePort } from '../helpers/freePort.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../helpers/jsonCsrf';
 import { installGeneratedAppDependencies, repoRoot } from '../unit/cli/helpers';
 
@@ -67,22 +68,6 @@ async function installObserverFixture(app: string): Promise<void> {
 	}
 
 	await writeFile(path, source);
-}
-
-async function fixturePort(): Promise<number> {
-	const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(null) });
-
-	const port = probe.port;
-
-	await probe.stop(true);
-
-	if (!port) {
-		throw new Error('Missing fixture port');
-	}
-
-	process.env.APP_URL = `http://127.0.0.1:${port}`;
-
-	return port;
 }
 
 const original = { ...process.env };
@@ -243,10 +228,6 @@ for (const driver of ['sqlite', 'postgres'] as const) {
 				process.env.JWT_SECRET = 'fixture-account-state-jwt-secret-at-least-32-characters';
 				process.env.JWT_TTL_SECONDS = '3600';
 				process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS = '1';
-				const port = await fixturePort();
-
-				const origin = `http://127.0.0.1:${port}`;
-
 				let idp: ReturnType<typeof Bun.serve> | undefined;
 
 				const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -332,19 +313,22 @@ for (const driver of ['sqlite', 'postgres'] as const) {
 				process.env.OIDC_ISSUER = idp.url.origin;
 				process.env.OIDC_CLIENT_ID = 'fixture';
 				process.env.OIDC_CLIENT_SECRET = 'fixture-secret';
-				process.env.OIDC_REDIRECT_URI = `${origin}/auth/oidc/callback`;
-				const boot = await bootstrapApp({
-					mode: 'http',
-					server: { port, native: { hostname: '127.0.0.1' } },
-					services: [
-						fixtureObserverService({
-							updated(model: { get(key: string): unknown }) {
-								if (reject && model.get('id') === observedUserId) {
-									throw new Error('injected account-state observer failure');
-								}
-							},
-						}),
-					],
+				const { value: boot, origin } = await bootOnFreePort(async (port, origin) => {
+					process.env.OIDC_REDIRECT_URI = `${origin}/auth/oidc/callback`;
+
+					return bootstrapApp({
+						mode: 'http',
+						server: { port, native: { hostname: '127.0.0.1' } },
+						services: [
+							fixtureObserverService({
+								updated(model: { get(key: string): unknown }) {
+									if (reject && model.get('id') === observedUserId) {
+										throw new Error('injected account-state observer failure');
+									}
+								},
+							}),
+						],
+					});
 				});
 
 				const server = boot.server;

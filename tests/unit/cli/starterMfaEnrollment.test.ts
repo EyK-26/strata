@@ -24,6 +24,7 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
+import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 
 import { installGeneratedAppDependencies, repoRoot } from './helpers';
@@ -152,22 +153,6 @@ async function withApp(
 	}
 }
 
-async function fixturePort(): Promise<number> {
-	const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(null) });
-
-	const port = probe.port;
-
-	await probe.stop(true);
-
-	if (!port) {
-		throw new Error('Missing fixture port');
-	}
-
-	process.env.APP_URL = `http://127.0.0.1:${port}`;
-
-	return port;
-}
-
 function recoveryCodes(html: string): string[] {
 	const section = html.split('<h2>Recovery codes</h2>')[1];
 
@@ -289,12 +274,9 @@ test(
 
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
-			const port = await fixturePort();
-
-			const boot = await bootstrapApp({
-				mode: 'http',
-				server: { port, native: { hostname: '127.0.0.1' } },
-			});
+			const { value: boot } = await bootOnFreePort(async (port) =>
+				bootstrapApp({ mode: 'http', server: { port, native: { hostname: '127.0.0.1' } } }),
+			);
 
 			const selectedUsers = (database: SelectedSession) =>
 				database.model<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>>(User);
@@ -519,12 +501,9 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
-			const port = await fixturePort();
-
-			const boot = await bootstrapApp({
-				mode: 'http',
-				server: { port, native: { hostname: '127.0.0.1' } },
-			});
+			const { value: boot } = await bootOnFreePort(async (port) =>
+				bootstrapApp({ mode: 'http', server: { port, native: { hostname: '127.0.0.1' } } }),
+			);
 
 			const selectedUsers = (database: SelectedSession) =>
 				database.model<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>>(User);

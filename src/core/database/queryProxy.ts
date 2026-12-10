@@ -18,9 +18,10 @@ function createDatabaseQueryProxy(pool: SqlDatabaseConnection): SqlDatabaseConne
 		return resolveDatabase();
 	}
 
-	// The target is only a callable shell: `apply` and `get` forward every call and property read
-	// to the live connection, so the proxy implements SqlDatabaseConnection dynamically.
-	return new Proxy(function database() {} as unknown as SqlDatabaseConnection, {
+	// The target is only a callable shell (any function works; the traps never invoke it): `apply`
+	// and `get` forward every call and property read to the live connection, so the proxy
+	// implements SqlDatabaseConnection dynamically.
+	return new Proxy(resolveDatabase as unknown as SqlDatabaseConnection, {
 		apply(_target, _thisArg, args) {
 			return Reflect.apply(resolveDatabase(), undefined, args);
 		},

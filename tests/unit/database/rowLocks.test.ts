@@ -57,6 +57,31 @@ describe('typed row locks', () => {
 				buildSelectQuery(dialect, table, { lock: { mode: 'share', wait: 'nowait' } }).text,
 			).toEndWith(' FOR SHARE NOWAIT');
 		})(dialectFor('pgsql')));
+	test('PostgreSQL lock targets may name joined tables', () =>
+		((dialect) => {
+			const joins = [
+				{
+					type: 'inner' as const,
+					table: 'warehouse',
+					on: [
+						{
+							left: { table: 'stock', column: 'id' },
+							right: { table: 'warehouse', column: 'stock_id' },
+						},
+					],
+				},
+			];
+
+			expect(
+				buildSelectQuery(dialect, table, {
+					joins,
+					lock: { mode: 'update', of: ['stock', 'warehouse'] },
+				}).text,
+			).toEndWith(' FOR UPDATE OF "stock", "warehouse"');
+			expect(() =>
+				buildSelectQuery(dialect, table, { joins, lock: { mode: 'update', of: ['other'] } }),
+			).toThrow('targets');
+		})(dialectFor('pgsql')));
 	test('MySQL 8+ uses its supported lock modes without PG targets', () =>
 		((dialect) => {
 			expect(buildSelectQuery(dialect, table, { lock: { mode: 'update' } }).text).toEndWith(

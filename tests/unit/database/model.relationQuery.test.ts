@@ -113,6 +113,9 @@ class VisibleUserEntity extends UserEntity {
 	getInitialAttribute() {
 		return 'A';
 	}
+	getDisplayNameAttribute() {
+		return 'Ada (A)';
+	}
 }
 
 class ImageEntity extends Model<ImageRow, 'id'> {}
@@ -595,6 +598,9 @@ describe('Eloquent-style model relations', () => {
 				expect(user.toArray()).toEqual({ id: 1 });
 				user.append('initial').makeVisible('name');
 				expect(user.toJSON().initial).toBe('A');
+				// Snake-case appended keys resolve their camel-cased accessor.
+				user.append('display_name');
+				expect(user.toJSON().display_name).toBe('Ada (A)');
 				user.makeHidden('id');
 				expect(user.toArray().id).toBeUndefined();
 

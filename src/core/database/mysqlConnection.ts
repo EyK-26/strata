@@ -186,9 +186,11 @@ function createMysqlConnection(url: string): MysqlConnection {
 			const pending = poolPending;
 
 			poolPending = undefined;
-			const pool = await pending.catch(() => undefined);
+			// close() drains every tracked operation first, and a failed load clears
+			// poolPending in ensurePool, so a pending load here has already resolved.
+			const pool = await pending;
 
-			await pool?.end();
+			await pool.end();
 		},
 		async (operation, options) => {
 			// Reuse optional-peer diagnostics before resolving the child's module.

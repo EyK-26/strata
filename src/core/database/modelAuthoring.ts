@@ -4,6 +4,7 @@ import type {
 	ModelBinding,
 	ModelObserver,
 	ModelState,
+	RepositoryBinding,
 } from '@getstrata/core/database/definitions';
 import {
 	defineModel as defineDefinition,
@@ -95,6 +96,10 @@ interface ClassDeclaration {
 
 const declarations = new WeakMap<object, ClassDeclaration>();
 
+/** Both the declaration snapshot and the session repository use the plain base repository. */
+const createBaseRepository = (binding: RepositoryBinding<Record<string, unknown>, string>) =>
+	new BaseRepository(binding);
+
 function ownRecord(input: unknown): Record<string, unknown> {
 	if (!input || typeof input !== 'object' || Array.isArray(input)) {
 		throw new TypeError('Model metadata must be a plain record.');
@@ -183,7 +188,7 @@ function defineAuthoredModel<
 			softDeletes: values.softDeletes,
 		} as TableDefinition<Record<string, unknown>, string>,
 		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
+		create: createBaseRepository,
 	});
 
 	if (values.name !== undefined && (typeof values.name !== 'string' || !values.name.trim())) {
@@ -274,7 +279,7 @@ function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
 		name: `${name}.repository`,
 		table: declaration.table,
 		dependencies: [],
-		create: (binding) => new BaseRepository(binding),
+		create: createBaseRepository,
 	});
 
 	const attributes: Record<string, unknown> = { timestamps: true, casts: declaration.casts };

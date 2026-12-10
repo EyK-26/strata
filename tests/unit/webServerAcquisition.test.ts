@@ -390,3 +390,45 @@ test('post-acquisition close failure keeps original and cleanup errors with unkn
 		await reference.stop(true);
 	}
 });
+
+test('a failed graceful native stop is reported by the drain phase, not as an unhandled rejection', async () => {
+	const port = await unusedPort();
+
+	const stopError = new Error('native graceful stop failed');
+
+	const reference = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
+
+	const prototype = Object.getPrototypeOf(reference);
+
+	const original = reference.stop;
+
+	let acquired: Server<unknown> | undefined;
+
+	const close = spyOn(prototype, 'stop').mockImplementation(function (
+		this: Server<unknown>,
+		force?: boolean,
+	) {
+		if (this.port === port && !force) {
+			acquired = this;
+
+			return Promise.reject(stopError);
+		}
+
+		return original.call(this, force);
+	});
+
+	const app = owner(port);
+
+	try {
+		await app.start();
+		const result = await app.stop();
+
+		expect(acquired?.port).toBe(port);
+		expect(result.successful).toBe(false);
+		expect(result.snapshot.errors.map((row) => row.error)).toContain(stopError);
+	} finally {
+		close.mockRestore();
+		await acquired?.stop(true);
+		await reference.stop(true);
+	}
+});

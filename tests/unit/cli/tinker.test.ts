@@ -30,6 +30,23 @@ describe('createTinkerContext', () => {
 		expect(typeof context.storage).toBe('function');
 	});
 
+	test('mailer and storage facades return the scoped mailer and the container storage', async () => {
+		mock.restore();
+		const { createTinkerContext: createContext } = await import('../../../src/cli/commands/tinker');
+
+		const { Mailer: MailerClass } = await import('@getstrata/core/mail/mailer');
+
+		const context = await createContext();
+
+		contexts.push(context);
+
+		const mailer = context.mailer();
+
+		expect(mailer).toBeInstanceOf(MailerClass);
+		expect(context.mailer()).toBe(mailer);
+		expect(context.storage()).toBe(context.dependencies.storage);
+	});
+
 	test('assignTinkerGlobals exposes globals for the REPL preload', async () => {
 		mock.restore();
 		const { assignTinkerGlobals: assignGlobals, createTinkerContext: createContext } =

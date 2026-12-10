@@ -42,6 +42,11 @@ function parseCoverageRows(output: string): CoverageRow[] {
 	return rows;
 }
 
+/** Every function ran and every line ran. Bun reports no branch coverage. */
+function fullyCovered(row: CoverageRow): boolean {
+	return row.funcs >= 100 && row.lines >= 100;
+}
+
 function isTypeOnlyModule(transpiledJs: string): boolean {
 	return transpiledJs.replace(COMMENT_PATTERN, '').trim().length === 0;
 }
@@ -82,7 +87,7 @@ function evaluateCoverage(input: {
 			continue;
 		}
 
-		if (row.lines < 100) {
+		if (!fullyCovered(row)) {
 			uncovered.push(row);
 		}
 	}
@@ -90,7 +95,11 @@ function evaluateCoverage(input: {
 	const staleExemptions = input.exemptFiles.filter((file) => !onDisk.has(file)).sort();
 
 	const redeemable = input.exemptFiles
-		.filter((file) => onDisk.has(file) && (reported.get(file)?.lines ?? 0) >= 100)
+		.filter((file) => {
+			const row = reported.get(file);
+
+			return onDisk.has(file) && row !== undefined && fullyCovered(row);
+		})
 		.sort();
 
 	return {

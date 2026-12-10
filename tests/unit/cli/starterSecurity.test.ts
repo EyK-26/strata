@@ -16,6 +16,7 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
+import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { jsonCsrfHeaders } from '../../helpers/jsonCsrf';
 
 import { appTest, installGeneratedAppDependencies, repoRoot } from './helpers';
@@ -211,14 +212,11 @@ describe('starter security flows', () => {
 		const { bootstrapApp } = await import(`${join(app, 'src/bootstrap/createApp.ts')}`);
 
 		async function startHttp() {
-			const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(null) });
+			const { value } = await bootOnFreePort(async (port) =>
+				bootstrapApp({ mode: 'http', server: { port, native: { hostname: '127.0.0.1' } } }),
+			);
 
-			const port = probe.port;
-
-			await probe.stop(true);
-			process.env.APP_URL = `http://127.0.0.1:${port}`;
-
-			return bootstrapApp({ mode: 'http', server: { port, native: { hostname: '127.0.0.1' } } });
+			return value;
 		}
 
 		const boot = await startHttp();
