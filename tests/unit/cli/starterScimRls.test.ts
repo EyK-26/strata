@@ -21,6 +21,7 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
+import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { postgresAdminTest } from '../../helpers/infrastructure';
 
 import { installGeneratedAppDependencies, repoRoot } from './helpers';
@@ -58,22 +59,6 @@ async function installObserverFixture(app: string): Promise<void> {
 	}
 
 	await writeFile(path, source);
-}
-
-async function fixturePort(): Promise<number> {
-	const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(null) });
-
-	const port = probe.port;
-
-	await probe.stop(true);
-
-	if (!port) {
-		throw new Error('Missing fixture port');
-	}
-
-	process.env.APP_URL = `http://127.0.0.1:${port}`;
-
-	return port;
 }
 
 const original = { ...process.env };
@@ -172,21 +157,21 @@ postgresAdminTest(
 
 			let observedUserId: number | undefined;
 
-			const port = await fixturePort();
-
-			const boot = await bootstrapApp({
-				mode: 'http',
-				server: { port, native: { hostname: '127.0.0.1' } },
-				services: [
-					fixtureObserverService({
-						updated(model: { get(key: string): unknown }) {
-							if (rejectUpdate && model.get('id') === observedUserId) {
-								throw new Error('injected SCIM observer failure');
-							}
-						},
-					}),
-				],
-			});
+			const { value: boot } = await bootOnFreePort(async (port) =>
+				bootstrapApp({
+					mode: 'http',
+					server: { port, native: { hostname: '127.0.0.1' } },
+					services: [
+						fixtureObserverService({
+							updated(model: { get(key: string): unknown }) {
+								if (rejectUpdate && model.get('id') === observedUserId) {
+									throw new Error('injected SCIM observer failure');
+								}
+							},
+						}),
+					],
+				}),
+			);
 
 			closeApp = () => boot.context.dispose();
 			const selectedUsers = (database: SelectedSession) =>

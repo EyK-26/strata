@@ -6,13 +6,21 @@ import { createWorkTracker, workTrackerListener } from "./src/domain/workTracker
 
 const postgres=process.env.WORK_TRACKER_DATABASE==="postgres";
 const cookieMode=process.env.WORK_TRACKER_TRANSPORT==="cookie";
-const probe=Bun.serve({hostname:"127.0.0.1",port:0,fetch:()=>new Response(null)});
-const port=probe.port!;
-await probe.stop(true);
-const origin=`http://127.0.0.1:${port}`;
-process.env.APP_URL=origin;
-process.env.PORT=String(port);
-const app=await bootstrapApp({mode:"http",server:{port,native:{hostname:"127.0.0.1"}}});
+// APP_URL is read at boot, so pick the port first. Another process can take it between the
+// probe and the bind when tests run in parallel; retry that listen conflict with a fresh port.
+async function bootOnFreePort(){
+  for(let attempt=1;;attempt++){
+    const probe=Bun.serve({hostname:"127.0.0.1",port:0,fetch:()=>new Response(null)});
+    const port=probe.port!;
+    await probe.stop(true);
+    const origin=`http://127.0.0.1:${port}`;
+    process.env.APP_URL=origin;
+    process.env.PORT=String(port);
+    try{return {origin,app:await bootstrapApp({mode:"http",server:{port,native:{hostname:"127.0.0.1"}}})};}
+    catch(error){const e=error as {code?:unknown;syscall?:unknown};if(attempt>=5||e.code!=="EADDRINUSE"||e.syscall!=="listen")throw error;}
+  }
+}
+const {origin,app}=await bootOnFreePort();
 function merge(response:Response,previous=""){
   const jar=new Map(previous.split(";").filter(Boolean).map(part=>{const [key,...value]=part.trim().split("=");return [key!,value.join("=")] as const;}));
   for(const cookie of response.headers.getSetCookie()){const [key,...value]=cookie.split(";")[0]!.split("=");jar.set(key!,value.join("="));}

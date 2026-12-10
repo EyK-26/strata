@@ -70,22 +70,6 @@ function executeFixture(run: FixtureRun, text: string, params: readonly unknown[
 	return run((database) => database.execute({ text, params }));
 }
 
-async function fixturePort(): Promise<number> {
-	const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(null) });
-
-	const port = probe.port;
-
-	await probe.stop(true);
-
-	if (!port) {
-		throw new Error('Missing owned fixture port');
-	}
-
-	process.env.APP_URL = `http://127.0.0.1:${port}`;
-
-	return port;
-}
-
 import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -105,6 +89,7 @@ import {
 import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
 import { type Prompter, promptLayers } from '../../../packages/strata-starter/src/prompt.ts';
 import { candidatePackage } from '../../../scripts/candidate-packages.ts';
+import { bootstrapOnFreePort } from '../../helpers/freePort.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 
 import { appTest, installGeneratedAppDependencies, repoRoot } from './helpers';
@@ -1598,9 +1583,9 @@ export default probeModule;
 		let server: NonNullable<Awaited<ReturnType<typeof bootstrapApp>>['server']> | undefined;
 
 		try {
-			const boot = await bootstrapApp({
+			const boot = await bootstrapOnFreePort(bootstrapApp, {
 				mode: 'http',
-				server: { port: await fixturePort(), native: { hostname: '127.0.0.1' } },
+				server: { native: { hostname: '127.0.0.1' } },
 				runtimeMetrics: { outbox: {}, failedJobs: {} },
 			});
 
@@ -1677,10 +1662,10 @@ export default probeModule;
 			const { bootstrapApp } = await import(`${join(app, 'src/bootstrap/createApp.ts')}`);
 
 			// Unmigrated database: the process is up but must not enter rotation.
-			const unmigrated = await bootstrapApp({
+			const unmigrated = await bootstrapOnFreePort(bootstrapApp, {
 				migrate: false,
 				mode: 'http',
-				server: { port: await fixturePort(), native: { hostname: '127.0.0.1' } },
+				server: { native: { hostname: '127.0.0.1' } },
 			});
 
 			const coldServer = requiredServer(unmigrated.server);
@@ -1703,11 +1688,9 @@ export default probeModule;
 				await unmigrated.context.dispose();
 			}
 
-			const port = await fixturePort();
-
-			const boot = await bootstrapApp({
+			const boot = await bootstrapOnFreePort(bootstrapApp, {
 				mode: 'http',
-				server: { port, native: { hostname: '127.0.0.1' } },
+				server: { native: { hostname: '127.0.0.1' } },
 			});
 
 			await (await import(join(app, 'src/db/migrate.ts'))).seed();
@@ -1828,11 +1811,9 @@ export default probeModule;
 
 			const { hashPassword } = await import('@getstrata/core/auth/password');
 
-			const port = await fixturePort();
-
-			const boot = await bootstrapApp({
+			const boot = await bootstrapOnFreePort(bootstrapApp, {
 				mode: 'http',
-				server: { port, native: { hostname: '127.0.0.1' } },
+				server: { native: { hostname: '127.0.0.1' } },
 			});
 
 			const run = fixtureRun(boot);
@@ -2012,13 +1993,11 @@ export default probeModule;
 
 				const { hashPassword } = await import('@getstrata/core/auth/password');
 
-				const port = await fixturePort();
-
 				let failObserver: 'update' | 'create' | 'delete' | undefined;
 
 				let observedTargetId: number | undefined;
 
-				const boot = await bootstrapApp({
+				const boot = await bootstrapOnFreePort(bootstrapApp, {
 					services: [
 						fixtureObserverService({
 							updated(model: { get(key: string): unknown }) {
@@ -2042,7 +2021,7 @@ export default probeModule;
 						}),
 					],
 					mode: 'http',
-					server: { port, native: { hostname: '127.0.0.1' } },
+					server: { native: { hostname: '127.0.0.1' } },
 				});
 
 				const run = fixtureRun(boot);
@@ -2387,11 +2366,9 @@ export default probeModule;
 
 			const { hashPassword } = await import('@getstrata/core/auth/password');
 
-			const port = await fixturePort();
-
 			let observerFailureId: number | undefined;
 
-			const boot = await bootstrapApp({
+			const boot = await bootstrapOnFreePort(bootstrapApp, {
 				services: [
 					fixtureObserverService({
 						updated(model: { get(key: string): unknown }) {
@@ -2402,7 +2379,7 @@ export default probeModule;
 					}),
 				],
 				mode: 'http',
-				server: { port, native: { hostname: '127.0.0.1' } },
+				server: { native: { hostname: '127.0.0.1' } },
 			});
 
 			const run = fixtureRun(boot);
@@ -2706,11 +2683,9 @@ export default probeModule;
 
 			const { hashPassword, verifyPassword } = await import('@getstrata/core/auth/password');
 
-			const port = await fixturePort();
-
-			const boot = await bootstrapApp({
+			const boot = await bootstrapOnFreePort(bootstrapApp, {
 				mode: 'http',
-				server: { port, native: { hostname: '127.0.0.1' } },
+				server: { native: { hostname: '127.0.0.1' } },
 			});
 
 			const run = fixtureRun(boot);
@@ -2996,11 +2971,9 @@ export default probeModule;
 		try {
 			const { bootstrapApp } = await import(`${join(app, 'src/bootstrap/createApp.ts')}`);
 
-			const port = await fixturePort();
-
-			const boot = await bootstrapApp({
+			const boot = await bootstrapOnFreePort(bootstrapApp, {
 				mode: 'http',
-				server: { port, native: { hostname: '127.0.0.1' } },
+				server: { native: { hostname: '127.0.0.1' } },
 			});
 
 			const run = fixtureRun(boot);
@@ -3089,9 +3062,9 @@ export default probeModule;
 				process.env.OIDC_CLIENT_SECRET = 'fixture-secret';
 				for (const flag of ['true', '1', 'false']) {
 					process.env.FEATURE_OAUTH = flag;
-					const featureBoot = await bootstrapApp({
+					const featureBoot = await bootstrapOnFreePort(bootstrapApp, {
 						mode: 'http',
-						server: { port: await fixturePort(), native: { hostname: '127.0.0.1' } },
+						server: { native: { hostname: '127.0.0.1' } },
 					});
 
 					try {
@@ -3226,11 +3199,9 @@ export default probeModule;
 		try {
 			const { bootstrapApp } = await import(`${join(app, 'src/bootstrap/createApp.ts')}`);
 
-			const port = await fixturePort();
-
-			const boot = await bootstrapApp({
+			const boot = await bootstrapOnFreePort(bootstrapApp, {
 				mode: 'http',
-				server: { port, native: { hostname: '127.0.0.1' } },
+				server: { native: { hostname: '127.0.0.1' } },
 			});
 
 			const run = fixtureRun(boot);
