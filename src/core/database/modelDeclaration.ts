@@ -1,0 +1,99 @@
+import type {
+	ModelAttributeOptions,
+	ModelDefinition,
+	ModelObserver,
+	RepositoryDefinition,
+} from '@getstrata/core/database/definitions';
+import {
+	defineModel as defineModelDefinition,
+	defineRepository,
+} from '@getstrata/core/database/definitions';
+
+import type { ServiceToken } from '../contracts/token';
+
+import BaseRepository from './baseRepository.ts';
+import { Model } from './model.ts';
+import type {
+	AuthoredModelClass,
+	InferModelFields,
+	ModelClassOptions,
+	ModelFields,
+} from './modelAuthoring';
+import { defineAuthoredModel } from './modelAuthoring';
+import type { RepositoryQuery } from './repositoryQuery.ts';
+import type { TableDefinition } from './table';
+
+/** Concise class authoring; low-level definitions remain an explicit extension point. */
+type DefineModel = (<F extends ModelFields, K extends keyof F & string = 'id' & keyof F & string>(
+	options: ModelClassOptions<F, K>,
+) => AuthoredModelClass<InferModelFields<F>, K, Model<InferModelFields<F>, K>>) &
+	typeof defineModelDefinition;
+
+const defineModel: DefineModel = ((options: object): unknown => {
+	// Inspect descriptors so selecting the authoring path never invokes metadata getters.
+	if (Object.getOwnPropertyDescriptor(options, 'fields')) {
+		return defineAuthoredModel(options as ModelClassOptions<ModelFields, string>);
+	}
+
+	return defineModelDefinition(options as Parameters<typeof defineModelDefinition>[0]);
+}) as DefineModel;
+
+/** Declare an ordinary model without selecting a database session or constructing entities. */
+function createModel<R extends object, K extends keyof R & string>(options: {
+	name: string;
+	table: TableDefinition<R, K>;
+	attributes: ModelAttributeOptions<R>;
+	aliases?: readonly string[];
+	observers?: readonly ServiceToken<ModelObserver<Model<R, K>>>[];
+	scopes?: readonly ((query: RepositoryQuery<R, K>) => RepositoryQuery<R, K>)[];
+}): ModelDefinition<R, K, Model<R, K>> & {
+	readonly repository: RepositoryDefinition<R, K, BaseRepository<R, K>>;
+} {
+	const prototype = Object.getPrototypeOf(options);
+
+	if (prototype !== Object.prototype && prototype !== null) {
+		throw new TypeError('Metadata must be a plain record.');
+	}
+
+	for (const key of Reflect.ownKeys(options)) {
+		const descriptor = Object.getOwnPropertyDescriptor(options, key);
+
+		if (
+			typeof key !== 'string' ||
+			!['name', 'table', 'attributes', 'aliases', 'observers', 'scopes'].includes(key) ||
+			!descriptor ||
+			!('value' in descriptor)
+		) {
+			throw new TypeError('Invalid model declaration field.');
+		}
+	}
+
+	if (typeof options.name !== 'string' || !options.name.trim()) {
+		throw new TypeError('Model names must be nonempty strings.');
+	}
+
+	const repository = defineRepository({
+		name: `${options.name}.repository`,
+		table: options.table,
+		dependencies: [],
+		create: (binding) => new BaseRepository(binding),
+	});
+
+	return defineModel({
+		name: options.name,
+		repository,
+		dependencies: [],
+		aliases: options.aliases,
+		observers: options.observers,
+		scopes: options.scopes,
+		attributes: Object.create(Object.getPrototypeOf(options.attributes), {
+			timestamps: { value: false, enumerable: true, configurable: true },
+			...Object.getOwnPropertyDescriptors(options.attributes),
+		}) as ModelAttributeOptions<R>,
+		construct: (state, binding) => new Model(state, binding),
+	}) as ModelDefinition<R, K, Model<R, K>> & {
+		readonly repository: RepositoryDefinition<R, K, BaseRepository<R, K>>;
+	};
+}
+
+export { createModel, defineModel };

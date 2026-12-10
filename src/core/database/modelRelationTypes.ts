@@ -1,3 +1,7 @@
+import type { ModelDefinition } from '@getstrata/core/database/definitions';
+
+import type { Model } from './model';
+import type { AuthoredModelClass } from './modelAuthoring';
 import type { ModelAttributes } from './modelQuery';
 import type { RelatedRecord } from './relationQuery';
 import type { ModelWhere } from './types';
@@ -30,4 +34,15 @@ type ModelRelation<Q extends RelationQueryShape, M extends object> = Omit<
 						: never;
 } & PromiseLike<RelationValue<Awaited<ReturnType<Q['get']>>, M>>;
 
-export type { ModelRelation };
+/** A related model by definition, authored class, registered name, or lazy reference. */
+type RelatedRef<
+	TRelated extends object,
+	RelatedKey extends keyof TRelated & string,
+	M extends Model<TRelated, RelatedKey> = Model<TRelated, RelatedKey>,
+> =
+	| ModelDefinition<TRelated, RelatedKey, M>
+	| AuthoredModelClass<TRelated, RelatedKey, M>
+	| string
+	| (() => ModelDefinition<TRelated, RelatedKey, M> | AuthoredModelClass<TRelated, RelatedKey, M>);
+
+export type { ModelRelation, RelatedRef };

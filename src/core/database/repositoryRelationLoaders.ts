@@ -1,0 +1,413 @@
+import type BaseRepository from './baseRepository.ts';
+import { EAGER_ROW_NUMBER } from './query.ts';
+import { buildHasManyThroughQuery, buildPivotLookupQuery } from './relationQueries.ts';
+import {
+	type BelongsToManyRelation,
+	type BelongsToRelation,
+	getByRelationKey,
+	type HasManyRelation,
+	type HasManyThroughRelation,
+	indexBelongsToManyRelation,
+	indexBelongsToRelation,
+	indexHasManyRelation,
+	indexHasManyThroughRelation,
+	indexMorphManyRelation,
+	indexMorphToRelation,
+	type MorphManyRelation,
+	type MorphOneRelation,
+	type MorphToRelation,
+	relationMatchKey,
+} from './relationships.ts';
+import {
+	keyWhere,
+	RELATION_WINDOW,
+	type RelationWindowOptions,
+	type RepositoryPorts,
+} from './repositoryPorts.ts';
+import type { QueryOptions, QueryWhere } from './types.ts';
+
+/**
+ * Eager relation loaders. Every row read dispatches through the repository's own
+ * (or the related repository's) findWhere, so subclass overrides of the protected
+ * findWhere/findAll stay in the path; only has-many-through and the pivot lookup
+ * run their own SQL.
+ */
+
+async function findRelationRows<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	where: QueryWhere<TEntity>,
+	options: Omit<QueryOptions<TEntity>, 'where'>,
+	foreignKey: string,
+): Promise<TEntity[]> {
+	if (options.limit === undefined && options.offset === undefined) {
+		return ports.findWhere(where, options);
+	}
+
+	const bounded: RelationWindowOptions<TEntity> = {
+		...options,
+		[RELATION_WINDOW]: { table: ports.table.name, column: foreignKey },
+	};
+
+	// Keep protected findWhere/findAll overrides in the dispatch path.
+	return ports.findWhere(where, bounded);
+}
+
+export async function loadHasMany<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+	TParent extends object,
+	LocalKey extends keyof TParent & string,
+	ForeignKey extends keyof TEntity & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	parents: readonly TParent[],
+	relation: HasManyRelation<TParent, TEntity, LocalKey, ForeignKey>,
+	options: Omit<QueryOptions<TEntity>, 'where'>,
+): Promise<Map<TParent[LocalKey], TEntity[]>> {
+	if (parents.length === 0) {
+		return indexHasManyRelation(parents, [], relation);
+	}
+
+	const parentIds = [...new Set(parents.map((parent) => parent[relation.localKey]))];
+
+	const where = keyWhere<TEntity>({ [relation.foreignKey]: parentIds });
+
+	const children = await findRelationRows(ports, where, options, relation.foreignKey);
+
+	return indexHasManyRelation(parents, children, relation);
+}
+
+export async function findHasManyThrough<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+	TParent extends object,
+	LocalKey extends keyof TParent & string,
+	FirstKey extends string,
+	SecondLocalKey extends string,
+	SecondKey extends keyof TEntity & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	parentId: unknown,
+	relation: HasManyThroughRelation<TParent, TEntity, LocalKey, FirstKey, SecondLocalKey, SecondKey>,
+	options: QueryOptions<TEntity>,
+): Promise<TEntity[]> {
+	const grouped = await ports.loadHasManyThroughForParents(
+		[{ [relation.localKey]: parentId } as TParent],
+		relation,
+		options,
+	);
+
+	return getByRelationKey(grouped, parentId) ?? [];
+}
+
+export async function loadHasManyThrough<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+	TParent extends object,
+	LocalKey extends keyof TParent & string,
+	FirstKey extends string,
+	SecondLocalKey extends string,
+	SecondKey extends keyof TEntity & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	parents: readonly TParent[],
+	relation: HasManyThroughRelation<TParent, TEntity, LocalKey, FirstKey, SecondLocalKey, SecondKey>,
+	options: QueryOptions<TEntity>,
+): Promise<Map<TParent[LocalKey], TEntity[]>> {
+	if (parents.length === 0) {
+		return indexHasManyThroughRelation(parents, [], relation);
+	}
+
+	options = ports.transformQuery(options);
+
+	if (options.joins?.some((join) => join.table === relation.throughTable)) {
+		throw new Error(
+			'A related model scope joins the through table twice; use an explicitly aliased correlated predicate instead.',
+		);
+	}
+
+	const dialect = ports.dialect;
+
+	const parentIds = [...new Set(parents.map((parent) => parent[relation.localKey]))];
+
+	const { text, params } = buildHasManyThroughQuery(
+		dialect,
+		ports.table,
+		relation,
+		parentIds,
+		options,
+	);
+
+	const children = await ports.unsafe<TEntity & Record<string, unknown>>(text, params);
+
+	for (const child of children) {
+		delete child[EAGER_ROW_NUMBER];
+	}
+
+	return indexHasManyThroughRelation(
+		parents,
+		children.map((row) => ports.hydrateRow(row) as TEntity & Record<string, unknown>),
+		relation,
+	);
+}
+
+export async function loadBelongsTo<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+	TChild extends object,
+	TParent extends object,
+	ForeignKey extends keyof TChild & string,
+	OwnerKey extends keyof TParent & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	children: readonly TChild[],
+	relation: BelongsToRelation<TChild, TParent, ForeignKey, OwnerKey>,
+	parentRepository: BaseRepository<TParent, OwnerKey>,
+	options: Omit<QueryOptions<TParent>, 'where'>,
+): Promise<Map<TChild[ForeignKey], TParent>> {
+	if (children.length === 0) {
+		return new Map();
+	}
+
+	const ownerIds = [...new Set(children.map((child) => child[relation.foreignKey]))];
+
+	const parents = await ports
+		.related(parentRepository)
+		.findWhere(keyWhere<TParent>({ [relation.ownerKey]: ownerIds }), options);
+
+	return indexBelongsToRelation(children, parents, relation);
+}
+
+export async function loadMorphMany<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+	TParent extends object,
+	LocalKey extends keyof TParent & string,
+	MorphTypeKey extends keyof TEntity & string,
+	MorphIdKey extends keyof TEntity & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	parents: readonly TParent[],
+	relation: MorphManyRelation<TParent, TEntity, LocalKey, MorphTypeKey, MorphIdKey>,
+	options: Omit<QueryOptions<TEntity>, 'where'>,
+): Promise<Map<TParent[LocalKey], TEntity[]>> {
+	if (parents.length === 0) {
+		return indexMorphManyRelation(parents, [], relation);
+	}
+
+	const parentIds = [...new Set(parents.map((parent) => parent[relation.localKey]))];
+
+	const children = await findRelationRows(
+		ports,
+		keyWhere<TEntity>({
+			[relation.morphTypeKey]: relation.morphType,
+			[relation.morphIdKey]: parentIds,
+		}),
+		options,
+		relation.morphIdKey,
+	);
+
+	return indexMorphManyRelation(parents, children, relation);
+}
+
+export async function loadMorphOne<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+	TParent extends object,
+	LocalKey extends keyof TParent & string,
+	MorphTypeKey extends keyof TEntity & string,
+	MorphIdKey extends keyof TEntity & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	parents: readonly TParent[],
+	relation: MorphOneRelation<TParent, TEntity, LocalKey, MorphTypeKey, MorphIdKey>,
+	options: Omit<QueryOptions<TEntity>, 'where'>,
+): Promise<Map<TParent[LocalKey], TEntity | undefined>> {
+	const grouped = await ports.loadMorphManyForParents(
+		parents,
+		// The many-loader keys only on localKey/morph keys/morphType, which morphOne shares.
+		{ ...relation, type: 'morphMany' },
+		options,
+	);
+
+	const result = new Map<TParent[LocalKey], TEntity | undefined>();
+
+	for (const parent of parents) {
+		const matches = getByRelationKey(grouped, parent[relation.localKey]) ?? [];
+
+		result.set(parent[relation.localKey], matches[0]);
+	}
+
+	return result;
+}
+
+export async function loadMorphTo<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+	TChild extends object,
+	TParent extends object,
+	MorphTypeKey extends keyof TChild & string,
+	MorphIdKey extends keyof TChild & string,
+	OwnerKey extends keyof TParent & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	children: readonly TChild[],
+	relation: MorphToRelation<TChild, MorphTypeKey, MorphIdKey>,
+	repositoriesByType: ReadonlyMap<string, BaseRepository<TParent, OwnerKey>>,
+	options: Omit<QueryOptions<TParent>, 'where'>,
+): Promise<Map<TChild[MorphIdKey], TParent>> {
+	if (children.length === 0) {
+		return new Map();
+	}
+
+	const idsByType = new Map<string, Set<TChild[MorphIdKey]>>();
+
+	for (const child of children) {
+		const morphType = String(child[relation.morphTypeKey]);
+
+		const morphId = child[relation.morphIdKey];
+
+		const ids = idsByType.get(morphType) ?? new Set<TChild[MorphIdKey]>();
+
+		ids.add(morphId);
+		idsByType.set(morphType, ids);
+	}
+
+	const parentsByType = new Map<string, Map<string, TParent>>();
+
+	await Promise.all(
+		[...idsByType.entries()].map(async ([morphType, ids]) => {
+			const repository = repositoriesByType.get(morphType);
+
+			if (!repository) {
+				return;
+			}
+
+			const ownerKey = repository.getTable().primaryKey as OwnerKey;
+
+			const parents = await ports
+				.related(repository)
+				.findWhere(keyWhere<TParent>({ [ownerKey]: [...ids] }), options);
+
+			const indexed = new Map<string, TParent>();
+
+			for (const parent of parents) {
+				indexed.set(relationMatchKey(parent[ownerKey]), parent);
+			}
+
+			parentsByType.set(morphType, indexed);
+		}),
+	);
+
+	return indexMorphToRelation(children, parentsByType, relation);
+}
+
+export async function loadBelongsToMany<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+	TParent extends object,
+	TRelated extends object,
+	Pivot extends object,
+	ParentKey extends keyof TParent & string,
+	RelatedKey extends keyof TRelated & string,
+	ForeignPivotKey extends keyof Pivot & string,
+	RelatedPivotKey extends keyof Pivot & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	parents: readonly TParent[],
+	relation: BelongsToManyRelation<
+		TParent,
+		TRelated,
+		Pivot,
+		ParentKey,
+		RelatedKey,
+		ForeignPivotKey,
+		RelatedPivotKey
+	>,
+	relatedRepository: BaseRepository<TRelated, RelatedKey>,
+	options: Omit<QueryOptions<TRelated>, 'where'>,
+): Promise<Map<TParent[ParentKey], TRelated[]>> {
+	if (parents.length === 0) {
+		return indexBelongsToManyRelation(parents, [], [], relation);
+	}
+
+	const dialect = ports.dialect;
+
+	const parentIds = [...new Set(parents.map((parent) => parent[relation.parentKey]))];
+
+	const { text, params } = buildPivotLookupQuery(dialect, relation, parentIds);
+
+	const pivotRows = await ports.unsafe<Pivot>(text, params);
+
+	if (pivotRows.length === 0) {
+		return indexBelongsToManyRelation(parents, [], [], relation);
+	}
+
+	const relatedIds = [...new Set(pivotRows.map((row) => row[relation.relatedPivotKey]))];
+
+	const limited = options.limit !== undefined || options.offset !== undefined;
+
+	const ownerAlias = '__strata_pivot_parent_id';
+
+	const bounded: RelationWindowOptions<TRelated> = limited
+		? {
+				...options,
+				joins: [
+					...(options.joins ?? []),
+					{
+						type: 'inner',
+						table: relation.pivotTable,
+						on: [
+							{
+								left: {
+									table: ports.tableOf(relatedRepository).name,
+									column: relation.relatedKey,
+								},
+								right: {
+									table: relation.pivotTable,
+									column: relation.relatedPivotKey,
+								},
+							},
+						],
+					},
+				],
+				whereNodes: [
+					...(options.whereNodes ?? []),
+					{
+						kind: 'and',
+						where: keyWhere<TRelated>({
+							[`${relation.pivotTable}.${relation.foreignPivotKey}`]: parentIds,
+						}),
+					},
+				],
+				[RELATION_WINDOW]: {
+					table: relation.pivotTable,
+					column: relation.foreignPivotKey,
+					ownerAlias,
+				},
+			}
+		: options;
+
+	const relatedRows = await ports
+		.related(relatedRepository)
+		.findWhere(keyWhere<TRelated>({ [relation.relatedKey]: relatedIds }), bounded);
+
+	if (limited) {
+		return indexHasManyThroughRelation(
+			parents,
+			relatedRows as Array<TRelated & Record<string, unknown>>,
+			{
+				type: 'hasManyThrough',
+				name: relation.name,
+				localKey: relation.parentKey,
+				throughTable: relation.pivotTable,
+				firstKey: relation.foreignPivotKey,
+				secondLocalKey: relation.relatedPivotKey,
+				secondKey: relation.relatedKey,
+				throughParentKey: ownerAlias,
+			},
+		);
+	}
+
+	return indexBelongsToManyRelation(parents, pivotRows, relatedRows, relation);
+}
