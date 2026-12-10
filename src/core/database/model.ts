@@ -179,7 +179,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		return this.#exists;
 	}
 
-	get<K extends keyof TEntity>(key: K): TEntity[K] {
+	get<K extends keyof TEntity & string>(key: K): TEntity[K] {
 		return this.attributes[key];
 	}
 
@@ -716,6 +716,8 @@ export { getModelBinding, saveRelatedModel } from './modelAccess.ts';
 export type {
 	AnyModelClass,
 	AuthoredModelClass,
+	ClassModelKey,
+	ClassModelRow,
 	InferModelFields,
 	ModelClassOptions,
 	ModelField,

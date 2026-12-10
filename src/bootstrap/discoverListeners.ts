@@ -4,9 +4,24 @@ import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/providers/even
 import type { ServiceDeclaration } from '@getstrata/core/contracts/services';
 import { resourceService, service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import type { RepositoryEffectsDeclaration } from '@getstrata/core/database/definitions';
+import type { BaseRepository } from '@getstrata/core/database/baseRepository';
+import type {
+	AfterCommitRepositoryListener,
+	ForceDeletedRow,
+	RepositoryAction,
+	RepositoryDefinition,
+	RepositoryEffectsDeclaration,
+	RepositoryRow,
+	RowRepositoryAction,
+	TypedRepositoryEffect,
+} from '@getstrata/core/database/definitions';
 import { modelEffects, repositoryEffects } from '@getstrata/core/database/definitions';
-import type { AnyModelClass, ModelAttributes } from '@getstrata/core/database/model';
+import type {
+	AnyModelClass,
+	ClassModelKey,
+	ClassModelRow,
+	ModelAttributes,
+} from '@getstrata/core/database/model';
 
 import {
 	importInfrastructure,
@@ -99,56 +114,78 @@ function isListenerModel(value: unknown): value is AnyModelClass {
 	return typeof value === 'function';
 }
 
-/** Declare an after-commit listener; its lifetime belongs to the application graph. */
-export function defineModelListener<C extends AnyModelClass>(
+/** The row a listener for `action` on model class `C` receives. */
+type ModelListenerRow<
+	C extends AnyModelClass,
+	A extends RepositoryAction,
+> = A extends 'force-deleted'
+	? ForceDeletedRow<ClassModelRow<C>, ClassModelKey<C>>
+	: ModelAttributes<C['prototype']>;
+
+/**
+ * Declare an after-commit listener; its lifetime belongs to the application graph. A
+ * `force-deleted` listener receives only `{ id }`: the record is gone and is not re-read.
+ */
+export function defineModelListener<C extends AnyModelClass, A extends RepositoryAction>(
 	model: C,
-	action: import('@getstrata/core/database/definitions').RepositoryAction,
-	handler: import('@getstrata/core/database/definitions').AfterCommitRepositoryListener<
-		ModelAttributes<C['prototype']>
-	>,
+	action: A,
+	handler: AfterCommitRepositoryListener<ModelListenerRow<C, A>>,
 ): ListenerDeclarations;
 
 export function defineModelListener<
 	R extends object,
 	K extends keyof R & string,
-	T extends import('@getstrata/core/database/baseRepository').BaseRepository<R, K>,
+	T extends BaseRepository<R, K>,
+	A extends RepositoryAction,
 >(
-	repository: import('@getstrata/core/database/definitions').RepositoryDefinition<R, K, T>,
-	action: import('@getstrata/core/database/definitions').RepositoryAction,
-	handler: import('@getstrata/core/database/definitions').AfterCommitRepositoryListener<R>,
+	repository: RepositoryDefinition<R, K, T>,
+	action: A,
+	handler: AfterCommitRepositoryListener<RepositoryRow<R, K, A>>,
 ): ListenerDeclarations;
 
 export function defineModelListener<
 	R extends object,
 	K extends keyof R & string,
-	T extends import('@getstrata/core/database/baseRepository').BaseRepository<R, K>,
+	T extends BaseRepository<R, K>,
 >(
-	repository:
-		AnyModelClass | import('@getstrata/core/database/definitions').RepositoryDefinition<R, K, T>,
-	action: import('@getstrata/core/database/definitions').RepositoryAction,
-	handler: import('@getstrata/core/database/definitions').AfterCommitRepositoryListener<R>,
+	repository: AnyModelClass | RepositoryDefinition<R, K, T>,
+	...[action, handler]:
+		| [RowRepositoryAction, AfterCommitRepositoryListener<R>]
+		| ['force-deleted', AfterCommitRepositoryListener<ForceDeletedRow<R, K>>]
 ): ListenerDeclarations {
-	const token = createServiceToken<typeof handler>(
-		`${isListenerModel(repository) ? 'model' : repository.name}.${action}.listener`,
-	);
+	const name = `${isListenerModel(repository) ? 'model' : repository.name}.${action}.listener`;
+	let declaration: ServiceDeclaration;
+	let effect: TypedRepositoryEffect<R, K>;
+
+	// Narrowing on the action ties each branch's handler, and so its token, to its row type.
+	if (action === 'force-deleted') {
+		const token = createServiceToken<typeof handler>(name);
+
+		declaration = service(token, {
+			lifetime: 'application',
+			dependencies: [] as const,
+			create: () => handler,
+		});
+		effect = { action, afterCommit: token };
+	} else {
+		const token = createServiceToken<typeof handler>(name);
+
+		declaration = service(token, {
+			lifetime: 'application',
+			dependencies: [] as const,
+			create: () => handler,
+		});
+		effect = { action, afterCommit: token };
+	}
 
 	return Object.freeze({
-		services: Object.freeze([
-			service(token, { lifetime: 'application', dependencies: [] as const, create: () => handler }),
-		]),
+		services: Object.freeze([declaration]),
 		repositoryEffects: Object.freeze([
 			isListenerModel(repository)
-				? modelEffects(repository, [
-						{
-							action,
-							// The model overload ties the handler's row type to this model; the
-							// implementation signature cannot express that link, so it is erased here.
-							afterCommit: token as import('@getstrata/core/contracts/token').ServiceToken<
-								import('@getstrata/core/database/definitions').AfterCommitRepositoryListener<object>
-							>,
-						},
-					])
-				: repositoryEffects(repository, [{ action, afterCommit: token }]),
+				? // The model overload ties the handler's row type to this model; the implementation
+					// signature cannot express that link, so it is erased here.
+					modelEffects(repository, [effect as TypedRepositoryEffect<object, never>])
+				: repositoryEffects(repository, [effect]),
 		]),
 	});
 }

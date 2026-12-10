@@ -7,9 +7,11 @@ import {
 	type AfterCommitRepositoryListener,
 	type AnyModelDefinition,
 	type AnyRepositoryDefinition,
+	type ForceDeletedRow,
 	type RepositoryDefinition,
 	repositoryEffects,
 	type RepositoryEffectsDeclaration,
+	type TypedRepositoryEffect,
 } from '@getstrata/core/database/definitions';
 import { type AnyModelClass, modelEffects, modelTable } from '@getstrata/core/database/model';
 import type { DurableListener } from '@getstrata/core/events/outbox';
@@ -51,29 +53,40 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 				continue;
 			}
 
-			const listener = createServiceToken<AfterCommitRepositoryListener<object>>(
-				`cache.${table.name}.${action}`,
-			);
+			const name = `cache.${table.name}.${action}`;
+			const invalidate = (cache: C, queue: Queue) => async (): Promise<void> => {
+				await queue.dispatch(new InvalidateCacheTagsJob(cache), {
+					tags: [...tags],
+					scope: resolveTenantCacheScope(),
+				});
+			};
+			const dependencies = [tokens.cache, tokens.queue] as const;
+			let effect: TypedRepositoryEffect<object, never>;
 
-			services.push(
-				service(listener, {
-					lifetime: 'application',
-					dependencies: [tokens.cache, tokens.queue] as const,
-					create: (cache, queue) => async () => {
-						await queue.dispatch(new InvalidateCacheTagsJob(cache), {
-							tags: [...tags],
-							scope: resolveTenantCacheScope(),
-						});
-					},
-				}),
-			);
+			// The listener ignores the row, but its token still names the payload it is registered
+			// for: force-deleted listeners receive only the deleted key.
+			if (action === 'force-deleted') {
+				const listener =
+					createServiceToken<AfterCommitRepositoryListener<ForceDeletedRow<object, never>>>(name);
+
+				services.push(
+					service(listener, { lifetime: 'application', dependencies, create: invalidate }),
+				);
+				effect = { action, afterCommit: listener };
+			} else {
+				const listener = createServiceToken<AfterCommitRepositoryListener<object>>(name);
+
+				services.push(
+					service(listener, { lifetime: 'application', dependencies, create: invalidate }),
+				);
+				effect = { action, afterCommit: listener };
+			}
+
 			// Composition erases row types only; helper still validates the original definition identity.
 			type Erased = RepositoryDefinition<object, never, BaseRepository<object, never>>;
 
 			effects.push(
-				model
-					? modelEffects(model, [{ action, afterCommit: listener }])
-					: repositoryEffects(repository as Erased, [{ action, afterCommit: listener }]),
+				model ? modelEffects(model, [effect]) : repositoryEffects(repository as Erased, [effect]),
 			);
 		}
 	}

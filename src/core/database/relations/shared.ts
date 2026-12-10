@@ -52,7 +52,7 @@ function snapshotHost<R extends object, K extends keyof R & string>(
 
 type RelatedRecord = {
 	id: unknown;
-	get<K extends string>(key: K): unknown;
+	get(key: string): unknown;
 };
 
 interface RelatedModelClass<TRelated extends object, RelatedKey extends keyof TRelated & string> {
@@ -69,7 +69,7 @@ interface RelatedModelClass<TRelated extends object, RelatedKey extends keyof TR
 
 interface RelationHost<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	readonly id: TEntity[PrimaryKey];
-	get<K extends keyof TEntity>(key: K): TEntity[K];
+	get<K extends keyof TEntity & string>(key: K): TEntity[K];
 	getRepository(): BaseRepository<TEntity, PrimaryKey>;
 }
 

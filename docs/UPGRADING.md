@@ -3,6 +3,32 @@
 Each section lists what changes for an existing application and what to do about it.
 Read every section between your current version and the target before deploying.
 
+## Unreleased
+
+### Force-deleted listeners are typed with the key they receive
+
+A `force-deleted` listener has always received only `{ id }` at runtime: the record is gone
+and is not re-read, and the key value is published under `id` whatever the primary key
+column is named. Its type used to claim the full row. It is now `ForceDeletedRow<R, K>`
+(`Readonly<{ id: R[K] }>`), and `TransactionalRepositoryListener<R, K, 'force-deleted'>`
+receives a publication whose `row` is that stub.
+
+Runtime behaviour is unchanged. What can stop compiling:
+
+- A `defineModelListener(Model, 'force-deleted', handler)` handler that reads anything but
+  `row.id`. Read only the key; anything else was `undefined` at runtime.
+- One listener token registered for several actions including `'force-deleted'` in
+  `repositoryEffects()`, `modelEffects()` or `defineRepository({ effects })`. Tokens are typed
+  by their payload, so register the force-deleted listener under its own token, typed
+  `AfterCommitRepositoryListener<ForceDeletedRow<R, K>>` or
+  `TransactionalRepositoryListener<R, K, 'force-deleted'>`. One handler can serve both tokens
+  if its parameter is typed `RepositoryRow<R, K, RepositoryAction>` (or
+  `RepositoryPublication<R, K, RepositoryAction>` for transactional listeners).
+
+`Model.get()` and the relation host's `get()` now accept string keys only (`keyof R &
+string`). Entity keys are column names, so only code passing a number or symbol key is
+affected.
+
 ## 4.0 → 5.0
 
 5.0 is a cleanup release: every framework source file is now held to 100% line coverage,
