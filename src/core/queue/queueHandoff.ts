@@ -60,7 +60,7 @@ function snapshotIdentity(identity: QueueIdentity): QueueIdentity {
 	const envelope = normalizeExecutionEnvelope({ kind: 'job', ...data });
 
 	return Object.freeze({
-		actor: envelope.actor!,
+		actor: envelope.actor,
 		...(envelope.tenant ? { tenant: envelope.tenant } : {}),
 	});
 }

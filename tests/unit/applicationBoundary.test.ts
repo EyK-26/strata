@@ -445,15 +445,18 @@ describe('M3a explicit persistence boundaries', () => {
 	test('scans quoted native metric templates and checks nested interpolation expressions', () => {
 		const file = 'src/core/database/acquisitionMetrics.ts';
 
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: the string is module source with a template literal.
 		expect(inspectModule(file, 'const text = `bucket{outcome="${outcome}"} ${value}`;')).toEqual(
 			[],
 		);
 		expect(
+			// biome-ignore lint/suspicious/noTemplateCurlyInString: the string is module source with a template literal.
 			inspectModule(file, 'const text = `outer ${`inner ${globalThis.secret}`} end`;').some(
 				(issue) => issue.rule === 'ambient-capability',
 			),
 		).toBe(true);
 		expect(
+			// biome-ignore lint/suspicious/noTemplateCurlyInString: the string is module source with a template literal.
 			inspectModule(file, 'const text = `outer ${({ name: process.env }).name} end`;').some(
 				(issue) => issue.rule === 'ambient-capability',
 			),

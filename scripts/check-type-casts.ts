@@ -42,6 +42,7 @@ function castType(node: AstNode): AstNode | undefined {
 /** `as const` asserts literal types; it is not a cast. */
 function isConstAssertion(node: AstNode): boolean {
 	const type = castType(node);
+
 	const name = type?.type === 'TSTypeReference' ? type.typeName : undefined;
 
 	return isAstNode(name) && name.type === 'Identifier' && name.name === 'const';
@@ -66,6 +67,7 @@ function isDoubleCastPart(node: AstNode, parent: AstNode | undefined): boolean {
 /** Counts `as T` and `<T>value` casts, skipping `as const` and `as unknown as T`. */
 export function countSingleCasts(source: string, filePath = 'source.ts'): number {
 	const { ast } = parseForESLint(source, { filePath, sourceType: 'module' });
+
 	let count = 0;
 
 	const visit = (node: AstNode, parent: AstNode | undefined): void => {
@@ -137,11 +139,14 @@ export function checkSingleCastRatchet(count: number, limit: number): string[] {
 
 if (import.meta.main) {
 	const doubles: Array<[string, number]> = [];
+
 	const singles: Array<[string, number]> = [];
 
 	for await (const path of new Bun.Glob('src/**/*.ts').scan('.')) {
 		const source = await Bun.file(path).text();
+
 		const double = countDoubleCasts(source);
+
 		const single = countSingleCasts(source, path);
 
 		if (double > 0) {
@@ -155,8 +160,11 @@ if (import.meta.main) {
 
 	const total = (perFile: Array<[string, number]>): number =>
 		perFile.reduce((sum, [, count]) => sum + count, 0);
+
 	const doubleTotal = total(doubles);
+
 	const singleTotal = total(singles);
+
 	let failed = false;
 
 	for (const [failures, perFile] of [

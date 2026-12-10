@@ -254,7 +254,7 @@ describe('makeMigrationCommand', () => {
 			expect(source).toContain('from "@getstrata/core/database/migrations"');
 			expect(source).toContain('defineMigration({');
 			expect(source).toContain('up(schema, db)');
-			expect(source).toMatch(/_add_widgets_table",\n\n  up\(schema, db\) \{/);
+			expect(source).toMatch(/_add_widgets_table",\n\n {2}up\(schema, db\) \{/);
 			expect(source).toContain('  },\n\n  down(schema, db) {');
 			expect(source).not.toContain('SELECT 1');
 			expect(output.logs[0]).toMatch(/^Created migration: /);

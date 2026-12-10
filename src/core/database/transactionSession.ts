@@ -683,9 +683,8 @@ class TransactionRuntime {
 		entries: RestoreHistory[],
 		outer: boolean,
 	): Promise<void> {
-		for (let index = entries.length - 1; index >= 0; index--) {
-			const entry = entries[index]!;
-
+		// Newest first. Entries are only added while the attempt runs, never during replay.
+		for (const entry of [...entries].reverse()) {
 			if (entry.kind === 'child') {
 				await this.restoreHistory(task, entry.entries, outer);
 			} else if (!entry.consumed && (outer || !entry.outerOnly)) {

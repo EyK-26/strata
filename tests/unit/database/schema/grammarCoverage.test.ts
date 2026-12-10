@@ -33,6 +33,7 @@ describe('column types across drivers', () => {
 
 	test('rejects an unknown column kind at runtime', () => {
 		const blueprint = new Blueprint('events', 'alter');
+
 		const column = blueprint.string('weird');
 
 		(column as unknown as { kind: string }).kind = 'geometry';

@@ -22,18 +22,18 @@ const ROOT_NAMESPACE = /import\s+\*\s+as\s+(\w+)\s+from\s+["']@getstrata\/core["
 function parseExportNames(source: string): string[] {
 	const names = new Set<string>();
 
-	for (const match of source.matchAll(/^export\s+\{([^}]+)\}/gm)) {
-		for (const part of match[1]!.split(',')) {
+	for (const [, list = ''] of source.matchAll(/^export\s+\{([^}]+)\}/gm)) {
+		for (const part of list.split(',')) {
 			const trimmed = part.trim();
 
 			if (!trimmed || trimmed.startsWith('type ')) {
 				continue;
 			}
 
-			const aliasMatch = trimmed.match(/(?:type\s+)?(\w+)(?:\s+as\s+(\w+))?$/);
+			const [, name, alias] = trimmed.match(/(?:type\s+)?(\w+)(?:\s+as\s+(\w+))?$/) ?? [];
 
-			if (aliasMatch) {
-				names.add(aliasMatch[2] ?? aliasMatch[1]!);
+			if (name) {
+				names.add(alias ?? name);
 			}
 		}
 	}
@@ -44,20 +44,22 @@ function parseExportNames(source: string): string[] {
 function parseImportedRootSymbols(source: string): Set<string> {
 	const symbols = new Set<string>();
 
-	for (const match of source.matchAll(ROOT_IMPORT)) {
-		for (const part of match[1]!.split(',')) {
+	for (const [, list = ''] of source.matchAll(ROOT_IMPORT)) {
+		for (const part of list.split(',')) {
 			const trimmed = part.trim().replace(/^type\s+/, '');
 
-			const aliasMatch = trimmed.match(/^(\w+)(?:\s+as\s+(\w+))?$/);
+			const [, name, alias] = trimmed.match(/^(\w+)(?:\s+as\s+(\w+))?$/) ?? [];
 
-			if (aliasMatch) {
-				symbols.add(aliasMatch[2] ?? aliasMatch[1]!);
+			if (name) {
+				symbols.add(alias ?? name);
 			}
 		}
 	}
 
-	for (const match of source.matchAll(ROOT_NAMESPACE)) {
-		symbols.add(`*:${match[1]!}`);
+	for (const [, namespace] of source.matchAll(ROOT_NAMESPACE)) {
+		if (namespace) {
+			symbols.add(`*:${namespace}`);
+		}
 	}
 
 	return symbols;

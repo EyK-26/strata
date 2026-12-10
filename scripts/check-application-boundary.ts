@@ -1078,13 +1078,15 @@ function checkApplicationBoundary(sources: ApplicationBoundarySources): Boundary
 					tokens[index + 2]?.value === 'mysql2/promise' &&
 					tokens[index + 3]?.text === ')';
 
+				const specifier = tokens[index + 2];
+
 				const erasedTypeImport =
 					next === '(' &&
-					tokens[index + 2]?.kind === SyntaxKind.StringLiteral &&
+					specifier?.kind === SyntaxKind.StringLiteral &&
 					tokens[index + 3]?.text === ')' &&
-					allows(file, { path: tokens[index + 2]!.value, typeOnly: true }) &&
+					allows(file, { path: specifier.value, typeOnly: true }) &&
 					!executableImports.some(
-						(item) => item.path === tokens[index + 2]?.value && item.kind === 'dynamic-import',
+						(item) => item.path === specifier.value && item.kind === 'dynamic-import',
 					);
 
 				if (!mysqlPeer && !erasedTypeImport && (!edge || !allows(file, edge))) {

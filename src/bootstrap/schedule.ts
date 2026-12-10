@@ -73,6 +73,6 @@ export function createScheduleRunOptions(
 	return Object.freeze({
 		coordination,
 		redisUrl: environment.REDIS_URL?.trim() ?? '',
-		namespace: appKeyPrefix(environment) + ':schedule',
+		namespace: `${appKeyPrefix(environment)}:schedule`,
 	});
 }

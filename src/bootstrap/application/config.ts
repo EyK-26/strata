@@ -64,6 +64,6 @@ export function loadApplicationConfig(
 		port: values.PORT,
 		hostname: env.HOST?.trim() || undefined,
 		appUrl,
-		databaseUrl: values.DATABASE_URL!,
+		databaseUrl: values.DATABASE_URL,
 	});
 }

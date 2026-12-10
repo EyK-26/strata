@@ -517,7 +517,7 @@ async function updatePackageJson(
 	}
 
 	// Clear dist so removed subpaths do not linger in the tarball.
-	packageJson.scripts['build'] =
+	packageJson.scripts.build =
 		'rm -rf dist && bun run build:internal && bun run build:bundle && bun run build:shims && bun run build:subpaths && bun run build:types';
 
 	await writeFile(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`, 'utf8');

@@ -66,7 +66,7 @@ export function createAuthRuntimeConfig(
 	return Object.freeze({
 		sessionCookie: Object.freeze({
 			cookieName:
-				env.SESSION_COOKIE_NAME?.trim() || (env.APP_KEY_PREFIX?.trim() || 'strata') + '_session',
+				env.SESSION_COOKIE_NAME?.trim() || `${env.APP_KEY_PREFIX?.trim() || 'strata'}_session`,
 			production,
 		}),
 		registrationEnabled: (env.FEATURE_REGISTRATION ?? 'true') !== 'false',
@@ -83,7 +83,7 @@ export function createAuthRuntimeConfig(
 		github: Object.freeze({
 			clientId: env.GITHUB_CLIENT_ID?.trim() ?? '',
 			clientSecret: env.GITHUB_CLIENT_SECRET?.trim() ?? '',
-			redirectUri: env.GITHUB_REDIRECT_URI?.trim() || appUrl + '/auth/github/callback',
+			redirectUri: env.GITHUB_REDIRECT_URI?.trim() || `${appUrl}/auth/github/callback`,
 			production,
 			userAgent: env.APP_USER_AGENT?.trim() || env.APP_KEY_PREFIX?.trim() || 'strata',
 		}),
@@ -91,7 +91,7 @@ export function createAuthRuntimeConfig(
 			issuer: env.OIDC_ISSUER?.trim() ?? '',
 			clientId: env.OIDC_CLIENT_ID?.trim() ?? '',
 			clientSecret: env.OIDC_CLIENT_SECRET?.trim() ?? '',
-			redirectUri: env.OIDC_REDIRECT_URI?.trim() || appUrl + '/auth/oidc/callback',
+			redirectUri: env.OIDC_REDIRECT_URI?.trim() || `${appUrl}/auth/oidc/callback`,
 			networkPolicy: Object.freeze({ production, allowPrivate: env.OIDC_ALLOW_PRIVATE === 'true' }),
 		}),
 		throttleNamespace: env.APP_KEY_PREFIX?.trim() || 'strata',

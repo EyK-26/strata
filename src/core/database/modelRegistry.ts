@@ -452,7 +452,10 @@ function createBoundRegistryFactory(
 
 					const template = prepared.models.get(erased);
 
-					if (!template) {
+					// Snapshot validation registers a repository for every registered model.
+					const repository = prepared.repositories.get(erased.repository);
+
+					if (!template || !repository) {
 						throw new TypeError('Model is not registered in this application.');
 					}
 
@@ -461,9 +464,6 @@ function createBoundRegistryFactory(
 					if (cached) {
 						return cached;
 					}
-
-					// Snapshot validation requires a registered repository for every model.
-					const repository = prepared.repositories.get(erased.repository)!;
 
 					const binding = makeBinding(repository, template) as ModelBinding<
 						R,

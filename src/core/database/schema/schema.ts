@@ -53,6 +53,7 @@ class SchemaBuilder {
 	}
 }
 
+// biome-ignore lint/complexity/noStaticOnlyClass: public facade; migrations call Schema.run() and Schema.builder().
 class Schema {
 	static builder(driver?: DatabaseDriver): SchemaBuilder {
 		return new SchemaBuilder(driver ?? currentSqlDialect().driver);

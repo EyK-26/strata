@@ -42,6 +42,7 @@ describe('bootOnFreePort', () => {
 
 		const result = await bootOnFreePort(async (port) => {
 			tried.push(port);
+
 			if (tried.length === 1) {
 				// The real race: someone binds the port between the probe and the boot.
 				const thief = Bun.serve({ hostname: '127.0.0.1', port, fetch: () => new Response(null) });
@@ -92,6 +93,7 @@ describe('bootstrapOnFreePort', () => {
 		const booted = await bootstrapOnFreePort(
 			async (options: { mode?: unknown; server: { port: number; native?: unknown } }) => {
 				seen.push({ mode: options.mode, server: options.server });
+
 				if (seen.length === 1) {
 					throw listenConflict();
 				}
