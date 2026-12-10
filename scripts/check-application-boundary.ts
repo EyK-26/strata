@@ -354,23 +354,68 @@ const neutralEdges: Readonly<
 	},
 	[PATH('database/baseRepository')]: {
 		values: [
-			'database/errors',
 			'database/ormInternal',
-			'pagination/index',
-			'database/keyset',
-			'database/query',
 			'database/queryPlanSnapshot',
-			'database/relationQueries',
-			'database/relationships',
+			'database/repositoryAggregates',
+			'database/repositoryPorts',
 			'database/repositoryQuery',
+			'database/repositoryReads',
+			'database/repositoryRelationLoaders',
+			'database/repositoryWrites',
 		],
 		types: [
+			'database/definitions',
+			'pagination/index',
+			'database/relationships',
+			'database/sqlDialects',
+			'database/table',
+			'database/types',
+			'database/whereBuilder',
+		],
+	},
+	// BaseRepository's responsibility modules, driven through its RepositoryPorts.
+	[PATH('database/repositoryPorts')]: {
+		values: ['database/ormInternal', 'database/queryPlanSnapshot'],
+		types: [
+			'database/baseRepository',
 			'database/definitions',
 			'database/sqlDialects',
 			'database/table',
 			'database/types',
 			'database/whereBuilder',
 		],
+	},
+	[PATH('database/repositoryReads')]: {
+		values: [
+			'database/errors',
+			'pagination/index',
+			'database/keyset',
+			'database/query',
+			'database/repositoryPorts',
+		],
+		types: ['database/table', 'database/types', 'database/whereBuilder'],
+	},
+	[PATH('database/repositoryWrites')]: {
+		values: ['database/errors', 'database/query'],
+		types: ['database/repositoryPorts', 'database/types'],
+	},
+	[PATH('database/repositoryAggregates')]: {
+		values: ['database/errors', 'database/query'],
+		types: [
+			'database/repositoryPorts',
+			'database/sqlDialects',
+			'database/types',
+			'database/whereBuilder',
+		],
+	},
+	[PATH('database/repositoryRelationLoaders')]: {
+		values: [
+			'database/query',
+			'database/relationQueries',
+			'database/relationships',
+			'database/repositoryPorts',
+		],
+		types: ['database/baseRepository', 'database/types'],
 	},
 	[PATH('database/model')]: {
 		values: [

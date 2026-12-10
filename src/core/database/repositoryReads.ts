@@ -1,0 +1,497 @@
+import { withDatabaseErrorHandling } from '@getstrata/core/database/errors';
+
+import type { KeysetCursor, KeysetOptions } from '../pagination/index.ts';
+import {
+	buildPaginationMeta,
+	type CursorPaginatedResult,
+	type PaginatedResult,
+} from '../pagination/index.ts';
+
+import { KEYSET_ALIAS_PREFIX, keysetBoundary, validateKeyset } from './keyset.ts';
+import { buildLimitedHasManyQuery, buildSelectQuery, EAGER_ROW_NUMBER } from './query.ts';
+import {
+	type ErrorFactory,
+	type ExtendedQueryOptions,
+	keyWhere,
+	RELATION_WINDOW,
+	type RelationWindowOptions,
+	type RepositoryPorts,
+} from './repositoryPorts.ts';
+import type { TableDefinition } from './table.ts';
+import type { QueryOptions, QueryOrder, QueryWhere } from './types.ts';
+import type { WhereNode } from './whereBuilder.ts';
+
+/** Row reads and pagination: findAll, count, offset/cursor/keyset pages and chunking. */
+
+function listOrders<TEntity extends object>(
+	orderBy:
+		QueryOptions<TEntity>['orderBy'] | QueryOrder<TEntity> | QueryOrder<TEntity>[] | undefined,
+): Array<{ column: string; direction: 'asc' | 'desc'; nulls?: string }> {
+	if (!orderBy) {
+		return [];
+	}
+
+	if (Array.isArray(orderBy)) {
+		return orderBy.map(readOrder);
+	}
+
+	if ('column' in orderBy) {
+		return [readOrder(orderBy)];
+	}
+
+	return Object.entries(orderBy as Record<string, unknown>).flatMap(([column, direction]) => {
+		if (direction === undefined) {
+			return [];
+		}
+
+		return [
+			{
+				column,
+				direction:
+					String(direction).toUpperCase() === 'DESC' ? ('desc' as const) : ('asc' as const),
+			},
+		];
+	});
+}
+
+function readOrder<TEntity extends object>(
+	order: QueryOrder<TEntity>,
+): {
+	column: string;
+	direction: 'asc' | 'desc';
+	nulls?: string;
+} {
+	return {
+		column: String(order.column),
+		direction: String(order.direction).toUpperCase() === 'DESC' ? 'desc' : 'asc',
+		...(order.nulls === undefined ? {} : { nulls: order.nulls }),
+	};
+}
+
+function primaryKeySeekDirection<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
+	table: TableDefinition<TEntity, PrimaryKey>,
+	options: ExtendedQueryOptions<TEntity>,
+): 'asc' | 'desc' | null {
+	if (
+		options.joins?.length ||
+		options.groupBy ||
+		options.having ||
+		options.select?.length ||
+		options.offset !== undefined ||
+		options.limit !== undefined ||
+		options.lock
+	) {
+		return null;
+	}
+
+	const orders = listOrders(options.orderBy ?? table.defaultOrderBy);
+
+	const order = orders[0];
+
+	if (orders.length !== 1 || !order || order.nulls || order.column !== table.primaryKey) {
+		return null;
+	}
+
+	return order.direction;
+}
+
+export async function findRowByIdOrThrow<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	id: TEntity[PrimaryKey],
+	errorFactory: ErrorFactory<TEntity[PrimaryKey]> | undefined,
+): Promise<TEntity> {
+	const record = await ports.findById(id);
+
+	if (record) {
+		return record;
+	}
+
+	throw errorFactory?.(id) ?? new Error(`${ports.table.name} ${String(id)} was not found.`);
+}
+
+export async function findRowsByIds<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	ids: readonly TEntity[PrimaryKey][],
+): Promise<TEntity[]> {
+	const uniqueIds = [...new Set(ids)];
+
+	if (uniqueIds.length === 0) {
+		return [];
+	}
+
+	return await ports.findWhere(keyWhere<TEntity>({ [ports.table.primaryKey]: uniqueIds }));
+}
+
+export async function firstRowOrNull<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	where: QueryWhere<TEntity>,
+	options: Omit<QueryOptions<TEntity>, 'where' | 'limit'>,
+): Promise<TEntity | null> {
+	const [record] = await ports.findAll({ ...options, where, limit: 1 });
+
+	return record ?? null;
+}
+
+export async function countRows<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	options: ExtendedQueryOptions<TEntity>,
+): Promise<number> {
+	if (options.lock) {
+		throw new Error('Row locks require a row selection, not count().');
+	}
+
+	const { whereNodes, where, ...rest } = options;
+
+	return await ports.countWhere(where ?? {}, rest, whereNodes ?? []);
+}
+
+export async function findAllRows<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	options: ExtendedQueryOptions<TEntity>,
+): Promise<TEntity[]> {
+	options = ports.transformQuery(options);
+
+	return await withDatabaseErrorHandling(async () => {
+		if (options.lock && !ports.inTransaction()) {
+			throw new Error('Row locks require an explicit transaction session.');
+		}
+
+		const {
+			whereNodes,
+			[RELATION_WINDOW]: relationWindow,
+			...queryOptions
+		} = options as RelationWindowOptions<TEntity>;
+
+		const dialect = ports.dialect;
+
+		const { text, params } = relationWindow
+			? buildLimitedHasManyQuery(
+					dialect,
+					ports.table,
+					{ ...queryOptions, whereNodes },
+					relationWindow,
+				)
+			: buildSelectQuery(dialect, ports.table, queryOptions, whereNodes ?? []);
+
+		const rows = await ports.unsafe<TEntity & Record<string, unknown>>(text, params);
+
+		if (relationWindow) {
+			for (const row of rows) {
+				delete row[EAGER_ROW_NUMBER];
+			}
+		}
+
+		return rows.map((row) => ports.hydrateRow(row));
+	});
+}
+
+export async function paginateRows<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	options: {
+		page: number;
+		perPage: number;
+	} & Omit<ExtendedQueryOptions<TEntity>, 'limit' | 'offset'>,
+): Promise<PaginatedResult<TEntity>> {
+	const { whereNodes, where = {}, page, perPage, ...queryOptions } = options;
+
+	const total = await ports.countWhere(
+		where,
+		{
+			withTrashed: options.withTrashed,
+			onlyTrashed: options.onlyTrashed,
+			joins: options.joins,
+			groupBy: options.groupBy,
+		},
+		whereNodes,
+	);
+
+	const meta = buildPaginationMeta({ page, perPage, total });
+
+	if (total === 0) {
+		return { data: [], meta };
+	}
+
+	const offset = (page - 1) * perPage;
+
+	const data = await ports.findAll({
+		...queryOptions,
+		where,
+		whereNodes,
+		limit: perPage,
+		offset,
+	});
+
+	return {
+		data,
+		meta,
+	};
+}
+
+export async function chunkRows<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	count: number,
+	callback: (rows: TEntity[]) => Promise<boolean | void>,
+	options: Omit<ExtendedQueryOptions<TEntity>, 'limit' | 'offset'>,
+): Promise<void> {
+	if (!Number.isInteger(count) || count <= 0) {
+		throw new Error('Chunk size must be a positive integer.');
+	}
+
+	if (primaryKeySeekDirection(ports.table, options) === 'asc') {
+		const seekOptions = { ...options };
+
+		delete seekOptions.orderBy;
+		await ports.chunkById(
+			count,
+			async (rows) => ((await callback(rows)) === false ? false : undefined),
+			seekOptions,
+		);
+
+		return;
+	}
+
+	let offset = 0;
+
+	while (true) {
+		const rows = await ports.findAll({
+			...options,
+			limit: count,
+			offset,
+		});
+
+		if (rows.length === 0) {
+			return;
+		}
+
+		const shouldContinue = await callback(rows);
+
+		if (shouldContinue === false || rows.length < count) {
+			return;
+		}
+
+		offset += count;
+	}
+}
+
+export async function chunkRowsById<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	count: number,
+	callback: (rows: TEntity[]) => Promise<boolean | undefined>,
+	options: Omit<ExtendedQueryOptions<TEntity>, 'limit' | 'offset' | 'orderBy'>,
+): Promise<void> {
+	if (!Number.isInteger(count) || count <= 0) {
+		throw new Error('Chunk size must be a positive integer.');
+	}
+
+	let cursor: TEntity[PrimaryKey] | undefined;
+
+	while (true) {
+		const { data, meta } = await ports.cursorPaginate({
+			...options,
+			perPage: count,
+			...(cursor === undefined ? {} : { cursor }),
+		});
+
+		if (data.length === 0) {
+			return;
+		}
+
+		if ((await callback(data)) === false) {
+			return;
+		}
+
+		if (!meta.has_more || meta.next_cursor === null) {
+			return;
+		}
+
+		cursor = meta.next_cursor;
+	}
+}
+
+export async function cursorPaginateRows<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	options: {
+		perPage: number;
+		cursor?: TEntity[PrimaryKey];
+		cursorColumn?: PrimaryKey;
+		direction?: 'asc' | 'desc';
+	} & Omit<ExtendedQueryOptions<TEntity>, 'limit' | 'offset'>,
+): Promise<CursorPaginatedResult<TEntity, TEntity[PrimaryKey]>> {
+	const {
+		perPage,
+		cursor,
+		cursorColumn = ports.table.primaryKey,
+		direction = 'asc',
+		where = {},
+		whereNodes,
+		...queryOptions
+	} = options;
+
+	if (!Number.isInteger(perPage) || perPage <= 0) {
+		throw new Error('Cursor page size must be a positive integer.');
+	}
+
+	const filters: WhereNode<TEntity>[] = [];
+
+	if (Object.keys(where).length > 0) {
+		filters.push({ kind: 'and', where });
+	}
+
+	filters.push(...(whereNodes ?? []));
+	const cursorFilters: WhereNode<TEntity>[] = [{ kind: 'and', group: filters }];
+
+	if (cursor !== undefined) {
+		const cursorWhere: QueryWhere<TEntity> = {};
+
+		(cursorWhere as Record<string, unknown>)[cursorColumn] =
+			direction === 'asc' ? { gt: cursor } : { lt: cursor };
+		cursorFilters.push({ kind: 'and', where: cursorWhere });
+	}
+
+	const rows = await ports.findAll({
+		...queryOptions,
+		where: {},
+		whereNodes: cursorFilters,
+		orderBy: {
+			[cursorColumn]: direction,
+		} as QueryOptions<TEntity>['orderBy'],
+		limit: perPage + 1,
+	});
+
+	const hasMore = rows.length > perPage;
+
+	const data = hasMore ? rows.slice(0, perPage) : rows;
+
+	const nextCursor = hasMore ? (data[data.length - 1]?.[cursorColumn] ?? null) : null;
+
+	const prevCursor = cursor ?? null;
+
+	return {
+		data,
+		meta: {
+			per_page: perPage,
+			next_cursor: nextCursor,
+			prev_cursor: prevCursor,
+			has_more: hasMore,
+		},
+	};
+}
+
+export async function keysetPaginateRows<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	options: KeysetOptions<TEntity> &
+		Omit<ExtendedQueryOptions<TEntity>, 'orderBy' | 'limit' | 'offset'>,
+): Promise<CursorPaginatedResult<TEntity, KeysetCursor>> {
+	const order = validateKeyset(ports.table, options);
+
+	if (
+		options.joins?.length ||
+		options.groupBy ||
+		options.having ||
+		'offset' in options ||
+		'limit' in options
+	) {
+		throw new TypeError('Keyset pagination does not accept joined/grouped/offset/limited queries.');
+	}
+
+	if (options.select?.some((item) => item.as?.toLowerCase().startsWith(KEYSET_ALIAS_PREFIX))) {
+		throw new TypeError('Projection conflicts with reserved keyset aliases.');
+	}
+
+	const filters: WhereNode<TEntity>[] = [...(options.whereNodes ?? [])];
+
+	if (options.where) {
+		filters.push({ kind: 'and', where: options.where });
+	}
+
+	const rows = await ports.findAll({
+		...options,
+		where: {},
+		whereNodes: [
+			{ kind: 'and', group: filters },
+			...keysetBoundary<TEntity>(ports.dialect, order, options.cursor),
+		],
+		orderBy: order as QueryOptions<TEntity>['orderBy'],
+		limit: options.perPage + 1,
+		select: [
+			...(options.select?.length
+				? options.select
+				: ports.table.columns.map((column) => ({
+						kind: 'column' as const,
+						table: ports.table.name,
+						column,
+					}))),
+			...order.map((item, i) => ({
+				kind: 'textColumn' as const,
+				table: ports.table.name,
+				column: item.column,
+				as: `${KEYSET_ALIAS_PREFIX}${i}`,
+			})),
+		],
+	});
+
+	const entries = rows.map((row) => {
+		const record = { ...row } as Record<string, unknown>;
+
+		const values = order.map((_, i) => {
+			const key = `${KEYSET_ALIAS_PREFIX}${i}`;
+
+			const value = record[key];
+
+			delete record[key];
+
+			if (typeof value !== 'string' || value.length > 4096) {
+				throw new TypeError('Keyset columns must contain non-null bounded scalar values.');
+			}
+
+			return value;
+		});
+
+		return { record: record as TEntity, values };
+	});
+
+	const hasMore = entries.length > options.perPage;
+
+	const visible = entries.slice(0, options.perPage);
+
+	const last = visible.at(-1);
+
+	const nextCursor: KeysetCursor | null =
+		hasMore && last ? { version: 1, order, values: last.values } : null;
+
+	const data = visible.map(({ record }) => record);
+
+	return {
+		data,
+		meta: {
+			per_page: options.perPage,
+			has_more: hasMore,
+			next_cursor: nextCursor,
+			prev_cursor: options.cursor ?? null,
+		},
+	};
+}
