@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 
 import type { ExecutionEnvelope } from '../../src/core/contracts/application';
@@ -12,6 +13,7 @@ import {
 import { createIdentityQueue, createQueueHandoff } from '../../src/core/queue/queueHandoff';
 import { createSystemQueueServices } from '../../src/core/queue/queueServices';
 import { ResilientQueue } from '../../src/core/queue/resilientQueue';
+import { defined } from '../helpers/defined';
 import { withQueuePersistence } from '../helpers/queuePersistence';
 
 const identity = {
@@ -105,7 +107,7 @@ describe('authenticated queue identity handoff', () => {
 				) {
 					expect(payload.value).toBe(3);
 					expect(context?.database).toBeDefined();
-					ids.push(context!.jobId);
+					ids.push(defined(context).jobId);
 
 					if (++attempts === 1) {
 						throw new Error('retry');
@@ -172,7 +174,7 @@ describe('authenticated queue identity handoff', () => {
 			};
 
 			const body = JSON.parse(
-				Buffer.from(good.handoff.split('.')[0]!, 'base64url').toString('utf8'),
+				Buffer.from(defined(good.handoff.split('.')[0]), 'base64url').toString('utf8'),
 			);
 
 			const signedRaw = (raw: string) => {
@@ -282,7 +284,7 @@ describe('authenticated queue identity handoff', () => {
 			class Work extends Job {
 				override readonly maxAttempts = 1;
 				async handle(_payload: object, context?: import('../../src/core/queue/index').JobContext) {
-					ids.push(context!.jobId);
+					ids.push(defined(context).jobId);
 
 					if (fail) {
 						throw new Error('failure');
@@ -301,16 +303,17 @@ describe('authenticated queue identity handoff', () => {
 			const [stored] = await services.listRecent();
 
 			expect(stored?.handoff).toBeString();
+			assert.ok(stored, 'Expected a failed job record');
 			let replayAdmissions = 0;
 
 			await fixture.run((db) =>
 				db.execute({
 					text: 'UPDATE failed_job SET payload=$1 WHERE id=$2',
-					params: [JSON.stringify({ tampered: true }), stored!.id],
+					params: [JSON.stringify({ tampered: true }), stored.id],
 				}),
 			);
 			await expect(
-				services.retry(stored!.id, async () => {
+				services.retry(stored.id, async () => {
 					replayAdmissions++;
 				}),
 			).rejects.toThrow('handoff is invalid');
@@ -319,12 +322,14 @@ describe('authenticated queue identity handoff', () => {
 			await fixture.run((db) =>
 				db.execute({
 					text: 'UPDATE failed_job SET payload=$1 WHERE id=$2',
-					params: [JSON.stringify(stored!.payload), stored!.id],
+					params: [JSON.stringify(stored.payload), stored.id],
 				}),
 			);
 			fail = false;
-			await services.retry(stored!.id, (record) =>
-				queue.replay(job, record.payload, record.job_id!, { handoff: record.handoff! }),
+			await services.retry(stored.id, (record) =>
+				queue.replay(job, record.payload, defined(record.job_id), {
+					handoff: defined(record.handoff),
+				}),
 			);
 			expect(ids[0]).toBe(ids[1]);
 			expect(await services.listRecent()).toEqual([]);

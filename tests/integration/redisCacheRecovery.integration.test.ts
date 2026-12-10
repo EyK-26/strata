@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import RedisCacheStore from '../../src/core/cache/redisCacheStore';
+import { defined } from '../helpers/defined';
 
 const upstreamUrl = process.env.REDIS_URL?.trim();
 
@@ -8,7 +9,7 @@ const suite = upstreamUrl ? describe : describe.skip;
 
 suite('Redis cache transport recovery', () => {
 	test('same store recovers on later calls without replaying failed commands; close stays final', async () => {
-		const upstream = new URL(upstreamUrl!);
+		const upstream = new URL(defined(upstreamUrl));
 
 		const sockets = new Set<Bun.Socket<unknown>>();
 
@@ -77,7 +78,7 @@ suite('Redis cache transport recovery', () => {
 			},
 		});
 
-		const url = new URL(upstreamUrl!);
+		const url = new URL(defined(upstreamUrl));
 
 		url.hostname = '127.0.0.1';
 		url.port = String(proxy.port);

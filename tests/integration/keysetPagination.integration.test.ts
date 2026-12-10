@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
@@ -8,6 +9,7 @@ import { defineTable } from '@getstrata/core/database/table';
 import type { KeysetCursor } from '@getstrata/core/pagination';
 import { SQL } from 'bun';
 
+import { defined } from '../helpers/defined';
 import {
 	createNativePersistenceApplication,
 	sessionSql,
@@ -51,11 +53,11 @@ for (const driver of ['pgsql', 'mysql'] as const) {
 
 			beforeAll(async () => {
 				if (driver === 'pgsql') {
-					owner = new SQL(process.env.MIGRATION_DATABASE_URL!);
+					owner = new SQL(defined(process.env.MIGRATION_DATABASE_URL));
 					native = await createNativePersistenceApplication(
 						{
 							default: 'test',
-							connections: { test: { driver: 'pgsql', url: urls.pgsql!, max: 5 } },
+							connections: { test: { driver: 'pgsql', url: defined(urls.pgsql), max: 5 } },
 							repositories: [repositoryDefinition],
 						},
 						(statement) => captured.push(statement),
@@ -67,16 +69,17 @@ for (const driver of ['pgsql', 'mysql'] as const) {
 						}),
 					);
 
-					expect(role!.rolsuper || role!.rolbypassrls).toBe(false);
+					assert.ok(role, 'Expected the current pg_roles row');
+					expect(role.rolsuper || role.rolbypassrls).toBe(false);
 					await owner.unsafe(
 						`CREATE TABLE ${name} (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, stamp TIMESTAMPTZ(6) NOT NULL, label TEXT NOT NULL, score DOUBLE PRECISION NOT NULL); ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY; ALTER TABLE ${name} FORCE ROW LEVEL SECURITY; CREATE POLICY scope ON ${name} USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer); GRANT SELECT ON ${name} TO strata_app`,
 					);
 				} else {
-					owner = createMysqlConnection(urls.mysql!);
+					owner = createMysqlConnection(defined(urls.mysql));
 					native = await createNativePersistenceApplication(
 						{
 							default: 'test',
-							connections: { test: { driver: 'mysql', url: urls.mysql! } },
+							connections: { test: { driver: 'mysql', url: defined(urls.mysql) } },
 							repositories: [repositoryDefinition],
 						},
 						(statement) => captured.push(statement),
@@ -145,7 +148,11 @@ for (const driver of ['pgsql', 'mysql'] as const) {
 					repo
 						.query()
 						.where({ tenant_id: 1 })
-						.keysetPaginate({ perPage: 1, orderBy: order, cursor: first.meta.next_cursor! }),
+						.keysetPaginate({
+							perPage: 1,
+							orderBy: order,
+							cursor: defined(first.meta.next_cursor),
+						}),
 				);
 
 				expect(first.data[0]?.id).toBe(10);
@@ -165,7 +172,7 @@ for (const driver of ['pgsql', 'mysql'] as const) {
 						repo
 							.query()
 							.orWhere({ tenant_id: 1 })
-							.keysetPaginate({ perPage: 10, orderBy, cursor: a.meta.next_cursor! }),
+							.keysetPaginate({ perPage: 10, orderBy, cursor: defined(a.meta.next_cursor) }),
 					);
 
 					expect(rows.data).toEqual([]);
@@ -187,7 +194,7 @@ for (const driver of ['pgsql', 'mysql'] as const) {
 							`SELECT stamp::text AS stamp,id::text AS id FROM ${name} WHERE tenant_id=1 AND id=26000`,
 						);
 
-						expect(boundary).toBeDefined();
+						assert.ok(boundary, 'Expected the seek boundary row');
 						for (const direction of ['asc', 'desc'] as const) {
 							const ordering = orderBy.map((item) => ({ ...item, direction }));
 
@@ -202,7 +209,7 @@ for (const driver of ['pgsql', 'mysql'] as const) {
 								.keysetPaginate({
 									perPage: 20,
 									orderBy: ordering,
-									cursor: { version: 1, order: ordering, values: [boundary!.stamp, boundary!.id] },
+									cursor: { version: 1, order: ordering, values: [boundary.stamp, boundary.id] },
 								});
 
 							const statement = captured.findLast((statement) =>
@@ -221,7 +228,7 @@ for (const driver of ['pgsql', 'mysql'] as const) {
 								'QUERY PLAN': Array<{ Plan: Record<string, unknown> }>;
 							}>(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${query}`, params);
 
-							expect(row).toBeDefined();
+							assert.ok(row, 'Expected an EXPLAIN row');
 							let scanned = 0;
 
 							let filtered = 0;
@@ -247,7 +254,7 @@ for (const driver of ['pgsql', 'mysql'] as const) {
 								}
 							};
 
-							walk(row!['QUERY PLAN'][0]!.Plan);
+							walk(defined(row['QUERY PLAN'][0]).Plan);
 							expect(range).toBe(true);
 							expect(scanned).toBeLessThanOrEqual(32);
 							expect(filtered).toBeLessThanOrEqual(32);

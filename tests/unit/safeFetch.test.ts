@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
+import assert from 'node:assert/strict';
 
 import { BadRequestError } from '@getstrata/core/errors/http';
 import { DEFAULT_FETCH_TIMEOUT_MS, safeFetch } from '@getstrata/core/security/safeFetch';
@@ -242,12 +243,12 @@ describe('safeFetch lifecycle', () => {
 
 		const reader = response.body?.getReader();
 
-		expect(reader).toBeDefined();
-		const read = reader!.read();
+		assert.ok(reader, 'Expected a response body reader');
+		const read = reader.read();
 
 		await pulled.promise;
 		producer.enqueue(Uint8Array.of(42));
-		await reader!.cancel('consumer closed');
+		await reader.cancel('consumer closed');
 		expect(await read).toEqual({ done: true, value: undefined });
 		expect(cancelled).toHaveBeenCalledTimes(1);
 		expect(cancelled).toHaveBeenCalledWith('consumer closed');

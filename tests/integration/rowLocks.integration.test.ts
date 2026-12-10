@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
@@ -7,6 +8,7 @@ import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
 
+import { defined } from '../helpers/defined';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 const url = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
@@ -58,10 +60,10 @@ describe.skipIf(!url || !adminUrl)('Postgres typed row locks under restricted-ro
 	let native: Awaited<ReturnType<typeof createNativePersistenceApplication>>;
 
 	beforeAll(async () => {
-		owner = new SQL(adminUrl!);
+		owner = new SQL(defined(adminUrl));
 		native = await createNativePersistenceApplication({
 			default: 'test',
-			connections: { test: { driver: 'pgsql', url: url!, max: 5 } },
+			connections: { test: { driver: 'pgsql', url: defined(url), max: 5 } },
 			repositories: [repositoryDefinition],
 			models: [stockDefinition],
 		});
@@ -72,7 +74,8 @@ describe.skipIf(!url || !adminUrl)('Postgres typed row locks under restricted-ro
 			}),
 		);
 
-		expect(role!.rolsuper || role!.rolbypassrls).toBe(false);
+		assert.ok(role, 'Expected the current pg_roles row');
+		expect(role.rolsuper || role.rolbypassrls).toBe(false);
 		await owner.unsafe(
 			`CREATE TABLE ${name} (id INTEGER NOT NULL,tenant_id INTEGER NOT NULL,stock INTEGER NOT NULL,PRIMARY KEY (id,tenant_id)); ALTER TABLE ${name} ENABLE ROW LEVEL SECURITY; ALTER TABLE ${name} FORCE ROW LEVEL SECURITY; CREATE POLICY tenant_scope ON ${name} USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer) WITH CHECK (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer); GRANT SELECT,UPDATE ON ${name} TO strata_app; INSERT INTO ${name} VALUES (1,1,10),(1,2,20)`,
 		);
@@ -103,7 +106,8 @@ describe.skipIf(!url || !adminUrl)('Postgres typed row locks under restricted-ro
 
 			entered.release();
 			await finish.promise;
-			await row!.update({ stock: row!.get('stock') - 1 });
+			assert.ok(row, 'Expected the locked row');
+			await row.update({ stock: row.get('stock') - 1 });
 		});
 
 		await entered.promise;
@@ -113,7 +117,7 @@ describe.skipIf(!url || !adminUrl)('Postgres typed row locks under restricted-ro
 			const row = await Stock.query().where({ id: 1 }).lockForUpdate().select('stock').first();
 
 			admitted = true;
-			expect(row!.stock).toBe(9);
+			expect(defined(row).stock).toBe(9);
 		});
 
 		try {
@@ -121,7 +125,8 @@ describe.skipIf(!url || !adminUrl)('Postgres typed row locks under restricted-ro
 			expect(admitted).toBe(false);
 			await scope(2, async (Stock, _transaction) => {
 				expect(
-					(await Stock.query().where({ id: 1 }).lockForUpdate().select('stock').first())!.stock,
+					defined(await Stock.query().where({ id: 1 }).lockForUpdate().select('stock').first())
+						.stock,
 				).toBe(20);
 			});
 		} finally {
@@ -190,7 +195,7 @@ describe.skipIf(!process.env.MYSQL_URL)('MySQL 8 typed row locks', () => {
 	beforeAll(async () => {
 		native = await createNativePersistenceApplication({
 			default: 'test',
-			connections: { test: { driver: 'mysql', url: process.env.MYSQL_URL! } },
+			connections: { test: { driver: 'mysql', url: defined(process.env.MYSQL_URL) } },
 			repositories: [repositoryDefinition],
 			models: [stockDefinition],
 		});
@@ -246,7 +251,7 @@ describe.skipIf(!process.env.MYSQL_URL)('MySQL 8 typed row locks', () => {
 		}
 		await holder;
 		await scope(async (Stock, _transaction) => {
-			expect((await Stock.query().sharedLock().select('stock').first())!.stock).toBe(10);
+			expect(defined(await Stock.query().sharedLock().select('stock').first()).stock).toBe(10);
 		});
 	});
 });

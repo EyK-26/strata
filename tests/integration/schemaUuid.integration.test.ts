@@ -17,6 +17,7 @@ import { SQL } from 'bun';
 
 import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { defined } from '../helpers/defined';
 
 for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
 	const url =
@@ -159,8 +160,8 @@ for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
 										driver === 'sqlite'
 											? { driver: 'sqlite', filename }
 											: driver === 'pgsql'
-												? { driver: 'pgsql', url: persistenceUrl! }
-												: { driver: 'mysql', url: persistenceUrl! },
+												? { driver: 'pgsql', url: defined(persistenceUrl) }
+												: { driver: 'mysql', url: defined(persistenceUrl) },
 								},
 								repositories: [repository],
 								models: [documentDefinition],

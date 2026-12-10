@@ -198,14 +198,16 @@ describe('complete safe integer validation', () => {
 		}
 	});
 	test('rejects invalid range configurations before validating requests', () => {
-		for (const [min, max] of [
+		const configurations: Array<[min: number, max: number]> = [
 			[2, 1],
 			[NaN, 2],
 			[0, Infinity],
 			[0.5, 2],
 			[0, 9007199254740992],
-		]) {
-			expect(() => integerRange(min!, max!)).toThrow(TypeError);
+		];
+
+		for (const [min, max] of configurations) {
+			expect(() => integerRange(min, max)).toThrow(TypeError);
 		}
 	});
 });

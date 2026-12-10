@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
 
 import { RedisClient } from 'bun';
 
@@ -26,6 +27,7 @@ import {
 } from '../../src/core/queue/redisStreams';
 import { createApplication } from '../../src/core/runtime/application';
 import { generatedRlsBootstrapSql } from '../../src/core/tenant/enableTenantRls';
+import { defined } from '../helpers/defined';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
 
 const enabled = !!process.env.REDIS_URL && !!process.env.MIGRATION_DATABASE_URL;
@@ -43,7 +45,7 @@ integration(
 			await fixture.admin.unsafe(
 				`GRANT USAGE ON SCHEMA public TO ${fixture.runtimeRole}; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${fixture.runtimeRole}; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${fixture.runtimeRole}`,
 			);
-			const url = new URL(process.env.MIGRATION_DATABASE_URL!);
+			const url = new URL(defined(process.env.MIGRATION_DATABASE_URL));
 
 			url.pathname = `/${fixture.databases[0]}`;
 			url.username = fixture.runtimeRole;
@@ -60,7 +62,9 @@ integration(
 			await application.start();
 			const invoke = createPersistenceInvocation(application, 'queue');
 
-			const redis = new RedisClient(process.env.REDIS_URL!);
+			const redisUrl = defined(process.env.REDIS_URL);
+
+			const redis = new RedisClient(redisUrl);
 
 			try {
 				for (const transport of ['lists', 'streams'] as const) {
@@ -93,24 +97,25 @@ integration(
 							context?: JobContext,
 						) {
 							handlerCalls++;
-							logicalIds.push(context!.jobId);
+							assert.ok(context, 'Expected a job context');
+							logicalIds.push(context.jobId);
 							expect(context?.actor).toEqual({ kind: 'principal', claims: { id: 7 } });
 							expect(context?.tenant).toEqual({ id: 1 });
-							const database = context!.database!;
+							const database = defined(context.database);
 
-							const actor = context!.actor!;
+							const actor = defined(context.actor);
 
 							if (actor.kind !== 'principal') {
 								throw new Error('principal required');
 							}
 
-							await context!.policy!.run(
+							await defined(context.policy).run(
 								database,
-								{ kind: 'tenant', tenantId: payload.tenant ?? Number(context!.tenant!.id) },
+								{ kind: 'tenant', tenantId: payload.tenant ?? Number(defined(context.tenant).id) },
 								async (tx) => {
 									const inserted = await tx.execute({
 										text: 'INSERT INTO queue_effects(job_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING job_id',
-										params: [context!.jobId],
+										params: [context.jobId],
 									});
 
 									if (inserted.length) {
@@ -138,13 +143,13 @@ integration(
 
 					const queue =
 						transport === 'lists'
-							? new RedisQueue(process.env.REDIS_URL!, registry, keys)
-							: new RedisStreamsQueue(process.env.REDIS_URL!, registry, keys);
+							? new RedisQueue(redisUrl, registry, keys)
+							: new RedisStreamsQueue(redisUrl, registry, keys);
 
 					const worker =
 						transport === 'lists'
 							? new QueueWorker(
-									process.env.REDIS_URL!,
+									redisUrl,
 									services,
 									registry,
 									0,
@@ -153,7 +158,7 @@ integration(
 									300,
 								)
 							: new RedisStreamsWorker(
-									process.env.REDIS_URL!,
+									redisUrl,
 									services,
 									registry,
 									0,
@@ -190,7 +195,7 @@ integration(
 
 						expect(handlerCalls).toBe(2);
 						expect(logicalIds[0]).toBe(logicalIds[1]);
-						await queue.replay(job, { id: 1, retry: true }, logicalIds[0]!, {
+						await queue.replay(job, { id: 1, retry: true }, defined(logicalIds[0]), {
 							handoff: handoff.seal(
 								'update',
 								{ id: 1, retry: true },

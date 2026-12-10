@@ -19,6 +19,7 @@ import { withJsonErrorHandling } from '@getstrata/core/http/response';
 import { enableTenantRlsSql, RLS_HELPER_SQL } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
+import { defined } from '../helpers/defined';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { withOutboxes } from '../helpers/outboxApplication';
 
@@ -50,7 +51,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 	async () => {
 		const name = `cache_outbox_${crypto.randomUUID().replaceAll('-', '')}`;
 
-		const control = new SQL(adminUrl!);
+		const control = new SQL(defined(adminUrl));
 
 		let admin: SQL | undefined;
 
@@ -63,10 +64,10 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 		try {
 			await control.unsafe(`CREATE DATABASE ${name}`);
 			created = true;
-			const a = new URL(adminUrl!);
+			const a = new URL(defined(adminUrl));
 
 			a.pathname = `/${name}`;
-			const r = new URL(restrictedUrl!);
+			const r = new URL(defined(restrictedUrl));
 
 			r.pathname = `/${name}`;
 			admin = new SQL(a.href);
@@ -143,7 +144,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 
 							const id = Number(url.searchParams.get('id'));
 
-							const tenant = tenants[id % 2]!;
+							const tenant = defined(tenants[id % 2]);
 
 							return fixture.transaction(async (selected) => {
 								await selected
@@ -182,13 +183,11 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 						await fixture.transaction(async (selected) => {
 							const sql = sessionSql(selected);
 
-							expect(
-								(
-									await sql.unsafe<{ count: number }>(
-										'SELECT COUNT(*)::integer AS count FROM organization',
-									)
-								)[0]!.count,
-							).toBe(2);
+							const [organizations] = await sql.unsafe<{ count: number }>(
+								'SELECT COUNT(*)::integer AS count FROM organization',
+							);
+
+							expect(defined(organizations).count).toBe(2);
 							expect((await sql.unsafe('SELECT tenant_id FROM strata_outbox_event')).length).toBe(
 								2,
 							);
