@@ -1,5 +1,9 @@
 # @getstrata/core changelog
 
+## 6.0.0
+
+Force-deleted listeners are typed with the { id } key they receive; smaller type tightenings; see docs/UPGRADING.md
+
 ## 5.0.0
 
 - Let jobs opt into their tenant's database scope; split relation modules; coverage and typing cleanups by @EyK-26 in https://github.com/EyK-26/strata/pull/443
