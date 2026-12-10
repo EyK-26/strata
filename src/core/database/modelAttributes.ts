@@ -9,7 +9,7 @@ type LoadedAttributes = Record<string, unknown>;
 
 type ModelCasts = Partial<Record<string, CastType>>;
 
-function snapshotAttributes(values: LoadedAttributes): LoadedAttributes {
+function snapshotAttributes(values: object): LoadedAttributes {
 	return Object.fromEntries(
 		Object.entries(values).map(([key, value]) => [
 			key,
@@ -18,7 +18,7 @@ function snapshotAttributes(values: LoadedAttributes): LoadedAttributes {
 	);
 }
 
-function changedAttributes(values: LoadedAttributes, original: LoadedAttributes): LoadedAttributes {
+function changedAttributes(values: object, original: LoadedAttributes): LoadedAttributes {
 	return Object.fromEntries(
 		Object.entries(values).filter(
 			([key, value]) => !(key in original) || !isDeepStrictEqual(value, original[key]),
@@ -102,7 +102,7 @@ function dehydrateValue(value: unknown, cast: CastType): unknown {
 function filterMassAssignable(
 	fillable: readonly string[] | undefined,
 	guarded: readonly string[] | true | undefined,
-	input: LoadedAttributes,
+	input: object,
 ): LoadedAttributes {
 	if (fillable === undefined && guarded === undefined && Object.keys(input).length > 0) {
 		throw new Error(

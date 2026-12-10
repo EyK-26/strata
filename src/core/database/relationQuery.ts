@@ -8,6 +8,7 @@ export type {
 	RelatedRecord,
 	RelationHost,
 } from './relations/shared.ts';
+export { asWhere, runtimeColumn } from './relations/shared.ts';
 export { BelongsToRelationQuery } from './relations/belongsTo.ts';
 export { BelongsToManyRelationQuery } from './relations/belongsToMany.ts';
 export { HasManyRelationQuery } from './relations/hasMany.ts';

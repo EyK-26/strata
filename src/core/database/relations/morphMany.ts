@@ -18,6 +18,7 @@ import {
 	type RelatedRecord,
 	type RelationHost,
 	type RelationKind,
+	runtimeColumn,
 	snapshotHost,
 	thenGet,
 } from './shared.ts';
@@ -44,7 +45,7 @@ class MorphManyRelationQuery<
 		>,
 	) {}
 
-	snapshot() {
+	snapshot(): MorphManyRelationQuery<TParent, ParentKey, TChild, ChildKey> {
 		const copy = new MorphManyRelationQuery(
 			snapshotHost(this.parent),
 			this.related,
@@ -57,20 +58,23 @@ class MorphManyRelationQuery<
 		return copy;
 	}
 
-	private terminal<V, A = undefined>(
-		work: (plan: ReturnType<this['snapshot']>, input: A) => Promise<V>,
-		input?: A,
+	private terminal<V, A>(
+		work: (
+			plan: MorphManyRelationQuery<TParent, ParentKey, TChild, ChildKey>,
+			input: A,
+		) => Promise<V>,
+		input: A,
 	): Promise<V> {
 		const binding = getRepositoryBinding(this.parent.getRepository());
 
-		let plan: ReturnType<this['snapshot']>;
+		let plan: MorphManyRelationQuery<TParent, ParentKey, TChild, ChildKey>;
 
 		let captured: A;
 
 		try {
 			getBindingPorts(binding).assertActive();
-			plan = this.snapshot() as ReturnType<this['snapshot']>;
-			captured = snapshotQueryPlan(input as A);
+			plan = this.snapshot();
+			captured = snapshotQueryPlan(input);
 		} catch (error) {
 			return binding.run(() => {
 				throw error;
@@ -90,12 +94,12 @@ class MorphManyRelationQuery<
 		query.withMorphMany(
 			alias,
 			this.relation,
-			this.related.repository() as never,
+			this.related.repository(),
 			relatedOptions(this.related, this.extraWhere, this.extraOptions),
 		);
 	}
 
-	hydrateEager(row: Record<string, unknown>, alias: string): unknown {
+	hydrateEager(row: Record<string, unknown>, alias: string): RelatedRecord[] {
 		const value = row[alias] ?? [];
 
 		const rows = Array.isArray(value) ? value : [];
@@ -141,7 +145,7 @@ class MorphManyRelationQuery<
 		return this.terminal(async (plan, _input) => {
 			const rows = await plan.scopedQuery().get();
 
-			return rows.map((row) => plan.related.newFromRecord(row as TChild));
+			return rows.map((row) => plan.related.newFromRecord(row));
 		}, {});
 	}
 
@@ -164,7 +168,7 @@ class MorphManyRelationQuery<
 	pluck(column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
 		return this.terminal(
 			async (plan, _input) => {
-				return pluckFromQuery(plan.scopedQuery() as never, _input.column, _input.keyBy);
+				return pluckFromQuery(plan.scopedQuery(), _input.column, _input.keyBy);
 			},
 			{ column, keyBy },
 		);
@@ -173,7 +177,7 @@ class MorphManyRelationQuery<
 	value(column: string): Promise<unknown> {
 		return this.terminal(
 			async (plan, _input) => {
-				return plan.scopedQuery().value(_input.column as never);
+				return plan.scopedQuery().value(runtimeColumn<TChild>(_input.column));
 			},
 			{ column },
 		);

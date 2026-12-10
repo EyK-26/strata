@@ -39,9 +39,12 @@ function isLoadableModel(value: unknown): value is {
 	return Boolean(
 		value &&
 		typeof value === 'object' &&
-		typeof (value as { load?: unknown }).load === 'function' &&
-		typeof (value as { loaded?: unknown }).loaded === 'function' &&
-		typeof (value as { setLoaded?: unknown }).setLoaded === 'function',
+		'load' in value &&
+		typeof value.load === 'function' &&
+		'loaded' in value &&
+		typeof value.loaded === 'function' &&
+		'setLoaded' in value &&
+		typeof value.setLoaded === 'function',
 	);
 }
 
@@ -49,9 +52,7 @@ function resolveModelRelation(model: object, name: string): AnyRelationQuery {
 	const method = (model as Record<string, unknown>)[name];
 
 	if (typeof method !== 'function') {
-		throw new Error(
-			`${(model.constructor as { name: string }).name} has no relation method ${name}().`,
-		);
+		throw new Error(`${model.constructor.name} has no relation method ${name}().`);
 	}
 
 	return method.call(model) as AnyRelationQuery;

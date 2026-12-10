@@ -35,7 +35,7 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 		readonly relation: MorphToRelation<TChild, keyof TChild & string, keyof TChild & string>,
 	) {}
 
-	snapshot() {
+	snapshot(): MorphToRelationQuery<TChild, ChildKey> {
 		const copy = new MorphToRelationQuery(
 			snapshotHost(this.parent),
 			{ ...this.relatedByType },
@@ -47,20 +47,20 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 		return copy;
 	}
 
-	private terminal<V, A = undefined>(
-		work: (plan: ReturnType<this['snapshot']>, input: A) => Promise<V>,
-		input?: A,
+	private terminal<V, A>(
+		work: (plan: MorphToRelationQuery<TChild, ChildKey>, input: A) => Promise<V>,
+		input: A,
 	): Promise<V> {
 		const binding = getRepositoryBinding(this.parent.getRepository());
 
-		let plan: ReturnType<this['snapshot']>;
+		let plan: MorphToRelationQuery<TChild, ChildKey>;
 
 		let captured: A;
 
 		try {
 			getBindingPorts(binding).assertActive();
-			plan = this.snapshot() as ReturnType<this['snapshot']>;
-			captured = snapshotQueryPlan(input as A);
+			plan = this.snapshot();
+			captured = snapshotQueryPlan(input);
 		} catch (error) {
 			return binding.run(() => {
 				throw error;
@@ -78,10 +78,7 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 
 	applyEagerLoad(query: RepositoryQuery<TChild, ChildKey>, alias: string): void {
 		const repositories = new Map(
-			Object.entries(this.relatedByType).map(([type, model]) => [
-				type,
-				model.repository() as never,
-			]),
+			Object.entries(this.relatedByType).map(([type, model]) => [type, model.repository()]),
 		);
 
 		query.withMorphTo(

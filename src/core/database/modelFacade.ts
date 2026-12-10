@@ -46,7 +46,7 @@ function resolveRelated<
 	RelatedKey extends keyof TRelated & string,
 	M extends Model<TRelated, RelatedKey>,
 >(
-	owner: Model<object, never>,
+	owner: object,
 	related: RelatedRef<TRelated, RelatedKey, M>,
 ): RelatedModelClass<TRelated, RelatedKey> {
 	return modelFacade(owner).resolveRelated(related) as RelatedModelClass<TRelated, RelatedKey>;

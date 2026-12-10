@@ -14,7 +14,6 @@ import type {
 	RepositoryBinding,
 	RepositoryDefinition,
 	RepositoryEffectsDeclaration,
-	RepositoryHooks,
 } from '@getstrata/core/database/definitions';
 import {
 	assertDefinition,
@@ -215,7 +214,7 @@ function snapshotRegistry(
 			names.add(name);
 		}
 
-		const columns = definition.repository.table.columns as readonly string[];
+		const columns = definition.repository.table.columns;
 
 		for (const key of ['fillable', 'guarded'] as const) {
 			const values = definition.attributes[key];
@@ -486,9 +485,11 @@ function createBoundRegistryFactory(
 				template: PreparedRepository,
 				model?: PreparedModel,
 			): RepositoryBinding<Row, string> {
-				const { definition } = template;
+				// The prepared template erases the definition's row and key types; bound
+				// repositories, hooks and reselection all work on the erased row shape.
+				const definition = template.definition as RepoDef;
 
-				const binding = {
+				const binding: RepositoryBinding<Row, string> = {
 					session,
 					table: definition.table,
 					dialect: authority.pool.dialect,
@@ -497,18 +498,18 @@ function createBoundRegistryFactory(
 					...(model
 						? {
 								definition: model.definition,
-								repository: registry.repository(definition as RepoDef),
+								repository: registry.repository(definition),
 							}
 						: {}),
-				} as RepositoryBinding<Row, string>;
+				};
 
 				const ports: BindingPorts<Row, string> = {
 					app: prepared.app,
 					pool: authority.pool,
 					branch: authority.branch,
 					tenant,
-					definition: definition as RepoDef,
-					hooks: definition.hooks as RepositoryHooks<Row, string> | undefined,
+					definition,
+					hooks: definition.hooks,
 					assertActive: authority.assertActive,
 					repository: registry.repository,
 					model: <R extends object, K extends keyof R & string, M extends Model<R, K>>(
@@ -522,8 +523,7 @@ function createBoundRegistryFactory(
 
 						return registry.model(def as ModelDefinition<R, K, M>);
 					},
-					reselect: <T extends Repo>(child: Session) =>
-						child.repository(definition as RepoDef) as T,
+					reselect: <T extends Repo>(child: Session) => child.repository(definition) as T,
 					assertMutation: (action) => {
 						authority.assertActive();
 
@@ -538,10 +538,10 @@ function createBoundRegistryFactory(
 						ports.assertMutation(action);
 
 						if (!template.bus.hasTransactionalListeners(action)) {
-							return authority.run(() => work(registry.repository(definition as RepoDef)));
+							return authority.run(() => work(registry.repository(definition)));
 						}
 
-						return session.transaction((child) => work(child.repository(definition as RepoDef)));
+						return session.transaction((child) => work(child.repository(definition)));
 					},
 					publish: async (action, row) => {
 						authority.assertActive();

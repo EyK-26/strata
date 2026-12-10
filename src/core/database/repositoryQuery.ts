@@ -270,10 +270,11 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		LocalKey extends keyof TEntity & string,
 		ForeignKey extends keyof TChild & string,
 		Alias extends string,
+		ChildKey extends keyof TChild & string = keyof TChild & string,
 	>(
 		as: Alias,
 		relation: HasManyRelation<TEntity, TChild, LocalKey, ForeignKey>,
-		childRepository: BaseRepository<TChild, keyof TChild & string>,
+		childRepository: BaseRepository<TChild, ChildKey>,
 		options: Omit<QueryOptions<TChild>, 'where'> = {},
 	): this {
 		this.eagerLoads.push({
@@ -315,10 +316,11 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		MorphTypeKey extends keyof TChild & string,
 		MorphIdKey extends keyof TChild & string,
 		Alias extends string,
+		ChildKey extends keyof TChild & string = keyof TChild & string,
 	>(
 		as: Alias,
 		relation: MorphManyRelation<TEntity, TChild, LocalKey, MorphTypeKey, MorphIdKey>,
-		childRepository: BaseRepository<TChild, keyof TChild & string>,
+		childRepository: BaseRepository<TChild, ChildKey>,
 		options: Omit<QueryOptions<TChild>, 'where'> = {},
 	): this {
 		this.eagerLoads.push({
@@ -423,10 +425,11 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		LocalKey extends keyof TEntity & string,
 		SecondKey extends keyof TFar & string,
 		Alias extends string,
+		FarKey extends keyof TFar & string = keyof TFar & string,
 	>(
 		as: Alias,
 		relation: HasManyThroughRelation<TEntity, TFar, LocalKey, string, string, SecondKey>,
-		farRepository: BaseRepository<TFar, keyof TFar & string>,
+		farRepository: BaseRepository<TFar, FarKey>,
 		options: Omit<QueryOptions<TFar>, 'where'> = {},
 	): this {
 		this.eagerLoads.push({

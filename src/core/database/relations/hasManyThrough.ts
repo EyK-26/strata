@@ -16,6 +16,7 @@ import {
 	type RelatedRecord,
 	type RelationHost,
 	type RelationKind,
+	runtimeColumn,
 	snapshotHost,
 	thenGet,
 } from './shared.ts';
@@ -43,7 +44,7 @@ class HasManyThroughRelationQuery<
 		>,
 	) {}
 
-	snapshot() {
+	snapshot(): HasManyThroughRelationQuery<TParent, ParentKey, TFar, FarKey> {
 		const copy = new HasManyThroughRelationQuery(
 			snapshotHost(this.parent),
 			this.related,
@@ -56,20 +57,23 @@ class HasManyThroughRelationQuery<
 		return copy;
 	}
 
-	private terminal<V, A = undefined>(
-		work: (plan: ReturnType<this['snapshot']>, input: A) => Promise<V>,
-		input?: A,
+	private terminal<V, A>(
+		work: (
+			plan: HasManyThroughRelationQuery<TParent, ParentKey, TFar, FarKey>,
+			input: A,
+		) => Promise<V>,
+		input: A,
 	): Promise<V> {
 		const binding = getRepositoryBinding(this.parent.getRepository());
 
-		let plan: ReturnType<this['snapshot']>;
+		let plan: HasManyThroughRelationQuery<TParent, ParentKey, TFar, FarKey>;
 
 		let captured: A;
 
 		try {
 			getBindingPorts(binding).assertActive();
-			plan = this.snapshot() as ReturnType<this['snapshot']>;
-			captured = snapshotQueryPlan(input as A);
+			plan = this.snapshot();
+			captured = snapshotQueryPlan(input);
 		} catch (error) {
 			return binding.run(() => {
 				throw error;
@@ -101,7 +105,7 @@ class HasManyThroughRelationQuery<
 		query.withHasManyThrough(
 			alias,
 			this.relation,
-			this.related.repository() as never,
+			this.related.repository(),
 			relatedOptions(this.related, this.extraWhere, this.extraOptions),
 		);
 	}
@@ -137,7 +141,7 @@ class HasManyThroughRelationQuery<
 		return this.terminal(async (plan, _input) => {
 			const rows = await plan.farRows();
 
-			return rows.map((row) => plan.related.newFromRecord(row as TFar));
+			return rows.map((row) => plan.related.newFromRecord(row));
 		}, {});
 	}
 
@@ -162,11 +166,13 @@ class HasManyThroughRelationQuery<
 	pluck(column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
 		return this.terminal(
 			async (plan, _input) => {
-				const rows = (await plan.farRows()) as Array<Record<string, unknown>>;
+				const rows = await plan.farRows();
+
+				const column = runtimeColumn<TFar>(_input.column);
 
 				return _input.keyBy === undefined
-					? projectPluck(rows, _input.column)
-					: projectPluck(rows, _input.column, _input.keyBy);
+					? projectPluck(rows, column)
+					: projectPluck(rows, column, runtimeColumn<TFar>(_input.keyBy));
 			},
 			{ column, keyBy },
 		);

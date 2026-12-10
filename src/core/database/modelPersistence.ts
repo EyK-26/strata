@@ -7,7 +7,6 @@ import {
 	applyTimestampsOnUpdate,
 	changedAttributes,
 	filterMassAssignable,
-	type LoadedAttributes,
 	snapshotAttributes,
 } from './modelAttributes.ts';
 import { type BoundModelFacade, modelFacade } from './modelFacade.ts';
@@ -34,19 +33,19 @@ async function saveModel<
 
 	const updating = entity.$exists;
 
-	if ((await runObservers(entity as never, 'saving')) === false) {
+	if ((await runObservers(entity, 'saving')) === false) {
 		return entity;
 	}
 
-	if ((await runObservers(entity as never, updating ? 'updating' : 'creating')) === false) {
+	if ((await runObservers(entity, updating ? 'updating' : 'creating')) === false) {
 		return entity;
 	}
 
 	if (updating) {
-		const dirty = changedAttributes(port.attributes() as LoadedAttributes, port.original());
+		const dirty = changedAttributes(port.attributes(), port.original());
 
 		if (Object.keys(dirty).length === 0) {
-			await runObservers(entity as never, 'saved');
+			await runObservers(entity, 'saved');
 
 			return entity;
 		}
@@ -60,8 +59,8 @@ async function saveModel<
 		const record = await port.repository().updateByIdOrThrow(targetId, changes);
 
 		port.accept(record);
-		await runObservers(entity as never, 'updated');
-		await runObservers(entity as never, 'saved');
+		await runObservers(entity, 'updated');
+		await runObservers(entity, 'saved');
 
 		return entity;
 	}
@@ -69,7 +68,7 @@ async function saveModel<
 	const assignable = filterMassAssignable(
 		ModelClass.$fillable,
 		ModelClass.$guarded,
-		port.attributes() as LoadedAttributes,
+		port.attributes(),
 	);
 
 	const withTimestamps = applyTimestampsOnCreate(table.columns, assignable, timestamps);
@@ -79,8 +78,8 @@ async function saveModel<
 	const record = await port.repository().create(payload);
 
 	port.accept(record);
-	await runObservers(entity as never, 'created');
-	await runObservers(entity as never, 'saved');
+	await runObservers(entity, 'created');
+	await runObservers(entity, 'saved');
 
 	return entity;
 }
@@ -95,7 +94,7 @@ async function deleteModel<TEntity extends object, PrimaryKey extends keyof TEnt
 
 	getBindingPorts(port.binding).assertMutation(softDelete ? 'deleted' : 'force-deleted');
 
-	if ((await runObservers(entity as never, 'deleting')) === false) {
+	if ((await runObservers(entity, 'deleting')) === false) {
 		return false;
 	}
 
@@ -104,7 +103,7 @@ async function deleteModel<TEntity extends object, PrimaryKey extends keyof TEnt
 		: await port.repository().forceDeleteById(targetId);
 
 	if (deleted) {
-		await runObservers(entity as never, 'deleted');
+		await runObservers(entity, 'deleted');
 	}
 
 	return deleted;
@@ -150,11 +149,11 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 
 	ports.assertActive();
 	ports.assertMutation('created');
-	const attributes = snapshotAttributes(values as LoadedAttributes);
+	const attributes = snapshotAttributes(values);
 
-	const forcedValues = snapshotAttributes(forced as LoadedAttributes);
+	const forcedValues = snapshotAttributes(forced);
 
-	const pending = facade.newRecord({} as Partial<R>);
+	const pending = facade.newRecord({});
 
 	return ports.mutate(pending, async () => {
 		const table = facade.binding.table;
@@ -169,16 +168,16 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 		);
 
 		pending.mergeAttributes(facade.hydrateAttributes(payload) as Partial<R>);
-		const beforeObservers = snapshotAttributes(pending.toObject() as LoadedAttributes);
+		const beforeObservers = snapshotAttributes(pending.toObject());
 
 		if (
-			(await runObservers(pending as never, 'saving')) === false ||
-			(await runObservers(pending as never, 'creating')) === false
+			(await runObservers(pending, 'saving')) === false ||
+			(await runObservers(pending, 'creating')) === false
 		) {
 			throw new Error(`${facade.name}.create() was cancelled by an observer.`);
 		}
 
-		const edits = changedAttributes(pending.toObject() as LoadedAttributes, beforeObservers);
+		const edits = changedAttributes(pending.toObject(), beforeObservers);
 
 		const forcedKeys = new Set(Object.keys(forcedValues));
 
@@ -200,8 +199,8 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 		const record = await facade.binding.repository.create(finalPayload as MutationValues<R>);
 
 		acceptModelRecord(pending as never, record);
-		await runObservers(pending as never, 'created');
-		await runObservers(pending as never, 'saved');
+		await runObservers(pending, 'created');
+		await runObservers(pending, 'saved');
 
 		return pending;
 	});

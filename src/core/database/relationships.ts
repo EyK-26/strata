@@ -194,7 +194,7 @@ function relationMatchKey(value: unknown): string {
 const relationLookupCache = new WeakMap<object, Map<string, unknown>>();
 
 function indexedRelationLookup<K, V>(map: ReadonlyMap<K, V>): Map<string, V> {
-	const cached = relationLookupCache.get(map as object);
+	const cached = relationLookupCache.get(map);
 
 	if (cached) {
 		return cached as Map<string, V>;
@@ -206,14 +206,17 @@ function indexedRelationLookup<K, V>(map: ReadonlyMap<K, V>): Map<string, V> {
 		indexed.set(relationMatchKey(existing), value);
 	}
 
-	relationLookupCache.set(map as object, indexed);
+	relationLookupCache.set(map, indexed);
 
 	return indexed;
 }
 
 function getByRelationKey<K, V>(map: ReadonlyMap<K, V>, key: unknown): V | undefined {
-	if (map.has(key as K)) {
-		return map.get(key as K);
+	// Map lookups compare by SameValueZero, so probing with a key of any type is safe.
+	const exact: ReadonlyMap<unknown, V> = map;
+
+	if (exact.has(key)) {
+		return exact.get(key);
 	}
 
 	const want = relationMatchKey(key);
