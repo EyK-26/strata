@@ -350,7 +350,14 @@ const neutralEdges: Readonly<
 	},
 	[PATH('database/modelRelationTypes')]: {
 		values: [],
-		types: ['database/modelQuery', 'database/relationQuery', 'database/types'],
+		types: [
+			'database/definitions',
+			'database/model',
+			'database/modelAuthoring',
+			'database/modelQuery',
+			'database/relationQuery',
+			'database/types',
+		],
 	},
 	[PATH('database/baseRepository')]: {
 		values: [
@@ -419,26 +426,120 @@ const neutralEdges: Readonly<
 	},
 	[PATH('database/model')]: {
 		values: [
+			'database/definitions',
+			'database/ormInternal',
+			'database/modelAccess',
+			'database/modelAttributes',
+			'database/modelAuthoring',
+			'database/modelDeclaration',
+			'database/modelEagerLoaders',
+			'database/modelFacade',
+			'database/modelObservers',
+			'database/modelPersistence',
+			'database/modelQuery',
+			'database/modelRelationBuilders',
+			'database/modelSerialization',
+			'database/queryPlanSnapshot',
+			'database/relationQuery',
+		],
+		types: [
+			'database/baseRepository',
+			'database/modelRelationTypes',
+			'database/relationships',
+			'database/types',
+		],
+	},
+	// Private-field accessors and the per-call ModelPort; erased apart from the installer.
+	[PATH('database/modelAccess')]: {
+		values: [],
+		types: [
+			'database/definitions',
+			'database/baseRepository',
+			'database/model',
+			'database/modelAttributes',
+			'database/modelQuery',
+		],
+	},
+	[PATH('database/modelObservers')]: {
+		values: ['database/ormInternal', 'database/modelAccess'],
+		types: ['database/definitions', 'database/modelQuery'],
+	},
+	[PATH('database/modelFacade')]: {
+		values: [
 			'database/errors',
 			'database/ormInternal',
+			'database/model',
+			'database/modelAccess',
+			'database/modelAttributes',
+			'database/modelPersistence',
+			'database/modelQuery',
+			'database/queryPlanSnapshot',
+		],
+		types: [
+			'database/definitions',
+			'pagination/index',
 			'database/baseRepository',
-			'database/inflection',
+			'database/modelAuthoring',
+			'database/modelRelationTypes',
+			'database/relationQuery',
+			'database/repositoryQuery',
+			'database/types',
+		],
+	},
+	[PATH('database/modelDeclaration')]: {
+		values: [
+			'database/definitions',
+			'database/baseRepository',
+			'database/model',
+			'database/modelAuthoring',
+		],
+		types: ['contracts/token', 'database/repositoryQuery', 'database/table'],
+	},
+	[PATH('database/modelPersistence')]: {
+		values: [
+			'database/ormInternal',
+			'database/modelAccess',
+			'database/modelAttributes',
+			'database/modelFacade',
+			'database/modelObservers',
+			'database/query',
+		],
+		types: ['database/model', 'database/types'],
+	},
+	[PATH('database/modelSerialization')]: { values: [], types: ['database/modelAttributes'] },
+	[PATH('database/modelEagerLoaders')]: {
+		values: [
+			'database/ormInternal',
+			'database/baseRepository',
 			'database/modelAttributes',
 			'database/modelQuery',
 			'database/query',
 			'database/queryPlanSnapshot',
-			'database/relationQuery',
 			'database/relationships',
-			'database/definitions',
-			'database/modelAuthoring',
 		],
 		types: [
-			'database/modelRelationTypes',
-			'contracts/token',
-			'database/table',
-			'pagination/index',
-			'database/repositoryQuery',
+			'database/definitions',
+			'database/model',
+			'database/modelAccess',
+			'database/relationQuery',
 			'database/types',
+		],
+	},
+	[PATH('database/modelRelationBuilders')]: {
+		values: [
+			'database/ormInternal',
+			'database/inflection',
+			'database/model',
+			'database/modelAccess',
+			'database/modelFacade',
+			'database/relationQuery',
+			'database/relationships',
+		],
+		types: [
+			'database/definitions',
+			'database/modelAuthoring',
+			'database/modelRelationTypes',
+			'database/table',
 		],
 	},
 	[PATH('auth/password')]: { values: [], types: [] },
@@ -852,7 +953,7 @@ function allows(file: string, edge: DependencyEdge): boolean {
 	if (
 		[
 			PATH('database/modelRegistry'),
-			PATH('database/model'),
+			PATH('database/modelFacade'),
 			PATH('database/modelAttributes'),
 		].includes(file) &&
 		edge.path === 'node:util'
