@@ -19,6 +19,7 @@ import type {
 	MorphToRelation,
 } from './relationships.ts';
 import { getByRelationKey } from './relationships.ts';
+import { keyWhere } from './repositoryPorts.ts';
 import type {
 	QueryFilterValue,
 	QueryJoin,
@@ -237,7 +238,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 	}
 
 	whereNotIn(column: keyof TEntity & string, values: readonly unknown[]): this {
-		return this.where({ [column]: { notIn: values } } as QueryWhere<TEntity>);
+		return this.where(keyWhere<TEntity>({ [column]: { notIn: values } }));
 	}
 
 	withSubqueryCount(alias: string, sql: string, params: readonly unknown[] = []): this {
@@ -260,7 +261,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 	}
 
 	whereIn(column: keyof TEntity & string, values: readonly unknown[]): this {
-		return this.where({ [column]: values } as QueryWhere<TEntity>);
+		return this.where(keyWhere<TEntity>({ [column]: values }));
 	}
 
 	whereExists(sql: string, params: readonly unknown[] = []): this {

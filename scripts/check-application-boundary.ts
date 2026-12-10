@@ -403,8 +403,8 @@ const neutralEdges: Readonly<
 		types: ['database/table', 'database/types', 'database/whereBuilder'],
 	},
 	[PATH('database/repositoryWrites')]: {
-		values: ['database/errors', 'database/query'],
-		types: ['database/repositoryPorts', 'database/types'],
+		values: ['database/errors', 'database/query', 'database/repositoryPorts'],
+		types: ['database/types'],
 	},
 	[PATH('database/repositoryAggregates')]: {
 		values: ['database/errors', 'database/query'],
@@ -681,6 +681,7 @@ const neutralEdges: Readonly<
 			'database/query',
 			'database/queryPlanSnapshot',
 			'database/relationships',
+			'database/repositoryPorts',
 			'database/whereBuilder',
 		],
 		types: ['database/definitions', 'pagination/index', 'database/types'],

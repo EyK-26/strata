@@ -11,8 +11,8 @@ import {
 	buildUpsertQuery,
 	resolveSoftDeleteColumn,
 } from './query.ts';
-import type { ErrorFactory, RepositoryPorts } from './repositoryPorts.ts';
-import type { MutationValues, QueryOptions, QueryWhere, UpdateValues } from './types.ts';
+import { type ErrorFactory, keyWhere, type RepositoryPorts } from './repositoryPorts.ts';
+import type { MutationValues, QueryOptions, UpdateValues } from './types.ts';
 
 /**
  * Row writes: upsert, increments, create, set-based and by-id updates, soft/force
@@ -33,7 +33,7 @@ function mysqlRow<TEntity extends object, PrimaryKey extends keyof TEntity & str
 		);
 	}
 
-	return ports.firstOrNull({ [ports.table.primaryKey]: id } as QueryWhere<TEntity>, {
+	return ports.firstOrNull(keyWhere<TEntity>({ [ports.table.primaryKey]: id }), {
 		withTrashed: true,
 		...(onlyTrashed ? { onlyTrashed: true } : {}),
 	});
@@ -115,7 +115,7 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 				const doNothing = !updates.some((column) => supplied.includes(column));
 
 				const existing = doNothing
-					? await repository.firstOrNull(where as QueryWhere<TEntity>, {
+					? await repository.firstOrNull(keyWhere<TEntity>(where), {
 							withTrashed: true,
 							lock: { mode: 'update' },
 						})
@@ -137,7 +137,7 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 				const row =
 					generated !== undefined && String(generated) !== '0'
 						? await mysqlRow(repository, generated)
-						: await repository.firstOrNull(where as QueryWhere<TEntity>, {
+						: await repository.firstOrNull(keyWhere<TEntity>(where), {
 								withTrashed: true,
 							});
 
