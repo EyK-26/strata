@@ -403,8 +403,8 @@ const neutralEdges: Readonly<
 		types: ['database/table', 'database/types', 'database/whereBuilder'],
 	},
 	[PATH('database/repositoryWrites')]: {
-		values: ['database/errors', 'database/query'],
-		types: ['database/repositoryPorts', 'database/types'],
+		values: ['database/errors', 'database/query', 'database/repositoryPorts'],
+		types: ['database/types'],
 	},
 	[PATH('database/repositoryAggregates')]: {
 		values: ['database/errors', 'database/query'],
@@ -462,7 +462,7 @@ const neutralEdges: Readonly<
 	},
 	[PATH('database/modelObservers')]: {
 		values: ['database/ormInternal', 'database/modelAccess'],
-		types: ['database/definitions', 'database/modelQuery'],
+		types: ['database/definitions', 'database/model'],
 	},
 	[PATH('database/modelFacade')]: {
 		values: [
@@ -515,15 +515,10 @@ const neutralEdges: Readonly<
 			'database/modelQuery',
 			'database/query',
 			'database/queryPlanSnapshot',
+			'database/relationQuery',
 			'database/relationships',
 		],
-		types: [
-			'database/definitions',
-			'database/model',
-			'database/modelAccess',
-			'database/relationQuery',
-			'database/types',
-		],
+		types: ['database/definitions', 'database/model', 'database/modelAccess', 'database/types'],
 	},
 	[PATH('database/modelRelationBuilders')]: {
 		values: [
@@ -578,8 +573,9 @@ const neutralEdges: Readonly<
 			'database/relations/morphMany',
 			'database/relations/morphOne',
 			'database/relations/morphTo',
+			'database/relations/shared',
 		],
-		types: ['database/relations/shared'],
+		types: [],
 	},
 	[PATH('database/relations/shared')]: {
 		values: [
@@ -685,6 +681,7 @@ const neutralEdges: Readonly<
 			'database/query',
 			'database/queryPlanSnapshot',
 			'database/relationships',
+			'database/repositoryPorts',
 			'database/whereBuilder',
 		],
 		types: ['database/definitions', 'pagination/index', 'database/types'],

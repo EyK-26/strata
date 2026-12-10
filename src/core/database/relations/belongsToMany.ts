@@ -20,6 +20,7 @@ import {
 	type RelatedRecord,
 	type RelationHost,
 	type RelationKind,
+	runtimeColumn,
 	snapshotHost,
 	thenGet,
 } from './shared.ts';
@@ -83,7 +84,7 @@ class BelongsToManyRelationQuery<
 		>,
 	) {}
 
-	snapshot() {
+	snapshot(): BelongsToManyRelationQuery<TParent, ParentKey, TRelated, RelatedKey, Pivot> {
 		const copy = new BelongsToManyRelationQuery(
 			snapshotHost(this.parent),
 			this.related,
@@ -97,20 +98,23 @@ class BelongsToManyRelationQuery<
 		return copy;
 	}
 
-	private terminal<V, A = undefined>(
-		work: (plan: ReturnType<this['snapshot']>, input: A) => Promise<V>,
-		input?: A,
+	private terminal<V, A>(
+		work: (
+			plan: BelongsToManyRelationQuery<TParent, ParentKey, TRelated, RelatedKey, Pivot>,
+			input: A,
+		) => Promise<V>,
+		input: A,
 	): Promise<V> {
 		const binding = getRepositoryBinding(this.parent.getRepository());
 
-		let plan: ReturnType<this['snapshot']>;
+		let plan: BelongsToManyRelationQuery<TParent, ParentKey, TRelated, RelatedKey, Pivot>;
 
 		let captured: A;
 
 		try {
 			getBindingPorts(binding).assertActive();
-			plan = this.snapshot() as ReturnType<this['snapshot']>;
-			captured = snapshotQueryPlan(input as A);
+			plan = this.snapshot();
+			captured = snapshotQueryPlan(input);
 		} catch (error) {
 			return binding.run(() => {
 				throw error;
@@ -136,7 +140,7 @@ class BelongsToManyRelationQuery<
 		query.withBelongsToMany(
 			alias,
 			this.relation,
-			this.related.repository() as never,
+			this.related.repository(),
 			relatedOptions(this.related, this.extraWhere, this.extraOptions),
 		);
 	}
@@ -213,7 +217,7 @@ class BelongsToManyRelationQuery<
 	pluck(column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
 		return this.terminal(
 			async (plan, _input) => {
-				return pluckFromQuery((await plan.relatedQuery()) as never, _input.column, _input.keyBy);
+				return pluckFromQuery(await plan.relatedQuery(), _input.column, _input.keyBy);
 			},
 			{ column, keyBy },
 		);
@@ -224,7 +228,7 @@ class BelongsToManyRelationQuery<
 			async (plan, _input) => {
 				const query = await plan.relatedQuery();
 
-				return query ? query.value(_input.column as never) : null;
+				return query ? query.value(runtimeColumn<TRelated>(_input.column)) : null;
 			},
 			{ column },
 		);

@@ -1,5 +1,3 @@
-import type { LoadedAttributes } from './modelAttributes.ts';
-
 /** Class-level serialisation defaults, as declared on the model's attribute options. */
 interface SerializationDefaults {
 	readonly $hidden: readonly string[] | undefined;
@@ -9,7 +7,7 @@ interface SerializationDefaults {
 
 /** Per-instance overrides from makeHidden/makeVisible/append, plus loaded relations. */
 interface SerializationState {
-	attributes(): LoadedAttributes;
+	attributes(): object;
 	readonly hidden: readonly string[];
 	readonly visible: readonly string[] | undefined;
 	readonly appended: readonly string[];

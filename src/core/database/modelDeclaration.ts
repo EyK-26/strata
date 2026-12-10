@@ -79,6 +79,14 @@ function createModel<R extends object, K extends keyof R & string>(options: {
 		create: (binding) => new BaseRepository(binding),
 	});
 
+	const attributes: ModelAttributeOptions<R> = Object.create(
+		Object.getPrototypeOf(options.attributes),
+		{
+			timestamps: { value: false, enumerable: true, configurable: true },
+			...Object.getOwnPropertyDescriptors(options.attributes),
+		},
+	);
+
 	return defineModel({
 		name: options.name,
 		repository,
@@ -86,10 +94,7 @@ function createModel<R extends object, K extends keyof R & string>(options: {
 		aliases: options.aliases,
 		observers: options.observers,
 		scopes: options.scopes,
-		attributes: Object.create(Object.getPrototypeOf(options.attributes), {
-			timestamps: { value: false, enumerable: true, configurable: true },
-			...Object.getOwnPropertyDescriptors(options.attributes),
-		}) as ModelAttributeOptions<R>,
+		attributes,
 		construct: (state, binding) => new Model(state, binding),
 	}) as ModelDefinition<R, K, Model<R, K>> & {
 		readonly repository: RepositoryDefinition<R, K, BaseRepository<R, K>>;

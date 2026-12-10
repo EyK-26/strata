@@ -41,9 +41,7 @@ function snapshotHost<R extends object, K extends keyof R & string>(
 	const binding = getRepositoryBinding(repository);
 
 	getBindingPorts(binding).assertActive();
-	const values = Object.fromEntries(
-		binding.table.columns.map((key) => [key, host.get(key as keyof R)]),
-	) as R;
+	const values = Object.fromEntries(binding.table.columns.map((key) => [key, host.get(key)])) as R;
 
 	const detached = snapshotQueryPlan(values);
 
@@ -65,6 +63,8 @@ interface RelatedModelClass<TRelated extends object, RelatedKey extends keyof TR
 		forced?: Record<string, unknown>,
 	): Promise<RelatedRecord>;
 	newFromRecord(record: TRelated, exists?: boolean): RelatedRecord;
+	/** The related model's registered query scopes, when it has any. */
+	scopeQuery?(query: RepositoryQuery<TRelated, RelatedKey>): RepositoryQuery<TRelated, RelatedKey>;
 }
 
 interface RelationHost<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
@@ -109,8 +109,19 @@ function thenGet<T>(
 	return get().then(onfulfilled ?? undefined, onrejected ?? undefined);
 }
 
-function pluckFromQuery(
-	query: RepositoryQuery<Record<string, unknown>, string> | null | undefined,
+/**
+ * Claims a column name that is only known at runtime as a key of `T`: a foreign-key or morph
+ * column derived by naming convention, or a column passed as a plain string to a relation's
+ * `pluck()` / `value()`. The attribute type cannot prove such a column exists; the database
+ * rejects an unknown column when the query runs. Every such claim in the relation layer goes
+ * through here, so explicit, caller-typed keys never do.
+ */
+function runtimeColumn<T extends object>(column: string): keyof T & string {
+	return column as keyof T & string;
+}
+
+function pluckFromQuery<T extends object, K extends keyof T & string>(
+	query: RepositoryQuery<T, K> | null | undefined,
 	column: string,
 	keyBy?: string,
 ): Promise<unknown[] | Map<unknown, unknown>> {
@@ -118,7 +129,9 @@ function pluckFromQuery(
 		return Promise.resolve(keyBy === undefined ? [] : new Map());
 	}
 
-	return keyBy === undefined ? query.pluck(column) : query.pluck(column, keyBy);
+	return keyBy === undefined
+		? query.pluck(runtimeColumn<T>(column))
+		: query.pluck(runtimeColumn<T>(column), runtimeColumn<T>(keyBy));
 }
 
 function scopedRelatedQuery<T extends object, K extends keyof T & string>(
@@ -127,11 +140,7 @@ function scopedRelatedQuery<T extends object, K extends keyof T & string>(
 ): RepositoryQuery<T, K> {
 	const query = repository.query();
 
-	const scopedModel = model as RelatedModelClass<T, K> & {
-		scopeQuery?: (query: RepositoryQuery<T, K>) => RepositoryQuery<T, K>;
-	};
-
-	return scopedModel.scopeQuery?.(query) ?? query;
+	return model.scopeQuery?.(query) ?? query;
 }
 
 function relatedOptions<T extends object, K extends keyof T & string>(
@@ -237,6 +246,7 @@ export {
 	relatedOptions,
 	relatedRead,
 	reselectRelated,
+	runtimeColumn,
 	scopedRelatedQuery,
 	snapshotHost,
 	thenGet,

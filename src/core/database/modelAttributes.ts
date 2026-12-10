@@ -9,7 +9,9 @@ type LoadedAttributes = Record<string, unknown>;
 
 type ModelCasts = Partial<Record<string, CastType>>;
 
-function snapshotAttributes(values: LoadedAttributes): LoadedAttributes {
+/** Clones each own attribute, so the snapshot keeps the input record's keys and value types. */
+function snapshotAttributes<T extends object>(values: T): T;
+function snapshotAttributes(values: object): LoadedAttributes {
 	return Object.fromEntries(
 		Object.entries(values).map(([key, value]) => [
 			key,
@@ -18,10 +20,12 @@ function snapshotAttributes(values: LoadedAttributes): LoadedAttributes {
 	);
 }
 
-function changedAttributes(values: LoadedAttributes, original: LoadedAttributes): LoadedAttributes {
+function changedAttributes(values: object, original: object): LoadedAttributes {
+	const before = new Map<string, unknown>(Object.entries(original));
+
 	return Object.fromEntries(
 		Object.entries(values).filter(
-			([key, value]) => !(key in original) || !isDeepStrictEqual(value, original[key]),
+			([key, value]) => !before.has(key) || !isDeepStrictEqual(value, before.get(key)),
 		),
 	);
 }
@@ -102,7 +106,7 @@ function dehydrateValue(value: unknown, cast: CastType): unknown {
 function filterMassAssignable(
 	fillable: readonly string[] | undefined,
 	guarded: readonly string[] | true | undefined,
-	input: LoadedAttributes,
+	input: object,
 ): LoadedAttributes {
 	if (fillable === undefined && guarded === undefined && Object.keys(input).length > 0) {
 		throw new Error(

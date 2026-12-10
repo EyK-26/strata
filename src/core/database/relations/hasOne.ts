@@ -40,7 +40,7 @@ class HasOneRelationQuery<
 		});
 	}
 
-	snapshot() {
+	snapshot(): HasOneRelationQuery<TParent, ParentKey, TChild, ChildKey> {
 		const copy = new HasOneRelationQuery(
 			snapshotHost(this.parent),
 			this.related,
@@ -52,20 +52,20 @@ class HasOneRelationQuery<
 		return copy;
 	}
 
-	private terminal<V, A = undefined>(
-		work: (plan: ReturnType<this['snapshot']>, input: A) => Promise<V>,
-		input?: A,
+	private terminal<V, A>(
+		work: (plan: HasOneRelationQuery<TParent, ParentKey, TChild, ChildKey>, input: A) => Promise<V>,
+		input: A,
 	): Promise<V> {
 		const binding = getRepositoryBinding(this.parent.getRepository());
 
-		let plan: ReturnType<this['snapshot']>;
+		let plan: HasOneRelationQuery<TParent, ParentKey, TChild, ChildKey>;
 
 		let captured: A;
 
 		try {
 			getBindingPorts(binding).assertActive();
-			plan = this.snapshot() as ReturnType<this['snapshot']>;
-			captured = snapshotQueryPlan(input as A);
+			plan = this.snapshot();
+			captured = snapshotQueryPlan(input);
 		} catch (error) {
 			return binding.run(() => {
 				throw error;
@@ -92,7 +92,7 @@ class HasOneRelationQuery<
 	}
 
 	hydrateEager(row: Record<string, unknown>, alias: string): unknown {
-		const hydrated = this.inner.hydrateEager(row, alias) as RelatedRecord[];
+		const hydrated = this.inner.hydrateEager(row, alias);
 
 		return hydrated[0];
 	}

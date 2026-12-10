@@ -38,6 +38,16 @@ function modelField<T>(cast?: CastType): ModelField<T> {
 	});
 }
 
+/** `fieldBrand` is module-private, so only {@link modelField} builds frozen objects carrying it. */
+function isModelField(value: unknown): value is ModelField<unknown> {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		Object.isFrozen(value) &&
+		Object.hasOwn(value, fieldBrand)
+	);
+}
+
 const field = Object.freeze({
 	string: () => modelField<string>(),
 	number: () => modelField<number>(),
@@ -154,17 +164,11 @@ function defineAuthoredModel<
 	const casts: Record<string, CastType> = Object.create(null);
 
 	for (const [name, value] of Object.entries(fields)) {
-		if (
-			!name ||
-			!value ||
-			typeof value !== 'object' ||
-			!Object.isFrozen(value) ||
-			!Object.hasOwn(value, fieldBrand)
-		) {
+		if (!name || !isModelField(value)) {
 			throw new TypeError('Expected a typed model field.');
 		}
 
-		const cast = (value as ModelField<unknown>).cast;
+		const cast = value.cast;
 
 		if (cast) {
 			casts[name] = cast;
@@ -191,7 +195,9 @@ function defineAuthoredModel<
 		create: createBaseRepository,
 	});
 
-	if (values.name !== undefined && (typeof values.name !== 'string' || !values.name.trim())) {
+	const name = values.name;
+
+	if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
 		throw new TypeError('Model name must be a nonempty string.');
 	}
 
@@ -201,7 +207,7 @@ function defineAuthoredModel<
 		AuthoredModel,
 		Object.freeze({
 			table: repository.table,
-			...(values.name === undefined ? {} : { name: values.name as string }),
+			...(name === undefined ? {} : { name }),
 			casts: Object.freeze(casts),
 		}),
 	);

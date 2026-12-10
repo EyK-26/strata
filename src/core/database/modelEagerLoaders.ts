@@ -6,11 +6,11 @@ import type BaseRepository from './baseRepository.ts';
 import { getRepositoryBinding } from './baseRepository.ts';
 import type { Model } from './model.ts';
 import type { ModelPort } from './modelAccess.ts';
-import { type LoadedAttributes, snapshotAttributes } from './modelAttributes.ts';
+import { snapshotAttributes } from './modelAttributes.ts';
 import { flattenRelationNames, loadNested, type RelationNameInput } from './modelQuery.ts';
 import { quoteIdentifier } from './query.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
-import type { AnyRelationQuery } from './relationQuery.ts';
+import { type AnyRelationQuery, asWhere } from './relationQuery.ts';
 import type {
 	BelongsToManyRelation,
 	BelongsToRelation,
@@ -37,7 +37,7 @@ function readTerminal<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 	try {
 		getBindingPorts(port.binding).assertEditable(owner);
-		attributes = snapshotAttributes(port.ownAttributes() as LoadedAttributes) as TEntity;
+		attributes = snapshotAttributes(port.ownAttributes()) as TEntity;
 		input = snapshotQueryPlan(prepare());
 	} catch (error) {
 		return port.binding.run(() => {
@@ -46,6 +46,19 @@ function readTerminal<TEntity extends object, PrimaryKey extends keyof TEntity &
 	}
 
 	return port.binding.run(() => work(attributes, input));
+}
+
+/**
+ * Remembers a loaded relation on its owner under the caller's alias. TypeScript widens a computed
+ * key of generic type `Alias` to a string index signature, so it cannot see that the assigned
+ * object has exactly the `as` key; this is the one place the loaders claim that shape.
+ */
+function assignRelation<Self extends object, Alias extends string, V>(
+	owner: Self,
+	as: Alias,
+	loaded: V,
+): Self & Record<Alias, V> {
+	return Object.assign(owner, { [as]: loaded }) as Self & Record<Alias, V>;
 }
 
 function relatedRepositoryDefinition<R extends object, K extends keyof R & string>(
@@ -101,7 +114,7 @@ function loadHasManyInto<
 
 			const loaded = getByRelationKey(grouped, attributes[plan.relation.localKey]) ?? [];
 
-			return Object.assign(owner, { [plan.as]: loaded }) as Self & Record<Alias, TChild[]>;
+			return assignRelation(owner, plan.as, loaded);
 		},
 	);
 }
@@ -143,8 +156,7 @@ function loadHasOneInto<
 
 			const loaded = getByRelationKey(grouped, attributes[plan.relation.localKey])?.[0];
 
-			return Object.assign(owner, { [plan.as]: loaded }) as Self &
-				Record<Alias, TChild | undefined>;
+			return assignRelation(owner, plan.as, loaded);
 		},
 	);
 }
@@ -184,8 +196,7 @@ function loadBelongsToInto<
 
 			const loaded = getByRelationKey(grouped, attributes[plan.relation.foreignKey]);
 
-			return Object.assign(owner, { [plan.as]: loaded }) as Self &
-				Record<Alias, TParent | undefined>;
+			return assignRelation(owner, plan.as, loaded);
 		},
 	);
 }
@@ -239,14 +250,15 @@ function loadBelongsToManyInto<
 			});
 
 			if (pivotRows.length === 0) {
-				return Object.assign(owner, { [plan.as]: [] }) as Self & Record<Alias, TRelated[]>;
+				return assignRelation(owner, plan.as, []);
 			}
 
 			const relatedIds = [...new Set(pivotRows.map((row) => row[plan.relation.relatedPivotKey]))];
 
-			const relatedRows = await connection
-				.repository(plan.definition)
-				.findAll({ ...plan.options, where: { [plan.relation.relatedKey]: relatedIds } as never });
+			const relatedRows = await connection.repository(plan.definition).findAll({
+				...plan.options,
+				where: asWhere<TRelated>({ [plan.relation.relatedKey]: relatedIds }),
+			});
 
 			const grouped = indexBelongsToManyRelation(
 				[attributes],
@@ -257,7 +269,7 @@ function loadBelongsToManyInto<
 
 			const loaded = getByRelationKey(grouped, parentId) ?? [];
 
-			return Object.assign(owner, { [plan.as]: loaded }) as Self & Record<Alias, TRelated[]>;
+			return assignRelation(owner, plan.as, loaded);
 		},
 	);
 }

@@ -190,9 +190,10 @@ function appendWhereParts<TEntity extends object>(
 ): string {
 	const clauses: string[] = [];
 
-	for (const [columnName, filterValue] of Object.entries(where) as Array<
-		[keyof TEntity & string, QueryFilterValue | undefined]
-	>) {
+	// Qualified and declared column filters alike are read through QueryWhere's string-keyed half.
+	const filters: Partial<Record<string, QueryFilterValue>> = where;
+
+	for (const [columnName, filterValue] of Object.entries(filters)) {
 		if (filterValue === undefined) {
 			continue;
 		}
@@ -427,6 +428,7 @@ function normalizeOrderBy<TEntity extends object>(
 		return [orderBy];
 	}
 
+	// Object.entries widens the shorthand's declared column keys to string.
 	return (
 		Object.entries(orderBy) as Array<[keyof TEntity & string, QueryOrder<TEntity>['direction']]>
 	).map(([column, direction]) => ({
@@ -595,11 +597,9 @@ function buildSelectList<TEntity extends object>(
 
 function getDefinedColumnEntries<TEntity, PrimaryKey extends keyof TEntity & string>(
 	table: TableDefinition<TEntity, PrimaryKey>,
-	values: Partial<TEntity>,
+	record: Readonly<Record<string, unknown>>,
 	options: { exclude?: readonly (keyof TEntity & string)[] } = {},
 ): Array<[keyof TEntity & string, unknown]> {
-	const record = values as Partial<Record<keyof TEntity & string, unknown>>;
-
 	const excluded = new Set<keyof TEntity & string>(options.exclude ?? []);
 
 	return table.columns.flatMap((column) => {
@@ -714,8 +714,10 @@ function buildLimitedRelationQuery<TEntity extends object>(
 		throw new Error('Limited eager relations do not support row locks, grouping or HAVING.');
 	}
 
+	const declared: readonly string[] = table.columns;
+
 	if (
-		table.columns.includes(EAGER_ROW_NUMBER as keyof TEntity & string) ||
+		declared.includes(EAGER_ROW_NUMBER) ||
 		options.select?.some((item) => 'as' in item && item.as === EAGER_ROW_NUMBER)
 	) {
 		throw new Error(`Reserved eager relation column: ${EAGER_ROW_NUMBER}`);
@@ -994,12 +996,12 @@ function buildUpsertQuery<TEntity extends object, PrimaryKey extends keyof TEnti
 		throw new Error(`Cannot upsert into ${table.name} without any conflict columns.`);
 	}
 
-	const insertable = new Set(entries.map(([column]) => column as string));
+	const insertable = new Set<string>(entries.map(([column]) => column));
 
-	const conflict = new Set(conflictColumns as readonly string[]);
+	const conflict = new Set(conflictColumns);
 
 	const updatable = (
-		updateColumns ?? entries.map(([column]) => column as string).filter((c) => !conflict.has(c))
+		updateColumns ?? entries.map(([column]) => column).filter((c) => !conflict.has(c))
 	).filter((column) => insertable.has(column));
 
 	const params: unknown[] = [];
@@ -1024,7 +1026,7 @@ function buildIncrementQuery<TEntity extends object, PrimaryKey extends keyof TE
 	id: TEntity[PrimaryKey],
 	column: keyof TEntity & string,
 	amount: number,
-	extra: UpdateValues<TEntity, PrimaryKey> = {} as UpdateValues<TEntity, PrimaryKey>,
+	extra: UpdateValues<TEntity, PrimaryKey> = {},
 ): { text: string; params: unknown[] } {
 	if (!Number.isFinite(amount)) {
 		throw new Error('Increment amount must be a finite number.');
@@ -1040,7 +1042,7 @@ function buildIncrementQuery<TEntity extends object, PrimaryKey extends keyof TE
 
 	const assignments = [`${target} = ${target} + ${pushParam(dialect, params, amount)}`];
 
-	for (const [name, value] of getDefinedColumnEntries(table, extra as Partial<TEntity>, {
+	for (const [name, value] of getDefinedColumnEntries(table, extra, {
 		exclude: [table.primaryKey, column],
 	})) {
 		assignments.push(`${quoteIdentifier(dialect, name)} = ${pushParam(dialect, params, value)}`);
@@ -1068,7 +1070,7 @@ function buildUpdateQuery<TEntity extends object, PrimaryKey extends keyof TEnti
 	id: TEntity[PrimaryKey],
 	changes: UpdateValues<TEntity, PrimaryKey>,
 ): { text: string; params: unknown[] } {
-	const entries = getDefinedColumnEntries(table, changes as Partial<TEntity>, {
+	const entries = getDefinedColumnEntries(table, changes, {
 		exclude: [table.primaryKey],
 	});
 
@@ -1243,12 +1245,9 @@ function buildConditionalWriteQuery<
 			throw new Error('Conditional updates require at least one value.');
 		}
 
-		if (
-			entries.some(
-				([column]) =>
-					column === table.primaryKey || !table.columns.includes(column as keyof TEntity & string),
-			)
-		) {
+		const declared: readonly string[] = table.columns;
+
+		if (entries.some(([column]) => column === table.primaryKey || !declared.includes(column))) {
 			throw new Error('Conditional updates require declared non-primary-key columns.');
 		}
 

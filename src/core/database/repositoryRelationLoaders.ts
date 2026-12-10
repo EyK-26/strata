@@ -20,6 +20,7 @@ import {
 } from './relationships.ts';
 import {
 	keyWhere,
+	openRow,
 	RELATION_WINDOW,
 	type RelationWindowOptions,
 	type RepositoryPorts,
@@ -91,11 +92,16 @@ export async function findHasManyThrough<
 	relation: HasManyThroughRelation<TParent, TEntity, LocalKey, FirstKey, SecondLocalKey, SecondKey>,
 	options: QueryOptions<TEntity>,
 ): Promise<TEntity[]> {
-	const grouped = await ports.loadHasManyThroughForParents(
-		[{ [relation.localKey]: parentId } as TParent],
-		relation,
-		options,
-	);
+	// A key-only parent stub: the loader reads nothing from parents but the local key.
+	const parent: Record<string, unknown> = { [relation.localKey]: parentId };
+
+	const grouped = await ports.loadHasManyThroughForParents<
+		Record<string, unknown>,
+		LocalKey,
+		FirstKey,
+		SecondLocalKey,
+		SecondKey
+	>([parent], relation, options);
 
 	return getByRelationKey(grouped, parentId) ?? [];
 }
@@ -146,7 +152,7 @@ export async function loadHasManyThrough<
 
 	return indexHasManyThroughRelation(
 		parents,
-		children.map((row) => ports.hydrateRow(row) as TEntity & Record<string, unknown>),
+		children.map((row) => openRow(ports.hydrateRow(row))),
 		relation,
 	);
 }
@@ -283,7 +289,7 @@ export async function loadMorphTo<
 				return;
 			}
 
-			const ownerKey = repository.getTable().primaryKey as OwnerKey;
+			const ownerKey = repository.getTable().primaryKey;
 
 			const parents = await ports
 				.related(repository)
@@ -395,7 +401,7 @@ export async function loadBelongsToMany<
 	if (limited) {
 		return indexHasManyThroughRelation(
 			parents,
-			relatedRows as Array<TRelated & Record<string, unknown>>,
+			relatedRows.map((row) => openRow(row)),
 			{
 				type: 'hasManyThrough',
 				name: relation.name,

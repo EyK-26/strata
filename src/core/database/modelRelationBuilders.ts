@@ -18,6 +18,7 @@ import {
 	MorphManyRelationQuery,
 	MorphOneRelationQuery,
 	MorphToRelationQuery,
+	runtimeColumn,
 } from './relationQuery.ts';
 import {
 	belongsTo,
@@ -49,7 +50,7 @@ function buildHasMany<
 	foreignKey?: keyof TRelated & string,
 	localKey?: PrimaryKey,
 ): HasManyRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey> {
-	const relatedClass = resolveRelated(owner as never, related);
+	const relatedClass = resolveRelated(owner, related);
 
 	return new HasManyRelationQuery(
 		owner,
@@ -57,7 +58,7 @@ function buildHasMany<
 		hasMany({
 			name: relatedClass.repository().getTable().name,
 			localKey: localKey ?? table.primaryKey,
-			foreignKey: foreignKey ?? (foreignKeyFromTable(table.name) as keyof TRelated & string),
+			foreignKey: foreignKey ?? runtimeColumn<TRelated>(foreignKeyFromTable(table.name)),
 		}),
 	);
 }
@@ -75,7 +76,7 @@ function buildHasOne<
 	foreignKey?: keyof TRelated & string,
 	localKey?: PrimaryKey,
 ): HasOneRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey> {
-	const relatedClass = resolveRelated(owner as never, related);
+	const relatedClass = resolveRelated(owner, related);
 
 	return new HasOneRelationQuery(
 		owner,
@@ -83,7 +84,7 @@ function buildHasOne<
 		hasOne({
 			name: relatedClass.repository().getTable().name,
 			localKey: localKey ?? table.primaryKey,
-			foreignKey: foreignKey ?? (foreignKeyFromTable(table.name) as keyof TRelated & string),
+			foreignKey: foreignKey ?? runtimeColumn<TRelated>(foreignKeyFromTable(table.name)),
 		}),
 	);
 }
@@ -100,7 +101,7 @@ function buildBelongsTo<
 	foreignKey?: keyof TEntity & string,
 	ownerKey?: RelatedKey,
 ): BelongsToRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey> {
-	const relatedClass = resolveRelated(owner as never, related);
+	const relatedClass = resolveRelated(owner, related);
 
 	const relatedTable = relatedClass.repository().getTable();
 
@@ -109,7 +110,7 @@ function buildBelongsTo<
 		relatedClass,
 		belongsTo({
 			name: relatedTable.name,
-			foreignKey: foreignKey ?? (foreignKeyFromTable(relatedTable.name) as keyof TEntity & string),
+			foreignKey: foreignKey ?? runtimeColumn<TEntity>(foreignKeyFromTable(relatedTable.name)),
 			ownerKey: ownerKey ?? relatedTable.primaryKey,
 		}),
 	);
@@ -134,9 +135,9 @@ function buildHasManyThrough<
 	localKey?: PrimaryKey,
 	secondLocalKey?: ThroughKey,
 ): HasManyThroughRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey> {
-	const relatedClass = resolveRelated(owner as never, related);
+	const relatedClass = resolveRelated(owner, related);
 
-	const throughClass = resolveRelated(owner as never, through);
+	const throughClass = resolveRelated(owner, through);
 
 	const throughTable = throughClass.repository().getTable();
 
@@ -147,9 +148,9 @@ function buildHasManyThrough<
 			name: relatedClass.repository().getTable().name,
 			throughTable: throughTable.name,
 			localKey: localKey ?? table.primaryKey,
-			firstKey: firstKey ?? (foreignKeyFromTable(table.name) as string),
-			secondLocalKey: (secondLocalKey ?? throughTable.primaryKey) as ThroughKey,
-			secondKey: secondKey ?? (foreignKeyFromTable(throughTable.name) as keyof TRelated & string),
+			firstKey: firstKey ?? foreignKeyFromTable(table.name),
+			secondLocalKey: secondLocalKey ?? throughTable.primaryKey,
+			secondKey: secondKey ?? runtimeColumn<TRelated>(foreignKeyFromTable(throughTable.name)),
 		}),
 	);
 }
@@ -169,7 +170,7 @@ function buildBelongsToMany<
 	foreignPivotKey?: keyof Pivot & string,
 	relatedPivotKey?: keyof Pivot & string,
 ): BelongsToManyRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey, Pivot> {
-	const relatedClass = resolveRelated(owner as never, related);
+	const relatedClass = resolveRelated(owner, related);
 
 	const relatedTable = relatedClass.repository().getTable();
 
@@ -181,9 +182,9 @@ function buildBelongsToMany<
 			pivotTable: pivotTable ?? pivotTableName(table.name, relatedTable.name),
 			parentKey: table.primaryKey,
 			relatedKey: relatedTable.primaryKey,
-			foreignPivotKey: foreignPivotKey ?? (foreignKeyFromTable(table.name) as keyof Pivot & string),
+			foreignPivotKey: foreignPivotKey ?? runtimeColumn<Pivot>(foreignKeyFromTable(table.name)),
 			relatedPivotKey:
-				relatedPivotKey ?? (foreignKeyFromTable(relatedTable.name) as keyof Pivot & string),
+				relatedPivotKey ?? runtimeColumn<Pivot>(foreignKeyFromTable(relatedTable.name)),
 		}),
 	);
 }
@@ -203,7 +204,7 @@ function buildMorphMany<
 	idKey?: keyof TRelated & string,
 	morphType?: string,
 ): MorphManyRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey> {
-	const relatedClass = resolveRelated(owner as never, related);
+	const relatedClass = resolveRelated(owner, related);
 
 	return new MorphManyRelationQuery(
 		owner,
@@ -211,8 +212,8 @@ function buildMorphMany<
 		morphMany({
 			name: morphName,
 			localKey: table.primaryKey,
-			morphTypeKey: typeKey ?? (`${morphName}_type` as keyof TRelated & string),
-			morphIdKey: idKey ?? (`${morphName}_id` as keyof TRelated & string),
+			morphTypeKey: typeKey ?? runtimeColumn<TRelated>(`${morphName}_type`),
+			morphIdKey: idKey ?? runtimeColumn<TRelated>(`${morphName}_id`),
 			morphType: morphType ?? morphClassOf(owner),
 		}),
 	);
@@ -233,7 +234,7 @@ function buildMorphOne<
 	idKey?: keyof TRelated & string,
 	morphType?: string,
 ): MorphOneRelationQuery<TEntity, PrimaryKey, TRelated, RelatedKey> {
-	const relatedClass = resolveRelated(owner as never, related);
+	const relatedClass = resolveRelated(owner, related);
 
 	return new MorphOneRelationQuery(
 		owner,
@@ -241,8 +242,8 @@ function buildMorphOne<
 		morphOne({
 			name: morphName,
 			localKey: table.primaryKey,
-			morphTypeKey: typeKey ?? (`${morphName}_type` as keyof TRelated & string),
-			morphIdKey: idKey ?? (`${morphName}_id` as keyof TRelated & string),
+			morphTypeKey: typeKey ?? runtimeColumn<TRelated>(`${morphName}_type`),
+			morphIdKey: idKey ?? runtimeColumn<TRelated>(`${morphName}_id`),
 			morphType: morphType ?? morphClassOf(owner),
 		}),
 	);
@@ -279,8 +280,8 @@ function buildMorphTo<TEntity extends object, PrimaryKey extends keyof TEntity &
 		resolvedMap,
 		morphTo({
 			name: morphName,
-			morphTypeKey: typeKey ?? (`${morphName}_type` as keyof TEntity & string),
-			morphIdKey: idKey ?? (`${morphName}_id` as keyof TEntity & string),
+			morphTypeKey: typeKey ?? runtimeColumn<TEntity>(`${morphName}_type`),
+			morphIdKey: idKey ?? runtimeColumn<TEntity>(`${morphName}_id`),
 		}),
 	);
 }

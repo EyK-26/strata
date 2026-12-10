@@ -19,17 +19,20 @@ type WhereNode<TEntity extends object> =
 			};
 	  };
 
-class WhereBuilder<TEntity extends object, TWhere extends object = QueryWhere<TEntity>> {
+class WhereBuilder<
+	TEntity extends object,
+	TWhere extends QueryWhere<TEntity> = QueryWhere<TEntity>,
+> {
 	readonly nodes: WhereNode<TEntity>[] = [];
 
 	where(where: TWhere): this {
-		this.nodes.push({ kind: 'and', where: where as QueryWhere<TEntity> });
+		this.nodes.push({ kind: 'and', where });
 
 		return this;
 	}
 
 	orWhere(where: TWhere): this {
-		this.nodes.push({ kind: 'or', where: where as QueryWhere<TEntity> });
+		this.nodes.push({ kind: 'or', where });
 
 		return this;
 	}

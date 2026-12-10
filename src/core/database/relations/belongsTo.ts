@@ -5,7 +5,7 @@ import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { BelongsToRelation } from '../relationships.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
-import type { QueryOptions, QueryWhere } from '../types.ts';
+import type { QueryOptions, QueryWhere, UpdateValues } from '../types.ts';
 
 import {
 	asWhere,
@@ -19,6 +19,7 @@ import {
 	type RelatedRecord,
 	type RelationHost,
 	type RelationKind,
+	runtimeColumn,
 	snapshotHost,
 	thenGet,
 } from './shared.ts';
@@ -39,7 +40,7 @@ class BelongsToRelationQuery<
 		readonly relation: BelongsToRelation<TChild, TParent, keyof TChild & string, ParentKey>,
 	) {}
 
-	snapshot() {
+	snapshot(): BelongsToRelationQuery<TChild, ChildKey, TParent, ParentKey> {
 		const copy = new BelongsToRelationQuery(
 			snapshotHost(this.parent),
 			this.related,
@@ -52,20 +53,23 @@ class BelongsToRelationQuery<
 		return copy;
 	}
 
-	private terminal<V, A = undefined>(
-		work: (plan: ReturnType<this['snapshot']>, input: A) => Promise<V>,
-		input?: A,
+	private terminal<V, A>(
+		work: (
+			plan: BelongsToRelationQuery<TChild, ChildKey, TParent, ParentKey>,
+			input: A,
+		) => Promise<V>,
+		input: A,
 	): Promise<V> {
 		const binding = getRepositoryBinding(this.parent.getRepository());
 
-		let plan: ReturnType<this['snapshot']>;
+		let plan: BelongsToRelationQuery<TChild, ChildKey, TParent, ParentKey>;
 
 		let captured: A;
 
 		try {
 			getBindingPorts(binding).assertActive();
-			plan = this.snapshot() as ReturnType<this['snapshot']>;
-			captured = snapshotQueryPlan(input as A);
+			plan = this.snapshot();
+			captured = snapshotQueryPlan(input);
 		} catch (error) {
 			return binding.run(() => {
 				throw error;
@@ -91,7 +95,7 @@ class BelongsToRelationQuery<
 		query.withBelongsTo(
 			alias,
 			this.relation,
-			this.related.repository() as never,
+			this.related.repository(),
 			relatedOptions(this.related, this.extraWhere, this.extraOptions),
 		);
 	}
@@ -131,7 +135,7 @@ class BelongsToRelationQuery<
 
 			const row = await query.first();
 
-			return row ? plan.related.newFromRecord(row as TParent) : null;
+			return row ? plan.related.newFromRecord(row) : null;
 		}, {});
 	}
 
@@ -146,7 +150,7 @@ class BelongsToRelationQuery<
 	pluck(column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
 		return this.terminal(
 			async (plan, _input) => {
-				return pluckFromQuery(plan.relatedQuery() as never, _input.column, _input.keyBy);
+				return pluckFromQuery(plan.relatedQuery(), _input.column, _input.keyBy);
 			},
 			{ column, keyBy },
 		);
@@ -155,7 +159,7 @@ class BelongsToRelationQuery<
 	value(column: string): Promise<unknown> {
 		return this.terminal(
 			async (plan, _input) => {
-				return plan.relatedQuery()?.value(_input.column as never) ?? null;
+				return plan.relatedQuery()?.value(runtimeColumn<TParent>(_input.column)) ?? null;
 			},
 			{ column },
 		);
@@ -190,7 +194,7 @@ class BelongsToRelationQuery<
 			async (plan, _input) => {
 				await plan.parent.getRepository().updateById(plan.parent.id, {
 					[plan.relation.foreignKey]: ownerId(_input.owner, plan.relation.ownerKey),
-				} as never);
+				} as UpdateValues<TChild, ChildKey>);
 			},
 			{ owner },
 		);
@@ -200,7 +204,7 @@ class BelongsToRelationQuery<
 		return this.terminal(async (plan, _input) => {
 			await plan.parent.getRepository().updateById(plan.parent.id, {
 				[plan.relation.foreignKey]: null,
-			} as never);
+			} as UpdateValues<TChild, ChildKey>);
 		}, {});
 	}
 }

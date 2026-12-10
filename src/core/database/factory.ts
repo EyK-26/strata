@@ -26,7 +26,8 @@ interface ConstructedFactory<R extends object> {
 }
 
 interface FactoryDefinition<R extends object, D> {
-	readonly [definitionType]: {
+	/** Type-only brand fixing R and D; never present at runtime. */
+	readonly [definitionType]?: {
 		readonly record: (record: R) => R;
 		readonly dependencies: (deps: D) => D;
 	};
@@ -72,7 +73,9 @@ function defineFactory<R extends object, D, S>(
 		};
 	}
 
-	return Object.freeze({ [construction]: create }) as FactoryDefinition<R, D>;
+	const definition: FactoryDefinition<R, D> = Object.freeze({ [construction]: create });
+
+	return definition;
 }
 
 type FactoryParent = {
@@ -86,8 +89,9 @@ type FactoryState<TRecord extends object> =
 type FactorySequence<TRecord extends object> =
 	Partial<TRecord> | ((index: number) => Partial<TRecord>);
 
-type ParentAssociation<TRecord extends object> = {
-	foreignKey: keyof TRecord & string;
+/** The foreign key is a column name derived by convention, not necessarily a declared key. */
+type ParentAssociation = {
+	foreignKey: string;
 	value: unknown;
 };
 
@@ -107,17 +111,17 @@ function inferFactoryForeignKey<TRecord extends object>(
 		constructor?: { name?: string };
 	},
 	explicit?: keyof TRecord & string,
-): keyof TRecord & string {
+): string {
 	if (explicit) {
 		if (explicit.endsWith('_id')) {
 			return explicit;
 		}
 
-		return `${explicit}_id` as keyof TRecord & string;
+		return `${explicit}_id`;
 	}
 
 	if (typeof parent.getRepository === 'function') {
-		return foreignKeyFromTable(parent.getRepository().getTable().name) as keyof TRecord & string;
+		return foreignKeyFromTable(parent.getRepository().getTable().name);
 	}
 
 	throw new Error('Factory.for() requires a foreign key or a parent Model.');
@@ -129,7 +133,7 @@ class Factory<TRecord extends object, Counted extends boolean = false> {
 	private sequenceIndex = 0;
 	private stateTransforms: Array<FactoryState<TRecord>> = [];
 	private sequenceItems: Array<FactorySequence<TRecord>> = [];
-	private parentAssociations: Array<ParentAssociation<TRecord>> = [];
+	private parentAssociations: ParentAssociation[] = [];
 	private children: RelatedFactory[] = [];
 	private afterMakingCallbacks: Array<(record: TRecord) => undefined> = [];
 	private afterCreatingCallbacks: Array<(record: TRecord) => void | Promise<void>> = [];
@@ -140,15 +144,17 @@ class Factory<TRecord extends object, Counted extends boolean = false> {
 		definition: FactoryDefinition<R, D>,
 		dependencies: D,
 	): Factory<R>;
+	// The one-argument overload only admits definitions whose dependencies are `undefined`.
 	static from<R extends object, D>(
-		definition: FactoryDefinition<R, D>,
+		definition: FactoryDefinition<R, D | undefined>,
 		dependencies?: D,
 	): Factory<R> {
-		return new Factory(definition[construction](dependencies as D));
+		return new Factory(definition[construction](dependencies));
 	}
 
-	private fork(): Factory<TRecord, Counted> {
-		const next = new Factory<TRecord, Counted>(this.instance.fork());
+	/** `Counted` is type-only; callers changing it also set the runtime `counted` flag. */
+	private fork<NextCounted extends boolean = Counted>(): Factory<TRecord, NextCounted> {
+		const next = new Factory<TRecord, NextCounted>(this.instance.fork());
 
 		next.quantity = this.quantity;
 		next.counted = this.counted;
@@ -178,7 +184,7 @@ class Factory<TRecord extends object, Counted extends boolean = false> {
 			throw new Error('Factory.count() requires a positive integer.');
 		}
 
-		const next = this.fork() as Factory<TRecord, true>;
+		const next = this.fork<true>();
 
 		next.quantity = quantity;
 		next.counted = true;
@@ -257,19 +263,20 @@ class Factory<TRecord extends object, Counted extends boolean = false> {
 		return next;
 	}
 
-	make(overrides: Partial<TRecord> = {}): FactoryMakeResult<TRecord, Counted> {
+	// `counted` is set exactly when `Counted` is true, so each branch matches FactoryMakeResult.
+	make(overrides?: Partial<TRecord>): FactoryMakeResult<TRecord, Counted>;
+	make(overrides: Partial<TRecord> = {}): TRecord | TRecord[] {
 		if (!this.counted) {
-			return this.makeOne(overrides) as FactoryMakeResult<TRecord, Counted>;
+			return this.makeOne(overrides);
 		}
 
-		return Array.from({ length: this.quantity }, () =>
-			this.makeOne(overrides),
-		) as FactoryMakeResult<TRecord, Counted>;
+		return Array.from({ length: this.quantity }, () => this.makeOne(overrides));
 	}
 
-	async create(overrides: Partial<TRecord> = {}): Promise<FactoryMakeResult<TRecord, Counted>> {
+	create(overrides?: Partial<TRecord>): Promise<FactoryMakeResult<TRecord, Counted>>;
+	async create(overrides: Partial<TRecord> = {}): Promise<TRecord | TRecord[]> {
 		if (!this.counted) {
-			return (await this.createOne(overrides)) as FactoryMakeResult<TRecord, Counted>;
+			return await this.createOne(overrides);
 		}
 
 		const records: TRecord[] = [];
@@ -278,7 +285,7 @@ class Factory<TRecord extends object, Counted extends boolean = false> {
 			records.push(await this.createOne(overrides));
 		}
 
-		return records as FactoryMakeResult<TRecord, Counted>;
+		return records;
 	}
 
 	private makeOne(overrides: Partial<TRecord> = {}): TRecord {
@@ -299,9 +306,13 @@ class Factory<TRecord extends object, Counted extends boolean = false> {
 			this.sequenceIndex += 1;
 		}
 
+		const associated: Record<string, unknown> = {};
+
 		for (const association of this.parentAssociations) {
-			(record as Record<string, unknown>)[association.foreignKey] = association.value;
+			associated[association.foreignKey] = association.value;
 		}
+
+		record = { ...record, ...associated };
 
 		const made = {
 			...record,
@@ -324,6 +335,7 @@ class Factory<TRecord extends object, Counted extends boolean = false> {
 
 		// Validate every association before starting a child write. Every started
 		// sibling is then joined, including synchronous invocation failures.
+		// Any created record fits FactoryParent: both members are optional and type-checked before use.
 		const children = this.children.map((child) => child.forParent(created as FactoryParent));
 
 		const outcomes = await Promise.allSettled(
@@ -350,13 +362,13 @@ class Factory<TRecord extends object, Counted extends boolean = false> {
 	}
 
 	private insertable(record: TRecord): Partial<TRecord> {
-		const values = { ...record } as Record<string, unknown>;
+		const values: Partial<TRecord> & { id?: unknown } = { ...record };
 
 		if (values.id === 0 || values.id === undefined || values.id === null) {
 			delete values.id;
 		}
 
-		return values as Partial<TRecord>;
+		return values;
 	}
 
 	private async persist(values: Partial<TRecord>): Promise<TRecord> {

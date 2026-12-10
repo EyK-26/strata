@@ -15,14 +15,24 @@ export type ExtendedQueryOptions<TEntity extends object> = QueryOptions<TEntity>
 export type ErrorFactory<TValue> = (value: TValue) => Error;
 
 /**
- * Equality (scalar) or IN (array) filter over key columns whose values come from ids or
- * loaded rows (`TEntity[K]`, `TParent[LocalKey]`, pivot keys). QueryFilterValue cannot be
- * related to arbitrary entity column types, but the where compiler binds such scalars and
- * arrays as parameters unchanged, so this only re-labels the plan. It is the one place
- * key-sourced filters enter the typed QueryWhere contract.
+ * Equality (scalar), IN (array) or cursor comparison filter over key columns whose values
+ * come from ids, cursors or loaded rows (`TEntity[K]`, `TParent[LocalKey]`, pivot keys).
+ * QueryFilterValue cannot be related to arbitrary entity column types, but the where
+ * compiler binds such scalars and arrays as parameters unchanged, so this only re-labels
+ * the plan. It is the one place key-sourced filters enter the typed QueryWhere contract.
  */
 export function keyWhere<TTarget>(filter: Readonly<Record<string, unknown>>): QueryWhere<TTarget> {
 	return filter as QueryWhere<TTarget>;
+}
+
+/**
+ * A shallow plain copy of a row, typed open to string-keyed reads and writes for the
+ * metadata columns and eager aliases a query adds beside the entity's own columns.
+ */
+export function openRow<TRow extends object>(row: TRow): TRow & Record<string, unknown> {
+	const open: Record<string, unknown> = {};
+
+	return { ...open, ...row };
 }
 
 // Enumerable symbol metadata survives ordinary subclass option spreading while

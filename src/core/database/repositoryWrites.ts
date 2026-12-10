@@ -11,8 +11,8 @@ import {
 	buildUpsertQuery,
 	resolveSoftDeleteColumn,
 } from './query.ts';
-import type { ErrorFactory, RepositoryPorts } from './repositoryPorts.ts';
-import type { MutationValues, QueryOptions, QueryWhere, UpdateValues } from './types.ts';
+import { type ErrorFactory, keyWhere, type RepositoryPorts } from './repositoryPorts.ts';
+import type { MutationValues, QueryOptions, UpdateValues } from './types.ts';
 
 /**
  * Row writes: upsert, increments, create, set-based and by-id updates, soft/force
@@ -33,7 +33,7 @@ function mysqlRow<TEntity extends object, PrimaryKey extends keyof TEntity & str
 		);
 	}
 
-	return ports.firstOrNull({ [ports.table.primaryKey]: id } as QueryWhere<TEntity>, {
+	return ports.firstOrNull(keyWhere<TEntity>({ [ports.table.primaryKey]: id }), {
 		withTrashed: true,
 		...(onlyTrashed ? { onlyTrashed: true } : {}),
 	});
@@ -115,7 +115,7 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 				const doNothing = !updates.some((column) => supplied.includes(column));
 
 				const existing = doNothing
-					? await repository.firstOrNull(where as QueryWhere<TEntity>, {
+					? await repository.firstOrNull(keyWhere<TEntity>(where), {
 							withTrashed: true,
 							lock: { mode: 'update' },
 						})
@@ -137,7 +137,7 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 				const row =
 					generated !== undefined && String(generated) !== '0'
 						? await mysqlRow(repository, generated)
-						: await repository.firstOrNull(where as QueryWhere<TEntity>, {
+						: await repository.firstOrNull(keyWhere<TEntity>(where), {
 								withTrashed: true,
 							});
 
@@ -163,7 +163,7 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 
 		const [record] = await ports.unsafe<TEntity & Record<string, unknown>>(text, params);
 
-		return record === undefined ? null : ports.hydrateRow(record as TEntity);
+		return record === undefined ? null : ports.hydrateRow(record);
 	});
 }
 
@@ -198,7 +198,7 @@ export async function incrementRowById<
 
 		const [record] = await ports.unsafe<TEntity & Record<string, unknown>>(text, params);
 
-		return record === undefined ? null : ports.hydrateRow(record as TEntity);
+		return record === undefined ? null : ports.hydrateRow(record);
 	});
 }
 
@@ -250,7 +250,7 @@ export async function createRow<TEntity extends object, PrimaryKey extends keyof
 				throw new Error(`Insert into ${ports.table.name} did not return a record.`);
 			}
 
-			const entity = repository.hydrateRow(record as TEntity);
+			const entity = repository.hydrateRow(record);
 
 			await repository.publish('created', entity);
 
@@ -333,6 +333,8 @@ export async function updateRowById<
 	const dialect = ports.dialect;
 
 	ports.assertMutation('updated');
+	// Every key of UpdateValues is a key of TEntity, but TypeScript cannot relate the generic
+	// Partial<Omit<...>> to Partial<TEntity>.
 	changes = await ports.transformWrite('updated', changes as Partial<TEntity>);
 
 	if (dialect.driver === 'mysql') {
@@ -361,7 +363,7 @@ export async function updateRowById<
 
 			const [record] = await repository.unsafe<TEntity & Record<string, unknown>>(text, params);
 
-			const entity = record === undefined ? null : repository.hydrateRow(record as TEntity);
+			const entity = record === undefined ? null : repository.hydrateRow(record);
 
 			if (entity) {
 				await repository.publish('updated', entity);
@@ -440,7 +442,7 @@ export async function softDeleteRowById<
 				return false;
 			}
 
-			await repository.publish('deleted', repository.hydrateRow(record as TEntity));
+			await repository.publish('deleted', repository.hydrateRow(record));
 
 			return true;
 		}),
@@ -528,7 +530,7 @@ export async function restoreRowById<
 				return null;
 			}
 
-			const entity = repository.hydrateRow(record as TEntity);
+			const entity = repository.hydrateRow(record);
 
 			await repository.publish('restored', entity);
 

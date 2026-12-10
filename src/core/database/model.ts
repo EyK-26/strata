@@ -15,7 +15,6 @@ import {
 	dehydrateValue,
 	filterMassAssignable,
 	hydrateValue,
-	type LoadedAttributes,
 	snapshotAttributes,
 } from './modelAttributes.ts';
 import type {
@@ -79,7 +78,7 @@ import type { QueryOptions } from './types.ts';
 
 class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	#attributes: TEntity;
-	#originalAttributes: LoadedAttributes;
+	#originalAttributes: Partial<TEntity>;
 	#exists: boolean;
 	#loadedRelations: Record<string, unknown> = {};
 	#hiddenOverrides: string[];
@@ -92,8 +91,8 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		binding: ModelBinding<TEntity, PrimaryKey, BaseRepository<TEntity, PrimaryKey>>,
 	) {
 		this.#binding = binding;
-		this.#attributes = snapshotAttributes(state.attributes as LoadedAttributes) as TEntity;
-		this.#originalAttributes = snapshotAttributes(state.original as LoadedAttributes);
+		this.#attributes = snapshotAttributes(state.attributes) as TEntity;
+		this.#originalAttributes = snapshotAttributes(state.original);
 		this.#exists = state.exists;
 		this.#hiddenOverrides = [...state.hidden];
 		this.#visibleOverrides = state.visible === undefined ? undefined : [...state.visible];
@@ -111,7 +110,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		installModelAccess({
 			binding: (entity) => entity.#binding,
 			state: (entity) => ({
-				attributes: snapshotAttributes(entity.#attributes as LoadedAttributes),
+				attributes: snapshotAttributes(entity.#attributes),
 				original: snapshotAttributes(entity.#originalAttributes),
 				exists: entity.#exists,
 				hidden: [...entity.#hiddenOverrides],
@@ -133,7 +132,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	#acceptPersistedAttributes(record: TEntity): void {
 		const original = this.#originalAttributes;
 
-		const beforeWrite = snapshotAttributes(this.#attributes as LoadedAttributes);
+		const beforeWrite = snapshotAttributes<Partial<TEntity>>(this.#attributes);
 
 		const existed = this.#exists;
 
@@ -144,7 +143,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		getBindingPorts(this.#binding).registerRestore(() => {
 			this.#attributes = {
 				...beforeWrite,
-				...changedAttributes(this.#attributes as LoadedAttributes, written),
+				...changedAttributes(this.#attributes, written),
 			} as TEntity;
 			this.#originalAttributes = original;
 			this.#exists = existed;
@@ -153,7 +152,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		});
 		const hydrated = modelFacade(this).hydrateAttributes(record);
 
-		written = snapshotAttributes(hydrated as LoadedAttributes);
+		written = snapshotAttributes<Partial<TEntity>>(hydrated);
 		this.#attributes = hydrated;
 		this.#originalAttributes = written;
 		this.#exists = true;
@@ -194,7 +193,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 	toArray(): Record<string, unknown> {
 		return serializeModel(this, modelFacade(this), {
-			attributes: () => this.attributes as LoadedAttributes,
+			attributes: () => this.attributes,
 			hidden: this.#hiddenOverrides,
 			visible: this.#visibleOverrides,
 			appended: this.#appended,
@@ -234,7 +233,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 
 	protected primaryKey(): PrimaryKey {
-		return this.repository.getTable().primaryKey as PrimaryKey;
+		return this.repository.getTable().primaryKey;
 	}
 
 	#mutateSnapshot<A, V>(
@@ -247,7 +246,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		let captured: A;
 
 		try {
-			attributes = snapshotAttributes(this.#attributes as LoadedAttributes) as TEntity;
+			attributes = snapshotAttributes(this.#attributes);
 			captured = snapshotQueryPlan(input);
 		} catch (error) {
 			return this.#binding.run(() => {
@@ -277,11 +276,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			getBindingPorts(this.#binding).assertMutation(this.#exists ? 'updated' : 'created');
 			const ModelClass = modelFacade(this);
 
-			const assignable = filterMassAssignable(
-				ModelClass.$fillable,
-				ModelClass.$guarded,
-				snapshot as LoadedAttributes,
-			);
+			const assignable = filterMassAssignable(ModelClass.$fillable, ModelClass.$guarded, snapshot);
 
 			this.#attributes = attributes;
 			Object.assign(this.#attributes, assignable);
@@ -702,7 +697,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 		Object.assign(
 			this.#attributes,
-			filterMassAssignable(facade.$fillable, facade.$guarded, values as LoadedAttributes),
+			filterMassAssignable(facade.$fillable, facade.$guarded, values),
 		);
 
 		return this;
@@ -710,7 +705,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 
 	mergeAttributes(patch: Partial<TEntity>): this {
 		getBindingPorts(this.#binding).assertEditable(this);
-		Object.assign(this.attributes as LoadedAttributes, patch);
+		Object.assign(this.attributes, patch);
 
 		return this;
 	}

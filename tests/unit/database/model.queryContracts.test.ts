@@ -5,7 +5,7 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import type { ModelObserver } from '@getstrata/core/database/definitions';
 import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
-import { Model, ModelQuery } from '@getstrata/core/database/model';
+import { BoundModelFacade, Model, ModelQuery } from '@getstrata/core/database/model';
 import {
 	belongsTo,
 	belongsToMany,
@@ -179,6 +179,20 @@ describe('public Model query and projection contracts', () => {
 				await Promise.resolve(pending);
 			}),
 		).rejects.toThrow();
+	});
+
+	test('a query over something other than a bound model facade fails with a TypeError', async () => {
+		await fixture(async (db) => {
+			const query = new ModelQuery<EntryEntity>({}, db.model(EntryDefinition).query().query);
+
+			expect(() => query.count()).toThrow(new TypeError('Expected a bound model facade.'));
+		});
+	});
+
+	test('facade statics invoked on something other than a bound model facade fail with a TypeError', () => {
+		expect(() => BoundModelFacade.prototype.count.call({})).toThrow(
+			new TypeError('Expected a bound model facade.'),
+		);
 	});
 
 	test('missing records preserve null, default errors and caller-owned error identity', async () => {
