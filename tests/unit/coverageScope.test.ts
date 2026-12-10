@@ -76,6 +76,26 @@ describe('evaluateCoverage', () => {
 		expect(result.exemptCount).toBe(1);
 	});
 
+	test('fails a file whose lines all ran but one of its functions never did', () => {
+		const result = evaluateCoverage({
+			rows: [...rows, { file: 'src/core/uncalled.ts', funcs: 75, lines: 100 }],
+			sourceFiles: ['src/core/a.ts', 'src/core/uncalled.ts'],
+			exemptFiles: [],
+		});
+
+		expect(result.uncovered).toEqual([{ file: 'src/core/uncalled.ts', funcs: 75, lines: 100 }]);
+	});
+
+	test('keeps an exempt file listed until both functions and lines reach 100%', () => {
+		const result = evaluateCoverage({
+			rows: [...rows, { file: 'src/core/lines-only.ts', funcs: 90, lines: 100 }],
+			sourceFiles: ['src/core/exempt-done.ts', 'src/core/lines-only.ts'],
+			exemptFiles: ['src/core/exempt-done.ts', 'src/core/lines-only.ts'],
+		});
+
+		expect(result.redeemable).toEqual(['src/core/exempt-done.ts']);
+	});
+
 	test('enforces a brand new file by default instead of inheriting a directory exemption', () => {
 		const result = evaluateCoverage({
 			rows: [...rows, { file: 'src/core/http/brand-new.ts', funcs: 0, lines: 0 }],
