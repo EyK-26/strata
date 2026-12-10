@@ -18,13 +18,16 @@ function createDatabaseQueryProxy(pool: SqlDatabaseConnection): SqlDatabaseConne
 		return resolveDatabase();
 	}
 
-	// The target is only a callable shell (any function works; the traps never invoke it): `apply`
-	// and `get` forward every call and property read to the live connection, so the proxy
-	// implements SqlDatabaseConnection dynamically.
-	return new Proxy(resolveDatabase as unknown as SqlDatabaseConnection, {
-		apply(_target, _thisArg, args) {
-			return Reflect.apply(resolveDatabase(), undefined, args);
-		},
+	// Calls reach the target, which forwards them to the live connection. The `get` trap serves
+	// every property read the same way, so the target's own `unsafe` is never read; it is the
+	// pool's method only so the target is a genuine SqlDatabaseConnection.
+	const query = Object.assign(
+		(strings: TemplateStringsArray, ...values: unknown[]): Promise<unknown[]> =>
+			resolveDatabase()(strings, ...values),
+		{ unsafe: pool.unsafe },
+	);
+
+	return new Proxy<SqlDatabaseConnection>(query, {
 		get(_target, property) {
 			const connection = resolveDatabaseForProperty(property);
 

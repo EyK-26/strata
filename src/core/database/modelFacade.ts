@@ -226,10 +226,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	): RelatedModelClass<A, B> {
 		const definition = isLazyRelatedRef(reference) ? reference() : reference;
 
-		// RelatedModelClass reads related records through `get(key: string)`; Model<A, B>.get only
-		// admits `keyof A`, which TS cannot relate while A is generic. Model.get accepts any string
-		// at runtime, so the bound model does satisfy the structural view.
-		return getBindingPorts(this.binding).model(definition) as unknown as RelatedModelClass<A, B>;
+		return getBindingPorts(this.binding).model(definition);
 	}
 	private terminal<V, A>(
 		work: (facade: BoundModelFacade<R, K, M>, input: A, query: ModelQuery<M>) => Promise<V>,

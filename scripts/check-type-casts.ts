@@ -9,7 +9,7 @@
 import { parseForESLint } from 'eslint-parser-oxc';
 
 /** Exact number of `as unknown as` casts allowed under src/. */
-export const DOUBLE_CAST_LIMIT = 4;
+export const DOUBLE_CAST_LIMIT = 1;
 
 /**
  * Exact number of single-step casts allowed under src/. `as const` is not a cast,

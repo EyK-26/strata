@@ -107,16 +107,38 @@ interface RepositoryHooks<R extends object, K extends keyof R & string> {
 	readonly hydrateRow?: (row: Readonly<R>, binding: RepositoryBinding<R, K>) => R;
 }
 
-type RepositoryPublication<R extends object, K extends keyof R & string> = Readonly<{
+/** Every repository action whose listeners receive the full written row. */
+type RowRepositoryAction = Exclude<RepositoryAction, 'force-deleted'>;
+
+/**
+ * What force-deleted listeners receive: the record is gone and is not re-read, so only its
+ * primary key value is published, always under `id` whatever the key column is named.
+ */
+type ForceDeletedRow<R extends object, K extends keyof R & string> = Readonly<{ id: R[K] }>;
+
+/** The row a listener for action `A` receives. */
+type RepositoryRow<
+	R extends object,
+	K extends keyof R & string,
+	A extends RepositoryAction,
+> = A extends 'force-deleted' ? ForceDeletedRow<R, K> : Readonly<R>;
+
+type RepositoryPublication<
+	R extends object,
+	K extends keyof R & string,
+	A extends RepositoryAction = RowRepositoryAction,
+> = Readonly<{
 	session: TransactionSession;
 	definition: RepositoryDefinition<R, K, BaseRepository<R, K>>;
-	action: RepositoryAction;
-	row: Readonly<R>;
+	action: A;
+	row: RepositoryRow<R, K, A>;
 }>;
 
-type TransactionalRepositoryListener<R extends object, K extends keyof R & string> = (
-	publication: RepositoryPublication<R, K>,
-) => void | Promise<void>;
+type TransactionalRepositoryListener<
+	R extends object,
+	K extends keyof R & string,
+	A extends RepositoryAction = RowRepositoryAction,
+> = (publication: RepositoryPublication<R, K, A>) => void | Promise<void>;
 
 type AfterCommitRepositoryContext = Readonly<
 	ExecutionPersistence & { execution: ExecutionContext }
@@ -141,11 +163,17 @@ interface RepositoryEffectsDeclaration {
 	readonly [effectsBrand]: object;
 }
 
-type TypedRepositoryEffect<R extends object, K extends keyof R & string> = Readonly<{
-	action: RepositoryAction;
-	transactional?: ServiceToken<TransactionalRepositoryListener<R, K>>;
-	afterCommit?: ServiceToken<AfterCommitRepositoryListener<R>>;
-}>;
+type TypedRepositoryEffect<R extends object, K extends keyof R & string> =
+	| Readonly<{
+			action: RowRepositoryAction;
+			transactional?: ServiceToken<TransactionalRepositoryListener<R, K>>;
+			afterCommit?: ServiceToken<AfterCommitRepositoryListener<R>>;
+	  }>
+	| Readonly<{
+			action: 'force-deleted';
+			transactional?: ServiceToken<TransactionalRepositoryListener<R, K, 'force-deleted'>>;
+			afterCommit?: ServiceToken<AfterCommitRepositoryListener<ForceDeletedRow<R, K>>>;
+	  }>;
 
 interface AnyRepositoryDefinition {
 	readonly kind: 'repository';
@@ -400,11 +428,7 @@ function defineRepository<
 	table: TableDefinition<R, K>;
 	dependencies: D;
 	hooks?: RepositoryHooks<R, K>;
-	effects?: readonly Readonly<{
-		action: RepositoryAction;
-		transactional?: ServiceToken<TransactionalRepositoryListener<R, K>>;
-		afterCommit?: ServiceToken<AfterCommitRepositoryListener<R>>;
-	}>[];
+	effects?: readonly TypedRepositoryEffect<R, K>[];
 	create: (
 		binding: RepositoryBinding<R, K>,
 		...dependencies: DependencyValues<D>
@@ -603,6 +627,7 @@ export type {
 	AnyModelDefinition,
 	AnyRepositoryDefinition,
 	BoundModel,
+	ForceDeletedRow,
 	ModelAttributeOptions,
 	ModelBinding,
 	ModelDefinition,
@@ -615,6 +640,8 @@ export type {
 	RepositoryEffect,
 	RepositoryHooks,
 	RepositoryPublication,
+	RepositoryRow,
+	RowRepositoryAction,
 	TransactionalRepositoryListener,
 };
 export { assertDefinition, defineModel, defineRepository };

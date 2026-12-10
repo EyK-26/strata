@@ -133,12 +133,25 @@ test('model listeners attach to class and explicit repository writes after commi
 
 	const repositoryRows: string[] = [];
 
+	const deletedKeys: { id: number }[] = [];
+
 	const listeners = [
 		defineModelListener(Contact, 'created', (row) => {
 			classRows.push(row.name);
 		}),
 		defineModelListener(legacy, 'created', (row) => {
 			repositoryRows.push(row.name);
+		}),
+		// Force-deleted listeners receive only the deleted key, typed as such.
+		defineModelListener(Contact, 'force-deleted', (row) => {
+			// @ts-expect-error the deleted record is gone; only its key is published
+			void row.name;
+			deletedKeys.push({ ...row });
+		}),
+		defineModelListener(legacy, 'force-deleted', (row) => {
+			// @ts-expect-error the deleted record is gone; only its key is published
+			void row.name;
+			deletedKeys.push({ ...row });
 		}),
 	];
 
@@ -162,6 +175,12 @@ test('model listeners attach to class and explicit repository writes after commi
 			await database.repository(legacy).create({ name: 'repository' });
 			expect(classRows).toEqual(['class']);
 			expect(repositoryRows).toEqual(['repository']);
+
+			const created = await database.model(Contact).findOrFail(1);
+
+			await created.forceDelete();
+			await database.repository(legacy).forceDeleteById(2);
+			expect(deletedKeys).toEqual([{ id: 1 }, { id: 2 }]);
 		},
 	);
 });

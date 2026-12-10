@@ -6,9 +6,14 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
+	type AfterCommitRepositoryContext,
 	type AfterCommitRepositoryListener,
 	defineRepository,
+	type ForceDeletedRow,
+	type RepositoryAction,
 	repositoryEffects,
+	type RepositoryPublication,
+	type RepositoryRow,
 	type TransactionalRepositoryListener,
 } from '@getstrata/core/database/definitions';
 import type { TransactionSession } from '@getstrata/core/database/session';
@@ -241,6 +246,16 @@ test('all five public row actions reject root transactional publication before n
 	const AfterCommit =
 		createServiceToken<AfterCommitRepositoryListener<EffectRow>>('five actions committed');
 
+	// Force-deleted listeners receive only the deleted key, so they register under their own tokens.
+	const TransactionalForceDeleted = createServiceToken<
+		TransactionalRepositoryListener<EffectRow, 'id', 'force-deleted'>
+	>('force-deleted transactional');
+
+	const AfterCommitForceDeleted =
+		createServiceToken<AfterCommitRepositoryListener<ForceDeletedRow<EffectRow, 'id'>>>(
+			'force-deleted committed',
+		);
+
 	const statements: string[] = [];
 
 	let transforms = 0;
@@ -272,6 +287,33 @@ test('all five public row actions reject root transactional publication before n
 
 	const actions = ['created', 'updated', 'deleted', 'force-deleted', 'restored'] as const;
 
+	// Each handler accepts the publication of every action, full row or force-deleted key.
+	const onPublication = async (
+		publication: RepositoryPublication<EffectRow, 'id', RepositoryAction>,
+	): Promise<void> => {
+		assert.notEqual(
+			publication.session,
+			parent,
+			'Each row action publishes through its reselected write child',
+		);
+		assert.equal(publication.definition, definition);
+		assert.equal(Object.isFrozen(publication.row), true);
+		assert.deepEqual(
+			await publication.session.execute({ text: 'SELECT 71 AS value', params: [] }),
+			[{ value: 71 }],
+		);
+		published.push(publication.action);
+	};
+
+	const onCommit = async (
+		row: RepositoryRow<EffectRow, 'id', RepositoryAction>,
+		{ database }: AfterCommitRepositoryContext,
+	): Promise<void> => {
+		assert.equal('requestRollback' in database, false);
+		await database.execute({ text: 'SELECT 1', params: [] });
+		committed.push(row.id);
+	};
+
 	const fixture = await createNativePersistenceApplication(
 		{
 			default: 'main',
@@ -280,35 +322,24 @@ test('all five public row actions reject root transactional publication before n
 			repositoryEffects: [
 				repositoryEffects(
 					definition,
-					actions.map((action) => ({
-						action,
-						transactional: Transactional,
-						afterCommit: AfterCommit,
-					})),
+					actions.map((action) =>
+						action === 'force-deleted'
+							? {
+									action,
+									transactional: TransactionalForceDeleted,
+									afterCommit: AfterCommitForceDeleted,
+								}
+							: { action, transactional: Transactional, afterCommit: AfterCommit },
+					),
 				),
 			],
 		},
 		(statement) => statements.push(statement.text),
 		[
-			valueService(Transactional, async (publication) => {
-				assert.notEqual(
-					publication.session,
-					parent,
-					'Each row action publishes through its reselected write child',
-				);
-				assert.equal(publication.definition, definition);
-				assert.equal(Object.isFrozen(publication.row), true);
-				assert.deepEqual(
-					await publication.session.execute({ text: 'SELECT 71 AS value', params: [] }),
-					[{ value: 71 }],
-				);
-				published.push(publication.action);
-			}),
-			valueService(AfterCommit, async (row, { database }) => {
-				assert.equal('requestRollback' in database, false);
-				await database.execute({ text: 'SELECT 1', params: [] });
-				committed.push(row.id);
-			}),
+			valueService(Transactional, onPublication),
+			valueService(TransactionalForceDeleted, onPublication),
+			valueService(AfterCommit, onCommit),
+			valueService(AfterCommitForceDeleted, onCommit),
 		],
 	);
 

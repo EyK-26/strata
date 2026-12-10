@@ -153,16 +153,8 @@ export function createRepositoryPorts<
 			return hook ? snapshotQueryPlan(hook(snapshotQueryPlan(row), binding)) : row;
 		},
 		publish: (action, row) => getBindingPorts(binding).publish(action, row),
-		/**
-		 * Force-deleted listeners receive an `{ id }` stub, not a row: the record is gone and is
-		 * not re-read. The listener contract still types every publication as `Readonly<TEntity>`,
-		 * so this is the single place the stub is presented under that type.
-		 */
-		publishForceDeleted: (id) => {
-			const stub: Readonly<{ id: TEntity[PrimaryKey] }> = { id };
-
-			return getBindingPorts(binding).publish('force-deleted', stub as unknown as TEntity);
-		},
+		/** Force-deleted listeners receive only the deleted key: the record is gone and is not re-read. */
+		publishForceDeleted: (id) => getBindingPorts(binding).publish('force-deleted', { id }),
 		assertMutation: (action) => getBindingPorts(binding).assertMutation(action),
 	};
 }

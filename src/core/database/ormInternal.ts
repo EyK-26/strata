@@ -11,6 +11,7 @@ import type {
 	AnyModelDefinition,
 	AnyRepositoryDefinition,
 	BoundModel,
+	ForceDeletedRow,
 	ModelBinding,
 	ModelDefinition,
 	ModelObserver,
@@ -53,7 +54,11 @@ interface BindingPorts<R extends object, K extends keyof R & string> {
 		action: RepositoryAction,
 		work: (repository: BaseRepository<R, K>) => V | Promise<V>,
 	) => Promise<V>;
-	readonly publish: (action: RepositoryAction, row: Readonly<R>) => Promise<void>;
+	/** Force-deleted publications carry only the deleted key; every other action the full row. */
+	readonly publish: (
+		action: RepositoryAction,
+		row: Readonly<R> | ForceDeletedRow<R, K>,
+	) => Promise<void>;
 	readonly registerRestore: (restore: () => undefined) => void;
 	readonly mutate: <V>(entity: object, work: () => V | Promise<V>) => Promise<V>;
 	readonly assertEditable: (entity: object) => void;
