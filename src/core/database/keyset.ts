@@ -1,8 +1,8 @@
-import type { KeysetCursor, KeysetOptions } from '../pagination/index.ts';
+import type { KeysetColumn, KeysetCursor, KeysetOptions } from '../pagination/index.ts';
 
 import type { SqlDialect } from './sqlDialects.ts';
 import type { TableDefinition } from './table.ts';
-import type { QueryWhere } from './types.ts';
+import type { QueryFilterValue } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
 
 const KEYSET_ALIAS_PREFIX = '__strata_keyset_';
@@ -10,7 +10,7 @@ const KEYSET_ALIAS_PREFIX = '__strata_keyset_';
 function validateKeyset<TEntity extends object, PK extends keyof TEntity & string>(
 	table: TableDefinition<TEntity, PK>,
 	options: KeysetOptions<TEntity>,
-): KeysetCursor['order'] {
+): Array<{ column: KeysetColumn<TEntity>; direction: 'asc' | 'desc' }> {
 	if (!Number.isInteger(options.perPage) || options.perPage < 1 || options.perPage > 1000) {
 		throw new RangeError('Keyset page size must be between 1 and 1000.');
 	}
@@ -93,14 +93,14 @@ function keysetBoundary<TEntity extends object>(
 	}
 
 	const branches = order.map((item, i): WhereNode<TEntity> => {
-		const where: Record<string, unknown> = {};
+		const where: Partial<Record<string, QueryFilterValue>> = {};
 
 		order.slice(0, i).forEach((prefix, j) => {
 			where[prefix.column] = cursor.values[j];
 		});
 		where[item.column] = { [item.direction === 'asc' ? 'gt' : 'lt']: cursor.values[i] };
 
-		return { kind: i === 0 ? 'and' : 'or', where: where as QueryWhere<TEntity> };
+		return { kind: i === 0 ? 'and' : 'or', where };
 	});
 
 	return [{ kind: 'and', group: branches }];

@@ -298,7 +298,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		id: TEntity[PrimaryKey],
 		column: keyof TEntity & string,
 		amount = 1,
-		extra: UpdateValues<TEntity, PrimaryKey> = {} as UpdateValues<TEntity, PrimaryKey>,
+		extra: UpdateValues<TEntity, PrimaryKey> = {},
 	): Promise<TEntity | null> {
 		return this.runTerminal([id, column, amount, extra], (id, column, amount, extra) =>
 			incrementRowById(this.#ports, id, column, amount, extra),
@@ -309,7 +309,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		id: TEntity[PrimaryKey],
 		column: keyof TEntity & string,
 		amount = 1,
-		extra: UpdateValues<TEntity, PrimaryKey> = {} as UpdateValues<TEntity, PrimaryKey>,
+		extra: UpdateValues<TEntity, PrimaryKey> = {},
 	): Promise<TEntity | null> {
 		return this.runTerminal([id, column, amount, extra], async (id, column, amount, extra) => {
 			return await this.incrementById(id, column, -amount, extra);

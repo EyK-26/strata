@@ -4,12 +4,24 @@ import { assertDefinition } from '@getstrata/core/database/definitions';
  * Detach an admitted terminal plan before hooks or SQL can yield. Only containers
  * and supported database values are copied; explicit services/callbacks retain
  * identity and are checked by the owning binding before use.
+ *
+ * The copy mirrors the input's structure (same arrays, maps, plain-object keys and
+ * value kinds), so it is returned under the input's type. The one exception is an
+ * `opaque` mapping, whose callers substitute values and restore them before use.
  */
 function snapshotQueryPlan<T>(
 	value: T,
 	seen = new Map<object, unknown>(),
 	opaque?: (value: object) => unknown,
 ): T {
+	return copyPlanValue(value, seen, opaque) as T;
+}
+
+function copyPlanValue(
+	value: unknown,
+	seen: Map<object, unknown>,
+	opaque: ((value: object) => unknown) | undefined,
+): unknown {
 	if (value === null || typeof value !== 'object') {
 		return value;
 	}
@@ -18,7 +30,7 @@ function snapshotQueryPlan<T>(
 		const mapped = opaque(value);
 
 		if (mapped !== value) {
-			return mapped as T;
+			return mapped;
 		}
 	}
 
@@ -37,15 +49,15 @@ function snapshotQueryPlan<T>(
 	const previous = seen.get(value);
 
 	if (previous !== undefined) {
-		return previous as T;
+		return previous;
 	}
 
 	if (value instanceof Date) {
-		return new Date(value.getTime()) as T;
+		return new Date(value.getTime());
 	}
 
 	if (Buffer.isBuffer(value)) {
-		return Buffer.from(value) as T;
+		return Buffer.from(value);
 	}
 
 	if (Array.isArray(value)) {
@@ -53,10 +65,10 @@ function snapshotQueryPlan<T>(
 
 		seen.set(value, copy);
 		for (const entry of value) {
-			copy.push(snapshotQueryPlan(entry, seen, opaque));
+			copy.push(copyPlanValue(entry, seen, opaque));
 		}
 
-		return copy as T;
+		return copy;
 	}
 
 	if (value instanceof Map) {
@@ -64,10 +76,10 @@ function snapshotQueryPlan<T>(
 
 		seen.set(value, copy);
 		for (const [key, entry] of value) {
-			copy.set(key, snapshotQueryPlan(entry, seen, opaque));
+			copy.set(key, copyPlanValue(entry, seen, opaque));
 		}
 
-		return copy as T;
+		return copy;
 	}
 
 	const prototype = Object.getPrototypeOf(value);
@@ -76,7 +88,7 @@ function snapshotQueryPlan<T>(
 		return value;
 	}
 
-	const copy = Object.create(prototype) as Record<PropertyKey, unknown>;
+	const copy: object = Object.create(prototype);
 
 	seen.set(value, copy);
 	for (const key of Reflect.ownKeys(value)) {
@@ -91,14 +103,14 @@ function snapshotQueryPlan<T>(
 		}
 
 		Object.defineProperty(copy, key, {
-			value: snapshotQueryPlan(descriptor.value, seen, opaque),
+			value: copyPlanValue(descriptor.value, seen, opaque),
 			enumerable: true,
 			writable: true,
 			configurable: true,
 		});
 	}
 
-	return copy as T;
+	return copy;
 }
 
 export { snapshotQueryPlan };

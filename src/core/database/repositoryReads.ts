@@ -13,6 +13,7 @@ import {
 	type ErrorFactory,
 	type ExtendedQueryOptions,
 	keyWhere,
+	openRow,
 	RELATION_WINDOW,
 	type RelationWindowOptions,
 	type RepositoryPorts,
@@ -39,7 +40,7 @@ function listOrders<TEntity extends object>(
 		return [readOrder(orderBy)];
 	}
 
-	return Object.entries(orderBy as Record<string, unknown>).flatMap(([column, direction]) => {
+	return Object.entries(orderBy).flatMap(([column, direction]) => {
 		if (direction === undefined) {
 			return [];
 		}
@@ -168,11 +169,10 @@ export async function findAllRows<
 			throw new Error('Row locks require an explicit transaction session.');
 		}
 
-		const {
-			whereNodes,
-			[RELATION_WINDOW]: relationWindow,
-			...queryOptions
-		} = options as RelationWindowOptions<TEntity>;
+		// Relation loaders carry the window as optional symbol metadata through transformQuery.
+		const windowed: RelationWindowOptions<TEntity> = options;
+
+		const { whereNodes, [RELATION_WINDOW]: relationWindow, ...queryOptions } = windowed;
 
 		const dialect = ports.dialect;
 
@@ -362,20 +362,22 @@ export async function cursorPaginateRows<
 	const cursorFilters: WhereNode<TEntity>[] = [{ kind: 'and', group: filters }];
 
 	if (cursor !== undefined) {
-		const cursorWhere: QueryWhere<TEntity> = {};
+		const cursorWhere = keyWhere<TEntity>({
+			[cursorColumn]: direction === 'asc' ? { gt: cursor } : { lt: cursor },
+		});
 
-		(cursorWhere as Record<string, unknown>)[cursorColumn] =
-			direction === 'asc' ? { gt: cursor } : { lt: cursor };
 		cursorFilters.push({ kind: 'and', where: cursorWhere });
 	}
+
+	const orderBy: Partial<Record<keyof TEntity & string, typeof direction>> = {};
+
+	orderBy[cursorColumn] = direction;
 
 	const rows = await ports.findAll({
 		...queryOptions,
 		where: {},
 		whereNodes: cursorFilters,
-		orderBy: {
-			[cursorColumn]: direction,
-		} as QueryOptions<TEntity>['orderBy'],
+		orderBy,
 		limit: perPage + 1,
 	});
 
@@ -435,7 +437,7 @@ export async function keysetPaginateRows<
 			{ kind: 'and', group: filters },
 			...keysetBoundary<TEntity>(ports.dialect, order, options.cursor),
 		],
-		orderBy: order as QueryOptions<TEntity>['orderBy'],
+		orderBy: order,
 		limit: options.perPage + 1,
 		select: [
 			...(options.select?.length
@@ -455,7 +457,8 @@ export async function keysetPaginateRows<
 	});
 
 	const entries = rows.map((row) => {
-		const record = { ...row } as Record<string, unknown>;
+		// A fresh copy of the row; the keyset alias columns are removed from it below.
+		const record = openRow(row);
 
 		const values = order.map((_, i) => {
 			const key = `${KEYSET_ALIAS_PREFIX}${i}`;
@@ -471,7 +474,7 @@ export async function keysetPaginateRows<
 			return value;
 		});
 
-		return { record: record as TEntity, values };
+		return { record, values };
 	});
 
 	const hasMore = entries.length > options.perPage;

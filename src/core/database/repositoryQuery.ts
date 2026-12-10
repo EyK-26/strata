@@ -1,6 +1,6 @@
-import type { AnyRepositoryDefinition } from '@getstrata/core/database/definitions';
+import type { RepositoryDefinition } from '@getstrata/core/database/definitions';
 
-import { getBindingPorts, typedRepositoryDefinition } from '#strata-orm-internal';
+import { getBindingPorts } from '#strata-orm-internal';
 
 import type { KeysetOptions, PaginatedResult } from '../pagination/index.ts';
 
@@ -20,6 +20,7 @@ import type {
 } from './relationships.ts';
 import { getByRelationKey } from './relationships.ts';
 import type {
+	QueryFilterValue,
 	QueryJoin,
 	QueryLockOptions,
 	QueryOptions,
@@ -30,48 +31,83 @@ import { WhereBuilder, type WhereNode } from './whereBuilder.ts';
 
 type LoadedRow = Record<string, unknown>;
 
-// Each registration retains its relation kind; only the heterogeneous related
-// record/repository types are erased at the private storage boundary.
-type StoredRelations<TEntity extends object> = {
-	hasMany: HasManyRelation<TEntity, LoadedRow, keyof TEntity & string, string>;
-	belongsTo: BelongsToRelation<TEntity, LoadedRow, keyof TEntity & string, string>;
-	belongsToMany: BelongsToManyRelation<
-		TEntity,
-		LoadedRow,
-		LoadedRow,
-		keyof TEntity & string,
-		string,
-		string,
-		string
-	>;
-	hasManyThrough: HasManyThroughRelation<
-		TEntity,
-		LoadedRow,
-		keyof TEntity & string,
-		string,
-		string,
-		string
-	>;
-	morphMany: MorphManyRelation<TEntity, LoadedRow, keyof TEntity & string, string, string>;
-	morphOne: MorphOneRelation<TEntity, LoadedRow, keyof TEntity & string, string, string>;
-	morphTo: MorphToRelation<TEntity, keyof TEntity & string, keyof TEntity & string>;
+type RelatedDefinition<R extends object, K extends keyof R & string> = RepositoryDefinition<
+	R,
+	K,
+	BaseRepository<R, K>
+>;
+
+/**
+ * One registered eager load. Each registration closes over its own typed relation,
+ * options and related repository definition, so the heterogeneous related row types
+ * are never erased into shared storage.
+ */
+type EagerLoad<TEntity extends object, PrimaryKey extends keyof TEntity & string> = {
+	/** A detached copy: relation metadata and options are snapshotted; definitions keep identity. */
+	snapshot(): EagerLoad<TEntity, PrimaryKey>;
+	hydrate(
+		plan: RepositoryQuery<TEntity, PrimaryKey>,
+		rows: readonly TEntity[],
+		result: Array<TEntity & LoadedRow>,
+	): Promise<void>;
 };
 
-type StoredRepository = BaseRepository<LoadedRow, string>;
+/** Relation metadata and options captured at registration; snapshotted per terminal call. */
+type EagerState<TRelation, TOptions> = { relation: TRelation; options: TOptions };
 
-type StoredOptions = Omit<QueryOptions<LoadedRow>, 'where'>;
+/** Writes an eager-loaded value onto a result row under its alias. */
+function setLoaded(row: LoadedRow, as: string, value: unknown): void {
+	row[as] = value;
+}
 
-type StoredEagerLoad<TEntity extends object> = {
-	[Kind in keyof StoredRelations<TEntity>]: {
-		kind: Kind;
-		as: string;
-		relation: StoredRelations<TEntity>[Kind];
-		repository: AnyRepositoryDefinition;
-		options?: StoredOptions;
-		morphOptions?: ReadonlyMap<string, QueryOptions<LoadedRow>>;
-		morphRepositories?: ReadonlyMap<string, AnyRepositoryDefinition>;
+/** A filter on one column, typed through the open string-keyed half of QueryWhere. */
+function columnWhere<TEntity>(column: string, value: QueryFilterValue): QueryWhere<TEntity> {
+	const where: Partial<Record<string, QueryFilterValue>> = { [column]: value };
+
+	return where;
+}
+
+/**
+ * An eager load whose loader groups related values by one parent-row column (`key`).
+ * `many` loads give unmatched parents a fresh empty array; single loads leave them undefined.
+ */
+function keyedEagerLoad<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+	TRelation,
+	TOptions,
+	V,
+>(
+	as: string,
+	key: keyof TEntity,
+	many: boolean,
+	state: EagerState<TRelation, TOptions>,
+	load: (
+		plan: RepositoryQuery<TEntity, PrimaryKey>,
+		rows: readonly TEntity[],
+		state: EagerState<TRelation, TOptions>,
+	) => Promise<ReadonlyMap<unknown, V>>,
+): EagerLoad<TEntity, PrimaryKey> {
+	return {
+		snapshot: () =>
+			keyedEagerLoad(
+				as,
+				key,
+				many,
+				{ relation: snapshotQueryPlan(state.relation), options: snapshotQueryPlan(state.options) },
+				load,
+			),
+		hydrate: async (plan, rows, result) => {
+			const grouped = await load(plan, rows, state);
+
+			for (const row of result) {
+				const value = getByRelationKey(grouped, row[key]);
+
+				setLoaded(row, as, many ? (value ?? []) : value);
+			}
+		},
 	};
-}[keyof StoredRelations<TEntity>];
+}
 
 let snapshotRepositoryQuery: <R extends object, K extends keyof R & string>(
 	query: RepositoryQuery<R, K>,
@@ -88,7 +124,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		};
 	}
 
-	private readonly eagerLoads: StoredEagerLoad<TEntity>[] = [];
+	private readonly eagerLoads: EagerLoad<TEntity, PrimaryKey>[] = [];
 	private readonly whereNodes: WhereNode<TEntity>[] = [];
 	private readonly protectedWhere: WhereNode<TEntity>[] = [];
 
@@ -193,11 +229,11 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 	}
 
 	whereNull(column: keyof TEntity & string): this {
-		return this.where({ [column]: null } as QueryWhere<TEntity>);
+		return this.where(columnWhere<TEntity>(column, null));
 	}
 
 	whereNotNull(column: keyof TEntity & string): this {
-		return this.where({ [column]: { isNull: false } } as QueryWhere<TEntity>);
+		return this.where(columnWhere<TEntity>(column, { isNull: false }));
 	}
 
 	whereNotIn(column: keyof TEntity & string, values: readonly unknown[]): this {
@@ -277,13 +313,15 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		childRepository: BaseRepository<TChild, ChildKey>,
 		options: Omit<QueryOptions<TChild>, 'where'> = {},
 	): this {
-		this.eagerLoads.push({
-			kind: 'hasMany',
-			as,
-			relation,
-			repository: this.relatedDefinition(childRepository),
-			options: options as StoredOptions,
-		});
+		const definition = this.relatedDefinition(childRepository);
+
+		this.eagerLoads.push(
+			keyedEagerLoad(as, relation.localKey, true, { relation, options }, (plan, rows, state) =>
+				plan
+					.resolveRepository(definition)
+					.loadHasManyForParents(rows, state.relation, state.options),
+			),
+		);
 
 		return this;
 	}
@@ -299,13 +337,18 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		parentRepository: BaseRepository<TParent, OwnerKey>,
 		options: Omit<QueryOptions<TParent>, 'where'> = {},
 	): this {
-		this.eagerLoads.push({
-			kind: 'belongsTo',
-			as,
-			relation,
-			repository: this.relatedDefinition(parentRepository),
-			options: options as StoredOptions,
-		});
+		const definition = this.relatedDefinition(parentRepository);
+
+		this.eagerLoads.push(
+			keyedEagerLoad(as, relation.foreignKey, false, { relation, options }, (plan, rows, state) =>
+				plan.repository.loadBelongsToForParents(
+					rows,
+					state.relation,
+					plan.resolveRepository(definition),
+					state.options,
+				),
+			),
+		);
 
 		return this;
 	}
@@ -323,13 +366,15 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		childRepository: BaseRepository<TChild, ChildKey>,
 		options: Omit<QueryOptions<TChild>, 'where'> = {},
 	): this {
-		this.eagerLoads.push({
-			kind: 'morphMany',
-			as,
-			relation,
-			repository: this.relatedDefinition(childRepository),
-			options: options as StoredOptions,
-		});
+		const definition = this.relatedDefinition(childRepository);
+
+		this.eagerLoads.push(
+			keyedEagerLoad(as, relation.localKey, true, { relation, options }, (plan, rows, state) =>
+				plan
+					.resolveRepository(definition)
+					.loadMorphManyForParents(rows, state.relation, state.options),
+			),
+		);
 
 		return this;
 	}
@@ -346,13 +391,15 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		childRepository: BaseRepository<TChild, keyof TChild & string>,
 		options: Omit<QueryOptions<TChild>, 'where'> = {},
 	): this {
-		this.eagerLoads.push({
-			kind: 'morphOne',
-			as,
-			relation,
-			repository: this.relatedDefinition(childRepository),
-			options: options as StoredOptions,
-		});
+		const definition = this.relatedDefinition(childRepository);
+
+		this.eagerLoads.push(
+			keyedEagerLoad(as, relation.localKey, false, { relation, options }, (plan, rows, state) =>
+				plan
+					.resolveRepository(definition)
+					.loadMorphOneForParents(rows, state.relation, state.options),
+			),
+		);
 
 		return this;
 	}
@@ -369,20 +416,41 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		options: Omit<QueryOptions<TParent>, 'where'> = {},
 		optionsByType?: ReadonlyMap<string, QueryOptions<TParent>>,
 	): this {
-		this.eagerLoads.push({
-			kind: 'morphTo',
-			morphOptions: optionsByType as ReadonlyMap<string, QueryOptions<LoadedRow>> | undefined,
-			as,
-			relation,
-			repository: this.relatedDefinition(this.repository),
-			morphRepositories: new Map(
-				[...repositoriesByType].map(([type, repository]) => [
-					type,
-					this.relatedDefinition(repository),
-				]),
-			),
-			options: options as StoredOptions,
+		// Admits the owner session even when no morph types are registered.
+		this.relatedDefinition(this.repository);
+
+		const definitions = new Map(
+			[...repositoriesByType].map(([type, repository]) => [
+				type,
+				this.relatedDefinition(repository),
+			]),
+		);
+
+		type State = {
+			relation: typeof relation;
+			options: typeof options;
+			optionsByType: typeof optionsByType;
+		};
+
+		const eagerLoad = (state: State): EagerLoad<TEntity, PrimaryKey> => ({
+			snapshot: () =>
+				eagerLoad({
+					relation: snapshotQueryPlan(state.relation),
+					options: snapshotQueryPlan(state.options),
+					optionsByType: snapshotQueryPlan(state.optionsByType),
+				}),
+			hydrate: (plan, rows, result) =>
+				plan.hydrateMorphTo(
+					rows,
+					result,
+					as,
+					definitions,
+					state.relation,
+					(type) => state.optionsByType?.get(type) ?? state.options,
+				),
 		});
+
+		this.eagerLoads.push(eagerLoad({ relation, options, optionsByType }));
 
 		return this;
 	}
@@ -409,13 +477,18 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		relatedRepository: BaseRepository<TRelated, RelatedKey>,
 		options: Omit<QueryOptions<TRelated>, 'where'> = {},
 	): this {
-		this.eagerLoads.push({
-			kind: 'belongsToMany',
-			as,
-			relation,
-			repository: this.relatedDefinition(relatedRepository),
-			options: options as StoredOptions,
-		});
+		const definition = this.relatedDefinition(relatedRepository);
+
+		this.eagerLoads.push(
+			keyedEagerLoad(as, relation.parentKey, true, { relation, options }, (plan, rows, state) =>
+				plan.repository.loadBelongsToManyForParents(
+					rows,
+					state.relation,
+					plan.resolveRepository(definition),
+					state.options,
+				),
+			),
+		);
 
 		return this;
 	}
@@ -432,13 +505,15 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		farRepository: BaseRepository<TFar, FarKey>,
 		options: Omit<QueryOptions<TFar>, 'where'> = {},
 	): this {
-		this.eagerLoads.push({
-			kind: 'hasManyThrough',
-			as,
-			relation,
-			repository: this.relatedDefinition(farRepository),
-			options: options as StoredOptions,
-		});
+		const definition = this.relatedDefinition(farRepository);
+
+		this.eagerLoads.push(
+			keyedEagerLoad(as, relation.localKey, true, { relation, options }, (plan, rows, state) =>
+				plan
+					.resolveRepository(definition)
+					.loadHasManyThroughForParents(rows, state.relation, state.options),
+			),
+		);
 
 		return this;
 	}
@@ -456,7 +531,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 	}
 
 	update(changes: UpdateValues<TEntity, PrimaryKey>): Promise<number> {
-		return this.runTerminal([changes] as [typeof changes], async (plan, changes) => {
+		return this.runTerminal([changes], async (plan, changes) => {
 			plan.assertNoMutationEagerLoads();
 
 			return plan.repository.updateWhere(changes, plan.buildOptions());
@@ -467,18 +542,15 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		changes: UpdateValues<TEntity, PrimaryKey>,
 		...columns: K[]
 	): Promise<Pick<TEntity, K>[]> {
-		return this.runTerminal(
-			[changes, columns] as [typeof changes, typeof columns],
-			async (plan, changes, columns) => {
-				plan.assertNoMutationEagerLoads();
+		return this.runTerminal([changes, columns], async (plan, changes, columns) => {
+			plan.assertNoMutationEagerLoads();
 
-				return plan.repository.updateWhereReturning(changes, columns, plan.buildOptions());
-			},
-		);
+			return plan.repository.updateWhereReturning(changes, columns, plan.buildOptions());
+		});
 	}
 
 	delete(): Promise<number> {
-		return this.runTerminal([] as [], async (plan) => {
+		return this.runTerminal([], async (plan) => {
 			plan.assertNoMutationEagerLoads();
 
 			return plan.repository.deleteWhere(plan.buildOptions());
@@ -492,7 +564,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 	}
 
 	get(): Promise<Array<TEntity & LoadedRow>> {
-		return this.runTerminal([] as [], async (plan) => {
+		return this.runTerminal([], async (plan) => {
 			const rows = await plan.repository.findAll(plan.buildOptions());
 
 			return await plan.attach(rows);
@@ -500,7 +572,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 	}
 
 	first(): Promise<(TEntity & LoadedRow) | null> {
-		return this.runTerminal([] as [], async (plan) => {
+		return this.runTerminal([], async (plan) => {
 			const rows = await plan.repository.findAll({
 				...plan.buildOptions(),
 				limit: 1,
@@ -516,20 +588,17 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		groupColumn: K,
 		column: keyof TEntity & string,
 	): Promise<Array<{ value: TEntity[K] | null; sum: string | null }>> {
-		return this.runTerminal(
-			[groupColumn, column] as [typeof groupColumn, typeof column],
-			async (plan, groupColumn, column) => {
-				if (plan.eagerLoads.length) {
-					throw new TypeError('Grouped sums do not support eager loading.');
-				}
+		return this.runTerminal([groupColumn, column], async (plan, groupColumn, column) => {
+			if (plan.eagerLoads.length) {
+				throw new TypeError('Grouped sums do not support eager loading.');
+			}
 
-				return plan.repository.sumBy(groupColumn, column, plan.buildOptions());
-			},
-		);
+			return plan.repository.sumBy(groupColumn, column, plan.buildOptions());
+		});
 	}
 
 	count(): Promise<number> {
-		return this.runTerminal([] as [], async (plan) => {
+		return this.runTerminal([], async (plan) => {
 			return await plan.repository.count(plan.buildOptions());
 		});
 	}
@@ -543,28 +612,25 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		column: K,
 		keyBy?: keyof TEntity & string,
 	): Promise<Array<TEntity[K]> | Map<TEntity[keyof TEntity & string], TEntity[K]>> {
-		return this.runTerminal(
-			[column, keyBy] as [typeof column, typeof keyBy],
-			async (plan, column, keyBy) => {
-				const rows = await plan.repository.findAll({
-					...plan.buildOptions(),
-					select: uniqueColumnSelect(
-						plan.repository.getTable().name,
-						keyBy === undefined || keyBy === column ? [column] : [column, keyBy],
-					),
-				});
+		return this.runTerminal([column, keyBy], async (plan, column, keyBy) => {
+			const rows = await plan.repository.findAll({
+				...plan.buildOptions(),
+				select: uniqueColumnSelect(
+					plan.repository.getTable().name,
+					keyBy === undefined || keyBy === column ? [column] : [column, keyBy],
+				),
+			});
 
-				if (keyBy === undefined) {
-					return projectPluck(rows, column);
-				}
+			if (keyBy === undefined) {
+				return projectPluck(rows, column);
+			}
 
-				return projectPluck(rows, column, keyBy);
-			},
-		);
+			return projectPluck(rows, column, keyBy);
+		});
 	}
 
 	value<K extends keyof TEntity & string>(column: K): Promise<TEntity[K] | null> {
-		return this.runTerminal([column] as [typeof column], async (plan, column) => {
+		return this.runTerminal([column], async (plan, column) => {
 			const rows = await plan.repository.findAll({
 				...plan.buildOptions(),
 				select: uniqueColumnSelect(plan.repository.getTable().name, [column]),
@@ -586,38 +652,35 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		columns: readonly K[],
 		limit?: number,
 	): Promise<Array<Pick<TEntity, K>>> {
-		return this.runTerminal(
-			[columns, limit] as [typeof columns, typeof limit],
-			async (plan, columns, limit) => {
-				if (columns.length === 0) {
-					throw new RangeError('A projection requires at least one column.');
+		return this.runTerminal([columns, limit], async (plan, columns, limit) => {
+			if (columns.length === 0) {
+				throw new RangeError('A projection requires at least one column.');
+			}
+
+			const table = plan.repository.getTable();
+
+			for (const column of columns) {
+				if (!table.columns.includes(column)) {
+					throw new TypeError(`Unknown projection column: ${column}`);
 				}
+			}
 
-				const table = plan.repository.getTable();
-
-				for (const column of columns) {
-					if (!table.columns.includes(column)) {
-						throw new TypeError(`Unknown projection column: ${column}`);
-					}
-				}
-
-				return await plan.repository.findAll({
-					...plan.buildOptions(),
-					...(limit === undefined ? {} : { limit }),
-					select: uniqueColumnSelect(table.name, columns),
-				});
-			},
-		);
+			return await plan.repository.findAll({
+				...plan.buildOptions(),
+				...(limit === undefined ? {} : { limit }),
+				select: uniqueColumnSelect(table.name, columns),
+			});
+		});
 	}
 
 	attachToRows(rows: readonly TEntity[]): Promise<Array<TEntity & LoadedRow>> {
-		return this.runTerminal([rows] as [typeof rows], async (plan, rows) => {
+		return this.runTerminal([rows], async (plan, rows) => {
 			return await plan.attach(rows);
 		});
 	}
 
 	paginate(options: { page: number; perPage: number }): Promise<PaginatedResult<TEntity>> {
-		return this.runTerminal([options] as [typeof options], async (plan, options) => {
+		return this.runTerminal([options], async (plan, options) => {
 			const page = await plan.repository.paginate({
 				...plan.buildOptions(),
 				page: options.page,
@@ -632,20 +695,17 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		count: number,
 		callback: (rows: Array<TEntity & LoadedRow>) => Promise<boolean | void>,
 	): Promise<void> {
-		return this.runTerminal(
-			[count, callback] as [typeof count, typeof callback],
-			async (plan, count, callback) => {
-				await plan.repository.chunk(
-					count,
-					async (rows) => callback(await plan.attach(rows)),
-					plan.buildOptions(),
-				);
-			},
-		);
+		return this.runTerminal([count, callback], async (plan, count, callback) => {
+			await plan.repository.chunk(
+				count,
+				async (rows) => callback(await plan.attach(rows)),
+				plan.buildOptions(),
+			);
+		});
 	}
 
 	cursorPaginate(options: { perPage: number; cursor?: TEntity[PrimaryKey] }) {
-		return this.runTerminal([options] as [typeof options], async (plan, options) => {
+		return this.runTerminal([options], async (plan, options) => {
 			const page = await plan.repository.cursorPaginate({
 				...plan.buildOptions(),
 				...options,
@@ -656,7 +716,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 	}
 
 	keysetPaginate(options: KeysetOptions<TEntity>) {
-		return this.runTerminal([options] as [typeof options], async (plan, options) => {
+		return this.runTerminal([options], async (plan, options) => {
 			const page = await plan.repository.keysetPaginate({
 				...plan.buildOptions(),
 				...options,
@@ -670,25 +730,24 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		columns: readonly K[],
 		options: KeysetOptions<TEntity>,
 	) {
-		return this.runTerminal(
-			[columns, options] as [typeof columns, typeof options],
-			async (plan, columns, options) => {
-				if (
-					!columns.length ||
-					columns.some((column) => !plan.repository.getTable().columns.includes(column))
-				) {
-					throw new TypeError('Keyset projections require declared columns.');
-				}
+		return this.runTerminal([columns, options], async (plan, columns, options) => {
+			if (
+				!columns.length ||
+				columns.some((column) => !plan.repository.getTable().columns.includes(column))
+			) {
+				throw new TypeError('Keyset projections require declared columns.');
+			}
 
-				const page = await plan.repository.keysetPaginate({
-					...plan.buildOptions(),
-					...options,
-					select: uniqueColumnSelect(plan.repository.getTable().name, columns),
-				});
+			const page = await plan.repository.keysetPaginate({
+				...plan.buildOptions(),
+				...options,
+				select: uniqueColumnSelect(plan.repository.getTable().name, columns),
+			});
 
-				return { ...page, data: page.data as Array<Pick<TEntity, K>> };
-			},
-		);
+			const data: Array<Pick<TEntity, K>> = page.data;
+
+			return { ...page, data };
+		});
 	}
 
 	/** Compiled query filters for batched relationship loaders. */
@@ -698,7 +757,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 	private relatedDefinition<R extends object, K extends keyof R & string>(
 		repository: BaseRepository<R, K>,
-	): AnyRepositoryDefinition {
+	): RelatedDefinition<R, K> {
 		const owner = getBindingPorts(getRepositoryBinding(this.repository));
 
 		const related = getBindingPorts(getRepositoryBinding(repository));
@@ -717,10 +776,10 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		return related.definition;
 	}
 
-	private resolveRepository(definition: AnyRepositoryDefinition): StoredRepository {
-		return getBindingPorts(getRepositoryBinding(this.repository)).repository(
-			typedRepositoryDefinition<LoadedRow, string>(definition),
-		);
+	private resolveRepository<R extends object, K extends keyof R & string>(
+		definition: RelatedDefinition<R, K>,
+	): BaseRepository<R, K> {
+		return getBindingPorts(getRepositoryBinding(this.repository)).repository(definition);
 	}
 
 	private snapshot(): RepositoryQuery<TEntity, PrimaryKey> {
@@ -732,29 +791,24 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 		plan.whereNodes.push(...snapshotQueryPlan(this.whereNodes));
 		plan.protectedWhere.push(...snapshotQueryPlan(this.protectedWhere));
-		// Definition identities are authority, and must never be copied as metadata.
+		// Definition identities are authority, and must never be copied as metadata:
+		// each eager load snapshots only its relation metadata and options.
 		for (const load of this.eagerLoads) {
-			plan.eagerLoads.push({
-				...load,
-				relation: snapshotQueryPlan(load.relation),
-				options: snapshotQueryPlan(load.options),
-				morphOptions: snapshotQueryPlan(load.morphOptions),
-				morphRepositories: load.morphRepositories ? new Map(load.morphRepositories) : undefined,
-			} as StoredEagerLoad<TEntity>);
+			plan.eagerLoads.push(load.snapshot());
 		}
 
 		return plan;
 	}
 
 	private runTerminal<A extends unknown[], V>(
-		args: A,
+		args: [...A],
 		work: (plan: RepositoryQuery<TEntity, PrimaryKey>, ...args: A) => V | Promise<V>,
 	): Promise<V> {
 		const binding = getRepositoryBinding(this.repository);
 
 		let plan: RepositoryQuery<TEntity, PrimaryKey>;
 
-		let inputs: A;
+		let inputs: [...A];
 
 		try {
 			getBindingPorts(binding).assertActive();
@@ -824,171 +878,73 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 	}
 
 	private async attach(rows: readonly TEntity[]): Promise<Array<TEntity & LoadedRow>> {
-		const result = rows.map((row) => ({ ...row })) as Array<TEntity & LoadedRow>;
+		// A fresh plain copy of each row, open to the eager-loaded aliases set below.
+		const open: LoadedRow = {};
+
+		const result = rows.map((row) => ({ ...open, ...row }));
 
 		if (result.length === 0 || this.eagerLoads.length === 0) {
 			return result;
 		}
 
-		await Promise.all(this.eagerLoads.map((load) => this.hydrateEagerLoad(rows, result, load)));
+		await Promise.all(this.eagerLoads.map((load) => load.hydrate(this, rows, result)));
 
 		return result;
 	}
 
-	private async hydrateEagerLoad(
+	private async hydrateMorphTo<
+		TParent extends object,
+		MorphTypeKey extends keyof TEntity & string,
+		MorphIdKey extends keyof TEntity & string,
+	>(
 		rows: readonly TEntity[],
 		result: Array<TEntity & LoadedRow>,
-		load: StoredEagerLoad<TEntity>,
+		as: string,
+		repositories: ReadonlyMap<string, RelatedDefinition<TParent, keyof TParent & string>>,
+		relation: MorphToRelation<TEntity, MorphTypeKey, MorphIdKey>,
+		optionsFor: (type: string) => Omit<QueryOptions<TParent>, 'where'>,
 	): Promise<void> {
-		if (load.kind === 'hasMany') {
-			const relation = load.relation;
+		// An ID is only unique within its morph type. Partition once before
+		// batching so filtered/missing targets cannot borrow another type's row.
+		type Partition = {
+			repository: RelatedDefinition<TParent, keyof TParent & string>;
+			rows: TEntity[];
+			targets: Array<TEntity & LoadedRow>;
+		};
 
-			const grouped = await this.resolveRepository(load.repository).loadHasManyForParents(
-				rows,
-				relation,
-				load.options,
-			);
+		const partitions = new Map<string, Partition>();
 
-			for (const row of result) {
-				(row as LoadedRow)[load.as] = getByRelationKey(grouped, row[relation.localKey]) ?? [];
+		rows.forEach((row, index) => {
+			const type = String(row[relation.morphTypeKey]);
+
+			const target = result[index];
+
+			const repository = repositories.get(type);
+
+			if (!target || !repository) {
+				return;
 			}
 
-			return;
-		}
+			const partition: Partition = partitions.get(type) ?? { repository, rows: [], targets: [] };
 
-		if (load.kind === 'morphMany') {
-			const relation = load.relation;
+			partition.rows.push(row);
+			partition.targets.push(target);
+			partitions.set(type, partition);
+		});
+		await Promise.all(
+			[...partitions.entries()].map(async ([type, partition]) => {
+				const grouped = await this.repository.loadMorphToForChildren(
+					partition.rows,
+					relation,
+					new Map([[type, this.resolveRepository(partition.repository)]]),
+					optionsFor(type),
+				);
 
-			const grouped = await this.resolveRepository(load.repository).loadMorphManyForParents(
-				rows,
-				relation,
-				load.options,
-			);
-
-			for (const row of result) {
-				(row as LoadedRow)[load.as] = getByRelationKey(grouped, row[relation.localKey]) ?? [];
-			}
-
-			return;
-		}
-
-		if (load.kind === 'morphOne') {
-			const relation = load.relation;
-
-			const grouped = await this.resolveRepository(load.repository).loadMorphOneForParents(
-				rows,
-				relation,
-				load.options,
-			);
-
-			for (const row of result) {
-				(row as LoadedRow)[load.as] = getByRelationKey(grouped, row[relation.localKey]);
-			}
-
-			return;
-		}
-
-		if (load.kind === 'hasManyThrough') {
-			const relation = load.relation;
-
-			const grouped = await this.resolveRepository(load.repository).loadHasManyThroughForParents(
-				rows,
-				relation,
-				load.options,
-			);
-
-			for (const row of result) {
-				(row as LoadedRow)[load.as] = getByRelationKey(grouped, row[relation.localKey]) ?? [];
-			}
-
-			return;
-		}
-
-		if (load.kind === 'belongsToMany') {
-			const relation = load.relation;
-
-			const grouped = await this.repository.loadBelongsToManyForParents(
-				rows,
-				relation,
-				this.resolveRepository(load.repository),
-				load.options,
-			);
-
-			for (const row of result) {
-				(row as LoadedRow)[load.as] = getByRelationKey(grouped, row[relation.parentKey]) ?? [];
-			}
-
-			return;
-		}
-
-		if (load.kind === 'morphTo') {
-			const relation = load.relation;
-
-			// An ID is only unique within its morph type. Partition once before
-			// batching so filtered/missing targets cannot borrow another type's row.
-			const repositories = load.morphRepositories ?? new Map();
-
-			type Partition = {
-				repository: AnyRepositoryDefinition;
-				rows: TEntity[];
-				targets: Array<TEntity & LoadedRow>;
-			};
-
-			const partitions = new Map<string, Partition>();
-
-			rows.forEach((row, index) => {
-				const type = String(row[relation.morphTypeKey]);
-
-				const target = result[index];
-
-				const repository = repositories.get(type);
-
-				if (!target || !repository) {
-					return;
+				for (const row of partition.targets) {
+					setLoaded(row, as, getByRelationKey(grouped, row[relation.morphIdKey]));
 				}
-
-				const partition: Partition = partitions.get(type) ?? { repository, rows: [], targets: [] };
-
-				partition.rows.push(row);
-				partition.targets.push(target);
-				partitions.set(type, partition);
-			});
-			await Promise.all(
-				[...partitions.entries()].map(async ([type, partition]) => {
-					const grouped = await this.repository.loadMorphToForChildren(
-						partition.rows,
-						relation,
-						new Map([[type, this.resolveRepository(partition.repository)]]),
-						load.morphOptions?.get(type) ?? load.options,
-					);
-
-					for (const row of partition.targets) {
-						(row as LoadedRow)[load.as] = getByRelationKey(
-							grouped,
-							row[relation.morphIdKey as keyof TEntity],
-						);
-					}
-				}),
-			);
-
-			return;
-		}
-
-		const relation = load.relation;
-
-		const grouped = await this.repository.loadBelongsToForParents(
-			rows,
-			relation,
-			this.resolveRepository(load.repository),
-			load.options,
+			}),
 		);
-
-		for (const row of result) {
-			(row as LoadedRow)[load.as] = getByRelationKey(
-				grouped,
-				row[relation.foreignKey as keyof TEntity],
-			);
-		}
 	}
 }
 
