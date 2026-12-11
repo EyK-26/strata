@@ -104,19 +104,19 @@ async function recordAppliedMigration(
 ): Promise<boolean> {
 	const dialect = currentSqlDialect();
 
-	const inserted = (await db.unsafe(
+	const inserted = await db.unsafe<{ name: string }>(
 		`INSERT INTO ${MIGRATIONS_TABLE} (name, batch) VALUES (${dialect.placeholder(1)}, ${dialect.placeholder(2)})${dialect.upsertSuffix(['name'], [])}${dialect.returningClause('name')}`,
 		[name, batch],
-	)) as { name: string }[];
+	);
 
 	if (dialect.returningClause('name')) {
 		return inserted.length > 0;
 	}
 
-	const rows = (await db.unsafe(
+	const rows = await db.unsafe<{ batch: number | string }>(
 		`SELECT batch FROM ${MIGRATIONS_TABLE} WHERE name = ${dialect.placeholder(1)}`,
 		[name],
-	)) as { batch: number | string }[];
+	);
 
 	return rows.some((row) => Number(row.batch) === batch);
 }
@@ -129,11 +129,11 @@ async function getAppliedMigrations(db: MigrationDatabase): Promise<AppliedMigra
 
 /** Inspection requires existing history; only explicit migration operations initialize it. */
 async function readAppliedMigrations(db: MigrationDatabase): Promise<AppliedMigrationRow[]> {
-	return (await db.unsafe(`
+	return db.unsafe<AppliedMigrationRow>(`
     SELECT name, batch
     FROM ${MIGRATIONS_TABLE}
     ORDER BY batch ASC, name ASC
-  `)) as AppliedMigrationRow[];
+  `);
 }
 
 async function loadMigrationsFromDirectory(directory: string): Promise<Migration[]> {
@@ -154,7 +154,8 @@ async function loadMigrationsFromDirectory(directory: string): Promise<Migration
 		migrationFiles.map(async (fileName) => {
 			const moduleUrl = pathToFileURL(join(directory, fileName)).href;
 
-			const module = (await import(moduleUrl)) as { default?: unknown };
+			// A module namespace is an object; its default export is validated below.
+			const module: { default?: unknown } = await import(moduleUrl);
 
 			return module.default;
 		}),

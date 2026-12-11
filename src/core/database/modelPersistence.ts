@@ -7,12 +7,23 @@ import {
 	applyTimestampsOnUpdate,
 	changedAttributes,
 	filterMassAssignable,
+	type LoadedAttributes,
 	snapshotAttributes,
 } from './modelAttributes.ts';
 import { type BoundModelFacade, modelFacade } from './modelFacade.ts';
 import { runObservers } from './modelObservers.ts';
 import { resolveSoftDeleteColumn } from './query.ts';
 import type { MutationValues, UpdateValues } from './types.ts';
+
+/**
+ * Re-attaches the row type to a dehydrated attribute record at the repository write boundary.
+ * Dehydration (casts plus the definition's dehydrate hook) is typed as the erased
+ * `LoadedAttributes` because casts change value types, while repository writes take the row's
+ * `MutationValues`. Every insert and update the model layer issues passes through here.
+ */
+function writePayload<TEntity extends object>(values: LoadedAttributes): MutationValues<TEntity> {
+	return values as MutationValues<TEntity>;
+}
 
 /** Observer-wrapped insert/update of one model; the caller has already snapshotted its state. */
 async function saveModel<
@@ -50,11 +61,13 @@ async function saveModel<
 			return entity;
 		}
 
-		const changes = applyTimestampsOnUpdate(
-			table.columns,
-			await ModelClass.dehydrateAttributes(dirty),
-			timestamps,
-		) as UpdateValues<TEntity, PrimaryKey>;
+		const changes: UpdateValues<TEntity, PrimaryKey> = writePayload<TEntity>(
+			applyTimestampsOnUpdate(
+				table.columns,
+				await ModelClass.dehydrateAttributes(dirty),
+				timestamps,
+			),
+		);
 
 		const record = await port.repository().updateByIdOrThrow(targetId, changes);
 
@@ -73,7 +86,7 @@ async function saveModel<
 
 	const withTimestamps = applyTimestampsOnCreate(table.columns, assignable, timestamps);
 
-	const payload = (await ModelClass.dehydrateAttributes(withTimestamps)) as MutationValues<TEntity>;
+	const payload = writePayload<TEntity>(await ModelClass.dehydrateAttributes(withTimestamps));
 
 	const record = await port.repository().create(payload);
 
@@ -196,9 +209,9 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 			};
 		}
 
-		const record = await facade.binding.repository.create(finalPayload as MutationValues<R>);
+		const record = await facade.binding.repository.create(writePayload<R>(finalPayload));
 
-		acceptModelRecord(pending as never, record);
+		acceptModelRecord<R, K>(pending, record);
 		await runObservers(pending, 'created');
 		await runObservers(pending, 'saved');
 

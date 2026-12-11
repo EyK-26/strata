@@ -19,7 +19,8 @@ type MysqlExecutable = {
 
 type MysqlPool = MysqlExecutable & {
 	end(): Promise<void>;
-	on(event: 'connection', listener: (connection: unknown) => void): void;
+	/** mysql2 emits each new core (callback-API) connection, which exposes `query(sql, callback)`. */
+	on(event: 'connection', listener: (connection: RawPoolConnection) => void): void;
 };
 
 type MysqlSocket = {
@@ -43,33 +44,44 @@ type RawPoolConnection = {
 	query: (sql: string, callback: (error: unknown) => void) => unknown;
 };
 
-type MysqlModuleLike = MysqlPromiseModule | { default?: MysqlPromiseModule };
-
 let mysqlModule: MysqlPromiseModule | undefined;
 
 let mysqlPending: Promise<MysqlPromiseModule> | undefined;
 
-let importMysql: () => Promise<MysqlModuleLike> = defaultImportMysql;
+let importMysql: () => Promise<unknown> = defaultImportMysql;
 
-async function defaultImportMysql(): Promise<MysqlModuleLike> {
-	return import('mysql2/promise') as Promise<MysqlModuleLike>;
+async function defaultImportMysql(): Promise<unknown> {
+	return import('mysql2/promise');
 }
 
 function resetMysqlLoaderForTests(importer?: () => Promise<unknown>): void {
 	mysqlModule = undefined;
 	mysqlPending = undefined;
-	importMysql = importer ? async () => (await importer()) as MysqlModuleLike : defaultImportMysql;
+	importMysql = importer ?? defaultImportMysql;
 }
 
-function mysqlApi(mod: MysqlModuleLike): MysqlPromiseModule {
-	if (typeof (mod as MysqlPromiseModule).createPool === 'function') {
-		return mod as MysqlPromiseModule;
+/** A loaded module (or its CJS `default`) is usable once it exposes a `createPool` function. */
+function exposesCreatePool(value: unknown): value is MysqlPromiseModule {
+	return (
+		(typeof value === 'object' || typeof value === 'function') &&
+		value !== null &&
+		'createPool' in value &&
+		typeof value.createPool === 'function'
+	);
+}
+
+function mysqlApi(mod: unknown): MysqlPromiseModule {
+	if (exposesCreatePool(mod)) {
+		return mod;
 	}
 
-	const withDefault = mod as { default?: MysqlPromiseModule };
-
-	if (typeof withDefault.default?.createPool === 'function') {
-		return withDefault.default;
+	if (
+		(typeof mod === 'object' || typeof mod === 'function') &&
+		mod !== null &&
+		'default' in mod &&
+		exposesCreatePool(mod.default)
+	) {
+		return mod.default;
 	}
 
 	throw new Error('mysql2/promise did not export createPool.');
@@ -82,7 +94,7 @@ async function loadMysql(): Promise<MysqlPromiseModule> {
 
 	if (!mysqlPending) {
 		mysqlPending = (async () => {
-			let mod: MysqlModuleLike;
+			let mod: unknown;
 
 			try {
 				mod = await importMysql();
@@ -104,16 +116,19 @@ async function loadMysql(): Promise<MysqlPromiseModule> {
 	return mysqlPending;
 }
 
+/**
+ * The single place mysql2 results take the caller's row type: a SELECT yields an array of
+ * row objects, a write yields one ResultSetHeader object. The driver cannot check the shape
+ * `T` names, so the values are passed through unchanged.
+ */
 function rowsFromResult<T>(result: unknown): T[] {
-	if (Array.isArray(result)) {
-		return result as T[];
-	}
+	const rows: unknown[] = Array.isArray(result)
+		? result
+		: result && typeof result === 'object'
+			? [result]
+			: [];
 
-	if (result && typeof result === 'object') {
-		return [result as T];
-	}
-
-	return [];
+	return rows as T[];
 }
 
 async function executeMysql<T>(
@@ -152,7 +167,7 @@ function createPoolFromModule(mysql: MysqlPromiseModule, url: string, max?: numb
 	});
 
 	pool.on('connection', (connection) => {
-		pinSessionToUtc(connection as RawPoolConnection);
+		pinSessionToUtc(connection);
 	});
 
 	return pool;

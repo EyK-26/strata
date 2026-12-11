@@ -113,9 +113,10 @@ class HasManyThroughRelationQuery<
 	hydrateEager(row: Record<string, unknown>, alias: string): unknown {
 		const value = row[alias] ?? [];
 
-		const rows = Array.isArray(value) ? value : [];
+		// The eager loader stores the related rows it loaded under the alias.
+		const rows: readonly object[] = Array.isArray(value) ? value : [];
 
-		return rows.map((item) => this.related.newFromRecord(item as TFar));
+		return rows.map((item) => this.related.newFromTrustedRecord(item));
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {

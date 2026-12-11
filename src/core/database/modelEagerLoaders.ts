@@ -7,7 +7,13 @@ import { getRepositoryBinding } from './baseRepository.ts';
 import type { Model } from './model.ts';
 import type { ModelPort } from './modelAccess.ts';
 import { snapshotAttributes } from './modelAttributes.ts';
-import { flattenRelationNames, loadNested, type RelationNameInput } from './modelQuery.ts';
+import {
+	flattenRelationNames,
+	type LoadableModel,
+	loadNested,
+	type RelationNameInput,
+	resolveModelRelation,
+} from './modelQuery.ts';
 import { quoteIdentifier } from './query.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import { type AnyRelationQuery, asWhere } from './relationQuery.ts';
@@ -37,7 +43,7 @@ function readTerminal<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 	try {
 		getBindingPorts(port.binding).assertEditable(owner);
-		attributes = snapshotAttributes(port.ownAttributes()) as TEntity;
+		attributes = snapshotAttributes(port.ownAttributes());
 		input = snapshotQueryPlan(prepare());
 	} catch (error) {
 		return port.binding.run(() => {
@@ -287,13 +293,7 @@ function loadRelations<
 		plan = flattenRelationNames(names).map((name) => {
 			const root = name.split('.')[0] ?? name;
 
-			const method: unknown = Reflect.get(owner, root);
-
-			if (typeof method !== 'function') {
-				throw new Error(`${owner.constructor.name} has no relation method ${root}().`);
-			}
-
-			return { name, query: (method.call(owner) as AnyRelationQuery).snapshot() };
+			return { name, query: resolveModelRelation(owner, root).snapshot() };
 		});
 	} catch (error) {
 		return port.binding.run(() => {
@@ -304,7 +304,9 @@ function loadRelations<
 	return port.binding.run(async () => {
 		for (const { name, query } of plan) {
 			if (name.includes('.')) {
-				await loadNested(owner as never, name, query);
+				// Erasure: the owner's row and key types are invariant in Model, so no generic
+				// owner is assignable to the erased loading surface it implements.
+				await loadNested(owner as LoadableModel, name, query);
 			} else {
 				port.relations()[name] = await query.get();
 			}

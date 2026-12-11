@@ -288,7 +288,7 @@ interface BoundModel<R extends object, K extends keyof R & string, M extends Mod
 	cursorPaginate(options: { perPage: number; cursor?: unknown }): Promise<CursorPaginatedResult<M>>;
 }
 
-function fields(input: object): Record<string, unknown> {
+function fields(input: unknown): Record<string, unknown> {
 	if (!input || typeof input !== 'object' || Array.isArray(input)) {
 		throw new TypeError('Invalid database definition.');
 	}
@@ -555,7 +555,7 @@ function defineModel<
 	}
 
 	if (attrs.casts) {
-		const casts = fields(attrs.casts as object);
+		const casts = fields(attrs.casts);
 
 		if (
 			Object.values(casts).some(

@@ -12,7 +12,7 @@ import type {
 	RawTransaction,
 	SqlStatement,
 } from './driverPorts';
-import { nativeTransaction } from './nativeTransactions';
+import { driverRows, nativeTransaction } from './nativeTransactions';
 import { createNativePostgresPool } from './postgresNative';
 import { dialectFor } from './sqlDialects';
 
@@ -39,7 +39,7 @@ function postgresPin(connection: PostgresNativeReserved): RawPin {
 
 	const protocol = nativeTransaction({
 		execute: async <Row>(statement: SqlStatement) =>
-			(await connection.unsafe(statement.text, [...statement.params])) as readonly Row[],
+			driverRows<Row>(await connection.unsafe(statement.text, [...statement.params])),
 		async control(sql) {
 			const reply = await connection.unsafe(sql, []);
 
@@ -127,7 +127,7 @@ function createRawPostgresPoolFromNative(pool: PostgresNativePool): RawPool {
 				throw new Error('PostgreSQL pool is closed.');
 			}
 
-			return (await pool.unsafe(statement.text, [...statement.params])) as readonly Row[];
+			return driverRows<Row>(await pool.unsafe(statement.text, [...statement.params]));
 		},
 		async checkout(checkout: CheckoutOptions = {}): Promise<OpenOutcome<RawPin>> {
 			if (closed) {

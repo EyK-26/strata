@@ -4,6 +4,16 @@ import type { AnyRelationQuery } from './relationQuery';
 /** Private nested relation loading: preserves concrete owners and absent morph targets. */
 type RelationNameInput = string | readonly string[];
 
+/** The model surface nested eager loading uses, with row and key types erased. */
+interface LoadableModel {
+	load: (...names: string[]) => Promise<unknown>;
+	loaded: (name: string) => unknown;
+	constructor: object;
+	getRepository: () => BaseRepository<Record<string, unknown>, 'id'>;
+	toObject: () => object;
+	setLoaded: (name: string, value: unknown) => unknown;
+}
+
 function flattenRelationNames(relations: ReadonlyArray<RelationNameInput>): string[] {
 	const names: string[] = [];
 
@@ -28,14 +38,7 @@ function flattenRelationNames(relations: ReadonlyArray<RelationNameInput>): stri
 	return names;
 }
 
-function isLoadableModel(value: unknown): value is {
-	load: (...names: string[]) => Promise<unknown>;
-	loaded: (name: string) => unknown;
-	constructor: object;
-	getRepository: () => BaseRepository<Record<string, unknown>, 'id'>;
-	toObject: () => object;
-	setLoaded: (name: string, value: unknown) => unknown;
-} {
+function isLoadableModel(value: unknown): value is LoadableModel {
 	return Boolean(
 		value &&
 		typeof value === 'object' &&
@@ -48,25 +51,28 @@ function isLoadableModel(value: unknown): value is {
 	);
 }
 
-function resolveModelRelation(model: object, name: string): AnyRelationQuery {
-	const method = (model as Record<string, unknown>)[name];
+/**
+ * Calls the relation method `name` on a model. The method's existence is checked; its result is
+ * not: relation methods are user-declared model methods, so their return has no runtime brand.
+ * Every caller that resolves a relation by name (eager loading, `with`, `has`, `load`) goes
+ * through here, so this is the one place a named method is trusted to return a relation query.
+ */
+function resolveModelRelation(
+	model: object,
+	name: string,
+	owner: string = model.constructor.name,
+): AnyRelationQuery {
+	const method: unknown = Reflect.get(model, name);
 
 	if (typeof method !== 'function') {
-		throw new Error(`${model.constructor.name} has no relation method ${name}().`);
+		throw new Error(`${owner} has no relation method ${name}().`);
 	}
 
 	return method.call(model) as AnyRelationQuery;
 }
 
 async function eagerLoadOnModels(
-	models: Array<{
-		loaded: (name: string) => unknown;
-		constructor: object;
-		getRepository: () => BaseRepository<Record<string, unknown>, 'id'>;
-		toObject: () => object;
-		setLoaded: (name: string, value: unknown) => unknown;
-		load: (...names: string[]) => Promise<unknown>;
-	}>,
+	models: LoadableModel[],
 	paths: string[],
 	knownAbsentMorphRoots: ReadonlyMap<object, ReadonlySet<string>> = new Map(),
 	preparedRoots: ReadonlyMap<object, ReadonlyMap<string, AnyRelationQuery>> = new Map(),
@@ -183,14 +189,7 @@ async function eagerLoadOnModels(
 }
 
 async function loadNested(
-	model: {
-		load: (...names: string[]) => Promise<unknown>;
-		loaded: (name: string) => unknown;
-		constructor: object;
-		getRepository: () => BaseRepository<Record<string, unknown>, 'id'>;
-		toObject: () => object;
-		setLoaded: (name: string, value: unknown) => unknown;
-	},
+	model: LoadableModel,
 	path: string,
 	preparedRoot?: AnyRelationQuery,
 ): Promise<void> {
@@ -204,5 +203,11 @@ async function loadNested(
 	);
 }
 
-export type { RelationNameInput };
-export { eagerLoadOnModels, flattenRelationNames, isLoadableModel, loadNested };
+export type { LoadableModel, RelationNameInput };
+export {
+	eagerLoadOnModels,
+	flattenRelationNames,
+	isLoadableModel,
+	loadNested,
+	resolveModelRelation,
+};

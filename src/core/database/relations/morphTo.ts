@@ -100,7 +100,7 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 
 		// Flat morph-to eager results retain their existing plain-record shape.
 		// Explicit nested paths need the concrete model's relation methods instead.
-		if (!forNestedLoading || !value) {
+		if (!forNestedLoading || typeof value !== 'object' || value === null) {
 			return value;
 		}
 
@@ -109,7 +109,7 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 		const related =
 			type === undefined || type === null ? undefined : this.relatedByType[String(type)];
 
-		return related ? related.newFromRecord(value as Record<string, unknown>) : value;
+		return related ? related.newFromTrustedRecord(value) : value;
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {

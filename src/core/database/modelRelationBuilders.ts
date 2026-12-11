@@ -249,6 +249,13 @@ function buildMorphOne<
 	);
 }
 
+/** A callable morph target is an authored class (a Model subclass) or a lazy thunk. */
+function isMorphThunk(
+	related: AnyModelClass | (() => AnyModelDefinition | AnyModelClass),
+): related is () => AnyModelDefinition | AnyModelClass {
+	return !(related.prototype instanceof Model);
+}
+
 function buildMorphTo<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
 	owner: Model<TEntity, PrimaryKey>,
 	relatedByType: Record<
@@ -264,16 +271,19 @@ function buildMorphTo<TEntity extends object, PrimaryKey extends keyof TEntity &
 		throw new TypeError(`${owner.constructor.name}.morphTo() requires a morph name.`);
 	}
 
-	const resolvedMap = Object.fromEntries(
+	const resolvedMap: Record<
+		string,
+		RelatedModelClass<Record<string, unknown>, 'id'>
+	> = Object.fromEntries(
 		Object.entries(relatedByType).map(([type, related]) => [
 			type,
-			getBindingPorts(getModelBinding(owner)).model(
-				(typeof related === 'function' && !(related.prototype instanceof Model)
-					? related()
-					: related) as never,
-			),
+			getBindingPorts(getModelBinding(owner)).model<
+				Record<string, unknown>,
+				'id',
+				Model<Record<string, unknown>, 'id'>
+			>(typeof related === 'function' && isMorphThunk(related) ? related() : related),
 		]),
-	) as Record<string, RelatedModelClass<Record<string, unknown>, 'id'>>;
+	);
 
 	return new MorphToRelationQuery(
 		owner,

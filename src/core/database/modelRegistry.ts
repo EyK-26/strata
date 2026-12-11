@@ -109,6 +109,22 @@ function definitionArray<T>(values: readonly T[]): readonly T[] {
 	return Object.freeze(copied);
 }
 
+/**
+ * Calls a function stored on a definition with its leading arguments and resolved dependencies.
+ * Definitions erase these functions' parameters to `never[]` (and their results to `unknown`)
+ * because one registry holds every definition. The registry resolves exactly the definition's
+ * own `dependencies` tokens, in order, which is the argument list the authored function declared;
+ * callers that receive a model or repository still check the result at runtime. This is the one
+ * place the registry re-attaches a stored function's call signature.
+ */
+function invokeWithDependencies<V>(
+	stored: (...args: never[]) => unknown,
+	leading: readonly unknown[],
+	dependencies: readonly unknown[],
+): V {
+	return (stored as (...args: unknown[]) => V)(...leading, ...dependencies);
+}
+
 function snapshotRegistry(
 	repositories: readonly AnyRepositoryDefinition[] = [],
 	models: readonly (AnyModelDefinition | AnyModelClass)[] = [],
@@ -277,7 +293,9 @@ function prepareRegistry(
 					throw new TypeError('Transactional listener must be a function.');
 				}
 
-				bus.listenTransactional(effect.action, listener as (value: unknown) => Promise<void>);
+				bus.listenTransactional(effect.action, async (payload) => {
+					await listener(payload);
+				});
 			}
 
 			if (effect.afterCommit) {
@@ -351,23 +369,19 @@ interface BoundRegistry {
 }
 
 /**
- * Bound model facades keyed by definition identity. A definition fixes its row, key and model
- * types, so the facade cached under it always has the types of any caller holding that definition.
+ * Bound repositories and model facades keyed by definition identity. A definition fixes its row,
+ * key, repository and model types, so the value cached under it always has the types of any
+ * caller holding that definition; `get` re-attaches them, and is the cache's one erasure point.
  */
-function createBoundModelCache() {
-	const entries = new Map<AnyModelDefinition, unknown>();
+function createDefinitionCache<D extends object>() {
+	const entries = new Map<D, unknown>();
 
 	return {
-		get<R extends object, K extends keyof R & string, M extends Model<R, K>>(
-			definition: AnyModelDefinition,
-		): BoundModel<R, K, M> | undefined {
-			return entries.get(definition) as BoundModel<R, K, M> | undefined;
+		get<V>(definition: D): V | undefined {
+			return entries.get(definition) as V | undefined;
 		},
-		set<R extends object, K extends keyof R & string, M extends Model<R, K>>(
-			definition: AnyModelDefinition,
-			facade: BoundModel<R, K, M>,
-		): void {
-			entries.set(definition, facade);
+		set(definition: D, value: unknown): void {
+			entries.set(definition, value);
 		},
 	};
 }
@@ -389,13 +403,18 @@ function createBoundRegistryFactory(
 				throw new TypeError('Session already attached.');
 			}
 
-			const repositories = new Map<AnyRepositoryDefinition, Repo>();
+			const repositories = createDefinitionCache<AnyRepositoryDefinition>();
 
-			const models = createBoundModelCache();
+			const models = createDefinitionCache<AnyModelDefinition>();
 
 			const mutation = createMutationPorts(ownership, authority.assertActive);
 
 			const tenant = context.tenant;
+
+			// Read only where the authority is transactional: transaction sessions alone attach
+			// with `authority.transactional` (transactionSession.ts), and transactional dispatch
+			// requires such an authority (assertMutation), so the session is a TransactionSession.
+			const transactionSession = session as TransactionSession;
 
 			const registry: BoundRegistry = {
 				repository<R extends object, K extends keyof R & string, T extends BaseRepository<R, K>>(
@@ -411,20 +430,19 @@ function createBoundRegistryFactory(
 						throw new TypeError('Repository is not registered in this application.');
 					}
 
-					const cached = repositories.get(erased);
+					const cached = repositories.get<T>(erased);
 
 					if (cached) {
-						return cached as T;
+						return cached;
 					}
 
-					const binding = makeBinding(template) as RepositoryBinding<R, K>;
+					const binding = makeBinding<R, K>(template);
 
-					const result = (
-						template.definition.create as (
-							binding: RepositoryBinding<R, K>,
-							...dependencies: unknown[]
-						) => T
-					)(binding, ...template.dependencies);
+					const result = invokeWithDependencies<T>(
+						template.definition.create,
+						[binding],
+						template.dependencies,
+					);
 
 					assertServicePayload(result);
 
@@ -432,7 +450,7 @@ function createBoundRegistryFactory(
 						throw new TypeError('Repository constructor returned the wrong binding.');
 					}
 
-					repositories.set(erased, result as Repo);
+					repositories.set(erased, result);
 
 					return result;
 				},
@@ -459,17 +477,13 @@ function createBoundRegistryFactory(
 						throw new TypeError('Model is not registered in this application.');
 					}
 
-					const cached = models.get<R, K, M>(erased);
+					const cached = models.get<BoundModel<R, K, M>>(erased);
 
 					if (cached) {
 						return cached;
 					}
 
-					const binding = makeBinding(repository, template) as ModelBinding<
-						R,
-						K,
-						BaseRepository<R, K>
-					>;
+					const binding = makeBinding<R, K>(repository, template);
 
 					// R is the registered physical row; M extends Model<R,K>. The implementation
 					// retains legacy conditional generic overloads whose covariance TS cannot prove.
@@ -481,6 +495,19 @@ function createBoundRegistryFactory(
 				},
 			};
 
+			/*
+			 * The prepared templates erase every definition's row and key types, so a binding is
+			 * built on the erased row shape. Callers look the template up by the identity of
+			 * their own definition, which fixes `R`/`K`; the overloads re-attach those types for
+			 * that caller (the same invariant as `typedRepositoryDefinition`).
+			 */
+			function makeBinding<R extends object, K extends keyof R & string>(
+				template: PreparedRepository,
+			): RepositoryBinding<R, K>;
+			function makeBinding<R extends object, K extends keyof R & string>(
+				template: PreparedRepository,
+				model: PreparedModel,
+			): ModelBinding<R, K, BaseRepository<R, K>>;
 			function makeBinding(
 				template: PreparedRepository,
 				model?: PreparedModel,
@@ -503,6 +530,8 @@ function createBoundRegistryFactory(
 						: {}),
 				};
 
+				const dehydrate = model?.definition.attributes.dehydrate;
+
 				const ports: BindingPorts<Row, string> = {
 					app: prepared.app,
 					pool: authority.pool,
@@ -513,7 +542,12 @@ function createBoundRegistryFactory(
 					assertActive: authority.assertActive,
 					repository: registry.repository,
 					model: <R extends object, K extends keyof R & string, M extends Model<R, K>>(
-						value: ModelDefinition<R, K, M> | AuthoredModelClass<R, K, M> | string,
+						value:
+							| ModelDefinition<R, K, M>
+							| AuthoredModelClass<R, K, M>
+							| AnyModelDefinition
+							| AnyModelClass
+							| string,
 					) => {
 						const def = typeof value === 'string' ? prepared.names.get(value) : value;
 
@@ -551,7 +585,7 @@ function createBoundRegistryFactory(
 							await template.bus.dispatchTransactional(
 								action,
 								Object.freeze({
-									session: session as TransactionSession,
+									session: transactionSession,
 									definition,
 									action,
 									row: copied,
@@ -573,7 +607,7 @@ function createBoundRegistryFactory(
 						};
 
 						if (authority.transactional) {
-							(session as TransactionSession).afterCommit(after);
+							transactionSession.afterCommit(after);
 						} else {
 							await after();
 						}
@@ -583,37 +617,31 @@ function createBoundRegistryFactory(
 						mutation.mutate(entity, authority.run, work),
 					assertEditable: mutation.assertEditable,
 					assertBindable: mutation.assertBindable,
-					dehydrate: model?.definition.attributes.dehydrate
-						? (values) =>
-								(
-									model.definition.attributes.dehydrate as (
-										values: Readonly<Partial<Row>>,
-										...deps: unknown[]
-									) => Partial<Row> | Promise<Partial<Row>>
-								)(values, ...model.dependencies)
-						: undefined,
+					dehydrate:
+						model && dehydrate
+							? (values) =>
+									invokeWithDependencies<Partial<Row> | Promise<Partial<Row>>>(
+										dehydrate,
+										[values],
+										model.dependencies,
+									)
+							: undefined,
 					observers: model?.observers ?? [],
 					scopes: model
 						? model.definition.scopes.map(
 								(scope) => (query: unknown) =>
-									(scope as (query: unknown, ...deps: unknown[]) => unknown)(
-										query,
-										...model.dependencies,
-									),
+									invokeWithDependencies<unknown>(scope, [query], model.dependencies),
 							)
 						: [],
 					modelDefinition: model?.definition,
 					construct: model
 						? (state: ModelState<Row>, source: Entity | undefined) => {
 								authority.assertActive();
-								const result = (
-									model.definition.construct as (
-										state: ModelState<Row>,
-										binding: RepositoryBinding<Row, string>,
-										source: Entity | undefined,
-										...deps: unknown[]
-									) => Entity
-								)(state, binding, source, ...model.dependencies);
+								const result = invokeWithDependencies<Entity>(
+									model.definition.construct,
+									[state, binding, source],
+									model.dependencies,
+								);
 
 								assertServicePayload(result);
 

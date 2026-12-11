@@ -62,10 +62,28 @@ function nonempty(value: unknown): asserts value is string {
 	}
 }
 
-function integer(value: unknown, minimum: number): void {
-	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum) {
-		invalid();
+function poolSize(value: unknown): number | undefined {
+	if (value === undefined) {
+		return undefined;
 	}
+
+	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+		return invalid();
+	}
+
+	return value;
+}
+
+function duration(value: unknown): number | undefined {
+	if (value === undefined) {
+		return undefined;
+	}
+
+	if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+		return invalid();
+	}
+
+	return value;
 }
 
 function connectionOptions(input: unknown): DatabaseConnectionOptions {
@@ -78,7 +96,7 @@ function connectionOptions(input: unknown): DatabaseConnectionOptions {
 
 		nonempty(all.filename);
 
-		return all as DatabaseConnectionOptions;
+		return { driver: 'sqlite', filename: all.filename };
 	}
 
 	if (all.driver !== 'pgsql' && all.driver !== 'mysql') {
@@ -94,16 +112,16 @@ function connectionOptions(input: unknown): DatabaseConnectionOptions {
 		invalid();
 	}
 
-	const options = Object.fromEntries(
-		Object.entries(all).filter(([, value]) => value !== undefined),
-	);
+	const { url } = all;
 
-	nonempty(options.url);
+	nonempty(url);
 	try {
-		const url = new URL(options.url);
+		const parsed = new URL(url);
 
 		if (
-			!(all.driver === 'mysql' ? ['mysql:'] : ['postgres:', 'postgresql:']).includes(url.protocol)
+			!(all.driver === 'mysql' ? ['mysql:'] : ['postgres:', 'postgresql:']).includes(
+				parsed.protocol,
+			)
 		) {
 			return invalid();
 		}
@@ -111,22 +129,28 @@ function connectionOptions(input: unknown): DatabaseConnectionOptions {
 		return invalid();
 	}
 
-	if (options.max !== undefined) {
-		integer(options.max, 1);
+	// Undefined optional settings are dropped, so only configured keys are copied.
+	const max = poolSize(all.max);
+
+	const pool = { url, ...(max === undefined ? {} : { max }) };
+
+	if (all.driver === 'mysql') {
+		return { driver: 'mysql', ...pool };
 	}
 
-	for (const key of ['idleTimeout', 'maxLifetime', 'connectionTimeout']) {
-		const value = options[key];
+	const idleTimeout = duration(all.idleTimeout);
 
-		if (
-			value !== undefined &&
-			(typeof value !== 'number' || !Number.isFinite(value) || value < 0)
-		) {
-			invalid();
-		}
-	}
+	const maxLifetime = duration(all.maxLifetime);
 
-	return options as DatabaseConnectionOptions;
+	const connectionTimeout = duration(all.connectionTimeout);
+
+	return {
+		driver: 'pgsql',
+		...pool,
+		...(idleTimeout === undefined ? {} : { idleTimeout }),
+		...(maxLifetime === undefined ? {} : { maxLifetime }),
+		...(connectionTimeout === undefined ? {} : { connectionTimeout }),
+	};
 }
 
 function snapshotDatabaseDefinition(input: DatabaseDefinition): DatabaseDefinition {
@@ -251,6 +275,7 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 			create: (ownership, ...pools) =>
 				new DatabaseManager(
 					snapshot.default,
+					// `pools` holds exactly one resolved pool per entry, in `poolTokens` order.
 					entries.map(({ name }, index) => [name, pools[index] as RawPool] as const),
 					ownership,
 				),

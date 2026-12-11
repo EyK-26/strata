@@ -103,7 +103,10 @@ class BelongsToRelationQuery<
 	hydrateEager(row: Record<string, unknown>, alias: string): unknown {
 		const value = row[alias];
 
-		return value ? this.related.newFromRecord(value as TParent) : value;
+		// The eager loader stores the loaded parent row, or undefined when there is none.
+		return typeof value === 'object' && value !== null
+			? this.related.newFromTrustedRecord(value)
+			: value;
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
@@ -189,12 +192,24 @@ class BelongsToRelationQuery<
 		return thenGet(() => this.get(), onfulfilled, onrejected);
 	}
 
+	/**
+	 * The one-column foreign-key write behind associate() and dissociate(). Its value is an owner
+	 * key read at runtime (or null), which the child's attribute type cannot prove fits
+	 * `TChild[foreignKey]`; the database enforces the column type when the update runs.
+	 */
+	private foreignKeyChange(value: unknown): UpdateValues<TChild, ChildKey> {
+		return { [this.relation.foreignKey]: value } as UpdateValues<TChild, ChildKey>;
+	}
+
 	associate(owner: { id?: unknown } | RelatedRecord): Promise<void> {
 		return this.terminal(
 			async (plan, _input) => {
-				await plan.parent.getRepository().updateById(plan.parent.id, {
-					[plan.relation.foreignKey]: ownerId(_input.owner, plan.relation.ownerKey),
-				} as UpdateValues<TChild, ChildKey>);
+				await plan.parent
+					.getRepository()
+					.updateById(
+						plan.parent.id,
+						plan.foreignKeyChange(ownerId(_input.owner, plan.relation.ownerKey)),
+					);
 			},
 			{ owner },
 		);
@@ -202,9 +217,7 @@ class BelongsToRelationQuery<
 
 	dissociate(): Promise<void> {
 		return this.terminal(async (plan, _input) => {
-			await plan.parent.getRepository().updateById(plan.parent.id, {
-				[plan.relation.foreignKey]: null,
-			} as UpdateValues<TChild, ChildKey>);
+			await plan.parent.getRepository().updateById(plan.parent.id, plan.foreignKeyChange(null));
 		}, {});
 	}
 }

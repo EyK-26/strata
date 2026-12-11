@@ -40,7 +40,7 @@ function createOwnedReadOnlyObservation(
 		throw new TypeError('Read-only observation needs a connection name.');
 	}
 
-	const configured = copyApplicationConfig(options) as DatabaseConnectionOptions;
+	const configured: DatabaseConnectionOptions = copyApplicationConfig(options);
 
 	const dialect = dialectFor(configured.driver);
 

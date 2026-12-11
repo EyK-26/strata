@@ -21,6 +21,38 @@ type NativeControl = {
 
 const failure = (error: unknown): FailureTag => Object.freeze({ error });
 
+/**
+ * The one boundary where native driver result rows take a caller's row type. Every
+ * `execute<Row>` / `unsafe<Row>` call names the shape its own SQL selects; drivers return
+ * plain row objects and cannot check that shape at runtime, so the rows pass through as-is.
+ */
+function driverRows<Row>(rows: unknown[]): Row[];
+function driverRows<Row>(rows: readonly unknown[]): readonly Row[];
+function driverRows<Row>(rows: readonly unknown[]): readonly Row[] {
+	return rows as readonly Row[];
+}
+
+/**
+ * A transaction or savepoint outcome. `Settled` is what a confirmed COMMIT or RELEASE yields:
+ * `committed`/`rolled-back` for a transaction ({@link Terminal}), `released` for a savepoint
+ * ({@link SavepointTerminal}).
+ */
+type Outcome<R, Settled extends string> = Readonly<{
+	data: 'not-started' | 'rolled-back' | 'unknown' | Settled;
+	nativeState: NativeState;
+	stage: DecisionStage<R>;
+	phases: readonly ControlEvidence[];
+	failure: FailureTag | null;
+}>;
+
+type ControlReply = Awaited<ReturnType<NativeControl['control']>>;
+
+const settleCommit = (reply: ControlReply): 'committed' | 'rolled-back' =>
+	// PostgreSQL can reply ROLLBACK to COMMIT on a failed transaction.
+	reply.command === 'ROLLBACK' ? 'rolled-back' : 'committed';
+
+const settleRelease = (): 'released' => 'released';
+
 function nativeTransaction(control: NativeControl) {
 	let state: NativeState = 'idle';
 
@@ -30,17 +62,18 @@ function nativeTransaction(control: NativeControl) {
 
 	const knownState = () => control.state?.() ?? 'unknown';
 
-	async function run<R>(
+	async function run<R, Settled extends string>(
 		work: (tx: RawTransaction) => Promise<Decision<R>>,
+		settle: (reply: ControlReply) => Settled,
 		savepoint?: string,
-	): Promise<Terminal<R> | SavepointTerminal<R>> {
+	): Promise<Outcome<R, Settled>> {
 		const phases: ControlEvidence[] = [];
 
 		let stage: DecisionStage<R> = Object.freeze({ kind: 'callback-not-entered' });
 
 		let terminalFailure: FailureTag | null = null;
 
-		let data: Terminal<R>['data'] | SavepointTerminal<R>['data'] = 'not-started';
+		let data: Outcome<R, Settled>['data'] = 'not-started';
 
 		let open = false;
 
@@ -74,14 +107,14 @@ function nativeTransaction(control: NativeControl) {
 			}
 		};
 
-		const result = () =>
+		const result = (): Outcome<R, Settled> =>
 			Object.freeze({
 				data,
 				nativeState: state,
 				stage,
 				phases: Object.freeze([...phases]),
 				failure: terminalFailure,
-			}) as Terminal<R> | SavepointTerminal<R>;
+			});
 
 		try {
 			await phase(
@@ -113,7 +146,7 @@ function nativeTransaction(control: NativeControl) {
 
 				childActive = true;
 				try {
-					return (await run(callback, `strata_sp_${++sequence}`)) as SavepointTerminal<T>;
+					return await run(callback, settleRelease, `strata_sp_${++sequence}`);
 				} finally {
 					childActive = false;
 				}
@@ -155,8 +188,7 @@ function nativeTransaction(control: NativeControl) {
 					savepoint ? `RELEASE SAVEPOINT ${savepoint}` : 'COMMIT',
 				);
 
-				// PostgreSQL can reply ROLLBACK to COMMIT on a failed transaction.
-				data = savepoint ? 'released' : reply.command === 'ROLLBACK' ? 'rolled-back' : 'committed';
+				data = settle(reply);
 				state = savepoint ? 'transaction-active' : 'idle';
 			} catch (error) {
 				terminalFailure = failure(error);
@@ -199,7 +231,7 @@ function nativeTransaction(control: NativeControl) {
 
 			running = true;
 			try {
-				return (await run(work)) as Terminal<R>;
+				return await run(work, settleCommit);
 			} finally {
 				running = false;
 			}
@@ -208,4 +240,4 @@ function nativeTransaction(control: NativeControl) {
 }
 
 export type { NativeControl };
-export { nativeTransaction };
+export { driverRows, nativeTransaction };

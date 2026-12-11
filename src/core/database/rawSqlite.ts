@@ -1,4 +1,4 @@
-import { Database } from 'bun:sqlite';
+import { Database, type SQLQueryBindings } from 'bun:sqlite';
 import { resolve } from 'node:path';
 
 import type { OpenOutcome } from '../contracts/application';
@@ -13,7 +13,7 @@ import type {
 	SqliteDatabaseOptions,
 	SqlStatement,
 } from './driverPorts';
-import { nativeTransaction } from './nativeTransactions';
+import { driverRows, nativeTransaction } from './nativeTransactions';
 import { dialectFor } from './sqlDialects';
 
 function sqliteFilename(filename: string): string {
@@ -79,14 +79,15 @@ function openRawSqlitePool(options: SqliteDatabaseOptions): OpenOutcome<RawPool>
 			check();
 			const query = db.query(statement.text);
 
+			// Bun validates each binding natively and rejects unsupported values itself.
 			const params = statement.params.map((value) =>
 				value instanceof Date ? value.toISOString() : value,
-			) as never[];
+			) as SQLQueryBindings[];
 
 			// SQLite describes result columns after preparing the actual statement;
 			// SQL prefixes and whitespace cannot reliably distinguish reads from writes.
 			if (query.columnNames.length > 0) {
-				return Promise.resolve(query.all(...params) as Row[]);
+				return Promise.resolve(driverRows<Row>(query.all(...params)));
 			}
 
 			query.run(...params);
