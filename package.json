@@ -38,7 +38,7 @@
 		"verify:exports:built": "bun scripts/verify-core-shared-subpaths.ts && bun scripts/verify-export-types.ts",
 		"verify:framework": "bun run build:framework && bun scripts/verify-core-shared-subpaths.ts && bun scripts/verify-core-standalone-subpaths.ts && bun scripts/verify-core-cold-imports.ts && bun scripts/verify-bundled-subpaths.ts && bun scripts/verify-optional-peers.ts && bun scripts/verify-no-root-imports.ts && bun scripts/verify-no-shared-barrel-imports.ts && bun scripts/verify-export-types.ts && bun -e \"import('./packages/strata-core/dist/index.js').then((m) => { if (typeof m.BaseRepository !== 'function') throw new Error('missing BaseRepository export'); })\"",
 		"verify:shared-subpaths": "bun scripts/verify-core-shared-subpaths.ts",
-		"verify:bootstrap": "bun run build:bootstrap && bun -e \"import('./packages/strata-bootstrap/dist/index.js').then((m) => { if (typeof m.createWebServer !== 'function') throw new Error('missing createWebServer export'); })\"",
+		"verify:bootstrap": "bun run build:bootstrap && bun scripts/verify-instanceof-identity.ts && bun -e \"import('./packages/strata-bootstrap/dist/index.js').then((m) => { if (typeof m.createWebServer !== 'function') throw new Error('missing createWebServer export'); })\"",
 		"verify:starter": "bun run build:starter && bun scripts/verify-starter-package.ts starter",
 		"verify:cli": "bun packages/strata-cli/cli.ts help",
 		"validate:static": "bun run check && bun run format:check && bun run lint:ci && bun run check:module-imports && bun run check:type-casts && bun run verify:versions",

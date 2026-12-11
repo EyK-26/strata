@@ -185,6 +185,7 @@ const CORE_SUBPATHS = [
 	'queue/queueConfig',
 	'queue/queueHandoff',
 	'queue/jobTenantError',
+	'queue/job',
 	'queue/queueMetrics',
 	'queue/queueServices',
 	'queue/queueWorkerTransport',

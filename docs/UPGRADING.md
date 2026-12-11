@@ -134,6 +134,31 @@ Return extra fields from your `resolveTenant` under `metadata` and read them as
 `tenant.metadata?.plan`. HTTP now copies only `id`, `slug` and `metadata` from the resolved
 tenant, so other top-level fields are dropped even if your resolver returns them.
 
+### Jobs, guards, resources and storage have one class identity
+
+`@getstrata/core/auth/jwtGuard`, `@getstrata/core/auth/basicAuthGuard`,
+`@getstrata/core/http/resources` and `@getstrata/core/storage/storage` now re-export the
+root bundle instead of carrying their own copies. A class from one of these subpaths is now
+the same class as the root export.
+
+- **Fixed:** a `JwtGuard` or `BasicAuthGuard` constructed from its subpath and passed to
+  `AuthManager` had valid bearer or basic credentials rejected as invalid, because
+  `AuthManager` checked the class against a different copy. It now authenticates.
+- Mixing `JsonResource` or `StorageManager` from the root and from these subpaths now works:
+  nested resources in a collection are serialised through `toArray()`, and
+  `requireStreamingStorage` checks the manager's driver.
+- `S3StorageDriver`, `createS3Client` and `resolveS3Config` are now also exported from
+  `@getstrata/core`.
+- `authUserFromJwt` is no longer exported from `@getstrata/core/auth/jwtGuard`. It was an
+  internal helper; use `JwtGuard` itself.
+- Importing these four subpaths now loads the root bundle, as `@getstrata/core/auth/guard`
+  already did.
+- **Fixed:** `Job` now ships from one module, `@getstrata/core/queue/job`, re-exported by
+  `@getstrata/core` and `@getstrata/core/queue`. Job discovery recognises a job that
+  declares `handle` as an arrow-function field by its `Job` base class. Such a job
+  extending the root export used to be rejected because discovery compared it with the
+  `@getstrata/core/queue` copy.
+
 ## 6.0 → 6.1
 
 6.1 needs no code changes for applications that work today. Malformed input from token

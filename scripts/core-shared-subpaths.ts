@@ -30,6 +30,7 @@ export const CORE_STANDALONE_SUBPATHS = [
 	'queue/queueConfig',
 	'queue/queueHandoff',
 	'queue/jobTenantError',
+	'queue/job',
 	'database/tokens',
 	'cache/tokens',
 	'config/applicationConfig',
@@ -38,7 +39,9 @@ export const CORE_STANDALONE_SUBPATHS = [
 
 export const CORE_SHARED_SUBPATHS = [
 	'auth/authContext',
+	'auth/basicAuthGuard',
 	'auth/guard',
+	'auth/jwtGuard',
 	'auth/membershipContext',
 	'crypto/fieldEncryptionRotation',
 	'database',
@@ -57,6 +60,7 @@ export const CORE_SHARED_SUBPATHS = [
 	'http/loginThrottleMiddleware',
 	'http/middleware',
 	'http/requestMetaContext',
+	'http/resources',
 	'http/webErrorResponse',
 	'lifecycle/gracefulShutdown',
 	'metrics/prometheus',
@@ -66,6 +70,7 @@ export const CORE_SHARED_SUBPATHS = [
 	'scheduler/schedule',
 	'security/safeUrl',
 	'security/securityEvents',
+	'storage/storage',
 	'tenant/tenantContext',
 	'tenant/tenantMiddleware',
 	'tracing/traceContext',
