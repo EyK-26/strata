@@ -758,10 +758,13 @@ export type {
 	StreamingStorage,
 } from '../core/storage/storage.ts';
 export {
+	createS3Client,
 	createStorageDriver,
 	LocalStorageDriver,
 	requireStreamingStorage,
+	resolveS3Config,
 	resolveStorageConfig,
+	S3StorageDriver,
 	StorageManager,
 	snapshotStorageConfig,
 } from '../core/storage/storage.ts';

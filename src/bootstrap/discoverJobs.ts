@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 
-import { Job } from '@getstrata/core/queue';
+import type { Job } from '@getstrata/core/queue';
 import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
 import {
@@ -25,7 +25,7 @@ function validateClass(value: unknown, location: string): asserts value is Disco
 		!('jobName' in value) ||
 		typeof value.jobName !== 'string' ||
 		!value.jobName.trim() ||
-		(!(value.prototype instanceof Job) && typeof value.prototype?.handle !== 'function')
+		typeof value.prototype?.handle !== 'function'
 	) {
 		throw new TypeError(
 			`Invalid job at ${location}: expected a class with nonempty static jobName and handle().`,

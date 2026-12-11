@@ -145,4 +145,4 @@ class JwtGuard implements AuthGuard {
 }
 
 export type { JwtGuardOptions };
-export { authUserFromJwt, JwtGuard };
+export { JwtGuard };
