@@ -10,7 +10,8 @@ interface LoadableModel {
 	loaded: (name: string) => unknown;
 	constructor: object;
 	getRepository: () => BaseRepository<Record<string, unknown>, 'id'>;
-	toObject: () => object;
+	/** The model's attribute snapshot: always a plain string-keyed record. */
+	toObject: () => Record<string, unknown>;
 	setLoaded: (name: string, value: unknown) => unknown;
 }
 
@@ -137,17 +138,12 @@ async function eagerLoadOnModels(
 				const query = first.getRepository().query();
 
 				relationQuery.applyEagerLoad(query, head);
-				const attached = await query.attachToRows(
-					unloaded.map((model) => model.toObject() as Record<string, unknown>),
-				);
+				const attached = await query.attachToRows(unloaded.map((model) => model.toObject()));
 
 				for (const [index, model] of unloaded.entries()) {
 					const row = attached[index] ?? model.toObject();
 
-					model.setLoaded(
-						head,
-						relationQuery.hydrateEager(row as Record<string, unknown>, head, nested.length > 0),
-					);
+					model.setLoaded(head, relationQuery.hydrateEager(row, head, nested.length > 0));
 				}
 			}
 

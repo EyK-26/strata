@@ -4,7 +4,10 @@ import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
 import { resourceService, type ServiceDeclaration } from '@getstrata/core/contracts/services';
 import type { ServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { AnyRepositoryDefinition } from '@getstrata/core/database/definitions';
+import type {
+	AnyRepositoryDefinition,
+	RepositoryInstance,
+} from '@getstrata/core/database/definitions';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { createApplication } from '@getstrata/core/runtime/application';
 
@@ -251,7 +254,7 @@ async function withBoundDatabase<T>(
 }
 
 type Repositories<D extends readonly AnyRepositoryDefinition[]> = {
-	[I in keyof D]: D[I] extends { readonly create: (...args: never[]) => infer T } ? T : never;
+	[I in keyof D]: RepositoryInstance<D[I]>;
 };
 
 function withRepositories<const D extends readonly AnyRepositoryDefinition[], T>(

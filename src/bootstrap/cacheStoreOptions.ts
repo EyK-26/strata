@@ -1,6 +1,6 @@
 import {
-	type CacheDriver,
 	type CreateCacheStoreOptions,
+	isCacheDriver,
 	snapshotCacheStoreOptions,
 } from '@getstrata/core/cache/createCacheStore';
 import { isTenancyEnabled } from '@getstrata/core/tenant/tenancyConfig';
@@ -20,13 +20,23 @@ function cacheStoreOptionsFromEnvironment(
 	env: Readonly<Record<string, string | undefined>>,
 	overrides: Readonly<{ tenantScoped?: boolean }> = {},
 ): Readonly<CreateCacheStoreOptions> {
+	// Read first: an invalid tenancy driver is reported before an unknown cache driver.
+	const tenantScoped = overrides.tenantScoped ?? isTenancyEnabled(env);
+
+	const driver = env.CACHE_DRIVER ?? 'array';
+
+	if (!isCacheDriver(driver)) {
+		// The same rejection snapshotCacheStoreOptions gives an unknown driver.
+		throw new TypeError('Unknown cache driver.');
+	}
+
 	return snapshotCacheStoreOptions({
-		driver: (env.CACHE_DRIVER ?? 'array') as CacheDriver,
+		driver,
 		ttlMs: Number(env.CACHE_TTL_MS ?? DEFAULT_TTL_MS),
 		maxEntries: Number(env.CACHE_MAX_ENTRIES ?? DEFAULT_MAX_ENTRIES),
 		redisUrl: env.REDIS_URL || undefined,
-		namespace: `${env.APP_KEY_PREFIX?.trim() || 'strata'}:cache:v3:`,
-		tenantScoped: overrides.tenantScoped ?? isTenancyEnabled(env),
+		namespace: `${env.APP_KEY_PREFIX?.trim() || 'strata'}:cache:v4:`,
+		tenantScoped,
 	});
 }
 

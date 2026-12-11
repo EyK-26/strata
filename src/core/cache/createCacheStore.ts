@@ -15,6 +15,10 @@ import { resolveTenantCacheScope } from './tenantCacheScope';
 
 type CacheDriver = 'array' | 'redis';
 
+function isCacheDriver(value: unknown): value is CacheDriver {
+	return value === 'array' || value === 'redis';
+}
+
 interface CreateCacheStoreOptions {
 	driver: CacheDriver;
 	ttlMs: number | null;
@@ -134,4 +138,4 @@ function createDriverStore(copied: CacheStoreSnapshot): CacheStore {
 }
 
 export type { CacheDriver, CreateCacheStoreOptions, RedisCacheOptions };
-export { createCacheStore, snapshotCacheStoreOptions };
+export { createCacheStore, isCacheDriver, snapshotCacheStoreOptions };

@@ -37,13 +37,81 @@ fields straight off `TenantContext`, need the changes below.
   built-in `tenant` table lookup) as a privileged read, then runs the job inside the
   resolved `TenantContext`. `JobContext.tenant` is that `TenantContext`, with `slug` and
   `metadata`, not just the id.
-- If the tenant row is missing, or the resolver returns a different id, the attempt fails
-  with `Queue job tenant could not be resolved.` before the job is constructed. It is
-  recorded as a failed job like any other failure.
-- Queue services built without a resolver refuse tenant jobs with
-  `Queue jobs with a tenant require a tenant resolver.`
+- **A tenant that cannot be established fails the attempt before the job is constructed.**
+  The outcome depends on why. Every case ends acknowledged or recorded, never left on the
+  queue for lease redelivery.
+  - **Permanent: recorded as a failed job at once, without retries.** The row is missing,
+    the resolver answers for a different id or returns something that is not a tenant
+    (`{ id, slug, metadata? }`), or the queue services have no resolver. The error is
+    `Queue job tenant could not be resolved.` (or
+    `Queue jobs with a tenant require a tenant resolver.`).
+  - **Also permanent: an answer that cannot be copied.** The framework copies the resolver's
+    answer (next points), which reads its properties and structurally clones `metadata`. A
+    property getter that throws, or metadata holding values `structuredClone` rejects (such
+    as functions), fails with `Queue job tenant is unusable: <reason>`, with the original
+    error as `cause`.
+  - **Temporary: retried within the queue's retry policy (`QUEUE_MAX_ATTEMPTS`,
+    `QUEUE_BACKOFF_MS`), then recorded.** This is the case when the resolver throws, for
+    example because the database is unavailable. The error is
+    `Queue job tenant lookup failed: <reason>`. The job's own `maxAttempts` and `backoffMs`
+    do not apply, because the job is never constructed.
+  - All of these are `QueueJobTenantError`s (`code: 'QUEUE_JOB_TENANT_UNRESOLVED'`), with a
+    `permanent` flag. Import the class from `@getstrata/core` or
+    `@getstrata/core/queue/jobTenantError`; both are the same class.
+- **Each tenant-bearing job attempt does one tenant lookup** (a privileged primary-key read
+  of the tenant row, or whatever your `resolveTenant` does) before it runs. Jobs without a
+  tenant do no lookup. If tenant jobs are a hot path, measure the cost and make
+  `resolveTenant` cheap, for example with an application-level cache. The framework snapshots
+  whatever the resolver returns (next point), so caching resolver results is safe.
+- **Jobs and outbox listeners run as a frozen copy of the resolved tenant**, as HTTP
+  requests already did. The copy holds `id`, `slug` and a structurally cloned `metadata`.
+  Changing the object your resolver returned, for example a cached one, does not change the
+  tenant of work that is already running. `currentTenant()` in a job or listener is
+  therefore not the resolver's object; compare tenants by `id`.
 - `runWithTenantDatabase(database, policy, tenant, work)` now takes a `TenantContext`.
   Pass `context.tenant` from a job, or a tenant you resolved yourself.
+
+### Jobs queued before 7.0 keep running
+
+Handoffs sealed by earlier versions carried the whole tenant (`{ id, slug, ... }`). After
+the signature is verified, 7.0 keeps only the tenant id and resolves the rest like any
+other job. Delayed jobs, scheduled retries and failed-job replays sealed by 6.x (or 3.x)
+need no migration, provided the signing key and audience are unchanged.
+
+A pre-7.0 handoff whose tenant id is not a positive integer (for example a string id) is
+still invalid. The worker quarantines it as `QUEUE_HANDOFF_INVALID` instead of running it.
+If you ever signed such ids, drain those jobs on 6.x before upgrading.
+
+### Application-wide and tenant cache entries no longer share names
+
+With tenant scoping on (`tenancy: 'rls'` or `'column'`), application-wide entries used to
+be stored under their own key, and tenant entries under `tenant:<id>:<key>`. A global
+write to `tenant:5:report` was therefore tenant 5's `report`. The same applied to global
+tags spelling a tenant tag, the cross-tenant alias or a tenant's membership tag.
+Application-wide keys and tags now live in their own `global:` namespace, so neither side
+can reach the other. The redis cache namespace moves from `APP_KEY_PREFIX:cache:v3:` to
+`APP_KEY_PREFIX:cache:v4:` to keep the two layouts apart.
+
+- **Expect a cold cache after the upgrade.** Old entries are never read again; they expire
+  by TTL, or you can remove `cache:v3:` keys with the bounded SCAN procedure in
+  [REDIS-CACHE.md](./REDIS-CACHE.md).
+- **Don't run 6.x and 7.0 processes against the same cache.** Their invalidations
+  wouldn't reach each other. Drain old HTTP and worker processes before starting new ones,
+  as for any cache layout change.
+- Applications with `tenancy: 'none'`, or `tenantScoped: false`, don't partition the cache.
+  Their keys are unchanged; only the redis namespace version moves.
+- A global `invalidate` or `invalidateByPrefix` now stays in the application-wide cache. A
+  global `clear()` still removes everything, and a global tag flush still reaches every
+  tenant's copies of that tag.
+
+### Eager loads use the relation as it is when the query runs
+
+`with*` eager loads (`withHasMany`, `withBelongsTo`, `withHasManyThrough`, …) took the
+parent key when you registered the load, but loaded with the relation as it was when the
+query ran. If you changed the relation object in between, children were loaded by the new
+key and matched by the old one, so they silently came back empty. Both now come from the
+relation snapshot taken when the query runs. Changes after the query starts don't affect
+that run.
 
 ### Queue service construction takes options
 

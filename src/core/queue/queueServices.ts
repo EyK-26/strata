@@ -1,4 +1,5 @@
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
+import { QueueJobTenantError } from '@getstrata/core/queue/jobTenantError';
 import {
 	type QueueHandoff,
 	QueueHandoffError,
@@ -7,7 +8,7 @@ import {
 
 import type { ExecutionEnvelope, ExecutionOptions } from '../contracts/application';
 import type { DatabaseSession } from '../database/session';
-import { runWithTenant, type TenantContext } from '../tenant/tenantContext';
+import { runWithTenant, snapshotTenantContext, type TenantContext } from '../tenant/tenantContext';
 
 import type FailedJobService from './failedJobService';
 import { FailedJobService as LiveFailedJobService } from './failedJobService';
@@ -50,6 +51,10 @@ interface QueueInvocationConfig {
 	readonly validateReplay?: (record: import('./types').FailedJobRecord) => void;
 }
 
+function reason(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
 /**
  * A job's envelope names its tenant by id only. The tenant is resolved from the application's
  * tenant source before the attempt runs, so the job sees current tenant data, and a job for a
@@ -64,16 +69,37 @@ async function resolveJobTenant(
 	}
 
 	if (!resolve) {
-		throw new Error('Queue jobs with a tenant require a tenant resolver.');
+		throw new QueueJobTenantError('Queue jobs with a tenant require a tenant resolver.', true);
 	}
 
-	const resolved = await resolve(tenant.id);
+	let resolved: TenantContext | null;
 
-	if (!resolved || resolved.id !== tenant.id) {
-		throw new Error('Queue job tenant could not be resolved.');
+	try {
+		resolved = await resolve(tenant.id);
+	} catch (error) {
+		throw new QueueJobTenantError(`Queue job tenant lookup failed: ${reason(error)}`, false, {
+			cause: error,
+		});
 	}
 
-	return resolved;
+	let snapshot: TenantContext | null;
+
+	// Copying the answer reads its accessors and clones its metadata, either of which can
+	// throw. An answer that cannot be copied is unusable output, not a failed lookup, so it
+	// fails permanently like any other invalid answer.
+	try {
+		snapshot = snapshotTenantContext(resolved);
+	} catch (error) {
+		throw new QueueJobTenantError(`Queue job tenant is unusable: ${reason(error)}`, true, {
+			cause: error,
+		});
+	}
+
+	if (!snapshot || snapshot.id !== tenant.id) {
+		throw new QueueJobTenantError('Queue job tenant could not be resolved.', true);
+	}
+
+	return snapshot;
 }
 
 /**

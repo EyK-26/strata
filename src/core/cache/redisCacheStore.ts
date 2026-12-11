@@ -16,7 +16,7 @@ type RedisCacheOptions = {
 	metadataLimit?: number;
 };
 
-const DEFAULT_CACHE_NAMESPACE = 'strata:cache:v3:';
+const DEFAULT_CACHE_NAMESPACE = 'strata:cache:v4:';
 
 /** Distinct tags one Redis cache entry or fill can carry. */
 const REDIS_CACHE_MAX_TAGS = 32;

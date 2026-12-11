@@ -15,6 +15,7 @@ import {
 } from '@getstrata/core/events/outbox';
 
 import { workerApplicationShutdown } from '../../src/core/events/outbox/workerTransport';
+import { currentTenant } from '../../src/core/tenant/tenantContext';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import {
 	createNativePersistenceApplication,
@@ -935,6 +936,45 @@ describe('durable SQL outbox on SQLite', () => {
 				await publish(unavailable, 'order:2', { amount: 100 }, tenant.id);
 				await unavailable.processNext();
 				expect((await delivery())[1]?.status).toBe('failed');
+			},
+		);
+	});
+	test('listeners run as a detached tenant snapshot, not the resolver object', async () => {
+		const shared = { id: tenant.id, slug: 'shared', metadata: { plan: 'pro' } };
+
+		const seen: unknown[] = [];
+
+		await withOutboxes(
+			[
+				{
+					maxAttempts: 1,
+					resolveTenant: async () => shared,
+					listeners: [
+						listener(async () => {
+							// A resolver cache handing the same object to other work mutates it.
+							shared.id = 99;
+							shared.metadata.plan = 'free';
+							const active = currentTenant();
+
+							seen.push(active, Object.isFrozen(active), active === shared);
+						}),
+					],
+				},
+			],
+			async (fixture) => {
+				const [outbox] = fixture.outboxes;
+
+				if (!outbox) {
+					throw Error('Missing fixture coordinator');
+				}
+
+				await fixture.publish(outbox, 'order:1', { amount: 100 }, tenant.id);
+				await outbox.processNext();
+				expect(seen).toEqual([
+					{ id: tenant.id, slug: 'shared', metadata: { plan: 'pro' } },
+					true,
+					false,
+				]);
 			},
 		);
 	});

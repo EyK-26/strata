@@ -77,6 +77,17 @@ test('registry assembly rejects a class without an authored model declaration', 
 	);
 });
 
+test('registry assembly rejects a class whose static name is not a string', () => {
+	class Unnamed extends defineModel({
+		table: 'authoring_unnamed',
+		fields: { id: field.number() },
+	}) {}
+
+	Object.defineProperty(Unnamed, 'name', { value: 42 });
+
+	expect(() => createClassModelDefinition(Unnamed)).toThrow('Definition name must be nonempty.');
+});
+
 async function schema(database: DatabaseSession) {
 	await database.execute({
 		text: 'CREATE TABLE authoring_categories(id INTEGER PRIMARY KEY, name TEXT)',

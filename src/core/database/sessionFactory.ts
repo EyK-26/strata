@@ -38,7 +38,7 @@ function createDatabaseSession(
 		context,
 		operations,
 		ownership,
-		(session, authority) => factory.attach(session, authority),
+		(attached, authority) => factory.attach(attached, authority),
 		(pool) => selectPool(pool),
 		(pool) => Object.freeze({ app: prepared.app, configuredPool: manager.configuredPool(pool) }),
 	);
@@ -108,17 +108,19 @@ function createDatabaseSession(
 			},
 		};
 
-		registry = factory.attach(session, {
-			pool,
-			branch: session,
-			transactional: false,
-			assertActive,
-			run,
-			registerRestore: () => {
-				assertActive();
+		registry = factory.attach(
+			{ transactional: false, session },
+			{
+				pool,
+				branch: session,
+				assertActive,
+				run,
+				registerRestore: () => {
+					assertActive();
+				},
+				root: () => session,
 			},
-			root: () => session,
-		});
+		);
 		Object.freeze(session);
 		cache.set(pool, session);
 

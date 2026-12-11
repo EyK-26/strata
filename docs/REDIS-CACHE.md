@@ -87,11 +87,11 @@ Redis ACLs need EVAL and the commands used by the script: TYPE, TIME, HGET, HSET
 
 ## Upgrade from the legacy Redis driver
 
-The new format uses `APP_KEY_PREFIX:cache:v3:{namespace-hash}:…`. Legacy per-key values and tag sets are deliberately not read or migrated. This is a cold-cache change and the new bounds reject previously unbounded settings.
+The current format uses `APP_KEY_PREFIX:cache:v4:{namespace-hash}:…` (7.0 moved from `v3` when application-wide entries got their own namespace; see [UPGRADING.md](./UPGRADING.md)). Legacy per-key values and tag sets are deliberately not read or migrated. This is a cold-cache change and the new bounds reject previously unbounded settings.
 
 1. Stop and drain old HTTP and worker processes that read or invalidate this cache. Mixed old/new processes use independent invalidation namespaces and are unsafe for shared cached business data.
 2. Deploy all cache writers and invalidators with the new driver and consistent options. Expect cold fills and account for database/provider load.
-3. During maintenance, remove only the legacy `APP_KEY_PREFIX:cache:*` values/tag sets using an operator-controlled, bounded SCAN procedure, excluding `cache:v3:`. Never delete the whole application namespace: queues, outbox and other infrastructure are unrelated. This cleanup is outside application operations; no SQL migration is needed.
+3. During maintenance, remove only the legacy `APP_KEY_PREFIX:cache:*` values/tag sets using an operator-controlled, bounded SCAN procedure, excluding `cache:v4:`. Never delete the whole application namespace: queues, outbox and other infrastructure are unrelated. This cleanup is outside application operations; no SQL migration is needed.
 4. A rollback also requires draining new processes and clearing legacy cache entries before restarting old workers. Otherwise old permanent values can reappear.
 
 Integration regressions use Redis 7.4 and Bun 1.4.2, including three actual Bun processes, lease renewal, killed and paused owners, ACLs denying keyspace enumeration, metadata pressure, idle expiration and unavailable Redis. They do not replace representative load tests or a production Redis failover exercise.

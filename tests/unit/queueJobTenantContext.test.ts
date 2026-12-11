@@ -137,6 +137,40 @@ describe('queue job tenant context', () => {
 		expect(handled).toBe(false);
 	});
 
+	test('the job runs as a detached tenant snapshot, not the resolver object', async () => {
+		const shared = { id: 5, slug: 'five', metadata: { plan: 'pro' } };
+
+		let observed: unknown[] = [];
+
+		await services({ id: 5 }, async () => shared).runAttempt(job, context, async (jobContext) => {
+			shared.id = 6;
+			shared.metadata.plan = 'free';
+			const active = currentTenant();
+
+			observed = [active, jobContext.tenant === active, Object.isFrozen(active), active === shared];
+		});
+
+		expect(observed).toEqual([
+			{ id: 5, slug: 'five', metadata: { plan: 'pro' } },
+			true,
+			true,
+			false,
+		]);
+	});
+
+	test('a resolver answer that is not a valid tenant is refused', async () => {
+		for (const answer of [
+			{ id: 5 },
+			{ id: 5, slug: 'five', metadata: 'plan' },
+			{ id: 5, slug: 'five', metadata: ['plan'] },
+			[5],
+		]) {
+			await expect(
+				services({ id: 5 }, async () => answer as never).runAttempt(job, context, async () => {}),
+			).rejects.toThrow('Queue job tenant could not be resolved.');
+		}
+	});
+
 	test('a tenant job without a resolver is refused', async () => {
 		await expect(
 			services({ id: 5 }, null).runAttempt(job, context, async () => {}),

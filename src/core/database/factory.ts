@@ -336,7 +336,7 @@ class Factory<TRecord extends object, Counted extends boolean = false> {
 		// Validate every association before starting a child write. Every started
 		// sibling is then joined, including synchronous invocation failures.
 		// Any created record fits FactoryParent: both members are optional and type-checked before use.
-		const children = this.children.map((child) => child.forParent(created as FactoryParent));
+		const children = this.children.map((child) => child.forParent(created));
 
 		const outcomes = await Promise.allSettled(
 			children.map((child) => Promise.resolve().then(() => child.create())),

@@ -22,17 +22,21 @@ import type { TableDefinition } from './table';
 const fieldBrand: unique symbol = Symbol('database.model.field');
 
 declare const modelClassType: unique symbol;
+declare const fieldValueType: unique symbol;
 
 /** A typed SQL attribute declaration. Migrations still own the database schema. */
 interface ModelField<T> {
-	readonly [fieldBrand]: T;
+	/** Runtime marker checked by {@link isModelField}; it carries no value. */
+	readonly [fieldBrand]: undefined;
+	/** Type-only: the attribute's value type. Never present at runtime. */
+	readonly [fieldValueType]?: T;
 	readonly cast?: CastType;
 	nullable(): ModelField<T | null>;
 }
 
 function modelField<T>(cast?: CastType): ModelField<T> {
 	return Object.freeze({
-		[fieldBrand]: undefined as T,
+		[fieldBrand]: undefined,
 		...(cast ? { cast } : {}),
 		nullable: () => modelField<T | null>(cast),
 	});
@@ -271,6 +275,20 @@ function staticValue(model: object, key: string): unknown {
 	return undefined;
 }
 
+/**
+ * The class's own `name`, read without running accessors. A non-string name is rejected with the
+ * error {@link defineDefinition} raises for any unusable definition name.
+ */
+function staticName(model: object): string {
+	const name = staticValue(model, 'name');
+
+	if (typeof name !== 'string') {
+		throw new TypeError('Definition name must be nonempty.');
+	}
+
+	return name;
+}
+
 /** Called once per registry snapshot, never during session lookup or relation resolution. */
 function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
 	const declaration = declarationFor(model);
@@ -279,7 +297,7 @@ function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
 		throw new TypeError('Expected an authored model class.');
 	}
 
-	const name = declaration.name ?? (staticValue(model, 'name') as string);
+	const name = declaration.name ?? staticName(model);
 
 	const repository = defineRepository({
 		name: `${name}.repository`,

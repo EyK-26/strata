@@ -149,6 +149,30 @@ class ColdModel extends model.defineModel({table:'cold_models',fields:{id:model.
 assert.doesNotThrow(()=>bindings.createDatabaseBindings({default:'main',connections:{main:{driver:'sqlite',filename:':memory:'}},models:[ColdModel]}));
 assert.strictEqual(model.defineRepository,definitions.defineRepository);
 assert.ok(jobs.FailedJobRepository.prototype instanceof base.BaseRepository);
+// Queue services and job runners ship in separate bundles; the runner classifies the services'
+// tenant failures by identity, so every public pairing must share one QueueJobTenantError.
+const tenantErrors=await import('@getstrata/core/queue/jobTenantError');
+assert.strictEqual(root.QueueJobTenantError,tenantErrors.QueueJobTenantError);
+const {JobRegistry}=await import('@getstrata/core/queue/jobRegistry');
+for(const servicesEntry of ['@getstrata/core/queue/createAppQueue','@getstrata/core/queue/queueServices']){
+ for(const runnerEntry of ['@getstrata/core/queue/jobRunner','@getstrata/core/queue/publicQueue']){
+  const {createQueueServices}=await import(servicesEntry);
+  const {runQueueJob}=await import(runnerEntry);
+  const services=createQueueServices({
+   invoke:async(_envelope,work)=>work({database:{}}),
+   attemptEnvelope:()=>({kind:'job',actor:{kind:'system',policy:'cold.job'},tenant:{id:5}}),
+   recoveryEnvelope:()=>({kind:'command',actor:{kind:'system',policy:'cold.recovery'}}),
+  });
+  let recorded=0;
+  const registry=new JobRegistry();
+  registry.register('cold.job',()=>({handle:async()=>{}}));
+  await assert.rejects(()=>runQueueJob({name:'cold.job',payload:{}},{runAttempt:services.runAttempt.bind(services),recordFailure:async()=>{recorded++;}},registry,{retryPolicy:{maxAttempts:3,backoffMs:0}}),error=>{
+   assert.ok(error instanceof root.QueueJobTenantError,servicesEntry+' with '+runnerEntry+' must raise the canonical tenant error.');
+   assert.equal(error.permanent,true);return true;
+  });
+  assert.equal(recorded,1,servicesEntry+' with '+runnerEntry+' must record the tenant failure once.');
+ }
+}
 const names=['BadRequestError','ConflictError','ForbiddenError','HttpError','InternalServerError','InvalidCredentialsError','isHttpErrorLike','NotFoundError','PayloadTooLargeError','PreconditionFailedError','toHttpError','UnauthorizedError','UnprocessableEntityError','ValidationError'];
 assert.deepEqual(Object.keys(errors).sort(),names.sort(),'The supported leaf export surface must remain exact.');
 for(const name of names)assert.strictEqual(root[name],errors[name],name+' must have one public identity.');

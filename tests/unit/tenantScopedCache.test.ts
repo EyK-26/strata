@@ -83,7 +83,8 @@ describe('ScopedCacheStore', () => {
 		expect(await asTenant(1, () => store.get('/invoices'))).toBe('one');
 		expect(await asTenant(2, () => store.get('/invoices'))).toBe('two');
 		expect(await store.get('/invoices')).toBe('global');
-		expect(await inner.get('/invoices')).toBe('global');
+		expect(await inner.get('global:/invoices')).toBe('global');
+		expect(await inner.get('/invoices')).toBeUndefined();
 		expect(await inner.get('tenant:1:/invoices')).toBe('one');
 	});
 
@@ -421,4 +422,68 @@ const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 			await store.close?.();
 		}
 	});
+});
+
+/** Global names that spell another partition's physical key or tag must stay global. */
+async function assertNoGlobalTenantCollision(store: CacheStore): Promise<void> {
+	await store.set('tenant:5:report', 'global');
+	await asTenant(5, () => store.set('report', 'tenant five'));
+
+	expect(await store.get('tenant:5:report')).toBe('global');
+	expect(await asTenant(5, () => store.get('report'))).toBe('tenant five');
+
+	// Global key and prefix invalidations stay in the application-wide cache.
+	await asTenant(5, () => store.set('report?page=2', 'tenant page two'));
+	expect(await store.invalidateByPrefix('tenant:5:report')).toBe(1);
+	expect(await store.invalidate('tenant:5:report?page=2')).toBe(false);
+	expect(await asTenant(5, () => store.get('report'))).toBe('tenant five');
+	expect(await asTenant(5, () => store.get('report?page=2'))).toBe('tenant page two');
+
+	// Global tags that spell a tenant tag, the cross-partition alias or the membership tag.
+	await asTenant(5, () => store.set('tagged', 'tenant tagged', null, ['orders']));
+	for (const tag of ['tenant:5:tag:orders', 'scope:*:tag:orders', 'tenant:5:all']) {
+		expect(await store.flushTags([tag])).toBe(0);
+	}
+
+	expect(await asTenant(5, () => store.get('tagged'))).toBe('tenant tagged');
+
+	await store.set('global-tagged', 'global tagged', null, ['tenant:5:all']);
+	await asTenant(5, () => store.clear());
+
+	expect(await store.get('global-tagged')).toBe('global tagged');
+}
+
+describe('global and tenant cache names never collide', () => {
+	test('array store', async () => {
+		await assertNoGlobalTenantCollision(
+			new ScopedCacheStore(arrayStore(), resolveTenantCacheScope),
+		);
+	});
+
+	(redisUrl ? test : test.skip)('redis store', async () => {
+		const store = createCacheStore({
+			driver: 'redis',
+			ttlMs: 60_000,
+			maxEntries: 100,
+			redisUrl,
+			namespace: `tenant-collision-${crypto.randomUUID()}:cache:v4:`,
+		});
+
+		try {
+			await assertNoGlobalTenantCollision(store);
+		} finally {
+			await store.clear();
+			await store.close?.();
+		}
+	});
+});
+
+test('a scope that could spell a global or alias name is refused', async () => {
+	for (const scope of ['global:1', 'scope:*:x']) {
+		const store = new ScopedCacheStore(arrayStore(), () => scope);
+
+		await expect(Promise.resolve().then(() => store.get('k'))).rejects.toThrow(
+			'Cache scope collides with a reserved cache namespace.',
+		);
+	}
 });

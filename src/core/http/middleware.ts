@@ -70,7 +70,47 @@ async function requestIdMiddleware(
 	});
 }
 
-function wrapRouteHandler<T>(handler: T, middleware: Middleware[]): T {
+type AnyRouteFunction = (...arguments_: never[]) => unknown;
+
+/**
+ * What wrapping does to a callable route: the parameters are kept and the result is awaited,
+ * and any middleware may answer with its own Response instead of calling the handler.
+ */
+type WrappedRouteFunction<THandler> = THandler extends (
+	request: infer TRequest,
+	...arguments_: infer TArguments
+) => infer TResult
+	? (request: TRequest, ...arguments_: TArguments) => Promise<Awaited<TResult> | Response>
+	: never;
+
+/** A route-map entry after wrapping: handlers and method maps of handlers are wrapped. */
+type WrappedRoute<TValue> = TValue extends AnyRouteFunction
+	? WrappedRouteFunction<TValue>
+	: TValue extends Readonly<Record<string, AnyRouteFunction>>
+		? { [Method in keyof TValue]: WrappedRouteFunction<TValue[Method]> }
+		: TValue;
+
+type WrappedRoutes<TRoutes> = { [Path in keyof TRoutes]: WrappedRoute<TRoutes[Path]> };
+
+/** Wrap one handler; it keeps its parameters and resolves to its result or a middleware Response. */
+function wrapRouteHandler<THandler extends AnyRouteFunction>(
+	handler: THandler,
+	middleware: Middleware[],
+): WrappedRouteFunction<THandler>;
+
+/** Wrap every handler of a method map whose entries are all handlers. */
+function wrapRouteHandler<TMethods extends Readonly<Record<string, AnyRouteFunction>>>(
+	handler: TMethods,
+	middleware: Middleware[],
+): WrappedRoute<TMethods>;
+
+/** Any other value (a static Response, metadata, a mixed method map) is returned unchanged. */
+function wrapRouteHandler<TValue>(
+	handler: TValue extends AnyRouteFunction ? never : TValue,
+	middleware: Middleware[],
+): TValue;
+
+function wrapRouteHandler(handler: unknown, middleware: Middleware[]): unknown {
 	if (isMethodRouteMap(handler)) {
 		const wrapped: Record<string, RouteHandler<Request, unknown[]>> = {};
 
@@ -78,20 +118,26 @@ function wrapRouteHandler<T>(handler: T, middleware: Middleware[]): T {
 			wrapped[method] = composeMiddleware(...middleware)(routeHandler);
 		}
 
-		return wrapped as T;
+		return wrapped;
 	}
 
 	if (isRouteHandler(handler)) {
-		return composeMiddleware(...middleware)(handler) as T;
+		return composeMiddleware(...middleware)(handler);
 	}
 
 	return handler;
 }
 
-function applyMiddlewareToRoutes<T extends Record<string, unknown>>(
-	routes: T,
+/** Wrap every route of a map, recording each route's template for the request metadata. */
+function applyMiddlewareToRoutes<TRoutes extends Record<string, unknown>>(
+	routes: TRoutes,
 	middleware: Middleware[],
-): T {
+): WrappedRoutes<TRoutes>;
+
+function applyMiddlewareToRoutes(
+	routes: Record<string, unknown>,
+	middleware: Middleware[],
+): Record<string, unknown> {
 	const wrapped: Record<string, unknown> = {};
 
 	for (const [path, routeHandler] of Object.entries(routes)) {
@@ -101,8 +147,8 @@ function applyMiddlewareToRoutes<T extends Record<string, unknown>>(
 		wrapped[path] = wrapRouteHandler(routeHandler, [identity, ...middleware]);
 	}
 
-	return wrapped as T;
+	return wrapped;
 }
 
-export type { Middleware, RouteHandler };
+export type { Middleware, RouteHandler, WrappedRoute, WrappedRouteFunction, WrappedRoutes };
 export { applyMiddlewareToRoutes, composeMiddleware, requestIdMiddleware, wrapRouteHandler };

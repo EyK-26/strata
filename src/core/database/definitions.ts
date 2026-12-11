@@ -187,6 +187,11 @@ interface AnyRepositoryDefinition {
 		softDeletes?: unknown;
 	}>;
 	readonly dependencies: readonly AnyServiceToken[];
+	/**
+	 * Erased call signature, as for service factories: the registry calls it with the bound
+	 * `RepositoryBinding` followed by the resolved values of `dependencies`, which is the
+	 * argument list `defineRepository` typed it with (see `invokeWithDependencies`).
+	 */
 	readonly create: (...args: never[]) => unknown;
 	readonly hooks?: unknown;
 	readonly effects: readonly RepositoryEffect[];
@@ -211,6 +216,10 @@ interface AnyModelDefinition extends Omit<
 	}>;
 	readonly observers: readonly AnyServiceToken[];
 	readonly scopes: readonly ((...args: never[]) => unknown)[];
+	/**
+	 * Erased call signature: the registry calls it with `(state, binding, source)` followed by
+	 * the resolved values of `dependencies`, the argument list `defineModel` typed it with.
+	 */
 	readonly construct: (...args: never[]) => unknown;
 }
 
@@ -218,26 +227,25 @@ type RepositoryDefinition<
 	R extends object,
 	K extends keyof R & string,
 	T extends BaseRepository<R, K>,
-> = Omit<AnyRepositoryDefinition, 'table' | 'create' | 'hooks'> & {
+> = Omit<AnyRepositoryDefinition, 'table' | 'hooks'> & {
 	readonly table: TableDefinition<R, K>;
-	readonly create: (binding: RepositoryBinding<R, K>, ...dependencies: never[]) => T;
 	readonly hooks?: RepositoryHooks<R, K>;
 	readonly [repositoryType]: (value: [R, K, T]) => [R, K, T];
 };
 
+/** The repository type a repository definition creates, read from its phantom type member. */
+type RepositoryInstance<D> = D extends {
+	readonly [repositoryType]: (value: [never, never, infer T]) => unknown;
+}
+	? T
+	: never;
+
 type ModelDefinition<R extends object, K extends keyof R & string, M extends Model<R, K>> = Omit<
 	AnyModelDefinition,
-	'repository' | 'attributes' | 'construct'
+	'repository' | 'attributes'
 > & {
 	readonly repository: AnyRepositoryDefinition;
 	readonly attributes: ModelAttributeOptions<R>;
-	/** The binding's concrete repository type is not tracked here, so it is erased to `never`. */
-	readonly construct: (
-		state: ModelState<R>,
-		binding: ModelBinding<R, K, never>,
-		source: M | undefined,
-		...dependencies: never[]
-	) => M;
 	readonly [modelType]: (value: [R, K, M]) => [R, K, M];
 	readonly [modelIdentityType]: (value: [R, K]) => [R, K];
 };
@@ -461,7 +469,7 @@ function defineRepository<
 		dependencies: tokens(s.dependencies),
 		// The container resolves exactly the values of `dependencies` before calling `create`;
 		// the stored signature erases that tuple to `never[]`.
-		create: s.create as RepositoryDefinition<R, K, T>['create'],
+		create: s.create,
 		effects: snapshotEffects(s.effects ?? []),
 		...(hooks ? { hooks: Object.freeze(hooks) } : {}),
 	});
@@ -495,7 +503,7 @@ function defineModel<
 		source: M | undefined,
 		...dependencies: DependencyValues<D>
 	) => M & NonPromisePayload<M>;
-}): ModelDefinition<R, K, M> {
+}): ModelDefinition<R, K, M> & { readonly repository: RepositoryDefinition<R, K, T> } {
 	fields(s);
 	text(s.name);
 	assertDefinition(s.repository, 'repository');
@@ -578,7 +586,7 @@ function defineModel<
 		text(alias);
 	}
 
-	return brand<ModelDefinition<R, K, M>>({
+	return brand<ModelDefinition<R, K, M> & { readonly repository: RepositoryDefinition<R, K, T> }>({
 		kind: 'model',
 		name: s.name,
 		aliases: Object.freeze(aliases),
@@ -597,7 +605,7 @@ function defineModel<
 		),
 		// The registry builds the binding from `repository` and resolves exactly the values of
 		// `dependencies`; the stored signature erases both to what the definition can track.
-		construct: s.construct as ModelDefinition<R, K, M>['construct'],
+		construct: s.construct,
 	});
 }
 
@@ -639,6 +647,7 @@ export type {
 	RepositoryDefinition,
 	RepositoryEffect,
 	RepositoryHooks,
+	RepositoryInstance,
 	RepositoryPublication,
 	RepositoryRow,
 	RowRepositoryAction,

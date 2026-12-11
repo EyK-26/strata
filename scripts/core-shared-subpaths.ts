@@ -29,6 +29,7 @@ export const CORE_STANDALONE_SUBPATHS = [
 	'queue/failedJobRepository',
 	'queue/queueConfig',
 	'queue/queueHandoff',
+	'queue/jobTenantError',
 	'database/tokens',
 	'cache/tokens',
 	'config/applicationConfig',

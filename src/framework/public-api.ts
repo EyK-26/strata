@@ -145,6 +145,7 @@ export {
 	createQueueHandoff,
 	QueueHandoffError,
 } from '@getstrata/core/queue/queueHandoff';
+export { QueueJobTenantError } from '@getstrata/core/queue/jobTenantError';
 export { CORE_VIEW_RENDERER_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 export {
 	BaseRepository,
@@ -777,6 +778,7 @@ export {
 	currentTenant,
 	currentTenantId,
 	runWithTenant,
+	snapshotTenantContext,
 	tenantContext,
 } from '../core/tenant/tenantContext.ts';
 export { runWithTenantDatabase } from '../core/tenant/tenantDatabaseScope.ts';

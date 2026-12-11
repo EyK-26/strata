@@ -48,7 +48,7 @@ Authenticated non-admin users are pinned to their account tenant. Global admins 
 
 ## Background jobs
 
-Jobs touching RLS tables must establish a fresh owned execution from a trusted actor/tenant envelope, then use its explicit scoped policy and selected session. A tenant ID in arbitrary queue payload data is not trusted identity. Authenticated queue handoffs bind the application audience, job name and payload; unsigned system work requires an explicit execution policy. Do not inherit a closed HTTP scope or leftover pooled tenant/bypass settings. Execution envelopes name a tenant by id only (`tenant: { id }`, a `TenantRef`); a `slug` or any other field is rejected at admission. A job whose verified envelope carries a tenant id has that tenant resolved through the application's `resolveTenant` before the attempt starts, and runs inside the resolved `TenantContext`, as HTTP requests and outbox listeners do. The lookup is a privileged read, because under RLS no tenant scope exists yet. If the tenant cannot be resolved, the attempt fails before the job is constructed. `context.tenant` is that resolved `TenantContext`. Tenant-aware services such as the cache partition and throttles therefore apply to it. Tenant context in a job does not mean the database is tenant-scoped: call `runWithTenantDatabase(database, policy, tenant, work)` before tenant queries, as commands do.
+Jobs touching RLS tables must establish a fresh owned execution from a trusted actor/tenant envelope, then use its explicit scoped policy and selected session. A tenant ID in arbitrary queue payload data is not trusted identity. Authenticated queue handoffs bind the application audience, job name and payload; unsigned system work requires an explicit execution policy. Do not inherit a closed HTTP scope or leftover pooled tenant/bypass settings. Execution envelopes name a tenant by id only (`tenant: { id }`, a `TenantRef`); a `slug` or any other field is rejected at admission. A job whose verified envelope carries a tenant id has that tenant resolved through the application's `resolveTenant` before the attempt starts, and runs inside the resolved `TenantContext`, as HTTP requests and outbox listeners do. The lookup is a privileged read, because under RLS no tenant scope exists yet. If the tenant cannot be established, the attempt fails before the job is constructed. A missing or mismatched tenant, or an answer that cannot be copied (a throwing property getter, or metadata `structuredClone` rejects), is recorded as a failed job at once. A resolver that throws is retried within the queue retry policy, then recorded. `context.tenant` is a frozen copy of the resolved `TenantContext`, so later changes to the resolver's object (a cached one, for example) cannot move the running job to another tenant. Outbox listeners get the same copy. Tenant-aware services such as the cache partition and throttles therefore apply to it. Tenant context in a job does not mean the database is tenant-scoped: call `runWithTenantDatabase(database, policy, tenant, work)` before tenant queries, as commands do.
 
 To have the framework do that for a whole job, set `tenantScope = 'database'`:
 
@@ -87,8 +87,10 @@ When tenancy is enabled (`rls` or `column`), the cache is partitioned by tenant 
 (array or Redis) in a `ScopedCacheStore`. On each call it resolves the active tenant
 from the tenant context that middleware, owned executions and the outbox worker set.
 Keys, tags and prefix invalidations are qualified as `tenant:<id>:…`, so one tenant
-can neither read nor flush another tenant's entries. This applies to `cachedJson`
-too.
+can neither read nor flush another tenant's entries. Application-wide keys and tags are
+stored under their own `global:` namespace, so a global key that happens to spell
+`tenant:5:report` is still application-wide, not tenant 5's `report`. This applies to
+`cachedJson` too.
 
 - Work with no tenant context, such as boot, CLI commands and system jobs, uses the
   application-wide cache, which no tenant can reach.
