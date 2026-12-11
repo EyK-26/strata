@@ -22,8 +22,24 @@ interface OidcHandshake {
 }
 
 interface OidcTokenResponse {
-	access_token?: string;
-	id_token?: string;
+	readonly access_token?: string;
+	readonly id_token?: string;
+}
+
+/** Keep the two string tokens the code flow uses; any other member type is treated as absent. */
+function oidcTokenResponse(body: unknown): OidcTokenResponse {
+	if (typeof body !== 'object' || body === null) {
+		return {};
+	}
+
+	const accessToken = 'access_token' in body ? body.access_token : undefined;
+
+	const idToken = 'id_token' in body ? body.id_token : undefined;
+
+	return {
+		...(typeof accessToken === 'string' ? { access_token: accessToken } : {}),
+		...(typeof idToken === 'string' ? { id_token: idToken } : {}),
+	};
 }
 
 function base64Url(bytes: Uint8Array): string {
@@ -135,7 +151,7 @@ class OidcProvider implements OAuthProvider {
 			this.client.fetchOptions(tokenEndpoint),
 		);
 
-		const tokenBody = (await tokenResponse.json()) as OidcTokenResponse;
+		const tokenBody = oidcTokenResponse(await tokenResponse.json());
 
 		if (!tokenBody.access_token) {
 			throw new Error('OIDC token exchange failed.');

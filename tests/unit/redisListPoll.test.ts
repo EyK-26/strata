@@ -7,6 +7,7 @@ import {
 	queueProcessingKey,
 	queueProcessingLeaseKey,
 } from '../../src/core/queue/redisQueue';
+import { defined } from '../helpers/defined';
 
 function replies(values: unknown[]) {
 	return {
@@ -31,6 +32,36 @@ describe('list poll replies', () => {
 		expect(
 			await pollListPriorities(replies([['0']]) as never, ['high'], 'owner', 'id', false),
 		).toBeNull();
+	});
+
+	test('rejects a reservation record without string id, owner and payload', async () => {
+		for (const record of ['null', '"text"', '{"id":1,"owner":"o","payload":"p"}', '{"id":"i"}']) {
+			await expect(
+				pollListPriorities(replies([['1', '1', record]]) as never, ['high'], 'owner', 'id', false),
+			).rejects.toThrow('Invalid Redis queue reservation');
+		}
+
+		const record = '{"strataReservation":1,"id":"i","owner":"o","payload":"p"}';
+
+		const polled = defined(
+			await pollListPriorities(
+				replies([['1', '1', record]]) as never,
+				['high'],
+				'owner',
+				'id',
+				false,
+			),
+		);
+
+		expect(polled.queueKey).toBe('high');
+		expect(polled.reservation).toMatchObject({ id: 'i', owner: 'o', payload: 'p', record });
+		expect(Object.keys(polled.reservation).sort()).toEqual([
+			'id',
+			'owner',
+			'payload',
+			'record',
+			'strataReservation',
+		]);
 	});
 });
 

@@ -2,7 +2,7 @@ import { createHash, createPublicKey, createVerify, type KeyObject } from 'node:
 
 import { safeFetch } from '../../security/safeFetch';
 import { timingSafeCompareString } from '../../security/timingSafeCompare';
-import type { JwtPayload } from '../jwt';
+import { decodeJwtClaims, decodeJwtHeader, type JwtPayload } from '../jwt';
 
 interface OidcDiscovery {
 	readonly issuer?: string;
@@ -14,8 +14,6 @@ interface OidcDiscovery {
 interface JsonWebKeyLike {
 	kty?: string;
 	kid?: string;
-	alg?: string;
-	use?: string;
 	n?: string;
 	e?: string;
 }
@@ -142,10 +140,16 @@ async function loadOidcDiscovery(issuer: string, state: OidcState): Promise<Oidc
 
 	const raw = await fetchJson(`${key}/.well-known/openid-configuration`, state);
 
-	const document =
-		raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+	const document: object = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
 
-	const { authorization_endpoint, token_endpoint, jwks_uri, issuer: declaredIssuer } = document;
+	const authorization_endpoint =
+		'authorization_endpoint' in document ? document.authorization_endpoint : undefined;
+
+	const token_endpoint = 'token_endpoint' in document ? document.token_endpoint : undefined;
+
+	const jwks_uri = 'jwks_uri' in document ? document.jwks_uri : undefined;
+
+	const declaredIssuer = 'issuer' in document ? document.issuer : undefined;
 
 	if (
 		typeof authorization_endpoint !== 'string' ||
@@ -184,9 +188,12 @@ async function loadOidcJwks(
 		return cached.keys;
 	}
 
-	const body = (await fetchJson(jwksUri, state)) as { keys?: JsonWebKeyLike[] };
+	const body = await fetchJson(jwksUri, state);
 
-	const keys = Array.isArray(body.keys) ? body.keys : [];
+	const listed: unknown =
+		typeof body === 'object' && body !== null && 'keys' in body ? body.keys : undefined;
+
+	const keys = Array.isArray(listed) ? listed.flatMap(jsonWebKey) : [];
 
 	if (keys.length === 0) {
 		throw new Error('OIDC JWKS document did not include signing keys.');
@@ -197,12 +204,27 @@ async function loadOidcJwks(
 	return keys;
 }
 
-function decodeJwtPart<T>(value: string): T | null {
-	try {
-		return JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as T;
-	} catch {
-		return null;
+function stringField(value: unknown): string | undefined {
+	return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * Keep only the string members a key is selected and built from; a non-object entry can
+ * never verify a signature, so it is dropped rather than carried into the cache.
+ */
+function jsonWebKey(entry: unknown): JsonWebKeyLike[] {
+	if (typeof entry !== 'object' || entry === null) {
+		return [];
 	}
+
+	return [
+		{
+			kty: stringField('kty' in entry ? entry.kty : undefined),
+			kid: stringField('kid' in entry ? entry.kid : undefined),
+			n: stringField('n' in entry ? entry.n : undefined),
+			e: stringField('e' in entry ? entry.e : undefined),
+		},
+	];
 }
 
 function publicKeyFromJwk(jwk: JsonWebKeyLike): KeyObject | null {
@@ -308,7 +330,7 @@ async function verifyOidcIdToken(
 		throw new Error('OIDC ID token signature is invalid.');
 	}
 
-	const header = decodeJwtPart<{ alg?: string; kid?: string; typ?: string }>(parts[0]);
+	const header = decodeJwtHeader(parts[0]);
 
 	if (header?.alg !== 'RS256') {
 		throw new Error('OIDC ID token algorithm must be RS256.');
@@ -340,9 +362,9 @@ async function verifyOidcIdToken(
 		throw new Error('OIDC ID token signature is invalid.');
 	}
 
-	const payload = decodeJwtPart<JwtPayload>(parts[1]);
+	const payload = decodeJwtClaims(parts[1]);
 
-	if (!payload || payload.sub === undefined || payload.sub === null) {
+	if (!payload) {
 		throw new Error('OIDC ID token signature is invalid.');
 	}
 

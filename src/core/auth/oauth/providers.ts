@@ -26,24 +26,39 @@ async function githubVerifiedEmail(
 		{ timeoutMs: 10_000, maxRedirects: 0, production: options.production },
 	);
 
-	const emails = (await emailsResponse.json()) as unknown;
+	const emails: unknown = await emailsResponse.json();
 
 	if (!Array.isArray(emails)) {
 		return null;
 	}
 
 	const verified = emails.filter(
-		(item): item is { email: string; primary?: boolean; verified?: boolean } =>
+		(item): item is { email: string; primary?: unknown; verified: true } =>
 			typeof item === 'object' &&
 			item !== null &&
-			typeof (item as { email?: unknown }).email === 'string' &&
-			Boolean((item as { email: string }).email.trim()) &&
-			(item as { verified?: unknown }).verified === true,
+			'email' in item &&
+			typeof item.email === 'string' &&
+			Boolean(item.email.trim()) &&
+			'verified' in item &&
+			item.verified === true,
 	);
 
 	const primary = verified.find((item) => item.primary);
 
 	return (primary ?? verified[0])?.email.trim() ?? null;
+}
+
+/** Read the profile fields GitHub documents; anything else in the response is ignored. */
+function githubProfileFields(profile: unknown): { id: unknown; login: unknown; name: unknown } {
+	if (typeof profile !== 'object' || profile === null) {
+		return { id: undefined, login: undefined, name: undefined };
+	}
+
+	return {
+		id: 'id' in profile ? profile.id : undefined,
+		login: 'login' in profile ? profile.login : undefined,
+		name: 'name' in profile ? profile.name : undefined,
+	};
 }
 
 class GitHubOAuthProvider implements OAuthProvider {
@@ -88,9 +103,14 @@ class GitHubOAuthProvider implements OAuthProvider {
 			{ timeoutMs: 10_000, maxRedirects: 0, production: this.options.production },
 		);
 
-		const tokenBody = (await tokenResponse.json()) as { access_token?: string };
+		const tokenBody: unknown = await tokenResponse.json();
 
-		if (!tokenBody.access_token) {
+		const accessToken =
+			typeof tokenBody === 'object' && tokenBody !== null && 'access_token' in tokenBody
+				? tokenBody.access_token
+				: undefined;
+
+		if (typeof accessToken !== 'string' || !accessToken) {
 			throw new Error('GitHub OAuth token exchange failed.');
 		}
 
@@ -98,7 +118,7 @@ class GitHubOAuthProvider implements OAuthProvider {
 			'https://api.github.com/user',
 			{
 				headers: {
-					authorization: `Bearer ${tokenBody.access_token}`,
+					authorization: `Bearer ${accessToken}`,
 					accept: 'application/json',
 					'user-agent': this.options.userAgent,
 				},
@@ -106,24 +126,27 @@ class GitHubOAuthProvider implements OAuthProvider {
 			{ timeoutMs: 10_000, maxRedirects: 0, production: this.options.production },
 		);
 
-		const profile = (await profileResponse.json()) as {
-			id: number;
-			login: string;
-			email?: string | null;
-			name?: string | null;
-		};
+		const profile: unknown = await profileResponse.json();
 
-		const email = await githubVerifiedEmail(tokenBody.access_token, this.options);
+		const email = await githubVerifiedEmail(accessToken, this.options);
 
 		if (!email) {
 			throw new Error('GitHub OAuth profile did not include a verified email address.');
 		}
 
-		return {
-			providerUserId: String(profile.id),
-			email,
-			name: profile.name ?? profile.login,
-		};
+		const { id, login, name } = githubProfileFields(profile);
+
+		const displayName = typeof name === 'string' ? name : login;
+
+		// A missing id must never link an account under the literal "undefined".
+		if (
+			!(typeof id === 'number' || (typeof id === 'string' && id)) ||
+			typeof displayName !== 'string'
+		) {
+			throw new Error('GitHub OAuth profile was malformed.');
+		}
+
+		return { providerUserId: String(id), email, name: displayName };
 	}
 }
 

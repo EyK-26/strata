@@ -18,8 +18,14 @@ interface QueueJobEnvelope {
 	cancellable?: boolean;
 }
 
+/**
+ * An envelope as a dispatcher builds it: the job's typed payload object, not yet checked to be
+ * a plain JSON record. Snapshotting or a Redis round trip turns it into a QueueJobEnvelope.
+ */
+type OutgoingQueueJobEnvelope = Omit<QueueJobEnvelope, 'payload'> & { readonly payload: object };
+
 /** Capture the exact data that admission authenticates, before any asynchronous resource acquisition. */
-function snapshotQueueJobEnvelope(input: QueueJobEnvelope): QueueJobEnvelope {
+function snapshotQueueJobEnvelope(input: OutgoingQueueJobEnvelope): QueueJobEnvelope {
 	if (
 		!input ||
 		typeof input !== 'object' ||
@@ -29,8 +35,8 @@ function snapshotQueueJobEnvelope(input: QueueJobEnvelope): QueueJobEnvelope {
 		throw new TypeError('Queue envelope must be plain data.');
 	}
 
-	// A subset of input's own fields, so it keeps the envelope's field types.
-	const data: Partial<QueueJobEnvelope> = {};
+	// A subset of input's own fields; the payload record is checked after the copy below.
+	const data: Partial<OutgoingQueueJobEnvelope> = {};
 
 	for (const key of Reflect.ownKeys(input)) {
 		if (
@@ -79,6 +85,11 @@ function hasJobNameAndPayload<
 	);
 }
 
+/** A decoded JSON object (not an array or null): string keys to arbitrary JSON values. */
+function isPayloadRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function parseQueueJobEnvelope(rawPayload: string, registry: JobRegistry): QueueJobEnvelope | null {
 	let parsed: unknown;
 
@@ -95,8 +106,6 @@ function parseQueueJobEnvelope(rawPayload: string, registry: JobRegistry): Queue
 
 		return null;
 	}
-
-	const envelope = parsed as Partial<QueueJobEnvelope>;
 
 	if (
 		Object.keys(parsed).some(
@@ -115,74 +124,75 @@ function parseQueueJobEnvelope(rawPayload: string, registry: JobRegistry): Queue
 		return null;
 	}
 
+	const handoff = 'handoff' in parsed ? parsed.handoff : undefined;
+
 	if (
-		envelope.handoff !== undefined &&
-		(typeof envelope.handoff !== 'string' ||
-			!envelope.handoff.length ||
-			envelope.handoff.length > 32768)
+		handoff !== undefined &&
+		(typeof handoff !== 'string' || !handoff.length || handoff.length > 32768)
 	) {
 		return null;
 	}
 
-	if (typeof envelope.name !== 'string' || envelope.name.length === 0) {
+	const name = 'name' in parsed ? parsed.name : undefined;
+
+	if (typeof name !== 'string' || name.length === 0) {
 		console.error('[QueueWorker] Ignoring queue payload without job name');
 
 		return null;
 	}
 
-	if (!registry.has(envelope.name)) {
-		console.error(`[QueueWorker] Ignoring unknown job name: ${envelope.name}`);
+	if (!registry.has(name)) {
+		console.error(`[QueueWorker] Ignoring unknown job name: ${name}`);
 
 		return null;
 	}
 
-	if (
-		envelope.payload !== undefined &&
-		(typeof envelope.payload !== 'object' ||
-			envelope.payload === null ||
-			Array.isArray(envelope.payload))
-	) {
+	const payload = 'payload' in parsed ? parsed.payload : undefined;
+
+	if (payload !== undefined && !isPayloadRecord(payload)) {
 		console.error('[QueueWorker] Ignoring queue payload with invalid payload object');
 
 		return null;
 	}
 
+	const jobId = 'jobId' in parsed ? parsed.jobId : undefined;
+
+	if (jobId !== undefined && (typeof jobId !== 'string' || !jobId.length)) {
+		return null;
+	}
+
+	const attempts = 'attempts' in parsed ? parsed.attempts : undefined;
+
 	if (
-		envelope.jobId !== undefined &&
-		(typeof envelope.jobId !== 'string' || !envelope.jobId.length)
+		attempts !== undefined &&
+		(typeof attempts !== 'number' || !Number.isSafeInteger(attempts) || attempts < 0)
 	) {
 		return null;
 	}
 
+	const deadlineAtMs = 'deadlineAtMs' in parsed ? parsed.deadlineAtMs : undefined;
+
 	if (
-		envelope.attempts !== undefined &&
-		(!Number.isSafeInteger(envelope.attempts) || envelope.attempts < 0)
+		deadlineAtMs !== undefined &&
+		(typeof deadlineAtMs !== 'number' || !Number.isSafeInteger(deadlineAtMs) || deadlineAtMs <= 0)
 	) {
 		return null;
 	}
 
-	if (
-		envelope.deadlineAtMs !== undefined &&
-		(!Number.isSafeInteger(envelope.deadlineAtMs) || envelope.deadlineAtMs <= 0)
-	) {
-		return null;
-	}
+	const cancellable = 'cancellable' in parsed ? parsed.cancellable : undefined;
 
-	if (
-		envelope.cancellable !== undefined &&
-		(typeof envelope.cancellable !== 'boolean' || (envelope.cancellable && !envelope.jobId))
-	) {
+	if (cancellable !== undefined && (typeof cancellable !== 'boolean' || (cancellable && !jobId))) {
 		return null;
 	}
 
 	return {
-		...(envelope.cancellable ? { cancellable: true } : {}),
-		...(envelope.deadlineAtMs === undefined ? {} : { deadlineAtMs: envelope.deadlineAtMs }),
-		...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
-		jobId: envelope.jobId,
-		name: envelope.name,
-		payload: (envelope.payload ?? {}) as Record<string, unknown>,
-		attempts: typeof envelope.attempts === 'number' ? envelope.attempts : 0,
+		...(cancellable ? { cancellable: true } : {}),
+		...(deadlineAtMs === undefined ? {} : { deadlineAtMs }),
+		...(handoff === undefined ? {} : { handoff }),
+		jobId,
+		name,
+		payload: payload ?? {},
+		attempts: typeof attempts === 'number' ? attempts : 0,
 	};
 }
 
@@ -305,5 +315,5 @@ async function runQueueJob(
 	}
 }
 
-export type { QueueJobEnvelope };
+export type { OutgoingQueueJobEnvelope, QueueJobEnvelope };
 export { parseQueueJobEnvelope, runQueueJob, snapshotQueueJobEnvelope };

@@ -11,7 +11,7 @@ import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
-function signedToken(payload: object, secret: string, alg = 'HS256'): string {
+function signedToken(payload: unknown, secret: string, alg = 'HS256'): string {
 	const header = Buffer.from(JSON.stringify({ alg, typ: 'JWT' })).toString('base64url');
 
 	const data = Buffer.from(JSON.stringify(payload)).toString('base64url');
@@ -43,6 +43,21 @@ describe('jwt helpers', () => {
 		} finally {
 			restoreEnvVar('JWT_TTL_SECONDS', invalid);
 		}
+	});
+
+	test('verifyJwt rejects a signed subject that is not a string or number', () => {
+		const secret = 'unit-jwt-secret-unit-jwt-secret';
+
+		const exp = Math.floor(Date.now() / 1000) + 60;
+
+		for (const sub of [true, { id: 1 }, [1], null]) {
+			expect(verifyJwt(signedToken({ sub, exp }, secret), secret)).toBeNull();
+		}
+
+		expect(verifyJwt(signedToken('not-claims', secret), secret)).toBeNull();
+		expect(verifyJwt(signedToken({ sub: 'user-1', exp }, secret), secret)).toMatchObject({
+			sub: 'user-1',
+		});
 	});
 
 	test('verifyJwt rejects wrong algorithm, missing subject, expiry, and garbage', () => {

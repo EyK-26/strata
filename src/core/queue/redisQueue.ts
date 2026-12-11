@@ -3,7 +3,12 @@ import { RedisClient } from 'bun';
 
 import type { Job, Queue, QueueDispatchOptions } from './index';
 import type { JobRegistry } from './jobRegistry';
-import { parseQueueJobEnvelope, type QueueJobEnvelope, runQueueJob } from './jobRunner';
+import {
+	type OutgoingQueueJobEnvelope,
+	parseQueueJobEnvelope,
+	type QueueJobEnvelope,
+	runQueueJob,
+} from './jobRunner';
 import {
 	DEFAULT_QUEUE_VISIBILITY_MS,
 	type QueueRetryPolicy,
@@ -62,6 +67,28 @@ type QueueReservation = { id: string; owner: string; payload: string; record: st
 // Reclaim every priority, then reserve the first job, in one round trip.
 // A later idle poll passes reclaim=0 so an empty wait does not scan processing lists again.
 
+/**
+ * Reservation records are written by the reserve scripts with string id, owner and payload
+ * members; anything else in Redis under that shape is corrupt and is rejected before use.
+ */
+function parseQueueReservation(record: string): QueueReservation {
+	const parsed: unknown = JSON.parse(record);
+
+	if (typeof parsed === 'object' && parsed !== null) {
+		const id = 'id' in parsed ? parsed.id : undefined;
+
+		const owner = 'owner' in parsed ? parsed.owner : undefined;
+
+		const payload = 'payload' in parsed ? parsed.payload : undefined;
+
+		if (typeof id === 'string' && typeof owner === 'string' && typeof payload === 'string') {
+			return { ...parsed, id, owner, payload, record };
+		}
+	}
+
+	throw new Error('Invalid Redis queue reservation');
+}
+
 function queueInvalidKey(queueKey: string): string {
 	return `${queueKey}:invalid`;
 }
@@ -87,9 +114,7 @@ async function reserveQueueJob(
 		return null;
 	}
 
-	const reservation = JSON.parse(raw) as Omit<QueueReservation, 'record'>;
-
-	return { ...reservation, record: raw };
+	return parseQueueReservation(raw);
 }
 
 async function updateQueueReservation(
@@ -179,9 +204,7 @@ async function pollListPriorities(
 		throw new Error('Invalid Redis list poll response');
 	}
 
-	const reservation = JSON.parse(record) as Omit<QueueReservation, 'record'>;
-
-	return { queueKey, reservation: { ...reservation, record } };
+	return { queueKey, reservation: parseQueueReservation(record) };
 }
 
 async function reclaimExpiredQueueReservations(
@@ -215,7 +238,7 @@ class RedisQueue implements Queue {
 		private readonly registry: JobRegistry,
 		private readonly queueKeys: readonly [string, string, string] = defaultQueueKeys(),
 	) {
-		this.queueKeys = Object.freeze([...queueKeys]) as readonly [string, string, string];
+		this.queueKeys = Object.freeze([...queueKeys]);
 		this.client = new RedisClient(redisUrl);
 	}
 
@@ -256,10 +279,10 @@ class RedisQueue implements Queue {
 			throw new Error('Job is not registered with the queue worker registry.');
 		}
 
-		const envelope: QueueJobEnvelope = {
+		const envelope: OutgoingQueueJobEnvelope = {
 			name,
 			jobId: jobId ?? crypto.randomUUID(),
-			payload: payload as Record<string, unknown>,
+			payload,
 			attempts: 0,
 			...(options?.handoff === undefined ? {} : { handoff: options.handoff }),
 		};

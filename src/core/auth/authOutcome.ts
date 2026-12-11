@@ -33,47 +33,69 @@ function authenticatedAuth(user: AuthUser, credentialSource: CredentialSource): 
 		: invalidAuth(credentialSource);
 }
 
+const credentialSources: readonly CredentialSource[] = [
+	null,
+	'session',
+	'bearer',
+	'basic',
+	'guest',
+];
+
+function isCredentialSource(value: unknown): value is CredentialSource {
+	return credentialSources.some((source) => source === value);
+}
+
+/**
+ * The non-authenticated outcomes carry no adapter-supplied principal, so every field their
+ * union member declares is checked here and the adapter's object is returned unchanged.
+ */
+function isUnauthenticatedOutcome(value: object): value is AuthOutcome {
+	const status = 'status' in value ? value.status : undefined;
+
+	const user = 'user' in value ? value.user : undefined;
+
+	const credentialSource = 'credentialSource' in value ? value.credentialSource : undefined;
+
+	if (!isCredentialSource(credentialSource) || user !== null) {
+		return false;
+	}
+
+	return (
+		(status === 'absent' && credentialSource === null) ||
+		status === 'invalid' ||
+		(status === 'error' && Object.hasOwn(value, 'error'))
+	);
+}
+
 /** Validate untyped/custom adapter output before composing or establishing identity. */
 function validatedAuthOutcome(input: unknown): AuthOutcome {
 	if (!input || typeof input !== 'object') {
 		throw new TypeError('Invalid authentication outcome.');
 	}
 
-	const value = input as Record<string, unknown>;
+	const credentialSource = 'credentialSource' in input ? input.credentialSource : undefined;
 
-	if (
-		![null, 'session', 'bearer', 'basic', 'guest'].includes(
-			value.credentialSource as CredentialSource,
-		)
-	) {
+	if (!isCredentialSource(credentialSource)) {
 		throw new TypeError('Invalid credential source.');
 	}
 
-	if (value.status === 'absent' && value.user === null && value.credentialSource === null) {
-		return input as AuthOutcome;
+	if (isUnauthenticatedOutcome(input)) {
+		return input;
 	}
 
-	if (value.status === 'invalid' && value.user === null) {
-		return input as AuthOutcome;
-	}
+	const status = 'status' in input ? input.status : undefined;
 
-	if (value.status === 'error' && value.user === null && Object.hasOwn(value, 'error')) {
-		return input as AuthOutcome;
-	}
+	const user = 'user' in input ? input.user : undefined;
 
-	if (
-		value.status === 'authenticated' &&
-		value.user &&
-		typeof value.user === 'object' &&
-		!Array.isArray(value.user)
-	) {
-		const user = value.user as AuthUser;
+	if (status === 'authenticated' && user && typeof user === 'object' && !Array.isArray(user)) {
+		const id = 'id' in user ? user.id : undefined;
 
 		if (
-			(typeof user.id === 'string' && user.id.trim().length > 0) ||
-			(typeof user.id === 'number' && Number.isSafeInteger(user.id))
+			(typeof id === 'string' && id.trim().length > 0) ||
+			(typeof id === 'number' && Number.isSafeInteger(id))
 		) {
-			return authenticatedAuth(user, value.credentialSource as CredentialSource);
+			// Only the identity is validated; optional AuthUser metadata stays adapter-owned.
+			return authenticatedAuth(user as AuthUser, credentialSource);
 		}
 	}
 

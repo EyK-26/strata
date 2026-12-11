@@ -7,7 +7,7 @@ import {
 
 import { createAsyncContextStore } from '../runtime/asyncContextStore';
 
-import { type AuthUser, type CredentialSource, runWithAuthContext } from './authContext';
+import { type AuthUser, type CredentialSource, runInAuthContext } from './authContext';
 
 export interface AuthReader {
 	authenticate(request?: Request): Promise<AuthOutcome>;
@@ -34,8 +34,8 @@ export function runWithEstablishedAuth<T>(
 	work: () => T,
 ): T {
 	return established.run(Object.freeze({ request, ...auth }), () =>
-		runWithAuthContext(auth.user, auth.credentialSource, work),
-	) as T;
+		runInAuthContext(auth.user, auth.credentialSource, work),
+	);
 }
 
 /** Reads only an explicitly installed established snapshot; never authenticates. */

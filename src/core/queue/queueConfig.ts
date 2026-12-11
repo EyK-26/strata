@@ -34,7 +34,7 @@ function snapshotQueueRetryPolicy(policy: QueueRetryPolicy): QueueRetryPolicy {
 function resolveQueueConfig(env: QueueEnvironment = process.env): Readonly<QueueConfig> {
 	const driver = env.QUEUE_DRIVER ?? 'sync';
 
-	if (!['sync', 'async', 'redis'].includes(driver)) {
+	if (driver !== 'sync' && driver !== 'async' && driver !== 'redis') {
 		throw new TypeError('Unknown queue driver.');
 	}
 
@@ -43,7 +43,7 @@ function resolveQueueConfig(env: QueueEnvironment = process.env): Readonly<Queue
 		backoffMs: Number(env.QUEUE_BACKOFF_MS ?? '1000'),
 	});
 
-	return Object.freeze({ driver: driver as QueueConfig['driver'], ...policy });
+	return Object.freeze({ driver, ...policy });
 }
 
 function resolveRedisQueueTransport(env: QueueEnvironment = process.env): 'lists' | 'streams' {
@@ -68,6 +68,16 @@ function readQueueVisibilityMs(env: QueueEnvironment = process.env): number {
 	return value;
 }
 
+/** Runtime check for JS callers; deliberately not a predicate so the declared tuple type is kept. */
+function isDistinctPriorityKeys(keys: unknown): boolean {
+	return (
+		Array.isArray(keys) &&
+		keys.length === 3 &&
+		keys.every((key) => typeof key === 'string' && key.length > 0) &&
+		new Set(keys).size === 3
+	);
+}
+
 function snapshotQueueRuntimeConfig(config: QueueRuntimeConfig): QueueRuntimeConfig {
 	if (
 		(config.transport !== 'lists' && config.transport !== 'streams') ||
@@ -76,17 +86,14 @@ function snapshotQueueRuntimeConfig(config: QueueRuntimeConfig): QueueRuntimeCon
 		throw new TypeError('Queue runtime requires explicit transport and numeric visibility.');
 	}
 
-	if (
-		!Array.isArray(config.queueKeys) ||
-		config.queueKeys.length !== 3 ||
-		config.queueKeys.some((key) => typeof key !== 'string' || !key.length) ||
-		new Set(config.queueKeys).size !== 3
-	) {
+	if (!isDistinctPriorityKeys(config.queueKeys)) {
 		throw new TypeError('Queue runtime requires three distinct nonempty priority keys.');
 	}
 
+	const queueKeys: QueueRuntimeConfig['queueKeys'] = Object.freeze([...config.queueKeys]);
+
 	return Object.freeze({
-		queueKeys: Object.freeze([...config.queueKeys]) as readonly [string, string, string],
+		queueKeys,
 		transport: resolveRedisQueueTransport({ QUEUE_REDIS_TRANSPORT: config.transport }),
 		visibilityMs: readQueueVisibilityMs({ QUEUE_VISIBILITY_MS: String(config.visibilityMs) }),
 	});

@@ -54,12 +54,46 @@ function encodeJson(value: unknown): string {
 	return Buffer.from(JSON.stringify(value)).toString('base64url');
 }
 
-function decodeJson<T>(value: string): T | null {
+function decodeJsonSegment(value: string): unknown {
 	try {
-		return JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as T;
+		return JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
 	} catch {
 		return null;
 	}
+}
+
+/** The header fields verifiers select on; a malformed header yields null. */
+function decodeJwtHeader(segment: string): { alg: unknown; kid: unknown } | null {
+	const header = decodeJsonSegment(segment);
+
+	if (typeof header !== 'object' || header === null) {
+		return null;
+	}
+
+	return {
+		alg: 'alg' in header ? header.alg : undefined,
+		kid: 'kid' in header ? header.kid : undefined,
+	};
+}
+
+/**
+ * Decode the claims of a token whose signature has already been verified. The subject must
+ * be a string or number, so identity never derives from a coerced object or boolean. The
+ * remaining claims are carried through as the issuer wrote them: JwtPayload types them
+ * optimistically and every consumer coerces or rechecks them before use.
+ */
+function decodeJwtClaims(segment: string): JwtPayload | null {
+	const claims = decodeJsonSegment(segment);
+
+	if (typeof claims !== 'object' || claims === null || !('sub' in claims)) {
+		return null;
+	}
+
+	if (typeof claims.sub !== 'string' && typeof claims.sub !== 'number') {
+		return null;
+	}
+
+	return claims as JwtPayload;
 }
 
 function signPart(headerAndPayload: string, secret: string): string {
@@ -117,15 +151,13 @@ function verifyJwt(token: string, secret: string): JwtPayload | null {
 		return null;
 	}
 
-	const parsedHeader = decodeJson<{ alg?: string; typ?: string }>(header);
-
-	if (parsedHeader?.alg !== 'HS256') {
+	if (decodeJwtHeader(header)?.alg !== 'HS256') {
 		return null;
 	}
 
-	const payload = decodeJson<JwtPayload>(data);
+	const payload = decodeJwtClaims(data);
 
-	if (!payload || payload.sub === undefined || payload.sub === null) {
+	if (!payload) {
 		return null;
 	}
 
@@ -141,4 +173,4 @@ function verifyJwt(token: string, secret: string): JwtPayload | null {
 }
 
 export type { JwtPayload, SignJwtOptions };
-export { jwtTtlSeconds, resolveJwtSecret, signJwt, verifyJwt };
+export { decodeJwtClaims, decodeJwtHeader, jwtTtlSeconds, resolveJwtSecret, signJwt, verifyJwt };

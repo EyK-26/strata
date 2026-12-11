@@ -19,9 +19,11 @@ class JobRegistry {
 			return tracked;
 		}
 
-		const name = (job.constructor as typeof Job).jobName;
+		const jobClass = job.constructor;
 
-		return name && this.has(name) ? name : undefined;
+		const name = 'jobName' in jobClass ? jobClass.jobName : undefined;
+
+		return typeof name === 'string' && name && this.has(name) ? name : undefined;
 	}
 
 	track(name: string, job: Job): Job {

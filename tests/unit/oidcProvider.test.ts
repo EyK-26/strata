@@ -48,7 +48,7 @@ function requestPath(input: string | URL | Request): string {
 	return new URL(String(input)).pathname;
 }
 
-function mockOidcNetwork(idToken?: string, tokenBody?: Record<string, unknown>) {
+function mockOidcNetwork(idToken?: string, tokenBody?: unknown) {
 	globalThis.fetch = mock((input: string | URL | Request) => {
 		const path = requestPath(input);
 
@@ -68,7 +68,9 @@ function mockOidcNetwork(idToken?: string, tokenBody?: Record<string, unknown>) 
 		}
 
 		return Promise.resolve(
-			Response.json(tokenBody ?? { access_token: 'access-token', id_token: idToken }),
+			Response.json(
+				tokenBody === undefined ? { access_token: 'access-token', id_token: idToken } : tokenBody,
+			),
 		);
 	}) as unknown as typeof fetch;
 }
@@ -589,6 +591,29 @@ test('OIDC token exchange rejects a response with no access token', async () => 
 
 	await expect(provider.exchangeCode('code', undefined, createOidcHandshake())).rejects.toThrow(
 		'token exchange failed',
+	);
+});
+
+test('OIDC token exchange treats non-object and non-string token members as absent', async () => {
+	mockPublicDns();
+	const provider = new OidcProvider({
+		name: 'malformed-token',
+		issuer: 'https://issuer.example.com',
+		clientId: 'client',
+		clientSecret: 'secret',
+		redirectUri: 'https://app.example.com/callback',
+	});
+
+	for (const body of [null, 'access-token', { access_token: 7, id_token: 'x.y.z' }]) {
+		mockOidcNetwork(undefined, body);
+		await expect(provider.exchangeCode('code', undefined, createOidcHandshake())).rejects.toThrow(
+			'OIDC token exchange failed.',
+		);
+	}
+
+	mockOidcNetwork(undefined, { access_token: 'access-token', id_token: 7 });
+	await expect(provider.exchangeCode('code', undefined, createOidcHandshake())).rejects.toThrow(
+		'OIDC token exchange did not return an ID token.',
 	);
 });
 
