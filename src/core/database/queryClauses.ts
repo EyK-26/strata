@@ -1,0 +1,181 @@
+import {
+	normalizeDirection,
+	qualifyColumn,
+	quoteIdentifier,
+	resolveQualifiedColumn,
+} from './querySql.ts';
+import { appendWhereParts } from './queryWhere.ts';
+import type { SqlDialect } from './sqlDialects.ts';
+import type { TableDefinition } from './table.ts';
+import type { QueryJoin, QueryOptions, QueryOrder } from './types.ts';
+
+function isQueryOrder<TEntity>(value: object): value is QueryOrder<TEntity> {
+	return 'column' in value;
+}
+
+function normalizeOrderBy<TEntity extends object>(
+	orderBy?: QueryOptions<TEntity>['orderBy'],
+): QueryOrder<TEntity>[] {
+	if (!orderBy) {
+		return [];
+	}
+
+	if (Array.isArray(orderBy)) {
+		return orderBy;
+	}
+
+	if (isQueryOrder<TEntity>(orderBy)) {
+		return [orderBy];
+	}
+
+	// Object.entries widens the shorthand's declared column keys to string.
+	return (
+		Object.entries(orderBy) as Array<[keyof TEntity & string, QueryOrder<TEntity>['direction']]>
+	).map(([column, direction]) => ({
+		column,
+		direction,
+	}));
+}
+
+function buildOrderByClause<TEntity extends object>(
+	dialect: SqlDialect,
+	tableName: string,
+	orderBy?: QueryOptions<TEntity>['orderBy'],
+): string {
+	const parts = normalizeOrderBy(orderBy).map(({ column, direction, nulls }) => {
+		if (nulls !== undefined && nulls !== 'first' && nulls !== 'last') {
+			throw new TypeError('Invalid null ordering: expected first or last.');
+		}
+
+		const reference = resolveQualifiedColumn(dialect, tableName, column);
+
+		const ordered = `${reference} ${normalizeDirection(direction)}`;
+
+		if (nulls === undefined) {
+			return ordered;
+		}
+
+		// MySQL lacks NULLS FIRST/LAST. A null discriminator precedes the value
+		// in the same order item, leaving subsequent tie-breakers unchanged.
+		if (dialect.driver === 'mysql') {
+			return `(${reference} IS NULL) ${nulls === 'first' ? 'DESC' : 'ASC'}, ${ordered}`;
+		}
+
+		return `${ordered} NULLS ${nulls.toUpperCase()}`;
+	});
+
+	return parts.length > 0 ? ` ORDER BY ${parts.join(', ')}` : '';
+}
+
+function buildGroupByClause<TEntity extends object>(
+	dialect: SqlDialect,
+	tableName: string,
+	groupBy?: QueryOptions<TEntity>['groupBy'],
+): string {
+	if (!groupBy) {
+		return '';
+	}
+
+	const columns = (Array.isArray(groupBy) ? groupBy : [groupBy]).map((column) => String(column));
+
+	const parts = columns.map((column) => resolveQualifiedColumn(dialect, tableName, column));
+
+	return parts.length > 0 ? ` GROUP BY ${parts.join(', ')}` : '';
+}
+
+function buildHavingClause<TEntity extends object>(
+	dialect: SqlDialect,
+	tableName: string,
+	having: QueryOptions<TEntity>['having'],
+	params: unknown[],
+): string {
+	if (!having) {
+		return '';
+	}
+
+	const body = appendWhereParts(dialect, tableName, having, params);
+
+	return body.length > 0 ? ` HAVING ${body}` : '';
+}
+
+function buildJoinClause(dialect: SqlDialect, joins: readonly QueryJoin[] = []): string {
+	return joins
+		.map((join) => {
+			const joinType = join.type === 'left' ? 'LEFT JOIN' : 'INNER JOIN';
+
+			const onClause = join.on
+				.map(
+					({ left, right }) =>
+						`${qualifyColumn(dialect, left.table, left.column)} = ${qualifyColumn(dialect, right.table, right.column)}`,
+				)
+				.join(' AND ');
+
+			return ` ${joinType} ${quoteIdentifier(dialect, join.table)} ON ${onClause}`;
+		})
+		.join('');
+}
+
+function buildLimitClause(limit?: number): string {
+	if (limit === undefined) {
+		return '';
+	}
+
+	if (!Number.isInteger(limit) || limit <= 0) {
+		throw new Error('Query limit must be a positive integer.');
+	}
+
+	return ` LIMIT ${limit}`;
+}
+
+function buildOffsetClause(offset?: number): string {
+	if (offset === undefined) {
+		return '';
+	}
+
+	if (!Number.isInteger(offset) || offset < 0) {
+		throw new Error('Query offset must be a non-negative integer.');
+	}
+
+	return ` OFFSET ${offset}`;
+}
+
+function buildReturningColumns<TEntity extends object>(
+	dialect: SqlDialect,
+	table: TableDefinition<TEntity>,
+): string {
+	return table.columns.map((column) => qualifyColumn(dialect, table.name, column)).join(', ');
+}
+
+function getDefinedColumnEntries<TEntity, PrimaryKey extends keyof TEntity & string>(
+	table: TableDefinition<TEntity, PrimaryKey>,
+	record: Readonly<Record<string, unknown>>,
+	options: { exclude?: readonly (keyof TEntity & string)[] } = {},
+): Array<[keyof TEntity & string, unknown]> {
+	const excluded = new Set<keyof TEntity & string>(options.exclude ?? []);
+
+	return table.columns.flatMap((column) => {
+		if (excluded.has(column) || !Object.hasOwn(record, column)) {
+			return [];
+		}
+
+		const value = record[column];
+
+		if (value === undefined) {
+			return [];
+		}
+
+		return [[column, value] satisfies [keyof TEntity & string, unknown]];
+	});
+}
+
+export {
+	buildGroupByClause,
+	buildHavingClause,
+	buildJoinClause,
+	buildLimitClause,
+	buildOffsetClause,
+	buildOrderByClause,
+	buildReturningColumns,
+	normalizeOrderBy,
+	getDefinedColumnEntries,
+};

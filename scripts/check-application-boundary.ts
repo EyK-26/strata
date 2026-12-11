@@ -191,8 +191,31 @@ const neutralEdges: Readonly<
 	[PATH('database/errors')]: { values: [], types: [] },
 	[PATH('database/sqlDialects')]: { values: [], types: [] },
 	[PATH('database/query')]: {
-		values: [],
+		values: [
+			'database/queryClauses',
+			'database/querySelect',
+			'database/querySql',
+			'database/queryWhere',
+			'database/queryWrite',
+		],
+		types: [],
+	},
+	[PATH('database/querySql')]: { values: [], types: ['database/sqlDialects'] },
+	[PATH('database/queryWhere')]: {
+		values: ['database/querySql'],
 		types: ['database/sqlDialects', 'database/table', 'database/types', 'database/whereBuilder'],
+	},
+	[PATH('database/queryClauses')]: {
+		values: ['database/querySql', 'database/queryWhere'],
+		types: ['database/sqlDialects', 'database/table', 'database/types'],
+	},
+	[PATH('database/querySelect')]: {
+		values: ['database/queryClauses', 'database/querySql', 'database/queryWhere'],
+		types: ['database/sqlDialects', 'database/table', 'database/types', 'database/whereBuilder'],
+	},
+	[PATH('database/queryWrite')]: {
+		values: ['database/queryClauses', 'database/querySql', 'database/queryWhere'],
+		types: ['database/sqlDialects', 'database/table', 'database/types'],
 	},
 	[PATH('database/relationQueries')]: {
 		values: ['database/query'],
