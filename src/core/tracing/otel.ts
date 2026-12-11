@@ -57,7 +57,7 @@ function numberOption(
 function ensureContextManager(): void {
 	const key = Symbol.for('@getstrata/otel-context-installed');
 
-	const state = globalThis as Record<symbol, boolean | undefined>;
+	const state: { [key: symbol]: boolean | undefined } = globalThis;
 
 	if (state[key]) {
 		return;

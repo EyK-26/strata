@@ -69,12 +69,23 @@ function parseThumbnailWidth(
 
 function dimension(value: unknown): asserts value is number {
 	if (
+		typeof value !== 'number' ||
 		!Number.isInteger(value) ||
-		(value as number) < 1 ||
-		(value as number) > MAX_IMAGE_DIMENSION
+		value < 1 ||
+		value > MAX_IMAGE_DIMENSION
 	) {
 		throw new TypeError(`Image dimensions must be integers from 1 through ${MAX_IMAGE_DIMENSION}.`);
 	}
+}
+
+function isOutputFormat(value: unknown): value is ImageOutputFormat {
+	return value === 'jpeg' || value === 'png' || value === 'webp';
+}
+
+function inputFormat(format: Bun.Image.Format): keyof typeof CONTENT_TYPES | undefined {
+	return format === 'jpeg' || format === 'png' || format === 'webp' || format === 'gif'
+		? format
+		: undefined;
 }
 
 function transformOptions(input: ImageTransformOptions): ImageTransformOptions {
@@ -112,44 +123,71 @@ function transformOptions(input: ImageTransformOptions): ImageTransformOptions {
 		values[key] = descriptor.value;
 	}
 
-	if (values.width !== undefined) {
-		dimension(values.width);
+	const { width, height, fit, format, quality, withoutEnlargement, contentType } = values;
+
+	if (width !== undefined) {
+		dimension(width);
 	}
 
-	if (values.height !== undefined) {
-		dimension(values.height);
+	if (height !== undefined) {
+		dimension(height);
 	}
 
-	if (values.fit !== undefined && values.fit !== 'inside' && values.fit !== 'fill') {
+	if (fit !== undefined && fit !== 'inside' && fit !== 'fill') {
 		throw new TypeError('Image fit must be inside or fill.');
 	}
 
-	if (values.format !== undefined && !['jpeg', 'png', 'webp'].includes(values.format as string)) {
+	if (format !== undefined && !isOutputFormat(format)) {
 		throw new TypeError('Image output format must be jpeg, png, or webp.');
 	}
 
 	if (
-		values.quality !== undefined &&
-		(!Number.isInteger(values.quality) ||
-			(values.quality as number) < 1 ||
-			(values.quality as number) > 100)
+		quality !== undefined &&
+		(typeof quality !== 'number' || !Number.isInteger(quality) || quality < 1 || quality > 100)
 	) {
 		throw new TypeError('Image quality must be an integer from 1 through 100.');
 	}
 
-	if (values.withoutEnlargement !== undefined && typeof values.withoutEnlargement !== 'boolean') {
+	if (withoutEnlargement !== undefined && typeof withoutEnlargement !== 'boolean') {
 		throw new TypeError('Image withoutEnlargement must be a boolean.');
 	}
 
-	if (values.contentType !== undefined) {
-		if (typeof values.contentType !== 'string' || !isImageMimeType(values.contentType)) {
-			throw new TypeError('Unsupported image content type.');
-		}
-
-		values.contentType = normalizeMimeType(values.contentType);
+	if (
+		contentType !== undefined &&
+		(typeof contentType !== 'string' || !isImageMimeType(contentType))
+	) {
+		throw new TypeError('Unsupported image content type.');
 	}
 
-	return values as ImageTransformOptions;
+	return {
+		width,
+		height,
+		fit,
+		format,
+		quality,
+		withoutEnlargement,
+		contentType: contentType === undefined ? undefined : normalizeMimeType(contentType),
+	};
+}
+
+function resizeTarget(
+	settings: ImageTransformOptions,
+	metadata: Bun.Image.Metadata,
+): { readonly width: number; readonly height: number } | undefined {
+	const { width, height } = settings;
+
+	if (width !== undefined) {
+		return {
+			width,
+			height: height ?? Math.max(1, Math.round((metadata.height * width) / metadata.width)),
+		};
+	}
+
+	if (height !== undefined) {
+		return { width: Math.max(1, Math.round((metadata.width * height) / metadata.height)), height };
+	}
+
+	return undefined;
 }
 
 function imageFailure(error: unknown): Error {
@@ -191,11 +229,11 @@ async function transformImageContents(
 		throw imageFailure(error);
 	}
 
-	if (!(metadata.format in CONTENT_TYPES)) {
+	const detected = inputFormat(metadata.format);
+
+	if (detected === undefined) {
 		throw new TypeError('Unsupported image input format.');
 	}
-
-	const detected = metadata.format as keyof typeof CONTENT_TYPES;
 
 	if (settings.contentType !== undefined && settings.contentType !== CONTENT_TYPES[detected]) {
 		throw new TypeError('Image content type does not match its contents.');
@@ -207,13 +245,10 @@ async function transformImageContents(
 		throw new TypeError('Image quality is supported only for jpeg and webp output.');
 	}
 
-	if (settings.width !== undefined || settings.height !== undefined) {
-		const width =
-			settings.width ??
-			Math.max(1, Math.round((metadata.width * (settings.height as number)) / metadata.height));
+	const target = resizeTarget(settings, metadata);
 
-		const height =
-			settings.height ?? Math.max(1, Math.round((metadata.height * width) / metadata.width));
+	if (target) {
+		const { width, height } = target;
 
 		dimension(width);
 		dimension(height);

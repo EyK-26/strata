@@ -1,4 +1,4 @@
-import type { ApplicationConfigValue } from '../contracts/application';
+import type { ApplicationConfig, ApplicationConfigValue } from '../contracts/application';
 
 type DeepReadonly<T> = T extends object ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> } : T;
 
@@ -16,6 +16,18 @@ function copyApplicationConfig(value: unknown): ApplicationConfigValue {
 	return copyPlainData(value, new Set<object>());
 }
 
+/**
+ * Object form of copyApplicationConfig() for callers that need an ApplicationConfig record
+ * (for example a tenant attached to an execution). Arrays are rejected.
+ */
+function copyApplicationConfigObject(value: object): ApplicationConfig {
+	if (Array.isArray(value)) {
+		throw new TypeError('Application config must be a plain object.');
+	}
+
+	return copyPlainRecord(value, new Set<object>());
+}
+
 function copyPlainData(value: unknown, ancestors: Set<object>): ApplicationConfigValue {
 	if (value === null || typeof value === 'string' || typeof value === 'boolean') {
 		return value;
@@ -29,8 +41,12 @@ function copyPlainData(value: unknown, ancestors: Set<object>): ApplicationConfi
 		throw new TypeError('Application config must contain acyclic plain data.');
 	}
 
-	const array = Array.isArray(value);
+	return Array.isArray(value)
+		? copyPlainArray(value, ancestors)
+		: copyPlainRecord(value, ancestors);
+}
 
+function plainDescriptors(value: object, array: boolean): PropertyDescriptorMap {
 	const prototype = Object.getPrototypeOf(value);
 
 	if (
@@ -52,33 +68,55 @@ function copyPlainData(value: unknown, ancestors: Set<object>): ApplicationConfi
 		}
 	}
 
+	return descriptors;
+}
+
+function withAncestor<T>(value: object, ancestors: Set<object>, copy: () => T): T {
 	ancestors.add(value);
 	try {
-		if (array) {
-			// Every genuine array owns its nonconfigurable length data property.
-			const length = (descriptors.length as PropertyDescriptor).value as number;
+		return copy();
+	} finally {
+		ancestors.delete(value);
+	}
+}
 
-			if (Object.keys(descriptors).length !== length + 1) {
-				throw new TypeError(
-					'Application config arrays must be dense and have no extra properties.',
-				);
-			}
+function copyPlainArray(
+	value: readonly unknown[],
+	ancestors: Set<object>,
+): readonly ApplicationConfigValue[] {
+	const descriptors = plainDescriptors(value, true);
 
-			const result: ApplicationConfigValue[] = [];
+	return withAncestor(value, ancestors, () => {
+		// Every genuine array owns its nonconfigurable length data property.
+		const length: unknown = descriptors.length?.value;
 
-			for (let index = 0; index < length; index++) {
-				const descriptor = descriptors[String(index)];
-
-				if (!descriptor) {
-					throw new TypeError('Application config arrays must be dense.');
-				}
-
-				result.push(copyPlainData(descriptor.value, ancestors));
-			}
-
-			return Object.freeze(result);
+		if (typeof length !== 'number' || Object.keys(descriptors).length !== length + 1) {
+			throw new TypeError('Application config arrays must be dense and have no extra properties.');
 		}
 
+		const result: ApplicationConfigValue[] = [];
+
+		for (let index = 0; index < length; index++) {
+			const descriptor = descriptors[String(index)];
+
+			if (!descriptor) {
+				throw new TypeError('Application config arrays must be dense.');
+			}
+
+			result.push(copyPlainData(descriptor.value, ancestors));
+		}
+
+		return Object.freeze(result);
+	});
+}
+
+function copyPlainRecord(
+	value: object,
+	ancestors: Set<object>,
+): { readonly [key: string]: ApplicationConfigValue } {
+	const descriptors = plainDescriptors(value, false);
+
+	return withAncestor(value, ancestors, () => {
 		const result: Record<string, ApplicationConfigValue> = {};
 
 		for (const [key, descriptor] of Object.entries(descriptors)) {
@@ -89,10 +127,8 @@ function copyPlainData(value: unknown, ancestors: Set<object>): ApplicationConfi
 		}
 
 		return Object.freeze(result);
-	} finally {
-		ancestors.delete(value);
-	}
+	});
 }
 
 export type { DeepReadonly };
-export { copyApplicationConfig };
+export { copyApplicationConfig, copyApplicationConfigObject };

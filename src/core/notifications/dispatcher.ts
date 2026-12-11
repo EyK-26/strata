@@ -21,7 +21,7 @@ class NotificationDispatcher {
 		}
 
 		// Snapshot registrations so one application's configuration cannot mutate another's.
-		const registrations = Object.create(null) as Record<string, NotificationChannels[string]>;
+		const registrations: Record<string, NotificationChannels[string]> = Object.create(null);
 
 		registrations.mail = { send: (recipient, message) => this.sendMail(recipient, message) };
 

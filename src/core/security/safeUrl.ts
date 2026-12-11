@@ -16,37 +16,48 @@ const BLOCKED_HOSTNAMES = new Set([
 	'metadata.google.internal',
 ]);
 
-function parseCanonicalDottedDecimal(hostname: string): number[] | null {
+type Ipv4Octets = readonly [number, number, number, number];
+
+function parseOctet(part: string): number | null {
+	if (!/^(0|[1-9]\d{0,2})$/u.test(part)) {
+		return null;
+	}
+
+	const value = Number.parseInt(part, 10);
+
+	if (!Number.isInteger(value) || value < 0 || value > 255) {
+		return null;
+	}
+
+	return value;
+}
+
+function parseCanonicalDottedDecimal(hostname: string): Ipv4Octets | null {
 	const parts = hostname.split('.');
 
 	if (parts.length !== 4) {
 		return null;
 	}
 
-	const octets: number[] = [];
+	const [a, b, c, d] = parts.map(parseOctet);
 
-	for (const part of parts) {
-		if (!/^(0|[1-9]\d{0,2})$/u.test(part)) {
-			return null;
-		}
-
-		const value = Number.parseInt(part, 10);
-
-		if (!Number.isInteger(value) || value < 0 || value > 255) {
-			return null;
-		}
-
-		octets.push(value);
+	if (
+		typeof a !== 'number' ||
+		typeof b !== 'number' ||
+		typeof c !== 'number' ||
+		typeof d !== 'number'
+	) {
+		return null;
 	}
 
-	return octets;
+	return [a, b, c, d];
 }
 
-function parseDottedIpv4(hostname: string): number[] | null {
+function parseDottedIpv4(hostname: string): Ipv4Octets | null {
 	return parseCanonicalDottedDecimal(hostname);
 }
 
-function isBlockedIpv4Octets(octets: number[]): boolean {
+function isBlockedIpv4Octets(octets: readonly number[]): boolean {
 	const [a = 0, b = 0] = octets;
 
 	if (a === 10 || a === 127 || a === 0) {
@@ -95,16 +106,7 @@ function expandIpv6(hostname: string): number[] | null {
 			return null;
 		}
 
-		return [
-			0,
-			0,
-			0,
-			0,
-			0,
-			0xffff,
-			((octets[0] as number) << 8) | (octets[1] as number),
-			((octets[2] as number) << 8) | (octets[3] as number),
-		];
+		return [0, 0, 0, 0, 0, 0xffff, (octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]];
 	}
 
 	const halves = unbracketed.split('::');

@@ -290,7 +290,7 @@ async function runFieldEncryptionRotationBatch<
 				const predicates: QueryWhere<TEntity> = {};
 
 				Object.assign(predicates, { [table.primaryKey]: id });
-				const changes: Record<string, string> = {};
+				const changes = new Map<Exclude<keyof TEntity & string, PK>, string>();
 
 				for (const field of fields) {
 					const value = row[field.column];
@@ -327,7 +327,7 @@ async function runFieldEncryptionRotationBatch<
 					}
 
 					if (!current && mode === 'rotate') {
-						changes[field.column] = options.target.encrypt(normalized, field.purpose);
+						changes.set(field.column, options.target.encrypt(normalized, field.purpose));
 					}
 
 					if (field.lookupColumn) {
@@ -349,17 +349,20 @@ async function runFieldEncryptionRotationBatch<
 								throw new Error('Historical lookup remains');
 							}
 
-							changes[field.lookupColumn] = targetLookup;
+							changes.set(field.lookupColumn, targetLookup);
 						}
 					}
 				}
 
-				if (Object.keys(changes).length) {
+				if (changes.size) {
 					// Fields and string/null storage values were validated above; bulk writes bypass model casts/hooks.
-					const count = await repository.updateWhere(changes as UpdateValues<TEntity, PK>, {
-						where: predicates,
-						withTrashed: true,
-					});
+					const count = await repository.updateWhere(
+						Object.fromEntries(changes) as UpdateValues<TEntity, PK>,
+						{
+							where: predicates,
+							withTrashed: true,
+						},
+					);
 
 					if (count !== 1) {
 						throw new Error('Record changed concurrently');
@@ -371,13 +374,11 @@ async function runFieldEncryptionRotationBatch<
 					const persisted = await repository
 						.query(identity)
 						.withTrashed()
-						.project(Object.keys(changes) as Array<keyof TEntity & string>, 2);
+						.project([...changes.keys()], 2);
 
 					if (
 						persisted.length !== 1 ||
-						Object.entries(changes).some(
-							([column, value]) => persisted[0]?.[column as keyof TEntity & string] !== value,
-						)
+						[...changes].some(([column, value]) => persisted[0]?.[column] !== value)
 					) {
 						throw new Error('Stored value changed');
 					}

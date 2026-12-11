@@ -21,7 +21,7 @@ const DEFAULT_CACHE_NAMESPACE = 'strata:cache:v3:';
 /** Distinct tags one Redis cache entry or fill can carry. */
 const REDIS_CACHE_MAX_TAGS = 32;
 
-function validateCacheNamespace(namespace: string): void {
+function validateCacheNamespace(namespace: unknown): asserts namespace is string {
 	if (typeof namespace !== 'string' || namespace.length === 0) {
 		throw new TypeError('Cache namespace must be a nonempty string.');
 	}
@@ -38,7 +38,7 @@ function normalizeRedisCacheOptions(
 		throw new RangeError('maxEntries must be between 1 and 10000.');
 	}
 
-	const copied = copyApplicationConfig(options) as RedisCacheOptions;
+	const copied = copyApplicationConfig(options);
 
 	const resolved = {
 		commandTimeoutMs: 5000,
@@ -81,6 +81,46 @@ type ScriptResult = {
 	removed?: number;
 	size?: number;
 };
+
+type ScriptExtra = {
+	readonly tags?: Iterable<string>;
+	readonly [field: string]: unknown;
+};
+
+function isScriptKind(value: unknown): value is NonNullable<ScriptResult['kind']> {
+	return value === 'value' || value === 'missing' || value === 'owner' || value === 'wait';
+}
+
+/** Narrows the cache script's JSON reply; anything off-contract fails the operation. */
+function parseScriptResult(raw: unknown): ScriptResult {
+	const parsed: unknown = JSON.parse(String(raw));
+
+	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+		throw new Error('Invalid Redis cache script result.');
+	}
+
+	const kind = 'kind' in parsed ? parsed.kind : undefined;
+
+	const payload = 'payload' in parsed ? parsed.payload : undefined;
+
+	const owned = 'owned' in parsed ? parsed.owned : undefined;
+
+	const removed = 'removed' in parsed ? parsed.removed : undefined;
+
+	const size = 'size' in parsed ? parsed.size : undefined;
+
+	if (
+		(kind !== undefined && !isScriptKind(kind)) ||
+		(payload !== undefined && typeof payload !== 'string') ||
+		(owned !== undefined && typeof owned !== 'boolean') ||
+		(removed !== undefined && typeof removed !== 'number') ||
+		(size !== undefined && typeof size !== 'number')
+	) {
+		throw new Error('Invalid Redis cache script result.');
+	}
+
+	return { kind, payload, owned, removed, size };
+}
 
 class RedisCacheStore implements CacheStore {
 	private client: RedisClient | undefined;
@@ -305,11 +345,7 @@ class RedisCacheStore implements CacheStore {
 		return payload;
 	}
 
-	private async execute(
-		op: string,
-		key: string,
-		extra: Record<string, unknown> = {},
-	): Promise<ScriptResult> {
+	private async execute(op: string, key: string, extra: ScriptExtra = {}): Promise<ScriptResult> {
 		if (this.closed) {
 			throw new Error('Redis cache store is closed.');
 		}
@@ -318,7 +354,7 @@ class RedisCacheStore implements CacheStore {
 			throw new RangeError('Invalid Redis cache identity.');
 		}
 
-		const tags = Array.from(new Set((extra.tags ?? []) as string[]));
+		const tags = Array.from(new Set(extra.tags ?? []));
 
 		if (
 			tags.length > REDIS_CACHE_MAX_TAGS ||
@@ -397,7 +433,7 @@ class RedisCacheStore implements CacheStore {
 				throw new Error('Redis cache connection was retired.');
 			}
 
-			return JSON.parse(String(raw)) as ScriptResult;
+			return parseScriptResult(raw);
 		} catch (error) {
 			if (
 				error &&

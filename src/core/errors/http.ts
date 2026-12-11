@@ -108,14 +108,15 @@ function isHttpErrorLike(error: unknown): error is HttpErrorLike {
 		return false;
 	}
 
-	const candidate = error as { status?: unknown; message?: unknown };
+	const status = 'status' in error ? error.status : undefined;
 
 	return (
-		typeof candidate.status === 'number' &&
-		Number.isInteger(candidate.status) &&
-		candidate.status >= 400 &&
-		candidate.status < 600 &&
-		typeof candidate.message === 'string'
+		typeof status === 'number' &&
+		Number.isInteger(status) &&
+		status >= 400 &&
+		status < 600 &&
+		'message' in error &&
+		typeof error.message === 'string'
 	);
 }
 

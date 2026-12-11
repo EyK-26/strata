@@ -1637,6 +1637,9 @@ test('public selected publication rejects malformed immutable origin and option 
 					expect(statements).toBe(before);
 				}
 
+				expect(() => outbox.publish(selected, 'orders.created', {}, null as never)).toThrow(
+					'Invalid outbox declaration.',
+				);
 				expect(getterEffects).toBe(0);
 				const before = statements;
 

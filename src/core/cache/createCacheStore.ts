@@ -30,11 +30,23 @@ interface CreateCacheStoreOptions {
 	tenantScoped?: boolean;
 }
 
+/** Validated snapshot: the namespace is resolved and the redis driver carries its URL. */
+type CacheStoreSnapshot = Readonly<CreateCacheStoreOptions> &
+	(
+		| Readonly<{
+				driver: 'redis';
+				redisUrl: string;
+				namespace: string;
+				redis: Readonly<Required<RedisCacheOptions>>;
+		  }>
+		| Readonly<{ driver: 'array'; namespace: string }>
+	);
+
 /** Pure snapshot and driver validation shared by declarations and direct construction. */
 function snapshotCacheStoreOptions(
 	options: Readonly<CreateCacheStoreOptions>,
 	requireExplicitNamespace = false,
-): Readonly<CreateCacheStoreOptions> {
+): CacheStoreSnapshot {
 	if (options === null || typeof options !== 'object' || Array.isArray(options)) {
 		throw new TypeError('Cache options must be a plain data record.');
 	}
@@ -59,7 +71,7 @@ function snapshotCacheStoreOptions(
 	const copied = copyApplicationConfig(data);
 
 	if (requireExplicitNamespace) {
-		validateCacheNamespace(copied.namespace as string);
+		validateCacheNamespace(copied.namespace);
 	}
 
 	const namespace = copied.namespace === undefined ? DEFAULT_CACHE_NAMESPACE : copied.namespace;
@@ -77,7 +89,13 @@ function snapshotCacheStoreOptions(
 
 		const redis = normalizeRedisCacheOptions(copied.ttlMs, copied.maxEntries, copied.redis);
 
-		return Object.freeze({ ...copied, namespace, redis });
+		return Object.freeze({
+			...copied,
+			driver: copied.driver,
+			redisUrl: copied.redisUrl,
+			namespace,
+			redis,
+		});
 	}
 
 	if (copied.driver !== 'array') {
@@ -86,7 +104,7 @@ function snapshotCacheStoreOptions(
 
 	validateSimpleCacheOptions(copied.ttlMs, copied.maxEntries);
 
-	return Object.freeze({ ...copied, namespace });
+	return Object.freeze({ ...copied, driver: copied.driver, namespace });
 }
 
 function createCacheStore(options: Readonly<CreateCacheStoreOptions>): CacheStore {
@@ -101,10 +119,10 @@ function createCacheStore(options: Readonly<CreateCacheStoreOptions>): CacheStor
 			});
 }
 
-function createDriverStore(copied: Readonly<CreateCacheStoreOptions>): CacheStore {
+function createDriverStore(copied: CacheStoreSnapshot): CacheStore {
 	if (copied.driver === 'redis') {
 		return new RedisCacheStore(
-			copied.redisUrl as string,
+			copied.redisUrl,
 			copied.ttlMs,
 			copied.maxEntries,
 			copied.redis,

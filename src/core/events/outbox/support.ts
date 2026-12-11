@@ -4,15 +4,15 @@ import type { SelectedSession } from '../../contracts/persistence';
 
 import type { DurableEvent, DurableListener } from './types';
 
-function positiveInteger(value: number, name: string): number {
-	if (!Number.isSafeInteger(value) || value < 1) {
+function positiveInteger(value: unknown, name: string): number {
+	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
 		throw new Error(`${name} must be a positive integer.`);
 	}
 
 	return value;
 }
 
-function identifier(value: string, max: number): string {
+function identifier(value: unknown, max: number): string {
 	if (typeof value !== 'string' || !value || value.length > max || !/^[\w.:-]+$/.test(value)) {
 		throw new Error('Invalid durable event/listener identifier.');
 	}
@@ -71,9 +71,11 @@ function retryable(error: unknown): boolean {
 		return false;
 	}
 
-	const value = error as { code?: unknown; errno?: unknown };
+	const errno = 'errno' in error ? error.errno : undefined;
 
-	return ['40001', '40P01', '1213'].includes(String(value.errno ?? value.code));
+	return ['40001', '40P01', '1213'].includes(
+		String(errno ?? ('code' in error ? error.code : undefined)),
+	);
 }
 
 function originTenantId(tenant: unknown): number | null {
@@ -81,7 +83,10 @@ function originTenantId(tenant: unknown): number | null {
 		return null;
 	}
 
-	const id = (tenant as { id?: unknown }).id;
+	const id =
+		(typeof tenant === 'object' || typeof tenant === 'function') && 'id' in tenant
+			? tenant.id
+			: undefined;
 
 	if (typeof id !== 'number') {
 		throw new Error('Invalid immutable execution tenant.');
@@ -113,11 +118,16 @@ function listenerSnapshot(listeners: readonly DurableListener[]): readonly Durab
 
 	return Object.freeze(
 		Array.from({ length: listeners.length }, (_, index) => {
-			const listener = ownField(listeners, String(index)) as DurableListener;
+			const listener = ownField(listeners, String(index));
 
-			const name = identifier(ownField(listener, 'name') as string, 128);
+			if (!listener || typeof listener !== 'object') {
+				// Same rejection ownField() applies to the listener's own fields below.
+				throw new TypeError('Invalid outbox declaration.');
+			}
 
-			const event = identifier(ownField(listener, 'event') as string, 128);
+			const name = identifier(ownField(listener, 'name'), 128);
+
+			const event = identifier(ownField(listener, 'event'), 128);
 
 			if (names.has(name)) {
 				throw new Error('Durable listener names must be unique.');
@@ -147,13 +157,15 @@ function listenerSnapshot(listeners: readonly DurableListener[]): readonly Durab
 				throw new TypeError('Durable listener requires handle().');
 			}
 
-			const callback = handle as DurableListener['handle'];
+			const callback = handle;
 
 			return Object.freeze({
 				name,
 				event,
-				handle: (event: DurableEvent, context: Parameters<DurableListener['handle']>[1]) =>
-					callback.call(listener, event, context),
+				handle: (
+					event: DurableEvent,
+					context: Parameters<DurableListener['handle']>[1],
+				): Promise<void> => callback.call(listener, event, context),
 			});
 		}),
 	);

@@ -4,8 +4,8 @@ import {
 	runOwnedSession,
 } from '#strata-orm-internal';
 
-import { copyApplicationConfig } from '../../config/configSnapshot';
-import type { ApplicationConfig, ExecutionOptions } from '../../contracts/application';
+import { copyApplicationConfigObject } from '../../config/configSnapshot';
+import type { ExecutionOptions } from '../../contracts/application';
 import type { SelectedSession } from '../../contracts/persistence';
 import type { TransactionSession } from '../../database/session';
 import { resolveTenant } from '../../tenant/resolveTenant';
@@ -181,18 +181,17 @@ class SqlOutbox {
 	): Promise<string> {
 		const origin = assertOwnedSession(this.owner, db, true);
 
-		const tenantId = ownField(options, 'tenantId');
+		const declaredTenantId = ownField(options, 'tenantId');
 
-		if (tenantId !== null) {
-			positiveInteger(tenantId as number, 'tenantId');
-		}
+		const tenantId =
+			declaredTenantId === null ? null : positiveInteger(declaredTenantId, 'tenantId');
 
 		if (tenantId !== originTenantId(origin.tenant)) {
 			throw new Error('Outbox publication tenant must match its immutable execution.');
 		}
 
 		const copied = {
-			tenantId: tenantId as number | null,
+			tenantId,
 			id: options.id,
 			version: options.version,
 		};
@@ -598,7 +597,7 @@ class SqlOutbox {
 				{
 					kind: 'job',
 					actor: { kind: 'system', policy: 'outbox.listener' },
-					...(tenant ? { tenant: copyApplicationConfig(tenant) as ApplicationConfig } : {}),
+					...(tenant ? { tenant: copyApplicationConfigObject(tenant) } : {}),
 					signal: controller.signal,
 				},
 				(ports) => {
@@ -688,8 +687,8 @@ class SqlOutbox {
 		const shutdownPort = Object.getOwnPropertyDescriptor(options, workerApplicationShutdown);
 
 		const applicationShutdown =
-			shutdownPort && 'value' in shutdownPort
-				? (shutdownPort.value as AbortSignal | undefined)
+			shutdownPort && 'value' in shutdownPort && shutdownPort.value instanceof AbortSignal
+				? shutdownPort.value
 				: undefined;
 
 		const pollMs = positiveInteger(options.pollMs ?? 1000, 'pollMs');

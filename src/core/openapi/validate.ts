@@ -40,7 +40,7 @@ function validateOpenApiSpec(spec: OpenApiSpec): string[] {
 				}
 			}
 
-			if (!('responses' in (operation as Record<string, unknown>))) {
+			if (!('responses' in details)) {
 				errors.push(`Operation ${method.toUpperCase()} ${path} is missing responses.`);
 			}
 		}

@@ -187,11 +187,13 @@ function configEnum<const Choices extends readonly [string, ...string[]]>(
 		throw new TypeError(`Configuration field "${field}" has an invalid enum rule.`);
 	}
 
-	if (typeof value !== 'string' || !choices.includes(value)) {
+	const match = typeof value === 'string' ? choices.find((choice) => choice === value) : undefined;
+
+	if (match === undefined) {
 		throw new TypeError(`Configuration field "${field}" must match an allowed enum value.`);
 	}
 
-	return value as Choices[number];
+	return match;
 }
 
 export type { ConfigIntegerBounds, DeepReadonly, ValidatedEnvironment };

@@ -246,30 +246,41 @@ function unsealOidcPkceValue(
 		return null;
 	}
 
-	let parsed: { state?: unknown; nonce?: unknown; codeVerifier?: unknown; iat?: unknown };
+	let parsed: unknown;
 
 	try {
-		parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as typeof parsed;
+		parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
 	} catch {
 		return null;
 	}
 
+	// A signed payload is always an object; anything else fails closed below.
+	const payload: object = parsed !== null && typeof parsed === 'object' ? parsed : {};
+
+	const state = 'state' in payload ? payload.state : undefined;
+
+	const nonce = 'nonce' in payload ? payload.nonce : undefined;
+
+	const codeVerifier = 'codeVerifier' in payload ? payload.codeVerifier : undefined;
+
+	const iat = 'iat' in payload ? payload.iat : undefined;
+
 	if (
-		typeof parsed.state !== 'string' ||
-		typeof parsed.nonce !== 'string' ||
-		typeof parsed.codeVerifier !== 'string' ||
-		typeof parsed.iat !== 'number' ||
-		!parsed.nonce.trim() ||
-		!parsed.codeVerifier.trim()
+		typeof state !== 'string' ||
+		typeof nonce !== 'string' ||
+		typeof codeVerifier !== 'string' ||
+		typeof iat !== 'number' ||
+		!nonce.trim() ||
+		!codeVerifier.trim()
 	) {
 		return null;
 	}
 
-	if (Date.now() - parsed.iat > OAUTH_STATE_TTL_MS) {
+	if (Date.now() - iat > OAUTH_STATE_TTL_MS) {
 		return null;
 	}
 
-	const left = Buffer.from(parsed.state);
+	const left = Buffer.from(state);
 
 	const right = Buffer.from(returnedState);
 
@@ -277,7 +288,7 @@ function unsealOidcPkceValue(
 		return null;
 	}
 
-	return { nonce: parsed.nonce, codeVerifier: parsed.codeVerifier };
+	return { nonce, codeVerifier };
 }
 
 export type { OAuthStateOptions, OidcPkceSeal };

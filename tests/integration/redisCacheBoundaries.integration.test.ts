@@ -338,3 +338,19 @@ describe('Redis cache retirement', () => {
 		await expect(store?.get('item')).rejects.toThrow('Redis cache connection was retired.');
 	});
 });
+
+describe('Redis cache script replies', () => {
+	test('off-contract script replies fail the operation instead of being trusted', async () => {
+		const [store] = sharedStores(1, fast);
+
+		const replies = ['null', '[]', '{"size":"3"}', '{"kind":"stale"}'];
+
+		interceptOperation('size', async () => replies.shift());
+
+		for (let attempt = 0; attempt < 4; attempt++) {
+			await expect(store?.size()).rejects.toThrow('Invalid Redis cache script result.');
+		}
+
+		expect(replies).toHaveLength(0);
+	});
+});
