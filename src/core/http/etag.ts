@@ -23,18 +23,32 @@ function computeEtagFromJson(data: unknown): string {
 	return formatWeakEtag(digest);
 }
 
-function etagFromResource(resource: EtagVersioned): string {
-	const version = resource.updated_at ?? resource.created_at ?? '';
+function versionedEtag(id: unknown, updatedAt: unknown, createdAt: unknown): string {
+	const version = updatedAt ?? createdAt ?? '';
 
 	const versionText =
 		version instanceof Date ? version.toISOString() : version ? String(version) : '0';
 
-	const digest = nonCryptographicDigest(`${String(resource.id ?? '0')}:${versionText}`).slice(
-		0,
-		32,
-	);
+	const digest = nonCryptographicDigest(`${String(id ?? '0')}:${versionText}`).slice(0, 32);
 
 	return formatWeakEtag(digest);
+}
+
+function etagFromResource(resource: EtagVersioned): string {
+	return versionedEtag(resource.id, resource.updated_at, resource.created_at);
+}
+
+/** ETag for an arbitrary resolved model; missing version fields hash like `etagFromResource`. */
+function etagFromModel(model: unknown): string {
+	if ((typeof model !== 'object' && typeof model !== 'function') || model === null) {
+		return versionedEtag(undefined, undefined, undefined);
+	}
+
+	return versionedEtag(
+		'id' in model ? model.id : undefined,
+		'updated_at' in model ? model.updated_at : undefined,
+		'created_at' in model ? model.created_at : undefined,
+	);
 }
 
 function normalizeEtag(value: string): string {
@@ -148,6 +162,7 @@ export {
 	applyConditionalGet,
 	assertIfMatch,
 	computeEtagFromJson,
+	etagFromModel,
 	etagFromResource,
 	etagValuesMatch,
 	ifMatchSatisfied,

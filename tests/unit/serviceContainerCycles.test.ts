@@ -113,7 +113,14 @@ test('an execution graph observes cancellation before publishing services or acq
 
 	alreadyCancelled.abort(reason);
 	await expect(
-		compileServiceGraph().startExecution(new ServiceContainer(), alreadyCancelled.signal),
+		compileServiceGraph().startExecution(
+			new ServiceContainer(),
+			alreadyCancelled.signal,
+			undefined,
+			{
+				acquire: notAcquired,
+			},
+		),
 	).rejects.toBe(reason);
 
 	const cancellation = new AbortController();
@@ -132,7 +139,9 @@ test('an execution graph observes cancellation before publishing services or acq
 
 	const container = new ServiceContainer();
 
-	await expect(graph.startExecution(container, alreadyCancelled.signal)).rejects.toBe(reason);
+	await expect(
+		graph.startExecution(container, alreadyCancelled.signal, undefined, { acquire: notAcquired }),
+	).rejects.toBe(reason);
 	await expect(
 		graph.startExecution(container, cancellation.signal, undefined, { acquire: notAcquired }),
 	).rejects.toBe(reason);

@@ -3,6 +3,8 @@ import {
 	type AnyServiceToken,
 	assertServiceToken,
 	createServiceToken,
+	eraseServiceToken,
+	resolveTokenValue,
 	type ServiceToken,
 	serviceTokenKey,
 	serviceTokenName,
@@ -100,6 +102,7 @@ class ServiceContainer implements ServiceContainerLike {
 		const existing = this.initializations.get(id);
 
 		if (existing) {
+			// Same erasure as resolveTokenValue; the shared promise identity must be preserved.
 			return existing as Promise<T>;
 		}
 
@@ -122,7 +125,7 @@ class ServiceContainer implements ServiceContainerLike {
 				}
 
 				// Share the declaration validator; never freeze arbitrary service instances.
-				valueService(key as ServiceToken<unknown>, value);
+				valueService(eraseServiceToken(key), value);
 				// Payload reflection may cancel initialization or cross its execution deadline.
 				checkpoint?.();
 
@@ -155,18 +158,22 @@ class ServiceContainer implements ServiceContainerLike {
 		this.sealed = true;
 	}
 
-	get<T>(key: ServiceToken<T>): T;
-	get<T>(key: ServiceKey): T {
+	get<T>(key: ServiceToken<T>): T {
+		return resolveTokenValue(key, this.lookup(key));
+	}
+
+	/** Untyped resolution over the heterogeneous maps; get() is the single typed read. */
+	private lookup(key: ServiceKey): unknown {
 		const id = identity(key);
 
 		if (this.services.has(id)) {
-			return this.services.get(id) as T;
+			return this.services.get(id);
 		}
 
 		const target = this.aliases.get(id);
 
 		if (target !== undefined) {
-			return this.resolveFactory(key, () => this.get(target as ServiceToken<T>));
+			return this.resolveFactory(key, () => this.lookup(target));
 		}
 
 		const singletonFactory = this.singletonFactories.get(id);
@@ -176,17 +183,17 @@ class ServiceContainer implements ServiceContainerLike {
 
 			this.services.set(id, value);
 
-			return value as T;
+			return value;
 		}
 
 		const binding = this.bindings.get(id);
 
 		if (binding) {
-			return this.resolveFactory(key, binding) as T;
+			return this.resolveFactory(key, binding);
 		}
 
 		if (this.parent) {
-			return this.parent.get(key as ServiceToken<T>);
+			return this.parent.lookup(key);
 		}
 
 		throw new Error(`Service "${display(key)}" is not registered.`);
@@ -207,19 +214,16 @@ class ServiceContainer implements ServiceContainerLike {
 		}
 	}
 
-	resolve<T>(key: ServiceToken<T>): T;
-	resolve<T>(key: ServiceKey): T {
-		return this.get(key as ServiceToken<T>);
+	resolve<T>(key: ServiceToken<T>): T {
+		return this.get(key);
 	}
 
-	make<T>(key: ServiceToken<T>): T;
-	make<T>(key: ServiceKey): T {
-		return this.resolve(key as ServiceToken<T>);
+	make<T>(key: ServiceToken<T>): T {
+		return this.resolve(key);
 	}
 
-	instance<T>(key: ServiceToken<T>, value: NoInfer<T>): T;
-	instance<T>(key: ServiceKey, value: T): T {
-		return this.set(key as ServiceToken<T>, value);
+	instance<T>(key: ServiceToken<T>, value: NoInfer<T>): T {
+		return this.set(key, value);
 	}
 
 	has(key: ServiceKey): boolean {

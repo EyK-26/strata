@@ -1,6 +1,7 @@
 import { copyApplicationConfig } from '../config/configSnapshot';
 import type {
 	ApplicationConfig,
+	ApplicationConfigValue,
 	ExecutionActor,
 	ExecutionContext,
 	ExecutionEnvelope,
@@ -36,7 +37,8 @@ const addListener = EventTarget.prototype.addEventListener;
 const removeListener = EventTarget.prototype.removeEventListener;
 
 function aborted(signal: AbortSignal): boolean {
-	return signalAborted.call(signal) as boolean;
+	// The platform getter returns a boolean; comparing keeps the result typed without a cast.
+	return signalAborted.call(signal) === true;
 }
 
 function reason(signal: AbortSignal): unknown {
@@ -93,12 +95,27 @@ function readDrainOnStop(options: unknown): boolean {
 	return drainOnStop === true;
 }
 
+/** The only non-array object member of the plain-data union is the config record itself. */
+function isConfigRecord(value: ApplicationConfigValue): value is ApplicationConfig {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function invalidMetadata(): never {
+	throw new TypeError('Execution metadata must be a plain record.');
+}
+
 function metadata(value: unknown): ApplicationConfig {
+	// Kept unnarrowed so the copy yields the plain-data union rather than a deep-readonly object.
+	const input: unknown = value;
+
 	if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-		throw new TypeError('Execution metadata must be a plain record.');
+		return invalidMetadata();
 	}
 
-	return copyApplicationConfig(value) as ApplicationConfig;
+	// A successful copy is structurally identical to the record checked above.
+	const copied = copyApplicationConfig(input);
+
+	return isConfigRecord(copied) ? copied : invalidMetadata();
 }
 
 function nonempty(value: unknown): asserts value is string {
@@ -123,13 +140,18 @@ function actor(input: unknown): ExecutionActor {
 	throw new TypeError('Invalid execution actor.');
 }
 
+/** Normalization always copies metadata (defaulting to an empty record). */
+type NormalizedEnvelope<Envelope extends ExecutionEnvelope = ExecutionEnvelope> = Envelope & {
+	readonly metadata: ApplicationConfig;
+};
+
 /** Validation and copying perform no timer, listener, container or factory effects. */
 /** A job envelope always carries its actor: normalization throws without one. */
 function normalizeExecutionEnvelope(
 	input: Readonly<{ kind: 'job' }>,
-): Extract<ExecutionEnvelope, { kind: 'job' }>;
-function normalizeExecutionEnvelope(input: unknown): ExecutionEnvelope;
-function normalizeExecutionEnvelope(input: unknown): ExecutionEnvelope {
+): NormalizedEnvelope<Extract<ExecutionEnvelope, { kind: 'job' }>>;
+function normalizeExecutionEnvelope(input: unknown): NormalizedEnvelope;
+function normalizeExecutionEnvelope(input: unknown): NormalizedEnvelope {
 	const value = record(input, [
 		'kind',
 		'actor',
@@ -161,7 +183,10 @@ function normalizeExecutionEnvelope(input: unknown): ExecutionEnvelope {
 		result.externalId = value.externalId;
 	}
 
-	result.metadata = metadata(value.metadata === undefined ? {} : value.metadata);
+	const copiedMetadata = metadata(value.metadata === undefined ? {} : value.metadata);
+
+	// Reserve metadata's position in the field order; the final spread repeats the value.
+	result.metadata = copiedMetadata;
 
 	if (value.tenant !== undefined) {
 		result.tenant = metadata(value.tenant);
@@ -184,7 +209,7 @@ function normalizeExecutionEnvelope(input: unknown): ExecutionEnvelope {
 		result.deadlineAtMs = value.deadlineAtMs;
 	}
 
-	return Object.freeze({ ...head, ...result });
+	return Object.freeze({ ...head, ...result, metadata: copiedMetadata });
 }
 
 class ExecutionDeadlineError extends Error {
@@ -198,7 +223,7 @@ class ExecutionDeadlineError extends Error {
 }
 
 function ownExecutionContext(
-	envelope: ExecutionEnvelope,
+	envelope: NormalizedEnvelope,
 	applicationId: string,
 	appSignal: AbortSignal,
 ) {
@@ -286,12 +311,12 @@ function ownExecutionContext(
 			tick();
 		}
 
-		const context = Object.freeze({
+		const context: ExecutionContext = Object.freeze({
 			...envelope,
 			applicationId,
 			executionId,
 			signal: controller.signal,
-		}) as ExecutionContext;
+		});
 
 		return {
 			context,
@@ -311,4 +336,5 @@ function ownExecutionContext(
 	}
 }
 
+export type { NormalizedEnvelope };
 export { normalizeExecutionEnvelope, ownExecutionContext, readDrainOnStop };

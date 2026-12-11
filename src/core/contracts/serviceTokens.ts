@@ -61,9 +61,12 @@ function isAbilityChecker(value: unknown): value is AbilityChecker {
 		return false;
 	}
 
-	const candidate = value as AbilityChecker;
-
-	return typeof candidate.tokenCan === 'function' && typeof candidate.requireAbility === 'function';
+	return (
+		'tokenCan' in value &&
+		typeof value.tokenCan === 'function' &&
+		'requireAbility' in value &&
+		typeof value.requireAbility === 'function'
+	);
 }
 
 function isAuthUserDirectory(value: unknown): value is AuthAccountLookup {
@@ -71,7 +74,7 @@ function isAuthUserDirectory(value: unknown): value is AuthAccountLookup {
 		return false;
 	}
 
-	return typeof (value as AuthAccountLookup).findByIdOrThrow === 'function';
+	return 'findByIdOrThrow' in value && typeof value.findByIdOrThrow === 'function';
 }
 
 function resolveAbilityChecker(container: ServiceContainerLike): AbilityChecker {

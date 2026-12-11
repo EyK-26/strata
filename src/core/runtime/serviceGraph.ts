@@ -5,6 +5,7 @@ import {
 	aliasService,
 	isServiceDeclaration,
 	resourceService,
+	type ResourceServiceDeclaration,
 	service,
 	type ServiceDeclaration,
 	type ServiceLifetime,
@@ -13,7 +14,7 @@ import {
 import {
 	type AnyServiceToken,
 	assertServiceToken,
-	type ServiceToken,
+	eraseServiceToken,
 	serviceTokenKey,
 	serviceTokenName,
 } from '@getstrata/core/contracts/token';
@@ -55,7 +56,7 @@ function declaration(input: unknown): ServiceDeclaration {
 	const token = field(input, 'token');
 
 	assertServiceToken(token);
-	const typed = token as ServiceToken<unknown>;
+	const typed = eraseServiceToken(token);
 
 	let normalized: ServiceDeclaration;
 
@@ -69,7 +70,7 @@ function declaration(input: unknown): ServiceDeclaration {
 		const target = field(input, 'target');
 
 		assertServiceToken(target);
-		normalized = aliasService(typed, target as ServiceToken<unknown>);
+		normalized = aliasService(typed, eraseServiceToken(target));
 	} else {
 		if (kind !== 'factory' && kind !== 'resource') {
 			return fail('INVALID_DECLARATION');
@@ -81,26 +82,26 @@ function declaration(input: unknown): ServiceDeclaration {
 			return fail('INVALID_LIFETIME');
 		}
 
-		const dependencies = field(input, 'dependencies');
+		const tokens = field(input, 'dependencies');
 
 		const create = field(input, 'create');
 
-		if (!Array.isArray(dependencies) || typeof create !== 'function') {
+		if (!Array.isArray(tokens) || !isErasedFactory(create)) {
 			return fail('INVALID_DECLARATION');
 		}
+
+		// The helpers below assert every element; erased tokens take no dependency values.
+		const dependencies: readonly AnyServiceToken[] = tokens;
 
 		if (kind === 'resource') {
 			normalized = resourceService(typed, {
 				lifetime,
 				dependencies,
-				create: create as (...values: unknown[]) => ResourceSpec<unknown>,
+				// Erased payload: acquire() validates the descriptor's fields before using them.
+				create: create as (...values: never[]) => ResourceSpec<unknown>,
 			});
 		} else {
-			normalized = service(typed, {
-				lifetime,
-				dependencies,
-				create: create as (...values: unknown[]) => unknown,
-			});
+			normalized = service(typed, { lifetime, dependencies, create });
 		}
 	}
 
@@ -109,6 +110,11 @@ function declaration(input: unknown): ServiceDeclaration {
 	}
 
 	return normalized;
+}
+
+/** Any function can be called with no usable arguments and yields an unknown result. */
+function isErasedFactory(value: unknown): value is (...values: never[]) => unknown {
+	return typeof value === 'function';
 }
 
 function dependencies(item: ServiceDeclaration): readonly AnyServiceToken[] {
@@ -131,10 +137,18 @@ interface ServiceGraph {
 	startExecution(
 		container: ServiceContainer,
 		signal: AbortSignal,
-		checkpoint?: () => void,
-		acquisition?: ResourceAcquisition,
+		checkpoint: (() => void) | undefined,
+		acquisition: ResourceAcquisition,
 	): Promise<void>;
 }
+
+/** A resource declaration always carries the group that owns its acquisition. */
+type InitializationStep =
+	| { readonly item: ResourceServiceDeclaration; readonly group: ResourceGroup }
+	| {
+			readonly item: Exclude<ServiceDeclaration, ResourceServiceDeclaration>;
+			readonly group?: undefined;
+	  };
 
 function compileServiceGraph(
 	declarations: readonly ServiceDeclaration[] = [],
@@ -209,24 +223,41 @@ function compileServiceGraph(
 		[serviceTokenKey(CORE_EXECUTION_OWNERSHIP_TOKEN), 'execution'],
 	]);
 
-	while (remaining.length > 0) {
-		const index = remaining.findIndex((item) =>
-			dependencies(item).every((dependency) => lifetimes.has(serviceTokenKey(dependency))),
-		);
+	// The lifetime an item takes once every dependency has one; undefined while it is blocked.
+	const readyLifetime = (item: ServiceDeclaration): ServiceLifetime | undefined => {
+		if (item.kind === 'alias') {
+			// An alias's only dependency is its target, whose lifetime it inherits.
+			return lifetimes.get(serviceTokenKey(item.target));
+		}
 
-		if (index === -1) {
+		return dependencies(item).every((dependency) => lifetimes.has(serviceTokenKey(dependency)))
+			? item.lifetime
+			: undefined;
+	};
+
+	const takeReady = (): { item: ServiceDeclaration; lifetime: ServiceLifetime } | undefined => {
+		for (const [index, item] of remaining.entries()) {
+			const lifetime = readyLifetime(item);
+
+			if (lifetime !== undefined) {
+				remaining.splice(index, 1);
+
+				return { item, lifetime };
+			}
+		}
+
+		return undefined;
+	};
+
+	while (remaining.length > 0) {
+		const ready = takeReady();
+
+		if (!ready) {
 			return fail('CYCLE');
 		}
 
-		const item = remaining.splice(index, 1)[0] as ServiceDeclaration;
-
-		const lifetime =
-			item.kind === 'alias'
-				? (lifetimes.get(serviceTokenKey(item.target)) as ServiceLifetime)
-				: item.lifetime;
-
-		lifetimes.set(serviceTokenKey(item.token), lifetime);
-		ordered.push(item);
+		lifetimes.set(serviceTokenKey(ready.item.token), ready.lifetime);
+		ordered.push(ready.item);
 	}
 
 	// Validate final lifetimes after aliases and overrides have been resolved.
@@ -251,7 +282,7 @@ function compileServiceGraph(
 
 	const executionResourceTemplates: ExecutionResourceTemplate[] = [];
 
-	const resourceOwners = new Map<symbol, ResourceGroup>();
+	const steps: InitializationStep[] = [];
 
 	for (const item of ordered) {
 		const closure = new Set<symbol>();
@@ -275,8 +306,10 @@ function compileServiceGraph(
 				executionResourceTemplates.push(group);
 			}
 
-			resourceOwners.set(serviceTokenKey(item.token), group);
+			steps.push({ item, group });
 			closure.add(group.key);
+		} else {
+			steps.push({ item });
 		}
 
 		backing.set(serviceTokenKey(item.token), Object.freeze([...closure]));
@@ -288,11 +321,13 @@ function compileServiceGraph(
 		container: ServiceContainer,
 		signal: AbortSignal,
 		lifetime: ServiceLifetime,
-		checkpoint?: () => void,
-		acquisition?: ResourceAcquisition,
+		checkpoint: (() => void) | undefined,
+		acquisition: ResourceAcquisition,
 	): Promise<void> {
 		// Eager sequential initialization stops at the first rejection; stage accounting relies on it.
-		for (const item of ordered) {
+		for (const step of steps) {
+			const { item } = step;
+
 			if (lifetimes.get(serviceTokenKey(item.token)) !== lifetime) {
 				continue;
 			}
@@ -303,23 +338,24 @@ function compileServiceGraph(
 				throw signal.reason;
 			}
 
-			const token = item.token as ServiceToken<unknown>;
+			const token = eraseServiceToken(item.token);
 
 			if (item.kind === 'value') {
 				container.set(token, item.value);
 			} else if (item.kind === 'alias') {
-				container.alias(token, item.target as ServiceToken<unknown>);
+				container.alias(token, eraseServiceToken(item.target));
 			} else {
 				await container.initialize(
 					token,
 					() => {
 						const values = item.dependencies.map((dependency) =>
-							container.resolve(dependency as ServiceToken<unknown>),
+							container.resolve(eraseServiceToken(dependency)),
 						);
 
+						// Erased signature: values were resolved from the declared dependency tuple.
 						const value = (item.create as (...values: unknown[]) => unknown)(...values);
 
-						if (item.kind !== 'resource') {
+						if (step.group === undefined) {
 							return value;
 						}
 
@@ -330,8 +366,9 @@ function compileServiceGraph(
 							throw signal.reason;
 						}
 
-						return (acquisition as ResourceAcquisition).acquire(
-							resourceOwners.get(serviceTokenKey(item.token)) as ResourceGroup,
+						return acquisition.acquire(
+							step.group,
+							// Erased descriptor: acquire() validates its fields before opening.
 							value as ResourceSpec<unknown>,
 							signal,
 							(payload) => {
@@ -363,8 +400,8 @@ function compileServiceGraph(
 		startExecution: (
 			container: ServiceContainer,
 			signal: AbortSignal,
-			checkpoint?: () => void,
-			acquisition?: ResourceAcquisition,
+			checkpoint: (() => void) | undefined,
+			acquisition: ResourceAcquisition,
 		) => initialize(container, signal, 'execution', checkpoint, acquisition),
 	});
 }

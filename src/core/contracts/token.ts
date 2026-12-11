@@ -13,12 +13,42 @@ type ServiceToken<T> = AnyServiceToken & {
 	readonly [serviceTokenType]: (value: T) => T;
 };
 
+/**
+ * The phantom T has no runtime representation, so attaching it to an identity record is a
+ * compile-time assertion only. Kept private: createServiceToken and eraseServiceToken are the
+ * only ways to obtain a typed token.
+ */
+function brandServiceToken<T>(token: AnyServiceToken): ServiceToken<T> {
+	return token as ServiceToken<T>;
+}
+
 function createServiceToken<T>(name: string): ServiceToken<T> {
 	if (typeof name !== 'string' || !name.trim()) {
 		throw new TypeError('Service token name must be a nonempty string.');
 	}
 
-	return Object.freeze({ name, [serviceTokenIdentity]: Symbol(name) }) as ServiceToken<T>;
+	return brandServiceToken<T>(Object.freeze({ name, [serviceTokenIdentity]: Symbol(name) }));
+}
+
+/**
+ * View a heterogeneous token as one whose payload is `unknown`. Assembly code that only moves
+ * values between declarations and the container (never inspecting them) uses this; the typed
+ * declaration helpers already related each token to its payload when the declaration was made.
+ */
+function eraseServiceToken(token: AnyServiceToken): ServiceToken<unknown> {
+	return brandServiceToken<unknown>(token);
+}
+
+/**
+ * The one erasure point of token-keyed storage: heterogeneous registries keep payloads as
+ * `unknown` under a token's identity, and reading one back as T cannot be checked at runtime
+ * because T is phantom. Every write path takes a `ServiceToken<T>` with a `NoInfer<T>` payload,
+ * which is what makes this read sound.
+ */
+function resolveTokenValue<T>(token: ServiceToken<T>, value: unknown): T {
+	void token;
+
+	return value as T;
 }
 
 /** Shape validation is not a security boundary against arbitrary casts or reflective code. */
@@ -72,7 +102,9 @@ export type { AnyServiceToken, ServiceToken };
 export {
 	assertServiceToken,
 	createServiceToken,
+	eraseServiceToken,
 	isServiceToken,
+	resolveTokenValue,
 	serviceTokenKey,
 	serviceTokenName,
 };

@@ -90,8 +90,10 @@ function appendProjectScope<T extends object>(
 }
 
 function emptyPaginateResult<T>(page: number, perPage: number) {
+	const data: T[] = [];
+
 	return {
-		data: [] as T[],
+		data,
 		meta: {
 			page,
 			per_page: perPage,

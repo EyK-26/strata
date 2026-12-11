@@ -3,7 +3,7 @@ import type { AuthReader } from '@getstrata/core/auth/authReader';
 import type { Policy } from '@getstrata/core/auth/policy';
 import { BadRequestError, NotFoundError } from '@getstrata/core/errors/http';
 
-import { applyConditionalGet, assertIfMatch, etagFromResource, type EtagVersioned } from './etag';
+import { applyConditionalGet, assertIfMatch, etagFromModel } from './etag';
 import type { RouteRequest } from './route';
 import { parsePositiveIntParam } from './validation';
 
@@ -59,8 +59,8 @@ function modelHasIdentity(model: unknown): boolean {
 		!!model &&
 		typeof model === 'object' &&
 		'id' in model &&
-		(model as { id?: unknown }).id !== undefined &&
-		(model as { id?: unknown }).id !== null
+		model.id !== undefined &&
+		model.id !== null
 	);
 }
 
@@ -119,7 +119,7 @@ function securedBindRouteModel<
 		await selected.authorize(authorization.resource, authorization.action, user, model);
 
 		if (selected.etagEnabled && isMutatingPolicyAction(authorization.action)) {
-			assertIfMatch(request, etagFromResource(model as EtagVersioned), {
+			assertIfMatch(request, etagFromModel(model), {
 				required: authorization.requireIfMatch ?? true,
 			});
 		}
@@ -131,7 +131,7 @@ function securedBindRouteModel<
 			authorization.action === 'view' &&
 			shouldApplyViewEtag(response, model, authorization)
 		) {
-			return applyConditionalGet(request, response, etagFromResource(model as EtagVersioned), {
+			return applyConditionalGet(request, response, etagFromModel(model), {
 				etagEnabled: selected.etagEnabled,
 			});
 		}
@@ -169,7 +169,7 @@ function securedBindRouteModelByKey<
 		await selected.authorize(authorization.resource, authorization.action, user, model);
 
 		if (selected.etagEnabled && isMutatingPolicyAction(authorization.action)) {
-			assertIfMatch(request, etagFromResource(model as EtagVersioned), {
+			assertIfMatch(request, etagFromModel(model), {
 				required: authorization.requireIfMatch ?? true,
 			});
 		}
@@ -181,7 +181,7 @@ function securedBindRouteModelByKey<
 			authorization.action === 'view' &&
 			shouldApplyViewEtag(response, model, authorization)
 		) {
-			return applyConditionalGet(request, response, etagFromResource(model as EtagVersioned), {
+			return applyConditionalGet(request, response, etagFromModel(model), {
 				etagEnabled: selected.etagEnabled,
 			});
 		}

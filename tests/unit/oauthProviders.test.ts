@@ -11,10 +11,16 @@ function mockPublicDns() {
 	setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
 }
 
+function profileEmail(profile: unknown): string {
+	return typeof profile === 'object' && profile !== null && 'email' in profile
+		? String(profile.email ?? '')
+		: '';
+}
+
 function mockGitHub(options: {
-	profile: Record<string, unknown>;
+	profile: unknown;
 	emails?: unknown;
-	tokenBody?: Record<string, unknown>;
+	tokenBody?: unknown;
 	onToken?: (body: string) => void;
 	onProfile?: (headers: Headers) => void;
 }) {
@@ -24,14 +30,18 @@ function mockGitHub(options: {
 		if (url.includes('/login/oauth/access_token')) {
 			options.onToken?.(String(init?.body ?? ''));
 
-			return Promise.resolve(Response.json(options.tokenBody ?? { access_token: 'gh-token' }));
+			return Promise.resolve(
+				Response.json(
+					options.tokenBody === undefined ? { access_token: 'gh-token' } : options.tokenBody,
+				),
+			);
 		}
 
 		if (url.includes('/user/emails')) {
 			return Promise.resolve(
 				Response.json(
 					options.emails ?? [
-						{ email: String(options.profile.email ?? ''), primary: true, verified: true },
+						{ email: profileEmail(options.profile), primary: true, verified: true },
 					],
 				),
 			);
@@ -285,6 +295,61 @@ describe('GitHubOAuthProvider', () => {
 		await expect(provider.exchangeCode('bad-code')).rejects.toThrow(
 			'GitHub OAuth token exchange failed.',
 		);
+	});
+});
+
+describe('GitHubOAuthProvider malformed responses', () => {
+	const options = {
+		production: true,
+		userAgent: 'strata',
+		clientId: 'github-client',
+		clientSecret: 'github-secret',
+		redirectUri: 'https://app.example.com/auth/github/callback',
+	};
+
+	const emails = [{ email: 'octo@github.com', primary: true, verified: true }];
+
+	test('rejects a token body that is not an object or carries a non-string token', async () => {
+		mockPublicDns();
+
+		for (const tokenBody of [null, 'gh-token', { access_token: 42 }]) {
+			mockGitHub({ profile: { id: 1, login: 'octo' }, emails, tokenBody });
+
+			await expect(new GitHubOAuthProvider(options).exchangeCode('gh-code')).rejects.toThrow(
+				'GitHub OAuth token exchange failed.',
+			);
+		}
+	});
+
+	test('rejects a profile without a usable id or display name', async () => {
+		mockPublicDns();
+
+		for (const profile of [
+			null,
+			'octo',
+			{ login: 'octo' },
+			{ id: '', login: 'octo' },
+			{ id: true, login: 'octo' },
+			{ id: 1 },
+			{ id: 1, name: 5, login: 6 },
+		]) {
+			mockGitHub({ profile, emails });
+
+			await expect(new GitHubOAuthProvider(options).exchangeCode('gh-code')).rejects.toThrow(
+				'GitHub OAuth profile was malformed.',
+			);
+		}
+	});
+
+	test('falls back to the login when the name is not a string', async () => {
+		mockPublicDns();
+		mockGitHub({ profile: { id: 'abc', name: 5, login: 'octo' }, emails });
+
+		await expect(new GitHubOAuthProvider(options).exchangeCode('gh-code')).resolves.toEqual({
+			providerUserId: 'abc',
+			email: 'octo@github.com',
+			name: 'octo',
+		});
 	});
 });
 

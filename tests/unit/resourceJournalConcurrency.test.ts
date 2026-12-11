@@ -592,3 +592,23 @@ test('execution journal prunes clean binding metadata and discharged initializat
 	assert.equal(journal.view().groupCount, baseline.groupCount);
 	assert.equal(journal.view().resourceCount, baseline.resourceCount);
 });
+
+test('journal rejects owners it never registered with the same TypeError a missing record raised', async () => {
+	const { journal, signal, task } = fixture();
+
+	const foreign = Object.freeze({ key: Symbol(), name: 'foreign', requires: Object.freeze([]) });
+
+	assert.throws(() => journal.sealGroup(foreign), TypeError);
+	assert.throws(() => journal.finalizeGroup(foreign, task), TypeError);
+
+	const resources = journal.createExecutionResources([]);
+
+	await assert.rejects(
+		resources.acquire(
+			foreign,
+			{ name: 'foreign', open: () => ({ ok: true, value: 1 }), close() {} },
+			signal,
+		),
+		new TypeError('Unknown execution resource template.'),
+	);
+});

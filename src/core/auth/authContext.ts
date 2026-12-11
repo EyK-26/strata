@@ -25,11 +25,12 @@ function runWithAuthUser<T>(user: AuthUser | null, callback: () => T | Promise<T
 	return authContext.run(user, callback);
 }
 
-function runWithAuthContext<T>(
+/** Install both stores and return exactly what the callback returns. */
+function runWithAuthContext<R>(
 	user: AuthUser | null,
 	credentialSource: CredentialSource,
-	callback: () => T | Promise<T>,
-): T | Promise<T> {
+	callback: () => R,
+): R {
 	return authContext.run(user, () => credentialSourceContext.run(credentialSource, callback));
 }
 

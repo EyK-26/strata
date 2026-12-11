@@ -67,6 +67,14 @@ function parseOptionalBooleanQueryParam(
 	}
 }
 
+/** The allowed member equal to `value`, typed as the member rather than as a plain string. */
+function findAllowedValue<TValue extends string>(
+	allowedValues: readonly TValue[],
+	value: string,
+): TValue | undefined {
+	return allowedValues.find((allowed) => allowed === value);
+}
+
 function parseOptionalEnumQueryParam<TValue extends string>(
 	params: URLSearchParams,
 	name: string,
@@ -78,21 +86,27 @@ function parseOptionalEnumQueryParam<TValue extends string>(
 		return undefined;
 	}
 
-	if (!allowedValues.includes(value as TValue)) {
+	const allowed = findAllowedValue(allowedValues, value);
+
+	if (allowed === undefined) {
 		throw new BadRequestError(
 			`Invalid query parameter "${name}". Expected one of: ${allowedValues.join(', ')}.`,
 		);
 	}
 
-	return value as TValue;
+	return allowed;
+}
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function expectObject(value: unknown, label: string = 'request body'): Record<string, unknown> {
-	if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+	if (!isJsonObject(value)) {
 		throw new BadRequestError(`${label} must be a JSON object.`);
 	}
 
-	return value as Record<string, unknown>;
+	return value;
 }
 
 async function parseJsonBody<TValue>(
@@ -157,11 +171,13 @@ function readRequiredEnum<TValue extends string>(
 ): TValue {
 	const value = readRequiredString(payload, field);
 
-	if (!allowedValues.includes(value as TValue)) {
+	const allowed = findAllowedValue(allowedValues, value);
+
+	if (allowed === undefined) {
 		throw new BadRequestError(`"${field}" must be one of: ${allowedValues.join(', ')}.`);
 	}
 
-	return value as TValue;
+	return allowed;
 }
 
 function readOptionalEnum<TValue extends string>(

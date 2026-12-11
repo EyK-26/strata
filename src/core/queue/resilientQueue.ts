@@ -53,7 +53,7 @@ class ResilientQueue extends AsyncQueue {
 		const envelope = snapshotQueueJobEnvelope({
 			name,
 			jobId: jobId ?? crypto.randomUUID(),
-			payload: payload as Record<string, unknown>,
+			payload,
 			attempts: 0,
 			...(options?.handoff === undefined ? {} : { handoff: options.handoff }),
 		});

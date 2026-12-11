@@ -21,7 +21,7 @@ class RedisStreamsQueue implements Queue {
 		private readonly registry: JobRegistry,
 		private readonly queueKeys: readonly [string, string, string] = defaultQueueKeys(),
 	) {
-		this.queueKeys = Object.freeze([...queueKeys]) as readonly [string, string, string];
+		this.queueKeys = Object.freeze([...queueKeys]);
 		this.client = new RedisClient(redisUrl);
 	}
 	close(): void {

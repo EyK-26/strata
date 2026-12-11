@@ -35,7 +35,7 @@ export function runWithEstablishedAuth<T>(
 ): T {
 	return established.run(Object.freeze({ request, ...auth }), () =>
 		runWithAuthContext(auth.user, auth.credentialSource, work),
-	) as T;
+	);
 }
 
 /** Reads only an explicitly installed established snapshot; never authenticates. */

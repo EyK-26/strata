@@ -57,13 +57,17 @@ function runInJobTenant<T>(
 		return work(undefined);
 	}
 
-	if (!Number.isSafeInteger(tenant.id) || (tenant.id as number) <= 0) {
+	const { id } = tenant;
+
+	if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) {
 		throw new TypeError('Queue job tenant requires a positive integer id.');
 	}
 
-	const verified = tenant as ExecutionTenant;
+	// Only the id is verified here. The tenant store is typed with a required slug that an
+	// execution tenant may omit; the remaining fields stay opaque to core, as they were.
+	const verified = tenant as TenantContext;
 
-	return Promise.resolve(runWithTenant(verified as TenantContext, () => work(verified)));
+	return Promise.resolve(runWithTenant(verified, () => work(verified)));
 }
 
 function createFailedJobService(database: DatabaseSession): FailedJobService {

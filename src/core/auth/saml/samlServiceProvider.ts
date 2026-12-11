@@ -108,6 +108,23 @@ function assertBearerRecipient(profile: NodeSamlProfile, acsUrl: string): void {
 	}
 }
 
+/** The slice of @xmldom/xmldom the destination check uses. */
+interface XmlDomModule {
+	readonly DOMParser: new (options: { errorHandler: () => never }) => {
+		parseFromString(
+			xml: string,
+			mimeType: string,
+		): {
+			doctype: unknown;
+			documentElement: {
+				localName: string;
+				namespaceURI: string;
+				getAttribute(name: string): string | null;
+			} | null;
+		};
+	};
+}
+
 /** Envelope metadata is additional admission policy, never signature verification. */
 async function assertResponseDestination(profile: NodeSamlProfile, acsUrl: string): Promise<void> {
 	const xml = profile.getSamlResponseXml?.();
@@ -121,21 +138,8 @@ async function assertResponseDestination(profile: NodeSamlProfile, acsUrl: strin
 	// Keep the parser's ambient browser DOM declarations out of Bun's public type graph.
 	const parserModule = '@xmldom/xmldom';
 
-	const { DOMParser } = (await import(parserModule)) as {
-		DOMParser: new (options: { errorHandler: () => never }) => {
-			parseFromString(
-				xml: string,
-				mimeType: string,
-			): {
-				doctype: unknown;
-				documentElement: {
-					localName: string;
-					namespaceURI: string;
-					getAttribute(name: string): string | null;
-				} | null;
-			};
-		};
-	};
+	// A non-literal specifier imports as `any`; this annotation is the module's contract here.
+	const { DOMParser }: XmlDomModule = await import(parserModule);
 
 	const document = new DOMParser({
 		errorHandler: () => {

@@ -387,6 +387,63 @@ describe('oidcIdToken', () => {
 		await expect(verifyOidcIdToken(token, options)).rejects.toThrow('signature is invalid');
 	});
 
+	test('drops non-object JWKS entries and keeps verifying with the valid key', async () => {
+		mockPublicDns();
+		mockOidcDocuments({ keys: [null, 'junk', { ...rsaJwk, kid: 'test-key' }] });
+		const token = signRs256IdToken({
+			sub: 'user-1',
+			iss: 'https://issuer.example.com',
+			aud: 'client-id',
+			nonce: 'nonce-1',
+		});
+
+		await expect(verifyOidcIdToken(token, options)).resolves.toMatchObject({ sub: 'user-1' });
+	});
+
+	test('rejects a JWKS whose entries are all non-objects', async () => {
+		mockPublicDns();
+		mockOidcDocuments({ keys: [null, 7] });
+		const token = signRs256IdToken({ sub: 'user-1' });
+
+		await expect(verifyOidcIdToken(token, options)).rejects.toThrow(
+			'OIDC JWKS document did not include signing keys.',
+		);
+	});
+
+	test('never selects a key by a non-string kid or builds one from non-string material', async () => {
+		mockPublicDns();
+		mockOidcDocuments({
+			keys: [
+				{ ...rsaJwk, kid: 7 },
+				{ ...rsaJwk, kid: 'test-key', n: 1 },
+			],
+		});
+		const token = signRs256IdToken({
+			sub: 'user-1',
+			iss: 'https://issuer.example.com',
+			aud: 'client-id',
+			nonce: 'nonce-1',
+		});
+
+		await expect(verifyOidcIdToken(token, options)).rejects.toThrow('signature is invalid');
+	});
+
+	test('rejects a signed token whose subject is not a string or number', async () => {
+		mockPublicDns();
+		mockOidcDocuments({ keys: [{ ...rsaJwk, kid: 'test-key' }] });
+
+		for (const sub of [true, { id: 1 }, ['user-1']]) {
+			const token = signRs256IdToken({
+				sub,
+				iss: 'https://issuer.example.com',
+				aud: 'client-id',
+				nonce: 'nonce-1',
+			});
+
+			await expect(verifyOidcIdToken(token, options)).rejects.toThrow('signature is invalid');
+		}
+	});
+
 	test('verifies a token against every key when kid is omitted', async () => {
 		mockPublicDns();
 		mockOidcDocuments({

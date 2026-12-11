@@ -1,15 +1,23 @@
 import type { BunRequest } from 'bun';
 
-type CookieReadableRequest = Request & {
-	cookies?: {
-		get(name: string): string | null | undefined;
-	};
-};
+interface CookieReader {
+	get(name: string): string | null | undefined;
+}
+
+/** Bun attaches a `CookieMap` to routed requests; plain `Request` objects have none. */
+function isCookieReader(value: unknown): value is CookieReader {
+	return (
+		(typeof value === 'object' || typeof value === 'function') &&
+		value !== null &&
+		'get' in value &&
+		typeof value.get === 'function'
+	);
+}
 
 function readRequestCookie(request: Request, name: string): string | null {
-	const cookies = (request as CookieReadableRequest).cookies;
+	const cookies = 'cookies' in request ? request.cookies : undefined;
 
-	if (cookies && typeof cookies.get === 'function') {
+	if (isCookieReader(cookies)) {
 		const value = cookies.get(name);
 
 		if (value) {

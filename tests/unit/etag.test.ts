@@ -5,6 +5,7 @@ import {
 	applyConditionalGet,
 	assertIfMatch,
 	computeEtagFromJson,
+	etagFromModel,
 	etagFromResource,
 	ifMatchSatisfied,
 	ifNoneMatchSatisfied,
@@ -33,6 +34,20 @@ describe('etagFromResource', () => {
 		const etag = etagFromResource({ id: 5, created_at: '2025-06-01T00:00:00.000Z' });
 
 		expect(etag).toMatch(/^W\/"/);
+	});
+});
+
+describe('etagFromModel', () => {
+	test('matches etagFromResource for objects, functions and primitives', () => {
+		const versioned = { id: 7, updated_at: new Date('2026-01-01T00:00:00.000Z'), name: 'x' };
+
+		const callable = Object.assign(() => undefined, { id: 7, created_at: '2025-01-01' });
+
+		expect(etagFromModel(versioned)).toBe(etagFromResource(versioned));
+		expect(etagFromModel(callable)).toBe(etagFromResource(callable));
+		expect(etagFromModel({})).toBe(etagFromResource({}));
+		expect(etagFromModel('model')).toBe(etagFromResource({}));
+		expect(etagFromModel(42)).toBe(etagFromResource({}));
 	});
 });
 

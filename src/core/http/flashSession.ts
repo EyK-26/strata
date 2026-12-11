@@ -44,6 +44,18 @@ function signFlashPayload(payload: string, issuedAt: number, options: FlashSessi
 	return `${payload}.${issuedAt}.${flashSignature(payload, issuedAt, options)}`;
 }
 
+function isFlashMessage(value: unknown): value is FlashMessage {
+	if (typeof value !== 'object' || value === null || !('message' in value) || !('level' in value)) {
+		return false;
+	}
+
+	if (!value.message || typeof value.message !== 'string') {
+		return false;
+	}
+
+	return value.level === 'success' || value.level === 'error' || value.level === 'info';
+}
+
 function parseFlashCookie(cookieValue: string, options: FlashSessionOptions): FlashMessage | null {
 	const parts = cookieValue.split('.');
 
@@ -80,17 +92,9 @@ function parseFlashCookie(cookieValue: string, options: FlashSessionOptions): Fl
 	}
 
 	try {
-		const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as FlashMessage;
+		const parsed: unknown = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
 
-		if (!parsed?.message || typeof parsed.message !== 'string') {
-			return null;
-		}
-
-		if (parsed.level !== 'success' && parsed.level !== 'error' && parsed.level !== 'info') {
-			return null;
-		}
-
-		return parsed;
+		return isFlashMessage(parsed) ? parsed : null;
 	} catch {
 		return null;
 	}

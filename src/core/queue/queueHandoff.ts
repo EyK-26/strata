@@ -124,15 +124,18 @@ function createQueueHandoff(options: {
 					throw new TypeError('Invalid queue handoff.');
 				}
 
-				const pieces = token.split('.');
+				const [body, encodedSignature, ...extra] = token.split('.');
 
-				if (pieces.length !== 2 || !pieces.every((piece) => /^[A-Za-z0-9_-]+$/.test(piece))) {
+				if (
+					body === undefined ||
+					encodedSignature === undefined ||
+					extra.length > 0 ||
+					![body, encodedSignature].every((piece) => /^[A-Za-z0-9_-]+$/.test(piece))
+				) {
 					throw new TypeError('Malformed queue handoff.');
 				}
 
-				const body = pieces[0] as string;
-
-				const signature = Buffer.from(pieces[1] as string, 'base64url');
+				const signature = Buffer.from(encodedSignature, 'base64url');
 
 				const expected = sign(body);
 
