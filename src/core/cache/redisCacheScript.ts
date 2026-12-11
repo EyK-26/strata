@@ -46,7 +46,7 @@ local function response(value)
   expireContainers()
   return cjson.encode(value)
 end
-local function addTags(existing, added)
+local function unionTags(existing, added)
   local seen = {}
   local result = {}
   for _, tags in ipairs({existing, added}) do
@@ -54,24 +54,31 @@ local function addTags(existing, added)
       if not seen[tag] then seen[tag] = true; table.insert(result, tag) end
     end
   end
-  if #result > 32 then error('Cache entries support at most 32 tags') end
   return result
+end
+local function carries(stored, requested)
+  local has = {}
+  for _, tag in ipairs(stored) do has[tag] = true end
+  for _, tag in ipairs(requested) do
+    if not has[tag] then return false end
+  end
+  return true
 end
 local function touch(key)
   local sequence = redis.call('HINCRBY', KEYS[1], '_sequence', 1)
   redis.call('ZADD', KEYS[3], sequence, key)
 end
+-- Reads never change an entry's tags. A tagged read is served only by a value that
+-- carries every requested tag, so flushing any of them evicts what the reader received.
 local function read(key, tags)
   local raw = redis.call('HGET', KEYS[1], 'e:' .. key)
   if not raw then return nil end
   local entry = cjson.decode(raw)
-  if #tags > 0 then
-    entry.tags = addTags(entry.tags, tags)
-    redis.call('HSET', KEYS[1], 'e:' .. key, cjson.encode(entry))
-  end
+  if not carries(entry.tags, tags) then return nil end
   touch(key)
   return entry.payload
 end
+-- A write stores exactly its own tags; tags of an earlier value do not carry over.
 local function write(key, payload, tags)
   if not r.forever and r.ttlMs <= 0 then removeEntry(key); return end
   local entry = {payload=payload, tags=tags}
@@ -125,13 +132,8 @@ elseif r.op == 'get' then
   local payload = read(r.key, r.tags)
   return response(payload and {kind='value', payload=payload} or {kind='missing'})
 elseif r.op == 'set' then
-  local old = redis.call('HGET', KEYS[1], 'e:' .. r.key)
-  local tags = addTags(old and cjson.decode(old).tags or {}, r.tags)
-  write(r.key, r.payload, tags)
+  write(r.key, r.payload, r.tags)
   removeMeta(leaseField)
-  return response({written=true})
-elseif r.op == 'attach' then
-  read(r.key, r.tags)
   return response({written=true})
 elseif r.op == 'size' then
   return response({size=redis.call('ZCARD', KEYS[3])})
@@ -159,8 +161,11 @@ elseif r.op == 'claim' then
   if payload then return response({kind='value', payload=payload}) end
   local current = lease()
   if current then
-    local shared = addTags(current.tags, r.tags)
+    local shared = unionTags(current.tags, r.tags)
     if #shared == #current.tags then return response({kind='wait'}) end
+    -- Joining would give the shared fill more tags than an entry may hold. This caller
+    -- loads for itself and publishes nothing; the running fill keeps its ownership.
+    if #shared > r.maxTags then return response({kind='bypass'}) end
     -- A newly requested tag must not inherit a fill started before that tag's
     -- invalidation. Restart with the union of tags and a new owner.
     r.tags = shared

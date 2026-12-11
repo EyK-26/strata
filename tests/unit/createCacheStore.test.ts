@@ -48,10 +48,9 @@ describe('createCacheStore', () => {
 		});
 
 		try {
-			await store.set('redis-key', { ok: true });
+			await store.set('redis-key', { ok: true }, undefined, ['demo']);
 			expect(await store.get<{ ok: boolean }>('redis-key')).toEqual({ ok: true });
 
-			await store.attachTags('redis-key', ['demo']);
 			expect(await store.flushTags(['demo'])).toBe(1);
 			expect(await store.get('redis-key')).toBeUndefined();
 		} finally {

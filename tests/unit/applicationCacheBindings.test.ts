@@ -201,7 +201,8 @@ test('guarded cache owns every async method once while hits and aliases do not e
 	assert.equal(admissions, beforeTags, 'tags construction reserves no asynchronous work');
 	assert.ok(assertions > 0);
 	assert.equal(Object.isFrozen(tagged), true);
-	store.values.set('tagged', 9);
+	// A tagged read is served only by a value that carries its tag.
+	store.values.set('tagged', 9, undefined, ['tag']);
 	let unexpected = 0;
 
 	await tagged.remember('tagged', async () => {

@@ -106,8 +106,8 @@ stored under their own `global:` namespace, so a global key that happens to spel
   through `runInCacheScope`, even though queue jobs carry no tenant context. Jobs queued
   before upgrading have no `scope` and flush in whatever context the worker runs them.
 - A scoped entry stores each application tag twice (in its partition and as a
-  cross-partition alias) plus one membership tag. On the Redis driver, whose limit is 32
-  tags per entry, that leaves 15 application tags per scoped entry.
+  cross-partition alias) plus one membership tag. Every driver allows 32 tags per entry,
+  which leaves 15 application tags per scoped entry.
 - Upgrading moves new entries under scoped keys. Entries cached before the upgrade
   become cold misses and expire on their own TTL.
 

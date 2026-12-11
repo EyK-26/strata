@@ -2,6 +2,7 @@ import { RedisClient } from 'bun';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
 
+import { CACHE_ENTRY_MAX_TAGS, entryTags } from './entryTags';
 import { resolveCacheTtl } from './expiration';
 import { CACHE_SCRIPT } from './redisCacheScript.ts';
 import type { CacheStore } from './store';
@@ -17,9 +18,6 @@ type RedisCacheOptions = {
 };
 
 const DEFAULT_CACHE_NAMESPACE = 'strata:cache:v4:';
-
-/** Distinct tags one Redis cache entry or fill can carry. */
-const REDIS_CACHE_MAX_TAGS = 32;
 
 function validateCacheNamespace(namespace: unknown): asserts namespace is string {
 	if (typeof namespace !== 'string' || namespace.length === 0) {
@@ -75,7 +73,8 @@ function normalizeRedisCacheOptions(
 // share a hash slot; scripts validate destination types before changing state.
 
 type ScriptResult = {
-	kind?: 'value' | 'missing' | 'owner' | 'wait';
+	/** `bypass`: joining the running fill would exceed the entry tag limit; load uncached. */
+	kind?: 'value' | 'missing' | 'owner' | 'wait' | 'bypass';
 	payload?: string;
 	owned?: boolean;
 	removed?: number;
@@ -88,7 +87,13 @@ type ScriptExtra = {
 };
 
 function isScriptKind(value: unknown): value is NonNullable<ScriptResult['kind']> {
-	return value === 'value' || value === 'missing' || value === 'owner' || value === 'wait';
+	return (
+		value === 'value' ||
+		value === 'missing' ||
+		value === 'owner' ||
+		value === 'wait' ||
+		value === 'bypass'
+	);
 }
 
 /** Narrows the cache script's JSON reply; anything off-contract fails the operation. */
@@ -216,6 +221,10 @@ class RedisCacheStore implements CacheStore {
 				return this.fill(key, owner, loader, ttlMs);
 			}
 
+			if (claim.kind === 'bypass') {
+				return loader();
+			}
+
 			if (performance.now() >= end) {
 				throw new Error('Redis cache fill wait deadline exceeded.');
 			}
@@ -226,9 +235,6 @@ class RedisCacheStore implements CacheStore {
 		throw new Error('Redis cache store is closed.');
 	}
 
-	async attachTags(key: string, tags: string[]): Promise<void> {
-		await this.execute('attach', key, { tags });
-	}
 	async flushTags(tags: string[]): Promise<number> {
 		return (await this.execute('tags', '', { tags })).removed ?? 0;
 	}
@@ -354,14 +360,7 @@ class RedisCacheStore implements CacheStore {
 			throw new RangeError('Invalid Redis cache identity.');
 		}
 
-		const tags = Array.from(new Set(extra.tags ?? []));
-
-		if (
-			tags.length > REDIS_CACHE_MAX_TAGS ||
-			tags.some((tag) => typeof tag !== 'string' || Buffer.byteLength(tag) > 1024)
-		) {
-			throw new RangeError('Redis cache supports at most 32 tags of 1024 bytes each.');
-		}
+		const tags = entryTags(extra.tags ?? []);
 
 		const prefixes = [key];
 
@@ -421,6 +420,7 @@ class RedisCacheStore implements CacheStore {
 						...this.options,
 						...extra,
 						tags,
+						maxTags: CACHE_ENTRY_MAX_TAGS,
 						prefixes,
 						ttlMs,
 						forever: ttlMs === null,
@@ -453,10 +453,5 @@ class RedisCacheStore implements CacheStore {
 }
 
 export type { RedisCacheOptions };
-export {
-	DEFAULT_CACHE_NAMESPACE,
-	normalizeRedisCacheOptions,
-	REDIS_CACHE_MAX_TAGS,
-	validateCacheNamespace,
-};
+export { DEFAULT_CACHE_NAMESPACE, normalizeRedisCacheOptions, validateCacheNamespace };
 export default RedisCacheStore;

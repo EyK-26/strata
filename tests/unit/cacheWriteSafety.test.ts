@@ -54,7 +54,7 @@ for (const driver of ['array', 'redis'] as const) {
 			}, 1);
 		});
 
-		test('explicit writes fence old fills and preserve existing cached tags', async () => {
+		test('explicit writes fence old fills and replace earlier tags', async () => {
 			await usingStore(async (cache) => {
 				const started = deferred<void>();
 
@@ -79,10 +79,14 @@ for (const driver of ['array', 'redis'] as const) {
 				old.resolve(1);
 				expect(await pending).toBe(1);
 				expect(await cache.get('stock')).toBe(2);
-				// Existing cached tags survive an explicit replacement too.
-				await cache.attachTags('stock', ['inventory']);
-				await cache.set('stock', 3);
-				expect(await cache.flushTags(['inventory'])).toBe(1);
+				// The fenced fill's tags do not attach to the explicit write.
+				expect(await cache.flushTags(['inventory'])).toBe(0);
+				// A later write replaces the tags of the value it overwrites.
+				await cache.set('stock', 3, undefined, ['inventory']);
+				await cache.set('stock', 4, undefined, ['warehouse']);
+				expect(await cache.flushTags(['inventory'])).toBe(0);
+				expect(await cache.get('stock')).toBe(4);
+				expect(await cache.flushTags(['warehouse'])).toBe(1);
 				expect(await cache.get('stock')).toBeUndefined();
 			});
 		});
