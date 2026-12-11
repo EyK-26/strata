@@ -1,0 +1,1545 @@
+bun test v1.4.4 (38afee6c8)
+
+tests/unit/applicationExecutionResources.test.ts:
+378 | 		'independent execution binding still closes after binding cleanup failure',
+379 | 	);
+380 | 	const done = await app.stop();
+381 | 
+382 | 	assert.equal(done.successful, false);
+383 | 	assert.deepEqual([...done.snapshot.retainedResources].sort(), ['B', 'dependent']);
+              ^
+AssertionError: Expected values to be strictly deep-equal:
++ actual - expected
+
++ []
+- [
+-   'B',
+-   'dependent'
+- ]
+
+ generatedMessage: true,
+     actual: [],
+   expected: [ "B", "dependent" ],
+   operator: "deepStrictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationExecutionResources.test.ts:383:9
+(fail) execution final overrides and aliases retain managed backing through pure factories [12.38ms]
+637 | 	try {
+638 | 		await bounded(entered.promise);
+639 | 		const timed = await bounded(app.stop());
+640 | 
+641 | 		assert.equal(timed.timedOut, true);
+642 | 		assert.deepEqual(timed.snapshot.pendingAcquisitions, ['execution']);
+               ^
+AssertionError: Expected values to be strictly deep-equal:
++ actual - expected
+
++ []
+- [
+-   'execution'
+- ]
+
+ generatedMessage: true,
+     actual: [],
+   expected: [ "execution" ],
+   operator: "deepStrictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationExecutionResources.test.ts:642:10
+(fail) pending execution binding remains owned through bounded stop and late producer cleanup [21.78ms]
+
+tests/unit/applicationOwnership.test.ts:
+83 | 		...['stop', 'drain', 'flush', 'close'].flatMap((phase) =>
+84 | 			['B2', 'B1', 'A'].map((name) => `${name}.${phase}`),
+85 | 		),
+86 | 	]);
+87 | 	assert.deepEqual(result.snapshot.retainedResources, []);
+88 | 	assert.equal((await app.completion).snapshot.cleanup, 'clean');
+             ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:88:9
+(fail) one owner runs phases in dependency order and releases resources LIFO exactly once [12.03ms]
+114 | 	});
+115 | 
+116 | 	await rejected(app.start());
+117 | 	assert.equal(secondOpen, 0);
+118 | 	assert.equal(events.filter((value) => value === 'same.close').length, 1);
+119 | 	assert.equal((await bounded(app.completion)).snapshot.boot, 'failed');
+              ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-started'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-started",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:119:9
+(fail) duplicate resource registration cannot overwrite an existing disposal obligation [1.29ms]
+172 | 		});
+173 | 
+174 | 		assert.equal(await rejected(app.start()), primary);
+175 | 		const done = await bounded(app.completion);
+176 | 
+177 | 		assert.equal(done.snapshot.boot, 'failed');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-started'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-started",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:177:10
+(fail) startup failure at before-first cleans only resources already acquired [0.89ms]
+172 | 		});
+173 | 
+174 | 		assert.equal(await rejected(app.start()), primary);
+175 | 		const done = await bounded(app.completion);
+176 | 
+177 | 		assert.equal(done.snapshot.boot, 'failed');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-started'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-started",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:177:10
+(fail) startup failure at after-first cleans only resources already acquired [0.56ms]
+172 | 		});
+173 | 
+174 | 		assert.equal(await rejected(app.start()), primary);
+175 | 		const done = await bounded(app.completion);
+176 | 
+177 | 		assert.equal(done.snapshot.boot, 'failed');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-started'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-started",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:177:10
+(fail) startup failure at after-second cleans only resources already acquired [0.49ms]
+172 | 		});
+173 | 
+174 | 		assert.equal(await rejected(app.start()), primary);
+175 | 		const done = await bounded(app.completion);
+176 | 
+177 | 		assert.equal(done.snapshot.boot, 'failed');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-started'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-started",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:177:10
+(fail) startup failure at transport cleans only resources already acquired [0.60ms]
+229 | 	assert.ok(failure instanceof AggregateError);
+230 | 	assert.equal(failure.cause, primary);
+231 | 	const done = await bounded(app.completion);
+232 | 
+233 | 	for (const error of [primary, flush, close]) {
+234 | 		assert.ok(done.snapshot.errors.some((entry) => entry.error === error));
+               ^
+AssertionError: false == true
+ generatedMessage: true,
+     actual: false,
+   expected: true,
+   operator: "==",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:234:10
+(fail) independent flush/close errors preserve primary and other safe cleanup [1.55ms]
+277 | 
+278 | 	await app.start();
+279 | 	const result = await bounded(app.stop());
+280 | 
+281 | 	assert.equal(result.successful, false);
+282 | 	assert.equal(result.snapshot.cleanup, 'failed');
+              ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:282:9
+(fail) unconfirmed dependent close retains its backing provider while unrelated cleanup continues [1.08ms]
+392 | 
+393 | 		assert.ok(primary instanceof Error);
+394 | 		assert.equal(Reflect.get(primary, 'code'), 'EADDRINUSE');
+395 | 		const done = await bounded(app.completion);
+396 | 
+397 | 		assert.ok(done.snapshot.errors.some((entry) => entry.error === primary));
+               ^
+AssertionError: false == true
+ generatedMessage: true,
+     actual: false,
+   expected: true,
+   operator: "==",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:397:10
+(fail) actual occupied-port failure remains primary when provider cleanup also fails [3.06ms]
+534 | 		const outcome = await bounded(stop);
+535 | 
+536 | 		const done = await bounded(app.completion);
+537 | 
+538 | 		assert.equal(outcome.successful, false);
+539 | 		assert.equal(done.snapshot.cleanup, 'failed');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:539:10
+(fail) failed real-listener stop cannot close infrastructure beneath an admitted handler [3.43ms]
+613 | 
+614 | 		await bounded(stopEntered.promise);
+615 | 		const result = await bounded(stopping);
+616 | 
+617 | 		assert.equal(result.timedOut, true);
+618 | 		assert.equal(result.snapshot.cleanup, 'pending');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'pending'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "pending",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:618:10
+(fail) hanging real-listener stop and disconnected work both retain backing infrastructure [29.05ms]
+729 | 				assert.equal(await (await fetch(listenerB.url())).text(), 'B');
+730 | 				aOpen.resolve({ ok: true, value: 'A late resource' });
+731 | 				await rejected(aStart);
+732 | 			}
+733 | 
+734 | 			assert.equal((await bounded(appA.completion)).snapshot.cleanup, 'clean');
+                ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:734:11
+(fail) same-name application isolation survives A-fails-during-B-start [4.92ms]
+729 | 				assert.equal(await (await fetch(listenerB.url())).text(), 'B');
+730 | 				aOpen.resolve({ ok: true, value: 'A late resource' });
+731 | 				await rejected(aStart);
+732 | 			}
+733 | 
+734 | 			assert.equal((await bounded(appA.completion)).snapshot.cleanup, 'clean');
+                ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:734:11
+(fail) same-name application isolation survives A-returns-late-after-B-ready [29.84ms]
+780 | 		const primary = await rejected(app.start());
+781 | 
+782 | 		assert.ok(primary instanceof Error);
+783 | 		assert.equal(primary instanceof AggregateError, false);
+784 | 		assert.equal(Reflect.get(primary, 'code'), 'EADDRINUSE');
+785 | 		assert.equal((await bounded(app.completion)).snapshot.cleanup, 'clean');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:785:10
+(fail) actual occupied-port failure rejects directly and confirms provider cleanup [3.80ms]
+844 | 		}
+845 | 
+846 | 		const done = await bounded(app.completion);
+847 | 
+848 | 		assert.equal(done.successful, false);
+849 | 		assert.equal(done.snapshot.cleanup, 'failed');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:849:10
+(fail) transport unknown-open retains all implicit provider dependencies [1.71ms]
+844 | 		}
+845 | 
+846 | 		const done = await bounded(app.completion);
+847 | 
+848 | 		assert.equal(done.successful, false);
+849 | 		assert.equal(done.snapshot.cleanup, 'failed');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnership.test.ts:849:10
+(fail) transport failed-close retains all implicit provider dependencies [0.77ms]
+
+tests/unit/applicationHandoff.test.ts:
+619 | 			assert.equal(
+620 | 				stopped.successful,
+621 | 				!cleanupFails,
+622 | 				'observing target rejection cannot erase failed cleanup disposition',
+623 | 			);
+624 | 			assert.equal(stopped.snapshot.cleanup, cleanupFails ? 'failed' : 'clean');
+                ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationHandoff.test.ts:624:11
+(fail) request success stays independent of observed target body and cleanup failures [11.66ms]
+
+tests/unit/applicationTransitions.test.ts:
+76 | 	assert.ok(Object.isFrozen(app.state.errors));
+77 | 	const first = app.stop();
+78 | 
+79 | 	assert.equal(app.stop(), first);
+80 | 	assert.equal((await bounded(first)).successful, true);
+81 | 	assert.equal((await bounded(app.completion)).snapshot.cleanup, 'clean');
+             ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationTransitions.test.ts:81:9
+(fail) construction validates declarations without invoking setup or opening resources [17.04ms]
+380 | 		});
+381 | 
+382 | 		assert.equal(await rejected(app.start()), primary);
+383 | 		const completion = await bounded(app.completion);
+384 | 
+385 | 		assert.equal(completion.snapshot.boot, 'failed');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-started'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-started",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationTransitions.test.ts:385:10
+(fail) falsy startup rejection is retained as an opaque primary (undefined) [0.66ms]
+380 | 		});
+381 | 
+382 | 		assert.equal(await rejected(app.start()), primary);
+383 | 		const completion = await bounded(app.completion);
+384 | 
+385 | 		assert.equal(completion.snapshot.boot, 'failed');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-started'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-started",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationTransitions.test.ts:385:10
+(fail) falsy startup rejection is retained as an opaque primary (null) [0.44ms]
+380 | 		});
+381 | 
+382 | 		assert.equal(await rejected(app.start()), primary);
+383 | 		const completion = await bounded(app.completion);
+384 | 
+385 | 		assert.equal(completion.snapshot.boot, 'failed');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-started'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-started",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationTransitions.test.ts:385:10
+(fail) falsy startup rejection is retained as an opaque primary (0) [0.55ms]
+431 | 
+432 | 		await pending(stop);
+433 | 		assert.equal(closed, 0);
+434 | 		gate.resolve();
+435 | 		assert.equal(await rejected(work), primary);
+436 | 		assert.equal((await bounded(stop)).snapshot.cleanup, 'clean');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationTransitions.test.ts:436:10
+(fail) a rejected admitted command preserves its caller error and still releases drain ownership [1.28ms]
+
+tests/unit/applicationLateOutcomes.test.ts:
+77 | 		await bounded(stopEntered.promise, 'already-acquired producer stop');
+78 | 		openOutcome.resolve({ ok: true, value: 'late producer' });
+79 | 		await bounded(setupSettled.promise, 'late transport setup settlement');
+80 | 		stopGate.resolve();
+81 | 		await rejected(startup);
+82 | 		assert.equal((await bounded(stopping)).snapshot.cleanup, 'clean');
+              ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:82:10
+(fail) a late producer is stopped even when open settles during another stop hook [13.79ms]
+123 | 
+124 | 		const stop = await bounded(app.stop());
+125 | 
+126 | 		assert.equal(stop.timedOut, true);
+127 | 		assert.equal(stop.successful, false);
+128 | 		assert.equal(stop.snapshot.cleanup, 'pending');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'pending'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "pending",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:128:10
+(fail) stop owns an acquired resource without closing beneath unfinished provider setup [27.06ms]
+194 | 		try {
+195 | 			await entered.promise;
+196 | 			const stop = await bounded(app.stop());
+197 | 
+198 | 			assert.equal(stop.timedOut, true);
+199 | 			assert.ok(stop.snapshot.pendingAcquisitions.length > 0);
+                ^
+AssertionError: false == true
+ generatedMessage: true,
+     actual: false,
+   expected: true,
+   operator: "==",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:199:11
+(fail) cancelled in-flight open remains owned through late success [27.77ms]
+194 | 		try {
+195 | 			await entered.promise;
+196 | 			const stop = await bounded(app.stop());
+197 | 
+198 | 			assert.equal(stop.timedOut, true);
+199 | 			assert.ok(stop.snapshot.pendingAcquisitions.length > 0);
+                ^
+AssertionError: false == true
+ generatedMessage: true,
+     actual: false,
+   expected: true,
+   operator: "==",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:199:11
+(fail) cancelled in-flight open remains owned through late explicit-failure [27.07ms]
+194 | 		try {
+195 | 			await entered.promise;
+196 | 			const stop = await bounded(app.stop());
+197 | 
+198 | 			assert.equal(stop.timedOut, true);
+199 | 			assert.ok(stop.snapshot.pendingAcquisitions.length > 0);
+                ^
+AssertionError: false == true
+ generatedMessage: true,
+     actual: false,
+   expected: true,
+   operator: "==",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:199:11
+(fail) cancelled in-flight open remains owned through late raw-rejection [26.24ms]
+275 | 		await pending(app.completion);
+276 | 		gate.resolve();
+277 | 		const done = await bounded(app.completion);
+278 | 
+279 | 		assert.equal(done.successful, false);
+280 | 		assert.equal(done.snapshot.cleanup, 'failed');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:280:10
+(fail) a late close rejection updates completion without changing the settled stop result [26.75ms]
+348 | 
+349 | 		const done = await bounded(app.completion);
+350 | 
+351 | 		assert.equal(inspected, 0);
+352 | 		assert.equal(Object.isFrozen(marker), false, 'Owner froze caller-owned Error');
+353 | 		assert.ok(done.snapshot.errors.some((entry) => entry.error === marker));
+               ^
+AssertionError: false == true
+ generatedMessage: true,
+     actual: false,
+   expected: true,
+   operator: "==",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:353:10
+(fail) rejected open reports not-acquired without inspecting opaque caller errors [1.66ms]
+348 | 
+349 | 		const done = await bounded(app.completion);
+350 | 
+351 | 		assert.equal(inspected, 0);
+352 | 		assert.equal(Object.isFrozen(marker), false, 'Owner froze caller-owned Error');
+353 | 		assert.ok(done.snapshot.errors.some((entry) => entry.error === marker));
+               ^
+AssertionError: false == true
+ generatedMessage: true,
+     actual: false,
+   expected: true,
+   operator: "==",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:353:10
+(fail) rejected open reports cleaned without inspecting opaque caller errors [0.61ms]
+348 | 
+349 | 		const done = await bounded(app.completion);
+350 | 
+351 | 		assert.equal(inspected, 0);
+352 | 		assert.equal(Object.isFrozen(marker), false, 'Owner froze caller-owned Error');
+353 | 		assert.ok(done.snapshot.errors.some((entry) => entry.error === marker));
+               ^
+AssertionError: false == true
+ generatedMessage: true,
+     actual: false,
+   expected: true,
+   operator: "==",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:353:10
+(fail) rejected open reports unknown without inspecting opaque caller errors [0.70ms]
+348 | 
+349 | 		const done = await bounded(app.completion);
+350 | 
+351 | 		assert.equal(inspected, 0);
+352 | 		assert.equal(Object.isFrozen(marker), false, 'Owner froze caller-owned Error');
+353 | 		assert.ok(done.snapshot.errors.some((entry) => entry.error === marker));
+               ^
+AssertionError: false == true
+ generatedMessage: true,
+     actual: false,
+   expected: true,
+   operator: "==",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:353:10
+(fail) rejected open reports raw without inspecting opaque caller errors [0.70ms]
+452 | 
+453 | 		assert.equal(result.timedOut, true);
+454 | 		await pending(app.completion);
+455 | 	} finally {
+456 | 		gate.resolve();
+457 | 		assert.equal((await bounded(app.completion)).snapshot.cleanup, 'clean');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:457:10
+(fail) failed-start cleanup budget is independent from the ordinary stop budget [26.67ms]
+504 | 			assert.equal(events.includes('same.close'), false);
+505 | 			await pending(app.completion);
+506 | 			gate.resolve();
+507 | 			const done = await bounded(app.completion);
+508 | 
+509 | 			assert.equal(done.snapshot.cleanup, lateDrain === 'success' ? 'clean' : 'failed');
+                ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:509:11
+(fail) timed-out drain waits for actual late success before deciding infrastructure cleanup [27.02ms]
+504 | 			assert.equal(events.includes('same.close'), false);
+505 | 			await pending(app.completion);
+506 | 			gate.resolve();
+507 | 			const done = await bounded(app.completion);
+508 | 
+509 | 			assert.equal(done.snapshot.cleanup, lateDrain === 'success' ? 'clean' : 'failed');
+                ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:509:11
+(fail) timed-out drain waits for actual late failure before deciding infrastructure cleanup [26.31ms]
+570 | 		});
+571 | 
+572 | 		await rejected(app.start());
+573 | 		const done = await bounded(app.completion);
+574 | 
+575 | 		assert.equal(done.snapshot.cleanup, 'failed');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:575:10
+(fail) malformed or accessor open outcomes settle unknown rather than abandoning acquisition [1.75ms]
+622 | 	const done = await bounded(app.completion);
+623 | 
+624 | 	assert.equal(openCalls, 0);
+625 | 	assert.equal(accessorCalls, 0);
+626 | 	assert.equal(done.snapshot.pendingAcquisitions.length, 0);
+627 | 	assert.equal(done.snapshot.cleanup, 'clean');
+              ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:627:9
+(fail) resource spec accessors are rejected before open can acquire anything [0.85ms]
+673 | 		});
+674 | 
+675 | 		await rejected(app.start());
+676 | 		const done = await bounded(app.completion);
+677 | 
+678 | 		assert.equal(done.snapshot.cleanup, 'clean');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationLateOutcomes.test.ts:678:10
+(fail) invalid resource declarations reject before acquisition effects [1.13ms]
+
+tests/unit/applicationOwnedExecution.test.ts:
+396 | 
+397 | 		assert.equal(closes, 1, 'failed own flush still closes the original acquired resource once');
+398 | 		const done = await app.stop();
+399 | 
+400 | 		assert.equal(done.successful, false);
+401 | 		assert.deepEqual(
+               ^
+AssertionError: Expected values to be strictly deep-equal:
++ actual - expected
+
++ []
+- [
+-   false
+- ]
+
+ generatedMessage: true,
+     actual: [],
+   expected: [ false ],
+   operator: "deepStrictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnedExecution.test.ts:401:10
+(fail) joined ordinary body errors stay recoverable while same opaque strict occurrences propagate exactly once [16.87ms]
+589 | 		}
+590 | 
+591 | 		const done = await app.stop();
+592 | 
+593 | 		assert.equal(done.successful, false);
+594 | 		assert.deepEqual(done.snapshot.retainedResources, ['unknown descendant']);
+               ^
+AssertionError: Expected values to be strictly deep-equal:
++ actual - expected
+
++ []
+- [
+-   'unknown descendant'
+- ]
+
+ generatedMessage: true,
+     actual: [],
+   expected: [ "unknown descendant" ],
+   operator: "deepStrictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationOwnedExecution.test.ts:594:10
+(fail) ignored owned acquisition remains joined and retained descendant ownership remains truthful [2.06ms]
+
+tests/unit/applicationManagedServices.test.ts:
+179 | 	assert.equal(
+180 | 		events.includes('B.close'),
+181 | 		false,
+182 | 		'final alias override retains its managed target',
+183 | 	);
+184 | 	assert.deepEqual([...done.snapshot.retainedResources].sort(), ['B', 'dependent']);
+              ^
+AssertionError: Expected values to be strictly deep-equal:
++ actual - expected
+
++ []
+- [
+-   'B',
+-   'dependent'
+- ]
+
+ generatedMessage: true,
+     actual: [],
+   expected: [ "B", "dependent" ],
+   operator: "deepStrictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:184:9
+(fail) final managed overrides and alias overrides determine acquisition and retention [11.33ms]
+348 | 		assert.equal(
+349 | 			events.filter((event) => event === 'C.close').length,
+350 | 			1,
+351 | 			'independent managed sibling closes',
+352 | 		);
+353 | 		assert.deepEqual([...done.snapshot.retainedResources].sort(), ['A', 'B']);
+               ^
+AssertionError: Expected values to be strictly deep-equal:
++ actual - expected
+
++ []
+- [
+-   'A',
+-   'B'
+- ]
+
+ generatedMessage: true,
+     actual: [],
+   expected: [ "A", "B" ],
+   operator: "deepStrictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:353:10
+(fail) managed unknown-open retains backing through pure factories and aliases while independent resources close [1.21ms]
+348 | 		assert.equal(
+349 | 			events.filter((event) => event === 'C.close').length,
+350 | 			1,
+351 | 			'independent managed sibling closes',
+352 | 		);
+353 | 		assert.deepEqual([...done.snapshot.retainedResources].sort(), ['A', 'B']);
+               ^
+AssertionError: Expected values to be strictly deep-equal:
++ actual - expected
+
++ []
+- [
+-   'A',
+-   'B'
+- ]
+
+ generatedMessage: true,
+     actual: [],
+   expected: [ "A", "B" ],
+   operator: "deepStrictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:353:10
+(fail) managed failed-close retains backing through pure factories and aliases while independent resources close [0.64ms]
+405 | 		assert.equal(
+406 | 			events.includes('unresolved.close'),
+407 | 			false,
+408 | 			'implicit all-managed retention includes unresolved services',
+409 | 		);
+410 | 		assert.deepEqual([...done.snapshot.retainedResources].sort(), ['A', 'dependent', 'unresolved']);
+               ^
+AssertionError: Expected values to be strictly deep-equal:
++ actual - expected
+
++ []
+- [
+-   'A',
+-   'dependent',
+-   'unresolved'
+- ]
+
+ generatedMessage: true,
+     actual: [],
+   expected: [ "A", "dependent", "unresolved" ],
+   operator: "deepStrictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:410:10
+(fail) provider failures retain all managed services without declared requires [1.14ms]
+405 | 		assert.equal(
+406 | 			events.includes('unresolved.close'),
+407 | 			false,
+408 | 			'implicit all-managed retention includes unresolved services',
+409 | 		);
+410 | 		assert.deepEqual([...done.snapshot.retainedResources].sort(), ['A', 'dependent', 'unresolved']);
+               ^
+AssertionError: Expected values to be strictly deep-equal:
++ actual - expected
+
++ []
+- [
+-   'A',
+-   'dependent',
+-   'unresolved'
+- ]
+
+ generatedMessage: true,
+     actual: [],
+   expected: [ "A", "dependent", "unresolved" ],
+   operator: "deepStrictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:410:10
+(fail) transport failures retain all managed services without declared requires [0.55ms]
+490 | 	assert.deepEqual(
+491 | 		closed.map((value) => value.id),
+492 | 		['provider', 'B', 'A'],
+493 | 		'equal resource labels preserve every original handle',
+494 | 	);
+495 | 	assert.deepEqual(
+              ^
+AssertionError: only failed managed identity remains retained
++ actual - expected
+
++ []
+- [
+-   'same'
+- ]
+
+ generatedMessage: false,
+     actual: [],
+   expected: [ "same" ],
+   operator: "deepStrictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:495:9
+(fail) managed identity survives equal token provider and resource labels across two applications [1.48ms]
+576 | 
+577 | 		await bounded(stopEntered.promise);
+578 | 		const timed = await bounded(stop);
+579 | 
+580 | 		assert.equal(timed.timedOut, true);
+581 | 		assert.deepEqual(
+               ^
+AssertionError: admitted managed open remains pending after bounded stop
++ actual - expected
+
++ []
+- [
+-   'B'
+- ]
+
+ generatedMessage: false,
+     actual: [],
+   expected: [ "B" ],
+   operator: "deepStrictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:581:10
+(fail) managed pending cancellation retains actual open and converges on a late producer [22.08ms]
+710 | 			);
+711 | 		} else if (mode !== 'malformed') {
+712 | 			assert.equal(failure, marker, 'opaque managed acquisition failure identity survives');
+713 | 		}
+714 | 
+715 | 		assert.equal(
+               ^
+AssertionError: discharged ownership does not hide failed acquisition cleanup
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: false,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:715:10
+(fail) managed not-acquired acquisition keeps disposal distinct from cleanup diagnostics [1.32ms]
+703 | 		assert.equal(getterReads, 0, 'malformed managed outcome accessors are never evaluated');
+704 | 
+705 | 		if (mode === 'cleaned') {
+706 | 			assert.ok(failure instanceof AggregateError);
+707 | 			assert.equal(failure.cause, marker);
+708 | 			assert.ok(
+                ^
+AssertionError: false == true
+ generatedMessage: true,
+     actual: false,
+   expected: true,
+   operator: "==",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:708:11
+(fail) managed cleaned acquisition keeps disposal distinct from cleanup diagnostics [0.63ms]
+693 | 		assert.equal(
+694 | 			events.includes('backing.close'),
+695 | 			discharged,
+696 | 			'managed outcome disposition controls backing release',
+697 | 		);
+698 | 		assert.deepEqual(
+               ^
+AssertionError: managed retained obligations follow actual outcome
++ actual - expected
+
++ []
+- [
+-   'backing',
+-   'dependent'
+- ]
+
+ generatedMessage: false,
+     actual: [],
+   expected: [ "backing", "dependent" ],
+   operator: "deepStrictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:698:10
+(fail) managed unknown acquisition keeps disposal distinct from cleanup diagnostics [0.61ms]
+693 | 		assert.equal(
+694 | 			events.includes('backing.close'),
+695 | 			discharged,
+696 | 			'managed outcome disposition controls backing release',
+697 | 		);
+698 | 		assert.deepEqual(
+               ^
+AssertionError: managed retained obligations follow actual outcome
++ actual - expected
+
++ []
+- [
+-   'backing',
+-   'dependent'
+- ]
+
+ generatedMessage: false,
+     actual: [],
+   expected: [ "backing", "dependent" ],
+   operator: "deepStrictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:698:10
+(fail) managed raw acquisition keeps disposal distinct from cleanup diagnostics [0.47ms]
+693 | 		assert.equal(
+694 | 			events.includes('backing.close'),
+695 | 			discharged,
+696 | 			'managed outcome disposition controls backing release',
+697 | 		);
+698 | 		assert.deepEqual(
+               ^
+AssertionError: managed retained obligations follow actual outcome
++ actual - expected
+
++ []
+- [
+-   'backing',
+-   'dependent'
+- ]
+
+ generatedMessage: false,
+     actual: [],
+   expected: [ "backing", "dependent" ],
+   operator: "deepStrictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:698:10
+(fail) managed malformed acquisition keeps disposal distinct from cleanup diagnostics [0.56ms]
+807 | 		assert.equal(
+808 | 			events.filter((event) => event === 'backing.close').length,
+809 | 			1,
+810 | 			'pre-admission failure safely disposes backing',
+811 | 		);
+812 | 		assert.equal(done.snapshot.cleanup, 'clean');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:812:10
+(fail) managed descriptor throws before admission never opens or invents unknown ownership [0.83ms]
+807 | 		assert.equal(
+808 | 			events.filter((event) => event === 'backing.close').length,
+809 | 			1,
+810 | 			'pre-admission failure safely disposes backing',
+811 | 		);
+812 | 		assert.equal(done.snapshot.cleanup, 'clean');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:812:10
+(fail) managed descriptor invalid-spec before admission never opens or invents unknown ownership [0.40ms]
+807 | 		assert.equal(
+808 | 			events.filter((event) => event === 'backing.close').length,
+809 | 			1,
+810 | 			'pre-admission failure safely disposes backing',
+811 | 		);
+812 | 		assert.equal(done.snapshot.cleanup, 'clean');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:812:10
+(fail) managed descriptor cancels before admission never opens or invents unknown ownership [0.43ms]
+807 | 		assert.equal(
+808 | 			events.filter((event) => event === 'backing.close').length,
+809 | 			1,
+810 | 			'pre-admission failure safely disposes backing',
+811 | 		);
+812 | 		assert.equal(done.snapshot.cleanup, 'clean');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:812:10
+(fail) managed descriptor reflection-cancels before admission never opens or invents unknown ownership [0.59ms]
+882 | 	assert.deepEqual(
+883 | 		done.snapshot.retainedResources,
+884 | 		[],
+885 | 		'known acquired payload rejection is disposed rather than marked unknown',
+886 | 	);
+887 | 	assert.equal(done.snapshot.cleanup, 'clean');
+              ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:887:9
+(fail) managed payload rejection captures original handle before Promise assimilation [0.93ms]
+934 | 		assert.equal(
+935 | 			done.successful,
+936 | 			false,
+937 | 			'failed flush remains unsuccessful after actual successful disposal',
+938 | 		);
+939 | 		assert.equal(done.snapshot.cleanup, 'failed');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:939:10
+(fail) managed failed flush with successful close reports cleanup separately from disposal [0.89ms]
+934 | 		assert.equal(
+935 | 			done.successful,
+936 | 			false,
+937 | 			'failed flush remains unsuccessful after actual successful disposal',
+938 | 		);
+939 | 		assert.equal(done.snapshot.cleanup, 'failed');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'failed'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "failed",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:939:10
+(fail) managed failed flush with failed close reports cleanup separately from disposal [0.51ms]
+1080 | 		closed,
+1081 | 		handle,
+1082 | 		'reflection cancellation disposes the original known acquired handle',
+1083 | 	);
+1084 | 	assert.equal(providers, 0, 'reflection cancellation prevents managed publication to providers');
+1085 | 	assert.equal(done.snapshot.boot, 'cancelled');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-started'
+- 'cancelled'
+
+ generatedMessage: true,
+     actual: "not-started",
+   expected: "cancelled",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationManagedServices.test.ts:1085:9
+(fail) managed payload reflection cancellation preserves captured handle without provider readiness [0.69ms]
+
+tests/unit/applicationTaskResources.test.ts:
+606 | 		assert.equal(events.includes('backing.close'), false);
+607 | 		taskRelease.resolve();
+608 | 		await rejected(run);
+609 | 		const done = await bounded(app.completion);
+610 | 
+611 | 		assert.equal(done.snapshot.cleanup, 'clean');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-required'
+- 'clean'
+
+ generatedMessage: true,
+     actual: "not-required",
+   expected: "clean",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationTaskResources.test.ts:611:10
+(fail) global drain waits late task producer whose selected stop began after the global snapshot [33.60ms]
+689 | 			assert.equal(
+690 | 				count,
+691 | 				1,
+692 | 				'selected and global phase attempt coalesces through actual rejection',
+693 | 			);
+694 | 			assert.equal(
+                ^
+AssertionError: coalesced task cleanup creates one application diagnostic
+
+0 !== 1
+
+ generatedMessage: false,
+     actual: 0,
+   expected: 1,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationTaskResources.test.ts:694:11
+(fail) concurrent application stop shares pending selected task drain until actual rejection [22.68ms]
+689 | 			assert.equal(
+690 | 				count,
+691 | 				1,
+692 | 				'selected and global phase attempt coalesces through actual rejection',
+693 | 			);
+694 | 			assert.equal(
+                ^
+AssertionError: coalesced task cleanup creates one application diagnostic
+
+0 !== 1
+
+ generatedMessage: false,
+     actual: 0,
+   expected: 1,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationTaskResources.test.ts:694:11
+(fail) concurrent application stop shares pending selected task close until actual rejection [21.92ms]
+895 | 		done.successful,
+896 | 		false,
+897 | 		'pruning disposed task ownership cannot erase cleanup failure history',
+898 | 	);
+899 | 	assert.deepEqual(done.snapshot.retainedResources, []);
+900 | 	assert.equal(
+              ^
+AssertionError: Expected values to be strictly equal:
+
+0 !== 1
+
+ generatedMessage: true,
+     actual: 0,
+   expected: 1,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationTaskResources.test.ts:900:9
+(fail) disposed task flush failure survives later clean history while body-only failures leave cleanup clean [2.49ms]
+1129 | 		const done = await bounded(app.completion);
+1130 | 
+1131 | 		assert.equal(drains, 1, 'global-owned drain has one actual attempt and occurrence');
+1132 | 		assert.equal(events.includes('task.close'), false);
+1133 | 		assert.equal(events.includes('backing.close'), false);
+1134 | 		assert.equal(
+                ^
+AssertionError: Expected values to be strictly equal:
+
+0 !== 1
+
+ generatedMessage: true,
+     actual: 0,
+   expected: 1,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationTaskResources.test.ts:1134:10
+(fail) selected task finalization waits global-owned drain before close and outcome [22.08ms]
+
+tests/unit/applicationExecutions.test.ts:
+557 | 				'actual factory rejection keeps identity; late success uses first cancellation',
+558 | 			);
+559 | 			const done = await bounded(app.completion);
+560 | 
+561 | 			assert.equal(done.successful, true);
+562 | 			assert.equal(done.snapshot.boot, 'ready');
+                ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-started'
+- 'ready'
+
+ generatedMessage: true,
+     actual: "not-started",
+   expected: "ready",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationExecutions.test.ts:562:11
+(fail) cancelled initialization owns actual late success and holds backing infrastructure [41.70ms]
+557 | 				'actual factory rejection keeps identity; late success uses first cancellation',
+558 | 			);
+559 | 			const done = await bounded(app.completion);
+560 | 
+561 | 			assert.equal(done.successful, true);
+562 | 			assert.equal(done.snapshot.boot, 'ready');
+                ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-started'
+- 'ready'
+
+ generatedMessage: true,
+     actual: "not-started",
+   expected: "ready",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationExecutions.test.ts:562:11
+(fail) cancelled initialization owns actual late failure and holds backing infrastructure [22.33ms]
+927 | 		assert.equal(effects, 0, 'reentrant stop during context setup must prevent factories and body');
+928 | 		assert.equal(getEventListeners(external.signal, 'abort').length, 0);
+929 | 		const done = await bounded(app.completion);
+930 | 
+931 | 		assert.equal(done.successful, true);
+932 | 		assert.equal(done.snapshot.boot, 'ready');
+               ^
+AssertionError: Expected values to be strictly equal:
++ actual - expected
+
++ 'not-started'
+- 'ready'
+
+ generatedMessage: true,
+     actual: "not-started",
+   expected: "ready",
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/applicationExecutions.test.ts:932:10
+(fail) deadline setup reentrant stop rechecks admission while retaining whole attempt ownership [1.03ms]
+
+ 377 pass
+ 70 fail
+ 358 expect() calls
+Ran 447 tests across 22 files. [4.16s]

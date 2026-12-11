@@ -1,0 +1,10 @@
+bun test v1.4.4 (38afee6c8)
+
+tests/unit/database/pluck.test.ts:
+{"level":"error","channel":"app","message":"Unhandled request error","timestamp":"2026-12-11T19:18:22.125Z","status":500,"error":"Invalid SQL identifier: label;drop","stack":"Error: Invalid SQL identifier: label;drop\n    at assertSafeIdentifier (/home/user/strata/src/core/database/sqlDialects.ts:24:13)\n    at quoteIdentifier (/home/user/strata/src/core/database/sqlDialects.ts:43:14)\n    at qualifyColumn (/home/user/strata/src/core/database/querySql.ts:12:51)\n    at <anonymous> (/home/user/strata/src/core/database/querySelect.ts:31:20)\n    at map (native:1:11)\n    at buildSelectList (/home/user/strata/src/core/database/querySelect.ts:29:4)\n    at buildSelectQuery (/home/user/strata/src/core/database/querySelect.ts:126:18)\n    at <anonymous> (/home/user/strata/src/core/database/repositoryReads.ts:186:6)\n    at withDatabaseErrorHandling (/home/user/strata/src/core/database/errors.ts:221:16)\n    at findAllRows (/home/user/strata/src/core/database/repositoryReads.ts:167:15)"}
+
+ 584 pass
+ 1 skip
+ 0 fail
+ 2364 expect() calls
+Ran 585 tests across 65 files. [13.00s]

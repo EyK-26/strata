@@ -1,0 +1,37 @@
+diff --git a/src/core/runtime/application.ts b/src/core/runtime/application.ts
+index b2c5669b..4afb205c 100644
+--- a/src/core/runtime/application.ts
++++ b/src/core/runtime/application.ts
+@@ -157,7 +157,14 @@ class OwnedApplication implements Application {
+ 		this.snapshot = this.makeSnapshot();
+ 	}
+ 
++	private snapshotDirty = false;
++
+ 	get state(): ApplicationSnapshot {
++		if (this.snapshotDirty) {
++			this.snapshotDirty = false;
++			this.snapshot = this.makeSnapshot();
++		}
++
+ 		return this.snapshot;
+ 	}
+ 
+@@ -814,7 +821,7 @@ class OwnedApplication implements Application {
+ 		return Object.freeze({
+ 			successful: this.cleanup === 'clean',
+ 			timedOut: this.timedOut,
+-			snapshot: this.snapshot,
++			snapshot: this.state,
+ 		});
+ 	}
+ 
+@@ -832,7 +839,7 @@ class OwnedApplication implements Application {
+ 	}
+ 
+ 	private publish(): void {
+-		this.snapshot = this.makeSnapshot();
++		this.snapshotDirty = true;
+ 		const changed = this.changed;
+ 
+ 		this.changed = deferred<void>();

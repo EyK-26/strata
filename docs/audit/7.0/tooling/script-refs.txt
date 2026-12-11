@@ -1,0 +1,98 @@
+assert-core-coverage | package.json CLAUDE.md 
+audit-public-api-surface | 
+await-release-ci | .github/workflows/release.yml tests/unit/releaseWorkflow.test.ts tests/unit/awaitReleaseCi.test.ts 
+build-docker-acceptance | Dockerfile 
+bump-version | scripts/bump.ts tests/unit/releaseInputBoundaries.test.ts tests/unit/bumpVersion.test.ts 
+bump | package.json scripts/release-readiness.ts scripts/pre-push.sh scripts/check-type-casts.ts tests/unit/releaseReadiness.test.ts tests/unit/releaseInputBoundaries.test.ts tests/unit/bumpVersion.test.ts README.md CLAUDE.md 
+bun-test-output | scripts/verify-starter-package.ts scripts/test-workers.ts scripts/run-e2e.ts scripts/assert-core-coverage.ts tests/unit/bunTestOutput.test.ts 
+candidate-packages | scripts/starter-qualification-root.ts scripts/verify-starter-pairwise.ts scripts/run-e2e.ts scripts/verify-starter-csrf-origin.ts scripts/verify-starter-readiness.ts tests/helpers/generatedSecurityApp.ts tests/helpers/generatedSecurityAppOwner.ts tests/integration/initialAdmin.integration.test.ts tests/integration/generatedRuntimeProvisioning.integration.test.ts tests/unit/testExecutionPlan.test.ts tests/unit/generatedSecurityAppOwner.test.ts tests/unit/cli/starterGenerate.test.ts tests/unit/cli/starterQualificationRoot.test.ts tests/e2e/applicationOwnership.test.ts tests/e2e/cliChildOwnership.test.ts tests/e2e/boundPersistence.test.ts tests/e2e/modelFieldTypes.test.ts tests/e2e/databaseSessions.test.ts tests/e2e/applicationServices.test.ts tests/e2e/applicationCache.test.ts 
+capture-legacy-queue-messages | tests/fixtures/legacy-queue-messages/scenario.ts tests/integration/legacyQueueMessages.integration.test.ts CLAUDE.md 
+characterize-http-contracts | 
+characterize-native-artifact-integrity | 
+characterize-public-static-engine | 
+characterize-route-patterns | 
+characterize-startup-boundaries | 
+check-application-boundary | package.json tests/unit/applicationBoundary.test.ts 
+check-module-imports | package.json 
+check-type-casts | package.json tests/unit/typeCastRatchet.test.ts CLAUDE.md 
+codemod-core-self-imports | 
+codemod-granular-subpath-imports | 
+codemod-module-imports | 
+codemod-restore-env | 
+codemod-test-subpaths | 
+core-shared-subpaths | package.json scripts/verify-core-standalone-subpaths.ts scripts/sync-package-subpaths.ts scripts/verify-instanceof-identity.ts scripts/verify-core-shared-subpaths.ts scripts/write-core-shared-shims.ts scripts/verify-bundled-subpaths.ts scripts/codemod-core-self-imports.ts tests/unit/exportSurface.test.ts CLAUDE.md 
+coverage-baseline | scripts/assert-core-coverage.ts 
+coverage-scope | scripts/assert-core-coverage.ts tests/unit/coverageScope.test.ts 
+docker-build-proxy-ca | scripts/verify-docker-runtime.ts scripts/verify-starter-spa-prefix.ts tests/unit/dockerBuildProxyCa.test.ts 
+e2e-test-plan | scripts/run-e2e.ts tests/unit/testExecutionPlan.test.ts 
+export-surface | scripts/verify-export-types.ts tests/unit/exportSurface.test.ts 
+installer-environment | scripts/verify-starter-pairwise.ts scripts/verify-starter-spa-prefix.ts scripts/verify-starter-react-auth.ts scripts/verify-starter-readiness.ts tests/unit/installerEnvironment.test.ts 
+mysql-fixture-url | scripts/test-workers.ts scripts/with-host-env.sh 
+prepare-core-package-publish | packages/strata-core/package.json 
+probe-memory-throttle | docs/TENANCY.md 
+prune-bootstrap-dist-types | packages/strata-bootstrap/package.json scripts/sync-package-subpaths.ts 
+published-package-versions | scripts/release-publication.ts scripts/verify-release-ready.ts tests/unit/releaseInputBoundaries.test.ts 
+qualify-bun-mysql | 
+release-publication | .github/workflows/ci.yml .github/workflows/release.yml tests/unit/releaseWorkflow.test.ts tests/unit/releasePublication.test.ts 
+release-readiness | scripts/release-publication.ts scripts/verify-release-ready.ts scripts/verify-package-versions.ts tests/unit/releaseReadiness.test.ts tests/unit/releaseInputBoundaries.test.ts 
+report-starter-pairwise | 
+run-e2e | package.json 
+smoke-integrations | package.json 
+smoke-spa | package.json 
+smoke-test | scripts/smoke-test.sh scripts/verify-docker-runtime.ts scripts/verify-generated-runtime.ts scripts/security-scan.sh 
+smoke-webview | package.json scripts/verify-docker-runtime.ts scripts/verify-generated-runtime.ts 
+stable-version | scripts/release-readiness.ts scripts/bump-version.ts tests/unit/bumpVersion.test.ts 
+starter-qualification-root | scripts/verify-starter-pairwise.ts tests/unit/cli/starterQualificationRoot.test.ts 
+subpath-entry | scripts/sync-package-subpaths.ts tests/unit/exportSurface.test.ts 
+sync-package-subpaths | scripts/core-shared-subpaths.ts CLAUDE.md 
+test-workers | scripts/run-e2e.ts scripts/assert-core-coverage.ts tests/unit/testExecutionPlan.test.ts 
+verify-bundled-subpaths | package.json 
+verify-core-cold-imports | package.json CLAUDE.md 
+verify-core-shared-subpaths | package.json scripts/core-shared-subpaths.ts 
+verify-core-standalone-subpaths | package.json packages/strata-core/package.json scripts/sync-package-subpaths.ts 
+verify-docker-runtime | tests/e2e/generatedDocker.test.ts 
+verify-export-types | package.json 
+verify-form-multiplicity | tests/e2e/formMultiplicity.test.ts 
+verify-generated-app | package.json 
+verify-generated-oidc | tests/e2e/generatedOidc.test.ts 
+verify-generated-runtime | package.json tests/e2e/generatedRuntime.test.ts 
+verify-generated-saml | tests/e2e/generatedSaml.test.ts 
+verify-instanceof-identity | package.json tests/unit/instanceofIdentity.test.ts CLAUDE.md 
+verify-mail-extension | tests/e2e/mailDriverExtension.test.ts 
+verify-mail-initialization | tests/e2e/mailInitialization.test.ts 
+verify-migration-status-privileges | tests/e2e/migrationStatusPrivileges.test.ts 
+verify-model-generator | tests/e2e/modelGenerator.test.ts 
+verify-nested-morph-ownership | 
+verify-no-root-imports | package.json 
+verify-no-shared-barrel-imports | package.json 
+verify-optional-peers | package.json 
+verify-package-versions | package.json scripts/bump.ts tests/unit/bumpVersion.test.ts 
+verify-postgres-runtime-grants | tests/e2e/postgresRuntimeGrants.test.ts 
+verify-release-ready | package.json tests/unit/releaseInputBoundaries.test.ts 
+verify-repository-rebinding | tests/e2e/repositoryRebinding.test.ts tests/e2e/providerPhaseAdmission.test.ts tests/e2e/auditExportContracts.test.ts tests/e2e/modelQueryContracts.test.ts tests/e2e/modelWriteHooks.test.ts tests/e2e/nativeRouteContracts.test.ts tests/e2e/modelRegistryContracts.test.ts tests/e2e/redisProtocolContracts.test.ts tests/e2e/modelAttributeContracts.test.ts tests/e2e/relationQueryContracts.test.ts tests/e2e/routeCollisionContracts.test.ts 
+verify-starter-admin-reset | tests/e2e/generatedAdminReset.test.ts 
+verify-starter-adminer | tests/e2e/generatedAdminer.test.ts 
+verify-starter-auth-journey | tests/e2e/generatedResetContention.test.ts tests/e2e/generatedAuthJourneys.test.ts 
+verify-starter-billing-rollback | tests/e2e/generatedBillingRollback.test.ts 
+verify-starter-combinations | tests/e2e/starterCombinations.test.ts 
+verify-starter-csrf-origin | tests/e2e/starterCsrfTargetOrigin.test.ts 
+verify-starter-guest-tenancy | tests/e2e/generatedGuestTenancy.test.ts 
+verify-starter-module | tests/e2e/generatedModule.test.ts tests/e2e/moduleCachedJson.test.ts 
+verify-starter-mysql-migration-role | tests/e2e/generatedMysqlMigrationRole.test.ts 
+verify-starter-outbox | tests/e2e/generatedOutbox.test.ts 
+verify-starter-package | package.json 
+verify-starter-pairwise | 
+verify-starter-react-auth | tests/e2e/generatedReactAuth.test.ts 
+verify-starter-readiness | tests/e2e/generatedReadiness.test.ts 
+verify-starter-spa-prefix | tests/e2e/generatedSpaPrefix.test.ts 
+verify-view-generator | tests/e2e/viewGenerator.test.ts 
+write-bootstrap-shared-shims | packages/strata-bootstrap/package.json scripts/sync-package-subpaths.ts 
+write-core-shared-shims | packages/strata-core/package.json scripts/sync-package-subpaths.ts scripts/core-shared-subpaths.ts 
+backup-db | 
+pre-push | lefthook.yml docs/UPGRADING.md README.md 
+resolve-bun-version | 
+restore-db | 
+security-scan | .github/workflows/security.yml 
+smoke-test | scripts/verify-docker-runtime.ts scripts/verify-generated-runtime.ts scripts/security-scan.sh 
+test-parallel | package.json .github/workflows/ci.yml tests/unit/bun14Features.test.ts 
+with-host-env | package.json .github/workflows/ci.yml tests/integration/accountStatePersistence.integration.test.ts tests/unit/withHostEnv.test.ts src/core/tenant/postgresAppRole.ts 

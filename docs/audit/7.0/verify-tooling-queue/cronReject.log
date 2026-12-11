@@ -1,0 +1,18 @@
+direct run rejected: task a failed
+tasks run in that tick: [ "a" ]
+cron tick at 2026-12-11T20:15:00.006Z
+10 | catch (e) { console.log('direct run rejected:', (e as Error).message); }
+11 | console.log('tasks run in that tick:', ran);
+12 | 
+13 | const job = registerInProcessScheduleRunner(async () => {
+14 | 	console.log('cron tick at', new Date().toISOString());
+15 | 	await runDueScheduledTasks(new Schedule().command('* * * * *', 'x', () => { throw new Error('cron task failed'); }), new Date(), { coordination: 'single-runner' });
+                                                                                            ^
+error: cron task failed
+      at <anonymous> (/tmp/claude-0/s/584444167283/scratchpad/audit/verify-tooling-queue/cronReject.ts:15:88)
+      at runDueScheduledTasks (/home/user/strata/src/core/scheduler/schedule.ts:241:16)
+      at async <anonymous> (/tmp/claude-0/s/584444167283/scratchpad/audit/verify-tooling-queue/cronReject.ts:15:8)
+      at async <anonymous> (/home/user/strata/src/core/scheduler/osCron.ts:69:9)
+
+Bun v1.4.4 (Linux x64)
+rc=1

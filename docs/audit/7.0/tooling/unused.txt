@@ -1,0 +1,52 @@
+== runtime exports referenced by no other file (16)
+src/bootstrap/routeCompiler.ts: immutableCopy
+src/bootstrap/routeCompiler.ts: normalizeRoutePath
+src/bootstrap/schemaTarget.ts: isFixtureSchema
+src/bootstrap/schemaTarget.ts: readSchemaTarget
+src/bootstrap/ownedHttpRoute.ts: isBusinessPorts
+src/core/view/etaViewEngine.ts: DEFAULT_LAYOUT
+src/core/cache/entryTags.ts: CACHE_TAG_MAX_BYTES
+src/core/database/relations/shared.ts: scopedRelatedQuery
+src/core/database/schema/grammars/compileStatements.ts: compileColumn
+src/core/database/schema/grammars/compileStatements.ts: compileDropTable
+src/core/database/schema/grammars/compileStatements.ts: compileIndex
+src/core/tenant/postgresAppRole.ts: LEGACY_POSTGRES_SUPERUSER_PASSWORD
+src/domain/scim.ts: DEFAULT_SCIM_BEARER_TOKEN
+src/domain/scim.ts: SCIM_SCHEMAS
+src/domain/auth.ts: USER_ROLES
+src/config/features.ts: readFeatureFlags
+== runtime exports referenced only by tests (34)
+src/bootstrap/middleware.ts: createDefaultMiddleware  (1 test files)
+src/bootstrap/rateLimit.ts: LOCAL_LOGIN_RATE_LIMIT  (1 test files)
+src/bootstrap/rateLimit.ts: PRODUCTION_LOGIN_RATE_LIMIT  (1 test files)
+src/core/events/outbox/metrics.ts: snapshotQuery  (1 test files)
+src/core/auth/oauth/oidcIdToken.ts: oidcAccessTokenHash  (3 test files)
+src/core/config/configSnapshot.ts: copyApplicationConfigObject  (1 test files)
+src/core/database/rawPostgres.ts: createRawPostgresPoolFromNative  (3 test files)
+src/core/database/rawMysql.ts: destroyMysqlConnection  (1 test files)
+src/core/database/migrations/advisoryLock.ts: MIGRATION_LOCK_KEY  (1 test files)
+src/core/database/relations/shared.ts: reselectRelated  (1 test files)
+src/core/tenant/postgresAppRole.ts: assertSafeSqlIdentifier  (1 test files)
+src/core/tenant/postgresAppRole.ts: postgresAdminUrls  (1 test files)
+src/core/tenant/postgresAppRole.ts: postgresAppRoleCreateSql  (1 test files)
+src/core/tenant/postgresAppRole.ts: quoteSqlLiteral  (3 test files)
+src/domain/scim.ts: TEST_SCIM_BEARER_TOKEN  (2 test files)
+src/testing/webViewSmoke.ts: resolveWebViewBackend  (1 test files)
+src/db/fixtureSchemaOwner.ts: FIXTURE_SCHEMA_LOCK_KEY  (1 test files)
+src/db/fixtureSchemaOwner.ts: fixtureDatabaseUrl  (2 test files)
+src/db/seeders/index.ts: seedFixture  (1 test files)
+src/db/seeders/index.ts: seedUsers  (1 test files)
+src/db/migrations/index.ts: addSoftDeletesMigration  (1 test files)
+src/db/migrations/index.ts: createCommentMigration  (1 test files)
+src/db/migrations/index.ts: createFailedJobsMigration  (1 test files)
+src/db/migrations/index.ts: createOrganizationMigration  (1 test files)
+src/db/migrations/index.ts: createProjectMigration  (1 test files)
+src/db/migrations/index.ts: createTaskMigration  (1 test files)
+src/db/migrations/index.ts: createUsersAndApiTokensMigration  (1 test files)
+src/db/migrations/index.ts: extendApiTokensMigration  (1 test files)
+src/cli/commands/new.ts: parseTemplateMode  (1 test files)
+src/cli/commands/new.ts: runNewCommand  (1 test files)
+src/config/features.ts: featureFlags  (1 test files)
+src/config/features.ts: isFeatureEnabled  (1 test files)
+src/config/auth.ts: authConfig  (1 test files)
+src/config/database.ts: databaseConfig  (2 test files)

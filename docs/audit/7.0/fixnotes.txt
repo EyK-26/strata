@@ -1,0 +1,177 @@
+DBO-01: The fix is right but incomplete. Throw a TypeError in `appendWhereParts` on an undefined value, and also on an operator object that produces no clause (`{eq: undefined}`, `{}`). Relation reads with a null or undefined parent key should return empty/0/null, as 
+DBO-02: **The proposed fix opens a mass-assignment hole.** `newRecord(values)` does not filter (modelFacade.ts:197-216, `hydrate`). `v02.ts` B: `newRecord({title, is_admin: 1})` keeps `is_admin: 1` in memory, and only the save filter drops it. Removing that filter alo
+DBO-03: Medium, not high: it is undocumented, opt-in, and the generated app does not use it. Fix: apply the hook to conditional writes (`query().update/delete` are queries, so this is clearly wrong today) and to repository by-id writes. Laravel applies global scopes t
+DBO-04: Agree: one transaction, diff the ids, attach/detach only the delta. The JOIN read also fixes `count()`, which should never load ids. Laravel's sync also updates pivot attributes on retained rows when given. Keep that out of scope unless asked. Not breaking.
+DBO-05: Medium: the failure is loud, and it happens only when one query loads more than 65,535 parents or ids. That is already an unbounded load (DBO-06/07). Simpler fix: chunk keys inside the relation loaders, one mechanism for every dialect (about 1,000 to 5,000 key
+DBO-06: Correction: the escape hatches are `repository().query().where(..).chunk` (keyset, but only with an explicit PK-asc order) and `repository().chunkById(n, cb, {where})`. `RepositoryQuery` has no `chunkById`. Fix: (1) DBO-V01, a one-line default to PK order. (2)
+DBO-07: Medium: a linear constant factor, not a cliff. A 100-row page pays under 2 ms. `v07b.ts` estimates the proposed primitive skip by wrapping the global `structuredClone`: 265 -> 137 ms. That halves the cost, but it does not remove "most" of it. The remaining ~12
+DBO-08: Wrap the INSERT in a nested `transaction()` (savepoint). This is the smallest change and is correct on every dialect. Add the same catch and re-read to `updateOrCreate`. `ON CONFLICT DO NOTHING` needs a known conflict target and changes observer semantics, so 
+DBO-09: Agree. One operation per outermost terminal; inner calls reuse it. Fix it together with OPS-02, since every nested operation pays the journal cost.
+DBO-10: Agree: use a subquery count when groupBy or having is set. Laravel's plain `count()` with groups has the same first-group quirk; its `paginate()` wraps the count in a subquery. So the paginate total is the clear bug. Also pass `having` to the count.
+DBO-11: Agree. Carry the through table's soft-delete column in the descriptor, and add it to the lazy/eager join and to the `withCount`/exists subquery builders (all three).
+DBO-12: Simpler than a per-column descriptor: always `JSON.stringify` on write (pg jsonb, MySQL JSON and SQLite text all accept JSON text), and `JSON.parse` on read only for drivers that return text (SQLite; check mysql2). Decide by dialect, not by `typeof`. Stored fo
+DBO-13: Low. A full-format check is enough: bcrypt `^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$` and a parsed argon2 PHC string. Hashing unconditionally plus `setRawHash()` is cleaner but breaking.
+DBO-14: Same as Eloquent's plain `hasOne` eager load; Laravel added `latestOfMany`. Smallest fix: apply the existing limited-relation window (`RELATION_WINDOW`, limit 1) in `HasOneRelationQuery.applyEagerLoad`.
+DBO-15: Low. The ORM should reject non-integer `page`/`perPage` with a typed error. The per-page cap belongs to the HTTP layer, which already has one. Do not add a second cap in the ORM.
+DBO-16: Laravel's `getRelation` also calls the method before checking its type. The exposure is apps that map `?include=` without an allow-list. Minimum fix: refuse names defined on `Model.prototype`, and brand-check the result before using it. Typed or declared relat
+DBO-17: Add `forceDeleting/forceDeleted/restoring/restored` observer events, and reword DATABASE.md:111 to point at model listeners for commit-aware effects. An `afterCommit` observer option would duplicate model listeners; skip it.
+DBO-18: Agree: `associate`/`dissociate` set the attribute (and the loaded relation) in memory, and `save()` writes. This is breaking (the method no longer returns a write Promise). Throw `RecordNotFoundError`. By-id writes of a model loaded `withTrashed()` should skip
+DBO-19: Agree on the direction. Make the class form canonical and mark `createModel` and the definition form internal first; that is a smaller, non-breaking step before removal. L effort is right.
+DBO-20: Agree on the order. The first two items, `chunkById` and query `update`/`delete`, matter most at scale.
+DBO-21: Agree. Also document the undefined-filter rule (DBO-01) and the `hooks` coverage (DBO-03), or remove the hook from the public types.
+DBO-22: Use DX-04's fix: log the cause chain (SQLSTATE, driver message) in every environment and keep the public message. Putting details into `message` only in non-production (this report's fix) is weaker.
+DBO-23: Use one shared inflector with an irregular and uncountable list, for both the generators (DX-14) and the ORM. Deriving keys from the model class name (Laravel) breaks apps whose table names differ from their class names; a fixed singularizer does not.
+DBO-24: Agree. The fix comes for free if the three pivot SQL copies are merged into the JOIN of DBO-04.
+DBO-25: Renaming the field (or dropping it) is simpler than backward paging. Add a `config` option to tsMatch/tsRank. The rename breaks the response shape for API clients.
+DBR-01: The fix is right. Simplest form: pass `AbortSignal.any([executionSignal, AbortSignal.timeout(acquireTimeoutMs)])` to `reserve()`. Route plain `execute` through `reserve()`/release, or a framework semaphore, so it gets the same bound. Add a `DATABASE_POOL_TIMEO
+DBR-02: The index is lost because of the `app_bypass_rls() OR ...` in the policy, not because the helpers are PL/pgSQL. Converting them to SQL alone keeps the seq scan (it is only about 7x cheaper per row). Queries that filter `tenant_id` explicitly use the index. Tha
+DBR-03: Only trusted application code can choose the policy kind. No untrusted input reaches it, and the same code can already run `set_config` (E). The framework itself relies on `bypass` for outbox, scheduler and tenant lookup (sqlOutbox.ts:89, scheduleRun.ts:25, da
+DBR-04: The framework always uses `is_local = true` (grep shows no session-level `set_config`), so the leak needs a session-level SET written by the app. TENANCY.md:51 warns about this ("leftover pooled tenant/bypass settings"). It is therefore not "normal use", but i
+DBR-05: Agree. Read `DB_POOL_MAX` and the three timeouts in `resolveDatabaseOptions` (the DX-07 fix) and document transaction-per-request under RLS. The per-route opt-out is a separate, larger change (M). Not breaking.
+DBR-06: **DX-05** (lock half). DX-12 (dev/start auto-migrate) makes concurrent runs more likely.
+DBR-07: The auditor missed DATABASE.md:238 ("The helper does not make DDL transactional"), so this is a design gap. It still blocks a real production need: a data migration (`UPDATE ...`) that fails part-way is committed, and rerunning applies it twice. Fix agreed: on
+DBR-08: Bun passes URL query parameters to Postgres as startup parameters, so statement, lock and idle-in-transaction timeouts work today without new options. Also, DATABASE-SESSIONS.md:105-107 documents that cancellation does not stop an admitted query. Remaining wor
+DBR-09: Agree. Adding codes is additive. Changing the HTTP status to 503 is a behaviour change. Have the outbox reuse the shared classifier.
+DBR-10: Agree (S). Outside RLS, Postgres already has workarounds: a first `SET TRANSACTION`, or a named connection with `?default_transaction_isolation=serializable`. Under RLS the HTTP policy only accepts the selected root session (scopedDatabasePolicy.ts:33), so nei
+DBR-11: Simpler fix: initialize each physical connection once (a `WeakSet` of verified connections in `acquire`). This keeps the UTC guarantee and removes 2 of the 3 round trips. mysql2's `connection` event cannot be awaited, so "await it in the pool handler" is not p
+DBR-12: The wrong-database bug only reaches users of the public `createDatabaseQueryProxy`: no framework, starter or CLI code calls it (grep). The legacy SQLite and MySQL adapters check their own transaction `WeakSet` (sqliteConnection.ts:35-39), so they do not misrou
+DBR-13: Agree. The smallest change adds `run()` returning `{ affectedRows, insertId? }` on the port and leaves `execute` rows-only. Breaking at the port level. No stored format.
+DBR-14: Six statements is correct, but RLS needs BEGIN, set_config and COMMIT anyway. Only the read and restore (2 round trips) can be removed, not "about 5". On localhost the difference is within noise. Fix agreed: skip read and restore at the outermost scope.
+DBR-15: Agree. Bun SQL exposes no pool counters, so the framework must count in-flight, waiting and wait time in its own `RawPool` wrapper around `unsafe`/`reserve`.
+DBR-16: PgBouncer and RDS Proxy work today with `?prepare=false`. MySQL pool options can be set through the URL (by reading). Replicas work through an explicit named connection (`db.connection('replica')`). What is missing is automatic read/write routing (a design gap
+DBR-17: The mechanism is real: one unacknowledged cleanup poisons the whole pool permanently (rawMysql.ts:164-173, 237, 277). With real mysql2 the realistic trigger is only `destroy()` or `removeListener` throwing. SQLite quarantine needs COMMIT and ROLLBACK to both f
+DBR-18: "A `SET lock_timeout` is not guaranteed to reach the next statement's connection" is true for `SET`, but not for URL parameters. Fix: document the parameters, and add `index(..., { concurrently: true })` together with DBR-07's opt-out.
+DBR-19: Agree. `MigrationStatus.status` gains `'missing'`, which is a type change.
+DBR-20: `tx.execute` accepts raw SQL (DATABASE-SESSIONS.md: "not a SQL parser or sandbox"), so a callback could have sent its own `COMMIT`. That makes `unknown` sound unless raw transaction-control statements are rejected. For the outbox, `unknown` only skips the in-p
+DBR-21: Agree. The severe consequence is DBR-V01 (a permanent hang, not a delay).
+DBR-22: Only custom runners are affected: the generated path wraps it (databaseCommands.ts:162). Fix agreed. Breaking for custom runners.
+DBR-23: A read-only in-process `Database` with `busy_timeout = 0` still runs a long `count(*)` synchronously on the event loop, and cannot be killed at the deadline. For SQLite use a long-lived `Worker` thread, which can be terminated (no spawn per scrape). For MySQL,
+DBR-24: Agree. Fix both `run` wrappers.
+DBR-25: Changing `timestampValue` alone changes nothing. Columns must become `DATETIME(3)`, which is a stored schema change and needs a migration for existing MySQL apps. Plain `TIMESTAMP` also stops at 2038-01-19 (it affects long expiries), which strengthens the case
+DX-01: Fix is right and minimal: `bun strata` / `bun run strata` everywhere (docs, package READMEs, generator, AGENTS.md). Optionally add a `strata` package script. Not breaking.
+DX-02: Smaller than a new `defineApp({abilities})` option: the bootstrap already hands `roleAbilities` to `auth.create` (application.ts:372-389); have the generated `mapUser` (renderAuth.ts:263) and token/JWT mint apply one app-owned resolver generated in `src/config
+DX-03: Fix is right: `defineApp({ policies })` generated in `src/policies/register.ts` like models, a typed resource key, and a development warning for an unknown resource. Not breaking.
+DX-04: Fix is right: log the cause chain (name, code/SQLSTATE, message) in `logServerError` and in the CLI; body detail only with APP_DEBUG outside production. Consider redacting parameter values that Postgres puts in `detail`. Not breaking.
+DX-05: Use DBR-06/07's fix: `pg_advisory_xact_lock` inside a per-migration transaction (Postgres, SQLite), `GET_LOCK` on MySQL. Turning on the existing `advisoryLock: true` in the generated migrate is not enough: `withMigrationDatabase` opens `new Bun.SQL(url)` (post
+DX-06: Fix is right: reject a URL whose scheme does not match the generated driver (core already has `resolveDriverFromUrl` in schema/driver.ts), and drop `DB_CONNECTION` from `.env.example` or honour it. Not breaking.
+DX-07: Fix is right: read the four variables (schema defaults) in `resolveDatabaseOptions` for pgsql and mysql. Not breaking (the default rises from 5 to the schema's 10; document it).
+DX-08: Fix is right: one template (arrow-field `BusinessRouteHandler`, constructor DI) for make:controller, starter and docs. Not breaking (app-owned files).
+DX-09: Prefer one contract: `dispatch` means "admitted" on every driver. The sync driver records the failure and does not rethrow. In any case, remove the inline backoff sleeps (DX-V02). Behaviour change; note in UPGRADING.
+DX-10: Fix is right. Keep it small: `createTestApp()` plus an in-process `request()` with a cookie jar, CSRF and `actingAs`, a generated example test and a `test` script. Not breaking.
+DX-11: Prefer a typed route-context service (`context.services.queue`) over adding an app-lifetime queue to request ports, unless the port defers dispatch until commit (an after-commit dispatcher is the one reason to put it on the request). Split QUEUES.md as propose
+DX-12: Fix is right: no boot migration by default, `strata dev --migrate` opt-in, one default for all three entry points. Breaking (UPGRADING). A test helper (DX-10) must then migrate explicitly.
+DX-13: Fold into HTTP-18's single schema API with an inferred result type.
+DX-14: Use one inflector shared by the CLI and the ORM (core `inflection.ts` with irregular/uncountable lists), so generated tables and derived foreign keys agree. Named exports everywhere; require an event for make:listener. Not breaking.
+DX-15: none
+DX-16: Fix is right. Wrap migration errors as `Migration <name> failed: <cause>` (keep the cause). Validate the env schema before driver resolution (OPS-14's single config pass). Not breaking.
+DX-17: Fix is right: `(user_id)` and `(expires_at)` indexes plus a scheduled prune of expired sessions and consumed or expired tokens. Existing apps need a new generated migration (note in UPGRADING).
+DX-18: policy\
+DX-19: Merge with HTTP-19/20 into one kernel and route API plan. Breaking. L.
+DX-20: Fix is right. Not breaking.
+DX-21: Fix is right (extra watch paths or a restart on new files in discovered directories). Not breaking.
+DX-22: Fix is right. Not breaking.
+DX-23: Fix is right: assert `instanceof Response` once in the composed handler and raise a 500 naming the route. Not breaking.
+HTTP-01: Proposed fix is right. Make it one throttle per application (the app has 4 kernels: application.ts:476, buildModuleRoutes.ts:36, buildWebModuleRoutes.ts:20, web/routing.ts:126), so memoizing per kernel is not enough. Use one shared `RedisClient` (Bun pipelines
+HTTP-02: Apply CSRF at module level for web routes, like API modules. This depends on HTTP-01's "apply once" mechanism. Without it, `wrapWeb*` routes run flash+CSRF twice (two Set-Cookie on GET). Needs a declared opt-out (`csrf: false` route metadata, see HTTP-21) for 
+HTTP-03: Fix: set `development` from the one production predicate that SEC-01 introduces, not from NODE_ENV. Add an outermost last-resort boundary: a Bun `error` handler in createWebServer plus a try/catch in `wrapRouteHandler`, returning a generic 500 and logging thro
+HTTP-04: Better fix: run the per-user throttle between the metadata and business invocations. Auth and tenant are known there, so the bucket key is unchanged and no tenant transaction is opened for a 429. Optionally add a pre-auth IP limiter. Keep the Redis key JSON id
+HTTP-05: Fix as proposed (index the inventory by path once, a Set for HEAD, skip recompiling compiled plans). S, not breaking.
+HTTP-06: Fix is right: attach the effective policy to composed handlers (as `identityPolicy`/`scimPolicy` already are), carry it into the inventory, and drop `requiresBearerAuth`. M. Regenerated `docs/openapi.json` changes for apps; no stored format.
+HTTP-07: Fix is right (bounded token pattern, else generate). S, not breaking.
+HTTP-08: Use `isProductionEnv(source)` (or SEC-01's replacement) and delete the `APP_ENV: 'local'` injection. S. Developers with APP_ENV unset get production limits after SEC-01's fail-closed change; say so in UPGRADING.
+HTTP-09: Defer to SEC-05's fix (account-keyed login bucket). Changes the Redis login throttle key layout; counters reset at deploy (window at most 15 min), which is acceptable.
+HTTP-10: Prefer IPv6 /64 aggregation plus a coarse overflow bucket with its own limit over evicting live buckets, which keeps the documented lockout guarantee. Expose `maxBuckets` through config. Memory only; nothing stored.
+HTTP-11: Fix is right: one proxy-trust policy (trusted peer CIDRs plus hop count) shared by throttle, logging and tenancy. Breaking for TRUST_FORWARDED_FOR users (new required setting).
+HTTP-12: Route callables for all methods (or reject callables in module maps) and answer 405 with `Allow` in the route's error format. S.
+HTTP-13: Per-route limit (`wrapUpload(limit)` or route metadata) with the transport ceiling set to the largest declared limit is right. Smallest step: make the upload default no larger than the body default. M.
+HTTP-14: Fix is right. Mention Bun's per-request `server.timeout(request, seconds)` for long exports or SSE instead of raising the global idle timeout. S.
+HTTP-15: `cache: !development` is enough; the `readFile` source check then runs once per template. S, not breaking.
+HTTP-16: Merging the two invocations is larger than M: the metadata phase runs as a system actor and the business phase as the principal (policy change). Header mutation in place needs a fallback for immutable headers (`Response.redirect`). Cheaper first step: one resp
+HTTP-17: Make the bootstrap export a thin adapter over the core parser (keeps the `{fields, files}` shape for generated code), or delete it and update the starter. Breaking only if deleted.
+HTTP-18: The full schema API is L. Ship DX-13's inferred types (M) first, then make `http/validation` readers throw 422 `ValidationError` (S; breaking status change).
+HTTP-19: **Duplicates DX-19** (kernel-surface part) and **SEC-16** (wrapper sprawl). HTTP should own the kernel/route-builder redesign; DX-19 keeps the general export surface; SEC-16 keeps guard dispatch.
+HTTP-20: Fix is right. Removing exports is breaking (UPGRADING).
+HTTP-21: Fix is right (route-metadata CSRF exemptions set by SCIM/billing, API prefix from config). Breaking for apps relying on path exemptions.
+HTTP-22: Fix is right; do it in the single static handler from HTTP-20. S.
+HTTP-23: Fix is right. Cookie format unchanged; only issuance and refresh timing change. S.
+HTTP-24: Defer to OPS-10.
+HTTP-25: Fix is right (`isNativeDatabaseError`/driver check). S, not breaking.
+OPS-02: Not breaking, no stored format. Fixing only `groupResources` is not enough: in steady state the cost is spread over view/reverse/blocked/prune/duplicate-name scans. Index resources per group (`Map<groupKey, Map<name, Resource>>`), keep a dependents count per g
+OPS-03: Reach narrower than reported: the framework's only per-execution resource (DB pin) returns outcomes on checkout failure (rawPostgres.ts:132-152) and throws only if the native release itself fails; a DB outage does not accumulate. It needs an app-defined `scope
+OPS-04: Real production need blocked: either a 100-entry cache or a ~90 ms Redis stall per model write and per forget at the cap. Interim one-line fix: raise the Redis default far above 100. Proper fix as proposed (per-entry keys, generation counters for tags/prefixes
+OPS-05: Reach: the framework's upload API uses random keys and never the client filename (MEDIA.md:29-30); the escape needs app keys built from untrusted input. Still worth one shared validator applied once in `StorageManager` (reject empty, `.`, `..`, backslash, cont
+OPS-06: Credentials leak only to relays that accept AUTH without TLS (servers that require STARTTLS answer 530 before any credential). Real blocker for STARTTLS-only submission endpoints; workaround is implicit TLS on 465 or a custom MailDriver. Fix as proposed (`sock
+OPS-07: Deliberate per server.ts:262-266 comment and LIFECYCLE.md:46, but the drain hook already awaits every handler (server.ts:497), so no live work remains; skipping flush/close only loses telemetry (tracing flush) and gives exit 1. Downgraded: no business data los
+OPS-08: Merge with HTTP-10. Prefer IPv6 /64 aggregation plus a shared overflow bucket with its own limit over evicting live buckets: eviction lets an attacker reset a victim's login counter by churning identities. Expose `maxBuckets` in config. Not breaking.
+OPS-09: Narrower fix: reject unset or `log` MAIL_DRIVER in production when a mail-sending feature (password reset, verification) is enabled; warn, not reject, for array cache and sync queue (single-node apps use them legitimately). Breaking for deployments relying on 
+OPS-10: Fix as proposed; a probe deadline via `AbortSignal.timeout` as the acquisition signal and reuse of the application Redis client are S. Readiness-fail delay before `server.stop` is the standard preStop pattern. Not breaking.
+OPS-11: Fix as proposed: read it once from the frozen env in `bootstrapApp`, pass `shutdownTimeoutMs`, give the coordinator the same value plus a margin. Not breaking.
+OPS-12: Split by effort: fixed fields last, Error serializer, `LOG_LEVEL` and routing worker messages through the logger are S; context correlation is M. Not breaking (log shape grows).
+OPS-13: Fix as proposed. Adding `traceparent` to queue messages and outbox rows is a stored-format change: optional field, legacy fixture via scripts/capture-legacy-queue-messages.ts (CLAUDE.md item 3).
+OPS-14: Fix as proposed (single validated config built before side effects, errors name variable and allowed values). Breaking for silent fallbacks.
+OPS-15: Related: DBR-12, HTTP-20, DBO-19, DX-19
+OPS-16: Reach limited to apps that hand-wire the undocumented dispatcher in a retried job. Laravel's model (one queued job per channel) is the simplest fix. Not breaking.
+OPS-17: Fix as proposed, plus V01.
+OPS-18: Additive optional `{ signal }` and `exists`/`temporaryUrl`.
+OPS-19: Agree.
+OPS-20: Keep the context-store global until TOOL-02 lands; move test seams behind injected options.
+OPS-21: Agree.
+OPS-22: Agree; breaking (UPGRADING).
+SEC-01: Fail closed in appEnv.ts:29-31: empty APP_ENV counts as production unless NODE_ENV=test/development. That is simpler than refusing to boot and keeps `bun test` working. Add APP_ENV to the generated checklist. Delete the name-derived fallback in `requireConfigu
+SEC-02: Simplest: require TOKEN_HASH_PEPPER in secretsGuard whenever accounts exist (any non-headers auth), and emit it in .env.example and the checklist for every users plan. Injecting it into the auth composition removes the ambient `process.env` read and is better 
+SEC-03: One line: call `resolveUserId` (accessControl.ts:38-46) at tenantMiddleware.ts:48 so a non-canonical principal is rejected with 403, not downgraded to guest. Tighten `resolveUserId` to `^[1-9]\d*$`, because `Number()` accepts `"0x2A"` and `"1e3"`. Widening `us
+SEC-04: Effort S, not L. Ship `tenantScoped()` built on the existing `scopes` option plus tenant_id fill on create, use it in make:module column mode, and replace the manual `.where` in TENANCY.md:219. Not breaking. No stored format.
+SEC-05: One credential limiter keyed by normalized account plus a separate IP bucket, shared by every credential verifier (login routes, token route, MFA challenge and BasicAuthGuard). It must run before bcrypt and count failures. Make Basic opt-in for token and JWT a
+SEC-06: Have `strata new` write random per-project secrets into `.env` (key:generate style) and keep `change-me` placeholders in `.env.example`, KMS included. Guard: at least 32 bytes for every HMAC key, deny the literal example KMS key, and require JWT_SECRET when JW
+SEC-07: The proposed `SET LOCAL ROLE strata_admin` granted to the app role does not help: injected SQL running as the app role can `SET ROLE` to it as well. Better: remove `app_bypass_rls()` from the policies used on the request path, and run bypass work on a separate
+SEC-08: Simplest: delete these unused fail-open helpers and keep MembershipService as the single path. If they stay, anonymous callers get the empty scope. Breaking (root exports, no consumers).
+SEC-09: Better than "verify, then lock and re-check": drop the transaction and row lock from login. Read the account, run bcrypt outside any transaction, rely on the existing compare-and-set for recovery codes and on request-time auth_version checks. Hash new password
+SEC-10: Logout deletes `api_tokens WHERE id = user.tokenId AND user_id = user.id`. Add `GET/DELETE /api/v1/auth/tokens` later. JWT logout stays stateless (document it). Not breaking.
+SEC-11: Fix together with DX-02: one role-to-ability resolver in AuthManager narrows every principal's claimed abilities at request time, so token rows never need role grants copied in. Not breaking.
+SEC-12: HKDF purpose keys from one master key, with verify-old/sign-new over the longest TTL. Stored formats: session, CSRF, flash, OAuth-state, password-confirm and pending-MFA cookies; signed mail links (1 h); JWTs (1 h). All are short-lived, so a window is enough. 
+SEC-13: Reject `nbf` or `iat` more than about 60 s in the future, and add `kid` with a verify-key list for overlap rotation. aud/iss are optional hardening. Move subject parsing into the directory contract. Not breaking (except JWTs carrying future iat or nbf).
+SEC-14: Strip the slash only when building the discovery URL; compare `iss` exactly with the configured issuer and the discovery `issuer`. Check at_hash only when present. Allow a small skew. Slightly breaking for a configured trailing slash whose IdP omits it.
+SEC-15: Fix in DX-02: one role-to-ability resolver applied by AuthManager to every principal (session, opaque, JWT, Basic), with admin `*` (abilityCatalog.ts:16-20) instead of the `ADMIN_ABILITIES` list (application.ts:387). That also fixes SEC-11.
+SEC-16: Guards declare `schemes`, and the manager dispatches by scheme in registration order. Leave the wrappers to the HTTP-19 route-builder fix.
+SEC-17: A per-email plus IP throttle on forgot-password and verification resend (like wrapWebLogin). On issue and on a successful reset, delete the user's unconsumed tokens of that purpose. Not breaking.
+SEC-18: Now: split on the first ':', reject malformed or duplicate entries at boot, and make SCIM_BEARER_TOKEN optional when SCIM_TENANT_TOKENS is set. Later: hashed per-tenant tokens in a table (a new migration).
+SEC-19: Simplest for new installs: have the generator emit a v2 `KMS_ENCRYPTION_KEYRING` (AAD, separate lookupKey) instead of `KMS_ENCRYPTION_KEY`; no new crypto needed. Online re-encryption stays L. Stored: encrypted fields (email, MFA) and the lookup index.
+SEC-20: Store the last accepted step. That breaks MFA over Basic (one code per request), which is one more reason to make Basic opt-in (SEC-05).
+SEC-21: Simpler than per-ID expiry: reject assertions whose NotOnOrAfter is beyond now + retention - skew. No schema change. Per-tenant IdP config is a separate M item.
+SEC-22: Route through the structured logger with reserved fields written after the spread. An AuthEvents port for login, MFA, reset and token events.
+SEC-23: One cookie namer, with `__Host-` in production. Stored: cookie names change, so users are logged out once and in-flight OAuth flows fail once.
+SEC-24: Delete `signedUrl` (root export, no consumers). Breaking.
+SEC-25: One rank table and helper. Delete the shims; this removes the published subpaths `auth/membershipService` and `auth/membershipMiddleware`, so update `scripts/core-shared-subpaths.ts` and the exports (breaking). Use a dedicated platform-admin claim.
+TOOL-01: Contributor-only: CI and `validate:host` isolate, workaround is one flag, so not a major blocker. Fix as proposed: `--isolate` on `unit`/`unit:parallel`/`test:all` (or delete them, TOOL-11) and correct README. Replacing `mock.module` with injection is optional
+TOOL-02: Wrong parts: it does not retire all five mechanisms. `Symbol.for` stores still guard duplicate installations, and bootstrap inlines core modules (its dist inlines `queueConfig`, `configSnapshot`, `executionContext`), so the self-import vs relative-import rule 
+TOOL-03: One-line fix exactly as proposed. Runtime cost is evaluating about 70 KB of dead code (small), and no live identity split exists, so low. Not breaking.
+TOOL-04: Simpler fix that does not depend on TOOL-02: render each shared shim as `export { <its module's own names> } from "../index.js"` (names from the transpiler scan the split script already does), with the module's real `.d.ts`. That keeps identity and narrows the
+TOOL-05: `process.exitCode = previousExitCode ?? 0` at tinkerPreload.test.ts:44 and :84 is enough. The preload `afterAll` guard is optional. Not breaking.
+TOOL-06: Wrong part: Docker is needed only when the MySQL URLs are unset, or for `STRATA_TEST_WORKERS>1` (default 2, test-workers.ts:21), not "even with native services". Fix: skip MySQL (TOOL-12 gate) instead of calling `docker compose exec` when the URLs are absent; 
+TOOL-07: As proposed. Removing `test-parallel` loses nothing: coverage already runs `--parallel=2 --isolate`. Not breaking.
+TOOL-08: Point 1 is wrong: CLAUDE.md's "Lists live in scripts/core-shared-subpaths.ts" is about the shared and standalone identity lists, and those are there (`CORE_SHARED_SUBPATHS`, `CORE_STANDALONE_SUBPATHS`, :12, :40). Only the full subpath list (sync-package-subpat
+TOOL-09: Correction: the ratchet's own counter (`countSingleCasts`) finds 9 single casts in cli src and 12 single + 1 double in starter src (not 6 and 7). Fix as proposed (add globs with baselines). Not breaking.
+TOOL-10: As proposed (reset once per run or per worker; opt-in). Not breaking.
+TOOL-11: Correction: root package.json has 53 scripts (72 across all package.json files), not 62. Dead entry points are cleanup, not friction beyond TOOL-01, so low. Fix as proposed.
+TOOL-12: As proposed.
+TOOL-13: The proposed Biome `noRestrictedImports` replacement is incomplete. The script also bans ambient capabilities (`AMBIENT_CAPABILITIES` :780: process, Bun, fetch, globalThis…), dynamic imports, and executable code in the contract file. A layer map must keep thos
+TOOL-14: Not fully redundant: the string check also catches unreferenced copies, which the identity verifier deliberately ignores (and TOOL-03 shows such copies matter for size). Make the identity verifier report dead copies too, then delete the list.
+TOOL-15: The message is right for the relative-import violation and wrong for the other two. Name granular subpaths in the message.
+TOOL-16: Wrong part: the 31.6 s test qualifies Strata's public `createBunSqlPool` defaults (bunSql.ts, root export) against Bun's real idle deadline, so it tests Strata's contract, not only Bun. Moving it to a separate slow qualification job is still right.
+TOOL-17: As proposed.
+TOOL-18: Wrong part: "the main checkout's dist predates HEAD" is not true in substance. dist/index.js (18:04:53) was built 25 s after the last src edit (queueQuarantine.ts 18:04:28), no src file is newer than dist, and dist contains HEAD's `QUEUE_CONTROL_INVALID`. Only
+OB-01: —
+OB-02: Fail corrupt payload and missing tenant at once. For rolling deploys, claim only `listener_name IN (registered)`. Rows nobody claims then stay pending, so rely on the existing pending-age metric to alert. Do not count an unregistered listener as an attempt.
+OB-03: Return `Promise<boolean>` ("was a failed delivery requeued") instead of throwing, so :754 still works and operators see a typo. Do not add a listener-registration check to `replay`: an operator process need not register listeners, and OB-02's claim filter cove
+OB-04: OPS-13 (worker observability) related
+OB-05: Move the `positiveInteger` check inside the try (one line).
+QP-01: Realistic trigger: a discovered job class whose constructor throws (discoverJobs.ts:63, :108 `() => new value()`). Breaks CLAUDE.md checklist 1. Fix: admission applies execution's checks (trimmed jobId; snapshot inside `admitQueueMessage`, so a failure there q
+QP-02: Nothing untrusted executes. An attacker who can write Redis can only add unretryable rows to `failed_job`, so medium. Fix: verify identity (expose `establishIdentity` as `services.verify(envelope)`) before the cancel and deadline recordings, and quarantine on 
+QP-03: Simplest: an inline replay does not record a new row and keeps the original (update its exception). Do not delete before running: a crash mid-run would lose the job.
+QP-04: Starvation applies with any coordination when one scheduler runs, not only single-runner: with Redis the runner also takes a's lease, fails and throws. Fix: catch per task, continue, report an `AggregateError` at the end; catch in inProcessCron.ts:42-46.
+QP-05: Docs (QUEUES.md:157 "including IDs captured from legacy-converted stream entries", :189) are wrong for every entry from a 7.0 list producer, so this is a bug, not only a docs conflict. Fix: `RedisStreamsQueue.replay` accepts a bare UUID as a legacy logical id 
+RP-01: Add `dump.rdb`. Reach is small: ci-env starts Redis with `--save ""` and compose Redis writes inside its container.
+RP-02: Close via TOOL-01 + TOOL-05 + TOOL-11.
+RP-03: Tech debt; the ratchet already prevents growth.
+QQ-01: Wrong mechanism: workers only `LPUSH` at the head (redisListScripts.ts:45). That shifts entries toward later pages, so concurrent pushes cannot cause a miss. Concurrent removals (another forget/LREM) can. Fix: do the find and remove in one Lua script (`redis.s
+QQ-02: The formats are correct today, so the only risk is future drift. Optional: extend the capture script with a quarantine fixture. No `v6.0.0` queue-message fixture exists either (v3.8.0, v4.0.1, v5.0.0 only). Check whether 6.0 changed the envelope.

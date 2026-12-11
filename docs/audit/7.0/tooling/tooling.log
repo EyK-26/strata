@@ -1,0 +1,7 @@
+$ bun test tests/unit/applicationBoundary.test.ts tests/unit/awaitReleaseCi.test.ts tests/unit/bumpVersion.test.ts tests/unit/bunTestOutput.test.ts tests/unit/cli/starterQualificationRoot.test.ts tests/unit/cli/strataCli.test.ts tests/unit/coverageScope.test.ts tests/unit/dockerBuildProxyCa.test.ts tests/unit/exportSurface.test.ts tests/unit/generatedSecurityAppOwner.test.ts tests/unit/installerEnvironment.test.ts tests/unit/releaseInputBoundaries.test.ts tests/unit/releasePublication.test.ts tests/unit/releaseReadiness.test.ts tests/unit/releaseWorkflow.test.ts tests/unit/testExecutionPlan.test.ts tests/unit/typeCastRatchet.test.ts
+bun test v1.4.4 (38afee6c8)
+
+ 369 pass
+ 0 fail
+ 819 expect() calls
+Ran 369 tests across 17 files. [1.71s]

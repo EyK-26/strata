@@ -1,0 +1,662 @@
+bun test v1.4.4 (38afee6c8)
+
+tests/unit/cli/scheduleRun.test.ts:
+Running scheduled task: probe
+
+tests/unit/cli/makeModel.test.ts:
+Created model: /tmp/strata-model-generator-nGstYk/src/models/Invoice.ts
+Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Next: strata make:migration create_invoices; define schema explicitly before strata migrate.
+Created model: /tmp/strata-model-generator-3x5JSA/src/models/Billing/Invoice.ts
+Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Next: strata make:migration create_legacy_invoice; define schema explicitly before strata migrate.
+Created model: /tmp/strata-model-generator-k5nhQm/src/models/Invoice.ts
+Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Next: strata make:migration create_invoices; define schema explicitly before strata migrate.
+
+tests/unit/cli/scaffoldSafety.test.ts:
+Usage: strata make:controller <Name>
+Usage: strata make:model <Name|Group/Name> [--table=name] [--primary-key=id] [--key-type=number|string]
+Creates a model class in src/models; add fields and $fillable values as needed.
+No schema changes: run strata make:migration <name> separately.
+Usage: strata make:view <name|group/name[.eta]>
+Uses views when it exists, otherwise resources/views. Existing files are never overwritten.
+Creates only an Eta template; no routes, controllers, providers or schema changes.
+Usage: strata make:module <Name> [--with-web] [--rls]
+Usage: strata make:policy <Name>
+Usage: strata make:job <Name>
+Usage: strata make:listener <Name> [event]
+Usage: strata make:request <Name>
+Usage: strata make:factory <Name>
+Usage: strata make:migration <Name>
+Created model: /tmp/strata-scaffold-safety-YQsiBh/src/models/Product.ts
+Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Next: strata make:migration create_products; define schema explicitly before strata migrate.
+Created factory: /tmp/strata-scaffold-safety-YQsiBh/src/db/factories/ProductFactory.ts
+Created module scaffold in: /tmp/strata-scaffold-safety-nXIpy3/app/features/product
+Module will be auto-discovered from the app modules directory (product/)
+Next: strata make:migration create_product && strata migrate
+Add the generated model class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Usage: strata make:job <Name>
+Created model: /tmp/strata-scaffold-safety-QZ1Iec/src/models/Product.ts
+Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Next: strata make:migration create_products; define schema explicitly before strata migrate.
+Created factory: /tmp/strata-scaffold-safety-QZ1Iec/src/db/factories/ProductFactory.ts
+Created model: /tmp/strata-scaffold-safety-cOUiIt/src/models/Product.ts
+Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Next: strata make:migration create_products; define schema explicitly before strata migrate.
+Created factory: /tmp/strata-scaffold-safety-cOUiIt/src/db/factories/ProductFactory.ts
+Created module scaffold in: /tmp/strata-scaffold-safety-cOUiIt/src/modules/product
+Created web view scaffold in: resources/views/products/
+API routes use API_PREFIX (default /api/v1); HTML collection: /products
+Module will be auto-discovered from the app modules directory (product/)
+Next: strata make:migration create_product && strata migrate
+Add the generated model class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Created listener in: /tmp/strata-scaffold-safety-cOUiIt/src/listeners/product-created.ts
+Listening for event: products.created
+It will be auto-discovered from src/listeners/ on the next app boot.
+Created job in: /tmp/strata-scaffold-safety-cOUiIt/src/jobs/send-productJob.ts
+Dispatch it via queue.dispatch(new SendProductJob(), payload) from your controller or listener.
+Application startup discovers it from src/jobs/ as "send-product".
+Created controller: /tmp/strata-scaffold-safety-cOUiIt/src/http/controllers/ProductController.ts
+Register its methods in src/routes/web.ts or src/routes/api.ts.
+Resolve request-scoped dependencies inside the route callback.
+Created request: /tmp/strata-scaffold-safety-cOUiIt/src/http/requests/StoreProductRequest.ts
+Validate in a controller with await new StoreProductRequest().validate(request).
+Created policy: /tmp/strata-scaffold-safety-cOUiIt/src/policies/ProductPolicy.ts
+Register the policy in your application policy map: "product": new ProductPolicy().
+Created model: /tmp/strata-scaffold-safety-3CT9L9/src/models/Native/Lead.ts
+Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Next: strata make:migration create_native_leads; define schema explicitly before strata migrate.
+Created factory: /tmp/strata-scaffold-safety-3CT9L9/src/db/factories/Native/LeadFactory.ts
+Created module scaffold in: /tmp/strata-scaffold-safety-zp0LEG/app/features/widget
+Module will be auto-discovered from the app modules directory (widget/)
+Next: strata make:migration create_widget && strata migrate
+Add the generated model class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Created factory: /tmp/strata-scaffold-safety-zp0LEG/src/db/factories/WidgetFactory.ts
+Created model: /tmp/strata-scaffold-safety-zp0LEG/src/models/Product.ts
+Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Next: strata make:migration create_products; define schema explicitly before strata migrate.
+Created module scaffold in: /tmp/strata-scaffold-safety-zp0LEG/app/features/product
+Module will be auto-discovered from the app modules directory (product/)
+Next: strata make:migration create_product && strata migrate
+Add the generated model class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Created factory: /tmp/strata-scaffold-safety-zp0LEG/src/db/factories/ProductFactory.ts
+Created factory: /tmp/strata-scaffold-safety-O0uIzE/src/db/factories/WidgetFactory.ts
+Created controller: /tmp/strata-scaffold-safety-NXh7mC/src/http/controllers/Admin/ProductController.ts
+Register its methods in src/routes/web.ts or src/routes/api.ts.
+Resolve request-scoped dependencies inside the route callback.
+Created request: /tmp/strata-scaffold-safety-NXh7mC/src/http/requests/Admin/StoreProductRequest.ts
+Validate in a controller with await new StoreProductRequest().validate(request).
+Created policy: /tmp/strata-scaffold-safety-NXh7mC/src/policies/Admin/ProductPolicy.ts
+Register the policy in your application policy map: "product": new ProductPolicy().
+
+tests/unit/cli/generatedDatabaseSnapshot.test.ts:
+Migrations applied.
+Database reset and migrated.
+
+tests/unit/cli/starterMfaEnrollment.test.ts:
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:30.361Z","requestId":"28360d50-a17a-4775-ad9a-cc33238ff264","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":11,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:30.738Z","requestId":"0c0597ef-430e-491a-8ca7-468f631fb840","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":372,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:31.120Z","requestId":"8549ac05-f915-430e-a115-bf2569f2b882","method":"POST","path":"/api/auth/token","status":200,"durationMs":380,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:31.124Z","requestId":"7956a89c-5c7f-4da0-9fe7-c2b8f2aabd2b","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:31.505Z","requestId":"7517c6bd-67e6-499f-9d96-687657889205","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":380,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:31.846Z","requestId":"b6f7cb87-b09b-4d75-a456-20abf5f6b50b","method":"POST","path":"/api/auth/token","status":200,"durationMs":339,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.186Z","requestId":"a07ef323-5274-499e-8594-cb81d335bf73","method":"POST","path":"/confirm-password","status":302,"durationMs":339,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.199Z","requestId":"e582afa6-f31f-429a-a1ff-e651eda629d7","method":"GET","path":"/account/mfa","status":200,"durationMs":11,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.224Z","requestId":"f8401431-e438-48f9-82e7-183b4ba63579","method":"POST","path":"/account/mfa","status":400,"durationMs":16,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.255Z","requestId":"98a61cad-40aa-47d1-8f5a-75d4e1d194ef","method":"GET","path":"/api/user","status":200,"durationMs":20,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.256Z","requestId":"7b43aee6-ddce-4332-8c65-bf44c905c9df","method":"GET","path":"/api/user","status":200,"durationMs":16,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.256Z","requestId":"bf4ec514-77d5-47cc-86ec-4aae9460042b","method":"GET","path":"/api/user","status":200,"durationMs":10,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.274Z","requestId":"d6d2e7db-b56c-467e-be70-5a172748b89f","method":"GET","path":"/api/user","status":200,"durationMs":17,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.274Z","requestId":"b345047b-ce75-4ab8-902b-88d6946c1447","method":"GET","path":"/api/user","status":200,"durationMs":15,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.275Z","requestId":"530fe437-6de8-45ef-a7b8-b575415494ab","method":"GET","path":"/api/user","status":200,"durationMs":10,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.283Z","requestId":"01b368d4-d225-4637-9ad0-31778454cbec","method":"POST","path":"/account/mfa","status":400,"durationMs":7,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.296Z","requestId":"03b2f7f6-dfe1-4529-b1bc-b162726ed1c6","method":"GET","path":"/api/user","status":200,"durationMs":10,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.297Z","requestId":"b718312c-9ae9-43ef-81dc-c38a659495a7","method":"GET","path":"/api/user","status":200,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.297Z","requestId":"7e968e7b-9c45-4f73-b1f4-75b7d38ea2db","method":"GET","path":"/api/user","status":200,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.310Z","requestId":"0bed9232-151b-4fd6-a29c-8a0edb91752e","method":"GET","path":"/api/user","status":200,"durationMs":12,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.310Z","requestId":"e94d282f-0415-4ed2-97cd-397a13e3216f","method":"GET","path":"/api/user","status":200,"durationMs":11,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.311Z","requestId":"f1867982-151d-44a9-a087-a483e5c44dca","method":"GET","path":"/api/user","status":200,"durationMs":5,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.328Z","requestId":"3c4f5e60-f3f2-4943-aa90-8a244b9e9bf7","method":"POST","path":"/account/mfa","status":400,"durationMs":15,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.341Z","requestId":"5843db4d-6de5-4a57-96ba-a3879061814f","method":"GET","path":"/api/user","status":200,"durationMs":9,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.341Z","requestId":"1844ece3-70c2-4954-9835-70611fb38587","method":"GET","path":"/api/user","status":200,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.341Z","requestId":"c9d8dfaa-9fdc-4350-a38a-d8f8ff214b0c","method":"GET","path":"/api/user","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.351Z","requestId":"25e393a7-3490-44d3-8a66-797fee879a60","method":"GET","path":"/api/user","status":200,"durationMs":9,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.352Z","requestId":"8d6a886d-a0af-4fc1-aa54-2439ffe0d8c8","method":"GET","path":"/api/user","status":200,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.352Z","requestId":"031a3eb1-f0a0-4598-a857-e535664e4364","method":"GET","path":"/api/user","status":200,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.366Z","requestId":"c162b7fc-c886-4472-add4-f32bc964d71a","method":"POST","path":"/account/mfa","status":200,"durationMs":7,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.370Z","requestId":"525735ef-bca7-4279-ba24-4e934867929e","method":"POST","path":"/account/mfa","status":401,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.374Z","requestId":"02724400-5f9d-4140-bd8e-3ab3ccd5ac5f","method":"GET","path":"/api/user","status":401,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.378Z","requestId":"b0a794f5-5896-4fc9-b406-55e43d8143e1","method":"GET","path":"/api/user","status":401,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.379Z","requestId":"451fe04a-8c37-467b-9fc0-ab9be757237d","method":"GET","path":"/api/user","status":401,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.382Z","requestId":"b4210848-103a-4861-8f00-38406a5fc925","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:32.734Z","requestId":"53e13cee-201f-4040-aab0-dda8980663c5","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":352,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:33.082Z","requestId":"60987cc0-5cf9-4d20-b153-2a0e3bf8186a","method":"POST","path":"/api/auth/token","status":200,"durationMs":346,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:33.416Z","requestId":"58f5d3ea-11bd-4ac9-95bd-a105ee0f52d2","method":"POST","path":"/confirm-password","status":302,"durationMs":333,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:33.421Z","requestId":"708b43db-5452-42c2-8f1c-adfb05d9dc5d","method":"GET","path":"/account/mfa","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:33.432Z","requestId":"9c7e8cd0-53e4-4409-aaa8-022aaa083d62","method":"POST","path":"/account/mfa","status":200,"durationMs":9,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:33.437Z","requestId":"ff3aac8a-2628-4339-b4f8-8b936e53ef4b","method":"GET","path":"/api/user","status":401,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:33.443Z","requestId":"00561337-a3dd-48e2-93f3-4491f39d98fc","method":"GET","path":"/api/user","status":401,"durationMs":5,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:33.457Z","requestId":"b9084d89-e53e-4a4e-8fd1-6dc535ebbea0","method":"GET","path":"/api/user","status":401,"durationMs":14,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:33.477Z","requestId":"1effaa3d-e7fa-4328-aecf-5d96d5e712a5","method":"GET","path":"/api/user","status":200,"durationMs":19,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:33.477Z","requestId":"fdd26396-7c5b-4fa5-889b-9c76692725b8","method":"GET","path":"/api/user","status":200,"durationMs":14,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:33.477Z","requestId":"093c594e-8578-494f-aeb2-f8653934aa7f","method":"GET","path":"/api/user","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:33.483Z","requestId":"7f3c4fe9-700e-41a5-9834-e37884798f8f","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:33.838Z","requestId":"309e054c-2788-48f4-aed8-b2532338ea47","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":352,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:34.168Z","requestId":"f3ca523b-eb91-41cc-98ba-4aea0c50cc4c","method":"POST","path":"/api/auth/token","status":200,"durationMs":329,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:34.172Z","requestId":"19da885c-a80d-451f-a96b-8e63c19db250","method":"GET","path":"/account/mfa","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:34.181Z","requestId":"dfb9068e-8749-4748-bb39-349e04c5ac11","method":"GET","path":"/api/user","status":200,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:34.182Z","requestId":"f13bcb49-cfe4-4458-96e2-094e9908cda3","method":"GET","path":"/api/user","status":200,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:34.182Z","requestId":"b0202533-6ddb-487d-a417-4ab8089d16bc","method":"GET","path":"/api/user","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:35.379Z","requestId":"2861b740-1ae0-452b-a872-5b85507f3e24","method":"GET","path":"/api/user","status":401,"durationMs":16,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:35.401Z","requestId":"7c1ffde0-79d0-44d0-94c0-639b0a57c9e8","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":13,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:35.822Z","requestId":"f06a8ebc-1b50-4678-9afb-36ec87691804","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":419,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:36.194Z","requestId":"a3bb5436-7b7f-41b2-8e3f-7d0ba3fd6334","method":"POST","path":"/api/auth/token","status":200,"durationMs":369,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:36.536Z","requestId":"ec742f50-b08d-4a1e-8e2f-dc612bb1ccac","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":9,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:36.536Z","requestId":"2f25b301-77cb-43c1-8327-29fb86469ffc","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":11,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:36.917Z","requestId":"60954324-0d96-411e-9034-4089b3dc2acd","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":380,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:37.265Z","requestId":"274a1b8a-08e5-4961-b525-3463a67068c5","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":726,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:37.602Z","requestId":"a01191ee-49bc-4e4a-a077-0be33426679d","method":"POST","path":"/api/auth/token","status":200,"durationMs":680,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:37.935Z","requestId":"152a4445-7820-45da-990a-5c73d3f74672","method":"POST","path":"/api/auth/token","status":200,"durationMs":665,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.300Z","requestId":"85deeded-3d7e-444d-90a3-044be2cf30c9","method":"POST","path":"/confirm-password","status":302,"durationMs":364,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.664Z","requestId":"8fc26901-2ae2-44fe-a111-c2637ee88b50","method":"POST","path":"/confirm-password","status":302,"durationMs":362,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.686Z","requestId":"55432d68-1c7c-460b-a723-4240d1528957","method":"GET","path":"/account/mfa","status":200,"durationMs":21,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.690Z","requestId":"06093257-a25d-4a0e-8870-b44bf496993c","method":"GET","path":"/account/mfa","status":200,"durationMs":24,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.727Z","requestId":"2635624e-091c-4628-8647-e66fb4890e96","method":"POST","path":"/account/mfa","status":200,"durationMs":35,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.729Z","requestId":"e87cd63a-9b3b-492b-a565-a0539590c111","method":"POST","path":"/account/mfa","status":409,"durationMs":36,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.740Z","requestId":"a03d1f49-e46f-4d05-aadd-ad4c71fce540","method":"GET","path":"/api/user","status":401,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.741Z","requestId":"3411cc1b-ba28-421b-ab70-94a192f3e945","method":"GET","path":"/api/user","status":401,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.743Z","requestId":"6c677caa-6f78-4216-9641-cd1c4432d42f","method":"GET","path":"/api/user","status":401,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.750Z","requestId":"d01ca391-28e9-4c0b-b178-71d22d99740d","method":"GET","path":"/api/user","status":401,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.751Z","requestId":"ab6a139d-46fe-4e1a-ae9a-f398191cdac7","method":"GET","path":"/api/user","status":401,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.752Z","requestId":"2e1857e5-dafe-45d5-a5cd-d8c090837bea","method":"GET","path":"/api/user","status":401,"durationMs":7,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.774Z","requestId":"cbf0b3b6-c12f-497f-976f-4d95ba26075f","method":"GET","path":"/api/user","status":200,"durationMs":22,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.776Z","requestId":"24b08c91-dbeb-4927-89f1-4846798d5e2c","method":"GET","path":"/api/user","status":200,"durationMs":22,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.777Z","requestId":"82dfcc96-720e-4b7c-becb-2ee5a6c79a98","method":"GET","path":"/api/user","status":200,"durationMs":23,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:38.781Z","requestId":"51f36bf2-a43c-4854-9442-5c3fcd4f4835","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:39.146Z","requestId":"368476df-3235-4fbf-87b4-112f35e9f03b","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":365,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:39.494Z","requestId":"fde3cf9e-afdd-400d-806c-0a89b1d0e3b4","method":"POST","path":"/api/auth/token","status":200,"durationMs":346,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:39.519Z","requestId":"fa7947e9-2147-44a8-9373-cd035a6e2174","method":"GET","path":"/api/user","status":200,"durationMs":22,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:39.523Z","requestId":"894304ee-76eb-4b62-ae17-57aebaf22444","method":"GET","path":"/api/user","status":200,"durationMs":27,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:39.525Z","requestId":"5b7546b8-9ec9-4c12-a67b-6462fe764d2a","method":"GET","path":"/api/user","status":200,"durationMs":29,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:39.865Z","requestId":"f99f6295-7773-4622-8596-73bfdf90f645","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:40.218Z","requestId":"99c310f9-d814-4489-810b-3a578cb92e37","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":352,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:40.584Z","requestId":"f5349e24-c0e6-48e2-81e9-d1537d3b24d8","method":"POST","path":"/api/auth/token","status":200,"durationMs":362,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:40.934Z","requestId":"5f441c2e-7da8-437e-9df7-19af7e55c50a","method":"POST","path":"/confirm-password","status":302,"durationMs":349,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:40.953Z","requestId":"76018f57-c194-41a4-92eb-dff7557ad9af","method":"GET","path":"/account/mfa","status":200,"durationMs":18,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:40.979Z","requestId":"318f9cb4-04e2-4d1d-9d15-723a7522bc2a","method":"POST","path":"/account/mfa","status":200,"durationMs":24,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:40.985Z","requestId":"07ef413e-7d8a-4711-bc1e-7eef0b5c5f5f","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":5,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:40.986Z","requestId":"d343436f-93e3-4c2d-b4a8-f1ee0982660f","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:41.360Z","requestId":"d54fe149-815d-4d31-9113-6d0cf071117d","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":373,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:41.714Z","requestId":"3fbdaf11-72c4-49d5-a0ae-5744090ff9e8","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":726,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:42.041Z","requestId":"6b0f417c-8d96-4e3f-b6e7-f12552979c5b","method":"POST","path":"/api/auth/token","status":200,"durationMs":676,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:42.370Z","requestId":"b38c0dfb-7ba2-4de9-bb68-f6f604fa91ba","method":"POST","path":"/api/auth/token","status":200,"durationMs":655,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:42.731Z","requestId":"2622c730-5f23-4b44-bcc7-d05949e07e88","method":"POST","path":"/confirm-password","status":302,"durationMs":354,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.072Z","requestId":"c87879f6-f4e2-48e6-a69e-975122f5660e","method":"POST","path":"/confirm-password","status":302,"durationMs":340,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.085Z","requestId":"5c0e395e-10d3-4af3-94eb-0daa4c77290d","method":"GET","path":"/account/mfa","status":200,"durationMs":12,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.088Z","requestId":"56a25ce6-e249-473e-ab46-f7925889f561","method":"GET","path":"/account/mfa","status":200,"durationMs":14,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.124Z","requestId":"d9c7e644-8900-4051-9e0b-7622474bacd1","method":"POST","path":"/account/mfa","status":200,"durationMs":34,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.126Z","requestId":"9ca5a7f6-d42b-4523-b0d3-053e09a34376","method":"POST","path":"/account/mfa","status":409,"durationMs":35,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.138Z","requestId":"6cdcb4f6-ea3e-4255-a540-3e934e28a41b","method":"GET","path":"/api/user","status":401,"durationMs":9,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.139Z","requestId":"4d4b258b-4a27-49ac-a976-9aa054d0901e","method":"GET","path":"/api/user","status":401,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.140Z","requestId":"f5b01f5d-3b2f-4837-a4f9-744bde5cd16d","method":"GET","path":"/api/user","status":401,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.149Z","requestId":"99c86f68-1ffd-45ec-bba3-f80b04f6f198","method":"GET","path":"/api/user","status":401,"durationMs":7,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.149Z","requestId":"7f93ae53-da0a-459d-baa2-4a859f618e25","method":"GET","path":"/api/user","status":401,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.150Z","requestId":"88420439-b1a8-4073-832f-b3eda1238d6d","method":"GET","path":"/api/user","status":401,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.168Z","requestId":"6798698d-5ead-4d49-81ef-1c36f06e4a42","method":"GET","path":"/api/user","status":200,"durationMs":16,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.170Z","requestId":"92d5db2f-4cdd-40de-bafa-1cf6994c4e3f","method":"GET","path":"/api/user","status":200,"durationMs":19,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.174Z","requestId":"b64c5b62-4592-4d9e-8442-93e21f1094ac","method":"GET","path":"/api/user","status":200,"durationMs":23,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.177Z","requestId":"ea2d9f58-d641-4bbb-aeae-b9afa2da4dd4","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.541Z","requestId":"f4f4d13f-ee44-412b-a63f-cf0d8c8b80dd","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":364,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.888Z","requestId":"e5e5d07a-21ad-4d1d-9224-2867108f27b6","method":"POST","path":"/api/auth/token","status":200,"durationMs":346,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.925Z","requestId":"e1b7beda-4506-4c5e-ab13-6d44595d7f21","method":"GET","path":"/api/user","status":200,"durationMs":34,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.930Z","requestId":"eac57361-442d-4660-b3f5-1e2b1a145327","method":"GET","path":"/api/user","status":200,"durationMs":41,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:13:43.931Z","requestId":"77e1ff37-57ef-4ddd-b308-a483f7296858","method":"GET","path":"/api/user","status":200,"durationMs":43,"ipAddress":"127.0.0.1"}
+
+tests/unit/cli/queueApplication.test.ts:
+[skip] mariadb database URL is not set or not reachable. These tests still run in CI.
+[StreamsWorker] Job failed: 179 | 			}
+180 | 
+181 | 			contexts.push(context);
+182 | 
+183 | 			if (payload.fail) {
+184 | 				throw new Error('queue composition failure sentinel');
+                    ^
+error: queue composition failure sentinel
+      at handle (/home/user/strata/tests/unit/cli/queueApplication.test.ts:184:15)
+      at invoke (/home/user/strata/src/core/runtime/applicationPromises.ts:75:19)
+      at run (node:async_hooks:144:29)
+      at /home/user/strata/src/core/runtime/executionTasks.ts:278:8
+      at execute (/home/user/strata/src/core/runtime/application.ts:373:13)
+
+
+tests/unit/cli/openapiGenerate.test.ts:
+OpenAPI spec written to /tmp/strata-openapi-generate-L2keyt/docs/openapi.json (0 routes).
+
+tests/unit/cli/secretsCheck.test.ts:
+Production secret checks passed for the current environment.
+
+tests/unit/cli/starterScimRls.test.ts:
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:18.413Z","requestId":"7a762650-f229-4305-af02-838df580033b","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":15,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:18.435Z","requestId":"2aff0232-febc-4158-9d6c-22fcb38ebf9c","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":12,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:18.452Z","requestId":"111cf178-71b3-4f34-9434-a9407954d609","method":"POST","path":"/scim/v2/Users","status":400,"durationMs":5,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:18.459Z","requestId":"fee86c3d-7343-4802-b51c-8fd3b094adcb","method":"PUT","path":"/scim/v2/Users/1","status":400,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"error","channel":"app","message":"Unhandled request error","timestamp":"2026-12-11T19:14:18.469Z","status":500,"error":"injected SCIM observer failure","stack":"Error: injected SCIM observer failure\n    at updated (/home/user/strata/tests/unit/cli/starterScimRls.test.ts:168:20)\n    at runObservers (/tmp/strata-scim-rls-M8GmmL/app/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4431:40)\n    at saveModel (/tmp/strata-scim-rls-M8GmmL/app/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4463:23)"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:18.469Z","requestId":"97b639c7-0bd5-4df6-92a0-76d5145c480c","method":"PATCH","path":"/scim/v2/Users/1","status":500,"durationMs":10,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:18.487Z","requestId":"0f2ef880-f5f8-45d9-8b6b-2012f1a2eeca","method":"PATCH","path":"/scim/v2/Users/1","status":200,"durationMs":11,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:18.492Z","requestId":"af596120-0817-4f50-ab76-00401620e982","method":"GET","path":"/scim/v2/Users/1","status":404,"durationMs":5,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:18.497Z","requestId":"ea1f5fa0-241a-4779-97b0-4a476b39d522","method":"GET","path":"/scim/v2/Users/2","status":404,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:18.504Z","requestId":"7066fa2f-203d-47fb-832f-95000773dc77","method":"GET","path":"/scim/v2/Users/1","status":200,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:18.513Z","requestId":"39832c78-b24e-4566-a1ff-174253bc62ed","method":"GET","path":"/scim/v2/Users/1","status":404,"durationMs":9,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:18.519Z","requestId":"8e3d9bc5-4203-490b-b7a7-2e96d4610986","method":"GET","path":"/scim/v2/Users/2","status":404,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:18.524Z","requestId":"bdb671ff-1ccf-4f35-a435-dae0cb001ec2","method":"GET","path":"/scim/v2/Users/1","status":200,"durationMs":4,"ipAddress":"127.0.0.1"}
+
+tests/unit/cli/starterPortability.test.ts:
+Ignoring --mfa: not available with --auth headers.
+Ignoring --email-verification: not available with --auth headers.
+Ignoring --scim: not available with --auth headers.
+Ignoring --mfa: not available with --auth headers.
+Ignoring --scim: not available with --auth headers.
+Ignoring --mfa: not available with --auth token.
+Ignoring --email-verification: not available with --auth headers.
+
+tests/unit/cli/starterSecurity.test.ts:
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.080Z","requestId":"3d048520-f785-48da-be5d-b48324be4e1c","method":"GET","path":"/login","status":200,"durationMs":9,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.086Z","requestId":"918fecc8-ec6c-4d2d-9d06-5ec323ceff83","method":"POST","path":"/forgot-password","status":401,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.089Z","requestId":"7ba90751-46c9-4e56-937d-05ded99d08cb","method":"POST","path":"/forgot-password","status":401,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.092Z","requestId":"c26ebf58-9ea0-44ab-ae4c-5715373ea480","method":"POST","path":"/forgot-password","status":403,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"mail","to":"demo@example.com","subject":"Reset your password","body":"Reset your password\n\n[redacted-url]\n"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.101Z","requestId":"a3f1c8fd-d5c6-4e7a-846f-c0b4b100782e","method":"POST","path":"/forgot-password","status":302,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.105Z","requestId":"05ed13a5-92bb-4830-8ac4-255ee77f6f95","method":"GET","path":"/register","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.141Z","requestId":"658d91e6-5782-42ba-a214-245d44da87f6","method":"GET","path":"/register","status":404,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.147Z","requestId":"db8de2ec-92e9-4103-9cdb-b72815405bfc","method":"POST","path":"/api/v1/auth/register","status":403,"durationMs":5,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.151Z","requestId":"145fa2b0-2e32-462c-a8ca-94e820011405","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.156Z","requestId":"8aef1b82-eb10-43a7-a0b5-7cfd4dcf915f","method":"POST","path":"/api/v1/auth/register","status":404,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.162Z","requestId":"514226f6-2e56-4256-8cc1-864025cbf82b","method":"GET","path":"/scim/v2/Users","status":401,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.165Z","requestId":"b928e0ae-8445-428f-91f6-88d0284e3fd2","method":"GET","path":"/scim/v2/Users","status":401,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.172Z","requestId":"9eba8f8d-73cb-49a9-83a2-8edda08a5e15","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.525Z","requestId":"1e8dbbef-58ca-40ef-b605-e6cf73c263bb","method":"POST","path":"/api/v1/auth/login","status":401,"durationMs":352,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.878Z","requestId":"6534ba24-ce4d-45bf-ae13-e695324f8f7f","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":351,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.881Z","requestId":"7fac5fdf-06ba-4568-83d2-c7cff022c9b3","method":"GET","path":"/","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:21.884Z","requestId":"1e9c1e21-7564-4332-90ec-2bac4d6da868","method":"GET","path":"/login","status":200,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:22.224Z","requestId":"ad8df281-18a6-4e6f-a8f3-7123295251b0","method":"POST","path":"/login","status":302,"durationMs":338,"ipAddress":"127.0.0.1"}
+
+tests/unit/cli/authRendering.test.ts:
+Ignoring --mfa: not available with --auth headers.
+Ignoring --email-verification: not available with --auth headers.
+Ignoring --oauth-github: not available with --auth headers.
+Ignoring --oidc: not available with --auth headers.
+Ignoring --mfa: not available with --auth token.
+Ignoring --oauth-github: not available with --auth token.
+Ignoring --oidc: not available with --auth token.
+Ignoring --mfa: not available with --auth jwt.
+Ignoring --oauth-github: not available with --auth jwt.
+Ignoring --oidc: not available with --auth jwt.
+Ignoring --mfa: not available with --auth headers.
+Ignoring --email-verification: not available with --auth headers.
+Ignoring --oauth-github: not available with --auth headers.
+Ignoring --oidc: not available with --auth headers.
+Ignoring --mfa: not available with --auth token.
+Ignoring --oauth-github: not available with --auth token.
+Ignoring --oidc: not available with --auth token.
+Ignoring --mfa: not available with --auth jwt.
+Ignoring --oauth-github: not available with --auth jwt.
+Ignoring --oidc: not available with --auth jwt.
+Ignoring --mfa: not available with --auth headers.
+Ignoring --email-verification: not available with --auth headers.
+Ignoring --oauth-github: not available with --auth headers.
+Ignoring --oidc: not available with --auth headers.
+Ignoring --mfa: not available with --auth token.
+Ignoring --oauth-github: not available with --auth token.
+Ignoring --oidc: not available with --auth token.
+Ignoring --mfa: not available with --auth jwt.
+Ignoring --oauth-github: not available with --auth jwt.
+Ignoring --oidc: not available with --auth jwt.
+Ignoring --mfa: not available with --auth headers.
+Ignoring --email-verification: not available with --auth headers.
+Ignoring --oauth-github: not available with --auth headers.
+Ignoring --oidc: not available with --auth headers.
+Ignoring --mfa: not available with --auth token.
+Ignoring --oauth-github: not available with --auth token.
+Ignoring --oidc: not available with --auth token.
+Ignoring --mfa: not available with --auth jwt.
+Ignoring --oauth-github: not available with --auth jwt.
+Ignoring --oidc: not available with --auth jwt.
+
+tests/unit/cli/makeView.test.ts:
+Created view: /tmp/strata-view-generator-7ZP6v6/resources/views/reports/summary.eta
+Render as "reports/summary" using the app's Eta view renderer; no routes were added.
+Created view: /tmp/strata-view-generator-cX8SgP/views/emails/welcome.eta
+Render as "emails/welcome" using the app's Eta view renderer; no routes were added.
+Created view: /tmp/strata-view-generator-cX8SgP/views/partials/_card.eta
+Render as "partials/_card" using the app's Eta view renderer; no routes were added.
+Created view: /tmp/strata-view-generator-cX8SgP/views/errors/404.eta
+Render as "errors/404" using the app's Eta view renderer; no routes were added.
+Created view: /tmp/strata-view-generator-6t5jJX/resources/views/welcome.eta
+Render as "welcome" using the app's Eta view renderer; no routes were added.
+
+tests/unit/cli/queueCommands.test.ts:
+Enqueued failed job #1.
+
+tests/unit/cli/starterHttpControllers.test.ts:
+Ignoring --mfa: not available with --auth headers.
+Ignoring --email-verification: not available with --auth headers.
+Ignoring --oauth-github: not available with --auth headers.
+Ignoring --oidc: not available with --auth headers.
+Ignoring --mfa: not available with --auth token.
+Ignoring --oauth-github: not available with --auth token.
+Ignoring --oidc: not available with --auth token.
+Ignoring --mfa: not available with --auth jwt.
+Ignoring --oauth-github: not available with --auth jwt.
+Ignoring --oidc: not available with --auth jwt.
+Ignoring --mfa: not available with --auth headers.
+Ignoring --email-verification: not available with --auth headers.
+Ignoring --oauth-github: not available with --auth headers.
+Ignoring --oidc: not available with --auth headers.
+Ignoring --mfa: not available with --auth token.
+Ignoring --oauth-github: not available with --auth token.
+Ignoring --oidc: not available with --auth token.
+Ignoring --mfa: not available with --auth jwt.
+Ignoring --oauth-github: not available with --auth jwt.
+Ignoring --oidc: not available with --auth jwt.
+Ignoring --mfa: not available with --auth headers.
+Ignoring --email-verification: not available with --auth headers.
+Ignoring --oauth-github: not available with --auth headers.
+Ignoring --oidc: not available with --auth headers.
+Ignoring --mfa: not available with --auth token.
+Ignoring --oauth-github: not available with --auth token.
+Ignoring --oidc: not available with --auth token.
+Ignoring --mfa: not available with --auth jwt.
+Ignoring --oauth-github: not available with --auth jwt.
+Ignoring --oidc: not available with --auth jwt.
+Ignoring --mfa: not available with --auth headers.
+Ignoring --email-verification: not available with --auth headers.
+Ignoring --oauth-github: not available with --auth headers.
+Ignoring --oidc: not available with --auth headers.
+Ignoring --mfa: not available with --auth token.
+Ignoring --oauth-github: not available with --auth token.
+Ignoring --oidc: not available with --auth token.
+Ignoring --mfa: not available with --auth jwt.
+Ignoring --oauth-github: not available with --auth jwt.
+Ignoring --oidc: not available with --auth jwt.
+
+tests/unit/cli/scaffoldCommands.test.ts:
+Created module scaffold in: /tmp/strata-cli-scaffold-8c0bzw/src/modules/duplicate-module
+Module will be auto-discovered from the app modules directory (duplicate-module/)
+Next: strata make:migration create_duplicate-module && strata migrate
+Add the generated model class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Created RLS module scaffold in: /tmp/strata-cli-scaffold-jUgvCb/src/modules/ticket
+Created migration: /tmp/strata-cli-scaffold-jUgvCb/src/db/migrations/20261211191423_create_ticket.ts
+Review the migration, register the model, and configure abilities and the resource policy.
+Created RLS module scaffold in: /tmp/strata-cli-scaffold-6WtoiA/src/modules/ticket
+Created migration: /tmp/strata-cli-scaffold-6WtoiA/src/db/migrations/20261211191423_create_ticket.ts
+Review the migration, register the model, and configure abilities and the resource policy.
+Created module scaffold in: /tmp/strata-cli-scaffold-HIN1DS/src/modules/widget
+Module will be auto-discovered from the app modules directory (widget/)
+Next: strata make:migration create_widget && strata migrate
+Add the generated model class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Created policy: /tmp/strata-cli-scaffold-3Rwlq1/src/policies/InventoryPolicy.ts
+Register the policy in your application policy map: "inventory": new InventoryPolicy().
+Created request: /tmp/strata-cli-scaffold-JorwcQ/src/http/requests/StoreCatalogRequest.ts
+Validate in a controller with await new StoreCatalogRequest().validate(request).
+Created model: /tmp/strata-cli-scaffold-B7Fe2D/src/models/Contact.ts
+Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Next: strata make:migration create_contacts; define schema explicitly before strata migrate.
+Created job in: /tmp/strata-cli-scaffold-ExAAFd/src/jobs/send-invoiceJob.ts
+Dispatch it via queue.dispatch(new SendInvoiceJob(), payload) from your controller or listener.
+Application startup discovers it from src/jobs/ as "send-invoice".
+Created model: /tmp/strata-cli-scaffold-LltdEb/src/models/Contact.ts
+Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Next: strata make:migration create_contacts; define schema explicitly before strata migrate.
+Created listener in: /tmp/strata-cli-scaffold-LltdEb/src/listeners/welcome.ts
+Listening for event: contacts.created
+It will be auto-discovered from src/listeners/ on the next app boot.
+Created module scaffold in: /tmp/strata-cli-scaffold-LltdEb/src/modules/invoice
+Module will be auto-discovered from the app modules directory (invoice/)
+Next: strata make:migration create_invoice && strata migrate
+Add the generated model class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Created listener in: /tmp/strata-cli-scaffold-LltdEb/src/listeners/invoice-created.ts
+Listening for event: invoices.created
+It will be auto-discovered from src/listeners/ on the next app boot.
+
+tests/unit/cli/outboxWorker.test.ts:
+[shutdown] Failed stop:outbox:eea15dcd-89d9-4fd9-bafa-e013b1e8b61e:stop: 356 | 			output.restore();
+357 | 		}
+358 | 	});
+359 | 
+360 | 	test('boot rejection is preserved and signal handlers are uninstalled', async () => {
+361 | 		const failure = new Error('boot failed');
+                            ^
+error: boot failed
+      at <anonymous> (/home/user/strata/tests/unit/cli/outboxWorker.test.ts:361:23)
+
+
+tests/unit/cli/starterGenerate.test.ts:
+Using --tenancy column: rls is Postgres-only (SET LOCAL app.tenant_id) and sqlite has no equivalent.
+Using --tenancy column: rls is Postgres-only (SET LOCAL app.tenant_id) and mysql has no equivalent.
+Ignoring --mfa: not available with --auth headers.
+Ignoring --email-verification: not available with --auth headers.
+Ignoring --scim: not available with --auth headers.
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:26.638Z","requestId":"a1f53495-103d-4f77-920e-45011a9cd1d3","method":"GET","path":"/metrics","status":200,"durationMs":28,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:27.023Z","requestId":"740811bc-15c7-4919-b3a0-2d8cc7632f33","method":"GET","path":"/health","status":503,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:27.026Z","requestId":"dfb35934-7cb9-492e-9310-6eb145f23a21","method":"GET","path":"/ready","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:27.091Z","requestId":"ba462bfd-4204-469e-adcd-97ce2ee4e96e","method":"GET","path":"/health","status":200,"durationMs":18,"ipAddress":"127.0.0.1"}
+rolled back 0005_outbox
+rolled back 0001_starter_schema
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:27.111Z","requestId":"0b041f3b-aee2-4810-8e9c-f2e812839622","method":"GET","path":"/health","status":503,"durationMs":7,"ipAddress":"127.0.0.1"}
+Ignoring --oidc: not available with --auth token.
+Ignoring --oidc: not available with --auth jwt.
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:31.340Z","requestId":"1b4b68d8-2d0c-4de8-90ba-05dd9fd234e2","method":"GET","path":"/scim/v2/Users","status":200,"durationMs":15,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:31.351Z","requestId":"b30098b4-5285-4edf-bda9-639aaa91ffe3","method":"GET","path":"/scim/v2/Users/2","status":404,"durationMs":9,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:31.358Z","requestId":"7c9363c7-9248-443c-948f-9ea5a7016282","method":"GET","path":"/scim/v2/Users","status":200,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:31.361Z","requestId":"fa5f1f7c-32bd-43c8-8096-794ebb648dfc","method":"GET","path":"/scim/v2/Users","status":401,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:31.709Z","requestId":"5a2a082e-0277-414b-a74a-0b5846f2cf49","method":"GET","path":"/api/user","status":200,"durationMs":348,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:31.712Z","requestId":"ee1ee15e-6938-4352-b420-39d1cb49bcc4","method":"GET","path":"/scim/v2/Users","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:31.715Z","requestId":"56e99599-ae56-4b09-bb68-2183e8476711","method":"GET","path":"/scim/v2/Users/2","status":404,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:31.717Z","requestId":"76632788-9518-498d-83c4-5f360cadf85d","method":"GET","path":"/scim/v2/Users","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:31.719Z","requestId":"6884d577-8edf-4d46-8207-2fce117994f1","method":"GET","path":"/scim/v2/Users","status":401,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:32.049Z","requestId":"2a7641fd-2bee-4a45-bde2-90b1d6771b1e","method":"GET","path":"/api/user","status":200,"durationMs":328,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:32.053Z","requestId":"57e8667a-37be-4248-8086-a09b55438699","method":"GET","path":"/scim/v2/Users","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:32.055Z","requestId":"fb3da5ec-5111-4f27-84b9-77a3a88e7301","method":"GET","path":"/scim/v2/Users/2","status":404,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:32.058Z","requestId":"dbaee00e-4386-4b36-8dd4-3c33739dcffb","method":"GET","path":"/scim/v2/Users","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:32.059Z","requestId":"550690bb-f401-4c71-bafa-cf6f47d18f77","method":"GET","path":"/scim/v2/Users","status":401,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:32.390Z","requestId":"134851a7-1ba5-4b1c-9b25-568767748a9f","method":"GET","path":"/api/user","status":200,"durationMs":331,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:32.727Z","requestId":"a1f809cb-aba9-4a45-ac52-8124716f2e96","method":"POST","path":"/scim/v2/Users","status":201,"durationMs":335,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:32.733Z","requestId":"c95e1e5e-a300-476b-9693-4016497dcd9d","method":"PUT","path":"/scim/v2/Users/3","status":404,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.324Z","requestId":"cadd3745-3458-40ff-b845-63e416ea80f0","method":"GET","path":"/scim/v2/Users","status":401,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.676Z","requestId":"21767643-cadd-46b1-ac05-f70fed7d74d4","method":"GET","path":"/scim/v2/Users/1","status":200,"durationMs":5,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.681Z","requestId":"989c2d19-af38-4694-8d62-7cc1dcc34f4c","method":"GET","path":"/scim/v2/Users/1","status":404,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.687Z","requestId":"b8dd617c-cafa-49d9-b328-cdbb94686d64","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.692Z","requestId":"4571220a-2e3d-464a-b8e5-ae81be4e6e93","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.696Z","requestId":"0affcb60-b233-4080-b8e1-3a6b2c090feb","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.702Z","requestId":"71fc2bcc-752c-4917-b850-852fa416faf6","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.707Z","requestId":"6b5ccfb4-f63c-468a-8c57-4bc0fadbb71b","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.712Z","requestId":"26f33041-c984-4bcb-9194-5d1475815ddd","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.717Z","requestId":"58550dbd-a923-44f7-922d-b359df3fbad8","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.721Z","requestId":"467c65d0-9ec4-4185-ba3d-112bdb351033","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.726Z","requestId":"2defda08-63a3-45c9-b59d-254a807aa00f","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.730Z","requestId":"6df667af-e36c-4a1f-9acc-9484f8d6e653","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.733Z","requestId":"b5dd8e66-7d22-4f0d-872f-96e1c95166c8","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.736Z","requestId":"6e177415-2407-44ba-8805-d06d0addc4c6","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.739Z","requestId":"34059e2b-b804-4160-bf03-4c5a3e1e4037","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.742Z","requestId":"81d4055a-0748-4f1e-85ca-11feff197d51","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.746Z","requestId":"9282950a-1b0d-49cb-9276-81991ec9c527","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.750Z","requestId":"afa46954-f621-43d5-8a67-52935fa68c6e","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.753Z","requestId":"33e265df-099f-409b-9e2f-21a323bc24fb","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.757Z","requestId":"00fdfdd7-0834-4340-a6d9-e498ba1724a6","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.760Z","requestId":"9af7f2a7-1299-4454-a8f0-b65285157be8","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.763Z","requestId":"a7133839-dded-45f0-bbc6-9f3296dfb63b","method":"POST","path":"/scim/v2/Users","status":400,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.766Z","requestId":"a3be4d2c-d01f-483b-8cf4-7668db3c46d2","method":"PUT","path":"/scim/v2/Users/1","status":400,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"error","channel":"app","message":"Unhandled request error","timestamp":"2026-12-11T19:14:36.772Z","status":500,"error":"injected SCIM update observer failure","stack":"Error: injected SCIM update observer failure\n    at updated (/home/user/strata/tests/unit/cli/starterGenerate.test.ts:2005:20)\n    at runObservers (/tmp/strata-starter-AmWK1t/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4431:40)\n    at saveModel (/tmp/strata-starter-AmWK1t/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4463:23)"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.772Z","requestId":"5375a6f6-c431-4b56-805d-2fd5568f9bd6","method":"PATCH","path":"/scim/v2/Users/1","status":500,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"error","channel":"app","message":"Unhandled request error","timestamp":"2026-12-11T19:14:36.778Z","status":500,"error":"injected SCIM update observer failure","stack":"Error: injected SCIM update observer failure\n    at updated (/home/user/strata/tests/unit/cli/starterGenerate.test.ts:2005:20)\n    at runObservers (/tmp/strata-starter-AmWK1t/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4431:40)\n    at saveModel (/tmp/strata-starter-AmWK1t/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4463:23)"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:36.778Z","requestId":"01c332ce-fd56-4c50-ab8f-33b43fcf544e","method":"PUT","path":"/scim/v2/Users/1","status":500,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"error","channel":"app","message":"Unhandled request error","timestamp":"2026-12-11T19:14:37.104Z","status":500,"error":"injected SCIM create observer failure","stack":"Error: injected SCIM create observer failure\n    at created (/home/user/strata/tests/unit/cli/starterGenerate.test.ts:2013:20)\n    at runObservers (/tmp/strata-starter-AmWK1t/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4431:40)\n    at <anonymous> (/tmp/strata-starter-AmWK1t/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4535:23)"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:37.104Z","requestId":"5522979d-3beb-4dec-be15-3f3af4dd6c2e","method":"POST","path":"/scim/v2/Users","status":500,"durationMs":324,"ipAddress":"127.0.0.1"}
+{"level":"error","channel":"app","message":"Unhandled request error","timestamp":"2026-12-11T19:14:37.109Z","status":500,"error":"injected SCIM delete observer failure","stack":"Error: injected SCIM delete observer failure\n    at deleted (/home/user/strata/tests/unit/cli/starterGenerate.test.ts:2018:20)\n    at runObservers (/tmp/strata-starter-AmWK1t/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4431:40)\n    at deleteModel (/tmp/strata-starter-AmWK1t/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4484:23)"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:37.109Z","requestId":"688fa9cd-367d-4369-8949-69b00730fafd","method":"DELETE","path":"/scim/v2/Users/1","status":500,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:37.113Z","requestId":"12610b32-2824-44e8-a0f4-ec8960080aa5","method":"PATCH","path":"/scim/v2/Users/1","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:37.117Z","requestId":"d6250dc0-629c-4697-9e7d-c7908d6cb7c4","method":"PATCH","path":"/scim/v2/Users/1","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:37.449Z","requestId":"62af5459-a223-4826-a8b0-9e70cddcdf1e","method":"POST","path":"/scim/v2/Users","status":201,"durationMs":331,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:37.459Z","requestId":"eacd3a4f-c8de-402a-8313-f80f8e480193","method":"PUT","path":"/scim/v2/Users/1","status":200,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:37.464Z","requestId":"5218485b-fee1-4ba2-bdd5-458419e4ae35","method":"DELETE","path":"/scim/v2/Users/1","status":204,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:37.466Z","requestId":"d0e2367e-19cd-4a96-bccc-043d62ca1070","method":"GET","path":"/scim/v2/Users/1","status":404,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.449Z","requestId":"ea1a0225-bc72-42a3-a8d7-f880a056df42","method":"GET","path":"/scim/v2/Users","status":401,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.790Z","requestId":"86a08b5c-da9a-45ec-90ff-36a12aceab09","method":"GET","path":"/scim/v2/Users/1","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.795Z","requestId":"9c90bef1-72b3-4538-b376-144de43cd358","method":"GET","path":"/scim/v2/Users/1","status":404,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.799Z","requestId":"010d1e2b-1423-4c82-81a8-3c9a63b13120","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.803Z","requestId":"e47b487e-50ac-442f-b23f-165221e844d3","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.809Z","requestId":"6a864ab9-a6c6-4f5f-bdd1-9bcd0d305c2a","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.816Z","requestId":"ad13723f-c7c7-49e3-8664-d72fb696d390","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.820Z","requestId":"721dc5c4-6935-4797-9933-83e81f6b14f1","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.823Z","requestId":"89bf19ba-1caa-47fd-ad16-c4d822702048","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.828Z","requestId":"21d96128-e9a7-447c-a06f-47e6bf63d681","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.832Z","requestId":"34b2ae4d-3959-4b20-b5d4-aad151d61c7a","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.838Z","requestId":"af5f11c2-580b-4c0e-a114-fba52f1f7632","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.843Z","requestId":"8e009d8b-22ff-48c3-b086-b0db5a308d8b","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.847Z","requestId":"dc3b63e5-db08-4d5c-b5da-eb23bfe16d72","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.851Z","requestId":"b78c1ef1-dc2c-40f5-8dc9-946b6949ad57","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.853Z","requestId":"1b8dd421-767d-477c-921e-b31f52894082","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.859Z","requestId":"b40bc646-63e1-49b6-97d0-5bf9f44c46c4","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.862Z","requestId":"2897d815-c96e-4b2f-adea-f411b9ee2997","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.865Z","requestId":"f976b54a-2573-4acb-bc80-fb201864ef0d","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.867Z","requestId":"ad395917-be39-44e5-81e9-4c4f699f95b5","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.870Z","requestId":"b8505e59-853e-4a42-aced-12ea4eacf234","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.872Z","requestId":"89bf8206-addd-4879-a0dc-a1ffc7dcf93b","method":"PATCH","path":"/scim/v2/Users/1","status":400,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.876Z","requestId":"24b3b641-6ce5-4122-acee-68d7a5f9aec9","method":"POST","path":"/scim/v2/Users","status":400,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.878Z","requestId":"f9469367-26fe-4443-9c4a-9a07c986874a","method":"PUT","path":"/scim/v2/Users/1","status":400,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"error","channel":"app","message":"Unhandled request error","timestamp":"2026-12-11T19:14:40.884Z","status":500,"error":"injected SCIM update observer failure","stack":"Error: injected SCIM update observer failure\n    at updated (/home/user/strata/tests/unit/cli/starterGenerate.test.ts:2005:20)\n    at runObservers (/tmp/strata-starter-cQwnoy/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4431:40)\n    at saveModel (/tmp/strata-starter-cQwnoy/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4463:23)"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.884Z","requestId":"70961a62-5bc5-4ddd-887f-9ebb1dccfabe","method":"PATCH","path":"/scim/v2/Users/1","status":500,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"error","channel":"app","message":"Unhandled request error","timestamp":"2026-12-11T19:14:40.889Z","status":500,"error":"injected SCIM update observer failure","stack":"Error: injected SCIM update observer failure\n    at updated (/home/user/strata/tests/unit/cli/starterGenerate.test.ts:2005:20)\n    at runObservers (/tmp/strata-starter-cQwnoy/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4431:40)\n    at saveModel (/tmp/strata-starter-cQwnoy/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4463:23)"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:40.889Z","requestId":"42c9f6e8-b5de-48fa-aa1d-eb68df11963d","method":"PUT","path":"/scim/v2/Users/1","status":500,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"error","channel":"app","message":"Unhandled request error","timestamp":"2026-12-11T19:14:41.218Z","status":500,"error":"injected SCIM create observer failure","stack":"Error: injected SCIM create observer failure\n    at created (/home/user/strata/tests/unit/cli/starterGenerate.test.ts:2013:20)\n    at runObservers (/tmp/strata-starter-cQwnoy/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4431:40)\n    at <anonymous> (/tmp/strata-starter-cQwnoy/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4535:23)"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:41.219Z","requestId":"878c6646-4a89-4e5e-96c5-74637e43fe7d","method":"POST","path":"/scim/v2/Users","status":500,"durationMs":328,"ipAddress":"127.0.0.1"}
+{"level":"error","channel":"app","message":"Unhandled request error","timestamp":"2026-12-11T19:14:41.254Z","status":500,"error":"injected SCIM delete observer failure","stack":"Error: injected SCIM delete observer failure\n    at deleted (/home/user/strata/tests/unit/cli/starterGenerate.test.ts:2018:20)\n    at runObservers (/tmp/strata-starter-cQwnoy/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4431:40)\n    at deleteModel (/tmp/strata-starter-cQwnoy/scim-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4484:23)"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:41.254Z","requestId":"ad467dd6-8e0c-4d36-9e3d-e612410282aa","method":"DELETE","path":"/scim/v2/Users/1","status":500,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:41.259Z","requestId":"a5c782b7-541b-4a76-9405-019d2701b4ce","method":"PATCH","path":"/scim/v2/Users/1","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:41.262Z","requestId":"5dc3d73a-8c6f-42e6-974b-b482979d50d7","method":"PATCH","path":"/scim/v2/Users/1","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:41.605Z","requestId":"0e912dc8-e622-4795-a1ca-2fd58e7aec82","method":"POST","path":"/scim/v2/Users","status":201,"durationMs":342,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:41.611Z","requestId":"3a91cdce-6a62-4f5a-b126-f9d20a60b713","method":"PUT","path":"/scim/v2/Users/1","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:41.616Z","requestId":"71f29672-3f7c-41c7-821b-62483e415c40","method":"DELETE","path":"/scim/v2/Users/1","status":204,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:41.618Z","requestId":"9dbae9d4-3e10-4203-8e15-49db1af93b1e","method":"GET","path":"/scim/v2/Users/1","status":404,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.716Z","requestId":"f37328e4-595c-4e28-b497-f4a90eaa2b49","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.730Z","requestId":"c7611d76-0294-4689-8b0d-ed12974f7986","method":"POST","path":"/api/v1/auth/verify-email","status":403,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.736Z","requestId":"15063278-0a35-4dda-b917-6fdc897b9f9a","method":"POST","path":"/api/v1/auth/verify-email","status":403,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.746Z","requestId":"7f2be8cf-2561-4fe2-9313-110f4548644d","method":"POST","path":"/api/v1/auth/verify-email","status":403,"durationMs":5,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.752Z","requestId":"3d8d6b41-8c29-43f3-aea9-b13de21b8032","method":"POST","path":"/api/v1/auth/verify-email","status":403,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.763Z","requestId":"af764aa5-410a-4578-9f85-6ec4a0c475a8","method":"POST","path":"/api/v1/auth/verify-email","status":400,"durationMs":7,"ipAddress":"127.0.0.1"}
+{"level":"error","channel":"app","message":"Unhandled request error","timestamp":"2026-12-11T19:14:42.777Z","status":500,"error":"injected verification observer failure","stack":"Error: injected verification observer failure\n    at updated (/home/user/strata/tests/unit/cli/starterGenerate.test.ts:2376:19)\n    at runObservers (/tmp/strata-starter-AqhNnX/verify-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4431:40)\n    at saveModel (/tmp/strata-starter-AqhNnX/verify-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4463:23)"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.777Z","requestId":"7f488a33-73c0-496d-b7ee-c28e4e5538f1","method":"POST","path":"/api/v1/auth/verify-email","status":500,"durationMs":7,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.787Z","requestId":"747ac75b-c9d3-4601-b3e2-f1db25bebe95","method":"POST","path":"/api/v1/auth/verify-email","status":200,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.792Z","requestId":"bb82f9dc-7dfb-4431-b0bf-165decbe63ee","method":"POST","path":"/api/v1/auth/verify-email","status":403,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.806Z","requestId":"638aee94-4d55-4747-821e-62b4adee7da2","method":"POST","path":"/api/v1/auth/verify-email","status":200,"durationMs":5,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.807Z","requestId":"7075bac0-8812-4b33-ad7e-f68845d66c7e","method":"POST","path":"/api/v1/auth/verify-email","status":403,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.818Z","requestId":"e64bacfa-4409-497a-ba72-cb7a6f28475a","method":"GET","path":"/email/verify","status":403,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.825Z","requestId":"b2cac040-ca77-4642-90a8-f15a6dd9c803","method":"GET","path":"/email/verify","status":302,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.831Z","requestId":"09c36a07-5b67-4e8b-99e6-0505247bcb71","method":"GET","path":"/email/verify","status":302,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.839Z","requestId":"6f7186bd-5e60-4f95-9ed5-fd773c642632","method":"GET","path":"/email/verify","status":400,"durationMs":5,"ipAddress":"127.0.0.1"}
+{"level":"error","channel":"app","message":"Unhandled request error","timestamp":"2026-12-11T19:14:42.848Z","status":500,"error":"injected verification observer failure","stack":"Error: injected verification observer failure\n    at updated (/home/user/strata/tests/unit/cli/starterGenerate.test.ts:2376:19)\n    at runObservers (/tmp/strata-starter-AqhNnX/verify-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4431:40)\n    at saveModel (/tmp/strata-starter-AqhNnX/verify-runtime/node_modules/@getstrata/core/dist/internal/ormRuntime.js:4463:23)"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.848Z","requestId":"d01b2de0-c090-4c2b-866c-b0bbb1ca6c77","method":"GET","path":"/email/verify","status":500,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.854Z","requestId":"2b970461-30ea-441c-908b-ae4cf3a59016","method":"GET","path":"/email/verify","status":302,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.859Z","requestId":"125a76a3-0217-4c32-aa08-a1f473507c2b","method":"GET","path":"/email/verify","status":302,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.870Z","requestId":"0fd78767-770d-4459-adee-23ed6c75db05","method":"GET","path":"/email/verify","status":302,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:42.872Z","requestId":"61323e4c-8309-4f68-ad7e-c1e199a3845f","method":"GET","path":"/email/verify","status":302,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:43.675Z","requestId":"78371e9c-0056-4cdd-9ee0-8f2e85e4e7db","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:44.015Z","requestId":"9717d301-e83b-4e59-885f-b07a168885ff","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":337,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:44.364Z","requestId":"754760b5-2190-4fc4-9cf5-89c93594ef9a","method":"POST","path":"/api/auth/token","status":200,"durationMs":348,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:44.368Z","requestId":"45a91922-4b30-4987-826d-57095f6637f9","method":"GET","path":"/api/user","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:44.376Z","requestId":"97938823-ab85-4c2e-bee7-b0435d6ef3d4","method":"GET","path":"/api/user","status":200,"durationMs":5,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:44.380Z","requestId":"09a05c50-02bc-4189-aa4c-8a5bd8ac515a","method":"GET","path":"/api/user","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:44.386Z","requestId":"5710ce59-6738-4889-9082-b7481118a8df","method":"POST","path":"/api/v1/auth/reset-password","status":403,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:44.391Z","requestId":"39d7dbf8-5050-47a2-9d0f-45fe26074c20","method":"POST","path":"/api/v1/auth/reset-password","status":403,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:44.394Z","requestId":"d611cfa0-4b5c-4939-9ab0-2e6324467a1c","method":"POST","path":"/api/v1/auth/reset-password","status":403,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:44.400Z","requestId":"7a6f1d44-206d-4486-83a9-7aff5408ebe7","method":"POST","path":"/api/v1/auth/reset-password","status":403,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:44.403Z","requestId":"dff9dd45-8d0a-42e8-a80b-3ace52b88c3e","method":"POST","path":"/api/v1/auth/reset-password","status":403,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:44.406Z","requestId":"6b55b93f-0e20-4aea-9de6-1c839f7f23cb","method":"POST","path":"/api/v1/auth/reset-password","status":400,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:44.748Z","requestId":"090603e2-8fcc-4293-bbea-c4fb5c90d949","method":"POST","path":"/api/v1/auth/reset-password","status":400,"durationMs":338,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:45.090Z","requestId":"45ac4a9c-6682-4b96-bec4-75d4f68d68e8","method":"GET","path":"/api/user","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:45.099Z","requestId":"54e6c668-0c84-42b6-b233-ce458dece6dc","method":"GET","path":"/api/user","status":200,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:45.103Z","requestId":"f1a9b3f3-c625-4b9a-9075-21a8c17c9e05","method":"GET","path":"/api/user","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:45.462Z","requestId":"b215931c-482a-4f4b-8240-d3faa3ac4c7e","method":"POST","path":"/api/v1/auth/reset-password","status":400,"durationMs":356,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:45.819Z","requestId":"6a06b0f1-a652-4bd1-9933-d29160b4e765","method":"GET","path":"/api/user","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:45.826Z","requestId":"bc1bf594-0d67-4fe9-9de6-1894024df157","method":"GET","path":"/api/user","status":200,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:45.830Z","requestId":"5574c97f-6456-4af9-8175-440263937249","method":"GET","path":"/api/user","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:46.186Z","requestId":"ca4edf81-a711-461e-bc71-d92a1d065383","method":"POST","path":"/api/v1/auth/reset-password","status":200,"durationMs":355,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:46.520Z","requestId":"4c8a28ec-90ac-4946-b2ca-008a3011da66","method":"GET","path":"/api/user","status":401,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:46.525Z","requestId":"fa69562d-6852-4c87-8de9-50b082489f27","method":"GET","path":"/api/user","status":401,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:46.527Z","requestId":"24317946-2c07-4fc3-b927-401e2fbd473a","method":"GET","path":"/api/user","status":401,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:46.529Z","requestId":"b8c00f0a-350f-4f61-9f15-09db25ae0365","method":"POST","path":"/api/v1/auth/reset-password","status":401,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:46.532Z","requestId":"6a5d1802-7af8-4b58-8bf5-08d6290987b9","method":"POST","path":"/api/v1/auth/reset-password","status":403,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:47.183Z","requestId":"a33eddcb-9109-4ae9-8b93-f761bbd970d0","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":5,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:47.537Z","requestId":"4df32ca1-b620-4fe9-8dd8-aabbbcb4d057","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":354,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:47.872Z","requestId":"e3d06066-d310-4091-81a4-0090cbbf3546","method":"POST","path":"/api/auth/token","status":200,"durationMs":333,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:47.876Z","requestId":"460b14d0-854f-4c00-ac9c-7719a467d7f1","method":"GET","path":"/api/user","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:47.880Z","requestId":"f704998b-2cc7-4694-8655-51f1b527eae7","method":"GET","path":"/api/user","status":200,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:47.884Z","requestId":"2c207201-d517-425d-9a19-bbb5965489e2","method":"GET","path":"/api/user","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:47.892Z","requestId":"4e0b020e-8bb3-4b1e-ae05-2e6c4d6c7c3e","method":"POST","path":"/reset-password","status":200,"durationMs":5,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:48.234Z","requestId":"6b7c7a20-4fe6-4b48-81b5-c6fc01e0a500","method":"POST","path":"/reset-password","status":400,"durationMs":340,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:48.568Z","requestId":"870b7436-4925-4d5d-afe7-829d9f21d1a3","method":"GET","path":"/api/user","status":200,"durationMs":11,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:48.574Z","requestId":"68da62d5-8349-4065-a1e6-2f018b34d725","method":"GET","path":"/api/user","status":200,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:48.576Z","requestId":"e7e56272-1b2b-4a00-9762-0810495f545f","method":"GET","path":"/api/user","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:48.920Z","requestId":"7077ee2f-7887-4183-b35f-09b20d518cad","method":"POST","path":"/reset-password","status":400,"durationMs":342,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:49.259Z","requestId":"cb4218f3-948c-4feb-abfc-759792c722c6","method":"GET","path":"/api/user","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:49.263Z","requestId":"c788478c-545c-470a-b133-56f7b72829e7","method":"GET","path":"/api/user","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:49.266Z","requestId":"d1dedfc7-6c9c-4aa5-91fc-b6bca8f228c1","method":"GET","path":"/api/user","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:49.586Z","requestId":"6ca13ab1-6c6c-44e5-becb-56492ed1a24e","method":"POST","path":"/reset-password","status":302,"durationMs":319,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:49.903Z","requestId":"6df06c06-d49e-4cd7-9310-c291052637ef","method":"GET","path":"/api/user","status":401,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:49.906Z","requestId":"7942a1bc-ab23-49ef-a4f6-2c4b2bb2f3fe","method":"GET","path":"/api/user","status":401,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:49.909Z","requestId":"0239c8e6-248f-4aaf-823b-f74f3c4fb852","method":"GET","path":"/api/user","status":401,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:49.911Z","requestId":"fca83dff-befa-4b1f-97bb-1ab25484d088","method":"POST","path":"/reset-password","status":401,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:49.915Z","requestId":"bb650932-29f9-4bbf-b120-cc5adfb80627","method":"POST","path":"/reset-password","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.024Z","requestId":"07ba3a88-88b4-4da7-beef-3ec483c0f408","method":"GET","path":"/","status":200,"durationMs":6,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.028Z","requestId":"b844d69e-49ff-4079-8707-0188e4d549c2","method":"GET","path":"/login","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.030Z","requestId":"a47aad35-7514-45f3-81c4-f6f2247b4771","method":"GET","path":"/register","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.033Z","requestId":"dda06baf-5239-4050-bbe8-705795863db7","method":"GET","path":"/forgot-password","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.037Z","requestId":"f7a433bb-89b0-4377-86be-7ebccfb0a813","method":"GET","path":"/health","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.039Z","requestId":"aaf7b306-1f35-49c0-868d-240928dd3032","method":"GET","path":"/","status":200,"durationMs":1,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.043Z","requestId":"3da2943a-588e-4375-bbf1-d4044724c2f4","method":"GET","path":"/","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.047Z","requestId":"9ee8677f-0276-4991-b788-b3a949116b44","method":"GET","path":"/","status":200,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.051Z","requestId":"6923407c-ff30-4f3e-a929-b83d6cfb6e73","method":"GET","path":"/login","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.077Z","requestId":"5808de4d-c7fc-4431-9e2c-72396554454c","method":"GET","path":"/login","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.101Z","requestId":"d821cdfe-b40a-40ca-82c7-ccfa439cde2a","method":"GET","path":"/login","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.123Z","requestId":"92cc0d31-101d-447a-a459-c90e77e6593a","method":"GET","path":"/login","status":200,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.126Z","requestId":"811863ca-4374-4037-88d2-dc2de1442c0b","method":"POST","path":"/login","status":403,"durationMs":2,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.450Z","requestId":"c71c0809-10a2-4fca-a9ae-b155bbd2d570","method":"POST","path":"/login","status":200,"durationMs":323,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.791Z","requestId":"06541668-d9bb-4f4f-b236-f4a7e53b0345","method":"POST","path":"/login","status":302,"durationMs":340,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:54.795Z","requestId":"e3d48dd8-37c1-4225-8748-78928e8a7d9c","method":"GET","path":"/","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:55.619Z","requestId":"d306b7ee-5e57-4105-b81b-54ae9b78b4f5","method":"POST","path":"/api/v1/auth/login","status":403,"durationMs":4,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:55.624Z","requestId":"12daa84d-d8c0-4ab5-a4f5-2bda7468d705","method":"GET","path":"/api/v1/auth/csrf","status":200,"durationMs":3,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:55.968Z","requestId":"f9b8eb21-407f-4c80-8598-4ceb9c1733d5","method":"POST","path":"/api/v1/auth/login","status":200,"durationMs":342,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:55.977Z","requestId":"b11153ed-a9a6-498f-8755-686d76b50061","method":"GET","path":"/api/v1/auth/me","status":200,"durationMs":8,"ipAddress":"127.0.0.1"}
+{"level":"info","channel":"app","message":"HTTP request completed","timestamp":"2026-12-11T19:14:55.982Z","requestId":"e93163c8-1c8b-405a-b1a9-ccd9592051c8","method":"GET","path":"/api/v1/auth/me","status":401,"durationMs":2,"ipAddress":"127.0.0.1"}
+
+tests/unit/cli/generateCommands.test.ts:
+Frontend mode set to "spa-react" in /tmp/strata-cli-generate-eL4SLf/.env.test.
+SPA mode enabled:
+- frontend/ (Bun + React scaffold with sample CRUD pages)
+- Dev: cd frontend && bun install && bun run dev
+- Prod: cd frontend && bun run build, then serve /app/* from dist
+
+Restart the API app after changing FRONTEND_MODE.
+Frontend mode set to "server-htmx" in /tmp/strata-cli-generate-SiZFoJ/.env.test.
+Server pages enabled:
+- resources/views/ (Eta templates with CSRF + flash)
+- public/assets/ (static CSS)
+- Sample organization CRUD views under resources/views/organizations/
+- Web routes via module webRoutes()
+
+Restart the app after changing FRONTEND_MODE.
+Frontend mode set to "api" in /tmp/strata-cli-generate-Lsq12x/.env.test.
+API-only mode enabled. Web routes and view rendering are disabled.
+- See docs/API.md scaffold notes from templates/scaffold/api/
+
+tests/unit/cli/starterIntegrations.test.ts:
+Ignoring --oauth-github: not available with --auth headers.
+Ignoring --oidc: not available with --auth headers.
+
+ 616 pass
+ 1 skip
+ 0 fail
+ 54459 expect() calls
+Ran 617 tests across 69 files. [105.45s]

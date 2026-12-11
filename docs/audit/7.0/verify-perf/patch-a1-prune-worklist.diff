@@ -1,0 +1,111 @@
+diff --git a/src/core/runtime/resourceJournal.ts b/src/core/runtime/resourceJournal.ts
+index 9caf3aac..1c4870f3 100644
+--- a/src/core/runtime/resourceJournal.ts
++++ b/src/core/runtime/resourceJournal.ts
+@@ -79,6 +79,8 @@ export class ResourceJournal {
+ 	/** Dynamic groups by key; pruned together with their definitions. */
+ 	private readonly taskKeys = new Map<symbol, ResourceGroup>();
+ 	private readonly staticKeys: readonly symbol[];
++	private readonly resourceCounts = new Map<ResourceGroup, number>();
++	private readonly requiredBy = new Map<symbol, number>();
+ 	private nextResource = 0;
+ 	private nextGroup = 0;
+ 	private nextHook = 0;
+@@ -91,6 +93,7 @@ export class ResourceJournal {
+ 		this.staticKeys = Object.freeze(groups.map((group) => group.key));
+ 		for (const group of groups) {
+ 			this.definitions.set(group.key, group);
++			this.countRequires(group, 1);
+ 			this.providerOrder.set(group.key, this.nextGroup++);
+ 		}
+ 	}
+@@ -170,6 +173,7 @@ export class ResourceJournal {
+ 		});
+ 
+ 		this.definitions.set(group.key, group);
++		this.countRequires(group, 1);
+ 		this.providerOrder.set(group.key, this.nextGroup++);
+ 		this.taskGroups.set(group, { sealed: false });
+ 		this.taskKeys.set(group.key, group);
+@@ -267,10 +271,11 @@ export class ResourceJournal {
+ 					(resource.status === 'released' || resource.status === 'discharged')
+ 				) {
+ 					this.resources.delete(key);
++					this.countResource(resource.group, -1);
+ 				}
+ 			}
+ 
+-			this.pruneGroups();
++			this.pruneGroups(selected);
+ 			this.observer.changed();
+ 
+ 			return result;
+@@ -412,6 +417,7 @@ export class ResourceJournal {
+ 				internalCleanupErrors: [],
+ 			};
+ 			this.resources.set(Symbol(), resource);
++			this.countResource(resource.group, 1);
+ 			result = opened;
+ 		} catch (error) {
+ 			return observed(Promise.reject(error));
+@@ -600,27 +606,43 @@ export class ResourceJournal {
+ 		return attempt.promise;
+ 	}
+ 
+-	private pruneGroups(): void {
+-		let changed = true;
++	private countResource(group: ResourceGroup, delta: number): void {
++		const next = (this.resourceCounts.get(group) ?? 0) + delta;
+ 
+-		while (changed) {
+-			changed = false;
+-			for (const [key, group] of this.taskKeys) {
+-				const state = this.taskState(group);
++		if (next > 0) this.resourceCounts.set(group, next);
++		else this.resourceCounts.delete(group);
++	}
+ 
+-				if (
+-					!state.sealed ||
+-					this.groupResources(group).length > 0 ||
+-					[...this.definitions.values()].some((item) => item.requires.includes(key))
+-				) {
+-					continue;
+-				}
++	private countRequires(group: ResourceGroup, delta: number): void {
++		for (const key of group.requires) {
++			const next = (this.requiredBy.get(key) ?? 0) + delta;
++
++			if (next > 0) this.requiredBy.set(key, next);
++			else this.requiredBy.delete(key);
++		}
++	}
+ 
+-				this.taskKeys.delete(key);
+-				this.definitions.delete(key);
+-				this.providerOrder.delete(key);
+-				changed = true;
++	private pruneGroups(selected: ReadonlySet<symbol>): void {
++		const work = [...selected];
++
++		while (work.length > 0) {
++			const key = work.pop() as symbol;
++			const group = this.taskKeys.get(key);
++
++			if (
++				!group ||
++				!this.taskState(group).sealed ||
++				this.resourceCounts.has(group) ||
++				this.requiredBy.has(key)
++			) {
++				continue;
+ 			}
++
++			this.taskKeys.delete(key);
++			this.definitions.delete(key);
++			this.providerOrder.delete(key);
++			this.countRequires(group, -1);
++			work.push(...group.requires);
+ 		}
+ 	}
+ 

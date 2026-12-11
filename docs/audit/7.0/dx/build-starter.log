@@ -1,0 +1,6 @@
+$ bun run --filter @getstrata/starter build
+@getstrata/starter build: Bundled 41 modules in 13ms
+@getstrata/starter build: 
+@getstrata/starter build:   cli.js  0.30 MB  (entry point)
+@getstrata/starter build: 
+@getstrata/starter build: Exited with code 0

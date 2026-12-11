@@ -1,0 +1,15 @@
+import { ensureModulesLoaded } from '/home/user/strata/src/bootstrap/discoverModules.ts';
+import { discoverJobs } from '/home/user/strata/src/bootstrap/discoverJobs.ts';
+import { discoverListeners } from '/home/user/strata/src/bootstrap/discoverListeners.ts';
+import { JobRegistry } from '/home/user/strata/src/core/queue/jobRegistry.ts';
+const root = new URL('./fakeapp/src/', import.meta.url).pathname;
+const t0 = performance.now();
+await import('/home/user/strata/src/core/queue/index.ts');
+const t1 = performance.now();
+const modules = await ensureModulesLoaded({ modulesDir: `${root}modules` });
+const t2 = performance.now();
+const names = await discoverJobs(new JobRegistry(), { directory: `${root}jobs` });
+const t3 = performance.now();
+const listeners = await discoverListeners({ directory: `${root}listeners` });
+const t4 = performance.now();
+console.log(`framework queue import ${(t1 - t0).toFixed(0)}ms; modules=${modules.length} ${(t2 - t1).toFixed(0)}ms; jobs=${names.length} ${(t3 - t2).toFixed(0)}ms; listeners=${listeners.length} ${(t4 - t3).toFixed(0)}ms; total discovery ${(t4 - t1).toFixed(0)}ms`);

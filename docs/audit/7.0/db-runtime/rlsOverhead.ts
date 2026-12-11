@@ -1,0 +1,20 @@
+// Per-request statement overhead of the RLS tenant scope (scopedDatabasePolicy.ts:90-139).
+import { createPersistenceInvocation } from '/home/user/strata/src/bootstrap/persistenceInvocation';
+import { createDatabaseBindings } from '/home/user/strata/src/core/database/bindings';
+import { createApplication } from '/home/user/strata/src/core/runtime/application';
+const url = 'postgresql://strata_app:dev-strata-app-change-me@localhost:5432/audit_db_runtime';
+const observer = new Bun.SQL({ url: 'postgresql://postgres:pw@localhost:5432/audit_db_runtime', max: 1 });
+const app = createApplication({ providers: [], services: createDatabaseBindings({ default: 'main', connections: { main: { driver: 'pgsql', url, max: 1 } } }) });
+await app.start();
+const invoke = createPersistenceInvocation(app, 'main');
+const xacts = async () => Number((await observer.unsafe("SELECT xact_commit::bigint AS c FROM pg_stat_database WHERE datname = 'audit_db_runtime'"))[0].c);
+const N = 500;
+await invoke({ kind: 'request', tenant: { id: 1 } }, ({ database }) => database.execute({ text: 'SELECT 1', params: [] }));
+let t0 = performance.now();
+for (let i = 0; i < N; i++) await invoke({ kind: 'request', tenant: { id: 1 } }, ({ database }) => database.execute({ text: 'SELECT id FROM notes WHERE id = $1', params: [1] }));
+const plain = (performance.now() - t0) / N;
+t0 = performance.now();
+for (let i = 0; i < N; i++) await invoke({ kind: 'request', tenant: { id: 1 } }, ({ database, policy }) => policy.run(database, { kind: 'tenant', tenantId: 1 }, (tx) => tx.execute({ text: 'SELECT id FROM notes WHERE id = $1', params: [1] })));
+const scoped = (performance.now() - t0) / N;
+console.log(`one-query request: unscoped ${plain.toFixed(2)}ms, RLS-scoped ${scoped.toFixed(2)}ms (x${(scoped / plain).toFixed(1)})`);
+await app.stop(); await observer.close();

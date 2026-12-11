@@ -1,0 +1,88 @@
+bun test v1.4.4 (38afee6c8)
+
+tests/unit/resourceJournalConcurrency.test.ts:
+209 | 	assert.equal(
+210 | 		journal.view().resourceCount,
+211 | 		baseline.resourceCount,
+212 | 		'successful dynamic resource history returns to static baseline',
+213 | 	);
+214 | 	assert.equal(
+              ^
+AssertionError: successful dynamic task groups return to static baseline
+
+96 !== 0
+
+ generatedMessage: false,
+     actual: 96,
+   expected: 0,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/resourceJournalConcurrency.test.ts:214:9
+(fail) journal retires clean task history but preserves retained empty ancestor chains [14.09ms]
+298 | 	assert.equal(
+299 | 		journal.view().resourceCount,
+300 | 		baseline.resourceCount,
+301 | 		'discharged task reservation retires after ledger transfer',
+302 | 	);
+303 | 	assert.equal(journal.view().taskGroupCount, baseline.taskGroupCount);
+              ^
+AssertionError: Expected values to be strictly equal:
+
+1 !== 0
+
+ generatedMessage: true,
+     actual: 1,
+   expected: 0,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/resourceJournalConcurrency.test.ts:303:9
+(fail) journal prunes known discharged acquisition failures after copying their private ledger [0.55ms]
+531 | 			'B.close',
+532 | 			'A.close',
+533 | 		],
+534 | 		'execution set finalization runs whole-selection phases instead of per-binding lifecycles',
+535 | 	);
+536 | 	assert.equal(journal.view().groupCount, baseline.groupCount);
+              ^
+AssertionError: Expected values to be strictly equal:
+
+3 !== 0
+
+ generatedMessage: true,
+     actual: 3,
+   expected: 0,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/resourceJournalConcurrency.test.ts:536:9
+(fail) execution journal materializes fresh binding sets before effects and finalizes phases across the selection [0.98ms]
+555 | 		journal.sealGroup(root);
+556 | 		await journal.finalizeGroup(root, task);
+557 | 		await execution.finalize(context);
+558 | 	}
+559 | 
+560 | 	assert.equal(
+              ^
+AssertionError: successful runs retire execution template instantiations to static baseline
+
+64 !== 0
+
+ generatedMessage: false,
+     actual: 64,
+   expected: 0,
+   operator: "strictEqual",
+       diff: "simple",
+       code: "ERR_ASSERTION"
+
+      at /tmp/claude-0/s/584444167283/scratchpad/audit/verify-perf/wt/tests/unit/resourceJournalConcurrency.test.ts:560:9
+(fail) execution journal prunes clean binding metadata and discharged initialization diagnostics [2.50ms]
+
+ 443 pass
+ 4 fail
+ 358 expect() calls
+Ran 447 tests across 22 files. [4.09s]

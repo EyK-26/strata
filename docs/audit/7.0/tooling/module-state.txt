@@ -1,0 +1,30 @@
+src/core/database/modelQuery.ts:127:let snapshotModelQuery: <M extends object, C extends string>(
+src/core/database/ormInternal.ts:204:const sessionIdentities = new WeakMap<Session, SessionIdentity>();
+src/core/database/relationships.ts:199:const relationLookupCache = new WeakMap<object, Map<string, unknown>>();
+src/core/database/querySelect.ts:302:const safeProjectionPatterns = new WeakMap<IdentifierQuoting, RegExp>();
+src/core/database/repositoryQuery.ts:117:let snapshotRepositoryQuery: <R extends object, K extends keyof R & string>(
+src/core/database/acquisitionMetrics.ts:32:const states = new WeakMap<TransactionAcquisitionMetrics, State>();
+src/core/database/modelAuthoring.ts:111:const declarations = new WeakMap<object, ClassDeclaration>();
+src/core/database/isolatedReadOnlyObservation.ts:8:let db;
+src/core/database/isolatedReadOnlyObservation.ts:9:let mysql;
+src/core/database/queryWhere.ts:13:const SUPPORTED_OPERATORS: ReadonlySet<string> = new Set([
+src/core/database/modelAccess.ts:39:let access: ModelAccess;
+src/core/database/baseRepository.ts:88:let getRepositoryBinding: <R extends object, K extends keyof R & string>(
+src/core/database/mysqlNative.ts:47:let mysqlModule: MysqlPromiseModule | undefined;
+src/core/database/mysqlNative.ts:49:let mysqlPending: Promise<MysqlPromiseModule> | undefined;
+src/core/database/mysqlNative.ts:51:let importMysql: () => Promise<unknown> = defaultImportMysql;
+src/core/database/queryProxy.ts:4:const POOL_CONNECTION_METHODS = new Set(['begin', 'close', 'connect']);
+src/core/runtime/appEnv.ts:8:const NON_PRODUCTION_APP_ENVS = new Set(['local', 'development', 'dev', 'test', 'testing', 'ci']);
+src/core/auth/intendedUrlCookie.ts:11:const SKIP_EXACT_PATHS = new Set([
+src/core/auth/policy.ts:37:const BLOCKED_POLICY_ACTIONS = new Set([
+src/core/tracing/tracingMiddleware.ts:14:const methods = new Set([
+src/core/http/safeInternalPath.ts:1:const NESTED_REDIRECT_KEYS = new Set(['redirect', 'next', 'return', 'returnTo', 'return_to']);
+src/core/http/uploads.ts:5:const ALLOWED_UPLOAD_MIME_TYPES = new Set([
+src/core/http/bodySizeLimitMiddleware.ts:8:const guards = new WeakMap<Request, BodyGuard>();
+src/core/http/csrfMiddleware.ts:17:const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+src/core/mail/sanitizeMailHtml.ts:1:const ALLOWED_TAGS = new Set([
+src/core/media/imageTransform.ts:1:const IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+src/core/scheduler/schedule.ts:86:const localStores = new WeakMap<Schedule, SingleRunnerLeaseStore>();
+src/core/view/assertEtaHtmlSource.ts:1:const HTML_TAGS = new Set([
+src/core/lifecycle/gracefulShutdown.ts:168:const installations = new WeakMap<LifecycleCoordinator, () => void>();
+src/core/security/safeUrl.ts:11:const BLOCKED_HOSTNAMES = new Set([

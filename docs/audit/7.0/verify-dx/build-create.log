@@ -1,0 +1,7 @@
+$ bun run --filter create-strata build
+create-strata build: Bundled 41 modules in 12ms
+create-strata build: 
+create-strata build:   cli.js  0.30 MB  (entry point)
+create-strata build: 
+create-strata build: Exited with code 0
+create exit 0

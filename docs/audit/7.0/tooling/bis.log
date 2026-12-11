@@ -1,0 +1,128 @@
+bun test v1.4.4 (38afee6c8)
+
+tests/unit/cli/makeModel.test.ts:
+Created model: /tmp/strata-model-generator-PJn2pb/src/models/Invoice.ts
+Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Next: strata make:migration create_invoices; define schema explicitly before strata migrate.
+Created model: /tmp/strata-model-generator-CqWBpe/src/models/Billing/Invoice.ts
+Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Next: strata make:migration create_legacy_invoice; define schema explicitly before strata migrate.
+Created model: /tmp/strata-model-generator-6rIE0U/src/models/Invoice.ts
+Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).
+Next: strata make:migration create_invoices; define schema explicitly before strata migrate.
+
+tests/unit/cli/generatedDatabaseSnapshot.test.ts:
+Migrations applied.
+Database reset and migrated.
+
+tests/unit/cli/queueApplication.test.ts:
+[skip] mariadb database URL is not set or not reachable. These tests still run in CI.
+[StreamsWorker] Job failed: 179 | 			}
+180 | 
+181 | 			contexts.push(context);
+182 | 
+183 | 			if (payload.fail) {
+184 | 				throw new Error('queue composition failure sentinel');
+                    ^
+error: queue composition failure sentinel
+      at handle (/home/user/strata/tests/unit/cli/queueApplication.test.ts:184:15)
+      at invoke (/home/user/strata/src/core/runtime/applicationPromises.ts:75:19)
+      at run (node:async_hooks:144:29)
+      at /home/user/strata/src/core/runtime/executionTasks.ts:278:8
+      at execute (/home/user/strata/src/core/runtime/application.ts:373:13)
+
+
+tests/unit/cli/openapiGenerate.test.ts:
+OpenAPI spec written to /tmp/strata-openapi-generate-GAxS0M/docs/openapi.json (0 routes).
+
+tests/unit/cli/authRendering.test.ts:
+Ignoring --mfa: not available with --auth headers.
+Ignoring --email-verification: not available with --auth headers.
+Ignoring --oauth-github: not available with --auth headers.
+Ignoring --oidc: not available with --auth headers.
+Ignoring --mfa: not available with --auth token.
+Ignoring --oauth-github: not available with --auth token.
+Ignoring --oidc: not available with --auth token.
+Ignoring --mfa: not available with --auth jwt.
+Ignoring --oauth-github: not available with --auth jwt.
+Ignoring --oidc: not available with --auth jwt.
+Ignoring --mfa: not available with --auth headers.
+Ignoring --email-verification: not available with --auth headers.
+Ignoring --oauth-github: not available with --auth headers.
+Ignoring --oidc: not available with --auth headers.
+Ignoring --mfa: not available with --auth token.
+Ignoring --oauth-github: not available with --auth token.
+Ignoring --oidc: not available with --auth token.
+Ignoring --mfa: not available with --auth jwt.
+Ignoring --oauth-github: not available with --auth jwt.
+Ignoring --oidc: not available with --auth jwt.
+Ignoring --mfa: not available with --auth headers.
+Ignoring --email-verification: not available with --auth headers.
+Ignoring --oauth-github: not available with --auth headers.
+Ignoring --oidc: not available with --auth headers.
+Ignoring --mfa: not available with --auth token.
+Ignoring --oauth-github: not available with --auth token.
+Ignoring --oidc: not available with --auth token.
+Ignoring --mfa: not available with --auth jwt.
+Ignoring --oauth-github: not available with --auth jwt.
+Ignoring --oidc: not available with --auth jwt.
+Ignoring --mfa: not available with --auth headers.
+Ignoring --email-verification: not available with --auth headers.
+Ignoring --oauth-github: not available with --auth headers.
+Ignoring --oidc: not available with --auth headers.
+Ignoring --mfa: not available with --auth token.
+Ignoring --oauth-github: not available with --auth token.
+Ignoring --oidc: not available with --auth token.
+Ignoring --mfa: not available with --auth jwt.
+Ignoring --oauth-github: not available with --auth jwt.
+Ignoring --oidc: not available with --auth jwt.
+
+tests/unit/cli/makeView.test.ts:
+Created view: /tmp/strata-view-generator-KGgNbs/resources/views/reports/summary.eta
+Render as "reports/summary" using the app's Eta view renderer; no routes were added.
+Created view: /tmp/strata-view-generator-1JfkBn/views/emails/welcome.eta
+Render as "emails/welcome" using the app's Eta view renderer; no routes were added.
+Created view: /tmp/strata-view-generator-1JfkBn/views/partials/_card.eta
+Render as "partials/_card" using the app's Eta view renderer; no routes were added.
+Created view: /tmp/strata-view-generator-1JfkBn/views/errors/404.eta
+Render as "errors/404" using the app's Eta view renderer; no routes were added.
+Created view: /tmp/strata-view-generator-lHoI51/resources/views/welcome.eta
+Render as "welcome" using the app's Eta view renderer; no routes were added.
+
+tests/unit/cli/outboxWorker.test.ts:
+[shutdown] Failed stop:outbox:50f67469-953f-47ab-bc5c-ef7ca6dea03b:stop: 356 | 			output.restore();
+357 | 		}
+358 | 	});
+359 | 
+360 | 	test('boot rejection is preserved and signal handlers are uninstalled', async () => {
+361 | 		const failure = new Error('boot failed');
+                            ^
+error: boot failed
+      at <anonymous> (/home/user/strata/tests/unit/cli/outboxWorker.test.ts:361:23)
+
+
+tests/unit/cli/generateCommands.test.ts:
+Frontend mode set to "spa-react" in /tmp/strata-cli-generate-FGMxeJ/.env.test.
+SPA mode enabled:
+- frontend/ (Bun + React scaffold with sample CRUD pages)
+- Dev: cd frontend && bun install && bun run dev
+- Prod: cd frontend && bun run build, then serve /app/* from dist
+
+Restart the API app after changing FRONTEND_MODE.
+Frontend mode set to "server-htmx" in /tmp/strata-cli-generate-alHGh0/.env.test.
+Server pages enabled:
+- resources/views/ (Eta templates with CSRF + flash)
+- public/assets/ (static CSS)
+- Sample organization CRUD views under resources/views/organizations/
+- Web routes via module webRoutes()
+
+Restart the app after changing FRONTEND_MODE.
+Frontend mode set to "api" in /tmp/strata-cli-generate-D7WuWW/.env.test.
+API-only mode enabled. Web routes and view rendering are disabled.
+- See docs/API.md scaffold notes from templates/scaffold/api/
+
+ 236 pass
+ 1 skip
+ 0 fail
+ 751 expect() calls
+Ran 237 tests across 28 files. [3.97s]

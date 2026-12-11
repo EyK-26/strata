@@ -1,0 +1,10 @@
+import net from 'node:net';
+const server = net.createServer((s) => s.end()).listen(0, '127.0.0.1');
+await new Promise((r) => server.once('listening', r));
+const port = (server.address() as any).port;
+const sock = net.connect(port, '127.0.0.1');
+await new Promise((r) => sock.once('close', r));
+console.log('after close event: socket.closed =', (sock as any).closed, 'destroyed =', sock.destroyed);
+let fired = false; sock.once('close', () => (fired = true)); sock.destroy(); await Bun.sleep(100);
+console.log('late close listener fired after destroy():', fired);
+server.close();
