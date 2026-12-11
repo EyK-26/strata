@@ -7,7 +7,7 @@ import {
 
 import { createAsyncContextStore } from '../runtime/asyncContextStore';
 
-import { type AuthUser, type CredentialSource, runInAuthContext } from './authContext';
+import { type AuthUser, type CredentialSource, runWithAuthContext } from './authContext';
 
 export interface AuthReader {
 	authenticate(request?: Request): Promise<AuthOutcome>;
@@ -34,7 +34,7 @@ export function runWithEstablishedAuth<T>(
 	work: () => T,
 ): T {
 	return established.run(Object.freeze({ request, ...auth }), () =>
-		runInAuthContext(auth.user, auth.credentialSource, work),
+		runWithAuthContext(auth.user, auth.credentialSource, work),
 	);
 }
 
