@@ -12,17 +12,14 @@ describe('buildRequestCacheKey', () => {
 
 		expect(guestKey).toBe('guest|t:none|/projects?page=1');
 
-		const guestTenantKey = runWithTenant(
-			{ id: 4, slug: 'public', plan: 'free', region: 'us' },
-			() => buildRequestCacheKey('/projects', request),
+		const guestTenantKey = runWithTenant({ id: 4, slug: 'public' }, () =>
+			buildRequestCacheKey('/projects', request),
 		);
 
 		expect(guestTenantKey).toBe('guest|t:4|/projects?page=1');
 
 		const memberKey = runWithAuthUser({ id: 2, role: 'member', abilities: [] }, () =>
-			runWithTenant({ id: 3, slug: 'isolated', plan: 'free', region: 'us' }, () =>
-				buildRequestCacheKey('/projects', request),
-			),
+			runWithTenant({ id: 3, slug: 'isolated' }, () => buildRequestCacheKey('/projects', request)),
 		);
 
 		expect(memberKey).toBe('u:2|t:3|/projects?page=1');

@@ -21,6 +21,8 @@ const identity = {
 	tenant: { id: 11 },
 };
 
+const resolveTenant = async (id: number) => ({ id, slug: `tenant-${id}` });
+
 const key = new Uint8Array(32).fill(71);
 
 const policy = { maxAttempts: 2, backoffMs: 0 };
@@ -90,8 +92,7 @@ describe('authenticated queue identity handoff', () => {
 						return work(ports);
 					});
 				},
-				{},
-				handoff,
+				{ handoff, resolveTenant },
 			);
 
 			const registry = new JobRegistry();
@@ -185,6 +186,9 @@ describe('authenticated queue identity handoff', () => {
 
 			const malformedSigned = [
 				'{',
+				'null',
+				'[]',
+				'"handoff"',
 				JSON.stringify({ ...body, version: 2 }),
 				JSON.stringify({ ...body, extra: true }),
 				JSON.stringify({ ...body, identity: { actor: { kind: 'principal', claims: [] } } }),
@@ -199,8 +203,7 @@ describe('authenticated queue identity handoff', () => {
 
 					return fixture.invoke(envelope, work);
 				},
-				{},
-				handoff,
+				{ handoff, resolveTenant },
 			);
 
 			for (const bad of [
@@ -270,9 +273,7 @@ describe('authenticated queue identity handoff', () => {
 
 					return fixture.invoke(envelope, work);
 				},
-				{},
-				handoff,
-				['work'],
+				{ handoff, systemJobs: ['work'], resolveTenant },
 			);
 
 			const registry = new JobRegistry();
@@ -364,8 +365,7 @@ describe('authenticated queue identity handoff', () => {
 
 					return fixture.invoke(envelope, work);
 				},
-				{},
-				handoff,
+				{ handoff, resolveTenant },
 			);
 
 			const observed: object[] = [];
@@ -480,9 +480,7 @@ describe('authenticated queue identity handoff', () => {
 				async () => {
 					throw new Error('must not invoke');
 				},
-				{},
-				handoff,
-				[''],
+				{ handoff, systemJobs: [''], resolveTenant },
 			),
 		).toThrow('explicit job names');
 		const token = handoff.seal('work', {}, identity);

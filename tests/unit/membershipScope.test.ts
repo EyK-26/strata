@@ -118,7 +118,7 @@ describe('membershipScope', () => {
 	});
 
 	test('assertResourceInCurrentTenant rejects resources outside the active tenant', () => {
-		runWithTenant({ id: 3, slug: 'acme', plan: 'free', region: 'eu' }, () => {
+		runWithTenant({ id: 3, slug: 'acme' }, () => {
 			expect(() => assertResourceInCurrentTenant(3, 'Task', 12)).not.toThrow();
 			expect(() => assertResourceInCurrentTenant(4, 'Task', 12)).toThrow(NotFoundError);
 		});

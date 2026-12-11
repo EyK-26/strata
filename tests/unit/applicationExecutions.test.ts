@@ -243,7 +243,7 @@ test('envelope metadata is copied frozen and absent optional fields never inheri
 	const envelope = {
 		kind: 'job' as const,
 		actor: { kind: 'principal' as const, claims },
-		tenant: { id: 'one' },
+		tenant: { id: 1 },
 		metadata,
 		externalId: 'caller',
 	};
@@ -1018,3 +1018,36 @@ for (const scenario of ['factory-success', 'factory-rejection', 'empty-graph'] a
 		}
 	});
 }
+
+test('envelope tenants carry only a positive integer id', async () => {
+	const app = createApplication({ providers: [] });
+
+	await app.start();
+
+	try {
+		const context = await app.run({ kind: 'command', tenant: { id: 7 } }, (scope) => scope.context);
+
+		assert.deepEqual(context.tenant, { id: 7 });
+		assert.equal(Object.isFrozen(context.tenant), true);
+
+		for (const [tenant, message] of [
+			[{ id: 7, slug: 'seven' }, 'Unknown execution data field.'],
+			[{ id: 0 }, 'Execution tenant requires a positive integer id.'],
+			[{ id: 1.5 }, 'Execution tenant requires a positive integer id.'],
+			[{ id: '7' }, 'Execution tenant requires a positive integer id.'],
+			[{}, 'Execution tenant requires a positive integer id.'],
+		] as const) {
+			let ran = false;
+
+			await assert.rejects(
+				app.run({ kind: 'command', tenant: tenant as never }, () => {
+					ran = true;
+				}),
+				{ message },
+			);
+			assert.equal(ran, false);
+		}
+	} finally {
+		await app.stop();
+	}
+});

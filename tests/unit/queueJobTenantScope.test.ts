@@ -34,6 +34,7 @@ function harness(tenant?: ExecutionEnvelope['tenant'], withPolicy = true) {
 		>[0]);
 
 	const services = createQueueServices({
+		resolveTenant: async (id) => ({ id, slug: `tenant-${id}` }),
 		invoke,
 		attemptEnvelope: () => ({
 			kind: 'job',
@@ -98,7 +99,7 @@ describe('job tenantScope = database', () => {
 		expect(scopes).toEqual([{ kind: 'tenant', tenantId: 5 }]);
 		expect(job.seen?.context.tenantDatabase).toBe(scoped);
 		expect('database' in (job.seen?.context ?? {})).toBe(false);
-		expect(job.seen?.context.tenant).toEqual({ id: 5 });
+		expect(job.seen?.context.tenant).toEqual({ id: 5, slug: 'tenant-5' });
 		expect(job.seen?.tenant).toBe(5);
 	});
 

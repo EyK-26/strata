@@ -370,7 +370,10 @@ test.each(['replay', 'dispatch-only'] as const)(
 			actor: { kind: 'system', policy: 'fixture.retry' },
 		});
 
-		const queueServices = createSystemQueueServices(boot.invoke, {}, signer, [RetryJob.jobName]);
+		const queueServices = createSystemQueueServices(boot.invoke, {
+			handoff: signer,
+			systemJobs: [RetryJob.jobName],
+		});
 
 		const failed = await queueServices.recordFailure({
 			jobName: RetryJob.jobName,
@@ -1137,7 +1140,7 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 		(await fetch(url, { headers: { authorization: 'Bearer missing-tenant-token' } })).status,
 	).toBe(401);
 	await boot.invoke(
-		{ kind: 'command', actor: { kind: 'system', policy: 'fixture' }, tenant: expected },
+		{ kind: 'command', actor: { kind: 'system', policy: 'fixture' }, tenant: { id: expected.id } },
 		({ database }) =>
 			database.transaction((tx) =>
 				boot.outbox.publish(tx, 'fixture.created', {}, { tenantId: expected.id }),

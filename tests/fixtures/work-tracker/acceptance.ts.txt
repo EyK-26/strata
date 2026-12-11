@@ -143,7 +143,7 @@ try {
   const [event]=await invoke(db=>db.execute<{id:string;name:string;version:number;tenant_id:number;payload:string}>({text:"SELECT id,name,version,tenant_id,payload FROM strata_outbox_event WHERE tenant_id=1 LIMIT 1",params:[]}));
   assert.ok(event);
   const duplicate={id:event.id,name:event.name,version:event.version,tenantId:event.tenant_id,payload:JSON.parse(event.payload)};
-  await app.invoke({kind:"command",actor:{kind:"system",policy:"reference.duplicate-delivery"},tenant:{id:1,slug:"alpha"}},async({database,policy})=>{
+  await app.invoke({kind:"command",actor:{kind:"system",policy:"reference.duplicate-delivery"},tenant:{id:1}},async({database,policy})=>{
     const deliver=async(selected:Selected)=>{
       await workTrackerListener.handle(duplicate,{database:selected,signal:new AbortController().signal});
       await workTrackerListener.handle(duplicate,{database:selected,signal:new AbortController().signal});
@@ -152,7 +152,7 @@ try {
   });
   assert.equal(await count("work_notifications"),before.events,"repeated durable delivery is idempotent");
   // The same domain service works in a deliberately owned command execution.
-  await app.invoke({kind:"command",actor:{kind:"principal",claims:{id:2}},tenant:{id:1,slug:"alpha"}},async({database,policy})=>{
+  await app.invoke({kind:"command",actor:{kind:"principal",claims:{id:2}},tenant:{id:1}},async({database,policy})=>{
     const read=async(selected:Selected)=>{
       const records=await createWorkTracker(selected,app.outbox,{tenantId:1,userId:2}).tasks(organization.id);
       assert.equal(records.length,1);

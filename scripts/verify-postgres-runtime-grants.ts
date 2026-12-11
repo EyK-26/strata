@@ -219,7 +219,7 @@ try {
     { id: 1, slug: "owned-one" },
     { id: 2, slug: "owned-two" },
   ])
-    await app.invoke({kind:'command',tenant,actor:{kind:'system',policy:'fixture.postgres-grants'}},({database,policy})=>policy.run(database,{kind:'tenant',tenantId:tenant.id},async(selected)=>{
+    await app.invoke({kind:'command',tenant:{id:tenant.id},actor:{kind:'system',policy:'fixture.postgres-grants'}},({database,policy})=>policy.run(database,{kind:'tenant',tenantId:tenant.id},async(selected)=>{
       const notes=selected.model(Note);
       const before = await notes.all();
       assert.equal(before.length, 1);
@@ -247,7 +247,7 @@ try {
   });
   // Exercise future-table DML and its generated sequence with the actual limited role.
   for(const tenant of [{id:1,slug:'owned-one'},{id:2,slug:'owned-two'}])
-    await app.invoke({kind:'command',tenant,actor:{kind:'system',policy:'fixture.postgres-future-grants'}},({database,policy})=>policy.run(database,{kind:'tenant',tenantId:tenant.id},async(selected)=>{
+    await app.invoke({kind:'command',tenant:{id:tenant.id},actor:{kind:'system',policy:'fixture.postgres-future-grants'}},({database,policy})=>policy.run(database,{kind:'tenant',tenantId:tenant.id},async(selected)=>{
       const future=selected.repository(futureNotes);
       const before=await future.findAll();assert.equal(before.length,1);assert.equal(before[0]?.tenant_id,tenant.id);
       const created=await future.create({body:'future-created',tenant_id:tenant.id});

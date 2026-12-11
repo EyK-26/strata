@@ -43,7 +43,7 @@ const adminUrl = process.env.MIGRATION_DATABASE_URL;
 
 const restrictedUrl = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
-const tenant = { id: 101, slug: 'outbox', plan: 'free' as const, region: 'eu' as const };
+const tenant = { id: 101, slug: 'outbox', metadata: { plan: 'free', region: 'eu' } };
 
 // Kernel execution failures retain native timeout evidence in their causal tree.
 function failureErrors(error: unknown): Error[] {
@@ -113,7 +113,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		value: typeof tenant,
 		work: (selected: TransactionSession) => T | Promise<T>,
 	) =>
-		invoke({ kind: 'command', tenant: value }, ({ database, policy }) =>
+		invoke({ kind: 'command', tenant: { id: value.id } }, ({ database, policy }) =>
 			policy.run(database, { kind: 'tenant', tenantId: value.id }, work),
 		);
 
@@ -649,29 +649,31 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 		const metrics = createTransactionAcquisitionMetrics();
 
-		const operation = invoke({ kind: 'command', tenant }, ({ database, policy }) =>
-			database.transaction(
-				async (selected) => {
-					const observed = metrics.snapshot();
+		const operation = invoke(
+			{ kind: 'command', tenant: { id: tenant.id } },
+			({ database, policy }) =>
+				database.transaction(
+					async (selected) => {
+						const observed = metrics.snapshot();
 
-					expect(observed.inflight).toBe(0);
-					expect(observed.outcomes[0]?.count).toBe(1);
-					expect(observed.outcomes[0]?.sumSeconds).toBeGreaterThan(0.025);
-					await policy.run(selected, { kind: 'tenant', tenantId: tenant.id }, async (scoped) => {
-						const db = sessionSql(scoped);
+						expect(observed.inflight).toBe(0);
+						expect(observed.outcomes[0]?.count).toBe(1);
+						expect(observed.outcomes[0]?.sumSeconds).toBeGreaterThan(0.025);
+						await policy.run(selected, { kind: 'tenant', tenantId: tenant.id }, async (scoped) => {
+							const db = sessionSql(scoped);
 
-						const [settings] = await db.unsafe<{ bypass: string; tenant: string }>(
-							"SELECT current_setting('app.bypass_rls', true) AS bypass, current_setting('app.tenant_id', true) AS tenant",
-						);
+							const [settings] = await db.unsafe<{ bypass: string; tenant: string }>(
+								"SELECT current_setting('app.bypass_rls', true) AS bypass, current_setting('app.tenant_id', true) AS tenant",
+							);
 
-						expect(settings).toEqual({ bypass: 'false', tenant: '101' });
-						await scoped.transaction((child) => sessionSql(child).unsafe('SELECT 1'));
-						await Bun.sleep(20);
-					});
-					expect(metrics.snapshot()).toEqual(observed);
-				},
-				{ acquisitionMetrics: metrics },
-			),
+							expect(settings).toEqual({ bypass: 'false', tenant: '101' });
+							await scoped.transaction((child) => sessionSql(child).unsafe('SELECT 1'));
+							await Bun.sleep(20);
+						});
+						expect(metrics.snapshot()).toEqual(observed);
+					},
+					{ acquisitionMetrics: metrics },
+				),
 		);
 
 		// Invocation admission is asynchronous; wait until native acquisition starts.
@@ -1533,7 +1535,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 				const outbox = await application.run((scope) => scope.resolve(bindings.token));
 
 				for (const id of [eventId, successorId]) {
-					await invoke({ kind: 'command', tenant }, ({ database, policy }) =>
+					await invoke({ kind: 'command', tenant: { id: tenant.id } }, ({ database, policy }) =>
 						policy.run(database, { kind: 'tenant', tenantId: tenant.id }, (selected) =>
 							outbox.publish(selected, 'finish.created', {}, { tenantId: tenant.id, id }),
 						),
@@ -1550,7 +1552,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 				completion = observe(worker.completion);
 				await bounded(entered.promise, 'actual native listener entry', 3000);
 				expect(
-					await invoke({ kind: 'command', tenant }, ({ database, policy }) =>
+					await invoke({ kind: 'command', tenant: { id: tenant.id } }, ({ database, policy }) =>
 						policy.run(database, { kind: 'tenant', tenantId: tenant.id }, (selected) =>
 							outbox.getDelivery(selected, eventId, 'finish-proof'),
 						),

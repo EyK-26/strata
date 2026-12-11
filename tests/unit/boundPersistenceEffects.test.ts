@@ -473,7 +473,7 @@ test('declared after-commit listeners share one frozen publication context with 
 
 	const envelope = {
 		kind: 'command' as const,
-		tenant: { id: 1, tags: ['original'] },
+		tenant: { id: 1 },
 		actor: { kind: 'principal' as const, claims: { id: 1, label: 'original' } },
 	};
 
@@ -490,7 +490,6 @@ test('declared after-commit listeners share one frozen publication context with 
 			const database = scope.resolve(DATABASE_SESSION_TOKEN);
 
 			envelope.tenant.id = 9;
-			envelope.tenant.tags.push('mutated');
 			envelope.actor.claims.id = 9;
 			await database.transaction(async (tx) => {
 				await tx.repository(notes).create({ id: 1, title: 'committed' });
@@ -498,7 +497,7 @@ test('declared after-commit listeners share one frozen publication context with 
 			});
 			assert.equal(present(contexts[0]).database, database);
 			assert.equal(present(contexts[0]).execution, scope.context);
-			assert.deepEqual(present(contexts[0]).execution.tenant, { id: 1, tags: ['original'] });
+			assert.deepEqual(present(contexts[0]).execution.tenant, { id: 1 });
 			assert.deepEqual(present(contexts[0]).execution.actor, {
 				kind: 'principal',
 				claims: { id: 1, label: 'original' },

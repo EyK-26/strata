@@ -188,7 +188,7 @@ try {
 			kind: 'request',
 			externalId: 'packed-source',
 			actor: { kind: 'principal', claims: { subject: 'packed-request-user' } },
-			tenant: { id: 'source-tenant' },
+			tenant: { id: 11 },
 		},
 		async (source) => {
 			sourceContext = source.context;
@@ -202,7 +202,7 @@ try {
 					kind: 'job',
 					externalId: 'packed-target',
 					actor: { kind: 'system', policy: 'packed-handoff' },
-					tenant: { id: 'job-tenant' },
+					tenant: { id: 22 },
 				},
 				async (job) => {
 					const targetCache = job.resolve(CORE_CACHE_TOKEN);
@@ -265,7 +265,7 @@ try {
 	assert.notEqual(sourceContext.signal, jobContext.signal);
 	assert.notEqual(sourceHandle, jobHandle);
 	assert.deepEqual(jobContext.actor, { kind: 'system', policy: 'packed-handoff' });
-	assert.deepEqual(jobContext.tenant, { id: 'job-tenant' });
+	assert.deepEqual(jobContext.tenant, { id: 22 });
 	assert.equal(
 		(sourceOperationError as { code?: string } | undefined)?.code,
 		'APPLICATION_SCOPE_EXPIRED',

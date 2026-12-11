@@ -566,7 +566,7 @@ import type {SelectedSession} from '@getstrata/core/contracts/persistence';
 import {bootstrapApp} from './src/bootstrap/createApp.ts';
 import {User} from './src/models/User.ts';
 ${auth === 'token' ? "import {ApiToken} from './src/models/ApiToken.ts';\nimport {hashApiToken} from '@getstrata/core/auth/tokenHash';\n" : ''}assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
-const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-account-state'}${tenancy !== 'none' ? ",tenant:{id:1,slug:'default'}" : ''}};
+const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-account-state'}${tenancy !== 'none' ? ',tenant:{id:1}' : ''}};
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
  const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
@@ -681,7 +681,7 @@ let owner:Application|undefined;const errors:unknown[]=[];
 try{
  const app=await bootstrapApp({migrate:false,mode:'command',persistence:{repositories:[tenants]},onConstructed:application=>{owner=application;return undefined;}});
  const other=await app.invoke(envelope,async({database})=>{const tenant=await database.repository(tenants).create({slug:'browser-other'});assert.equal(tenant.id,2);return tenant;});
- await app.invoke({...envelope,tenant:{id:other.id,slug:other.slug}},async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
+ await app.invoke({...envelope,tenant:{id:other.id}},async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
   const create=async(selected:SelectedSession)=>{
    const note=await selected.model(Note).create({body:'other-tenant-note',tenant_id:other.id});assert.equal(note.get('tenant_id'),2);
    const notes=await selected.model(Note).where({tenant_id:other.id}).get();assert.deepEqual(notes.map(note=>note.get('body')),['other-tenant-note']);

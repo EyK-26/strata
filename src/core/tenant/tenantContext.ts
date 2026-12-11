@@ -1,20 +1,16 @@
 import { createAsyncContextStore } from '../runtime/asyncContextStore';
 
+/**
+ * The resolved tenant an execution runs as: its identity, slug and trusted application
+ * metadata. Executions carry only a `TenantRef` ({ id }); the runtime resolves this from the
+ * application's tenant source. Application extensions belong in `metadata`.
+ */
 type TenantContext = {
 	id: number;
 	slug: string;
 	/** Trusted application data; never inferred from request headers. */
 	metadata?: Readonly<Record<string, unknown>>;
-	/** Existing application extensions remain opaque to core. */
-	[key: string]: unknown;
 };
-
-/**
- * A tenant attached to an execution (a queued job, command or outbox delivery). Only the
- * positive integer `id` is guaranteed; `slug` and other fields are present when the
- * dispatcher attached them. Every `TenantContext` is also an `ExecutionTenant`.
- */
-type ExecutionTenant = Readonly<{ id: number; slug?: string; [key: string]: unknown }>;
 
 const tenantContext = createAsyncContextStore<TenantContext>('@getstrata/tenantContext');
 
@@ -36,5 +32,5 @@ function currentTenantId(): number {
 	return tenant.id;
 }
 
-export type { ExecutionTenant, TenantContext };
+export type { TenantContext };
 export { currentTenant, currentTenantId, runWithTenant, tenantContext };

@@ -145,13 +145,10 @@ describe('distributed throttle failure boundaries', () => {
 		);
 
 		expect(otherMethod).not.toBe(key);
-		const otherTenant = await runWithTenant(
-			{ id: 99, slug: 'other', plan: 'free', region: 'eu' },
-			() =>
-				runWithRequestMeta(
-					{ ipAddress: null, userAgent: null, routeTemplate: '/orders/:slug' },
-					() => redisThrottleKey(request, 'custom', 'private@example.test'),
-				),
+		const otherTenant = await runWithTenant({ id: 99, slug: 'other' }, () =>
+			runWithRequestMeta({ ipAddress: null, userAgent: null, routeTemplate: '/orders/:slug' }, () =>
+				redisThrottleKey(request, 'custom', 'private@example.test'),
+			),
 		);
 
 		expect(otherTenant).not.toBe(key);
@@ -188,7 +185,7 @@ describe('application-owned quota policy', () => {
 				redisClient: { send: async () => 2 },
 			});
 
-			const response = await runWithTenant({ id: 1, slug: 'tenant', plan }, () =>
+			const response = await runWithTenant({ id: 1, slug: 'tenant', metadata: { plan } }, () =>
 				middleware(
 					new Request('http://example.test/api', { headers: { accept: 'application/json' } }),
 					async () => new Response('ok'),

@@ -24,12 +24,12 @@ test('two applications execute the same asynchronous cache job definition agains
 	registerDefaultJobs(registryA);
 	registerDefaultJobs(registryB);
 	const queueA = new ResilientQueue(
-			createSystemQueueServices(a.invoke, { cache: cacheA }),
+			createSystemQueueServices(a.invoke, { jobContext: { cache: cacheA } }),
 			registryA,
 			true,
 		),
 		queueB = new ResilientQueue(
-			createSystemQueueServices(b.invoke, { cache: cacheB }),
+			createSystemQueueServices(b.invoke, { jobContext: { cache: cacheB } }),
 			registryB,
 			true,
 		);

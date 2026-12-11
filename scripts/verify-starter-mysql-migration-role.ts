@@ -160,7 +160,7 @@ import {PersistenceError} from '@getstrata/core/database/errors';
 import {bootstrapApp} from './src/bootstrap/createApp.ts';
 import {User} from './src/models/User.ts';
 let owner:Application|undefined;const errors:unknown[]=[];
-const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.mysql-runtime'}${tenancy === 'column' ? ",tenant:{id:1,slug:'default'}" : ''}};
+const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.mysql-runtime'}${tenancy === 'column' ? ',tenant:{id:1}' : ''}};
 function nativeDdlDenial(error:unknown):boolean{
  if(error instanceof PersistenceError)return error.code==='DATABASE_OPERATION_FAILED'&&nativeDdlDenial(error.cause);
  if(error instanceof AggregateError)return error.errors.length>0&&error.errors.every(nativeDdlDenial);

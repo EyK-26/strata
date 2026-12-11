@@ -406,7 +406,11 @@ try {
 		assert.ok(invoke);
 
 		return invoke(
-			{ kind: 'command', tenant, actor: { kind: 'system', policy: 'fixture.smtp-journey' } },
+			{
+				kind: 'command',
+				tenant: { id: tenant.id },
+				actor: { kind: 'system', policy: 'fixture.smtp-journey' },
+			},
 			work,
 		);
 	};

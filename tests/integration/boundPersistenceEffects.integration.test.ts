@@ -334,7 +334,7 @@ function envelope(app: string, id: number, tenantId: number, holdPin = false) {
 		kind: 'command' as const,
 		metadata: { app, holdPin },
 		actor: { kind: 'principal' as const, claims: { user: id, rights: ['publish'] } },
-		tenant: { id: tenantId, tags: ['trusted'] },
+		tenant: { id: tenantId },
 	};
 }
 
@@ -402,7 +402,6 @@ test('native repository listeners use exact immutable execution snapshots across
 					assert.notEqual(context.tenant, input.tenant);
 					assert.notEqual(context.actor, input.actor);
 					input.tenant.id = 999;
-					input.tenant.tags.push('untrusted');
 					input.actor.claims.user = 999;
 					input.actor.claims.rights.push('mutated');
 					input.metadata.app = 'wrong';
@@ -429,7 +428,7 @@ test('native repository listeners use exact immutable execution snapshots across
 			expect(new Set(contexts).size).toBe(3);
 			for (const context of contexts) {
 				assert.ok(results.includes(context.execution));
-				assert.deepEqual(context.execution.tenant?.tags, ['trusted']);
+				assert.notEqual(context.execution.tenant?.id, 999, 'tenant was copied at admission');
 			}
 		} finally {
 			release.resolve();

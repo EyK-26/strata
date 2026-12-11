@@ -318,7 +318,10 @@ try {
 				key: new Uint8Array(32).fill(19),
 				audience: 'packed-queue',
 			});
-			const services = createSystemQueueServices(queueContext.invoke, {}, handoff);
+			const services = createSystemQueueServices(queueContext.invoke, {
+				handoff,
+				resolveTenant: async (id) => ({ id, slug: 'packed' }),
+			});
 			const registry = new JobRegistry();
 			let factories = 0;
 			let handled = 0;
@@ -326,7 +329,7 @@ try {
 				async handle(_payload: object, context?: import('@getstrata/core/queue').JobContext) {
 					handled++;
 					assert.deepEqual(context?.actor, { kind: 'principal', claims: { id: 7 } });
-					assert.deepEqual(context?.tenant, { id: 1 });
+					assert.deepEqual(context?.tenant, { id: 1, slug: 'packed' });
 					assert.ok(context?.database);
 					assert.equal(context.database.repository(notes).label(), 'one');
 					await context.database.execute({ text: 'SELECT 1', params: [] });

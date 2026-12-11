@@ -716,7 +716,7 @@ test('HTTP SCIM callback uses its selected session and a detached tenant snapsho
 				{
 					phase: 'business',
 					actor: { kind: 'system', policy: 'http.scim' },
-					tenant: { id: 3, slug: 'scim-three' },
+					tenant: { id: 3 },
 				},
 			],
 		);
@@ -986,7 +986,7 @@ test('owned HTTP business admission carries detached principal claims and never 
 		assert.deepEqual(ports.established.tenant, DEFAULT_TENANT);
 		assert.notEqual(ports.established.tenant, DEFAULT_TENANT);
 		assert.equal(currentTenant(), ports.established.tenant);
-		assert.deepEqual(present(envelopes.at(-1)).tenant, DEFAULT_TENANT);
+		assert.deepEqual(present(envelopes.at(-1)).tenant, { id: DEFAULT_TENANT.id });
 
 		if (user) {
 			assert.deepEqual(actor, {
@@ -1201,8 +1201,8 @@ test('ordinary selected tenant snapshots validate before equality and retain det
 		const response = await fixture.kernel.composed(async (_request, ports) => {
 			assert.equal(ports.established.tenant.id, 1);
 			assert.equal(ports.established.tenant.slug, '', 'String slug need not be nonempty');
-			assert.equal(ports.established.tenant.plan, 'application-defined');
-			assert.equal(ports.established.tenant.region, 42);
+			assert.equal('plan' in ports.established.tenant, false, 'Only declared fields are kept');
+			assert.equal('region' in ports.established.tenant, false);
 			assert.deepEqual(ports.established.tenant.metadata, {
 				arbitraryPlan: 'custom',
 				tags: ['original'],
@@ -1222,7 +1222,7 @@ test('ordinary selected tenant snapshots validate before equality and retain det
 			{ idReads, slugReads, resolutions, authentications },
 			{ idReads: 1, slugReads: 1, resolutions: 1, authentications: 1 },
 		);
-		assert.deepEqual(fixture.envelopes.at(-1)?.tenant, { id: 1, slug: '' });
+		assert.deepEqual(fixture.envelopes.at(-1)?.tenant, { id: 1 });
 		assert.equal(fixture.envelopes.at(-1)?.actor?.kind, 'principal');
 		assert.deepEqual(await fixture.rows(), [{ id: 1 }]);
 		assert.equal(currentTenant(), null);

@@ -89,7 +89,7 @@ describe('tenant context in commands and scheduled tasks', () => {
 					await cache.put('report', 'tenant seven');
 				});
 			},
-			{ envelope: { ...systemCommand, tenant } },
+			{ envelope: { ...systemCommand, tenant: { id: tenant.id } } },
 		);
 
 		expect(await cache.get('report')).toBeUndefined();

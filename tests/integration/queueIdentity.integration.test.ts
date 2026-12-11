@@ -79,7 +79,10 @@ integration(
 						audience: `queue-${transport}`,
 					});
 
-					const services = createSystemQueueServices(invoke, {}, handoff);
+					const services = createSystemQueueServices(invoke, {
+						handoff,
+						resolveTenant: async (id) => ({ id, slug: `tenant-${id}` }),
+					});
 
 					let handlerCalls = 0;
 
@@ -100,7 +103,7 @@ integration(
 							assert.ok(context, 'Expected a job context');
 							logicalIds.push(context.jobId);
 							expect(context?.actor).toEqual({ kind: 'principal', claims: { id: 7 } });
-							expect(context?.tenant).toEqual({ id: 1 });
+							expect(context?.tenant).toEqual({ id: 1, slug: 'tenant-1' });
 							const database = defined(context.database);
 
 							const actor = defined(context.actor);

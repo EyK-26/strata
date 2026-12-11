@@ -7,7 +7,7 @@ import {
 
 import type { ExecutionEnvelope, ExecutionOptions } from '../contracts/application';
 import type { DatabaseSession } from '../database/session';
-import { type ExecutionTenant, runWithTenant, type TenantContext } from '../tenant/tenantContext';
+import { runWithTenant, type TenantContext } from '../tenant/tenantContext';
 
 import type FailedJobService from './failedJobService';
 import { FailedJobService as LiveFailedJobService } from './failedJobService';
@@ -37,12 +37,43 @@ interface QueueServices extends Pick<
 	): Promise<void>;
 }
 
+/** Resolves a tenant id from the application's tenant source; `null` when it does not exist. */
+type QueueTenantResolver = (id: number) => Promise<TenantContext | null>;
+
 interface QueueInvocationConfig {
 	readonly jobContext?: Readonly<Pick<JobContext, 'cache' | 'auditExport'>>;
 	readonly invoke: QueueInvocation;
+	/** Required for jobs whose verified envelope names a tenant; they fail closed without it. */
+	readonly resolveTenant?: QueueTenantResolver;
 	readonly attemptEnvelope: (job: QueueJobEnvelope, context: JobContext) => ExecutionEnvelope;
 	readonly recoveryEnvelope: (failure?: FailureInput) => ExecutionEnvelope;
 	readonly validateReplay?: (record: import('./types').FailedJobRecord) => void;
+}
+
+/**
+ * A job's envelope names its tenant by id only. The tenant is resolved from the application's
+ * tenant source before the attempt runs, so the job sees current tenant data, and a job for a
+ * tenant that no longer exists fails instead of running with partial identity.
+ */
+async function resolveJobTenant(
+	tenant: ExecutionEnvelope['tenant'],
+	resolve: QueueTenantResolver | undefined,
+): Promise<TenantContext | undefined> {
+	if (tenant === undefined) {
+		return undefined;
+	}
+
+	if (!resolve) {
+		throw new Error('Queue jobs with a tenant require a tenant resolver.');
+	}
+
+	const resolved = await resolve(tenant.id);
+
+	if (!resolved || resolved.id !== tenant.id) {
+		throw new Error('Queue job tenant could not be resolved.');
+	}
+
+	return resolved;
 }
 
 /**
@@ -50,24 +81,12 @@ interface QueueInvocationConfig {
  * outbox listeners do, so tenant-aware services (cache partitions, throttles) see it.
  */
 function runInJobTenant<T>(
-	tenant: ExecutionEnvelope['tenant'],
-	work: (tenant: ExecutionTenant | undefined) => Promise<T>,
+	tenant: TenantContext | undefined,
+	work: (tenant: TenantContext | undefined) => Promise<T>,
 ): Promise<T> {
-	if (tenant === undefined) {
-		return work(undefined);
-	}
-
-	const { id } = tenant;
-
-	if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) {
-		throw new TypeError('Queue job tenant requires a positive integer id.');
-	}
-
-	// Only the id is verified here. The tenant store is typed with a required slug that an
-	// execution tenant may omit; the remaining fields stay opaque to core, as they were.
-	const verified = tenant as TenantContext;
-
-	return Promise.resolve(runWithTenant(verified, () => work(verified)));
+	return tenant === undefined
+		? work(undefined)
+		: Promise.resolve(runWithTenant(tenant, () => work(tenant)));
 }
 
 function createFailedJobService(database: DatabaseSession): FailedJobService {
@@ -75,7 +94,7 @@ function createFailedJobService(database: DatabaseSession): FailedJobService {
 }
 
 function createQueueServices(config: QueueInvocationConfig): QueueServices {
-	const { invoke, attemptEnvelope, recoveryEnvelope, validateReplay } = config;
+	const { invoke, attemptEnvelope, recoveryEnvelope, validateReplay, resolveTenant } = config;
 
 	const jobContext = Object.freeze({ ...config.jobContext });
 
@@ -102,32 +121,44 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 		) => {
 			const envelope = attemptEnvelope(job, context);
 
-			return invoke(
-				envelope,
-				({ database, policy }) =>
-					runInJobTenant(envelope.tenant, (tenant) =>
-						work({
-							...context,
-							...jobContext,
-							database,
-							policy,
-							actor: envelope.actor,
-							tenant,
-						}),
-					),
-				{ drainOnStop: true },
+			return resolveJobTenant(envelope.tenant, resolveTenant).then((resolved) =>
+				invoke(
+					envelope,
+					({ database, policy }) =>
+						runInJobTenant(resolved, (tenant) =>
+							work({
+								...context,
+								...jobContext,
+								database,
+								policy,
+								actor: envelope.actor,
+								tenant,
+							}),
+						),
+					{ drainOnStop: true },
+				),
 			);
 		},
 	});
 }
 
+interface SystemQueueServicesOptions {
+	readonly jobContext?: Readonly<Pick<JobContext, 'cache' | 'auditExport'>>;
+	/** Verifies signed identity handoffs; without one, only unsigned system work runs. */
+	readonly handoff?: QueueHandoff;
+	/** Unsigned jobs admitted when a handoff verifier is configured. */
+	readonly systemJobs?: readonly string[];
+	/** Resolves the tenant named by a verified handoff. */
+	readonly resolveTenant?: QueueTenantResolver;
+}
+
 /** With a verifier, unsigned work is admitted only for the explicit copied system-job allowlist. */
 function createSystemQueueServices(
 	invoke: QueueInvocation,
-	jobContext: Readonly<Pick<JobContext, 'cache' | 'auditExport'>> = {},
-	handoff?: QueueHandoff,
-	systemJobs: readonly string[] = [],
+	options: SystemQueueServicesOptions = {},
 ): QueueServices {
+	const { jobContext = {}, handoff, systemJobs = [], resolveTenant } = options;
+
 	if (
 		!Array.isArray(systemJobs) ||
 		systemJobs.some((name) => typeof name !== 'string' || !name.length)
@@ -156,6 +187,7 @@ function createSystemQueueServices(
 	return createQueueServices({
 		invoke,
 		jobContext,
+		...(resolveTenant ? { resolveTenant } : {}),
 		validateReplay: (record) => {
 			establishIdentity({
 				name: record.job_name,
@@ -183,5 +215,11 @@ function createSystemQueueServices(
 	});
 }
 
-export type { QueueInvocation, QueueInvocationConfig, QueueServices };
+export type {
+	QueueInvocation,
+	QueueInvocationConfig,
+	QueueServices,
+	QueueTenantResolver,
+	SystemQueueServicesOptions,
+};
 export { createFailedJobService, createQueueServices, createSystemQueueServices };

@@ -711,6 +711,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							...outbox.services,
 							...createApplicationServices(env, run, definition.root, {
 								tenantScopedCache: definition.tenantScopedCache,
+								resolveTenant: tenantResolver,
 							}),
 							...createDatabaseReadinessBindings('main', env),
 							...catalog.flatMap((declaration) => declaration.services),
