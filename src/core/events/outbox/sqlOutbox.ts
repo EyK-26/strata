@@ -8,7 +8,11 @@ import type { ExecutionOptions } from '../../contracts/application';
 import type { SelectedSession } from '../../contracts/persistence';
 import type { TransactionSession } from '../../database/session';
 import { resolveTenant } from '../../tenant/resolveTenant';
-import { runWithTenant, type TenantContext } from '../../tenant/tenantContext';
+import {
+	runWithTenant,
+	snapshotTenantContext,
+	type TenantContext,
+} from '../../tenant/tenantContext';
 
 import {
 	clock,
@@ -580,11 +584,14 @@ class SqlOutbox {
 				payload: JSON.parse(claim.payload),
 			};
 
+			// Install a detached snapshot, never the resolver's own (possibly shared) object.
 			const tenant =
 				event.tenantId === null
 					? null
-					: await this.privileged('tenant', (selected) =>
-							this.tenantResolver(selected, Number(event.tenantId)),
+					: snapshotTenantContext(
+							await this.privileged('tenant', (selected) =>
+								this.tenantResolver(selected, Number(event.tenantId)),
+							),
 						);
 
 			if (event.tenantId !== null && (!tenant || tenant.id !== event.tenantId)) {

@@ -5,6 +5,7 @@ import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
 
 import type { Job, JobContext } from './index';
 import type { JobRegistry } from './jobRegistry';
+import { QueueJobTenantError } from './jobTenantError';
 import { type QueueRetryPolicy, resolveQueueConfig, snapshotQueueRetryPolicy } from './queueConfig';
 import type { QueueServices } from './queueServices';
 
@@ -267,17 +268,25 @@ async function runQueueJob(
 	} catch (error) {
 		options.context?.signal.throwIfAborted();
 
-		// Admission failures have no job attempt to retry or record as a business failure.
-		if (!job) {
+		const tenantFailure = error instanceof QueueJobTenantError ? error : undefined;
+
+		// Other admission failures (an invalid handoff, an unknown job) have no attempt to
+		// retry or record. A tenant that cannot be established is a failed attempt of a job
+		// that was never constructed, so it follows the queue's retry policy instead.
+		if (!job && !tenantFailure) {
 			throw error;
 		}
 
 		const nextAttempt = attempts + 1;
 
-		const maxAttempts = job.maxAttempts ?? retryPolicy.maxAttempts;
+		const maxAttempts = job
+			? (job.maxAttempts ?? retryPolicy.maxAttempts)
+			: tenantFailure?.permanent
+				? nextAttempt
+				: retryPolicy.maxAttempts;
 
 		if (nextAttempt < maxAttempts) {
-			const backoffMs = job.backoffMs ?? retryPolicy.backoffMs;
+			const backoffMs = job?.backoffMs ?? retryPolicy.backoffMs;
 
 			if (options.deferRetry) {
 				await options.deferRetry(

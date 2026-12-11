@@ -7,7 +7,11 @@ import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { errorResponse } from '@getstrata/core/http/response';
 import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
 import { createPublicTenantSelector } from '@getstrata/core/tenant/publicTenantHost';
-import { runWithTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
+import {
+	runWithTenant,
+	snapshotTenantContext,
+	type TenantContext,
+} from '@getstrata/core/tenant/tenantContext';
 import { DEFAULT_TENANT, resolveTenantForRequest } from '@getstrata/core/tenant/tenantMiddleware';
 
 import { businessPorts } from '#strata-http-route';
@@ -65,22 +69,13 @@ function snapshotAuth(input: AuthOutcome): EstablishedRequest['auth'] {
 }
 
 function snapshotTenant(tenant: TenantContext): TenantContext {
-	if (!tenant || typeof tenant !== 'object' || Array.isArray(tenant)) {
+	const snapshot = snapshotTenantContext(tenant);
+
+	if (!snapshot) {
 		throw new TypeError('HTTP metadata must establish a valid tenant identity.');
 	}
 
-	// Read each field once: application resolvers may return accessors.
-	const { id, slug, metadata } = tenant;
-
-	if (!Number.isSafeInteger(id) || id < 1 || typeof slug !== 'string') {
-		throw new TypeError('HTTP metadata must establish a valid tenant identity.');
-	}
-
-	return Object.freeze({
-		id,
-		slug,
-		...(metadata === undefined ? {} : { metadata: Object.freeze(structuredClone(metadata)) }),
-	});
+	return snapshot;
 }
 
 export function createHttpPersistence(

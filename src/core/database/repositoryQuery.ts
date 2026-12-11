@@ -70,6 +70,7 @@ function columnWhere<TEntity>(column: string, value: QueryFilterValue): QueryWhe
 
 /**
  * An eager load whose loader groups related values by one parent-row column (`key`).
+ * Loading and matching both read the relation from the same per-terminal snapshot.
  * `many` loads give unmatched parents a fresh empty array; single loads leave them undefined.
  */
 function keyedEagerLoad<
@@ -80,7 +81,8 @@ function keyedEagerLoad<
 	V,
 >(
 	as: string,
-	key: keyof TEntity,
+	/** Reads the parent-row key from the relation snapshot the load itself uses. */
+	key: (relation: TRelation) => keyof TEntity,
 	many: boolean,
 	state: EagerState<TRelation, TOptions>,
 	load: (
@@ -101,8 +103,10 @@ function keyedEagerLoad<
 		hydrate: async (plan, rows, result) => {
 			const grouped = await load(plan, rows, state);
 
+			const parentKey = key(state.relation);
+
 			for (const row of result) {
-				const value = getByRelationKey(grouped, row[key]);
+				const value = getByRelationKey(grouped, row[parentKey]);
 
 				setLoaded(row, as, many ? (value ?? []) : value);
 			}
@@ -317,10 +321,15 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		const definition = this.relatedDefinition(childRepository);
 
 		this.eagerLoads.push(
-			keyedEagerLoad(as, relation.localKey, true, { relation, options }, (plan, rows, state) =>
-				plan
-					.resolveRepository(definition)
-					.loadHasManyForParents(rows, state.relation, state.options),
+			keyedEagerLoad(
+				as,
+				(current) => current.localKey,
+				true,
+				{ relation, options },
+				(plan, rows, state) =>
+					plan
+						.resolveRepository(definition)
+						.loadHasManyForParents(rows, state.relation, state.options),
 			),
 		);
 
@@ -341,13 +350,18 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		const definition = this.relatedDefinition(parentRepository);
 
 		this.eagerLoads.push(
-			keyedEagerLoad(as, relation.foreignKey, false, { relation, options }, (plan, rows, state) =>
-				plan.repository.loadBelongsToForParents(
-					rows,
-					state.relation,
-					plan.resolveRepository(definition),
-					state.options,
-				),
+			keyedEagerLoad(
+				as,
+				(current) => current.foreignKey,
+				false,
+				{ relation, options },
+				(plan, rows, state) =>
+					plan.repository.loadBelongsToForParents(
+						rows,
+						state.relation,
+						plan.resolveRepository(definition),
+						state.options,
+					),
 			),
 		);
 
@@ -370,10 +384,15 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		const definition = this.relatedDefinition(childRepository);
 
 		this.eagerLoads.push(
-			keyedEagerLoad(as, relation.localKey, true, { relation, options }, (plan, rows, state) =>
-				plan
-					.resolveRepository(definition)
-					.loadMorphManyForParents(rows, state.relation, state.options),
+			keyedEagerLoad(
+				as,
+				(current) => current.localKey,
+				true,
+				{ relation, options },
+				(plan, rows, state) =>
+					plan
+						.resolveRepository(definition)
+						.loadMorphManyForParents(rows, state.relation, state.options),
 			),
 		);
 
@@ -395,10 +414,15 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		const definition = this.relatedDefinition(childRepository);
 
 		this.eagerLoads.push(
-			keyedEagerLoad(as, relation.localKey, false, { relation, options }, (plan, rows, state) =>
-				plan
-					.resolveRepository(definition)
-					.loadMorphOneForParents(rows, state.relation, state.options),
+			keyedEagerLoad(
+				as,
+				(current) => current.localKey,
+				false,
+				{ relation, options },
+				(plan, rows, state) =>
+					plan
+						.resolveRepository(definition)
+						.loadMorphOneForParents(rows, state.relation, state.options),
 			),
 		);
 
@@ -481,13 +505,18 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		const definition = this.relatedDefinition(relatedRepository);
 
 		this.eagerLoads.push(
-			keyedEagerLoad(as, relation.parentKey, true, { relation, options }, (plan, rows, state) =>
-				plan.repository.loadBelongsToManyForParents(
-					rows,
-					state.relation,
-					plan.resolveRepository(definition),
-					state.options,
-				),
+			keyedEagerLoad(
+				as,
+				(current) => current.parentKey,
+				true,
+				{ relation, options },
+				(plan, rows, state) =>
+					plan.repository.loadBelongsToManyForParents(
+						rows,
+						state.relation,
+						plan.resolveRepository(definition),
+						state.options,
+					),
 			),
 		);
 
@@ -509,10 +538,15 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		const definition = this.relatedDefinition(farRepository);
 
 		this.eagerLoads.push(
-			keyedEagerLoad(as, relation.localKey, true, { relation, options }, (plan, rows, state) =>
-				plan
-					.resolveRepository(definition)
-					.loadHasManyThroughForParents(rows, state.relation, state.options),
+			keyedEagerLoad(
+				as,
+				(current) => current.localKey,
+				true,
+				{ relation, options },
+				(plan, rows, state) =>
+					plan
+						.resolveRepository(definition)
+						.loadHasManyThroughForParents(rows, state.relation, state.options),
 			),
 		);
 

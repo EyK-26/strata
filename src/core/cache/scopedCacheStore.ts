@@ -11,8 +11,8 @@ interface ScopedCacheStoreOptions {
 /**
  * Partitions any cache store by a scope resolved on every call. Keys and tags are
  * qualified with the scope, and each scoped entry joins a membership tag so the
- * scope can be cleared without touching other partitions. With no scope, calls
- * pass through unchanged to the application-wide cache.
+ * scope can be cleared without touching other partitions. With no scope, calls use the
+ * application-wide cache, whose keys and tags live in their own `global:` namespace.
  *
  * Scoped entries also carry a cross-partition alias of each tag. A tag flush made with
  * no scope (system work such as commands, scheduled tasks and system jobs) therefore
@@ -25,21 +25,32 @@ class ScopedCacheStore implements CacheStore {
 		private readonly options: ScopedCacheStoreOptions = {},
 	) {}
 
+	/** The current partition; one that could spell a global or alias name is refused. */
+	private scope(): string | null {
+		const scope = this.resolveScope();
+
+		if (scope !== null && (scope.startsWith(GLOBAL) || scope.startsWith(ALIAS))) {
+			throw new TypeError('Cache scope collides with a reserved cache namespace.');
+		}
+
+		return scope;
+	}
+
 	close(): void | Promise<void> {
 		return this.inner.close?.();
 	}
 
 	get<T>(key: string): Promise<T | undefined> {
-		const scope = this.resolveScope();
+		const scope = this.scope();
 
-		return this.inner.get<T>(scope === null ? key : scopedKey(scope, key));
+		return this.inner.get<T>(scope === null ? globalKey(key) : scopedKey(scope, key));
 	}
 
 	set<T>(key: string, value: T, ttlMs?: number | null, tags: string[] = []): Promise<void> {
-		const scope = this.resolveScope();
+		const scope = this.scope();
 
 		if (scope === null) {
-			return this.inner.set(key, value, ttlMs, tags);
+			return this.inner.set(globalKey(key), value, ttlMs, globalTags(tags));
 		}
 
 		const overflow = this.tagCapacityError(tags);
@@ -56,10 +67,10 @@ class ScopedCacheStore implements CacheStore {
 		loader: (signal?: AbortSignal) => Promise<T>,
 		ttlMs?: number | null,
 	): Promise<T> {
-		const scope = this.resolveScope();
+		const scope = this.scope();
 
 		if (scope === null) {
-			return this.inner.getOrSet(key, loader, ttlMs);
+			return this.inner.getOrSet(globalKey(key), loader, ttlMs);
 		}
 
 		return this.inner.getOrSetTagged(scopedKey(scope, key), loader, memberTags(scope, []), ttlMs);
@@ -71,10 +82,10 @@ class ScopedCacheStore implements CacheStore {
 		tags: string[],
 		ttlMs?: number | null,
 	): Promise<T> {
-		const scope = this.resolveScope();
+		const scope = this.scope();
 
 		if (scope === null) {
-			return this.inner.getOrSetTagged(key, loader, tags, ttlMs);
+			return this.inner.getOrSetTagged(globalKey(key), loader, globalTags(tags), ttlMs);
 		}
 
 		const overflow = this.tagCapacityError(tags);
@@ -87,10 +98,10 @@ class ScopedCacheStore implements CacheStore {
 	}
 
 	attachTags(key: string, tags: string[]): Promise<void> {
-		const scope = this.resolveScope();
+		const scope = this.scope();
 
 		if (scope === null) {
-			return this.inner.attachTags(key, tags);
+			return this.inner.attachTags(globalKey(key), globalTags(tags));
 		}
 
 		const overflow = this.tagCapacityError(tags);
@@ -107,28 +118,30 @@ class ScopedCacheStore implements CacheStore {
 
 	/** Within a scope, flushes that partition; without one, the tags in every partition. */
 	flushTags(tags: string[]): Promise<number> {
-		const scope = this.resolveScope();
+		const scope = this.scope();
 
 		return this.inner.flushTags(
-			scope === null ? [...tags, ...crossPartitionTags(tags)] : scopedTags(scope, tags),
+			scope === null ? [...globalTags(tags), ...crossPartitionTags(tags)] : scopedTags(scope, tags),
 		);
 	}
 
 	invalidate(key: string): Promise<boolean> {
-		const scope = this.resolveScope();
+		const scope = this.scope();
 
-		return this.inner.invalidate(scope === null ? key : scopedKey(scope, key));
+		return this.inner.invalidate(scope === null ? globalKey(key) : scopedKey(scope, key));
 	}
 
 	invalidateByPrefix(prefix: string): Promise<number> {
-		const scope = this.resolveScope();
+		const scope = this.scope();
 
-		return this.inner.invalidateByPrefix(scope === null ? prefix : scopedKey(scope, prefix));
+		return this.inner.invalidateByPrefix(
+			scope === null ? globalKey(prefix) : scopedKey(scope, prefix),
+		);
 	}
 
 	/** Clears only the current scope; without one, the whole application cache. */
 	async clear(): Promise<void> {
-		const scope = this.resolveScope();
+		const scope = this.scope();
 
 		if (scope === null) {
 			await this.inner.clear();
@@ -171,6 +184,23 @@ class ScopedCacheStore implements CacheStore {
 	}
 }
 
+/**
+ * The application-wide cache has its own namespace. Partition scopes are canonical
+ * (`tenant:<id>`) and aliases start with `scope:*:`, so no global key or tag can spell a
+ * partition's entry, tag, alias or membership tag, and no partition can spell a global one.
+ */
+const GLOBAL = 'global:';
+
+const ALIAS = 'scope:*:';
+
+function globalKey(key: string): string {
+	return `${GLOBAL}${key}`;
+}
+
+function globalTags(tags: readonly string[]): string[] {
+	return tags.map((tag) => `${GLOBAL}tag:${tag}`);
+}
+
 function scopedKey(scope: string, key: string): string {
 	return `${scope}:${key}`;
 }
@@ -180,7 +210,7 @@ function scopedTags(scope: string, tags: readonly string[]): string[] {
 }
 
 function crossPartitionTags(tags: readonly string[]): string[] {
-	return tags.map((tag) => `scope:*:tag:${tag}`);
+	return tags.map((tag) => `${ALIAS}tag:${tag}`);
 }
 
 function membershipTag(scope: string): string {

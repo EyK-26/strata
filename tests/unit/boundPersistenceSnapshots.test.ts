@@ -438,6 +438,35 @@ test('genuine RepositoryQuery exposes detached options and owns malformed snapsh
 					.get(),
 				[{ id: 1, title: 'original', children: [{ id: 1, title: 'original' }] }],
 			);
+			// Relation metadata stays caller-mutable until the terminal call; loading and
+			// matching must both use the relation as it is when the query runs.
+			const mutable: {
+				type: 'hasMany';
+				name: string;
+				localKey: 'id' | 'title';
+				foreignKey: 'id' | 'title';
+			} = {
+				type: 'hasMany',
+				name: 'notes',
+				localKey: 'title',
+				foreignKey: 'title',
+			};
+
+			const eager = db
+				.repository(notes)
+				.query()
+				.where({ id: 1 })
+				.withHasMany('children', mutable, db.repository(notes));
+
+			mutable.localKey = 'id';
+			mutable.foreignKey = 'id';
+			const running = eager.get();
+
+			// Changes after execution has begun do not reach that run.
+			mutable.localKey = 'title';
+			assert.deepEqual(await running, [
+				{ id: 1, title: 'original', children: [{ id: 1, title: 'original' }] },
+			]);
 			expired = query;
 		});
 		const malformed = Object.defineProperty({}, 'id', {

@@ -7,12 +7,13 @@ import {
 
 import type { ExecutionEnvelope, ExecutionOptions } from '../contracts/application';
 import type { DatabaseSession } from '../database/session';
-import { runWithTenant, type TenantContext } from '../tenant/tenantContext';
+import { runWithTenant, snapshotTenantContext, type TenantContext } from '../tenant/tenantContext';
 
 import type FailedJobService from './failedJobService';
 import { FailedJobService as LiveFailedJobService } from './failedJobService';
 import type { JobContext } from './index';
 import type { QueueJobEnvelope } from './jobRunner';
+import { QueueJobTenantError } from './jobTenantError';
 
 /** Explicit application runner; never retains an execution's database session. */
 type QueueInvocation = <T>(
@@ -64,16 +65,28 @@ async function resolveJobTenant(
 	}
 
 	if (!resolve) {
-		throw new Error('Queue jobs with a tenant require a tenant resolver.');
+		throw new QueueJobTenantError('Queue jobs with a tenant require a tenant resolver.', true);
 	}
 
-	const resolved = await resolve(tenant.id);
+	let resolved: TenantContext | null;
 
-	if (!resolved || resolved.id !== tenant.id) {
-		throw new Error('Queue job tenant could not be resolved.');
+	try {
+		resolved = await resolve(tenant.id);
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+
+		throw new QueueJobTenantError(`Queue job tenant lookup failed: ${reason}`, false, {
+			cause: error,
+		});
 	}
 
-	return resolved;
+	const snapshot = snapshotTenantContext(resolved);
+
+	if (!snapshot || snapshot.id !== tenant.id) {
+		throw new QueueJobTenantError('Queue job tenant could not be resolved.', true);
+	}
+
+	return snapshot;
 }
 
 /**

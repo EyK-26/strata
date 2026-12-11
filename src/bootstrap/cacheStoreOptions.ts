@@ -35,7 +35,7 @@ function cacheStoreOptionsFromEnvironment(
 		ttlMs: Number(env.CACHE_TTL_MS ?? DEFAULT_TTL_MS),
 		maxEntries: Number(env.CACHE_MAX_ENTRIES ?? DEFAULT_MAX_ENTRIES),
 		redisUrl: env.REDIS_URL || undefined,
-		namespace: `${env.APP_KEY_PREFIX?.trim() || 'strata'}:cache:v3:`,
+		namespace: `${env.APP_KEY_PREFIX?.trim() || 'strata'}:cache:v4:`,
 		tenantScoped,
 	});
 }

@@ -193,6 +193,9 @@ describe('authenticated queue identity handoff', () => {
 				JSON.stringify({ ...body, extra: true }),
 				JSON.stringify({ ...body, identity: { actor: { kind: 'principal', claims: [] } } }),
 				JSON.stringify({ ...body, identity: { ...identity, tenant: [] } }),
+				// Pre-7.0 tenants keep only their id; one without a positive integer id is still refused.
+				JSON.stringify({ ...body, identity: { ...identity, tenant: { id: '11', slug: 'x' } } }),
+				JSON.stringify({ ...body, identity: { ...identity, tenant: { slug: 'x' } } }),
 				JSON.stringify({ ...body, identity: { ...identity, kind: 'request' } }),
 				JSON.stringify({ ...body, identity: { ...identity, scope: 'forbidden' } }),
 			].map((raw) => ({ ...good, handoff: signedRaw(raw) }));
@@ -235,6 +238,23 @@ describe('authenticated queue identity handoff', () => {
 					runQueueJob(bad, services, registry, { retryPolicy: policy }),
 				).rejects.toThrow();
 			}
+
+			// A handoff sealed before 7.0 carried the whole tenant; it still verifies, as its id.
+			const legacy = {
+				...good,
+				handoff: signedRaw(
+					JSON.stringify({
+						...body,
+						identity: {
+							...identity,
+							tenant: { id: 11, slug: 'eleven', metadata: { plan: 'pro' } },
+						},
+					}),
+				),
+			};
+
+			expect(handoff.verify(legacy)).toEqual({ actor: identity.actor, tenant: { id: 11 } });
+			expect(handoff.verify(good)).toEqual(identity);
 
 			await expect(
 				runQueueJob(good, createSystemQueueServices(fixture.invoke), registry, {
