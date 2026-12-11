@@ -109,9 +109,10 @@ class HasManyRelationQuery<
 	hydrateEager(row: Record<string, unknown>, alias: string): RelatedRecord[] {
 		const value = row[alias] ?? [];
 
-		const rows = Array.isArray(value) ? value : [];
+		// The eager loader stores the related rows it loaded under the alias.
+		const rows: readonly object[] = Array.isArray(value) ? value : [];
 
-		return rows.map((item) => this.related.newFromRecord(item as TChild));
+		return rows.map((item) => this.related.newFromTrustedRecord(item));
 	}
 
 	toExistsClause(parentTable: string): ExistsClause {
@@ -219,6 +220,8 @@ class HasManyRelationQuery<
 					throw new TypeError('Related model requires the exact active session.');
 				}
 
+				// saveRelatedModel takes the erased AnyModel, which a Model<TChild, ChildKey> is not
+				// even comparable to (ChildKey is a generic subtype of string).
 				return saveRelatedModel(related as never, {
 					[plan.relation.foreignKey]: plan.parent.get(plan.relation.localKey),
 				});

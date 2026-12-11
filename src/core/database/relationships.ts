@@ -191,19 +191,24 @@ function relationMatchKey(value: unknown): string {
 	return String(value);
 }
 
+/**
+ * Per grouped map, each match key mapped to the map's own key that produced it. Storing the
+ * original keys (not the values) keeps the cache type-free: the value is read back from the
+ * map itself, so no element type has to survive the erased cache.
+ */
 const relationLookupCache = new WeakMap<object, Map<string, unknown>>();
 
-function indexedRelationLookup<K, V>(map: ReadonlyMap<K, V>): Map<string, V> {
+function indexedRelationKeys(map: ReadonlyMap<unknown, unknown>): Map<string, unknown> {
 	const cached = relationLookupCache.get(map);
 
 	if (cached) {
-		return cached as Map<string, V>;
+		return cached;
 	}
 
-	const indexed = new Map<string, V>();
+	const indexed = new Map<string, unknown>();
 
-	for (const [existing, value] of map) {
-		indexed.set(relationMatchKey(existing), value);
+	for (const existing of map.keys()) {
+		indexed.set(relationMatchKey(existing), existing);
 	}
 
 	relationLookupCache.set(map, indexed);
@@ -225,7 +230,9 @@ function getByRelationKey<K, V>(map: ReadonlyMap<K, V>, key: unknown): V | undef
 		return undefined;
 	}
 
-	return indexedRelationLookup(map).get(want);
+	const indexed = indexedRelationKeys(exact);
+
+	return indexed.has(want) ? exact.get(indexed.get(want)) : undefined;
 }
 
 function indexHasManyRelation<
@@ -591,9 +598,11 @@ function indexHasManyThroughRelation<
 
 		const existing = grouped.get(key) ?? [];
 
-		const { [throughKey]: _through, ...far } = child;
+		// A copy of the far row without the through-parent column the loader selected.
+		const far: TFar & Record<string, unknown> = { ...child };
 
-		existing.push(far as TFar);
+		delete far[throughKey];
+		existing.push(far);
 		grouped.set(key, existing);
 	}
 

@@ -63,6 +63,11 @@ interface RelatedModelClass<TRelated extends object, RelatedKey extends keyof TR
 		forced?: Record<string, unknown>,
 	): Promise<RelatedRecord>;
 	newFromRecord(record: TRelated, exists?: boolean): RelatedRecord;
+	/**
+	 * Hydrates a row the ORM itself loaded (an eager-load result), whose shape the loading
+	 * query owns. Same hydration as `newFromRecord`, without claiming the row is a `TRelated`.
+	 */
+	newFromTrustedRecord(record: object, exists?: boolean): RelatedRecord;
 	/** The related model's registered query scopes, when it has any. */
 	scopeQuery?(query: RepositoryQuery<TRelated, RelatedKey>): RepositoryQuery<TRelated, RelatedKey>;
 }
@@ -85,13 +90,18 @@ type RelationKind =
 
 type ExistsClause = { sql: string; params: unknown[] };
 
+/**
+ * Claims a one-column filter built from a runtime key (a relation key column) and a key value
+ * read from a loaded row as a `QueryWhere<T>`. Row key values are database scalars, but their
+ * attribute types cannot prove it; the query compiler binds them as parameters.
+ */
 function asWhere<T extends object>(where: Record<string, unknown>): QueryWhere<T> {
 	return where as QueryWhere<T>;
 }
 
 function ownerId(owner: { id?: unknown } | RelatedRecord, ownerKey: string): unknown {
-	if (typeof (owner as RelatedRecord).get === 'function') {
-		return (owner as RelatedRecord).get(ownerKey);
+	if (typeof owner === 'object' && 'get' in owner && typeof owner.get === 'function') {
+		return owner.get(ownerKey);
 	}
 
 	if (owner && typeof owner === 'object' && 'id' in owner && owner.id !== undefined) {
