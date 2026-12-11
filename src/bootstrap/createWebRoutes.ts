@@ -52,7 +52,7 @@ function createWebRoutes(
 		{ name: 'public assets', routes: { '/assets/*': assetHandler }, middleware: [] },
 	]);
 
-	return publishRoutePlan(plan, plan.routes) as AppRouteMap;
+	return publishRoutePlan(plan, plan.routes);
 }
 
 function mergeWebRoutes(
@@ -71,7 +71,7 @@ function mergeWebRoutes(
 		{ name: 'application', routes },
 	]);
 
-	return publishRoutePlan(plan, plan.routes) as AppRouteMap;
+	return publishRoutePlan(plan, plan.routes);
 }
 
 export type { CreateWebRoutesOptions };

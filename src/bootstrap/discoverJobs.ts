@@ -22,8 +22,9 @@ import { jobDiscoveryState as state } from '#strata-job-discovery';
 function validateClass(value: unknown, location: string): asserts value is DiscoveredJobClass {
 	if (
 		typeof value !== 'function' ||
-		typeof (value as DiscoveredJobClass).jobName !== 'string' ||
-		!(value as DiscoveredJobClass).jobName.trim() ||
+		!('jobName' in value) ||
+		typeof value.jobName !== 'string' ||
+		!value.jobName.trim() ||
 		(!(value.prototype instanceof Job) && typeof value.prototype?.handle !== 'function')
 	) {
 		throw new TypeError(

@@ -3,7 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import type { AppModule } from './contracts';
-import { importInfrastructure } from './infrastructureDiscovery';
+import { importInfrastructure, isSystemError } from './infrastructureDiscovery';
 
 interface DiscoverModulesOptions {
 	modulesDir?: string;
@@ -16,31 +16,38 @@ function validateModule(value: unknown, location: string): asserts value is AppM
 		throw new TypeError(`Invalid application module at ${location}.`);
 	}
 
-	const module = value as Record<string, unknown>;
+	// Module exports are external data: read each field as `unknown` before checking it.
+	const name = 'name' in value ? value.name : undefined;
 
-	if (typeof module.name !== 'string' || !module.name.trim()) {
+	if (typeof name !== 'string' || !name.trim()) {
 		throw new TypeError(`Invalid module name at ${location}.`);
 	}
 
-	if (
-		module.order !== undefined &&
-		(typeof module.order !== 'number' || !Number.isFinite(module.order))
-	) {
+	const order = 'order' in value ? value.order : undefined;
+
+	if (order !== undefined && (typeof order !== 'number' || !Number.isFinite(order))) {
 		throw new TypeError(`Invalid module order at ${location}.`);
 	}
 
-	for (const hook of ['routes', 'webRoutes']) {
-		if (module[hook] !== undefined && typeof module[hook] !== 'function') {
+	const hooks = [
+		['routes', 'routes' in value ? value.routes : undefined],
+		['webRoutes', 'webRoutes' in value ? value.webRoutes : undefined],
+	] as const;
+
+	for (const [hook, callback] of hooks) {
+		if (callback !== undefined && typeof callback !== 'function') {
 			throw new TypeError(`Invalid ${hook} at ${location}.`);
 		}
 	}
 
-	if (module.providers !== undefined) {
-		if (!Array.isArray(module.providers)) {
+	const providers = 'providers' in value ? value.providers : undefined;
+
+	if (providers !== undefined) {
+		if (!Array.isArray(providers)) {
 			throw new TypeError(`Invalid providers at ${location}.`);
 		}
 
-		for (const provider of module.providers) {
+		for (const provider of providers) {
 			if (
 				!provider ||
 				typeof provider.name !== 'string' ||
@@ -75,7 +82,7 @@ async function load(options: DiscoverModulesOptions): Promise<readonly AppModule
 		try {
 			folders = await readdir(directory, { withFileTypes: true });
 		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+			if (isSystemError(error) && error.code === 'ENOENT') {
 				return Object.freeze([]);
 			}
 
@@ -92,11 +99,13 @@ async function load(options: DiscoverModulesOptions): Promise<readonly AppModule
 
 			const candidates = files.filter((file) => /^index\.(ts|js|mts|mjs)$/.test(file));
 
-			if (candidates.length !== 1) {
+			const [candidate] = candidates;
+
+			if (candidates.length !== 1 || candidate === undefined) {
 				throw new Error(`Expected one module entrypoint at ${path}; found ${candidates.length}.`);
 			}
 
-			const file = join(path, candidates[0] as string);
+			const file = join(path, candidate);
 
 			const exports = await importInfrastructure(file);
 

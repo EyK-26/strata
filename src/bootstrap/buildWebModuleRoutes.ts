@@ -2,7 +2,6 @@ import { createApplicationCachedJson } from './cachedJson';
 import type { AppDependencies, AppModule, AppRouteMap } from './contracts';
 import { createHttpKernel } from './httpKernel';
 import { enterModuleRoutes } from './moduleRouteMiddleware';
-import type { BusinessRouteHandler } from './persistenceContracts';
 import type { RouteSource } from './routeCompiler';
 import { compileRoutePlan } from './routeCompiler';
 import { publishRoutePlan } from './routeMetadata';
@@ -40,11 +39,9 @@ function buildWebModuleRoutes(
 
 	const plan = compileRoutePlan(sources);
 
-	const routes = enterModuleRoutes(plan.routes, (callback) =>
-		kernel.composed(callback as BusinessRouteHandler, 'web'),
-	);
+	const routes = enterModuleRoutes(plan.routes, (callback) => kernel.composed(callback, 'web'));
 
-	return publishRoutePlan(plan, routes) as AppRouteMap;
+	return publishRoutePlan(plan, routes);
 }
 
 export type { BuildWebModuleRoutesOptions };

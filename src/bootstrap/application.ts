@@ -40,6 +40,7 @@ import {
 } from '@getstrata/core/contracts/serviceTokens';
 import {
 	type AnyServiceToken,
+	eraseServiceToken,
 	type ServiceToken,
 	serviceTokenName,
 } from '@getstrata/core/contracts/token';
@@ -282,7 +283,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const frontend = supplied.FRONTEND_MODE ?? defaults.FRONTEND_MODE ?? definition.frontend;
 
-		if (!FRONTEND_MODES.includes(frontend as FrontendMode)) {
+		const frontendMode = FRONTEND_MODES.find((mode) => mode === frontend);
+
+		if (!frontendMode) {
 			throw new TypeError('Unsupported FRONTEND_MODE.');
 		}
 
@@ -535,7 +538,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 								}),
 							).map(([path, handler]) => [path, kernel.wrapPublicDocument(handler)]),
 						),
-						buildRoutes(dependencies, modules, { frontend: frontend as FrontendMode }),
+						buildRoutes(dependencies, modules, { frontend: frontendMode }),
 						...(definition.metrics
 							? [
 									Object.fromEntries(
@@ -550,8 +553,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							: []),
 					),
 					{
-						enabled: isSpaMode(frontend as FrontendMode),
-						viewsEnabled: isViewsMode(frontend as FrontendMode),
+						enabled: isSpaMode(frontendMode),
+						viewsEnabled: isViewsMode(frontendMode),
 						prefix: validateSpaPrefix(env.SPA_PREFIX),
 						distDirectory: join(definition.root, 'frontend/dist'),
 						wrap: (handler) => kernel.wrapPublicDocument(handler),
@@ -684,7 +687,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 												);
 											}
 
-											const selected = token as ServiceToken<unknown>;
+											const selected = eraseServiceToken(token);
 
 											container.set(selected, scope.resolve(selected));
 										}
