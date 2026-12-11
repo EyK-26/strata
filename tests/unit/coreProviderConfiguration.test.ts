@@ -49,7 +49,12 @@ test('core config and cache declarations reject invalid settings synchronously',
 	expect(() =>
 		createConfigProvider({ DATABASE_URL: 'sqlite://:memory:', QUEUE_BACKOFF_MS: '-1' }),
 	).toThrow();
-	expect(() => createCacheProvider({ CACHE_DRIVER: 'unknown' })).toThrow();
+	expect(() => createCacheProvider({ CACHE_DRIVER: 'unknown' })).toThrow(
+		new TypeError('Unknown cache driver.'),
+	);
+	expect(() => createCacheProvider({ CACHE_DRIVER: 'unknown', TENANCY_DRIVER: 'invalid' })).toThrow(
+		/TENANCY_DRIVER/,
+	);
 });
 
 test('HTTP, upload and token policies belong to the configuration declaration before startup', async () => {

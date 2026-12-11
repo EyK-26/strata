@@ -203,12 +203,17 @@ function integerRange(
 	};
 }
 
+/** A decoded JSON object (not an array or null): string keys to arbitrary JSON values. */
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function validateObject(payload: unknown, schema: ValidationSchema): Record<string, unknown> {
-	if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+	if (!isJsonObject(payload)) {
 		throw new ValidationError('Request body must be a JSON object.');
 	}
 
-	const body = payload as Record<string, unknown>;
+	const body = payload;
 
 	const errors: Record<string, string[]> = {};
 

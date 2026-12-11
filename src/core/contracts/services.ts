@@ -96,9 +96,17 @@ function isServiceDeclaration(value: unknown): value is ServiceDeclaration {
 }
 
 function declaration<T extends object>(value: T): Readonly<T> & DeclarationBrand {
-	Object.defineProperty(value, serviceDeclarationType, { value });
+	// The placeholder is replaced below by a non-enumerable, read-only self-reference.
+	const branded = { ...value, [serviceDeclarationType]: value };
 
-	return Object.freeze(value) as Readonly<T> & DeclarationBrand;
+	Object.defineProperty(branded, serviceDeclarationType, {
+		value: branded,
+		enumerable: false,
+		writable: false,
+		configurable: false,
+	});
+
+	return Object.freeze(branded);
 }
 
 /** PromiseLike payloads are not values; inspect descriptors without invoking then getters. */

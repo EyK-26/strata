@@ -2,11 +2,28 @@ function serializeDate(value: Date | string): string {
 	return value instanceof Date ? value.toISOString() : value;
 }
 
+/**
+ * Read a loaded relation. Without a transform the relation's value is returned as loaded,
+ * typed `unknown`: the relation name alone says nothing about its shape. Pass a transform to
+ * produce a typed value; it is not called for an absent (`undefined`) or empty (`null`) relation.
+ */
+function whenLoaded(
+	model: { loaded: (name: string) => unknown },
+	relation: string,
+	transform?: undefined,
+): unknown;
+
 function whenLoaded<T>(
 	model: { loaded: (name: string) => unknown },
 	relation: string,
-	transform?: (value: unknown) => T,
-): T | undefined | null {
+	transform: (value: unknown) => T,
+): T | undefined | null;
+
+function whenLoaded(
+	model: { loaded: (name: string) => unknown },
+	relation: string,
+	transform?: (value: unknown) => unknown,
+): unknown {
 	const value = model.loaded(relation);
 
 	if (value === undefined) {
@@ -17,7 +34,7 @@ function whenLoaded<T>(
 		return null;
 	}
 
-	return transform ? transform(value) : (value as T);
+	return transform ? transform(value) : value;
 }
 
 /** Copy a resource's own enumerable properties, exactly as object spread does for any value. */
@@ -52,10 +69,15 @@ class JsonResource<T = unknown> {
 		return condition ? value : undefined;
 	}
 
-	whenLoaded<TValue = unknown>(
+	/** See the standalone `whenLoaded`: untransformed relations are `unknown`. */
+	whenLoaded(relation: string, transform?: undefined): unknown;
+
+	whenLoaded<TValue>(
 		relation: string,
-		transform?: (value: unknown) => TValue,
-	): TValue | undefined | null {
+		transform: (value: unknown) => TValue,
+	): TValue | undefined | null;
+
+	whenLoaded(relation: string, transform?: (value: unknown) => unknown): unknown {
 		const resource: unknown = this.resource;
 
 		if (
@@ -72,11 +94,9 @@ class JsonResource<T = unknown> {
 			return undefined;
 		}
 
-		return whenLoaded(
-			{ loaded: (name: string): unknown => loaded.call(resource, name) },
-			relation,
-			transform,
-		);
+		const model = { loaded: (name: string): unknown => loaded.call(resource, name) };
+
+		return transform ? whenLoaded(model, relation, transform) : whenLoaded(model, relation);
 	}
 
 	toArray(): Record<string, unknown> {

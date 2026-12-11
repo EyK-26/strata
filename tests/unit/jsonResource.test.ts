@@ -24,7 +24,7 @@ describe('JsonResource', () => {
 
 		expect(resource.when(true, 'yes')).toBe('yes');
 		expect(resource.when(false, 'no')).toBeUndefined();
-		expect(resource.whenLoaded<{ name: string }>('role')).toEqual({ name: 'admin' });
+		expect(resource.whenLoaded('role')).toEqual({ name: 'admin' });
 		expect(resource.whenLoaded('missing')).toBeUndefined();
 		expect(resource.toResponse()).toEqual({
 			data: { name: 'Ada' },

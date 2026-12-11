@@ -54,12 +54,22 @@ function createSqlOutboxBindings(options: SqlOutboxBindingOptions): SqlOutboxBin
 				);
 			}
 
-			const owner = { app: ownership.app, configuredPool, invoke: snapshot.invoke };
+			// The placeholder brand is replaced below by a non-enumerable, read-only self-reference.
+			const owner: SqlOutboxOwner = {
+				app: ownership.app,
+				configuredPool,
+				invoke: snapshot.invoke,
+				[ownerBrand]: {},
+			};
 
-			Object.defineProperty(owner, ownerBrand, { value: owner });
-			Object.freeze(owner);
+			Object.defineProperty(owner, ownerBrand, {
+				value: owner,
+				enumerable: false,
+				writable: false,
+				configurable: false,
+			});
 
-			return new SqlOutbox({ ...snapshot, owner: owner as SqlOutboxOwner });
+			return new SqlOutbox({ ...snapshot, owner: Object.freeze(owner) });
 		},
 	});
 
