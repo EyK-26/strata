@@ -134,6 +134,42 @@ Return extra fields from your `resolveTenant` under `metadata` and read them as
 `tenant.metadata?.plan`. HTTP now copies only `id`, `slug` and `metadata` from the resolved
 tenant, so other top-level fields are dropped even if your resolver returns them.
 
+### Cache tags belong to the latest write
+
+An entry's tags used to accumulate: each write, and each tagged `remember` that found the
+key, added its tags to the ones already stored. They now belong to the write that stored
+the current value, on every driver.
+
+- **A write replaces the tags.** `put`, `forever` and the value a `remember` loads carry
+  exactly the tags of that call. Flushing a tag that only an earlier value had no longer
+  removes the new one.
+- **A tagged `remember` is served only by a value that carries all its tags.** Otherwise it
+  runs its loader and the result replaces the entry, tagged with this call's tags. Flushing
+  any tag you passed still evicts what you received. On Redis, a cache hit no longer
+  rewrites the stored entry.
+- **Fixed:** a key rewritten with a different tag each time collected more tags than an
+  entry may hold. On Redis, every later write and tagged `remember` on that key then failed
+  with `Cache entries support at most 32 tags` until the entry expired, which a `forever`
+  entry never does. Inside a tenant this happened at the 16th distinct tag.
+- **The array driver enforces the Redis tag limits.** An entry may carry at most 32 tags of
+  at most 1024 bytes each, and at most 15 inside a tenant. Calls over the limit are
+  rejected with:
+
+  ```text
+  Cache entries support at most 32 tags of 1024 bytes each.
+  Tenant-scoped cache entries support at most 15 tags (each tag is kept per tenant and across tenants); received N.
+  ```
+
+- `attachTags` is removed from `CacheStore` and the drivers. Pass the tags to the write
+  instead: `cache.tags(...).put`, `.forever` or `.remember`.
+- When concurrent `remember` calls for one key would give their shared fill more than 32
+  tags, the caller that would exceed the limit runs its own loader and caches nothing,
+  instead of failing.
+
+**Action:** give every read of a key the same tags. A read with other tags now refills the
+entry each time. If you relied on an earlier tag evicting a rewritten value, pass that tag
+to the write. The stored entry format is unchanged, so this needs no cache migration.
+
 ### Jobs, guards, resources and storage have one class identity
 
 `@getstrata/core/auth/jwtGuard`, `@getstrata/core/auth/basicAuthGuard`,

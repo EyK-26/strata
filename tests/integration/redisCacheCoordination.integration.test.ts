@@ -508,7 +508,7 @@ describeRedis('bounded shared Redis cache coordination', () => {
 
 		try {
 			await store.getOrSetTagged('permanent', async () => 1, ['catalog']);
-			await store.attachTags('missing', ['ghost']);
+			await store.set('missing', 1, 0, ['ghost']);
 			await store.flushTags(['unknown']);
 			await Bun.sleep(150);
 			expect(await f.client.send('EXISTS', f.keys.slice(3))).toBe(0);

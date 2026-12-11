@@ -25,12 +25,6 @@ class SimpleCacheStore implements CacheStore {
 		return this.cache.getOrSetTagged(key, loader, tags, ttlMs);
 	}
 
-	attachTags(key: string, tags: string[]): Promise<void> {
-		this.cache.attachTags(key, tags);
-
-		return Promise.resolve();
-	}
-
 	flushTags(tags: string[]): Promise<number> {
 		return Promise.resolve(this.cache.flushTags(tags));
 	}

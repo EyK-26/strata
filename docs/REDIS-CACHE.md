@@ -4,7 +4,15 @@ The Redis driver coordinates cache fills and invalidation across application and
 
 ## Public API
 
-Use `createCacheStore` and `CacheRepository`, including `cache.tags(...names).remember(key, loader)`. Tagged remember binds tags **before** loading. Calling `attachTags` after an untagged fill cannot retroactively protect that fill from an earlier tag invalidation. Use consistent tags for a logical key.
+Use `createCacheStore` and `CacheRepository`, including `cache.tags(...names).remember(key, loader)`. Tagged remember binds tags **before** loading.
+
+An entry's tags are the tags of the write that stored its value, on every driver:
+
+- `put`, `forever` and the value a `remember` loads carry exactly the tags of that call. Tags of the value they replace do not carry over.
+- A tagged `remember` is served only by a stored value that carries every tag it names, so flushing any of those tags evicts what it returned. Otherwise it loads, and the result replaces the entry. Reads never change an entry's tags.
+- Concurrent `remember` calls for one key share one fill, which publishes with all of their tags. A caller whose tags would push that fill over the tag limit loads for itself and caches nothing.
+
+Use the same tags for a logical key everywhere. A read with other tags refills the entry each time.
 
 ```ts
 import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
@@ -67,12 +75,12 @@ One static Lua script atomically coordinates five explicitly supplied Redis keys
 
 A miss acquires a unique, renewable lease with a finite deadline. Tag and query-prefix generations are captured at acquisition. Exact invalidation, prefix invalidation, tag invalidation, clear and direct writes prevent older owners from publishing. Every renewal, release and publication checks ownership. A killed owner is recovered after lease expiry. An old caller may receive its loaded value after invalidation, but that value cannot repopulate shared storage. A waiter requesting an additional tag starts a new generation of the fill rather than inheriting work that predates that tag's invalidation.
 
-Redis eviction of an individual index/container conservatively discards orphaned entries or coordination state instead of serving values without their expiry bookkeeping. Metadata has a shared cardinality limit and indexed expiry. Operations prune expired entries and metadata. Idle finite-TTL entry containers expire at their last entry's deadline; idle metadata containers expire independently. With mixed TTLs, expired fields are pruned on the next operation or when the last live entry expires, and cardinality remains bounded. Nonexpiring entries use an explicit forever marker. Missing-key tag attachment does not retain reverse indexes. Metadata pressure conservatively discards coordination state, fencing pending fills and permitting replay; published entries remain usable.
+Redis eviction of an individual index/container conservatively discards orphaned entries or coordination state instead of serving values without their expiry bookkeeping. Metadata has a shared cardinality limit and indexed expiry. Operations prune expired entries and metadata. Idle finite-TTL entry containers expire at their last entry's deadline; idle metadata containers expire independently. With mixed TTLs, expired fields are pruned on the next operation or when the last live entry expires, and cardinality remains bounded. Nonexpiring entries use an explicit forever marker. Metadata pressure conservatively discards coordination state, fencing pending fills and permitting replay; published entries remain usable.
 
 All replicas sharing `APP_KEY_PREFIX` must use the same capacity and coordination options. The namespace is captured when the store is constructed. Supported bounds:
 
 - `maxEntries`: 1–10,000; identities: at most 4096 UTF-8 bytes and 32 query separators.
-- Tags: at most 32 distinct tags per entry/fill, each at most 1024 UTF-8 bytes. With tenant scoping, each application tag on a scoped entry also has a cross-partition alias (`scope:*:tag:`) and the entry carries a membership tag, so a scoped entry can hold 15 application tags. Scoped tags are prefixed with `tenant:<id>:tag:`. See [TENANCY.md](./TENANCY.md#tenant-scoped-cache).
+- Tags: at most 32 distinct tags per entry/fill, each at most 1024 UTF-8 bytes. The array driver enforces the same limits. With tenant scoping, each application tag on a scoped entry also has a cross-partition alias (`scope:*:tag:`) and the entry carries a membership tag, so a scoped entry can hold 15 application tags. Scoped tags are prefixed with `tenant:<id>:tag:`. See [TENANCY.md](./TENANCY.md#tenant-scoped-cache).
 - `metadataLimit`: 66–100,000 fields, default 4096.
 - `leaseMs`: at least 30 milliseconds, default 10,000.
 - `fillTimeoutMs`: at least `leaseMs`, default 30,000.
@@ -102,6 +110,8 @@ Transport failures and command deadlines retire the failed connection and abort 
 
 `CacheStore.getOrSetTagged` is required. It must bind the tags before starting the
 loader and prevent a fill invalidated during loading from being published as a current
-entry. Implement the atomic operation in the driver; do not emulate it by calling
-`getOrSet` followed by `attachTags`. Tagged repositories reject drivers missing this
-capability rather than silently weakening invalidation guarantees.
+entry. It returns a stored value only when that value carries every requested tag. Implement
+the atomic operation in the driver. Tagged repositories reject drivers missing this
+capability rather than silently weakening invalidation guarantees. `set` replaces an
+entry's tags. `CacheStore` has no `attachTags`: tags are bound by the write that stores a
+value, never added to it afterwards.

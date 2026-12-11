@@ -135,29 +135,20 @@ describe('ScopedCacheStore', () => {
 		expect(await asTenant(2, () => cache.get('/users'))).toBe('two');
 	});
 
-	test('tags attached in a tenant are also reached by a flush outside any tenant', async () => {
+	test('tags written in a tenant are also reached by a flush outside any tenant', async () => {
 		const { store } = scoped();
 
-		await asTenant(1, async () => {
-			await store.set('/report', 'r1');
-			await store.attachTags('/report', ['reports']);
-		});
+		await asTenant(1, () => store.set('/report', 'r1', undefined, ['reports']));
 
 		expect(await store.flushTags(['reports'])).toBe(1);
 		expect(await asTenant(1, () => store.get('/report'))).toBeUndefined();
 	});
 
-	test('attached tags are scoped to the tenant that attached them', async () => {
+	test('tags are scoped to the tenant that wrote them', async () => {
 		const { store } = scoped();
 
-		await asTenant(1, async () => {
-			await store.set('/report', 'r1');
-			await store.attachTags('/report', ['reports']);
-		});
-		await asTenant(2, async () => {
-			await store.set('/report', 'r2');
-			await store.attachTags('/report', ['reports']);
-		});
+		await asTenant(1, () => store.set('/report', 'r1', undefined, ['reports']));
+		await asTenant(2, () => store.set('/report', 'r2', undefined, ['reports']));
 
 		expect(await asTenant(2, () => store.flushTags(['reports']))).toBe(1);
 		expect(await asTenant(1, () => store.get('/report'))).toBe('r1');
@@ -216,13 +207,12 @@ describe('ScopedCacheStore', () => {
 });
 
 describe('ScopedCacheStore tag capacity', () => {
-	const limited = () =>
-		new ScopedCacheStore(arrayStore(), resolveTenantCacheScope, { maxStoreTags: 32 });
+	const limited = () => new ScopedCacheStore(arrayStore(), resolveTenantCacheScope);
 
 	const tags = (count: number) => Array.from({ length: count }, (_, index) => `tag-${index}`);
 
 	const message =
-		'Tenant-scoped cache entries support at most 15 tags on this store (each tag is kept per tenant and across tenants); received 16.';
+		'Tenant-scoped cache entries support at most 15 tags (each tag is kept per tenant and across tenants); received 16.';
 
 	test('accepts up to the application tag limit inside a tenant', async () => {
 		const store = limited();
@@ -253,7 +243,6 @@ describe('ScopedCacheStore tag capacity', () => {
 				),
 			),
 		).rejects.toThrow(message);
-		await expect(asTenant(1, () => store.attachTags('/over', tags(16)))).rejects.toThrow(message);
 		expect(loads).toBe(0);
 	});
 
@@ -265,19 +254,13 @@ describe('ScopedCacheStore tag capacity', () => {
 		expect(await asTenant(1, () => store.get('/dupes'))).toBe('ok');
 	});
 
-	test('applies no limit outside a tenant or when the store has none', async () => {
+	test('outside a tenant each tag is stored once, so the entry limit applies directly', async () => {
 		const store = limited();
 
-		await store.set('/global', 'ok', null, tags(20));
-		await store.attachTags('/global', ['extra']);
-		expect(await store.flushTags(['extra'])).toBe(1);
-		await asTenant(1, () =>
-			new ScopedCacheStore(arrayStore(), resolveTenantCacheScope).set(
-				'/unlimited',
-				'ok',
-				null,
-				tags(20),
-			),
+		await store.set('/global', 'ok', null, tags(32));
+		expect(await store.flushTags(['tag-31'])).toBe(1);
+		await expect(store.set('/global', 'x', null, tags(33))).rejects.toThrow(
+			'Cache entries support at most 32 tags of 1024 bytes each.',
 		);
 	});
 });

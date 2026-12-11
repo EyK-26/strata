@@ -56,20 +56,25 @@ class Model {
 		return this.entries(partition).get(key)?.value;
 	}
 
-	/**
-	 * Setting an existing key keeps its earlier tags, in every driver and outside scoping too:
-	 * a flush of an old tag still removes it (over-invalidation, never under).
-	 */
+	/** A write stores exactly its own tags; tags of the earlier value do not carry over. */
 	set(partition: Partition, key: string, value: number, tags: readonly string[]): void {
-		const earlier = this.entries(partition).get(key)?.tags ?? [];
-
-		this.entries(partition).set(key, { value, tags: new Set([...earlier, ...tags]) });
+		this.entries(partition).set(key, { value, tags: new Set(tags) });
 	}
 
-	attachTags(partition: Partition, key: string, tags: readonly string[]): void {
-		for (const tag of tags) {
-			this.entries(partition).get(key)?.tags.add(tag);
+	/**
+	 * A tagged remember is served by the stored value only when that value carries every
+	 * requested tag; otherwise the loaded value replaces it, with the requested tags.
+	 */
+	remember(partition: Partition, key: string, value: number, tags: readonly string[]): number {
+		const stored = this.entries(partition).get(key);
+
+		if (stored && tags.every((tag) => stored.tags.has(tag))) {
+			return stored.value;
 		}
+
+		this.set(partition, key, value, tags);
+
+		return value;
 	}
 
 	invalidate(partition: Partition, key: string): boolean {
@@ -191,12 +196,21 @@ async function exercise(store: CacheStore, seed: number, steps: number): Promise
 			await within(partition, () => store.set(key, value, null, chosen));
 			model.set(partition, key, value, chosen);
 		} else if (roll < 0.55) {
-			if (model.get(partition, key) !== undefined) {
-				const chosen = [pick(tags)];
+			const chosen = [...new Set([pick(tags), pick(tags)])].slice(0, Math.floor(next() * 3));
 
-				await within(partition, () => store.attachTags(key, chosen));
-				model.attachTags(partition, key, chosen);
-			}
+			value++;
+			const loaded = value;
+
+			const returned = await within(partition, () =>
+				store.getOrSetTagged(key, async () => loaded, chosen),
+			);
+
+			expect({ ...context, op: 'remember', tags: chosen, returned }).toEqual({
+				...context,
+				op: 'remember',
+				tags: chosen,
+				returned: model.remember(partition, key, loaded, chosen),
+			});
 		} else if (roll < 0.7) {
 			const removed = await within(partition, () => store.invalidate(key));
 

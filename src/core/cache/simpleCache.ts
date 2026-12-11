@@ -1,9 +1,18 @@
+import { CACHE_ENTRY_MAX_TAGS, carriesTags, entryTags } from './entryTags';
 import { resolveCacheTtl } from './expiration';
 
 type CacheEntry<T> = {
 	value: T;
 	expiresAt: number;
 	lastAccessedAt: number;
+	/** The tags of the write that stored this value. A later write replaces them. */
+	readonly tags: ReadonlySet<string>;
+};
+
+/** A load shared by concurrent callers; it publishes with the union of their tags. */
+type Fill = {
+	readonly promise: Promise<unknown>;
+	readonly tags: Set<string>;
 };
 
 function validateSimpleCacheOptions(ttlMs: number | null, maxEntries: number): void {
@@ -16,9 +25,11 @@ function validateSimpleCacheOptions(ttlMs: number | null, maxEntries: number): v
 
 class SimpleCache {
 	private readonly cache = new Map<string, CacheEntry<unknown>>();
-	private readonly inflight = new Map<string, Promise<unknown>>();
+	private readonly inflight = new Map<string, Fill>();
+	/** Tag to the keys whose entry or fill carries it. */
 	private readonly tagIndex = new Map<string, Set<string>>();
-	private readonly keyTags = new Map<string, Set<string>>();
+	/** Key to the tags it is indexed under: its entry's tags and its fill's. */
+	private readonly indexedTags = new Map<string, Set<string>>();
 
 	constructor(
 		private readonly ttlMs: number | null = 3_600_000,
@@ -31,34 +42,20 @@ class SimpleCache {
 		return this.getFreshEntry<T>(key)?.value;
 	}
 
+	/** Stores the value with exactly these tags; tags of an earlier value do not carry over. */
 	set<T>(key: string, value: T, ttlMs?: number | null, tags: string[] = []): void {
-		const now = Date.now();
-
-		const resolvedTtlMs = resolveCacheTtl(ttlMs, this.ttlMs);
-
-		if (resolvedTtlMs !== null && resolvedTtlMs <= 0) {
-			this.invalidate(key);
-
-			return;
-		}
-
-		// A later explicit write owns the key; an older loader may only return to its caller.
-		this.inflight.delete(key);
-
-		this.cache.set(key, {
-			value,
-			expiresAt: resolvedTtlMs === null ? Infinity : now + resolvedTtlMs,
-			lastAccessedAt: now,
-		});
-
-		this.attachTags(key, tags);
-		this.evictOverflow();
+		this.write(key, value, ttlMs, entryTags(tags));
 	}
 
 	async getOrSet<T>(key: string, loader: () => Promise<T>, ttlMs?: number | null): Promise<T> {
 		return this.getOrSetTagged(key, loader, [], ttlMs);
 	}
 
+	/**
+	 * Returns the stored value only when it carries every requested tag, so flushing any
+	 * of them evicts what this caller received. Otherwise the caller loads (or joins a
+	 * load) and the result replaces the entry. Reads never change an entry's tags.
+	 */
 	async getOrSetTagged<T>(
 		key: string,
 		loader: () => Promise<T>,
@@ -66,100 +63,90 @@ class SimpleCache {
 		ttlMs?: number | null,
 	): Promise<T> {
 		resolveCacheTtl(ttlMs, this.ttlMs);
+		const requested = entryTags(tags);
+
 		this.pruneExpired();
 
 		const cachedEntry = this.getFreshEntry<T>(key);
 
-		if (cachedEntry) {
-			this.attachTags(key, tags);
-
+		if (cachedEntry && carriesTags(cachedEntry.tags, requested)) {
 			return cachedEntry.value;
 		}
 
-		const inflightRequest = this.inflight.get(key) as Promise<T> | undefined;
+		const fill = this.inflight.get(key);
 
-		if (inflightRequest) {
-			this.attachTags(key, tags);
+		if (fill) {
+			if (new Set([...fill.tags, ...requested]).size > CACHE_ENTRY_MAX_TAGS) {
+				// Joining would give the shared result more tags than an entry may hold.
+				// This caller loads for itself and publishes nothing.
+				return loader();
+			}
 
-			return inflightRequest;
+			for (const tag of requested) {
+				fill.tags.add(tag);
+			}
+
+			this.reindex(key);
+
+			return fill.promise as Promise<T>;
 		}
 
-		const pendingRequest = Promise.resolve()
+		const fillTags = new Set(requested);
+
+		const promise: Promise<T> = Promise.resolve()
 			.then(loader)
 			.then((value) => {
-				if (this.inflight.get(key) === pendingRequest) {
-					this.set(key, value, ttlMs);
+				if (this.inflight.get(key)?.promise === promise) {
+					this.write(key, value, ttlMs, [...fillTags]);
 				}
 
 				return value;
 			})
 			.finally(() => {
-				if (this.inflight.get(key) === pendingRequest) {
+				if (this.inflight.get(key)?.promise === promise) {
 					this.inflight.delete(key);
-
-					if (!this.cache.has(key)) {
-						this.detachKeyFromTags(key);
-					}
+					this.reindex(key);
 				}
 			});
 
-		this.inflight.set(key, pendingRequest);
-		this.attachTags(key, tags);
+		this.inflight.set(key, { promise, tags: fillTags });
+		this.reindex(key);
 
-		return pendingRequest;
+		return promise;
 	}
 
-	attachTags(key: string, tags: string[]): void {
-		if (tags.length === 0) {
-			return;
-		}
-
-		let tagsForKey = this.keyTags.get(key);
-
-		if (!tagsForKey) {
-			tagsForKey = new Set();
-			this.keyTags.set(key, tagsForKey);
-		}
-
-		for (const tag of tags) {
-			tagsForKey.add(tag);
-
-			let keysForTag = this.tagIndex.get(tag);
-
-			if (!keysForTag) {
-				keysForTag = new Set();
-				this.tagIndex.set(tag, keysForTag);
-			}
-
-			keysForTag.add(key);
-		}
-	}
-
+	/** Removes entries, and fences fills, that carry any of these tags. */
 	flushTags(tags: string[]): number {
-		const keysToRemove = new Set<string>();
+		const flushed = new Set(tags);
 
-		for (const tag of tags) {
-			const keys = this.tagIndex.get(tag);
+		const keys = new Set<string>();
 
-			if (!keys) {
-				continue;
-			}
-
-			for (const key of keys) {
-				keysToRemove.add(key);
+		for (const tag of flushed) {
+			for (const key of this.tagIndex.get(tag) ?? []) {
+				keys.add(key);
 			}
 		}
+
+		const carriesFlushed = (stored: ReadonlySet<string>) =>
+			[...stored].some((tag) => flushed.has(tag));
 
 		let removed = 0;
 
-		for (const key of keysToRemove) {
-			if (this.invalidate(key)) {
+		for (const key of keys) {
+			const entry = this.cache.get(key);
+
+			if (entry && carriesFlushed(entry.tags)) {
+				this.cache.delete(key);
 				removed += 1;
 			}
-		}
 
-		for (const tag of tags) {
-			this.tagIndex.delete(tag);
+			const fill = this.inflight.get(key);
+
+			if (fill && carriesFlushed(fill.tags)) {
+				this.inflight.delete(key);
+			}
+
+			this.reindex(key);
 		}
 
 		return removed;
@@ -169,7 +156,7 @@ class SimpleCache {
 		const removed = this.cache.delete(key);
 
 		this.inflight.delete(key);
-		this.detachKeyFromTags(key);
+		this.reindex(key);
 
 		return removed;
 	}
@@ -192,7 +179,7 @@ class SimpleCache {
 		this.cache.clear();
 		this.inflight.clear();
 		this.tagIndex.clear();
-		this.keyTags.clear();
+		this.indexedTags.clear();
 	}
 
 	size(): number {
@@ -201,24 +188,75 @@ class SimpleCache {
 		return this.cache.size;
 	}
 
-	private detachKeyFromTags(key: string): void {
-		const tags = this.keyTags.get(key);
+	/** A nonpositive TTL removes the key and fences its fill; an explicit write owns the key. */
+	private write(
+		key: string,
+		value: unknown,
+		ttlMs: number | null | undefined,
+		tags: string[],
+	): void {
+		const resolvedTtlMs = resolveCacheTtl(ttlMs, this.ttlMs);
 
-		if (!tags) {
+		if (resolvedTtlMs !== null && resolvedTtlMs <= 0) {
+			this.invalidate(key);
+
 			return;
 		}
 
-		for (const tag of tags) {
+		// An older loader may still return its value to its own caller, but not publish it.
+		this.inflight.delete(key);
+
+		const now = Date.now();
+
+		this.cache.set(key, {
+			value,
+			expiresAt: resolvedTtlMs === null ? Infinity : now + resolvedTtlMs,
+			lastAccessedAt: now,
+			tags: new Set(tags),
+		});
+		this.reindex(key);
+		this.evictOverflow();
+	}
+
+	/** Expiry and capacity drop the stored value only; a fill in progress still publishes. */
+	private evict(key: string): void {
+		this.cache.delete(key);
+		this.reindex(key);
+	}
+
+	/** Brings the tag index in line with the key's current entry and fill. */
+	private reindex(key: string): void {
+		const current = new Set([
+			...(this.cache.get(key)?.tags ?? []),
+			...(this.inflight.get(key)?.tags ?? []),
+		]);
+
+		const previous = this.indexedTags.get(key) ?? new Set<string>();
+
+		for (const tag of previous) {
 			const keys = this.tagIndex.get(tag);
 
-			keys?.delete(key);
+			if (!current.has(tag) && keys) {
+				keys.delete(key);
 
-			if (keys?.size === 0) {
-				this.tagIndex.delete(tag);
+				if (keys.size === 0) {
+					this.tagIndex.delete(tag);
+				}
 			}
 		}
 
-		this.keyTags.delete(key);
+		for (const tag of current) {
+			const keys = this.tagIndex.get(tag) ?? new Set<string>();
+
+			keys.add(key);
+			this.tagIndex.set(tag, keys);
+		}
+
+		if (current.size === 0) {
+			this.indexedTags.delete(key);
+		} else {
+			this.indexedTags.set(key, current);
+		}
 	}
 
 	private getFreshEntry<T>(key: string): CacheEntry<T> | undefined {
@@ -229,7 +267,7 @@ class SimpleCache {
 		}
 
 		if (entry.expiresAt <= Date.now()) {
-			this.invalidate(key);
+			this.evict(key);
 
 			return undefined;
 		}
@@ -244,7 +282,7 @@ class SimpleCache {
 
 		for (const [key, entry] of this.cache.entries()) {
 			if (entry.expiresAt <= now) {
-				this.invalidate(key);
+				this.evict(key);
 			}
 		}
 	}
@@ -256,7 +294,7 @@ class SimpleCache {
 				candidate[1].lastAccessedAt < oldest[1].lastAccessedAt ? candidate : oldest,
 			);
 
-			this.invalidate(oldestKey);
+			this.evict(oldestKey);
 		}
 	}
 }

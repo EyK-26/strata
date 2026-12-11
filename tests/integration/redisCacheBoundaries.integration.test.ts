@@ -2,9 +2,9 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { RedisClient } from 'bun';
 
+import { CACHE_ENTRY_MAX_TAGS } from '../../src/core/cache/entryTags';
 import RedisCacheStore, {
 	normalizeRedisCacheOptions,
-	REDIS_CACHE_MAX_TAGS,
 	type RedisCacheOptions,
 	validateCacheNamespace,
 } from '../../src/core/cache/redisCacheStore';
@@ -136,11 +136,11 @@ describe('Redis cache input bounds', () => {
 				'item',
 				1,
 				undefined,
-				Array.from({ length: REDIS_CACHE_MAX_TAGS + 1 }, (_, index) => `tag-${index}`),
+				Array.from({ length: CACHE_ENTRY_MAX_TAGS + 1 }, (_, index) => `tag-${index}`),
 			),
-		).rejects.toThrow('Redis cache supports at most 32 tags of 1024 bytes each.');
-		await expect(store?.attachTags('item', ['t'.repeat(1025)])).rejects.toThrow(
-			'Redis cache supports at most 32 tags of 1024 bytes each.',
+		).rejects.toThrow('Cache entries support at most 32 tags of 1024 bytes each.');
+		await expect(store?.set('item', 1, undefined, ['t'.repeat(1025)])).rejects.toThrow(
+			'Cache entries support at most 32 tags of 1024 bytes each.',
 		);
 		await expect(store?.get(`item${'?'.repeat(33)}`)).rejects.toThrow(
 			'Redis cache identities support at most 32 query separators.',

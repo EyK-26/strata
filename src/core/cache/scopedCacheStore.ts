@@ -1,12 +1,8 @@
+import { CACHE_ENTRY_MAX_TAGS } from './entryTags';
 import type { CacheStore } from './store';
 
 /** The partition for the current call, or null for the application-wide cache. */
 type CacheScopeResolver = () => string | null;
-
-interface ScopedCacheStoreOptions {
-	/** Distinct tags the wrapped store accepts per entry, if it has a limit. */
-	readonly maxStoreTags?: number;
-}
 
 /**
  * Partitions any cache store by a scope resolved on every call. Keys and tags are
@@ -22,7 +18,6 @@ class ScopedCacheStore implements CacheStore {
 	constructor(
 		private readonly inner: CacheStore,
 		private readonly resolveScope: CacheScopeResolver,
-		private readonly options: ScopedCacheStoreOptions = {},
 	) {}
 
 	/** The current partition; one that could spell a global or alias name is refused. */
@@ -97,25 +92,6 @@ class ScopedCacheStore implements CacheStore {
 		return this.inner.getOrSetTagged(scopedKey(scope, key), loader, memberTags(scope, tags), ttlMs);
 	}
 
-	attachTags(key: string, tags: string[]): Promise<void> {
-		const scope = this.scope();
-
-		if (scope === null) {
-			return this.inner.attachTags(globalKey(key), globalTags(tags));
-		}
-
-		const overflow = this.tagCapacityError(tags);
-
-		if (overflow) {
-			return Promise.reject(overflow);
-		}
-
-		return this.inner.attachTags(scopedKey(scope, key), [
-			...scopedTags(scope, tags),
-			...crossPartitionTags(tags),
-		]);
-	}
-
 	/** Within a scope, flushes that partition; without one, the tags in every partition. */
 	flushTags(tags: string[]): Promise<number> {
 		const scope = this.scope();
@@ -158,22 +134,14 @@ class ScopedCacheStore implements CacheStore {
 	 * on instead of the wrapped store's raw count.
 	 */
 	private tagCapacityError(tags: readonly string[]): RangeError | undefined {
-		const { maxStoreTags } = this.options;
-
-		if (maxStoreTags === undefined) {
-			return undefined;
-		}
-
-		const allowed = Math.floor((maxStoreTags - 1) / 2);
-
 		const requested = new Set(tags).size;
 
-		if (requested <= allowed) {
+		if (requested <= TENANT_ENTRY_MAX_TAGS) {
 			return undefined;
 		}
 
 		return new RangeError(
-			`Tenant-scoped cache entries support at most ${allowed} tags on this store ` +
+			`Tenant-scoped cache entries support at most ${TENANT_ENTRY_MAX_TAGS} tags ` +
 				`(each tag is kept per tenant and across tenants); received ${requested}.`,
 		);
 	}
@@ -190,6 +158,9 @@ class ScopedCacheStore implements CacheStore {
  * partition's entry, tag, alias or membership tag, and no partition can spell a global one.
  */
 const GLOBAL = 'global:';
+
+/** A scoped entry keeps each tag twice (per tenant and across tenants) plus its membership tag. */
+const TENANT_ENTRY_MAX_TAGS = Math.floor((CACHE_ENTRY_MAX_TAGS - 1) / 2);
 
 const ALIAS = 'scope:*:';
 
@@ -221,5 +192,5 @@ function memberTags(scope: string, tags: readonly string[]): string[] {
 	return [...scopedTags(scope, tags), ...crossPartitionTags(tags), membershipTag(scope)];
 }
 
-export type { CacheScopeResolver, ScopedCacheStoreOptions };
+export type { CacheScopeResolver };
 export { ScopedCacheStore };
