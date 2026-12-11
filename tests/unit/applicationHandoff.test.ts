@@ -59,7 +59,7 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 
 	const chosenActor = { kind: 'system' as const, policy: 'explicit-job-policy' };
 
-	const chosenTenant = { id: 'target-tenant' };
+	const chosenTenant = { id: 33 };
 
 	let sourceScope!: CommandScope;
 
@@ -115,7 +115,7 @@ test('explicit job handoff owns fresh capabilities and outlives its originating 
 		{
 			kind: 'request',
 			actor: { kind: 'principal', claims: { sub: 'request-user' } },
-			tenant: { id: 'source-tenant' },
+			tenant: { id: 11 },
 		},
 		async (scope) => {
 			sourceScope = scope;
@@ -263,7 +263,7 @@ test('fresh jobs ignore source cancellation unless the source signal is explicit
 		const request = app.run(
 			{
 				kind: 'request',
-				tenant: { id: 'source-only' },
+				tenant: { id: 44 },
 				signal: controller.signal,
 				...(variant === 'deadline' ? { deadlineAtMs: Date.now() + 1500 } : {}),
 			},

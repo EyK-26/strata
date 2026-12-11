@@ -613,7 +613,7 @@ try{
  const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
  assert.equal(Object.isFrozen(app.outbox),true);assert.deepEqual(Object.keys(app.outbox),['publish']);assert.equal(Object.getPrototypeOf(app.outbox),Object.prototype);
  const action=process.argv[2];
- result=await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.installed-outbox'},tenant:{id:1,slug:'default'}},({database,policy})=>policy.run(database,{kind:'tenant',tenantId:1},async selected=>{
+ result=await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.installed-outbox'},tenant:{id:1}},({database,policy})=>policy.run(database,{kind:'tenant',tenantId:1},async selected=>{
   if(action==='publish'){
    const id=process.argv[3];assert.ok(id&&ids.includes(id));
    await selected.model(Note).create({body:'producer:'+id,tenant_id:1});

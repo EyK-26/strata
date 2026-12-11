@@ -102,7 +102,7 @@ test('BP2 private-state binding copies expired source snapshots and clears loade
 	let source!: Note;
 
 	try {
-		await app.run({ kind: 'command', tenant: { id: 1, slug: 'one' } }, (scope) => {
+		await app.run({ kind: 'command', tenant: { id: 1 } }, (scope) => {
 			source = scope
 				.resolve(DATABASE_SESSION_TOKEN)
 				.model(note)
@@ -115,7 +115,7 @@ test('BP2 private-state binding copies expired source snapshots and clears loade
 			source.setLoaded('untrustedOldRelation', { owner: 'source branch' });
 			source.makeHidden('payload');
 		});
-		await app.run({ kind: 'command', tenant: { id: 1, slug: 'one' } }, (scope) => {
+		await app.run({ kind: 'command', tenant: { id: 1 } }, (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 			const copy = db.model(note).bind(source);
@@ -138,21 +138,12 @@ test('BP2 private-state binding copies expired source snapshots and clears loade
 				'Identical subclass/row cannot substitute another model definition',
 			);
 		});
-		await foreign.run({ kind: 'command', tenant: { id: 1, slug: 'one' } }, (scope) => {
+		await foreign.run({ kind: 'command', tenant: { id: 1 } }, (scope) => {
 			assert.throws(() => scope.resolve(DATABASE_SESSION_TOKEN).model(note).bind(source));
 		});
-		await app.run({ kind: 'command', tenant: { id: 2, slug: 'two' } }, (scope) => {
+		await app.run({ kind: 'command', tenant: { id: 2 } }, (scope) => {
 			assert.throws(() => scope.resolve(DATABASE_SESSION_TOKEN).model(note).bind(source));
 		});
-		await app.run(
-			{ kind: 'command', tenant: { id: 1, slug: 'one', metadata: { entitlement: 'changed' } } },
-			(scope) => {
-				assert.throws(
-					() => scope.resolve(DATABASE_SESSION_TOKEN).model(note).bind(source),
-					'The same numeric tenant identity cannot replace the captured tenant envelope',
-				);
-			},
-		);
 		assert.throws(() => source.set('title', 'expired edit'));
 		await assert.rejects(async () => source.update({ title: 'stale terminal edit' }));
 		assert.equal(source.get('title'), 'original', 'Stale terminal rejects before local edits');

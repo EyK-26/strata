@@ -423,7 +423,7 @@ try{
   const tenant=await database.repository(tenants).create({slug:'guest-other'});assert.equal(Number(tenant.id),2);return tenant;
  });
  // A new trusted command establishes the tenant before its matching scoped policy runs.
- await app.invoke({...envelope,tenant:{id:other.id,slug:other.slug}},async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
+ await app.invoke({...envelope,tenant:{id:other.id}},async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
   const create=async(selected:SelectedSession)=>{
    const note=await selected.model(Note).create({body:'other-tenant-note',tenant_id:other.id});
    assert.equal(note.get('tenant_id'),2);

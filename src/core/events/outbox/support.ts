@@ -78,23 +78,6 @@ function retryable(error: unknown): boolean {
 	);
 }
 
-function originTenantId(tenant: unknown): number | null {
-	if (tenant === undefined || tenant === null) {
-		return null;
-	}
-
-	const id =
-		(typeof tenant === 'object' || typeof tenant === 'function') && 'id' in tenant
-			? tenant.id
-			: undefined;
-
-	if (typeof id !== 'number') {
-		throw new Error('Invalid immutable execution tenant.');
-	}
-
-	return positiveInteger(id, 'tenantId');
-}
-
 function ownField(value: unknown, key: string): unknown {
 	if (!value || typeof value !== 'object') {
 		throw new TypeError('Invalid outbox declaration.');
@@ -175,7 +158,6 @@ export {
 	clock,
 	identifier,
 	listenerSnapshot,
-	originTenantId,
 	ownField,
 	placeholders,
 	positiveInteger,

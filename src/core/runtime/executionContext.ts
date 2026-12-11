@@ -5,6 +5,7 @@ import type {
 	ExecutionActor,
 	ExecutionContext,
 	ExecutionEnvelope,
+	TenantRef,
 } from '../contracts/application';
 
 type EnvelopeHead = ExecutionEnvelope extends infer Envelope
@@ -118,6 +119,16 @@ function metadata(value: unknown): ApplicationConfig {
 	return isConfigRecord(copied) ? copied : invalidMetadata();
 }
 
+function tenantRef(input: unknown): TenantRef {
+	const { id } = record(input, ['id']);
+
+	if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1) {
+		throw new TypeError('Execution tenant requires a positive integer id.');
+	}
+
+	return Object.freeze({ id });
+}
+
 function nonempty(value: unknown): asserts value is string {
 	if (typeof value !== 'string' || value.trim().length === 0) {
 		throw new TypeError('Execution identifiers and policies must be nonempty strings.');
@@ -189,7 +200,7 @@ function normalizeExecutionEnvelope(input: unknown): NormalizedEnvelope {
 	result.metadata = copiedMetadata;
 
 	if (value.tenant !== undefined) {
-		result.tenant = metadata(value.tenant);
+		result.tenant = tenantRef(value.tenant);
 	}
 
 	if (value.signal !== undefined) {

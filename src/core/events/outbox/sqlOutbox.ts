@@ -4,7 +4,6 @@ import {
 	runOwnedSession,
 } from '#strata-orm-internal';
 
-import { copyApplicationConfigObject } from '../../config/configSnapshot';
 import type { ExecutionOptions } from '../../contracts/application';
 import type { SelectedSession } from '../../contracts/persistence';
 import type { TransactionSession } from '../../database/session';
@@ -14,7 +13,6 @@ import { runWithTenant, type TenantContext } from '../../tenant/tenantContext';
 import {
 	clock,
 	identifier,
-	originTenantId,
 	ownField,
 	placeholders,
 	positiveInteger,
@@ -186,7 +184,7 @@ class SqlOutbox {
 		const tenantId =
 			declaredTenantId === null ? null : positiveInteger(declaredTenantId, 'tenantId');
 
-		if (tenantId !== originTenantId(origin.tenant)) {
+		if (tenantId !== (origin.tenant?.id ?? null)) {
 			throw new Error('Outbox publication tenant must match its immutable execution.');
 		}
 
@@ -597,7 +595,7 @@ class SqlOutbox {
 				{
 					kind: 'job',
 					actor: { kind: 'system', policy: 'outbox.listener' },
-					...(tenant ? { tenant: copyApplicationConfigObject(tenant) } : {}),
+					...(tenant ? { tenant: { id: tenant.id } } : {}),
 					signal: controller.signal,
 				},
 				(ports) => {
@@ -606,11 +604,9 @@ class SqlOutbox {
 						const scope = assertOwnedSession(this.owner, database);
 
 						scope.signal.throwIfAborted();
-						const observedTenant = scope.tenant as TenantContext | undefined;
-
 						const invoke = () => listener.handle(event, { signal: scope.signal, database });
 
-						await (observedTenant ? runWithTenant(observedTenant, invoke) : invoke());
+						await (tenant ? runWithTenant(tenant, invoke) : invoke());
 						scope.signal.throwIfAborted();
 					};
 

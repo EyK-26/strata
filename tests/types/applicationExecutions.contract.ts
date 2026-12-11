@@ -27,7 +27,7 @@ export function executionContracts(app: Application, scope: CommandScope) {
 		{
 			kind: 'job',
 			actor: { kind: 'system', policy: 'worker' },
-			tenant: { id: 'one' },
+			tenant: { id: 1 },
 			metadata: { attempt: 1 },
 		},
 		async (current) => current.context.executionId,

@@ -118,10 +118,19 @@ type ExecutionActor =
 	| { readonly kind: 'principal'; readonly claims: ApplicationConfig }
 	| { readonly kind: 'system'; readonly policy: string };
 
+/**
+ * The tenant an execution acts for, by identity only. The runtime resolves the full tenant
+ * from the application's tenant source where it needs one; envelopes never carry copies of
+ * mutable tenant data such as the slug.
+ */
+interface TenantRef {
+	readonly id: number;
+}
+
 interface ExecutionEnvelopeFields {
 	readonly externalId?: string;
 	readonly metadata?: ApplicationConfig;
-	readonly tenant?: ApplicationConfig;
+	readonly tenant?: TenantRef;
 	readonly signal?: AbortSignal;
 	readonly deadlineAtMs?: number;
 }
@@ -203,5 +212,6 @@ export type {
 	ResourcePhase,
 	ResourceSpec,
 	StopResult,
+	TenantRef,
 	TransportDefinition,
 };

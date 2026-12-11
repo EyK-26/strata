@@ -50,8 +50,7 @@ postgresAdminTest(
 
 				const services = createSystemQueueServices(
 					createPersistenceInvocation(application, 'queue'),
-					{},
-					handoff,
+					{ handoff, resolveTenant: async (id) => ({ id, slug: `tenant-${id}` }) },
 				);
 
 				const seen: { visible: number; hasRootDatabase: boolean }[] = [];

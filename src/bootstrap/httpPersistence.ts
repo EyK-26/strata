@@ -65,20 +65,22 @@ function snapshotAuth(input: AuthOutcome): EstablishedRequest['auth'] {
 }
 
 function snapshotTenant(tenant: TenantContext): TenantContext {
-	const snapshot = structuredClone(tenant);
-
-	if (
-		!snapshot ||
-		typeof snapshot !== 'object' ||
-		Array.isArray(snapshot) ||
-		!Number.isSafeInteger(snapshot.id) ||
-		snapshot.id < 1 ||
-		typeof snapshot.slug !== 'string'
-	) {
+	if (!tenant || typeof tenant !== 'object' || Array.isArray(tenant)) {
 		throw new TypeError('HTTP metadata must establish a valid tenant identity.');
 	}
 
-	return Object.freeze(snapshot);
+	// Read each field once: application resolvers may return accessors.
+	const { id, slug, metadata } = tenant;
+
+	if (!Number.isSafeInteger(id) || id < 1 || typeof slug !== 'string') {
+		throw new TypeError('HTTP metadata must establish a valid tenant identity.');
+	}
+
+	return Object.freeze({
+		id,
+		slug,
+		...(metadata === undefined ? {} : { metadata: Object.freeze(structuredClone(metadata)) }),
+	});
 }
 
 export function createHttpPersistence(
@@ -238,7 +240,7 @@ export function createHttpPersistence(
 						: established.auth.user
 							? { actor: { kind: 'principal' as const, claims } }
 							: {}),
-				tenant: { id: established.tenant.id, slug: established.tenant.slug },
+				tenant: { id: established.tenant.id },
 			},
 			(ports) => {
 				const policy: import('@getstrata/core/contracts/persistence').ScopedPolicy = Object.freeze<

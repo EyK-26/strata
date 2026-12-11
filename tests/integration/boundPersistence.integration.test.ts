@@ -67,7 +67,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 	let wrongTenantEffects = 0;
 
 	await app.start();
-	const run = app.run({ kind: 'command', tenant: { id: 1, slug: 'one' } }, async (scope) => {
+	const run = app.run({ kind: 'command', tenant: { id: 1 } }, async (scope) => {
 		const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 		const [role] = await db.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
@@ -206,39 +206,36 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 		let cancelledAfterJoin = false;
 
 		const cancelled = await app
-			.run(
-				{ kind: 'command', tenant: { id: 1, slug: 'one' }, signal: external.signal },
-				async (scope) => {
-					const db = scope.resolve(DATABASE_SESSION_TOKEN);
+			.run({ kind: 'command', tenant: { id: 1 }, signal: external.signal }, async (scope) => {
+				const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
-					const real = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
+				const real = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
 
-					const instrumented: OwnedExecution = {
-						joined: (work, enter) =>
-							real.joined(work, enter).then((observation) => {
-								assert.equal(observation.body.ok, true);
-								assert.equal(observation.strictFailed, false);
-								cancelledAfterJoin = true;
-								external.abort(reason);
+				const instrumented: OwnedExecution = {
+					joined: (work, enter) =>
+						real.joined(work, enter).then((observation) => {
+							assert.equal(observation.body.ok, true);
+							assert.equal(observation.strictFailed, false);
+							cancelledAfterJoin = true;
+							external.abort(reason);
 
-								return observation;
-							}),
-					};
+							return observation;
+						}),
+				};
 
-					return createScopedPolicy(instrumented, scope.context, db).run(
-						db,
-						{ kind: 'tenant', tenantId: 1 },
-						async (child) => {
-							await child.execute({
-								text: `INSERT INTO "${scratch}" VALUES (1)`,
-								params: [],
-							});
+				return createScopedPolicy(instrumented, scope.context, db).run(
+					db,
+					{ kind: 'tenant', tenantId: 1 },
+					async (child) => {
+						await child.execute({
+							text: `INSERT INTO "${scratch}" VALUES (1)`,
+							params: [],
+						});
 
-							return 'successful body before restore';
-						},
-					);
-				},
-			)
+						return 'successful body before restore';
+					},
+				);
+			})
 			.then(
 				() => ({ ok: true as const }),
 				(error) => ({ ok: false as const, error }),
@@ -266,7 +263,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 		let cleanupAttempts = 0;
 
 		await assert.rejects(
-			app.run({ kind: 'command', tenant: { id: 1, slug: 'one' } }, async (scope) => {
+			app.run({ kind: 'command', tenant: { id: 1 } }, async (scope) => {
 				const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 				const ownership = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
@@ -312,7 +309,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 		let foreignEffects = 0;
 
 		try {
-			await app.run({ kind: 'command', tenant: { id: 1, slug: 'one' } }, async (ownerScope) => {
+			await app.run({ kind: 'command', tenant: { id: 1 } }, async (ownerScope) => {
 				const ownerPolicy = createScopedPolicy(
 					ownerScope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN),
 					ownerScope.context,
@@ -330,7 +327,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 						),
 					'An explicitly configured different pool cannot borrow selected policy authority',
 				);
-				await app.run({ kind: 'command', tenant: { id: 1, slug: 'one' } }, async (otherRun) => {
+				await app.run({ kind: 'command', tenant: { id: 1 } }, async (otherRun) => {
 					await assert.rejects(
 						async () =>
 							ownerPolicy.run(
@@ -343,22 +340,19 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 						'A different run of the same app cannot borrow the captured policy authority',
 					);
 				});
-				await foreign.run(
-					{ kind: 'command', tenant: { id: 1, slug: 'one' } },
-					async (foreignScope) => {
-						await assert.rejects(
-							async () =>
-								ownerPolicy.run(
-									foreignScope.resolve(DATABASE_SESSION_TOKEN),
-									{ kind: 'tenant', tenantId: 1 },
-									() => {
-										foreignEffects++;
-									},
-								),
-							'A policy cannot mix one execution ownership tree with a foreign selected session',
-						);
-					},
-				);
+				await foreign.run({ kind: 'command', tenant: { id: 1 } }, async (foreignScope) => {
+					await assert.rejects(
+						async () =>
+							ownerPolicy.run(
+								foreignScope.resolve(DATABASE_SESSION_TOKEN),
+								{ kind: 'tenant', tenantId: 1 },
+								() => {
+									foreignEffects++;
+								},
+							),
+						'A policy cannot mix one execution ownership tree with a foreign selected session',
+					);
+				});
 			});
 			assert.equal(foreignEffects, 0);
 		} finally {

@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
-import type { ApplicationConfig, ExecutionActor } from '../contracts/application';
+import type { ExecutionActor, TenantRef } from '../contracts/application';
 import { normalizeExecutionEnvelope } from '../runtime/executionContext';
 
 import type { Job, QueueDispatcher } from './index';
@@ -10,7 +10,7 @@ import type { QueueJobEnvelope } from './jobRunner';
 
 interface QueueIdentity {
 	readonly actor: ExecutionActor;
-	readonly tenant?: ApplicationConfig;
+	readonly tenant?: TenantRef;
 }
 
 interface QueueHandoff {
@@ -45,7 +45,8 @@ function payloadHash(payload: object): string {
 		.digest('hex');
 }
 
-function snapshotIdentity(identity: QueueIdentity): QueueIdentity {
+/** Validates as well as copies, so it accepts decoded handoff data as well as typed identities. */
+function snapshotIdentity(identity: unknown): QueueIdentity {
 	const data = copyApplicationConfig(identity);
 
 	if (
@@ -143,12 +144,15 @@ function createQueueHandoff(options: {
 					throw new TypeError('Untrusted queue handoff.');
 				}
 
-				const decoded = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+				const parsed: unknown = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+
+				// A non-object body becomes {}, which fails the exact field check below.
+				const decoded: Record<string, unknown> =
+					parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+						? Object.fromEntries(Object.entries(parsed))
+						: {};
 
 				if (
-					!decoded ||
-					typeof decoded !== 'object' ||
-					Array.isArray(decoded) ||
 					Object.keys(decoded).sort().join(',') !== 'audience,identity,name,payloadHash,version' ||
 					decoded.version !== 1 ||
 					decoded.audience !== audience ||

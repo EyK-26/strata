@@ -5,10 +5,11 @@ interface JobContext {
 	/** Verified execution identity and owned policy supplied by application queue services. */
 	readonly actor?: import('../contracts/application').ExecutionActor;
 	/**
-	 * Verified tenant of a tenant-signed job (positive integer `id`). Pass it with `database`
-	 * and `policy` to `runWithTenantDatabase` for tenant-scoped queries.
+	 * Tenant of a tenant-signed job, resolved through the application's tenant resolver before
+	 * the attempt starts. Pass it with `database` and `policy` to `runWithTenantDatabase` for
+	 * tenant-scoped queries.
 	 */
-	readonly tenant?: import('../tenant/tenantContext').ExecutionTenant;
+	readonly tenant?: import('../tenant/tenantContext').TenantContext;
 	readonly policy?: import('../contracts/persistence').ScopedPolicy;
 	/** One-based execution attempt supplied by the framework retry owner. */
 	readonly auditExport?: () => Promise<number>;

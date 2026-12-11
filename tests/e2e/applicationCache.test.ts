@@ -98,7 +98,7 @@ test('installed canonical cache bindings own loaders, honor overrides and retain
 		assert.deepEqual(report.handoff.jobOutcome, { ok: true, value: 'job-result' });
 		assert.equal(report.handoff.freshExecution, true);
 		assert.deepEqual(report.handoff.actor, { kind: 'system', policy: 'packed-handoff' });
-		assert.deepEqual(report.handoff.tenant, { id: 'job-tenant' });
+		assert.deepEqual(report.handoff.tenant, { id: 22 });
 		assert.equal(report.handoff.targetValueBefore, 41);
 		assert.equal(report.handoff.targetValueAfter, 41);
 		assert.equal(report.handoff.capturedHandleUse, 'alive:job');

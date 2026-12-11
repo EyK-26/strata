@@ -32,7 +32,7 @@ describe('runWithTenantDatabase', () => {
 				});
 				expect(currentTenant()).toBeNull();
 			},
-			{ envelope: { kind: 'command', tenant } },
+			{ envelope: { kind: 'command', tenant: { id: tenant.id } } },
 		);
 		expect(
 			statements.filter((row) =>
@@ -64,7 +64,7 @@ describe('runWithTenantDatabase', () => {
 					}),
 				).toThrow('Established tenant identity mismatch');
 			},
-			{ envelope: { kind: 'command', tenant } },
+			{ envelope: { kind: 'command', tenant: { id: tenant.id } } },
 		);
 		expect(calls).toBe(0);
 	});
@@ -85,7 +85,7 @@ describe('runWithTenantDatabase', () => {
 						/requires PostgreSQL/,
 					);
 				},
-				{ driver, envelope: { kind: 'command', tenant } },
+				{ driver, envelope: { kind: 'command', tenant: { id: tenant.id } } },
 			);
 			expect(queries).toBe(0);
 		});

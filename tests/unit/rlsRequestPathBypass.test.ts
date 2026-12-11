@@ -166,6 +166,8 @@ const allowed: Readonly<Record<string, number>> = {
 	'src/bootstrap/providers/queue.ts': 1,
 	'src/bootstrap/application.ts': 1,
 	'src/bootstrap/application/services.ts': 1,
+	// Reads the tenant row by id before any tenant scope exists (queue job entry).
+	'src/bootstrap/tenantResolution.ts': 1,
 	'src/cli/commands/scheduleRun.ts': 1,
 	'generated.rls/src/cli/initialAdmin.ts': 1,
 	'generated.rls/src/db/migrate.ts': 1,

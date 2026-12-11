@@ -6,16 +6,28 @@ import type { ExecutionEnvelope } from '@getstrata/core/contracts/application';
 import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import type { JobContext } from '@getstrata/core/queue';
-import { createQueueServices, type QueueInvocation } from '@getstrata/core/queue/queueServices';
+import {
+	createQueueServices,
+	type QueueInvocation,
+	type QueueTenantResolver,
+} from '@getstrata/core/queue/queueServices';
 import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { runWithTenantDatabase } from '@getstrata/core/tenant/tenantDatabaseScope';
 
 const invoke: QueueInvocation = async (_envelope, work) =>
 	work({ database: {} as Parameters<Parameters<QueueInvocation>[1]>[0]['database'] });
 
-const services = (tenant?: ExecutionEnvelope['tenant']) =>
+const tenants = new Map([[5, { id: 5, slug: 'five' }]]);
+
+const resolveTenant = async (id: number) => tenants.get(id) ?? null;
+
+const services = (
+	tenant?: ExecutionEnvelope['tenant'],
+	resolver: QueueTenantResolver | null = resolveTenant,
+) =>
 	createQueueServices({
 		invoke,
+		...(resolver ? { resolveTenant: resolver } : {}),
 		attemptEnvelope: () => ({
 			kind: 'job',
 			actor: { kind: 'system', policy: 'fixture.tenant-job' },
@@ -35,7 +47,7 @@ describe('queue job tenant context', () => {
 	test('a job with a verified tenant runs inside that tenant', async () => {
 		let observed: unknown;
 
-		await services({ id: 5, slug: 'five' }).runAttempt(job, context, async () => {
+		await services({ id: 5 }).runAttempt(job, context, async () => {
 			observed = currentTenant();
 		});
 
@@ -59,9 +71,7 @@ describe('queue job tenant context', () => {
 			createCacheStore({ driver: 'array', ttlMs: 60_000, maxEntries: 10 }),
 		);
 
-		await services({ id: 5, slug: 'five' }).runAttempt(job, context, () =>
-			cache.put('report', 'tenant five'),
-		);
+		await services({ id: 5 }).runAttempt(job, context, () => cache.put('report', 'tenant five'));
 
 		expect(await cache.get('report')).toBeUndefined();
 		expect(await runWithTenant({ id: 5, slug: 'five' }, () => cache.get('report'))).toBe(
@@ -82,9 +92,9 @@ describe('queue job tenant context', () => {
 
 		let inScope: unknown;
 
-		// A dispatcher may attach only the id; the job still gets a typed, usable tenant.
+		// The envelope carries only the id; the job gets the resolved tenant.
 		await services({ id: 5 }).runAttempt(job, context, async (jobContext) => {
-			expect(jobContext.tenant).toEqual({ id: 5 });
+			expect(jobContext.tenant).toEqual({ id: 5, slug: 'five' });
 			const { database, tenant } = jobContext;
 
 			if (!database || !tenant) {
@@ -110,15 +120,26 @@ describe('queue job tenant context', () => {
 		expect(observed).toBeUndefined();
 	});
 
-	test('rejects a tenant without a positive integer id', async () => {
-		for (const tenant of [{ id: 0 }, { id: '5' }, { slug: 'x' }]) {
+	test('a tenant the resolver cannot find fails the attempt before invocation', async () => {
+		let handled = false;
+
+		for (const resolver of [
+			async () => null,
+			async () => ({ id: 6, slug: 'six' }),
+		] satisfies QueueTenantResolver[]) {
 			await expect(
-				services(tenant as unknown as ExecutionEnvelope['tenant']).runAttempt(
-					job,
-					context,
-					async () => {},
-				),
-			).rejects.toThrow('Queue job tenant requires a positive integer id.');
+				services({ id: 5 }, resolver).runAttempt(job, context, async () => {
+					handled = true;
+				}),
+			).rejects.toThrow('Queue job tenant could not be resolved.');
 		}
+
+		expect(handled).toBe(false);
+	});
+
+	test('a tenant job without a resolver is refused', async () => {
+		await expect(
+			services({ id: 5 }, null).runAttempt(job, context, async () => {}),
+		).rejects.toThrow('Queue jobs with a tenant require a tenant resolver.');
 	});
 });

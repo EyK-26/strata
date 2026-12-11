@@ -29,11 +29,14 @@ import type { TransactionSession } from './transactionSession';
 
 type Session = DatabaseSession | TransactionSession;
 
+/** Structural copy of the execution envelope's `TenantRef`; database may not import contracts. */
+type ExecutionTenantRef = Readonly<{ id: number }>;
+
 interface BindingPorts<R extends object, K extends keyof R & string> {
 	readonly app: object;
 	readonly pool: object;
 	readonly branch: object;
-	readonly tenant: unknown;
+	readonly tenant: ExecutionTenantRef | undefined;
 	/** The definition this binding was created from; see {@link getBindingPorts}. */
 	readonly definition: RepositoryDefinition<R, K, BaseRepository<R, K>>;
 	readonly hooks: RepositoryHooks<R, K> | undefined;
@@ -186,7 +189,7 @@ interface SessionIdentity {
 	readonly self: Session;
 	readonly configuredPool: object;
 	readonly transactional: boolean;
-	readonly tenant: unknown;
+	readonly tenant: ExecutionTenantRef | undefined;
 	readonly signal: AbortSignal;
 	readonly assertActive: () => void;
 	readonly run: <T>(work: () => T | Promise<T>) => Promise<T>;
@@ -259,7 +262,7 @@ function assertOwnedSession(
 	owner: SessionOwnerIdentity,
 	selected: Session,
 	requireTransaction = false,
-): Readonly<{ signal: AbortSignal; tenant: unknown }> {
+): Readonly<{ signal: AbortSignal; tenant: ExecutionTenantRef | undefined }> {
 	const identity = ownedIdentity(owner, selected, requireTransaction);
 
 	return Object.freeze({ signal: identity.signal, tenant: identity.tenant });

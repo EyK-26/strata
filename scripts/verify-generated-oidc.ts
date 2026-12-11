@@ -394,7 +394,11 @@ try {
 		assert.ok(invoke);
 
 		return invoke(
-			{ kind: 'command', tenant, actor: { kind: 'system', policy: 'fixture.oidc-user' } },
+			{
+				kind: 'command',
+				tenant: { id: tenant.id },
+				actor: { kind: 'system', policy: 'fixture.oidc-user' },
+			},
 			work,
 		);
 	};

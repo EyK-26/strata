@@ -3,6 +3,69 @@
 Each section lists what changes for an existing application and what to do about it.
 Read every section between your current version and the target before deploying.
 
+## 6.x → 7.0
+
+7.0 changes how a tenant travels with an execution. Envelopes now name the tenant by id
+only, and every entry point resolves the full tenant itself. Applications that pass a
+whole tenant object into `app.run`, `invoke` or a queue handoff, or that read custom
+fields straight off `TenantContext`, need the changes below.
+
+### Execution envelopes carry only the tenant id
+
+- **`ExecutionEnvelope.tenant` is a `TenantRef`: `{ id: number }`.** The id must be a
+  positive integer. Any other field throws `Unknown execution data field.`, and a missing,
+  non-integer or non-positive id throws
+  `Execution tenant requires a positive integer id.` Before, any config-shaped object was
+  accepted and copied.
+
+  ```ts
+  // 6.x
+  await app.run({ kind: 'command', tenant }, work);
+  // 7.0
+  await app.run({ kind: 'command', tenant: { id: tenant.id } }, work);
+  ```
+
+- **`ExecutionTenant` is removed.** Use `TenantRef` (exported from the framework entry
+  point) for envelope tenants and `TenantContext` for resolved ones.
+- `ExecutionContext.tenant` is the same `{ id }`. HTTP envelopes no longer include the
+  slug, and outbox deliveries no longer copy the resolved tenant into the envelope.
+
+### Queue jobs resolve their tenant
+
+- **A job whose verified handoff names a tenant resolves it before the attempt.** The
+  framework calls the application's `resolveTenant` (the `defineApp` option, or the
+  built-in `tenant` table lookup) as a privileged read, then runs the job inside the
+  resolved `TenantContext`. `JobContext.tenant` is that `TenantContext`, with `slug` and
+  `metadata`, not just the id.
+- If the tenant row is missing, or the resolver returns a different id, the attempt fails
+  with `Queue job tenant could not be resolved.` before the job is constructed. It is
+  recorded as a failed job like any other failure.
+- Queue services built without a resolver refuse tenant jobs with
+  `Queue jobs with a tenant require a tenant resolver.`
+- `runWithTenantDatabase(database, policy, tenant, work)` now takes a `TenantContext`.
+  Pass `context.tenant` from a job, or a tenant you resolved yourself.
+
+### Queue service construction takes options
+
+Custom queue wiring needs these changes. Applications built with `defineApp` do not.
+
+- `createSystemQueueServices(invoke, jobContext, handoff, systemJobs)` is now
+  `createSystemQueueServices(invoke, { jobContext, handoff, systemJobs, resolveTenant })`.
+  `resolveTenant` is `(id) => Promise<TenantContext | null>`. Pass one whenever a handoff
+  can sign tenant identities.
+- `createQueueServices` accepts the same optional `resolveTenant`.
+- `createQueueProvider(env, handoff)` is now `createQueueProvider(env, { handoff, resolveTenant })`.
+  Here `resolveTenant` takes `(database, id)`, like the `defineApp` option, and defaults to
+  the built-in lookup.
+
+### `TenantContext` has no index signature
+
+`TenantContext` is `{ id: number; slug: string; metadata?: Readonly<Record<string, unknown>> }`.
+The `[key: string]: unknown` index signature is gone, so `tenant.plan` no longer compiles.
+Return extra fields from your `resolveTenant` under `metadata` and read them as
+`tenant.metadata?.plan`. HTTP now copies only `id`, `slug` and `metadata` from the resolved
+tenant, so other top-level fields are dropped even if your resolver returns them.
+
 ## 6.0 → 6.1
 
 6.1 needs no code changes for applications that work today. Malformed input from token

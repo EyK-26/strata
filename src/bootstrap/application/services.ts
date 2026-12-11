@@ -35,6 +35,7 @@ import {
 	StorageManager,
 } from '@getstrata/core/storage/storage';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
+import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 
 import type { AppDefinition, ApplicationAuthServices } from '../application';
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
@@ -52,6 +53,7 @@ import {
 import policyProvider from '../providers/policy';
 import { createTracingProvider } from '../providers/tracing';
 import { createViewProvider } from '../providers/view';
+import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../tenantResolution';
 
 import { loadApplicationConfig, resolveApplicationPublicTenancy } from './config';
 
@@ -81,7 +83,7 @@ export function createApplicationServices(
 	env: Readonly<Record<string, string | undefined>>,
 	invoke: import('@getstrata/core/contracts/persistence').PersistenceInvocation,
 	root: string,
-	options: Readonly<{ tenantScopedCache?: boolean }> = {},
+	options: Readonly<{ tenantScopedCache?: boolean; resolveTenant?: DatabaseTenantResolver }> = {},
 ): readonly ServiceDeclaration[] {
 	env = Object.freeze({ ...env });
 	const retryPolicy = resolveQueueConfig(env);
@@ -140,7 +142,15 @@ export function createApplicationServices(
 		service(APPLICATION_QUEUE_SERVICES, {
 			lifetime: 'application',
 			dependencies: [APPLICATION_CACHE, APPLICATION_AUDIT_EXPORT] as const,
-			create: (cache, auditExport) => createSystemQueueServices(invoke, { cache, auditExport }),
+			create: (cache, auditExport) =>
+				createSystemQueueServices(invoke, {
+					jobContext: { cache, auditExport },
+					resolveTenant: createPrivilegedTenantResolver(
+						invoke,
+						env.TENANCY_DRIVER,
+						options.resolveTenant ?? resolveTenant,
+					),
+				}),
 		}),
 		valueService(
 			APPLICATION_WEBHOOKS,

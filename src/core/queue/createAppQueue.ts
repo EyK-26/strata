@@ -33,7 +33,13 @@ function createAppQueue(
 
 export type { QueueHandoff, QueueIdentity } from '@getstrata/core/queue/queueHandoff';
 export { createIdentityQueue, createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
-export type { QueueInvocation, QueueInvocationConfig, QueueServices } from './queueServices';
+export type {
+	QueueInvocation,
+	QueueInvocationConfig,
+	QueueServices,
+	QueueTenantResolver,
+	SystemQueueServicesOptions,
+} from './queueServices';
 export {
 	createAppQueue,
 	createFailedJobService,

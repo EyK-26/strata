@@ -1604,16 +1604,15 @@ test('public selected publication rejects malformed immutable origin and option 
 		];
 
 		for (const origin of origins) {
-			await canonical({ kind: 'command', tenant: origin }, (ports) =>
-				ports.database.transaction((selected) => {
-					const before = statements;
+			const before = statements;
 
-					expect(() =>
-						outbox.publish(selected, 'orders.created', {}, { tenantId: null }),
-					).toThrow();
-					expect(statements).toBe(before);
+			// Malformed tenants never reach the outbox: admission rejects the envelope.
+			await expect(
+				canonical({ kind: 'command', tenant: origin as never }, () => {
+					throw new Error('must not run');
 				}),
-			);
+			).rejects.toThrow(/Execution tenant requires a positive integer id|Unknown execution data/);
+			expect(statements).toBe(before);
 		}
 
 		let getterEffects = 0;
