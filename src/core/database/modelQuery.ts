@@ -11,8 +11,10 @@ import {
 	eagerLoadOnModels,
 	flattenRelationNames,
 	isLoadableModel,
+	type LoadableModel,
 	loadNested,
 	type RelationNameInput,
+	resolveModelRelation,
 } from './modelRelationLoader';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type { AnyRelationQuery } from './relationQuery.ts';
@@ -39,12 +41,36 @@ function modelStatics(model: object): BoundModelFacade<Record<string, unknown>, 
 
 type AnyModel = Model<Record<string, unknown>, 'id'>;
 
-/**
- * What the erased repository query's where/orWhere accept. Typed model filters and builders are
- * narrower at runtime, but TS cannot relate ModelWhere<ModelAttributes<TModel>> to it while TModel
- * is generic.
- */
+/** What the erased repository query's where/orWhere accept. */
 type ErasedWhereInput = Parameters<RepositoryQuery<Record<string, unknown>, 'id'>['where']>[0];
+
+type ModelWhereInput<TAttributes extends object> =
+	| ModelWhere<TAttributes>
+	| ((
+			builder: import('./whereBuilder.ts').WhereBuilder<TAttributes, ModelWhere<TAttributes>>,
+	  ) => void);
+
+/**
+ * Hands a typed model filter (or builder callback) to the erased repository query. Typed filters
+ * are narrower at runtime, but TS cannot relate ModelWhere<ModelAttributes<TModel>> to the erased
+ * input while TModel is generic; where() and orWhere() share this one widening.
+ */
+function erasedWhere<TAttributes extends object>(
+	input: ModelWhereInput<TAttributes>,
+): ErasedWhereInput {
+	return input as ErasedWhereInput;
+}
+
+/**
+ * Hands typed keyset options to the erased repository query. KeysetColumn of the erased row
+ * type is `never` (no `unknown` column is provably orderable), so no typed options fit it; the
+ * repository query still validates the columns at runtime. select() and keysetPaginate() share it.
+ */
+function erasedKeysetOptions<TAttributes>(
+	options: KeysetOptions<TAttributes>,
+): KeysetOptions<Record<string, unknown>> {
+	return options as KeysetOptions<Record<string, unknown>>;
+}
 
 type ModelAttributes<TModel> = TModel extends { toObject(): infer TRecord extends object }
 	? TRecord
@@ -62,6 +88,15 @@ type WithModelCount<TModel, TCount extends string> = {
 type ModelQueryResult<TModel, TCounts extends string> = [TCounts] extends [never]
 	? TModel
 	: WithModelCount<TModel, TCounts>;
+
+/**
+ * Filters on the primary key, whose column name is only known at runtime. The identifier is
+ * whatever the caller passed to find(); the repository query validates filter values when it
+ * compiles them. Model and query find() share this one claim.
+ */
+function primaryKeyWhere(primaryKey: string, id: unknown): QueryWhere<object> {
+	return { [primaryKey]: id } as QueryWhere<object>;
+}
 
 function castPluckedValue(modelClass: object, column: string, value: unknown): unknown {
 	const cast = modelStatics(modelClass).$casts?.[column];
@@ -162,32 +197,14 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this;
 	}
 
-	where(
-		input:
-			| ModelWhere<ModelAttributes<TModel>>
-			| ((
-					builder: import('./whereBuilder.ts').WhereBuilder<
-						ModelAttributes<TModel>,
-						ModelWhere<ModelAttributes<TModel>>
-					>,
-			  ) => void),
-	): this {
-		this.query.where(input as ErasedWhereInput);
+	where(input: ModelWhereInput<ModelAttributes<TModel>>): this {
+		this.query.where(erasedWhere(input));
 
 		return this;
 	}
 
-	orWhere(
-		input:
-			| ModelWhere<ModelAttributes<TModel>>
-			| ((
-					builder: import('./whereBuilder.ts').WhereBuilder<
-						ModelAttributes<TModel>,
-						ModelWhere<ModelAttributes<TModel>>
-					>,
-			  ) => void),
-	): this {
-		this.query.orWhere(input as ErasedWhereInput);
+	orWhere(input: ModelWhereInput<ModelAttributes<TModel>>): this {
+		this.query.orWhere(erasedWhere(input));
 
 		return this;
 	}
@@ -227,9 +244,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 					async (plan, captured) => {
 						const page = await plan.query.projectKeyset(
 							captured.columns,
-							// The erased query's KeysetColumn<Record<string, unknown>> is `never`: no
-							// `unknown` column is provably orderable, so no typed options fit it.
-							captured.options as never,
+							erasedKeysetOptions(captured.options),
 						);
 
 						return {
@@ -561,8 +576,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this.terminal(async (plan, captured) => {
 			const eager = [...plan.eager];
 
-			// KeysetColumn of the erased row type is `never`; see select().
-			const page = await plan.query.keysetPaginate(captured as never);
+			const page = await plan.query.keysetPaginate(erasedKeysetOptions(captured));
 
 			return { ...page, data: await plan.hydrateRows(page.data, eager) };
 		}, options);
@@ -679,7 +693,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this.terminal(async (plan, captured) => {
 			const primaryKey = modelStatics(plan.modelClass).repository().getTable().primaryKey;
 
-			return plan.whereDynamic({ [primaryKey]: captured } as QueryWhere<object>).first();
+			return plan.whereDynamic(primaryKeyWhere(primaryKey, captured)).first();
 		}, id);
 	}
 
@@ -742,14 +756,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	/** Calls the relation method `name` on a throwaway model to obtain its relation query. */
 	private relationQuery(dummy: AnyModel, name: string): AnyRelationQuery {
-		const method: unknown = Reflect.get(dummy, name);
-
-		if (typeof method !== 'function') {
-			throw new Error(`${modelStatics(this.modelClass).name} has no relation method ${name}().`);
-		}
-
-		// Relation methods are user-declared model methods; their return is not checkable here.
-		return method.call(dummy) as AnyRelationQuery;
+		return resolveModelRelation(dummy, name, modelStatics(this.modelClass).name);
 	}
 
 	private constrainExists(
@@ -772,5 +779,13 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	}
 }
 
-export type { AnyModel, ModelAttributes, ModelIdentifier, RelationNameInput };
-export { flattenRelationNames, loadNested, ModelProjection, ModelQuery, snapshotModelQuery };
+export type { AnyModel, LoadableModel, ModelAttributes, ModelIdentifier, RelationNameInput };
+export {
+	flattenRelationNames,
+	loadNested,
+	ModelProjection,
+	ModelQuery,
+	primaryKeyWhere,
+	resolveModelRelation,
+	snapshotModelQuery,
+};

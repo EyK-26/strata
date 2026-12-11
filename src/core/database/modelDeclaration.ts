@@ -9,7 +9,7 @@ import {
 	defineRepository,
 } from '@getstrata/core/database/definitions';
 
-import type { ServiceToken } from '../contracts/token';
+import type { AnyServiceToken, ServiceToken } from '../contracts/token';
 
 import BaseRepository from './baseRepository.ts';
 import { Model } from './model.ts';
@@ -24,19 +24,25 @@ import type { RepositoryQuery } from './repositoryQuery.ts';
 import type { TableDefinition } from './table';
 
 /** Concise class authoring; low-level definitions remain an explicit extension point. */
-type DefineModel = (<F extends ModelFields, K extends keyof F & string = 'id' & keyof F & string>(
+function defineModel<F extends ModelFields, K extends keyof F & string = 'id' & keyof F & string>(
 	options: ModelClassOptions<F, K>,
-) => AuthoredModelClass<InferModelFields<F>, K, Model<InferModelFields<F>, K>>) &
-	typeof defineModelDefinition;
-
-const defineModel: DefineModel = ((options: object): unknown => {
-	// Inspect descriptors so selecting the authoring path never invokes metadata getters.
+): AuthoredModelClass<InferModelFields<F>, K, Model<InferModelFields<F>, K>>;
+function defineModel<
+	R extends object,
+	K extends keyof R & string,
+	M extends Model<R, K>,
+	T extends BaseRepository<R, K>,
+	const D extends readonly AnyServiceToken[],
+>(options: Parameters<typeof defineModelDefinition<R, K, M, T, D>>[0]): ModelDefinition<R, K, M>;
+function defineModel(options: object): unknown {
+	// Inspect descriptors so selecting the authoring path never invokes metadata getters. Each
+	// path validates its own options at runtime; the overloads only pick the static view.
 	if (Object.getOwnPropertyDescriptor(options, 'fields')) {
 		return defineAuthoredModel(options as ModelClassOptions<ModelFields, string>);
 	}
 
 	return defineModelDefinition(options as Parameters<typeof defineModelDefinition>[0]);
-}) as DefineModel;
+}
 
 /** Declare an ordinary model without selecting a database session or constructing entities. */
 function createModel<R extends object, K extends keyof R & string>(options: {

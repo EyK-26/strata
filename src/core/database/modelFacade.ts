@@ -1,6 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import type { ModelBinding, ModelDefinition } from '@getstrata/core/database/definitions';
+import type {
+	ModelBinding,
+	ModelDefinition,
+	ModelState,
+} from '@getstrata/core/database/definitions';
 import { isUniqueConstraintError, RecordNotFoundError } from '@getstrata/core/database/errors';
 
 import { getBindingPorts } from '#strata-orm-internal';
@@ -23,6 +27,7 @@ import {
 	type ModelAttributes,
 	type ModelIdentifier,
 	ModelQuery,
+	primaryKeyWhere,
 	type RelationNameInput,
 	snapshotModelQuery,
 } from './modelQuery.ts';
@@ -38,11 +43,13 @@ import type { ModelWhere, ModelWriteValues, QueryOptions, QueryWhere } from './t
  */
 
 function resolveRelated<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
 	TRelated extends object,
 	RelatedKey extends keyof TRelated & string,
 	M extends Model<TRelated, RelatedKey>,
 >(
-	owner: object,
+	owner: Model<TEntity, PrimaryKey>,
 	related: RelatedRef<TRelated, RelatedKey, M>,
 ): RelatedModelClass<TRelated, RelatedKey> {
 	return modelFacade(owner).resolveRelated(related);
@@ -59,7 +66,7 @@ function isLazyRelatedRef<
 	return typeof reference === 'function' && !(reference.prototype instanceof Model);
 }
 
-function morphClassOf(model: object): string {
+function morphClassOf<R extends object, K extends keyof R & string>(model: Model<R, K>): string {
 	return modelFacade(model).name;
 }
 
@@ -76,8 +83,10 @@ function modelStatics(model: object): BoundModelFacade<Record<string, unknown>, 
 	return model;
 }
 
-function modelFacade(entity: object): BoundModelFacade<Record<string, unknown>, 'id', AnyModel> {
-	return new BoundModelFacade(getModelBinding(entity as AnyModel));
+function modelFacade<R extends object, K extends keyof R & string>(
+	entity: Model<R, K>,
+): BoundModelFacade<R, K, Model<R, K>> {
+	return new BoundModelFacade(getModelBinding(entity));
 }
 
 class BoundModelFacade<R extends object, K extends keyof R & string, M extends Model<R, K>> {
@@ -99,6 +108,21 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		// Existential recovery: the ports carry the binding's own model definition with its
 		// type parameters erased; the facade was created for exactly that definition.
 		return definition as ModelDefinition<R, K, M>;
+	}
+	/**
+	 * The binding's prepared model constructor. Ports are typed per row (`R`/`K`) only, so they
+	 * return `Model<R, K>`; the registry prepares this facade's binding from exactly the
+	 * definition that constructs `M` (the same invariant as {@link definition}), so every
+	 * construction through this facade recovers `M` here and nowhere else.
+	 */
+	#preparedConstructor(): (state: ModelState<R>, source: Model<R, K> | undefined) => M {
+		const { construct } = getBindingPorts(this.binding);
+
+		if (!construct) {
+			throw new TypeError('A model requires a prepared constructor.');
+		}
+
+		return (state, source) => construct(state, source) as M;
 	}
 	get name(): string {
 		return this.definition.name;
@@ -171,17 +195,12 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		});
 	}
 	hydrate(values: Partial<R>, exists = true): M {
-		const ports = getBindingPorts(this.binding);
-
-		ports.assertActive();
-
-		if (!ports.construct) {
-			throw new TypeError('A model requires a prepared constructor.');
-		}
+		getBindingPorts(this.binding).assertActive();
+		const construct = this.#preparedConstructor();
 
 		const attributes = this.hydrateAttributes(snapshotAttributes(values));
 
-		return ports.construct(
+		return construct(
 			{
 				attributes,
 				original: snapshotAttributes(attributes),
@@ -191,7 +210,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 				appends: [],
 			},
 			undefined,
-		) as M;
+		);
 	}
 	newRecord(values: Partial<R>): M {
 		return this.hydrate(values, false);
@@ -215,11 +234,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		from.assertBindable(source);
 		target.assertActive();
 
-		if (!target.construct) {
-			throw new TypeError('A model requires a prepared constructor.');
-		}
-
-		return target.construct(inspectModelState(source), source) as M;
+		return this.#preparedConstructor()(inspectModelState(source), source);
 	}
 	resolveRelated<A extends object, B extends keyof A & string, Related extends Model<A, B>>(
 		reference: RelatedRef<A, B, Related>,
@@ -421,7 +436,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 			async (facade, input, capturedQuery) => {
 				const primaryKey = facade.repository().getTable().primaryKey;
 
-				return capturedQuery.where({ [primaryKey]: input.id } as QueryWhere<object>).first();
+				return capturedQuery.where(primaryKeyWhere(primaryKey, input.id)).first();
 			},
 			{ id },
 		);
