@@ -182,8 +182,6 @@ function createMutationPorts(ownership: OwnedExecution, assertActive: () => void
 export type { BindingPorts, ModelBinding, Session };
 export { attachBindingPorts, createMutationPorts, getBindingPorts, typedRepositoryDefinition };
 
-const sessionIdentityKey: unique symbol = Symbol('database.session.identity');
-
 interface SessionIdentity {
 	readonly self: Session;
 	readonly configuredPool: object;
@@ -197,18 +195,21 @@ interface SessionIdentity {
 	readonly pool: object;
 }
 
+/** Identities keyed by the session object they were attached to; never enumerable or forgeable. */
+const sessionIdentities = new WeakMap<Session, SessionIdentity>();
+
 function attachSessionIdentity(session: Session, identity: Omit<SessionIdentity, 'self'>): void {
-	Object.defineProperty(session, sessionIdentityKey, {
-		value: Object.freeze({ ...identity, self: session }),
-	});
+	if (sessionIdentities.has(session)) {
+		throw new TypeError('Session identity already attached.');
+	}
+
+	sessionIdentities.set(session, Object.freeze({ ...identity, self: session }));
 }
 
 function assertSameSessionSelection(expected: Session, selected: Session): void {
-	const owner = Object.getOwnPropertyDescriptor(expected, sessionIdentityKey)?.value as
-		SessionIdentity | undefined;
+	const owner = sessionIdentities.get(expected);
 
-	const candidate = Object.getOwnPropertyDescriptor(selected, sessionIdentityKey)?.value as
-		SessionIdentity | undefined;
+	const candidate = sessionIdentities.get(selected);
 
 	if (
 		!owner ||
@@ -232,13 +233,12 @@ interface SessionOwnerIdentity {
 	readonly configuredPool: object;
 }
 
-function assertOwnedSession(
+function ownedIdentity(
 	owner: SessionOwnerIdentity,
 	selected: Session,
-	requireTransaction = false,
-): Readonly<{ signal: AbortSignal; tenant: unknown }> {
-	const identity = Object.getOwnPropertyDescriptor(selected, sessionIdentityKey)?.value as
-		SessionIdentity | undefined;
+	requireTransaction: boolean,
+): SessionIdentity {
+	const identity = sessionIdentities.get(selected);
 
 	if (
 		!identity ||
@@ -251,6 +251,16 @@ function assertOwnedSession(
 	}
 
 	identity.assertActive();
+
+	return identity;
+}
+
+function assertOwnedSession(
+	owner: SessionOwnerIdentity,
+	selected: Session,
+	requireTransaction = false,
+): Readonly<{ signal: AbortSignal; tenant: unknown }> {
+	const identity = ownedIdentity(owner, selected, requireTransaction);
 
 	return Object.freeze({ signal: identity.signal, tenant: identity.tenant });
 }
@@ -334,11 +344,7 @@ function runOwnedSession<T>(
 	selected: Session,
 	work: () => T | Promise<T>,
 ): Promise<T> {
-	assertOwnedSession(owner, selected);
-	const identity = Object.getOwnPropertyDescriptor(selected, sessionIdentityKey)
-		?.value as SessionIdentity;
-
-	return identity.run(work);
+	return ownedIdentity(owner, selected, false).run(work);
 }
 
 export { assertNoOwnedTransaction, runOwnedSession, runWithTransactionLineage };

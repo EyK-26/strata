@@ -309,8 +309,37 @@ test('BP5 confirmed outer rollback restores released child creates without calli
 });
 
 // Deliberately exercise source-private controller history, never a public restore API.
-import { createMutationPorts, getBindingPorts } from '#strata-orm-internal';
+import { attachSessionIdentity, createMutationPorts, getBindingPorts } from '#strata-orm-internal';
 import { getModelBinding } from '#strata-orm-runtime';
+
+test('a session identity attaches once and cannot be replaced', async () => {
+	const app = createApplication({ providers: [], services: declarations(model()) });
+
+	await app.start();
+	try {
+		await app.run(async (scope) => {
+			const db = scope.resolve(DATABASE_SESSION_TOKEN);
+
+			assert.throws(
+				() =>
+					attachSessionIdentity(db, {
+						app: {},
+						execution: {},
+						pool: {},
+						configuredPool: {},
+						transactional: false,
+						tenant: undefined,
+						signal: new AbortController().signal,
+						assertActive: () => {},
+						run: async (work) => work(),
+					}),
+				/Session identity already attached/,
+			);
+		});
+	} finally {
+		assert.equal((await app.stop()).successful, true);
+	}
+});
 
 test('model binding rejects unattached handles and seals edits during pending mutation admission', async () => {
 	assert.throws(() => getBindingPorts({} as never), /Unattached database binding/);

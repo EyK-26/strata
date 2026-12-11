@@ -5,7 +5,7 @@ const POOL_CONNECTION_METHODS = new Set(['begin', 'close', 'connect']);
 
 function createDatabaseQueryProxy(pool: SqlDatabaseConnection): SqlDatabaseConnection {
 	function resolveDatabase(): SqlDatabaseConnection {
-		return getActiveDatabaseConnection(pool) as SqlDatabaseConnection;
+		return getActiveDatabaseConnection(pool);
 	}
 
 	function resolveDatabaseForProperty(

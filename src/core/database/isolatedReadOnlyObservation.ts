@@ -1,4 +1,5 @@
 import type { DatabaseConnection } from './connectionContracts';
+import { driverRows } from './nativeTransactions';
 
 // An isolated CLI process keeps synchronous SQLite I/O off the request event loop.
 // MySQL loads only its resolved optional peer; app config/env files are not loaded.
@@ -85,15 +86,20 @@ async function observeIsolatedReadOnly<T>(
 		stdout: 'ignore',
 		stderr: 'ignore',
 		serialization: 'advanced',
-		ipc(message) {
-			const response = message as { ok?: boolean; rows?: unknown[] };
-
+		ipc(message: unknown) {
 			const request = pending;
 
 			pending = undefined;
 
-			if (response?.ok === true && Array.isArray(response.rows)) {
-				request?.resolve(response.rows);
+			if (
+				typeof message === 'object' &&
+				message !== null &&
+				'ok' in message &&
+				message.ok === true &&
+				'rows' in message &&
+				Array.isArray(message.rows)
+			) {
+				request?.resolve(message.rows);
 			} else {
 				request?.reject(new Error('Read-only SQL observation failed.'));
 			}
@@ -142,12 +148,14 @@ async function observeIsolatedReadOnly<T>(
 
 			return operation({
 				async unsafe<TValue>(query: string, params: readonly unknown[] = []) {
-					return (await request({
-						query,
-						params: params.map((value) =>
-							profile.driver === 'sqlite' && value instanceof Date ? value.toISOString() : value,
-						),
-					})) as TValue[];
+					return driverRows<TValue>(
+						await request({
+							query,
+							params: params.map((value) =>
+								profile.driver === 'sqlite' && value instanceof Date ? value.toISOString() : value,
+							),
+						}),
+					);
 				},
 			});
 		})();
