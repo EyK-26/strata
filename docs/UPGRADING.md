@@ -3,6 +3,70 @@
 Each section lists what changes for an existing application and what to do about it.
 Read every section between your current version and the target before deploying.
 
+## 6.0 → 6.1
+
+6.1 needs no code changes for applications that work today. Malformed input from token
+issuers and identity providers is now rejected with a clear error instead of being
+accepted or failing later, and a few types are more precise. Check the authentication
+section if you issue your own JWTs or run a custom identity provider.
+
+### Malformed identity input is rejected
+
+- **JWT and OIDC ID-token `sub` must be a string or a number.** Any other value used to
+  pass. With the JWT guard, a signed token with `sub: true` became user 1 through
+  `Number(true)`. Such tokens now fail authentication. Tokens from issuers that follow
+  RFC 7519 are unaffected.
+- **GitHub OAuth:**
+  - A token response without a nonempty string `access_token` throws
+    `GitHub OAuth token exchange failed.` A `null` body used to throw a `TypeError`.
+  - A profile without a numeric or nonempty string `id`, or with neither a string `name`
+    nor a string `login`, throws `GitHub OAuth profile was malformed.` Before, a missing
+    id could link an account under the provider user id `"undefined"`.
+  - A `name` that is not a string falls back to `login`.
+- **OIDC token responses:** an `access_token` or `id_token` that is not a string is treated
+  as missing. It fails with the existing `OIDC token exchange failed.` or
+  `OIDC token exchange did not return an ID token.` error instead of a later `TypeError`.
+- **JWKS:** keys whose `kty`, `kid`, `n` or `e` are not strings, and entries that are not
+  objects, are skipped. A token signed only by such a key fails as an invalid signature
+  instead of throwing from `createPublicKey`.
+
+If your logs show one of these errors after upgrading, the identity provider or token
+issuer is sending a value the framework used to accept by accident.
+
+### More precise types
+
+These widen or narrow to what the code always did, so existing code keeps compiling.
+
+- **`runWithAuthContext(user, source, callback)` returns exactly what the callback returns.**
+  It is now generic over the callback's return type `R`, instead of returning
+  `T | Promise<T>`. A callback returning `Promise<X>` now gives `Promise<X>`.
+- **`snapshotQueueJobEnvelope`** accepts any object payload; it already checked the payload
+  at runtime. The new `OutgoingQueueJobEnvelope` type from `@getstrata/core/queue/jobRunner`
+  describes that input.
+- **`JsonResource` instances type `constructor` as `typeof JsonResource`**, so
+  `this.constructor.wrap` needs no cast in subclasses.
+- **New exports:** `etagFromModel` from `@getstrata/core/http/etag` (the same ETag as
+  `etagFromResource`, for a model that is not typed as `EtagVersioned`), and
+  `decodeJwtHeader` and `decodeJwtClaims` from `@getstrata/core/auth/jwt`. The claims
+  decoder applies the `sub` check above and expects a token whose signature is already
+  verified.
+
+### For contributors
+
+- Lint has zero warnings, and `lint:ci` fails on any Biome warning. It also runs the
+  ESLint spacing rules, which CI did not run before.
+- The pre-push hook runs the new `verify:exports` script, which builds the core package and
+  checks that every declared export exists in the built JavaScript, including the shared
+  subpath shims.
+- `SINGLE_CAST_LIMIT` is down to 260.
+- These files were split into responsibility modules; import paths and exports are
+  unchanged:
+  - `database/query.ts`
+  - `runtime/application.ts`
+  - `events/outbox/index.ts`
+  - `queue/redisStreams.ts`
+- Tests use `defined()` from `tests/helpers/defined.ts` instead of non-null assertions.
+
 ## 5.0 → 6.0
 
 6.0 is a type-level release: runtime behaviour is unchanged except for one clearer error
