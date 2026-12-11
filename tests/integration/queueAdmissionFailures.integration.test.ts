@@ -9,6 +9,11 @@ import { Job } from '../../src/core/queue/index';
 import { JobRegistry } from '../../src/core/queue/jobRegistry';
 import { createQueueHandoff, type QueueHandoff } from '../../src/core/queue/queueHandoff';
 import {
+	createRedisQueueQuarantine,
+	QUEUE_QUARANTINE_REASONS,
+	type QueueQuarantineReason,
+} from '../../src/core/queue/queueQuarantine';
+import {
 	createSystemQueueServices,
 	type QueueInvocation,
 	type QueueTenantResolver,
@@ -24,11 +29,12 @@ import { withQueuePersistence } from '../helpers/queuePersistence';
 
 /**
  * Every way a queued job can fail before its handler runs, and where each one ends up on both
- * Redis workers. A message must end handled, recorded as a failed job, quarantined for review,
- * or (only while the execution cannot start) redelivered: never silently pending.
+ * Redis workers. A message must end handled, recorded as a failed job, quarantined for review
+ * with its reason, or (only while the execution cannot start) redelivered: never silently
+ * pending. Both workers make the same decision; quarantine never writes a failed job.
  *
- * Adding an admission failure means adding its scenario here; the last test fails when a new
- * QueueJobTenantError message has no scenario.
+ * Adding an admission failure means adding its scenario here; the last tests fail when a new
+ * QueueJobTenantError message or quarantine reason has no scenario.
  */
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 
@@ -53,17 +59,19 @@ interface Scenario {
 	/** Execution starts that fail before the job is constructed (application not ready). */
 	readonly startFailures?: number;
 	readonly maxAttempts?: number;
+	/** A transport-specific feature: the scenario runs on that transport only. */
+	readonly only?: Transport;
 	readonly expected: {
 		readonly outcome: Outcome;
+		/** For `recorded`: text the failed job's exception contains. */
 		readonly failure?: string;
-		/**
-		 * Rejected while parsing the stored message. The Streams worker also records these as
-		 * `queue.invalid-envelope` failed jobs; the list worker only quarantines them.
-		 */
-		readonly unparseable?: boolean;
+		/** For `quarantined`: the reason stored with the message. */
+		readonly reason?: QueueQuarantineReason;
 		readonly lookups?: number;
 	};
 }
+
+type Transport = 'lists' | 'streams';
 
 const signed =
 	(identity: QueueIdentity, payload: object = PAYLOAD) =>
@@ -79,6 +87,16 @@ const tenantJob = signed({ actor: SYSTEM, tenant: { id: 2 } });
 
 const unsigned = (fields: object) => () => JSON.stringify({ attempts: 0, ...fields });
 
+const signedFor =
+	(name: string, identity: QueueIdentity) =>
+	(handoff: QueueHandoff): string =>
+		JSON.stringify({
+			name,
+			payload: PAYLOAD,
+			attempts: 0,
+			handoff: handoff.seal(name, PAYLOAD, identity),
+		});
+
 const SCENARIOS: readonly Scenario[] = [
 	{
 		name: 'a signed job without a tenant',
@@ -93,22 +111,43 @@ const SCENARIOS: readonly Scenario[] = [
 	{
 		name: 'malformed JSON',
 		message: () => '{not json',
-		expected: { outcome: 'quarantined', lookups: 0, unparseable: true },
+		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
 	},
 	{
 		name: 'an envelope with an unknown field',
 		message: unsigned({ name: JOB, payload: PAYLOAD, extra: true }),
-		expected: { outcome: 'quarantined', lookups: 0, unparseable: true },
+		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
 	},
 	{
-		name: 'an unknown job name',
+		name: 'a signed job this worker does not know',
+		message: signedFor('missing.job', { actor: SYSTEM }),
+		expected: { outcome: 'recorded', failure: 'Unknown job "missing.job".', lookups: 0 },
+	},
+	{
+		name: 'a signed tenant job this worker does not know',
+		message: signedFor('missing.job', { actor: SYSTEM, tenant: { id: 2 } }),
+		expected: { outcome: 'recorded', failure: 'Unknown job "missing.job".', lookups: 1 },
+	},
+	{
+		name: 'an unsigned job this worker does not know, where handoffs are required',
 		message: unsigned({ name: 'missing.job', payload: PAYLOAD }),
-		expected: { outcome: 'quarantined', lookups: 0, unparseable: true },
+		expected: { outcome: 'quarantined', reason: 'QUEUE_HANDOFF_INVALID', lookups: 0 },
 	},
 	{
 		name: 'an unsigned job where handoffs are required',
 		message: unsigned({ name: JOB, payload: PAYLOAD }),
-		expected: { outcome: 'quarantined', lookups: 0 },
+		expected: { outcome: 'quarantined', reason: 'QUEUE_HANDOFF_INVALID', lookups: 0 },
+	},
+	{
+		name: 'a cancellable job whose id cannot address its cancellation state',
+		message: (handoff) =>
+			JSON.stringify({
+				...JSON.parse(signed({ actor: SYSTEM })(handoff)),
+				jobId: 'not-a-stream-job-id',
+				cancellable: true,
+			}),
+		only: 'streams',
+		expected: { outcome: 'quarantined', reason: 'QUEUE_CONTROL_INVALID', lookups: 0 },
 	},
 	{
 		name: 'a tampered handoff signature',
@@ -117,7 +156,7 @@ const SCENARIOS: readonly Scenario[] = [
 
 			return JSON.stringify({ ...stored, handoff: `${stored.handoff.slice(0, -2)}xx` });
 		},
-		expected: { outcome: 'quarantined', lookups: 0 },
+		expected: { outcome: 'quarantined', reason: 'QUEUE_HANDOFF_INVALID', lookups: 0 },
 	},
 	{
 		name: 'a handoff sealed for another payload',
@@ -128,7 +167,7 @@ const SCENARIOS: readonly Scenario[] = [
 				attempts: 0,
 				handoff: handoff.seal(JOB, PAYLOAD, { actor: SYSTEM }),
 			}),
-		expected: { outcome: 'quarantined', lookups: 0 },
+		expected: { outcome: 'quarantined', reason: 'QUEUE_HANDOFF_INVALID', lookups: 0 },
 	},
 	{
 		name: 'a handoff sealed with another key',
@@ -136,13 +175,13 @@ const SCENARIOS: readonly Scenario[] = [
 			signed({ actor: SYSTEM })(
 				createQueueHandoff({ key: new Uint8Array(32).fill(9), audience: 'admission' }),
 			),
-		expected: { outcome: 'quarantined', lookups: 0 },
+		expected: { outcome: 'quarantined', reason: 'QUEUE_HANDOFF_INVALID', lookups: 0 },
 	},
 	{
 		name: 'a signed job where no verifier is configured',
 		message: signed({ actor: SYSTEM }),
 		verifier: false,
-		expected: { outcome: 'quarantined', lookups: 0 },
+		expected: { outcome: 'quarantined', reason: 'QUEUE_HANDOFF_INVALID', lookups: 0 },
 	},
 	{
 		name: 'a tenant job without a tenant resolver',
@@ -245,8 +284,6 @@ const SCENARIOS: readonly Scenario[] = [
 	},
 ];
 
-type Transport = 'lists' | 'streams';
-
 const VISIBILITY_MS = 300;
 
 async function admit(transport: Transport, scenario: Scenario) {
@@ -347,10 +384,11 @@ async function admit(transport: Transport, scenario: Scenario) {
 				await worker.processNext();
 			}
 
-			const quarantined =
-				transport === 'lists'
-					? await redis.llen(queueInvalidKey(keys[1]))
-					: Number(await redis.send('XLEN', [streamDeadLetterKey(keys[1])]));
+			const quarantine = createRedisQueueQuarantine({ redisUrl, transport, keys });
+
+			const reasons = (await quarantine.list()).map((message) => message.reason);
+
+			quarantine.close();
 
 			return {
 				factories,
@@ -359,7 +397,7 @@ async function admit(transport: Transport, scenario: Scenario) {
 				lookups,
 				pending: await pending(),
 				pendingBeforeRedelivery,
-				quarantined,
+				reasons,
 				failures: (await services.listRecent()).map((record) => record.exception),
 			};
 		} finally {
@@ -378,8 +416,10 @@ async function admit(transport: Transport, scenario: Scenario) {
 
 describe.skipIf(!redisUrl)('queue admission failures', () => {
 	for (const transport of ['lists', 'streams'] as const) {
-		for (const scenario of SCENARIOS) {
-			const { outcome, failure, lookups, unparseable } = scenario.expected;
+		for (const scenario of SCENARIOS.filter(
+			({ only }) => only === undefined || only === transport,
+		)) {
+			const { outcome, failure, lookups, reason } = scenario.expected;
 
 			test(`${transport}: ${scenario.name} is ${outcome}`, async () => {
 				const result = await admit(transport, scenario);
@@ -394,22 +434,20 @@ describe.skipIf(!redisUrl)('queue admission failures', () => {
 					case 'handled':
 						expect(result.handled).toBe(1);
 						expect(result.failures).toEqual([]);
-						expect(result.quarantined).toBe(0);
+						expect(result.reasons).toEqual([]);
 						break;
 					case 'recorded':
 						expect(result.factories).toBe(0);
 						expect(result.handled).toBe(0);
 						expect(result.failures).toHaveLength(1);
 						expect(result.failures[0]).toContain(failure ?? '');
-						expect(result.quarantined).toBe(0);
+						expect(result.reasons).toEqual([]);
 						break;
 					case 'quarantined':
 						expect(result.factories).toBe(0);
 						expect(result.handled).toBe(0);
-						expect(result.failures).toEqual(
-							unparseable && transport === 'streams' ? ['Malformed or unknown queue envelope'] : [],
-						);
-						expect(result.quarantined).toBe(1);
+						expect(result.failures).toEqual([]);
+						expect(result.reasons).toEqual([reason ?? null]);
 						break;
 					case 'redelivered':
 						expect(result.handledBeforeRedelivery).toBe(0);
@@ -444,5 +482,11 @@ describe('queue admission failure inventory', () => {
 		for (const message of messages) {
 			expect(covered.some((failure) => failure.startsWith(message.trim()))).toBe(true);
 		}
+	});
+
+	test('every quarantine reason has a scenario', () => {
+		const covered = new Set(SCENARIOS.flatMap((scenario) => scenario.expected.reason ?? []));
+
+		expect([...covered].sort()).toEqual([...QUEUE_QUARANTINE_REASONS].sort());
 	});
 });

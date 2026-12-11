@@ -39,7 +39,11 @@ if ARGV[4] == 'renew' then
   redis.call('HSET', KEYS[2], ARGV[1], cjson.encode({owner=ARGV[2], expiresAt=now+tonumber(ARGV[5])}))
   return 1
 end
-if ARGV[4] == 'quarantine' then redis.call('LPUSH', KEYS[3], ARGV[6]) end
+-- From 7.0 a quarantined message is stored with its reason and time; earlier releases
+-- pushed the raw message (ARGV[6]) itself, and readers accept both.
+if ARGV[4] == 'quarantine' then
+  redis.call('LPUSH', KEYS[3], cjson.encode({reason=ARGV[7], quarantinedAt=now, payload=ARGV[6]}))
+end
 local removed = redis.call('LREM', KEYS[1], 1, ARGV[3])
 redis.call('HDEL', KEYS[2], ARGV[1])
 return removed

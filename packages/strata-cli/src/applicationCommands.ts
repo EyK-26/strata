@@ -22,6 +22,7 @@ import {
 } from './openapi';
 import { runOutboxWorkerCommand } from './outboxWorker';
 import { createQueueFailedCommands } from './queueFailed';
+import { createQueueQuarantineCommands } from './queueQuarantine';
 import { runQueueWorkerCommand } from './queueWorker';
 import { createScheduleRunCommand } from './schedule';
 import type { StrataAppConfig, StrataCommandMap } from './types';
@@ -43,6 +44,8 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 
 	const failed = createQueueFailedCommands(boot);
 
+	const quarantine = createQueueQuarantineCommands();
+
 	const commands: StrataCommandMap = {
 		'queue:work': async () => () =>
 			runQueueWorkerCommand({
@@ -55,6 +58,9 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 		'queue:failed': async () => failed.queueFailedCommand,
 		'queue:retry': async () => failed.queueRetryCommand,
 		'queue:flush-failed': async () => failed.queueFlushFailedCommand,
+		'queue:quarantined': async () => quarantine.queueQuarantinedCommand,
+		'queue:forget-quarantined': async () => quarantine.queueForgetQuarantinedCommand,
+		'queue:flush-quarantined': async () => quarantine.queueFlushQuarantinedCommand,
 	};
 
 	for (const [name, factory] of Object.entries({

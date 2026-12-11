@@ -23,6 +23,12 @@ const commands: StrataCommandMap = {
 	'queue:retry': async () => (await import('./commands/queueFailed.ts')).queueRetryCommand,
 	'queue:flush-failed': async () =>
 		(await import('./commands/queueFailed.ts')).queueFlushFailedCommand,
+	'queue:quarantined': async () =>
+		(await import('./commands/queueQuarantine.ts')).queueQuarantinedCommand,
+	'queue:forget-quarantined': async () =>
+		(await import('./commands/queueQuarantine.ts')).queueForgetQuarantinedCommand,
+	'queue:flush-quarantined': async () =>
+		(await import('./commands/queueQuarantine.ts')).queueFlushQuarantinedCommand,
 	'route:list': async () => (await import('./commands/routeList.ts')).routeListCommand,
 	'openapi:generate': async () =>
 		(await import('./commands/openapiGenerate.ts')).openapiGenerateCommand,

@@ -1,14 +1,14 @@
-import { QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
 import { RedisClient } from 'bun';
 
 import type { JobRegistry } from './jobRegistry';
-import { parseQueueJobEnvelope, runQueueJob } from './jobRunner';
+import { admitQueueMessage, quarantineReasonFor, runQueueJob } from './jobRunner';
 import {
 	type QueueRetryPolicy,
 	readQueueVisibilityMs,
 	resolveQueueConfig,
 	snapshotQueueRetryPolicy,
 } from './queueConfig';
+import type { QueueQuarantineReason } from './queueQuarantine';
 import type { QueueServices } from './queueServices';
 import { defaultQueueKeys } from './redisQueueKeys';
 import {
@@ -133,26 +133,22 @@ class RedisStreamsWorker {
 		return false;
 	}
 	private async handle(key: string, reservation: StreamReservation): Promise<void> {
-		const envelope = parseQueueJobEnvelope(reservation.payload, this.registry);
+		const admission = admitQueueMessage(reservation.payload);
 
-		if (!envelope) {
-			await this.failedJobs.recordFailure({
-				jobName: 'queue.invalid-envelope',
-				jobId: `${streamQueueKey(key)}/${reservation.id}`,
-				payload: { raw: reservation.payload },
-				exception: 'Malformed or unknown queue envelope',
-			});
+		if ('quarantine' in admission) {
 			await updateStreamReservation(
 				this.client,
 				key,
 				reservation,
-				'quarantine',
+				admission,
 				undefined,
 				this.visibilityMs,
 			);
 
 			return;
 		}
+
+		const { envelope } = admission;
 
 		envelope.jobId ??= `${streamQueueKey(key)}/${reservation.id}`;
 		let controlKey: string | undefined;
@@ -165,7 +161,7 @@ class RedisStreamsWorker {
 					this.client,
 					key,
 					reservation,
-					'quarantine',
+					{ quarantine: 'QUEUE_CONTROL_INVALID' },
 					undefined,
 					this.visibilityMs,
 				);
@@ -228,7 +224,7 @@ class RedisStreamsWorker {
 		this.active = controller;
 		let acknowledge = false;
 
-		let invalidHandoff = false;
+		let quarantine: QueueQuarantineReason | undefined;
 
 		let released = false;
 
@@ -322,9 +318,9 @@ class RedisStreamsWorker {
 			});
 			acknowledge = true;
 		} catch (error) {
-			if (error instanceof QueueHandoffError) {
-				invalidHandoff = true;
-			} else {
+			quarantine = quarantineReasonFor(error);
+
+			if (!quarantine) {
 				console.error('[StreamsWorker] Job failed:', error);
 			}
 		} finally {
@@ -334,12 +330,12 @@ class RedisStreamsWorker {
 			this.active = undefined;
 		}
 
-		if (invalidHandoff && !ownershipLost && !released) {
+		if (quarantine && !ownershipLost && !released) {
 			await updateStreamReservation(
 				this.client,
 				key,
 				reservation,
-				'quarantine',
+				{ quarantine },
 				controlKey,
 				this.visibilityMs,
 			);

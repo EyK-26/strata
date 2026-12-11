@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { QueueJobTenantError } from '@getstrata/core/queue/jobTenantError';
+import { QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
 import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
@@ -8,6 +9,7 @@ import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
 import type { Job, JobContext } from './index';
 import type { JobRegistry } from './jobRegistry';
 import { type QueueRetryPolicy, resolveQueueConfig, snapshotQueueRetryPolicy } from './queueConfig';
+import type { QueueQuarantineReason } from './queueQuarantine';
 import type { QueueServices } from './queueServices';
 
 interface QueueJobEnvelope {
@@ -92,7 +94,12 @@ function isPayloadRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function parseQueueJobEnvelope(rawPayload: string, registry: JobRegistry): QueueJobEnvelope | null {
+/**
+ * Reads a stored message as a queue envelope, or null when it is not one. A well-formed
+ * envelope naming a job this worker does not know is still an envelope: running it records a
+ * failed job under that name, which `queue:retry` can run once the job is deployed.
+ */
+function parseQueueJobEnvelope(rawPayload: string): QueueJobEnvelope | null {
 	let parsed: unknown;
 
 	try {
@@ -139,12 +146,6 @@ function parseQueueJobEnvelope(rawPayload: string, registry: JobRegistry): Queue
 
 	if (typeof name !== 'string' || name.length === 0) {
 		console.error('[QueueWorker] Ignoring queue payload without job name');
-
-		return null;
-	}
-
-	if (!registry.has(name)) {
-		console.error(`[QueueWorker] Ignoring unknown job name: ${name}`);
 
 		return null;
 	}
@@ -199,6 +200,28 @@ function parseQueueJobEnvelope(rawPayload: string, registry: JobRegistry): Queue
 }
 
 /**
+ * A worker's first decision about a stored message, the same on every transport: run it, or
+ * quarantine it because it is not a queue envelope.
+ */
+function admitQueueMessage(
+	rawPayload: string,
+):
+	| { readonly envelope: QueueJobEnvelope }
+	| { readonly quarantine: Extract<QueueQuarantineReason, 'QUEUE_ENVELOPE_INVALID'> } {
+	const envelope = parseQueueJobEnvelope(rawPayload);
+
+	return envelope ? { envelope } : { quarantine: 'QUEUE_ENVELOPE_INVALID' };
+}
+
+/**
+ * Why an attempt's error sends its message to quarantine, or undefined when it does not.
+ * An untrusted message is never recorded as a failed job, so it can never be retried.
+ */
+function quarantineReasonFor(error: unknown): QueueQuarantineReason | undefined {
+	return error instanceof QueueHandoffError ? 'QUEUE_HANDOFF_INVALID' : undefined;
+}
+
+/**
  * Run one attempt. A job with `tenantScope = 'database'` runs inside its verified tenant's
  * database scope and sees only `tenantDatabase`, never the unscoped `database`.
  */
@@ -242,10 +265,6 @@ async function runQueueJob(
 
 	options.context?.signal.throwIfAborted();
 
-	if (!registry.has(envelope.name)) {
-		throw new Error(`Unknown job "${envelope.name}".`);
-	}
-
 	const attempts = envelope.attempts ?? 0;
 
 	const context = options.context ?? {
@@ -255,12 +274,17 @@ async function runQueueJob(
 
 	let job: Job | undefined;
 
+	let unknownJob = false;
+
 	try {
+		// An unknown job still goes through admission first: its identity is verified (an
+		// invalid handoff is quarantined, never recorded) and its tenant resolved.
 		await failedJobs.runAttempt(envelope, { ...context, attempt: attempts + 1 }, (scoped) => {
 			scoped.signal.throwIfAborted();
 			job = registry.create(envelope.name);
 
 			if (!job) {
+				unknownJob = true;
 				throw new Error(`Unknown job "${envelope.name}".`);
 			}
 
@@ -271,10 +295,12 @@ async function runQueueJob(
 
 		const tenantFailure = error instanceof QueueJobTenantError ? error : undefined;
 
-		// Other admission failures (an invalid handoff, an unknown job) have no attempt to
-		// retry or record. A tenant that cannot be established is a failed attempt of a job
-		// that was never constructed, so it follows the queue's retry policy instead.
-		if (!job && !tenantFailure) {
+		// Other admission failures (an invalid handoff, an execution that cannot start) have no
+		// attempt to retry or record. A tenant that cannot be established is a failed attempt of
+		// a job that was never constructed, so it follows the queue's retry policy instead. A job
+		// this worker does not know is recorded at once under its own name, so `queue:retry` can
+		// run it after that job is deployed.
+		if (!job && !tenantFailure && !unknownJob) {
 			throw error;
 		}
 
@@ -282,7 +308,7 @@ async function runQueueJob(
 
 		const maxAttempts = job
 			? (job.maxAttempts ?? retryPolicy.maxAttempts)
-			: tenantFailure?.permanent
+			: unknownJob || tenantFailure?.permanent
 				? nextAttempt
 				: retryPolicy.maxAttempts;
 
@@ -326,4 +352,10 @@ async function runQueueJob(
 }
 
 export type { OutgoingQueueJobEnvelope, QueueJobEnvelope };
-export { parseQueueJobEnvelope, runQueueJob, snapshotQueueJobEnvelope };
+export {
+	admitQueueMessage,
+	parseQueueJobEnvelope,
+	quarantineReasonFor,
+	runQueueJob,
+	snapshotQueueJobEnvelope,
+};

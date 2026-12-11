@@ -435,7 +435,8 @@ const jobRegistry = new JobRegistry();
 
 	test('legacy processing lists recover atomically and invalid jobs remain inspectable', async () => {
 		await fixture(async (client, key, services) => {
-			const legacy = JSON.stringify({ name: 'missing.job', payload: {} });
+			// Not a queue envelope (unknown field), so it is quarantined rather than run.
+			const legacy = JSON.stringify({ name: 'missing.job', payload: {}, extra: true });
 
 			await client.lpush(queueProcessingKey(key), legacy);
 			await client.hset(queueProcessingLeaseKey(key), legacy, String(Date.now() - 120_000));
@@ -449,7 +450,14 @@ const jobRegistry = new JobRegistry();
 				worker.close();
 			}
 			expect(await client.llen(queueProcessingKey(key))).toBe(0);
-			expect(await client.lrange(queueInvalidKey(key), 0, -1)).toEqual([legacy]);
+			const quarantined = await client.lrange(queueInvalidKey(key), 0, -1);
+
+			expect(quarantined).toHaveLength(1);
+			expect(JSON.parse(quarantined[0] ?? '')).toEqual({
+				reason: 'QUEUE_ENVELOPE_INVALID',
+				quarantinedAt: expect.any(Number),
+				payload: legacy,
+			});
 		});
 	});
 });

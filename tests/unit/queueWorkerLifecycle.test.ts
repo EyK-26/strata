@@ -141,14 +141,10 @@ describe('QueueWorker lifecycle', () => {
 		}
 	});
 
-	test('processNext quarantines unknown job names without calling runQueueJob', async () => {
-		const errorLogs: unknown[] = [];
-
+	test('processNext records a job this worker does not know under its own name', async () => {
 		const originalConsoleError = console.error;
 
-		console.error = (...args: unknown[]) => {
-			errorLogs.push(args);
-		};
+		console.error = () => {};
 
 		try {
 			const client = new RedisClient(redisUrl);
@@ -156,19 +152,22 @@ describe('QueueWorker lifecycle', () => {
 			await clearQueueKeys();
 			await client.lpush(
 				QUEUE_HIGH_KEY,
-				JSON.stringify({ name: 'missing.job', payload: {}, attempts: 0 }),
+				JSON.stringify({ name: 'missing.job', payload: { n: 1 }, attempts: 0 }),
 			);
+
+			const before = (await persistence.services.listRecent()).length;
 
 			const worker = new QueueWorker(redisUrl, persistence.services, jobRegistry, 1);
 
 			await expect(worker.processNext()).resolves.toBe(true);
-			expect(await client.llen(queueInvalidKey(QUEUE_HIGH_KEY))).toBe(1);
-			expect(errorLogs.some((entry) => String(entry).includes('Ignoring unknown job name'))).toBe(
-				true,
-			);
-			expect(errorLogs.some((entry) => String(entry).includes('[QueueWorker] Job failed:'))).toBe(
-				false,
-			);
+			expect(await client.llen(queueInvalidKey(QUEUE_HIGH_KEY))).toBe(0);
+			expect(await client.llen(`${QUEUE_HIGH_KEY}:processing`)).toBe(0);
+
+			const failures = await persistence.services.listRecent();
+
+			expect(failures).toHaveLength(before + 1);
+			expect(failures[0]).toMatchObject({ job_name: 'missing.job', payload: { n: 1 } });
+			expect(failures[0]?.exception).toContain('Unknown job "missing.job".');
 		} finally {
 			console.error = originalConsoleError;
 		}

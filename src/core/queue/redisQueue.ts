@@ -1,11 +1,12 @@
-import { QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
 import { RedisClient } from 'bun';
 
 import type { Job, Queue, QueueDispatchOptions } from './index';
 import type { JobRegistry } from './jobRegistry';
 import {
+	admitQueueMessage,
 	type OutgoingQueueJobEnvelope,
 	parseQueueJobEnvelope,
+	quarantineReasonFor,
 	type QueueJobEnvelope,
 	runQueueJob,
 } from './jobRunner';
@@ -19,6 +20,7 @@ import {
 	snapshotQueueRetryPolicy,
 	snapshotQueueRuntimeConfig,
 } from './queueConfig';
+import type { QueueQuarantineReason, QueueReservationAction } from './queueQuarantine';
 import type { QueueServices } from './queueServices';
 import {
 	POLL_LIST_PRIORITIES,
@@ -121,7 +123,7 @@ async function updateQueueReservation(
 	client: RedisClient,
 	queueKey: string,
 	reservation: QueueReservation,
-	action: 'renew' | 'ack' | 'quarantine',
+	action: QueueReservationAction,
 	visibilityMs = DEFAULT_QUEUE_VISIBILITY_MS,
 ): Promise<boolean> {
 	return (
@@ -135,9 +137,10 @@ async function updateQueueReservation(
 				reservation.id,
 				reservation.owner,
 				reservation.record,
-				action,
+				typeof action === 'string' ? action : 'quarantine',
 				String(visibilityMs),
 				reservation.payload,
+				typeof action === 'string' ? '' : action.quarantine,
 			]),
 		) === 1
 	);
@@ -367,23 +370,25 @@ class QueueWorker {
 
 		const { queueKey, reservation } = reserved;
 
-		const envelope = parseQueueJobEnvelope(reservation.payload, this.registry);
+		const admission = admitQueueMessage(reservation.payload);
 
-		if (!envelope) {
+		if ('quarantine' in admission) {
 			await updateQueueReservation(
 				this.client,
 				queueKey,
 				reservation,
-				'quarantine',
+				admission,
 				this.visibilityMs,
 			);
 
 			return true;
 		}
 
+		const { envelope } = admission;
+
 		let acknowledge = false;
 
-		let invalidHandoff = false;
+		let quarantine: QueueQuarantineReason | undefined;
 
 		let ownershipLost = false;
 
@@ -428,9 +433,9 @@ class QueueWorker {
 			});
 			acknowledge = true;
 		} catch (error) {
-			if (error instanceof QueueHandoffError) {
-				invalidHandoff = true;
-			} else {
+			quarantine = quarantineReasonFor(error);
+
+			if (!quarantine) {
 				console.error('[QueueWorker] Job failed:', error);
 			}
 		} finally {
@@ -438,12 +443,12 @@ class QueueWorker {
 			await renewal;
 		}
 
-		if (invalidHandoff && !ownershipLost) {
+		if (quarantine && !ownershipLost) {
 			await updateQueueReservation(
 				this.client,
 				queueKey,
 				reservation,
-				'quarantine',
+				{ quarantine },
 				this.visibilityMs,
 			);
 
