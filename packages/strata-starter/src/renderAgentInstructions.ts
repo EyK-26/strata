@@ -47,11 +47,11 @@ may use modules; ordinary CRUD needs no module, forwarding service or repository
 Use the local CLI from this directory; inspect each command's help before guessing flags:
 
 \`\`\`sh
-bunx strata make:model Product
-bunx strata make:migration create_products
-bunx strata make:controller ProductController
-bunx strata make:request StoreProductRequest
-bunx strata make:policy ProductPolicy
+bun strata make:model Product
+bun strata make:migration create_products
+bun strata make:controller ProductController
+bun strata make:request StoreProductRequest
+bun strata make:policy ProductPolicy
 \`\`\`
 
 1. Declare model fields once with defineModel and field from

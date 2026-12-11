@@ -37,7 +37,7 @@ FEATURE_PUBLIC_READS=false
 Production checks also apply to staging, `NODE_ENV=production`, and unrecognized nonempty `APP_ENV` values. Generated application startup runs `assertProductionSecrets()`; check configuration before promotion from inside the app:
 
 ```bash
-APP_ENV=production bunx strata secrets:check
+APP_ENV=production bun strata secrets:check
 ```
 
 The checks reject generated `change-me` placeholders, development header authentication, published test tokens, and unsafe enabled-feature settings. They are configuration checks, not a substitute for testing the deployed service.

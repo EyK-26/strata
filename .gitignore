@@ -39,3 +39,6 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 
 # Local-only setup guide (not committed)
 LOCAL-SETUP.md
+
+# Redis snapshots written by a server started from the repository
+dump.rdb

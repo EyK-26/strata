@@ -242,6 +242,32 @@ the same class as the root export.
   extending the root export used to be rejected because discovery compared it with the
   `@getstrata/core/queue` copy.
 
+### Validation failures reject instead of throwing
+
+`policy.run(...)` (the scoped database policy, including `runWithTenantDatabase` and
+`runWithScopedTenantTransaction`) and `outbox.work(...)` used to throw synchronously for a
+tenant mismatch, a session from another pool, a malformed policy or an invalid `pollMs`.
+They now return a rejected promise, like every other failure of these calls.
+
+- Code that awaits the call needs no change.
+- Replace `expect(() => policy.run(...)).toThrow(...)` in tests with
+  `await expect(policy.run(...)).rejects.toThrow(...)`.
+
+### Client request ids must be short tokens
+
+An incoming `X-Request-Id` is reused only when it is 1 to 128 characters of letters,
+digits, `.`, `_`, `:` or `-`. Any other value, including an empty header, is replaced by
+a generated UUID, which is echoed in the response. An empty header used to fail every
+kernel route with a 500.
+
+### Run the CLI with `bun strata`
+
+Documentation, generated READMEs and `AGENTS.md` now say `bun strata <command>` instead of
+`bunx strata <command>`. Before `bun install`, or outside the application directory,
+`bunx strata` downloads and runs an unrelated npm package named `strata`; `bun strata`
+runs only the application's own CLI. Replace `bunx strata` in your scripts, CI steps and
+agent instructions.
+
 ## 6.0 → 6.1
 
 6.1 needs no code changes for applications that work today. Malformed input from token

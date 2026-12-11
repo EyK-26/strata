@@ -39,7 +39,7 @@ afterAll(() => {
 	mock.restore();
 	restoreEnvVar('STRATA_TINKER', previousTinker);
 	restoreEnvVar('APP_NAME', previousAppName);
-	process.exitCode = previousExitCode;
+	process.exitCode = previousExitCode ?? 0;
 });
 
 describe('tinker REPL preload', () => {
@@ -82,6 +82,6 @@ describe('tinker REPL preload', () => {
 		expect(stops).toBe(1);
 		expect(errors.errors).toEqual([String(failure)]);
 		expect(process.exitCode).toBe(1);
-		process.exitCode = previousExitCode;
+		process.exitCode = previousExitCode ?? 0;
 	});
 });

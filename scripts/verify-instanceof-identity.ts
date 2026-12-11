@@ -6,8 +6,9 @@
  * ship from one module: a shared shim (scripts/core-shared-subpaths.ts) or a canonical
  * standalone subpath.
  *
- * Copies the bundler leaves unreferenced (only named inside their own body) cannot create
- * instances, so they are ignored.
+ * Copies the bundler leaves unreferenced count too: they cannot create instances, but they
+ * show that an import reached the module by a second path, which duplicates its code and
+ * splits identity as soon as the copy is used.
  */
 import { join, relative } from 'node:path';
 
@@ -32,45 +33,20 @@ export function instanceofTargets(source: string): Set<string> {
 	return new Set([...source.matchAll(INSTANCEOF)].map((match) => match[1] ?? ''));
 }
 
-function occurrences(source: string, identifier: string): number[] {
-	return [
-		...source.matchAll(new RegExp(`(?<![\\w$])${escapeIdentifier(identifier)}(?![\\w$])`, 'g')),
-	].map((match) => match.index ?? 0);
-}
-
-/** Live definitions of `name` (or a bundler rename such as `Name2`) in one built file. */
-export function liveClassDefinitions(name: string, file: BuiltFile): ClassDefinition[] {
+/** Definitions of `name` (or a bundler rename such as `Name2`) in one built file. */
+export function classDefinitions(name: string, file: BuiltFile): ClassDefinition[] {
 	const declaration = new RegExp(
-		`^([ \\t]*)(?:class (${escapeIdentifier(name)}\\d*)\\b|(?:var|let|const) (${escapeIdentifier(name)}\\d*) = class\\b)`,
+		`^[ \\t]*(?:class (${escapeIdentifier(name)}\\d*)\\b|(?:var|let|const) (${escapeIdentifier(name)}\\d*) = class\\b)`,
 		'gm',
 	);
 
-	const definitions: ClassDefinition[] = [];
-
-	for (const match of file.source.matchAll(declaration)) {
-		const identifier = match[2] ?? match[3] ?? name;
-
-		const start = match.index ?? 0;
-
-		const closing = new RegExp(`\\n${match[1] ?? ''}}`, 'g');
-
-		closing.lastIndex = start;
-
-		const end = closing.exec(file.source)?.index ?? file.source.length;
-
-		const usedOutsideBody = occurrences(file.source, identifier).some(
-			(index) => index < start || index > end,
-		);
-
-		if (usedOutsideBody) {
-			definitions.push({ path: file.path, identifier });
-		}
-	}
-
-	return definitions;
+	return [...file.source.matchAll(declaration)].map((match) => ({
+		path: file.path,
+		identifier: match[2] ?? match[1] ?? name,
+	}));
 }
 
-/** Every checked class with more than one live definition across the built files. */
+/** Every checked class with more than one definition across the built files. */
 export function duplicatedClasses(
 	names: Iterable<string>,
 	files: readonly BuiltFile[],
@@ -78,7 +54,7 @@ export function duplicatedClasses(
 	const duplicated = new Map<string, ClassDefinition[]>();
 
 	for (const name of names) {
-		const definitions = files.flatMap((file) => liveClassDefinitions(name, file));
+		const definitions = files.flatMap((file) => classDefinitions(name, file));
 
 		if (definitions.length > 1) {
 			duplicated.set(name, definitions);
@@ -136,7 +112,7 @@ if (import.meta.main) {
 		}
 
 		console.error(
-			'Ship each from one module: add its subpath to CORE_SHARED_SUBPATHS or make it a canonical standalone subpath (scripts/core-shared-subpaths.ts).',
+			'Ship each from one module. A copy nothing references comes from importing its module by a second path (for example a relative import of a module the bundle already loads from #strata-orm-runtime): import it the same way everywhere. Otherwise add its subpath to CORE_SHARED_SUBPATHS or make it a canonical standalone subpath (scripts/core-shared-subpaths.ts).',
 		);
 		process.exit(1);
 	}

@@ -11,18 +11,18 @@ bun add @getstrata/cli
 Run commands from the application directory:
 
 ```bash
-bunx strata help
-bunx strata dev
-bunx strata migrate
-bunx strata make:model Task
-bunx strata make:controller Task
-bunx strata make:request StoreTask
-bunx strata make:migration create_tasks
+bun strata help
+bun strata dev
+bun strata migrate
+bun strata make:model Task
+bun strata make:controller Task
+bun strata make:request StoreTask
+bun strata make:migration create_tasks
 ```
 
-Generated apps also supply scripts such as `bun run dev` and `bun run db:migrate`. The binary is installed locally; use these scripts or `bunx strata` inside the app.
+Generated apps also supply scripts such as `bun run dev` and `bun run db:migrate`. The binary is installed locally; use these scripts or `bun strata` inside the app.
 
-Scaffolding creates model classes in `src/models`, controllers in `src/http/controllers`, and requests in `src/http/requests`. Add the model to `src/models/register.ts` and register controller actions in `src/routes/web.ts` or `src/routes/api.ts`. Migrations remain explicit. Use `bunx strata make:model --help` for table and primary-key options.
+Scaffolding creates model classes in `src/models`, controllers in `src/http/controllers`, and requests in `src/http/requests`. Add the model to `src/models/register.ts` and register controller actions in `src/routes/web.ts` or `src/routes/api.ts`. Migrations remain explicit. Use `bun strata make:model --help` for table and primary-key options.
 
 `strata.config.ts` selects application, server, schedule, migration, and custom-command entry points. Custom commands come from `src/cli/register.ts`. `queue:work` and `outbox:work` run separately from HTTP. In production, apply migrations explicitly before starting the application.
 

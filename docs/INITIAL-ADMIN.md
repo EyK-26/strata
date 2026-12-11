@@ -12,7 +12,7 @@ User-auth starters (cookie, token, JWT and their combinations) generate `auth:pr
 For example, with an operator-only secret-manager mount:
 
 ```sh
-bunx strata auth:provision-admin \
+bun strata auth:provision-admin \
   --email operator@example.test \
   --name "Initial Operator" \
   --tenant 1 \

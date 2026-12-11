@@ -241,7 +241,8 @@ export function createHttpPersistence(
 				const policy: import('@getstrata/core/contracts/persistence').ScopedPolicy = Object.freeze<
 					import('@getstrata/core/contracts/persistence').ScopedPolicy
 				>({
-					run: (selected, mode, work) => {
+					// Async so that a refused policy rejects instead of throwing.
+					run: async (selected, mode, work) => {
 						const allowed =
 							mode.kind === 'tenant'
 								? identity === undefined

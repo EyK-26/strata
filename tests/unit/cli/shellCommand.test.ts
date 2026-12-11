@@ -9,7 +9,7 @@ const previousExitCode = process.exitCode;
 
 afterEach(() => {
 	restoreEnvVar('SHELL', previousShell);
-	process.exitCode = previousExitCode;
+	process.exitCode = previousExitCode ?? 0;
 });
 
 describe('shellCommand', () => {

@@ -58,11 +58,11 @@ describe('runWithTenantDatabase', () => {
 				},
 			},
 			async ({ database, policy }) => {
-				expect(() =>
+				await expect(
 					runWithTenantDatabase(database, policy, { id: 2, slug: 'other' }, async () => {
 						calls++;
 					}),
-				).toThrow('Established tenant identity mismatch');
+				).rejects.toThrow('Established tenant identity mismatch');
 			},
 			{ envelope: { kind: 'command', tenant: { id: tenant.id } } },
 		);
@@ -81,9 +81,9 @@ describe('runWithTenantDatabase', () => {
 					},
 				},
 				async ({ database, policy }) => {
-					expect(() => runWithTenantDatabase(database, policy, tenant, async () => 'nope')).toThrow(
-						/requires PostgreSQL/,
-					);
+					await expect(
+						runWithTenantDatabase(database, policy, tenant, async () => 'nope'),
+					).rejects.toThrow(/requires PostgreSQL/);
 				},
 				{ driver, envelope: { kind: 'command', tenant: { id: tenant.id } } },
 			);

@@ -206,9 +206,9 @@ describe('transaction rollback boundaries', () => {
 	test('rejects a different tenant before changing the database context', async () =>
 		fixture(async ({ database, policy }, calls, sql) => {
 			await policy.run(database, tenant, async (child) => {
-				expect(() =>
+				await expect(
 					policy.run(child, { kind: 'tenant', tenantId: 2 }, async () => undefined),
-				).toThrow('tenant identity mismatch');
+				).rejects.toThrow('tenant identity mismatch');
 				expect(currentTenant()?.id).toBe(1);
 			});
 			expect(

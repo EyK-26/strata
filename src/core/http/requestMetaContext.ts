@@ -37,12 +37,24 @@ function currentRequestMeta(): RequestMeta {
 	);
 }
 
+/**
+ * A client-supplied id is only a correlation hint: it flows into logs, traces and execution
+ * envelopes, so anything but a short token (empty, oversized or free text) is replaced.
+ */
+const CLIENT_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+
+function clientRequestId(request: Request): string | undefined {
+	const value = request.headers.get('x-request-id');
+
+	return value !== null && CLIENT_REQUEST_ID.test(value) ? value : undefined;
+}
+
 function resolveRequestId(request: Request): string {
 	const meta = currentRequestMeta();
 
 	return (
 		(meta.request === request ? meta.requestId : undefined) ??
-		request.headers.get('x-request-id') ??
+		clientRequestId(request) ??
 		crypto.randomUUID()
 	);
 }

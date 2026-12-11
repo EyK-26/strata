@@ -682,25 +682,32 @@ class SqlOutbox {
 
 	/** Stop admission on cancellation; handlers must observe the supplied signal to drain. */
 	work(options: { signal: AbortSignal; pollMs?: number }): Promise<void> {
+		let workerSignal: AbortSignal;
+
+		let applicationShutdown: AbortSignal | undefined;
+
+		let pollMs: number;
+
 		try {
 			assertNoOwnedTransaction(this.owner);
+
+			const shutdownPort = Object.getOwnPropertyDescriptor(options, workerApplicationShutdown);
+
+			applicationShutdown =
+				shutdownPort && 'value' in shutdownPort && shutdownPort.value instanceof AbortSignal
+					? shutdownPort.value
+					: undefined;
+			workerSignal = options.signal;
+			pollMs = positiveInteger(options.pollMs ?? 1000, 'pollMs');
 		} catch (error) {
 			return rejected(error);
 		}
-		const shutdownPort = Object.getOwnPropertyDescriptor(options, workerApplicationShutdown);
-
-		const applicationShutdown =
-			shutdownPort && 'value' in shutdownPort && shutdownPort.value instanceof AbortSignal
-				? shutdownPort.value
-				: undefined;
-
-		const pollMs = positiveInteger(options.pollMs ?? 1000, 'pollMs');
 
 		return this.owner.invoke(
 			{
 				kind: 'command',
 				actor: { kind: 'system', policy: 'outbox.worker' },
-				signal: options.signal,
+				signal: workerSignal,
 			},
 			async (ports) => {
 				const { signal } = assertOwnedSession(this.owner, ports.database);

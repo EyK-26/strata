@@ -380,9 +380,9 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 	test('tenant switching is rejected without changing SQL or async context', async () =>
 		withRls(async (invoke) => {
 			await tenantRun(invoke, defaultTestTenant, async (selected, policy) => {
-				expect(() =>
+				await expect(
 					policy.run(selected, { kind: 'tenant', tenantId: 2 }, async () => undefined),
-				).toThrow('tenant identity mismatch');
+				).rejects.toThrow('tenant identity mismatch');
 				expect(currentTenantId()).toBe(1);
 				expect((await settings(selected)).tenant).toBe('1');
 			});

@@ -196,7 +196,9 @@ describe('generated src/cli/register.ts', () => {
 		expect(help).toContain('dev/start do not start workers');
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-		expect(readme).toContain('bunx strata help');
+		expect(readme).toContain('bun strata help');
+		expect(readme).not.toContain('bunx strata');
+		expect(await readFile(join(app, 'AGENTS.md'), 'utf8')).not.toContain('bunx strata');
 		expect(readme).toContain('Apps that do not publish durable events do not need this worker');
 		expect(readme).toContain('The synchronous queue handles jobs inline');
 		expect(help).toContain('make:module');

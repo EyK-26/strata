@@ -1139,6 +1139,37 @@ describe('durable SQL outbox on SQLite', () => {
 			},
 		);
 	});
+	test('invalid worker options reject the returned promise instead of throwing', async () => {
+		await withOutboxes([{ listeners: [listener(async () => {})] }], async (fixture) => {
+			const [outbox] = fixture.outboxes;
+
+			if (!outbox) {
+				throw Error('Missing fixture coordinator');
+			}
+
+			const signal = new AbortController().signal;
+
+			const unreadable = {
+				pollMs: 10,
+				get signal(): AbortSignal {
+					throw new Error('signal is unreadable');
+				},
+			};
+
+			for (const [options, message] of [
+				[{ signal, pollMs: 0 }, 'pollMs must be a positive integer'],
+				[{ signal, pollMs: 1.5 }, 'pollMs must be a positive integer'],
+				[unreadable, 'signal is unreadable'],
+			] as const) {
+				let work: Promise<void> | undefined;
+
+				expect(() => {
+					work = outbox.work(options);
+				}).not.toThrow();
+				await expect(work).rejects.toThrow(message);
+			}
+		});
+	});
 	test('worker infrastructure failures propagate to the supervisor without deleting events', async () => {
 		await withOutboxes([{ listeners: [listener(async () => {})] }], async (fixture) => {
 			const [outbox] = fixture.outboxes;

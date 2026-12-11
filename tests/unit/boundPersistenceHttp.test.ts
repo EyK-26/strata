@@ -1009,10 +1009,9 @@ test('owned HTTP business admission carries detached principal claims and never 
 			assert.equal(ports.established.auth.user, null);
 			await assert.rejects(ports.auth.requireUser(request));
 			await assert.rejects(
-				async () =>
-					ports.policy.run(ports.database, { kind: 'bypass' }, () => {
-						throw new Error('Guest bypass must never be admitted');
-					}),
+				ports.policy.run(ports.database, { kind: 'bypass' }, () => {
+					throw new Error('Guest bypass must never be admitted');
+				}),
 				/not allowed by this route declaration/,
 			);
 		}

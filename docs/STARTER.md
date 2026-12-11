@@ -18,7 +18,7 @@ bun run dev
 ```
 
 Bun runs the application; generated projects use TypeScript for checking. Use the
-app's scripts or `bunx strata <command>` from its directory. The CLI is local to
+app's scripts or `bun strata <command>` from its directory. The CLI is local to
 the application, not a required global installation.
 
 With only `--yes`, defaults are JSON API, SQLite and development header auth. Select
@@ -95,11 +95,11 @@ Start at a route, follow its controller, then the request, policy and model. Rea
 bootstrap code when configuring dependencies or lifecycle, not for ordinary CRUD.
 
 ```sh
-bunx strata make:model Product
-bunx strata make:migration create_products
-bunx strata make:controller ProductController
-bunx strata make:request StoreProductRequest
-bunx strata make:policy ProductPolicy
+bun strata make:model Product
+bun strata make:migration create_products
+bun strata make:controller ProductController
+bun strata make:request StoreProductRequest
+bun strata make:policy ProductPolicy
 ```
 
 Declare model fields once, register the class, implement its migration and connect
