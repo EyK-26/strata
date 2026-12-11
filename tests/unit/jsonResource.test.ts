@@ -57,6 +57,31 @@ describe('JsonResource', () => {
 		expect(JsonResource.make(null).whenLoaded('position')).toBeUndefined();
 	});
 
+	test('whenLoaded ignores resources without a callable loaded and binds callable ones', () => {
+		expect(JsonResource.make({ loaded: 'role' }).whenLoaded('role')).toBeUndefined();
+		expect(JsonResource.make({ name: 'Ada' }).whenLoaded('role')).toBeUndefined();
+		expect(JsonResource.make('Ada').whenLoaded('role')).toBeUndefined();
+
+		const relations: Record<string, unknown> = { role: 'admin' };
+
+		const callable = Object.assign(() => undefined, {
+			relations,
+			loaded(this: { relations: Record<string, unknown> }, name: string) {
+				return this.relations[name];
+			},
+		});
+
+		expect(JsonResource.make(callable).whenLoaded('role')).toBe('admin');
+	});
+
+	test('subclasses read their own static wrap', () => {
+		class UserResource extends JsonResource<{ id: number }> {
+			static override wrap = 'user';
+		}
+
+		expect(new UserResource({ id: 1 }).toResponse()).toEqual({ user: { id: 1 } });
+	});
+
 	test('collection and unwrap', () => {
 		JsonResource.wrap = null;
 		const bare = new JsonResource({ id: 1 });

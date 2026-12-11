@@ -46,9 +46,14 @@ async function resolveLoginEmail(request: Request): Promise<string> {
 			return typeof email === 'string' ? email.trim().toLowerCase() : 'unknown';
 		}
 
-		const payload = (await request.clone().json()) as { email?: unknown };
+		const payload: unknown = await request.clone().json();
 
-		return typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : 'unknown';
+		const email =
+			typeof payload === 'object' && payload !== null && 'email' in payload
+				? payload.email
+				: undefined;
+
+		return typeof email === 'string' ? email.trim().toLowerCase() : 'unknown';
 	} catch {
 		return 'unknown';
 	}

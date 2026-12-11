@@ -20,8 +20,16 @@ function whenLoaded<T>(
 	return transform ? transform(value) : (value as T);
 }
 
+/** Copy a resource's own enumerable properties, exactly as object spread does for any value. */
+function spreadRecord(value: NonNullable<unknown> | null | undefined): Record<string, unknown> {
+	return { ...value };
+}
+
 class JsonResource<T = unknown> {
 	static wrap: string | null = 'data';
+	/** Typed `this.constructor`, so subclasses' static `wrap` overrides are read without a cast. */
+	// biome-ignore lint/complexity/useLiteralKeys: a literal `constructor` key is rejected by TypeScript as a field name.
+	declare readonly ['constructor']: typeof JsonResource;
 	protected extra: Record<string, unknown> = {};
 
 	constructor(protected readonly resource: T) {}
@@ -48,13 +56,27 @@ class JsonResource<T = unknown> {
 		relation: string,
 		transform?: (value: unknown) => TValue,
 	): TValue | undefined | null {
-		const model = this.resource as { loaded?: (name: string) => unknown };
+		const resource: unknown = this.resource;
 
-		if (this.resource == null || typeof model.loaded !== 'function') {
+		if (
+			(typeof resource !== 'object' && typeof resource !== 'function') ||
+			resource === null ||
+			!('loaded' in resource)
+		) {
 			return undefined;
 		}
 
-		return whenLoaded(model as { loaded: (name: string) => unknown }, relation, transform);
+		const loaded = resource.loaded;
+
+		if (typeof loaded !== 'function') {
+			return undefined;
+		}
+
+		return whenLoaded(
+			{ loaded: (name: string): unknown => loaded.call(resource, name) },
+			relation,
+			transform,
+		);
 	}
 
 	toArray(): Record<string, unknown> {
@@ -62,11 +84,11 @@ class JsonResource<T = unknown> {
 			return (this.resource as { toArray: () => Record<string, unknown> }).toArray();
 		}
 
-		return { ...(this.resource as Record<string, unknown>) };
+		return spreadRecord(this.resource);
 	}
 
 	toResponse(): Record<string, unknown> {
-		const wrap = (this.constructor as typeof JsonResource).wrap;
+		const wrap = this.constructor.wrap;
 
 		const payload = this.toArray();
 
@@ -81,10 +103,10 @@ class JsonResource<T = unknown> {
 class ResourceCollection<T> extends JsonResource<readonly T[]> {
 	override toArray(): Record<string, unknown> {
 		const items = this.resource.map((item) =>
-			item instanceof JsonResource ? item.toArray() : { ...(item as Record<string, unknown>) },
+			item instanceof JsonResource ? item.toArray() : spreadRecord(item),
 		);
 
-		const wrap = (this.constructor as typeof JsonResource).wrap;
+		const wrap = this.constructor.wrap;
 
 		if (wrap === null) {
 			return { data: items };

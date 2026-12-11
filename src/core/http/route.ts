@@ -38,28 +38,30 @@ function resourceRoutes<const P extends string, const A extends ResourceActions>
 
 	const routes: Record<string, Record<string, RouteHandler | ResourceMemberHandler>> = {};
 
-	const definitions = {
-		index: [path, ['GET']],
-		create: [`${path}/create`, ['GET']],
-		store: [path, ['POST']],
-		show: [`${path}/:id`, ['GET']],
-		edit: [`${path}/:id/edit`, ['GET']],
-		update: [`${path}/:id`, ['PUT', 'PATCH']],
-		destroy: [`${path}/:id`, ['DELETE']],
-	} as const;
+	const definitions = new Map<string, readonly [string, readonly string[]]>([
+		['index', [path, ['GET']]],
+		['create', [`${path}/create`, ['GET']]],
+		['store', [path, ['POST']]],
+		['show', [`${path}/:id`, ['GET']]],
+		['edit', [`${path}/:id/edit`, ['GET']]],
+		['update', [`${path}/:id`, ['PUT', 'PATCH']]],
+		['destroy', [`${path}/:id`, ['DELETE']]],
+	]);
 
-	for (const [action, handler] of Object.entries(actions)) {
-		if (!Object.hasOwn(definitions, action) || typeof handler !== 'function') {
+	for (const [action, handler] of Object.entries<ResourceActions[keyof ResourceActions]>(actions)) {
+		const definition = definitions.get(action);
+
+		if (!definition || typeof handler !== 'function') {
 			throw new TypeError(`Invalid resource action: ${action}`);
 		}
 
-		const [route, methods] = definitions[action as keyof ResourceActions];
+		const [route, methods] = definition;
 
 		const methodMap = routes[route] ?? {};
 
 		routes[route] = methodMap;
 		for (const method of methods) {
-			methodMap[method] = handler as RouteHandler | ResourceMemberHandler;
+			methodMap[method] = handler;
 		}
 	}
 

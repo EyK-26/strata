@@ -28,7 +28,9 @@ function normalizeFieldErrors(details: unknown): FieldErrors {
 
 	const errors: FieldErrors = {};
 
-	for (const [field, messages] of Object.entries(details as Record<string, unknown>)) {
+	const entries: [string, unknown][] = Object.entries(details);
+
+	for (const [field, messages] of entries) {
 		if (Array.isArray(messages)) {
 			errors[field] = messages.map(String);
 			continue;

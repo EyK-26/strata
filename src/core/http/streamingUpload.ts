@@ -208,13 +208,15 @@ class MultipartReader {
 				throw new BadRequestError('Invalid multipart header.');
 			}
 
-			const key = (match[1] as string).toLowerCase();
+			const [, headerName = '', headerValue = ''] = match;
+
+			const key = headerName.toLowerCase();
 
 			if (headers.has(key)) {
 				throw new BadRequestError('Duplicate multipart header.');
 			}
 
-			headers.set(key, (match[2] as string).trim());
+			headers.set(key, headerValue.trim());
 		}
 
 		if (headers.has('content-transfer-encoding')) {
@@ -239,14 +241,16 @@ class MultipartReader {
 				throw new BadRequestError('Invalid multipart disposition parameters.');
 			}
 
-			const key = (match[1] as string).toLowerCase();
+			const [whole, parameterName = '', quoted, token = ''] = match;
+
+			const key = parameterName.toLowerCase();
 
 			if (params.has(key)) {
 				throw new BadRequestError('Duplicate multipart disposition parameter.');
 			}
 
-			params.set(key, ((match[2] ?? match[3]) as string).replace(/\\(["\\])/g, '$1'));
-			rest = rest.slice(match[0].length);
+			params.set(key, (quoted ?? token).replace(/\\(["\\])/g, '$1'));
+			rest = rest.slice(whole.length);
 		}
 
 		const name = params.get('name');
