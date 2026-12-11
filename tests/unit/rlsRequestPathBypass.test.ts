@@ -162,7 +162,7 @@ const allowed: Readonly<Record<string, number>> = {
 	'src/core/tenant/scopedDatabasePolicy.ts': 1,
 	'src/core/tenant/databaseTenantContext.ts': 1,
 	'src/core/database/ownedReadOnlyObservation.ts': 1,
-	'src/core/events/outbox/index.ts': 2,
+	'src/core/events/outbox/sqlOutbox.ts': 2,
 	'src/bootstrap/providers/queue.ts': 1,
 	'src/bootstrap/application.ts': 1,
 	'src/bootstrap/application/services.ts': 1,
@@ -308,7 +308,7 @@ describe('request-path RLS bypass fence', () => {
 	});
 
 	test('outbox publication is owned by the supplied transaction, and coordination rejects an active business transaction', async () => {
-		const source = await readFile(join(repoRoot, 'src/core/events/outbox/index.ts'), 'utf8');
+		const source = await readFile(join(repoRoot, 'src/core/events/outbox/sqlOutbox.ts'), 'utf8');
 
 		const start = source.search(/^[ \t]+publish\(/m);
 

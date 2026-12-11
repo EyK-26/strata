@@ -146,13 +146,26 @@ function inspectModule(file: string, source: string) {
 
 describe('M3b1 explicit SQL compiler boundary', () => {
 	test('permits explicit compiler inputs and rejects ambient dialect and connection dependencies', () => {
-		const query = 'src/core/database/query.ts';
+		const compilers = ['querySql', 'queryWhere', 'queryClauses', 'querySelect', 'queryWrite'].map(
+			(name) => `src/core/database/${name}.ts`,
+		);
 
 		const relations = 'src/core/database/relationQueries.ts';
 
-		expect(inspectModule(query, 'import type { SqlDialect } from "./sqlDialects.ts";')).toEqual([]);
+		for (const compiler of compilers) {
+			expect(
+				inspectModule(compiler, 'import type { SqlDialect } from "./sqlDialects.ts";'),
+			).toEqual([]);
+		}
+
+		expect(
+			inspectModule(
+				'src/core/database/query.ts',
+				'import { buildSelectQuery } from "./querySelect.ts";',
+			),
+		).toEqual([]);
 		expect(inspectModule(relations, 'import { buildSelectQuery } from "./query.ts";')).toEqual([]);
-		for (const file of [query, relations]) {
+		for (const file of [...compilers, 'src/core/database/query.ts', relations]) {
 			for (const source of [
 				'import { currentSqlDialect } from "@getstrata/core/database/dialect";',
 				'import type { Connection } from "./connection.ts";',
@@ -287,7 +300,7 @@ describe('M2.1 neutral value graph', () => {
 		expect(
 			checkApplicationBoundary({
 				runtime:
-					'import { ServiceContainer } from "@getstrata/core/contracts/container"; import { validate } from "./serviceGraph"; import { copy } from "../config/configSnapshot"; export { service } from "@getstrata/core/contracts/services";',
+					'import { ServiceContainer } from "@getstrata/core/contracts/container"; import { normalize } from "./applicationDefinition"; import { deferred } from "./applicationPromises"; export { service } from "@getstrata/core/contracts/services";',
 				contract:
 					'import type { ServiceToken } from "./token"; import type { ServiceDeclaration } from "./services"; export type Definitions = ServiceDeclaration[];',
 			}),
