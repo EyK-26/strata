@@ -153,6 +153,10 @@ assert.ok(jobs.FailedJobRepository.prototype instanceof base.BaseRepository);
 // tenant failures by identity, so every public pairing must share one QueueJobTenantError.
 const tenantErrors=await import('@getstrata/core/queue/jobTenantError');
 assert.strictEqual(root.QueueJobTenantError,tenantErrors.QueueJobTenantError);
+// Job discovery recognises subclasses by identity, so both public Job exports are one class.
+const queueApi=await import('@getstrata/core/queue');
+const jobModule=await import('@getstrata/core/queue/job');
+assert.strictEqual(root.Job,jobModule.Job);assert.strictEqual(queueApi.Job,jobModule.Job);
 const {JobRegistry}=await import('@getstrata/core/queue/jobRegistry');
 for(const servicesEntry of ['@getstrata/core/queue/createAppQueue','@getstrata/core/queue/queueServices']){
  for(const runnerEntry of ['@getstrata/core/queue/jobRunner','@getstrata/core/queue/publicQueue']){

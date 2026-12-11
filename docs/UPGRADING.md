@@ -134,7 +134,7 @@ Return extra fields from your `resolveTenant` under `metadata` and read them as
 `tenant.metadata?.plan`. HTTP now copies only `id`, `slug` and `metadata` from the resolved
 tenant, so other top-level fields are dropped even if your resolver returns them.
 
-### Guards, resources and storage have one class identity
+### Jobs, guards, resources and storage have one class identity
 
 `@getstrata/core/auth/jwtGuard`, `@getstrata/core/auth/basicAuthGuard`,
 `@getstrata/core/http/resources` and `@getstrata/core/storage/storage` now re-export the
@@ -153,9 +153,11 @@ the same class as the root export.
   internal helper; use `JwtGuard` itself.
 - Importing these four subpaths now loads the root bundle, as `@getstrata/core/auth/guard`
   already did.
-- Job discovery accepts a class when its prototype has a `handle()` method. A class that
-  extends `Job` without implementing `handle()` is now rejected at discovery instead of
-  failing when it runs.
+- **Fixed:** `Job` now ships from one module, `@getstrata/core/queue/job`, re-exported by
+  `@getstrata/core` and `@getstrata/core/queue`. Job discovery recognises a job that
+  declares `handle` as an arrow-function field by its `Job` base class. Such a job
+  extending the root export used to be rejected because discovery compared it with the
+  `@getstrata/core/queue` copy.
 
 ## 6.0 → 6.1
 
