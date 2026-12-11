@@ -2,6 +2,8 @@ import type { OpenApiRouteMap, RegisteredRoute } from '@getstrata/core/openapi/r
 
 const ROUTE_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'] as const;
 
+const EXECUTABLE_METHODS = new Set<string>(ROUTE_METHODS);
+
 const OPENAPI_METHODS = new Set<string>([...ROUTE_METHODS, 'TRACE']);
 
 // The symbol identifies a property on an owned route map. It holds no process-level state.
@@ -24,8 +26,14 @@ interface CompiledRoutePlan {
 	inventory: readonly RegisteredRoute[];
 }
 
-/** Copy diagnostics, rejecting executable/cyclic metadata before it reaches a registry. */
-function immutableCopy<T>(value: T, ancestors = new Set<object>()): T {
+/**
+ * Copy diagnostics, rejecting executable/cyclic metadata before it reaches a registry.
+ * The copy keeps the input's JSON shape, which the public overload states; the implementation
+ * builds it structurally and so works on `unknown`.
+ */
+function immutableCopy<T>(value: T): T;
+function immutableCopy(value: unknown, ancestors?: Set<object>): unknown;
+function immutableCopy(value: unknown, ancestors = new Set<object>()): unknown {
 	if (value === null || typeof value !== 'object') {
 		if (
 			typeof value === 'function' ||
@@ -60,7 +68,7 @@ function immutableCopy<T>(value: T, ancestors = new Set<object>()): T {
 
 	ancestors.delete(value);
 
-	return Object.freeze(copy) as T;
+	return Object.freeze(copy);
 }
 
 function normalizeRoutePath(path: string, prefix = ''): string {
@@ -115,7 +123,7 @@ function routeMethods(handler: unknown): { methods: string[]; handler: unknown }
 			for (const [rawMethod, value] of entries) {
 				const method = rawMethod.toUpperCase();
 
-				if (!ROUTE_METHODS.includes(method as (typeof ROUTE_METHODS)[number])) {
+				if (!EXECUTABLE_METHODS.has(method)) {
 					throw new Error(`Unsupported route method: ${rawMethod}`);
 				}
 
@@ -208,6 +216,8 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 
 			const metadata = source.metadata?.[rawPath];
 
+			const operations = new Map(Object.entries(metadata ?? {}));
+
 			for (const method of Object.keys(metadata ?? {})) {
 				if (
 					!OPENAPI_METHODS.has(method) ||
@@ -239,7 +249,7 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 				);
 			} else {
 				for (const method of methods) {
-					const openApi = metadata?.[method as keyof OpenApiRouteMap[string]];
+					const openApi = operations.get(method);
 
 					inventory.push({
 						method,
@@ -282,16 +292,22 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 			owners.set(collisionPath, previous);
 
 			if (Object.hasOwn(routes, path)) {
+				const existing = routes[path];
+
+				// Only method maps reach a merge: callable, file and directory routes claim every
+				// method, so the duplicate check above has already rejected them.
 				if (
-					routes[path] === false ||
-					handler === false ||
-					Object.prototype.toString.call(routes[path]) === '[object HTMLBundle]' ||
+					typeof existing !== 'object' ||
+					existing === null ||
+					typeof handler !== 'object' ||
+					handler === null ||
+					Object.prototype.toString.call(existing) === '[object HTMLBundle]' ||
 					Object.prototype.toString.call(handler) === '[object HTMLBundle]'
 				) {
 					throw new Error(`Cannot merge native bundle route: ${path}`);
 				}
 
-				routes[path] = Object.freeze({ ...(routes[path] as object), ...(handler as object) });
+				routes[path] = Object.freeze({ ...existing, ...handler });
 			} else {
 				routes[path] = handler;
 			}
@@ -320,9 +336,7 @@ function attachRouteInventory(
 			value &&
 			typeof value === 'object' &&
 			!(value instanceof Response) &&
-			Object.keys(value).some((method) =>
-				ROUTE_METHODS.includes(method as (typeof ROUTE_METHODS)[number]),
-			)
+			Object.keys(value).some((method) => EXECUTABLE_METHODS.has(method))
 		) {
 			Object.freeze(value);
 		}

@@ -80,15 +80,16 @@ async function bootQueueApplication(
 		runAttempt: (...args) => selectedServices().runAttempt(...args),
 	};
 
-	const worker = withWorker
-		? createQueueWorkerTransport({
-				redisUrl: redisUrl as string,
-				queueServices: workerServices,
-				runtime,
-				retryPolicy,
-				registry: () => queueContainer.resolve(QUEUE_JOB_REGISTRY_TOKEN),
-			})
-		: undefined;
+	const worker =
+		withWorker && redisUrl
+			? createQueueWorkerTransport({
+					redisUrl,
+					queueServices: workerServices,
+					runtime,
+					retryPolicy,
+					registry: () => queueContainer.resolve(QUEUE_JOB_REGISTRY_TOKEN),
+				})
+			: undefined;
 
 	const modules = bootOptions.modules ?? [];
 

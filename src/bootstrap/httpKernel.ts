@@ -53,6 +53,11 @@ type MiddlewareGroupName = 'api' | 'authenticated' | 'web';
 
 type WebGuestHome = string | ((user: AuthUser) => string | Promise<string>);
 
+/** Custom throttles may expose a `dispose` method; only a callable one is owned. */
+function isDisposable<T extends Middleware>(throttle: T): throttle is T & { dispose(): void } {
+	return 'dispose' in throttle && typeof throttle.dispose === 'function';
+}
+
 class HttpKernel {
 	private readonly ownedThrottles = new Set<Middleware & { dispose(): void }>();
 	private disposed = false;
@@ -151,15 +156,15 @@ class HttpKernel {
 	/** Own custom disposable throttle middleware until this application closes. */
 	ownThrottle<T extends Middleware>(throttle: T): T {
 		if (this.disposed) {
-			if ('dispose' in throttle && typeof throttle.dispose === 'function') {
+			if (isDisposable(throttle)) {
 				throttle.dispose();
 			}
 
 			throw new Error('HTTP kernel is disposed.');
 		}
 
-		if ('dispose' in throttle && typeof throttle.dispose === 'function') {
-			this.ownedThrottles.add(throttle as T & { dispose(): void });
+		if (isDisposable(throttle)) {
+			this.ownedThrottles.add(throttle);
 		}
 
 		return throttle;
@@ -255,7 +260,7 @@ class HttpKernel {
 	): Record<string, unknown> {
 		return enterModuleRoutes(routes, (callback) =>
 			this.composed(
-				withMiddleware(...middleware)(callback as BusinessRouteHandler),
+				withMiddleware(...middleware)(callback),
 				'json',
 				identityModes(callback),
 				scimMiddleware(callback),

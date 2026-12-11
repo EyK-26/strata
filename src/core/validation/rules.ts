@@ -84,7 +84,7 @@ function enumRule<TValue extends string>(allowedValues: readonly TValue[]): Vali
 			return undefined;
 		}
 
-		if (!allowedValues.includes(value as TValue)) {
+		if (!allowedValues.some((allowed) => allowed === value)) {
 			return `"${field}" must be one of: ${allowedValues.join(', ')}.`;
 		}
 

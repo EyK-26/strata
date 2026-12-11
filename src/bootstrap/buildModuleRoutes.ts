@@ -8,7 +8,6 @@ import { APP_API_PREFIX_CONFIG_KEY, CORE_CONFIG_TOKEN } from './config';
 import type { AppDependencies, AppModule, AppRouteMap } from './contracts';
 import { createHttpKernel } from './httpKernel';
 import { enterModuleRoutes } from './moduleRouteMiddleware';
-import type { BusinessRouteHandler } from './persistenceContracts';
 import type { RouteSource } from './routeCompiler';
 import { compileRoutePlan } from './routeCompiler';
 import { publishRoutePlan } from './routeMetadata';
@@ -59,14 +58,14 @@ function buildModuleRoutes(
 
 	const routes = enterModuleRoutes(plan.routes, (callback) =>
 		kernel.composed(
-			withMiddleware(...middleware)(callback as BusinessRouteHandler),
+			withMiddleware(...middleware)(callback),
 			'json',
 			identityModes(callback),
 			scimMiddleware(callback),
 		),
 	);
 
-	return publishRoutePlan(plan, routes) as AppRouteMap;
+	return publishRoutePlan(plan, routes);
 }
 
 export type { BuildModuleRoutesOptions };

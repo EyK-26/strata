@@ -10,8 +10,10 @@ function readTenancyDriver(env: Record<string, string | undefined> = process.env
 		return 'rls';
 	}
 
-	if ((TENANCY_DRIVERS as readonly string[]).includes(raw)) {
-		return raw as TenancyDriver;
+	const driver = TENANCY_DRIVERS.find((candidate) => candidate === raw);
+
+	if (driver) {
+		return driver;
 	}
 
 	throw new Error(

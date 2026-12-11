@@ -16,7 +16,7 @@ import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceC
 
 /** Read Bun native `:param` values from a route handler request. */
 export function routeParams(request: Request): Record<string, string> {
-	const raw = (request as Request & { params?: Record<string, string> }).params;
+	const raw: unknown = 'params' in request ? request.params : undefined;
 
 	if (!raw || typeof raw !== 'object') {
 		return {};
@@ -30,11 +30,17 @@ export function routeParams(request: Request): Record<string, string> {
 /**
  * Copy Bun's already decoded route params onto its native Request for RouteRequest handlers.
  * Mutates the request in place so instanceof Request and Bun internals stay valid.
+ *
+ * `TParams` is the handler's declaration of its route's parameter names, which the router
+ * guarantees but cannot be checked here; the overload states it, the implementation works
+ * with the decoded string map.
  */
 export function toRouteRequest<TParams extends Record<string, string>>(
 	request: Request,
-): RouteRequest<TParams> {
-	const params = routeParams(request) as TParams;
+): RouteRequest<TParams>;
+
+export function toRouteRequest(request: Request): RouteRequest<Record<string, string>> {
+	const params = routeParams(request);
 
 	Object.defineProperty(request, 'params', {
 		value: params,
@@ -43,7 +49,8 @@ export function toRouteRequest<TParams extends Record<string, string>>(
 		writable: true,
 	});
 
-	return request as RouteRequest<TParams>;
+	// defineProperty does not refine the request's static type; the property now exists.
+	return request as RouteRequest<Record<string, string>>;
 }
 
 /**

@@ -43,6 +43,27 @@ interface OpenApiSpec {
 	};
 }
 
+/** The operation fields SDK generation reads. */
+interface OperationMetadata {
+	readonly parameters?: ReadonlyArray<{
+		readonly name: string;
+		readonly in: string;
+		readonly required?: boolean;
+		readonly schema?: { readonly type?: string };
+	}>;
+	readonly requestBody?: unknown;
+	readonly operationId?: unknown;
+	readonly responses?: unknown;
+}
+
+/**
+ * Spec operations are typed `unknown` because callers may pass any OpenAPI document; SDK
+ * generation reads them as OpenAPI operation objects, as it always has (no validation here).
+ */
+function operationMetadata(operation: unknown): OperationMetadata {
+	return operation as OperationMetadata;
+}
+
 const PUBLIC_ROUTE_DESCRIPTIONS: Record<string, string> = {
 	'GET /auth/me': 'Current authenticated user',
 	'POST /auth/login': 'Login with email and password',
@@ -350,11 +371,11 @@ function renderTypeScriptSdk(
 
 	const contracts = Object.fromEntries(
 		Object.entries(spec.paths)
-			.map(([path, methods]) => [
+			.map(([path, methods]): [string, Record<string, unknown>] => [
 				path,
 				Object.fromEntries(
 					Object.entries(methods).filter(([, value]) => {
-						const operation = value as Record<string, unknown>;
+						const operation = operationMetadata(value);
 
 						return (
 							operation.parameters ||
@@ -365,7 +386,7 @@ function renderTypeScriptSdk(
 					}),
 				),
 			])
-			.filter(([, methods]) => Object.keys(methods as object).length),
+			.filter(([, methods]) => Object.keys(methods).length),
 	);
 
 	if (Object.keys(contracts).length) {
@@ -380,14 +401,7 @@ function renderTypeScriptSdk(
 		const requestPath = toRequestPath(path, prefix);
 
 		for (const [method, operation] of Object.entries(methods)) {
-			const metadata = operation as {
-				parameters?: Array<{
-					name: string;
-					in: string;
-					required?: boolean;
-					schema?: { type?: string };
-				}>;
-			};
+			const metadata = operationMetadata(operation);
 
 			const headers = metadata.parameters?.filter((parameter) => parameter.in === 'header') ?? [];
 

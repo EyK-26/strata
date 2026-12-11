@@ -62,14 +62,11 @@ function createRoutes(dependencies: AppDependencies): AppRouteMap {
 		{ name: 'fallbacks', routes: fallbackRoutes },
 	]);
 
-	const merged = mergeSpaRoutes(
-		dependencies,
-		mergeWebRoutes(dependencies, basePlan.routes as AppRouteMap),
-	);
+	const merged = mergeSpaRoutes(dependencies, mergeWebRoutes(dependencies, basePlan.routes));
 
 	const plan = compileRoutePlan([{ name: 'application', routes: merged }]);
 
-	return publishRoutePlan(plan, plan.routes) as AppRouteMap;
+	return publishRoutePlan(plan, plan.routes);
 }
 
 export { createRoutes };

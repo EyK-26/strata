@@ -8,6 +8,11 @@ interface InfrastructureDiscoveryOptions {
 	exclude?: readonly string[];
 }
 
+/** Any thrown object may carry Node's system-error fields; reading them proves nothing else. */
+function isSystemError(error: unknown): error is Readonly<{ code?: unknown; path?: unknown }> {
+	return typeof error === 'object' && error !== null;
+}
+
 async function infrastructureFiles(
 	directory: string,
 	exclude: readonly string[] = [],
@@ -54,12 +59,12 @@ async function infrastructureFiles(
 	try {
 		await visit(directory);
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+		if (!isSystemError(error) || error.code !== 'ENOENT') {
 			throw error;
 		}
 
 		// Only an absent root is optional; a disappearing nested file is a startup failure.
-		if ((error as NodeJS.ErrnoException).path !== directory) {
+		if (error.path !== directory) {
 			throw error;
 		}
 	}
@@ -76,4 +81,4 @@ async function importInfrastructure(file: string): Promise<Record<string, unknow
 }
 
 export type { InfrastructureDiscoveryOptions };
-export { importInfrastructure, infrastructureFiles };
+export { importInfrastructure, infrastructureFiles, isSystemError };

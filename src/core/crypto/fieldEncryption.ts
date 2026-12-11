@@ -344,7 +344,7 @@ function resolveFieldEncryptionKeyring(
 			throw new Error('Invalid configuration');
 		}
 
-		const config = parsed as Record<string, unknown>;
+		const config: Record<string, unknown> = Object.fromEntries(Object.entries(parsed));
 
 		if (
 			Object.keys(config).some(

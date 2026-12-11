@@ -96,7 +96,7 @@ function createSpaRoutes(
 
 	const plan = compileRoutePlan([{ name: 'SPA', routes }]);
 
-	return publishRoutePlan(plan, plan.routes) as AppRouteMap;
+	return publishRoutePlan(plan, plan.routes);
 }
 
 function mergeSpaRoutes(
@@ -115,7 +115,7 @@ function mergeSpaRoutes(
 		{ name: 'application', routes },
 	]);
 
-	return publishRoutePlan(plan, plan.routes) as AppRouteMap;
+	return publishRoutePlan(plan, plan.routes);
 }
 
 export type { SpaRouteOptions };

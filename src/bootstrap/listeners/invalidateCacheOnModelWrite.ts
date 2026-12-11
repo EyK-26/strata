@@ -39,12 +39,30 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 
 	const classes = models.filter((model): model is AnyModelClass => typeof model === 'function');
 
-	for (const definition of [...repositories, ...classes]) {
-		const model = typeof definition === 'function' ? (definition as AnyModelClass) : undefined;
+	// Composition erases row types only; helper still validates the original definition identity.
+	type Erased = RepositoryDefinition<object, never, BaseRepository<object, never>>;
 
-		const repository = definition as AnyRepositoryDefinition;
+	type EffectTarget = {
+		readonly table: () => { readonly name: string };
+		readonly declare: (
+			effect: TypedRepositoryEffect<object, never>,
+		) => RepositoryEffectsDeclaration;
+	};
 
-		const table = model ? modelTable(model) : repository.table;
+	const targets: EffectTarget[] = [
+		...repositories.map((repository) => ({
+			table: () => repository.table,
+			declare: (effect: TypedRepositoryEffect<object, never>) =>
+				repositoryEffects(repository as Erased, [effect]),
+		})),
+		...classes.map((model) => ({
+			table: () => modelTable(model),
+			declare: (effect: TypedRepositoryEffect<object, never>) => modelEffects(model, [effect]),
+		})),
+	];
+
+	for (const target of targets) {
+		const table = target.table();
 
 		for (const action of ACTIONS) {
 			const tags = Object.freeze(cacheTagsForModelWrite(table.name, action, modules));
@@ -85,12 +103,7 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 				effect = { action, afterCommit: listener };
 			}
 
-			// Composition erases row types only; helper still validates the original definition identity.
-			type Erased = RepositoryDefinition<object, never, BaseRepository<object, never>>;
-
-			effects.push(
-				model ? modelEffects(model, [effect]) : repositoryEffects(repository as Erased, [effect]),
-			);
+			effects.push(target.declare(effect));
 		}
 	}
 
@@ -105,9 +118,12 @@ export function createModelCacheInvalidationListener(cache: CacheLike): DurableL
 		name: 'strata.cache.invalidate-tags.v1',
 		event: CACHE_EVENT,
 		async handle(event, { signal }) {
-			const payload = event.payload as { tags?: unknown } | null;
+			const payload = event.payload;
 
-			const tags = payload?.tags;
+			const tags =
+				typeof payload === 'object' && payload !== null && 'tags' in payload
+					? payload.tags
+					: undefined;
 
 			if (
 				event.version !== 1 ||

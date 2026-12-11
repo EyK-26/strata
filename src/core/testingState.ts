@@ -5,12 +5,19 @@ type DnsLookup = (
 	options: { all: true; verbatim: true },
 ) => Promise<{ address: string; family: number }[]>;
 
+interface TestState {
+	throttleGeneration: number;
+	loginThrottleGeneration: number;
+	dnsLookup: DnsLookup | undefined;
+	nodeSamlLoader: (() => Promise<NodeSamlModule>) | null;
+}
+
 /** Package-private test controls. Production resource ownership stays with each adapter. */
-const testState = {
+const testState: TestState = {
 	throttleGeneration: 0,
 	loginThrottleGeneration: 0,
-	dnsLookup: undefined as DnsLookup | undefined,
-	nodeSamlLoader: null as (() => Promise<NodeSamlModule>) | null,
+	dnsLookup: undefined,
+	nodeSamlLoader: null,
 };
 
 /** Generations avoid retaining middleware instances in a global test registry. */

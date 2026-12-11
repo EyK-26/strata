@@ -151,13 +151,13 @@ async function defaultLoadSessionUser(
 	sessionId: string,
 ): Promise<SessionUser | null> {
 	const sessionRows = await identifier(sql, policy, rls, sessionId, async (sql) => {
-		return (await executeSql(
+		return await executeSql<SessionRow>(
 			sql,
 			`SELECT *, created_at AS session_created_at
      FROM sessions
      WHERE id = ${sqlPlaceholder(sql, 1)} AND expires_at > ${sqlNow(sql)}`,
 			[sessionId],
-		)) as SessionRow[];
+		);
 	});
 
 	const session = sessionRows[0];
@@ -173,11 +173,11 @@ async function defaultLoadSessionUser(
 	}
 
 	return await identifier(sql, policy, rls, userId, async (sql) => {
-		const rows = (await executeSql(
+		const rows = await executeSql<SessionRow>(
 			sql,
 			`SELECT * FROM users WHERE id = ${sqlPlaceholder(sql, 1)}`,
 			[userId],
-		)) as SessionRow[];
+		);
 
 		const row = rows[0];
 

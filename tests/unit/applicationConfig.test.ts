@@ -6,6 +6,7 @@ import {
 	configInteger,
 	parseApplicationConfig,
 } from '@getstrata/core/config/applicationConfig';
+import { copyApplicationConfigObject } from '@getstrata/core/config/configSnapshot';
 
 test('typed configuration copies plain settings and freezes the validated conversion input', () => {
 	const input = { NAME: 'first', PORT: '42', DRIVER: 'array' };
@@ -383,4 +384,21 @@ test('malformed schema, selected input and conversion helper arguments reject de
 	assert.throws(() => configEnum('DRIVER', 'array', [] as never));
 	assert.throws(() => configEnum('DRIVER', 3 as never, ['array', 'redis']));
 	assert.equal(conversions, 0);
+});
+
+test('object config snapshots copy plain records and reject arrays and exotic objects', () => {
+	const source = { id: 42, slug: 'acme', tags: ['a'], nested: { region: 'eu' } };
+
+	const copied = copyApplicationConfigObject(source);
+
+	expect(copied).toEqual(source);
+	expect(copied).not.toBe(source);
+	expect(Object.isFrozen(copied)).toBe(true);
+	expect(Object.isFrozen(copied.tags)).toBe(true);
+	expect(() => copyApplicationConfigObject(['a'])).toThrow(
+		'Application config must be a plain object.',
+	);
+	expect(() => copyApplicationConfigObject(new Date())).toThrow(
+		'Application config must contain only plain objects and arrays.',
+	);
 });

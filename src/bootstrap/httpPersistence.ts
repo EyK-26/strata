@@ -1,7 +1,6 @@
 import { establishedAuthReader, runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
 import { type AuthOutcome, validatedAuthOutcome } from '@getstrata/core/auth/guard';
 import { runWithMembershipSnapshot } from '@getstrata/core/auth/membershipContext';
-import type { ApplicationConfig } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import { InternalServerError, InvalidCredentialsError } from '@getstrata/core/errors/http';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
@@ -237,7 +236,7 @@ export function createHttpPersistence(
 					: identity
 						? { actor: { kind: 'system' as const, policy: 'http.identity-operation' } }
 						: established.auth.user
-							? { actor: { kind: 'principal' as const, claims: claims as ApplicationConfig } }
+							? { actor: { kind: 'principal' as const, claims } }
 							: {}),
 				tenant: { id: established.tenant.id, slug: established.tenant.slug },
 			},
