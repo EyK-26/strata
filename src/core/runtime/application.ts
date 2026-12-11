@@ -39,6 +39,7 @@ import type { ServiceToken } from '../contracts/token';
 import { type Definition, normalize } from './applicationDefinition';
 import { type Deferred, deferred, leasedOperation, observed } from './applicationPromises';
 import {
+	type NormalizedEnvelope,
 	normalizeExecutionEnvelope,
 	ownExecutionContext,
 	readDrainOnStop,
@@ -50,6 +51,12 @@ import {
 	type TaskResources,
 } from './executionTasks';
 import { type ResourceGroup, ResourceJournal } from './resourceJournal';
+
+/** A provider or transport together with the resource group that owns its acquisitions. */
+type ProviderOwner = {
+	readonly provider: ProviderDefinition;
+	readonly group: ResourceGroup;
+};
 
 type TaskFrame = {
 	readonly application: object;
@@ -78,7 +85,8 @@ class OwnedApplication implements Application {
 	private readonly cleanupCancellation = new AbortController();
 	private readonly cancelled = new ApplicationStateError('APPLICATION_START_CANCELLED', this.id);
 	private readonly journal: ResourceJournal;
-	private readonly providerGroups = new Map<ProviderDefinition, ResourceGroup>();
+	private readonly providerOwners: readonly ProviderOwner[];
+	private readonly transportOwners: readonly ProviderOwner[];
 	private readonly commands = new Set<Promise<unknown>>();
 	private readonly services = new ServiceContainer();
 	private readonly diagnostics: ApplicationDiagnostic[] = [];
@@ -98,34 +106,48 @@ class OwnedApplication implements Application {
 
 	constructor(private readonly definition: Definition) {
 		this.completion = this.completed.promise;
+		const keyed = (provider: ProviderDefinition) => ({ provider, key: Symbol() });
+
+		const providerKeyed = definition.providers.map(keyed);
+
+		const transportKeyed = definition.transports.map(keyed);
+
 		const providerKeys = new Map(
-			[...definition.providers, ...definition.transports].map((item) => [item.name, Symbol()]),
+			[...providerKeyed, ...transportKeyed].map(({ provider, key }) => [provider.name, key]),
 		);
 
 		const managedKeys = definition.services.resourceGroups.map((group) => group.key);
 
-		const providerKeysOnly = definition.providers.map(
-			(item) => providerKeys.get(item.name) as symbol,
-		);
+		const providerKeysOnly = providerKeyed.map(({ key }) => key);
 
-		for (const item of [...definition.providers, ...definition.transports]) {
-			this.providerGroups.set(
-				item,
-				Object.freeze({
-					key: providerKeys.get(item.name) as symbol,
-					name: item.name,
-					requires: Object.freeze([
-						...managedKeys,
-						...(definition.transports.includes(item) ? providerKeysOnly : []),
-						...(item.requires ?? []).map((name) => providerKeys.get(name) as symbol),
-					]),
-				}),
-			);
-		}
+		const owner = (
+			{ provider, key }: { provider: ProviderDefinition; key: symbol },
+			transport: boolean,
+		): ProviderOwner => ({
+			provider,
+			group: Object.freeze({
+				key,
+				name: provider.name,
+				requires: Object.freeze([
+					...managedKeys,
+					...(transport ? providerKeysOnly : []),
+					// normalize() rejects unknown dependency names, so every lookup succeeds.
+					...(provider.requires ?? []).flatMap((name) => {
+						const required = providerKeys.get(name);
+
+						return required === undefined ? [] : [required];
+					}),
+				]),
+			}),
+		});
+
+		this.providerOwners = providerKeyed.map((item) => owner(item, false));
+		this.transportOwners = transportKeyed.map((item) => owner(item, true));
 
 		const groups = Object.freeze([
 			...definition.services.resourceGroups,
-			...this.providerGroups.values(),
+			...this.providerOwners.map(({ group }) => group),
+			...this.transportOwners.map(({ group }) => group),
 		]);
 
 		this.journal = new ResourceJournal(groups, {
@@ -189,7 +211,7 @@ class OwnedApplication implements Application {
 				);
 			}
 
-			let envelope: ExecutionEnvelope;
+			let envelope: NormalizedEnvelope;
 
 			let work: (scope: CommandScope) => T | Promise<T>;
 
@@ -231,7 +253,7 @@ class OwnedApplication implements Application {
 	}
 
 	private async execute<T>(
-		envelope: ExecutionEnvelope,
+		envelope: NormalizedEnvelope,
 		work: (scope: CommandScope) => T | Promise<T>,
 		drainOnStop: boolean,
 	): Promise<T> {
@@ -439,7 +461,7 @@ class OwnedApplication implements Application {
 									const current = activeFrame();
 
 									// A live descendant remains authorized after this boundary's body lease closes.
-									if (!current.path.includes(dispatch.path[dispatch.path.length - 1] as symbol)) {
+									if (!current.path.includes(dispatch.nodeKey)) {
 										throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
 									}
 								},
@@ -586,17 +608,17 @@ class OwnedApplication implements Application {
 				) => this.journal.acquire(group, spec, signal, validate),
 			});
 			const hooks = [
-				...this.definition.providers.map((provider) => ({ provider, hook: provider.setup })),
-				...this.definition.providers.flatMap((provider) =>
-					provider.boot ? [{ provider, hook: provider.boot }] : [],
+				...this.providerOwners.map(({ provider, group }) => ({ group, hook: provider.setup })),
+				...this.providerOwners.flatMap(({ provider, group }) =>
+					provider.boot ? [{ group, hook: provider.boot }] : [],
 				),
-				...this.definition.transports.flatMap((provider) => [
-					{ provider, hook: provider.setup },
-					...(provider.boot ? [{ provider, hook: provider.boot }] : []),
+				...this.transportOwners.flatMap(({ provider, group }) => [
+					{ group, hook: provider.setup },
+					...(provider.boot ? [{ group, hook: provider.boot }] : []),
 				]),
 			];
 
-			for (const { provider, hook } of hooks) {
+			for (const { group, hook } of hooks) {
 				if (this.cancellation.signal.aborted) {
 					throw this.cancelled;
 				}
@@ -621,11 +643,7 @@ class OwnedApplication implements Application {
 							return observed(Promise.reject(this.cancelled));
 						}
 
-						const result = this.journal.acquire(
-							this.providerGroups.get(provider) as ResourceGroup,
-							spec,
-							this.cancellation.signal,
-						);
+						const result = this.journal.acquire(group, spec, this.cancellation.signal);
 
 						acquisitions.push(result);
 

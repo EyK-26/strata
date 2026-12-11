@@ -1,6 +1,7 @@
 import { copyApplicationConfig } from '../config/configSnapshot';
 import type {
 	ApplicationConfig,
+	ApplicationConfigValue,
 	ApplicationDefinition,
 	ProviderDefinition,
 } from '../contracts/application';
@@ -34,13 +35,18 @@ function declarationName(value: unknown): asserts value is string {
 	}
 }
 
+/** The only non-array object member of the plain-data union is the config record itself. */
+function isConfigRecord(value: ApplicationConfigValue): value is ApplicationConfig {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function normalize(input: ApplicationDefinition): Definition {
 	// Typed as unknown: untyped callers may pass anything, so the shape is checked below.
 	const config: unknown = input.config === undefined ? {} : input.config;
 
 	const copied = copyApplicationConfig(config);
 
-	if (copied === null || typeof copied !== 'object' || Array.isArray(copied)) {
+	if (!isConfigRecord(copied)) {
 		throw new TypeError('Application config must be a plain object.');
 	}
 
@@ -118,16 +124,15 @@ function normalize(input: ApplicationDefinition): Definition {
 		const result: ProviderDefinition[] = [];
 
 		while (remaining.length > 0) {
-			const index = remaining.findIndex((item) =>
-				(item.requires ?? []).every((dependency) => complete.has(dependency)),
+			const item = remaining.find((candidate) =>
+				(candidate.requires ?? []).every((dependency) => complete.has(dependency)),
 			);
 
-			if (index === -1) {
+			if (item === undefined) {
 				throw new Error('Application provider dependency cycle.');
 			}
 
-			// findIndex identified an existing element in this unchanged array.
-			const item = remaining.splice(index, 1)[0] as ProviderDefinition;
+			remaining.splice(remaining.indexOf(item), 1);
 
 			complete.add(item.name);
 			result.push(item);
@@ -141,7 +146,7 @@ function normalize(input: ApplicationDefinition): Definition {
 	const orderedTransports = order(transports);
 
 	return {
-		config: copied as ApplicationConfig,
+		config: copied,
 		providers: orderedProviders,
 		transports: orderedTransports,
 		shutdownTimeoutMs: timeout(input.shutdownTimeoutMs),

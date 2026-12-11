@@ -11,6 +11,9 @@ type Work<T> = (scope: CommandScope) => T | Promise<T>;
 
 type NodeWork<T> = Work<T> | (() => T | Promise<T>) | ((task: OwnedBoundary) => T | Promise<T>);
 
+/** Each launch adapts its callback to this uniform shape, passing exactly the arguments it takes. */
+type Runner<T> = (scope: CommandScope, task: OwnedBoundary) => T | Promise<T>;
+
 type Mode = 'strict' | 'operation' | 'joined' | 'bookkeeping';
 
 type Operation<T> = { readonly promise: Promise<T>; invoke(): void };
@@ -40,6 +43,8 @@ type TaskDispatch = {
 	readonly finalize: OwnedBoundary['finalize'];
 	readonly bookkeeping: boolean;
 	readonly path: readonly symbol[];
+	/** This node's own identity: the last entry of path. */
+	readonly nodeKey: symbol;
 	readonly enter?: OwnedInvocation;
 	entryFailed(error: unknown): void;
 };
@@ -104,7 +109,7 @@ function settleExecutionTasks<T>(
 	blank: <T>(work: () => T) => T,
 ): Promise<Settlement<T>> {
 	const node = <T>(
-		body: NodeWork<T>,
+		run: Runner<T>,
 		resources: TaskResources,
 		mode: Mode,
 		ancestors: readonly symbol[],
@@ -116,9 +121,16 @@ function settleExecutionTasks<T>(
 	} => {
 		const children: Promise<Settlement<unknown>>[] = [];
 
-		const path = Object.freeze([...ancestors, Symbol()]);
+		const nodeKey = Symbol();
 
-		const launch = <T>(childWork: NodeWork<T>, mode: Mode, enter?: OwnedInvocation) => {
+		const path = Object.freeze([...ancestors, nodeKey]);
+
+		const launch = <T>(
+			childWork: NodeWork<T>,
+			mode: Mode,
+			run: Runner<T>,
+			enter?: OwnedInvocation,
+		) => {
 			if (typeof childWork !== 'function') {
 				throw new TypeError('Execution task callback must be a function.');
 			}
@@ -134,7 +146,7 @@ function settleExecutionTasks<T>(
 
 			// Engine callbacks must not inherit an active same-app parent body frame.
 			return blank(() => {
-				const child = node<T>(childWork, resources.child(), mode, path, enter);
+				const child = node<T>(run, resources.child(), mode, path, enter);
 
 				children.push(child.settlement);
 				// Register ownership before scheduling; user callbacks never run inline.
@@ -146,7 +158,7 @@ function settleExecutionTasks<T>(
 
 		const spawn: CommandScope['spawn'] = <T>(childWork: Work<T>) => {
 			try {
-				return launch<T>(childWork, 'strict').settlement.then(outcome);
+				return launch<T>(childWork, 'strict', (scope) => childWork(scope)).settlement.then(outcome);
 			} catch (error) {
 				return rejected<ExecutionTaskOutcome<T>>(error);
 			}
@@ -155,7 +167,7 @@ function settleExecutionTasks<T>(
 		const operation: ExecutionOperations['operation'] = <T>(work: () => T | Promise<T>) => {
 			try {
 				// The actual body promise is already observed by the private tagged own outcome.
-				return launch<T>(work, 'operation').body;
+				return launch<T>(work, 'operation', () => work()).body;
 			} catch (error) {
 				return rejected<T>(error);
 			}
@@ -166,7 +178,9 @@ function settleExecutionTasks<T>(
 			enter?: OwnedInvocation,
 		) => {
 			try {
-				return launch<T>(work, 'joined', enter).settlement.then(joinedOutcome);
+				return launch<T>(work, 'joined', (_scope, task) => work(task), enter).settlement.then(
+					joinedOutcome,
+				);
 			} catch (error) {
 				return rejected<Joined<T>>(error);
 			}
@@ -174,7 +188,7 @@ function settleExecutionTasks<T>(
 
 		const finalize: OwnedBoundary['finalize'] = (work) => {
 			try {
-				return launch<void>(work, 'bookkeeping').settlement.then(joinedOutcome);
+				return launch<void>(work, 'bookkeeping', () => work()).settlement.then(joinedOutcome);
 			} catch (error) {
 				return rejected<Joined<void>>(error);
 			}
@@ -193,15 +207,7 @@ function settleExecutionTasks<T>(
 
 				invoked = true;
 
-				if (mode === 'operation' || mode === 'bookkeeping') {
-					return (body as () => T | Promise<T>)();
-				}
-
-				if (mode === 'joined') {
-					return (body as (task: OwnedBoundary) => T | Promise<T>)(task);
-				}
-
-				return (body as Work<T>)(scope);
+				return run(scope, task);
 			},
 			spawn,
 			resources,
@@ -211,6 +217,7 @@ function settleExecutionTasks<T>(
 				finalize,
 				bookkeeping: mode === 'bookkeeping',
 				path,
+				nodeKey,
 				enter,
 				entryFailed: (error) => {
 					entryFailure ??= { error };
@@ -266,7 +273,7 @@ function settleExecutionTasks<T>(
 	};
 
 	return blank(() => {
-		const root = node(work, resources, 'strict', []);
+		const root = node((scope) => work(scope), resources, 'strict', []);
 
 		root.invoke();
 

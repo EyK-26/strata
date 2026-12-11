@@ -26,7 +26,7 @@ type Resource = {
 	status: 'opening' | 'acquired' | 'released' | 'discharged' | 'unknown';
 	hooks: Partial<Record<ResourcePhase, Hook>>;
 	attempts: Map<ResourcePhase, Attempt>;
-	acquisition?: Promise<AcquisitionSettlement>;
+	acquisition: Promise<AcquisitionSettlement>;
 	internalCleanupErrors: readonly unknown[];
 };
 
@@ -76,7 +76,8 @@ export class ResourceJournal {
 	private readonly definitions = new Map<symbol, ResourceGroup>();
 	private readonly providerOrder = new Map<symbol, number>();
 	private readonly taskGroups = new WeakMap<ResourceGroup, TaskGroup>();
-	private readonly taskKeys = new Set<symbol>();
+	/** Dynamic groups by key; pruned together with their definitions. */
+	private readonly taskKeys = new Map<symbol, ResourceGroup>();
 	private readonly staticKeys: readonly symbol[];
 	private nextResource = 0;
 	private nextGroup = 0;
@@ -130,7 +131,15 @@ export class ResourceJournal {
 				signal: AbortSignal,
 				validate?: (value: T) => void,
 				check?: () => void,
-			) => this.acquire(groups.get(template.key) as ResourceGroup, spec, signal, validate, check),
+			) => {
+				const group = groups.get(template.key);
+
+				if (!group) {
+					return observed(Promise.reject<T>(new TypeError('Unknown execution resource template.')));
+				}
+
+				return this.acquire(group, spec, signal, validate, check);
+			},
 			createRootTaskGroup: () => {
 				if (finalization) {
 					throw new Error('Execution resources are no longer admitting tasks.');
@@ -154,22 +163,36 @@ export class ResourceJournal {
 		requires: readonly symbol[],
 		key = Symbol(),
 	): ResourceGroup {
-		const group = Object.freeze({ key, name, requires: Object.freeze([...requires]) });
+		const group = Object.freeze({
+			key,
+			name,
+			requires: Object.freeze([...requires]),
+		});
 
 		this.definitions.set(group.key, group);
 		this.providerOrder.set(group.key, this.nextGroup++);
 		this.taskGroups.set(group, { sealed: false });
-		this.taskKeys.add(group.key);
+		this.taskKeys.set(group.key, group);
 
 		return group;
 	}
 
+	private taskState(group: ResourceGroup): TaskGroup {
+		const state = this.taskGroups.get(group);
+
+		if (!state) {
+			throw new TypeError('Unknown task resource group.');
+		}
+
+		return state;
+	}
+
 	sealGroup(group: ResourceGroup): void {
-		(this.taskGroups.get(group) as TaskGroup).sealed = true;
+		this.taskState(group).sealed = true;
 	}
 
 	finalizeGroup(group: ResourceGroup, context: CleanupContext): Promise<TaskResourceResult> {
-		const state = this.taskGroups.get(group) as TaskGroup;
+		const state = this.taskState(group);
 
 		state.finalization ??= this.finalizeGroups([group], context);
 
@@ -191,9 +214,7 @@ export class ResourceJournal {
 				selected.has(resource.group.key),
 			);
 
-			const acquisitions = await Promise.all(
-				resources.map((resource) => resource.acquisition as Promise<AcquisitionSettlement>),
-			);
+			const acquisitions = await Promise.all(resources.map((resource) => resource.acquisition));
 
 			for (const resource of this.reverseResources(selected)) {
 				await this.hook(resource, 'stop', context);
@@ -265,15 +286,7 @@ export class ResourceJournal {
 	): Promise<T> {
 		let resource: Resource;
 
-		let open: ResourceSpec<T>['open'];
-
-		let close: ResourceSpec<T>['close'];
-
-		let stop: ResourceSpec<T>['stop'];
-
-		let drain: ResourceSpec<T>['drain'];
-
-		let flush: ResourceSpec<T>['flush'];
+		let result: Promise<T>;
 
 		try {
 			if (this.definitions.get(group.key) !== group || this.taskGroups.get(group)?.sealed) {
@@ -283,11 +296,15 @@ export class ResourceJournal {
 			const name = dataField(spec, 'name', true);
 
 			declarationName(name);
-			open = dataField(spec, 'open', true) as ResourceSpec<T>['open'];
-			close = dataField(spec, 'close', true) as ResourceSpec<T>['close'];
-			stop = dataField(spec, 'stop') as ResourceSpec<T>['stop'];
-			drain = dataField(spec, 'drain') as ResourceSpec<T>['drain'];
-			flush = dataField(spec, 'flush') as ResourceSpec<T>['flush'];
+			const open = specField(spec, 'open', true);
+
+			const close = specField(spec, 'close', true);
+
+			const stop = specField(spec, 'stop');
+
+			const drain = specField(spec, 'drain');
+
+			const flush = specField(spec, 'flush');
 
 			if (typeof open !== 'function' || typeof close !== 'function') {
 				throw new TypeError('Owned resources must declare open and close functions.');
@@ -318,6 +335,69 @@ export class ResourceJournal {
 				throw new Error(`Duplicate resource name: ${name}.`);
 			}
 
+			// Hook values are captured before open; mutable declarations cannot replace them.
+			const opened = observed(
+				Promise.resolve().then(async () => {
+					try {
+						const outcome = openOutcome<T>(await open(signal));
+
+						if (!outcome.ok) {
+							resource.status = outcome.disposition === 'unknown' ? 'unknown' : 'discharged';
+							resource.internalCleanupErrors = outcome.cleanupErrors ?? [];
+							this.record('acquisition', 'ACQUISITION_FAILED', outcome.error, resource);
+							for (const error of resource.internalCleanupErrors) {
+								this.record(
+									'cleanup',
+									'INTERNAL_ACQUISITION_CLEANUP_FAILED',
+									error,
+									resource,
+									'close',
+								);
+							}
+
+							this.observer.changed();
+							throw outcome.error;
+						}
+
+						const value = outcome.value;
+
+						resource.status = 'acquired';
+						resource.hooks.close = (context) => close(value, context);
+
+						if (stop) {
+							resource.hooks.stop = (context) => stop(value, context);
+						}
+
+						if (drain) {
+							resource.hooks.drain = (context) => drain(value, context);
+						}
+
+						if (flush) {
+							resource.hooks.flush = (context) => flush(value, context);
+						}
+
+						this.observer.changed();
+						// Validation failure keeps the actual acquired handle and its captured hooks.
+						validate?.(value);
+						check?.();
+
+						if (signal.aborted) {
+							throw signal.reason;
+						}
+
+						return value;
+					} catch (error) {
+						if (resource.status === 'opening') {
+							resource.status = 'unknown';
+							this.record('acquisition', 'ACQUISITION_OUTCOME_UNKNOWN', error, resource);
+							this.observer.changed();
+						}
+
+						throw error;
+					}
+				}),
+			);
+
 			resource = {
 				name,
 				group,
@@ -325,79 +405,18 @@ export class ResourceJournal {
 				status: 'opening',
 				hooks: {},
 				attempts: new Map(),
+				acquisition: opened.then<AcquisitionSettlement, AcquisitionSettlement>(
+					() => ({ ok: true }),
+					(error: unknown) => ({ ok: false, error }),
+				),
 				internalCleanupErrors: [],
 			};
 			this.resources.set(Symbol(), resource);
+			result = opened;
 		} catch (error) {
 			return observed(Promise.reject(error));
 		}
-		// Hook values are captured before open; mutable declarations cannot replace them.
-		const result = observed(
-			Promise.resolve().then(async () => {
-				try {
-					const outcome = openOutcome<T>(await open(signal));
 
-					if (!outcome.ok) {
-						resource.status = outcome.disposition === 'unknown' ? 'unknown' : 'discharged';
-						resource.internalCleanupErrors = outcome.cleanupErrors ?? [];
-						this.record('acquisition', 'ACQUISITION_FAILED', outcome.error, resource);
-						for (const error of resource.internalCleanupErrors) {
-							this.record(
-								'cleanup',
-								'INTERNAL_ACQUISITION_CLEANUP_FAILED',
-								error,
-								resource,
-								'close',
-							);
-						}
-
-						this.observer.changed();
-						throw outcome.error;
-					}
-
-					const value = outcome.value;
-
-					resource.status = 'acquired';
-					resource.hooks.close = (context) => close(value, context);
-
-					if (stop) {
-						resource.hooks.stop = (context) => stop(value, context);
-					}
-
-					if (drain) {
-						resource.hooks.drain = (context) => drain(value, context);
-					}
-
-					if (flush) {
-						resource.hooks.flush = (context) => flush(value, context);
-					}
-
-					this.observer.changed();
-					// Validation failure keeps the actual acquired handle and its captured hooks.
-					validate?.(value);
-					check?.();
-
-					if (signal.aborted) {
-						throw signal.reason;
-					}
-
-					return value;
-				} catch (error) {
-					if (resource.status === 'opening') {
-						resource.status = 'unknown';
-						this.record('acquisition', 'ACQUISITION_OUTCOME_UNKNOWN', error, resource);
-						this.observer.changed();
-					}
-
-					throw error;
-				}
-			}),
-		);
-
-		resource.acquisition = result.then<AcquisitionSettlement, AcquisitionSettlement>(
-			() => ({ ok: true }),
-			(error: unknown) => ({ ok: false, error }),
-		);
 		this.observer.changed();
 
 		return result;
@@ -586,10 +605,8 @@ export class ResourceJournal {
 
 		while (changed) {
 			changed = false;
-			for (const key of this.taskKeys) {
-				const group = this.definitions.get(key) as ResourceGroup;
-
-				const state = this.taskGroups.get(group) as TaskGroup;
+			for (const [key, group] of this.taskKeys) {
+				const state = this.taskState(group);
 
 				if (
 					!state.sealed ||
@@ -659,6 +676,18 @@ function dataField(record: object, key: string, required = false): unknown {
 	return descriptor?.value;
 }
 
+/**
+ * Read a declared ResourceSpec<T> field without invoking accessors. The static type is the
+ * caller's ResourceSpec<T> contract; untyped callers are caught by the typeof checks after it.
+ */
+function specField<T, K extends keyof ResourceSpec<T> & string>(
+	spec: ResourceSpec<T>,
+	key: K,
+	required = false,
+): ResourceSpec<T>[K] | undefined {
+	return dataField(spec, key, required) as ResourceSpec<T>[K] | undefined;
+}
+
 function openOutcome<T>(value: unknown): OpenOutcome<T> {
 	if (value === null || typeof value !== 'object') {
 		throw new TypeError('Resource open must return an explicit outcome.');
@@ -667,6 +696,7 @@ function openOutcome<T>(value: unknown): OpenOutcome<T> {
 	const ok = dataField(value, 'ok', true);
 
 	if (ok === true) {
+		// The adapter's open() is typed to yield T; the payload itself cannot be checked here.
 		return { ok, value: dataField(value, 'value', true) as T };
 	}
 
