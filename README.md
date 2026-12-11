@@ -121,8 +121,10 @@ applications installed from candidate packages.
 
 Without Docker, `bun run validate:static` runs the type, format, lint, import-boundary
 and version checks, and `bun run test:tooling` runs the release, bump and tooling script
-tests (about a second, no database needed). The pre-push hook always runs both and adds
-`validate:host` when Docker is reachable. Locally, tests whose services are missing are skipped with a
+tests (about a second, no database needed). `bun run verify:exports` builds the core
+package and checks that every declared export exists in the built JavaScript (a few
+seconds). The pre-push hook always runs all three and adds `validate:host` when Docker is
+reachable. Locally, tests whose services are missing are skipped with a
 reason; CI (`CI=true`) always runs them.
 
 To release, run `bun run bump <version> --notes "..."`, push the commit to `main`, then

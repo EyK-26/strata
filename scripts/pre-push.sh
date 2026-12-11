@@ -17,6 +17,11 @@ bun run validate:static
 # a second, so a broken script fails here instead of minutes into CI's coverage run.
 bun run test:tooling
 
+# Build the core package and check that every declared export exists in the built JS,
+# including the shared subpath shims (a few seconds). verify:framework repeats this in CI;
+# catching it here saves a CI round trip for a type export without a runtime export.
+bun run verify:exports
+
 # The full host suite needs Docker (Postgres, Redis and MySQL fixtures). Without it, say
 # so plainly and leave that gate to CI instead of blocking the push or skipping silently.
 if docker info >/dev/null 2>&1; then
