@@ -35,6 +35,10 @@
 			"import": "./src/queueFailed.ts",
 			"default": "./src/queueFailed.ts"
 		},
+		"./queueQuarantine": {
+			"import": "./src/queueQuarantine.ts",
+			"default": "./src/queueQuarantine.ts"
+		},
 		"./scaffold": {
 			"import": "./src/scaffold/index.ts",
 			"default": "./src/scaffold/index.ts"

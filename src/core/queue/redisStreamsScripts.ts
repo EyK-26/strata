@@ -131,7 +131,8 @@ end
 if ARGV[5] == 'quarantine' then
   local kind = redis.call('TYPE', KEYS[2]).ok
   if kind ~= 'none' and kind ~= 'stream' then return redis.error_reply('Invalid stream quarantine key type') end
-  redis.call('XADD', KEYS[2], '*', 'sourceId', ARGV[2], 'payload', ARGV[6])
+  -- From 7.0 the entry also names its reason; earlier releases stored sourceId and payload.
+  redis.call('XADD', KEYS[2], '*', 'sourceId', ARGV[2], 'payload', ARGV[6], 'reason', ARGV[8])
 end
 local acknowledged = redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
 if acknowledged == 1 then

@@ -174,7 +174,8 @@ if #first > 0 then
   local timestamp = tonumber(string.match(first[1][1], '^(%d+)-'))
   age = math.max(0, ms-timestamp)/1000
 end
-return {size+retries, ready, inflight, capped, due, retries-due, redis.call('LLEN', KEYS[3]), tostring(age), tostring(lateness)}
+-- Streams quarantine is itself a stream (every release has written it with XADD).
+return {size+retries, ready, inflight, capped, due, retries-due, redis.call('XLEN', KEYS[3]), tostring(age), tostring(lateness)}
 `;
 
 const LIST_SNAPSHOT = `

@@ -145,7 +145,7 @@ describe('runQueueJob', () => {
 	});
 	test('envelope validation rejects primitive and non-object payloads', () => {
 		for (const raw of ['null', '1', 'true', '"text"']) {
-			expect(parseQueueJobEnvelope(raw, jobRegistry)).toBeNull();
+			expect(parseQueueJobEnvelope(raw)).toBeNull();
 		}
 
 		jobRegistry.register('test.validated-envelope', () => new FlakyJob());
@@ -165,7 +165,6 @@ describe('runQueueJob', () => {
 			expect(
 				parseQueueJobEnvelope(
 					JSON.stringify({ name: 'test.validated-envelope', payload: {}, ...fields }),
-					jobRegistry,
 				),
 			).toBeNull();
 		}
@@ -178,15 +177,11 @@ describe('runQueueJob', () => {
 					jobId: 'stable',
 					attempts: 2,
 				}),
-				jobRegistry,
 			),
 		).toEqual({ name: 'test.validated-envelope', payload: {}, jobId: 'stable', attempts: 2 });
 		for (const payload of [null, 1, 'text']) {
 			expect(
-				parseQueueJobEnvelope(
-					JSON.stringify({ name: 'test.validated-envelope', payload }),
-					jobRegistry,
-				),
+				parseQueueJobEnvelope(JSON.stringify({ name: 'test.validated-envelope', payload })),
 			).toBeNull();
 		}
 	});

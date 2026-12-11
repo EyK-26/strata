@@ -82,6 +82,53 @@ A pre-7.0 handoff whose tenant id is not a positive integer (for example a strin
 still invalid. The worker quarantines it as `QUEUE_HANDOFF_INVALID` instead of running it.
 If you ever signed such ids, drain those jobs on 6.x before upgrading.
 
+### Both Redis workers set aside the same messages, with a reason
+
+The list worker and the Streams worker used to disagree about messages they could not run.
+Both now make the same decision, in this order:
+
+- **A message that is not a queue envelope is quarantined as `QUEUE_ENVELOPE_INVALID`**:
+  malformed JSON, unknown fields or wrong field types.
+- **A message whose handoff fails verification is quarantined as `QUEUE_HANDOFF_INVALID`**:
+  missing where one is required, tampered, sealed with another key or audience, or present
+  where the worker has no verifier.
+- **A cancellable Streams job whose id cannot address its cancellation state is
+  quarantined as `QUEUE_CONTROL_INVALID`.**
+- **A verified job that this worker does not know is recorded as a failed job under its own
+  name**, once and without retries, with `Unknown job "<name>".` Its tenant is resolved
+  first, like any other job. Before, the list worker quarantined it and the Streams worker
+  recorded a `queue.invalid-envelope` row holding the raw message, which `queue:retry` could
+  not run. Now `queue:retry <id>` runs it once a release that registers the job is
+  deployed. This happens when a producer dispatches a new job before the workers are
+  upgraded, so deploy workers first or retry afterwards.
+
+Quarantine never writes a failed job, so an untrusted message can never be retried.
+
+- **Quarantine has commands.** `strata queue:quarantined [limit]` lists the newest messages
+  of each priority with their id, reason, time and a preview.
+  `strata queue:forget-quarantined <id>` deletes one, and `strata queue:flush-quarantined`
+  deletes them all. They read `REDIS_URL` and `QUEUE_REDIS_TRANSPORT`. In code, use
+  `createRedisQueueQuarantine({ redisUrl, transport })` from `@getstrata/core` or
+  `@getstrata/core/queue/queueQuarantine`. There is deliberately no replay: dispatch the
+  work again from its source.
+- **The stored quarantine formats change.** A list quarantine element (`<queue>:invalid`)
+  is now `{"reason","quarantinedAt","payload"}`, where `payload` is the message as received.
+  It used to be the raw message itself. A stream quarantine entry (`<queue>:stream:invalid`)
+  gains a `reason` field next to `sourceId` and `payload`. Entries written before 7.0, or by
+  6.x workers during a rolling deploy, are still listed, with no reason (and, on lists, no
+  time). Update anything that reads these keys directly, or switch it to the reader.
+- **Remove old `queue.invalid-envelope` failed jobs.** The Streams worker no longer writes
+  them, and they never could be retried. Review them with `queue:failed`, then delete them
+  with `FailedJobService.delete(id)` or `queue:flush-failed`.
+- **Fixed: Streams queue metrics failed once a message was quarantined.** The snapshot
+  behind `collectQueueMetrics` counted the stream quarantine with `LLEN`, which Redis
+  refuses for a stream (`WRONGTYPE`). It now uses `XLEN`. This affected every release since
+  3.8.
+- `parseQueueJobEnvelope(raw)` no longer takes a registry and no longer rejects a job name
+  the registry does not know.
+- `updateQueueReservation` and `updateStreamReservation` take `{ quarantine: reason }`
+  instead of `'quarantine'`, so a quarantined message always stores its reason.
+
 ### Application-wide and tenant cache entries no longer share names
 
 With tenant scoping on (`tenancy: 'rls'` or `'column'`), application-wide entries used to

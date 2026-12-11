@@ -292,7 +292,9 @@ Handlers must tolerate at-least-once delivery; use stable identities for dedupli
 
 Use `bunx strata queue:failed` and `bunx strata queue:retry`. Retry retains the failed
 record until queue admission succeeds; a retry is not an exactly-once guarantee.
-See [queues](QUEUES.md) for worker settings and recovery.
+Messages a worker cannot read or trust are quarantined instead: review them with
+`bunx strata queue:quarantined` and delete them with `queue:forget-quarantined` or
+`queue:flush-quarantined`. See [queues](QUEUES.md) for worker settings and recovery.
 
 Keep the application handle in custom entrypoints. Call
 `await app.application.stop({ reason: "MANUAL" })` and inspect `result.successful`.

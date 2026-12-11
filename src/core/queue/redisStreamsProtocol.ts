@@ -2,6 +2,7 @@ import type { RedisClient } from 'bun';
 
 import type { QueueJobEnvelope } from './jobRunner';
 import { DEFAULT_QUEUE_VISIBILITY_MS } from './queueConfig';
+import type { QueueReservationAction } from './queueQuarantine';
 import {
 	ASSERT_DRAINED,
 	CANCEL_STREAM,
@@ -301,30 +302,48 @@ async function ensureStreamGroup(client: RedisClient, key: string): Promise<void
 	}
 }
 
-function readStreamEntry(value: unknown, owner: string): StreamReservation | null {
+interface StreamEntry {
+	readonly id: string;
+	/** The last string value stored under `name`, or undefined. */
+	field(name: string): string | undefined;
+}
+
+/** One `[id, [field, value, ...]]` entry of an XRANGE, XREADGROUP or XAUTOCLAIM reply. */
+function parseStreamEntry(value: unknown): StreamEntry {
 	if (!Array.isArray(value) || typeof value[0] !== 'string' || !Array.isArray(value[1])) {
 		throw new Error('Invalid Redis stream entry response');
 	}
 
-	const fields = value[1];
+	const [id, fields] = value;
 
-	let payload: string | undefined;
+	return {
+		id,
+		field(name) {
+			let found: string | undefined;
 
-	for (let index = 0; index < fields.length; index += 2) {
-		if (fields[index] === 'payload' && typeof fields[index + 1] === 'string') {
-			payload = fields[index + 1];
-		}
-	}
+			for (let index = 0; index < fields.length; index += 2) {
+				if (fields[index] === name && typeof fields[index + 1] === 'string') {
+					found = fields[index + 1];
+				}
+			}
+
+			return found;
+		},
+	};
+}
+
+function readStreamEntry(value: unknown, owner: string): StreamReservation | null {
+	const entry = parseStreamEntry(value);
 
 	// Missing envelope fields are quarantined by the same worker path as malformed JSON.
-	return { id: value[0], owner, payload: payload ?? '' };
+	return { id: entry.id, owner, payload: entry.field('payload') ?? '' };
 }
 
 async function updateStreamReservation(
 	client: RedisClient,
 	key: string,
 	reservation: StreamReservation,
-	action: 'renew' | 'ack' | 'quarantine',
+	action: QueueReservationAction,
 	controlKey?: string,
 	visibilityMs = DEFAULT_QUEUE_VISIBILITY_MS,
 ): Promise<boolean> {
@@ -340,9 +359,10 @@ async function updateStreamReservation(
 				reservation.id,
 				reservation.owner,
 				String(visibilityMs),
-				action,
+				typeof action === 'string' ? action : 'quarantine',
 				reservation.payload,
 				controlKey ? '1' : '0',
+				typeof action === 'string' ? '' : action.quarantine,
 			]),
 		) === 1
 	);
@@ -404,6 +424,7 @@ export {
 	pollStreamPriorities,
 	promoteStreamRetries,
 	readStreamCancellation,
+	parseStreamEntry,
 	readStreamEntry,
 	readStreamQueueDepth,
 	readStreamTime,

@@ -1,0 +1,111 @@
+import { resolveRedisQueueTransport } from '@getstrata/core/queue/queueConfig';
+import {
+	createRedisQueueQuarantine,
+	type QuarantinedQueueMessage,
+	type QueueQuarantine,
+} from '@getstrata/core/queue/queueQuarantine';
+
+import type { StrataCommand } from './types.ts';
+
+type QueueQuarantineOpener = () => QueueQuarantine;
+
+/** The quarantine of the Redis queue that REDIS_URL and QUEUE_REDIS_TRANSPORT configure. */
+function openEnvironmentQuarantine(
+	environment: Readonly<Record<string, string | undefined>> = process.env,
+): QueueQuarantine {
+	const redisUrl = environment.REDIS_URL?.trim();
+
+	if (!redisUrl) {
+		throw new Error('Queue quarantine commands require REDIS_URL.');
+	}
+
+	return createRedisQueueQuarantine({
+		redisUrl,
+		transport: resolveRedisQueueTransport(environment),
+	});
+}
+
+async function withQuarantine<T>(
+	open: QueueQuarantineOpener,
+	work: (quarantine: QueueQuarantine) => Promise<T>,
+): Promise<T> {
+	const quarantine = open();
+
+	try {
+		return await work(quarantine);
+	} finally {
+		quarantine.close();
+	}
+}
+
+const PREVIEW_LENGTH = 80;
+
+function describe(message: QuarantinedQueueMessage): string {
+	const reason = message.reason ?? 'reason unknown (quarantined before 7.0)';
+
+	const at = message.quarantinedAt?.toISOString() ?? 'time unknown';
+
+	const preview = JSON.stringify(message.payload.slice(0, PREVIEW_LENGTH));
+
+	const more = message.payload.length > PREVIEW_LENGTH ? ` (${message.payload.length} chars)` : '';
+
+	return `${message.id} ${reason} at ${at}: ${preview}${more}`;
+}
+
+async function queueQuarantinedCommand(
+	open: QueueQuarantineOpener,
+	limit: string | undefined,
+): Promise<void> {
+	const perPriority = limit === undefined ? undefined : Number(limit);
+
+	await withQuarantine(open, async (quarantine) => {
+		const messages = await quarantine.list(perPriority);
+
+		if (!messages.length) {
+			console.log('No quarantined messages.');
+		}
+
+		for (const message of messages) {
+			console.log(describe(message));
+		}
+	});
+}
+
+async function queueForgetQuarantinedCommand(
+	open: QueueQuarantineOpener,
+	id: string | undefined,
+): Promise<void> {
+	if (!id) {
+		throw new Error('queue:forget-quarantined requires a quarantined message id.');
+	}
+
+	await withQuarantine(open, async (quarantine) => {
+		if (!(await quarantine.forget(id))) {
+			throw new Error(`Quarantined message ${id} not found.`);
+		}
+
+		console.log(`Deleted quarantined message ${id}.`);
+	});
+}
+
+async function queueFlushQuarantinedCommand(open: QueueQuarantineOpener): Promise<void> {
+	await withQuarantine(open, async (quarantine) => {
+		console.log(`Deleted ${await quarantine.flush()} quarantined message(s).`);
+	});
+}
+
+/** Quarantine can be reviewed and deleted; it is never replayed. */
+function createQueueQuarantineCommands(open: QueueQuarantineOpener = openEnvironmentQuarantine): {
+	queueQuarantinedCommand: StrataCommand;
+	queueForgetQuarantinedCommand: StrataCommand;
+	queueFlushQuarantinedCommand: StrataCommand;
+} {
+	return {
+		queueQuarantinedCommand: (limit?: string) => queueQuarantinedCommand(open, limit),
+		queueForgetQuarantinedCommand: (id?: string) => queueForgetQuarantinedCommand(open, id),
+		queueFlushQuarantinedCommand: () => queueFlushQuarantinedCommand(open),
+	};
+}
+
+export type { QueueQuarantineOpener };
+export { createQueueQuarantineCommands, openEnvironmentQuarantine };

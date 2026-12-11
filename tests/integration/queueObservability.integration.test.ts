@@ -90,7 +90,15 @@ describe('bounded Redis queue observations', () => {
 				'9007199254740991',
 				'private-future',
 			]);
-			await client.lpush(streamDeadLetterKey(key), 'private-invalid');
+			// What a Streams worker's quarantine step writes (every release has used XADD).
+			await client.send('XADD', [
+				streamDeadLetterKey(key),
+				'*',
+				'sourceId',
+				'1-0',
+				'payload',
+				'private-invalid',
+			]);
 			const row = (await readRedisQueueSnapshot(redisUrl, { transport: 'streams' })).priorities[1];
 
 			expect(row).toMatchObject({

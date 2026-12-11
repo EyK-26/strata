@@ -98,11 +98,11 @@ test('validation never invokes factories; admitted execution creates exactly onc
 		{ deadlineAtMs: 0 },
 	]) {
 		expect(
-			parseQueueJobEnvelope(JSON.stringify({ name: 'owned', payload: {}, ...extra }), registry),
+			parseQueueJobEnvelope(JSON.stringify({ name: 'owned', payload: {}, ...extra })),
 		).toBeNull();
 	}
 
-	const envelope = parseQueueJobEnvelope(JSON.stringify({ name: 'owned', payload: {} }), registry);
+	const envelope = parseQueueJobEnvelope(JSON.stringify({ name: 'owned', payload: {} }));
 
 	expect(envelope).not.toBeNull();
 

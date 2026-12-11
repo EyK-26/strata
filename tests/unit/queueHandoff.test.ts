@@ -51,25 +51,38 @@ test('identity dispatch refuses to sign an unregistered job before calling the q
 	expect(dispatched).toBe(false);
 });
 
-test('a registry without a job instance cannot record or retry a business failure', async () => {
+test('a job the registry cannot construct is recorded under its name and never retried', async () => {
 	await withQueuePersistence(async (fixture) => {
 		const registry = new JobRegistry();
 
 		registry.register('missing', () => undefined as never);
 		const services = createSystemQueueServices(fixture.invoke);
 
-		const noBusinessFailure = () => {
-			throw new Error('No job instance was admitted');
-		};
+		const recorded: Array<{ jobName: string; jobId?: string; exception: string }> = [];
 
 		await expect(
 			runQueueJob(
-				{ name: 'missing', payload: {}, jobId: 'missing-fixture' },
-				{ runAttempt: services.runAttempt, recordFailure: noBusinessFailure },
+				{ name: 'missing', payload: { n: 1 }, jobId: 'missing-fixture' },
+				{
+					runAttempt: services.runAttempt,
+					recordFailure: async (input) => {
+						recorded.push(input);
+
+						return services.recordFailure(input);
+					},
+				},
 				registry,
-				{ retryPolicy: policy, deferRetry: noBusinessFailure },
+				{
+					retryPolicy: policy,
+					deferRetry: () => {
+						throw new Error('A job that cannot be constructed is not retried');
+					},
+				},
 			),
 		).rejects.toThrow('Unknown job "missing".');
+		expect(recorded).toHaveLength(1);
+		expect(recorded[0]).toMatchObject({ jobName: 'missing', jobId: 'missing-fixture' });
+		expect(recorded[0]?.exception).toContain('Unknown job "missing".');
 	});
 });
 
@@ -271,12 +284,11 @@ describe('authenticated queue identity handoff', () => {
 						actor: identity.actor,
 						tenant: identity.tenant,
 					}),
-					registry,
 				),
 			).toBeNull();
 			for (const handoff of [null, 7, {}, '', 'x'.repeat(32769)]) {
 				expect(
-					parseQueueJobEnvelope(JSON.stringify({ name: 'work', payload: {}, handoff }), registry),
+					parseQueueJobEnvelope(JSON.stringify({ name: 'work', payload: {}, handoff })),
 				).toBeNull();
 			}
 		});

@@ -14,7 +14,7 @@ Streams requires Redis 6.2 or newer for [`XAUTOCLAIM`](https://redis.io/docs/lat
 
 A bounded `XAUTOCLAIM COUNT 1` scan retains its cursor across polls and recovers idle pending work. `QUEUE_VISIBILITY_MS` defaults to 60000 and must be an integer of at least 30; choose a value comfortably above Redis round-trip latency and expected event-loop stalls. A worker renews at approximately one third of that interval. An atomic owner-and-idle check fences renewal and acknowledgement, so an expired or replaced consumer cannot acknowledge work owned by its successor. Empty consumers are removed after polling, completion, and reclaim to avoid accumulating metadata after worker restarts.
 
-Successful handling (or a successfully persisted terminal `failed_job` record) permits `XACK` and `XDEL` in the same Lua operation. A failed SQL recovery-record write leaves the entry pending. Malformed envelopes and unknown job names are moved to a `:stream:invalid` stream before acknowledgement; a bad quarantine destination retains the source. Monitor and review this retained data. Restore job registration and replay deliberately; do not discard malformed messages automatically or trim live stream entries. Acknowledged entries are deleted, so these Streams are work queues, not event-history feeds. Additional consumer groups are unsupported.
+Successful handling (or a successfully persisted terminal `failed_job` record) permits `XACK` and `XDEL` in the same Lua operation. A failed SQL recovery-record write leaves the entry pending. Messages that cannot be read or trusted are moved to a `:stream:invalid` stream before acknowledgement; a bad quarantine destination retains the source. A verified job this worker does not know is recorded as a failed job instead (see [Quarantine](#quarantine)). Monitor and review the quarantine; do not trim live stream entries. Acknowledged entries are deleted, so these Streams are work queues, not event-history feeds. Additional consumer groups are unsupported.
 
 Delivery is **at least once**. A process can complete an external effect and die before acknowledgement; handlers must make business effects idempotent. An optional second handler argument exposes the transport identity and cooperative ownership-loss signal:
 
@@ -94,6 +94,35 @@ Running workers check cancellation during lease renewal and before terminal proc
 Ownership-fenced terminal acknowledgement deletes the control hash together with the stream entry. Metadata is proportional to opted-in unfinished jobs, including quarantined work that needs operator resolution. Do not expire/delete control records of pending or scheduled jobs. Monitor unfinished/quarantined work and control-state errors. Wrong Redis types, missing control state, or incomplete admission writes fail closed; workers retain work for operator repair instead of ignoring cancellation. Redis persistence/failover settings still determine durability. Manual failed-job replay starts new execution controls without inherited opt-in state; a recorded identity is preserved.
 
 Drain older Streams workers before admitting cancellable jobs: older versions ignore control state and cannot clean it up. Non-opted-in `enqueue` and ordinary `dispatch` keep their existing behavior and allocate no control hashes. Local and legacy list transports do not provide this capability.
+
+## Quarantine
+
+Both Redis workers make the same first decision about a stored message. A message they
+cannot run is set aside in quarantine with a reason, or recorded as a failed job:
+
+| Message                                                                                               | Outcome                                                      |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Not a queue envelope: malformed JSON, unknown fields, wrong field types                               | Quarantined, `QUEUE_ENVELOPE_INVALID`                        |
+| Handoff missing where required, tampered, from another key or audience, or present without a verifier | Quarantined, `QUEUE_HANDOFF_INVALID`                         |
+| Cancellable Streams job whose id cannot address its cancellation state                                | Quarantined, `QUEUE_CONTROL_INVALID`                         |
+| Verified job this worker does not know                                                                | Failed job under its own name, `Unknown job "<name>".`       |
+| Tenant that cannot be resolved                                                                        | Failed job, after retries when the lookup failed temporarily |
+
+Quarantine holds messages that cannot be trusted or interpreted, so it is never replayed
+and never written to `failed_job`. A job this worker does not know is valid work for a
+release that knows it: deploy that release, then run `queue:retry <id>`.
+
+- `strata queue:quarantined [limit]` lists the newest messages of each priority (50 by
+  default, at most 1000) with an id, the reason, the time and a preview.
+- `strata queue:forget-quarantined <id>` deletes one message.
+- `strata queue:flush-quarantined` deletes every quarantined message and prints the count.
+
+The commands read `REDIS_URL` and `QUEUE_REDIS_TRANSPORT`. Code can use
+`createRedisQueueQuarantine({ redisUrl, transport, keys })`. Lists store each message in
+`<queue>:invalid` as `{"reason","quarantinedAt","payload"}`; Streams add an entry with
+`sourceId`, `payload` and `reason` to `<queue>:stream:invalid`. Messages quarantined before
+7.0 are listed without a reason. Alert on quarantine growth with the `quarantined` state of
+[queue metrics](RUNTIME-METRICS.md).
 
 ## Failed-job identity migration and replay
 

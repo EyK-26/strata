@@ -12,6 +12,7 @@ import { runQueueWorkerCommand } from '@getstrata/cli/queueWorker';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 import { Job, type Queue } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { runQueueJob } from '@getstrata/core/queue/jobRunner';
 
 const jobRegistry = new JobRegistry();
 
@@ -334,6 +335,56 @@ describe('queueRetryCommand', () => {
 			expect(dispatched).toBe(1);
 			expect(output.logs).toEqual([`Enqueued failed job #${row.id}.`]);
 			expect(fixture.application.state.phase).toBe('stopped');
+		} finally {
+			output.restore();
+			await fixture.application.stop();
+		}
+	});
+	test('a job recorded because the worker did not know it runs once that job is deployed', async () => {
+		const replayed: Array<{ job: Job; payload: unknown; id: string }> = [];
+
+		const fixture = await failedFixture({
+			dispatch: () => Promise.reject(new Error('A job with an id is replayed under it')),
+			replay: async (job, payload, id) => {
+				replayed.push({ job, payload, id });
+			},
+		});
+
+		const name = `queue-cli-later-${crypto.randomUUID()}`;
+
+		const output = captureConsole();
+
+		try {
+			// A worker running the previous deployment receives a job it does not have yet.
+			await expect(
+				runQueueJob(
+					{ name, payload: { marker: 'payload' }, jobId: 'later-fixture' },
+					fixture.services,
+					jobRegistry,
+					{ deferRetry: () => Promise.reject(new Error('An unknown job is not retried in place')) },
+				),
+			).rejects.toThrow(`Unknown job "${name}".`);
+
+			const [row] = await fixture.services.listRecent();
+
+			expect(row).toMatchObject({
+				job_name: name,
+				job_id: 'later-fixture',
+				payload: { marker: 'payload' },
+			});
+
+			class Later extends Job {
+				async handle() {}
+			}
+
+			jobRegistry.register(name, () => new Later());
+			await queueRetryCommand(String(row?.id), fixture.boot);
+
+			expect(replayed).toHaveLength(1);
+			expect(replayed[0]?.job).toBeInstanceOf(Later);
+			expect(replayed[0]?.payload).toEqual({ marker: 'payload' });
+			expect(replayed[0]?.id).toBe('later-fixture');
+			expect(output.logs).toEqual([`Enqueued failed job #${row?.id}.`]);
 		} finally {
 			output.restore();
 			await fixture.application.stop();

@@ -81,6 +81,7 @@ describe('@getstrata/core public API', () => {
 		expect(typeof core.AdminResourceRegistry).toBe('function');
 		expect(typeof core.formatAdminValue).toBe('function');
 		expect(typeof core.collectQueueMetrics).toBe('function');
+		expect(typeof core.createRedisQueueQuarantine).toBe('function');
 		expect(typeof core.FailedJobService).toBe('function');
 		expect(typeof core.createStorageDriver).toBe('function');
 		expect('registerDefaultDatabasePool' in core).toBe(false);
