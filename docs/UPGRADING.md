@@ -45,13 +45,19 @@ fields straight off `TenantContext`, need the changes below.
     (`{ id, slug, metadata? }`), or the queue services have no resolver. The error is
     `Queue job tenant could not be resolved.` (or
     `Queue jobs with a tenant require a tenant resolver.`).
+  - **Also permanent: an answer that cannot be copied.** The framework copies the resolver's
+    answer (next points), which reads its properties and structurally clones `metadata`. A
+    property getter that throws, or metadata holding values `structuredClone` rejects (such
+    as functions), fails with `Queue job tenant is unusable: <reason>`, with the original
+    error as `cause`.
   - **Temporary: retried within the queue's retry policy (`QUEUE_MAX_ATTEMPTS`,
     `QUEUE_BACKOFF_MS`), then recorded.** This is the case when the resolver throws, for
     example because the database is unavailable. The error is
     `Queue job tenant lookup failed: <reason>`. The job's own `maxAttempts` and `backoffMs`
     do not apply, because the job is never constructed.
-  - Both are `QueueJobTenantError`s (`code: 'QUEUE_JOB_TENANT_UNRESOLVED'`), with a
-    `permanent` flag.
+  - All of these are `QueueJobTenantError`s (`code: 'QUEUE_JOB_TENANT_UNRESOLVED'`), with a
+    `permanent` flag. Import the class from `@getstrata/core` or
+    `@getstrata/core/queue/jobTenantError`; both are the same class.
 - **Each tenant-bearing job attempt does one tenant lookup** (a privileged primary-key read
   of the tenant row, or whatever your `resolveTenant` does) before it runs. Jobs without a
   tenant do no lookup. If tenant jobs are a hot path, measure the cost and make

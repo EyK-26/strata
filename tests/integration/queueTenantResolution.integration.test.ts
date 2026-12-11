@@ -138,6 +138,43 @@ describe.skipIf(!redisUrl)('queue jobs whose tenant cannot be resolved', () => {
 			expect(result.pending).toBe(0);
 		});
 
+		const unusableAnswers = {
+			'a throwing tenant accessor': (id: number) => ({
+				id,
+				get slug(): string {
+					throw new Error('tenant slug accessor failed');
+				},
+			}),
+			'uncloneable tenant metadata': (id: number) => ({
+				id,
+				slug: 'two',
+				metadata: { format: () => 'not data' },
+			}),
+		};
+
+		for (const [label, answer] of Object.entries(unusableAnswers)) {
+			test(`${transport}: ${label} fails permanently, recorded once and acknowledged`, async () => {
+				let lookups = 0;
+
+				const result = await scenario(
+					transport,
+					async (id) => {
+						lookups++;
+
+						return answer(id);
+					},
+					3,
+				);
+
+				expect(lookups).toBe(1);
+				expect(result.factories).toBe(0);
+				expect(result.handled).toBe(0);
+				expect(result.failures).toHaveLength(1);
+				expect(result.failures[0]).toContain('Queue job tenant is unusable:');
+				expect(result.pending).toBe(0);
+			});
+		}
+
 		test(`${transport}: a lookup that recovers on retry runs the job once`, async () => {
 			let lookups = 0;
 

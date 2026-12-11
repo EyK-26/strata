@@ -1,11 +1,12 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { QueueJobTenantError } from '@getstrata/core/queue/jobTenantError';
+
 import { copyApplicationConfig } from '../config/configSnapshot';
 import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
 
 import type { Job, JobContext } from './index';
 import type { JobRegistry } from './jobRegistry';
-import { QueueJobTenantError } from './jobTenantError';
 import { type QueueRetryPolicy, resolveQueueConfig, snapshotQueueRetryPolicy } from './queueConfig';
 import type { QueueServices } from './queueServices';
 
