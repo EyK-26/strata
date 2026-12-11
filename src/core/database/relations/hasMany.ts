@@ -220,9 +220,7 @@ class HasManyRelationQuery<
 					throw new TypeError('Related model requires the exact active session.');
 				}
 
-				// saveRelatedModel takes the erased AnyModel, which a Model<TChild, ChildKey> is not
-				// even comparable to (ChildKey is a generic subtype of string).
-				return saveRelatedModel(related as never, {
+				return saveRelatedModel(related, {
 					[plan.relation.foreignKey]: plan.parent.get(plan.relation.localKey),
 				});
 			}

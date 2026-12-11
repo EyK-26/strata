@@ -3,7 +3,6 @@ import type { ModelBinding, ModelState } from '@getstrata/core/database/definiti
 import type BaseRepository from './baseRepository.ts';
 import type { Model } from './model.ts';
 import type { LoadedAttributes } from './modelAttributes.ts';
-import type { AnyModel } from './modelQuery.ts';
 
 /** Private-field accessors that Model's static initializer installs exactly once. */
 interface ModelAccess {
@@ -12,7 +11,10 @@ interface ModelAccess {
 	): ModelBinding<R, K, BaseRepository<R, K>>;
 	state<R extends object, K extends keyof R & string>(entity: Model<R, K>): ModelState<R>;
 	accept<R extends object, K extends keyof R & string>(entity: Model<R, K>, record: R): void;
-	saveRelated(entity: AnyModel, forced: LoadedAttributes): Promise<AnyModel>;
+	saveRelated<R extends object, K extends keyof R & string>(
+		entity: Model<R, K>,
+		forced: LoadedAttributes,
+	): Promise<Model<R, K>>;
 }
 
 /**
@@ -59,7 +61,10 @@ function acceptModelRecord<R extends object, K extends keyof R & string>(
 	access.accept(entity, record);
 }
 
-function saveRelatedModel(entity: AnyModel, forced: LoadedAttributes): Promise<AnyModel> {
+function saveRelatedModel<R extends object, K extends keyof R & string>(
+	entity: Model<R, K>,
+	forced: LoadedAttributes,
+): Promise<Model<R, K>> {
 	return access.saveRelated(entity, forced);
 }
 
