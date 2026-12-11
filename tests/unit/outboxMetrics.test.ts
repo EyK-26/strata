@@ -204,3 +204,24 @@ test('metrics construction requires its explicit observation runner without an a
 		);
 	}
 });
+
+test('a scrape that outlives the timeout rejects, and close waits for the late failure', async () => {
+	let fail: ((error: Error) => void) | undefined;
+
+	// The observation never answers within the timeout, so only the collector's timer can settle collect().
+	const observeReadOnly: ReadOnlyObservation = () =>
+		new Promise((_resolve, reject) => {
+			fail = reject;
+		});
+
+	const collector = createOutboxMetricsCollector({ observeReadOnly, timeoutMs: 5 });
+
+	await expect(collector.collect()).rejects.toThrow('Outbox metrics collection timed out.');
+	await expect(collector.collect()).rejects.toThrow('Outbox metrics collection is still settling.');
+
+	const closing = collector.close();
+
+	fail?.(new Error('late observation failure'));
+	await closing;
+	await expect(collector.collect()).rejects.toThrow('Outbox metrics collector is closed.');
+});
