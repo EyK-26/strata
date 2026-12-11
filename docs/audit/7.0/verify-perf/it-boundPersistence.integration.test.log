@@ -1,0 +1,8 @@
+bun test v1.4.4 (38afee6c8)
+
+tests/integration/boundPersistence.integration.test.ts:
+[context-policy-native-proof] {"driver":"pgsql","role":{"role":"strata_app","rolsuper":false,"rolbypassrls":false},"before":{"tenant":"7","bypass":"true","identifier":"prior","pid":27378},"child":{"tenant":"1","bypass":"false","identifier":"prior","pid":27378},"after":{"tenant":"7","bypass":"true","identifier":"prior","pid":27378},"rejectedBeforeSql":2,"callbacks":1}
+
+ 6 pass
+ 0 fail
+Ran 6 tests across 1 file. [184.00ms]

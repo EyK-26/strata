@@ -1,8 +1,8 @@
 # Strata 7.0: consolidated audit list and plan
 
 Status: approved on 2026-12-11, including the six decisions below. 202 finding IDs from 10 audits (8 area audits, 2 earlier focused
-audits), each checked by an independent verifier. None was refuted. The performance findings
-(PERF-*) are still being verified at full scale; their severities below are the auditor's.
+audits), each checked by an independent verifier. None was refuted. The performance findings were
+verified at full scale (12 confirmed, 2 partly).
 
 Severity is the verified one. C = critical, H = high, M = medium, L = low. An ID written
 `A = B` names one defect reported twice; the first ID owns it. Evidence for every ID is in the
@@ -42,7 +42,7 @@ One PR per workstream; the large ones are split where marked.
 | W10 | Outbox | 1 | H | 5 | M | small |
 | W11 | HTTP correctness | 1 | M | 8 | M | some |
 | W12 | Tokens, cookies and keys | 2 | M | 10 | M | yes |
-| W13 | Request-path performance | 2 | H (C reported) | 9 | M-L | no |
+| W13 | Request-path performance | 2 | H | 9 | M-L | no |
 | W14 | Cache | 2 | H | 3 | L | stored |
 | W15 | ORM correctness and performance | 2 | M | 13 | M | some |
 | W16 | Operations | 2 | M | 8 | M | no |
@@ -140,7 +140,7 @@ The shared limiter that W3 builds on.
 - HTTP-04 (M): throttling runs after authentication and both persistence invocations, so a
   429 still costs a tenant transaction. Fix: run the per-user throttle between the metadata
   and business invocations; optional pre-auth IP limiter.
-- OPS-08 (M) = HTTP-10 = PERF-05: the in-memory throttle returns 503 to every new client
+- OPS-08 (M) = HTTP-10 = PERF-05 (M): the in-memory throttle returns 503 to every new client
   once 10,000 identities are tracked; each IPv6 address is its own bucket. Fix: aggregate
   IPv6 to /64, add a shared overflow bucket with its own limit (never evict live buckets,
   which would reset a victim's lockout); expose `maxBuckets`.
@@ -419,20 +419,25 @@ mail links and JWTs (all short-lived; a verify-old window covers them); cookie n
 
 ### W13. Request-path performance (M-L, not breaking)
 
-- OPS-02 (H, reported C) = PERF-01: the resource journal is superlinear in concurrent
-  executions (`createMany(10000)` never finishes). Fix: index resources per group, keep a
-  dependents count, prune incrementally, take the snapshot lazily. The patched copy measured
-  4.4 s for `createMany(10000)` and a flat 81 us per execution.
+- OPS-02 (H) = PERF-01 (H): the resource journal is superlinear in concurrent executions
+  (`createMany(10000)` never finishes; 1,600 concurrent Postgres transactions take 22.5 s
+  against an ideal 0.64 s). Fix (prototyped by the verifier): index live resources by group
+  plus a reverse-dependency index, and use them for pruning, finalize selection, the
+  duplicate-name check, reverse ordering and blocked groups; full scans remain only for
+  stop. Measured flat 30-50 us per execution up to 8,000 in flight; the Postgres run drops
+  to 0.90 s. Incremental pruning alone stays quadratic with one resource per execution.
 - OPS-03 (M): failed per-execution resources accumulate. Fix: drop the record on release
   failure (needs an app-defined throwing resource to trigger).
 - DBO-09 (M): each ORM call runs 4 to 8 nested executions. Fix: one per outermost terminal;
   inner calls reuse it.
-- HTTP-16 (M) with PERF-02 (H reported): about 200 us of framework overhead per request and
-  two executions per request; a trivial route serves about 3% of bare Bun. Fix: lazy
-  snapshot and token cache first (measured -28% in process); merging the two invocations is
-  a larger policy change.
-- HTTP-05 (M) = PERF-07: route compilation is quadratic and runs two to four times at boot
-  (5,000 routes take about 6 s). Fix: index the inventory by path once; skip recompiling.
+- HTTP-16 (M) = PERF-02 (M): about 305 us of server CPU per request against 8.8 us for bare
+  Bun (3,372 against 108,988 rps; 1,684 against 30,243 with one query). Fix: lazy snapshot
+  (read through the getter in `result()`, or the stop result reports the wrong phase), a
+  token cache and the journal fix above: +35-43% on a trivial route, +87% with one query.
+  Keep two executions per request: identity is established before the trusted envelope
+  (TENANCY.md:51), so merging them would break CLAUDE.md item 6. Floor about 216 us.
+- HTTP-05 (M) = PERF-07 (M): route compilation is quadratic and runs two to four times at
+  boot (two extra passes cost 5.7 s at 4,000 paths and 28.4 s at 8,000). Fix: index the inventory by path once; skip recompiling.
 - HTTP-15 (M): Eta templates are read, checked and recompiled on every render. Fix:
   `cache: !development`.
 
@@ -442,7 +447,7 @@ mail links and JWTs (all short-lived; a verify-old window covers them); cookie n
   one hash slot; every operation is a 20 to 30 command Lua script and reads are writes. Fix:
   per-entry keys with TTLs, generation counters for tags and prefixes. Interim: raise the
   default.
-- PERF-03 (H reported): every model write enqueues its own invalidation job and each tag
+- PERF-03 (H): every model write enqueues its own invalidation job and each tag
   flush scans the whole namespace. Fix: generation counters make a flush O(1); coalesce
   invalidations per execution.
 
@@ -451,10 +456,12 @@ extend `tests/unit/cacheNamespaceIsolation.test.ts`.
 
 ### W15. ORM correctness and performance (M, some breaking)
 
-- DBO-07 (M) = PERF-08: hydration is 12 to 30 times a raw read, mostly four `structuredClone`
+- DBO-07 (M) = PERF-08 (M): hydration is 12 to 30 times a raw read (100k rows: 2.2 s against
+  0.15 s), mostly four `structuredClone`
   passes per value. Fix: clone once at the boundary; primitives skip cloning (measured
   265 -> 137 ms; the rest needs a lighter attribute store).
-- PERF-09 (M) with DBO-20 (M): no bulk insert (10,000 creates take 13.5 s against 0.14 s),
+- PERF-09 (M) with DBO-20 (M): no bulk insert (10,000 creates take 13.4 s; the same
+  single-row statements raw take 2.4 s, one multi-row INSERT 0.14 s),
   no query `update`/`delete`, model `increment`/`refresh`/`is`. Fix: `insertMany` (no
   observers, documented), query-level `update`/`delete`, then the smaller helpers.
 - DBO-05 (M): eager loading and `whereIn` fail on Postgres above 65,535 keys. Fix: chunk keys
@@ -559,8 +566,8 @@ Breaking: removed route paths and wrappers; 422 status.
 
 ### W20. Packaging (L, not breaking)
 
-- TOOL-02 (M) = PERF-12: bundled subpaths duplicate most of the code (74% of core JS, 82% of
-  bootstrap JS) and need five identity mechanisms. Fix: one code-splitting build (measured
+- TOOL-02 (M) = PERF-12 (M): bundled subpaths duplicate much of the code (55% of core JS,
+  68% of bootstrap JS) and need five identity mechanisms. Fix: one code-splitting build (measured
   -49% size); bootstrap stops inlining core modules. `Symbol.for` stores stay for duplicate
   installations.
 - TOOL-04 (M): shared subpaths expose the entire root API. Fix: each shim re-exports only its
