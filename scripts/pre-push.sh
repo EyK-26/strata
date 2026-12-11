@@ -20,7 +20,15 @@ bun run test:tooling
 # Build the core package and check that every declared export exists in the built JS,
 # including the shared subpath shims (a few seconds). verify:framework repeats this in CI;
 # catching it here saves a CI round trip for a type export without a runtime export.
-bun run verify:exports
+# The build lists every entry it writes, so show its output only when it fails.
+build_log=$(mktemp)
+if ! bun run build:framework >"$build_log" 2>&1; then
+  cat "$build_log" >&2
+  rm -f "$build_log"
+  exit 1
+fi
+rm -f "$build_log"
+bun run verify:exports:built
 
 # The full host suite needs Docker (Postgres, Redis and MySQL fixtures). Without it, say
 # so plainly and leave that gate to CI instead of blocking the push or skipping silently.
