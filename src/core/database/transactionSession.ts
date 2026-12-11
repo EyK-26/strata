@@ -24,7 +24,7 @@ import type {
 	Terminal,
 	TransactionOptions,
 } from './driverPorts';
-import type { BoundRegistry, SessionAuthority } from './modelRegistry';
+import type { AttachedSession, BoundRegistry, SessionAuthority } from './modelRegistry';
 import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';
 
@@ -254,7 +254,7 @@ class TransactionRuntime {
 		private readonly operations: ExecutionOperations,
 		private readonly ownership: OwnedExecution,
 		private readonly attachRegistry: (
-			session: TransactionSession,
+			attached: AttachedSession,
 			authority: SessionAuthority,
 		) => BoundRegistry,
 		private readonly rootSession: (pool: RawPool) => DatabaseSession,
@@ -377,18 +377,20 @@ class TransactionRuntime {
 			},
 		};
 
-		registry = this.attachRegistry(session, {
-			pool: branch.pool,
-			branch,
-			transactional: true,
-			assertActive,
-			run,
-			registerRestore: (restore) => {
-				assertActive();
-				branch.restores.push({ kind: 'restore', restore, consumed: false, outerOnly: false });
+		registry = this.attachRegistry(
+			{ transactional: true, session },
+			{
+				pool: branch.pool,
+				branch,
+				assertActive,
+				run,
+				registerRestore: (restore) => {
+					assertActive();
+					branch.restores.push({ kind: 'restore', restore, consumed: false, outerOnly: false });
+				},
+				root: () => this.rootSession(branch.pool),
 			},
-			root: () => this.rootSession(branch.pool),
-		});
+		);
 
 		return Object.freeze(session);
 	}

@@ -115,7 +115,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 				getBindingPorts(binding).mutation(action, (repository) => operation(repository.#ports)),
 			mysqlMutation: (operation) =>
 				binding.session.transaction((session) =>
-					operation(getBindingPorts(binding).reselect<this>(session).#ports),
+					operation(getBindingPorts(binding).reselect(session).#ports),
 				),
 			related: <R extends object, K extends keyof R & string>(repository: BaseRepository<R, K>) => {
 				const related = this.relatedRepository(repository);

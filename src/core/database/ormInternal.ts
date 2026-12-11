@@ -57,7 +57,8 @@ interface BindingPorts<R extends object, K extends keyof R & string> {
 			| AnyModelClass
 			| string,
 	) => BoundModel<A, B, M>;
-	readonly reselect: <T extends BaseRepository<R, K>>(session: Session) => T;
+	/** The binding's own repository definition, bound to another session of the same execution. */
+	readonly reselect: (session: Session) => BaseRepository<R, K>;
 	readonly assertMutation: (action: RepositoryAction) => void;
 	readonly mutation: <V>(
 		action: RepositoryAction,
@@ -75,7 +76,8 @@ interface BindingPorts<R extends object, K extends keyof R & string> {
 	readonly dehydrate:
 		((values: Readonly<Partial<R>>) => Partial<R> | Promise<Partial<R>>) | undefined;
 	readonly observers: readonly ModelObserver<unknown>[];
-	readonly scopes: readonly ((query: unknown) => unknown)[];
+	/** The model's registered query scopes, each returning the query it was given, refined. */
+	readonly scopes: readonly (<Query extends object>(query: Query) => Query)[];
 	readonly construct:
 		((state: ModelState<R>, source: Model<R, K> | undefined) => Model<R, K>) | undefined;
 	readonly modelDefinition: AnyModelDefinition | undefined;

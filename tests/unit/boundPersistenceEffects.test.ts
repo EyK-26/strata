@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { BaseRepository } from '@getstrata/core/database/baseRepository';
+import { BaseRepository, getRepositoryBinding } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
 	type AfterCommitRepositoryContext,
@@ -20,6 +20,8 @@ import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
+
+import { getBindingPorts } from '#strata-orm-internal';
 
 type Row = { id: number; title: string };
 
@@ -368,6 +370,12 @@ test('all five public row actions reject root transactional publication before n
 				await assert.rejects(write, /Transactional listeners require an explicit transaction/);
 				assert.deepEqual(statements, []);
 			}
+
+			// A publication outside the mutation path is refused before any listener runs.
+			await assert.rejects(
+				getBindingPorts(getRepositoryBinding(root)).publish('created', { id: 9, title: 'x' }),
+				/Transactional listeners require an explicit transaction/,
+			);
 
 			assert.equal(transforms, 0);
 			assert.deepEqual(published, []);

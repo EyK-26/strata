@@ -160,7 +160,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		let scoped = query;
 
 		for (const scope of getBindingPorts(this.binding).scopes) {
-			scoped = (scope(scoped) as RepositoryQuery<A, B>).protectWhere();
+			scoped = scope(scoped).protectWhere();
 		}
 
 		return scoped;

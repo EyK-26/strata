@@ -39,7 +39,6 @@ import {
 
 import type { ExecutionContext } from '../contracts/application';
 import type { OwnedExecution } from '../contracts/executionOwnership';
-import { EventBus } from '../events/eventBusClass';
 import { createScopedPolicy } from '../tenant/scopedDatabasePolicy';
 
 import type { RawPool } from './driverPorts';
@@ -61,10 +60,50 @@ type Entity = Model<Row, string>;
 
 type RepoDef = RepositoryDefinition<Row, string, Repo>;
 
+/** What a repository's transactional listeners receive, on the erased row shape. */
+type TransactionalPublication = Readonly<{
+	session: TransactionSession;
+	definition: RepoDef;
+	action: RepositoryAction;
+	row: Readonly<Row>;
+}>;
+
+/** What the registry's after-commit wrapper receives before calling the declared listener. */
+type AfterCommitPublication = Readonly<{
+	row: Readonly<Row>;
+	context: AfterCommitRepositoryContext;
+}>;
+
+/** Ordered async listeners per repository action; a dispatch awaits each in registration order. */
+class ActionListeners<P> {
+	readonly #listeners = new Map<RepositoryAction, ((payload: P) => Promise<void>)[]>();
+
+	add(action: RepositoryAction, listener: (payload: P) => Promise<void>): void {
+		const listeners = this.#listeners.get(action);
+
+		if (listeners) {
+			listeners.push(listener);
+		} else {
+			this.#listeners.set(action, [listener]);
+		}
+	}
+
+	has(action: RepositoryAction): boolean {
+		return this.#listeners.has(action);
+	}
+
+	async dispatch(action: RepositoryAction, payload: P): Promise<void> {
+		for (const listener of this.#listeners.get(action) ?? []) {
+			await listener(payload);
+		}
+	}
+}
+
 interface PreparedRepository {
 	readonly definition: AnyRepositoryDefinition;
 	readonly dependencies: readonly unknown[];
-	readonly bus: EventBus;
+	readonly transactional: ActionListeners<TransactionalPublication>;
+	readonly afterCommit: ActionListeners<AfterCommitPublication>;
 }
 
 interface PreparedModel {
@@ -114,8 +153,9 @@ function definitionArray<T>(values: readonly T[]): readonly T[] {
  * Definitions erase these functions' parameters to `never[]` (and their results to `unknown`)
  * because one registry holds every definition. The registry resolves exactly the definition's
  * own `dependencies` tokens, in order, which is the argument list the authored function declared;
- * callers that receive a model or repository still check the result at runtime. This is the one
- * place the registry re-attaches a stored function's call signature.
+ * callers that receive a model or repository still check the result at runtime, while dehydrate
+ * hooks and query scopes are trusted to return the shape `defineModel` typed them with. This is
+ * the one place the registry re-attaches a stored function's call signature.
  */
 function invokeWithDependencies<V>(
 	stored: (...args: never[]) => unknown,
@@ -273,7 +313,9 @@ function prepareRegistry(
 	const repositories = new Map<AnyRepositoryDefinition, PreparedRepository>();
 
 	for (const definition of snapshot.repositories) {
-		const bus = new EventBus();
+		const transactional = new ActionListeners<TransactionalPublication>();
+
+		const afterCommit = new ActionListeners<AfterCommitPublication>();
 
 		for (const effect of [
 			...definition.effects,
@@ -293,8 +335,8 @@ function prepareRegistry(
 					throw new TypeError('Transactional listener must be a function.');
 				}
 
-				bus.listenTransactional(effect.action, async (payload) => {
-					await listener(payload);
+				transactional.add(effect.action, async (publication) => {
+					await listener(publication);
 				});
 			}
 
@@ -305,10 +347,8 @@ function prepareRegistry(
 					throw new TypeError('After-commit listener must be a function.');
 				}
 
-				bus.listen(effect.action, async (payload) => {
-					const p = payload as { row: Row; context: AfterCommitRepositoryContext };
-
-					await listener(p.row, p.context);
+				afterCommit.add(effect.action, async ({ row, context }) => {
+					await listener(row, context);
 				});
 			}
 		}
@@ -318,7 +358,8 @@ function prepareRegistry(
 			Object.freeze({
 				definition,
 				dependencies: Object.freeze(definition.dependencies.map(resolve)),
-				bus,
+				transactional,
+				afterCommit,
 			}),
 		);
 	}
@@ -346,10 +387,14 @@ function prepareRegistry(
 	return Object.freeze({ app, repositories, models, names, classes: snapshot.classes });
 }
 
+/** The session being attached; only transaction sessions carry transactional authority. */
+type AttachedSession =
+	| { readonly transactional: false; readonly session: DatabaseSession }
+	| { readonly transactional: true; readonly session: TransactionSession };
+
 interface SessionAuthority {
 	readonly pool: RawPool;
 	readonly branch: object;
-	readonly transactional: boolean;
 	readonly assertActive: () => void;
 	readonly run: <T>(work: () => T | Promise<T>) => Promise<T>;
 	readonly registerRestore: (restore: () => undefined) => void;
@@ -398,7 +443,11 @@ function createBoundRegistryFactory(
 	const execution = Object.freeze({});
 
 	return {
-		attach(session: Session, authority: SessionAuthority): BoundRegistry {
+		attach(attached: AttachedSession, authority: SessionAuthority): BoundRegistry {
+			const { session, transactional } = attached;
+
+			const transaction = attached.transactional ? attached.session : undefined;
+
 			if (attachments.has(session)) {
 				throw new TypeError('Session already attached.');
 			}
@@ -410,11 +459,6 @@ function createBoundRegistryFactory(
 			const mutation = createMutationPorts(ownership, authority.assertActive);
 
 			const tenant = context.tenant;
-
-			// Read only where the authority is transactional: transaction sessions alone attach
-			// with `authority.transactional` (transactionSession.ts), and transactional dispatch
-			// requires such an authority (assertMutation), so the session is a TransactionSession.
-			const transactionSession = session as TransactionSession;
 
 			const registry: BoundRegistry = {
 				repository<R extends object, K extends keyof R & string, T extends BaseRepository<R, K>>(
@@ -454,46 +498,58 @@ function createBoundRegistryFactory(
 
 					return result;
 				},
-				model<R extends object, K extends keyof R & string, M extends Model<R, K>>(
-					definition: ModelDefinition<R, K, M> | AuthoredModelClass<R, K, M>,
-				): BoundModel<R, K, M> {
-					authority.assertActive();
-					const resolved =
-						typeof definition === 'function' ? prepared.classes.get(definition) : definition;
-
-					if (!resolved) {
-						throw new TypeError('Model is not registered in this application.');
-					}
-
-					assertDefinition(resolved, 'model');
-					const erased = resolved;
-
-					const template = prepared.models.get(erased);
-
-					// Snapshot validation registers a repository for every registered model.
-					const repository = prepared.repositories.get(erased.repository);
-
-					if (!template || !repository) {
-						throw new TypeError('Model is not registered in this application.');
-					}
-
-					const cached = models.get<BoundModel<R, K, M>>(erased);
-
-					if (cached) {
-						return cached;
-					}
-
-					const binding = makeBinding<R, K>(repository, template);
-
-					// R is the registered physical row; M extends Model<R,K>. The implementation
-					// retains legacy conditional generic overloads whose covariance TS cannot prove.
-					const facade = createBoundModel<R, K, M>(binding) as BoundModel<R, K, M>;
-
-					models.set(erased, facade);
-
-					return facade;
-				},
+				model: bindModel,
 			};
+
+			/**
+			 * Typed callers reach this through the {@link BoundRegistry} overloads, which tie
+			 * `R`/`K`/`M` to their definition or class. The binding ports also resolve erased
+			 * definitions and classes (morph maps, related names) with caller-supplied types, as
+			 * `BindingPorts.model` declares, so the parameter admits those erased forms too.
+			 */
+			function bindModel<R extends object, K extends keyof R & string, M extends Model<R, K>>(
+				definition:
+					| ModelDefinition<R, K, M>
+					| AuthoredModelClass<R, K, M>
+					| AnyModelDefinition
+					| AnyModelClass,
+			): BoundModel<R, K, M> {
+				authority.assertActive();
+				const resolved =
+					typeof definition === 'function' ? prepared.classes.get(definition) : definition;
+
+				if (!resolved) {
+					throw new TypeError('Model is not registered in this application.');
+				}
+
+				assertDefinition(resolved, 'model');
+				const erased = resolved;
+
+				const template = prepared.models.get(erased);
+
+				// Snapshot validation registers a repository for every registered model.
+				const repository = prepared.repositories.get(erased.repository);
+
+				if (!template || !repository) {
+					throw new TypeError('Model is not registered in this application.');
+				}
+
+				const cached = models.get<BoundModel<R, K, M>>(erased);
+
+				if (cached) {
+					return cached;
+				}
+
+				const binding = makeBinding<R, K>(repository, template);
+
+				// R is the registered physical row; M extends Model<R,K>. The implementation
+				// retains legacy conditional generic overloads whose covariance TS cannot prove.
+				const facade = createBoundModel<R, K, M>(binding) as BoundModel<R, K, M>;
+
+				models.set(erased, facade);
+
+				return facade;
+			}
 
 			/*
 			 * The prepared templates erase every definition's row and key types, so a binding is
@@ -555,13 +611,13 @@ function createBoundRegistryFactory(
 							throw new TypeError('Unknown related model.');
 						}
 
-						return registry.model(def as ModelDefinition<R, K, M>);
+						return bindModel<R, K, M>(def);
 					},
-					reselect: <T extends Repo>(child: Session) => child.repository(definition) as T,
+					reselect: (child: Session) => child.repository(definition),
 					assertMutation: (action) => {
 						authority.assertActive();
 
-						if (template.bus.hasTransactionalListeners(action) && !authority.transactional) {
+						if (template.transactional.has(action) && !transactional) {
 							throw new TypeError('Transactional listeners require an explicit transaction.');
 						}
 					},
@@ -571,7 +627,7 @@ function createBoundRegistryFactory(
 					): Promise<V> => {
 						ports.assertMutation(action);
 
-						if (!template.bus.hasTransactionalListeners(action)) {
+						if (!template.transactional.has(action)) {
 							return authority.run(() => work(registry.repository(definition)));
 						}
 
@@ -581,11 +637,17 @@ function createBoundRegistryFactory(
 						authority.assertActive();
 						const copied = Object.freeze({ ...row });
 
-						if (template.bus.hasTransactionalListeners(action)) {
-							await template.bus.dispatchTransactional(
+						if (template.transactional.has(action)) {
+							// Writes reach here through `mutation`, which runs listener-bearing
+							// actions in a transaction; a direct publish elsewhere is refused alike.
+							if (!transaction) {
+								throw new TypeError('Transactional listeners require an explicit transaction.');
+							}
+
+							await template.transactional.dispatch(
 								action,
 								Object.freeze({
-									session: transactionSession,
+									session: transaction,
 									definition,
 									action,
 									row: copied,
@@ -593,7 +655,7 @@ function createBoundRegistryFactory(
 							);
 						}
 
-						// EventBus has no public listener-presence probe; absent dispatch is a no-op.
+						// Dispatching an action without after-commit listeners is a no-op.
 						const after = () => {
 							const database = authority.root();
 
@@ -603,11 +665,14 @@ function createBoundRegistryFactory(
 								policy: createScopedPolicy(ownership, context, database),
 							});
 
-							return template.bus.dispatch(action, { row: copied, context: publicationContext });
+							return template.afterCommit.dispatch(action, {
+								row: copied,
+								context: publicationContext,
+							});
 						};
 
-						if (authority.transactional) {
-							transactionSession.afterCommit(after);
+						if (transaction) {
+							transaction.afterCommit(after);
 						} else {
 							await after();
 						}
@@ -629,8 +694,9 @@ function createBoundRegistryFactory(
 					observers: model?.observers ?? [],
 					scopes: model
 						? model.definition.scopes.map(
-								(scope) => (query: unknown) =>
-									invokeWithDependencies<unknown>(scope, [query], model.dependencies),
+								(scope) =>
+									<Query extends object>(query: Query) =>
+										invokeWithDependencies<Query>(scope, [query], model.dependencies),
 							)
 						: [],
 					modelDefinition: model?.definition,
@@ -662,7 +728,7 @@ function createBoundRegistryFactory(
 				execution,
 				pool: authority.pool,
 				configuredPool: configuredPool(authority.pool),
-				transactional: authority.transactional,
+				transactional,
 				tenant: context.tenant,
 				signal: context.signal,
 				assertActive: authority.assertActive,
@@ -676,5 +742,11 @@ function createBoundRegistryFactory(
 }
 
 export type { ModelObserver } from '@getstrata/core/database/definitions';
-export type { BoundRegistry, PreparedRegistry, RegistrySnapshot, SessionAuthority };
+export type {
+	AttachedSession,
+	BoundRegistry,
+	PreparedRegistry,
+	RegistrySnapshot,
+	SessionAuthority,
+};
 export { createBoundRegistryFactory, prepareRegistry, snapshotRegistry };

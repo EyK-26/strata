@@ -23,6 +23,26 @@ import { defineAuthoredModel } from './modelAuthoring';
 import type { RepositoryQuery } from './repositoryQuery.ts';
 import type { TableDefinition } from './table';
 
+type AuthoringOptions = ModelClassOptions<ModelFields, string>;
+
+type DefinitionOptions<
+	R extends object,
+	K extends keyof R & string,
+	M extends Model<R, K>,
+	T extends BaseRepository<R, K>,
+	D extends readonly AnyServiceToken[],
+> = Parameters<typeof defineModelDefinition<R, K, M, T, D>>[0];
+
+/**
+ * Discriminates the two `defineModel` option shapes by their one distinguishing key, as `in`
+ * narrowing would, but from own properties only and without invoking a `fields` getter.
+ */
+function hasOwnFields<O extends object>(
+	options: AuthoringOptions | O,
+): options is AuthoringOptions {
+	return Object.getOwnPropertyDescriptor(options, 'fields') !== undefined;
+}
+
 /** Concise class authoring; low-level definitions remain an explicit extension point. */
 function defineModel<F extends ModelFields, K extends keyof F & string = 'id' & keyof F & string>(
 	options: ModelClassOptions<F, K>,
@@ -33,15 +53,21 @@ function defineModel<
 	M extends Model<R, K>,
 	T extends BaseRepository<R, K>,
 	const D extends readonly AnyServiceToken[],
->(options: Parameters<typeof defineModelDefinition<R, K, M, T, D>>[0]): ModelDefinition<R, K, M>;
-function defineModel(options: object): unknown {
+>(options: DefinitionOptions<R, K, M, T, D>): ModelDefinition<R, K, M>;
+function defineModel<
+	R extends object,
+	K extends keyof R & string,
+	M extends Model<R, K>,
+	T extends BaseRepository<R, K>,
+	const D extends readonly AnyServiceToken[],
+>(options: AuthoringOptions | DefinitionOptions<R, K, M, T, D>): unknown {
 	// Inspect descriptors so selecting the authoring path never invokes metadata getters. Each
 	// path validates its own options at runtime; the overloads only pick the static view.
-	if (Object.getOwnPropertyDescriptor(options, 'fields')) {
-		return defineAuthoredModel(options as ModelClassOptions<ModelFields, string>);
+	if (hasOwnFields(options)) {
+		return defineAuthoredModel(options);
 	}
 
-	return defineModelDefinition(options as Parameters<typeof defineModelDefinition>[0]);
+	return defineModelDefinition(options);
 }
 
 /** Declare an ordinary model without selecting a database session or constructing entities. */
@@ -93,7 +119,7 @@ function createModel<R extends object, K extends keyof R & string>(options: {
 		},
 	);
 
-	return defineModel({
+	return defineModelDefinition({
 		name: options.name,
 		repository,
 		dependencies: [],
@@ -102,9 +128,7 @@ function createModel<R extends object, K extends keyof R & string>(options: {
 		scopes: options.scopes,
 		attributes,
 		construct: (state, binding) => new Model(state, binding),
-	}) as ModelDefinition<R, K, Model<R, K>> & {
-		readonly repository: RepositoryDefinition<R, K, BaseRepository<R, K>>;
-	};
+	});
 }
 
 export { createModel, defineModel };
