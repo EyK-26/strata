@@ -1,0 +1,361 @@
+import { pushParam, qualifyColumn, resolveQualifiedColumn } from './querySql.ts';
+import type { SqlDialect } from './sqlDialects.ts';
+import type { TableDefinition } from './table.ts';
+import type { QueryFilterValue, QueryOperator, QueryOptions, QueryWhere } from './types.ts';
+import type { WhereNode } from './whereBuilder.ts';
+
+function isQueryOperator(value: QueryFilterValue): value is QueryOperator {
+	return (
+		value !== null && !Array.isArray(value) && !(value instanceof Date) && typeof value === 'object'
+	);
+}
+
+const SUPPORTED_OPERATORS: ReadonlySet<string> = new Set([
+	'eq',
+	'ne',
+	'in',
+	'notIn',
+	'gt',
+	'gte',
+	'lt',
+	'lte',
+	'isNull',
+	'ilike',
+	'tsMatch',
+]);
+
+function buildInClause(
+	dialect: SqlDialect,
+	column: string,
+	values: readonly unknown[],
+	params: unknown[],
+	negated = false,
+): string {
+	if (values.length === 0) {
+		return negated ? '1 = 1' : '1 = 0';
+	}
+
+	const placeholders = values.map((value) => pushParam(dialect, params, value)).join(', ');
+
+	return `${column}${negated ? ' NOT' : ''} IN (${placeholders})`;
+}
+
+function buildOperatorClauses(
+	dialect: SqlDialect,
+	column: string,
+	operator: QueryOperator,
+	params: unknown[],
+): string[] {
+	const clauses: string[] = [];
+
+	const unsupported = Object.keys(operator).filter((key) => !SUPPORTED_OPERATORS.has(key));
+
+	if (unsupported.length > 0) {
+		throw new Error(
+			`Unsupported query operator(s) for ${column}: ${unsupported.join(', ')}. Supported: ${[...SUPPORTED_OPERATORS].join(', ')}.`,
+		);
+	}
+
+	if (operator.isNull === true) {
+		clauses.push(`${column} IS NULL`);
+	}
+
+	if (operator.isNull === false) {
+		clauses.push(`${column} IS NOT NULL`);
+	}
+
+	if (operator.eq !== undefined) {
+		if (operator.eq === null) {
+			clauses.push(`${column} IS NULL`);
+		} else {
+			clauses.push(`${column} = ${pushParam(dialect, params, operator.eq)}`);
+		}
+	}
+
+	if (operator.ne !== undefined) {
+		if (operator.ne === null) {
+			clauses.push(`${column} IS NOT NULL`);
+		} else {
+			clauses.push(`${column} <> ${pushParam(dialect, params, operator.ne)}`);
+		}
+	}
+
+	if (operator.in !== undefined) {
+		clauses.push(buildInClause(dialect, column, operator.in, params));
+	}
+
+	if (operator.notIn !== undefined) {
+		clauses.push(buildInClause(dialect, column, operator.notIn, params, true));
+	}
+
+	if (operator.gt !== undefined) {
+		clauses.push(`${column} > ${pushParam(dialect, params, operator.gt)}`);
+	}
+
+	if (operator.gte !== undefined) {
+		clauses.push(`${column} >= ${pushParam(dialect, params, operator.gte)}`);
+	}
+
+	if (operator.lt !== undefined) {
+		clauses.push(`${column} < ${pushParam(dialect, params, operator.lt)}`);
+	}
+
+	if (operator.lte !== undefined) {
+		clauses.push(`${column} <= ${pushParam(dialect, params, operator.lte)}`);
+	}
+
+	if (operator.ilike !== undefined) {
+		clauses.push(
+			`${column} ${dialect.ilikeOperator()} ${pushParam(dialect, params, operator.ilike)}`,
+		);
+	}
+
+	if (operator.tsMatch !== undefined) {
+		if (dialect.driver !== 'pgsql') {
+			throw new Error('Full-text search (tsMatch) is only available on PostgreSQL.');
+		}
+
+		clauses.push(
+			`${column} @@ plainto_tsquery('english', ${pushParam(dialect, params, operator.tsMatch)})`,
+		);
+	}
+
+	return clauses;
+}
+
+function appendWhereParts<TEntity extends object>(
+	dialect: SqlDialect,
+	tableName: string,
+	where: QueryWhere<TEntity>,
+	params: unknown[],
+): string {
+	const clauses: string[] = [];
+
+	// Qualified and declared column filters alike are read through QueryWhere's string-keyed half.
+	const filters: Partial<Record<string, QueryFilterValue>> = where;
+
+	for (const [columnName, filterValue] of Object.entries(filters)) {
+		if (filterValue === undefined) {
+			continue;
+		}
+
+		const column = resolveQualifiedColumn(dialect, tableName, columnName);
+
+		if (Array.isArray(filterValue)) {
+			clauses.push(buildInClause(dialect, column, filterValue, params));
+			continue;
+		}
+
+		if (isQueryOperator(filterValue)) {
+			clauses.push(...buildOperatorClauses(dialect, column, filterValue, params));
+			continue;
+		}
+
+		if (filterValue === null) {
+			clauses.push(`${column} IS NULL`);
+			continue;
+		}
+
+		clauses.push(`${column} = ${pushParam(dialect, params, filterValue)}`);
+	}
+
+	return clauses.join(' AND ');
+}
+
+function buildWhereClause<TEntity extends object>(
+	dialect: SqlDialect,
+	tableName: string,
+	where: QueryWhere<TEntity> = {},
+): { clause: string; params: unknown[] } {
+	const params: unknown[] = [];
+
+	const body = appendWhereParts(dialect, tableName, where, params);
+
+	return {
+		clause: body.length > 0 ? ` WHERE ${body}` : '',
+		params,
+	};
+}
+
+function remapExistsSql(sql: string, existsParams: readonly unknown[], params: unknown[]): string {
+	const offset = params.length;
+
+	params.push(...existsParams);
+
+	return sql.replace(/\$(\d+)/g, (_match, index: string) => `$${offset + Number(index)}`);
+}
+
+function buildWhereNodeClause<TEntity extends object>(
+	dialect: SqlDialect,
+	tableName: string,
+	node: WhereNode<TEntity>,
+	params: unknown[],
+): string {
+	if ('compareRow' in node) {
+		const { columns, operator, values } = node.compareRow;
+
+		if (
+			!Array.isArray(columns) ||
+			!columns.length ||
+			!Array.isArray(values) ||
+			columns.length !== values.length ||
+			!['lt', 'gt'].includes(operator) ||
+			Array.from(columns).some((column) => typeof column !== 'string' || !column.length)
+		) {
+			throw new TypeError('Invalid row comparison columns, values or operator.');
+		}
+
+		return `(${columns.map((column) => qualifyColumn(dialect, tableName, column)).join(', ')}) ${operator === 'lt' ? '<' : '>'} (${values.map((value) => pushParam(dialect, params, value)).join(', ')})`;
+	}
+
+	if ('exists' in node) {
+		const body = remapExistsSql(node.exists.sql, node.exists.params, params);
+
+		return `${node.exists.not ? 'NOT ' : ''}EXISTS (${body})`;
+	}
+
+	if ('where' in node) {
+		return appendWhereParts(dialect, tableName, node.where, params);
+	}
+
+	const grouped = buildWhereGroupClause(dialect, tableName, node.group, params);
+
+	if (!grouped) {
+		return '';
+	}
+
+	return grouped.includes(' OR ') ? `(${grouped})` : grouped;
+}
+
+function buildWhereGroupClause<TEntity extends object>(
+	dialect: SqlDialect,
+	tableName: string,
+	nodes: readonly WhereNode<TEntity>[],
+	params: unknown[],
+): string {
+	let result = '';
+
+	for (const node of nodes) {
+		const part = buildWhereNodeClause(dialect, tableName, node, params);
+
+		if (!part) {
+			continue;
+		}
+
+		if (!result) {
+			result = part;
+			continue;
+		}
+
+		result = node.kind === 'or' ? `${result} OR ${part}` : `${result} AND ${part}`;
+	}
+
+	if (!result) {
+		return '';
+	}
+
+	return result;
+}
+
+function buildAdvancedWhereClause<TEntity extends object>(
+	dialect: SqlDialect,
+	tableName: string,
+	where: QueryWhere<TEntity> = {},
+	whereNodes: readonly WhereNode<TEntity>[] = [],
+	params: unknown[] = [],
+): { clause: string; params: unknown[] } {
+	const nodes: WhereNode<TEntity>[] = [];
+
+	if (Object.keys(where).length > 0) {
+		nodes.push({ kind: 'and', where });
+	}
+
+	nodes.push(...whereNodes);
+
+	const combined = buildWhereGroupClause(dialect, tableName, nodes, params);
+
+	return {
+		clause: combined ? ` WHERE ${combined}` : '',
+		params,
+	};
+}
+
+function resolveSoftDeleteColumn<TEntity>(table: TableDefinition<TEntity>): string | null {
+	if (!table.softDeletes) {
+		return null;
+	}
+
+	if (table.softDeletes === true) {
+		return 'deleted_at';
+	}
+
+	return table.softDeletes.column ?? 'deleted_at';
+}
+
+function appendSoftDeleteScope<TEntity extends object>(
+	dialect: SqlDialect,
+	table: TableDefinition<TEntity>,
+	options: Pick<QueryOptions<TEntity>, 'withTrashed' | 'onlyTrashed'>,
+	clauses: string[],
+): void {
+	const column = resolveSoftDeleteColumn(table);
+
+	if (!column) {
+		return;
+	}
+
+	const qualifiedColumn = qualifyColumn(dialect, table.name, column);
+
+	if (options.onlyTrashed) {
+		clauses.push(`${qualifiedColumn} IS NOT NULL`);
+
+		return;
+	}
+
+	if (!options.withTrashed) {
+		clauses.push(`${qualifiedColumn} IS NULL`);
+	}
+}
+
+function buildQueryWhereClause<TEntity extends object>(
+	dialect: SqlDialect,
+	table: TableDefinition<TEntity>,
+	options: Pick<QueryOptions<TEntity>, 'where' | 'withTrashed' | 'onlyTrashed'> = {},
+	whereNodes: readonly WhereNode<TEntity>[] = [],
+	params: unknown[] = [],
+): { clause: string; params: unknown[] } {
+	const { clause, params: whereParams } = buildAdvancedWhereClause(
+		dialect,
+		table.name,
+		options.where ?? {},
+		whereNodes,
+		params,
+	);
+
+	const softDeleteClauses: string[] = [];
+
+	appendSoftDeleteScope(dialect, table, options, softDeleteClauses);
+
+	if (softDeleteClauses.length === 0) {
+		return { clause, params: whereParams };
+	}
+
+	const base = clause.replace(/^ WHERE /, '');
+
+	const scope = softDeleteClauses.join(' AND ');
+
+	return {
+		clause: base ? ` WHERE (${base}) AND ${scope}` : ` WHERE ${scope}`,
+		params: whereParams,
+	};
+}
+
+export {
+	appendSoftDeleteScope,
+	appendWhereParts,
+	buildAdvancedWhereClause,
+	buildQueryWhereClause,
+	buildWhereClause,
+	remapExistsSql,
+	resolveSoftDeleteColumn,
+};
