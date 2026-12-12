@@ -19,7 +19,7 @@ type C = { id: number; parent_id: number; active: number; deleted_at: string | n
 
 type T = { id: number; active: number; deleted_at: string | null };
 
-type B = { id: number; parent_id: number };
+type B = { id: number; parent_id: number; archived_at: string | null };
 
 type F = { id: number; bridge_id: number; active: number; deleted_at: string | null };
 
@@ -54,7 +54,8 @@ const tags = defineTable<T, 'id'>({
 const bridges = defineTable<B, 'id'>({
 	name: 'scope_bridges',
 	primaryKey: 'id',
-	columns: ['id', 'parent_id'],
+	columns: ['id', 'parent_id', 'archived_at'],
+	softDeletes: { column: 'archived_at' },
 });
 
 const far = defineTable<F, 'id'>({
@@ -86,6 +87,12 @@ class ImageEntity extends Model<I, 'id'> {
 }
 
 class ParentEntity extends Model<P, 'id'> {
+	unrelated() {
+		return { kind: 'hasMany', get: () => [] };
+	}
+	get computedLabel(): string {
+		throw new Error('Relation resolution invoked an accessor.');
+	}
 	children() {
 		return this.hasMany(ChildDefinition, 'parent_id');
 	}
@@ -350,15 +357,15 @@ async function withModels(work: (models: ReturnType<typeof graph>) => Promise<vo
 				'CREATE TABLE scope_children(id INTEGER PRIMARY KEY, parent_id INTEGER, active INTEGER, deleted_at TEXT)',
 				'CREATE TABLE scope_tags(id INTEGER PRIMARY KEY, active INTEGER, deleted_at TEXT)',
 				'CREATE TABLE scope_pivot(parent_id INTEGER, tag_id INTEGER)',
-				'CREATE TABLE scope_bridges(id INTEGER PRIMARY KEY, parent_id INTEGER)',
+				'CREATE TABLE scope_bridges(id INTEGER PRIMARY KEY, parent_id INTEGER, archived_at TEXT)',
 				'CREATE TABLE scope_far(id INTEGER PRIMARY KEY, bridge_id INTEGER, active INTEGER, deleted_at TEXT)',
 				'CREATE TABLE scope_images(id INTEGER PRIMARY KEY, imageable_type TEXT, imageable_id INTEGER, active INTEGER, deleted_at TEXT)',
 				'INSERT INTO scope_parents VALUES(1,1),(2,3),(3,2),(4,5)',
 				"INSERT INTO scope_children VALUES(1,1,1,NULL),(2,1,0,NULL),(3,2,1,NULL),(4,3,0,NULL),(5,4,1,'deleted'),(9,99,1,NULL)",
 				"INSERT INTO scope_tags VALUES(1,1,NULL),(2,0,NULL),(3,1,'deleted'),(4,1,NULL)",
 				'INSERT INTO scope_pivot VALUES(1,1),(1,2),(1,3),(2,4)',
-				'INSERT INTO scope_bridges VALUES(11,1),(12,2),(13,3)',
-				"INSERT INTO scope_far VALUES(1,11,1,NULL),(2,11,0,NULL),(3,12,1,NULL),(4,13,0,NULL),(5,11,1,'deleted')",
+				"INSERT INTO scope_bridges VALUES(11,1,NULL),(12,2,NULL),(13,3,NULL),(14,3,'deleted'),(15,1,'deleted')",
+				"INSERT INTO scope_far VALUES(1,11,1,NULL),(2,11,0,NULL),(3,12,1,NULL),(4,13,0,NULL),(5,11,1,'deleted'),(6,14,1,NULL),(7,15,1,NULL)",
 				"INSERT INTO scope_images VALUES(1,'parents',1,1,NULL),(2,'parents',1,0,NULL),(3,'parents',2,1,NULL),(4,'other',1,1,NULL),(5,'parents',1,1,'deleted'),(6,'children',2,1,NULL),(7,'children',1,1,NULL)",
 			]) {
 				await database.execute({ text: sql, params: [] });
@@ -372,6 +379,32 @@ async function withModels(work: (models: ReturnType<typeof graph>) => Promise<vo
 }
 
 describe('related target model scopes', () => {
+	test('resolving relations rejects persistence methods, accessors and lookalikes before SQL', async () => {
+		await withModels(async ({ Parent, trace }) => {
+			const parent = await Parent.findOrFail(1);
+
+			trace.calls = 0;
+			for (const name of ['save', 'delete', 'constructor', 'toString']) {
+				expect(() => Parent.query().with(name)).toThrow('reserved');
+				expect(() => Parent.query().whereHas(name)).toThrow('reserved');
+				await expect(parent.load(name)).rejects.toThrow('reserved');
+			}
+
+			expect(() => Parent.query().with('computedLabel')).toThrow('has no relation method');
+			expect(() => Parent.query().with('unrelated')).toThrow('did not return a relation query');
+			expect(trace.calls).toBe(0);
+		});
+	});
+	test('through reads exclude archived bridge rows before ranking and counting', async () => {
+		await withModels(async ({ Parent }) => {
+			const parent = await Parent.findOrFail(1);
+
+			expect((await parent.far().orderBy({ id: 'desc' }).limit(1).get()).map((r) => r.id)).toEqual([1]);
+			expect((await parent.far().get()).map((r) => r.id)).toEqual([1]);
+			expect(await (await Parent.findOrFail(3)).far().count()).toBe(0);
+			expect((await Parent.query().whereHas('far').get()).map((r) => r.id)).toEqual([1, 2]);
+		});
+	});
 	test('lazy collections, singulars, aggregates and bindings retain visibility', async () => {
 		await withModels(async ({ Parent }) => {
 			const parent = await Parent.findOrFail(1);
