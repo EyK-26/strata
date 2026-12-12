@@ -1,26 +1,26 @@
 # 7.0 implementation status (resume here)
 
 - Plan: CONSOLIDATED.md (approved 2026-12-11 with all six decisions). Evidence: this folder.
-- W0 (small independent fixes): PR EyK-26/strata#465 open from claude/loving-brahmagupta-w1th5i
-  (commits 7e886340, a03540e3). Every review item applied (7: visible ASCII without `"`/`\`,
-  1-200 chars). Suite: 4819 pass, 9 MySQL fail (no local MySQL); coverage gaps only the 7
-  MySQL-only files. Waiting on CI and merge (maintainer reports CI).
-- Test runs: unit/integration reset the fixture DB once (scripts/reset-test-fixture.ts) and set
-  SKIP_FIXTURE_TEST_BOOTSTRAP=1; do the same for ad-hoc `bun test --isolate` runs.
-- W1 (production predicate, secrets, config): not started in code. Design note: the guard
-  infers auth from env; SEC-02 needs the auth composition (AppDefinition.auth) to declare the
-  secrets it needs, so assertProductionSecrets can require TOKEN_HASH_PEPPER when accounts exist.
-  Login limits: rateLimit.ts should use isProductionEnv; drop the APP_ENV 'local' injection in
-  src/bootstrap/providers/config.ts:62-63. Split OPS-14 (config validation) into W1b if large.
+- W0: merged as EyK-26/strata#465 (e67bf692).
+- W1 split. W1a (SEC-01, HTTP-03/V01, DX-23, HTTP-08/V02, SEC-02, SEC-06, OPS-09): draft PR
+  EyK-26/strata#466 from claude/w1-production-safety; subscribed to its CI; independent review
+  running (scratchpad w1/review-W1a.md). Deferred: generator-written random .env (Bun auto-loads
+  .env in e2e/verify runs) and pepper injection into the auth composition (-> W1b).
+  W1b (OPS-14 config validation, DX-16, DX-06): not started; overlaps W1a files, start after
+  W1a merges.
+- Cycle (approved 2026-12-12): targeted tests + revert proofs + fast checks locally; open a
+  draft PR and subscribe to CI; review in parallel; ready for review when CI is green and the
+  review is applied. No local full-suite runs unless stored formats change.
 - Then W2..W22 in the order of CONSOLIDATED.md.
 
 ## Working agreements (approved 2026-12-12)
 
-- One workstream per fresh session; start from this file and CONSOLIDATED.md; update this
-  file (and push audit-7.0) before the session ends.
+- Workstreams run one after another in the same session (user, 2026-12-12); a new session
+  resumes from this file and CONSOLIDATED.md. Update this file (and push audit-7.0) after
+  each workstream.
 - Implement the verifier-corrected fix from CONSOLIDATED.md; read only the files it touches.
-- Tests: targeted files while coding; full isolated suite with coverage once before the PR,
-  output to a file, read the summary only. Gates unchanged: regression test proven by revert,
+- Tests: targeted files while coding; CI runs the full suite on the draft PR (subscribed);
+  run related integration files locally when stored formats change. Gates unchanged: regression test proven by revert,
   validate:static, test:tooling, verify:framework/bootstrap, coverage, independent review.
 - Reviews scale with risk: S-sized PRs get a scoped review (diff + finding IDs + CLAUDE.md
   checklist, at most ~10 findings); W5, W7, W9, W13 keep the full adversarial review. Reviewers
