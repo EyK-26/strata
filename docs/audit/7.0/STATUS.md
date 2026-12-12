@@ -1,10 +1,12 @@
 # 7.0 implementation status (resume here)
 
 - Plan: CONSOLIDATED.md (approved 2026-12-11 with all six decisions). Evidence: this folder.
-- W0 (small independent fixes): commit 7e886340 pushed to claude/loving-brahmagupta-w1th5i.
-  Suite clean except 9 MySQL tests (no local MySQL); coverage gaps only the 7 MySQL-only files.
-  Review done: reviews/W0.md. NEXT: apply items 1, 3 and the cheap nits (2, 4, 5, 6, 8, 9);
-  decide 7; then open the W0 PR (one PR at a time from that branch).
+- W0 (small independent fixes): PR EyK-26/strata#465 open from claude/loving-brahmagupta-w1th5i
+  (commits 7e886340, a03540e3). Every review item applied (7: visible ASCII without `"`/`\`,
+  1-200 chars). Suite: 4819 pass, 9 MySQL fail (no local MySQL); coverage gaps only the 7
+  MySQL-only files. Waiting on CI and merge (maintainer reports CI).
+- Test runs: unit/integration reset the fixture DB once (scripts/reset-test-fixture.ts) and set
+  SKIP_FIXTURE_TEST_BOOTSTRAP=1; do the same for ad-hoc `bun test --isolate` runs.
 - W1 (production predicate, secrets, config): not started in code. Design note: the guard
   infers auth from env; SEC-02 needs the auth composition (AppDefinition.auth) to declare the
   secrets it needs, so assertProductionSecrets can require TOKEN_HASH_PEPPER when accounts exist.
