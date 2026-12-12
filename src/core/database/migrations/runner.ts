@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { isProductionEnv } from '../../runtime/appEnv.ts';
-import { currentSqlDialect } from '../dialect.ts';
+import { dialectFor } from '../sqlDialects.ts';
 
-import { withMigrationLock } from './advisoryLock.ts';
+import { executeMigration, withMigrationTransaction } from './execution.ts';
 import type { Migration, MigrationDatabase, MigrationStatus } from './types.ts';
 
 type AppliedMigrationRow = {
@@ -36,10 +36,11 @@ function validateMigrations(
 			typeof migration.name !== 'string' ||
 			migration.name.trim().length === 0 ||
 			typeof migration.up !== 'function' ||
-			typeof migration.down !== 'function'
+			typeof migration.down !== 'function' ||
+			(migration.transactional !== undefined && typeof migration.transactional !== 'boolean')
 		) {
 			throw new Error(
-				`Invalid ${source}: expected a migration with a non-empty string name and up/down functions.`,
+				`Invalid ${source}: expected a migration with a non-empty string name, up/down functions and an optional boolean transactional flag.`,
 			);
 		}
 
@@ -70,7 +71,7 @@ function requireMigrationDefinitions(
 }
 
 function migrationsRunOnColumn(): string {
-	return `TIMESTAMPTZ NOT NULL DEFAULT ${currentSqlDialect().nowExpression()}`;
+	return `TIMESTAMPTZ NOT NULL DEFAULT ${dialectFor('pgsql').nowExpression()}`;
 }
 
 async function ensureMigrationsTable(db: MigrationDatabase): Promise<void> {
@@ -88,7 +89,7 @@ async function recordAppliedMigration(
 	name: string,
 	batch: number,
 ): Promise<boolean> {
-	const dialect = currentSqlDialect();
+	const dialect = dialectFor('pgsql');
 
 	const inserted = await db.unsafe<{ name: string }>(
 		`INSERT INTO ${MIGRATIONS_TABLE} (name, batch) VALUES (${dialect.placeholder(1)}, ${dialect.placeholder(2)})${dialect.upsertSuffix(['name'], [])}${dialect.returningClause('name')}`,
@@ -121,7 +122,7 @@ async function loadMigrationsFromDirectory(directory: string): Promise<Migration
 			(entry) =>
 				(entry.endsWith('.ts') || entry.endsWith('.js')) &&
 				!entry.endsWith('.d.ts') &&
-				!['types', 'index', 'runner', 'advisoryLock', 'migrationDatabase'].some(
+				!['types', 'index', 'runner', 'advisoryLock', 'migrationDatabase', 'execution'].some(
 					(name) => entry === `${name}.ts` || entry === `${name}.js`,
 				),
 		)
@@ -132,9 +133,13 @@ async function loadMigrationsFromDirectory(directory: string): Promise<Migration
 			const moduleUrl = pathToFileURL(join(directory, fileName)).href;
 
 			// A module namespace is an object; its default export is validated below.
-			const module: { default?: unknown } = await import(moduleUrl);
+			try {
+				const module: { default?: unknown } = await import(moduleUrl);
 
-			return module.default;
+				return module.default;
+			} catch (cause) {
+				throw new Error(`Migration ${fileName} failed to load.`, { cause });
+			}
 		}),
 	);
 
@@ -155,11 +160,22 @@ async function getMigrationStatus(
 
 	const appliedByName = new Map(applied.map(({ name, batch }) => [name, Number(batch)]));
 
-	return migrations.map(({ name }) => ({
-		name,
-		status: appliedByName.has(name) ? 'up' : 'pending',
-		batch: appliedByName.get(name) ?? null,
-	}));
+	const known = new Set(migrations.map(({ name }) => name));
+
+	return [
+		...migrations.map(({ name }): MigrationStatus => ({
+			name,
+			status: appliedByName.has(name) ? 'up' : 'pending',
+			batch: appliedByName.get(name) ?? null,
+		})),
+		...applied
+			.filter(({ name }) => !known.has(name))
+			.map(({ name, batch }): MigrationStatus => ({
+				name,
+				status: 'missing',
+				batch: Number(batch),
+			})),
+	];
 }
 
 async function runPendingMigrations(
@@ -168,26 +184,60 @@ async function runPendingMigrations(
 	options: { onMigration?: (name: string) => void } = {},
 ): Promise<number> {
 	validateMigrations(migrations);
-	const applied = await getAppliedMigrations(db);
+	let batch: number | undefined;
 
-	const appliedNames = new Set(applied.map(({ name }) => name));
+	let count = 0;
 
-	const nextBatch =
-		applied.reduce((currentMax, { batch }) => Math.max(currentMax, Number(batch)), 0) + 1;
+	const observedNames = new Set<string>();
 
-	const pendingMigrations = migrations.filter(({ name }) => !appliedNames.has(name));
+	if (migrations.length === 0) {
+		await withMigrationTransaction(db, ensureMigrationsTable);
+	}
 
-	for (const migration of pendingMigrations) {
-		options.onMigration?.(migration.name);
-		await migration.up(db);
-		const recorded = await recordAppliedMigration(db, migration.name, nextBatch);
+	for (const migration of migrations) {
+		const name = migration.name;
 
-		if (!recorded) {
-			throw new Error(`Migration ${migration.name} was applied but not recorded.`);
+		const applied = await executeMigration(db, migration, 'up', async (selected) => {
+			await ensureMigrationsTable(selected);
+			const history = await readAppliedMigrations(selected);
+
+			const appliedNames = new Set(history.map((row) => row.name));
+
+			if ([...observedNames].some((previous) => !appliedNames.has(previous))) {
+				throw new Error('Applied migration history changed during migrate. Retry the command.');
+			}
+
+			// The lock precedes this read: another runner may have completed the same migration.
+			if (appliedNames.has(name)) {
+				return false;
+			}
+
+			const latestBatch = history.reduce(
+				(currentMax, row) => Math.max(currentMax, Number(row.batch)),
+				0,
+			);
+
+			// An interleaving runner's newer batch must precede every later migration.
+			if (batch === undefined || latestBatch > batch) {
+				batch = latestBatch + 1;
+			}
+			options.onMigration?.(name);
+			await migration.up(selected);
+
+			if (!(await recordAppliedMigration(selected, name, batch))) {
+				throw new Error(`Migration ${name} was applied but not recorded.`);
+			}
+
+			return true;
+		});
+
+		observedNames.add(name);
+		if (applied) {
+			count++;
 		}
 	}
 
-	return pendingMigrations.length;
+	return count;
 }
 
 async function migrateDatabase(
@@ -195,15 +245,65 @@ async function migrateDatabase(
 	migrations: Migration[],
 	options: { advisoryLock?: boolean; onMigration?: (name: string) => void } = {},
 ): Promise<number> {
-	validateMigrations(migrations);
-	currentSqlDialect();
-	const { advisoryLock = false, onMigration } = options;
+	// Every migration owns its lock; the former opt-in cannot disable writer exclusion.
+	return runPendingMigrations(db, migrations, options);
+}
 
-	if (advisoryLock) {
-		return withMigrationLock(db, () => runPendingMigrations(db, migrations, { onMigration }));
+/** Refuse newly applied/reapplied work before dropping a dependency selected by an older plan. */
+function assertUnchangedHistory(
+	current: AppliedMigrationRow[],
+	expected: ReadonlyMap<string, number>,
+): void {
+	if (current.some((row) => expected.get(row.name) !== Number(row.batch))) {
+		throw new Error('Applied migration history changed during rollback. Retry the command.');
+	}
+}
+
+async function rollbackSelected(
+	db: MigrationDatabase,
+	migrations: Migration[],
+	applied: AppliedMigrationRow[],
+	selectedNames: ReadonlySet<string>,
+	options: { onMigration?: (name: string) => void; destructive?: boolean },
+): Promise<number> {
+	const expected = new Map(applied.map((row) => [row.name, Number(row.batch)]));
+
+	let count = 0;
+
+	for (const migration of [...migrations].reverse()) {
+		const name = migration.name;
+
+		if (!selectedNames.has(name)) {
+			continue;
+		}
+
+		const removed = await executeMigration(db, migration, 'down', async (selected) => {
+			const current = await readAppliedMigrations(selected);
+
+			assertUnchangedHistory(current, expected);
+			if (!current.some((row) => row.name === name)) {
+				return false;
+			}
+
+			options.onMigration?.(name);
+			if (options.destructive) {
+				await migration.down(selected, { operation: 'fresh' });
+			} else {
+				await migration.down(selected);
+			}
+
+			await selected.unsafe(`DELETE FROM ${MIGRATIONS_TABLE} WHERE name = $1`, [name]);
+
+			return true;
+		});
+
+		expected.delete(name);
+		if (removed) {
+			count++;
+		}
 	}
 
-	return runPendingMigrations(db, migrations, { onMigration });
+	return count;
 }
 
 async function rollbackDatabase(
@@ -212,7 +312,7 @@ async function rollbackDatabase(
 	options: { onMigration?: (name: string) => void } = {},
 ): Promise<number> {
 	validateMigrations(migrations);
-	const applied = await getAppliedMigrations(db);
+	const applied = await withMigrationTransaction(db, getAppliedMigrations);
 
 	if (applied.length === 0) {
 		return 0;
@@ -223,32 +323,17 @@ async function rollbackDatabase(
 		0,
 	);
 
-	requireMigrationDefinitions(
-		applied.filter(({ batch }) => Number(batch) === lastBatch),
+	const latest = applied.filter(({ batch }) => Number(batch) === lastBatch);
+
+	requireMigrationDefinitions(latest, migrations, 'roll back latest batch');
+
+	return rollbackSelected(
+		db,
 		migrations,
-		'roll back latest batch',
+		applied,
+		new Set(latest.map(({ name }) => name)),
+		options,
 	);
-	const migrationsToRollback = new Set(
-		applied.filter(({ batch }) => Number(batch) === lastBatch).map(({ name }) => name),
-	);
-
-	let rolledBack = 0;
-
-	for (const migration of [...migrations].reverse()) {
-		if (!migrationsToRollback.has(migration.name)) {
-			continue;
-		}
-
-		options.onMigration?.(migration.name);
-		await migration.down(db);
-		await db.unsafe(
-			`DELETE FROM ${MIGRATIONS_TABLE} WHERE name = ${currentSqlDialect().placeholder(1)}`,
-			[migration.name],
-		);
-		rolledBack += 1;
-	}
-
-	return rolledBack;
 }
 
 async function freshDatabase(
@@ -268,42 +353,17 @@ async function freshDatabase(
 	}
 
 	validateMigrations(migrations);
-	currentSqlDialect();
-	const runFresh = async (): Promise<void> => {
-		const applied = await getAppliedMigrations(db);
+	const applied = await withMigrationTransaction(db, getAppliedMigrations);
 
-		requireMigrationDefinitions(applied, migrations, 'reset database');
-		const appliedNames = new Set(applied.map(({ name }) => name));
-
-		const appliedMigrations = migrations.filter(({ name }) => appliedNames.has(name));
-
-		for (const migration of [...appliedMigrations].reverse()) {
-			options.onMigration?.(migration.name);
-
-			if (options.destructive) {
-				await migration.down(db, { operation: 'fresh' });
-			} else {
-				await migration.down(db);
-			}
-
-			// Record each completed down before continuing: a later refusal must not
-			// leave already-dropped schema falsely recorded as applied.
-			await db.unsafe(
-				`DELETE FROM ${MIGRATIONS_TABLE} WHERE name = ${currentSqlDialect().placeholder(1)}`,
-				[migration.name],
-			);
-		}
-
-		await runPendingMigrations(db, migrations, options);
-	};
-
-	if (options.advisoryLock) {
-		await withMigrationLock(db, runFresh);
-
-		return;
-	}
-
-	await runFresh();
+	requireMigrationDefinitions(applied, migrations, 'reset database');
+	await rollbackSelected(
+		db,
+		migrations,
+		applied,
+		new Set(applied.map(({ name }) => name)),
+		options,
+	);
+	await runPendingMigrations(db, migrations, options);
 }
 
 export { withMigrationLock } from './advisoryLock.ts';

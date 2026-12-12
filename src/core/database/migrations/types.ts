@@ -1,4 +1,9 @@
 interface MigrationDatabase {
+	/** A connection-owned PostgreSQL transaction, or a savepoint in an existing owner. */
+	begin?(work: (transaction: MigrationDatabase) => Promise<void>): Promise<unknown>;
+	/** Required for nontransactional migrations: all work and the session lock share one connection. */
+	reserve?(): Promise<MigrationDatabase & { release(): void | Promise<void> }>;
+	readonly dialect?: import('../sqlDialects.ts').SqlDialect;
 	unsafe<T = unknown>(query: string, params?: readonly unknown[]): Promise<T[]>;
 	schema?: import('../schema/schema.ts').SchemaBuilder;
 }
@@ -10,13 +15,15 @@ interface MigrationDownContext {
 
 interface Migration {
 	name: string;
+	/** Set false for PostgreSQL operations such as CREATE/DROP INDEX CONCURRENTLY. */
+	readonly transactional?: boolean;
 	up(db: MigrationDatabase): Promise<void>;
 	down(db: MigrationDatabase, context?: MigrationDownContext): Promise<void>;
 }
 
 type MigrationStatus = {
 	name: string;
-	status: 'up' | 'pending';
+	status: 'up' | 'pending' | 'missing';
 	batch: number | null;
 };
 

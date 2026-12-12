@@ -26,12 +26,16 @@ async function fixture(
 	}) => Promise<void>,
 	acquire?: () => Promise<void>,
 	unsupported = false,
+	begin?: () => void,
 ) {
 	const calls: string[] = [];
 
 	const native = {
 		async unsafe(text: string) {
 			calls.push(text);
+			if (text === 'BEGIN') {
+				begin?.();
+			}
 
 			return Object.assign([], {
 				command: text.startsWith('ROLLBACK')
@@ -278,9 +282,9 @@ test('canonical admission cancellation and business failure after checkout remai
 			expect(calls).toEqual(['reserve', 'BEGIN', 'ROLLBACK', 'release']);
 			expect(metrics.snapshot().outcomes.map((state) => state.count)).toEqual([1, 0, 0]);
 		},
-		async () => {
-			controller.abort(cancellation);
-		},
+		undefined,
+		false,
+		() => controller.abort(cancellation),
 	);
 	await fixture(async ({ run, calls }) => {
 		const marker = new Error('business');

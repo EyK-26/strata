@@ -10,6 +10,25 @@ with `REDIS_URL` for background work, or `sync` for inline execution. Remove
 `QUEUE_REDIS_TRANSPORT`. Redis Lists, list conversion and the `async` driver have
 been removed. Drain outstanding work with the old application before switching.
 
+PostgreSQL migrations now run one transaction per migration and take an advisory
+lock before checking the applied history. A failed migration rolls back its own
+schema and history changes. Earlier successful migrations stay applied.
+`schema.create` reports an existing table as a conflict. Check the schema before
+retrying. `migrate:status` also lists applied migrations with missing files.
+
+For a large table, use `table.index(['account_id'], { concurrently: true })`
+inside a migration declared with `transactional: false`. This applies to both
+directions. Run it on a standalone connection with `reserve()`. A session lock
+still serializes the operation, but PostgreSQL cannot undo completed statements
+if a later statement fails. Check for invalid or partial indexes before retrying.
+
+Size the PostgreSQL pool for concurrent transactions. Each active tenant
+transaction holds a connection until the request finishes. `DB_POOL_MAX` defaults
+to 5. All timeouts use seconds. `DATABASE_POOL_TIMEOUT` limits the wait for a
+pooled connection (10) and leaves running statements alone. `DB_CONNECTION_TIMEOUT`
+controls new connections (10), `DB_POOL_IDLE_TIMEOUT` idle connections (30), and
+`DB_POOL_MAX_LIFETIME` the maximum age of a connection (3600).
+
 7.0 changes how a tenant travels with an execution. Envelopes now name the tenant by id
 only, and every entry point resolves the full tenant itself. Applications that pass a
 whole tenant object into `app.run`, `invoke` or a queue handoff, or that read custom

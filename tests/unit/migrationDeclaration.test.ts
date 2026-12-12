@@ -145,6 +145,7 @@ describe('declarative migrations', () => {
 			{ name: 'missing_down', up() {} },
 			{ name: 'bad_up', up: true, down() {} },
 			{ name: 'bad_down', up() {}, down: 'no' },
+			{ name: 'bad_transaction', transactional: 'false', up() {}, down() {} },
 		]) {
 			// Exercise malformed JavaScript callers at the public boundary.
 			expect(() => defineMigration(value as never)).toThrow(TypeError);

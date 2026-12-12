@@ -52,8 +52,14 @@ for (const driver of ['pgsql'] as const) {
 					);
 
 					if (state !== 'completed') {
-						await expect(rollbackDatabase(db, [outbox])).rejects.toThrow('undelivered');
-						await expect(freshDatabase(db, [outbox])).rejects.toThrow('undelivered');
+						await expect(rollbackDatabase(db, [outbox])).rejects.toMatchObject({
+							message: 'Migration outbox failed during down.',
+							cause: { message: expect.stringContaining('undelivered') },
+						});
+						await expect(freshDatabase(db, [outbox])).rejects.toMatchObject({
+							message: 'Migration outbox failed during down.',
+							cause: { message: expect.stringContaining('undelivered') },
+						});
 						expect((await db.unsafe('SELECT id FROM strata_outbox_event')).length).toBe(1);
 						expect((await db.unsafe('SELECT name FROM framework_migrations')).length).toBe(1);
 						await freshDatabase(db, [outbox], { destructive: true });
@@ -108,9 +114,10 @@ for (const driver of ['pgsql'] as const) {
 				];
 
 				await migrateDatabase(db, migrations);
-				await expect(freshDatabase(db, migrations, { destructive: true })).rejects.toThrow(
-					'Injected refusal',
-				);
+				await expect(freshDatabase(db, migrations, { destructive: true })).rejects.toMatchObject({
+					message: 'Migration refusal failed during down.',
+					cause: { message: 'Injected refusal' },
+				});
 				expect(await db.unsafe('SELECT name FROM framework_migrations ORDER BY name')).toEqual([
 					{ name: 'outbox' },
 					{ name: 'refusal' },
