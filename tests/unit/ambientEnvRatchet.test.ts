@@ -4,6 +4,7 @@ import {
 	ambientDefaultHelpers,
 	checkAmbientEnvRatchet,
 	countAmbientEnvReads,
+	countSources,
 } from '../../scripts/check-ambient-env.ts';
 
 describe('ambient environment ratchet', () => {
@@ -21,6 +22,22 @@ describe('ambient environment ratchet', () => {
 				].join('\n'),
 			),
 		).toBe(3);
+	});
+
+	test('counts the other spellings of the live environment', () => {
+		expect(
+			countAmbientEnvReads(
+				[
+					'const a = Bun.env.A;',
+					'const b = globalThis.process.env.B;',
+					'const c = (process as NodeJS.Process).env.C;',
+					'const d = process!.env;',
+					'const { env } = process;',
+					'const { argv } = process;',
+					'const e = Bun.argv;',
+				].join('\n'),
+			),
+		).toBe(5);
 	});
 
 	test('finds helpers whose parameter defaults to process.env, declared either way', () => {
@@ -60,6 +77,24 @@ describe('ambient environment ratchet', () => {
 				helpers,
 			),
 		).toBe(2);
+	});
+
+	test('counts a helper declared in one file and called in another, also when renamed', () => {
+		expect(
+			countSources(
+				new Map([
+					['src/a.ts', 'export function read(env = process.env) {}'],
+					[
+						'src/b.ts',
+						"import { read as readSettings } from './a';\nimport { other as read2 } from './c';\nreadSettings();\nreadSettings({});\nread2();",
+					],
+					['src/c.ts', 'export const other = () => 1;'],
+				]),
+			),
+		).toEqual([
+			['src/a.ts', 1],
+			['src/b.ts', 1],
+		]);
 	});
 
 	test('a file counts its own helpers when none are given', () => {

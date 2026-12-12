@@ -78,13 +78,14 @@ change over.
 11. **Run entrypoints as users do.** Boot production with only the variables the starter
     documents, and run package scripts and CLIs with a hostile environment (production
     `APP_ENV`, skip flags set, a database name that only looks safe).
-12. **Read settings from the boot environment**, never `process.env`: the snapshot holds
-    the app's defaults and the test's values. Pass it to every helper.
+12. **Read settings from the environment the caller passes.** Outside the boot entrypoint,
+    never read `process.env` or call a helper that defaults to it: the live process lacks
+    the app's defaults and the test's values. `check:ambient-env` counts both.
 13. **Keep outcomes typed.** Decide a transport outcome (retry, record, quarantine) from a
-    typed result, never with `instanceof` on what user code threw, and verify a message's
-    identity before acting on anything it says (expiry, cancellation).
-14. **When you replace a check, keep one test per input class it rejected**, and run the
-    integration tests of every entrypoint that shares it.
+    typed result, never with `instanceof` on what user code threw.
+14. **Verify a message's identity before acting on what it says**, including its expiry and
+    cancellation.
+15. **When you replace a check, keep one test per input class it rejected.**
 
 ## Working agreements
 
