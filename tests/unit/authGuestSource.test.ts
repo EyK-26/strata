@@ -35,7 +35,6 @@ for (const name of ['default', 'web', 'session', 'api', 'token', 'jwt', 'basic']
 				'x-authenticated-user-role': 'member',
 			});
 
-
 			const resolved = await auth.resolveWithSource(
 				new Request('https://app.example.test/', { headers }),
 			);
@@ -60,7 +59,7 @@ for (const [name, scheme, source] of [
 			const auth = new AuthManager({ authenticate: () => authFixtureOutcome(null) }).registerGuard(
 				name,
 				{
-					schemes: [scheme ? scheme.split(' ')[0]!.toLowerCase() : ''],
+					schemes: [scheme?.split(' ')[0]?.toLowerCase() ?? ''],
 					authenticate: () => authFixtureOutcome({ id: 7, role: 'member' }, source),
 				},
 			);

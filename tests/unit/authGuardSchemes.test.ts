@@ -6,8 +6,8 @@ import {
 	absentAuth,
 	ApiTokenGuard,
 	authenticatedAuth,
-	AuthManager,
 	type AuthGuard,
+	AuthManager,
 	type AuthOutcome,
 	CompositeGuard,
 	invalidAuth,
@@ -105,7 +105,10 @@ test('scheme snapshots validate metadata and retain explicit named use', async (
 		authenticate: () => authenticatedAuth({ id: 'custom' }, 'guest'),
 	};
 
-	const auth = new AuthManager({ authenticate: () => absentAuth }).registerGuard('arbitrary', guard);
+	const auth = new AuthManager({ authenticate: () => absentAuth }).registerGuard(
+		'arbitrary',
+		guard,
+	);
 
 	schemes.splice(0, schemes.length, 'changed');
 	expect(await auth.resolve(request('X_Company+Proof proof'))).toEqual({ id: 'custom' });
@@ -243,8 +246,7 @@ test('named role-scoped wrappers carry declarations into another manager', async
 		{ roleAbilities: () => ['documents:read'] },
 	).registerGuard('warehouse', {
 		schemes: ['Custom'],
-		authenticate: () =>
-			authenticatedAuth({ id: 1, role: 'member', abilities: ['*'] }, 'bearer'),
+		authenticate: () => authenticatedAuth({ id: 1, role: 'member', abilities: ['*'] }, 'bearer'),
 	});
 
 	const scoped = first.use('warehouse');

@@ -21,8 +21,8 @@ import {
 	authenticateGuards,
 	type AuthGuard,
 	type CompositeDelegate,
-	type RegisteredAuthGuard,
 	registerAuthGuard,
+	type RegisteredAuthGuard,
 	registerGuardDelegate,
 } from './guardResolution';
 import { requireAuthCapability } from './requireAuthCapability';
@@ -198,7 +198,7 @@ class AuthManager {
 		const registered = [...this.namedGuards.values()];
 
 		// Explicit registrations retain insertion order; the constructor guard is the fallback.
-		this.dispatchGuards = [...registered.slice(1), registered[0]!];
+		this.dispatchGuards = [...registered.slice(1), ...registered.slice(0, 1)];
 		this.basicResolutions = new WeakMap();
 
 		return this;
