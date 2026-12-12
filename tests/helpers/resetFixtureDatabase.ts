@@ -1,17 +1,34 @@
+import { fixtureDatabaseUrl } from '../../src/db/fixtureSchemaOwner';
 import { freshDatabase } from '../../src/db/migrations/runner';
 
-import { assertSafeTestDatabaseReset } from './assertSafeTestDatabaseReset';
+type Environment = Readonly<Record<string, string | undefined>>;
 
-/** Migrate and seed the fixture database when `reachable` says so; report whether it ran. */
-export async function resetFixtureDatabase(reachable: () => Promise<boolean>): Promise<boolean> {
-	if (!(await reachable())) {
-		return false;
+export type FixtureResetOutcome = 'reset' | 'skipped' | 'unset' | 'unreachable';
+
+/**
+ * Migrate and seed the fixture database. Nothing connects when the caller set
+ * `SKIP_FIXTURE_TEST_BOOTSTRAP=1` or named no database, and the target is checked
+ * (production, database name) before `reachable` opens a connection.
+ */
+export async function resetFixtureDatabase(
+	reachable: () => Promise<boolean>,
+	env: Environment = process.env,
+): Promise<FixtureResetOutcome> {
+	if (env.SKIP_FIXTURE_TEST_BOOTSTRAP === '1') {
+		return 'skipped';
 	}
 
-	const target = { ...process.env };
+	if (!env.DATABASE_URL?.trim()) {
+		return 'unset';
+	}
 
-	assertSafeTestDatabaseReset(target);
-	await freshDatabase({ seed: true, databaseUrl: target.DATABASE_URL });
+	const databaseUrl = fixtureDatabaseUrl({ env });
 
-	return true;
+	if (!(await reachable())) {
+		return 'unreachable';
+	}
+
+	await freshDatabase({ seed: true, databaseUrl, env });
+
+	return 'reset';
 }

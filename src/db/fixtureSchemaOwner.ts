@@ -7,19 +7,54 @@ import { createApplication } from '../core/runtime/application';
 
 export interface FixtureSchemaOptions {
 	databaseUrl?: string;
+	/** The environment to read. Defaults to the process environment. */
+	env?: Readonly<Record<string, string | undefined>>;
 }
 
 export const FIXTURE_SCHEMA_LOCK_KEY = 42_424_242;
 
-/** Private fixture target, never the generated application's runtime/admin URL precedence. */
+/** `test` or `testing`, alone or after an underscore: `bun_testing_test`, `app_test`. */
+const TEST_DATABASE_NAME = /^(?:.+_)?(?:test|testing)$/i;
+
+function invalidUrl(): Error {
+	return new Error('Fixture DATABASE_URL must be a PostgreSQL database URL.');
+}
+
+function databaseName(parsed: URL): string {
+	let name: string;
+
+	try {
+		name = decodeURIComponent(parsed.pathname.slice(1));
+	} catch {
+		throw invalidUrl();
+	}
+
+	if (!name || name.includes('/')) {
+		throw invalidUrl();
+	}
+
+	if (parsed.searchParams.has('database') || parsed.searchParams.has('dbname')) {
+		throw new Error('Fixture DATABASE_URL must name its database in the path only.');
+	}
+
+	return name;
+}
+
+/**
+ * The fixture database every fixture command (fresh, migrate, rollback, seed) writes to, checked
+ * before any connection: never in production, and only a database whose own name marks it as a
+ * test database. `STRATA_ALLOW_TEST_DB_RESET=1` lifts the name rule, not the production one.
+ */
 export function fixtureDatabaseUrl(options: FixtureSchemaOptions = {}): string {
-	if (isProductionEnv()) {
+	const env = options.env ?? process.env;
+
+	if (isProductionEnv(env)) {
 		throw new Error(
 			'Framework fixture commands are disabled outside development/test environments.',
 		);
 	}
 
-	const value = (options.databaseUrl ?? process.env.DATABASE_URL)?.trim();
+	const value = (options.databaseUrl ?? env.DATABASE_URL)?.trim();
 
 	if (!value) {
 		throw new Error('Fixture DATABASE_URL is required.');
@@ -30,15 +65,19 @@ export function fixtureDatabaseUrl(options: FixtureSchemaOptions = {}): string {
 	try {
 		parsed = new URL(value);
 	} catch {
-		throw new Error('Fixture DATABASE_URL must be a PostgreSQL database URL.');
+		throw invalidUrl();
 	}
 
-	if (
-		!['postgres:', 'postgresql:'].includes(parsed.protocol) ||
-		!parsed.pathname ||
-		parsed.pathname === '/'
-	) {
-		throw new Error('Fixture DATABASE_URL must be a PostgreSQL database URL.');
+	if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
+		throw invalidUrl();
+	}
+
+	const name = databaseName(parsed);
+
+	if (env.STRATA_ALLOW_TEST_DB_RESET !== '1' && !TEST_DATABASE_NAME.test(name)) {
+		throw new Error(
+			`Refusing fixture database "${name}": its name must be test or testing, or end in _test or _testing. Set STRATA_ALLOW_TEST_DB_RESET=1 to override.`,
+		);
 	}
 
 	return value;

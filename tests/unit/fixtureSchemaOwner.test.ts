@@ -1,4 +1,4 @@
-import { afterAll, expect, mock, test } from 'bun:test';
+import { afterAll, describe, expect, mock, test } from 'bun:test';
 
 const runtimePath = new URL('../../src/core/runtime/application.ts', import.meta.url).pathname;
 
@@ -174,7 +174,7 @@ test('fixture target guards reject production, invalid protocol and missing path
 				async () => {
 					throw Error('must not enter');
 				},
-				{ databaseUrl: 'postgres://fixture/db' },
+				{ databaseUrl: 'postgres://fixture/db_test' },
 			),
 		).rejects.toThrow('disabled outside development/test');
 	}
@@ -204,8 +204,8 @@ test('fixture target guards reject production, invalid protocol and missing path
 			throw Error('must not enter');
 		}),
 	).rejects.toThrow('Fixture DATABASE_URL is required');
-	expect(fixtureDatabaseUrl({ databaseUrl: ' postgresql://fixture/validated ' })).toBe(
-		'postgresql://fixture/validated',
+	expect(fixtureDatabaseUrl({ databaseUrl: ' postgresql://fixture/validated_test ' })).toBe(
+		'postgresql://fixture/validated_test',
 	);
 	expect(state.starts).toBe(0);
 	expect(state.stops).toBe(0);
@@ -227,7 +227,7 @@ test('fixture owner returns successful work after observing clean stop', async (
 
 				return result;
 			},
-			{ databaseUrl: 'postgres://fixture/db' },
+			{ databaseUrl: 'postgres://fixture/db_test' },
 		),
 	).toBe(result);
 	expect(work).toBe(1);
@@ -253,7 +253,7 @@ for (const primary of [undefined, null, false, 0, '', new Error('original work f
 						work++;
 						throw primary;
 					},
-					{ databaseUrl: 'postgres://fixture/db' },
+					{ databaseUrl: 'postgres://fixture/db_test' },
 				),
 			);
 
@@ -304,7 +304,7 @@ for (const mode of ['throw', 'report'] as const) {
 
 					return 42;
 				},
-				{ databaseUrl: 'postgres://fixture/db' },
+				{ databaseUrl: 'postgres://fixture/db_test' },
 			),
 		);
 
@@ -330,3 +330,66 @@ for (const mode of ['throw', 'report'] as const) {
 		assertOwnedWork();
 	});
 }
+
+describe('the fixture target is judged by its own database name', () => {
+	const env = { APP_ENV: 'test' };
+
+	test.each([
+		'postgresql://postgres:postgres@localhost:54329/bun_testing_test',
+		'postgres://fixture/app_test',
+		'postgres://fixture/test',
+		'postgres://fixture/TESTING',
+		'postgres://fixture/app%5Ftest',
+	])('accepts %s', (databaseUrl) => {
+		expect(fixtureDatabaseUrl({ databaseUrl, env })).toBe(databaseUrl);
+	});
+
+	test.each([
+		['an application database', 'postgresql://postgres:postgres@localhost:5432/strata'],
+		['a host named test', 'postgres://user:secret@test/production'],
+		['a user named test', 'postgres://test:secret@fixture/production'],
+		['a test segment in the query', 'postgres://fixture/production?options=/test'],
+		['test inside a longer word', 'postgres://fixture/contest'],
+	])('refuses %s', (_label, databaseUrl) => {
+		expect(() => fixtureDatabaseUrl({ databaseUrl, env })).toThrow('Refusing fixture database "');
+	});
+
+	test('refuses a database named in the query, which could replace the checked one', () => {
+		for (const parameter of ['database', 'dbname']) {
+			expect(() =>
+				fixtureDatabaseUrl({ databaseUrl: `postgres://fixture/app_test?${parameter}=prod`, env }),
+			).toThrow('must name its database in the path only');
+		}
+	});
+
+	test('refuses a nested or undecodable path', () => {
+		for (const databaseUrl of ['postgres://fixture/app_test/x', 'postgres://fixture/app%E0_test']) {
+			expect(() => fixtureDatabaseUrl({ databaseUrl, env })).toThrow(
+				'must be a PostgreSQL database URL',
+			);
+		}
+	});
+
+	test('STRATA_ALLOW_TEST_DB_RESET=1 lifts the name rule but never production', () => {
+		const databaseUrl = 'postgresql://postgres:postgres@localhost:5432/prod';
+
+		expect(
+			fixtureDatabaseUrl({ databaseUrl, env: { ...env, STRATA_ALLOW_TEST_DB_RESET: '1' } }),
+		).toBe(databaseUrl);
+		expect(() =>
+			fixtureDatabaseUrl({
+				databaseUrl,
+				env: { APP_ENV: 'production', STRATA_ALLOW_TEST_DB_RESET: '1' },
+			}),
+		).toThrow('disabled outside development/test');
+	});
+
+	test('reads the environment it is given, not the process', () => {
+		expect(() =>
+			fixtureDatabaseUrl({ env: { APP_ENV: 'test', DATABASE_URL: 'postgres://fixture/prod' } }),
+		).toThrow('Refusing fixture database "prod"');
+		expect(() =>
+			fixtureDatabaseUrl({ env: { DATABASE_URL: 'postgres://fixture/app_test' } }),
+		).toThrow('disabled outside development/test');
+	});
+});

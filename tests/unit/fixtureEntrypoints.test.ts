@@ -1,0 +1,138 @@
+import { describe, expect, test } from 'bun:test';
+
+import { resetFixtureDatabase } from '../helpers/resetFixtureDatabase';
+
+const root = new URL('../../', import.meta.url).pathname;
+
+/** Nothing listens on port 1, so a regression shows as a connection attempt, never as a reset. */
+const UNREACHABLE = 'postgres://postgres:secret@127.0.0.1:1';
+
+const probe = () => {
+	const calls = { count: 0 };
+
+	return {
+		calls,
+		reachable: async () => {
+			calls.count++;
+
+			return false;
+		},
+	};
+};
+
+describe('resetFixtureDatabase', () => {
+	test('a caller that sets SKIP_FIXTURE_TEST_BOOTSTRAP=1 gets no probe and no reset', async () => {
+		const { calls, reachable } = probe();
+
+		expect(
+			await resetFixtureDatabase(reachable, {
+				SKIP_FIXTURE_TEST_BOOTSTRAP: '1',
+				APP_ENV: 'production',
+				DATABASE_URL: `${UNREACHABLE}/prod`,
+			}),
+		).toBe('skipped');
+		expect(calls.count).toBe(0);
+	});
+
+	test('no DATABASE_URL means no probe', async () => {
+		const { calls, reachable } = probe();
+
+		expect(await resetFixtureDatabase(reachable, { APP_ENV: 'test', DATABASE_URL: ' ' })).toBe(
+			'unset',
+		);
+		expect(calls.count).toBe(0);
+	});
+
+	test.each([
+		['production', { APP_ENV: 'production', DATABASE_URL: `${UNREACHABLE}/bun_testing_test` }],
+		['a non-test database', { APP_ENV: 'test', DATABASE_URL: `${UNREACHABLE}/prod` }],
+	])('%s is refused before the probe connects', async (_label, env) => {
+		const { calls, reachable } = probe();
+
+		await expect(resetFixtureDatabase(reachable, env)).rejects.toThrow();
+		expect(calls.count).toBe(0);
+	});
+
+	test('an unreachable test database is reported, not reset', async () => {
+		const { calls, reachable } = probe();
+
+		expect(
+			await resetFixtureDatabase(reachable, {
+				APP_ENV: 'test',
+				DATABASE_URL: `${UNREACHABLE}/bun_testing_test`,
+			}),
+		).toBe('unreachable');
+		expect(calls.count).toBe(1);
+	});
+});
+
+describe('fixture entrypoints run with a hostile environment', () => {
+	const run = async (command: string[], env: Record<string, string>) => {
+		const child = Bun.spawn(command, {
+			cwd: root,
+			env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...env },
+			stdout: 'pipe',
+			stderr: 'pipe',
+			// A regression would go on to run the suite; stop it instead of waiting.
+			timeout: 30_000,
+		});
+
+		const [stdout, stderr, exitCode] = await Promise.all([
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+			child.exited,
+		]);
+
+		return { exitCode, output: stdout + stderr };
+	};
+
+	test('no package script replaces the caller APP_ENV for a fixture command', async () => {
+		const { scripts } = (await Bun.file(`${root}package.json`).json()) as {
+			scripts: Record<string, string>;
+		};
+
+		const fixture = Object.entries(scripts).filter(
+			([, command]) =>
+				command.includes('reset-test-fixture.ts') || command.includes('STRATA_SCHEMA=fixture'),
+		);
+
+		expect(fixture.map(([name]) => name).sort()).toEqual([
+			'fixture:fresh',
+			'integration',
+			'test:host',
+			'unit',
+			'unit:parallel',
+			'validate:host',
+		]);
+
+		for (const [name, command] of fixture) {
+			expect({ name, replaces: /(?:^|\s)APP_ENV=(?!\$\{APP_ENV:-test\}\s)/.test(command) }).toEqual(
+				{ name, replaces: false },
+			);
+		}
+	});
+
+	test.each(['unit', 'fixture:fresh'])(
+		'`bun run %s` keeps a caller APP_ENV=production and refuses',
+		async (script) => {
+			const { exitCode, output } = await run([process.execPath, 'run', script], {
+				APP_ENV: 'production',
+				DATABASE_URL: `${UNREACHABLE}/bun_testing_test`,
+			});
+
+			expect(output).toContain('Framework fixture commands are disabled');
+			expect(exitCode).not.toBe(0);
+		},
+		60_000,
+	);
+
+	test('the reset script judges the database name, not a test segment elsewhere in the URL', async () => {
+		const { exitCode, output } = await run([process.execPath, 'scripts/reset-test-fixture.ts'], {
+			APP_ENV: 'test',
+			DATABASE_URL: 'postgres://test:secret@127.0.0.1:1/production?options=/test',
+		});
+
+		expect(output).toContain('Refusing fixture database "production"');
+		expect(exitCode).not.toBe(0);
+	});
+});
