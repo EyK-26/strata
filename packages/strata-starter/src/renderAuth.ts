@@ -273,7 +273,7 @@ export function createStarterAuthServices(options: StarterAuthServicesOptions): 
 			users
 				? `const directory = createStarterAuthDirectory(ports);
 
-    const auth = createMetadataAuthManager(directory, { ...snapshot, jwt: config.jwt, credentialAdmission, mfaSecrets, mechanisms: ${plan.decisions.bearerApi ? `[...${JSON.stringify(mechanisms)}, ...(env.AUTH_BASIC_ENABLED === "true" ? ["basic"] as const : [])]` : JSON.stringify(mechanisms)}${cookie ? ', sessionGuard: session(ports)' : ''} }, async (record, hash) => {
+    const auth = createMetadataAuthManager(directory, { ...snapshot, jwt: config.jwt, credentialAdmission, mfaSecrets, mechanisms: ${plan.decisions.bearerApi ? `env.AUTH_BASIC_ENABLED === "true" ? ${JSON.stringify([...mechanisms, "basic"])} : ${JSON.stringify(mechanisms)}` : JSON.stringify(mechanisms)}${cookie ? ', sessionGuard: session(ports)' : ''} }, async (record, hash) => {
       await withAuthIdentifier(ports, record.id, database => persistConsumedRecoveryHash(database, record.id, record.mfa_recovery_codes, hash));
 
       return true;

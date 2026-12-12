@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { RedisClient } from 'bun';
 
+import { configureGeneratedModuleAbilities } from '../tests/helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 
@@ -467,6 +468,14 @@ export default migration;
 		);
 	}
 
+	if (crud) {
+		await configureGeneratedModuleAbilities(fixture.app, [
+			'targets:create',
+			'targets:update',
+			'targets:delete',
+		]);
+	}
+
 	await command(['migrate', '--seed'], true);
 	await run(['run', 'check']);
 	// Boot actual route discovery after scaffolding, not just a compilation or
@@ -690,6 +699,7 @@ export default migration;
 import { bootstrapApp } from "./src/bootstrap/createApp.ts";
 import type {Application} from '@getstrata/core/contracts/application';
 import { ApiToken } from "./src/models/ApiToken.ts";
+import { User } from "./src/models/User.ts";
 import { hashApiToken } from "@getstrata/core/auth/tokenHash";
 let owner:Application|undefined;const errors:unknown[]=[];
 try {
@@ -701,13 +711,25 @@ try {
   const token=await tokens.where({token_hash:hash}).first();assert.ok(token,'Grant only the token issued through actual login.');
   assert.equal(token.get('token_hash'),hash);
   await token.update({abilities:JSON.stringify(['targets:create','targets:update','targets:delete'])});
+  const user=await database.model(User).where({id:Number(token.get('user_id'))}).first();assert.ok(user);
+  assert.equal(user.get('email'),'demo@example.com');
+  await user.update({is_admin:process.env.MODULE_QUALIFICATION_ROLE==='admin'});
  });
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'Issued module token grant complete'});if(!stopped.successful)throw new Error('Module token grant owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
 if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'Module token grant and cleanup failed.');
 `,
 		);
-		await run([grantFile], { MODULE_QUALIFICATION_TOKEN: issuedToken });
+		// The same claims must fail while the current account role lacks module grants.
+		await run([grantFile], {
+			MODULE_QUALIFICATION_TOKEN: issuedToken,
+			MODULE_QUALIFICATION_ROLE: 'admin',
+		});
+		await mutate(identity, 403);
+		await run([grantFile], {
+			MODULE_QUALIFICATION_TOKEN: issuedToken,
+			MODULE_QUALIFICATION_ROLE: 'member',
+		});
 		const call = (path: string, method = 'GET', body?: object, conditional = false) =>
 			request(origin + path, {
 				method,

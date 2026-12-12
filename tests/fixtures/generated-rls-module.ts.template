@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 
 import { createAppServer } from './bootstrap/createApp.ts';
 
-const [phase, first, second, ungranted, blocked] = process.argv.slice(2);
+const [phase, first, second, ungranted, blocked, excessive] = process.argv.slice(2);
 
-assert.ok(first && second && ungranted);
+assert.ok(first && second && ungranted && excessive);
 
 const boot = await createAppServer({
 	migrate: false,
@@ -52,6 +52,8 @@ try {
 		await call(undefined, 401);
 		await call(ungranted, 403);
 		await call(ungranted, 403, 'POST', '', { name: 'Denied by the missing ability' });
+		await call(excessive, 403);
+		await call(excessive, 403, 'POST', '', { name: 'Denied by current role' });
 		const owned = await call(first, 201, 'POST', '', { name: 'First', tenant_id: 2 });
 
 		const other = await call(second, 201, 'POST', '', { name: 'Second', tenant_id: 1 });
@@ -66,6 +68,9 @@ try {
 
 		assert.deepEqual((await call(second, 200)).data, [other]);
 		assert.deepEqual(await call(first, 200, 'GET', `/${owned.id}`), owned);
+		await call(excessive, 403, 'GET', `/${owned.id}`);
+		await call(excessive, 403, 'PATCH', `/${owned.id}`, { name: 'Role cannot update' });
+		await call(excessive, 403, 'DELETE', `/${owned.id}`);
 		await call(second, 404, 'GET', `/${owned.id}`);
 		await call(second, 404, 'PATCH', `/${owned.id}`, { name: 'Cross-tenant update' });
 		await call(second, 404, 'DELETE', `/${owned.id}`);
