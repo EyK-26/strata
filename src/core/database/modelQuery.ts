@@ -576,7 +576,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		count: number,
 		callback: (
 			rows: ModelQueryResult<TModel, TCounts>[],
-		// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing to continue.
+			// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing to continue.
 		) => boolean | void | Promise<boolean | void>,
 	): Promise<void> {
 		return this.terminal(async (plan) =>
@@ -588,7 +588,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		count: number,
 		callback: (
 			rows: ModelQueryResult<TModel, TCounts>[],
-		// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing to continue.
+			// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing to continue.
 		) => boolean | void | Promise<boolean | void>,
 	): Promise<void> {
 		return this.terminal(async (plan) =>

@@ -55,17 +55,18 @@ describe('PostgreSQL membership parameters', () => {
 		expect(() => buildInClause(dialect, '"id"', [1], params)).toThrow('65535');
 	});
 
-	test.each([undefined, {}, [], Number.NaN, Number.POSITIVE_INFINITY, new Date('invalid'), '\0'].map((value) => ({ value })))(
-		'rejects unsupported large-list values explicitly: %j',
-		({ value }) => {
-			const params: unknown[] = [];
+	test.each(
+		[undefined, {}, [], Number.NaN, Number.POSITIVE_INFINITY, new Date('invalid'), '\0'].map(
+			(value) => ({ value }),
+		),
+	)('rejects unsupported large-list values explicitly: %j', ({ value }) => {
+		const params: unknown[] = [];
 
-			expect(() =>
-				buildInClause(dialect, '"id"', [value, ...Array(IN_ARRAY_THRESHOLD).fill(1)], params),
-			).toThrow();
-			expect(params).toEqual([]);
-		},
-	);
+		expect(() =>
+			buildInClause(dialect, '"id"', [value, ...Array(IN_ARRAY_THRESHOLD).fill(1)], params),
+		).toThrow();
+		expect(params).toEqual([]);
+	});
 
 	test('compacts multiple large lists and preserves later scalar numbering', () => {
 		const ids = Array.from({ length: 65536 }, (_, index) => index + 1);

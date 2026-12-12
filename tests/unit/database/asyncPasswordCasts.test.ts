@@ -297,7 +297,7 @@ describe('awaited password write casts', () => {
 		const result = await pending;
 
 		expect(await Bun.password.verify('original', result.password as string)).toBe(true);
-		expect(result.meta).toBe('{"value":1}');
+		expect(result.meta).toEqual({ value: 1 });
 		expect(result.count).toBe(2);
 		const hydrated = applyCasts(
 			{ password: 'plain', count: '2' },

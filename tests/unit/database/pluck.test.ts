@@ -36,7 +36,6 @@ type Article = {
 
 type Tag = { id: number; name: string };
 
-
 type Application = { id: number; title: string; position_id: number };
 
 type Department = { id: number; name: string };

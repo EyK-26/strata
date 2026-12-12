@@ -8,11 +8,13 @@ import {
 	changedAttributes,
 	filterMassAssignable,
 	type LoadedAttributes,
+	type ModelCasts,
 	snapshotAttributes,
 } from './modelAttributes.ts';
 import { type BoundModelFacade, modelFacade } from './modelFacade.ts';
 import { runObservers } from './modelObservers.ts';
 import { resolveSoftDeleteColumn } from './query.ts';
+import { JsonScalarParameter } from './querySql.ts';
 import type { MutationValues, UpdateValues } from './types.ts';
 
 /**
@@ -21,7 +23,18 @@ import type { MutationValues, UpdateValues } from './types.ts';
  * `LoadedAttributes` because casts change value types, while repository writes take the row's
  * `MutationValues`. Every insert and update the model layer issues passes through here.
  */
-function writePayload<TEntity extends object>(values: LoadedAttributes): MutationValues<TEntity> {
+function writePayload<TEntity extends object>(
+	values: LoadedAttributes,
+	casts: ModelCasts,
+): MutationValues<TEntity> {
+	for (const [key, cast] of Object.entries(casts)) {
+		const value = values[key];
+
+		if (cast === 'json' && (typeof value === 'boolean' || typeof value === 'number')) {
+			values[key] = new JsonScalarParameter(value);
+		}
+	}
+
 	return values as MutationValues<TEntity>;
 }
 
@@ -67,6 +80,7 @@ async function saveModel<
 				await ModelClass.dehydrateAttributes(dirty),
 				timestamps,
 			),
+			ModelClass.$casts,
 		);
 
 		const record = await port.repository().updateByIdOrThrow(targetId, changes);
@@ -82,7 +96,10 @@ async function saveModel<
 
 	const withTimestamps = applyTimestampsOnCreate(table.columns, attributes, timestamps);
 
-	const payload = writePayload<TEntity>(await ModelClass.dehydrateAttributes(withTimestamps));
+	const payload = writePayload<TEntity>(
+		await ModelClass.dehydrateAttributes(withTimestamps),
+		ModelClass.$casts,
+	);
 
 	const record = await port.repository().create(payload);
 
@@ -208,13 +225,13 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 
 		const session = facade.binding.session;
 
+		const insert = writePayload<R>(finalPayload, facade.$casts);
+
 		// A failed INSERT must leave an explicit PostgreSQL transaction usable for race lookup.
 		const record =
 			recoverable && 'requestRollback' in session
-				? await session.transaction((tx) =>
-						tx.repository(ports.definition).create(writePayload<R>(finalPayload)),
-					)
-				: await facade.binding.repository.create(writePayload<R>(finalPayload));
+				? await session.transaction((tx) => tx.repository(ports.definition).create(insert))
+				: await facade.binding.repository.create(insert);
 
 		acceptModelRecord<R, K>(pending, record);
 		await runObservers(pending, 'created');
