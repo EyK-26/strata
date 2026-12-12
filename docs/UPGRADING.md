@@ -531,10 +531,14 @@ environment (`BootstrappedApp.config.shutdownTimeoutMs`), not from `process.env`
 ### A PostgreSQL pool connects to the database its URL names
 
 Bun lets `PGDATABASE`, `PG_DATABASE` and a `dbname` query parameter replace the database in a
-connection URL's path. `createBunSqlPool` and the framework's own pool now pass the path's
-database to Bun explicitly, so a URL such as `postgres://host/app` always connects to `app`.
-If you relied on one of those variables or on `?dbname=` to choose the database, put the name
-in the URL path instead.
+connection URL's path. For a `postgres://` or `postgresql://` URL with a database in its path,
+`createBunSqlPool` and the framework's own pool now pass that database to Bun explicitly, so
+`postgres://host/app` connects to `app` whatever the environment says. If you relied on one of
+those variables or on `?dbname=` to choose the database, put the name in the URL path instead.
+
+A URL without a database in its path, or in a form Bun reads itself (such as `host:5432/app`),
+behaves as before. A path that is not valid percent-encoding is now refused with an error
+instead of being replaced from the environment.
 
 ## 6.0 → 6.1
 

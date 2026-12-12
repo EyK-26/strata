@@ -9,17 +9,36 @@ interface CreateBunSqlPoolOptions {
 }
 
 /**
- * The database a PostgreSQL URL names in its path, decoded; `undefined` when it names none.
+ * The database a `postgres:` or `postgresql:` URL names in its path, decoded; `undefined` when
+ * it has no path or is in a form only Bun parses (such as `host:5432/app`, which Bun reads itself).
  * Bun lets `PGDATABASE`, `PG_DATABASE` and a `dbname` query parameter replace the path, so
  * pools pass this name explicitly: the configured URL's database is the one connected to.
  */
 function databaseNamedInUrl(url: string): string | undefined {
-	try {
-		const name = decodeURIComponent(new URL(url).pathname.slice(1));
+	let parsed: URL;
 
-		return name === '' ? undefined : name;
+	try {
+		parsed = new URL(url);
 	} catch {
 		return undefined;
+	}
+
+	if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
+		return undefined;
+	}
+
+	const path = parsed.pathname.slice(1);
+
+	if (path === '') {
+		return undefined;
+	}
+
+	try {
+		return decodeURIComponent(path);
+	} catch {
+		throw new TypeError(
+			'The PostgreSQL URL names its database with invalid percent-encoding. Encode the name with encodeURIComponent.',
+		);
 	}
 }
 

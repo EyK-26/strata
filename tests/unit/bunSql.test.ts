@@ -78,11 +78,30 @@ describe('pools connect to the database the URL names', () => {
 		});
 	}
 
-	test('databaseNamedInUrl decodes the path and names nothing for a URL without one', () => {
+	test('databaseNamedInUrl decodes the path of a postgres URL and names nothing otherwise', () => {
 		expect(databaseNamedInUrl('postgres://host/app%5Ftest')).toBe('app_test');
+		expect(databaseNamedInUrl('postgresql://host:5432/app')).toBe('app');
+		expect(databaseNamedInUrl('postgres:///app')).toBe('app');
 		expect(databaseNamedInUrl('postgres://host/')).toBeUndefined();
 		expect(databaseNamedInUrl('postgres://host')).toBeUndefined();
 		expect(databaseNamedInUrl('not a url')).toBeUndefined();
-		expect(databaseNamedInUrl('postgres://host/app%E0')).toBeUndefined();
+		// Bun reads these forms itself; `new URL` would see `localhost:` as the scheme.
+		expect(databaseNamedInUrl('localhost:5432/app')).toBeUndefined();
+		expect(databaseNamedInUrl('mysql://host/app')).toBeUndefined();
+	});
+
+	test('a scheme-less URL keeps the database Bun reads from it', async () => {
+		const sql = createBunSqlPool({ url: 'localhost:1/app_test', connectionTimeout: 1 });
+
+		expect(sql.options.database).toBe('app_test');
+		await sql.close();
+	});
+
+	test('a path that is not valid percent-encoding is refused, not replaced from the environment', () => {
+		process.env.PGDATABASE = 'ambient_pgdatabase';
+		expect(() => databaseNamedInUrl('postgres://host/app%E0')).toThrow('invalid percent-encoding');
+		expect(() => createBunSqlPool({ url: 'postgres://host/app%E0' })).toThrow(
+			'invalid percent-encoding',
+		);
 	});
 });

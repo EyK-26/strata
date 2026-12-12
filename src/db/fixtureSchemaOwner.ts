@@ -23,6 +23,8 @@ export const FIXTURE_SCHEMA_LOCK_KEY = 42_424_242;
 /** PostgreSQL truncates longer names at connection startup (NAMEDATALEN - 1). */
 const POSTGRES_NAME_BYTES = 63;
 
+const POSTGRES_DEFAULT_PORT = 5432;
+
 /** `test` or `testing`, alone or after an underscore: `bun_testing_test`, `app_test`. */
 const TEST_DATABASE_NAME = /^(?:.+_)?(?:test|testing)$/i;
 
@@ -58,7 +60,8 @@ const PLAIN_HOST = /^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.
 /**
  * The URL the driver receives, rebuilt from the parts that were checked. The driver reads more
  * than the path (`?dbname=` in any case replaces the database, `?user=` the role, a host list
- * or socket path the server), so nothing it could read differently is passed on. Only
+ * or socket path the server, `PGPORT` a missing port), so nothing it could read differently is
+ * passed on. Only
  * `sslmode` survives from the query.
  */
 function canonicalUrl(parsed: URL, name: string): string {
@@ -76,6 +79,8 @@ function canonicalUrl(parsed: URL, name: string): string {
 
 	const canonical = new URL(parsed.href);
 
+	// Without a port in the URL, the driver takes PGPORT: name the default so it cannot.
+	canonical.port ||= String(POSTGRES_DEFAULT_PORT);
 	canonical.pathname = `/${encodeURIComponent(name)}`;
 	canonical.search = sslmode ? `?sslmode=${encodeURIComponent(sslmode[1])}` : '';
 	canonical.hash = '';
@@ -132,7 +137,17 @@ export function fixtureDatabaseUrl(options: FixtureSchemaOptions = {}): string {
 	return fixtureDatabaseTarget(options).url;
 }
 
-/** The server's own answer, before anything is changed: the check above judged a name, not a connection. */
+/**
+ * The connection's database, and the settings its client changed, as the server reports them.
+ * Bun itself sends `client_encoding` and `DateStyle`; any other client setting came from elsewhere.
+ */
+export const FIXTURE_CONNECTION_CHECK = `SELECT current_database() AS name, (SELECT string_agg(name, ', ' ORDER BY name) FROM pg_settings WHERE source = 'client' AND name NOT IN ('client_encoding', 'DateStyle')) AS client_settings`;
+
+/**
+ * The server's own answer, before anything is changed: the check above judged a URL, not a
+ * connection. Bun turns `PGOPTIONS` into startup settings, and one such as `search_path` would
+ * point the schema work at another schema of the right database, so none is accepted.
+ */
 async function assertConnectedTo(
 	selected: {
 		execute<Row>(statement: { text: string; params: readonly unknown[] }): Promise<Iterable<Row>>;
@@ -140,8 +155,8 @@ async function assertConnectedTo(
 	expected: string,
 ): Promise<void> {
 	const [row] = [
-		...(await selected.execute<{ name: string }>({
-			text: 'SELECT current_database() AS name',
+		...(await selected.execute<{ name: string; client_settings: string | null }>({
+			text: FIXTURE_CONNECTION_CHECK,
 			params: [],
 		})),
 	];
@@ -149,6 +164,12 @@ async function assertConnectedTo(
 	if (row?.name !== expected) {
 		throw new Error(
 			`Fixture connection reached database "${String(row?.name)}", expected "${expected}".`,
+		);
+	}
+
+	if (row.client_settings) {
+		throw new Error(
+			`Fixture connection carries client settings (${row.client_settings}), usually from PGOPTIONS. Unset them before running fixture commands.`,
 		);
 	}
 }
