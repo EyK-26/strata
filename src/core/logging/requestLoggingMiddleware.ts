@@ -9,17 +9,15 @@ import { readClientIp } from '../http/clientIp';
 
 import { appLogger } from './logger';
 
-function createRequestLoggingMiddleware(trustForwardedFor = false): Middleware {
+function createRequestLoggingMiddleware(): Middleware {
 	return async (request: Request, next: () => Promise<Response>) => {
-		const ipAddress =
-			readClientIp(request, { TRUST_FORWARDED_FOR: String(trustForwardedFor) }) ?? null;
+		const ipAddress = readClientIp() ?? null;
 
 		const requestId = resolveRequestId(request);
 
 		return await runWithRequestMeta(
 			{
 				...currentRequestMeta(),
-				ipAddress,
 				userAgent: request.headers.get('user-agent'),
 				request,
 				requestId,

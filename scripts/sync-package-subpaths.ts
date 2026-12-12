@@ -137,6 +137,7 @@ const CORE_SUBPATHS = [
 	'http/pagination',
 	'http/parseFormBody',
 	'http/parseMultipartUpload',
+	'http/proxyTrust',
 	'http/requireAbilityMiddleware',
 	'http/requireAuthMiddleware',
 	'http/requireGlobalAdminMiddleware',

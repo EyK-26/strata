@@ -22,7 +22,6 @@ type ThrottleQuotaPolicy = (context: ThrottleQuotaContext) => number;
 
 interface ThrottleIdentityPolicy {
 	readonly namespace?: string;
-	readonly trustForwardedFor?: boolean;
 }
 
 /** What one throttle counts: who, how many attempts, per how long. */
@@ -84,7 +83,7 @@ type ThrottleOptions = ThrottlePolicy & ({ store: ThrottleStore } | RedisThrottl
 /** Refuses a request with a response, or admits it with undefined. */
 type ThrottleAdmission = (request: Request) => Promise<Response | undefined>;
 
-function resolveThrottleIdentity(request: Request, trustForwardedFor = false): string {
+function resolveThrottleIdentity(): string {
 	const user = currentAuthUser();
 
 	if (user?.tokenId !== undefined) {
@@ -95,7 +94,7 @@ function resolveThrottleIdentity(request: Request, trustForwardedFor = false): s
 		return `user:${user.id}`;
 	}
 
-	const address = readClientIp(request, { TRUST_FORWARDED_FOR: String(trustForwardedFor) });
+	const address = readClientIp();
 
 	return address === undefined ? 'unknown' : throttleAddressIdentity(address);
 }
@@ -260,8 +259,8 @@ function throttleUnavailableResponse(): Response {
 
 function resolveThrottleQuota(
 	request: Request,
-	options: Pick<ThrottlePolicy, 'maxAttempts' | 'quotaPolicy' | 'trustForwardedFor'>,
-	identity = resolveThrottleIdentity(request, options.trustForwardedFor),
+	options: Pick<ThrottlePolicy, 'maxAttempts' | 'quotaPolicy'>,
+	identity = resolveThrottleIdentity(),
 ): number {
 	const limit = options.quotaPolicy
 		? options.quotaPolicy({
@@ -331,7 +330,7 @@ function createThrottleAdmission(
 	const prefix = policy.keyPrefix ?? defaultKeyPrefix;
 
 	return async (request) => {
-		const identity = resolveThrottleIdentity(request, policy.trustForwardedFor);
+		const identity = resolveThrottleIdentity();
 
 		let maxAttempts: number;
 

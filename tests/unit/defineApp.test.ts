@@ -1392,7 +1392,6 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 			}
 
 			return {
-				trustedProxyAddresses: environment.FIXTURE_TRUST_PROXY === 'true' ? ['127.0.0.1'] : [],
 				async resolveTenantId(hostname) {
 					return invoke(
 						{ kind: 'request', actor: { kind: 'system', policy: 'fixture.domain-directory' } },
@@ -1438,7 +1437,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				FIXTURE_NAME: name,
-				FIXTURE_TRUST_PROXY: String(trustProxy),
+				...(trustProxy ? { TRUSTED_PROXIES: '127.0.0.1' } : {}),
 				TENANT_DEV_HEADERS: String(devHeaders),
 			},
 			server: { port: 0, native: { hostname: '127.0.0.1' } },
@@ -1649,9 +1648,12 @@ for (const trusted of [false, true]) {
 			['missing.example.test', 9],
 		]);
 
+		if (trusted) {
+			process.env.TRUSTED_PROXIES = '127.0.0.1';
+		}
+
 		const { request, tenancy } = await startPublicTenantServer({
 			resolveTenantId: async (host) => domains.get(host) ?? null,
-			...(trusted ? { trustedProxyAddresses: ['127.0.0.1'] } : {}),
 		});
 
 		const catalog = await request('CATALOG.example.test.:443', { 'x-tenant-id': '8' });
@@ -1680,7 +1682,6 @@ for (const trusted of [false, true]) {
 		expect((await request('unknown.example.test', authorization)).status).toBe(403);
 		expect(await tenancy.resolveTenantId('catalog.example.test')).toBe(7);
 		expect(await tenancy.resolveTenantId('app.example.test')).toBeNull();
-		expect(tenancy.trustedProxyAddresses).toEqual(trusted ? ['127.0.0.1'] : []);
 	});
 }
 

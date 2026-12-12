@@ -30,8 +30,8 @@ interface LoginThrottleOptions extends MemoryThrottleStoreOptions, ThrottleIdent
 	redisClient?: RedisThrottleClient;
 }
 
-function resolveLoginIdentity(request: Request, trustForwardedFor = false): string {
-	const address = readClientIp(request, { TRUST_FORWARDED_FOR: String(trustForwardedFor) });
+function resolveLoginIdentity(): string {
+	const address = readClientIp();
 
 	return address === undefined ? 'unknown' : throttleAddressIdentity(address);
 }
@@ -75,7 +75,7 @@ function createLoginAdmission(
 	const prefix = options.keyPrefix ?? 'login-throttle';
 
 	return async (request) => {
-		const identity = resolveLoginIdentity(request, options.trustForwardedFor);
+		const identity = resolveLoginIdentity();
 
 		const email = await resolveLoginEmail(request);
 

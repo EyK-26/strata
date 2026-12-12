@@ -6,7 +6,12 @@ import {
 	createCorsMiddleware,
 	resolveCorsConfig,
 } from '@getstrata/core/http/corsMiddleware';
-import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { NO_PROXY_TRUST, type ProxyTrust } from '@getstrata/core/http/proxyTrust';
+import {
+	currentRequestMeta,
+	type RequestMeta,
+	runWithRequestMeta,
+} from '@getstrata/core/http/requestMetaContext';
 import type {
 	LifecycleCoordinator,
 	ShutdownHandler,
@@ -77,10 +82,38 @@ type NativeRouteCallback<T> = (
 	ports?: BusinessRequestPorts,
 ) => unknown;
 
+/** What every entry path applies before application code: admission and transport metadata. */
+type TransportEntry<T> = {
+	validate(request: Request, server: Server<T>): Response | undefined;
+	meta(request: Request, server: Server<T>): Partial<RequestMeta>;
+};
+
 function socketAddress<T>(server: Server<T> | undefined, request: Request): string | null {
 	const address = server?.requestIP(request)?.address;
 
 	return address ? address.replace(/^::ffff:/i, '') : null;
+}
+
+/** The client address is resolved once, here, from the socket peer and the trusted proxies. */
+function transportMeta<T>(
+	proxyTrust: ProxyTrust,
+	server: Server<T>,
+	request: Request,
+): Partial<RequestMeta> {
+	const peer = socketAddress(server, request);
+
+	return {
+		peerAddress: peer,
+		ipAddress: proxyTrust.clientAddress(request.headers.get('x-forwarded-for'), peer),
+		trustedProxyPeer: proxyTrust.trustsPeer(peer),
+	};
+}
+
+function directTransport<T>(): TransportEntry<T> {
+	return {
+		validate: () => undefined,
+		meta: (request, server) => transportMeta(NO_PROXY_TRUST, server, request),
+	};
 }
 
 async function missingHtmlResponse(): Promise<Response> {
@@ -114,7 +147,7 @@ function wrapRouteHandler<T>(
 	onRequest?: WebServerOptions<T>['onRequest'],
 	track: TrackRequest = (work) => work(),
 	enter?: WebServerOptions<T>['enter'],
-	validate?: (request: Request, server: Server<T>) => Response | undefined,
+	transport: TransportEntry<T> = directTransport(),
 ): BunRouteHandler<T> {
 	return async (request, server) => {
 		return await track(
@@ -122,14 +155,13 @@ function wrapRouteHandler<T>(
 				await runWithRequestMeta(
 					{
 						...currentRequestMeta(),
+						...transport.meta(request, server),
 						request,
 						routeTemplate: path,
-						ipAddress: socketAddress(server, request),
-						peerAddress: socketAddress(server, request),
 						userAgent: request.headers.get('user-agent'),
 					},
 					async () => {
-						const invalid = validate?.(request, server);
+						const invalid = transport.validate(request, server);
 
 						if (invalid) {
 							return invalid;
@@ -168,7 +200,7 @@ function convertAppRoutesToBunRoutes<T = unknown>(
 	onRequest?: WebServerOptions<T>['onRequest'],
 	track?: TrackRequest,
 	enter?: WebServerOptions<T>['enter'],
-	validate?: (request: Request, server: Server<T>) => Response | undefined,
+	transport: TransportEntry<T> = directTransport(),
 ): Record<string, Record<string, BunRouteHandler<T>>> {
 	const bunRoutes: Record<string, Record<string, BunRouteHandler<T>>> = {};
 
@@ -188,11 +220,11 @@ function convertAppRoutesToBunRoutes<T = unknown>(
 					onRequest,
 					track,
 					enter,
-					validate,
+					transport,
 				);
 			}
 
-			methods.OPTIONS = wrapRouteHandler(preflight, path, onRequest, track, enter, validate);
+			methods.OPTIONS = wrapRouteHandler(preflight, path, onRequest, track, enter, transport);
 			bunRoutes[path] = methods;
 			continue;
 		}
@@ -205,9 +237,9 @@ function convertAppRoutesToBunRoutes<T = unknown>(
 					onRequest,
 					track,
 					enter,
-					validate,
+					transport,
 				),
-				OPTIONS: wrapRouteHandler(preflight, path, onRequest, track, enter, validate),
+				OPTIONS: wrapRouteHandler(preflight, path, onRequest, track, enter, transport),
 			};
 			continue;
 		}
@@ -223,7 +255,7 @@ function convertAppRoutesToBunRoutes<T = unknown>(
 						onRequest,
 						track,
 						enter,
-						validate,
+						transport,
 					);
 					continue;
 				}
@@ -238,12 +270,12 @@ function convertAppRoutesToBunRoutes<T = unknown>(
 					onRequest,
 					track,
 					enter,
-					validate,
+					transport,
 				);
 			}
 
 			if (Object.keys(methods).length > 0) {
-				methods.OPTIONS ??= wrapRouteHandler(preflight, path, onRequest, track, enter, validate);
+				methods.OPTIONS ??= wrapRouteHandler(preflight, path, onRequest, track, enter, transport);
 				bunRoutes[path] = methods;
 			}
 		}
@@ -357,10 +389,15 @@ function openWebServer<T>(
 				await runWithRequestMeta({ ...currentRequestMeta(), webErrorView: renderError }, work),
 		);
 
+	const transport: TransportEntry<T> = {
+		validate,
+		meta: (request, server) => transportMeta(responsePolicy.proxyTrust, server, request),
+	};
+
 	const publicDir = resolve(options.publicDir ?? './public');
 
 	const bunRoutes = options.routes
-		? convertAppRoutesToBunRoutes(options.routes, cors, onRequest, track, options.enter, validate)
+		? convertAppRoutesToBunRoutes(options.routes, cors, onRequest, track, options.enter, transport)
 		: undefined;
 
 	const { websocket, ...native } = options.native ?? {};
@@ -379,13 +416,12 @@ function openWebServer<T>(
 					await runWithRequestMeta(
 						{
 							...currentRequestMeta(),
+							...transport.meta(request, server),
 							request,
-							ipAddress: socketAddress(server, request),
-							peerAddress: socketAddress(server, request),
 							userAgent: request.headers.get('user-agent'),
 						},
 						async () => {
-							const invalid = validate(request, server);
+							const invalid = transport.validate(request, server);
 
 							if (invalid) {
 								return invalid;

@@ -81,10 +81,9 @@ describe('trusted public tenancy', () => {
 		}),
 	);
 
-	const middleware = (proxies: readonly string[] = []) =>
+	const middleware = () =>
 		fixtureTenantMiddleware({
 			publicTenancy: {
-				trustedProxyAddresses: proxies,
 				resolveTenantId: async (host) =>
 					host === 'catalog.example' ? 7 : host === 'other.example' ? 8 : null,
 			},
@@ -95,9 +94,11 @@ describe('trusted public tenancy', () => {
 		return new Request('https://internal.example/catalog', { headers: { host, ...headers } });
 	}
 
-	async function run(req: Request, peerAddress?: string, proxies: readonly string[] = []) {
-		return runWithRequestMeta({ ipAddress: '203.0.113.99', peerAddress, userAgent: null }, () =>
-			middleware(proxies)(req, async () => Response.json({ tenant: currentTenant()?.id })),
+	/** `trustedProxyPeer` is what the web server records for a peer listed in TRUSTED_PROXIES. */
+	async function run(req: Request, trustedProxyPeer?: boolean) {
+		return runWithRequestMeta(
+			{ ipAddress: '203.0.113.99', trustedProxyPeer, userAgent: null },
+			() => middleware()(req, async () => Response.json({ tenant: currentTenant()?.id })),
 		);
 	}
 
@@ -150,41 +151,26 @@ describe('trusted public tenancy', () => {
 
 		expect(response.status).toBe(403);
 	});
-	test('forwarded hosts are used only for an allowlisted immediate socket peer', async () => {
+	test('forwarded hosts are used only from a trusted proxy peer', async () => {
 		const req = request('unknown.example', {
 			'x-forwarded-host': 'catalog.example',
 			'x-forwarded-for': '127.0.0.1',
 		});
 
-		expect((await run(req, '203.0.113.20', ['127.0.0.1'])).status).toBe(403);
-		expect((await run(req, undefined, ['127.0.0.1'])).status).toBe(403);
-		expect((await run(req, '127.0.0.1', ['127.0.0.1'])).status).toBe(200);
+		expect((await run(req, false)).status).toBe(403);
+		expect((await run(req)).status).toBe(403);
+		expect((await run(req, true)).status).toBe(200);
 		expect(
-			(
-				await run(
-					request('catalog.example', { 'x-forwarded-host': 'other.example' }),
-					'203.0.113.20',
-					['127.0.0.1'],
-				)
-			).status,
+			(await run(request('catalog.example', { 'x-forwarded-host': 'other.example' }), false))
+				.status,
 		).toBe(200);
-		const ipv6 = await run(req, '0:0:0:0:0:0:0:1', ['::1']);
-
-		expect(ipv6.status).toBe(200);
 	});
 	test('trusted proxy host lists/malformed authorities fail closed, without fallback', async () => {
 		for (const host of ['catalog.example,other.example', '', 'catalog.example/path']) {
 			expect(
-				(
-					await run(request('catalog.example', { 'x-forwarded-host': host }), '127.0.0.1', [
-						'127.0.0.1',
-					])
-				).status,
+				(await run(request('catalog.example', { 'x-forwarded-host': host }), true)).status,
 			).toBe(403);
 		}
-
-		expect(() => middleware(['localhost'])).toThrow('literal IP');
-		expect(() => middleware(Array(129).fill('127.0.0.1'))).toThrow('at most 128');
 	});
 	test('native JSON/HTML public reads use socket trust and explicit admission; private reads stay protected', async () => {
 		process.env.FEATURE_PUBLIC_READS = 'false';
@@ -194,7 +180,6 @@ describe('trusted public tenancy', () => {
 			container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 			container.set(CORE_TENANT_RESOLVER_TOKEN, async (id) => ({ id, slug: `tenant-${id}` }));
 			container.set(CORE_PUBLIC_TENANCY_TOKEN, {
-				trustedProxyAddresses: trusted ? ['127.0.0.1', '::1'] : [],
 				resolveTenantId: async (host) =>
 					host === 'catalog.example' ? 7 : host === 'other.example' ? 8 : null,
 			});
@@ -217,6 +202,7 @@ describe('trusted public tenancy', () => {
 
 			const server = createWebServer({
 				port: 0,
+				env: { ...process.env, TRUSTED_PROXIES: trusted ? '127.0.0.1,::1' : '' },
 				native: { hostname: '127.0.0.1' },
 				routes: {
 					'/catalog': {

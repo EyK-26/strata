@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 
 import { hasMany } from '@getstrata/core/database/relationships';
 import { ValidationError } from '@getstrata/core/errors/http';
-import { readClientIp, trustForwardedFor } from '@getstrata/core/http/clientIp';
+import { readClientIp } from '@getstrata/core/http/clientIp';
+import { NO_PROXY_TRUST, proxyTrustFromEnvironment } from '@getstrata/core/http/proxyTrust';
 import { createdResponse, jsonResponse, withErrorHandling } from '@getstrata/core/http/response';
 import {
 	isRlsTenancy,
@@ -26,10 +27,10 @@ describe('published subpath surface', () => {
 		expect(typeof hasMany).toBe('function');
 	});
 
-	test('http/clientIp exports forwarded-for helpers', () => {
-		expect(typeof readClientIp).toBe('function');
-		expect(typeof trustForwardedFor).toBe('function');
-		expect(trustForwardedFor({})).toBe(false);
+	test('http/clientIp and http/proxyTrust export the client address helpers', () => {
+		expect(readClientIp()).toBeUndefined();
+		expect(proxyTrustFromEnvironment({}).proxies).toEqual([]);
+		expect(NO_PROXY_TRUST.trustsPeer('127.0.0.1')).toBe(false);
 	});
 
 	test('tenant/tenancyConfig exports rls, column, and none', () => {

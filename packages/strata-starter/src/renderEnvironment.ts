@@ -274,9 +274,13 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	}
 
 	lines.push(
-		'# Behind a reverse proxy, trust X-Forwarded-For (rightmost public hop) for throttles and session IPs.',
+		'# Behind a reverse proxy, list its addresses or CIDR ranges so throttles, logs and sessions see the client.',
 	);
-	lines.push('# TRUST_FORWARDED_FOR=true');
+	lines.push('# TRUSTED_PROXIES=10.0.0.0/8');
+	lines.push(
+		'# Or, when the proxies have no stable addresses, the number of proxies in front of the app:',
+	);
+	lines.push('# TRUSTED_PROXY_HOPS=1');
 
 	return `${lines.join('\n')}\n`;
 }

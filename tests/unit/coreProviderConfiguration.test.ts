@@ -70,7 +70,7 @@ test('HTTP, upload and token policies belong to the configuration declaration be
 		API_TOKEN_DEFAULT_EXPIRY_DAYS: '30',
 		RATE_LIMIT_PER_MINUTE: '2',
 		APP_KEY_PREFIX: 'owner-a',
-		TRUST_FORWARDED_FOR: 'true',
+		TRUSTED_PROXIES: '10.0.0.1',
 	};
 
 	const owner = configured(env);
@@ -85,7 +85,7 @@ test('HTTP, upload and token policies belong to the configuration declaration be
 		API_TOKEN_DEFAULT_EXPIRY_DAYS: '999',
 		RATE_LIMIT_PER_MINUTE: '999',
 		APP_KEY_PREFIX: 'other',
-		TRUST_FORWARDED_FOR: 'false',
+		TRUSTED_PROXIES: '10.0.0.2',
 	});
 	try {
 		await owner.app.start();
@@ -101,7 +101,7 @@ test('HTTP, upload and token policies belong to the configuration declaration be
 			cors: { allowedOrigins: ['https://a.test'] },
 			rateLimitPerMinute: 2,
 			namespace: 'owner-a',
-			trustForwardedFor: true,
+			proxyTrust: { proxies: ['10.0.0.1'], hops: 0 },
 		});
 	} finally {
 		expect((await owner.app.stop()).successful).toBe(true);

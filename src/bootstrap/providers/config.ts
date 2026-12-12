@@ -2,6 +2,7 @@ import { validateEnv } from '@getstrata/core/config/envSchema';
 import { CORE_JSON_RESPONSE_POLICY_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { resolveMaxBodyBytes } from '@getstrata/core/http/bodySizeLimitMiddleware';
 import { type CorsOptions, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
+import { type ProxyTrust, proxyTrustFromEnvironment } from '@getstrata/core/http/proxyTrust';
 import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
 import { effectiveAppEnv, envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
@@ -28,7 +29,10 @@ import { resolveLoginRateLimit, resolveRegisterRateLimit } from '../rateLimit';
 /** Entrypoint adapter: resolve once from the owning application's environment snapshot. */
 function resolveHttpResponsePolicy(
 	source: Readonly<Record<string, string | undefined>>,
-): NonNullable<HttpPersistenceOptions['responsePolicy']> {
+): NonNullable<HttpPersistenceOptions['responsePolicy']> & {
+	/** Proxies whose forwarded headers the web server believes; applied at transport entry. */
+	readonly proxyTrust: ProxyTrust;
+} {
 	const cors: CorsOptions = Object.freeze({
 		allowedOrigins: Object.freeze(
 			(
@@ -58,7 +62,7 @@ function resolveHttpResponsePolicy(
 		maxBodyBytes: resolveMaxBodyBytes(source.MAX_REQUEST_BODY_BYTES),
 		rateLimitPerMinute: Number.isFinite(maxAttempts) ? maxAttempts : 120,
 		namespace: source.APP_KEY_PREFIX?.trim() || 'strata',
-		trustForwardedFor: source.TRUST_FORWARDED_FOR === 'true',
+		proxyTrust: proxyTrustFromEnvironment(source),
 		loginRateLimit: Object.freeze(resolveLoginRateLimit(source)),
 		registerRateLimit: Object.freeze(resolveRegisterRateLimit(source)),
 	});

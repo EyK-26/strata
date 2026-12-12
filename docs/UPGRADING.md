@@ -304,6 +304,38 @@ An empty header used to fail every kernel route with a 500.
 - Invalid throttle policies now say which field is wrong (`maxAttempts` or
   `decaySeconds`) instead of "Invalid memory throttle limit."
 
+### One proxy-trust policy for client addresses and forwarded hosts
+
+- **`TRUST_FORWARDED_FOR` is removed.** It believed `X-Forwarded-For` from any peer, so a
+  client that reached the app directly, or wrote its own entries, chose the address that
+  throttles, logs, sessions and security events recorded. Name the proxies instead:
+  `TRUSTED_PROXIES=10.0.0.0/8,2001:db8::/32` (addresses or CIDR ranges, at most 128), or,
+  when the proxies have no stable addresses, `TRUSTED_PROXY_HOPS=1` (the number of proxies
+  in front of the app, at most 16). Set one, not both. An application that still sets
+  `TRUST_FORWARDED_FOR=true` without either fails at startup with a message naming them.
+- **The client address is resolved once, at the web server.** `X-Forwarded-For` is read
+  from the right: starting at the socket peer, each trusted proxy hands over to the entry
+  on its left, and the first address that is not a trusted proxy is the client. In hop
+  mode exactly that many proxies hand over. A malformed entry stops the walk at the last
+  trusted address. `X-Real-IP` is no longer read. Throttles, request logs, sessions and
+  security events all read `RequestMeta.ipAddress`, which now holds the client rather than
+  the proxy; before, only throttles and logs saw the forwarded address. The stored format
+  of these values does not change, but rows written behind a proxy now hold client
+  addresses.
+- **Public tenancy uses the same list.** `PublicTenancyOptions.trustedProxyAddresses` is
+  removed: `X-Forwarded-Host` is believed only from a socket peer in `TRUSTED_PROXIES`.
+  Move the addresses you listed there into `TRUSTED_PROXIES` (CIDR ranges are now
+  accepted). Hop mode never believes `X-Forwarded-Host`, because a count does not prove
+  the peer is a proxy. Custom transports set `RequestMeta.trustedProxyPeer` from their
+  own socket check.
+- **API changes.** `readClientIp()` takes no arguments and returns the resolved address.
+  `trustForwardedFor`, `isPrivateAddress` and the `trustForwardedFor` options of the
+  throttle, login, SCIM and request-logging middleware are removed;
+  `resolveThrottleIdentity()` and `resolveLoginIdentity()` take no arguments, and
+  `resolveScimIdentity(request)` takes only the request. The policy is available as
+  `createProxyTrust`, `proxyTrustFromEnvironment` and `NO_PROXY_TRUST` from
+  `@getstrata/core/http/proxyTrust`.
+
 ### Run the CLI with `bun strata`
 
 Documentation, generated READMEs and `AGENTS.md` now say `bun strata <command>` instead of

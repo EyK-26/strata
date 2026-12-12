@@ -76,7 +76,7 @@ const environmentNames = [
 	'SESSION_SECRET',
 	'CSRF_COOKIE_NAME',
 	'AUTH_DEV_HEADERS',
-	'TRUST_FORWARDED_FOR',
+	'TRUSTED_PROXIES',
 	'CORS_ALLOWED_ORIGINS',
 	'TENANCY_DRIVER',
 	'FRONTEND_MODE',
@@ -164,7 +164,6 @@ async function fixture(
 					throw new Error('Guest fixture must not look up account membership');
 				},
 				publicTenancy: {
-					trustedProxyAddresses: ['127.0.0.1'],
 					resolveTenantId: async (hostname) => (hostname === '127.0.0.1' ? 1 : null),
 				},
 				resolveTenant: async (id) => ({ id, slug: 'fixture' }),
@@ -247,6 +246,10 @@ async function fixture(
 
 	const backend = createWebServer({
 		port: 0,
+		env: {
+			...process.env,
+			...(options.trustedTenantProxy ? { TRUSTED_PROXIES: '127.0.0.1' } : {}),
+		},
 		native: {
 			hostname: '127.0.0.1',
 			...(options.nativeTls ? { tls: { key, cert } } : {}),
@@ -357,9 +360,9 @@ async function exchange(origin: string) {
 }
 
 test('correct APP_URL, CORS and client-IP trust do not resolve TLS-offload CSRF origin mismatch', async () => {
+	process.env.TRUSTED_PROXIES = '127.0.0.1';
 	const f = await fixture();
 
-	process.env.TRUST_FORWARDED_FOR = 'true';
 	try {
 		const { token, cookie } = await exchange(f.publicOrigin);
 

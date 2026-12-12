@@ -251,7 +251,6 @@ class HttpKernel {
 
 			const admit = createThrottleAdmission(store, {
 				namespace: this.responsePolicy.namespace,
-				trustForwardedFor: this.responsePolicy.trustForwardedFor,
 				maxAttempts: this.apiRateLimit(),
 				decaySeconds: 60,
 				overflow: true,
@@ -738,7 +737,6 @@ class HttpKernel {
 		const policy = {
 			store: this.throttleStore(),
 			namespace: this.responsePolicy.namespace,
-			trustForwardedFor: this.responsePolicy.trustForwardedFor,
 			maxAttempts: rateLimit.maxAttempts,
 			decaySeconds: rateLimit.decaySeconds,
 		};

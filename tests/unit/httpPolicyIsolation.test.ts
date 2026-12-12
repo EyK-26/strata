@@ -138,7 +138,7 @@ test('two HTTP owners retain origins, headers, body limits and late-created API 
 	}
 });
 
-test('captured throttle namespace and forwarded-header trust cannot move a distributed bucket', async () => {
+test('captured throttle namespace and request headers cannot move a distributed bucket', async () => {
 	const keys: string[] = [];
 
 	const quotaIdentities: string[] = [];
@@ -146,7 +146,6 @@ test('captured throttle namespace and forwarded-header trust cannot move a distr
 	const options = {
 		redisUrl: 'redis://unused',
 		namespace: 'app-a',
-		trustForwardedFor: false,
 		maxAttempts: 1,
 		decaySeconds: 60,
 		redisClient: {
@@ -167,12 +166,11 @@ test('captured throttle namespace and forwarded-header trust cannot move a distr
 
 	const saved = {
 		APP_KEY_PREFIX: process.env.APP_KEY_PREFIX,
-		TRUST_FORWARDED_FOR: process.env.TRUST_FORWARDED_FOR,
+		TRUSTED_PROXY_HOPS: process.env.TRUSTED_PROXY_HOPS,
 	};
 
 	try {
 		options.namespace = 'mutated';
-		options.trustForwardedFor = true;
 		const req = new Request('https://api.test', {
 			headers: { 'x-forwarded-for': '198.51.100.99' },
 		});
@@ -180,9 +178,9 @@ test('captured throttle namespace and forwarded-header trust cannot move a distr
 		await runWithRequestMeta({ ipAddress: '203.0.113.8', userAgent: null }, async () => {
 			expect((await throttle(req, async () => new Response('ok'))).status).toBe(200);
 			process.env.APP_KEY_PREFIX = 'other-app';
-			process.env.TRUST_FORWARDED_FOR = 'true';
+			process.env.TRUSTED_PROXY_HOPS = '1';
 			expect((await throttle(req, async () => new Response('ok'))).status).toBe(429);
-			expect(readClientIp(req)).toBe('203.0.113.8');
+			expect(readClientIp()).toBe('203.0.113.8');
 		});
 		expect(keys[0]).toStartWith('app-a:throttle:');
 		expect(keys[1]).toBe(keys[0]);
