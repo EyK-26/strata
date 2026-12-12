@@ -34,7 +34,7 @@ import { temporarySignedUrl } from '@getstrata/core/http/signedUrl';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { resetMemoryLoginThrottleForTests } from '@getstrata/core/testing';
 import { createTracingRuntime } from '@getstrata/core/tracing/tracingMiddleware';
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-base';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 
 import {
 	enableDevAuthHeaders,

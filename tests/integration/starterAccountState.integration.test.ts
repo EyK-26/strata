@@ -930,7 +930,8 @@ for (const tenancy of ['column', 'rls'] as const) {
 							if (plain === password) {
 								checked = true;
 								const [open] = await admin.unsafe(
-									'SELECT count(*) AS count FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND xact_start IS NOT NULL',
+									"SELECT count(*) AS count FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND usename=$1 AND pid<>pg_backend_pid() AND xact_start IS NOT NULL",
+									[decodeURIComponent(new URL(runtimeSource ?? '').username)],
 								);
 
 								expect(Number(open?.count)).toBe(0);

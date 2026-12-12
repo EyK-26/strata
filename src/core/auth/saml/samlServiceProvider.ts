@@ -110,7 +110,7 @@ function assertBearerRecipient(profile: NodeSamlProfile, acsUrl: string): void {
 
 /** The slice of @xmldom/xmldom the destination check uses. */
 interface XmlDomModule {
-	readonly DOMParser: new (options: { errorHandler: () => never }) => {
+	readonly DOMParser: new (options: { onError: () => never }) => {
 		parseFromString(
 			xml: string,
 			mimeType: string,
@@ -141,11 +141,19 @@ async function assertResponseDestination(profile: NodeSamlProfile, acsUrl: strin
 	// A non-literal specifier imports as `any`; this annotation is the module's contract here.
 	const { DOMParser }: XmlDomModule = await import(parserModule);
 
-	const document = new DOMParser({
-		errorHandler: () => {
+	const parser = new DOMParser({
+		onError: () => {
 			throw invalid();
 		},
-	}).parseFromString(xml, 'application/xml');
+	});
+
+	let document: ReturnType<typeof parser.parseFromString>;
+
+	try {
+		document = parser.parseFromString(xml, 'application/xml');
+	} catch {
+		throw invalid();
+	}
 
 	const response = document.documentElement;
 
