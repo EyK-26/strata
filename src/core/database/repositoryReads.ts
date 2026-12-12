@@ -118,14 +118,12 @@ export async function findAllRows<
 	ports: RepositoryPorts<TEntity, PrimaryKey>,
 	options: ExtendedQueryOptions<TEntity>,
 ): Promise<TEntity[]> {
-	options = ports.transformQuery(options);
-
 	return await withDatabaseErrorHandling(async () => {
 		if (options.lock && !ports.inTransaction()) {
 			throw new Error('Row locks require an explicit transaction session.');
 		}
 
-		// Relation loaders carry the window as optional symbol metadata through transformQuery.
+		// Relation loaders carry the per-owner window as optional symbol metadata.
 		const windowed: RelationWindowOptions<TEntity> = options;
 
 		const { whereNodes, [RELATION_WINDOW]: relationWindow, ...queryOptions } = windowed;

@@ -113,7 +113,7 @@ describe('Redis cache configuration validation', () => {
 			'Redis cache requires an explicit URL.',
 		);
 		expect(() => validateCacheNamespace('')).toThrow('Cache namespace must be a nonempty string.');
-		expect(() => new RedisCacheStore(redisUrl, 1000, {, maxConcurrentLoads: 10 }, '')).toThrow(
+		expect(() => new RedisCacheStore(redisUrl, 1000, { maxConcurrentLoads: 10 }, '')).toThrow(
 			'Cache namespace must be a nonempty string.',
 		);
 

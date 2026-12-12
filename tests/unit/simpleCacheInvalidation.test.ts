@@ -90,9 +90,12 @@ test('retired completion cannot replace a newer fill or remove its coalescing ow
 });
 
 test('a tag invalidated after fill admission cannot attach to that older fill', async () => {
-	const cache = new CacheRepository(createCacheStore({ driver: 'array', tenantScoped: false }));
+	const cache = new CacheRepository(createCacheStore({ driver: 'array', ttlMs: 60_000, tenantScoped: false }));
+
 	const old = deferred<number>();
+
 	const started = deferred<void>();
+
 	const first = cache.tags('original').remember('row', async () => {
 		started.resolve();
 
@@ -102,6 +105,7 @@ test('a tag invalidated after fill admission cannot attach to that older fill', 
 	await started.promise;
 	await cache.tags('new-tag').flush();
 	let refreshed = 0;
+
 	const second = cache.tags('new-tag').remember('row', async () => {
 		refreshed++;
 
@@ -119,9 +123,12 @@ test('a tag invalidated after fill admission cannot attach to that older fill', 
 });
 
 test('tag invalidation history is retained while an unrelated fill is active', async () => {
-	const cache = new CacheRepository(createCacheStore({ driver: 'array', tenantScoped: false }));
+	const cache = new CacheRepository(createCacheStore({ driver: 'array', ttlMs: 60_000, tenantScoped: false }));
+
 	const old = deferred<number>();
+
 	const started = deferred<void>();
+
 	const first = cache.tags('a').remember('row', async () => {
 		started.resolve();
 
@@ -140,8 +147,11 @@ test('tag invalidation history is retained while an unrelated fill is active', a
 
 test('invalidation history pressure retires fills and preserves unrelated values', async () => {
 	const cache = new SimpleCache(60_000, 1);
+
 	const old = deferred<number>();
+
 	const started = deferred<void>();
+
 	const first = cache.getOrSetTagged(
 		'pending',
 		async () => {

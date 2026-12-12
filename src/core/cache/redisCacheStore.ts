@@ -236,6 +236,7 @@ class RedisCacheStore implements CacheStore {
 				}, Math.min(this.options.pollMs, Math.max(1, end - performance.now())));
 
 				this.closing.signal.addEventListener('abort', abort, { once: true });
+
 				if (this.closing.signal.aborted) {
 					abort();
 				}
@@ -276,7 +277,7 @@ class RedisCacheStore implements CacheStore {
 			}
 
 			cursor = raw[0];
-			for (const entry of raw[1] as unknown[]) {
+			for (const entry of raw[1]) {
 				if (typeof entry !== 'string') {
 					throw new Error('Invalid Redis cache scan result.');
 				}

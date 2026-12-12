@@ -98,6 +98,7 @@ suite('Redis cache generation protocol', () => {
 
 			try {
 				await cache.set('global', 'retained', null, tags.slice(0, 32));
+
 				if (count <= 32) {
 					await cache.set('global', count, null, tags);
 				} else {
@@ -109,6 +110,7 @@ suite('Redis cache generation protocol', () => {
 
 				scope = 'tenant:5';
 				await cache.set('tenant', 'retained', null, tags.slice(0, 15));
+
 				if (count <= 15) {
 					await cache.set('tenant', count, null, tags);
 				} else {

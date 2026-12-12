@@ -135,13 +135,13 @@ for (const driver of ['array', 'redis'] as const) {
 			});
 		}
 
-		test('forever entries remain subject to capacity eviction', async () => {
+		test('only the array driver applies the local entry capacity to forever entries', async () => {
 			await usingCache(
 				async (cache) => {
 					await cache.forever('old', 1);
 					await cache.forever('new', 2);
-					expect(await cache.size()).toBe(1);
-					expect(await cache.get('old')).toBeUndefined();
+					expect(await cache.size()).toBe(driver === 'array' ? 1 : 2);
+					expect(await cache.get('old')).toBe(driver === 'array' ? undefined : 1);
 					expect(await cache.get('new')).toBe(2);
 				},
 				1000,

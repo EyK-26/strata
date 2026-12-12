@@ -37,10 +37,11 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 
 	const effects: RepositoryEffectsDeclaration[] = [];
 
-	// A transaction is execution-owned. Separate commits must invalidate separately so a
-	// cache fill between them cannot survive the later write. Savepoints keep their own
-	// batches, whose callbacks are discarded on rollback by the transaction runtime.
-	const pending = new WeakMap<TransactionSession, Map<string | null, Set<string>>>();
+	// The transaction journal promotes only successful savepoints and separates batches
+	// at ordinary commit callbacks, which may refill the cache between invalidations.
+	const batchKey = Object.freeze({});
+
+	const pending = new WeakMap<object, Map<string | null, Set<string>>>();
 
 	const classes = models.filter((model): model is AnyModelClass => typeof model === 'function');
 
@@ -83,32 +84,53 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 				({ session }: { readonly session: TransactionSession }): void => {
 					const scope = resolveTenantCacheScope();
 
-					let scopes = pending.get(session);
+					let collected: Map<string | null, Set<string>>;
 
-					if (!scopes) {
-						scopes = new Map();
-						pending.set(session, scopes);
-					}
+					let identity: object;
 
-					const batch = scopes.get(scope);
+					session.afterCommit(
+						async () => {
+							try {
+								const errors: unknown[] = [];
 
-					if (batch) {
-						for (const tag of tags) {
-							batch.add(tag);
-						}
+								for (const [scope, tags] of collected) {
+									try {
+										await queue.dispatch(new InvalidateCacheTagsJob(cache), {
+											tags: [...tags],
+											scope,
+										});
+									} catch (error) {
+										errors.push(error);
+									}
+								}
 
-						return;
-					}
+								if (errors.length === 1) {
+									throw errors[0];
+								}
 
-					const collected = new Set(tags);
+								if (errors.length > 1) {
+									throw new AggregateError(errors, 'Cache invalidation failed.');
+								}
+							} finally {
+								pending.delete(identity);
+							}
+						},
+						{
+							key: batchKey,
+							collect: (owner) => {
+								identity = owner;
+								collected = pending.get(owner) ?? new Map();
+								pending.set(owner, collected);
+								const batch = collected.get(scope) ?? new Set<string>();
 
-					scopes.set(scope, collected);
-					session.afterCommit(async () => {
-						await queue.dispatch(new InvalidateCacheTagsJob(cache), {
-							tags: [...collected],
-							scope,
-						});
-					});
+								for (const tag of tags) {
+									batch.add(tag);
+								}
+
+								collected.set(scope, batch);
+							},
+						},
+					);
 				};
 
 			const dependencies = [tokens.cache, tokens.queue] as const;

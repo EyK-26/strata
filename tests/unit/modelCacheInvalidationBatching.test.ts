@@ -211,3 +211,180 @@ test('invalidation failures propagate after commit and preserve committed rows',
 		failure,
 	);
 });
+
+test('a cache-refilling commit callback separates invalidation batches', async () => {
+	await withInvalidation(async (database, cache, dispatched) => {
+		await cache.tags('organizations').remember('organizations', async () => 'before');
+		await database.transaction(async (tx) => {
+			await tx.model(Organization).create({ id: 1 });
+			tx.afterCommit(async () => {
+				expect(dispatched).toEqual([{ tags: ['organizations'], scope: null }]);
+				expect(await cache.get('organizations')).toBeUndefined();
+				await cache.tags('organizations').remember('organizations', async () => 'refilled');
+			});
+			await tx.model(Organization).create({ id: 2 });
+		});
+		expect(dispatched).toEqual([
+			{ tags: ['organizations'], scope: null },
+			{ tags: ['organizations'], scope: null },
+		]);
+		expect(await cache.get('organizations')).toBeUndefined();
+	});
+});
+
+test('successful nested savepoints join adjacent invalidations at the root commit', async () => {
+	await withInvalidation(async (database, _cache, dispatched) => {
+		await database.transaction(async (tx) => {
+			await tx.transaction(async (child) => {
+				await child.model(Organization).create({ id: 1 });
+				await child.transaction(async (grandchild) => {
+					await grandchild.model(Report).create({ id: 1 });
+				});
+			});
+			await tx.model(Organization).create({ id: 2 });
+			expect(dispatched).toEqual([]);
+		});
+		expect(dispatched).toEqual([{ tags: ['organizations', 'reports'], scope: null }]);
+	});
+});
+
+test('a failed partition dispatch does not abandon other committed invalidations', async () => {
+	const failure = new Error('invalidation unavailable');
+
+	await withInvalidation(
+		async (database, _cache, dispatched) => {
+			await expect(
+				database.transaction(async (tx) => {
+					await runWithTenant({ id: 5, slug: 'five' }, () =>
+						tx.model(Organization).create({ id: 1 }),
+					);
+					await runWithTenant({ id: 6, slug: 'six' }, () =>
+						tx.model(Report).create({ id: 1 }),
+					);
+				}),
+			).rejects.toMatchObject({
+				code: 'DATABASE_POST_COMMIT_FAILED',
+				cause: { errors: [failure, failure] },
+			});
+			expect(dispatched).toEqual([
+				{ tags: ['organizations'], scope: 'tenant:5' },
+				{ tags: ['reports'], scope: 'tenant:6' },
+			]);
+		},
+		failure,
+	);
+});
+
+test('commit batches collect adjacent matching entries and snapshot metadata', async () => {
+	await withInvalidation(async (database) => {
+		const key = Object.freeze({});
+		const otherKey = Object.freeze({});
+		const order: string[] = [];
+		const identities: object[] = [];
+
+		await database.transaction(async (tx) => {
+			const batch = {
+				key,
+				collect: (identity: object) => {
+					identities.push(identity);
+					order.push('collect:first');
+				},
+			};
+
+			tx.afterCommit(() => {
+				order.push('flush:first');
+			}, batch);
+			batch.key = otherKey;
+			batch.collect = () => {
+				throw new Error('Metadata was not captured');
+			};
+			tx.afterCommit(() => {
+				throw new Error('Duplicate flush');
+			}, {
+				key,
+				collect: (identity) => {
+					identities.push(identity);
+					order.push('collect:second');
+				},
+			});
+			tx.afterCommit(() => {
+				order.push('barrier');
+			});
+			tx.afterCommit(() => {
+				order.push('flush:third');
+			}, {
+				key,
+				collect: (identity) => {
+					identities.push(identity);
+					order.push('collect:third');
+				},
+			});
+			tx.afterCommit(() => {
+				order.push('flush:other');
+			}, {
+				key: otherKey,
+				collect: () => {
+					order.push('collect:other');
+				},
+			});
+		});
+		expect(order).toEqual([
+			'collect:first',
+			'collect:second',
+			'flush:first',
+			'barrier',
+			'collect:third',
+			'flush:third',
+			'collect:other',
+			'flush:other',
+		]);
+		expect(identities[0]).toBe(identities[1]);
+		expect(identities[2]).not.toBe(identities[0]);
+	});
+});
+
+test('invalid batch metadata is rejected before registration', async () => {
+	await withInvalidation(async (database) => {
+		await database.transaction(async (tx) => {
+			for (const batch of [
+				null,
+				{ key: 1, collect: () => {} },
+				{ key: null, collect: () => {} },
+				{ key: {}, collect: 1 },
+			]) {
+				expect(() => tx.afterCommit(() => {}, batch as never)).toThrow(
+					'Invalid after-commit batch.',
+				);
+			}
+		});
+	});
+});
+
+test('collector failures retain the committed outcome and original cause', async () => {
+	await withInvalidation(async (database) => {
+		const failure = new Error('collection failed');
+		let flushed = false;
+
+		await expect(
+			database.transaction(async (tx) => {
+				await tx.execute({ text: 'INSERT INTO organization VALUES (1)', params: [] });
+				tx.afterCommit(() => {
+					flushed = true;
+				}, {
+					key: {},
+					collect: () => {
+						throw failure;
+					},
+				});
+			}),
+		).rejects.toMatchObject({
+			code: 'DATABASE_POST_COMMIT_FAILED',
+			data: 'committed',
+			cause: failure,
+		});
+		expect(flushed).toBe(false);
+		expect(await database.execute({ text: 'SELECT id FROM organization', params: [] })).toEqual([
+			{ id: 1 },
+		]);
+	});
+});

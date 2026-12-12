@@ -1,5 +1,11 @@
 /** Compiled contracts; not executed. */
-import { Policy, type PolicyDecision, PolicyGate } from '@getstrata/core/auth/policy';
+import {
+	definePolicies,
+	Policy,
+	type PolicyDecision,
+	PolicyGate,
+	policyResource,
+} from '@getstrata/core/auth/policy';
 
 class DocumentPolicy extends Policy {
 	readonly label = 'documents';
@@ -45,4 +51,20 @@ export function policyContracts() {
 	gate.authorize('documents', 'edit', { id: 'actor' }, { owner: 1 });
 	// @ts-expect-error Actor must be passed explicitly, even for base policies.
 	new PolicyGate().allows('documents', 'view');
+}
+
+export function localPolicyResourceContracts() {
+	const policies = definePolicies({ documents: new DocumentPolicy() });
+
+	const resource: 'documents' = policyResource(policies, 'documents');
+
+	const gate = new PolicyGate(policies);
+
+	gate.allows(resource, 'edit', { id: 'actor' }, { owner: 'actor' });
+	// @ts-expect-error Resource names are checked against this local policy map.
+	policyResource(policies, 'document');
+	// @ts-expect-error Policy maps contain policy instances, not arbitrary services.
+	definePolicies({ invalid: {} });
+	// @ts-expect-error The registration map is immutable.
+	policies.documents = new DocumentPolicy();
 }

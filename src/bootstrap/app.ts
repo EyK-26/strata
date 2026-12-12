@@ -2,6 +2,7 @@ import type { StopResult } from '@getstrata/core/contracts/application';
 import {
 	installGracefulShutdownSignals,
 	LifecycleCoordinator,
+	resolveShutdownTimeoutMs,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 
 import {
@@ -28,6 +29,7 @@ export interface AppOptions extends AppContextOptions {
 class App {
 	private startup?: Promise<void>;
 	private readonly owner: ApplicationContextHandle;
+	private readonly shutdownTimeoutMs: number;
 	private uninstallSignals?: () => void;
 	constructor(options: AppOptions) {
 		// Provider boot (which assigns this) always completes before any transport setup runs.
@@ -45,11 +47,14 @@ class App {
 
 		const fromScope = options.providersFromScope;
 
+		this.shutdownTimeoutMs = options.definition.shutdownTimeoutMs ?? resolveShutdownTimeoutMs({});
+
 		this.owner = createApplicationContext(options.providers ?? collectProviders(), {
 			...options,
 			providersFromScope: (scope) => [...(fromScope?.(scope) ?? []), finalProvider],
 			definition: {
 				...options.definition,
+				shutdownTimeoutMs: this.shutdownTimeoutMs,
 				transports: [
 					...(options.definition.transports ?? []),
 					...(cron
@@ -86,12 +91,12 @@ class App {
 
 		this.startup = (async () => {
 			await this.owner.start();
-			const lifecycle = new LifecycleCoordinator();
+			const lifecycle = new LifecycleCoordinator({ ownerTimeoutMs: this.shutdownTimeoutMs });
 
 			lifecycle.register(
 				'application',
 				async () => {
-					const result = await this.shutdown('SIGNAL');
+					const result = await this.owner.application.stop({ reason: 'SIGNAL' });
 
 					if (!result.successful) {
 						throw new Error('Application shutdown is incomplete.');
@@ -105,9 +110,13 @@ class App {
 		return this.startup;
 	}
 	shutdown(reason = 'MANUAL'): Promise<StopResult> {
-		this.uninstallSignals?.();
+		const stop = this.owner.application.stop({ reason });
 
-		return this.owner.application.stop({ reason });
+		const uninstall = () => this.uninstallSignals?.();
+
+		void stop.then(uninstall, uninstall);
+
+		return stop;
 	}
 	stop(): Promise<StopResult> {
 		return this.shutdown();

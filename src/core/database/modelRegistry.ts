@@ -654,7 +654,10 @@ function createBoundRegistryFactory(
 							);
 						}
 
-						// Dispatching an action without after-commit listeners is a no-op.
+						if (!template.afterCommit.has(action)) {
+							return;
+						}
+
 						const after = () => {
 							const database = authority.root();
 
