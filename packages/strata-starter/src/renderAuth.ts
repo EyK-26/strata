@@ -266,7 +266,7 @@ export function createStarterAuthServices(options: StarterAuthServicesOptions): 
 			: ''
 	}
 
-  ${users ? 'const fieldEncryption=createFieldEncryptionCodec(env), mfaSecrets=createMfaSecretCodec(env);\n  const credentialAdmission = snapshot.credentialAdmission ?? (async () => throttleUnavailableResponse());' : ''}
+  ${users ? 'const fieldEncryption=createFieldEncryptionCodec(env), mfaSecrets=createMfaSecretCodec(env);\n\n  const credentialAdmission = snapshot.credentialAdmission ?? (async () => throttleUnavailableResponse());' : ''}
 
   const metadata: MetadataFactory = (${users || plan.decisions.tenantTable ? 'ports' : '_ports'}: ExecutionPersistence) => {
     ${

@@ -96,21 +96,36 @@ describe('createMemoryLoginThrottleMiddleware', () => {
 	});
 });
 
-describe('wrapLogin wiring', () => {
-	test('generated RLS JSON login and JWT mint call wrapLogin', async () => {
-		const auth = await readFile(join(generated.rls, 'src/routes/api.ts'), 'utf8');
+describe('shared credential admission', () => {
+	test('generated RLS login and JWT actions use the same application limiter', async () => {
+		const routes = await readFile(join(generated.rls, 'src/routes/api.ts'), 'utf8');
 
-		expect(auth).toMatch(/"\/api\/v1\/auth\/login":[\s\S]*?wrapLogin\(/);
-		expect(auth).toMatch(/"\/api\/auth\/token":[\s\S]*?wrapLogin\(/);
+		const auth = await readFile(
+			join(generated.rls, 'src/http/controllers/AuthController.ts'),
+			'utf8',
+		);
+
+		expect(routes).toContain('"/api/v1/auth/login"');
+		expect(routes).toContain('"/api/auth/token"');
+		expect(routes).not.toContain('wrapLogin(');
+		for (const name of ['loginWithToken', 'loginWithJwt']) {
+			const action = auth.split(`${name}: BusinessRouteHandler =`)[1]?.split(/^ {2}\w+:/m)[0];
+
+			expect(action).toMatch(/credentialAdmission\(request, email\)[\s\S]*runWithLoginUser\(/);
+		}
 	});
 
-	test('generated API auth fragment emits wrapLogin on JSON login and JWT mint', async () => {
+	test('all generated API login variants admit the credential before lookup', async () => {
 		const rendered = await readFile(
 			join(repoRoot, 'packages/strata-starter/src/auth/renderApiRoutes.ts'),
 			'utf8',
 		);
 
-		expect(rendered).toMatch(/"\/api\/v1\/auth\/login":[\s\S]*?wrapLogin\(/);
-		expect(rendered).toMatch(/"\/api\/auth\/token":[\s\S]*?wrapLogin\(/);
+		for (const name of ['loginWithToken', 'loginWithJwt', 'loginWithCookie']) {
+			const action = rendered.split(`'${name}'`)[1]?.split('return runWithLoginUser')[0];
+
+			expect(action).toContain('credentialAdmission(request, email)');
+			expect(action).toContain('if (refused)');
+		}
 	});
 });

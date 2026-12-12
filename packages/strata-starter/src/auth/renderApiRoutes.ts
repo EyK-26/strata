@@ -186,7 +186,9 @@ export function renderApiAuthRoutes(
 
             const signing = authServices.config.jwt;
 
-            if (!signing) throw new Error("JWT signing is not configured.");
+            if (!signing) {
+              throw new Error("JWT signing is not configured.");
+            }
 
             const token = signJwt({
               sub: user.id,
@@ -228,7 +230,7 @@ export function renderApiAuthRoutes(
 						`async (${cookie || plan.decisions.token ? 'request' : '_request'}, _ports) => {
             ${
 							cookie || plan.decisions.token
-								? `const { ${plan.decisions.token ? 'user, ' : ''}credentialSource } = await _ports.auth.resolveWithSource(request);`
+								? `const { ${plan.decisions.token ? 'user, ' : ''}credentialSource } = await _ports.auth.resolveWithSource(request);\n`
 								: ''
 						}
             ${
@@ -244,6 +246,7 @@ export function renderApiAuthRoutes(
             }`
 								: ''
 						}
+
             const payload = privateJsonResponse({ ok: true });
 
             ${

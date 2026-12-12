@@ -59,7 +59,9 @@ function authenticatePasswordUser(ports: BusinessRequestPorts, services: Starter
 
 function runWithLoginUser<T>(ports: BusinessRequestPorts, email: string, password: string, operation: (record: StarterAuthUserRecord | null, child: BusinessRequestPorts, verification: (hash: string | null | undefined) => boolean) => Promise<T>): Promise<T> {
   return withLoginAccount(ports, email, createStarterAuthDirectory, runWithLockedAccount, (record, child, verification) => {
-    if (!verification) throw new Error("Missing password verification.");
+    if (!verification) {
+      throw new Error("Missing password verification.");
+    }
 
     return operation(record, child, verification);
   }, password);
@@ -77,11 +79,14 @@ async function prepareSignedAuthMail(ports: BusinessRequestPorts, services: Star
 
       if (token.purpose !== AUTH_ONE_TIME_PURPOSES.passwordReset) {
         await persist(ports);
+
         return;
       }
 
       await runWithLockedAccount(ports, token.userId, async (account, ports) => {
-        if (!account) throw new Error("Token account no longer exists.");
+        if (!account) {
+          throw new Error("Token account no longer exists.");
+        }
 
         await ports.database.model(AuthOneTimeToken).repository().deleteWhere({ where: { user_id: token.userId, purpose: token.purpose } });
         await persist(ports);
@@ -129,10 +134,14 @@ async function consumeSignedAuthToken(ports: BusinessRequestPorts, request: Requ
 
     const candidate = await ports.database.model(AuthOneTimeToken).where({ purpose, token_hash: hashOneTimeToken(token) }).first();
 
-    if (!candidate) return null;
+    if (!candidate) {
+      return null;
+    }
 
     return runWithLockedAccount(ports, Number(candidate.get("user_id")), async (account, ports) => {
-      if (!account) return null;
+      if (!account) {
+        return null;
+      }
 
       const userId = await consumeOneTimeToken(ports.database, purpose, token);
 
