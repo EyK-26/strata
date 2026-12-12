@@ -88,6 +88,7 @@ describe('generateOpenApiSpec', () => {
 		]);
 
 		const protectedLogin = operation(spec, '/auth/login', 'post');
+
 		const publicProfile = operation(spec, '/auth/me', 'post');
 
 		expect(protectedLogin?.summary).toBe('POST /auth/login');
@@ -104,14 +105,7 @@ describe('generateOpenApiSpec', () => {
 			{
 				method: 'POST',
 				path: '/critical',
-				middleware: [
-					'global',
-					'api',
-					'signed',
-					'password-confirm',
-					'ability:notes.write',
-					'csrf',
-				],
+				middleware: ['global', 'api', 'signed', 'password-confirm', 'ability:notes.write', 'csrf'],
 			},
 			{ method: 'GET', path: '/directory', middleware: ['global', 'api', 'scim'] },
 			{ method: 'POST', path: '/registration', middleware: ['api', 'register'] },
@@ -124,6 +118,7 @@ describe('generateOpenApiSpec', () => {
 		]);
 
 		const critical = operation(spec, '/critical', 'post');
+
 		const directory = operation(spec, '/directory', 'get');
 
 		expect(critical?.security).toEqual([{ bearerAuth: [], signedUrlAuth: [] }]);

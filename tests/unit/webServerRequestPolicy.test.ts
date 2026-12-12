@@ -9,13 +9,16 @@ import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+
 import { createMockDependencies } from './testHelpers';
 
 test('body ceilings account for per-method limits through module wrapping', async () => {
 	const env = { MAX_REQUEST_BODY_BYTES: '8', MAX_UPLOAD_BYTES: '32' };
+
 	const container = new ServiceContainer();
 
 	const user = { id: 1, role: 'admin' };
+
 	const credentialSource = 'bearer' as const;
 
 	container.set(CORE_AUTH_TOKEN, {
@@ -26,7 +29,9 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 	const dependencies = createMockDependencies(container, undefined, undefined, undefined, {
 		responsePolicy: { maxBodyBytes: 8 },
 	});
+
 	const kernel = createHttpKernel(dependencies);
+
 	const read = async (request: Request) => new Response(await request.text());
 
 	const routes = buildModuleRoutes(dependencies, {
@@ -80,7 +85,9 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 		}
 
 		const limited = await send('/body', 'PATCH', 4);
+
 		const upload = await send('/body', 'PUT', 32);
+
 		const largest = await send('/large', 'POST', 64);
 
 		expect(await limited.text()).toBe('xxxx');
@@ -125,8 +132,11 @@ test('rejects invalid route and server limits before serving', () => {
 
 test('a timed-out request returns 504, aborts work, and drains before cleanup', async () => {
 	const lifecycle = new LifecycleCoordinator({ timeoutMs: 1_000 });
+
 	const release = deferred();
+
 	const aborted = deferred<unknown>();
+
 	const cancelled = deferred<unknown>();
 
 	const server = createWebServer({
@@ -181,6 +191,7 @@ test('a timed-out request returns 504, aborts work, and drains before cleanup', 
 
 test('the fallback uses the default deadline and an event stream can opt out', async () => {
 	const entered = deferred();
+
 	const release = deferred();
 
 	const server = createWebServer({

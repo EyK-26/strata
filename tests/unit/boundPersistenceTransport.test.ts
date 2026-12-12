@@ -111,11 +111,14 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 							port: 0,
 							native: { hostname: '127.0.0.1' },
 							routes: {
-								'/gap': kernel.route(async () => {
-									handlers++;
+								'/gap': kernel.route(
+									async () => {
+										handlers++;
 
-									return Response.json({ unexpected: 'business admitted after stop' });
-								}, { auth: 'required' }),
+										return Response.json({ unexpected: 'business admitted after stop' });
+									},
+									{ auth: 'required' },
+								),
 							},
 						}),
 					);

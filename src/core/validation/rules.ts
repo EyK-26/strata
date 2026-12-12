@@ -9,7 +9,9 @@ type ValidationRule = (
 type ValidationSchema = Readonly<Record<string, readonly ValidationRule[]>>;
 
 type RequiredValidationRule = ValidationRule & { readonly required: true };
+
 type ValueKind = 'string' | 'integer' | 'enum';
+
 type ValueValidationRule<TValue, TKind extends ValueKind> = ValidationRule & {
 	readonly valueKind: TKind;
 	readonly normalize: (value: unknown) => TValue | undefined;
@@ -18,6 +20,7 @@ type ValueValidationRule<TValue, TKind extends ValueKind> = ValidationRule & {
 type RuleValue<TRule> = TRule extends { readonly normalize: (value: unknown) => infer TValue }
 	? Exclude<TValue, undefined>
 	: unknown;
+
 type FieldValue<TRules extends readonly ValidationRule[]> =
 	Extract<TRules[number], { valueKind: 'enum' }> extends never
 		? Extract<TRules[number], { valueKind: 'integer' }> extends never
@@ -26,15 +29,19 @@ type FieldValue<TRules extends readonly ValidationRule[]> =
 				: RuleValue<Extract<TRules[number], { valueKind: 'string' }>>
 			: RuleValue<Extract<TRules[number], { valueKind: 'integer' }>>
 		: RuleValue<Extract<TRules[number], { valueKind: 'enum' }>>;
+
 type RequiredFields<TSchema extends ValidationSchema> = {
 	[TField in keyof TSchema]: Extract<TSchema[TField][number], RequiredValidationRule> extends never
 		? never
 		: TField;
 }[keyof TSchema];
+
 type ValidatedObject<TSchema extends ValidationSchema> = {
 	-readonly [TField in RequiredFields<TSchema>]: FieldValue<TSchema[TField]>;
 } & {
-	-readonly [TField in Exclude<keyof TSchema, RequiredFields<TSchema>>]?: FieldValue<TSchema[TField]>;
+	-readonly [TField in Exclude<keyof TSchema, RequiredFields<TSchema>>]?: FieldValue<
+		TSchema[TField]
+	>;
 };
 
 function valueRule<TValue, TKind extends ValueKind>(
@@ -171,7 +178,9 @@ function integerValue(value: unknown, options: IntegerValidationOptions): number
 	return undefined;
 }
 
-function integerRule(options: IntegerValidationOptions = {}): ValueValidationRule<number, 'integer'> {
+function integerRule(
+	options: IntegerValidationOptions = {},
+): ValueValidationRule<number, 'integer'> {
 	const rule: ValidationRule = (field, value) => {
 		if (value === undefined || value === null || value === '') {
 			return undefined;

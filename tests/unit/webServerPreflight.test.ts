@@ -63,11 +63,14 @@ describe('native registered-route preflights', () => {
 					routes({ kernel }) {
 						return {
 							'/api/v1/orders': {
-								POST: kernel.route(async () => {
-									writes++;
+								POST: kernel.route(
+									async () => {
+										writes++;
 
-									return Response.json({ paid: false });
-								}, { auth: 'required' }),
+										return Response.json({ paid: false });
+									},
+									{ auth: 'required' },
+								),
 							},
 						};
 					},
@@ -127,6 +130,7 @@ describe('native registered-route preflights', () => {
 		let calls = 0;
 
 		const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
+
 		const server = createWebServer({
 			cors: resolveHttpResponsePolicy(process.env).cors,
 			port: 0,
@@ -184,7 +188,9 @@ describe('native registered-route preflights', () => {
 
 	test('known method-map paths return 405 with Allow before reaching a fallback', async () => {
 		let hits = 0;
+
 		const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
+
 		const server = createWebServer({
 			port: 0,
 			native: { hostname: '127.0.0.1' },

@@ -14,6 +14,7 @@ async function directory(): Promise<string> {
 	const path = await mkdtemp(join(tmpdir(), 'strata-controller-contract-'));
 
 	directories.push(path);
+
 	return path;
 }
 
@@ -33,6 +34,7 @@ afterEach(async () => {
 
 test('make:controller emits a detached zero-input arrow action without dummy construction', async () => {
 	const root = await directory();
+
 	const previous = process.cwd();
 
 	try {
@@ -43,6 +45,7 @@ test('make:controller emits a detached zero-input arrow action without dummy con
 	}
 
 	const path = join(root, 'src/http/controllers/Widgets/ReportController.ts');
+
 	const source = await readFile(path, 'utf8');
 
 	expect(source).toContain('readonly index = (): Response =>');
@@ -50,7 +53,9 @@ test('make:controller emits a detached zero-input arrow action without dummy con
 	expect(source).not.toContain('_request');
 	await writeFile(path, publicImports(source));
 	const { ReportController } = await import(path);
+
 	const controller = new ReportController();
+
 	const index = controller.index;
 
 	expect(Object.hasOwn(controller, 'index')).toBe(true);
@@ -63,16 +68,25 @@ test('starter actions retain injected dependencies when detached or called with 
 	const actions = new ControllerActions('GreetingController');
 
 	actions.add('index', 'async (_request, _ports) => new Response(prefix)');
-	actions.add('show', 'async (request, _ports) => new Response(prefix + new URL(request.url).pathname)');
+	actions.add(
+		'show',
+		'async (request, _ports) => new Response(prefix + new URL(request.url).pathname)',
+	);
 	const source = actions.render('  constructor(private readonly prefix: string) {}', ['prefix']);
+
 	const path = join(await directory(), 'GreetingController.ts');
 
 	await writeFile(path, new Bun.Transpiler({ loader: 'ts' }).transformSync(source));
 	const { GreetingController } = await import(path);
+
 	const first = new GreetingController('first');
+
 	const second = new GreetingController('second');
+
 	const index = first.index;
+
 	const show = first.show;
+
 	const request = new Request('http://example.test/widgets');
 
 	expect(source).toContain('readonly index: BusinessRouteHandler = async () =>');
@@ -87,7 +101,9 @@ test('starter actions retain injected dependencies when detached or called with 
 
 test('resource controllers keep typed own actions and defer dependency use until invocation', async () => {
 	const names = { moduleSlug: 'ticket', moduleName: 'Ticket', moduleIdentifier: 'ticket' };
+
 	const ordinary = renderModuleScaffold({ ...names, withWeb: true });
+
 	const rls = renderRlsModuleScaffold(names, '0002_tickets');
 
 	for (const source of [
@@ -99,8 +115,9 @@ test('resource controllers keep typed own actions and defer dependency use until
 		expect(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(source ?? '')).not.toThrow();
 		expect(source).toContain('constructor(');
 		expect(source).toContain('readonly index = async (request: Request): Promise<Response> =>');
-		expect(source).not.toMatch(/^  async (index|show|store|update|destroy)\(/m);
+		expect(source).not.toMatch(/^ {2}async (index|show|store|update|destroy)\(/m);
 	}
+
 	const source = rls.files.get('http/controllers/TicketController.ts') ?? '';
 
 	for (const name of ['show', 'update', 'destroy']) {
@@ -108,6 +125,7 @@ test('resource controllers keep typed own actions and defer dependency use until
 			`readonly ${name} = async (request: RecordRequest): Promise<Response> =>`,
 		);
 	}
+
 	const root = await directory();
 
 	for (const [relative, content] of rls.files) {
@@ -116,10 +134,13 @@ test('resource controllers keep typed own actions and defer dependency use until
 		await mkdir(dirname(path), { recursive: true });
 		await writeFile(path, publicImports(content));
 	}
+
 	const { TicketController } = await import(join(root, 'http/controllers/TicketController.ts'));
+
 	const unusedAuthorization = () => {
 		throw new Error('Construction must not authorize or acquire persistence.');
 	};
+
 	const controller = new TicketController(undefined, unusedAuthorization, null, 1);
 
 	for (const action of ['index', 'show', 'store', 'update', 'destroy']) {

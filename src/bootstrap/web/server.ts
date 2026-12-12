@@ -12,6 +12,7 @@ import {
 	resolveRequestId,
 	runWithRequestMeta,
 } from '@getstrata/core/http/requestMetaContext';
+import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
 import type {
 	LifecycleCoordinator,
 	ShutdownHandler,
@@ -19,7 +20,6 @@ import type {
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 import { appLogger } from '@getstrata/core/logging/logger';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
 import { assertUrlPathUnderRoot } from '@getstrata/core/security/safePath';
 import type { WebErrorView } from '@getstrata/core/view';
 import { notFoundHtmlResponse } from '@getstrata/core/view';
@@ -30,6 +30,7 @@ import { dispatchOwnedRoute } from '#strata-http-route';
 import type { AppRouteMap } from '../contracts.ts';
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
 import { resolveHttpResponsePolicy } from '../providers/config';
+
 import { createRequestBudgets, type RequestBudget, runWithRequestBudget } from './requestBudget';
 
 export type NativeServerOptions<T = unknown> = Omit<Serve.HostnamePortServeOptions<T>, 'port'> & {
@@ -496,9 +497,7 @@ function openWebServer<T>(
 					}
 
 					if (websocket && !options.enter) {
-						const intercepted = assetAdmission
-							? undefined
-							: await onRequest?.(request, server);
+						const intercepted = assetAdmission ? undefined : await onRequest?.(request, server);
 
 						if (intercepted instanceof Response) {
 							return intercepted;
@@ -517,8 +516,7 @@ function openWebServer<T>(
 						}
 
 						return (
-							(await options.handle?.(request, server, ports)) ??
-							(await missingHtmlResponse())
+							(await options.handle?.(request, server, ports)) ?? (await missingHtmlResponse())
 						);
 					};
 

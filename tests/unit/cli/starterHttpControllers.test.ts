@@ -16,11 +16,17 @@ import { renderWorkTrackerModule } from '../../../packages/strata-starter/src/re
 import profiles from '../../fixtures/scaffolds/auth-rendering-canonical.sha256.json';
 
 function boundaries(source: string): string[] {
- // Compare the number of guarded handlers and the effective policies preserved by extraction.
- const calls=source.match(/\bkernel\.route\s*\(/g)??[];
- const policies=source.match(/\b(?:identity|passwordConfirm|signed|admin):\s*true|\bcsrf:\s*["']exempt["']|\b(?:auth|surface|throttle):\s*["'](?:guest|required|verified|public-read|web|api|login|register)["']|\bkernel\.scimThrottle\(/g)??[];
- expect(source).not.toMatch(/\bkernel\.wrap\w*\(/);
- return [...calls,...policies].map(entry=>entry.replace(/\s+/g,'')).sort();
+	// Compare the number of guarded handlers and the effective policies preserved by extraction.
+	const calls = source.match(/\bkernel\.route\s*\(/g) ?? [];
+
+	const policies =
+		source.match(
+			/\b(?:identity|passwordConfirm|signed|admin):\s*true|\bcsrf:\s*["']exempt["']|\b(?:auth|surface|throttle):\s*["'](?:guest|required|verified|public-read|web|api|login|register)["']|\bkernel\.scimThrottle\(/g,
+		) ?? [];
+
+	expect(source).not.toMatch(/\bkernel\.wrap\w*\(/);
+
+	return [...calls, ...policies].map((entry) => entry.replace(/\s+/g, '')).sort();
 }
 
 for (const { name, args } of profiles) {
@@ -45,7 +51,7 @@ for (const { name, args } of profiles) {
 			if (path.includes('/controllers/')) {
 				expect(source, path).toMatch(/export class \w+Controller/);
 				expect(source, path).toMatch(/readonly \w+: BusinessRouteHandler =/);
-				expect(source, path).not.toMatch(/^  async (?:index|show|store|update|destroy)\(/m);
+				expect(source, path).not.toMatch(/^ {2}async (?:index|show|store|update|destroy)\(/m);
 			}
 		}
 

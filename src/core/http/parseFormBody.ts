@@ -36,10 +36,8 @@ async function parseFormBody(
 		throw new BadRequestError('Expected a form submission.');
 	}
 
-	let form: FormData;
-
 	try {
-		form = await request.formData();
+		return formDataToRecord(await request.formData(), options);
 	} catch (error) {
 		if (error instanceof HttpError) {
 			throw error;
@@ -47,8 +45,6 @@ async function parseFormBody(
 
 		throw new BadRequestError('Request body must be valid form data.');
 	}
-
-	return formDataToRecord(form, options);
 }
 
 function formDataToRecord(

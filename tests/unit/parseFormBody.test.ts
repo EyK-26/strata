@@ -90,22 +90,27 @@ test('native form decoding safely handles malformed escapes and exact media type
 	await expect(parseFormBody(form('broken', 'multipart/form-data'))).rejects.toThrow(
 		new BadRequestError('Request body must be valid form data.'),
 	);
-	await expect(parseFormBody(form('name=x', 'text/plain; note=application/x-www-form-urlencoded'))).rejects.toThrow(
-		new BadRequestError('Expected a form submission.'),
-	);
+	await expect(
+		parseFormBody(form('name=x', 'text/plain; note=application/x-www-form-urlencoded')),
+	).rejects.toThrow(new BadRequestError('Expected a form submission.'));
 });
 
 test('native stream failures retain an existing HTTP admission error', async () => {
 	const error = new PayloadTooLargeError();
+
 	const body = new ReadableStream({
 		start(controller) {
 			controller.error(error);
 		},
 	});
 
-	await expect(parseFormBody(new Request('http://example.test', {
-		method: 'POST',
-		headers: { 'content-type': 'application/x-www-form-urlencoded' },
-		body,
-	}))).rejects.toBe(error);
+	await expect(
+		parseFormBody(
+			new Request('http://example.test', {
+				method: 'POST',
+				headers: { 'content-type': 'application/x-www-form-urlencoded' },
+				body,
+			}),
+		),
+	).rejects.toBe(error);
 });

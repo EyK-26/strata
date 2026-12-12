@@ -92,7 +92,7 @@ describe('createAuthorizeMiddleware', () => {
 	});
 });
 
-describe('HttpKernel.wrapPolicy', () => {
+describe('HttpKernel policy routes', () => {
 	let previousHeaders: string | undefined;
 
 	beforeEach(() => {
@@ -110,7 +110,9 @@ describe('HttpKernel.wrapPolicy', () => {
 
 		const kernel = createHttpKernel(dependencies);
 
-		const handler = kernel.route(async () => Response.json({ ok: true }), { policy: { resource: 'project', action: 'delete' } });
+		const handler = kernel.route(async () => Response.json({ ok: true }), {
+			policy: { resource: 'project', action: 'delete' },
+		});
 
 		const response = await handler(
 			new Request('http://example.test/projects/1', {

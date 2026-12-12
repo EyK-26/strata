@@ -19,7 +19,10 @@ export function routeHandlerContracts(
 	server: Bun.Server<{ session: string }>,
 	ports: import('@getstrata/bootstrap/contracts').BusinessRequestPorts,
 ): void {
-	kernel.route(withJsonErrorHandling(async (req) => new Response(req.url)), { throttle: 'login' });
+	kernel.route(
+		withJsonErrorHandling(async (req) => new Response(req.url)),
+		{ throttle: 'login' },
+	);
 	kernel.route(withJsonErrorHandling(async (req) => new Response(req.url)));
 	kernel.route(withErrorHandling(async (req) => new Response(req.url)));
 	const noArgs = withErrorHandling(() => new Response('ok'));
@@ -93,16 +96,21 @@ export function routeHandlerContracts(
 		(req: ItemRequest) => new Response(req.params.id),
 	);
 	// Plain Request handlers remain supported.
-	const legacy: RouteHandler = kernel.route((req: Request) => new Response(req.url), { surface: 'web' });
+	const legacy: RouteHandler = kernel.route((req: Request) => new Response(req.url), {
+		surface: 'web',
+	});
 
 	legacy(plain);
-	const native = kernel.route((req: Request, selected) => {
-		const samePorts: typeof ports = selected;
+	const native = kernel.route(
+		(req: Request, selected) => {
+			const samePorts: typeof ports = selected;
 
-		void samePorts;
+			void samePorts;
 
-		return new Response(req.url);
-	}, { surface: 'web' });
+			return new Response(req.url);
+		},
+		{ surface: 'web' },
+	);
 
 	native(plain, server);
 	native(plain, ports);

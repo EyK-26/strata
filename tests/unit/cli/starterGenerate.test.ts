@@ -1015,7 +1015,9 @@ describe('create-strata generate', () => {
 		const scim = await generatedScimSource(app);
 
 		expect(scim).toContain('/scim/v2/Users');
-		expect(scim).toContain('kernel.wrapScim');
+		expect(scim).toContain('kernel.route(scimHandler(services, controller.');
+		expect(scim).toContain('{ scim, csrf: "exempt" }');
+		expect(scim).toContain('const scim = [kernel.scimThrottle(');
 		const auth = await generatedAuthSource(app);
 
 		expect(auth).toContain('/register');
@@ -1024,8 +1026,15 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('if (record.mfa_enabled)');
 		expect(auth).toContain('services.pendingMfa.setCookie(record.id, record.auth_version)');
 		expect(auth).toContain('await revokeUserSessions(ports, Number(user.id))');
-		expect(auth).toContain('kernel.wrapWebPasswordConfirm(');
-		expect(auth).toMatch(/"\/reset-password":[\s\S]*?wrapWeb\(kernel\.wrapSigned\(/);
+		expect(auth).toContain(
+			'kernel.route(controller.enrollMfa, { surface: "web", auth: "verified", passwordConfirm: true, identity: true })',
+		);
+		expect(auth).toMatch(
+			/"\/reset-password":\s*\{[\s\S]*?kernel\.route\(controller\.showResetPassword,\s*\{ surface: "web", signed: true \}\)/,
+		);
+		expect(auth).toContain(
+			'kernel.route(controller.resetPassword, { surface: "web", signed: true, identity: true })',
+		);
 		expect(auth).toContain('assertValidSignature(request, authServices.config.signatureSecret)');
 		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
@@ -1084,9 +1093,18 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('parseJsonBody(request, parseLoginCredentials)');
 		expect(auth).toContain('parseLoginCredentials');
 		expect(auth).toContain('parseRegisterCredentials');
-		expect(auth).toContain('kernel.wrapWebPasswordConfirm(');
-		expect(auth).toMatch(/"\/reset-password":[\s\S]*?wrapWeb\(kernel\.wrapSigned\(/);
-		expect(auth).toMatch(/"\/api\/v1\/auth\/reset-password":[\s\S]*?wrapSigned\(/);
+		expect(auth).toContain(
+			'kernel.route(controller.enrollMfa, { surface: "web", auth: "verified", passwordConfirm: true, identity: true })',
+		);
+		expect(auth).toMatch(
+			/"\/reset-password":\s*\{[\s\S]*?kernel\.route\(controller\.showResetPassword,\s*\{ surface: "web", signed: true \}\)/,
+		);
+		expect(auth).toContain(
+			'kernel.route(controller.resetPassword, { surface: "web", signed: true, identity: true })',
+		);
+		expect(auth).toMatch(
+			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: true, identity: true \}\)/,
+		);
 		expect(auth).not.toContain('isValidEmail');
 		expect(auth).not.toContain('hasFreshPasswordConfirmation');
 		expect(auth).not.toContain('FROM users');
@@ -1171,7 +1189,9 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('/api/v1/auth/forgot-password');
 		expect(auth).toContain('parseJsonBody(request, parseRegisterCredentials)');
 		expect(auth).toContain('parseJsonBody(request, parseLoginCredentials)');
-		expect(auth).toMatch(/"\/api\/v1\/auth\/reset-password":[\s\S]*?wrapSigned\(/);
+		expect(auth).toMatch(
+			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: true, identity: true \}\)/,
+		);
 		expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(false);
 	});
 
@@ -3488,8 +3508,8 @@ import {policies} from "../../policies/register.ts";
 const module:AppModule={name:"policy-fixture",routes(context){
   const resource=policyResource(policies,"inventory");
   return {
-    "/policy-fixture":context.kernel.wrapPolicy(resource,"view",async()=>new Response("allowed")),
-    "/policy-denied":context.kernel.wrapPolicy(resource,"create",async()=>new Response("unreachable")),
+    "/policy-fixture":context.kernel.route(async()=>new Response("allowed"),{policy:{resource,action:"view"}}),
+    "/policy-denied":context.kernel.route(async()=>new Response("unreachable"),{policy:{resource,action:"create"}}),
   };
 }};
 export default module;

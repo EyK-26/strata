@@ -66,6 +66,7 @@ function operationMetadata(operation: unknown): OperationMetadata {
 }
 
 const OPENAPI_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS', 'TRACE'];
+
 const BODY_MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 const DEFAULT_RESPONSES = {
@@ -80,6 +81,7 @@ type SecurityRequirements = NonNullable<OpenApiOperation['security']>;
 
 function operationSecurity(route: RegisteredRoute): SecurityRequirements | undefined {
 	const declared = route.openApi?.security;
+
 	const required: SecurityRequirements[number] = {};
 
 	if (route.middleware.includes('scim')) {
@@ -113,7 +115,9 @@ function needsAuthentication(middleware: readonly string[]): boolean {
 
 function operationResponses(route: RegisteredRoute): Record<string, OpenApiResponse> {
 	const declared = route.openApi?.responses;
+
 	const status = route.responseStatus;
+
 	const responses: Record<string, OpenApiResponse> =
 		status !== undefined && status >= 100 && status <= 599
 			? { [status]: { description: 'Declared response' } }
@@ -122,6 +126,7 @@ function operationResponses(route: RegisteredRoute): Record<string, OpenApiRespo
 				: structuredClone(DEFAULT_RESPONSES);
 
 	const middleware = route.middleware;
+
 	const requestMedia = Object.entries(route.openApi?.requestBody?.content ?? {});
 
 	if (
@@ -201,7 +206,9 @@ function generateOpenApiSpec(
 		}
 
 		const openApiPath = toOpenApiPath(route.path);
+
 		const security = operationSecurity(route);
+
 		const middleware = route.middleware.filter(
 			(policy) => policy !== 'global' && policy !== 'api' && policy !== 'web',
 		);

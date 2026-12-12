@@ -81,12 +81,18 @@ async function requestIdMiddleware(
 }
 
 type AnyRouteFunction = (...arguments_: never[]) => Response | Promise<Response>;
+
 type Callable = (...arguments_: never[]) => unknown;
+
 type CheckedRoute<Value> = Value extends Callable
- ? Value extends AnyRouteFunction ? Value : never
- : Value extends Readonly<Record<string, Callable>>
- ? Value extends Readonly<Record<string, AnyRouteFunction>> ? Value : never
- : Value;
+	? Value extends AnyRouteFunction
+		? Value
+		: never
+	: Value extends Readonly<Record<string, Callable>>
+		? Value extends Readonly<Record<string, AnyRouteFunction>>
+			? Value
+			: never
+		: Value;
 
 /**
  * What wrapping does to a callable route: the parameters are kept and the result is awaited,

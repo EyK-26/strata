@@ -26,7 +26,9 @@ export const receiptModule: AppModule = {
 	webRoutes(context) {
 		const controller = new ReceiptController(context.services);
 
-		return { '/receipts': context.kernel.route(controller.submit, { surface: 'web', auth: 'verified' }) };
+		return {
+			'/receipts': context.kernel.route(controller.submit, { surface: 'web', auth: 'verified' }),
+		};
 	},
 };
 

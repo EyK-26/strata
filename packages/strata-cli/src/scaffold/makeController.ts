@@ -39,7 +39,9 @@ export { ${className} };
 
 	console.log(`Created controller: ${path}`);
 	console.log('Register its methods in src/routes/web.ts or src/routes/api.ts.');
-	console.log('Inject dependencies through the constructor; keep request-scoped instances inside the route callback.');
+	console.log(
+		'Inject dependencies through the constructor; keep request-scoped instances inside the route callback.',
+	);
 }
 
 export { makeControllerCommand };

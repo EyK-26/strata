@@ -163,9 +163,9 @@ ${
           }`,
 					)}, { surface: "web", auth: "guest" }),
           POST: kernel.route(${renderAction(
-							actions,
-							'register',
-							`async (request, _ports) => {
+						actions,
+						'register',
+						`async (request, _ports) => {
               if (!authServices.config.registrationEnabled) {
                 return new Response("Not found", { status: 404 });
               }
@@ -197,12 +197,12 @@ ${
 
               ${verifyRegisterBranch}
             }`,
-						)}, { surface: "web", throttle: "register", onThrottled: ${renderAction(
-							actions,
-							'registrationThrottled',
-							`async (request) =>
+					)}, { surface: "web", throttle: "register", onThrottled: ${renderAction(
+						actions,
+						'registrationThrottled',
+						`async (request) =>
               views.render("register", { layout: { title: "Create account" }, errors: { form: "Too many registration attempts. Try again shortly." }, name: "", email: "", password: "" }, { request, status: 429 })`,
-						)}, identity: true }),
+					)}, identity: true }),
         },
         "/forgot-password": {
           GET: kernel.route(${renderAction(

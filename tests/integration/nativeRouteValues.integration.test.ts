@@ -468,7 +468,10 @@ test('public module route composition wraps actual native callbacks and static R
 
 	const wrapped = {
 		...kernel.routes({ '/composed': { GET: handler, inert: false } }, { middleware: middleware }),
-		...kernel.routes({ '/static': new Response('static response', { status: 202 }) }, { middleware: [] }),
+		...kernel.routes(
+			{ '/static': new Response('static response', { status: 202 }) },
+			{ middleware: [] },
+		),
 	};
 
 	expect((wrapped['/composed'] as { inert: unknown }).inert).toBe(false);

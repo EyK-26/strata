@@ -487,33 +487,36 @@ test('two actual composed applications retain their own gate, selected tenant an
 
 		kernel = selectedKernel;
 		const route = (action: 'view' | 'update') =>
-			selectedKernel.route<RouteRequest<Params>>(async (req, ports) => {
-				const repository = ports.database.repository(widgets);
+			selectedKernel.route<RouteRequest<Params>>(
+				async (req, ports) => {
+					const repository = ports.database.repository(widgets);
 
-				return securedBindRouteModel(
-					'id',
-					async (id) => {
-						const record = (
-							await repository.findAll({ where: { id, tenant_id: ports.established.tenant.id } })
-						)[0];
+					return securedBindRouteModel(
+						'id',
+						async (id) => {
+							const record = (
+								await repository.findAll({ where: { id, tenant_id: ports.established.tenant.id } })
+							)[0];
 
-						assert.ok(record);
+							assert.ok(record);
 
-						return record;
-					},
-					{ resource: 'widget', action },
-					async (_request, record) => {
-						handlers++;
+							return record;
+						},
+						{ resource: 'widget', action },
+						async (_request, record) => {
+							handlers++;
 
-						if (action === 'update') {
-							await repository.updateById(record.id, { name: `${name} updated` });
-						}
+							if (action === 'update') {
+								await repository.updateById(record.id, { name: `${name} updated` });
+							}
 
-						return Response.json(record);
-					},
-					selectedKernel.routeModelBindingPorts(ports.auth),
-				)(req);
-			}, { auth: 'required' });
+							return Response.json(record);
+						},
+						selectedKernel.routeModelBindingPorts(ports.auth),
+					)(req);
+				},
+				{ auth: 'required' },
+			);
 
 		return {
 			route,

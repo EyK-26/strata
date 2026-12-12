@@ -47,14 +47,17 @@ import {
 	createHttpResponseMiddleware,
 	resolveHttpResponseSettings,
 } from './httpResponseComposition';
+import {
+	compileHttpRoute,
+	type HttpRouteOptions,
+	readHttpRoutePolicy,
+	recordHttpRoutePolicy,
+	type RouteServices,
+} from './httpRoutePolicy';
 import { enterModuleRoutes } from './moduleRouteMiddleware';
-import type {
-	BusinessRouteHandler,
-	HttpPersistenceOptions,
-} from './persistenceContracts';
+import type { BusinessRouteHandler, HttpPersistenceOptions } from './persistenceContracts';
 import { resolveLoginRateLimit, resolveRegisterRateLimit } from './rateLimit';
-import { compileHttpRoute, type HttpRouteOptions, readHttpRoutePolicy, recordHttpRoutePolicy, type RouteServices } from './httpRoutePolicy';
-import {withRouteRequestPolicy} from './requestPolicy';
+import { withRouteRequestPolicy } from './requestPolicy';
 
 /** Custom throttles may expose a `dispose` method; only a callable one is owned. */
 function isDisposable<T extends Middleware>(throttle: T): throttle is T & { dispose(): void } {
@@ -64,8 +67,8 @@ function isDisposable<T extends Middleware>(throttle: T): throttle is T & { disp
 class HttpKernel {
 	private readonly ownedThrottles = new Set<{ dispose(): void }>();
 	private disposed = false;
- private readonly routeServices: RouteServices;
- private readonly handlers=new WeakSet<object>();
+	private readonly routeServices: RouteServices;
+	private readonly handlers = new WeakSet<object>();
 	private store: ThrottleStore | undefined;
 	private apiAdmission: ThrottleAdmission | undefined;
 	private credentialAdmission: CredentialAdmission | undefined;
@@ -82,11 +85,16 @@ class HttpKernel {
 
 		this.etagEnabled = settings.etagEnabled;
 		this.responsePolicy = settings.responsePolicy;
- this.routeServices={
- dependencies,http, viewsEnabled:settings.viewsEnabled,emailVerificationRequired:settings.emailVerificationRequired,
- publicReadsEnabled:settings.publicReadsEnabled,csrf:settings.configuredCsrfMiddleware,
- exempt:settings.exemptCsrfMiddleware,throttle:scope=>this.credentialThrottle(scope),
- };
+		this.routeServices = {
+			dependencies,
+			http,
+			viewsEnabled: settings.viewsEnabled,
+			emailVerificationRequired: settings.emailVerificationRequired,
+			publicReadsEnabled: settings.publicReadsEnabled,
+			csrf: settings.configuredCsrfMiddleware,
+			exempt: settings.exemptCsrfMiddleware,
+			throttle: (scope) => this.credentialThrottle(scope),
+		};
 		assertThrottlePolicy(settings.responsePolicy.loginRateLimit);
 		this.responses = Object.freeze({
 			json: Object.freeze(createHttpResponseMiddleware(dependencies, settings, 'json')),
@@ -270,69 +278,146 @@ class HttpKernel {
 
 		return Number.isFinite(maxAttempts) ? maxAttempts : 120;
 	}
- globalMiddleware(errorFormat: 'json' | 'web' = 'json'): Middleware[] {
-  return [...this.responses[errorFormat]];
- }
+	globalMiddleware(errorFormat: 'json' | 'web' = 'json'): Middleware[] {
+		return [...this.responses[errorFormat]];
+	}
 
- route<T extends Request = Request>(handler:BusinessRouteHandler<T>, options:HttpRouteOptions<T>={}):ComposedRouteHandler<T>{
- assertHttpHandler(handler);
- const captured=Object.freeze({...options});
- if(captured.identity!==undefined&&typeof captured.identity!=='boolean')throw new TypeError('Invalid identity route policy modes.');
- const identity=captured.identity?(['identifier'] as const):identityModes(handler);
- const scim=captured.scim===undefined?scimMiddleware(handler):Object.freeze([...captured.scim]);
- if(identity!==undefined&&scim!==undefined)throw new TypeError('SCIM and identity operation declarations cannot be combined.');
- const format=captured.surface==='web'?'web':'json';
- const throttled=(format==='json'&&captured.throttle===undefined)||isThrottled(handler);
- const compiled=compileHttpRoute(this.routeServices,handler,captured,this.handlers.has(handler));
- const enter=withMiddleware(...this.responses[format],...(scim??[]))(
- (request:T, work:BusinessRouteHandler<T>)=>{
- const execute=this.persistence;
- if(!execute)throw new Error('Explicit HTTP persistence composition is required.');
- return execute(request,work,identity,scim!==undefined,throttled?this.admission()??undefined:undefined);
- },
- );
- const route=ownedHttpRoute(compiled.handler,async(request,work)=>enter(request,work),identity,scim,throttled);
- recordHttpRoutePolicy<T>(route,compiled.labels);
- this.handlers.add(route);
- return captured.request?withRouteRequestPolicy(route,captured.request):route;
- }
+	route<T extends Request = Request>(
+		handler: BusinessRouteHandler<T>,
+		options: HttpRouteOptions<T> = {},
+	): ComposedRouteHandler<T> {
+		assertHttpHandler(handler);
+		const captured = Object.freeze({ ...options });
 
- /** Module defaults also apply to handlers declared without an explicit route policy. */
- routes(routes:Record<string,unknown>, options:HttpRouteOptions={}):Record<string,unknown>{
- return enterModuleRoutes(routes,handler=>{
- const policy=this.handlers.has(handler)?readHttpRoutePolicy(handler):undefined;
- if(policy&&policy[1]===(options.surface??'api')&&Object.keys(options).every(key=>key==='surface')&&(policy[1]==='web'||isThrottled(handler))){
- return handler;
- }
- return this.route(handler,options);
- });
- }
- run<T extends Request>(request:T,handler:BusinessRouteHandler<T>,format:'json'|'web'='json'):Promise<Response>{
- assertHttpHandler(handler);
- if(!this.persistence)throw new Error('Explicit HTTP persistence composition is required.');
- return Promise.resolve(this.route(handler,{surface:format==='web'?'web':'api'})(request));
- }
+		if (captured.identity !== undefined && typeof captured.identity !== 'boolean') {
+			throw new TypeError('Invalid identity route policy modes.');
+		}
 
- runPublic<T extends Request>(request:T,handler:RouteHandler<T>):Promise<Response>{
- return Promise.resolve(this.document(handler)(request));
- }
+		const identity = captured.identity ? (['identifier'] as const) : identityModes(handler);
 
- /** Public documents own response policy without opening persistence. */
- document<T extends Request=Request>(handler:RouteHandler<T>):RouteHandler<T>{
- assertHttpHandler(handler);
- const serve=withMiddleware(...this.responses.web)((request:T,work:RouteHandler<T>)=>work(request));
- return ownedPublicHttpRoute(handler,async(request,work)=>serve(request,work));
- }
+		const scim =
+			captured.scim === undefined ? scimMiddleware(handler) : Object.freeze([...captured.scim]);
 
- private credentialThrottle(scope:'login'|'register'):Middleware{
- const rateLimit=scope==='login'?this.responsePolicy.loginRateLimit??resolveLoginRateLimit():this.responsePolicy.registerRateLimit??resolveRegisterRateLimit();
- const policy={store:this.throttleStore(),namespace:this.responsePolicy.namespace,maxAttempts:rateLimit.maxAttempts,decaySeconds:rateLimit.decaySeconds};
- return this.ownThrottle(scope==='login'?createLoginThrottleMiddleware(policy):createThrottleMiddleware({...policy,keyPrefix:'register-throttle:'}));
- }
+		if (identity !== undefined && scim !== undefined) {
+			throw new TypeError('SCIM and identity operation declarations cannot be combined.');
+		}
+
+		const format = captured.surface === 'web' ? 'web' : 'json';
+
+		const throttled =
+			(format === 'json' && captured.throttle === undefined) || isThrottled(handler);
+
+		const compiled = compileHttpRoute(
+			this.routeServices,
+			handler,
+			captured,
+			this.handlers.has(handler),
+		);
+
+		const enter = withMiddleware(
+			...this.responses[format],
+			...(scim ?? []),
+		)((request: T, work: BusinessRouteHandler<T>) => {
+			const execute = this.persistence;
+
+			if (!execute) {
+				throw new Error('Explicit HTTP persistence composition is required.');
+			}
+
+			return execute(
+				request,
+				work,
+				identity,
+				scim !== undefined,
+				throttled ? (this.admission() ?? undefined) : undefined,
+			);
+		});
+
+		const route = ownedHttpRoute(
+			compiled.handler,
+			async (request, work) => enter(request, work),
+			identity,
+			scim,
+			throttled,
+		);
+
+		recordHttpRoutePolicy<T>(route, compiled.labels);
+		this.handlers.add(route);
+
+		return captured.request ? withRouteRequestPolicy(route, captured.request) : route;
+	}
+
+	/** Module defaults also apply to handlers declared without an explicit route policy. */
+	routes(routes: Record<string, unknown>, options: HttpRouteOptions = {}): Record<string, unknown> {
+		return enterModuleRoutes(routes, (handler) => {
+			const policy = this.handlers.has(handler) ? readHttpRoutePolicy(handler) : undefined;
+
+			if (
+				policy &&
+				policy[1] === (options.surface ?? 'api') &&
+				Object.keys(options).every((key) => key === 'surface') &&
+				(policy[1] === 'web' || isThrottled(handler))
+			) {
+				return handler;
+			}
+
+			return this.route(handler, options);
+		});
+	}
+	run<T extends Request>(
+		request: T,
+		handler: BusinessRouteHandler<T>,
+		format: 'json' | 'web' = 'json',
+	): Promise<Response> {
+		assertHttpHandler(handler);
+
+		if (!this.persistence) {
+			throw new Error('Explicit HTTP persistence composition is required.');
+		}
+
+		return Promise.resolve(
+			this.route(handler, { surface: format === 'web' ? 'web' : 'api' })(request),
+		);
+	}
+
+	runPublic<T extends Request>(request: T, handler: RouteHandler<T>): Promise<Response> {
+		return Promise.resolve(this.document(handler)(request));
+	}
+
+	/** Public documents own response policy without opening persistence. */
+	document<T extends Request = Request>(handler: RouteHandler<T>): RouteHandler<T> {
+		assertHttpHandler(handler);
+		const serve = withMiddleware(...this.responses.web)((request: T, work: RouteHandler<T>) =>
+			work(request),
+		);
+
+		return ownedPublicHttpRoute(handler, async (request, work) => serve(request, work));
+	}
+
+	private credentialThrottle(scope: 'login' | 'register'): Middleware {
+		const rateLimit =
+			scope === 'login'
+				? (this.responsePolicy.loginRateLimit ?? resolveLoginRateLimit())
+				: (this.responsePolicy.registerRateLimit ?? resolveRegisterRateLimit());
+
+		const policy = {
+			store: this.throttleStore(),
+			namespace: this.responsePolicy.namespace,
+			maxAttempts: rateLimit.maxAttempts,
+			decaySeconds: rateLimit.decaySeconds,
+		};
+
+		return this.ownThrottle(
+			scope === 'login'
+				? createLoginThrottleMiddleware(policy)
+				: createThrottleMiddleware({ ...policy, keyPrefix: 'register-throttle:' }),
+		);
+	}
 }
 
 function createHttpKernel(dependencies: AppDependencies): HttpKernel {
- return new HttpKernel(dependencies);
+	return new HttpKernel(dependencies);
 }
-export type {HttpRouteOptions,WebGuestHome} from './httpRoutePolicy';
-export {createHttpKernel,HttpKernel,readHttpRoutePolicy};
+
+export type { HttpRouteOptions, WebGuestHome } from './httpRoutePolicy';
+export { createHttpKernel, HttpKernel, readHttpRoutePolicy };

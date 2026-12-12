@@ -1,11 +1,11 @@
 import { CORE_TRACING_RUNTIME_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createBodySizeLimitMiddleware } from '@getstrata/core/http/bodySizeLimitMiddleware';
 import { createCorsMiddleware, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
-import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createCsrfLifecycle, createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';
 import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
 import type { Middleware } from '@getstrata/core/http/middleware';
 import { requestIdMiddleware } from '@getstrata/core/http/middleware';
+import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createJsonErrorMiddleware, createWebErrorMiddleware } from '@getstrata/core/http/response';
 import { createSecurityHeadersMiddleware } from '@getstrata/core/http/securityHeadersMiddleware';
 import { createRequestLoggingMiddleware } from '@getstrata/core/logging/requestLoggingMiddleware';

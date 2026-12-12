@@ -189,24 +189,48 @@ test('real kernel rejects original malformed handlers before configuration, serv
 	// Representative entry families, not every wrapper/value combination.
 	const attempts: Array<[string, () => unknown]> = [
 		['run', () => kernel.run(new Request('http://example.test'), null as never)],
-		['composed explicit metadata', () => kernel.route(undefined as never, { surface: 'api', identity: true, scim: [] })],
 		[
-			'public document',
-			() => kernel.document(new Response('invalid direct response') as never),
+			'composed explicit metadata',
+			() => kernel.route(undefined as never, { surface: 'api', identity: true, scim: [] }),
 		],
+		['public document', () => kernel.document(new Response('invalid direct response') as never)],
 		['group throttle allocation', () => kernel.route(7 as never)],
 		['password configuration', () => kernel.route({} as never, { passwordConfirm: true })],
-		['web password configuration', () => kernel.route(null as never, { surface: 'web', auth: 'verified', passwordConfirm: true })],
-		['ability service', () => kernel.route(invalidProxy as never, { auth: 'required', ability: 'notes.view' })],
-		['web ability service', () => kernel.route(undefined as never, { surface: 'web', auth: 'verified', ability: 'notes.view' })],
-		['policy service', () => kernel.route(new Response('invalid') as never, { policy: { resource: 'notes', action: 'view' } })],
+		[
+			'web password configuration',
+			() =>
+				kernel.route(null as never, { surface: 'web', auth: 'verified', passwordConfirm: true }),
+		],
+		[
+			'ability service',
+			() => kernel.route(invalidProxy as never, { auth: 'required', ability: 'notes.view' }),
+		],
+		[
+			'web ability service',
+			() =>
+				kernel.route(undefined as never, {
+					surface: 'web',
+					auth: 'verified',
+					ability: 'notes.view',
+				}),
+		],
+		[
+			'policy service',
+			() =>
+				kernel.route(new Response('invalid') as never, {
+					policy: { resource: 'notes', action: 'view' },
+				}),
+		],
 		['login throttle', () => kernel.route(0 as never, { throttle: 'login' })],
 		['register throttle', () => kernel.route({} as never, { throttle: 'register' })],
 		['signature configuration', () => kernel.route(null as never, { signed: true })],
 		['guest closure', () => kernel.route(invalidProxy as never, { surface: 'web', auth: 'guest' })],
 		['public-read option', () => kernel.route(undefined as never, options)],
 		['web public-read option', () => kernel.route({} as never, webOptions)],
-		['web admin group', () => kernel.route(null as never, { surface: 'web', auth: 'verified', admin: true })],
+		[
+			'web admin group',
+			() => kernel.route(null as never, { surface: 'web', auth: 'verified', admin: true }),
+		],
 		['verified group', () => kernel.route({} as never, { auth: 'verified' })],
 		['admin group', () => kernel.route(1 as never, { auth: 'required', admin: true })],
 		['SCIM metadata', () => kernel.route(invalidProxy as never, { scim: [] })],
@@ -297,13 +321,16 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 			Array.from(await ports.database.execute({ text: 'SELECT 23 AS value', params: [] })),
 			[{ value: 23 }],
 		);
-		const inner = kernel.route<NarrowRequest>((sameRequest, samePorts) => {
-			nested++;
-			assert.equal(sameRequest, original);
-			assert.equal(samePorts, ports);
+		const inner = kernel.route<NarrowRequest>(
+			(sameRequest, samePorts) => {
+				nested++;
+				assert.equal(sameRequest, original);
+				assert.equal(samePorts, ports);
 
-			return new Response('narrow');
-		}, { surface: 'api' });
+				return new Response('narrow');
+			},
+			{ surface: 'api' },
+		);
 
 		return inner(original, ports);
 	};
@@ -316,7 +343,9 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 		assert.equal(counts.invoke, 2, 'Nested branded composition must not enter another invocation');
 		assert.equal(counts.metadata, 1);
 		assert.equal(
-			await (await kernel.route(() => new Response('no-argument'), { surface: 'api' })(request)).text(),
+			await (
+				await kernel.route(() => new Response('no-argument'), { surface: 'api' })(request)
+			).text(),
 			'no-argument',
 		);
 		const publicRoute = ownedPublicHttpRoute(
@@ -336,7 +365,10 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 
 		assert.deepEqual(scimMiddleware(scim), []);
 		assert.equal(Object.isFrozen(scimMiddleware(scim)), true);
-		assert.throws(() => kernel.route(scim, { surface: 'web', identity: true }), /cannot be combined/);
+		assert.throws(
+			() => kernel.route(scim, { surface: 'web', identity: true }),
+			/cannot be combined/,
+		);
 		assert.throws(() => kernel.route(annotated, { scim: [] }), /cannot be combined/);
 	} finally {
 		await close();

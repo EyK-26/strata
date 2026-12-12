@@ -1,6 +1,7 @@
 const requestPolicyKey = Symbol.for('@getstrata/route-request-policy');
 
 const MAX_DEADLINE_MS = 2_147_483_647;
+
 const MAX_IDLE_TIMEOUT_SECONDS = 255;
 
 /**
@@ -39,6 +40,7 @@ function withRouteRequestPolicy<Handler extends (...args: never[]) => unknown>(
 	policy: RouteRequestPolicy,
 ): Handler {
 	const snapshot = Object.freeze({ ...policy });
+
 	const { maxBodyBytes, deadlineMs, idleTimeoutSeconds } = snapshot;
 
 	if (maxBodyBytes !== undefined && maxBodyBytes !== 'upload') {

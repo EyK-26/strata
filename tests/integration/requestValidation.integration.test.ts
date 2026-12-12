@@ -36,28 +36,34 @@ test('native HTTP parses and coerces input with consistent validation errors', a
 
 	const validator = new WidgetRequest();
 
-	const handle = withErrorHandling(async (request: Request) => {
-		const path = new URL(request.url).pathname;
+	const handle = withErrorHandling(
+		async (request: Request) => {
+			const path = new URL(request.url).pathname;
 
-		if (path === '/bootstrap') {
-			const { fields, files } = await parseBootstrapForm(request);
+			if (path === '/bootstrap') {
+				const { fields, files } = await parseBootstrapForm(request);
 
-			return Response.json({ fields, files: Object.keys(files) });
-		}
+				return Response.json({ fields, files: Object.keys(files) });
+			}
 
-		if (path === '/core') {
-			return Response.json(await parseFormBody(request));
-		}
+			if (path === '/core') {
+				return Response.json(await parseFormBody(request));
+			}
 
-		if (path === '/reader') {
-			return Response.json({ quantity: readRequiredPositiveInt({ quantity: 'bad' }, 'quantity') });
-		}
+			if (path === '/reader') {
+				return Response.json({
+					quantity: readRequiredPositiveInt({ quantity: 'bad' }, 'quantity'),
+				});
+			}
 
-		const result = await validator.validate(request);
+			const result = await validator.validate(request);
 
-		accepted++;
-		return Response.json(result);
-	}, { enabled: true });
+			accepted++;
+
+			return Response.json(result);
+		},
+		{ enabled: true },
+	);
 
 	const server = createWebServer({
 		port: 0,
@@ -142,6 +148,7 @@ test('native HTTP parses and coerces input with consistent validation errors', a
 				'application/x-www-form-urlencoded',
 				path,
 			);
+
 			const expected = {
 				name: '100% done',
 				stray: '%',

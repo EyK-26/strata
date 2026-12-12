@@ -215,6 +215,7 @@ describe('complete safe integer validation', () => {
 describe('typed normalization', () => {
 	test('normalizes only selected fields without mutating input', () => {
 		const input = { name: ' Relay ', quantity: ' +02 ', status: ' active ', ignored: true };
+
 		const result = validateObject(input, {
 			name: [required(), stringRule()],
 			quantity: [required(), stringRule(), integerRule()],
@@ -222,37 +223,69 @@ describe('typed normalization', () => {
 		});
 
 		expect(result).toEqual({ name: 'Relay', quantity: 2, status: 'active' });
-		expect(input).toEqual({ name: ' Relay ', quantity: ' +02 ', status: ' active ', ignored: true });
+		expect(input).toEqual({
+			name: ' Relay ',
+			quantity: ' +02 ',
+			status: ' active ',
+			ignored: true,
+		});
 	});
 
 	test('omits absent optional typed values and retains untyped custom rules', () => {
-		expect(validateObject({ n: '', name: null, status: null }, {
-			n: [integerRule()],
-			name: [stringRule()],
-			status: [enumRule(['active'])],
-		})).toEqual({});
+		expect(
+			validateObject(
+				{ n: '', name: null, status: null },
+				{
+					n: [integerRule()],
+					name: [stringRule()],
+					status: [enumRule(['active'])],
+				},
+			),
+		).toEqual({});
 		expect(validateObject({ n: null }, { n: [integerRule()] })).toEqual({});
-		expect(validateObject({ custom: ' value ' }, {
-			custom: [required(), (_field, value) => value === ' value ' ? undefined : 'invalid'],
-		})).toEqual({ custom: 'value' });
+		expect(
+			validateObject(
+				{ custom: ' value ' },
+				{
+					custom: [required(), (_field, value) => (value === ' value ' ? undefined : 'invalid')],
+				},
+			),
+		).toEqual({ custom: 'value' });
 	});
 
 	test('email and enum rules enforce their inferred string types', () => {
 		for (const value of [42, false, [], {}]) {
-			expect(() => validateObject({ email: value }, {
-				email: [required(), emailRule()],
-			})).toThrow(ValidationError);
-			expect(() => validateObject({ status: value }, {
-				status: [required(), enumRule(['active'])],
-			})).toThrow(ValidationError);
+			expect(() =>
+				validateObject(
+					{ email: value },
+					{
+						email: [required(), emailRule()],
+					},
+				),
+			).toThrow(ValidationError);
+			expect(() =>
+				validateObject(
+					{ status: value },
+					{
+						status: [required(), enumRule(['active'])],
+					},
+				),
+			).toThrow(ValidationError);
 		}
-		expect(validateObject({ email: ' person@example.test ' }, {
-			email: [required(), emailRule()],
-		})).toEqual({ email: 'person@example.test' });
+
+		expect(
+			validateObject(
+				{ email: ' person@example.test ' },
+				{
+					email: [required(), emailRule()],
+				},
+			),
+		).toEqual({ email: 'person@example.test' });
 	});
 
 	test('retains field names safely in output and error details', () => {
 		const schema = Object.fromEntries([['__proto__', [required(), stringRule()]]]);
+
 		const payload = JSON.parse('{"__proto__":"text"}');
 
 		expect(Object.hasOwn(validateObject(payload, schema), '__proto__')).toBe(true);
@@ -263,7 +296,9 @@ describe('typed normalization', () => {
 			expect(error).toBeInstanceOf(ValidationError);
 			const details = error instanceof ValidationError ? error.details : undefined;
 
-			expect(details !== null && typeof details === 'object' && Object.hasOwn(details, '__proto__')).toBe(true);
+			expect(
+				details !== null && typeof details === 'object' && Object.hasOwn(details, '__proto__'),
+			).toBe(true);
 		}
 	});
 });

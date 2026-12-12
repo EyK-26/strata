@@ -1,6 +1,5 @@
 import { apiPrefix as configuredApiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 
-
 import { createApplicationCachedJson } from './cachedJson';
 import { APP_API_PREFIX_CONFIG_KEY, CORE_CONFIG_TOKEN } from './config';
 import type { AppDependencies, AppModule, AppRouteMap } from './contracts';
@@ -32,8 +31,6 @@ function buildModuleRoutes(
 		: (configuration?.get<string>(APP_API_PREFIX_CONFIG_KEY) ?? configuredApiPrefix());
 
 	const kernel = createHttpKernel(dependencies);
-
-
 
 	const cachedJson = createApplicationCachedJson(dependencies);
 

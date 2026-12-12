@@ -93,9 +93,9 @@ describe('HttpKernel explicit configuration guards', () => {
 		expect(() => kernel.route(handler, { passwordConfirm: true })).toThrow(
 			'Explicit password confirmation configuration is required.',
 		);
-		expect(() => kernel.route(handler, { surface: 'web', auth: 'verified', passwordConfirm: true })).toThrow(
-			'Explicit password confirmation configuration is required.',
-		);
+		expect(() =>
+			kernel.route(handler, { surface: 'web', auth: 'verified', passwordConfirm: true }),
+		).toThrow('Explicit password confirmation configuration is required.');
 	});
 
 	test('signed routes require an explicit signature secret', () => {
@@ -126,7 +126,7 @@ describe('HttpKernel explicit configuration guards', () => {
 		}
 	});
 
-	test('rejects unknown middleware groups and invalid identity declarations', () => {
+	test('rejects unknown route surfaces and invalid identity declarations', () => {
 		const kernel = createHttpKernel(dependencies());
 
 		expect(() => kernel.route(handler, { surface: 'admin' as never })).toThrow(
@@ -135,9 +135,9 @@ describe('HttpKernel explicit configuration guards', () => {
 		expect(() => kernel.route(handler, { surface: 'web', identity: ['tenant'] as never })).toThrow(
 			'Invalid identity route policy modes.',
 		);
-		expect(() => kernel.route(handler, { surface: 'web', identity: 'identifier' as never })).toThrow(
-			'Invalid identity route policy modes.',
-		);
+		expect(() =>
+			kernel.route(handler, { surface: 'web', identity: 'identifier' as never }),
+		).toThrow('Invalid identity route policy modes.');
 		expect(() => kernel.route(handler, { surface: 'api', identity: true, scim: [] })).toThrow(
 			'SCIM and identity operation declarations cannot be combined.',
 		);
@@ -195,16 +195,24 @@ describe('HttpKernel authenticated web wrappers', () => {
 
 		const guest = () => new Request('http://example.test/projects');
 
-		const closed = await kernel.route(handler, { surface: 'web', auth: 'public-read', allowAnonymous: false })(guest());
+		const closed = await kernel.route(handler, {
+			surface: 'web',
+			auth: 'public-read',
+			allowAnonymous: false,
+		})(guest());
 
 		expect(closed.status).toBe(302);
 		expect(closed.headers.get('Location')).toBe('/login?redirect=%2Fprojects');
 		expect(
-			(await kernel.route(handler, { surface: 'web', auth: 'public-read', allowAnonymous: true })(guest())).status,
+			(
+				await kernel.route(handler, { surface: 'web', auth: 'public-read', allowAnonymous: true })(
+					guest(),
+				)
+			).status,
 		).toBe(200);
 	});
 
-	test('wrapPasswordConfirm answers JSON 423 until the confirmation cookie is fresh', async () => {
+	test('password-confirmation route answers JSON 423 until the confirmation cookie is fresh', async () => {
 		const kernel = createHttpKernel(dependencies());
 
 		const confirmed = kernel.route(handler, { passwordConfirm: true });

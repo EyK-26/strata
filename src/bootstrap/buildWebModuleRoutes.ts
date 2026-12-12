@@ -41,7 +41,7 @@ function buildWebModuleRoutes(
 
 	const plan = compileRoutePlan(sources);
 
-	const routes = kernel.routes(plan.routes, {surface:'web'});
+	const routes = kernel.routes(plan.routes, { surface: 'web' });
 
 	return publishRoutePlan(plan, routes);
 }

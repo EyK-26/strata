@@ -78,7 +78,9 @@ test('uses the effective kernel policy for each method and the implicit HEAD', (
 			},
 		],
 	});
+
 	const inventory = getRouteInventory(composeRouteMaps(routes, { '/health': { GET: handler } }));
+
 	const notes = inventory.filter(({ path }) => path === '/notes');
 
 	expect(notes.map(({ method, middleware }) => [method, middleware])).toEqual([
@@ -107,6 +109,7 @@ test('uses the effective kernel policy for each method and the implicit HEAD', (
 
 test('classifies a route once across preparation, publishing and composition', () => {
 	let classifications = 0;
+
 	const bundle = {
 		get [Symbol.toStringTag]() {
 			classifications++;
@@ -119,9 +122,13 @@ test('classifies a route once across preparation, publishing and composition', (
 		{ name: 'bundle', routes: { '/bundle': bundle } },
 		{ name: 'read', routes: { '/read': { GET: handler } } },
 	]);
+
 	const published = publishRoutePlan(plan, { ...plan.routes });
+
 	const compiled = compileRouteMap(published);
+
 	const merged = composeRouteMaps(compiled, { '/read': { PUT: handler } });
+
 	const prefixed = compileRoutePlan([{ name: 'merged', routes: merged }], 'api');
 
 	expect(classifications).toBe(1);

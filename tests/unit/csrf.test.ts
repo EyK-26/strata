@@ -220,12 +220,7 @@ describe('createCsrfMiddleware', () => {
 		).rejects.toThrow(ForbiddenError);
 	});
 
-	for (const path of [
-		'/auth/saml/acs',
-		'/billing/webhooks/stripe',
-		'/scim/v2/Users',
-		'/sso/acs',
-	]) {
+	for (const path of ['/auth/saml/acs', '/billing/webhooks/stripe', '/scim/v2/Users', '/sso/acs']) {
 		test(`product path ${path} requires an explicit CSRF exemption`, async () => {
 			const request = new Request(`http://example.test${path}`, { method: 'POST' });
 

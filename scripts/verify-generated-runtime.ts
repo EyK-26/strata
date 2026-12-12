@@ -675,6 +675,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		const spec = JSON.parse(actual);
 
 		const login = spec.paths['/api/v1/auth/login']?.post;
+
 		const scimUsers = spec.paths['/scim/v2/Users']?.get;
 
 		assert.ok(login, 'OpenAPI must retain the JSON login operation.');

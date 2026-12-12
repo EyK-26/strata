@@ -233,7 +233,11 @@ describe('trusted public tenancy', () => {
 							},
 							'/web': {
 								GET: withMiddleware(...kernel.globalMiddleware('web'))(
-									kernel.route(handler, { surface: 'web', auth: 'public-read', allowAnonymous: true }),
+									kernel.route(handler, {
+										surface: 'web',
+										auth: 'public-read',
+										allowAnonymous: true,
+									}),
 								),
 							},
 							'/private': {
@@ -243,7 +247,10 @@ describe('trusted public tenancy', () => {
 							},
 							'/client': {
 								GET: withMiddleware(...kernel.globalMiddleware())(
-									kernel.route(async () => Response.json({ ipAddress: currentRequestMeta().ipAddress }), { auth: 'public-read', allowAnonymous: true }),
+									kernel.route(
+										async () => Response.json({ ipAddress: currentRequestMeta().ipAddress }),
+										{ auth: 'public-read', allowAnonymous: true },
+									),
 								),
 							},
 						},

@@ -55,7 +55,11 @@ for (const { profile } of baselines) {
 			expect(controller).toContain('record.delete()');
 			const routes = await readFile(join(modulePath, 'routes.ts'), 'utf8');
 
-			expect(routes).toContain('kernel.wrapAbility(');
+			expect(routes).toContain('kernel.route(');
+			expect(routes).toContain('auth: "required", ability:');
+			expect(routes).toContain(
+				`policy: { resource: "${profile.name.replaceAll(' ', '-')}", action: "create" }`,
+			);
 			expect(routes).toContain('ports.database');
 
 			if (profile.withWeb) {

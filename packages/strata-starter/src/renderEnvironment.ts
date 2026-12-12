@@ -97,9 +97,7 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	lines.push('TENANT_DEV_HEADERS=false');
 	lines.push('# Development-only anonymous x-tenant-id selection; never enable in production.');
 	lines.push('FEATURE_PUBLIC_READS=false');
-	lines.push(
-		'# kernel.route(handler, { auth: "public-read" }) requires login when false.',
-	);
+	lines.push('# kernel.route(handler, { auth: "public-read" }) requires login when false.');
 	lines.push(
 		'# Public reads do not enable tenant headers. Production guest tenancy requires CORE_PUBLIC_TENANCY_TOKEN.',
 	);

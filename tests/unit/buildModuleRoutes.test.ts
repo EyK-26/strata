@@ -72,7 +72,8 @@ const loginModule: AppModule = {
 							request,
 							csrfTokenOptionsFromEnvironment(process.env),
 						),
-					})),
+					}),
+				),
 			},
 			'/api/v1/auth/login': {
 				POST: kernel.route(async () => Response.json({ ok: true })),

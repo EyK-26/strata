@@ -108,7 +108,10 @@ function normalizeRoutePath(path: string, prefix = '', source?: string): string 
 	return result;
 }
 
-function routeMethods(handler: unknown, declaration: string): { methods: string[]; handler: unknown } {
+function routeMethods(
+	handler: unknown,
+	declaration: string,
+): { methods: string[]; handler: unknown } {
 	if (handler === false) {
 		return { methods: [], handler };
 	}
@@ -316,7 +319,9 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 						!methods.includes(method) &&
 						!(method === 'HEAD' && methods.includes('GET')))
 				) {
-					throw new Error(`OpenAPI metadata has no API handler: ${method} ${path} (${source.name})`);
+					throw new Error(
+						`OpenAPI metadata has no API handler: ${method} ${path} (${source.name})`,
+					);
 				}
 			}
 
@@ -417,7 +422,8 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 	const inventoryByPath: Record<string, RegisteredRoute[]> = Object.create(null);
 
 	for (const entry of inventory) {
-		(inventoryByPath[entry.path] ??= []).push(Object.freeze(entry));
+		inventoryByPath[entry.path] ??= [];
+		inventoryByPath[entry.path].push(Object.freeze(entry));
 	}
 
 	for (const entries of Object.values(inventoryByPath)) {

@@ -51,10 +51,7 @@ function bypassCredentials(production: boolean, allowDevelopmentHeaders: boolean
 	return (
 		source === 'bearer' ||
 		source === 'basic' ||
-		(source === 'guest' &&
-			currentAuthUser() !== null &&
-			allowDevelopmentHeaders &&
-			!production)
+		(source === 'guest' && currentAuthUser() !== null && allowDevelopmentHeaders && !production)
 	);
 }
 

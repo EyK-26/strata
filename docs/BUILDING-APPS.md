@@ -270,10 +270,9 @@ export function apiRoutes(context: ModuleRouteContext): AppRouteMap {
 	return {
 		// Keep the application's other route entries here too.
 		'/api/v1/tasks': {
-			GET: context.kernel.route(
-				(_request, ports) => new TaskController(ports.database).index(),
-				{ auth: 'required' },
-			),
+			GET: context.kernel.route((_request, ports) => new TaskController(ports.database).index(), {
+				auth: 'required',
+			}),
 			POST: context.kernel.route(
 				(request, ports) => new TaskController(ports.database).store(request),
 				{ auth: 'required', ability: 'tasks:create' },

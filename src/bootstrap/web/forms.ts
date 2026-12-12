@@ -15,6 +15,7 @@ export async function parseFormBody(request: Request): Promise<ParsedForm> {
 	const entries = await parseCoreFormBody(request, { preserveRepeated: true });
 
 	const fields = new Map<string, string>();
+
 	const files = new Map<string, File>();
 
 	for (const [key, values] of Object.entries(entries)) {

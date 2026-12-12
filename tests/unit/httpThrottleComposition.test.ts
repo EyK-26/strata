@@ -189,7 +189,9 @@ describe('API throttle composition', () => {
 		const kernel = createHttpKernel(throttledDependencies());
 
 		try {
-			const routes = kernel.routes({ '/mfa/status': { GET: async () => Response.json({ ok: true }) } });
+			const routes = kernel.routes({
+				'/mfa/status': { GET: async () => Response.json({ ok: true }) },
+			});
 
 			const methods = routes['/mfa/status'];
 

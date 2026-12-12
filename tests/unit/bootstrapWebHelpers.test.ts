@@ -9,11 +9,11 @@ import * as routing from '@getstrata/bootstrap/web/routing';
 import * as server from '@getstrata/bootstrap/web/server';
 import * as session from '@getstrata/bootstrap/web/session';
 import { slugify } from '@getstrata/bootstrap/web/slug';
-import { BadRequestError } from '@getstrata/core/errors/http';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
+import { BadRequestError } from '@getstrata/core/errors/http';
 import { createCsrfProtection as coreCreateCsrfProtection } from '@getstrata/core/http/csrfProtection';
 
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
@@ -72,7 +72,9 @@ describe('parseFormBody', () => {
 		});
 
 		await expect(parseFormBody(json)).rejects.toThrow(BadRequestError);
-		await expect(parseFormBody(new Request('http://example.test/'))).rejects.toThrow(BadRequestError);
+		await expect(parseFormBody(new Request('http://example.test/'))).rejects.toThrow(
+			BadRequestError,
+		);
 	});
 
 	test('re-exports the core CSRF protection factory', () => {
@@ -135,13 +137,17 @@ describe('web routing helpers', () => {
 		expect(await (await page(new Request('http://example.test/page'))).text()).toBe('page');
 	});
 
-	test('wrapWebRegister swaps a throttled HTML response for the throttle page but keeps JSON 429', async () => {
+	test('web registration route swaps a throttled HTML response for the throttle page but keeps JSON 429', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
 		process.env.FRONTEND_MODE = 'react';
 
 		try {
-			const handler = kernel().route(async () => new Response('json-slow', { status: 429 }), { surface: 'web', throttle: 'register', onThrottled: async () => new Response('html-slow', { status: 429 }) });
+			const handler = kernel().route(async () => new Response('json-slow', { status: 429 }), {
+				surface: 'web',
+				throttle: 'register',
+				onThrottled: async () => new Response('html-slow', { status: 429 }),
+			});
 
 			const html = await handler(new Request('http://example.test/register'));
 
@@ -159,13 +165,17 @@ describe('web routing helpers', () => {
 		}
 	});
 
-	test('wrapWebRegister applies the web group so a POST without CSRF is an HTML 403', async () => {
+	test('web registration route applies the web group so a POST without CSRF is an HTML 403', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
 		process.env.FRONTEND_MODE = 'react';
 
 		try {
-			const handler = kernel().route(async () => new Response('registered'), { surface: 'web', throttle: 'register', onThrottled: async () => new Response('html-slow', { status: 429 }) });
+			const handler = kernel().route(async () => new Response('registered'), {
+				surface: 'web',
+				throttle: 'register',
+				onThrottled: async () => new Response('html-slow', { status: 429 }),
+			});
 
 			const response = await handler(
 				new Request('http://example.test/register', { method: 'POST' }),

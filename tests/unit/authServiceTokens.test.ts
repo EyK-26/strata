@@ -59,7 +59,13 @@ describe('ability checker vs auth user directory tokens', () => {
 			),
 		);
 
-		const handler = kernel.route(kernel.route(async () => Response.json({ ok: true }), { auth: 'required', ability: 'projects:delete' }), { auth: 'required' });
+		const handler = kernel.route(
+			kernel.route(async () => Response.json({ ok: true }), {
+				auth: 'required',
+				ability: 'projects:delete',
+			}),
+			{ auth: 'required' },
+		);
 
 		const previous = enableDevAuthHeaders();
 

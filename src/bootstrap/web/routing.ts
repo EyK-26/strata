@@ -1,7 +1,6 @@
 import type { RouteHandler } from '@getstrata/core/http/middleware';
 import type { RouteRequest } from '@getstrata/core/http/route';
 
-
 import type { AppDependencies } from '../contracts.ts';
 import {
 	type RouteModelBindingPorts,

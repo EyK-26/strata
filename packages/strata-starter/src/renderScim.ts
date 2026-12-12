@@ -237,9 +237,9 @@ ${actions ? 'export ' : ''}function scimHandler(services: StarterAuthServices, h
     return {
       "/scim/v2/ServiceProviderConfig": {
         GET: kernel.route(scimHandler(services, ${renderAction(
-						actions,
-						'configuration',
-						`async () =>
+					actions,
+					'configuration',
+					`async () =>
             scimJson({
               schemas: [CONFIG_SCHEMA],
               patch: { supported: true },
@@ -258,14 +258,14 @@ ${actions ? 'export ' : ''}function scimHandler(services: StarterAuthServices, h
                 },
               ],
             })`,
-					)},
+				)},
           ), { scim, csrf: "exempt" }),
       },
       "/scim/v2/Users": {
         GET: kernel.route(scimHandler(services, ${renderAction(
-						actions,
-						'index',
-						`async (request, ports) => {
+					actions,
+					'index',
+					`async (request, ports) => {
             const url = new URL(request.url);
 
             const filter = url.searchParams.get("filter") ?? "";
@@ -306,11 +306,11 @@ ${actions ? 'export ' : ''}function scimHandler(services: StarterAuthServices, h
               Resources: page.map(toScimUser),
             });
           }`,
-					)}), { scim, csrf: "exempt" }),
+				)}), { scim, csrf: "exempt" }),
         POST: kernel.route(scimHandler(services, ${renderAction(
-						actions,
-						'store',
-						`async (request, ports) => {
+					actions,
+					'store',
+					`async (request, ports) => {
             const body = await readScimBody(request);
 
             if (body instanceof Response) {
@@ -347,13 +347,13 @@ ${actions ? 'export ' : ''}function scimHandler(services: StarterAuthServices, h
 
             return scimJson(toScimUser(created), 201);
           }`,
-					)}), { scim, csrf: "exempt" }),
+				)}), { scim, csrf: "exempt" }),
       },
       "/scim/v2/Users/:id": {
         GET: kernel.route(scimHandler(services, ${renderAction(
-						actions,
-						'show',
-						`async (request, ports) => {
+					actions,
+					'show',
+					`async (request, ports) => {
             const id = readScimUserId(request);
 
             if (id instanceof Response) {
@@ -368,11 +368,11 @@ ${actions ? 'export ' : ''}function scimHandler(services: StarterAuthServices, h
 
             return scimJson(toScimUser(user));
           }`,
-					)}), { scim, csrf: "exempt" }),
+				)}), { scim, csrf: "exempt" }),
         PUT: kernel.route(scimHandler(services, ${renderAction(
-						actions,
-						'update',
-						`async (request, ports) => {
+					actions,
+					'update',
+					`async (request, ports) => {
             const id = readScimUserId(request);
 
             if (id instanceof Response) {
@@ -409,11 +409,11 @@ ${actions ? 'export ' : ''}function scimHandler(services: StarterAuthServices, h
 
             return scimJson(toScimUser(user));
           }`,
-					)}), { scim, csrf: "exempt" }),
+				)}), { scim, csrf: "exempt" }),
         PATCH: kernel.route(scimHandler(services, ${renderAction(
-						actions,
-						'patch',
-						`async (request, ports) => {
+					actions,
+					'patch',
+					`async (request, ports) => {
             const id = readScimUserId(request);
 
             if (id instanceof Response) {
@@ -499,11 +499,11 @@ ${actions ? 'export ' : ''}function scimHandler(services: StarterAuthServices, h
 
             return scimJson(toScimUser(user));
           }`,
-					)}), { scim, csrf: "exempt" }),
+				)}), { scim, csrf: "exempt" }),
         DELETE: kernel.route(scimHandler(services, ${renderAction(
-						actions,
-						'destroy',
-						`async (request, ports) => {
+					actions,
+					'destroy',
+					`async (request, ports) => {
             const id = readScimUserId(request);
 
             if (id instanceof Response) {
@@ -518,7 +518,7 @@ ${actions ? 'export ' : ''}function scimHandler(services: StarterAuthServices, h
 
             return new Response(null, { status: 204 });
           }`,
-					)}), { scim, csrf: "exempt" }),
+				)}), { scim, csrf: "exempt" }),
       },
     };
   }${actions ? '' : ',\n};\n\nexport default scimModule;'}

@@ -40,9 +40,9 @@ function issuedAgo(age: number) {
 const pair = (token: string) => `${options.cookieName}=${encodeURIComponent(token)}`;
 
 function cookieToken(response: Response) {
-	const cookies = response.headers.getSetCookie().filter((cookie) =>
-		cookie.startsWith(`${options.cookieName}=`),
-	);
+	const cookies = response.headers
+		.getSetCookie()
+		.filter((cookie) => cookie.startsWith(`${options.cookieName}=`));
 
 	expect(cookies).toHaveLength(1);
 	const value = cookies[0]?.split(';')[0];
@@ -94,6 +94,7 @@ async function fixture(work: (origin: string) => Promise<void>) {
 						if (path === '/throw-form') {
 							throw new ValidationError('Invalid form');
 						}
+
 						if (path === '/token' || path === '/nested-token') {
 							const render = async () => {
 								const token = resolveCsrfTokenForRequest(request, options);
@@ -106,18 +107,16 @@ async function fixture(work: (origin: string) => Promise<void>) {
 
 							return path === '/nested-token' ? middleware(request, render) : render();
 						}
+
 						if (path === '/form' || path === '/submit-form') {
 							const data = await layout(request);
 
 							assert.ok(typeof data.csrfToken === 'string');
 
-							return new Response(
-								`<form><input name="_token" value="${data.csrfToken}"></form>`,
-								{
-									status: path === '/submit-form' ? 422 : 200,
-									headers: { 'set-cookie': 'other=preserved; HttpOnly; SameSite=Lax' },
-								},
-							);
+							return new Response(`<form><input name="_token" value="${data.csrfToken}"></form>`, {
+								status: path === '/submit-form' ? 422 : 200,
+								headers: { 'set-cookie': 'other=preserved; HttpOnly; SameSite=Lax' },
+							});
 						}
 
 						return Response.json({ accepted: true });
@@ -148,18 +147,21 @@ test('native responses stay cookieless until token demand', async () => {
 			expect(response.headers.getSetCookie()).toEqual([]);
 			await response.text();
 		}
+
 		for (const method of ['HEAD', 'OPTIONS']) {
-			const response = await fetch(origin + '/plain', { method });
+			const response = await fetch(`${origin}/plain`, { method });
 
 			expect(response.headers.getSetCookie()).toEqual([]);
 			await response.text();
 		}
+
 		for (const path of ['/token', '/nested-token', '/form']) {
 			const response = await fetch(origin + path);
 
 			const token = cookieToken(response);
 
 			expect(verifyCsrfTokenValue(token, options)).toBe(true);
+
 			if (path === '/form') {
 				expect(await response.text()).toContain(`name="_token" value="${token}"`);
 				expect(response.headers.getSetCookie()).toHaveLength(2);
@@ -190,6 +192,7 @@ test('native cookie mutations require token and Origin', async () => {
 				await accepted.text();
 			}
 		}
+
 		for (const path of ['/bearer-api', '/basic-api']) {
 			const response = await fetch(origin + path, { method: 'POST' });
 
@@ -197,13 +200,14 @@ test('native cookie mutations require token and Origin', async () => {
 			expect(response.headers.getSetCookie()).toEqual([]);
 			await response.text();
 		}
+
 		const rejectedHeaders: Record<string, string>[] = [
 			{ authorization: 'Bearer unverified', cookie: pair(token), origin },
 			{ cookie: pair(token), 'x-csrf-token': token, origin: 'https://other.invalid' },
 		];
 
 		for (const headers of rejectedHeaders) {
-			const response = await fetch(origin + '/plain', { method: 'POST', headers });
+			const response = await fetch(`${origin}/plain`, { method: 'POST', headers });
 
 			expect(response.status).toBe(403);
 			await response.text();
@@ -219,7 +223,7 @@ test('native renewal aligns rendered forms and token JSON with their cookie', as
 
 		const expired = issuedAgo(61 * 60 * 1000);
 
-		const reused = await fetch(origin + '/token', { headers: { cookie: pair(fresh) } });
+		const reused = await fetch(`${origin}/token`, { headers: { cookie: pair(fresh) } });
 
 		expect(await reused.json()).toEqual({ token: fresh });
 		expect(reused.headers.getSetCookie()).toEqual([]);
@@ -229,19 +233,21 @@ test('native renewal aligns rendered forms and token JSON with their cookie', as
 			const renewed = cookieToken(response);
 
 			expect(renewed).not.toBe(old);
+
 			if (path === '/form') {
 				expect(await response.text()).toContain(`name="_token" value="${renewed}"`);
 			} else {
 				expect(await response.json()).toEqual({ token: renewed });
 			}
 		}
-		const expiredResponse = await fetch(origin + '/token', {
+
+		const expiredResponse = await fetch(`${origin}/token`, {
 			headers: { cookie: pair(expired) },
 		});
 
 		expect(cookieToken(expiredResponse)).not.toBe(expired);
 		await expiredResponse.text();
-		const plain = await fetch(origin + '/session-api', {
+		const plain = await fetch(`${origin}/session-api`, {
 			method: 'POST',
 			headers: { cookie: pair(old), 'x-csrf-token': old, origin },
 		});
@@ -273,7 +279,8 @@ test('only explicit route policy exempts protocol POSTs', async () => {
 			expect(response.status).toBe(403);
 			await response.text();
 		}
-		const response = await fetch(origin + '/explicit-protocol', { method: 'POST' });
+
+		const response = await fetch(`${origin}/explicit-protocol`, { method: 'POST' });
 
 		expect(response.status).toBe(200);
 		expect(response.headers.getSetCookie()).toEqual([]);
@@ -296,6 +303,7 @@ test('outer lifecycle honors established proofs and public responses', async () 
 		expect(response.headers.getSetCookie()).toEqual([]);
 		await response.text();
 	}
+
 	for (const exempt of [false, true]) {
 		const response = await createCsrfLifecycle({ exempt })(
 			new Request('http://example.test/health'),

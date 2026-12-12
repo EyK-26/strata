@@ -110,7 +110,9 @@ describe('HttpKernel', () => {
 			await handlerB(new Request('http://b/next'));
 			await runtimeB.forceFlush();
 			expect(exporterB.getFinishedSpans()).toHaveLength(2);
-			const untraced = createHttpKernel(createKernelDependencies()).document(async () => new Response());
+			const untraced = createHttpKernel(createKernelDependencies()).document(
+				async () => new Response(),
+			);
 
 			const untracedResponse = await untraced(
 				new Request('http://untraced', { headers: { 'x-request-id': 'local-correlation' } }),
@@ -132,7 +134,9 @@ describe('HttpKernel', () => {
 		dependencies.container.set(CORE_THROTTLE_QUOTA_POLICY_TOKEN, () => 0);
 		const kernel = createHttpKernel(dependencies);
 
-		const response = await kernel.route(async () => new Response('bypass'))(new Request('http://example.test/a', { headers: { accept: 'application/json' } }));
+		const response = await kernel.route(async () => new Response('bypass'))(
+			new Request('http://example.test/a', { headers: { accept: 'application/json' } }),
+		);
 
 		expect(response.status).toBe(429);
 		expect(
@@ -263,7 +267,9 @@ describe('HttpKernel', () => {
 
 		kernel.dispose();
 		expect((await handler(request)).status).toBe(503);
-		expect(() => kernel.route(async () => new Response('bypass'), { throttle: 'login' })).toThrow('disposed');
+		expect(() => kernel.route(async () => new Response('bypass'), { throttle: 'login' })).toThrow(
+			'disposed',
+		);
 	});
 
 	test('global response policy observes one explicit authentication before business work', async () => {
@@ -290,7 +296,11 @@ describe('HttpKernel', () => {
 		});
 		const kernel = createHttpKernel(dependencies);
 
-		const response = await kernel.route(async () => new Response('ok'), { surface: 'web', auth: 'verified', admin: true })(
+		const response = await kernel.route(async () => new Response('ok'), {
+			surface: 'web',
+			auth: 'verified',
+			admin: true,
+		})(
 			new Request('http://example.test/admin', {
 				headers: { 'x-request-id': 'kernel-owned-request' },
 			}),
@@ -339,8 +349,9 @@ describe('HttpKernel', () => {
 			try {
 				// A throttle inside the group would count once per nested wrap of the same request.
 				expect(
-					readHttpRoutePolicy(kernel.route(() => new Response('ok')))
-						?.filter((name) => name === 'csrf'),
+					readHttpRoutePolicy(kernel.route(() => new Response('ok')))?.filter(
+						(name) => name === 'csrf',
+					),
 				).toHaveLength(1);
 			} finally {
 				kernel.dispose();
@@ -348,7 +359,7 @@ describe('HttpKernel', () => {
 		}
 	});
 
-	test('wrapLogin keys JSON login on parsed email, not a missing body', async () => {
+	test('login route keys JSON login on parsed email, not a missing body', async () => {
 		const previousMax = process.env.LOGIN_RATE_LIMIT_PER_WINDOW;
 
 		const previousWindow = process.env.LOGIN_RATE_LIMIT_WINDOW_SECONDS;
@@ -361,11 +372,14 @@ describe('HttpKernel', () => {
 			const kernel = createHttpKernel(createKernelDependencies());
 
 			// Isolate email-keyed credential admission; CSRF is tested on web login routes below.
-			const handler = kernel.route(async (request) => {
-				const body = (await request.json()) as { email?: string };
+			const handler = kernel.route(
+				async (request) => {
+					const body = (await request.json()) as { email?: string };
 
-				return Response.json({ ok: true, email: body.email ?? null });
-			}, { throttle: 'login', csrf: 'exempt' });
+					return Response.json({ ok: true, email: body.email ?? null });
+				},
+				{ throttle: 'login', csrf: 'exempt' },
+			);
 
 			await runWithRequestMeta({ ipAddress: '203.0.113.41', userAgent: null }, async () => {
 				const missing = await handler(
@@ -463,7 +477,8 @@ describe('HttpKernel', () => {
 			const get = kernel.route(async (request) =>
 				Response.json({
 					token: resolveCsrfTokenForRequest(request, csrfTokenOptionsFromEnvironment(process.env)),
-				}));
+				}),
+			);
 
 			const issued = await runWithRequestMeta({ ipAddress: null, userAgent: null }, async () =>
 				get(new Request('http://example.test/api/v1/auth/csrf')),
@@ -496,9 +511,12 @@ describe('HttpKernel', () => {
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
 
-			const handler = kernel.route(async () => {
-				throw new ForbiddenError('reports:export required');
-			}, { auth: 'required' });
+			const handler = kernel.route(
+				async () => {
+					throw new ForbiddenError('reports:export required');
+				},
+				{ auth: 'required' },
+			);
 
 			const response = await handler(
 				new Request('http://example.test/api/reports', {
@@ -525,9 +543,12 @@ describe('HttpKernel', () => {
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
 
-			const handler = kernel.route(async () => {
-				throw new ForbiddenError('reports:export required');
-			}, { auth: 'required' });
+			const handler = kernel.route(
+				async () => {
+					throw new ForbiddenError('reports:export required');
+				},
+				{ auth: 'required' },
+			);
 
 			const response = await handler(
 				new Request('http://example.test/api/reports', {
@@ -546,7 +567,7 @@ describe('HttpKernel', () => {
 		}
 	});
 
-	test('wrapWebLogin applies the web group so CSRF failures become HTML 403', async () => {
+	test('web login route applies the web group so CSRF failures become HTML 403', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
 		process.env.FRONTEND_MODE = 'react';
@@ -554,7 +575,11 @@ describe('HttpKernel', () => {
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
 
-			const handler = kernel.route(async () => new Response('ok'), { surface: 'web', throttle: 'login', onThrottled: async () => new Response('slow', { status: 429 }) });
+			const handler = kernel.route(async () => new Response('ok'), {
+				surface: 'web',
+				throttle: 'login',
+				onThrottled: async () => new Response('slow', { status: 429 }),
+			});
 
 			const postResponse = await handler(
 				new Request('http://example.test/login', { method: 'POST' }),
@@ -567,7 +592,7 @@ describe('HttpKernel', () => {
 		}
 	});
 
-	test('wrapWebLogin replaces JSON 429 with the HTML throttle handler', async () => {
+	test('web login route replaces JSON 429 with the HTML throttle handler', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
 		process.env.FRONTEND_MODE = 'react';
@@ -575,7 +600,11 @@ describe('HttpKernel', () => {
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
 
-			const handler = kernel.route(async () => new Response('json-slow', { status: 429 }), { surface: 'web', throttle: 'login', onThrottled: async () => new Response('html-slow', { status: 429 }) });
+			const handler = kernel.route(async () => new Response('json-slow', { status: 429 }), {
+				surface: 'web',
+				throttle: 'login',
+				onThrottled: async () => new Response('html-slow', { status: 429 }),
+			});
 
 			const response = await handler(new Request('http://example.test/login'));
 
@@ -586,7 +615,7 @@ describe('HttpKernel', () => {
 		}
 	});
 
-	test('wrapWebLogin keeps JSON 429 for JSON login clients', async () => {
+	test('web login route keeps JSON 429 for JSON login clients', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
 		process.env.FRONTEND_MODE = 'react';
@@ -594,7 +623,11 @@ describe('HttpKernel', () => {
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
 
-			const handler = kernel.route(async () => new Response('json-slow', { status: 429 }), { surface: 'web', throttle: 'login', onThrottled: async () => new Response('html-slow', { status: 429 }) });
+			const handler = kernel.route(async () => new Response('json-slow', { status: 429 }), {
+				surface: 'web',
+				throttle: 'login',
+				onThrottled: async () => new Response('html-slow', { status: 429 }),
+			});
 
 			const response = await handler(
 				new Request('http://example.test/login', {
@@ -620,7 +653,10 @@ describe('HttpKernel', () => {
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
 
-			const handler = kernel.route(kernel.route(async () => new Response('ok'), { signed: true }), { surface: 'web' });
+			const handler = kernel.route(
+				kernel.route(async () => new Response('ok'), { signed: true }),
+				{ surface: 'web' },
+			);
 
 			const unsigned = await handler(new Request('http://example.test/reset-password'));
 
@@ -648,7 +684,10 @@ describe('HttpKernel', () => {
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
 
-			const handler = kernel.route(async () => new Response('login'), { surface: 'web', auth: 'guest' });
+			const handler = kernel.route(async () => new Response('login'), {
+				surface: 'web',
+				auth: 'guest',
+			});
 
 			const guest = await handler(new Request('http://example.test/login'));
 
@@ -676,9 +715,13 @@ describe('HttpKernel', () => {
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
 
-			const handler = kernel.route(async () => new Response('login'), { surface: 'web', auth: 'guest', home: async (user) => {
+			const handler = kernel.route(async () => new Response('login'), {
+				surface: 'web',
+				auth: 'guest',
+				home: async (user) => {
 					return `/organizations/${user.id}`;
-				} });
+				},
+			});
 
 			const signedIn = await handler(
 				new Request('http://example.test/login', {
@@ -704,7 +747,10 @@ describe('HttpKernel', () => {
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
 
-			const handler = kernel.route(async () => new Response('login'), { surface: 'web', auth: 'guest' });
+			const handler = kernel.route(async () => new Response('login'), {
+				surface: 'web',
+				auth: 'guest',
+			});
 
 			const unverified = await handler(
 				new Request('http://example.test/login', {
@@ -735,7 +781,10 @@ describe('HttpKernel', () => {
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
 
-			const handler = kernel.route(async () => new Response('ok'), { surface: 'web', auth: 'verified' });
+			const handler = kernel.route(async () => new Response('ok'), {
+				surface: 'web',
+				auth: 'verified',
+			});
 
 			const unverified = await handler(
 				new Request('http://example.test/organizations', {
@@ -778,7 +827,11 @@ describe('HttpKernel', () => {
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
 
-			const handler = kernel.route(async () => new Response('ok'), { surface: 'web', auth: 'verified', passwordConfirm: true });
+			const handler = kernel.route(async () => new Response('ok'), {
+				surface: 'web',
+				auth: 'verified',
+				passwordConfirm: true,
+			});
 
 			const unconfirmed = await handler(
 				new Request('http://example.test/account/export', {
@@ -876,7 +929,10 @@ describe('HttpKernel', () => {
 
 		const kernel = createHttpKernel(dependencies);
 
-		const handler = kernel.route(async () => Response.json({ ok: true }), { auth: 'required', ability: 'projects:delete' });
+		const handler = kernel.route(async () => Response.json({ ok: true }), {
+			auth: 'required',
+			ability: 'projects:delete',
+		});
 
 		const guestResponse = await handler(new Request('http://example.test/projects/1'));
 

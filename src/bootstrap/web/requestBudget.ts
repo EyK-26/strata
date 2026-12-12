@@ -14,6 +14,7 @@ import {
 } from '../requestPolicy';
 
 const DEFAULT_REQUEST_DEADLINE_MS = 9_000;
+
 const DEFAULT_BUN_IDLE_TIMEOUT_SECONDS = 10;
 
 type PublicResponse = (
@@ -62,9 +63,13 @@ function resolveIdleTimeout(
 
 function createRequestBudgets(options: RequestBudgetOptions = {}) {
 	const appBodyBytes = options.maxBodyBytes ?? resolveMaxBodyBytes();
+
 	const nativeBodyBytes = options.nativeMaxBodyBytes ?? appBodyBytes;
+
 	const maxUploadBytes = options.maxUploadBytes ?? resolveMaxUploadBytes();
+
 	const deadline = options.deadlineMs ?? DEFAULT_REQUEST_DEADLINE_MS;
+
 	const nativeIdle = options.nativeIdleTimeoutSeconds ?? DEFAULT_BUN_IDLE_TIMEOUT_SECONDS;
 
 	assertPositiveBodyLimit(appBodyBytes);
@@ -73,6 +78,7 @@ function createRequestBudgets(options: RequestBudgetOptions = {}) {
 	assertRequestDeadline(deadline);
 
 	const defaultBodyBytes = Math.min(appBodyBytes, nativeBodyBytes);
+
 	let ceiling = Math.max(defaultBodyBytes, nativeBodyBytes);
 
 	const present: PublicResponse = async (request, work) =>
@@ -92,8 +98,14 @@ function createRequestBudgets(options: RequestBudgetOptions = {}) {
 			policy?.maxBodyBytes === 'upload'
 				? maxUploadBytes
 				: (policy?.maxBodyBytes ?? defaultBodyBytes);
+
 		const deadlineMs = policy?.deadlineMs ?? deadline;
-		const idleTimeoutSeconds = resolveIdleTimeout(policy?.idleTimeoutSeconds, nativeIdle, deadlineMs);
+
+		const idleTimeoutSeconds = resolveIdleTimeout(
+			policy?.idleTimeoutSeconds,
+			nativeIdle,
+			deadlineMs,
+		);
 
 		ceiling = Math.max(ceiling, maxBodyBytes);
 
@@ -133,6 +145,7 @@ async function runWithRequestBudget<Result extends Response | undefined>(
 	}
 
 	const { deadlineMs } = budget;
+
 	const clientSignal = request.signal;
 
 	if (deadlineMs === false || clientSignal.aborted) {
@@ -140,13 +153,16 @@ async function runWithRequestBudget<Result extends Response | undefined>(
 	}
 
 	const controller = new AbortController();
+
 	const signal = AbortSignal.any([clientSignal, controller.signal]);
 
 	// Keep the native request and its Bun metadata for requestIP, timeout and WebSocket upgrade.
 	Object.defineProperty(request, 'signal', { value: signal, configurable: true });
 
 	const expired = Symbol('request deadline');
+
 	let timer: ReturnType<typeof setTimeout> | undefined;
+
 	const elapsed = new Promise<typeof expired>((resolve) => {
 		timer = setTimeout(() => {
 			resolve(expired);
@@ -160,6 +176,7 @@ async function runWithRequestBudget<Result extends Response | undefined>(
 
 	try {
 		const pending = work();
+
 		const result = await Promise.race([pending, elapsed]);
 
 		if (result !== expired) {
@@ -168,9 +185,7 @@ async function runWithRequestBudget<Result extends Response | undefined>(
 
 		// Business work remains tracked until it settles. A stream produced after the timeout
 		// no longer has a client, so give its cancellation hook a chance to release resources.
-		void pending
-			.then((response) => response?.body?.cancel(signal.reason))
-			.catch(() => undefined);
+		void pending.then((response) => response?.body?.cancel(signal.reason)).catch(() => undefined);
 
 		return await budget.deadlineResponse(request);
 	} finally {

@@ -196,8 +196,9 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 					'A foreign app metadata token must not be reused under explicit options',
 				);
 				assert.equal(verifyCsrfTokenValue(token, csrfTwo), true);
-				const response = await middlewareTwo(publicRequest, async () =>
-					new Response(resolveCsrfTokenForRequest(publicRequest, csrfTwo)),
+				const response = await middlewareTwo(
+					publicRequest,
+					async () => new Response(resolveCsrfTokenForRequest(publicRequest, csrfTwo)),
 				);
 
 				assert.equal(response.headers.getSetCookie().length, 1);
