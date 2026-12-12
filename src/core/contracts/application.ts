@@ -35,7 +35,10 @@ interface ApplicationSnapshot {
 	readonly boot: BootDisposition;
 	readonly cleanup: CleanupDisposition;
 	readonly pendingAcquisitions: readonly string[];
-	/** Includes settled unknown acquisitions for which no handle was returned. */
+	/**
+	 * Names of retained handles and unknown acquisitions. Retired execution failures keep
+	 * one entry per unresolved name. Each failure also remains in errors.
+	 */
 	readonly retainedResources: readonly string[];
 	readonly errors: readonly ApplicationDiagnostic[];
 }

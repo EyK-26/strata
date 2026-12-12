@@ -94,7 +94,7 @@ class OwnedApplication implements Application {
 	private phase: ApplicationPhase = 'constructed';
 	private boot: BootDisposition = 'not-started';
 	private cleanup: CleanupDisposition = 'not-required';
-	private snapshot: ApplicationSnapshot;
+	private snapshot: ApplicationSnapshot | undefined;
 	private startup?: Deferred<void>;
 	private terminalStartup?: Promise<void>;
 	private stopping?: Deferred<StopResult>;
@@ -154,10 +154,11 @@ class OwnedApplication implements Application {
 			record: (diagnostic) => this.diagnostics.push(diagnostic),
 			changed: () => this.publish(),
 		});
-		this.snapshot = this.makeSnapshot();
 	}
 
 	get state(): ApplicationSnapshot {
+		this.snapshot ??= this.makeSnapshot();
+
 		return this.snapshot;
 	}
 
@@ -814,7 +815,7 @@ class OwnedApplication implements Application {
 		return Object.freeze({
 			successful: this.cleanup === 'clean',
 			timedOut: this.timedOut,
-			snapshot: this.snapshot,
+			snapshot: this.state,
 		});
 	}
 
@@ -832,7 +833,8 @@ class OwnedApplication implements Application {
 	}
 
 	private publish(): void {
-		this.snapshot = this.makeSnapshot();
+		// A resource transition wakes waiters immediately. Build a view only when observed.
+		this.snapshot = undefined;
 		const changed = this.changed;
 
 		this.changed = deferred<void>();
