@@ -1,3 +1,5 @@
+import { MigrationRollbackError } from '@getstrata/core/database/errors';
+
 import { runWithSqlDialect } from '../dialect';
 
 import { MIGRATION_LOCK_KEY, withMigrationLock } from './advisoryLock';
@@ -73,7 +75,9 @@ async function executeMigration<T>(
 		return result;
 	} catch (cause) {
 		// SQL text and native error details stay in the original cause, outside the safe message.
-		throw new Error(`Migration ${name} failed during ${direction}.`, { cause });
+		const advice = cause instanceof MigrationRollbackError ? ` ${cause.message}` : '';
+
+		throw new Error(`Migration ${name} failed during ${direction}.${advice}`, { cause });
 	}
 }
 
