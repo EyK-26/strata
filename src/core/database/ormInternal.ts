@@ -351,8 +351,8 @@ function runOwnedSession<T>(
 }
 
 /** Bun infers these primitive bindings as SQL numbers or booleans, even in JSON columns. */
-class JsonScalarParameter {
+export class JsonScalarParameter {
 	constructor(readonly value: number | boolean) {}
 }
 
-export { assertNoOwnedTransaction, JsonScalarParameter, runOwnedSession, runWithTransactionLineage };
+export { assertNoOwnedTransaction, runOwnedSession, runWithTransactionLineage };
