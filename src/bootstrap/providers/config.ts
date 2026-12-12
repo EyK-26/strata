@@ -109,7 +109,7 @@ function createConfigProvider(
 		}),
 		'http.uploadPolicy': Object.freeze({
 			maxBytes: resolveMaxUploadBytes(
-				source.MAX_UPLOAD_BYTES?.trim() ?? source.MAX_REQUEST_BODY_BYTES?.trim(),
+				source.MAX_UPLOAD_BYTES?.trim() || source.MAX_REQUEST_BODY_BYTES?.trim(),
 			),
 			allowUnknownMime: envFlagEnabled(source.UPLOAD_ALLOW_UNKNOWN_MIME),
 		}),

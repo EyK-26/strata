@@ -1,4 +1,4 @@
-import { defineEnvSchema, resolveEnv } from '../config/envSchema';
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
 const DEFAULT_MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
@@ -26,6 +26,7 @@ const DEFAULT_UPLOAD_POLICY: UploadPolicy = Object.freeze({
 });
 
 /** The typed upload variables the framework reads, with the defaults it applies. */
+/** Unset MAX_UPLOAD_BYTES follows MAX_REQUEST_BODY_BYTES; the default applies when both are unset. */
 const uploadEnvSchema = defineEnvSchema({
 	MAX_UPLOAD_BYTES: { integer: true, minimum: 1, default: String(DEFAULT_MAX_UPLOAD_BYTES) },
 	UPLOAD_ALLOW_UNKNOWN_MIME: { boolean: true, default: 'false' },

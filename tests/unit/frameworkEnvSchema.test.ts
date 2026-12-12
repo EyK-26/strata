@@ -61,3 +61,15 @@ test('an empty environment and the repository example both pass', async () => {
 	expect(Object.keys(assignments).length).toBeGreaterThan(10);
 	expect(() => validateEnv(frameworkEnvSchema, assignments)).not.toThrow();
 });
+
+test('the sampler ratio takes decimal forms from 0 to 1, without exponents', () => {
+	for (const value of ['0', '0.', '0.25', '.5', '1', '1.', '1.000']) {
+		expect(() => validateEnv(frameworkEnvSchema, { OTEL_TRACES_SAMPLER_ARG: value })).not.toThrow();
+	}
+
+	for (const value of ['1e-3', '-0.1', '1.01', '2', 'half']) {
+		expect(() => validateEnv(frameworkEnvSchema, { OTEL_TRACES_SAMPLER_ARG: value })).toThrow(
+			'OTEL_TRACES_SAMPLER_ARG: expected a ratio from 0 to 1',
+		);
+	}
+});

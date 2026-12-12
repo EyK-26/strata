@@ -1,7 +1,6 @@
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import { PayloadTooLargeError } from '@getstrata/core/errors/http';
 import { errorResponse } from '@getstrata/core/http/response';
-
-import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 
 import type { Middleware } from './middleware';
 

@@ -16,22 +16,40 @@ type Driver = DatabaseConnectionOptions['driver'];
 
 const DRIVER_SCHEMES: Readonly<Record<Driver, readonly string[]>> = Object.freeze({
 	pgsql: ['postgres', 'postgresql'],
-	mysql: ['mysql'],
+	mysql: ['mysql', 'mariadb'],
 	sqlite: ['sqlite'],
 });
 
+const KNOWN_SCHEMES: ReadonlySet<string> = new Set(Object.values(DRIVER_SCHEMES).flat());
+
+/**
+ * The URL's scheme, lowercased. A single letter is a Windows drive, and text before a colon
+ * counts as a scheme only when it is a database scheme or `//` follows it, so a value such as
+ * `admin:password@host/app` is never reported back.
+ */
+function urlScheme(url: string): string | undefined {
+	const match = /^([a-z][a-z0-9+.-]*):(\/\/)?/i.exec(url.trim());
+
+	const scheme = match?.[1]?.toLowerCase();
+
+	return scheme !== undefined &&
+		scheme.length > 1 &&
+		(match?.[2] !== undefined || KNOWN_SCHEMES.has(scheme))
+		? scheme
+		: undefined;
+}
+
+function describeScheme(scheme: string | undefined): string {
+	return scheme === undefined ? 'is not a database URL' : `starts with "${scheme}:"`;
+}
+
 /**
  * A URL for another database fails before anything opens: a sqlite application would
- * otherwise create a file named after a postgres:// URL. Only the scheme is reported, so
- * credentials in the URL never reach the message.
+ * otherwise create a file named after a postgres:// URL. Only a recognised scheme is reported,
+ * so credentials in the URL never reach the message.
  */
-function assertUrlMatchesDriver(driver: Driver, url: string, variable: string): void {
-	const scheme = urlScheme(url);
-
-	// A sqlite file path has no scheme; a single letter is a Windows drive, not a scheme.
-	const isPath = scheme === undefined || (driver === 'sqlite' && scheme.length === 1);
-
-	if (isPath ? driver === 'sqlite' : DRIVER_SCHEMES[driver].includes(scheme)) {
+function assertUrlMatchesDriver(driver: Driver, scheme: string | undefined, source: string): void {
+	if (scheme === undefined ? driver === 'sqlite' : DRIVER_SCHEMES[driver].includes(scheme)) {
 		return;
 	}
 
@@ -40,35 +58,22 @@ function assertUrlMatchesDriver(driver: Driver, url: string, variable: string): 
 	);
 
 	throw new TypeError(
-		`This application uses the ${driver} driver, but ${variable} ${describeScheme(scheme)}. Expected a ${expected.join(' or ')} URL${driver === 'sqlite' ? ' or a file path' : ''}.`,
+		`This application uses the ${driver} driver, but ${source} ${describeScheme(scheme)}. Expected a ${expected.join(' or ')} URL${driver === 'sqlite' ? ' or a file path' : ''}.`,
 	);
 }
 
 /**
  * An assembly that declares no driver takes it from the URL, so the URL must name one. As
- * above, only the scheme is reported.
+ * above, only a recognised scheme is reported.
  */
 export function assertDatabaseUrlNamesDriver(url: string, variable: string): void {
 	const scheme = urlScheme(url);
 
-	if (
-		scheme !== undefined &&
-		Object.values(DRIVER_SCHEMES).some((names) => names.includes(scheme))
-	) {
-		return;
+	if (scheme === undefined || !KNOWN_SCHEMES.has(scheme)) {
+		throw new TypeError(
+			`${variable} ${describeScheme(scheme)}. Expected a postgres://, postgresql://, mysql://, mariadb:// or sqlite: URL.`,
+		);
 	}
-
-	throw new TypeError(
-		`${variable} ${describeScheme(scheme)}. Expected a postgres://, postgresql://, mysql:// or sqlite: URL.`,
-	);
-}
-
-function urlScheme(url: string): string | undefined {
-	return /^([a-z][a-z0-9+.-]*):/i.exec(url.trim())?.[1]?.toLowerCase();
-}
-
-function describeScheme(scheme: string | undefined): string {
-	return scheme === undefined ? 'has no URL scheme' : `starts with "${scheme}:"`;
 }
 
 /** Resolve a configuration snapshot without opening a connection or mutating the environment. */
@@ -78,30 +83,32 @@ export function resolveDatabaseOptions(
 ): DatabaseConnectionOptions {
 	const production = isProductionEnv(environment);
 
-	const url =
-		environment.APP_DATABASE_URL?.trim() ||
-		environment.DATABASE_URL?.trim() ||
-		(!production || defaults.driver === 'sqlite' ? defaults.defaultUrl : undefined);
+	const variable = (['APP_DATABASE_URL', 'DATABASE_URL'] as const).find((name) =>
+		environment[name]?.trim(),
+	);
+
+	const url = variable
+		? environment[variable]?.trim()
+		: !production || defaults.driver === 'sqlite'
+			? defaults.defaultUrl?.trim()
+			: undefined;
 
 	if (!url) {
 		throw new Error('DATABASE_URL or APP_DATABASE_URL is required in production/staging.');
 	}
 
+	const scheme = urlScheme(url);
+
 	assertUrlMatchesDriver(
 		defaults.driver,
-		url,
-		environment.APP_DATABASE_URL?.trim() ? 'APP_DATABASE_URL' : 'DATABASE_URL',
+		scheme,
+		variable ?? "the application's default database URL",
 	);
 
 	if (defaults.driver === 'sqlite') {
-		const value = url.trim();
+		const path = scheme === undefined ? url : url.slice(scheme.length + 1).replace(/^\/\//, '');
 
-		const filename =
-			value === ':memory:' || value === 'sqlite::memory:'
-				? ':memory:'
-				: value.startsWith('sqlite:')
-					? value.slice(7).replace(/^\/\//, '') || './storage/app.sqlite'
-					: value;
+		const filename = path || './storage/app.sqlite';
 
 		return Object.freeze({
 			driver: 'sqlite',

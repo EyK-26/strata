@@ -176,7 +176,10 @@ describe('proxy trust from the environment', () => {
 	});
 
 	test('reads TRUSTED_PROXY_HOPS as a count', () => {
-		expect(proxyTrustFromEnvironment({ TRUSTED_PROXY_HOPS: ' 2 ' }).hops).toBe(2);
+		expect(proxyTrustFromEnvironment({ TRUSTED_PROXY_HOPS: '2' }).hops).toBe(2);
+		expect(() => proxyTrustFromEnvironment({ TRUSTED_PROXY_HOPS: ' 2 ' })).toThrow(
+			'TRUSTED_PROXY_HOPS=" 2 ": expected an integer between 0 and 16',
+		);
 		expect(proxyTrustFromEnvironment({ TRUSTED_PROXY_HOPS: '' }).hops).toBe(0);
 		expect(() => proxyTrustFromEnvironment({ TRUSTED_PROXY_HOPS: 'two' })).toThrow(
 			'TRUSTED_PROXY_HOPS="two": expected an integer between 0 and 16',

@@ -32,7 +32,7 @@ import {
 import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
 import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
 import { clearSessionCookie } from '@getstrata/core/auth/sessionCookie';
-import { validateEnv } from '@getstrata/core/config/envSchema';
+import { displayableValue, validateEnv } from '@getstrata/core/config/envSchema';
 import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import {
@@ -101,6 +101,7 @@ import {
 } from './application/services';
 import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
+import { cacheStoreOptionsFromEnvironment } from './cacheStoreOptions';
 import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
 import type { HttpPersistenceOptions } from './persistenceContracts';
@@ -270,7 +271,13 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	async function bootstrapApp(options: BootstrapOptions = {}): Promise<BootstrappedApp> {
 		const defaults = { ...definition.defaults };
 
-		const supplied = { ...(options.environment ?? process.env) };
+		// A blank variable means unset everywhere, so it falls back to the application's default
+		// rather than overriding it with an empty string the framework would read as its own default.
+		const supplied = Object.fromEntries(
+			Object.entries(options.environment ?? process.env).filter(
+				([, value]) => value === undefined || value.trim() !== '',
+			),
+		);
 
 		const production = isProductionEnv({ ...defaults, ...supplied });
 
@@ -284,7 +291,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			delete defaults.MIGRATION_DATABASE_URL;
 		}
 
-		const frontend = supplied.FRONTEND_MODE ?? defaults.FRONTEND_MODE ?? definition.frontend;
+		const frontend =
+			supplied.FRONTEND_MODE ?? (defaults.FRONTEND_MODE?.trim() || definition.frontend);
 
 		const env: Readonly<Record<string, string | undefined>> = Object.freeze({
 			...defaults,
@@ -299,10 +307,16 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const frontendMode = parseFrontendMode(env.FRONTEND_MODE);
 
 		if (supplied.TENANCY_DRIVER && supplied.TENANCY_DRIVER !== definition.tenancy) {
+			const shown = displayableValue(supplied.TENANCY_DRIVER);
+
 			throw new TypeError(
-				`TENANCY_DRIVER=${JSON.stringify(supplied.TENANCY_DRIVER)} does not match the application's schema tenancy "${definition.tenancy}".`,
+				`TENANCY_DRIVER${shown === undefined ? '' : `=${JSON.stringify(shown)}`} does not match the application's schema tenancy "${definition.tenancy}".`,
 			);
 		}
+
+		// Driver limits (a Redis cache allows at most 10000 entries) fail here too, before any
+		// provisioning; the stores are built later from the same frozen environment.
+		cacheStoreOptionsFromEnvironment(env);
 
 		const queueRuntime = resolveQueueRuntimeConfig(env);
 
@@ -837,7 +851,8 @@ export async function serveApplication(
 	const { LifecycleCoordinator, installGracefulShutdownSignals } =
 		await import('@getstrata/core/lifecycle/gracefulShutdown');
 
-	const lifecycle = new LifecycleCoordinator();
+	// The boot snapshot's timeout, not one read again from the process environment.
+	const lifecycle = new LifecycleCoordinator({ timeoutMs: app.config.shutdownTimeoutMs });
 
 	lifecycle.register(
 		'application',

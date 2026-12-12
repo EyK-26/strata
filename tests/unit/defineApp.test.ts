@@ -423,7 +423,14 @@ test('invalid deployment choices fail before provisioning', async () => {
 	});
 
 	process.env.TENANCY_DRIVER = 'rls';
-	await expect(app.createApp()).rejects.toThrow('schema tenancy');
+	await expect(app.createApp()).rejects.toThrow(
+		new TypeError('TENANCY_DRIVER="rls" does not match the application\'s schema tenancy "none".'),
+	);
+	// A value that is not a short name is never repeated.
+	process.env.TENANCY_DRIVER = 'postgres://admin:hunter2@db/app';
+	await expect(app.createApp()).rejects.toThrow(
+		new TypeError('TENANCY_DRIVER does not match the application\'s schema tenancy "none".'),
+	);
 	delete process.env.TENANCY_DRIVER;
 	process.env.FRONTEND_MODE = 'unsupported';
 	await expect(app.createApp()).rejects.toThrow('FRONTEND_MODE');
@@ -576,6 +583,71 @@ test('every invalid variable is reported together before secrets, provisioning o
 		'RATE_LIMIT_PER_MINUTE',
 	]);
 	expect(String(failure)).toContain('FRONTEND_MODE="htmx": expected one of api, server-htmx');
+	expect(reached).toEqual([]);
+	expect(owners).toEqual([]);
+});
+
+test('a blank variable falls back to the application default, and config reports what the stores use', async () => {
+	const {
+		app: { bootstrapApp },
+	} = await fixture({
+		defaults: {
+			DATABASE_URL: 'sqlite:database.sqlite',
+			CACHE_TTL_MS: '5000',
+			CACHE_MAX_ENTRIES: '7',
+		},
+	});
+
+	const boot = await bootstrapApp({
+		environment: {
+			...process.env,
+			DATABASE_URL: 'sqlite:database.sqlite',
+			CACHE_TTL_MS: '',
+			CACHE_MAX_ENTRIES: ' ',
+			APP_URL: ' ',
+		},
+		migrate: false,
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	});
+
+	expect(boot.context.config.get('cache.ttlMs')).toBe(5000);
+	expect(boot.context.config.get('cache.maxEntries')).toBe(7);
+	expect(boot.context.config.get('cache.driver')).toBe('array');
+	expect(boot.context.config.get('queue.driver')).toBe('sync');
+	expect(boot.config.appUrl).toBe('http://localhost:3000');
+});
+
+test('a driver limit outside the shared schema still fails before provisioning', async () => {
+	const reached: string[] = [];
+
+	const {
+		app: { bootstrapApp },
+	} = await fixture({
+		ensureDatabase: async () => {
+			reached.push('provision');
+		},
+		migrate: async () => {
+			reached.push('migrate');
+		},
+	});
+
+	const failure = await bootstrapApp({
+		environment: {
+			...process.env,
+			DATABASE_URL: 'sqlite:database.sqlite',
+			CACHE_DRIVER: 'redis',
+			REDIS_URL: 'redis://127.0.0.1:1',
+			CACHE_MAX_ENTRIES: '10001',
+		},
+		migrate: true,
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	}).catch((error: unknown) => error);
+
+	expect(failure).toEqual(new RangeError('maxEntries must be between 1 and 10000.'));
 	expect(reached).toEqual([]);
 	expect(owners).toEqual([]);
 });
@@ -1786,14 +1858,22 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		return undefined as never;
 	}) as typeof process.exit;
 	try {
+		const environment = { ...process.env, SHUTDOWN_TIMEOUT_MS: '4321' };
+
+		// The coordinator takes the boot snapshot's timeout; the process value is never read.
+		process.env.SHUTDOWN_TIMEOUT_MS = 'not-a-number';
 		const boot = await serveApplication(() =>
 			app.createAppServer({
+				environment,
 				server: { port: 0, native: { hostname: '127.0.0.1' } },
 				onConstructed: (owner) => {
 					owners.push(owner);
 				},
 			}),
 		);
+
+		delete process.env.SHUTDOWN_TIMEOUT_MS;
+		expect(boot.config.shutdownTimeoutMs).toBe(4321);
 
 		const options = boot.context.container.resolve(HTTP_PERSISTENCE_OPTIONS);
 

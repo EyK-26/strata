@@ -36,13 +36,8 @@ export function createAuthRuntimeConfig(
 ) {
 	const env = Object.freeze({ ...options.environment });
 
-	const numeric = resolveEnv(
-		{ ...tokenExpiryEnvSchema, ...jwtEnvSchema },
-		{
-			API_TOKEN_DEFAULT_EXPIRY_DAYS: features.token ? env.API_TOKEN_DEFAULT_EXPIRY_DAYS : undefined,
-			JWT_TTL_SECONDS: features.jwt ? env.JWT_TTL_SECONDS : undefined,
-		},
-	);
+	// Validated whether or not the feature is on, as boot validates every framework variable.
+	const numeric = resolveEnv({ ...tokenExpiryEnvSchema, ...jwtEnvSchema }, env);
 
 	if (features.jwt && !options.jwtSecret.trim()) {
 		throw new TypeError('Set JWT_SECRET (32+ characters) for JWT authentication.');
@@ -107,7 +102,7 @@ export function createAuthRuntimeConfig(
 		throttleNamespace: env.APP_KEY_PREFIX?.trim() || 'strata',
 		scimTenantForToken: (token: string) => resolveScimTenantFromToken(token, env),
 		tokenExpiryDays: features.token ? (numeric.API_TOKEN_DEFAULT_EXPIRY_DAYS ?? null) : null,
-		jwtTtlSeconds: numeric.JWT_TTL_SECONDS ?? 3600,
+		jwtTtlSeconds: features.jwt ? (numeric.JWT_TTL_SECONDS ?? 3600) : 3600,
 		jwtSecret: options.jwtSecret,
 		signatureSecret:
 			options.signatureSecret ??

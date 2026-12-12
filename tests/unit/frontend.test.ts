@@ -74,6 +74,9 @@ describe('frontend mode', () => {
 				'Unknown frontend mode "unknown": expected one of api, server-htmx, spa-react, hybrid.',
 			),
 		);
+		expect(() => parseFrontendMode('https://user:secret@example.test')).toThrow(
+			new TypeError('Unknown frontend mode: expected one of api, server-htmx, spa-react, hybrid.'),
+		);
 		expect(parseFrontendMode(undefined)).toBe('api');
 		expect(parseFrontendMode(' ')).toBe('api');
 		expect(isViewsMode('hybrid')).toBe(true);

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
-import { defineEnvSchema, resolveEnv } from '../config/envSchema';
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+
 import { isProductionEnv } from '../runtime/appEnv';
 import { namespacedRedisKey } from '../runtime/appKeyPrefix';
 

@@ -455,23 +455,33 @@ production secrets checks, database provisioning, migrations and connections. Ea
 owns its rules (`queueEnvSchema`, `cacheEnvSchema`, `mailEnvSchema` and so on, exported next to
 their readers) and reads through them; `frameworkEnvSchema` from `@getstrata/bootstrap`
 combines them. One `EnvValidationError` (from `@getstrata/core/config/envSchema`, with an
-`issues` list) names every invalid variable, its value and what was expected. Values are shown
-only for integers, flags and choices; free-form values such as URLs and keys never appear in
-the message.
+`issues` list) names every invalid variable and what was expected. A value is repeated only for
+integers, flags and choices, and only when it is a short name-like string such as `Redis` or
+`12O`; URLs, keys and anything else never appear in the message. Values are compared exactly,
+so `" true"` or `"redis "` is an error rather than a value one reader trims and another does
+not. A blank variable counts as unset, so it falls back to the application's own default (from
+`defineApp`'s `defaults`) before the framework's.
+
+Variables of features that are switched off are checked too: `API_TOKEN_DEFAULT_EXPIRY_DAYS=0`
+in a cookie-only application, or a malformed `MAIL_PORT` with `MAIL_DRIVER=log`, now stops
+startup instead of being ignored. Driver limits that the shared rules cannot express, such as a
+Redis cache's 10000-entry ceiling, are checked at the same point, before provisioning.
 
 Values that used to fall back silently now stop startup:
 
 - Flags (`AUTH_DEV_HEADERS`, `TENANT_DEV_HEADERS`, `APP_DEBUG`, every `FEATURE_*`,
   `MAIL_SECURE`, `TRUST_FORWARDED_HOST`, `UPLOAD_ALLOW_UNKNOWN_MIME`, `OTEL_SDK_DISABLED` and
-  the other `*_ALLOW_*` flags) accept exactly `true` or `false`. `1`, `yes` and `TRUE` used to
-  read as off.
+  the other `*_ALLOW_*` flags) accept exactly `true` or `false`. Any other value used to read
+  as off, except for the flags that are on by default (`FEATURE_ETAG`, `FEATURE_REGISTRATION`,
+  `SAML_WANT_RESPONSE_SIGNED`), where it read as on.
 - `RATE_LIMIT_PER_MINUTE`, `MAX_REQUEST_BODY_BYTES`, `LOGIN_RATE_LIMIT_*` and
   `REGISTER_RATE_LIMIT_*` must be positive whole numbers. A malformed value used to fall back to
   the default, and a fraction was truncated.
 - `SIEM_EXPORT_FORMAT` must be `json` or `cef` (an unknown value used to mean `json`), and
   `SIEM_EXPORT_BATCH_SIZE` a whole number from 1 to 10000.
 - Integers are whole decimal numbers everywhere: `1e3` and `1.0` are rejected for
-  `QUEUE_MAX_ATTEMPTS`, `QUEUE_BACKOFF_MS`, `MAIL_PORT` and the others.
+  `QUEUE_MAX_ATTEMPTS`, `QUEUE_BACKOFF_MS`, `MAIL_PORT` and the others. `OTEL_TRACES_SAMPLER_ARG`
+  is a decimal from `0` to `1`; exponent forms such as `1e-3` are rejected.
 - `parseFrontendMode` throws for an unknown mode instead of returning `api`, so
   `strata new --frontend=htmx` fails instead of scaffolding an API app.
 - A blank value means unset everywhere: `QUEUE_DRIVER=` selects `sync` instead of failing.
@@ -485,15 +495,25 @@ Match on the error class or its `issues`, not on the text.
 
 `parseApplicationConfig` and `configInteger` never echo a value, whatever the rule says, and
 schemas passed to them may now use `oneOf`, `boolean`, `secret` and `expected` (a description
-for a `pattern`).
+for a `pattern`). A rule whose `default` breaks the rule itself, or that is both `required` and
+defaulted, now throws a `TypeError` when it is checked; `configEnum` rejects an empty choice.
+`composeEnvSchemas` joins subsystem schemas and throws if two declare the same variable.
 
 A `DATABASE_URL` or `APP_DATABASE_URL` whose scheme does not match the application's driver is
 rejected: a SQLite application given `postgres://…` used to create a file named after the URL.
+Schemes are read case-insensitively (`SQLITE::memory:` is an in-memory database, as
+`sqlite::memory:` is), and MySQL applications accept `mysql://` and `mariadb://`; any other
+scheme, `mysql2://` included, is rejected.
 
 Removed: `appEnvSchema` (it declared defaults the runtime ignored), the bootstrap constants
 `DEFAULT_CACHE_TTL_MS`, `DEFAULT_CACHE_MAX_ENTRIES`, `DEFAULT_CACHE_DRIVER`, `DEFAULT_QUEUE_DRIVER`
 and `DEFAULT_API_TOKEN`, and `isCacheDriver` (use `CACHE_DRIVERS`). Generated apps no longer
-write `DB_CONNECTION`: their database module fixes the driver, so the variable did nothing.
+write `DB_CONNECTION`: their database module fixes the driver, and nothing in a generated app
+read the variable.
+
+`serveApplication` takes the graceful shutdown timeout from the booted application's
+environment (`BootstrappedApp.config.shutdownTimeoutMs`), not from `process.env`, so an
+`environment` passed to `bootstrapApp` governs `SHUTDOWN_TIMEOUT_MS` like every other variable.
 
 ## 6.0 → 6.1
 

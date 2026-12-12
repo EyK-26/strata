@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+	composeEnvSchemas,
 	defineEnvSchema,
+	displayableValue,
 	EnvValidationError,
 	resolveEnv,
 	validateEnv,
@@ -81,18 +83,42 @@ describe('complete integer environment values', () => {
 	test.each(['12junk', '1.5', '1e3', '0x10', '1_000', '1 2', '+', '--1', 'Infinity', 'NaN'])(
 		'rejects a non-decimal-integer value: %s',
 		(value) => {
+			// A space inside the value is not stray padding, so that value is not repeated.
 			expect(() => validateEnv({ COUNT: { integer: true } }, { COUNT: value })).toThrow(
-				`COUNT=${JSON.stringify(value)}: expected an integer`,
+				value === '1 2'
+					? 'COUNT: expected an integer'
+					: `COUNT=${JSON.stringify(value)}: expected an integer`,
 			);
 		},
 	);
 
-	test.each(['12', '+12', '-12', '0012', '-0', ' +0012 \n'])(
+	test.each(['12', '+12', '-12', '0012', '-0'])(
 		'preserves a complete signed integer string: %s',
 		(value) => {
 			expect(validateEnv({ COUNT: { integer: true } }, { COUNT: value })).toEqual({ COUNT: value });
 		},
 	);
+
+	test('compares every shape exactly, so surrounding whitespace is an error for each alike', () => {
+		const schema = {
+			COUNT: { integer: true },
+			FLAG: { boolean: true },
+			MODE: { oneOf: ['a', 'b'] },
+			CODE: { pattern: /^[a-z]+$/ },
+		};
+
+		expect(() =>
+			validateEnv(schema, { COUNT: ' +0012 \n', FLAG: ' true', MODE: 'b\t', CODE: ' abc ' }),
+		).toThrow(
+			[
+				'Invalid environment:',
+				'  COUNT=" +0012 \\n": expected an integer',
+				'  FLAG=" true": expected true or false',
+				'  MODE="b\\t": expected one of a, b',
+				'  CODE: expected a value matching /^[a-z]+$/',
+			].join('\n'),
+		);
+	});
 
 	test('checks minimum after complete integer validation', () => {
 		expect(validateEnv({ COUNT: { integer: true, minimum: -2 } }, { COUNT: '-2' })).toEqual({
@@ -110,8 +136,15 @@ describe('complete integer environment values', () => {
 
 		expect(validateEnv(schema, {})).toEqual({ COUNT: '0012' });
 		expect(validateEnv(schema, { COUNT: ' \n' })).toEqual({ COUNT: '0012' });
+		// A default that breaks its own rule is the rule's mistake, not the environment's.
 		expect(() => validateEnv({ COUNT: { integer: true, default: '12junk' } }, {})).toThrow(
-			'COUNT="12junk": expected an integer',
+			new TypeError('Environment rule for "COUNT" has a default that breaks the rule.'),
+		);
+		expect(() =>
+			validateEnv({ COUNT: { integer: true, minimum: 1, default: '0' } }, { COUNT: '5' }),
+		).toThrow(new TypeError('Environment rule for "COUNT" has a default that breaks the rule.'));
+		expect(() => validateEnv({ URL: { required: true, default: 'x' } }, { URL: 'y' })).toThrow(
+			new TypeError('Environment rule for "URL" cannot be both required and defaulted.'),
 		);
 	});
 
@@ -141,7 +174,7 @@ describe('complete integer environment values', () => {
 
 describe('resolveEnv typed snapshot', () => {
 	test('resolves integer defaults and optional blanks once', () => {
-		const env = { PORT: ' 42 ', EXPIRY: ' ' };
+		const env = { PORT: '42', EXPIRY: ' ' };
 
 		const resolved = resolveEnv(
 			{ PORT: { integer: true, default: '3000' }, EXPIRY: { integer: true, minimum: 1 } },
@@ -226,19 +259,55 @@ describe('one error for every invalid variable', () => {
 			AUTH_DEV_HEADERS: 'false',
 		});
 
-		for (const flag of ['TRUE', 'yes', '0', ' true']) {
+		for (const flag of ['TRUE', 'yes', '0', 'True']) {
 			expect(() => validateEnv({ FLAG: { boolean: true } }, { FLAG: flag })).toThrow(
 				`FLAG=${JSON.stringify(flag)}: expected true or false`,
 			);
 		}
+
+		expect(() => validateEnv({ FLAG: { boolean: true } }, { FLAG: ' true' })).toThrow(
+			'FLAG=" true": expected true or false',
+		);
 	});
 
-	test('escapes and shortens reported values', () => {
-		expect(() => validateEnv({ MODE: { oneOf: ['a'] } }, { MODE: 'b\n  OTHER: forged' })).toThrow(
-			'MODE="b\\n  OTHER: forged": expected one of a',
-		);
-		expect(() => validateEnv({ MODE: { oneOf: ['a'] } }, { MODE: 'x'.repeat(200) })).toThrow(
-			`MODE="${'x'.repeat(80)}…": expected one of a`,
+	test('repeats only short name-like values, never a URL, key or forged line', () => {
+		for (const value of [
+			'b\n  OTHER: forged',
+			'x'.repeat(25),
+			'redis://:password@cache:6379',
+			`key_${'a1'.repeat(16)}`,
+			'admin@example',
+		]) {
+			let message = '';
+
+			try {
+				validateEnv(
+					{ MODE: { oneOf: ['a'] }, PORT: { integer: true } },
+					{
+						MODE: value,
+						PORT: value,
+					},
+				);
+			} catch (error) {
+				message = String(error);
+			}
+
+			expect(message).toBe(
+				'EnvValidationError: Invalid environment:\n  MODE: expected one of a\n  PORT: expected an integer',
+			);
+		}
+
+		expect(displayableValue('x'.repeat(24))).toBe('x'.repeat(24));
+		expect(displayableValue('1.5e3-x_y+z')).toBe('1.5e3-x_y+z');
+	});
+
+	test('composed schemas reject a variable declared twice', () => {
+		const composed = composeEnvSchemas({ A: { boolean: true } }, { B: { integer: true } });
+
+		expect(Object.keys(composed)).toEqual(['A', 'B']);
+		expect(Object.isFrozen(composed)).toBe(true);
+		expect(() => composeEnvSchemas({ A: { boolean: true } }, { A: { integer: true } })).toThrow(
+			new TypeError('Environment variable "A" is declared by two schemas.'),
 		);
 	});
 

@@ -1,5 +1,6 @@
+import { defineEnvSchema } from '@getstrata/core/config/envSchema';
+
 import { copyApplicationConfig } from '../config/configSnapshot';
-import { defineEnvSchema } from '../config/envSchema';
 
 import RedisCacheStore, {
 	DEFAULT_CACHE_NAMESPACE,

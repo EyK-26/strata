@@ -1,7 +1,7 @@
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import type { TLSOptions } from 'bun';
 
-import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { smtpEhloHost } from '../runtime/appKeyPrefix';
 
 import {

@@ -343,6 +343,44 @@ test.skipIf(!process.env.MYSQL_OBSERVABILITY_ADMIN_URL)(
 	},
 );
 
+test('sqlite and mysql URLs are read by their scheme, whatever its case', () => {
+	for (const url of [':memory:', 'sqlite::memory:', 'SQLITE::memory:', 'sqlite://:memory:']) {
+		expect(resolveDatabaseOptions({ DATABASE_URL: url }, { driver: 'sqlite' })).toEqual({
+			driver: 'sqlite',
+			filename: ':memory:',
+		});
+	}
+
+	for (const [url, file] of [
+		['SQLITE:./data/app.sqlite', '/r/data/app.sqlite'],
+		['sqlite:///abs/app.sqlite', '/abs/app.sqlite'],
+		['./data/app.sqlite', '/r/data/app.sqlite'],
+		['sqlite:', '/r/storage/app.sqlite'],
+	] as const) {
+		expect(resolveDatabaseOptions({ DATABASE_URL: url }, { driver: 'sqlite', root: '/r' })).toEqual(
+			{
+				driver: 'sqlite',
+				filename: file,
+			},
+		);
+	}
+
+	expect(
+		resolveDatabaseOptions({ DATABASE_URL: 'mariadb://u:p@db/app' }, { driver: 'mysql' }),
+	).toEqual({ driver: 'mysql', url: 'mariadb://u:p@db/app' });
+});
+
+test("an application's default URL is named as such when it does not match the driver", () => {
+	expect(() =>
+		resolveDatabaseOptions(
+			{ APP_ENV: 'local' },
+			{ driver: 'pgsql', defaultUrl: 'sqlite::memory:' },
+		),
+	).toThrow(
+		'This application uses the pgsql driver, but the application\'s default database URL starts with "sqlite:".',
+	);
+});
+
 test('a database URL for another driver fails before anything opens, without credentials', () => {
 	for (const [driver, url, message] of [
 		[
@@ -358,12 +396,24 @@ test('a database URL for another driver fails before anything opens, without cre
 		[
 			'mysql',
 			'sqlite:./storage/app.sqlite',
-			'This application uses the mysql driver, but DATABASE_URL starts with "sqlite:". Expected a mysql:// URL.',
+			'This application uses the mysql driver, but DATABASE_URL starts with "sqlite:". Expected a mysql:// or mariadb:// URL.',
 		],
 		[
 			'pgsql',
 			'./storage/app.sqlite',
-			'This application uses the pgsql driver, but DATABASE_URL has no URL scheme. Expected a postgres:// or postgresql:// URL.',
+			'This application uses the pgsql driver, but DATABASE_URL is not a database URL. Expected a postgres:// or postgresql:// URL.',
+		],
+		[
+			// Text before a colon is not a scheme unless it names a database or `//` follows it,
+			// so a scheme-less user name is never echoed.
+			'pgsql',
+			'admin:hunter2@db/app',
+			'This application uses the pgsql driver, but DATABASE_URL is not a database URL. Expected a postgres:// or postgresql:// URL.',
+		],
+		[
+			'pgsql',
+			'redis://admin:hunter2@db/0',
+			'This application uses the pgsql driver, but DATABASE_URL starts with "redis:". Expected a postgres:// or postgresql:// URL.',
 		],
 	] as const) {
 		expect(() => resolveDatabaseOptions({ DATABASE_URL: url }, { driver })).toThrow(

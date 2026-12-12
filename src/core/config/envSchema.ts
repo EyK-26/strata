@@ -9,7 +9,8 @@ interface EnvRule {
 	boolean?: boolean;
 	/**
 	 * Never write the value into an error message. Values are shown only for integer, boolean
-	 * and oneOf rules; a free-form value (pattern or required) is never shown.
+	 * and oneOf rules, and only when they look like a mistyped choice (see displayableValue); a
+	 * free-form value (pattern or required) is never shown.
 	 */
 	secret?: boolean;
 	default?: string;
@@ -27,19 +28,19 @@ interface EnvIssue {
 	readonly expected: string;
 }
 
-const MAX_REPORTED_VALUE_LENGTH = 80;
+/**
+ * A value an error message may repeat: short and made of name characters, like a mistyped
+ * choice or number, possibly with stray whitespace around it (shown escaped, so the mistake is
+ * visible). A URL, key or token is never shown, whichever variable it was put in.
+ */
+function displayableValue(value: string): string | undefined {
+	return /^\s{0,4}[A-Za-z0-9_.+-]{1,24}\s{0,4}$/.test(value) ? value : undefined;
+}
 
 function describeIssue(issue: EnvIssue): string {
-	if (issue.value === undefined) {
-		return `  ${issue.name}: expected ${issue.expected}`;
-	}
-
-	const shown =
-		issue.value.length > MAX_REPORTED_VALUE_LENGTH
-			? `${issue.value.slice(0, MAX_REPORTED_VALUE_LENGTH)}…`
-			: issue.value;
-
-	return `  ${issue.name}=${JSON.stringify(shown)}: expected ${issue.expected}`;
+	return issue.value === undefined
+		? `  ${issue.name}: expected ${issue.expected}`
+		: `  ${issue.name}=${JSON.stringify(issue.value)}: expected ${issue.expected}`;
 }
 
 /** Every invalid variable of one validation, so one restart fixes them all. */
@@ -56,6 +57,23 @@ class EnvValidationError extends Error {
 
 function defineEnvSchema<const Schema extends EnvSchema>(schema: Schema): Schema {
 	return schema;
+}
+
+/** Join subsystem schemas; a variable declared twice is a programming error, not an override. */
+function composeEnvSchemas(...schemas: readonly EnvSchema[]): Readonly<EnvSchema> {
+	const composed: EnvSchema = {};
+
+	for (const schema of schemas) {
+		for (const [name, rule] of Object.entries(schema)) {
+			if (Object.hasOwn(composed, name)) {
+				throw new TypeError(`Environment variable "${name}" is declared by two schemas.`);
+			}
+
+			Object.defineProperty(composed, name, { value: rule, enumerable: true });
+		}
+	}
+
+	return Object.freeze(composed);
 }
 
 /** Rule mistakes are programming errors: they throw at once instead of joining the issues. */
@@ -86,6 +104,20 @@ function assertRule(name: string, rule: EnvRule): void {
 	) {
 		throw new TypeError(`Environment rule for "${name}" needs a nonempty list of choices.`);
 	}
+
+	if (rule.default !== undefined && typeof rule.default !== 'string') {
+		throw new TypeError(`Environment variable "${name}" must resolve to a string.`);
+	}
+
+	const fallback = rule.default?.trim();
+
+	if (fallback && rule.required) {
+		throw new TypeError(`Environment rule for "${name}" cannot be both required and defaulted.`);
+	}
+
+	if (fallback && unmetExpectation(rule, fallback) !== undefined) {
+		throw new TypeError(`Environment rule for "${name}" has a default that breaks the rule.`);
+	}
 }
 
 function integerExpectation(minimum: number | undefined, maximum: number | undefined): string {
@@ -106,7 +138,7 @@ function unmetExpectation(rule: EnvRule, value: string): string | undefined {
 		const parsed = Number.parseInt(value, 10);
 
 		if (
-			!/^[+-]?\d+$/.test(value.trim()) ||
+			!/^[+-]?\d+$/.test(value) ||
 			!Number.isSafeInteger(parsed) ||
 			parsed < (rule.minimum ?? Number.NEGATIVE_INFINITY) ||
 			parsed > (rule.maximum ?? Number.POSITIVE_INFINITY)
@@ -131,8 +163,9 @@ function unmetExpectation(rule: EnvRule, value: string): string | undefined {
 }
 
 /**
- * Check every variable of `schema` and return the raw strings, defaults applied. A blank value
- * counts as unset. All issues are collected into one EnvValidationError.
+ * Check every variable of `schema` and return its string, defaults applied. Values are compared
+ * exactly, as the readers that compare raw strings do; only a blank value is special, and counts
+ * as unset. All issues are collected into one EnvValidationError.
  */
 function validateEnv(
 	schema: EnvSchema,
@@ -151,13 +184,9 @@ function validateEnv(
 			throw new TypeError(`Environment variable "${name}" must be a string.`);
 		}
 
-		const value = rawValue === undefined || rawValue.trim() === '' ? rule.default : rawValue;
+		const value = rawValue?.trim() ? rawValue : rule.default?.trim();
 
-		if (value !== undefined && typeof value !== 'string') {
-			throw new TypeError(`Environment variable "${name}" must resolve to a string.`);
-		}
-
-		if (value === undefined || value.trim() === '') {
+		if (!value) {
 			if (rule.required) {
 				issues.push({ name, expected: 'a value (required)' });
 			}
@@ -170,7 +199,9 @@ function validateEnv(
 		if (expected !== undefined) {
 			const closedShape = rule.integer || rule.boolean || rule.oneOf !== undefined;
 
-			issues.push(closedShape && !rule.secret ? { name, value, expected } : { name, expected });
+			const shown = closedShape && !rule.secret ? displayableValue(value) : undefined;
+
+			issues.push(shown === undefined ? { name, expected } : { name, value: shown, expected });
 			continue;
 		}
 
@@ -190,7 +221,7 @@ function validateEnv(
 }
 
 export type { EnvIssue, EnvRule, EnvSchema };
-export { defineEnvSchema, EnvValidationError, validateEnv };
+export { composeEnvSchemas, defineEnvSchema, displayableValue, EnvValidationError, validateEnv };
 
 type BlankDefault<Value extends string> = Value extends `${' ' | '\t' | '\r' | '\n'}${infer Rest}`
 	? BlankDefault<Rest>

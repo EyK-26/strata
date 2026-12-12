@@ -1,3 +1,4 @@
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import { type Context, context, type Tracer } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
@@ -13,7 +14,6 @@ import {
 } from '@opentelemetry/sdk-trace-base';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 
-import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { otelServiceName } from '../runtime/appKeyPrefix';
 
 import { createTracingHealth, type TracingMetricsSnapshot } from './health';
@@ -87,7 +87,7 @@ const tracingEnvSchema = defineEnvSchema({
 	OTEL_SDK_DISABLED: { boolean: true, default: 'false' },
 	OTEL_TRACES_SAMPLER: { oneOf: TRACES_SAMPLERS, default: 'parentbased_traceidratio' },
 	OTEL_TRACES_SAMPLER_ARG: {
-		pattern: /^(?:0(?:\.\d+)?|0?\.\d+|1(?:\.0+)?)$/,
+		pattern: /^(?:0(?:\.\d*)?|\.\d+|1(?:\.0*)?)$/,
 		expected: 'a ratio from 0 to 1',
 		default: '1',
 	},

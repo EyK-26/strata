@@ -29,9 +29,28 @@ function escapeIdentifier(value: string): string {
 	return value.replace(/[$]/g, '\\$');
 }
 
-/** Class names that source code compares instances against. */
+const ERROR_CLASS = /^[ \t]*(?:export\s+)?class\s+([A-Z][\w$]*)\s+extends\s+[\w$.]*Error\b/gm;
+
+/** Error classes a module exports: an application can catch those with `instanceof`. */
+function exportedErrorClasses(source: string): string[] {
+	return [...source.matchAll(ERROR_CLASS)]
+		.map((match) => match[1] ?? '')
+		.filter((name) =>
+			new RegExp(
+				`export\\s+class\\s+${escapeIdentifier(name)}\\b|export\\s*\\{[^}]*\\b${escapeIdentifier(name)}\\b`,
+			).test(source),
+		);
+}
+
+/**
+ * Class names that source code compares instances against, plus every exported error class:
+ * an application catches those with `instanceof` even where the framework never does.
+ */
 export function instanceofTargets(source: string): Set<string> {
-	return new Set([...source.matchAll(INSTANCEOF)].map((match) => match[1] ?? ''));
+	return new Set([
+		...[...source.matchAll(INSTANCEOF)].map((match) => match[1] ?? ''),
+		...exportedErrorClasses(source),
+	]);
 }
 
 /** Definitions of `name` (or a bundler rename such as `Name2`) in one built file. */

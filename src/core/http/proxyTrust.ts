@@ -1,6 +1,6 @@
 import { BlockList, isIP } from 'node:net';
 
-import { defineEnvSchema, resolveEnv } from '../config/envSchema';
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
 type EnvRecord = Readonly<Record<string, string | undefined>>;
 

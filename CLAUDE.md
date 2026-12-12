@@ -11,7 +11,11 @@ Product code belongs in a generated app, not here (see `README.md`, "Contributin
 - `bun run validate:static`: types, format, lint, import boundaries, cast ratchet, versions.
 - `bun run test:tooling`: release and tooling script tests, no services needed.
 - `bun run verify:framework` / `bun run verify:bootstrap`: build the packages and check
-  exports, canonical modules, cold imports of the compiled package and class identity.
+  exports, canonical modules, cold imports of the compiled package and class identity
+  (every class compared with `instanceof` and every exported error class).
+- `bun run test:related`: the unit, CLI and integration tests that import a file changed since
+  `origin/main`, directly or not. Run it before opening a PR; integration tests are where a
+  change to one entrypoint breaks another.
 - `bun run validate:host` (Docker: `docker compose up -d postgres mysql redis --wait`): the
   full suite. Locally, tests whose services are missing are skipped with a reason; CI runs all.
 - Coverage gate (`scripts/assert-core-coverage.ts`): 100% functions and lines for

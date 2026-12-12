@@ -1,3 +1,5 @@
+import { displayableValue } from '@getstrata/core/config/envSchema';
+
 const FRONTEND_MODES = ['api', 'server-htmx', 'spa-react', 'hybrid'] as const;
 
 const DEFAULT_SPA_PREFIX = '/app';
@@ -13,8 +15,10 @@ function parseFrontendMode(value: string | undefined): FrontendMode {
 	const match = FRONTEND_MODES.find((candidate) => candidate === mode);
 
 	if (match === undefined) {
+		const shown = displayableValue(mode);
+
 		throw new TypeError(
-			`Unknown frontend mode ${JSON.stringify(mode)}: expected one of ${FRONTEND_MODES.join(', ')}.`,
+			`Unknown frontend mode${shown === undefined ? '' : ` ${JSON.stringify(shown)}`}: expected one of ${FRONTEND_MODES.join(', ')}.`,
 		);
 	}
 

@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { defineEnvSchema, resolveEnv } from '../config/envSchema';
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+
 import { requireConfiguredSecret } from '../runtime/appKeyPrefix';
 
 /** The typed JWT variables the framework reads, with the defaults it applies. */

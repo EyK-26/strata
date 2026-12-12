@@ -4,7 +4,7 @@ import { jwtEnvSchema } from '@getstrata/core/auth/jwt';
 import { passwordConfirmEnvSchema } from '@getstrata/core/auth/passwordConfirmCookie';
 import { sessionEnvSchema } from '@getstrata/core/auth/sessionCookie';
 import { cacheEnvSchema } from '@getstrata/core/cache/createCacheStore';
-import type { EnvRule, EnvSchema } from '@getstrata/core/config/envSchema';
+import { composeEnvSchemas, type EnvRule, type EnvSchema } from '@getstrata/core/config/envSchema';
 import { bodySizeEnvSchema } from '@getstrata/core/http/bodySizeLimitMiddleware';
 import { proxyTrustEnvSchema } from '@getstrata/core/http/proxyTrust';
 import { uploadEnvSchema } from '@getstrata/core/http/uploads';
@@ -62,28 +62,28 @@ const flagRules: Record<string, EnvRule> = Object.fromEntries(
  * value at once, before secrets checks, migrations or connections. Free-form values (URLs,
  * secrets, names) are checked by their own readers.
  */
-const frameworkEnvSchema: EnvSchema = Object.freeze({
-	...applicationEnvSchema,
-	FRONTEND_MODE: { oneOf: FRONTEND_MODES },
-	...flagRules,
-	...queueEnvSchema,
-	...cacheEnvSchema,
-	...storageEnvSchema,
-	...mailEnvSchema,
-	...tracingEnvSchema,
-	...schedulerEnvSchema,
-	...auditExportEnvSchema,
-	...lifecycleEnvSchema,
-	...bodySizeEnvSchema,
-	...uploadEnvSchema,
-	...proxyTrustEnvSchema,
-	...rateLimitEnvSchema,
-	...jwtEnvSchema,
-	...tokenExpiryEnvSchema,
-	...sessionEnvSchema,
-	...passwordConfirmEnvSchema,
-	...intendedUrlEnvSchema,
-});
+const frameworkEnvSchema: Readonly<EnvSchema> = composeEnvSchemas(
+	applicationEnvSchema,
+	{ FRONTEND_MODE: { oneOf: FRONTEND_MODES } },
+	flagRules,
+	queueEnvSchema,
+	cacheEnvSchema,
+	storageEnvSchema,
+	mailEnvSchema,
+	tracingEnvSchema,
+	schedulerEnvSchema,
+	auditExportEnvSchema,
+	lifecycleEnvSchema,
+	bodySizeEnvSchema,
+	uploadEnvSchema,
+	proxyTrustEnvSchema,
+	rateLimitEnvSchema,
+	jwtEnvSchema,
+	tokenExpiryEnvSchema,
+	sessionEnvSchema,
+	passwordConfirmEnvSchema,
+	intendedUrlEnvSchema,
+);
 
 const appConfigKeys = {
 	databaseUrl: DATABASE_URL_CONFIG_KEY,

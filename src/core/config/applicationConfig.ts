@@ -1,7 +1,7 @@
 import { validateEnv } from '@getstrata/core/config/envSchema';
+import type { EnvRule, EnvSchema } from '@getstrata/core/config/envSchema';
 
 import { copyApplicationConfig, type DeepReadonly } from './configSnapshot';
-import type { EnvRule, EnvSchema } from './envSchema';
 
 type ValidatedEnvironment<Schema extends EnvSchema> = {
 	readonly [Key in keyof Schema]: Schema[Key] extends { required: true } | { default: string }
@@ -215,7 +215,7 @@ function configEnum<const Choices extends readonly [string, ...string[]]>(
 	if (
 		!Array.isArray(choices) ||
 		!choices.length ||
-		choices.some((choice) => typeof choice !== 'string')
+		choices.some((choice) => typeof choice !== 'string' || choice === '')
 	) {
 		throw new TypeError(`Configuration field "${field}" has an invalid enum rule.`);
 	}

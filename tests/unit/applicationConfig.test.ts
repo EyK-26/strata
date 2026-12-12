@@ -95,8 +95,18 @@ test('integer validation consumes the whole string and enforces safe bounds befo
 	}
 
 	assert.equal(conversions, 0);
-	assert.equal(configInteger('COUNT', ' +7 ', { minimum: 1, maximum: 10 }), 7);
-	for (const value of ['', '1.2', '7suffix', 'Infinity', '9007199254740993', '-1', '11']) {
+	assert.equal(configInteger('COUNT', '+7', { minimum: 1, maximum: 10 }), 7);
+	for (const value of [
+		'',
+		' 7',
+		'7 ',
+		'1.2',
+		'7suffix',
+		'Infinity',
+		'9007199254740993',
+		'-1',
+		'11',
+	]) {
 		assert.throws(() => configInteger('COUNT', value, { minimum: 0, maximum: 10 }));
 	}
 });
@@ -382,6 +392,11 @@ test('malformed schema, selected input and conversion helper arguments reject de
 	}
 
 	assert.throws(() => configEnum('DRIVER', 'array', [] as never));
+	// An empty choice would accept the blank a schema reads as unset.
+	assert.throws(
+		() => configEnum('DRIVER', '', ['', 'array']),
+		new TypeError('Configuration field "DRIVER" has an invalid enum rule.'),
+	);
 	assert.throws(() => configEnum('DRIVER', 3 as never, ['array', 'redis']));
 	assert.equal(conversions, 0);
 });

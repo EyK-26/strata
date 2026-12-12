@@ -7,8 +7,9 @@ import { registerDefaultJobs } from '@getstrata/bootstrap/queue/defaultJobs';
 import { createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
+import { cacheEnvSchema, createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
+import { resolveEnv } from '@getstrata/core/config/envSchema';
 import type { ServiceProvider } from '@getstrata/core/contracts/di';
 import {
 	resourceService,
@@ -307,10 +308,13 @@ export function createConfigProvider(
 			config.set(REDIS_URL_CONFIG_KEY, env.REDIS_URL ?? '');
 			config.set('app.url', appConfig.appUrl);
 			config.set('app.debug', env.APP_DEBUG === 'true');
-			config.set('cache.driver', env.CACHE_DRIVER ?? 'array');
-			config.set('cache.ttlMs', 3600000);
-			config.set('cache.maxEntries', 100);
-			config.set('queue.driver', env.QUEUE_DRIVER ?? 'sync');
+			// The values the stores were built from, not separate defaults of their own.
+			const cache = resolveEnv(cacheEnvSchema, env);
+
+			config.set('cache.driver', cache.CACHE_DRIVER);
+			config.set('cache.ttlMs', cache.CACHE_TTL_MS);
+			config.set('cache.maxEntries', cache.CACHE_MAX_ENTRIES);
+			config.set('queue.driver', resolveQueueConfig(env).driver);
 		},
 	};
 }

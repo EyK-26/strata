@@ -14,7 +14,7 @@ export {
 } from './columnDefinition.ts';
 export type { DatabaseDriver, ResolveDatabaseDriverOptions } from './driver.ts';
 export { resolveDatabaseDriver } from './driver.ts';
-export { UnsupportedSchemaFeatureError } from './errors.ts';
+export { UnsupportedSchemaFeatureError } from '@getstrata/core/database/errors';
 export { compileBlueprint } from './grammars/compileStatements.ts';
 export type { Grammar } from './grammars/grammar.ts';
 export {

@@ -197,6 +197,7 @@ test('application providers use captured frontend, config, root and dispatch cap
 		port: 1234,
 		appUrl: 'https://fixture.example',
 		databaseUrl: 'sqlite://captured',
+		shutdownTimeoutMs: 30000,
 	};
 
 	const handle = createApplicationContext([], {
@@ -361,6 +362,7 @@ test('production config snapshots normalized public host and explicitly configur
 		port: 8080,
 		appUrl: 'https://Fixture.Example:8443',
 		databaseUrl: 'sqlite://captured',
+		shutdownTimeoutMs: 30000,
 	};
 
 	const provider = createConfigProvider(config, env);
@@ -380,7 +382,12 @@ test('production config snapshots normalized public host and explicitly configur
 
 test('production config refuses malformed public tenant hosts', async () => {
 	const provider = createConfigProvider(
-		{ port: 8080, appUrl: 'https://bad_host.example', databaseUrl: 'sqlite://fixture' },
+		{
+			port: 8080,
+			appUrl: 'https://bad_host.example',
+			databaseUrl: 'sqlite://fixture',
+			shutdownTimeoutMs: 30000,
+		},
 		{ APP_ENV: 'production' },
 	);
 

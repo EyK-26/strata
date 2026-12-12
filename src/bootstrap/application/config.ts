@@ -1,4 +1,5 @@
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+import { lifecycleEnvSchema } from '@getstrata/core/lifecycle/gracefulShutdown';
 import {
 	normalizeTenantHostname,
 	type PublicTenancyOptions,
@@ -14,6 +15,8 @@ export interface ApplicationConfig {
 	readonly hostname?: string;
 	readonly appUrl: string;
 	readonly databaseUrl: string;
+	/** How long a graceful shutdown may take, from this boot's environment. */
+	readonly shutdownTimeoutMs: number;
 }
 
 export function snapshotPublicTenancy(
@@ -53,7 +56,7 @@ export function loadApplicationConfig(
 		{ ...env, DATABASE_URL: env.APP_DATABASE_URL?.trim() || env.DATABASE_URL },
 	);
 
-	const appUrl = env.APP_URL ?? 'http://localhost:3000';
+	const appUrl = env.APP_URL?.trim() || 'http://localhost:3000';
 
 	const url = new URL(appUrl);
 
@@ -66,5 +69,6 @@ export function loadApplicationConfig(
 		hostname: env.HOST?.trim() || undefined,
 		appUrl,
 		databaseUrl: values.DATABASE_URL,
+		shutdownTimeoutMs: resolveEnv(lifecycleEnvSchema, env).SHUTDOWN_TIMEOUT_MS,
 	});
 }

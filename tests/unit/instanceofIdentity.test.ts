@@ -16,6 +16,18 @@ describe('instanceof identity check', () => {
 		expect(instanceofTargets('value instanceof root.JwtGuard').size).toBe(0);
 	});
 
+	test('includes exported error classes, which applications catch by class', () => {
+		const source = [
+			'class EnvValidationError extends Error {}',
+			'export class QueueError extends TypeError {}',
+			'class DeadlineError extends Error {}',
+			'class Helper {}',
+			'export { EnvValidationError, Helper };',
+		].join('\n');
+
+		expect([...instanceofTargets(source)].sort()).toEqual(['EnvValidationError', 'QueueError']);
+	});
+
 	test('a class defined once passes', () => {
 		const files = [
 			file('index.js', 'class JwtGuard {\n  run() {}\n}\nexport { JwtGuard };\n'),

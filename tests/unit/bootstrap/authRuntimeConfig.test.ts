@@ -76,18 +76,18 @@ test('auth configuration exposes numeric expiry contracts for every enabled tran
 	}
 });
 
-test('disabled transports do not validate unrelated expiry variables', () => {
-	const config = createAuthRuntimeConfig(
-		{
-			environment: { API_TOKEN_DEFAULT_EXPIRY_DAYS: 'invalid', JWT_TTL_SECONDS: 'invalid' },
-			production: false,
-			jwtSecret: '',
-		},
-		{ ...features, token: false, jwt: false },
-	);
-
-	expect(config.tokenExpiryDays).toBeNull();
-	expect(config.jwtTtlSeconds).toBe(3600);
+test('disabled transports still validate their expiry variables, as boot does', () => {
+	for (const environment of [
+		{ API_TOKEN_DEFAULT_EXPIRY_DAYS: 'invalid' },
+		{ JWT_TTL_SECONDS: 'invalid' },
+	]) {
+		expect(() =>
+			createAuthRuntimeConfig(
+				{ environment, production: false, jwtSecret: '' },
+				{ ...features, token: false, jwt: false },
+			),
+		).toThrow('Invalid environment');
+	}
 });
 
 test('enabled auth transports require explicit composition secrets', () => {

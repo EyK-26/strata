@@ -1,4 +1,4 @@
-import { defineEnvSchema, resolveEnv } from '../config/envSchema';
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
 /** The typed API-token variables the framework reads; unset means tokens do not expire. */
 const tokenExpiryEnvSchema = defineEnvSchema({
