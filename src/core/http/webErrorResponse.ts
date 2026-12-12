@@ -1,3 +1,4 @@
+import { isPostgresError, PersistenceError } from '@getstrata/core/database/errors';
 import {
 	type HttpError,
 	InvalidCredentialsError,
@@ -73,10 +74,12 @@ function logServerError(error: unknown, mappedError: HttpError): void {
 		return;
 	}
 
+	const databaseFailure = error instanceof PersistenceError || isPostgresError(error);
+
 	appLogger.error('Unhandled request error', {
 		status: mappedError.status,
-		error: error instanceof Error ? error.message : String(error),
-		stack: error instanceof Error ? error.stack : undefined,
+		error: databaseFailure ? mappedError.message : error instanceof Error ? error.message : String(error),
+		stack: !databaseFailure && error instanceof Error ? error.stack : undefined,
 	});
 }
 

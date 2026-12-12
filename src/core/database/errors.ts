@@ -105,47 +105,131 @@ class PersistenceError extends Error {
 }
 
 interface PostgresErrorLike {
-	code?: string;
+	code: string;
 	errno?: string | number;
 	constraint?: string;
 	detail?: string;
 	message?: string;
 }
 
+type PostgresFailureKind =
+	| 'unique'
+	| 'foreign-key'
+	| 'not-null'
+	| 'check'
+	| 'serialization'
+	| 'deadlock'
+	| 'lock-not-available'
+	| 'cancelled'
+	| 'connection'
+	| 'other';
+
+interface PostgresFailure {
+	readonly kind: PostgresFailureKind;
+	readonly sqlState?: string;
+	/** A transient condition is not permission to replay an ambiguous transaction. */
+	readonly transient: boolean;
+}
+
 function isPostgresError(error: unknown): error is PostgresErrorLike {
-	return typeof error === 'object' && error !== null && ('errno' in error || 'code' in error);
+	if (typeof error !== 'object' || error === null) {
+		return false;
+	}
+
+	const code = Object.getOwnPropertyDescriptor(error, 'code');
+
+	return Boolean(
+		code && 'value' in code && typeof code.value === 'string' &&
+		code.value.startsWith('ERR_POSTGRES_'),
+	);
 }
 
 function getPostgresSqlState(error: PostgresErrorLike): string | undefined {
-	if (typeof error.errno === 'string' && /^\d{5}$/.test(error.errno)) {
-		return error.errno;
+	const errno = Object.getOwnPropertyDescriptor(error, 'errno');
+
+	const value = errno && 'value' in errno ? errno.value : undefined;
+
+	if (typeof value === 'string' && /^[0-9A-Z]{5}$/.test(value)) {
+		return value;
 	}
 
-	if (
-		typeof error.errno === 'number' &&
-		Number.isInteger(error.errno) &&
-		error.errno >= 10000 &&
-		error.errno <= 99999
-	) {
-		return String(error.errno);
-	}
-
-	if (typeof error.code === 'string' && /^\d{5}$/.test(error.code)) {
-		return error.code;
+	if (typeof value === 'number' && Number.isInteger(value) && value >= 10000 && value <= 99999) {
+		return String(value);
 	}
 
 	return undefined;
 }
 
-function driverErrorCode(error: PostgresErrorLike): PersistenceErrorCode {
-	switch (getPostgresSqlState(error)) {
+/** Inspect only native PostgreSQL failures and the framework's own neutral cause wrappers. */
+function classifyPostgresFailure(error: unknown): Readonly<PostgresFailure> | null {
+	const seen = new Set<unknown>();
+
+	let current = error;
+
+	while (current instanceof PersistenceError) {
+		if (seen.has(current) || seen.size >= 32) {
+			return null;
+		}
+		seen.add(current);
+		current = Object.getOwnPropertyDescriptor(current, 'cause')?.value;
+	}
+
+	if (!isPostgresError(current)) {
+		return null;
+	}
+
+	const sqlState = getPostgresSqlState(current);
+
+	let kind: PostgresFailureKind;
+
+	switch (sqlState) {
 		case '23505':
-			return 'DATABASE_UNIQUE_CONSTRAINT';
+			kind = 'unique';
+			break;
 		case '23503':
-			return 'DATABASE_RELATED_RECORD_CONSTRAINT';
+			kind = 'foreign-key';
+			break;
 		case '23502':
-			return 'DATABASE_NOT_NULL_CONSTRAINT';
+			kind = 'not-null';
+			break;
 		case '23514':
+			kind = 'check';
+			break;
+		case '40001':
+			kind = 'serialization';
+			break;
+		case '40P01':
+			kind = 'deadlock';
+			break;
+		case '55P03':
+			kind = 'lock-not-available';
+			break;
+		case '57014':
+			kind = 'cancelled';
+			break;
+		default:
+			kind = sqlState?.startsWith('08') || ['57P01', '57P02', '57P03'].includes(sqlState ?? '') ||
+				/^ERR_POSTGRES_CONNECTION_/.test(current.code)
+				? 'connection'
+				: current.code === 'ERR_POSTGRES_QUERY_CANCELLED' ? 'cancelled' : 'other';
+	}
+
+	return Object.freeze({
+		kind,
+		...(sqlState ? { sqlState } : {}),
+		transient: ['serialization', 'deadlock', 'lock-not-available', 'connection'].includes(kind),
+	});
+}
+
+function driverErrorCode(error: PostgresErrorLike): PersistenceErrorCode {
+	switch (classifyPostgresFailure(error)?.kind) {
+		case 'unique':
+			return 'DATABASE_UNIQUE_CONSTRAINT';
+		case 'foreign-key':
+			return 'DATABASE_RELATED_RECORD_CONSTRAINT';
+		case 'not-null':
+			return 'DATABASE_NOT_NULL_CONSTRAINT';
+		case 'check':
 			return 'DATABASE_CHECK_CONSTRAINT';
 		default:
 			return 'DATABASE_OPERATION_FAILED';
@@ -164,20 +248,6 @@ function mapDatabaseError(error: unknown): PersistenceError {
 	);
 }
 
-function isNativeDatabaseError(error: unknown): error is PostgresErrorLike {
-	if (!isPostgresError(error)) {
-		return false;
-	}
-
-	const code = typeof error.code === 'string' ? error.code : '';
-
-	return (
-		code === 'ERR_POSTGRES_SERVER_ERROR' ||
-		/^\d{5}$/.test(code) ||
-		(code === '' && getPostgresSqlState(error) !== undefined)
-	);
-}
-
 /** Generic operation wrappers preserve unrelated domain errors without knowing HTTP. */
 async function withDatabaseErrorHandling<TValue>(
 	operation: () => Promise<TValue>,
@@ -185,7 +255,7 @@ async function withDatabaseErrorHandling<TValue>(
 	try {
 		return await operation();
 	} catch (error) {
-		if (error instanceof PersistenceError || isNativeDatabaseError(error)) {
+		if (error instanceof PersistenceError || isPostgresError(error)) {
 			throw mapDatabaseError(error);
 		}
 
@@ -202,21 +272,128 @@ function isUniqueConstraintError(error: unknown): boolean {
 		return false;
 	}
 
-	return getPostgresSqlState(error) === '23505';
+	return classifyPostgresFailure(error)?.kind === 'unique';
+}
+
+interface TransientRetryOptions {
+	/** The callback must be safe to repeat, including every external effect it performs. */
+	readonly idempotent: true;
+	/** Total attempts, including the first; between 1 and 10. */
+	readonly maxAttempts?: number;
+	/** Delay between attempts; between 0 and 1000 milliseconds. */
+	readonly delayMs?: number;
+	readonly signal?: AbortSignal;
+}
+
+function canRetryPostgresFailure(error: unknown): boolean {
+	const seen = new Set<unknown>();
+
+	let current = error;
+
+	let confirmed = false;
+
+	while (current instanceof PersistenceError) {
+		if (
+			seen.has(current) || seen.size >= 32 ||
+			current.data === 'unknown' || current.data === 'committed' ||
+			current.code === 'DATABASE_TRANSACTION_UNKNOWN' ||
+			current.code === 'DATABASE_POST_COMMIT_FAILED'
+		) {
+			return false;
+		}
+
+		if (current.data === 'not-started' || current.data === 'rolled-back') {
+			confirmed = true;
+		} else if (current.code.startsWith('DATABASE_TRANSACTION_')) {
+			return false;
+		}
+
+		seen.add(current);
+		current = Object.getOwnPropertyDescriptor(current, 'cause')?.value;
+	}
+
+	const failure = classifyPostgresFailure(current);
+
+	return Boolean(failure?.transient && (failure.kind !== 'connection' || confirmed));
+}
+
+function waitForRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const abort = () => {
+			clearTimeout(timer);
+			signal?.removeEventListener('abort', abort);
+			reject(signal?.reason);
+		};
+
+		const timer = setTimeout(() => {
+			signal?.removeEventListener('abort', abort);
+			resolve();
+		}, delayMs);
+
+		signal?.addEventListener('abort', abort, { once: true });
+		if (signal?.aborted) abort();
+	});
+}
+
+/** Opt-in retry of bounded, idempotent work; never guesses an unknown transaction's outcome. */
+async function retryTransient<T>(
+	operation: (attempt: number) => T | Promise<T>,
+	options: TransientRetryOptions,
+): Promise<T> {
+	const idempotent = options?.idempotent;
+
+	const maxAttempts = options?.maxAttempts ?? 3;
+
+	const delayMs = options?.delayMs ?? 25;
+
+	const signal = options?.signal;
+
+	if (
+		typeof operation !== 'function' || idempotent !== true ||
+		!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 10 ||
+		!Number.isInteger(delayMs) || delayMs < 0 || delayMs > 1000 ||
+		(signal !== undefined && !(signal instanceof AbortSignal))
+	) {
+		throw new TypeError(
+			'Transient retries require idempotent work, 1–10 attempts and a 0–1000ms delay.',
+		);
+	}
+
+	for (let attempt = 1; ; attempt++) {
+		signal?.throwIfAborted();
+
+		try {
+			return await operation(attempt);
+		} catch (error) {
+			if (attempt >= maxAttempts || !canRetryPostgresFailure(error)) {
+				throw error;
+			}
+
+			if (delayMs > 0) {
+				await waitForRetry(delayMs, signal);
+			}
+		}
+	}
 }
 
 export type {
 	PersistenceErrorCode,
 	PersistenceErrorOptions,
 	PersistenceResult,
+	PostgresFailure,
+	PostgresFailureKind,
 	TransactionDataDisposition,
+	TransientRetryOptions,
 };
 export {
+	canRetryPostgresFailure,
+	classifyPostgresFailure,
 	isPostgresError,
 	isUniqueConstraintError,
 	mapDatabaseError,
 	PersistenceError,
 	RecordNotFoundError,
+	retryTransient,
 	UnsupportedSchemaFeatureError,
 	withDatabaseErrorHandling,
 };

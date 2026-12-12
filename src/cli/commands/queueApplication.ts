@@ -60,7 +60,8 @@ async function bootQueueApplication(
 
 	const selectedServices = () => queueContainer.resolve(FAILED_JOB_SERVICE_TOKEN);
 
-	const workerServices: Pick<QueueServices, 'recordFailure' | 'runAttempt'> = {
+	const workerServices: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'> = {
+		admit: (...args) => selectedServices().admit(...args),
 		recordFailure: (input) => selectedServices().recordFailure(input),
 		runAttempt: (...args) => selectedServices().runAttempt(...args),
 	};

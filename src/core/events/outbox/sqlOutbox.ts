@@ -24,6 +24,7 @@ import {
 	retryable,
 	sql,
 } from './support';
+import { deliveryFailure, type DeliveryFailure, PermanentOutboxFailure } from './diagnostics';
 import { ownerBrand } from './types';
 import type {
 	Claim,
@@ -282,6 +283,8 @@ class SqlOutbox {
 	}
 
 	private async claim(applicationShutdown?: AbortSignal): Promise<Claim | 'exhausted' | null> {
+		if (this.listeners.size === 0) return null;
+
 		const acquire = async (db: TransactionSession) => {
 			if (applicationShutdown?.aborted) {
 				return null;
@@ -289,7 +292,21 @@ class SqlOutbox {
 
 			const now = await clock(db);
 
-			const p = placeholders(db, 2);
+			const listeners = [...this.listeners.values()];
+
+			const p = placeholders(db, 1 + listeners.length * 2);
+
+			const registered = listeners
+				.map(
+					(_listener, index) =>
+						`(strata_outbox_delivery.listener_name = ${p[index * 2 + 1]} AND registered_event.name = ${p[index * 2 + 2]})`,
+				)
+				.join(' OR ');
+
+			const eligible = ` AND EXISTS (SELECT 1 FROM strata_outbox_event AS registered_event
+        WHERE registered_event.id = strata_outbox_delivery.event_id AND (${registered}))`;
+
+			const claimParams = [now, ...listeners.flatMap((listener) => [listener.name, listener.event])];
 
 			// Separate indexed scans avoid locking the entire due set during a filesort.
 			// Recover expired owners first so a constant arrival stream cannot starve recovery.
@@ -302,9 +319,9 @@ class SqlOutbox {
 				max_attempts: number;
 			}>(
 				db,
-				`SELECT ${columns} FROM strata_outbox_delivery WHERE status = 'processing' AND lease_until <= ${p[0]}
+				`SELECT ${columns} FROM strata_outbox_delivery WHERE status = 'processing' AND lease_until <= ${p[0]}${eligible}
         ORDER BY lease_until, event_id, listener_name LIMIT 1${db.dialect.rowLockClause(true)}`,
-				[now],
+				claimParams,
 			);
 
 			const delivery =
@@ -317,9 +334,9 @@ class SqlOutbox {
 						max_attempts: number;
 					}>(
 						db,
-						`SELECT ${columns} FROM strata_outbox_delivery WHERE status = 'pending' AND available_at <= ${p[0]}
+						`SELECT ${columns} FROM strata_outbox_delivery WHERE status = 'pending' AND available_at <= ${p[0]}${eligible}
         ORDER BY available_at, event_id, listener_name LIMIT 1${db.dialect.rowLockClause(true)}`,
-						[now],
+						claimParams,
 					)
 				)[0];
 
@@ -352,7 +369,8 @@ class SqlOutbox {
 			await sql(
 				db,
 				`UPDATE strata_outbox_delivery SET status = ${q[0]}, lease_token = ${q[1]}, lease_until = ${q[2]},
-        attempts = ${q[3]}, error_code = ${exhausted ? "'attempts_exhausted'" : 'error_code'} WHERE event_id = ${q[4]} AND listener_name = ${q[5]} AND
+        attempts = ${q[3]}, error_code = ${exhausted ? "'attempts_exhausted'" : 'error_code'},
+        error_message = ${exhausted ? "'The delivery attempt limit was exhausted.'" : 'error_message'} WHERE event_id = ${q[4]} AND listener_name = ${q[5]} AND
         ((status = 'pending' AND available_at <= ${q[6]}) OR (status = 'processing' AND lease_until <= ${q[7]})) AND attempts = ${q[8]}`,
 				[
 					exhausted ? 'failed' : 'processing',
@@ -416,7 +434,13 @@ class SqlOutbox {
 		});
 	}
 
-	private async finish(claim: Claim, success: boolean, signal: AbortSignal): Promise<void> {
+	private async finish(
+		claim: Claim,
+		failure: DeliveryFailure | null,
+		signal: AbortSignal,
+	): Promise<void> {
+		const success = failure === null;
+
 		await this.privileged(
 			'finish',
 			async (db) => {
@@ -446,29 +470,30 @@ class SqlOutbox {
 
 				const status = success
 					? 'completed'
-					: claim.attempts >= Number(claim.max_attempts)
+					: failure?.permanent || claim.attempts >= Number(claim.max_attempts)
 						? 'failed'
 						: 'pending';
 
 				const delay = Math.min(this.retryDelayMs * 2 ** Math.min(claim.attempts - 1, 16), 300_000);
 
-				const p = placeholders(db, 9);
+				const p = placeholders(db, 10);
 
 				await sql(
 					db,
 					`UPDATE strata_outbox_delivery SET status = ${p[0]}, available_at = ${p[1]}, completed_at = ${p[2]},
-        error_code = ${p[3]}, lease_until = NULL WHERE event_id = ${p[4]} AND listener_name = ${p[5]}
+        error_code = ${p[3]}, error_message = ${p[9]}, lease_until = NULL WHERE event_id = ${p[4]} AND listener_name = ${p[5]}
         AND lease_token = ${p[6]} AND status = 'processing' AND lease_until > ${p[7]} AND attempts = ${p[8]}`,
 					[
 						status,
 						now + delay,
 						success ? now : null,
-						success ? null : 'listener_failed',
+						failure?.code ?? null,
 						claim.id,
 						claim.listener_name,
 						claim.lease_token,
 						now,
 						claim.attempts,
+						failure?.message ?? null,
 					],
 				);
 			},
@@ -481,7 +506,7 @@ class SqlOutbox {
 	}
 
 	private processOwned(
-		options: { signal?: AbortSignal },
+		options: { signal?: AbortSignal; poll?: boolean },
 		applicationShutdown?: AbortSignal,
 	): Promise<boolean> {
 		try {
@@ -500,17 +525,28 @@ class SqlOutbox {
 			(ports) => {
 				const scope = assertOwnedSession(this.owner, ports.database);
 
-				return this.processSelected({ signal: scope.signal }, applicationShutdown);
+				return this.processSelected({ signal: scope.signal, poll: options.poll === true }, applicationShutdown);
 			},
 		);
 	}
 
 	private async processSelected(
-		options: { signal: AbortSignal },
+		options: { signal: AbortSignal; poll: boolean },
 		applicationShutdown?: AbortSignal,
 	): Promise<boolean> {
 		options.signal?.throwIfAborted();
-		const claim = await this.claim(applicationShutdown);
+		let claim: Claim | 'exhausted' | null;
+
+		try {
+			claim = await this.claim(applicationShutdown);
+		} catch (error) {
+			// Only the idle polling loop can defer a failed claim. Delivery has not started yet.
+			if (options.poll && !options.signal.aborted && !applicationShutdown?.aborted && retryable(error)) {
+				return false;
+			}
+
+			throw error;
+		}
 
 		applicationShutdown?.throwIfAborted();
 
@@ -536,10 +572,14 @@ class SqlOutbox {
 
 		let renewalFailure: { error: unknown } | undefined;
 
-		let watchdog = setTimeout(
-			() => controller.abort(new Error('Outbox lease expired.')),
-			this.leaseMs,
-		);
+		let diagnostic: DeliveryFailure | null = null;
+
+		const loseLease = (failure: DeliveryFailure) => {
+			diagnostic = failure;
+			controller.abort(new Error(failure.message));
+		};
+
+		let watchdog = setTimeout(() => loseLease(deliveryFailure('lease_expired')), this.leaseMs);
 
 		const heartbeat = setInterval(
 			() => {
@@ -550,17 +590,17 @@ class SqlOutbox {
 				renewal = (async () => {
 					try {
 						if (!(await this.renew(claim))) {
-							controller.abort(new Error('Outbox ownership lost.'));
+							loseLease(deliveryFailure('lease_lost'));
 						} else {
 							clearTimeout(watchdog);
 							watchdog = setTimeout(
-								() => controller.abort(new Error('Outbox lease expired.')),
+								() => loseLease(deliveryFailure('lease_expired')),
 								this.leaseMs,
 							);
 						}
 					} catch (error) {
 						renewalFailure = { error };
-						controller.abort(new Error('Outbox lease renewal failed.'));
+						loseLease(deliveryFailure('lease_renewal_failed'));
 					} finally {
 						renewal = undefined;
 					}
@@ -577,29 +617,62 @@ class SqlOutbox {
 			const listener = this.listeners.get(claim.listener_name);
 
 			if (!listener || listener.event !== claim.name) {
-				throw new Error('Durable listener is not registered.');
+				throw new PermanentOutboxFailure('listener_unregistered');
+			}
+
+			const version = Number(claim.version);
+
+			const tenantId = claim.tenant_id === null ? null : Number(claim.tenant_id);
+
+			if (
+				!Number.isSafeInteger(version) ||
+				version < 1 ||
+				(tenantId !== null && (!Number.isSafeInteger(tenantId) || tenantId < 1))
+			) {
+				throw new PermanentOutboxFailure('invalid_event');
+			}
+
+			if (
+				typeof claim.payload !== 'string' ||
+				new TextEncoder().encode(claim.payload).byteLength > this.maxPayloadBytes
+			) {
+				throw new PermanentOutboxFailure('invalid_payload');
+			}
+
+			let payload: unknown;
+
+			try {
+				payload = JSON.parse(claim.payload);
+			} catch {
+				throw new PermanentOutboxFailure('invalid_payload');
 			}
 
 			const event: DurableEvent = {
 				id: claim.id,
 				name: claim.name,
-				version: Number(claim.version),
-				tenantId: claim.tenant_id === null ? null : Number(claim.tenant_id),
-				payload: JSON.parse(claim.payload),
+				version,
+				tenantId,
+				payload,
 			};
 
-			// Install a detached snapshot, never the resolver's own (possibly shared) object.
-			const tenant =
+			// Resolver failures remain retryable; invalid returned tenant metadata does not.
+			const resolvedTenant =
 				event.tenantId === null
 					? null
-					: snapshotTenantContext(
-							await this.privileged('tenant', (selected) =>
-								this.tenantResolver(selected, Number(event.tenantId)),
-							),
+					: await this.privileged('tenant', (selected) =>
+							this.tenantResolver(selected, Number(event.tenantId)),
 						);
 
+			let tenant: TenantContext | null;
+
+			try {
+				tenant = snapshotTenantContext(resolvedTenant);
+			} catch {
+				throw new PermanentOutboxFailure('tenant_unresolved');
+			}
+
 			if (event.tenantId !== null && (!tenant || tenant.id !== event.tenantId)) {
-				throw new Error('Outbox tenant could not be resolved.');
+				throw new PermanentOutboxFailure('tenant_unresolved');
 			}
 
 			await this.owner.invoke(
@@ -635,7 +708,11 @@ class SqlOutbox {
 			success = true;
 		} catch (error) {
 			listenerFailure = { error };
-			// Provider exception messages may contain secrets. Persist a bounded failure code only.
+			// Classify only framework-owned failures; listener exception text remains private.
+			diagnostic =
+				error instanceof PermanentOutboxFailure
+					? error.failure
+					: diagnostic ?? deliveryFailure('listener_failed');
 			success = false;
 		} finally {
 			clearInterval(heartbeat);
@@ -659,7 +736,14 @@ class SqlOutbox {
 			// An original transport setup signal proves this application's admission is
 			// closing. Leave the lease recoverable; never attempt or reopen fresh finish SQL.
 			if (!applicationShutdown?.aborted) {
-				await this.finish(claim, success && !controller.signal.aborted, options.signal);
+				const failure =
+					success && !controller.signal.aborted
+						? null
+						: options.signal.aborted
+							? deliveryFailure('delivery_cancelled')
+							: diagnostic ?? deliveryFailure('listener_failed');
+
+				await this.finish(claim, failure, options.signal);
 			}
 		} catch (error) {
 			if (failures.length) {
@@ -708,7 +792,7 @@ class SqlOutbox {
 					const { signal } = assertOwnedSession(this.owner, ports.database);
 
 					while (!signal.aborted) {
-						if (await this.processOwned({ signal }, applicationShutdown)) {
+						if (await this.processOwned({ signal, poll: true }, applicationShutdown)) {
 							continue;
 						}
 
@@ -736,7 +820,7 @@ class SqlOutbox {
 	}
 
 	/** Operator operation: retains the event and atomically makes one failed delivery eligible. */
-	replay(eventId: string, listenerName: string): Promise<void> {
+	replay(eventId: string, listenerName: string): Promise<boolean> {
 		try {
 			assertNoOwnedTransaction(this.owner);
 			identifier(eventId, 64);
@@ -757,13 +841,15 @@ class SqlOutbox {
 
 					const p = placeholders(db, 3);
 
-					await sql(
+					const changed = await sql<{ event_id: string }>(
 						db,
 						`UPDATE strata_outbox_delivery SET status = 'pending', attempts = 0, available_at = ${p[0]},
-        lease_token = NULL, lease_until = NULL, completed_at = NULL, error_code = NULL
-        WHERE event_id = ${p[1]} AND listener_name = ${p[2]} AND status = 'failed'`,
+        lease_token = NULL, lease_until = NULL, completed_at = NULL, error_code = NULL, error_message = NULL
+        WHERE event_id = ${p[1]} AND listener_name = ${p[2]} AND status = 'failed' RETURNING event_id`,
 						[now, eventId, listenerName],
 					);
+
+					return changed.length > 0;
 				});
 			},
 		);

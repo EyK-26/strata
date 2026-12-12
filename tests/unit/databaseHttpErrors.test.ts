@@ -60,7 +60,7 @@ describe('mapDatabaseHttpError', () => {
 		});
 
 		expect(removed.status).toBe(500);
-		expect(removed.message).toBe('Database operation failed.');
+		expect(removed.message).toBe('Internal server error.');
 	});
 
 	test('maps postgres unique violations to conflict errors', () => {
@@ -99,6 +99,7 @@ describe('mapDatabaseHttpError', () => {
 
 	test('maps check constraint violations to bad request errors', () => {
 		const error = mapDatabaseHttpError({
+			code: 'ERR_POSTGRES_SERVER_ERROR',
 			errno: '23514',
 			detail: 'Value violates a database constraint.',
 			constraint: 'task_priority_check',
@@ -121,6 +122,7 @@ describe('mapDatabaseHttpError', () => {
 
 	test('reads five-digit sql states from numeric errno values', () => {
 		const error = mapDatabaseHttpError({
+			code: 'ERR_POSTGRES_SERVER_ERROR',
 			errno: 23505,
 			detail: 'duplicate',
 		});
@@ -138,9 +140,10 @@ describe('mapDatabaseHttpError', () => {
 		expect(error.message).toBe('Database operation failed.');
 	});
 
-	test('reads five-digit sql states from string code values', () => {
+	test('reads SQLSTATE from native errno values', () => {
 		const error = mapDatabaseHttpError({
-			code: '23503',
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			errno: '23503',
 			detail: 'missing parent',
 		});
 
@@ -155,26 +158,29 @@ describe('mapDatabaseHttpError', () => {
 		});
 
 		expect(error.status).toBe(500);
-		expect(error.message).toBe('Database operation failed.');
+		expect(error.message).toBe('Internal server error.');
 	});
 
 	test('uses default postgres error messages when detail is missing', () => {
-		expect(mapDatabaseHttpError({ errno: '23505' }).message).toContain('already exists');
-		expect(mapDatabaseHttpError({ errno: '23503' }).message).toBe(
-			'Operation conflicts with related records.',
-		);
-		expect(mapDatabaseHttpError({ errno: '23502' }).message).toContain('Required field');
-		expect(mapDatabaseHttpError({ errno: '23514' }).message).toContain('database constraint');
-		expect(mapDatabaseHttpError({ errno: '99999', message: undefined }).message).toBe(
-			'Database operation failed.',
-		);
+		const failure = (errno: string) => mapDatabaseHttpError({
+			code: 'ERR_POSTGRES_SERVER_ERROR', errno,
+		});
+
+		expect(failure('23505').message).toContain('already exists');
+		expect(failure('23503').message).toBe('Operation conflicts with related records.');
+		expect(failure('23502').message).toContain('Required field');
+		expect(failure('23514').message).toContain('database constraint');
+		expect(failure('99999').message).toBe('Database operation failed.');
 	});
 });
 
 test('ambiguous foreign-key failures never claim every failure is a missing parent', () => {
 	for (const error of [
-		{ errno: '23503', detail: 'Key is still referenced from table "order_items".' },
-		{ code: '23503', detail: 'Key is not present in table "products".' },
+		{
+			code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23503',
+			detail: 'Key is still referenced from table "order_items".',
+		},
+		{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23503', detail: 'Key is not present in table "products".' },
 	]) {
 		const mapped = mapDatabaseHttpError(error);
 
@@ -186,7 +192,7 @@ test('ambiguous foreign-key failures never claim every failure is a missing pare
 });
 
 test('direct terminal constraints retain safe transport status without rewriting unknown durability', () => {
-	const native = { code: '23505', detail: 'private record value' };
+	const native = { code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23505', detail: 'private record value' };
 
 	const failure = new PersistenceError('DATABASE_TRANSACTION_UNKNOWN', {
 		cause: native,
