@@ -320,6 +320,16 @@ describe('Redis throttle ownership', () => {
 			(error: unknown) => error,
 		);
 
+		// Disposal before dispatch cancels the command without contacting Redis.
+		const early = createRedisThrottleConsumer({ redisUrl: 'unused', redisClient: client });
+
+		const cancelled = early('early', 60);
+
+		early.dispose();
+		await expect(cancelled).rejects.toThrow('disposed');
+		// Let the scheduled send start before testing disposal of a pending command.
+		await Promise.resolve();
+		expect(calls).toBe(1);
 		consumer.dispose();
 		consumer.dispose();
 		expect(await outcome).toBeInstanceOf(Error);

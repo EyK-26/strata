@@ -85,7 +85,7 @@ afterEach(() => {
 
 describe('oidcIdToken', () => {
 	const options = {
-		issuer: 'https://issuer.example.com/',
+		issuer: 'https://issuer.example.com',
 		clientId: 'client-id',
 		nonce: 'nonce-1',
 		jwksUri: 'https://issuer.example.com/jwks',
@@ -264,11 +264,76 @@ describe('oidcIdToken', () => {
 		}) as unknown as typeof fetch;
 
 		await loadOidcDiscovery('https://issuer.example.com');
-		await loadOidcDiscovery('https://issuer.example.com/');
+		await loadOidcDiscovery('https://issuer.example.com');
 		await verifyOidcIdToken(token, options);
 		await verifyOidcIdToken(token, options);
 		expect(discoveryCalls).toBe(1);
 		expect(jwksCalls).toBe(1);
+	});
+
+	test('preserves the exact issuer claim while stripping its slash only for discovery', async () => {
+		mockPublicDns();
+		const issuer = 'https://issuer.example.com/tenant/';
+
+		const paths: string[] = [];
+
+		globalThis.fetch = Object.assign(
+			async (input: Parameters<typeof fetch>[0]) => {
+				const path = requestPath(input);
+
+				paths.push(path);
+
+				return Response.json(
+					path.includes('openid-configuration')
+						? {
+								issuer,
+								authorization_endpoint: 'https://issuer.example.com/authorize',
+								token_endpoint: 'https://issuer.example.com/token',
+								jwks_uri: options.jwksUri,
+							}
+						: { keys: [{ ...rsaJwk, kid: 'test-key' }] },
+				);
+			},
+			{ preconnect: originalFetch.preconnect },
+		);
+
+		await loadOidcDiscovery(issuer);
+		expect(paths).toEqual(['/tenant/.well-known/openid-configuration']);
+		const claims = { sub: 'user', iss: issuer, aud: 'client-id', nonce: 'nonce-1' };
+
+		await expect(
+			verifyOidcIdToken(signRs256IdToken(claims), {
+				...options,
+				issuer,
+			}),
+		).resolves.toMatchObject({ iss: issuer });
+		await expect(
+			verifyOidcIdToken(signRs256IdToken({ ...claims, iss: issuer.slice(0, -1) }), {
+				...options,
+				issuer,
+			}),
+		).rejects.toThrow('issuer mismatch');
+	});
+
+	test('allows absent at_hash in a code-flow ID token but rejects malformed supplied hashes', async () => {
+		mockPublicDns();
+		mockOidcDocuments({ keys: [{ ...rsaJwk, kid: 'test-key' }] });
+		const claims = { sub: 'user', iss: options.issuer, aud: 'client-id', nonce: 'nonce-1' };
+
+		await expect(
+			verifyOidcIdToken(signRs256IdToken(claims), {
+				...options,
+				accessToken: 'access-token',
+			}),
+		).resolves.toMatchObject({ sub: 'user' });
+		for (const at_hash of [null, 1, '', false]) {
+			await expect(
+				verifyOidcIdToken(signRs256IdToken({ ...claims, at_hash }), {
+					...options,
+					accessToken: 'access-token',
+				}),
+			).rejects.toThrow('access token hash mismatch');
+		}
 	});
 
 	test('rejects an empty JWKS document', async () => {

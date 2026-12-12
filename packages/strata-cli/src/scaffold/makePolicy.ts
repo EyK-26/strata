@@ -31,7 +31,7 @@ import { Policy } from "@getstrata/core/auth/policy";
 
 class ${className} extends Policy {
   override view(_user: AuthUser | null, _resource: unknown): boolean {
-    return true;
+    return false;
   }
 
   override create(_user: AuthUser | null): boolean {

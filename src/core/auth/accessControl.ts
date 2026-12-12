@@ -35,10 +35,20 @@ function requireAuthenticatedUser(): AuthUser {
 	return user;
 }
 
-function resolveUserId(user: AuthUser): number {
-	const userId = typeof user.id === 'number' ? user.id : Number(user.id);
+function resolveUserId(user: AuthUser | null | undefined): number {
+	const id = user?.id;
 
-	if (!Number.isInteger(userId) || userId <= 0) {
+	if (typeof id !== 'number' && (typeof id !== 'string' || !/^[1-9]\d*$/.test(id))) {
+		throw new ForbiddenError('Invalid authenticated user.');
+	}
+
+	const userId = typeof id === 'number' ? id : Number(id);
+
+	if (
+		!Number.isSafeInteger(userId) ||
+		userId <= 0 ||
+		(typeof id === 'string' && String(userId) !== id)
+	) {
 		throw new ForbiddenError('Invalid authenticated user.');
 	}
 

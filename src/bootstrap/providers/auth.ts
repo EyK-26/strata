@@ -8,6 +8,7 @@ import {
 	GuestGuard,
 	requireAuthCapability,
 } from '@getstrata/core/auth/guard';
+import type { VerifyJwtOptions } from '@getstrata/core/auth/jwt';
 import { JwtGuard } from '@getstrata/core/auth/jwtGuard';
 import type { readSession } from '@getstrata/core/auth/sessionCookie';
 import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
@@ -31,6 +32,7 @@ export interface MetadataAuthOptions {
 	readonly production: boolean;
 	readonly allowDevHeaders: boolean;
 	readonly jwtSecret: string;
+	readonly jwt?: VerifyJwtOptions;
 	readonly mfaSecrets: MfaSecretCodec;
 	readonly hasSessionCredential?: (request: Request) => boolean;
 	readonly readSession: (request: Request) => ReturnType<typeof readSession>;
@@ -81,6 +83,7 @@ export function createMetadataAuthManager(
 			'jwt',
 			new JwtGuard({
 				directory: requireAuthCapability<AuthAccountLookup>(directory, ['findByIdOrThrow'], 'JWT'),
+				...options.jwt,
 				secret: options.jwtSecret,
 				abilities: options.roleAbilities,
 			}),
@@ -163,7 +166,9 @@ export function createMetadataAuthManager(
 		guards.push(new GuestGuard({ ...options, abilities: options.abilities }));
 	}
 
-	const auth = new AuthManager(new CompositeGuard(guards));
+	const auth = new AuthManager(new CompositeGuard(guards), {
+		roleAbilities: options.roleAbilities,
+	});
 
 	for (const [name, guard] of named) {
 		auth.registerGuard(name, guard);

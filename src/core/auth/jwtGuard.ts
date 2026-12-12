@@ -10,13 +10,12 @@ import { authorizationScheme, readBearerToken } from '../http/statelessAuth';
 import { isAccountActive, matchesAuthVersion } from './accountState';
 import type { AuthUser } from './authContext';
 import type { AuthGuard } from './guard';
-import { type JwtPayload, verifyJwt } from './jwt';
+import { type JwtPayload, validateJwtOptions, verifyJwt, type VerifyJwtOptions } from './jwt';
 import { requireAuthCapability } from './requireAuthCapability';
 import { isSessionInvalidated } from './sessionCookie';
 import { type RoleAbilityResolver, scopeTokenAbilities } from './tokenAbilityScope';
 
-interface JwtGuardOptions {
-	secret: string;
+interface JwtGuardOptions extends VerifyJwtOptions {
 	directory: AuthAccountLookup;
 	/**
 	 * Current role grants. When supplied, abilities claimed by the token are narrowed to
@@ -54,11 +53,7 @@ class JwtGuard implements AuthGuard {
 	constructor(options: JwtGuardOptions) {
 		requireAuthCapability<AuthAccountLookup>(options.directory, ['findByIdOrThrow'], 'JWT');
 
-		if (typeof options.secret !== 'string' || !options.secret) {
-			throw new TypeError('Explicit JWT secret is required.');
-		}
-
-		this.options = options;
+		this.options = { ...options, ...validateJwtOptions(options) };
 	}
 
 	authenticate(request: Request): Promise<AuthOutcome> {
@@ -79,7 +74,7 @@ class JwtGuard implements AuthGuard {
 			return null;
 		}
 
-		const payload = verifyJwt(token, this.options.secret);
+		const payload = verifyJwt(token, this.options);
 
 		if (!payload) {
 			return null;

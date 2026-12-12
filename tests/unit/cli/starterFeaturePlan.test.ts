@@ -280,7 +280,7 @@ describe('compiled decision consumption', () => {
 			const options = {
 				environment: { APP_ENV: 'production', API_TOKEN_DEFAULT_EXPIRY_DAYS: '30' },
 				production: true,
-				jwtSecret: 'production-jwt-secret',
+				jwtSecret: 'production-jwt-secret-dedicated-fixture',
 			};
 
 			expect(() => createAuthRuntimeConfig(options, features)).toThrow('SIGNED_URL_SECRET');
