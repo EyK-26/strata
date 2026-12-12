@@ -834,11 +834,14 @@ for (const tenancy of ['column', 'rls'] as const) {
 				process.env.FEATURE_OAUTH = 'false';
 				const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
-				const { User } = await import(join(app, 'src/models/User.ts'));
+				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
 
 				const workflows = await import(join(app, 'src/http/auth/account.ts'));
 
-				const boot = await bootstrapApp({ mode: 'command' });
+				const boot = await bootstrapApp({
+					mode: 'command',
+					services: [fixtureObserverService({})],
+				});
 
 				const invoke = <T>(work: (ports: ExecutionPersistence) => T | Promise<T>): Promise<T> =>
 					boot.invoke(
