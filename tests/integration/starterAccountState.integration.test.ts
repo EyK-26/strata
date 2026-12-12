@@ -166,7 +166,9 @@ async function withApp(
 		process.env.APP_DATABASE_URL = r.href;
 		process.env.MIGRATION_DATABASE_URL = a.href;
 		admin = new SQL(a.href);
+		const { migrate } = await import(join(app, 'src/db/migrate.ts'));
 
+		await migrate();
 		await verify(app, admin);
 	} finally {
 		process.chdir(repoRoot);
@@ -308,6 +310,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 					process.env.OIDC_REDIRECT_URI = `${origin}/auth/oidc/callback`;
 
 					return bootstrapApp({
+						migrate: false,
 						mode: 'http',
 						server: { port, native: { hostname: '127.0.0.1' } },
 						services: [
