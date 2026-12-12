@@ -2,6 +2,7 @@ import { createApplicationCachedJson } from './cachedJson';
 import type { AppDependencies, AppModule, AppRouteMap } from './contracts';
 import { createHttpKernel } from './httpKernel';
 import { enterModuleRoutes } from './moduleRouteMiddleware';
+import { createModuleServices } from './moduleServices';
 import type { RouteSource } from './routeCompiler';
 import { compileRoutePlan } from './routeCompiler';
 import { publishRoutePlan } from './routeMetadata';
@@ -21,6 +22,8 @@ function buildWebModuleRoutes(
 
 	const cachedJson = createApplicationCachedJson(dependencies);
 
+	const services = createModuleServices(dependencies);
+
 	const sources: RouteSource[] = [
 		{ name: 'seed routes', routes: seedRoutes, middleware: ['global', 'web'] },
 	];
@@ -32,7 +35,7 @@ function buildWebModuleRoutes(
 
 		sources.push({
 			name: module.name,
-			routes: module.webRoutes({ dependencies, cachedJson, kernel }),
+			routes: module.webRoutes({ dependencies, services, cachedJson, kernel }),
 			middleware: ['global', 'web'],
 		});
 	}

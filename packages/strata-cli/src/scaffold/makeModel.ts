@@ -1,3 +1,5 @@
+import { pluralize } from '@getstrata/core/database/inflection';
+
 import { scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
 import { toKebabCase, toPascalCase } from './utils';
 
@@ -56,7 +58,7 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 	const key = modelIdentifier(options.get('primary-key') ?? 'id', '--primary-key');
 
 	const table = modelIdentifier(
-		options.get('table') ?? `${parts.map(toKebabCase).join('_').replaceAll('-', '_')}s`,
+		options.get('table') ?? pluralize(parts.map(toKebabCase).join('_').replaceAll('-', '_')),
 		'--table',
 	);
 

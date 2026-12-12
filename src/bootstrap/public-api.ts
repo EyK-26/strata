@@ -62,6 +62,7 @@ export type {
 	CachedJson,
 	ConfigStore,
 	ModuleRouteContext,
+	ModuleServices,
 	MutableAppDependencies,
 	ProviderContext,
 	ServiceFactory,

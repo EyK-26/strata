@@ -1,3 +1,5 @@
+import { pluralize } from '@getstrata/core/database/inflection';
+
 interface RlsModuleNames {
 	moduleSlug: string;
 	moduleName: string;
@@ -16,7 +18,7 @@ function renderRlsModuleScaffold(
 		throw new Error('The RLS module name is too long for PostgreSQL identifiers.');
 	}
 
-	const collection = `${moduleSlug}s`;
+	const collection = pluralize(moduleSlug);
 
 	const files = new Map([
 		[

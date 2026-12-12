@@ -159,3 +159,26 @@ test('make:model help explains separate migrations without creating files', () =
 test('generated registries leave built-in scaffold registration to the package', () => {
 	expect(renderCliRegisterTs()).not.toContain('"make:model"');
 });
+
+test('make:model shares table inflection with ORM relation defaults', () =>
+	workspace(async (root, command) => {
+		for (const [name, path, table] of [
+			['Person', 'Person', 'people'],
+			['Company', 'Company', 'companies'],
+			['Fish', 'Fish', 'fish'],
+			['News', 'News', 'news'],
+			['SalesPerson', 'SalesPerson', 'sales_people'],
+			['Billing/Child', 'Billing/Child', 'billing_children'],
+			['HTTPStatus', 'HttpStatus', 'http_statuses'],
+		] as const) {
+			await command(name);
+			const code = await readFile(join(root, 'src/models', `${path}.ts`), 'utf8');
+
+			expect(code).toContain(`table: "${table}"`);
+		}
+
+		await command('Sheep', '--table=legacy_flock');
+		expect(await readFile(join(root, 'src/models/Sheep.ts'), 'utf8')).toContain(
+			'table: "legacy_flock"',
+		);
+	}));
