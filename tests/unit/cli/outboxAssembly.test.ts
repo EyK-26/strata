@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createOutboxMigration } from '@getstrata/core/events/outbox';
 
+import { createOutboxFailedCommands } from '../../../packages/strata-cli/src/outboxFailed';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import { defaultLayers } from '../../../packages/strata-starter/src/presets';
 import {
@@ -48,6 +49,8 @@ test('packaged outbox keeps its original application transaction and worker shut
 	const directory = await mkdtemp(join(tmpdir(), 'strata-outbox-assembly-'));
 
 	const apps: BootstrappedApp[] = [];
+
+	let bootCommand: (() => Promise<BootstrappedApp>) | undefined;
 
 	// One database per application, created before the test clears the ambient database settings.
 	const databases: IsolatedPostgres[] = [];
@@ -129,6 +132,10 @@ test('packaged outbox keeps its original application transaction and worker shut
 				},
 			});
 
+			if (index === 1) {
+				bootCommand = () => factory.bootstrapApp({ migrate: false, mode: 'command' });
+			}
+
 			apps.push(
 				await factory.bootstrapApp({
 					migrate: true,
@@ -160,6 +167,87 @@ test('packaged outbox keeps its original application transaction and worker shut
 			),
 		).rejects.toThrow();
 		expect(second.outboxWorker).toBeUndefined();
+		expect(first.outboxOperations).toBeUndefined();
+		expect(Object.keys(first.outbox)).toEqual(['publish']);
+
+		const operations = second.outboxOperations;
+
+		if (!bootCommand || !operations) {
+			throw new Error('Missing command-owned outbox operations.');
+		}
+
+		await second.invoke(
+			{ kind: 'command', actor: { kind: 'system', policy: 'test.outbox-failed' } },
+			({ database }) =>
+				database.transaction(async (selected) => {
+					for (const id of ['late-failure', 'early-failure', 'already-pending']) {
+						await second.outbox.publish(
+							selected,
+							'example.created',
+							{ secret: 'private-payload' },
+							{ id, tenantId: null },
+						);
+					}
+
+					await selected.execute({
+						text: `UPDATE strata_outbox_delivery SET status = 'failed', attempts = 2,
+							available_at = CASE event_id WHEN 'late-failure' THEN 20 ELSE 10 END,
+							error_code = CASE event_id WHEN 'late-failure' THEN 'listener_failed'
+								ELSE 'private-persisted-code' END, error_message = 'private-persisted-message'
+							WHERE event_id != 'already-pending'`,
+						params: [],
+					});
+				}),
+		);
+		expect(await operations.listFailed(1)).toEqual([
+			{
+				eventId: 'late-failure',
+				listenerName: 'example-listener',
+				attempts: 2,
+				maxAttempts: 5,
+				errorCode: 'listener_failed',
+			},
+		]);
+		await expect(operations.listFailed(101)).rejects.toThrow('Failed outbox limit');
+		const commandApps: BootstrappedApp[] = [];
+		const openCommandApp = bootCommand;
+		const cli = createOutboxFailedCommands(async () => {
+			const owned = await openCommandApp();
+
+			commandApps.push(owned);
+
+			return owned;
+		});
+		const output = spyOn(console, 'log').mockImplementation(() => {});
+
+		try {
+			await expect(cli.outboxFailedCommand('0')).rejects.toThrow('Usage: outbox:failed');
+			await expect(cli.outboxReplayCommand('late-failure')).rejects.toThrow('Usage: outbox:replay');
+			expect(commandApps).toHaveLength(0);
+			await cli.outboxFailedCommand();
+
+			expect(output).toHaveBeenCalledWith(
+				'late-failure example-listener (2/5 attempts) listener_failed',
+			);
+			expect(output).toHaveBeenCalledWith('early-failure example-listener (2/5 attempts) unknown');
+			expect(output.mock.calls.flat().join('\n')).not.toContain('private-');
+			await cli.outboxReplayCommand('late-failure', 'example-listener');
+			expect(output).toHaveBeenCalledWith('Requeued late-failure for example-listener.');
+			await expect(cli.outboxReplayCommand('late-failure', 'example-listener')).rejects.toThrow(
+				'Failed outbox delivery not found.',
+			);
+			expect((await operations.listFailed()).map(({ eventId }) => eventId)).toEqual([
+				'early-failure',
+			]);
+			expect(commandApps).toHaveLength(3);
+			expect(commandApps.every(({ application }) => application.state.phase === 'stopped')).toBe(
+				true,
+			);
+		} finally {
+			output.mockRestore();
+			apps.push(...commandApps);
+		}
+
 		const running = first.outboxWorker.start();
 
 		const stopped = await first.application.stop();

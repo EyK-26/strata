@@ -1,0 +1,492 @@
+import { describe, expect, test } from 'bun:test';
+
+import { Job, type JobContext } from '@getstrata/core/queue';
+import { createQueueWorker } from '@getstrata/core/queue/createAppQueue';
+import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
+import { createApplication } from '@getstrata/core/runtime/application';
+import {
+	RedisStreamsWorker,
+	STREAM_GROUP,
+	streamDeadLetterKey,
+	streamQueueKey,
+	streamRetryKey,
+} from '@getstrata/core/queue/redisQueue';
+import { RedisClient } from 'bun';
+
+import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
+
+const redisUrl = process.env.REDIS_URL?.trim() ?? '';
+
+function latch() {
+	let release!: () => void;
+
+	const promise = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+
+	return { promise, release };
+}
+
+async function until(predicate: () => boolean): Promise<void> {
+	const deadline = performance.now() + 5000;
+
+	while (!predicate()) {
+		if (performance.now() > deadline) {
+			throw new Error('Queue concurrency condition did not settle.');
+		}
+
+		await Bun.sleep(5);
+	}
+}
+
+async function fixture(
+	work: (context: {
+		client: RedisClient;
+		key: string;
+		keys: [string, string, string];
+		registry: JobRegistry;
+		persistence: Awaited<ReturnType<typeof createQueuePersistenceFixture>>;
+		worker: RedisStreamsWorker;
+		add(payload: object, extra?: object): Promise<unknown>;
+	}) => Promise<void>,
+) {
+	const prefix = `streams-concurrency-${crypto.randomUUID()}`;
+
+	const keys: [string, string, string] = [`${prefix}:h`, `${prefix}:d`, `${prefix}:l`];
+
+	const client = new RedisClient(redisUrl);
+
+	const persistence = await createQueuePersistenceFixture();
+
+	const registry = new JobRegistry();
+
+	const worker = createQueueWorker(redisUrl, persistence.services, registry, {
+		runtime: { queueKeys: keys, visibilityMs: 120, concurrency: 2 },
+		retryPolicy: { maxAttempts: 1, backoffMs: 0 },
+	});
+
+	try {
+		await work({
+			client,
+			key: keys[0],
+			keys,
+			registry,
+			persistence,
+			worker,
+			add: (payload, extra = {}) =>
+				client.send('XADD', [
+					streamQueueKey(keys[0]),
+					'*',
+					'payload',
+					JSON.stringify({ name: 'bounded', payload, attempts: 0, ...extra }),
+				]),
+		});
+	} finally {
+		worker.close();
+		for (const key of keys) {
+			await client.del(streamQueueKey(key), streamDeadLetterKey(key), streamRetryKey(key));
+		}
+
+		client.close();
+		expect((await persistence.close()).successful).toBe(true);
+	}
+}
+
+describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
+	test('transport captures its override and drains all slots', async () => {
+		await fixture(async ({ registry, persistence, add, keys }) => {
+			const gate = latch();
+
+			let started = 0;
+
+			let finished = 0;
+
+			registry.register('bounded', () => new (class extends Job {
+				async handle() {
+					started++;
+					await gate.promise;
+					finished++;
+				}
+			})());
+			const runtime = {
+				queueKeys: keys,
+				visibilityMs: 120,
+				concurrency: 1,
+			};
+
+			const options = {
+				redisUrl,
+				registry,
+				queueServices: persistence.services,
+				runtime,
+				retryPolicy: { maxAttempts: 1, backoffMs: 0 },
+				concurrency: 2,
+			};
+
+			for (const concurrency of [0, 257, null]) {
+				expect(() =>
+					createQueueWorker('invalid', persistence.services, registry, {
+						runtime,
+						concurrency: concurrency as never,
+					}),
+				).toThrow('concurrency');
+				expect(() =>
+					createQueueWorkerTransport({ ...options, concurrency: concurrency as never }),
+				).toThrow('concurrency');
+			}
+
+			const transport = createQueueWorkerTransport(options);
+
+			options.concurrency = 1;
+			runtime.concurrency = 1;
+			const application = createApplication({ transports: [transport.transport] });
+
+			await application.start();
+			await add({});
+			await add({});
+			const run = transport.start();
+
+			try {
+				await until(() => started === 2);
+				const stop = application.stop();
+
+				expect(finished).toBe(0);
+				await expect(transport.processNext()).rejects.toThrow('bounded admission');
+				gate.release();
+				await run;
+				expect((await stop).successful).toBe(true);
+				expect(finished).toBe(2);
+			} finally {
+				gate.release();
+				expect((await application.stop()).successful).toBe(true);
+				await run;
+			}
+		});
+	});
+
+	test('bounds reservations, renews independent owners and drains', async () => {
+		await fixture(async ({ worker, registry, add, client, key }) => {
+			const gate = latch();
+
+			let started = 0;
+
+			let finished = 0;
+
+			registry.register('bounded', () => new (class extends Job {
+				async handle() {
+					started++;
+					await gate.promise;
+					finished++;
+				}
+			})());
+			await add({});
+			await add({});
+			await add({});
+			const run = worker.run();
+
+			try {
+				await until(() => started === 2);
+				await expect(worker.run()).rejects.toThrow('already running');
+				await expect(worker.processNext()).rejects.toThrow('already processing');
+				await Bun.sleep(300);
+				const pending = (await client.send('XPENDING', [
+					streamQueueKey(key), STREAM_GROUP, '-', '+', '10',
+				])) as Array<[string, string, number, number]>;
+
+				expect(pending).toHaveLength(2);
+				expect(new Set(pending.map((entry) => entry[1])).size).toBe(2);
+				expect(pending.every((entry) => Number(entry[3]) === 1)).toBe(true);
+				expect(started).toBe(2);
+				worker.requestStop();
+				expect(finished).toBe(0);
+				expect(worker.isRunning()).toBe(true);
+				gate.release();
+				await run;
+				expect(finished).toBe(2);
+				expect(worker.isRunning()).toBe(false);
+				expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(1);
+				await expect(worker.processNext()).resolves.toBe(false);
+			} finally {
+				worker.requestStop();
+				gate.release();
+				await run;
+			}
+		});
+	});
+
+	test('refills freed slots without exceeding the per-run bound', async () => {
+		await fixture(async ({ worker, registry, add, client, key }) => {
+			const gates = [latch(), latch(), latch()];
+
+			let started = 0;
+
+			let active = 0;
+
+			let peak = 0;
+
+			registry.register('bounded', () => new (class extends Job<{ index: number }> {
+				async handle(payload: { index: number }) {
+					started++;
+					active++;
+					peak = Math.max(peak, active);
+					try {
+						await gates[payload.index]?.promise;
+					} finally {
+						active--;
+					}
+				}
+			})());
+			for (let index = 0; index < 3; index++) {
+				await add({ index });
+			}
+
+			const run = worker.run();
+
+			try {
+				await until(() => started === 2);
+				gates[0]?.release();
+				await until(() => started === 3);
+				expect(active).toBe(2);
+				expect(peak).toBe(2);
+				worker.requestStop();
+				for (const gate of gates) {
+					gate.release();
+				}
+
+				await run;
+				expect(active).toBe(0);
+				expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(0);
+			} finally {
+				worker.requestStop();
+				for (const gate of gates) {
+					gate.release();
+				}
+
+				await run;
+			}
+		});
+	});
+
+	test('bounded processNext stays exactly one and excludes a concurrent run', async () => {
+		await fixture(async ({ worker, registry, add, client, key }) => {
+			const gate = latch();
+
+			let started = 0;
+
+			registry.register('bounded', () => new (class extends Job {
+				async handle() {
+					started++;
+					await gate.promise;
+				}
+			})());
+			await add({});
+			await add({});
+			const poll = worker.processNext();
+
+			try {
+				await until(() => started === 1);
+				await expect(worker.processNext()).rejects.toThrow('already processing');
+				await expect(worker.run()).rejects.toThrow('already running');
+				gate.release();
+				await expect(poll).resolves.toBe(true);
+				expect(started).toBe(1);
+				expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(1);
+			} finally {
+				gate.release();
+				await poll;
+			}
+		});
+	});
+
+	test('forced close aborts every slot and retains claims for a new worker', async () => {
+		await fixture(async ({ worker, registry, add, client, key, persistence }) => {
+			const signals: AbortSignal[] = [];
+
+			registry.register('bounded', () => new (class extends Job {
+				async handle(_payload: object, context?: JobContext) {
+					if (!context) {
+						throw new Error('Expected attempt context');
+					}
+
+					signals.push(context.signal);
+					await new Promise<void>((resolve) => {
+						context.signal.addEventListener('abort', () => resolve(), { once: true });
+					});
+				}
+			})());
+			await add({});
+			await add({});
+			const run = worker.run();
+
+			try {
+				await until(() => signals.length === 2);
+				worker.close();
+				await run;
+				expect(signals.every((signal) => signal.aborted)).toBe(true);
+				expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(2);
+				let recovered = 0;
+
+				const recoveryRegistry = new JobRegistry();
+
+				recoveryRegistry.register('bounded', () => new (class extends Job {
+					async handle() {
+						recovered++;
+					}
+				})());
+				const recovery = new RedisStreamsWorker(
+					redisUrl, persistence.services, recoveryRegistry, 0,
+					[key], { maxAttempts: 1, backoffMs: 0 }, 30, 2,
+				);
+
+				try {
+					await Bun.sleep(40);
+					await expect(recovery.processNext()).resolves.toBe(true);
+					await expect(recovery.processNext()).resolves.toBe(true);
+					expect(recovered).toBe(2);
+					expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(0);
+				} finally {
+					recovery.close();
+				}
+			} finally {
+				worker.close();
+				await run;
+			}
+		});
+	});
+
+	test('lease loss aborts only its slot and preserves the foreign owner', async () => {
+		await fixture(async ({ worker, registry, add, client, key }) => {
+			const gate = latch();
+
+			const signals: AbortSignal[] = [];
+
+			registry.register('bounded', () => new (class extends Job {
+				async handle(_payload: object, context?: JobContext) {
+					if (!context) {
+						throw new Error('Expected attempt context');
+					}
+
+					signals.push(context.signal);
+					await Promise.race([
+						gate.promise,
+						new Promise<void>((resolve) => {
+							context.signal.addEventListener('abort', () => {
+								worker.requestStop();
+								resolve();
+							}, { once: true });
+						}),
+					]);
+				}
+			})());
+			await add({});
+			await add({});
+			const run = worker.run();
+
+			try {
+				await until(() => signals.length === 2);
+				const pending = (await client.send('XPENDING', [
+					streamQueueKey(key), STREAM_GROUP, '-', '+', '10',
+				])) as Array<[string, string, number, number]>;
+
+				const first = pending[0];
+
+				if (!first) {
+					throw new Error('Missing pending attempt');
+				}
+
+				await client.send('XCLAIM', [
+					streamQueueKey(key), STREAM_GROUP, 'foreign-owner', '0', first[0], 'JUSTID',
+				]);
+				await until(() => signals.some((signal) => signal.aborted));
+				expect(signals.filter((signal) => signal.aborted)).toHaveLength(1);
+				gate.release();
+				await run;
+				const retained = (await client.send('XPENDING', [
+					streamQueueKey(key), STREAM_GROUP, '-', '+', '10',
+				])) as Array<[string, string, number, number]>;
+
+				expect(retained).toHaveLength(1);
+				expect(retained[0]?.[0]).toBe(first[0]);
+				expect(retained[0]?.[1]).toBe('foreign-owner');
+			} finally {
+				worker.requestStop();
+				gate.release();
+				await run;
+			}
+		});
+	});
+
+	test('handler failures and malformed attempts settle independently', async () => {
+		await fixture(async ({ worker, registry, add, client, key, persistence }) => {
+			let handled = 0;
+
+			registry.register('bounded', () => new (class extends Job<{ fail?: boolean }> {
+				override readonly maxAttempts = 1;
+
+				async handle(payload: { fail?: boolean }) {
+					if (payload.fail) {
+						throw new Error('Expected concurrent handler failure');
+					}
+
+					handled++;
+					worker.requestStop();
+				}
+			})());
+			await add({}, { attempts: -1 });
+			await add({ fail: true });
+			await add({});
+			await worker.run();
+			expect(handled).toBe(1);
+			expect(Number(await client.send('XLEN', [streamDeadLetterKey(key)]))).toBe(1);
+			expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(0);
+			const failures = await persistence.services.listRecent();
+
+			expect(failures).toHaveLength(1);
+			expect(failures[0]?.exception).toContain('Expected concurrent handler failure');
+		});
+	});
+
+	test('an infrastructure failure aborts and joins siblings before rejecting the run', async () => {
+		await fixture(async ({ worker, registry, add, client, key, persistence }) => {
+			const gate = latch();
+
+			let signal: AbortSignal | undefined;
+
+			let drained = false;
+
+			registry.register('bounded', () => new (class extends Job {
+				async handle(_payload: object, context?: JobContext) {
+					signal = context?.signal;
+					await gate.promise;
+					drained = true;
+				}
+			})());
+			await add({});
+			const outcome = worker.run().then(
+				() => ({ error: undefined }),
+				(error: unknown) => ({ error }),
+			);
+
+			try {
+				await until(() => signal !== undefined);
+				await persistence.run((db) => db.execute({ text: 'DROP TABLE failed_job', params: [] }));
+				await add({}, { deadlineAtMs: Date.now() - 60000 });
+				await until(() => signal?.aborted === true);
+				expect(drained).toBe(false);
+				expect(worker.isRunning()).toBe(true);
+				gate.release();
+				const result = await outcome;
+
+				expect(String(result.error)).toContain('failed_job');
+				expect(drained).toBe(true);
+				expect(worker.isRunning()).toBe(false);
+				expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(2);
+			} finally {
+				worker.requestStop();
+				gate.release();
+				await outcome;
+			}
+		});
+	});
+});

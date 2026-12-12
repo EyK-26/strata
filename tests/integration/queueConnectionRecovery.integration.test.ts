@@ -119,16 +119,33 @@ for (const error of [
 ]) {
 	test(`Streams non-connection failures remain fatal: ${String(error)}`, async () => {
 		await withQueuePersistence(async ({ services: failedJobs }) => {
-			const worker = new RedisStreamsWorker(url, failedJobs, jobRegistry);
+			const key = `queue-admission-failure-${crypto.randomUUID()}`;
 
-			worker.processNext = async () => {
-				throw error;
-			};
+			const oracle = new RedisClient(url);
+
+			const worker = new RedisStreamsWorker(
+				url,
+				{ ...failedJobs, admit: () => { throw error; } },
+				jobRegistry,
+				0,
+				[key],
+			);
+
 			try {
+				await oracle.send('XADD', [
+					streamQueueKey(key), '*', 'payload',
+					JSON.stringify({
+						name: 'failure', payload: {}, attempts: 0,
+						jobId: 'failure', cancellable: true,
+					}),
+				]);
 				await expect(worker.run()).rejects.toBe(error);
 				expect(worker.isRunning()).toBe(false);
+				expect(Number(await oracle.send('XLEN', [streamQueueKey(key)]))).toBe(1);
 			} finally {
 				worker.close();
+				await oracle.del(streamQueueKey(key));
+				oracle.close();
 			}
 		});
 	});

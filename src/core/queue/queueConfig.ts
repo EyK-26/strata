@@ -2,6 +2,8 @@ import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
 const DEFAULT_QUEUE_VISIBILITY_MS = 60000;
 
+const MAX_QUEUE_CONCURRENCY = 256;
+
 const QUEUE_DRIVERS = ['sync', 'redis'] as const;
 
 const MAX_TIMER_MS = 2147483647;
@@ -9,6 +11,7 @@ const MAX_TIMER_MS = 2147483647;
 /** Every queue variable the framework reads, with the defaults its readers apply. */
 const queueEnvSchema = defineEnvSchema({
 	QUEUE_DRIVER: { oneOf: QUEUE_DRIVERS, default: 'sync' },
+	QUEUE_CONCURRENCY: { integer: true, minimum: 1, maximum: MAX_QUEUE_CONCURRENCY, default: '1' },
 	QUEUE_MAX_ATTEMPTS: { integer: true, minimum: 1, default: '3' },
 	QUEUE_BACKOFF_MS: { integer: true, minimum: 0, maximum: MAX_TIMER_MS, default: '1000' },
 	QUEUE_VISIBILITY_MS: {
@@ -26,6 +29,8 @@ interface QueueConfig {
 }
 
 interface QueueRuntimeConfig {
+	/** Omitted programmatic settings retain sequential execution. */
+	readonly concurrency?: number;
 	readonly visibilityMs: number;
 	readonly queueKeys: readonly [string, string, string];
 }
@@ -62,6 +67,22 @@ function resolveQueueConfig(env: QueueEnvironment = process.env): Readonly<Queue
 	return Object.freeze({ driver: values.QUEUE_DRIVER, ...policy });
 }
 
+function snapshotQueueConcurrency(concurrency: number): number {
+	if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > MAX_QUEUE_CONCURRENCY) {
+		throw new TypeError(
+			`Queue concurrency must be an integer between 1 and ${MAX_QUEUE_CONCURRENCY}.`,
+		);
+	}
+
+	return concurrency;
+}
+
+function readQueueConcurrency(env: QueueEnvironment): number {
+	const { QUEUE_CONCURRENCY } = queueEnvSchema;
+
+	return resolveEnv({ QUEUE_CONCURRENCY }, env).QUEUE_CONCURRENCY;
+}
+
 function readQueueVisibilityMs(env: QueueEnvironment = process.env): number {
 	const { QUEUE_VISIBILITY_MS } = queueEnvSchema;
 
@@ -90,6 +111,7 @@ function snapshotQueueRuntimeConfig(config: QueueRuntimeConfig): QueueRuntimeCon
 	const queueKeys: QueueRuntimeConfig['queueKeys'] = Object.freeze([...config.queueKeys]);
 
 	return Object.freeze({
+		concurrency: snapshotQueueConcurrency(config.concurrency === undefined ? 1 : config.concurrency),
 		queueKeys,
 		visibilityMs: readQueueVisibilityMs({ QUEUE_VISIBILITY_MS: String(config.visibilityMs) }),
 	});
@@ -99,6 +121,7 @@ function resolveQueueRuntimeConfig(env: QueueEnvironment = process.env): QueueRu
 	const prefix = env.APP_KEY_PREFIX?.trim() || 'strata';
 
 	return snapshotQueueRuntimeConfig({
+		concurrency: readQueueConcurrency(env),
 		visibilityMs: readQueueVisibilityMs(env),
 		queueKeys: [`${prefix}:queue:high`, `${prefix}:queue:default`, `${prefix}:queue:low`],
 	});
@@ -107,11 +130,14 @@ function resolveQueueRuntimeConfig(env: QueueEnvironment = process.env): QueueRu
 export type { QueueConfig, QueueRetryPolicy, QueueRuntimeConfig };
 export {
 	DEFAULT_QUEUE_VISIBILITY_MS,
+	MAX_QUEUE_CONCURRENCY,
 	QUEUE_DRIVERS,
 	queueEnvSchema,
+	readQueueConcurrency,
 	readQueueVisibilityMs,
 	resolveQueueConfig,
 	resolveQueueRuntimeConfig,
+	snapshotQueueConcurrency,
 	snapshotQueueRetryPolicy,
 	snapshotQueueRuntimeConfig,
 };

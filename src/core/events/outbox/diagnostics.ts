@@ -1,5 +1,6 @@
 /** Fixed diagnostics: provider messages, payloads and native SQL never enter storage. */
 const failures = {
+	attempts_exhausted: { message: 'The delivery attempt limit was exhausted.', permanent: true },
 	listener_failed: { message: 'Durable listener execution failed.', permanent: false },
 	invalid_event: { message: 'Stored event metadata is invalid.', permanent: true },
 	invalid_payload: {
@@ -29,6 +30,10 @@ function deliveryFailure(code: DeliveryFailureCode): DeliveryFailure {
 	return { code, ...failures[code] };
 }
 
+function isDeliveryFailureCode(value: unknown): value is DeliveryFailureCode {
+	return typeof value === 'string' && Object.hasOwn(failures, value);
+}
+
 class PermanentOutboxFailure extends Error {
 	readonly failure: DeliveryFailure;
 
@@ -43,4 +48,4 @@ class PermanentOutboxFailure extends Error {
 }
 
 export type { DeliveryFailure };
-export { deliveryFailure, PermanentOutboxFailure };
+export { deliveryFailure, isDeliveryFailureCode, PermanentOutboxFailure };

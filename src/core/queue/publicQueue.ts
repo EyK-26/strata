@@ -9,6 +9,7 @@ import {
 	type QueueRuntimeConfig,
 	resolveQueueConfig,
 	resolveQueueRuntimeConfig,
+	snapshotQueueConcurrency,
 	snapshotQueueRetryPolicy,
 	snapshotQueueRuntimeConfig,
 } from './queueConfig';
@@ -66,7 +67,11 @@ function createQueueWorker(
 	redisUrl: string,
 	failedJobs: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'>,
 	registry: JobRegistry,
-	options: { readonly runtime?: QueueRuntimeConfig; readonly retryPolicy?: QueueRetryPolicy } = {},
+	options: {
+		readonly runtime?: QueueRuntimeConfig;
+		readonly retryPolicy?: QueueRetryPolicy;
+		readonly concurrency?: number;
+	} = {},
 ): RedisStreamsWorker {
 	const runtime = snapshotQueueRuntimeConfig(options.runtime ?? resolveQueueRuntimeConfig());
 
@@ -80,6 +85,9 @@ function createQueueWorker(
 		runtime.queueKeys,
 		retry,
 		runtime.visibilityMs,
+		snapshotQueueConcurrency(
+			options.concurrency === undefined ? runtime.concurrency ?? 1 : options.concurrency,
+		),
 	);
 }
 

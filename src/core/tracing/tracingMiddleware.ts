@@ -44,10 +44,16 @@ function createTracingMiddleware(runtime: TracingRuntime): Middleware {
 
 		const identity = span.spanContext();
 
+		const correlation = {
+			traceId: identity.traceId,
+			spanId: identity.spanId,
+			traceFlags: identity.traceFlags,
+		};
+
 		const started = performance.now();
 
 		return await telemetry.run(trace.setSpan(parent, span), () =>
-			runWithTraceContext({ traceId: identity.traceId, spanId: identity.spanId }, async () => {
+			runWithTraceContext(correlation, async () => {
 				try {
 					const response = await next();
 
