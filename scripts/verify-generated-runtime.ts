@@ -480,10 +480,9 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 				await admin.unsafe('INSERT INTO runtime_isolation_probe VALUES (7)');
 				await admin.unsafe(`GRANT USAGE ON SCHEMA public TO ${quotedSharedRole}`);
 				await admin.unsafe(`GRANT SELECT ON runtime_isolation_probe TO ${quotedSharedRole}`);
-				assert.deepEqual(
-					await connect(sharedUrl).unsafe('SELECT id FROM runtime_isolation_probe'),
-					[{ id: 7 }],
-				);
+				const sharedRows = await connect(sharedUrl).unsafe('SELECT id FROM runtime_isolation_probe');
+
+				assert.deepEqual([...sharedRows], [{ id: 7 }]);
 
 				for (const [url, bypass] of [
 					[fixture.runtimeUrl, false],
@@ -491,29 +490,27 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 				] as const) {
 					const client = connect(url);
 
-					assert.deepEqual(
-						await client.unsafe(
-							`SELECT rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls
+					const roles = await client.unsafe(
+						`SELECT rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls
 							FROM pg_roles WHERE rolname = current_user`,
-						),
-						[
-							{
-								rolsuper: false,
-								rolcreatedb: false,
-								rolcreaterole: false,
-								rolinherit: false,
-								rolbypassrls: bypass,
-							},
-						],
 					);
-					assert.deepEqual(
-						await client.unsafe(
-							`SELECT 1 FROM pg_auth_members m
+
+					assert.deepEqual([...roles], [
+						{
+							rolsuper: false,
+							rolcreatedb: false,
+							rolcreaterole: false,
+							rolinherit: false,
+							rolbypassrls: bypass,
+						},
+					]);
+					const memberships = await client.unsafe(
+						`SELECT 1 FROM pg_auth_members m
 							JOIN pg_roles r ON r.oid IN (m.roleid, m.member)
 							WHERE r.rolname = current_user`,
-						),
-						[],
 					);
+
+					assert.deepEqual([...memberships], []);
 					await assert.rejects(
 						() => client.unsafe('SELECT id FROM runtime_isolation_probe'),
 						(error: unknown) =>
@@ -630,6 +627,25 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		const snapshot = await readFile(join(repoRoot, 'docs/openapi.json'), 'utf8');
 
 		const actual = await readFile(specPath, 'utf8');
+
+		if (!productionRls) {
+			const fixtureRequire = createRequire(join(fixture.app, 'package.json'));
+
+			const generator = await import(fixtureRequire.resolve('@getstrata/core/openapi/generator'));
+
+			const config = generator.resolveOpenApiConfig({ ...env, APP_SDK_CLASS: undefined });
+
+			const sdk = generator.renderTypeScriptSdk(JSON.parse(actual), '/api', config.sdkClassName);
+
+			for (const [label, source] of [
+				['spec', actual],
+				['sdk', sdk],
+			] as const) {
+				for (const line of source.split('\n')) {
+					console.log(`generated-${label} ${line}`);
+				}
+			}
+		}
 
 		// Production rejects localhost APP_URL. Compare every byte after changing
 		// only the independently asserted server origins in the expected fixture.

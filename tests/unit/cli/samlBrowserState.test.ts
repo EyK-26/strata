@@ -65,6 +65,7 @@ test('generated SAML ACS binds a fresh signed assertion to the initiating browse
 		{
 			route: (handler: unknown, options: Record<string, unknown> = {}) => {
 				declarations.push(options);
+
 				return handler;
 			},
 		},

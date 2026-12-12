@@ -51,7 +51,7 @@ test('typed composition retains native Bun params, request identity, order and s
 		},
 	);
 
-	const route = kernel.wrap([], withJsonErrorHandling(composeMiddleware(outer, inner)(handler)));
+	const route = kernel.route(withJsonErrorHandling(composeMiddleware(outer, inner)(handler)));
 
 	const denied = withMiddleware(async () => new Response('denied', { status: 403 }))(handler);
 

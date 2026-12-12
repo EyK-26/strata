@@ -55,6 +55,7 @@ function githubRoutes(exchange: () => Promise<unknown>) {
 		{
 			route: (handler: unknown, options: Record<string, unknown> = {}) => {
 				declarations.push(options);
+
 				return handler;
 			},
 		},

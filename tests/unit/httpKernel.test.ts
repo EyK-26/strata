@@ -430,7 +430,7 @@ describe('HttpKernel', () => {
 		}
 	});
 
-	test('wrapWeb applies the web middleware group when views are enabled', async () => {
+	test('web routes defer CSRF cookies until a token is used and still guard unsafe requests', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
 		process.env.FRONTEND_MODE = 'react';
@@ -443,7 +443,22 @@ describe('HttpKernel', () => {
 			const getResponse = await handler(new Request('http://example.test/organizations'));
 
 			expect(getResponse.status).toBe(200);
-			expect(getResponse.headers.get('set-cookie')).toContain('strata_csrf=');
+			expect(getResponse.headers.get('set-cookie')).toBeNull();
+
+			const form = kernel.route(
+				async (request) =>
+					new Response(
+						resolveCsrfTokenForRequest(request, csrfTokenOptionsFromEnvironment(process.env)),
+					),
+				{ surface: 'web' },
+			);
+
+			const page = await runWithRequestMeta({ ipAddress: null, userAgent: null }, async () =>
+				form(new Request('http://example.test/organizations/new')),
+			);
+
+			expect(page.headers.get('set-cookie')).toContain('strata_csrf=');
+			expect(await page.text()).not.toBe('');
 
 			const postResponse = await handler(
 				new Request('http://example.test/organizations', { method: 'POST' }),

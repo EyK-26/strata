@@ -72,7 +72,7 @@ test('native HTTP parses and coerces input with consistent validation errors', a
 	});
 
 	const submit = (
-		body: BodyInit,
+		body: NonNullable<RequestInit['body']>,
 		contentType?: string,
 		path = '/widget',
 		accept = 'application/json',

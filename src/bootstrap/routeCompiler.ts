@@ -422,8 +422,9 @@ function compileRoutePlan(sources: readonly RouteSource[], prefix = ''): Compile
 	const inventoryByPath: Record<string, RegisteredRoute[]> = Object.create(null);
 
 	for (const entry of inventory) {
-		inventoryByPath[entry.path] ??= [];
-		inventoryByPath[entry.path].push(Object.freeze(entry));
+		const entries = (inventoryByPath[entry.path] ??= []);
+
+		entries.push(Object.freeze(entry));
 	}
 
 	for (const entries of Object.values(inventoryByPath)) {

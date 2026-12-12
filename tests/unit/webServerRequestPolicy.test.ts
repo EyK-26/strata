@@ -6,6 +6,7 @@ import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { withRouteRequestPolicy } from '@getstrata/bootstrap/routePlan';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
+import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
@@ -22,6 +23,7 @@ test('body ceilings account for per-method limits through module wrapping', asyn
 	const credentialSource = 'bearer' as const;
 
 	container.set(CORE_AUTH_TOKEN, {
+		...establishedAuthReader,
 		authenticate: async () => ({ status: 'authenticated', user, credentialSource }),
 		resolveWithSource: async () => ({ user, credentialSource }),
 	});
