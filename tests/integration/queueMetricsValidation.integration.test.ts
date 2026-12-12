@@ -170,9 +170,7 @@ describe('readRedisQueueSnapshot rejects malformed Redis replies', () => {
 		).rejects.toThrow('Invalid queue metrics values.');
 		scripted?.stop();
 		await expect(
-			readRedisQueueSnapshot(
-				serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '-1', '-1'])),
-			),
+			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '-1', '-1']))),
 		).rejects.toThrow('Invalid queue metrics values.');
 	});
 });

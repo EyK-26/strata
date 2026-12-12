@@ -23,7 +23,7 @@
 		"lint:fix": "biome lint --write .",
 		"lint:spacing": "eslint .",
 		"format": "bun fmt",
-		"format:check": "bun fmt --check || (if [ \"$GITHUB_ACTIONS\" = true ]; then bun run format:style && bun run lint:ci; git diff --no-color -- scripts src tests packages; fi; exit 1)",
+		"format:check": "bun fmt --check",
 		"format:style": "bun run lint:spacing --fix && bun run format",
 		"validate": "bun run check && bun run lint && bun run verify:generated-runtime && bun run test:all",
 		"validate:ci": "bun run validate:static && bun run release:check && bun run build:framework && bun run build:bootstrap && bun run verify:framework && bun run verify:bootstrap && bun run verify:starter && bun run verify:cli && bun run verify:create-strata && bun run verify:generated-app && bun run test:coverage && bun run test:e2e && bun run smoke:extras",

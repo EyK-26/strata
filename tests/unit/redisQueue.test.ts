@@ -20,11 +20,7 @@ describe('redis queue', () => {
 
 	const prefix = `queue-dispatch-${crypto.randomUUID()}`;
 
-	const keys: [string, string, string] = [
-		`${prefix}:high`,
-		`${prefix}:default`,
-		`${prefix}:low`,
-	];
+	const keys: [string, string, string] = [`${prefix}:high`, `${prefix}:default`, `${prefix}:low`];
 
 	test('queueKeyForPriority maps priorities to redis queue keys', () => {
 		expect(queueKeyForPriority('high')).toBe(QUEUE_HIGH_KEY);

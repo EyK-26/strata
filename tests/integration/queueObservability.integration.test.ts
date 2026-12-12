@@ -31,11 +31,7 @@ async function fixture(run: (client: RedisClient, key: string) => Promise<void>)
 		for (const priority of ['high', 'default', 'low'] as const) {
 			const key = queueKeyForPriority(priority);
 
-			await client.del(
-				streamQueueKey(key),
-				streamRetryKey(key),
-				streamDeadLetterKey(key),
-			);
+			await client.del(streamQueueKey(key), streamRetryKey(key), streamDeadLetterKey(key));
 		}
 
 		client.close();
@@ -211,12 +207,7 @@ describe('bounded Redis queue observations', () => {
 				stream,
 				'>',
 			]);
-			await client.send('XADD', [
-				streamDeadLetterKey(key),
-				'*',
-				'payload',
-				'private-invalid',
-			]);
+			await client.send('XADD', [streamDeadLetterKey(key), '*', 'payload', 'private-invalid']);
 			const snapshot = await readRedisQueueSnapshot(redisUrl);
 
 			expect(snapshot.priorities[1]).toMatchObject({
@@ -239,12 +230,7 @@ describe('bounded Redis queue observations', () => {
 	test('three independent processes read identical shared state, not additive per-process counts', async () => {
 		await fixture(async (client, key) => {
 			// A future entry ID keeps residence age zero across independent scrapes.
-			await client.send('XADD', [
-				streamQueueKey(key),
-				'9007199254740991-0',
-				'payload',
-				'private',
-			]);
+			await client.send('XADD', [streamQueueKey(key), '9007199254740991-0', 'payload', 'private']);
 			const source = new URL('../../src/core/queue/queueMetrics.ts', import.meta.url).pathname;
 
 			const results = await Promise.all(

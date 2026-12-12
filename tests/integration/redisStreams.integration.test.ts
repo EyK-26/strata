@@ -1029,9 +1029,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					try {
 						expect(await worker.processNext()).toBe(true);
 						expect(identities.length).toBe(attempt + 1);
-						expect((await readRedisQueueDepth(redisUrl)).total).toBe(
-							attempt < 2 ? 1 : 0,
-						);
+						expect((await readRedisQueueDepth(redisUrl)).total).toBe(attempt < 2 ? 1 : 0);
 						expect(await worker.processNext()).toBe(false);
 						expect(await entries(client, keys[1])).toEqual([]);
 

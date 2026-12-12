@@ -80,6 +80,7 @@ describeRedis('Streams reservation shutdown boundary', () => {
 					JSON.stringify({ name, payload: {} }),
 				]);
 			}
+
 			const worker = new RedisStreamsWorker(redisUrl, services, jobRegistry, 0, [key]);
 
 			const pending = async () =>

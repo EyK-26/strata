@@ -67,12 +67,7 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 
 	test('lists malformed entries with an unknown reason and an empty missing payload', async () => {
 		await withQuarantine(async (redis, keys, quarantine) => {
-			await redis.send('XADD', [
-				streamDeadLetterKey(keys[2]),
-				'5-0',
-				'reason',
-				'SOMETHING_ELSE',
-			]);
+			await redis.send('XADD', [streamDeadLetterKey(keys[2]), '5-0', 'reason', 'SOMETHING_ELSE']);
 
 			expect(await quarantine.list()).toEqual([
 				{
@@ -92,10 +87,7 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 			await redis.send('XADD', [streamDeadLetterKey(keys[2]), '2-0', 'payload', 'new']);
 			await redis.send('XADD', [streamDeadLetterKey(keys[0]), '1-0', 'payload', 'urgent']);
 
-			expect((await quarantine.list(1)).map(({ payload }) => payload)).toEqual([
-				'urgent',
-				'new',
-			]);
+			expect((await quarantine.list(1)).map(({ payload }) => payload)).toEqual(['urgent', 'new']);
 
 			for (const limit of [0, 1001, 1.5, Number.NaN]) {
 				await expect(quarantine.list(limit)).rejects.toThrow(
@@ -165,9 +157,7 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 			await redis.set(low, 'not a quarantine');
 
 			await expect(quarantine.flush()).rejects.toThrow('Unexpected queue quarantine key type');
-			expect(await redis.send('XRANGE', [high, '-', '+'])).toEqual([
-				['1-0', ['payload', 'keep']],
-			]);
+			expect(await redis.send('XRANGE', [high, '-', '+'])).toEqual([['1-0', ['payload', 'keep']]]);
 			expect(await redis.get(low)).toBe('not a quarantine');
 
 			await redis.del(low);

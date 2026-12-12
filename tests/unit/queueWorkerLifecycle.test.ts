@@ -48,8 +48,14 @@ describe('RedisStreamsWorker lifecycle', () => {
 	const clients: RedisClient[] = [];
 
 	afterEach(async () => {
-		for (const worker of workers.splice(0)) worker.close();
-		for (const client of clients.splice(0)) client.close();
+		for (const worker of workers.splice(0)) {
+			worker.close();
+		}
+
+		for (const client of clients.splice(0)) {
+			client.close();
+		}
+
 		await clearQueueKeys();
 	});
 
@@ -233,7 +239,11 @@ describe('RedisStreamsWorker lifecycle', () => {
 			const { reservation } = await reserveStreamJob(client, keys[0], 'first', '0-0', 60_000);
 
 			expect(reservation).not.toBeNull();
-			if (!reservation) throw new Error('Expected pending reservation');
+
+			if (!reservation) {
+				throw new Error('Expected pending reservation');
+			}
+
 			expect(
 				(await reserveStreamJob(client, keys[0], 'second', '0-0', 60_000)).reservation,
 			).toBeNull();
@@ -257,7 +267,11 @@ describe('RedisStreamsWorker lifecycle', () => {
 			expect(reclaimed?.id).toBe(reservation.id);
 			expect(reclaimed?.owner).toBe('second');
 			expect(await updateStreamReservation(client, keys[0], reservation, 'ack')).toBe(false);
-			if (!reclaimed) throw new Error('Expected reclaimed reservation');
+
+			if (!reclaimed) {
+				throw new Error('Expected reclaimed reservation');
+			}
+
 			expect(await updateStreamReservation(client, keys[0], reclaimed, 'ack')).toBe(true);
 		} finally {
 			client.close();

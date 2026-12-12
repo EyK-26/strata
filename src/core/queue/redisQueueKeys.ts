@@ -31,10 +31,4 @@ function queueKeyForPriority(
 	return priority === 'high' ? keys[0] : priority === 'low' ? keys[2] : keys[1];
 }
 
-export {
-	defaultQueueKeys,
-	QUEUE_DEFAULT_KEY,
-	QUEUE_HIGH_KEY,
-	QUEUE_LOW_KEY,
-	queueKeyForPriority,
-};
+export { defaultQueueKeys, QUEUE_DEFAULT_KEY, QUEUE_HIGH_KEY, QUEUE_LOW_KEY, queueKeyForPriority };

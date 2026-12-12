@@ -69,9 +69,9 @@ describe('Streams reservations', () => {
 			const client = new RedisClient(server.url);
 
 			cleanups.push(() => client.close());
-			await expect(
-				pollStreamPriorities(client, ['high'], 'owner', ['0-0']),
-			).rejects.toThrow('Invalid Redis stream poll response');
+			await expect(pollStreamPriorities(client, ['high'], 'owner', ['0-0'])).rejects.toThrow(
+				'Invalid Redis stream poll response',
+			);
 		}
 	});
 
@@ -105,9 +105,7 @@ describe('Streams reservations', () => {
 		]);
 		expect(await updateStreamReservation(client, key, first, 'ack')).toBe(true);
 		expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(1);
-		expect((await pending()).map(([id, owner]) => [id, owner])).toEqual([
-			[second.id, 'second'],
-		]);
+		expect((await pending()).map(([id, owner]) => [id, owner])).toEqual([[second.id, 'second']]);
 		expect((await reserveStreamJob(client, key, 'third')).reservation).toBeNull();
 		expect(await updateStreamReservation(client, key, second, 'ack')).toBe(true);
 		expect(await pending()).toEqual([]);
@@ -137,6 +135,7 @@ describe('RedisStreamsQueue replay', () => {
 				'Replay identity does not belong to this Streams namespace',
 			);
 		}
+
 		expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(0);
 
 		const identity = `${streamQueueKey(key)}/${crypto.randomUUID()}`;
@@ -160,26 +159,18 @@ describe('RedisStreamsWorker stop', () => {
 	test('a stopped worker does not poll, and a stop during the idle wait ends reservation', async () => {
 		const { client, key } = redisFixture();
 
-		const stopped = new RedisStreamsWorker(
-			redisUrl,
-			passthroughFailures,
-			new JobRegistry(),
-			5,
-			[key],
-		);
+		const stopped = new RedisStreamsWorker(redisUrl, passthroughFailures, new JobRegistry(), 5, [
+			key,
+		]);
 
 		cleanups.push(() => stopped.close());
 		stopped.requestStop();
 		expect(await stopped.processNext()).toBe(false);
 		expect(await client.send('EXISTS', [streamQueueKey(key)])).toBe(0);
 
-		const waiting = new RedisStreamsWorker(
-			redisUrl,
-			passthroughFailures,
-			new JobRegistry(),
-			5,
-			[key],
-		);
+		const waiting = new RedisStreamsWorker(redisUrl, passthroughFailures, new JobRegistry(), 5, [
+			key,
+		]);
 
 		cleanups.push(() => waiting.close());
 		const started = performance.now();

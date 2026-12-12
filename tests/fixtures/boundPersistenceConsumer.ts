@@ -408,10 +408,7 @@ try {
 					}
 					assert.equal(factories, 1);
 					assert.equal(handled, 1);
-					assert.equal(
-						Number(await redis.send('XLEN', [streamDeadLetterKey(keys[1])])),
-						3,
-					);
+					assert.equal(Number(await redis.send('XLEN', [streamDeadLetterKey(keys[1])])), 3);
 					assert.deepEqual(await services.listRecent(), []);
 				} finally {
 					worker.close();

@@ -344,7 +344,15 @@ async function admit(scenario: Scenario) {
 
 		const policy = { maxAttempts, backoffMs: 0 };
 
-		const worker = new RedisStreamsWorker(redisUrl, services, registry, 0, keys, policy, VISIBILITY_MS);
+		const worker = new RedisStreamsWorker(
+			redisUrl,
+			services,
+			registry,
+			0,
+			keys,
+			policy,
+			VISIBILITY_MS,
+		);
 
 		const pending = async () =>
 			Number((await redis.send('XPENDING', [streamQueueKey(keys[1]), STREAM_GROUP]))[0]);

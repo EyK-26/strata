@@ -335,10 +335,10 @@ try {
 		assert.equal((await stopping).successful, true);
 		assert.deepEqual([...committed].sort(), ['second', 'streams']);
 		assert.equal(Number(await observer.send('XLEN', [streamQueueKey(queueKey)])), 0);
-		const pending = (await observer.send('XPENDING', [
-			streamQueueKey(queueKey),
-			STREAM_GROUP,
-		])) as [number, ...unknown[]];
+		const pending = (await observer.send('XPENDING', [streamQueueKey(queueKey), STREAM_GROUP])) as [
+			number,
+			...unknown[],
+		];
 		assert.equal(Number(pending[0]), 0);
 	} finally {
 		release.resolve();

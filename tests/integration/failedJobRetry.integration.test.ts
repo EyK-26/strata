@@ -68,9 +68,7 @@ describe.skipIf(!redisUrl)('failed-job SQL recovery and Redis admission', () => 
 				});
 				expect((await service.listRecent()).some((entry) => entry.id === id)).toBe(false);
 				expect(executions).toBe(0);
-				const entries = (await client.send('XRANGE', [key, '-', '+'])) as Array<
-					[string, string[]]
-				>;
+				const entries = (await client.send('XRANGE', [key, '-', '+'])) as Array<[string, string[]]>;
 
 				expect(entries).toHaveLength(1);
 				const envelope = JSON.parse(entries[0]?.[1][1] ?? 'null');

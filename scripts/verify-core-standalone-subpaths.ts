@@ -145,11 +145,7 @@ const queuePolicy = await import(
 	join(root, 'packages/strata-core/dist/entries/queue/queueConfig.js')
 );
 
-for (const name of [
-	'resolveQueueConfig',
-	'snapshotQueueRetryPolicy',
-	'readQueueVisibilityMs',
-]) {
+for (const name of ['resolveQueueConfig', 'snapshotQueueRetryPolicy', 'readQueueVisibilityMs']) {
 	assert.equal(typeof queuePolicy[name], 'function', `Queue policy artifact is missing ${name}`);
 }
 
