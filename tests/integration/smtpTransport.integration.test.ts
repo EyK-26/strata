@@ -1,7 +1,4 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import type { SmtpConfig } from '@getstrata/core/mail/mailer';
 import {
@@ -13,6 +10,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import type { Socket, TLSOptions } from 'bun';
 
 import { createMailBindings } from '../../src/bootstrap/providers/mail';
+import { createSmtpCertificate } from '../helpers/smtpCertificate';
 
 type Mode =
 	| 'normal'
@@ -159,6 +157,7 @@ function fixture(mode: Mode, tls?: TLSOptions) {
 		host: 'localhost',
 		port: server.port,
 		secure: Boolean(tls),
+		allowInsecureLocal: !tls,
 		from: 'sender@example.test',
 		timeoutMs: 1000,
 	};
@@ -195,11 +194,18 @@ async function closed(sockets: Set<unknown>) {
 }
 
 test('native SMTP immediate greeting, multiline EHLO, AUTH and complete DATA succeed', async () => {
-	const server = fixture('normal');
+	const certificate = await createSmtpCertificate();
+
+	const server = fixture('normal', { key: certificate.key, cert: certificate.cert });
 
 	try {
 		await defaultSmtpTransport(
-			{ ...server.config, username: 'synthetic-user', password: 'synthetic-password' },
+			{
+				...server.config,
+				tls: { ca: certificate.cert },
+				username: 'synthetic-user',
+				password: 'synthetic-password',
+			},
 			message,
 		);
 		expect(server.messages).toHaveLength(1);
@@ -208,8 +214,9 @@ test('native SMTP immediate greeting, multiline EHLO, AUTH and complete DATA suc
 		await closed(server.sockets);
 	} finally {
 		server.close();
+		await certificate.close();
 	}
-});
+}, 15000);
 for (const mode of ['close-greeting', 'close-ehlo', 'close-data'] as const) {
 	test(`native SMTP ${mode} rejects instead of hanging`, async () => {
 		const server = fixture(mode);
@@ -317,58 +324,32 @@ test('native SMTP drains partial writes without truncating a large DATA body', a
 }, 15000);
 
 test('secure SMTP uses verified implicit TLS and refuses plaintext/untrusted peers', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'strata-smtp-tls-'));
-
-	const key = join(directory, 'key.pem'),
-		cert = join(directory, 'cert.pem');
-
-	const generated = Bun.spawn(
-		[
-			'openssl',
-			'req',
-			'-x509',
-			'-newkey',
-			'rsa:2048',
-			'-nodes',
-			'-keyout',
-			key,
-			'-out',
-			cert,
-			'-subj',
-			'/CN=localhost',
-			'-addext',
-			'subjectAltName=DNS:localhost',
-			'-days',
-			'1',
-		],
-		{ stdout: 'ignore', stderr: 'ignore' },
-	);
+	const certificate = await createSmtpCertificate();
 
 	const plain = fixture('normal');
 
 	let secure: ReturnType<typeof fixture> | undefined;
 
 	try {
-		expect(await generated.exited).toBe(0);
-		secure = fixture('normal', { key: Bun.file(key), cert: Bun.file(cert) });
-		await defaultSmtpTransport({ ...secure.config, tls: { ca: Bun.file(cert) } }, message);
+		secure = fixture('normal', { key: certificate.key, cert: certificate.cert });
+		await defaultSmtpTransport({ ...secure.config, tls: { ca: certificate.cert } }, message);
 		expect(secure.messages).toHaveLength(1);
 		await expect(defaultSmtpTransport(secure.config, message)).rejects.toThrow();
 		await expect(
 			defaultSmtpTransport(
-				{ ...secure.config, tls: { ca: Bun.file(cert), serverName: 'wrong.example.test' } },
+				{ ...secure.config, tls: { ca: certificate.cert, serverName: 'wrong.example.test' } },
 				message,
 			),
 		).rejects.toThrow();
 		await expect(
-			defaultSmtpTransport({ ...plain.config, secure: true }, message),
+			defaultSmtpTransport({ ...plain.config, secure: true, allowInsecureLocal: false }, message),
 		).rejects.toThrow();
 		expect(plain.messages).toHaveLength(0);
 		expect(plain.commands.some((command) => command.startsWith('EHLO'))).toBe(false);
 	} finally {
 		plain.close();
 		secure?.close();
-		await rm(directory, { recursive: true, force: true });
+		await certificate.close();
 	}
 }, 15000);
 
@@ -406,6 +387,8 @@ test('two application SMTP bindings retain independent transports and EHLO after
 		MAIL_PORT: String(first.config.port),
 		MAIL_FROM: 'first@example.test',
 		MAIL_EHLO: 'first.local',
+		MAIL_ALLOW_INSECURE_LOCAL: 'true',
+		APP_ENV: 'test',
 	};
 
 	const firstConfig = resolveSmtpConfig(env);

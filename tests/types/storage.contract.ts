@@ -33,3 +33,18 @@ export function consumerStorageContract(storage: Storage): void {
 
 	void [adapter, read, write];
 }
+
+/** Optional capabilities preserve small custom adapters and retain typed operation options. */
+export function additionalStorageContracts(storage: Storage, manager: StorageManager): void {
+	const options = { signal: new AbortController().signal };
+
+	const read: Promise<Uint8Array | null> = manager.get('file', options);
+
+	const exists: Promise<boolean> = manager.exists('file', options);
+
+	const url: Promise<string> = manager.temporaryUrl('file', { ...options, expiresIn: 60 });
+
+	storage.exists?.('file', options);
+	storage.temporaryUrl?.('file', { ...options, expiresIn: 60 });
+	void [read, exists, url];
+}

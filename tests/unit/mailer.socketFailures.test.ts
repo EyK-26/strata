@@ -80,9 +80,10 @@ function scriptedPeer(behaviour: {
 }
 
 const config = {
-	host: 'smtp.scripted.test',
+	host: '127.0.0.1',
 	port: 2525,
 	secure: false,
+	allowInsecureLocal: true,
 	from: 'sender@example.test',
 	timeoutMs: 1000,
 };

@@ -1,7 +1,10 @@
+import { isIP } from 'node:net';
+
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import type { TLSOptions } from 'bun';
+import type { SocketHandler, TLSOptions } from 'bun';
 
+import { isProductionEnv } from '../runtime/appEnv';
 import { smtpEhloHost } from '../runtime/appKeyPrefix';
 
 import {
@@ -34,6 +37,8 @@ interface SmtpConfig {
 	password?: string;
 	from: string;
 	secure: boolean;
+	/** Explicit plaintext exception for unauthenticated loopback development relays. */
+	allowInsecureLocal?: boolean;
 	timeoutMs?: number;
 	ehloHost?: string;
 	tls?: Pick<TLSOptions, 'ca' | 'serverName'>;
@@ -48,15 +53,19 @@ const mailEnvSchema = defineEnvSchema({
 	MAIL_DRIVER: { oneOf: MAIL_DRIVERS, default: 'log' },
 	MAIL_PORT: { integer: true, minimum: 1, maximum: 65535, default: '587' },
 	MAIL_SECURE: { boolean: true, default: 'false' },
+	MAIL_ALLOW_INSECURE_LOCAL: { boolean: true, default: 'false' },
 	MAIL_TIMEOUT_MS: { integer: true, minimum: 1, maximum: 2147483647 },
 });
 
 function resolveSmtpConfig(environment?: Readonly<Record<string, string | undefined>>): SmtpConfig {
 	const env = environment ?? process.env;
 
-	const { MAIL_PORT, MAIL_SECURE, MAIL_TIMEOUT_MS } = mailEnvSchema;
+	const { MAIL_PORT, MAIL_SECURE, MAIL_ALLOW_INSECURE_LOCAL, MAIL_TIMEOUT_MS } = mailEnvSchema;
 
-	const values = resolveEnv({ MAIL_PORT, MAIL_SECURE, MAIL_TIMEOUT_MS }, env);
+	const values = resolveEnv(
+		{ MAIL_PORT, MAIL_SECURE, MAIL_ALLOW_INSECURE_LOCAL, MAIL_TIMEOUT_MS },
+		env,
+	);
 
 	const host = env.MAIL_HOST?.trim();
 
@@ -70,16 +79,27 @@ function resolveSmtpConfig(environment?: Readonly<Record<string, string | undefi
 		throw new Error('MAIL_DRIVER="smtp" requires MAIL_FROM to be set.');
 	}
 
+	if (values.MAIL_ALLOW_INSECURE_LOCAL && isProductionEnv(env)) {
+		throw new Error('MAIL_ALLOW_INSECURE_LOCAL is not allowed in production.');
+	}
+
 	return snapshotSmtpConfig({
 		host,
 		ehloHost: smtpEhloHost(env),
 		port: values.MAIL_PORT,
 		from,
 		secure: values.MAIL_SECURE,
+		allowInsecureLocal: values.MAIL_ALLOW_INSECURE_LOCAL,
 		...(values.MAIL_TIMEOUT_MS !== undefined ? { timeoutMs: values.MAIL_TIMEOUT_MS } : {}),
 		...(env.MAIL_USERNAME?.trim() ? { username: env.MAIL_USERNAME.trim() } : {}),
 		...(env.MAIL_PASSWORD?.trim() ? { password: env.MAIL_PASSWORD.trim() } : {}),
 	});
+}
+
+function isLoopbackSmtpHost(host: string): boolean {
+	const name = host.toLowerCase();
+
+	return name === 'localhost' || name === '::1' || (isIP(name) === 4 && name.startsWith('127.'));
 }
 
 function snapshotSmtpConfig(config: SmtpConfig): Readonly<SmtpConfig> {
@@ -110,6 +130,17 @@ function snapshotSmtpConfig(config: SmtpConfig): Readonly<SmtpConfig> {
 		assertSafeSmtpField(config.password, 'password');
 	}
 
+	if (config.allowInsecureLocal !== undefined && typeof config.allowInsecureLocal !== 'boolean') {
+		throw new TypeError('SMTP allowInsecureLocal must be a boolean.');
+	}
+
+	if (
+		config.allowInsecureLocal &&
+		(config.secure || !isLoopbackSmtpHost(config.host) || config.username || config.password)
+	) {
+		throw new Error('Plaintext SMTP is allowed only for unauthenticated loopback relays.');
+	}
+
 	assertSafeSmtpAddress(config.from, 'from');
 	const tls = config.tls === undefined ? undefined : Object.freeze(structuredClone(config.tls));
 
@@ -122,6 +153,7 @@ function snapshotSmtpConfig(config: SmtpConfig): Readonly<SmtpConfig> {
 		port: config.port,
 		from: config.from,
 		secure: config.secure,
+		allowInsecureLocal: config.allowInsecureLocal ?? false,
 		timeoutMs: smtpTimeout(config.timeoutMs),
 		ehloHost: (config.ehloHost ?? 'strata.local').replace(/[^a-zA-Z0-9.-]/g, '') || 'strata.local',
 		...(config.username ? { username: config.username, password: config.password } : {}),
@@ -175,6 +207,12 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 
 	let socket: import('bun').Socket<undefined> | undefined;
 
+	let rawSocket: import('bun').Socket<undefined> | undefined;
+
+	let upgrading = false;
+
+	const tlsReady = Promise.withResolvers<void>();
+
 	let finished = false;
 
 	let failed = false;
@@ -203,6 +241,10 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 
 	let multilineLines = 0;
 
+	let replyLines: string[] = [];
+
+	let replyBytes = 0;
+
 	const decoder = new TextDecoder();
 
 	const fail = (reason: unknown) => {
@@ -217,6 +259,7 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 		drain?.();
 		drain = undefined;
 		socket?.terminate();
+		rawSocket?.terminate();
 	};
 
 	const onAbort = () =>
@@ -249,6 +292,115 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 		if (!expected.includes(code)) {
 			throw new Error(`Unexpected SMTP response code: ${code}`);
 		}
+
+		return response;
+	};
+
+	const handlers: SocketHandler<undefined> = {
+		open(value) {
+			socket = value;
+
+			if (failed || finished) {
+				value.terminate();
+			}
+		},
+		data(value, chunk) {
+			if ((upgrading && value !== socket) || failed || finished) {
+				return;
+			}
+
+			buffer += decoder.decode(chunk, { stream: true });
+
+			if (Buffer.byteLength(buffer, 'utf8') > 16384) {
+				fail(new Error('SMTP response exceeded the buffer limit.'));
+
+				return;
+			}
+
+			while (buffer.includes('\r\n')) {
+				const index = buffer.indexOf('\r\n');
+
+				const line = buffer.slice(0, index);
+
+				buffer = buffer.slice(index + 2);
+				const match = /^([2-5]\d{2})([- ]|$)/.exec(line);
+
+				if (!match || (multilineCode !== undefined && match[1] !== multilineCode)) {
+					fail(new Error('Malformed SMTP reply.'));
+
+					return;
+				}
+
+				if (++multilineLines > 128) {
+					fail(new Error('SMTP reply exceeded the line limit.'));
+
+					return;
+				}
+
+				replyBytes += Buffer.byteLength(line, 'utf8') + 2;
+
+				if (replyBytes > 16384) {
+					fail(new Error('SMTP response exceeded the buffer limit.'));
+
+					return;
+				}
+
+				replyLines.push(line);
+
+				if (match[2] === '-') {
+					multilineCode = match[1];
+					continue;
+				}
+
+				multilineCode = undefined;
+				multilineLines = 0;
+				const response = replyLines.join('\r\n');
+
+				replyLines = [];
+				replyBytes = 0;
+				const waiter = waiters.shift();
+
+				if (waiter) {
+					waiter(response);
+				} else {
+					responses.push(response);
+
+					if (responses.length > 32) {
+						fail(new Error('Too many buffered SMTP replies.'));
+
+						return;
+					}
+				}
+			}
+		},
+		drain() {
+			drainVersion++;
+			const waiting = drain;
+
+			drain = undefined;
+			waiting?.();
+		},
+		end() {
+			fail(new Error('SMTP peer closed before the send completed.'));
+		},
+		close() {
+			fail(new Error('SMTP connection closed before the send completed.'));
+		},
+		error() {
+			fail(new Error('SMTP socket failed.'));
+		},
+		connectError() {
+			fail(new Error('SMTP connection failed.'));
+		},
+		handshake(value, success, authorizationError) {
+			if (!success || authorizationError || !value.authorized) {
+				fail(new Error('SMTP TLS verification failed.'));
+
+				return;
+			}
+
+			tlsReady.resolve();
+		},
 	};
 
 	try {
@@ -264,94 +416,7 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 						},
 					}
 				: {}),
-			socket: {
-				open(value) {
-					socket = value;
-
-					if (failed || finished) {
-						value.terminate();
-					}
-				},
-				data(_socket, chunk) {
-					if (failed || finished) {
-						return;
-					}
-
-					buffer += decoder.decode(chunk, { stream: true });
-
-					if (Buffer.byteLength(buffer, 'utf8') > 16384) {
-						fail(new Error('SMTP response exceeded the buffer limit.'));
-
-						return;
-					}
-
-					while (buffer.includes('\r\n')) {
-						const index = buffer.indexOf('\r\n');
-
-						const line = buffer.slice(0, index);
-
-						buffer = buffer.slice(index + 2);
-						const match = /^([2-5]\d{2})([- ]|$)/.exec(line);
-
-						if (!match || (multilineCode !== undefined && match[1] !== multilineCode)) {
-							fail(new Error('Malformed SMTP reply.'));
-
-							return;
-						}
-
-						if (++multilineLines > 128) {
-							fail(new Error('SMTP reply exceeded the line limit.'));
-
-							return;
-						}
-
-						if (match[2] === '-') {
-							multilineCode = match[1];
-							continue;
-						}
-
-						multilineCode = undefined;
-						multilineLines = 0;
-						const waiter = waiters.shift();
-
-						if (waiter) {
-							waiter(line);
-						} else {
-							responses.push(line);
-
-							if (responses.length > 32) {
-								fail(new Error('Too many buffered SMTP replies.'));
-
-								return;
-							}
-						}
-					}
-				},
-				drain() {
-					drainVersion++;
-					const waiting = drain;
-
-					drain = undefined;
-					waiting?.();
-				},
-				end() {
-					fail(new Error('SMTP peer closed before the send completed.'));
-				},
-				close() {
-					fail(new Error('SMTP connection closed before the send completed.'));
-				},
-				error() {
-					fail(new Error('SMTP socket failed.'));
-				},
-				connectError() {
-					fail(new Error('SMTP connection failed.'));
-				},
-				handshake(_socket, success) {
-					if (!success) {
-						fail(new Error('SMTP TLS verification failed.'));
-					}
-				},
-			},
+			socket: handlers,
 		});
 
 		// Connect may settle after cancellation; never leave its late socket open.
@@ -381,7 +446,7 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 
 				const version = drainVersion;
 
-				const written = connected.write(bytes.subarray(offset));
+				const written = socket?.write(bytes.subarray(offset)) ?? -1;
 
 				if (written < 0) {
 					throw new Error('SMTP socket write failed.');
@@ -400,9 +465,47 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 			}
 		};
 
+		if (config.secure) {
+			await Promise.race([tlsReady.promise, failurePromise]);
+		}
+
 		await readResponse(['220']);
 		await write(`EHLO ${ehloHost}\r\n`);
-		await readResponse(['250']);
+		const capabilities = await readResponse(['250']);
+
+		if (!config.secure && !config.allowInsecureLocal) {
+			if (!capabilities.split('\r\n').some((line) => /^250[ -]STARTTLS(?:\s|$)/i.test(line))) {
+				throw new Error('SMTP server must advertise STARTTLS.');
+			}
+
+			await write('STARTTLS\r\n');
+			await readResponse(['220']);
+
+			if (failed) {
+				throw failure;
+			}
+
+			// No unauthenticated reply may be carried across the TLS boundary.
+			if (buffer || responses.length || replyLines.length || decoder.decode()) {
+				throw new Error('Unexpected plaintext data at the STARTTLS boundary.');
+			}
+
+			upgrading = true;
+			const upgraded = connected.upgradeTLS<undefined>({
+				tls: {
+					...config.tls,
+					serverName: config.tls?.serverName ?? config.host,
+					rejectUnauthorized: true,
+				},
+				socket: handlers,
+			});
+
+			rawSocket = upgraded[0];
+			socket = upgraded[1];
+			await Promise.race([tlsReady.promise, failurePromise]);
+			await write(`EHLO ${ehloHost}\r\n`);
+			await readResponse(['250']);
+		}
 
 		if (config.username && config.password) {
 			await write('AUTH LOGIN\r\n');
@@ -424,7 +527,7 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 		// Final DATA 250 is known acceptance. QUIT failure must not turn it into a retry.
 		finished = true;
 		try {
-			connected.write('QUIT\r\n');
+			socket?.write('QUIT\r\n');
 		} catch {
 			/* best-effort session cleanup */
 		}

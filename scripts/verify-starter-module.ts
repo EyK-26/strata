@@ -95,6 +95,7 @@ const env = {
 	MAIL_HOST: '127.0.0.1',
 	MAIL_PORT: '1025',
 	MAIL_SECURE: 'false',
+	MAIL_ALLOW_INSECURE_LOCAL: 'true',
 	OTEL_SDK_DISABLED: 'true',
 	...(cachedJson ? { FEATURE_ETAG: 'true' } : {}),
 };

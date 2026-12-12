@@ -197,9 +197,13 @@ function assertEncryptionKeys(env: Record<string, string | undefined>): void {
 	}
 }
 
-/** Mail that only reaches stdout would report password resets as sent. */
+/** Production mail must use a real driver and protect SMTP delivery. */
 function assertMailDelivers(env: Record<string, string | undefined>): void {
 	const driver = env.MAIL_DRIVER?.trim() ?? '';
+
+	if (driver === 'smtp' && envFlagEnabled(env.MAIL_ALLOW_INSECURE_LOCAL)) {
+		throw new Error('Production startup blocked: MAIL_ALLOW_INSECURE_LOCAL must be false.');
+	}
 
 	if (driver === 'smtp' || (driver === 'log' && envFlagEnabled(env.MAIL_ALLOW_LOG_IN_PRODUCTION))) {
 		return;
