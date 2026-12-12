@@ -243,6 +243,10 @@ class RedisStreamsWorker {
 				? undefined
 				: envelope.deadlineAtMs - (await readStreamTime(this.client));
 
+		if (this.closed || this.runFailed) {
+			return;
+		}
+
 		const deadlineError = new Error('Streams job deadline exceeded');
 
 		if (remainingMs !== undefined && remainingMs <= 0) {
@@ -262,10 +266,6 @@ class RedisStreamsWorker {
 				this.visibilityMs,
 			);
 
-			return;
-		}
-
-		if (this.closed || this.runFailed) {
 			return;
 		}
 
@@ -466,10 +466,16 @@ class RedisStreamsWorker {
 
 		const failures: unknown[] = [];
 
+		// A pending Redis poll must not delay cancellation of admitted siblings.
+		const fail = (error: unknown) => {
+			this.runFailed = true;
+			failures.push(error);
+			this.abortActive(error);
+		};
+
 		try {
 			while (true) {
 				if (failures.length) {
-					this.abortActive(failures[0]);
 					await Promise.all(active.values());
 					const closed = failures.every(
 						(error) =>
@@ -537,10 +543,7 @@ class RedisStreamsWorker {
 
 					if (next) {
 						const attempt = this.handle(next.key, next.reservation)
-							.catch((error: unknown) => {
-								this.runFailed = true;
-								failures.push(error);
-							})
+							.catch(fail)
 							.finally(() => {
 								active.delete(slot);
 								releaseCapacity?.();
@@ -550,8 +553,7 @@ class RedisStreamsWorker {
 						active.set(slot, attempt);
 					}
 				} catch (error) {
-					this.runFailed = true;
-					failures.push(error);
+					fail(error);
 				}
 			}
 		} finally {

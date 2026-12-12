@@ -565,6 +565,7 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 				const result = await bounded(outcome);
 
 				expect(result.error).toBeInstanceOf(AggregateError);
+
 				if (!(result.error instanceof AggregateError)) {
 					throw new Error('Concurrent failures were not aggregated');
 				}

@@ -5,11 +5,7 @@ import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
 const jobRegistry = new JobRegistry();
 
-import {
-	RedisStreamsWorker,
-	STREAM_GROUP,
-	streamQueueKey,
-} from '@getstrata/core/queue/redisQueue';
+import { RedisStreamsWorker, STREAM_GROUP, streamQueueKey } from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
 
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
@@ -168,15 +164,25 @@ for (const error of [
 }
 
 function response(values: readonly string[]): string {
-	return `*${values.length}\r\n` + values.map((value) =>
-		`$${Buffer.byteLength(value)}\r\n${value}\r\n`,
-	).join('');
+	return (
+		`*${values.length}\r\n` +
+		values.map((value) => `$${Buffer.byteLength(value)}\r\n${value}\r\n`).join('')
+	);
 }
 
 function reserved(name: string, id: string, extra: object = {}): string {
-	return response(['1', '1', id, JSON.stringify({
-		name, payload: {}, attempts: 0, ...extra,
-	}), '0-0']);
+	return response([
+		'1',
+		'1',
+		id,
+		JSON.stringify({
+			name,
+			payload: {},
+			attempts: 0,
+			...extra,
+		}),
+		'0-0',
+	]);
 }
 
 test('a reservation reply after stop admits no handler or mutation', async () => {
@@ -264,6 +270,7 @@ for (const boundary of ['poll', 'deadline'] as const) {
 
 				if (command[0] === 'EVAL' && command[2] === '2') {
 					polls++;
+
 					if (polls === 1) {
 						return reserved('sentinel', '1-0');
 					}
@@ -297,10 +304,14 @@ for (const boundary of ['poll', 'deadline'] as const) {
 
 						entered.resolve();
 						await new Promise<void>((resolve) => {
-							context.signal.addEventListener('abort', () => {
-								aborted.resolve();
-								resolve();
-							}, { once: true });
+							context.signal.addEventListener(
+								'abort',
+								() => {
+									aborted.resolve();
+									resolve();
+								},
+								{ once: true },
+							);
 						});
 						joined = true;
 					}
@@ -332,24 +343,22 @@ for (const boundary of ['poll', 'deadline'] as const) {
 			);
 
 			try {
-				const [respond] = await bounded(Promise.all([
-					stalled.promise, entered.promise, recording.promise,
-				]));
+				const [respond] = await bounded(
+					Promise.all([stalled.promise, entered.promise, recording.promise]),
+				);
 
 				failure.reject(marker);
 				await bounded(aborted.promise);
 				expect(worker.isRunning()).toBe(true);
-				respond(boundary === 'poll'
-					? reserved('late', '3-0', { attempts: -1 })
-					: timeReply);
+				respond(boundary === 'poll' ? reserved('late', '3-0', { attempts: -1 }) : timeReply);
 				expect((await bounded(outcome)).error).toBe(marker);
 				expect(joined).toBe(true);
 				expect(constructed).toBe(1);
 				expect(polls).toBe(3);
 				expect(worker.isRunning()).toBe(false);
-				expect(server.commands.filter((command) =>
-					command[0] === 'EVAL' && command[2] === '3',
-				)).toEqual([]);
+				expect(
+					server.commands.filter((command) => command[0] === 'EVAL' && command[2] === '3'),
+				).toEqual([]);
 			} finally {
 				failure.reject(marker);
 				worker.close();
@@ -396,16 +405,26 @@ test('graceful join retains a terminal ack failure', async () => {
 
 		const registry = new JobRegistry();
 
-		registry.register('join', () => new (class extends Job {
-			async handle() {
-				entered.resolve();
-				await release.promise;
-				joined = true;
-			}
-		})());
+		registry.register(
+			'join',
+			() =>
+				new (class extends Job {
+					async handle() {
+						entered.resolve();
+						await release.promise;
+						joined = true;
+					}
+				})(),
+		);
 		const worker = new RedisStreamsWorker(
-			server.url, services, registry, 0, ['join'],
-			{ maxAttempts: 1, backoffMs: 0 }, 60000, 2,
+			server.url,
+			services,
+			registry,
+			0,
+			['join'],
+			{ maxAttempts: 1, backoffMs: 0 },
+			60000,
+			2,
 		);
 
 		const outcome = worker.run().then(
@@ -448,8 +467,14 @@ test('stop retains pending work after native connection closure', async () => {
 		const registry = new JobRegistry();
 
 		const worker = new RedisStreamsWorker(
-			url, services, registry, 0, [key],
-			{ maxAttempts: 1, backoffMs: 0 }, 60000, 1,
+			url,
+			services,
+			registry,
+			0,
+			[key],
+			{ maxAttempts: 1, backoffMs: 0 },
+			60000,
+			1,
 		);
 
 		const original = connection(worker);
@@ -458,16 +483,22 @@ test('stop retains pending work after native connection closure', async () => {
 
 		let running: Promise<void> | undefined;
 
-		registry.register('stop', () => new (class extends Job {
-			async handle() {
-				effects++;
-				worker.requestStop();
-				original.close();
-			}
-		})());
+		registry.register(
+			'stop',
+			() =>
+				new (class extends Job {
+					async handle() {
+						effects++;
+						worker.requestStop();
+						original.close();
+					}
+				})(),
+		);
 		try {
 			await oracle.send('XADD', [
-				streamQueueKey(key), '*', 'payload',
+				streamQueueKey(key),
+				'*',
+				'payload',
 				JSON.stringify({ name: 'stop', payload: {}, attempts: 0 }),
 			]);
 			running = worker.run();

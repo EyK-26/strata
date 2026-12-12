@@ -9,10 +9,7 @@ interface ScriptedRedisServer {
 	stop(): void;
 }
 
-type ScriptedReply = (
-	command: string[],
-	respond: (reply: string) => void,
-) => string | undefined;
+type ScriptedReply = (command: string[], respond: (reply: string) => void) => string | undefined;
 
 const HELLO_REPLY = '%1\r\n+server\r\n+redis\r\n';
 
