@@ -103,7 +103,14 @@ class SqlOutbox {
 					(ports) => {
 						assertOwnedSession(this.coordinator, ports.database);
 
-						return ports.database.transaction(work);
+						return ports.database.transaction(async (selected) => {
+							const result = await work(selected);
+
+							// A lock wait can outlive the admitted execution's shutdown deadline.
+							assertOwnedSession(this.coordinator, selected, true);
+
+							return result;
+						});
 					},
 					options?.execution,
 				);

@@ -571,6 +571,12 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
         SELECT 'metrics-plan', 'completed-' || n, 'completed', 3, n FROM generate_series(1, 20000) n`);
 			await admin.unsafe(`INSERT INTO strata_outbox_delivery (event_id, listener_name, status, max_attempts, available_at)
         SELECT 'metrics-plan', 'pending-' || n, 'pending', 3, n FROM generate_series(1, 1000) n`);
+			// Give both due and expiry probes a populated range to seek.
+			await admin.unsafe(`INSERT INTO strata_outbox_delivery
+        (event_id, listener_name, status, max_attempts, available_at, lease_until)
+        SELECT 'metrics-plan', 'processing-' || n, 'processing', 3, n,
+          (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint + n * 1000
+        FROM generate_series(-500, 500) n`);
 			await admin.unsafe('ANALYZE strata_outbox_delivery');
 			const plans = await runWithOperations((selected) =>
 				sessionSql(selected).unsafe<{ 'QUERY PLAN': unknown }>(

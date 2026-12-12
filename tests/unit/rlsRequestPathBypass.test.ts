@@ -321,7 +321,8 @@ describe('request-path RLS bypass fence', () => {
 			source.match(/^([ \t]+)private async privileged<[^>]+>\([\s\S]*?^\1\}/m)?.[0] ?? '';
 
 		expect(unboundedPolicies(privileged)).toHaveLength(0);
-		expect(privileged).toContain('ports.database.transaction(work)');
+		expect(privileged).toContain('ports.database.transaction(');
+		expect(privileged).toContain('assertOwnedSession(this.coordinator, selected, true)');
 		expect(privileged).toContain(`policy: \`outbox.\${phase}\``);
 		expect(privileged).toContain('assertOwnedSession(this.coordinator, ports.database)');
 	});

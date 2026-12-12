@@ -19,11 +19,11 @@ restores the previous settings when it finishes.
 
 Use separate logins for request traffic, cross-tenant operations and schema changes.
 
-| Setting | Purpose |
-| --- | --- |
-| `DATABASE_URL` or `APP_DATABASE_URL` | Ordinary requests, event publication and tenant listeners. Use a restricted login with `NOSUPERUSER NOBYPASSRLS`. |
-| `OPERATIONS_DATABASE_URL` | Tenant discovery, outbox coordination, audit export and explicit operator commands. Use a distinct `NOSUPERUSER BYPASSRLS` login for the same database. |
-| `MIGRATION_DATABASE_URL` | Schema creation, migrations and local provisioning. Keep this credential out of application processes. |
+| Setting                              | Purpose                                                                                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL` or `APP_DATABASE_URL` | Ordinary requests, event publication and tenant listeners. Use a restricted login with `NOSUPERUSER NOBYPASSRLS`.                                       |
+| `OPERATIONS_DATABASE_URL`            | Tenant discovery, outbox coordination, audit export and explicit operator commands. Use a distinct `NOSUPERUSER BYPASSRLS` login for the same database. |
+| `MIGRATION_DATABASE_URL`             | Schema creation, migrations and local provisioning. Keep this credential out of application processes.                                                  |
 
 RLS apps require the operations URL. Leave it unset for other tenancy modes.
 In development the generated Compose initializer creates the operations role.

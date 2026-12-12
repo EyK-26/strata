@@ -136,7 +136,9 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 	const invokeRecovery = config.invokeRecovery ?? invoke;
 
 	const operate = <T>(work: (service: FailedJobService) => Promise<T>, failure?: FailureInput) =>
-		invokeRecovery(recoveryEnvelope(failure), ({ database }) => work(createFailedJobService(database)));
+		invokeRecovery(recoveryEnvelope(failure), ({ database }) =>
+			work(createFailedJobService(database)),
+		);
 
 	return Object.freeze({
 		recordFailure: (input: FailureInput) =>
