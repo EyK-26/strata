@@ -103,6 +103,11 @@ function dehydrateValue(value: unknown, cast: CastType): unknown {
 	}
 }
 
+function filterMassAssignable<T extends object>(
+	fillable: readonly string[] | undefined,
+	guarded: readonly string[] | true | undefined,
+	input: T,
+): Partial<T> & LoadedAttributes;
 function filterMassAssignable(
 	fillable: readonly string[] | undefined,
 	guarded: readonly string[] | true | undefined,

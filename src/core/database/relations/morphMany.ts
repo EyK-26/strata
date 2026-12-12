@@ -2,6 +2,7 @@ import { getBindingPorts } from '#strata-orm-internal';
 
 import { getRepositoryBinding } from '../baseRepository.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
+import { assertDefinedWhere } from '../queryWhere.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { MorphManyRelation } from '../relationships.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
@@ -18,6 +19,7 @@ import {
 	type RelatedRecord,
 	type RelationHost,
 	type RelationKind,
+	requireRelationKey,
 	runtimeColumn,
 	snapshotHost,
 	thenGet,
@@ -85,6 +87,7 @@ class MorphManyRelationQuery<
 	}
 
 	where(where: QueryWhere<TChild>): this {
+		assertDefinedWhere(where);
 		this.extraWhere.push({ ...where });
 
 		return this;
@@ -130,13 +133,19 @@ class MorphManyRelationQuery<
 		return { sql, params: extra.params };
 	}
 
-	private scopedQuery(): RepositoryQuery<TChild, ChildKey> {
+	private scopedQuery(): RepositoryQuery<TChild, ChildKey> | null {
+		const key = this.parent.get(this.relation.localKey);
+
+		if (key === undefined || key === null) {
+			return null;
+		}
+
 		return relatedRead(
 			this.related,
 			getRepositoryBinding(this.parent.getRepository()).session,
 			asWhere<TChild>({
 				[this.relation.morphTypeKey]: this.relation.morphType,
-				[this.relation.morphIdKey]: this.parent.get(this.relation.localKey),
+				[this.relation.morphIdKey]: key,
 			}),
 			this.extraWhere,
 		);
@@ -144,7 +153,7 @@ class MorphManyRelationQuery<
 
 	get(): Promise<RelatedRecord[]> {
 		return this.terminal(async (plan, _input) => {
-			const rows = await plan.scopedQuery().get();
+			const rows = (await plan.scopedQuery()?.get()) ?? [];
 
 			return rows.map((row) => plan.related.newFromRecord(row));
 		}, {});
@@ -160,7 +169,7 @@ class MorphManyRelationQuery<
 
 	count(): Promise<number> {
 		return this.terminal(async (plan, _input) => {
-			return plan.scopedQuery().count();
+			return plan.scopedQuery()?.count() ?? 0;
 		}, {});
 	}
 
@@ -178,7 +187,7 @@ class MorphManyRelationQuery<
 	value(column: string): Promise<unknown> {
 		return this.terminal(
 			async (plan, _input) => {
-				return plan.scopedQuery().value(runtimeColumn<TChild>(_input.column));
+				return plan.scopedQuery()?.value(runtimeColumn<TChild>(_input.column)) ?? null;
 			},
 			{ column },
 		);
@@ -197,7 +206,7 @@ class MorphManyRelationQuery<
 			async (plan, _input) => {
 				return plan.related.create(_input.attributes, {
 					[plan.relation.morphTypeKey]: plan.relation.morphType,
-					[plan.relation.morphIdKey]: plan.parent.get(plan.relation.localKey),
+					[plan.relation.morphIdKey]: requireRelationKey(plan.parent.get(plan.relation.localKey)),
 				});
 			},
 			{ attributes },

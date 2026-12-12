@@ -8,6 +8,7 @@ import { getModelBinding } from './modelAccess.ts';
 import type { AnyModelClass } from './modelAuthoring';
 import { morphClassOf, resolveRelated } from './modelFacade.ts';
 import type { RelatedRef } from './modelRelationTypes';
+import { resolveSoftDeleteColumn } from './query.ts';
 import type { RelatedModelClass } from './relationQuery.ts';
 import {
 	BelongsToManyRelationQuery,
@@ -147,6 +148,7 @@ function buildHasManyThrough<
 		hasManyThrough({
 			name: relatedClass.repository().getTable().name,
 			throughTable: throughTable.name,
+			throughDeletedAt: resolveSoftDeleteColumn(throughTable) ?? undefined,
 			localKey: localKey ?? table.primaryKey,
 			firstKey: firstKey ?? foreignKeyFromTable(table.name),
 			secondLocalKey: secondLocalKey ?? throughTable.primaryKey,

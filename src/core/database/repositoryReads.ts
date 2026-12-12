@@ -7,6 +7,7 @@ import {
 	type PaginatedResult,
 } from '../pagination/index.ts';
 
+import { normalizeOrderBy } from './queryClauses.ts';
 import { KEYSET_ALIAS_PREFIX, keysetBoundary, validateKeyset } from './keyset.ts';
 import { buildLimitedHasManyQuery, buildSelectQuery, EAGER_ROW_NUMBER } from './query.ts';
 import {
@@ -209,16 +210,15 @@ export async function paginateRows<
 ): Promise<PaginatedResult<TEntity>> {
 	const { whereNodes, where = {}, page, perPage, ...queryOptions } = options;
 
-	const total = await ports.countWhere(
-		where,
-		{
-			withTrashed: options.withTrashed,
-			onlyTrashed: options.onlyTrashed,
-			joins: options.joins,
-			groupBy: options.groupBy,
-		},
-		whereNodes,
-	);
+	const countOptions = {
+		withTrashed: options.withTrashed,
+		onlyTrashed: options.onlyTrashed,
+		joins: options.joins,
+		groupBy: options.groupBy,
+		having: options.having,
+	};
+
+	const total = await ports.countWhere(where, countOptions, whereNodes);
 
 	const meta = buildPaginationMeta({ page, perPage, total });
 
@@ -242,19 +242,93 @@ export async function paginateRows<
 	};
 }
 
-export async function chunkRows<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	ports: RepositoryPorts<TEntity, PrimaryKey>,
-	count: number,
-	// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing (`async () => {}`) to keep going.
-	callback: (rows: TEntity[]) => Promise<boolean | void>,
-	options: Omit<ExtendedQueryOptions<TEntity>, 'limit' | 'offset'>,
-): Promise<void> {
-	if (!Number.isInteger(count) || count <= 0) {
+/** Capture a stable ordering without mutating the caller's explicit query plan. */
+function chunkOptions<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
+	table: TableDefinition<TEntity, PrimaryKey>,
+	options: ExtendedQueryOptions<TEntity>,
+): ExtendedQueryOptions<TEntity> {
+	const orderBy = [
+		...normalizeOrderBy(options.orderBy ?? (options.groupBy ? undefined : table.defaultOrderBy)),
+	];
+
+	const groups = options.groupBy
+		? Array.isArray(options.groupBy)
+			? options.groupBy
+			: [options.groupBy]
+		: [];
+
+	// Group names share the public dynamic-column grammar; ordering them is valid
+	// even when the grouped result does not select the table's primary key.
+	const keys = (groups.length ? groups : [table.primaryKey]) as Array<keyof TEntity & string>;
+
+	for (const column of keys) {
+		if (
+			!orderBy.some(
+				(order) => order.column === column || order.column === `${table.name}.${column}`,
+			)
+		) {
+			orderBy.push({ column, direction: 'asc' });
+		}
+	}
+
+	return { ...options, orderBy };
+}
+
+function validateChunkBounds(count: number, options: { limit?: number; offset?: number }): void {
+	if (!Number.isSafeInteger(count) || count <= 0) {
 		throw new Error('Chunk size must be a positive integer.');
 	}
 
-	if (primaryKeySeekDirection(ports.table, options) === 'asc') {
-		const seekOptions = { ...options };
+	for (const value of [options.limit, options.offset]) {
+		if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
+			throw new Error('Chunk limits and offsets must be non-negative safe integers.');
+		}
+	}
+}
+
+/** Fetch one bounded batch at a time; a consumer break admits no subsequent query. */
+export async function* iterateRowChunks<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+>(
+	table: TableDefinition<TEntity, PrimaryKey>,
+	count: number,
+	options: ExtendedQueryOptions<TEntity>,
+	findAll: (options: ExtendedQueryOptions<TEntity>) => Promise<TEntity[]>,
+): AsyncGenerator<TEntity[]> {
+	validateChunkBounds(count, options);
+	const ordered = chunkOptions(table, options);
+
+	let remaining = options.limit ?? Infinity;
+
+	let offset = options.offset ?? 0;
+
+	while (remaining > 0) {
+		const limit = Math.min(count, remaining);
+
+		const rows = await findAll({ ...ordered, limit, offset });
+
+		if (rows.length === 0) return;
+		remaining -= rows.length;
+		offset += rows.length;
+		yield rows;
+		if (rows.length < limit) return;
+	}
+}
+
+export async function chunkRows<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	count: number,
+	// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing to keep going.
+	callback: (rows: TEntity[]) => Promise<boolean | void>,
+	options: Omit<ExtendedQueryOptions<TEntity>, 'limit' | 'offset'>,
+): Promise<void> {
+	const ordered = chunkOptions(ports.table, options);
+
+	validateChunkBounds(count, ordered);
+
+	if (primaryKeySeekDirection(ports.table, ordered) === 'asc') {
+		const seekOptions = { ...ordered };
 
 		delete seekOptions.orderBy;
 		await ports.chunkById(
@@ -266,26 +340,8 @@ export async function chunkRows<TEntity extends object, PrimaryKey extends keyof
 		return;
 	}
 
-	let offset = 0;
-
-	while (true) {
-		const rows = await ports.findAll({
-			...options,
-			limit: count,
-			offset,
-		});
-
-		if (rows.length === 0) {
-			return;
-		}
-
-		const shouldContinue = await callback(rows);
-
-		if (shouldContinue === false || rows.length < count) {
-			return;
-		}
-
-		offset += count;
+	for await (const rows of iterateRowChunks(ports.table, count, ordered, ports.findAll)) {
+		if ((await callback(rows)) === false) return;
 	}
 }
 
@@ -298,31 +354,46 @@ export async function chunkRowsById<
 	callback: (rows: TEntity[]) => Promise<boolean | undefined>,
 	options: Omit<ExtendedQueryOptions<TEntity>, 'limit' | 'offset' | 'orderBy'>,
 ): Promise<void> {
-	if (!Number.isInteger(count) || count <= 0) {
-		throw new Error('Chunk size must be a positive integer.');
+	// Fluent queries can carry bounds even though the direct repository API omits them.
+	const bounded: ExtendedQueryOptions<TEntity> = options;
+
+	validateChunkBounds(count, bounded);
+	if (options.groupBy || options.having) {
+		throw new TypeError('chunkById requires ungrouped rows with their primary key.');
+	}
+	if (
+		options.select?.length &&
+		!options.select.some(
+			(item) =>
+				item.kind === 'column' &&
+				item.column === ports.table.primaryKey &&
+				item.table === ports.table.name &&
+				(!item.as || item.as === ports.table.primaryKey),
+		)
+	) {
+		throw new TypeError('chunkById requires the selected primary key.');
 	}
 
 	let cursor: TEntity[PrimaryKey] | undefined;
 
-	while (true) {
-		const { data, meta } = await ports.cursorPaginate({
+	let remaining = bounded.limit ?? Infinity;
+
+	while (remaining > 0) {
+		const perPage = Math.min(count, remaining);
+
+		const pageOptions = {
 			...options,
-			perPage: count,
+			offset: cursor === undefined ? bounded.offset : undefined,
+			perPage,
 			...(cursor === undefined ? {} : { cursor }),
-		});
+		};
 
-		if (data.length === 0) {
-			return;
-		}
+		const { data, meta } = await ports.cursorPaginate(pageOptions);
 
-		if ((await callback(data)) === false) {
-			return;
-		}
-
-		if (!meta.has_more || meta.next_cursor === null) {
-			return;
-		}
-
+		if (data.length === 0) return;
+		remaining -= data.length;
+		if ((await callback(data)) === false) return;
+		if (!meta.has_more || meta.next_cursor === null) return;
 		cursor = meta.next_cursor;
 	}
 }

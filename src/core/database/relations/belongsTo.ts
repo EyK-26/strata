@@ -1,7 +1,9 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
 import { getRepositoryBinding } from '../baseRepository.ts';
+import { RecordNotFoundError } from '../errors.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
+import { assertDefinedWhere } from '../queryWhere.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { BelongsToRelation } from '../relationships.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
@@ -19,6 +21,7 @@ import {
 	type RelatedRecord,
 	type RelationHost,
 	type RelationKind,
+	requireRelationKey,
 	runtimeColumn,
 	snapshotHost,
 	thenGet,
@@ -80,6 +83,7 @@ class BelongsToRelationQuery<
 	}
 
 	where(where: QueryWhere<TParent>): this {
+		assertDefinedWhere(where);
 		this.extraWhere.push({ ...where });
 
 		return this;
@@ -204,12 +208,18 @@ class BelongsToRelationQuery<
 	associate(owner: { id?: unknown } | RelatedRecord): Promise<void> {
 		return this.terminal(
 			async (plan, _input) => {
-				await plan.parent
+				const row = await plan.parent
 					.getRepository()
 					.updateById(
-						plan.parent.id,
+						requireRelationKey(plan.parent.id),
 						plan.foreignKeyChange(ownerId(_input.owner, plan.relation.ownerKey)),
 					);
+
+				if (!row) {
+					throw new RecordNotFoundError();
+				}
+
+				plan.parent.acceptRelatedWrite?.(row, plan.relation.foreignKey);
 			},
 			{ owner },
 		);
@@ -217,7 +227,15 @@ class BelongsToRelationQuery<
 
 	dissociate(): Promise<void> {
 		return this.terminal(async (plan, _input) => {
-			await plan.parent.getRepository().updateById(plan.parent.id, plan.foreignKeyChange(null));
+			const row = await plan.parent
+				.getRepository()
+				.updateById(requireRelationKey(plan.parent.id), plan.foreignKeyChange(null));
+
+			if (!row) {
+				throw new RecordNotFoundError();
+			}
+
+			plan.parent.acceptRelatedWrite?.(row, plan.relation.foreignKey);
 		}, {});
 	}
 }

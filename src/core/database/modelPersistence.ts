@@ -78,13 +78,7 @@ async function saveModel<
 		return entity;
 	}
 
-	const assignable = filterMassAssignable(
-		ModelClass.$fillable,
-		ModelClass.$guarded,
-		port.attributes(),
-	);
-
-	const withTimestamps = applyTimestampsOnCreate(table.columns, assignable, timestamps);
+	const withTimestamps = applyTimestampsOnCreate(table.columns, port.attributes(), timestamps);
 
 	const payload = writePayload<TEntity>(await ModelClass.dehydrateAttributes(withTimestamps));
 
@@ -157,6 +151,7 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 	facade: BoundModelFacade<R, K, M>,
 	values: Partial<R>,
 	forced: Partial<R>,
+	recoverable = false,
 ): Promise<M> {
 	const ports = getBindingPorts(facade.binding);
 
@@ -209,7 +204,15 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 			};
 		}
 
-		const record = await facade.binding.repository.create(writePayload<R>(finalPayload));
+		const session = facade.binding.session;
+
+		// A failed INSERT must leave an explicit PostgreSQL transaction usable for race lookup.
+		const record =
+			recoverable && 'requestRollback' in session
+				? await session.transaction((tx) =>
+						tx.repository(ports.definition).create(writePayload<R>(finalPayload)),
+					)
+				: await facade.binding.repository.create(writePayload<R>(finalPayload));
 
 		acceptModelRecord<R, K>(pending, record);
 		await runObservers(pending, 'created');

@@ -288,5 +288,9 @@ test('an unsaved parent returns empty reads without executing SQL', () =>
 		expect(await owner.tags().pluck('id')).toEqual([]);
 		expect(await owner.tags().pluck('name', 'id')).toEqual(new Map());
 		expect(await owner.tags().value('name')).toBeNull();
+		await expect(owner.tags().attach([1])).rejects.toThrow('parent key');
+		await expect(owner.tags().sync([1])).rejects.toThrow('parent key');
+		await expect(owner.tags().detach()).rejects.toThrow('parent key');
+		await expect(owner.tags().toggle([1])).rejects.toThrow('parent key');
 		expect(trace).toEqual([]);
 	}));

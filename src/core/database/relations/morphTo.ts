@@ -2,6 +2,7 @@ import { getBindingPorts } from '#strata-orm-internal';
 
 import { getRepositoryBinding } from '../baseRepository.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
+import { assertDefinedWhere } from '../queryWhere.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { MorphToRelation } from '../relationships.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
@@ -71,6 +72,7 @@ class MorphToRelationQuery<TChild extends object, ChildKey extends keyof TChild 
 	}
 
 	where(where: QueryWhere<Record<string, unknown>>): this {
+		assertDefinedWhere(where);
 		this.extraWhere.push({ ...where });
 
 		return this;

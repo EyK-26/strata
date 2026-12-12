@@ -65,11 +65,11 @@ export async function loadHasMany<
 	relation: HasManyRelation<TParent, TEntity, LocalKey, ForeignKey>,
 	options: Omit<QueryOptions<TEntity>, 'where'>,
 ): Promise<Map<TParent[LocalKey], TEntity[]>> {
-	if (parents.length === 0) {
+	const parentIds = [...new Set(parents.map((parent) => parent[relation.localKey]).filter((key) => key !== null && key !== undefined))];
+
+	if (parentIds.length === 0) {
 		return indexHasManyRelation(parents, [], relation);
 	}
-
-	const parentIds = [...new Set(parents.map((parent) => parent[relation.localKey]))];
 
 	const where = keyWhere<TEntity>({ [relation.foreignKey]: parentIds });
 
@@ -120,7 +120,9 @@ export async function loadHasManyThrough<
 	relation: HasManyThroughRelation<TParent, TEntity, LocalKey, FirstKey, SecondLocalKey, SecondKey>,
 	options: QueryOptions<TEntity>,
 ): Promise<Map<TParent[LocalKey], TEntity[]>> {
-	if (parents.length === 0) {
+	const parentIds = [...new Set(parents.map((parent) => parent[relation.localKey]).filter((key) => key !== null && key !== undefined))];
+
+	if (parentIds.length === 0) {
 		return indexHasManyThroughRelation(parents, [], relation);
 	}
 
@@ -133,8 +135,6 @@ export async function loadHasManyThrough<
 	}
 
 	const dialect = ports.dialect;
-
-	const parentIds = [...new Set(parents.map((parent) => parent[relation.localKey]))];
 
 	const { text, params } = buildHasManyThroughQuery(
 		dialect,
@@ -171,11 +171,11 @@ export async function loadBelongsTo<
 	parentRepository: BaseRepository<TParent, OwnerKey>,
 	options: Omit<QueryOptions<TParent>, 'where'>,
 ): Promise<Map<TChild[ForeignKey], TParent>> {
-	if (children.length === 0) {
+	const ownerIds = [...new Set(children.map((child) => child[relation.foreignKey]).filter((key) => key !== null && key !== undefined))];
+
+	if (ownerIds.length === 0) {
 		return new Map();
 	}
-
-	const ownerIds = [...new Set(children.map((child) => child[relation.foreignKey]))];
 
 	const parents = await ports
 		.related(parentRepository)
@@ -197,11 +197,11 @@ export async function loadMorphMany<
 	relation: MorphManyRelation<TParent, TEntity, LocalKey, MorphTypeKey, MorphIdKey>,
 	options: Omit<QueryOptions<TEntity>, 'where'>,
 ): Promise<Map<TParent[LocalKey], TEntity[]>> {
-	if (parents.length === 0) {
+	const parentIds = [...new Set(parents.map((parent) => parent[relation.localKey]).filter((key) => key !== null && key !== undefined))];
+
+	if (parentIds.length === 0) {
 		return indexMorphManyRelation(parents, [], relation);
 	}
-
-	const parentIds = [...new Set(parents.map((parent) => parent[relation.localKey]))];
 
 	const children = await findRelationRows(
 		ports,
@@ -273,6 +273,10 @@ export async function loadMorphTo<
 
 		const morphId = child[relation.morphIdKey];
 
+		if (morphId === null || morphId === undefined) {
+			continue;
+		}
+
 		const ids = idsByType.get(morphType) ?? new Set<TChild[MorphIdKey]>();
 
 		ids.add(morphId);
@@ -333,13 +337,13 @@ export async function loadBelongsToMany<
 	relatedRepository: BaseRepository<TRelated, RelatedKey>,
 	options: Omit<QueryOptions<TRelated>, 'where'>,
 ): Promise<Map<TParent[ParentKey], TRelated[]>> {
-	if (parents.length === 0) {
+	const parentIds = [...new Set(parents.map((parent) => parent[relation.parentKey]).filter((key) => key !== null && key !== undefined))];
+
+	if (parentIds.length === 0) {
 		return indexBelongsToManyRelation(parents, [], [], relation);
 	}
 
 	const dialect = ports.dialect;
-
-	const parentIds = [...new Set(parents.map((parent) => parent[relation.parentKey]))];
 
 	const { text, params } = buildPivotLookupQuery(dialect, relation, parentIds);
 
@@ -349,7 +353,11 @@ export async function loadBelongsToMany<
 		return indexBelongsToManyRelation(parents, [], [], relation);
 	}
 
-	const relatedIds = [...new Set(pivotRows.map((row) => row[relation.relatedPivotKey]))];
+	const relatedIds = [...new Set(pivotRows.map((row) => row[relation.relatedPivotKey]).filter((key) => key !== null && key !== undefined))];
+
+	if (relatedIds.length === 0) {
+		return indexBelongsToManyRelation(parents, [], [], relation);
+	}
 
 	const limited = options.limit !== undefined || options.offset !== undefined;
 

@@ -3,6 +3,8 @@ import type { Session } from '#strata-orm-internal';
 
 import { getRepositoryBinding } from '../baseRepository.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
+import { buildInClause } from '../queryMembership.ts';
+import { assertDefinedWhere } from '../queryWhere.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { BelongsToManyRelation } from '../relationships.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
@@ -26,6 +28,14 @@ import {
 } from './shared.ts';
 
 function pivotIdKey(id: unknown): unknown {
+	if (id instanceof Date) {
+		return id.toISOString();
+	}
+
+	if (id instanceof Uint8Array) {
+		return Buffer.from(id).toString('hex');
+	}
+
 	return typeof id === 'number' || typeof id === 'bigint' ? String(id) : id;
 }
 
@@ -125,6 +135,7 @@ class BelongsToManyRelationQuery<
 	}
 
 	where(where: QueryWhere<TRelated>): this {
+		assertDefinedWhere(where);
 		this.extraWhere.push({ ...where });
 
 		return this;
@@ -240,29 +251,35 @@ class BelongsToManyRelationQuery<
 
 		const options = { ...this.extraOptions };
 
-		const dialect = getRepositoryBinding(this.parent.getRepository()).dialect;
-
 		const parentId = this.parent.get(this.relation.parentKey);
 
-		const pivotRows = await executeRows<Pivot>(
-			this.connection(),
-			`SELECT * FROM ${quoteIdentifier(dialect, this.relation.pivotTable)} WHERE ${quoteIdentifier(dialect, String(this.relation.foreignPivotKey))} = ${dialect.placeholder(1)}`,
-			[parentId],
-		);
-
-		if (pivotRows.length === 0) {
+		if (parentId === null || parentId === undefined) {
 			return null;
 		}
 
-		const relatedIds = [...new Set(pivotRows.map((row) => row[this.relation.relatedPivotKey]))];
+		const relatedTable = this.related.repository().getTable().name;
 
-		return relatedRead(
+		const query = relatedRead(
 			this.related,
 			this.connection(),
-			asWhere<TRelated>({ [this.relation.relatedKey]: relatedIds }),
+			asWhere<TRelated>({}),
 			filters,
 			options,
 		);
+
+		const dialect = getRepositoryBinding(this.parent.getRepository()).dialect;
+
+		const alias =
+			relatedTable === 'strata_relation_pivot' ? 'strata_pivot_link' : 'strata_relation_pivot';
+
+		// A semijoin keeps duplicate pivot links from duplicating related records and
+		// binds only the parent, regardless of how many links the parent owns.
+		return query
+			.whereExists(
+				`SELECT 1 FROM ${quoteIdentifier(dialect, this.relation.pivotTable)} AS ${quoteIdentifier(dialect, alias)} WHERE ${qualifyColumn(dialect, alias, this.relation.foreignPivotKey)} = ${dialect.placeholder(1)} AND ${qualifyColumn(dialect, alias, this.relation.relatedPivotKey)} = ${qualifyColumn(dialect, relatedTable, this.relation.relatedKey)}`,
+				[parentId],
+			)
+			.protectWhere();
 	}
 
 	// biome-ignore lint/suspicious/noThenProperty: relation queries are thenable (`await user.applications()`).
@@ -273,9 +290,18 @@ class BelongsToManyRelationQuery<
 		return thenGet(() => this.get(), onfulfilled, onrejected);
 	}
 
+	private requireParentKey(): void {
+		const key = this.parent.get(this.relation.parentKey);
+
+		if (key === null || key === undefined) {
+			throw new TypeError('Pivot writes require a parent key.');
+		}
+	}
+
 	attach(ids: unknown | readonly unknown[]): Promise<void> {
 		return this.terminal(
 			async (plan, _input) => {
+				plan.requireParentKey();
 				const list = Array.isArray(_input.ids) ? _input.ids : [_input.ids];
 
 				if (list.length === 0) {
@@ -291,6 +317,7 @@ class BelongsToManyRelationQuery<
 	toggle(ids: unknown | readonly unknown[]): Promise<void> {
 		return this.terminal(
 			async (plan, _input) => {
+				plan.requireParentKey();
 				const dialect = getRepositoryBinding(plan.parent.getRepository()).dialect;
 
 				const list = Array.isArray(_input.ids) ? _input.ids : [_input.ids];
@@ -314,12 +341,14 @@ class BelongsToManyRelationQuery<
 
 					const parentColumn = quoteIdentifier(dialect, String(plan.relation.foreignPivotKey));
 
-					const placeholders = list.map((_, index) => dialect.placeholder(index + 2));
+					const params: unknown[] = [parentId];
+
+					const membership = buildInClause(dialect, relatedColumn, list, params);
 
 					const existing = await executeRows<Record<string, unknown>>(
 						connection,
-						`SELECT ${relatedColumn} FROM ${quoteIdentifier(dialect, plan.relation.pivotTable)} WHERE ${parentColumn} = ${dialect.placeholder(1)} AND ${relatedColumn} IN (${placeholders.join(', ')})`,
-						[parentId, ...list],
+						`SELECT ${relatedColumn} FROM ${quoteIdentifier(dialect, plan.relation.pivotTable)} WHERE ${parentColumn} = ${dialect.placeholder(1)} AND ${membership}`,
+						params,
 					);
 
 					const existingIds = new Set(
@@ -346,6 +375,7 @@ class BelongsToManyRelationQuery<
 	detach(ids?: unknown | readonly unknown[]): Promise<void> {
 		return this.terminal(
 			async (plan, _input) => {
+				plan.requireParentKey();
 				const dialect = getRepositoryBinding(plan.parent.getRepository()).dialect;
 
 				const parentId = plan.parent.get(plan.relation.parentKey);
@@ -406,6 +436,20 @@ class BelongsToManyRelationQuery<
 
 		const width = 2 + extraKeys.length;
 
+		const batchSize = Math.floor(65535 / width);
+
+		if (batchSize < 1) {
+			throw new RangeError('Pivot data exceeds the PostgreSQL parameter limit.');
+		}
+
+		if (list.length > batchSize) {
+			for (let offset = 0; offset < list.length; offset += batchSize) {
+				await this.insertPivotRows(connection, list.slice(offset, offset + batchSize));
+			}
+
+			return;
+		}
+
 		const tuples = list.map((_, row) => {
 			const slots = Array.from({ length: width }, (__, column) =>
 				dialect.placeholder(row * width + column + 1),
@@ -432,23 +476,99 @@ class BelongsToManyRelationQuery<
 
 		const parentId = this.parent.get(this.relation.parentKey);
 
-		const placeholders = list.map((_, index) => dialect.placeholder(index + 2));
+		const ids = list.filter((id) => id !== null);
+
+		const column = quoteIdentifier(dialect, String(this.relation.relatedPivotKey));
+
+		const params: unknown[] = [parentId];
+
+		const targets: string[] = [];
+
+		if (ids.length > 0) {
+			targets.push(buildInClause(dialect, column, ids, params));
+		}
+
+		if (ids.length !== list.length) {
+			targets.push(`${column} IS NULL`);
+		}
 
 		await executeRows(
 			connection,
-			`DELETE FROM ${quoteIdentifier(dialect, this.relation.pivotTable)} WHERE ${quoteIdentifier(dialect, String(this.relation.foreignPivotKey))} = ${dialect.placeholder(1)} AND ${quoteIdentifier(dialect, String(this.relation.relatedPivotKey))} IN (${placeholders.join(', ')})`,
-			[parentId, ...list],
+			`DELETE FROM ${quoteIdentifier(dialect, this.relation.pivotTable)} WHERE ${quoteIdentifier(dialect, String(this.relation.foreignPivotKey))} = ${dialect.placeholder(1)} AND (${targets.join(' OR ')})`,
+			params,
 		);
 	}
 
 	sync(ids: readonly unknown[]): Promise<void> {
 		return this.terminal(
 			async (plan, _input) => {
-				await plan.detach();
+				plan.requireParentKey();
+				await plan.atomically(async (connection) => {
+					const dialect = getRepositoryBinding(plan.parent.getRepository()).dialect;
 
-				if (_input.ids.length > 0) {
-					await plan.attach(_input.ids);
-				}
+					const parentId = plan.parent.get(plan.relation.parentKey);
+
+					const relatedKey = String(plan.relation.relatedPivotKey);
+
+					const relatedColumn = quoteIdentifier(dialect, relatedKey);
+
+					const pivotTable = quoteIdentifier(dialect, plan.relation.pivotTable);
+
+					const parentColumn = quoteIdentifier(dialect, String(plan.relation.foreignPivotKey));
+
+					const existing = await executeRows<Record<string, unknown>>(
+						connection,
+						`SELECT ${relatedColumn} FROM ${pivotTable} WHERE ${parentColumn} = ${dialect.placeholder(1)}`,
+						[parentId],
+					);
+
+					const current = existing.map((row) => row[relatedKey]);
+
+					if (canBatchPivotToggle([...current, ..._input.ids])) {
+						const desired = new Map<unknown, unknown>(_input.ids.map((id) => [pivotIdKey(id), id]));
+
+						const present = new Set(current.map(pivotIdKey));
+
+						const removed = current.filter((id) => !desired.has(pivotIdKey(id)));
+
+						const added = [...desired.values()].filter((id) => !present.has(pivotIdKey(id)));
+
+						if (removed.length > 0) {
+							await plan.deletePivotRows(connection, removed);
+						}
+
+						if (added.length > 0) {
+							await plan.insertPivotRows(connection, added);
+						}
+
+						return;
+					}
+
+					// Column coercions and collations decide equality for noncanonical IDs.
+					const retained = new Set<unknown>();
+
+					for (const id of _input.ids) {
+						const matches = await executeRows<Record<string, unknown>>(
+							connection,
+							`SELECT ${relatedColumn} FROM ${pivotTable} WHERE ${parentColumn} = ${dialect.placeholder(1)} AND ${relatedColumn} IS NOT DISTINCT FROM ${dialect.placeholder(2)}`,
+							[parentId, id],
+						);
+
+						if (matches.length === 0) {
+							await plan.insertPivotRows(connection, [id]);
+						} else {
+							for (const row of matches) {
+								retained.add(pivotIdKey(row[relatedKey]));
+							}
+						}
+					}
+
+					const removed = current.filter((id) => !retained.has(pivotIdKey(id)));
+
+					if (removed.length > 0) {
+						await plan.deletePivotRows(connection, removed);
+					}
+				});
 			},
 			{ ids },
 		);
@@ -457,6 +577,7 @@ class BelongsToManyRelationQuery<
 	create(attributes: Record<string, unknown> = {}): Promise<RelatedRecord> {
 		return this.terminal(
 			async (plan, _input) => {
+				plan.requireParentKey();
 				const related = await plan.related.create(_input.attributes);
 
 				await plan.attach(related.id);

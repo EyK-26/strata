@@ -45,6 +45,10 @@ function normalizeDirection(direction: 'ASC' | 'DESC' | 'asc' | 'desc' = 'ASC'):
 }
 
 function pushParam(dialect: SqlDialect, values: unknown[], value: unknown): string {
+	if (values.length >= 65535) {
+		throw new RangeError('PostgreSQL queries cannot exceed 65535 bound parameters.');
+	}
+
 	values.push(value);
 
 	return dialect.placeholder(values.length);
