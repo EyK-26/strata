@@ -16,7 +16,7 @@ const invoiceTable = defineTable<Invoice, 'id'>({
 	columns: ['id', 'amount'],
 });
 
-const drivers: readonly SqlDriver[] = ['pgsql', 'sqlite'];
+const drivers: readonly SqlDriver[] = ['pgsql'];
 
 describe('projection expression safety', () => {
 	for (const driver of drivers) {

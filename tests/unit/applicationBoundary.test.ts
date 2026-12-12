@@ -631,7 +631,7 @@ describe('M3b2 exact ORM closure', () => {
 			'Bun.password.hash.call(null, "secret");',
 			'Bun.password.needsRehash("secret");',
 			'new Bun.password.hash("secret");',
-			'Bun.SQL("sqlite://:memory:");',
+			'Bun.SQL("postgres://localhost/app");',
 			'Bun.serve({});',
 			'const config = process.env;',
 			'fetch("https://example.test");',

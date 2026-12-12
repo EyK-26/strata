@@ -74,7 +74,21 @@ export function databaseSessionContracts(
 	// @ts-expect-error Unsupported isolation option is not silently accepted.
 	db.transaction(() => 1, { isolation: 'serializable' });
 	// @ts-expect-error Named binding definitions require explicit default selection.
-	createDatabaseBindings({ connections: { main: { driver: 'sqlite', filename: ':memory:' } } });
+	createDatabaseBindings({
+		connections: { main: { driver: 'pgsql', url: 'postgres://strata@127.0.0.1:1/unopened_test' } },
+	});
+	createDatabaseBindings({
+		default: 'main',
+		connections: {
+			main: {
+				driver: 'pgsql',
+				url: 'postgres://strata@127.0.0.1:1/unopened_test',
+				// @ts-expect-error PostgreSQL does not accept SQLite file fields.
+				filename: ':memory:',
+			},
+		},
+	});
+	// SQLite-only option checks (delete with the driver).
 	createDatabaseBindings({
 		default: 'main',
 		// @ts-expect-error SQLite does not accept PostgreSQL native pool fields.

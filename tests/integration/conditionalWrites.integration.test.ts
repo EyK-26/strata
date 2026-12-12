@@ -8,6 +8,11 @@ import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
 
 import { defined } from '../helpers/defined';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	type IsolatedPostgres,
+} from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 const url = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
@@ -117,20 +122,23 @@ describe.skipIf(!url || !adminUrl)('Postgres conditional writes under restricted
 	});
 });
 
-describe('sqlite conditional writes', () => {
+describe('conditional writes on an isolated database', () => {
+	let isolated: IsolatedPostgres;
+
 	let native: Awaited<ReturnType<typeof createNativePersistenceApplication>>;
 
 	beforeAll(async () => {
+		isolated = await createIsolatedPostgres('b2_conditional');
 		native = await createNativePersistenceApplication({
 			default: 'test',
 			connections: {
-				test: { driver: 'sqlite', filename: ':memory:' },
+				test: isolatedConnection(isolated),
 			},
 			repositories: [repositoryDefinition, softRepositoryDefinition],
 		});
 		await native.run((database) =>
 			database.execute({
-				text: `CREATE TABLE ${name} (id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,stock INTEGER NOT NULL,deleted_at TIMESTAMP NULL)`,
+				text: `CREATE TABLE ${name} (id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,stock INTEGER NOT NULL,deleted_at TIMESTAMPTZ NULL)`,
 				params: [],
 			}),
 		);
@@ -151,6 +159,7 @@ describe('sqlite conditional writes', () => {
 			);
 		} finally {
 			await native?.close();
+			await isolated?.drop();
 		}
 	});
 	const scope = <T>(work: (selected: ReturnType<typeof ports>) => Promise<T>) =>

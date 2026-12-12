@@ -4,13 +4,14 @@ import { createApplicationCachedJson } from '../../src/bootstrap/cachedJson';
 import { createCacheProvider } from '../../src/bootstrap/providers/cacheProvider';
 import { createConfigProvider } from '../../src/bootstrap/providers/config';
 import { configured } from '../helpers/coreProviderConfiguration';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 test('core config rejects malformed declarations before startup effects', () => {
 	expect(() => createConfigProvider({ DATABASE_URL: 'malformed' })).toThrow(
 		'DATABASE_URL is not a database URL',
 	);
 	expect(() =>
-		createConfigProvider({ DATABASE_URL: 'sqlite://:memory:', QUEUE_MAX_ATTEMPTS: '1.5' }),
+		createConfigProvider({ DATABASE_URL: UNOPENED_POSTGRES.url, QUEUE_MAX_ATTEMPTS: '1.5' }),
 	).toThrow();
 	expect(() => createCacheProvider({ CACHE_DRIVER: 'redis', REDIS_URL: '' })).toThrow();
 });
@@ -25,7 +26,7 @@ test('two core application assemblies retain independent Redis namespaces, setti
 	const nonce = crypto.randomUUID();
 
 	const firstInput = {
-		DATABASE_URL: 'sqlite://:memory:',
+		DATABASE_URL: UNOPENED_POSTGRES.url,
 		CACHE_DRIVER: 'redis',
 		REDIS_URL: redisUrl,
 		APP_KEY_PREFIX: `config-one-${nonce}`,

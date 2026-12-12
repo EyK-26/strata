@@ -16,6 +16,7 @@ import { errorResponse } from '@getstrata/core/http/response';
 
 import type { SqlFixture as DatabaseConnection } from '../../helpers/boundRepositoryHarness';
 import { withBoundDatabase, withRepositories } from '../../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 type Squad = { id: number; label: string | null; active: boolean };
 
@@ -412,7 +413,7 @@ describe('ModelQuery pluck, value, and count', () => {
 			{
 				definition: {
 					default: 'test',
-					connections: { test: { driver: 'sqlite', filename: ':memory:' } },
+					connections: { test: UNOPENED_POSTGRES },
 					repositories: [articleRepository],
 					models: [articleDefinition],
 				},
@@ -668,7 +669,7 @@ describe('relation query pluck and value', () => {
 			{
 				definition: {
 					default: 'test',
-					connections: { test: { driver: 'sqlite', filename: ':memory:' } },
+					connections: { test: UNOPENED_POSTGRES },
 					repositories: [
 						tagRepo,
 						memberRepo,

@@ -10,6 +10,7 @@ import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 interface SoftArticle {
 	id: number;
@@ -66,7 +67,7 @@ async function fixture(
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 				repositories: [repository],
 				models: [definition],
 			},

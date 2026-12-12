@@ -10,6 +10,7 @@ import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/securit
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
 
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 async function withSql<T>(
 	connection: { unsafe: <R>(query: string, params?: readonly unknown[]) => Promise<R[]> },
@@ -20,7 +21,7 @@ async function withSql<T>(
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 			},
 			connection,
 			driver,

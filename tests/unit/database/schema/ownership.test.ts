@@ -141,4 +141,99 @@ describe('schema dialect ownership', () => {
 			restoreEnvVar('DATABASE_URL', previousUrl);
 		}
 	});
+
+	test('explicit PostgreSQL builders work without a context and retain their driver after it exits', () => {
+		const explicit = runWithSqlDialect('pgsql', () => Schema.builder('pgsql'));
+
+		explicit.create('owned', (table) => {
+			table.id();
+		});
+		expect(explicit.toSql()[0]).toContain('"id" SERIAL PRIMARY KEY');
+		const implicit = runWithSqlDialect('pgsql', () => Schema.builder());
+
+		implicit.create('owned', (table) => {
+			table.id();
+		});
+		expect(implicit.toSql()[0]).toContain('"id" SERIAL PRIMARY KEY');
+		expect(() => currentSqlDialect()).toThrow('SQL dialect context is required');
+	});
+
+	test('concurrent PostgreSQL schema builders and commits stay owned across awaits', async () => {
+		let release!: () => void;
+
+		const ready = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+
+		const results = await Promise.all([
+			runWithSqlDialect('pgsql', async () => {
+				await ready;
+
+				return build().toSql();
+			}),
+			runWithSqlDialect('pgsql', async () => {
+				const statements: string[] = [];
+
+				const db: MigrationDatabase = {
+					async unsafe<T>(sql: string) {
+						statements.push(sql);
+
+						return [] as T[];
+					},
+				};
+
+				const builder = createSchemaBuilder(db);
+
+				release();
+				await Promise.resolve();
+				builder.create('owned', (table) => {
+					table.id();
+				});
+				await builder.execute(db);
+
+				return statements;
+			}),
+		]);
+
+		expect(results[0]?.[0]).toContain('"id" SERIAL PRIMARY KEY');
+		expect(results[1]?.[0]).toContain('"id" SERIAL PRIMARY KEY');
+		expect(() => Schema.builder()).toThrow('SQL dialect context is required');
+	});
+
+	test('PostgreSQL driver resolution ignores the ambient environment and normalizes aliases', () => {
+		const previousConnection = process.env.DB_CONNECTION;
+
+		const previousUrl = process.env.DATABASE_URL;
+
+		process.env.DB_CONNECTION = 'pgsql';
+		process.env.DATABASE_URL = 'postgres://ambient/ignored';
+		try {
+			expect(() => resolveDatabaseDriver({})).toThrow('explicit database connection');
+			expect(resolveDatabaseDriver({ connection: ' PostgreSQL ' })).toBe('pgsql');
+			expect(resolveDatabaseDriver({ connection: 'pgsql', url: 'mysql://ignored' })).toBe('pgsql');
+			expect(() => resolveDatabaseDriver({ connection: 'mysql' })).toThrow(
+				'Unsupported DB_CONNECTION',
+			);
+			for (const url of [
+				'postgres://host/database',
+				'postgresql://host/database',
+				'postgres:database',
+			]) {
+				expect(resolveDatabaseDriver({ url })).toBe('pgsql');
+			}
+
+			expect(() => resolveDatabaseDriver({ url: 'mysql://host/database' })).toThrow(
+				'explicit database connection',
+			);
+			expect(() => resolveDatabaseDriver({ connection: 'unknown' })).toThrow(
+				'Unsupported DB_CONNECTION',
+			);
+			expect(() => resolveDatabaseDriver({ url: 'https://host/database' })).toThrow(
+				'explicit database connection',
+			);
+		} finally {
+			restoreEnvVar('DB_CONNECTION', previousConnection);
+			restoreEnvVar('DATABASE_URL', previousUrl);
+		}
+	});
 });

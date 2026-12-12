@@ -37,6 +37,7 @@ import type { DatabaseSession } from '@getstrata/core/database/session';
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { withPolicyPersistence } from '../helpers/policyPersistence';
 
 const secret = 'account-admission-fixture-secret-at-least-32-characters';
@@ -386,7 +387,7 @@ test('native HTTP resolution rechecks live status across cookie, opaque, JWT and
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 			},
 			connection: { unsafe: async () => [] },
 		},
@@ -566,7 +567,7 @@ test('malformed session cookie encoding is denied through native HTTP and shared
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 			},
 			connection: sql,
 		},

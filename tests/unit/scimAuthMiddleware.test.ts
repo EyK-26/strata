@@ -6,25 +6,33 @@ import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { currentTenantId, runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+} from '../helpers/isolatedPostgres';
+
 let app: ReturnType<typeof createApplication>;
 
 beforeEach(async () => {
+	const database = await createIsolatedPostgres('b4_scim');
+
 	app = createApplication({
-		providers: [],
+		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+			connections: { main: isolatedConnection(database) },
 		}),
 	});
 	await app.start();
 	await app.run(async (scope) => {
-		const database = scope.resolve(DATABASE_SESSION_TOKEN).connection('main');
+		const session = scope.resolve(DATABASE_SESSION_TOKEN).connection('main');
 
-		await database.execute({
+		await session.execute({
 			text: 'CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT)',
 			params: [],
 		});
-		await database.execute({ text: "INSERT INTO tenants VALUES (1, 'acme')", params: [] });
+		await session.execute({ text: "INSERT INTO tenants VALUES (1, 'acme')", params: [] });
 	});
 });
 afterEach(async () => {
@@ -36,7 +44,7 @@ const middleware = createScimAuthMiddleware({
 		token === 'valid-token' ? 1 : token === 'missing-tenant-token' ? 999 : null,
 	resolveTenant: async (database, id) => {
 		const rows = await database.execute<{ id: number; slug: string }>({
-			text: 'SELECT id, slug FROM tenants WHERE id = ?',
+			text: 'SELECT id, slug FROM tenants WHERE id = $1',
 			params: [id],
 		});
 
@@ -145,7 +153,7 @@ test('SCIM tenant resolver mismatch rejects before consumer admission and preser
 			lookedUp.push(id);
 			queries++;
 			const [tenant] = await database.execute<{ id: number; slug: string }>({
-				text: 'SELECT id,slug FROM tenants WHERE id=?',
+				text: 'SELECT id,slug FROM tenants WHERE id=$1',
 				params: [id],
 			});
 

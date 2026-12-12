@@ -25,6 +25,7 @@ import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
 import type { DatabaseConnection } from '../../src/db/connection/createConnection';
 import type { CacheLike } from '../../src/types/services';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 const defaultTestTenant = {
 	id: 1,
@@ -136,7 +137,7 @@ function createMockDependencies(
 					providers: [],
 					services: createDatabaseBindings({
 						default: 'main',
-						connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+						connections: { main: UNOPENED_POSTGRES },
 					}),
 				});
 				const application = owner.application;

@@ -20,6 +20,7 @@ import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/securit
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 function basic(
@@ -59,7 +60,7 @@ async function withRecoverySql<T>(
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 			},
 			connection,
 		},

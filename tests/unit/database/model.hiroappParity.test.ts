@@ -13,6 +13,7 @@ import { defineTable } from '@getstrata/core/database/table';
 import { JsonResource } from '@getstrata/core/http/resources';
 
 import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 interface User {
 	id: number;
@@ -193,7 +194,7 @@ async function withGraph(
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 				repositories: [users, positions, applications, notifications],
 				models: [UserDefinition, PositionDefinition, ApplicationDefinition, NotificationDefinition],
 			},

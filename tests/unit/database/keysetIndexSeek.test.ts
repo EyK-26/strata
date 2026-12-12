@@ -11,6 +11,7 @@ import type { KeysetCursor } from '@getstrata/core/pagination';
 import { keysetBoundary } from '../../../src/core/database/keyset.ts';
 import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
 import { defined } from '../../helpers/defined';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 const table = defineTable<{ id: number; stamp: string; tenant_id: number }, 'id'>({
 	name: 'seek_rows',
@@ -59,30 +60,21 @@ test('Postgres same-direction bounds become qualified, parameterized row compari
 		expect(result.text).not.toContain(hostile);
 		expect(result.params).toEqual([hostile, '4']);
 	}));
-test('mixed directions, scalar bounds and other dialects retain their lexicographic path', () => {
-	for (const driver of ['pgsql', 'sqlite'] as const) {
-		runWithSqlDialect(driver, () => {
-			const mixed = [defined(cursor.order[0]), { column: 'id', direction: 'asc' as const }];
+test('mixed directions and scalar bounds retain their lexicographic path', () =>
+	runWithSqlDialect('pgsql', () => {
+		const mixed = [defined(cursor.order[0]), { column: 'id', direction: 'asc' as const }];
 
-			expect(
-				JSON.stringify(keysetBoundary(currentSqlDialect(), mixed, { ...cursor, order: mixed })),
-			).toContain('"group"');
-			const scalar = [defined(cursor.order[1])];
+		expect(
+			JSON.stringify(keysetBoundary(currentSqlDialect(), mixed, { ...cursor, order: mixed })),
+		).toContain('"group"');
+		const scalar = [defined(cursor.order[1])];
 
-			expect(
-				JSON.stringify(
-					keysetBoundary(currentSqlDialect(), scalar, { ...cursor, order: scalar, values: ['4'] }),
-				),
-			).toContain('"where"');
-
-			if (driver !== 'pgsql') {
-				expect(JSON.stringify(keysetBoundary(currentSqlDialect(), cursor.order, cursor))).toContain(
-					'"group"',
-				);
-			}
-		});
-	}
-});
+		expect(
+			JSON.stringify(
+				keysetBoundary(currentSqlDialect(), scalar, { ...cursor, order: scalar, values: ['4'] }),
+			),
+		).toContain('"where"');
+	}));
 test('malformed row comparisons fail before execution', () =>
 	runWithSqlDialect('pgsql', () => {
 		for (const compareRow of [
@@ -109,6 +101,70 @@ test('explicit dialects produce independent bounds in the same ambient scope', (
 		expect(keysetBoundary(sqlite, cursor.order, cursor)[0]).toHaveProperty('group');
 		expect(keysetBoundary(postgres, cursor.order, cursor)[0]).toHaveProperty('compareRow');
 	});
+});
+
+test('bound PostgreSQL repository continues a keyset page with a parameterized row comparison', async () => {
+	const definition = defineRepository({
+		name: 'seek.pg.repository',
+		table,
+		dependencies: [] as const,
+		create: (binding) => new BaseRepository(binding),
+	});
+
+	const statements: { text: string; params: readonly unknown[] }[] = [];
+
+	await withIsolatedBoundDatabase(
+		'b1_keysetseek',
+		{
+			definition: {
+				default: 'test',
+				repositories: [definition],
+			},
+			observe: (statement) => statements.push(statement),
+		},
+		async (database) => {
+			await database.execute({
+				text: 'CREATE TABLE seek_rows (id INTEGER PRIMARY KEY, stamp TEXT, tenant_id INTEGER)',
+				params: [],
+			});
+			await database.execute({
+				text: "INSERT INTO seek_rows VALUES (5,'2030-01-02',7),(4,'2030-01-01',7),(3,'2030-01-01',7),(2,'2029-12-31',7),(1,'2029-12-30',8)",
+				params: [],
+			});
+			const repo = database.repository(definition);
+
+			const first = await repo
+				.query()
+				.where({ tenant_id: 7 })
+				.keysetPaginate({ perPage: 2, orderBy: seekOrder });
+
+			expect(first.data.map((row) => row.id)).toEqual([5, 4]);
+
+			if (!first.meta.next_cursor) {
+				throw new Error('Expected continuation cursor');
+			}
+
+			statements.length = 0;
+			const continuation = first.meta.next_cursor;
+
+			const second = await runWithSqlDialect('pgsql', () =>
+				repo
+					.query()
+					.where({ tenant_id: 7 })
+					.keysetPaginate({ perPage: 2, orderBy: seekOrder, cursor: continuation }),
+			);
+
+			expect(second.data.map((row) => row.id)).toEqual([3, 2]);
+			const statement = statements.find((item) => item.text.startsWith('SELECT'));
+
+			if (!statement) {
+				throw new Error('Expected observed repository continuation SQL');
+			}
+
+			expect(statement.text).toContain('("seek_rows"."stamp", "seek_rows"."id") < ($2, $3)');
+			expect(statement.params.slice(0, 3)).toEqual([7, '2030-01-01', '4']);
+		},
+	);
 });
 
 test('bound SQLite repository retains lexicographic continuation SQL under an ambient Postgres dialect', async () => {

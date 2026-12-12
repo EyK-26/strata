@@ -25,6 +25,7 @@ import { getBindingPorts } from '#strata-orm-internal';
 import { getModelBinding } from '#strata-orm-runtime';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 type Row = { id: number; title: string };
 
@@ -157,9 +158,9 @@ function fixture(
 	};
 
 	const pool: RawPool = {
-		dialect: dialectFor('sqlite'),
+		dialect: dialectFor('pgsql'),
 		capabilities: Object.freeze({
-			driver: 'sqlite',
+			driver: 'pgsql',
 			transactions: true,
 			savepoints: true,
 			rowLocks: false,
@@ -183,7 +184,7 @@ function fixture(
 		default: 'test',
 		repositories: [notes],
 		models: [note],
-		connections: { test: { driver: 'sqlite', filename: ':memory:' } },
+		connections: { test: UNOPENED_POSTGRES },
 	});
 
 	const resource = bindings.find((value) => value.kind === 'resource');

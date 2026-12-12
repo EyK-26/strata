@@ -1,13 +1,13 @@
 import { spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { resourceService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { createOwnedReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
+import {
+	createOwnedReadOnlyObservation,
+	type ReadOnlyObservationExecutor,
+} from '@getstrata/core/database/ownedReadOnlyObservation';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import {
 	createFailedJobMetricsCollector,
@@ -16,6 +16,32 @@ import {
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+	UNOPENED_POSTGRES,
+} from '../helpers/isolatedPostgres';
+
+/** PostgreSQL results are arrays with result metadata; compare only the rows. */
+const rowsOf = <T>(rows: Promise<readonly T[]>): Promise<T[]> => rows.then((result) => [...result]);
+
+/** A failed statement poisons the PostgreSQL transaction, so a refused write fails the observation. */
+const WRITE_REFUSED = { code: 'DATABASE_TRANSACTION_ROLLBACK_ONLY' };
+
+const readOnlyState = (database: ReadOnlyObservationExecutor) =>
+	rowsOf(
+		database.execute<{ state: string }>({
+			text: "SELECT current_setting('transaction_read_only') AS state",
+			params: [],
+		}),
+	);
+
+function present<T>(value: T | undefined): T {
+	assert.ok(value !== undefined);
+
+	return value;
+}
 
 const observe = <T>(promise: Promise<T>) =>
 	promise.then(
@@ -27,26 +53,26 @@ test('read-only observation rejects an empty connection name during assembly', (
 	const app = createApplication({ providers: [] });
 
 	assert.throws(
-		() => createOwnedReadOnlyObservation(app, ' ', { driver: 'sqlite', filename: ':memory:' }),
+		() => createOwnedReadOnlyObservation(app, ' ', UNOPENED_POSTGRES),
 		/needs a connection name/,
 	);
 });
 
 test('BP8 read-only collector times out its waiter while actual callback keeps application cleanup joined', async () => {
-	const directory = mkdtempSync(join(tmpdir(), 'bound-observation-'));
+	const isolated = await createIsolatedPostgres('b3_observe');
 
-	const filename = join(directory, 'selected.sqlite');
+	const options = isolatedConnection(isolated);
 
 	const closed: string[] = [];
 
 	const Sentinel = createServiceToken<object>('observation.close.sentinel');
 
 	const app = createApplication({
-		providers: [],
+		providers: [isolatedPostgresProvider(isolated)],
 		services: [
 			...createDatabaseBindings({
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename } },
+				connections: { main: options },
 			}),
 			resourceService(Sentinel, {
 				lifetime: 'application',
@@ -82,23 +108,25 @@ test('BP8 read-only collector times out its waiter while actual callback keeps a
 			await db.execute({ text: 'CREATE TABLE failed_job (id INTEGER PRIMARY KEY)', params: [] });
 			await db.execute({ text: 'INSERT INTO failed_job VALUES (37)', params: [] });
 		});
-		const collect = createOwnedReadOnlyObservation(app, 'main', { driver: 'sqlite', filename });
+		const collect = createOwnedReadOnlyObservation(app, 'main', options);
 
 		collector = createFailedJobMetricsCollector({
 			timeoutMs: 1500,
 			observeReadOnly: (timeout, work) =>
 				collect(timeout, async (database, remaining) => {
 					assert.deepEqual(
-						await database.execute({ text: 'SELECT id FROM failed_job', params: [] }),
+						await rowsOf(database.execute({ text: 'SELECT id FROM failed_job', params: [] })),
 						[{ id: 37 }],
 					);
-					await assert.rejects(
-						database.execute({ text: 'INSERT INTO failed_job VALUES (99)', params: [] }),
-					);
+					assert.deepEqual(await readOnlyState(database), [{ state: 'on' }]);
 					const snapshot = await work(database, remaining);
 
 					entered.resolve();
 					await release.promise;
+					// The refused write is last: it fails this observation, not an earlier read.
+					await assert.rejects(
+						database.execute({ text: 'INSERT INTO failed_job VALUES (99)', params: [] }),
+					);
 
 					return snapshot;
 				}),
@@ -138,16 +166,18 @@ test('BP8 read-only collector times out its waiter while actual callback keeps a
 		await Promise.allSettled([collected, closing, stop]);
 		await collector?.close();
 		await app.stop();
-		rmSync(directory, { recursive: true, force: true });
 	}
 });
 
 test('owned read-only observations reject only the same live application connection transaction', async () => {
-	const directory = mkdtempSync(join(tmpdir(), 'bound-observation-lineage-'));
+	const databases = await Promise.all([
+		createIsolatedPostgres('b3_observe'),
+		createIsolatedPostgres('b3_observe'),
+	]);
 
-	const main = { driver: 'sqlite' as const, filename: join(directory, 'main.sqlite') };
+	const main = isolatedConnection(present(databases[0]));
 
-	const other = { driver: 'sqlite' as const, filename: join(directory, 'other.sqlite') };
+	const other = isolatedConnection(present(databases[1]));
 
 	// Reusing declarations must still give each original application its own owner identity.
 	const services = createDatabaseBindings({ default: 'main', connections: { main, other } });
@@ -170,14 +200,19 @@ test('owned read-only observations reject only the same live application connect
 
 	const read = (observation: typeof own) =>
 		observation(1000, async (database) => {
-			assert.deepEqual(await database.execute({ text: 'SELECT 71 AS value', params: [] }), [
+			assert.deepEqual(await rowsOf(database.execute({ text: 'SELECT 71 AS value', params: [] })), [
 				{ value: 71 },
 			]);
+			assert.deepEqual(await readOnlyState(database), [{ state: 'on' }]);
+
+			return 'observed';
+		});
+
+	const refuseWrite = (observation: typeof own) =>
+		observation(1000, async (database) => {
 			await assert.rejects(
 				database.execute({ text: 'CREATE TABLE forbidden (id INTEGER)', params: [] }),
 			);
-
-			return 'observed';
 		});
 
 	await app.start();
@@ -243,6 +278,8 @@ test('owned read-only observations reject only the same live application connect
 			'observed',
 			'A terminal transaction lineage cannot deny new observations',
 		);
+		await assert.rejects(refuseWrite(own), WRITE_REFUSED);
+		assert.equal(await read(own), 'observed', 'A refused write leaves no residue');
 		const invalid = createOwnedReadOnlyObservation(app, 'missing', main);
 
 		await assert.rejects(read(invalid), /Unknown read-only observation connection/);
@@ -251,19 +288,15 @@ test('owned read-only observations reject only the same live application connect
 		await Promise.allSettled([stale]);
 		const stopped = await Promise.all([app.stop(), foreign.stop()]);
 
-		rmSync(directory, { recursive: true, force: true });
+		await Promise.all(databases.map((database) => database.drop()));
 		assert.ok(stopped.every((result) => result.successful));
 	}
 });
 
-import type { ReadOnlyObservationExecutor } from '@getstrata/core/database/ownedReadOnlyObservation';
+test('read-only observation validates public admission and expires its real isolated executor', async () => {
+	const isolated = await createIsolatedPostgres('b3_observe');
 
-test('read-only observation validates public admission and expires its real isolated SQLite executor', async () => {
-	const directory = mkdtempSync(join(tmpdir(), 'observation-admission-'));
-
-	const filename = join(directory, 'selected.sqlite');
-
-	const options = { driver: 'sqlite' as const, filename };
+	const options = isolatedConnection(isolated);
 
 	let effects = 0;
 
@@ -273,6 +306,7 @@ test('read-only observation validates public admission and expires its real isol
 
 	const app = createApplication({
 		providers: [
+			isolatedPostgresProvider(isolated),
 			{
 				name: 'observation.admission',
 				setup() {
@@ -309,9 +343,10 @@ test('read-only observation validates public admission and expires its real isol
 			await db.execute({ text: 'CREATE TABLE observation_admission (value INTEGER)', params: [] });
 			await db.execute({ text: 'INSERT INTO observation_admission VALUES (67)', params: [] });
 		});
+		// SQLite-only: a foreign-driver declaration; delete with the SQLite driver.
 		const mismatch = createOwnedReadOnlyObservation(app, 'main', {
-			driver: 'pgsql',
-			url: 'postgres://unused.invalid/no-connection-allowed',
+			driver: 'sqlite',
+			filename: ':memory:',
 		});
 
 		await assert.rejects(mismatch(1000, work), /driver differs from the selected connection/);
@@ -322,20 +357,28 @@ test('read-only observation validates public admission and expires its real isol
 		);
 		// Both declarations and observer captured this original config, not its later mutations.
 		Reflect.set(options, 'driver', 'unsupported');
-		options.filename = join(directory, 'must-not-open.sqlite');
+		options.url = 'postgres://unused.invalid/no-connection-allowed';
 		await read(1000, async (database) => {
 			callbacks++;
 			captured = database;
-			assert.equal(database.dialect.driver, 'sqlite');
+			assert.equal(database.dialect.driver, 'pgsql');
 			assert.deepEqual(
-				await database.execute({ text: 'SELECT value FROM observation_admission', params: [] }),
+				await rowsOf(
+					database.execute({ text: 'SELECT value FROM observation_admission', params: [] }),
+				),
 				[{ value: 67 }],
 			);
-			await assert.rejects(
-				database.execute({ text: 'INSERT INTO observation_admission VALUES (99)', params: [] }),
-			);
+			assert.deepEqual(await readOnlyState(database), [{ state: 'on' }]);
 		});
 		assert.equal(callbacks, 1);
+		await assert.rejects(
+			read(1000, async (database) => {
+				await assert.rejects(
+					database.execute({ text: 'INSERT INTO observation_admission VALUES (99)', params: [] }),
+				);
+			}),
+			WRITE_REFUSED,
+		);
 		assert.ok(captured);
 		await read(1000, async (_database, remaining) => {
 			const elapsed = spyOn(performance, 'now').mockReturnValue(Number.MAX_SAFE_INTEGER);
@@ -376,16 +419,17 @@ test('read-only observation validates public admission and expires its real isol
 		);
 		await app.run(async (scope) => {
 			assert.deepEqual(
-				await scope
-					.resolve(DATABASE_SESSION_TOKEN)
-					.execute({ text: 'SELECT value FROM observation_admission', params: [] }),
+				await rowsOf(
+					scope
+						.resolve(DATABASE_SESSION_TOKEN)
+						.execute({ text: 'SELECT value FROM observation_admission', params: [] }),
+				),
 				[{ value: 67 }],
 			);
 		});
 	} finally {
 		const stopped = await app.stop();
 
-		rmSync(directory, { recursive: true, force: true });
 		assert.equal(stopped.successful, true);
 		assert.deepEqual(stopped.snapshot.retainedResources, []);
 	}

@@ -1,4 +1,3 @@
-import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -10,22 +9,35 @@ import { Job, type JobContext } from '@getstrata/core/queue';
 import { FAILED_JOB_SERVICE_TOKEN } from '@getstrata/core/queue/createAppQueue';
 import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import type { QueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
-import { RedisClient } from 'bun';
+import { RedisClient, SQL } from 'bun';
 
 import { bootQueueApplication } from '../../../src/cli/commands/queueApplication';
 import { bounded } from '../../fixtures/applicationOwnershipSupport';
-import { redisTest, serviceReachable, testWithInfrastructure } from '../../helpers/infrastructure';
+import { redisTest } from '../../helpers/infrastructure';
+import {
+	createIsolatedPostgres,
+	type IsolatedPostgres,
+	UNOPENED_POSTGRES,
+} from '../../helpers/isolatedPostgres';
 
 type LiveApplication = Awaited<ReturnType<typeof bootQueueApplication>>;
+
+/**
+ * Which database the live assembly is pointed at: its own PostgreSQL database, a PostgreSQL URL
+ * that is never reachable (so any attempt to acquire it fails loudly), or a SQLite file.
+ */
+type LiveDatabase = 'isolated' | 'unopened' | 'sqlite';
 
 /** Exercise the live monorepo assembly, without replacing providers or its database graph. */
 async function liveWorkspace(
 	work: (fixture: {
 		filename: string;
+		database: IsolatedPostgres;
 		prefix: string;
 		hooks: { registers: number; boots: number; closes: number };
 		boot(worker?: boolean): Promise<LiveApplication>;
 	}) => Promise<void>,
+	backend: LiveDatabase = 'isolated',
 ) {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-live-queue-'));
 
@@ -35,14 +47,21 @@ async function liveWorkspace(
 
 	const prefix = `queue-composition-${crypto.randomUUID()}`;
 
+	const isolated = backend === 'isolated' ? await createIsolatedPostgres('b5_queue') : undefined;
+
+	const urls = {
+		isolated: { DATABASE_URL: isolated?.url, DB_CONNECTION: 'pgsql' },
+		unopened: { DATABASE_URL: UNOPENED_POSTGRES.url, DB_CONNECTION: 'pgsql' },
+		sqlite: { DATABASE_URL: `sqlite://${filename}`, DB_CONNECTION: 'sqlite' },
+	}[backend];
+
 	const changes: Record<string, string | undefined> = {
 		APP_ENV: 'local',
 		NODE_ENV: 'test',
 		FRONTEND_MODE: 'api',
 		TENANCY_DRIVER: 'none',
-		DATABASE_URL: `sqlite://${filename}`,
-		APP_DATABASE_URL: `sqlite://${filename}`,
-		DB_CONNECTION: 'sqlite',
+		...urls,
+		APP_DATABASE_URL: urls.DATABASE_URL,
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		QUEUE_REDIS_TRANSPORT: 'streams',
@@ -98,6 +117,13 @@ async function liveWorkspace(
 
 		await work({
 			filename,
+			get database() {
+				if (!isolated) {
+					throw new Error(`The ${backend} workspace has no isolated PostgreSQL database.`);
+				}
+
+				return isolated;
+			},
 			prefix,
 			hooks,
 			boot: async (worker = false) => {
@@ -140,6 +166,12 @@ async function liveWorkspace(
 		errors.push(error);
 	}
 
+	try {
+		await isolated?.drop();
+	} catch (error) {
+		errors.push(error);
+	}
+
 	if (errors.length === 1) {
 		throw errors[0];
 	}
@@ -152,20 +184,22 @@ async function liveWorkspace(
 async function schema(app: LiveApplication) {
 	await app.invoke({ kind: 'command' }, async ({ database }) => {
 		await database.execute({
-			text: 'CREATE TABLE failed_job(id INTEGER PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,payload TEXT NOT NULL,exception TEXT NOT NULL,failed_at DATETIME NOT NULL)',
+			// The shape of migrations 0008, 0038 and 0039.
+			text: 'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
 			params: [],
 		});
 		await database.execute({ text: 'CREATE TABLE queue_effects(id INTEGER NOT NULL)', params: [] });
 	});
 }
 
-function nativeEffects(filename: string) {
-	const database = new Database(filename, { readonly: true });
+/** The committed effects, read over a connection that is independent of the application's pool. */
+async function nativeEffects(database: IsolatedPostgres) {
+	const sql = new SQL({ url: database.url, max: 1 });
 
 	try {
-		return database.query('SELECT id FROM queue_effects ORDER BY id').all();
+		return await sql.unsafe('SELECT id::int AS id FROM queue_effects ORDER BY id');
 	} finally {
-		database.close();
+		await sql.close();
 	}
 }
 
@@ -185,7 +219,7 @@ function liveJob(name: string, contexts: JobContext[], registry: JobRegistry) {
 			}
 
 			await context.database.execute({
-				text: 'INSERT INTO queue_effects VALUES (?)',
+				text: 'INSERT INTO queue_effects VALUES ($1)',
 				params: [payload.id],
 			});
 		}
@@ -198,7 +232,9 @@ function liveJob(name: string, contexts: JobContext[], registry: JobRegistry) {
 
 for (const mode of ['missing-database', 'unsupported-driver', 'missing-worker-redis'] as const) {
 	test(`live queue assembly rejects ${mode} before provider/native acquisition`, async () => {
-		await liveWorkspace(async ({ boot, hooks, filename }) => {
+		// The database URL is unreachable: acquiring it would fail with a connection error instead of
+		// the configuration error asserted here.
+		await liveWorkspace(async ({ boot, hooks }) => {
 			if (mode === 'missing-database') {
 				delete process.env.DATABASE_URL;
 			}
@@ -219,14 +255,13 @@ for (const mode of ['missing-database', 'unsupported-driver', 'missing-worker-re
 						: 'queue:work requires REDIS_URL to be set.',
 			);
 			expect(hooks).toEqual({ registers: 0, boots: 0, closes: 0 });
-			expect(existsSync(filename)).toBe(false);
-		});
+		}, 'unopened');
 	});
 }
 
-test('live SQLite queue assembly owns genuine selected failed-job operations, replay and one settled stop', async () => {
-	await liveWorkspace(async ({ boot, hooks, filename, prefix }) => {
-		delete process.env.DB_CONNECTION; // Exercise the actual SQLite URL inference, not a test-selected pool.
+test('live PostgreSQL queue assembly owns genuine selected failed-job operations, replay and one settled stop', async () => {
+	await liveWorkspace(async ({ boot, hooks, database, prefix }) => {
+		delete process.env.DB_CONNECTION; // Exercise the actual URL inference, not a test-selected pool.
 		const app = await boot();
 
 		expect(app.application).toBe(app.context.application);
@@ -257,7 +292,7 @@ test('live SQLite queue assembly owns genuine selected failed-job operations, re
 
 		expect(replayed.id).toBe(failed.id);
 		expect(await app.queueServices.listRecent()).toEqual([]);
-		expect(nativeEffects(filename)).toEqual([{ id: 7 }]);
+		expect(await nativeEffects(database)).toEqual([{ id: 7 }]);
 		expect(contexts).toHaveLength(1);
 		const selected = contexts[0]?.database;
 
@@ -294,7 +329,7 @@ test('live SQLite queue assembly owns genuine selected failed-job operations, re
 
 		expect(await app.queueServices.flush()).toBe(2);
 		expect(await app.queueServices.listRecent()).toEqual([]);
-		expect(nativeEffects(filename)).toEqual([{ id: 7 }]);
+		expect(await nativeEffects(database)).toEqual([{ id: 7 }]);
 		const result = await app.application.stop();
 
 		expect(result.successful).toBe(true);
@@ -337,7 +372,7 @@ async function ownedRedisKeys(client: RedisClient, prefix: string): Promise<stri
 }
 
 redisTest(
-	'live Redis worker performs bounded isolated polls and selected SQLite failure recovery before owned shutdown',
+	'live Redis worker performs bounded isolated polls and selected PostgreSQL failure recovery before owned shutdown',
 	async () => {
 		const redisUrl = process.env.REDIS_URL;
 
@@ -345,7 +380,7 @@ redisTest(
 			throw new Error('Existing owned Redis fixture is required');
 		}
 
-		await liveWorkspace(async ({ boot, hooks, filename, prefix }) => {
+		await liveWorkspace(async ({ boot, hooks, database, prefix }) => {
 			process.env.QUEUE_DRIVER = 'redis';
 			const client = new RedisClient(redisUrl);
 
@@ -379,7 +414,7 @@ redisTest(
 				]);
 				await app.queue.dispatch(new CompositionJob(), { id: 1 });
 				expect(await bounded(worker.processNext(), 'native bounded Redis job')).toBe(true);
-				expect(nativeEffects(filename)).toEqual([{ id: 1 }]);
+				expect(await nativeEffects(database)).toEqual([{ id: 1 }]);
 				await app.queue.dispatch(new CompositionJob(), { id: 2, fail: true });
 				expect(await bounded(worker.processNext(), 'native bounded Redis failure')).toBe(true);
 				const failures = await app.queueServices.listRecent();
@@ -410,7 +445,7 @@ redisTest(
 				});
 				expect(await bounded(worker.processNext(), 'native recovered Redis job')).toBe(true);
 				expect(await app.queueServices.listRecent()).toEqual([]);
-				expect(nativeEffects(filename)).toEqual([{ id: 1 }, { id: 2 }]);
+				expect(await nativeEffects(database)).toEqual([{ id: 1 }, { id: 2 }]);
 				expect(contexts).toHaveLength(3);
 				expect(contexts[2]?.jobId).toBe(failed.job_id);
 				expect(await client.send('XLEN', [foreign])).toBe(1);
@@ -466,22 +501,10 @@ redisTest(
 	},
 );
 
-testWithInfrastructure(
-	await serviceReachable(process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL),
-	'postgresql database URL is not set or not reachable',
-)(
-	'live postgresql driver alias boots its original native pool for read-only selection and owned stop',
-	async () => {
-		const url = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
-
-		if (!url) {
-			throw new Error('Existing owned postgresql fixture is required');
-		}
-
-		await liveWorkspace(async ({ boot, hooks, filename }) => {
-			process.env.DATABASE_URL = url;
-			process.env.APP_DATABASE_URL = url;
-			process.env.DB_CONNECTION = 'postgresql';
+for (const alias of ['postgresql', 'postgres', 'pgsql']) {
+	test(`live queue assembly boots its original native pool for the ${alias} driver alias, read-only selection and owned stop`, async () => {
+		await liveWorkspace(async ({ boot, hooks }) => {
+			process.env.DB_CONNECTION = alias;
 			const app = await boot();
 
 			expect(hooks).toEqual({ registers: 1, boots: 1, closes: 0 });
@@ -497,7 +520,6 @@ testWithInfrastructure(
 				driver: 'pgsql',
 				rows: [{ value: 1 }],
 			});
-			expect(existsSync(filename)).toBe(false);
 			const stopped = await app.application.stop();
 
 			expect(stopped.successful).toBe(true);
@@ -505,8 +527,8 @@ testWithInfrastructure(
 			expect(await app.application.stop()).toBe(stopped);
 			expect(hooks.closes).toBe(1);
 		});
-	},
-);
+	});
+}
 
 test('live queue assembly rejects SQLite filename or foreign scheme before native acquisition and recovers with sqlite: URL', async () => {
 	await liveWorkspace(async ({ boot, hooks, filename }) => {
@@ -537,5 +559,5 @@ test('live queue assembly rejects SQLite filename or foreign scheme before nativ
 		expect(stopped.snapshot.retainedResources).toEqual([]);
 		expect(await app.application.stop()).toBe(stopped);
 		expect(hooks.closes).toBe(1);
-	});
+	}, 'sqlite');
 });

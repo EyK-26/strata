@@ -1,4 +1,3 @@
-import { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
@@ -18,7 +17,9 @@ const jobRegistry = new JobRegistry();
 
 import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
 import { createApplication } from '@getstrata/core/runtime/application';
+import { SQL } from 'bun';
 
+import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createQueuePersistenceFixture } from '../../helpers/queuePersistence';
 
 import { captureConsole } from './helpers';
@@ -550,7 +551,14 @@ test('queue worker factory failure retains unknown acquisition and never fabrica
 
 	const failure = new Error('native worker factory failed after acquiring a handle');
 
-	let native: Database | undefined;
+	const nativeDatabase = await createIsolatedPostgres('b5_factory');
+
+	const seed = new SQL({ url: nativeDatabase.url, max: 1 });
+
+	await seed.unsafe('CREATE TABLE factory_owned (id INTEGER PRIMARY KEY)');
+	await seed.unsafe('INSERT INTO factory_owned VALUES (19)');
+	await seed.close();
+	let native: SQL | undefined;
 
 	let factories = 0;
 
@@ -562,10 +570,7 @@ test('queue worker factory failure retains unknown acquisition and never fabrica
 		queueServices: persistence.services,
 		createWorker: () => {
 			factories++;
-			native = new Database(':memory:');
-			native.exec(
-				'CREATE TABLE factory_owned (id INTEGER PRIMARY KEY); INSERT INTO factory_owned VALUES (19)',
-			);
+			native = new SQL({ url: nativeDatabase.url, max: 1 });
 			throw failure;
 		},
 	});
@@ -583,18 +588,19 @@ test('queue worker factory failure retains unknown acquisition and never fabrica
 		expect(stopped.snapshot.retainedResources).toEqual(['queue.worker']);
 		expect(stopped.snapshot.errors.some((entry) => entry.error === failure)).toBe(true);
 		await expect(worker.processNext()).rejects.toThrow('bounded admission');
-		expect(native?.query('SELECT id FROM factory_owned').all()).toEqual([{ id: 19 }]);
+		expect(await native?.unsafe('SELECT id::int AS id FROM factory_owned')).toEqual([{ id: 19 }]);
 		expect(await application.stop()).toBe(stopped);
 	} finally {
 		await application.stop();
 
 		// Explicit operator recovery does not turn the original unknown acquisition into clean shutdown.
 		if (native) {
-			native.close();
+			await native.close();
 			operatorCloses++;
 		}
 
 		expect((await persistence.application.stop()).successful).toBe(true);
+		await nativeDatabase.drop();
 	}
 	expect(operatorCloses).toBe(1);
 });

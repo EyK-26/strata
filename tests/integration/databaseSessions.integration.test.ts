@@ -1,8 +1,5 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
 import { createTransactionAcquisitionMetrics } from '@getstrata/core/database/acquisitionMetrics';
@@ -27,22 +24,14 @@ const pgUrl =
 	process.env.RLS_TEST_DATABASE_URL ??
 	process.env.APP_DATABASE_URL;
 
-const drivers: Array<'sqlite' | 'pgsql'> = ['sqlite'];
-
-if (pgUrl) {
-	drivers.push('pgsql');
-}
+// The restricted application role of the CI database; without it the case has no target.
+const drivers: Array<'pgsql'> = pgUrl ? ['pgsql'] : [];
 
 for (const driver of drivers) {
 	test(`explicit ${driver} session: native protocol, joined work and released observer reentry`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), 'strata-native-session-'));
-
 		const table = `m3a_${crypto.randomUUID().replaceAll('-', '')}`;
 
-		const options =
-			driver === 'sqlite'
-				? { driver: 'sqlite' as const, filename: join(directory, 'native.sqlite') }
-				: { driver: 'pgsql' as const, url: pgUrl ?? '', max: 1 };
+		const options = { driver, url: pgUrl ?? '', max: 1 };
 
 		const definition = { default: 'primary', connections: { primary: options } };
 
@@ -56,8 +45,6 @@ for (const driver of drivers) {
 		let admin: SQL | undefined;
 
 		let created = false;
-
-		let started = false;
 
 		let witnessStarted = false;
 
@@ -80,42 +67,36 @@ for (const driver of drivers) {
 
 		try {
 			// PostgreSQL uses a restricted application role: only fixture setup has DDL authority.
-			if (driver === 'pgsql') {
-				const adminUrl = process.env.M3A_PG_ADMIN_URL ?? process.env.MIGRATION_DATABASE_URL;
+			const adminUrl = process.env.M3A_PG_ADMIN_URL ?? process.env.MIGRATION_DATABASE_URL;
 
-				if (!adminUrl) {
-					throw new Error('M3A_PG_ADMIN_URL is required with M3A_PG_RUNTIME_URL');
-				}
+			if (!adminUrl) {
+				throw new Error('M3A_PG_ADMIN_URL is required with M3A_PG_RUNTIME_URL');
+			}
 
-				const ownerUrl = new URL(adminUrl);
+			const ownerUrl = new URL(adminUrl);
 
-				const runtimeUrl = new URL(pgUrl ?? '');
+			const runtimeUrl = new URL(pgUrl ?? '');
 
-				assert.equal(
-					ownerUrl.pathname,
-					runtimeUrl.pathname,
-					'owned URLs must name the same database',
-				);
-				admin = new SQL({ url: adminUrl, max: 1 });
-				await admin.unsafe(`CREATE TABLE ${table} (value INTEGER PRIMARY KEY)`);
-				created = true;
-				const role = decodeURIComponent(runtimeUrl.username).replaceAll('"', '""');
+			assert.equal(
+				ownerUrl.pathname,
+				runtimeUrl.pathname,
+				'owned URLs must name the same database',
+			);
+			admin = new SQL({ url: adminUrl, max: 1 });
+			created = true;
+			await admin.unsafe(`CREATE TABLE ${table} (value INTEGER PRIMARY KEY)`);
+			// Commit-time constraint checking: a deferred reference is only verified at COMMIT.
+			await admin.unsafe(`CREATE TABLE ${table}_parent (id INTEGER PRIMARY KEY)`);
+			await admin.unsafe(
+				`CREATE TABLE ${table}_deferred (parent_id INTEGER REFERENCES ${table}_parent(id) DEFERRABLE INITIALLY DEFERRED)`,
+			);
+			const role = decodeURIComponent(runtimeUrl.username).replaceAll('"', '""');
 
-				await admin.unsafe(`GRANT SELECT,INSERT,UPDATE,DELETE ON ${table} TO "${role}"`);
+			for (const name of [table, `${table}_parent`, `${table}_deferred`]) {
+				await admin.unsafe(`GRANT SELECT,INSERT,UPDATE,DELETE ON ${name} TO "${role}"`);
 			}
 
 			await app.start();
-			started = true;
-
-			if (!created) {
-				await app.run((scope) =>
-					query(
-						scope.resolve(DATABASE_SESSION_TOKEN),
-						`CREATE TABLE ${table} (value INTEGER PRIMARY KEY)`,
-					),
-				);
-				created = true;
-			}
 
 			await witness.start();
 			witnessStarted = true;
@@ -145,7 +126,7 @@ for (const driver of drivers) {
 					'database wall clock must be within ten seconds of the surrounding host clock readings',
 				);
 
-				if (driver === 'pgsql') {
+				{
 					const rows = await db.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
 						text: 'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
 						params: [],
@@ -183,9 +164,7 @@ for (const driver of drivers) {
 				const identitySql = 'SELECT pg_backend_pid() AS id';
 
 				const identity = async (executor: Pick<DatabaseSession, 'execute'>) =>
-					driver === 'sqlite'
-						? undefined
-						: (await executor.execute<{ id: number }>({ text: identitySql, params: [] }))[0]?.id;
+					(await executor.execute<{ id: number }>({ text: identitySql, params: [] }))[0]?.id;
 
 				await db.transaction(async (tx) => {
 					const pin = await identity(tx);
@@ -200,12 +179,7 @@ for (const driver of drivers) {
 
 					const skipLockedClause = db.dialect.rowLockClause(true);
 
-					assert.equal(db.capabilities.rowLocks, driver !== 'sqlite');
-
-					if (driver === 'sqlite') {
-						assert.equal(currentReadClause, '');
-						assert.equal(skipLockedClause, '');
-					}
+					assert.equal(db.capabilities.rowLocks, true);
 
 					// Both native current-read forms must see this transaction's own writes.
 					const locked = await tx.execute<{ value: number }>({
@@ -265,13 +239,7 @@ for (const driver of drivers) {
 				});
 				expect(await read(db)).toEqual([{ value: 1 }, { value: 2 }, { value: 7 }]);
 
-				if (driver === 'sqlite') {
-					await query(db, 'PRAGMA foreign_keys = ON');
-					await query(db, `CREATE TABLE ${table}_parent (id INTEGER PRIMARY KEY)`);
-					await query(
-						db,
-						`CREATE TABLE ${table}_deferred (parent_id INTEGER REFERENCES ${table}_parent(id) DEFERRABLE INITIALLY DEFERRED)`,
-					);
+				{
 					let bodyCompleted = false;
 
 					await assert.rejects(
@@ -279,7 +247,8 @@ for (const driver of drivers) {
 							await query(tx, `INSERT INTO ${table}_deferred VALUES (42)`);
 							bodyCompleted = true;
 						}),
-						{ code: 'DATABASE_TRANSACTION_FAILED', data: 'rolled-back' },
+						// A failed COMMIT is never proven not applied on PostgreSQL: the outcome stays unknown.
+						{ code: 'DATABASE_TRANSACTION_UNKNOWN', data: 'unknown' },
 					);
 					expect(bodyCompleted).toBe(true);
 					expect(await query(db, `SELECT * FROM ${table}_deferred`)).toEqual([]);
@@ -393,23 +362,16 @@ for (const driver of drivers) {
 				await cleanup(() => witness.stop());
 			}
 
-			if (created) {
-				if (admin) {
-					const owner = admin;
+			if (created && admin) {
+				const owner = admin;
 
-					await cleanup(() => owner.unsafe(`DROP TABLE IF EXISTS ${table}`));
-				} else if (started) {
-					await cleanup(() =>
-						app.run((scope) =>
-							query(scope.resolve(DATABASE_SESSION_TOKEN), `DROP TABLE IF EXISTS ${table}`),
-						),
-					);
+				for (const name of [`${table}_deferred`, `${table}_parent`, table]) {
+					await cleanup(() => owner.unsafe(`DROP TABLE IF EXISTS ${name}`));
 				}
 			}
 
 			await cleanup(() => app.stop());
 			await cleanup(() => admin?.close());
-			await cleanup(() => rm(directory, { recursive: true, force: true }));
 			assert.deepEqual(cleanupErrors, [], 'owned native fixture cleanup failed');
 		}
 	}, 30000);

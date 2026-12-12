@@ -12,6 +12,7 @@ import { belongsTo, hasMany } from '@getstrata/core/database/relationships';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 interface Article {
 	id: number;
@@ -123,7 +124,7 @@ async function withArticles(
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 				repositories: [articles, comments],
 				models: [ArticleDefinition, ScopedDefinition, CommentDefinition],
 			},

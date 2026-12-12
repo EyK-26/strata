@@ -11,6 +11,7 @@ import { Schema } from '@getstrata/core/database/schema';
 import type { DatabaseDriver } from '@getstrata/core/database/schema/driver';
 import { SQL } from 'bun';
 
+import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 async function qualify(
@@ -191,26 +192,21 @@ test('account-state additive migration and transactional revocation on Postgres'
 	}
 });
 
-test('account-state migration defaults do not require cookie storage', async () => {
-	const sqlite = new Database(':memory:');
+test('account-state migration defaults do not require cookie storage', () =>
+	withIsolatedPostgres(async (database) => {
+		const connection = new SQL(database.url, { max: 1 });
 
-	const db: MigrationDatabase = {
-		async unsafe<T>(query: string) {
-			return sqlite.query(query).all() as T[];
-		},
-	};
+		try {
+			await connection.unsafe('CREATE TABLE users (id INTEGER PRIMARY KEY)');
+			const migration = createAccountStateMigration('users_only', 'pgsql');
 
-	try {
-		await db.unsafe('CREATE TABLE users (id INTEGER PRIMARY KEY)');
-		const migration = createAccountStateMigration('users_only', 'sqlite');
-
-		await migration.up(db);
-		await db.unsafe('INSERT INTO users (id) VALUES (1)');
-		expect(await db.unsafe('SELECT is_active,auth_version FROM users')).toEqual([
-			{ is_active: 1, auth_version: 0 },
-		]);
-		await migration.down(db, { operation: 'fresh' });
-	} finally {
-		sqlite.close();
-	}
-});
+			await migration.up(connection);
+			await connection.unsafe('INSERT INTO users (id) VALUES (1)');
+			expect(await connection.unsafe('SELECT is_active,auth_version FROM users')).toEqual([
+				{ is_active: true, auth_version: 0 },
+			]);
+			await migration.down(connection, { operation: 'fresh' });
+		} finally {
+			await connection.close();
+		}
+	}, 'b2_account_state'));

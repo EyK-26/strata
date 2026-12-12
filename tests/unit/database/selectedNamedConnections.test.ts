@@ -6,21 +6,30 @@ import type { DatabaseSession } from '@getstrata/core/database/session';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+} from '../../helpers/isolatedPostgres';
+
 test('selected same-named connections isolate owners and reject missing names and expired scopes', async () => {
-	const make = () =>
-		createApplication({
-			providers: [],
+	// Each connection of each application is its own database, dropped when the application stops.
+	const make = async () => {
+		const main = await createIsolatedPostgres('b1_namedconn');
+
+		const kiosk = await createIsolatedPostgres('b1_namedconn');
+
+		return createApplication({
+			providers: [isolatedPostgresProvider(main), isolatedPostgresProvider(kiosk)],
 			services: createDatabaseBindings({
 				default: 'main',
-				connections: {
-					main: { driver: 'sqlite', filename: ':memory:' },
-					kiosk: { driver: 'sqlite', filename: ':memory:' },
-				},
+				connections: { main: isolatedConnection(main), kiosk: isolatedConnection(kiosk) },
 			}),
 		});
+	};
 
-	const a = make(),
-		b = make();
+	const a = await make(),
+		b = await make();
 
 	const errors: unknown[] = [];
 
@@ -61,7 +70,7 @@ test('selected same-named connections isolate owners and reject missing names an
 						params: [],
 					});
 					await database.execute({
-						text: 'INSERT INTO owner_marker (name) VALUES (?)',
+						text: 'INSERT INTO owner_marker (name) VALUES ($1)',
 						params: [`${owner}-${name}`],
 					});
 				}

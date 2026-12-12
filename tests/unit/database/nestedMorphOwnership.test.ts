@@ -5,10 +5,11 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository, type ModelObserver } from '@getstrata/core/database/definitions';
 import { defineModel, Model } from '@getstrata/core/database/model';
+import { Schema } from '@getstrata/core/database/schema';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withNestedMorphDatabase } from '../../helpers/nestedMorphHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Owner = { id: number; name: string };
 
@@ -298,39 +299,46 @@ async function fixture<T>(
 
 	const queries: string[] = [];
 
-	return withNestedMorphDatabase(
+	return withIsolatedBoundDatabase(
+		'b1_nestedmorph',
 		{
 			definition: {
 				default: 'test',
-				connections: { test: { driver: 'sqlite', filename: ':memory:' } },
 				repositories: graph.repositories,
 				models: graph.models,
 			},
 			services: graph.services,
 			observe: (statement) => queries.push(statement.text),
-			schema: (schema) => {
-				for (const name of [articleOwners.name, videoOwners.name]) {
-					schema.create(name, (table) => {
-						table.id();
-						table.string('name');
-					});
-				}
-
-				for (const name of [articles.name, videos.name]) {
-					schema.create(name, (table) => {
-						table.id();
-						table.integer('owner_id');
-					});
-				}
-
-				schema.create(comments.name, (table) => {
-					table.id();
-					table.string('subject_type');
-					table.integer('subject_id');
-				});
-			},
 		},
 		async (database) => {
+			await Schema.run(
+				{
+					unsafe: <Row>(text: string, params: readonly unknown[] = []) =>
+						database.execute<Row>({ text, params }).then((rows) => [...rows]),
+				},
+				database.dialect.driver,
+				(schema) => {
+					for (const name of [articleOwners.name, videoOwners.name]) {
+						schema.create(name, (table) => {
+							table.id();
+							table.string('name');
+						});
+					}
+
+					for (const name of [articles.name, videos.name]) {
+						schema.create(name, (table) => {
+							table.id();
+							table.integer('owner_id');
+						});
+					}
+
+					schema.create(comments.name, (table) => {
+						table.id();
+						table.string('subject_type');
+						table.integer('subject_id');
+					});
+				},
+			);
 			const f = bindGraph(database, graph);
 
 			for (const id of [1, 2]) {

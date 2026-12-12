@@ -16,6 +16,13 @@ import { defineTable } from '@getstrata/core/database/table';
 
 import { DATABASE_OWNERSHIP_TOKEN } from '#strata-orm-internal';
 
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+	UNOPENED_POSTGRES,
+} from '../helpers/isolatedPostgres';
+
 type Row = { id: number; title: string };
 
 type Definition = RepositoryDefinition<Row, 'id', BaseRepository<Row, 'id'>>;
@@ -120,9 +127,15 @@ test('BP1 metadata accessors and forged dependency tokens reject before callback
 	assert.equal(effects, 0);
 });
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import type { ResourceSpec } from '@getstrata/core/contracts/application';
+import {
+	resourceService,
+	type ServiceDeclaration,
+	valueService,
+} from '@getstrata/core/contracts/services';
+import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import type { RawPool } from '@getstrata/core/database/driverPorts';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
@@ -157,22 +170,32 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 		},
 	});
 
-	const sharedBindings = createDatabaseBindings({
-		default: 'main',
-		repositories: [notes],
-		connections: {
-			main: { driver: 'sqlite', filename: ':memory:' },
-			other: { driver: 'sqlite', filename: ':memory:' },
-		},
-	});
+	// Each application owns its database: both create and fill the same table.
+	const databases = await Promise.all([
+		createIsolatedPostgres('b3_registry'),
+		createIsolatedPostgres('b3_registry'),
+	]);
 
-	const apps = ['first', 'second'].map((label) =>
-		createApplication({ providers: [], services: [valueService(Label, label), ...sharedBindings] }),
+	const bindingsFor = (index: number) =>
+		createDatabaseBindings({
+			default: 'main',
+			repositories: [notes],
+			connections: {
+				main: isolatedConnection(present(databases[index])),
+				other: UNOPENED_POSTGRES,
+			},
+		});
+
+	const apps = ['first', 'second'].map((label, index) =>
+		createApplication({
+			providers: [isolatedPostgresProvider(present(databases[index]))],
+			services: [valueService(Label, label), ...bindingsFor(index)],
+		}),
 	);
 
-	await Promise.all(apps.map((app) => app.start()));
-	assert.equal(constructions, 0, 'Preparation must not invoke per-session constructors');
 	try {
+		await Promise.all(apps.map((app) => app.start()));
+		assert.equal(constructions, 0, 'Preparation must not invoke per-session constructors');
 		const identities = await Promise.all(
 			apps.map((app) => app.run((scope) => scope.resolve(DATABASE_OWNERSHIP_TOKEN))),
 		);
@@ -184,12 +207,12 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 		assert.notEqual(
 			firstIdentity.app,
 			secondIdentity.app,
-			'Reused declarations still create a fresh immutable app identity',
+			'Each application has a fresh immutable app identity',
 		);
 		assert.notEqual(
 			firstIdentity.connections.main,
 			secondIdentity.connections.main,
-			'Configured pool identity belongs to each application, not declaration closure',
+			'Configured pool identity belongs to each application',
 		);
 		assert.equal(Object.isFrozen(firstIdentity), true);
 		assert.equal(Object.isFrozen(firstIdentity.connections.main), true);
@@ -208,7 +231,7 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 						params: [],
 					});
 					await db.execute({
-						text: 'INSERT INTO bound_notes VALUES (?, ?)',
+						text: 'INSERT INTO bound_notes VALUES ($1, $2)',
 						params: [index + 1, repository.label()],
 					});
 					const result = await repository.findAll();
@@ -237,93 +260,144 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 	}
 });
 
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { service } from '@getstrata/core/contracts/services';
 
-test('BP1 missing and captive definition dependencies reject before SQLite pool effects', async () => {
-	const directory = mkdtempSync(join(tmpdir(), 'bound-registry-graph-'));
+test('BP1 reused declarations still create a fresh immutable identity and pool per application', async () => {
+	const notes = definition('ReusedNotes');
 
-	let callbacks = 0;
+	const sharedBindings = createDatabaseBindings({
+		default: 'main',
+		repositories: [notes],
+		connections: { main: UNOPENED_POSTGRES, other: UNOPENED_POSTGRES },
+	});
+
+	const apps = [0, 1].map(() => createApplication({ providers: [], services: sharedBindings }));
 
 	try {
-		for (const kind of ['missing', 'captive'] as const) {
-			const dependency = createServiceToken<string>(`bound.${kind}`);
-
-			const file = join(directory, `${kind}.sqlite`);
-
-			const notes = defineRepository<
-				Row,
-				'id',
-				BaseRepository<Row, 'id'>,
-				readonly [typeof dependency]
-			>({
-				name: `Graph${kind}`,
-				table: defineTable<Row, 'id'>({
-					name: 'notes',
-					primaryKey: 'id',
-					columns: ['id', 'title'],
-				}),
-				dependencies: [dependency],
-				create(binding) {
-					callbacks++;
-
-					return new BaseRepository(binding);
-				},
-			});
-
-			await assert.rejects(
-				async () => {
-					const app = createApplication({
-						providers: [],
-						services: [
-							...(kind === 'captive'
-								? [
-										service(dependency, {
-											lifetime: 'execution',
-											dependencies: [],
-											create: () => {
-												callbacks++;
-
-												return 'execution';
-											},
-										}),
-									]
-								: []),
-							...createDatabaseBindings({
-								default: 'main',
-								repositories: [notes],
-								connections: { main: { driver: 'sqlite', filename: file } },
-							}),
-						],
-					});
-
-					await app.start();
-					await app.stop();
-				},
-				(error: unknown) =>
-					error instanceof Error &&
-					Reflect.get(error, 'code') ===
-						`SERVICE_GRAPH_${kind === 'missing' ? 'MISSING' : 'CAPTIVE'}_DEPENDENCY`,
-			);
-			assert.equal(
-				existsSync(file),
-				false,
-				'Graph rejection must happen before the native pool creates its file',
-			);
-		}
-
-		assert.equal(
-			callbacks,
-			0,
-			'Neither definition nor execution dependency constructor may execute',
+		await Promise.all(apps.map((app) => app.start()));
+		const identities = await Promise.all(
+			apps.map((app) => app.run((scope) => scope.resolve(DATABASE_OWNERSHIP_TOKEN))),
 		);
+
+		const firstIdentity = present(identities[0]);
+
+		const secondIdentity = present(identities[1]);
+
+		assert.notEqual(firstIdentity.app, secondIdentity.app);
+		assert.notEqual(
+			firstIdentity.connections.main,
+			secondIdentity.connections.main,
+			'Configured pool identity belongs to each application, not declaration closure',
+		);
+		assert.notEqual(firstIdentity.connections.other, secondIdentity.connections.other);
+		assert.equal(Object.isFrozen(firstIdentity), true);
+		assert.equal(Object.isFrozen(firstIdentity.connections.main), true);
 	} finally {
-		rmSync(directory, { recursive: true, force: true });
+		await Promise.all(apps.map((app) => app.stop()));
 	}
 });
+
+test('BP1 missing and captive definition dependencies reject before native pool effects', async () => {
+	let callbacks = 0;
+
+	let nativeOpens = 0;
+
+	for (const kind of ['missing', 'captive'] as const) {
+		const dependency = createServiceToken<string>(`bound.${kind}`);
+
+		const notes = defineRepository<
+			Row,
+			'id',
+			BaseRepository<Row, 'id'>,
+			readonly [typeof dependency]
+		>({
+			name: `Graph${kind}`,
+			table: defineTable<Row, 'id'>({
+				name: 'notes',
+				primaryKey: 'id',
+				columns: ['id', 'title'],
+			}),
+			dependencies: [dependency],
+			create(binding) {
+				callbacks++;
+
+				return new BaseRepository(binding);
+			},
+		});
+
+		await assert.rejects(
+			async () => {
+				const bindings = createDatabaseBindings({
+					default: 'main',
+					repositories: [notes],
+					connections: { main: UNOPENED_POSTGRES },
+				});
+
+				const app = createApplication({
+					providers: [],
+					services: [
+						...(kind === 'captive'
+							? [
+									service(dependency, {
+										lifetime: 'execution',
+										dependencies: [],
+										create: () => {
+											callbacks++;
+
+											return 'execution';
+										},
+									}),
+								]
+							: []),
+						...bindings,
+					],
+					overrides: countingPoolOpens(bindings, () => {
+						nativeOpens++;
+					}),
+				});
+
+				await app.start();
+				await app.stop();
+			},
+			(error: unknown) =>
+				error instanceof Error &&
+				Reflect.get(error, 'code') ===
+					`SERVICE_GRAPH_${kind === 'missing' ? 'MISSING' : 'CAPTIVE'}_DEPENDENCY`,
+		);
+		assert.equal(nativeOpens, 0, 'Graph rejection must happen before any native pool opens');
+	}
+
+	assert.equal(callbacks, 0, 'Neither definition nor execution dependency constructor may execute');
+});
+
+/** Overrides that count how many native pools the application opens. */
+function countingPoolOpens(
+	bindings: readonly ServiceDeclaration[],
+	onOpen: () => void,
+): ServiceDeclaration[] {
+	return bindings.flatMap((item) =>
+		item.kind === 'resource'
+			? [
+					resourceService(item.token as ServiceToken<RawPool>, {
+						lifetime: 'application',
+						dependencies: item.dependencies,
+						create: (...dependencies) => {
+							const descriptor = item.create(...(dependencies as never[])) as ResourceSpec<RawPool>;
+
+							return {
+								...descriptor,
+								open(signal) {
+									onOpen();
+
+									return descriptor.open(signal);
+								},
+							};
+						},
+					}),
+				]
+			: [],
+	);
+}
 
 function present<T>(value: T | undefined | null): T {
 	assert.ok(value !== undefined && value !== null);
@@ -351,7 +425,7 @@ test('BP1 catalog listeners validate original definitions and dependency lifetim
 
 	const connection = {
 		default: 'main',
-		connections: { main: { driver: 'sqlite' as const, filename: ':memory:' } },
+		connections: { main: UNOPENED_POSTGRES },
 		repositories: [notes],
 	};
 
@@ -375,86 +449,78 @@ test('BP1 catalog listeners validate original definitions and dependency lifetim
 			}),
 		'Catalog definition must be registered in this exact app graph',
 	);
-	const directory = mkdtempSync(join(tmpdir(), 'bound-listener-graph-'));
-
 	let callbacks = 0;
 
-	try {
-		for (const listener of ['transactional', 'afterCommit'] as const) {
-			for (const kind of ['missing', 'captive'] as const) {
-				const path = join(directory, `${listener}-${kind}.sqlite`);
+	let nativeOpens = 0;
 
-				const effects = repositoryEffects(
-					notes,
-					listener === 'transactional'
-						? [{ action: 'created', transactional: Tx }]
-						: [{ action: 'created', afterCommit: After }],
-				);
+	for (const listener of ['transactional', 'afterCommit'] as const) {
+		for (const kind of ['missing', 'captive'] as const) {
+			const effects = repositoryEffects(
+				notes,
+				listener === 'transactional'
+					? [{ action: 'created', transactional: Tx }]
+					: [{ action: 'created', afterCommit: After }],
+			);
 
-				const dependency =
-					listener === 'transactional'
-						? service(Tx, {
-								lifetime: 'execution',
-								dependencies: [],
-								create: () => {
-									callbacks++;
+			const dependency =
+				listener === 'transactional'
+					? service(Tx, {
+							lifetime: 'execution',
+							dependencies: [],
+							create: () => {
+								callbacks++;
 
-									return () => undefined;
-								},
-							})
-						: service(After, {
-								lifetime: 'execution',
-								dependencies: [],
-								create: () => {
-									callbacks++;
+								return () => undefined;
+							},
+						})
+					: service(After, {
+							lifetime: 'execution',
+							dependencies: [],
+							create: () => {
+								callbacks++;
 
-									return () => undefined;
-								},
-							});
-
-				await assert.rejects(
-					async () => {
-						const app = createApplication({
-							providers: [],
-							services: [
-								...(kind === 'captive' ? [dependency] : []),
-								...createDatabaseBindings({
-									default: 'main',
-									repositories: [notes],
-									repositoryEffects: [effects],
-									connections: { main: { driver: 'sqlite', filename: path } },
-								}),
-							],
+								return () => undefined;
+							},
 						});
 
-						await app.start();
-						await app.stop();
-					},
-					(error: unknown) =>
-						error instanceof Error &&
-						Reflect.get(error, 'code') ===
-							`SERVICE_GRAPH_${kind === 'missing' ? 'MISSING' : 'CAPTIVE'}_DEPENDENCY`,
-				);
-				assert.equal(
-					existsSync(path),
-					false,
-					'Listener graph validation precedes native pool creation',
-				);
-			}
-		}
+			await assert.rejects(
+				async () => {
+					const bindings = createDatabaseBindings({
+						default: 'main',
+						repositories: [notes],
+						repositoryEffects: [effects],
+						connections: { main: UNOPENED_POSTGRES },
+					});
 
-		assert.equal(callbacks, 0);
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
+					const app = createApplication({
+						providers: [],
+						services: [...(kind === 'captive' ? [dependency] : []), ...bindings],
+						overrides: countingPoolOpens(bindings, () => {
+							nativeOpens++;
+						}),
+					});
+
+					await app.start();
+					await app.stop();
+				},
+				(error: unknown) =>
+					error instanceof Error &&
+					Reflect.get(error, 'code') ===
+						`SERVICE_GRAPH_${kind === 'missing' ? 'MISSING' : 'CAPTIVE'}_DEPENDENCY`,
+			);
+			assert.equal(nativeOpens, 0, 'Listener graph validation precedes native pool creation');
+		}
 	}
+
+	assert.equal(callbacks, 0);
 });
 
 class MetadataNote extends Model<Row, 'id'> {}
 
 test('public declarations reject inert metadata violations before getters, constructors or native acquisition', async () => {
-	const directory = mkdtempSync(join(tmpdir(), 'registry-invalid-metadata-'));
-
 	let effects = 0;
+
+	let nativeOpens = 0;
 
 	const base = {
 		name: 'MetadataNotes',
@@ -632,40 +698,39 @@ test('public declarations reject inert metadata violations before getters, const
 		]);
 	}
 
-	try {
-		for (const [index, [label, candidate]] of candidates.entries()) {
-			const filename = join(directory, `${index}.sqlite`);
+	for (const [label, candidate] of candidates) {
+		let app: ReturnType<typeof createApplication> | undefined;
 
-			let app: ReturnType<typeof createApplication> | undefined;
+		try {
+			await assert.rejects(
+				async () => {
+					const selection = candidate();
 
-			try {
-				await assert.rejects(
-					async () => {
-						const selection = candidate();
+					const bindings = createDatabaseBindings({
+						default: 'main',
+						connections: { main: UNOPENED_POSTGRES },
+						...selection,
+					});
 
-						app = createApplication({
-							providers: [],
-							services: createDatabaseBindings({
-								default: 'main',
-								connections: { main: { driver: 'sqlite', filename } },
-								...selection,
-							}),
-						});
-						await app.start();
-					},
-					TypeError,
-					label,
-				);
-			} finally {
-				if (app) {
-					await app.stop();
-				}
+					app = createApplication({
+						providers: [],
+						services: bindings,
+						overrides: countingPoolOpens(bindings, () => {
+							nativeOpens++;
+						}),
+					});
+					await app.start();
+				},
+				TypeError,
+				label,
+			);
+		} finally {
+			if (app) {
+				await app.stop();
 			}
-			assert.equal(existsSync(filename), false, `${label} must reject before native file creation`);
-			assert.equal(effects, 0, `${label} must not execute metadata getters or constructors`);
 		}
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
+		assert.equal(nativeOpens, 0, `${label} must reject before any native pool opens`);
+		assert.equal(effects, 0, `${label} must not execute metadata getters or constructors`);
 	}
 });
 
@@ -701,7 +766,7 @@ test('public soft-delete metadata snapshots and duplicate repository identity ch
 			() =>
 				createDatabaseBindings({
 					default: 'main',
-					connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+					connections: { main: UNOPENED_POSTGRES },
 					repositories,
 				}),
 			/Duplicate repository definition/,
@@ -747,14 +812,13 @@ test('registered repository factories cannot substitute a foreign selected bindi
 		},
 	});
 
+	const database = await createIsolatedPostgres('b3_registry');
+
 	const app = createApplication({
-		providers: [],
+		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
 			default: 'main',
-			connections: {
-				main: { driver: 'sqlite', filename: ':memory:' },
-				other: { driver: 'sqlite', filename: ':memory:' },
-			},
+			connections: { main: isolatedConnection(database), other: UNOPENED_POSTGRES },
 			repositories: [proper, wrong, shape],
 		}),
 	});

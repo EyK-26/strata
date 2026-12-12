@@ -666,7 +666,7 @@ describe('assertProductionSecrets', () => {
 				{
 					APP_ENV: 'production',
 					TENANCY_DRIVER: 'rls',
-					DATABASE_URL: 'sqlite:./storage/app.sqlite',
+					DATABASE_URL: 'mysql://app:secret@localhost/app',
 				},
 				async () => {
 					throw new Error('should not inspect');
@@ -775,7 +775,7 @@ describe('explicit live-role inspection boundary', () => {
 
 		await expect(untyped({ TENANCY_DRIVER: 'none' })).resolves.toBeUndefined();
 		await expect(
-			untyped({ TENANCY_DRIVER: 'rls', DATABASE_URL: 'sqlite:app.sqlite' }),
+			untyped({ TENANCY_DRIVER: 'rls', DATABASE_URL: 'mysql://app:secret@localhost/app' }),
 		).resolves.toBeUndefined();
 	});
 });
@@ -911,7 +911,7 @@ describe('production feature and token checks', () => {
 
 	test('rls tenancy accepts a non-PostgreSQL runtime URL without a role check', () => {
 		expect(() =>
-			assertProductionSecrets({ ...base, DATABASE_URL: 'sqlite:./storage/app.sqlite' }),
+			assertProductionSecrets({ ...base, DATABASE_URL: 'mysql://app:secret@localhost/app' }),
 		).not.toThrow();
 	});
 });

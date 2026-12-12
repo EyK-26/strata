@@ -14,6 +14,7 @@ import {
 import type { DatabaseSession } from '@getstrata/core/database/session';
 
 import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 import { createMockDependencies } from './testHelpers';
@@ -37,24 +38,26 @@ async function fixture(
 ) {
 	const seen: unknown[] = [];
 
-	await withBoundDatabase(
-		{
-			definition: {
-				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
-				repositories: [definition],
+	await withIsolatedPostgres(async (isolated) => {
+		await withBoundDatabase(
+			{
+				definition: {
+					default: 'main',
+					connections: { main: isolatedConnection(isolated) },
+					repositories: [definition],
+				},
+				services: [
+					valueService(listener, (row) => {
+						seen.push(row.value);
+					}),
+				],
 			},
-			services: [
-				valueService(listener, (row) => {
-					seen.push(row.value);
-				}),
-			],
-		},
-		async (database, invoke) => {
-			await sql(database, 'CREATE TABLE effects(value INTEGER UNIQUE)');
-			await work(database, invoke, seen);
-		},
-	);
+			async (database, invoke) => {
+				await sql(database, 'CREATE TABLE effects(value INTEGER UNIQUE)');
+				await work(database, invoke, seen);
+			},
+		);
+	}, 'b4_compose');
 }
 
 let previousMode: string | undefined;

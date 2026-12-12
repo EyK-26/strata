@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { createModel, Model } from '../../../src/core/database/model';
 import { defineTable } from '../../../src/core/database/table';
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Row = { sku: string; title: string; secret: string };
 
@@ -21,11 +21,11 @@ const Product = createModel({
 test('ordinary declarations use canonical entities with explicit session and transaction ownership', async () => {
 	expect(Product.attributes.timestamps).toBe(false);
 	expect(Object.isFrozen(Product)).toBe(true);
-	await withBoundDatabase(
+	await withIsolatedBoundDatabase(
+		'b1_createmodel',
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
 				repositories: [Product.repository],
 				models: [Product],
 			},

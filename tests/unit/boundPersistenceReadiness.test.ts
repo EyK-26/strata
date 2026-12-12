@@ -9,6 +9,7 @@ import { dialectFor } from '@getstrata/core/database/sqlDialects';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { createDatabaseReadinessBindings } from '../../src/bootstrap/databaseReadiness';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 test('BP7 settled startup readiness failure blocks transport and closes its already-owned pool once', async () => {
 	let queries = 0;
@@ -21,7 +22,7 @@ test('BP7 settled startup readiness failure blocks transport and closes its alre
 
 	const bindings = createDatabaseBindings({
 		default: 'main',
-		connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+		connections: { main: UNOPENED_POSTGRES },
 	});
 
 	const resource = bindings.find((declaration) => declaration.kind === 'resource');
@@ -29,9 +30,9 @@ test('BP7 settled startup readiness failure blocks transport and closes its alre
 	assert.ok(resource);
 	// Explicit synthetic native rejection; startup graph and journal ownership remain real.
 	const pool: RawPool = {
-		dialect: dialectFor('sqlite'),
+		dialect: dialectFor('pgsql'),
 		capabilities: Object.freeze({
-			driver: 'sqlite',
+			driver: 'pgsql',
 			transactions: true,
 			savepoints: true,
 			rowLocks: false,

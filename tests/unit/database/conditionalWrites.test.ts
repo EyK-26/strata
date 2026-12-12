@@ -19,26 +19,21 @@ const table = defineTable<
 	'id'
 >({ name: 'stock', primaryKey: 'id', columns: ['id', 'owner', 'stock', 'deleted_at'] });
 
-test('conditional mutation binding and RETURNING across dialects', () => {
-	for (const driver of ['pgsql', 'sqlite'] as const) {
-		runWithSqlDialect(driver, () => {
-			const built = buildConditionalWriteQuery(
-				currentSqlDialect(),
-				table,
-				'update',
-				{ stock: 9 },
-				{ where: { id: 1, owner: "old'; DROP TABLE stock;--" } },
-			);
+test('conditional mutation binding and RETURNING on PostgreSQL', () => {
+	runWithSqlDialect('pgsql', () => {
+		const built = buildConditionalWriteQuery(
+			currentSqlDialect(),
+			table,
+			'update',
+			{ stock: 9 },
+			{ where: { id: 1, owner: "old'; DROP TABLE stock;--" } },
+		);
 
-			expect(built.params).toEqual([9, 1, "old'; DROP TABLE stock;--"]);
-			expect(built.text).not.toContain('DROP TABLE');
-			expect(built.text).toContain('RETURNING');
-
-			if (driver === 'pgsql') {
-				expect(built.text).toContain('"stock"."owner" = $3');
-			}
-		});
-	}
+		expect(built.params).toEqual([9, 1, "old'; DROP TABLE stock;--"]);
+		expect(built.text).not.toContain('DROP TABLE');
+		expect(built.text).toContain('RETURNING');
+		expect(built.text).toContain('"stock"."owner" = $3');
+	});
 });
 test('empty predicates and unsupported selection options are rejected before mutation', async () => {
 	let writes = 0;

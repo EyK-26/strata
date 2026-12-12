@@ -148,7 +148,7 @@ describe('commerce schema contracts', () => {
 	});
 
 	test('compiles named composite foreign keys and table checks for create and alter', () => {
-		for (const driver of ['pgsql', 'sqlite'] as const) {
+		for (const driver of ['pgsql'] as const) {
 			const table = new Blueprint('payments', 'create');
 
 			table.integer('tenant_id');
@@ -169,14 +169,10 @@ describe('commerce schema contracts', () => {
 			alter.foreignKey(['tenant_id', 'order_id'], 'orders', ['tenant_id', 'id']);
 			alter.check('order_id > tenant_id', 'payment_check');
 
-			if (driver === 'sqlite') {
-				expect(() => compileBlueprint(driver, alter)).toThrow(UnsupportedSchemaFeatureError);
-			} else {
-				expect(compileBlueprint(driver, alter)).toEqual([
-					'ALTER TABLE "payments" ADD FOREIGN KEY ("tenant_id", "order_id") REFERENCES "orders"("tenant_id", "id")',
-					'ALTER TABLE "payments" ADD CONSTRAINT "payment_check" CHECK (order_id > tenant_id)',
-				]);
-			}
+			expect(compileBlueprint(driver, alter)).toEqual([
+				'ALTER TABLE "payments" ADD FOREIGN KEY ("tenant_id", "order_id") REFERENCES "orders"("tenant_id", "id")',
+				'ALTER TABLE "payments" ADD CONSTRAINT "payment_check" CHECK (order_id > tenant_id)',
+			]);
 		}
 	});
 

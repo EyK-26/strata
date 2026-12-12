@@ -26,7 +26,7 @@ test('UUID alterations and explicit defaults follow ordinary column conventions'
 	]);
 });
 
-for (const driver of ['pgsql', 'sqlite'] as const) {
+for (const driver of ['pgsql'] as const) {
 	test(`${driver}: UUID does not silently turn auto-increment into another key type`, () => {
 		const table = new Blueprint('documents', 'create');
 

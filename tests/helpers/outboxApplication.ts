@@ -1,7 +1,4 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import type { ExecutionEnvelope, ResourceSpec } from '@getstrata/core/contracts/application';
@@ -31,6 +28,12 @@ import type {
 	Terminal,
 } from '../../src/core/database/driverPorts';
 
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	type IsolatedPostgres,
+	isolatedPostgresProvider,
+} from './isolatedPostgres';
 import { sessionSql } from './nativePersistenceApplication';
 
 type OutboxOptions = Omit<
@@ -73,7 +76,11 @@ interface OutboxFixture {
 	migration(operation: 'up' | 'down'): Promise<void>;
 }
 
-/** Real app-owned native pool. Synthetic failures are limited to explicitly labeled control faults. */
+/**
+ * Real app-owned native pool. Synthetic failures are limited to explicitly labeled control faults.
+ * Without an explicit `connection`, the application owns a fresh isolated PostgreSQL database:
+ * stopping it, by whatever path, drops the database.
+ */
 async function withOutboxes<T>(
 	options: readonly OutboxOptions[],
 	work: (fixture: OutboxFixture) => T | Promise<T>,
@@ -90,12 +97,14 @@ async function withOutboxes<T>(
 		};
 	} = {},
 ): Promise<T> {
-	const directory = await mkdtemp(join(tmpdir(), 'strata-owned-outbox-'));
+	let isolated: IsolatedPostgres | undefined;
 
-	const connection = configuration.connection ?? {
-		driver: 'sqlite' as const,
-		filename: join(directory, 'outbox.sqlite'),
-	};
+	let connection = configuration.connection;
+
+	if (connection === undefined) {
+		isolated = await createIsolatedPostgres('b2_outbox');
+		connection = isolatedConnection(isolated);
+	}
 
 	const tenancy =
 		configuration.tenancy ?? (options.some((option) => option.resolveTenant) ? 'column' : 'none');
@@ -238,7 +247,7 @@ async function withOutboxes<T>(
 	});
 
 	application = createApplication({
-		providers: [],
+		providers: isolated ? [isolatedPostgresProvider(isolated)] : [],
 		services: [
 			...database,
 			...bindings.flatMap((binding) => binding.services),
@@ -334,7 +343,8 @@ async function withOutboxes<T>(
 			failures.push(error);
 		}
 		try {
-			await rm(directory, { recursive: true, force: true });
+			// Idempotent: the application's provider drops it too when the application stopped.
+			await isolated?.drop();
 		} catch (error) {
 			failures.push(error);
 		}

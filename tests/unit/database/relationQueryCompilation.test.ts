@@ -101,7 +101,7 @@ function scopedPlan(
 	return binding.session.repository(scopedDefinition).applyScope(plan);
 }
 
-for (const driver of ['pgsql', 'sqlite'] as const) {
+for (const driver of ['pgsql'] as const) {
 	describe(`relation SQL compilation with ${driver}`, () => {
 		test('through reads preserve parent deduplication, scoped joins, parameter order and aliases', async () => {
 			const connection = new RecordingConnection();
@@ -156,13 +156,9 @@ for (const driver of ['pgsql', 'sqlite'] as const) {
 					expect(call?.text).toContain(`INNER JOIN ${quote}bridges${quote}`);
 					expect(call?.text).toContain(`LEFT JOIN ${quote}labels${quote}`);
 					expect(call?.text).toContain(`${column('far_rows', 'deleted_at')} IS NULL`);
-					expect(call?.text).toContain(`IN (${driver === 'pgsql' ? '$1, $2' : '?, ?'})`);
-					expect(call?.text).toContain(
-						`${column('far_rows', 'tenant_id')} = ${driver === 'pgsql' ? '$3' : '?'}`,
-					);
-					expect(call?.text).toContain(
-						`${column('far_rows', 'name')} = ${driver === 'pgsql' ? '$4' : '?'}`,
-					);
+					expect(call?.text).toContain(`IN ($1, $2)`);
+					expect(call?.text).toContain(`${column('far_rows', 'tenant_id')} = $3`);
+					expect(call?.text).toContain(`${column('far_rows', 'name')} = $4`);
 				},
 				driver,
 			);
@@ -219,7 +215,7 @@ for (const driver of ['pgsql', 'sqlite'] as const) {
 					expect(grouped.get(2)).toEqual([child]);
 					expect(grouped.get(5)).toEqual([child]);
 					expect(connection.calls[0]).toEqual({
-						text: `SELECT * FROM parent_far WHERE parent_id IN (${driver === 'pgsql' ? '$1, $2' : '?, ?'})`,
+						text: `SELECT * FROM parent_far WHERE parent_id IN ($1, $2)`,
 						params: [2, 5],
 					});
 					expect(connection.calls[1]?.params).toEqual([20, 7]);

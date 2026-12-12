@@ -34,6 +34,7 @@ import {
 	createConfigProvider,
 } from '../../src/bootstrap/application/services';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 
 const unusedInvoke: PersistenceInvocation = async () => {
@@ -169,7 +170,7 @@ const auth: ApplicationAuthServices = {
 function definition(root: string): AppDefinition<ApplicationAuthServices> {
 	return {
 		root,
-		database: () => ({ driver: 'sqlite', filename: ':memory:' }),
+		database: () => UNOPENED_POSTGRES,
 		auth: { create: () => auth, token: createServiceToken('fixture.auth.services') },
 		models: [],
 		repositories: [],
@@ -196,7 +197,7 @@ test('application providers use captured frontend, config, root and dispatch cap
 	const appConfig = {
 		port: 1234,
 		appUrl: 'https://fixture.example',
-		databaseUrl: 'sqlite://captured',
+		databaseUrl: 'postgres://captured/app',
 		shutdownTimeoutMs: 30000,
 	};
 
@@ -338,7 +339,7 @@ for (const appUrl of [
 ]) {
 	test(`application config rejects unsafe APP_URL ${appUrl}`, () => {
 		expect(() =>
-			loadApplicationConfig({ DATABASE_URL: 'sqlite://fixture', APP_URL: appUrl }),
+			loadApplicationConfig({ DATABASE_URL: 'postgres://fixture/app', APP_URL: appUrl }),
 		).toThrow();
 	});
 }
@@ -361,7 +362,7 @@ test('production config snapshots normalized public host and explicitly configur
 	const config = {
 		port: 8080,
 		appUrl: 'https://Fixture.Example:8443',
-		databaseUrl: 'sqlite://captured',
+		databaseUrl: 'postgres://captured/app',
 		shutdownTimeoutMs: 30000,
 	};
 
@@ -385,7 +386,7 @@ test('production config refuses malformed public tenant hosts', async () => {
 		{
 			port: 8080,
 			appUrl: 'https://bad_host.example',
-			databaseUrl: 'sqlite://fixture',
+			databaseUrl: 'postgres://fixture/app',
 			shutdownTimeoutMs: 30000,
 		},
 		{ APP_ENV: 'production' },
@@ -397,14 +398,14 @@ test('production config refuses malformed public tenant hosts', async () => {
 });
 
 for (const tenancy of ['none', 'rls'] as const) {
-	test(`application audit exporter owns SQL and enforces ${tenancy} policy`, async () => {
+	test(`application audit exporter owns SQL and enforces ${tenancy} policy on PostgreSQL`, async () => {
 		const fixture = await createQueuePersistenceFixture();
 
 		const root = await mkdtemp(join(tmpdir(), 'strata-audit-services-'));
 
 		await fixture.run((db) =>
 			db.execute({
-				text: `CREATE TABLE audit_log(id INTEGER PRIMARY KEY,user_id INTEGER,action TEXT,subject_type TEXT,subject_id INTEGER,payload TEXT,ip_address TEXT,user_agent TEXT,checksum TEXT,tenant_id INTEGER,trace_id TEXT,created_at TEXT,exported_at TEXT)`,
+				text: `CREATE TABLE audit_log(id BIGSERIAL PRIMARY KEY,user_id BIGINT,action TEXT NOT NULL,subject_type TEXT NOT NULL,subject_id BIGINT,payload JSONB NOT NULL DEFAULT '{}',ip_address TEXT,user_agent TEXT,checksum TEXT,tenant_id BIGINT,trace_id TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),exported_at TIMESTAMPTZ)`,
 				params: [],
 			}),
 		);
@@ -454,24 +455,20 @@ for (const tenancy of ['none', 'rls'] as const) {
 				throw new Error('Audit exporter was not assembled.');
 			}
 
-			if (tenancy === 'rls') {
-				await expect(exportLogs()).rejects.toThrow('RLS tenant scope requires PostgreSQL');
-				expect(outgoing).toEqual([]);
-			} else {
-				expect(await exportLogs()).toBe(1);
-				expect(await exportLogs()).toBe(0);
-				expect(outgoing).toHaveLength(1);
-				expect(JSON.parse(outgoing[0] ?? '{}').events[0].action).toBe('created');
-			}
+			// Under `rls` the export runs inside the established bypass policy, which PostgreSQL honours.
+			expect(await exportLogs()).toBe(1);
+			expect(await exportLogs()).toBe(0);
+			expect(outgoing).toHaveLength(1);
+			expect(JSON.parse(outgoing[0] ?? '{}').events[0].action).toBe('created');
 
 			const [row] = await fixture.run((db) =>
-				db.execute<{ exported_at: string | null }>({
-					text: 'SELECT exported_at FROM audit_log WHERE id=1',
+				db.execute<{ exported: boolean }>({
+					text: 'SELECT exported_at IS NOT NULL AS exported FROM audit_log WHERE id=1',
 					params: [],
 				}),
 			);
 
-			expect(row?.exported_at !== null).toBe(tenancy === 'none');
+			expect(row?.exported).toBe(true);
 		} finally {
 			globalThis.fetch = originalFetch;
 			resetDnsLookupForTests();
@@ -491,7 +488,7 @@ test('application view data renders established users, guest state and captured 
 		'<%~ JSON.stringify({user:it.currentUser,app:it.appName,oidc:it.oidcLogin}) %>',
 	);
 	const env: Record<string, string | undefined> = {
-		DATABASE_URL: 'sqlite://fixture',
+		DATABASE_URL: 'postgres://fixture/app',
 		QUEUE_DRIVER: 'sync',
 		CACHE_DRIVER: 'array',
 		FRONTEND_MODE: 'server-htmx',

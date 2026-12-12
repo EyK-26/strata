@@ -40,6 +40,7 @@ import { SyncQueue } from '@getstrata/core/queue';
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -135,7 +136,7 @@ const contextOptions = () => ({
 		providers: [],
 		services: createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'sqlite' as const, filename: ':memory:' } },
+			connections: { main: UNOPENED_POSTGRES },
 		}),
 	},
 });

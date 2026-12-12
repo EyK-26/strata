@@ -16,6 +16,7 @@ import {
  */
 async function createQueuePersistenceFixture() {
 	const database = await createIsolatedPostgres('queue');
+
 	const application = createApplication({
 		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({

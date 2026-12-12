@@ -2,6 +2,8 @@ import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import { SQL } from 'bun';
+
 import type {
 	Decision,
 	NativeState,
@@ -9,6 +11,7 @@ import type {
 	SqlStatement,
 } from '../../src/core/database/driverPorts';
 import { type NativeControl, nativeTransaction } from '../../src/core/database/nativeTransactions';
+import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 type Step = Readonly<{
 	sql: string;
@@ -453,4 +456,66 @@ test('actual SQLite deferred constraint exposes active proof before acknowledged
 	} finally {
 		database.close();
 	}
+});
+
+test('actual PostgreSQL deferred constraint failing COMMIT stays unproven and the acknowledged rollback recovers', async () => {
+	await withIsolatedPostgres(async (isolated) => {
+		const sql = new SQL({ url: isolated.url, max: 1 });
+
+		const connection = await sql.reserve();
+
+		const calls: string[] = [];
+
+		try {
+			await connection.unsafe('CREATE TABLE parent(id INTEGER PRIMARY KEY)', []);
+			await connection.unsafe(
+				'CREATE TABLE child(parent_id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)',
+				[],
+			);
+			const protocol = nativeTransaction({
+				async execute<Row>(statement: SqlStatement): Promise<readonly Row[]> {
+					return [...(await connection.unsafe(statement.text, [...statement.params]))] as Row[];
+				},
+				async control(text) {
+					calls.push(text);
+					const reply = await connection.unsafe(text, []);
+
+					return { command: reply.command };
+				},
+			});
+
+			const result = await protocol.begin(async (tx) => {
+				await tx.execute({ text: 'INSERT INTO child VALUES(42)', params: [] });
+
+				return commit('body-completed');
+			});
+
+			// PostgreSQL ends the transaction itself when COMMIT fails, and a driver gives no
+			// synchronous proof of that, so the protocol cannot call the COMMIT unapplied.
+			expect(result.data).toBe('unknown');
+			expect(result.nativeState).toBe('idle');
+			expect(result.stage).toEqual({
+				kind: 'decided',
+				decision: { finish: 'commit', result: 'body-completed' },
+			});
+			expect(result.phases[1]?.acknowledgement).toBe('unknown');
+			expect(result.failure).not.toBe(null);
+			expect(calls).toEqual(['BEGIN', 'COMMIT', 'ROLLBACK']);
+			expect([...(await connection.unsafe('SELECT * FROM child', []))]).toEqual([]);
+			const recovered = await protocol.begin(async (tx) => {
+				await tx.execute({ text: 'INSERT INTO parent VALUES(42)', params: [] });
+				await tx.execute({ text: 'INSERT INTO child VALUES(42)', params: [] });
+
+				return commit(1);
+			});
+
+			expect(recovered.data).toBe('committed');
+			expect([...(await connection.unsafe('SELECT * FROM child', []))]).toEqual([
+				{ parent_id: 42 },
+			]);
+		} finally {
+			connection.release();
+			await sql.close();
+		}
+	}, 'b3_native');
 });

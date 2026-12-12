@@ -59,7 +59,7 @@ async function withCacheOutbox<T>(
 		],
 		async (fixture) => {
 			await fixture.db.unsafe(
-				'CREATE TABLE organization (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)',
+				'CREATE TABLE organization (id SERIAL PRIMARY KEY, name TEXT NOT NULL)',
 			);
 
 			return work(fixture);
@@ -165,7 +165,7 @@ test('real HTTP commit persists recovery before worker cache outage, rollback is
 				expect(
 					(
 						await fixture.db.unsafe<{ count: number }>(
-							'SELECT COUNT(*) AS count FROM strata_outbox_delivery',
+							'SELECT COUNT(*)::int AS count FROM strata_outbox_delivery',
 						)
 					)[0]?.count,
 				).toBe(1);
@@ -175,13 +175,15 @@ test('real HTTP commit persists recovery before worker cache outage, rollback is
 				expect((await fetch(new URL('/?fail', server.url))).status).toBe(500);
 				expect(
 					(
-						await fixture.db.unsafe<{ count: number }>('SELECT COUNT(*) AS count FROM organization')
+						await fixture.db.unsafe<{ count: number }>(
+							'SELECT COUNT(*)::int AS count FROM organization',
+						)
 					)[0]?.count,
 				).toBe(1);
 				expect(
 					(
 						await fixture.db.unsafe<{ count: number }>(
-							'SELECT COUNT(*) AS count FROM strata_outbox_event',
+							'SELECT COUNT(*)::int AS count FROM strata_outbox_event',
 						)
 					)[0]?.count,
 				).toBe(1);
@@ -253,7 +255,7 @@ test('catching a failed cache publication cannot commit a row without its intent
 				expect(
 					(
 						await sessionSql(selected).unsafe<{ count: number }>(
-							'SELECT COUNT(*) AS count FROM organization',
+							'SELECT COUNT(*)::int AS count FROM organization',
 						)
 					)[0]?.count,
 				).toBe(0);
@@ -261,13 +263,15 @@ test('catching a failed cache publication cannot commit a row without its intent
 			});
 			expect(
 				(
-					await fixture.db.unsafe<{ count: number }>('SELECT COUNT(*) AS count FROM organization')
+					await fixture.db.unsafe<{ count: number }>(
+						'SELECT COUNT(*)::int AS count FROM organization',
+					)
 				)[0]?.count,
 			).toBe(1);
 			expect(
 				(
 					await fixture.db.unsafe<{ count: number }>(
-						'SELECT COUNT(*) AS count FROM strata_outbox_event',
+						'SELECT COUNT(*)::int AS count FROM strata_outbox_event',
 					)
 				)[0]?.count,
 			).toBe(1);

@@ -4,12 +4,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { currentSqlDialect } from '@getstrata/core/database/dialect';
+import { SQL } from 'bun';
 
 import {
 	ensureDatabase,
 	resolveDatabaseOptions,
 	withMigrationDatabase,
 } from '../../src/bootstrap/databaseCommands';
+import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 let directory: string | undefined;
 
@@ -92,6 +94,66 @@ test('provisioning validates administrative credentials and identifiers before c
 	).rejects.toThrow('STRATA_APP_PASSWORD');
 });
 
+test('PostgreSQL migration execution selects the dialect and closes its own connection on success and failure', () =>
+	withIsolatedPostgres(async (database) => {
+		const options = { driver: 'pgsql' as const, url: database.url };
+
+		const controls = {
+			environment: { MIGRATION_DATABASE_URL: database.url },
+			grantRuntimePrivileges: false,
+		};
+
+		let retained: Parameters<Parameters<typeof withMigrationDatabase>[1]>[0] | undefined;
+
+		expect(
+			await withMigrationDatabase(
+				options,
+				async (db) => {
+					retained = db;
+					expect(currentSqlDialect().driver).toBe('pgsql');
+					await db.unsafe('CREATE TABLE command_test (id INTEGER)');
+
+					return 42;
+				},
+				controls,
+			),
+		).toBe(42);
+
+		if (!retained) {
+			throw new Error('Migration callback did not run.');
+		}
+
+		await expect(retained.unsafe('SELECT 1')).rejects.toThrow();
+		const failure = new Error('migration failure');
+
+		await expect(
+			withMigrationDatabase(
+				options,
+				async (db) => {
+					retained = db;
+					throw failure;
+				},
+				controls,
+			),
+		).rejects.toBe(failure);
+
+		if (!retained) {
+			throw new Error('Migration callback did not run.');
+		}
+
+		await expect(retained.unsafe('SELECT 1')).rejects.toThrow();
+		const reader = new SQL({ url: database.url, max: 1 });
+
+		try {
+			expect([
+				...(await reader.unsafe("SELECT to_regclass('command_test')::text AS name")),
+			]).toEqual([{ name: 'command_test' }]);
+		} finally {
+			await reader.close();
+		}
+	}, 'b3_commands'));
+
+// SQLite-only (delete with the SQLite driver): a file database under a nested directory.
 test('migration execution selects dialect and closes its own connection on success and failure', async () => {
 	directory = await mkdtemp(join(tmpdir(), 'strata-migration-command-'));
 	const options = { driver: 'sqlite' as const, filename: join(directory, 'nested/app.sqlite') };
@@ -286,7 +348,7 @@ test('sqlite URLs are read by their scheme, whatever its case', () => {
 	}
 });
 
-test('a server URL must be complete, while sqlite: alone still selects the default file', () => {
+test('a server URL must be complete', () => {
 	for (const [driver, url] of [
 		['pgsql', 'postgres:'],
 		['pgsql', 'postgresql://'],
@@ -301,6 +363,10 @@ test('a server URL must be complete, while sqlite: alone still selects the defau
 	expect(() =>
 		resolveDatabaseOptions({ DATABASE_URL: 'postgres://user:secret@ host' }, { driver: 'pgsql' }),
 	).toThrow(expect.not.stringContaining('secret'));
+});
+
+// SQLite-only (delete with the SQLite driver).
+test('sqlite: alone still selects the default file', () => {
 	expect(
 		resolveDatabaseOptions({ DATABASE_URL: 'sqlite:' }, { driver: 'sqlite', root: '/r' }),
 	).toEqual({ driver: 'sqlite', filename: '/r/storage/app.sqlite' });
@@ -319,11 +385,6 @@ test("an application's default URL is named as such when it does not match the d
 
 test('a database URL for another driver fails before anything opens, without credentials', () => {
 	for (const [driver, url, message] of [
-		[
-			'sqlite',
-			'postgres://admin:hunter2@db/app',
-			'This application uses the sqlite driver, but DATABASE_URL starts with "postgres:". Expected a sqlite: URL or a file path.',
-		],
 		[
 			'pgsql',
 			'mysql://admin:hunter2@db/app',
@@ -359,6 +420,39 @@ test('a database URL for another driver fails before anything opens, without cre
 
 	expect(() =>
 		resolveDatabaseOptions(
+			{ APP_DATABASE_URL: 'mysql://admin:hunter2@db/app' },
+			{ driver: 'pgsql' },
+		),
+	).toThrow('but APP_DATABASE_URL starts with "mysql:"');
+
+	let message = '';
+
+	try {
+		resolveDatabaseOptions({ DATABASE_URL: 'mysql://admin:hunter2@db/app' }, { driver: 'pgsql' });
+	} catch (error) {
+		message = String(error);
+	}
+
+	expect(message).not.toContain('hunter2');
+	expect(
+		resolveDatabaseOptions({ DATABASE_URL: 'POSTGRESQL://db/app' }, { driver: 'pgsql' }),
+	).toMatchObject({ driver: 'pgsql' });
+});
+
+// SQLite-only (delete with the SQLite driver): the same refusal with a sqlite driver selected.
+test('a postgres URL for the sqlite driver fails before anything opens, without credentials', () => {
+	expect(() =>
+		resolveDatabaseOptions(
+			{ DATABASE_URL: 'postgres://admin:hunter2@db/app' },
+			{ driver: 'sqlite' },
+		),
+	).toThrow(
+		new TypeError(
+			'This application uses the sqlite driver, but DATABASE_URL starts with "postgres:". Expected a sqlite: URL or a file path.',
+		),
+	);
+	expect(() =>
+		resolveDatabaseOptions(
 			{ APP_DATABASE_URL: 'postgres://admin:hunter2@db/app' },
 			{ driver: 'sqlite' },
 		),
@@ -376,9 +470,6 @@ test('a database URL for another driver fails before anything opens, without cre
 	}
 
 	expect(message).not.toContain('hunter2');
-	expect(
-		resolveDatabaseOptions({ DATABASE_URL: 'POSTGRESQL://db/app' }, { driver: 'pgsql' }),
-	).toMatchObject({ driver: 'pgsql' });
 	expect(
 		resolveDatabaseOptions(
 			{ DATABASE_URL: 'C:\\data\\app.sqlite' },

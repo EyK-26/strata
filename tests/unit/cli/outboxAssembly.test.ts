@@ -18,13 +18,18 @@ import {
 	defineApp,
 } from '../../../src/bootstrap/application';
 import { withMigrationDatabase } from '../../../src/bootstrap/databaseCommands';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	type IsolatedPostgres,
+} from '../../helpers/isolatedPostgres';
 
 for (const tenancy of ['none', 'column', 'rls'] as const) {
 	test(`generated ${tenancy} outbox delegates ownership with explicit tenancy and listeners`, () => {
 		const plan = compileStarterFeatures({
 			...defaultLayers(),
 			tenancy,
-			database: tenancy === 'rls' ? 'postgres' : 'sqlite',
+			database: 'postgres',
 		});
 
 		const bootstrap = renderCreateAppTs(plan);
@@ -45,7 +50,14 @@ test('packaged outbox keeps its original application transaction and worker shut
 
 	const apps: BootstrappedApp[] = [];
 
+	// One database per application, created before the test clears the ambient database settings.
+	const databases: IsolatedPostgres[] = [];
+
 	try {
+		for (let index = 0; index < 2; index++) {
+			databases.push(await createIsolatedPostgres('b2_outbox_asm'));
+		}
+
 		for (const key of [
 			'DATABASE_URL',
 			'APP_DATABASE_URL',
@@ -64,10 +76,13 @@ test('packaged outbox keeps its original application transaction and worker shut
 			QUEUE_DRIVER: 'sync',
 		});
 		for (let index = 0; index < 2; index++) {
-			const connection = {
-				driver: 'sqlite' as const,
-				filename: join(directory, `${index}.sqlite`),
-			};
+			const database = databases[index];
+
+			if (!database) {
+				throw new Error('Missing isolated database.');
+			}
+
+			const connection = isolatedConnection(database);
 
 			const factory = defineApp({
 				root: directory,
@@ -76,15 +91,21 @@ test('packaged outbox keeps its original application transaction and worker shut
 				repositories: [],
 				tenancy: 'none',
 				frontend: 'api',
-				defaults: { DATABASE_URL: `sqlite:${connection.filename}` },
+				defaults: { DATABASE_URL: database.url },
 				outbox: {
 					listeners: [
 						{ name: 'example-listener', event: 'example.created', handle: async () => {} },
 					],
 				},
 				migrate: () =>
-					withMigrationDatabase(connection, (db) =>
-						createOutboxMigration('outbox', 'sqlite').up(db),
+					// The ambient database settings are cleared above: name the administrator explicitly.
+					withMigrationDatabase(
+						connection,
+						(db) => createOutboxMigration('outbox', 'pgsql').up(db),
+						{
+							environment: { MIGRATION_DATABASE_URL: database.url },
+							grantRuntimePrivileges: false,
+						},
 					),
 				auth: {
 					token: createServiceToken<ApplicationAuthServices>(`auth-${index}`),
@@ -160,5 +181,9 @@ test('packaged outbox keeps its original application transaction and worker shut
 
 		Object.assign(process.env, previous);
 		await rm(directory, { recursive: true, force: true });
+
+		for (const database of databases) {
+			await database.drop();
+		}
 	}
 });

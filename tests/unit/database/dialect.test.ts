@@ -56,20 +56,18 @@ describe('SQL dialect', () => {
 		});
 	});
 
-	test('rejects unsafe identifiers on every dialect', () => {
-		for (const driver of ['pgsql', 'sqlite'] as const) {
-			runWithSqlDialect(driver, () => {
-				expect(() => currentSqlDialect().quoteIdentifier('users;drop')).toThrow(
-					'Invalid SQL identifier',
-				);
-			});
-		}
+	test('rejects unsafe identifiers', () => {
+		runWithSqlDialect('pgsql', () => {
+			expect(() => currentSqlDialect().quoteIdentifier('users;drop')).toThrow(
+				'Invalid SQL identifier',
+			);
+		});
 	});
 
 	test('missing context rejects ambient environment selection', () => {
 		const previous = process.env.DB_CONNECTION;
 
-		process.env.DB_CONNECTION = 'sqlite';
+		process.env.DB_CONNECTION = 'pgsql';
 		try {
 			expect(() => currentSqlDialect()).toThrow('SQL dialect context is required');
 		} finally {
@@ -84,6 +82,16 @@ describe('SQL dialect', () => {
 			});
 			expect(currentSqlDialect().driver).toBe('pgsql');
 		});
+	});
+
+	test('nested runWithSqlDialect on one dialect restores the outer context and then none', () => {
+		runWithSqlDialect('pgsql', () => {
+			runWithSqlDialect('pgsql', () => {
+				expect(currentSqlDialect().driver).toBe('pgsql');
+			});
+			expect(currentSqlDialect().driver).toBe('pgsql');
+		});
+		expect(() => currentSqlDialect()).toThrow('SQL dialect context is required');
 	});
 
 	test('dialectFor is explicit and does not establish a context', () => {
@@ -124,6 +132,50 @@ describe('SQL dialect', () => {
 		expect(outcomes[0]).toMatchObject({ status: 'rejected', reason: new Error('owned failure') });
 		expect(outcomes[1]).toEqual({ status: 'fulfilled', value: undefined });
 		expect(() => currentSqlDialect()).toThrow('SQL dialect context is required');
+	});
+
+	test('concurrent PostgreSQL contexts stay owned across interleaved awaits and restore on failure', async () => {
+		let release!: () => void;
+
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+
+		const postgres = runWithSqlDialect('pgsql', async () => {
+			await gate;
+			expect(currentSqlDialect().driver).toBe('pgsql');
+			expect(currentSqlDialect().placeholder(1)).toBe('$1');
+			throw new Error('owned failure');
+		});
+
+		const sibling = runWithSqlDialect('pgsql', async () => {
+			expect(currentSqlDialect().driver).toBe('pgsql');
+			release();
+			await Promise.resolve();
+			expect(currentSqlDialect().driver).toBe('pgsql');
+			await runWithSqlDialect('pgsql', async () => {
+				await Promise.resolve();
+				expect(currentSqlDialect().driver).toBe('pgsql');
+			});
+			expect(currentSqlDialect().driver).toBe('pgsql');
+		});
+
+		const outcomes = await Promise.allSettled([postgres, sibling]);
+
+		expect(outcomes[0]).toMatchObject({ status: 'rejected', reason: new Error('owned failure') });
+		expect(outcomes[1]).toEqual({ status: 'fulfilled', value: undefined });
+		expect(() => currentSqlDialect()).toThrow('SQL dialect context is required');
+	});
+
+	test('full-text search compiles to a PostgreSQL text-search predicate', () => {
+		runWithSqlDialect('pgsql', () => {
+			const built = buildSelectQuery(currentSqlDialect(), seatTable, {
+				where: { name: { tsMatch: 'backend' } } as never,
+			});
+
+			expect(built.text).toContain("@@ plainto_tsquery('english', $1)");
+			expect(built.params).toEqual(['backend']);
+		});
 	});
 
 	test('full-text search is refused off PostgreSQL', () => {

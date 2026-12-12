@@ -9,6 +9,7 @@ import { defineTable } from '@getstrata/core/database/table';
 import type { QueryOrder } from '@getstrata/core/database/types';
 
 import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Receipt = { id: number; attempted: number | null; received: number };
 
@@ -35,37 +36,35 @@ const receiptDefinition = defineModel({
 	construct: (state, binding) => new ReceiptModel(state, binding),
 });
 
-for (const driver of ['pgsql', 'sqlite'] as const) {
-	test(`${driver} keeps omitted placement, compiles explicit placement and rejects malformed options`, () =>
-		(() => {
-			const reference = '"null_order_receipts"."attempted"';
+test('PostgreSQL keeps omitted placement, compiles explicit placement and rejects malformed options', () =>
+	(() => {
+		const reference = '"null_order_receipts"."attempted"';
 
-			expect(
-				buildSelectQuery(dialectFor(driver), table, { orderBy: { attempted: 'asc' } }).text,
-			).toEndWith(`${reference} ASC`);
-			for (const direction of ['ASC', 'DESC'] as const) {
-				for (const nulls of ['first', 'last'] as const) {
-					const query = buildSelectQuery(dialectFor(driver), table, {
-						where: { id: { gt: 0 } },
-						orderBy: [{ column: 'attempted', direction, nulls }, { column: 'id' }],
-						limit: 2,
-					});
+		expect(
+			buildSelectQuery(dialectFor('pgsql'), table, { orderBy: { attempted: 'asc' } }).text,
+		).toEndWith(`${reference} ASC`);
+		for (const direction of ['ASC', 'DESC'] as const) {
+			for (const nulls of ['first', 'last'] as const) {
+				const query = buildSelectQuery(dialectFor('pgsql'), table, {
+					where: { id: { gt: 0 } },
+					orderBy: [{ column: 'attempted', direction, nulls }, { column: 'id' }],
+					limit: 2,
+				});
 
-					expect(query.text).toContain(`${reference} ${direction} NULLS ${nulls.toUpperCase()}`);
-					expect(query.text).toEndWith('"null_order_receipts"."id" ASC LIMIT 2');
-					expect(query.params).toEqual([0]);
-				}
+				expect(query.text).toContain(`${reference} ${direction} NULLS ${nulls.toUpperCase()}`);
+				expect(query.text).toEndWith('"null_order_receipts"."id" ASC LIMIT 2');
+				expect(query.params).toEqual([0]);
 			}
+		}
 
-			for (const nulls of [null, 'FIRST', 'last; DROP TABLE receipts', 1, {}]) {
-				expect(() =>
-					buildSelectQuery(dialectFor(driver), table, {
-						orderBy: JSON.parse(JSON.stringify({ column: 'attempted', nulls })),
-					}),
-				).toThrow('null ordering');
-			}
-		})());
-}
+		for (const nulls of [null, 'FIRST', 'last; DROP TABLE receipts', 1, {}]) {
+			expect(() =>
+				buildSelectQuery(dialectFor('pgsql'), table, {
+					orderBy: JSON.parse(JSON.stringify({ column: 'attempted', nulls })),
+				}),
+			).toThrow('null ordering');
+		}
+	})());
 
 // Database rows deliberately arrive out of order; ties must retain secondary ordering.
 const fixtures =
@@ -97,12 +96,12 @@ async function verify(repository: BaseRepository<Receipt, 'id'>) {
 	}
 }
 
-test('SQLite executes nullable repository ordering with stable ties and limits', async () =>
-	withBoundDatabase(
+test('PostgreSQL executes nullable repository ordering with stable ties and limits', async () =>
+	withIsolatedBoundDatabase(
+		'b1_nullorder',
 		{
 			definition: {
 				default: 'test',
-				connections: { test: { driver: 'sqlite', filename: ':memory:' } },
 				repositories: [repositoryDefinition],
 				models: [receiptDefinition],
 			},

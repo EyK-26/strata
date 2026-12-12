@@ -8,62 +8,29 @@ import {
 } from '@getstrata/core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { Schema } from '@getstrata/core/database/schema';
-import { createSqliteConnection } from '@getstrata/core/database/sqliteConnection';
 import { createOutboxMigration } from '@getstrata/core/events/outbox';
 import { SQL } from 'bun';
 
-type Driver = 'sqlite' | 'pgsql';
+import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+
+type Driver = 'pgsql';
 
 async function fixture(driver: Driver, run: (db: MigrationDatabase) => Promise<void>) {
-	return runWithSqlDialect(driver, async () => {
-		if (driver === 'sqlite') {
-			const db = createSqliteConnection(':memory:');
+	return runWithSqlDialect(driver, () =>
+		withIsolatedPostgres(async (database) => {
+			const db = new SQL(database.url);
 
 			try {
 				await run(db);
 			} finally {
-				db.close();
+				await db.close();
 			}
-
-			return;
-		}
-
-		const source = process.env.MIGRATION_DATABASE_URL;
-
-		if (!source) {
-			throw new Error('Missing disposable database admin URL');
-		}
-
-		const name = `fresh_${crypto.randomUUID().replaceAll('-', '')}`;
-
-		const control = new SQL(source);
-
-		let database: typeof control | undefined;
-
-		let created = false;
-
-		try {
-			await control.unsafe(`CREATE DATABASE ${name}`);
-			created = true;
-			const url = new URL(source);
-
-			url.pathname = `/${name}`;
-			database = new SQL(url.href);
-			await run(database);
-		} finally {
-			await database?.close();
-
-			if (created) {
-				await control.unsafe(`DROP DATABASE ${name} WITH (FORCE)`);
-			}
-
-			await control.close();
-		}
-	});
+		}, 'b2_fresh_outbox'),
+	);
 }
 
-for (const driver of ['sqlite', 'pgsql'] as const) {
-	const enabled = driver === 'sqlite' || Boolean(process.env.MIGRATION_DATABASE_URL);
+for (const driver of ['pgsql'] as const) {
+	const enabled = Boolean(process.env.MIGRATION_DATABASE_URL);
 
 	test.skipIf(!enabled)(
 		`${driver}: each unfinished outbox state protects rollback/legacy reset; explicit fresh discards it`,
@@ -72,7 +39,7 @@ for (const driver of ['sqlite', 'pgsql'] as const) {
 				const outbox = createOutboxMigration('outbox', driver);
 
 				await migrateDatabase(db, [outbox]);
-				const bind = driver === 'pgsql' ? ['$1', '$2'] : ['?', '?'];
+				const bind = ['$1', '$2'];
 
 				for (const state of ['pending', 'processing', 'failed', 'completed']) {
 					await db.unsafe(

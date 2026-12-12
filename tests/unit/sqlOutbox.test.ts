@@ -1,4 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import type { ApplicationConfig } from '@getstrata/core/contracts/application';
@@ -17,11 +20,12 @@ import {
 import { workerApplicationShutdown } from '../../src/core/events/outbox/workerTransport';
 import { currentTenant } from '../../src/core/tenant/tenantContext';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import {
 	createNativePersistenceApplication,
 	sessionSql,
 } from '../helpers/nativePersistenceApplication';
-import { withOutboxes } from '../helpers/outboxApplication';
+import { type OutboxFixture, withOutboxes } from '../helpers/outboxApplication';
 
 const tenant = { id: 42, slug: 'outbox', plan: 'free' as const, region: 'eu' as const };
 
@@ -63,7 +67,23 @@ async function expectCancellation(promise: Promise<unknown>, signal: AbortSignal
 	expect(failures.every((error) => error === signal.reason)).toBe(true);
 }
 
-describe('durable SQL outbox on SQLite', () => {
+/**
+ * Corrupt-row fixture: drops the official CHECK constraints and widens the counters so rows the
+ * migration forbids (and a 64-bit or text counter) can be stored to prove the reader's boundary.
+ */
+async function loosenDeliveryCounters(db: OutboxFixture['db'], type: 'BIGINT' | 'TEXT') {
+	await db.unsafe(
+		`ALTER TABLE strata_outbox_delivery
+			DROP CONSTRAINT strata_outbox_delivery_status_check,
+			DROP CONSTRAINT strata_outbox_delivery_attempts_check,
+			DROP CONSTRAINT strata_outbox_delivery_max_attempts_check,
+			ALTER COLUMN attempts DROP DEFAULT,
+			ALTER COLUMN attempts TYPE ${type},
+			ALTER COLUMN max_attempts TYPE ${type}`,
+	);
+}
+
+describe('durable SQL outbox', () => {
 	test('outbox rejects a nonarray listener catalog before opening storage', () => {
 		expect(() =>
 			createSqlOutboxBindings({
@@ -132,9 +152,13 @@ describe('durable SQL outbox on SQLite', () => {
 				}
 
 				await fixture.publish(outbox);
+				// Returning NULL from a row trigger silently skips the update, like RAISE(IGNORE).
+				await fixture.db.unsafe(
+					'CREATE FUNCTION reject_fixture_claim() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$',
+				);
 				await fixture.db.unsafe(`CREATE TRIGGER reject_fixture_claim
 				BEFORE UPDATE OF lease_token ON strata_outbox_delivery
-				WHEN NEW.status = 'processing' BEGIN SELECT RAISE(IGNORE); END`);
+				FOR EACH ROW WHEN (NEW.status = 'processing') EXECUTE FUNCTION reject_fixture_claim()`);
 				const pending = await fixture.delivery();
 
 				expect(await outbox.processNext()).toBe(false);
@@ -418,7 +442,7 @@ describe('durable SQL outbox on SQLite', () => {
 			const { db, publish } = fixture;
 
 			await publish(outbox);
-			await db.unsafe('PRAGMA ignore_check_constraints = ON');
+			await loosenDeliveryCounters(db, 'BIGINT');
 			for (const [status, attempts, max] of [
 				['invalid', 0, 5],
 				['pending', -1, 5],
@@ -426,11 +450,10 @@ describe('durable SQL outbox on SQLite', () => {
 				['pending', 9007199254740992, 5],
 				['pending', 0, 9007199254740992],
 			]) {
-				await db.unsafe('UPDATE strata_outbox_delivery SET status=?,attempts=?,max_attempts=?', [
-					status,
-					attempts,
-					max,
-				]);
+				await db.unsafe(
+					'UPDATE strata_outbox_delivery SET status=$1,attempts=$2::bigint,max_attempts=$3::bigint',
+					[status, attempts, max],
+				);
 				await expect(fixture.inspect(outbox, 'order:1', 'receipt')).rejects.toThrow(
 					'Invalid outbox delivery snapshot',
 				);
@@ -522,72 +545,74 @@ describe('durable SQL outbox on SQLite', () => {
 		});
 	});
 	test('owner guards reject foreign and expired selections while lineage distinguishes apps, pools and terminal contexts', async () => {
-		await withOutboxes(
-			[{ listeners: [listener(async () => {})] }],
-			async (first) => {
-				const [outbox] = first.outboxes;
+		await withIsolatedPostgres(async (otherDatabase) => {
+			await withOutboxes(
+				[{ listeners: [listener(async () => {})] }],
+				async (first) => {
+					const [outbox] = first.outboxes;
 
-				if (!outbox) {
-					throw Error('Missing first coordinator');
-				}
-
-				await withOutboxes([{ listeners: [listener(async () => {})] }], async (second) => {
-					const [foreign] = second.outboxes;
-
-					if (!foreign) {
-						throw Error('Missing second coordinator');
+					if (!outbox) {
+						throw Error('Missing first coordinator');
 					}
 
-					const other = createPersistenceInvocation(first.application, 'other');
+					await withOutboxes([{ listeners: [listener(async () => {})] }], async (second) => {
+						const [foreign] = second.outboxes;
 
-					await second.transaction(async (selected) => {
-						await expect(
-							outbox.publish(selected, 'orders.created', {}, { tenantId: null }),
-						).rejects.toThrow('scope');
-						await expect(outbox.getDelivery(selected, 'order:1', 'receipt')).rejects.toThrow(
-							'scope',
-						);
-					});
-					await first.transaction(async () => {
-						expect(await foreign.processNext()).toBe(false);
-					});
-					await other({ kind: 'command' }, ({ database }) =>
-						database.transaction(async (selected) => {
+						if (!foreign) {
+							throw Error('Missing second coordinator');
+						}
+
+						const other = createPersistenceInvocation(first.application, 'other');
+
+						await second.transaction(async (selected) => {
 							await expect(
 								outbox.publish(selected, 'orders.created', {}, { tenantId: null }),
 							).rejects.toThrow('scope');
 							await expect(outbox.getDelivery(selected, 'order:1', 'receipt')).rejects.toThrow(
 								'scope',
 							);
-							expect(await outbox.processNext()).toBe(false);
-						}),
-					);
-					const gate = deferred();
-
-					let stale!: Promise<boolean>;
-
-					let expired!: TransactionSession;
-
-					await first.transaction(async (selected) => {
-						expired = selected;
-						stale = gate.promise.then(() => outbox.processNext());
-						await expect(outbox.processNext()).rejects.toThrow('outside business transactions');
-						await expect(outbox.work({ signal: new AbortController().signal })).rejects.toThrow(
-							'outside business transactions',
+						});
+						await first.transaction(async () => {
+							expect(await foreign.processNext()).toBe(false);
+						});
+						await other({ kind: 'command' }, ({ database }) =>
+							database.transaction(async (selected) => {
+								await expect(
+									outbox.publish(selected, 'orders.created', {}, { tenantId: null }),
+								).rejects.toThrow('scope');
+								await expect(outbox.getDelivery(selected, 'order:1', 'receipt')).rejects.toThrow(
+									'scope',
+								);
+								expect(await outbox.processNext()).toBe(false);
+							}),
 						);
+						const gate = deferred();
+
+						let stale!: Promise<boolean>;
+
+						let expired!: TransactionSession;
+
+						await first.transaction(async (selected) => {
+							expired = selected;
+							stale = gate.promise.then(() => outbox.processNext());
+							await expect(outbox.processNext()).rejects.toThrow('outside business transactions');
+							await expect(outbox.work({ signal: new AbortController().signal })).rejects.toThrow(
+								'outside business transactions',
+							);
+						});
+						gate.resolve();
+						expect(await bounded(stale)).toBe(false);
+						await expect(
+							outbox.publish(expired, 'orders.created', {}, { tenantId: null }),
+						).rejects.toThrow();
+						await expect(outbox.getDelivery(expired, 'order:1', 'receipt')).rejects.toThrow();
+						expect(await first.delivery()).toEqual([]);
+						expect(await second.delivery()).toEqual([]);
 					});
-					gate.resolve();
-					expect(await bounded(stale)).toBe(false);
-					await expect(
-						outbox.publish(expired, 'orders.created', {}, { tenantId: null }),
-					).rejects.toThrow();
-					await expect(outbox.getDelivery(expired, 'order:1', 'receipt')).rejects.toThrow();
-					expect(await first.delivery()).toEqual([]);
-					expect(await second.delivery()).toEqual([]);
-				});
-			},
-			{ additionalConnections: { other: { driver: 'sqlite', filename: ':memory:' } } },
-		);
+				},
+				{ additionalConnections: { other: isolatedConnection(otherDatabase) } },
+			);
+		}, 'b2_outbox_other');
 	});
 
 	for (const renewalFails of [false, true]) {
@@ -1088,7 +1113,10 @@ describe('durable SQL outbox on SQLite', () => {
 
 				await connection.unsafe('CREATE TABLE business (value INTEGER)');
 				await connection.unsafe(
-					"CREATE TRIGGER reject_second BEFORE INSERT ON strata_outbox_delivery WHEN NEW.listener_name='second' BEGIN SELECT RAISE(ABORT, 'delivery rejected'); END",
+					"CREATE FUNCTION reject_second() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'delivery rejected'; END $$",
+				);
+				await connection.unsafe(
+					"CREATE TRIGGER reject_second BEFORE INSERT ON strata_outbox_delivery FOR EACH ROW WHEN (NEW.listener_name='second') EXECUTE FUNCTION reject_second()",
 				);
 
 				await fixture.transaction(async (selected) => {
@@ -1132,7 +1160,10 @@ describe('durable SQL outbox on SQLite', () => {
 				const connection = db;
 
 				await connection.unsafe(
-					"CREATE TRIGGER reject_renew BEFORE UPDATE ON strata_outbox_delivery WHEN OLD.status='processing' AND NEW.status='processing' BEGIN SELECT RAISE(ABORT, 'renew unavailable'); END",
+					"CREATE FUNCTION reject_renew() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'renew unavailable'; END $$",
+				);
+				await connection.unsafe(
+					"CREATE TRIGGER reject_renew BEFORE UPDATE ON strata_outbox_delivery FOR EACH ROW WHEN (OLD.status='processing' AND NEW.status='processing') EXECUTE FUNCTION reject_renew()",
 				);
 
 				await publish(outbox);
@@ -1188,7 +1219,7 @@ describe('durable SQL outbox on SQLite', () => {
 			await connection.unsafe('ALTER TABLE strata_outbox_delivery RENAME TO unavailable_delivery');
 			await expectNativeFailure(
 				outbox.work({ signal: new AbortController().signal }),
-				'no such table',
+				'relation "strata_outbox_delivery" does not exist',
 			);
 			expect((await db.unsafe('SELECT * FROM strata_outbox_event')).length).toBe(1);
 		});
@@ -1321,60 +1352,77 @@ describe('durable SQL outbox on SQLite', () => {
 		);
 	});
 
-	test('non-error coordination failures propagate once without executing listener effects', async () => {
-		let effects = 0;
+	// An unknown outcome discards the checked-out connection. PostgreSQL closes it; the SQLite
+	// adapter has no connection to discard and retains the quarantined handle (delete that case
+	// with the driver).
+	for (const driver of ['pgsql', 'sqlite'] as const) {
+		test(`non-error coordination failures propagate once without executing listener effects (${driver})`, async () => {
+			let effects = 0;
 
-		let attempts = 0;
+			let attempts = 0;
 
-		const failure = 'unclassified transport failure';
+			const failure = 'unclassified transport failure';
 
-		await withOutboxes(
-			[
-				{
-					listeners: [
-						listener(async () => {
-							effects++;
-						}),
+			const directory = driver === 'sqlite' ? await mkdtemp(join(tmpdir(), 'strata-outbox-')) : '';
+
+			try {
+				await withOutboxes(
+					[
+						{
+							listeners: [
+								listener(async () => {
+									effects++;
+								}),
+							],
+						},
 					],
-				},
-			],
-			async (fixture) => {
-				const [outbox] = fixture.outboxes;
+					async (fixture) => {
+						const [outbox] = fixture.outboxes;
 
-				if (!outbox) {
-					throw Error('Missing fixture coordinator');
-				}
+						if (!outbox) {
+							throw Error('Missing fixture coordinator');
+						}
 
-				const before = { ...fixture.faults.disposal };
+						const before = { ...fixture.faults.disposal };
 
-				fixture.faults.expectQuarantine = true;
-				fixture.faults.unknownBegin = (policy) => {
-					if (policy !== 'outbox.claim') {
-						return undefined;
-					}
+						fixture.faults.expectQuarantine = driver === 'sqlite';
+						fixture.faults.unknownBegin = (policy) => {
+							if (policy !== 'outbox.claim') {
+								return undefined;
+							}
 
-					attempts++;
+							attempts++;
 
-					return failure;
-				};
-				const rejected = await outbox.processNext().catch((error: unknown) => error);
+							return failure;
+						};
+						const rejected = await outbox.processNext().catch((error: unknown) => error);
 
-				const unknown = occurrences(rejected).filter(
-					(error) =>
-						error instanceof PersistenceError &&
-						error.code === 'DATABASE_TRANSACTION_UNKNOWN' &&
-						error.data === 'unknown' &&
-						occurrences(error.cause).includes(failure),
+						const unknown = occurrences(rejected).filter(
+							(error) =>
+								error instanceof PersistenceError &&
+								error.code === 'DATABASE_TRANSACTION_UNKNOWN' &&
+								error.data === 'unknown' &&
+								occurrences(error.cause).includes(failure),
+						);
+
+						expect(unknown.length).toBeGreaterThan(0);
+						expect(fixture.faults.disposal.discards - before.discards).toBe(1);
+						expect(fixture.faults.disposal.releases - before.releases).toBe(0);
+						expect(attempts).toBe(1);
+						expect(effects).toBe(0);
+					},
+					driver === 'sqlite'
+						? { connection: { driver: 'sqlite', filename: join(directory, 'outbox.sqlite') } }
+						: {},
 				);
+			} finally {
+				if (directory) {
+					await rm(directory, { recursive: true, force: true });
+				}
+			}
+		});
+	}
 
-				expect(unknown.length).toBeGreaterThan(0);
-				expect(fixture.faults.disposal.discards - before.discards).toBe(1);
-				expect(fixture.faults.disposal.releases - before.releases).toBe(0);
-				expect(attempts).toBe(1);
-				expect(effects).toBe(0);
-			},
-		);
-	});
 	for (const stalledRoot of [2, 3]) {
 		test(
 			stalledRoot === 2
@@ -1604,7 +1652,7 @@ test('factory listener snapshot preserves own metadata and inherited class handl
 			context: Parameters<DurableListener['handle']>[1],
 		) {
 			await context.database.execute({
-				text: 'INSERT INTO class_receipts VALUES (?)',
+				text: 'INSERT INTO class_receipts VALUES ($1)',
 				params: [this.#value],
 			});
 		}
@@ -1643,134 +1691,139 @@ test('factory listener snapshot preserves own metadata and inherited class handl
 });
 
 test('public selected publication rejects malformed immutable origin and option fields before publication SQL', async () => {
-	let canonical: PersistenceInvocation;
+	await withIsolatedPostgres(async (database) => {
+		let canonical: PersistenceInvocation;
 
-	const binding = createSqlOutboxBindings({
-		invoke: (input, work) => canonical(input, work),
-		connection: 'main',
-		tenancy: 'column',
-		listeners: [listener(async () => {})],
-	});
-
-	let statements = 0;
-
-	const owner = await createNativePersistenceApplication(
-		{
-			default: 'main',
-			preparation: [binding.token],
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
-		},
-		() => {
-			statements++;
-		},
-		binding.services,
-	);
-
-	canonical = createPersistenceInvocation(owner.application, 'main');
-	try {
-		const outbox = await owner.application.run((scope) => scope.resolve(binding.token));
-
-		await owner.run((db) => createOutboxMigration('boundary', 'sqlite').up(sessionSql(db)));
-		const origins: readonly ApplicationConfig[] = [
-			{},
-			{ id: '42' },
-			{ id: null },
-			{ id: 0 },
-			{ id: -1 },
-		];
-
-		for (const origin of origins) {
-			const before = statements;
-
-			// Malformed tenants never reach the outbox: admission rejects the envelope.
-			await expect(
-				canonical({ kind: 'command', tenant: origin as never }, () => {
-					throw new Error('must not run');
-				}),
-			).rejects.toThrow(/Execution tenant requires a positive integer id|Unknown execution data/);
-			expect(statements).toBe(before);
-		}
-
-		let getterEffects = 0;
-
-		const accessor = Object.defineProperty({}, 'tenantId', {
-			get() {
-				getterEffects++;
-
-				return 42;
-			},
+		const binding = createSqlOutboxBindings({
+			invoke: (input, work) => canonical(input, work),
+			connection: 'main',
+			tenancy: 'column',
+			listeners: [listener(async () => {})],
 		});
 
-		await canonical({ kind: 'command', tenant: { id: 42 } }, (ports) =>
-			ports.database.transaction(async (selected) => {
-				for (const options of [{}, Object.create({ tenantId: 42 }), accessor]) {
+		let statements = 0;
+
+		const owner = await createNativePersistenceApplication(
+			{
+				default: 'main',
+				preparation: [binding.token],
+				connections: { main: isolatedConnection(database) },
+			},
+			() => {
+				statements++;
+			},
+			binding.services,
+		);
+
+		canonical = createPersistenceInvocation(owner.application, 'main');
+		try {
+			const outbox = await owner.application.run((scope) => scope.resolve(binding.token));
+
+			await owner.run((db) => createOutboxMigration('boundary', 'pgsql').up(sessionSql(db)));
+			const origins: readonly ApplicationConfig[] = [
+				{},
+				{ id: '42' },
+				{ id: null },
+				{ id: 0 },
+				{ id: -1 },
+			];
+
+			for (const origin of origins) {
+				const before = statements;
+
+				// Malformed tenants never reach the outbox: admission rejects the envelope.
+				await expect(
+					canonical({ kind: 'command', tenant: origin as never }, () => {
+						throw new Error('must not run');
+					}),
+				).rejects.toThrow(/Execution tenant requires a positive integer id|Unknown execution data/);
+				expect(statements).toBe(before);
+			}
+
+			let getterEffects = 0;
+
+			const accessor = Object.defineProperty({}, 'tenantId', {
+				get() {
+					getterEffects++;
+
+					return 42;
+				},
+			});
+
+			await canonical({ kind: 'command', tenant: { id: 42 } }, (ports) =>
+				ports.database.transaction(async (selected) => {
+					for (const options of [{}, Object.create({ tenantId: 42 }), accessor]) {
+						const before = statements;
+
+						await expect(
+							outbox.publish(selected, 'orders.created', {}, options as never),
+						).rejects.toThrow('Outbox metadata requires own data fields.');
+						expect(statements).toBe(before);
+					}
+
+					await expect(
+						outbox.publish(selected, 'orders.created', {}, null as never),
+					).rejects.toThrow('Invalid outbox declaration.');
+					expect(getterEffects).toBe(0);
 					const before = statements;
 
 					await expect(
-						outbox.publish(selected, 'orders.created', {}, options as never),
-					).rejects.toThrow('Outbox metadata requires own data fields.');
+						outbox.publish(selected, 'orders.created', {}, { tenantId: 43 }),
+					).rejects.toThrow('Outbox publication tenant must match its immutable execution.');
 					expect(statements).toBe(before);
-				}
+					const coercible = {
+						get length() {
+							getterEffects++;
 
-				await expect(outbox.publish(selected, 'orders.created', {}, null as never)).rejects.toThrow(
-					'Invalid outbox declaration.',
-				);
-				expect(getterEffects).toBe(0);
-				const before = statements;
+							return 7;
+						},
+						toString() {
+							getterEffects++;
 
-				await expect(
-					outbox.publish(selected, 'orders.created', {}, { tenantId: 43 }),
-				).rejects.toThrow('Outbox publication tenant must match its immutable execution.');
-				expect(statements).toBe(before);
-				const coercible = {
-					get length() {
-						getterEffects++;
+							return 'valid-origin';
+						},
+					};
 
-						return 7;
-					},
-					toString() {
-						getterEffects++;
+					for (const value of [7, coercible]) {
+						await expect(outbox.getDelivery(selected, value as never, 'receipt')).rejects.toThrow(
+							'Invalid durable event/listener identifier.',
+						);
+						await expect(
+							outbox.getDelivery(selected, 'valid-origin', value as never),
+						).rejects.toThrow('Invalid durable event/listener identifier.');
+						await expect(
+							outbox.publish(selected, value as never, {}, { tenantId: 42 }),
+						).rejects.toThrow('Invalid durable event/listener identifier.');
+						await expect(
+							outbox.publish(selected, 'orders.created', {}, { tenantId: 42, id: value as never }),
+						).rejects.toThrow('Invalid durable event/listener identifier.');
+						expect(statements).toBe(before);
+						expect(getterEffects).toBe(0);
+					}
 
-						return 'valid-origin';
-					},
-				};
-
-				for (const value of [7, coercible]) {
-					await expect(outbox.getDelivery(selected, value as never, 'receipt')).rejects.toThrow(
-						'Invalid durable event/listener identifier.',
+					await outbox.publish(
+						selected,
+						'orders.created',
+						{ accepted: true },
+						{ tenantId: 42, id: 'valid-origin' },
 					);
-					await expect(
-						outbox.getDelivery(selected, 'valid-origin', value as never),
-					).rejects.toThrow('Invalid durable event/listener identifier.');
-					await expect(
-						outbox.publish(selected, value as never, {}, { tenantId: 42 }),
-					).rejects.toThrow('Invalid durable event/listener identifier.');
-					await expect(
-						outbox.publish(selected, 'orders.created', {}, { tenantId: 42, id: value as never }),
-					).rejects.toThrow('Invalid durable event/listener identifier.');
-					expect(statements).toBe(before);
-					expect(getterEffects).toBe(0);
-				}
-
-				await outbox.publish(
-					selected,
-					'orders.created',
-					{ accepted: true },
-					{ tenantId: 42, id: 'valid-origin' },
-				);
-			}),
-		);
-		await owner.run(async (db) => {
-			expect(
-				await db.execute({ text: 'SELECT id,tenant_id FROM strata_outbox_event', params: [] }),
-			).toEqual([{ id: 'valid-origin', tenant_id: 42 }]);
-		});
-	} finally {
-		await owner.close();
-	}
+				}),
+			);
+			await owner.run(async (db) => {
+				expect(
+					await db.execute({
+						text: 'SELECT id,tenant_id::int AS tenant_id FROM strata_outbox_event',
+						params: [],
+					}),
+				).toEqual([{ id: 'valid-origin', tenant_id: 42 }]);
+			});
+		} finally {
+			await owner.close();
+		}
+	}, 'b2_sqlobx');
 });
 
-test('delivery reader refuses malformed stored snapshots from actual SQLite selected reads', async () => {
+test('delivery reader refuses malformed stored snapshots from actual selected reads', async () => {
 	await withOutboxes([{ listeners: [listener(async () => {})] }], async (fixture) => {
 		const outbox = fixture.outboxes[0];
 
@@ -1779,23 +1832,25 @@ test('delivery reader refuses malformed stored snapshots from actual SQLite sele
 		}
 
 		await fixture.publish(outbox);
-		// SQLite INTEGER affinity permits these nonintegral/nonnumeric values despite
-		// the official positivity CHECKs. These are explicit legacy/corrupt-row fixtures.
-		for (const assignments of [
-			'attempts=0.5',
-			"attempts='invalid'",
-			'max_attempts=1.5',
-			"max_attempts='invalid'",
+		// Text counters can hold the nonintegral/nonnumeric values that the official integer
+		// columns and positivity CHECKs reject. These are explicit legacy/corrupt-row fixtures.
+		await loosenDeliveryCounters(fixture.db, 'TEXT');
+		for (const [attempts, maxAttempts] of [
+			['0.5', '5'],
+			['invalid', '5'],
+			['0', '1.5'],
+			['0', 'invalid'],
 		]) {
-			await fixture.db.unsafe(
-				`UPDATE strata_outbox_delivery SET attempts=0,max_attempts=5,${assignments}`,
-			);
+			await fixture.db.unsafe('UPDATE strata_outbox_delivery SET attempts=$1,max_attempts=$2', [
+				attempts,
+				maxAttempts,
+			]);
 			await expect(fixture.inspect(outbox, 'order:1', 'receipt')).rejects.toThrow(
 				'Invalid outbox delivery snapshot.',
 			);
 		}
 
-		await fixture.db.unsafe('UPDATE strata_outbox_delivery SET attempts=0,max_attempts=5');
+		await fixture.db.unsafe("UPDATE strata_outbox_delivery SET attempts='0',max_attempts='5'");
 		expect(await fixture.inspect(outbox, 'order:1', 'receipt')).toEqual({
 			status: 'pending',
 			attempts: 0,
@@ -1829,196 +1884,208 @@ test('delivery reader refuses malformed stored snapshots from actual SQLite sele
 });
 
 test('outbox binding captures each public option once and uses only the validated snapshot for real delivery', async () => {
-	let canonical: PersistenceInvocation;
+	await withIsolatedPostgres(async (database) => {
+		let canonical: PersistenceInvocation;
 
-	const reads = { invoke: 0, connection: 0, tenancy: 0, listeners: 0 };
+		const reads = { invoke: 0, connection: 0, tenancy: 0, listeners: 0 };
 
-	let effects = 0;
+		let effects = 0;
 
-	const listeners = [
-		listener(async () => {
-			effects++;
-		}),
-	];
-
-	const options = {
-		get invoke() {
-			reads.invoke++;
-
-			return reads.invoke === 1
-				? (((input, work) => canonical(input, work)) as PersistenceInvocation)
-				: null;
-		},
-		get connection() {
-			reads.connection++;
-
-			return reads.connection === 1 ? 'main' : 'missing';
-		},
-		get tenancy() {
-			reads.tenancy++;
-
-			return reads.tenancy === 1 ? 'none' : 'unsupported';
-		},
-		get listeners() {
-			reads.listeners++;
-
-			return reads.listeners === 1 ? listeners : [];
-		},
-	};
-
-	const binding = createSqlOutboxBindings(options as never);
-
-	expect(reads).toEqual({ invoke: 1, connection: 1, tenancy: 1, listeners: 1 });
-	const owner = await createNativePersistenceApplication(
-		{
-			default: 'main',
-			preparation: [binding.token],
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
-		},
-		undefined,
-		binding.services,
-	);
-
-	canonical = createPersistenceInvocation(owner.application, 'main');
-	try {
-		const outbox = await owner.application.run((scope) => scope.resolve(binding.token));
-
-		await owner.run((db) => createOutboxMigration('captured', 'sqlite').up(sessionSql(db)));
-		await canonical({ kind: 'command' }, (ports) =>
-			ports.database.transaction((selected) =>
-				outbox.publish(selected, 'orders.created', {}, { tenantId: null, id: 'captured' }),
-			),
-		);
-		expect(await outbox.processNext()).toBe(true);
-		expect(effects).toBe(1);
-		expect(reads).toEqual({ invoke: 1, connection: 1, tenancy: 1, listeners: 1 });
-		await owner.run(async (db) => {
-			expect(await outbox.getDelivery(db, 'captured', 'receipt')).toEqual({
-				status: 'completed',
-				attempts: 1,
-				maxAttempts: 5,
-			});
-		});
-	} finally {
-		await owner.close();
-	}
-	for (const field of ['invoke', 'connection', 'tenancy'] as const) {
-		let count = 0;
-
-		const invalid = {
-			invoke: async () => {
-				throw new Error('Invalid binding cannot run');
-			},
-			connection: 'main',
-			tenancy: 'none',
-			listeners: [],
-		};
-
-		Object.defineProperty(invalid, field, {
-			enumerable: true,
-			get() {
-				count++;
-
-				return field === 'invoke' ? null : '';
-			},
-		});
-		expect(() => createSqlOutboxBindings(invalid as never)).toThrow(
-			'Explicit outbox owner, connection and tenancy are required.',
-		);
-		expect(count).toBe(1);
-	}
-});
-
-test('delegated original invocation protocol faults bound retries and preserve unknown or committed errors without listener effects', async () => {
-	let canonical: PersistenceInvocation;
-
-	let failure: unknown;
-
-	let attempts = 0;
-
-	let effects = 0;
-
-	let statements = 0;
-
-	const binding = createSqlOutboxBindings({
-		connection: 'main',
-		tenancy: 'none',
-		listeners: [
+		const listeners = [
 			listener(async () => {
 				effects++;
 			}),
-		],
-		invoke: (input, work) =>
-			canonical(input, (ports) => {
-				if (input.actor?.kind === 'system' && input.actor.policy === 'outbox.claim') {
-					attempts++;
+		];
 
-					if (failure !== undefined) {
-						throw failure;
-					}
-				}
+		const options = {
+			get invoke() {
+				reads.invoke++;
 
-				return work(ports);
-			}),
-	});
+				return reads.invoke === 1
+					? (((input, work) => canonical(input, work)) as PersistenceInvocation)
+					: null;
+			},
+			get connection() {
+				reads.connection++;
 
-	const owner = await createNativePersistenceApplication(
-		{
-			default: 'main',
-			preparation: [binding.token],
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
-		},
-		() => {
-			statements++;
-		},
-		binding.services,
-	);
+				return reads.connection === 1 ? 'main' : 'missing';
+			},
+			get tenancy() {
+				reads.tenancy++;
 
-	canonical = createPersistenceInvocation(owner.application, 'main');
-	try {
-		const outbox = await owner.application.run((scope) => scope.resolve(binding.token));
+				return reads.tenancy === 1 ? 'none' : 'unsupported';
+			},
+			get listeners() {
+				reads.listeners++;
 
-		await owner.run((db) => createOutboxMigration('retry-protocol', 'sqlite').up(sessionSql(db)));
-		const retryable = Object.assign(new Error('fixed protocol retry sentinel'), { code: '40001' });
+				return reads.listeners === 1 ? listeners : [];
+			},
+		};
 
-		const independent = new Error('independent protocol occurrence');
+		const binding = createSqlOutboxBindings(options as never);
 
-		for (const [error, expected] of [
-			[retryable, 5],
-			[
-				new PersistenceError('DATABASE_TRANSACTION_UNKNOWN', { cause: retryable, data: 'unknown' }),
-				1,
-			],
-			[
-				new PersistenceError('DATABASE_OPERATION_FAILED', { cause: retryable, data: 'committed' }),
-				1,
-			],
-			[new AggregateError([retryable, independent], 'independent protocol failures'), 1],
-		] as const) {
-			failure = error;
-			attempts = 0;
-			const before = statements;
+		expect(reads).toEqual({ invoke: 1, connection: 1, tenancy: 1, listeners: 1 });
+		const owner = await createNativePersistenceApplication(
+			{
+				default: 'main',
+				preparation: [binding.token],
+				connections: { main: isolatedConnection(database) },
+			},
+			undefined,
+			binding.services,
+		);
 
-			const rejected = await outbox.processNext().catch((caught: unknown) => caught);
+		canonical = createPersistenceInvocation(owner.application, 'main');
+		try {
+			const outbox = await owner.application.run((scope) => scope.resolve(binding.token));
 
-			expect(rejected).toBe(error);
-			expect(attempts).toBe(expected);
-			expect(statements).toBe(before);
-			expect(effects).toBe(0);
-
-			if (error instanceof AggregateError) {
-				expect(error.errors).toEqual([retryable, independent]);
-			}
+			await owner.run((db) => createOutboxMigration('captured', 'pgsql').up(sessionSql(db)));
+			await canonical({ kind: 'command' }, (ports) =>
+				ports.database.transaction((selected) =>
+					outbox.publish(selected, 'orders.created', {}, { tenantId: null, id: 'captured' }),
+				),
+			);
+			expect(await outbox.processNext()).toBe(true);
+			expect(effects).toBe(1);
+			expect(reads).toEqual({ invoke: 1, connection: 1, tenancy: 1, listeners: 1 });
+			await owner.run(async (db) => {
+				expect(await outbox.getDelivery(db, 'captured', 'receipt')).toEqual({
+					status: 'completed',
+					attempts: 1,
+					maxAttempts: 5,
+				});
+			});
+		} finally {
+			await owner.close();
 		}
+		for (const field of ['invoke', 'connection', 'tenancy'] as const) {
+			let count = 0;
 
-		// This is an explicit invocation-boundary protocol fault, not a native
-		// COMMIT/ACK, lost connection, quarantine or disposition witness.
-		failure = undefined;
-		const beforeRecovery = statements;
+			const invalid = {
+				invoke: async () => {
+					throw new Error('Invalid binding cannot run');
+				},
+				connection: 'main',
+				tenancy: 'none',
+				listeners: [],
+			};
 
-		expect(await outbox.processNext()).toBe(false);
-		expect(statements).toBeGreaterThan(beforeRecovery);
-	} finally {
-		await owner.close();
-	}
+			Object.defineProperty(invalid, field, {
+				enumerable: true,
+				get() {
+					count++;
+
+					return field === 'invoke' ? null : '';
+				},
+			});
+			expect(() => createSqlOutboxBindings(invalid as never)).toThrow(
+				'Explicit outbox owner, connection and tenancy are required.',
+			);
+			expect(count).toBe(1);
+		}
+	}, 'b2_sqlobx');
+});
+
+test('delegated original invocation protocol faults bound retries and preserve unknown or committed errors without listener effects', async () => {
+	await withIsolatedPostgres(async (database) => {
+		let canonical: PersistenceInvocation;
+
+		let failure: unknown;
+
+		let attempts = 0;
+
+		let effects = 0;
+
+		let statements = 0;
+
+		const binding = createSqlOutboxBindings({
+			connection: 'main',
+			tenancy: 'none',
+			listeners: [
+				listener(async () => {
+					effects++;
+				}),
+			],
+			invoke: (input, work) =>
+				canonical(input, (ports) => {
+					if (input.actor?.kind === 'system' && input.actor.policy === 'outbox.claim') {
+						attempts++;
+
+						if (failure !== undefined) {
+							throw failure;
+						}
+					}
+
+					return work(ports);
+				}),
+		});
+
+		const owner = await createNativePersistenceApplication(
+			{
+				default: 'main',
+				preparation: [binding.token],
+				connections: { main: isolatedConnection(database) },
+			},
+			() => {
+				statements++;
+			},
+			binding.services,
+		);
+
+		canonical = createPersistenceInvocation(owner.application, 'main');
+		try {
+			const outbox = await owner.application.run((scope) => scope.resolve(binding.token));
+
+			await owner.run((db) => createOutboxMigration('retry-protocol', 'pgsql').up(sessionSql(db)));
+			const retryable = Object.assign(new Error('fixed protocol retry sentinel'), {
+				code: '40001',
+			});
+
+			const independent = new Error('independent protocol occurrence');
+
+			for (const [error, expected] of [
+				[retryable, 5],
+				[
+					new PersistenceError('DATABASE_TRANSACTION_UNKNOWN', {
+						cause: retryable,
+						data: 'unknown',
+					}),
+					1,
+				],
+				[
+					new PersistenceError('DATABASE_OPERATION_FAILED', {
+						cause: retryable,
+						data: 'committed',
+					}),
+					1,
+				],
+				[new AggregateError([retryable, independent], 'independent protocol failures'), 1],
+			] as const) {
+				failure = error;
+				attempts = 0;
+				const before = statements;
+
+				const rejected = await outbox.processNext().catch((caught: unknown) => caught);
+
+				expect(rejected).toBe(error);
+				expect(attempts).toBe(expected);
+				expect(statements).toBe(before);
+				expect(effects).toBe(0);
+
+				if (error instanceof AggregateError) {
+					expect(error.errors).toEqual([retryable, independent]);
+				}
+			}
+
+			// This is an explicit invocation-boundary protocol fault, not a native
+			// COMMIT/ACK, lost connection, quarantine or disposition witness.
+			failure = undefined;
+			const beforeRecovery = statements;
+
+			expect(await outbox.processNext()).toBe(false);
+			expect(statements).toBeGreaterThan(beforeRecovery);
+		} finally {
+			await owner.close();
+		}
+	}, 'b2_sqlobx');
 });

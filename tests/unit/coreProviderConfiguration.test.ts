@@ -4,10 +4,11 @@ import { createApplicationCachedJson } from '../../src/bootstrap/cachedJson';
 import { createCacheProvider } from '../../src/bootstrap/providers/cacheProvider';
 import { createConfigProvider } from '../../src/bootstrap/providers/config';
 import { configured } from '../helpers/coreProviderConfiguration';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 test('core settings and response policy are captured before application startup', async () => {
 	const env = {
-		DATABASE_URL: 'sqlite://:memory:',
+		DATABASE_URL: UNOPENED_POSTGRES.url,
 		CACHE_DRIVER: 'array',
 		APP_NAME: 'Owned',
 		APP_URL: 'https://owned.example.test',
@@ -56,7 +57,7 @@ test('core config and cache declarations reject invalid settings synchronously',
 	);
 	expect(() =>
 		createConfigProvider({
-			DATABASE_URL: 'sqlite://:memory:',
+			DATABASE_URL: UNOPENED_POSTGRES.url,
 			APP_DATABASE_URL: 'redis://user:secret@host/0',
 		}),
 	).toThrow(/^APP_DATABASE_URL starts with "redis:"\. Expected/);
@@ -82,7 +83,7 @@ test('core config and cache declarations reject invalid settings synchronously',
 
 	expect(() =>
 		createConfigProvider({
-			DATABASE_URL: 'sqlite://:memory:',
+			DATABASE_URL: UNOPENED_POSTGRES.url,
 			QUEUE_BACKOFF_MS: '-1',
 			AUTH_DEV_HEADERS: '1',
 		}),
@@ -103,7 +104,7 @@ test('core config and cache declarations reject invalid settings synchronously',
 
 test('HTTP, upload and token policies belong to the configuration declaration before startup', async () => {
 	const env = {
-		DATABASE_URL: 'sqlite://:memory:',
+		DATABASE_URL: UNOPENED_POSTGRES.url,
 		CACHE_DRIVER: 'array',
 		APP_URL: 'https://a.test/',
 		FRONTEND_MODE: 'hybrid',
@@ -158,7 +159,11 @@ test('app.env reports the env the production rule used, never an implied local',
 		[{ NODE_ENV: 'development' }, 'development'],
 		[{ APP_ENV: ' staging ', NODE_ENV: 'production' }, 'staging'],
 	] as const) {
-		const owner = configured({ DATABASE_URL: 'sqlite://:memory:', CACHE_DRIVER: 'array', ...env });
+		const owner = configured({
+			DATABASE_URL: UNOPENED_POSTGRES.url,
+			CACHE_DRIVER: 'array',
+			...env,
+		});
 
 		try {
 			await owner.app.start();

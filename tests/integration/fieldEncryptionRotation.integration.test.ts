@@ -21,10 +21,11 @@ import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
 import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { Schema } from '@getstrata/core/database/schema';
-import { createSqliteConnection } from '@getstrata/core/database/sqliteConnection';
 import { defineTable } from '@getstrata/core/database/table';
+import { SQL } from 'bun';
 
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import {
 	createNativePersistenceApplication,
 	sessionSql,
@@ -85,14 +86,12 @@ async function fixture(
 		options: FieldEncryptionRotationOptions<Row, 'id'>,
 	) => Promise<void>,
 ) {
-	const directory = await mkdtemp(join(tmpdir(), 'encryption-rotation-'));
-
-	try {
+	await withIsolatedPostgres(async (isolated) => {
 		await withBoundDatabase(
 			{
 				definition: {
 					default: 'test',
-					connections: { test: { driver: 'sqlite', filename: join(directory, 'app.sqlite') } },
+					connections: { test: isolatedConnection(isolated) },
 					repositories: [
 						rotationRepository,
 						nonSoftRotationRepository,
@@ -103,8 +102,8 @@ async function fixture(
 			async (database) => {
 				const db = sessionSql(database);
 
-				await createFieldEncryptionRotationMigration('rotation', 'sqlite').up(db);
-				await Schema.run(db, 'sqlite', (schema) => {
+				await createFieldEncryptionRotationMigration('rotation', 'pgsql').up(db);
+				await Schema.run(db, 'pgsql', (schema) => {
 					schema.create(table.name, (t) => {
 						t.id();
 						t.text('email').nullable();
@@ -146,9 +145,7 @@ async function fixture(
 				await run(repo, db, options);
 			},
 		);
-	} finally {
-		await rm(directory, { recursive: true, force: true });
-	}
+	}, 'b2_rotation');
 }
 
 test('bounded committed batches resume, preserve nulls/soft-deleted accounts and migrate lookup keys', async () => {
@@ -355,9 +352,11 @@ test('audits fail closed on old ciphertext/lookup and checkpoint identities reje
 				source: target,
 			}),
 		).rejects.toThrow(failure);
-		await db.unsafe('UPDATE strata_encryption_rotation SET cursor_id=NULL,completed=2');
+		// A non-boolean completion state (SQLite integer affinity) cannot be stored in a PostgreSQL
+		// boolean column; the remaining corrupt-cursor classes can.
+		await db.unsafe("UPDATE strata_encryption_rotation SET cursor_id='007',completed=FALSE");
 		await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
-		await db.unsafe('UPDATE strata_encryption_rotation SET cursor_id=-1,completed=0');
+		await db.unsafe("UPDATE strata_encryption_rotation SET cursor_id='-1',completed=FALSE");
 		await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
 	});
 });
@@ -374,7 +373,7 @@ test('audit rejects a historical ciphertext or lookup without advancing its chec
 		await repo.updateWhere({ lookup: source.lookup('user1@example.test') }, { where: { id: 1 } });
 		await expect(runFieldEncryptionRotationBatch(audit)).rejects.toThrow(failure);
 		expect(
-			await db.unsafe('SELECT run_id FROM strata_encryption_rotation WHERE run_id = ?', [
+			await db.unsafe('SELECT run_id FROM strata_encryption_rotation WHERE run_id = $1', [
 				'historical_audit',
 			]),
 		).toEqual([]);
@@ -503,11 +502,12 @@ test('option, schema, plaintext and identity validation fails closed', async () 
 		await expect(
 			runFieldEncryptionRotationBatch({ ...options, repository: unbound }),
 		).rejects.toThrow(failure);
+		// SQLite-only refusal (delete with the driver).
 		expect(() =>
 			createFieldEncryptionRotationMigration('fixture', 'sqlite', { rls: true }),
 		).toThrow('RLS requires Postgres');
 		await expect(
-			createFieldEncryptionRotationMigration('fixture', 'sqlite').down(db),
+			createFieldEncryptionRotationMigration('fixture', 'pgsql').down(db),
 		).rejects.toThrow('administrative archival');
 		for (const mutation of [{ email: 'plaintext' }, { email: 12 }, { email: null }]) {
 			await repo.updateWhere(mutation as Partial<Row>, { where: { id: 1 } });
@@ -520,7 +520,7 @@ test('Schema string primary keys reject null and generated integer keys keep aut
 	await fixture(async (repo, db, options) => {
 		await expect(
 			db.unsafe(
-				"INSERT INTO strata_encryption_rotation(run_id,definition_hash,probe,lookup_probe,claim_token,completed) VALUES(NULL,'x','x','x','x',0)",
+				"INSERT INTO strata_encryption_rotation(run_id,definition_hash,probe,lookup_probe,claim_token,completed) VALUES(NULL,'x','x','x','x',FALSE)",
 			),
 		).rejects.toThrow();
 		await options.session
@@ -807,38 +807,41 @@ test('Postgres published entrypoints resume and serialize maintenance batches ac
 	});
 });
 
-test('explicit development fresh reset drops populated checkpoints while rollback remains protected', async () => {
-	return runWithSqlDialect('sqlite', async () => {
-		const { freshDatabase, migrateDatabase, rollbackDatabase } =
-			await import('@getstrata/core/database/migrations/runner');
+test('explicit development fresh reset drops populated checkpoints while rollback remains protected', () =>
+	withIsolatedPostgres(
+		(isolated) =>
+			runWithSqlDialect('pgsql', async () => {
+				const { freshDatabase, migrateDatabase, rollbackDatabase } =
+					await import('@getstrata/core/database/migrations/runner');
 
-		const directory = await mkdtemp(join(tmpdir(), 'rotation-fresh-'));
+				const db = new SQL(isolated.url, { max: 1 });
 
-		const db = createSqliteConnection(join(directory, 'app.sqlite'));
+				const migration = createFieldEncryptionRotationMigration('rotation', 'pgsql');
 
-		const migration = createFieldEncryptionRotationMigration('rotation', 'sqlite');
+				const count = async () =>
+					(
+						await db.unsafe<{ n: number }[]>(
+							'SELECT COUNT(*)::int AS n FROM strata_encryption_rotation',
+						)
+					)[0]?.n;
 
-		try {
-			await migrateDatabase(db, [migration]);
-			await db.unsafe(
-				'INSERT INTO strata_encryption_rotation (run_id,definition_hash,probe,lookup_probe,claim_token,completed) VALUES (?,?,?,?,?,?)',
-				['fixture', 'hash', 'probe', 'lookup', 'claim', false],
-			);
-			await expect(rollbackDatabase(db, [migration])).rejects.toThrow('administrative archival');
-			await expect(freshDatabase(db, [migration])).rejects.toThrow('administrative archival');
-			expect(
-				(await db.unsafe<{ n: number }>('SELECT COUNT(*) AS n FROM strata_encryption_rotation'))[0]
-					?.n,
-			).toBe(1);
-			await freshDatabase(db, [migration], { destructive: true });
-			expect(
-				(await db.unsafe<{ n: number }>('SELECT COUNT(*) AS n FROM strata_encryption_rotation'))[0]
-					?.n,
-			).toBe(0);
-			await freshDatabase(db, [migration], { destructive: true });
-		} finally {
-			await db.close();
-			await rm(directory, { recursive: true, force: true });
-		}
-	});
-});
+				try {
+					await migrateDatabase(db, [migration]);
+					await db.unsafe(
+						'INSERT INTO strata_encryption_rotation (run_id,definition_hash,probe,lookup_probe,claim_token,completed) VALUES ($1,$2,$3,$4,$5,$6)',
+						['fixture', 'hash', 'probe', 'lookup', 'claim', false],
+					);
+					await expect(rollbackDatabase(db, [migration])).rejects.toThrow(
+						'administrative archival',
+					);
+					await expect(freshDatabase(db, [migration])).rejects.toThrow('administrative archival');
+					expect(await count()).toBe(1);
+					await freshDatabase(db, [migration], { destructive: true });
+					expect(await count()).toBe(0);
+					await freshDatabase(db, [migration], { destructive: true });
+				} finally {
+					await db.close();
+				}
+			}),
+		'b2_rotation_fresh',
+	));

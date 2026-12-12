@@ -1,4 +1,3 @@
-import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -21,25 +20,28 @@ import {
 import { renderInitialAdminMigration } from '../../packages/strata-starter/src/renderInitialAdmin.ts';
 import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
+import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { installGeneratedAppDependencies } from '../unit/cli/helpers';
 
 const secret = 'independent-private-bootstrap-secret';
 
 async function exercise(
-	driver: 'sqlite' | 'postgres',
+	tenancy: 'none' | 'rls',
 	db: MigrationDatabase,
 	url: string,
 	directory: string,
-	runtimeRole?: string,
+	runtimeRole: string,
 ) {
+	const rls = tenancy === 'rls';
+
 	const layers = layersFromFlags(
 		parseCreateStrataArgs([
 			'admin-app',
 			'--auth',
 			'cookie',
 			'--database',
-			driver,
-			...(driver === 'postgres' ? ['--tenancy', 'rls'] : []),
+			'postgres',
+			...(rls ? ['--tenancy', 'rls'] : []),
 			'--mfa',
 			'--email-verification',
 			'--yes',
@@ -104,16 +106,13 @@ async function exercise(
 	await schema.up(db);
 	await claim.up(db);
 
-	if (driver === 'postgres') {
-		if (!runtimeRole) {
-			throw new Error('An owned restricted Postgres role is required');
-		}
+	await db.unsafe(`GRANT USAGE ON SCHEMA public TO ${runtimeRole}`);
+	await db.unsafe(
+		`GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${runtimeRole}`,
+	);
+	await db.unsafe(`GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${runtimeRole}`);
 
-		await db.unsafe(`GRANT USAGE ON SCHEMA public TO ${runtimeRole}`);
-		await db.unsafe(
-			`GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${runtimeRole}`,
-		);
-		await db.unsafe(`GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${runtimeRole}`);
+	if (rls) {
 		await db.unsafe("INSERT INTO tenant (slug) VALUES ('approved')");
 	}
 
@@ -188,7 +187,7 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 	async function command(
 		email: string,
 		password = secret,
-		tenant = driver === 'postgres' ? '1' : undefined,
+		tenant = rls ? '1' : undefined,
 		observe = true,
 	) {
 		const process = Bun.spawn(
@@ -219,8 +218,8 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 					TOKEN_HASH_PEPPER: `fixture-initial-admin-pepper-${'p'.repeat(32)}`,
 					DATABASE_URL: url,
 					APP_DATABASE_URL: url,
-					DB_CONNECTION: driver === 'postgres' ? 'pgsql' : driver,
-					TENANCY_DRIVER: driver === 'postgres' ? 'rls' : 'none',
+					DB_CONNECTION: 'pgsql',
+					TENANCY_DRIVER: tenancy,
 					APP_ENV: 'production',
 				},
 				timeout: 10000,
@@ -244,13 +243,13 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 		return { code, stdout, stderr };
 	}
 
-	const adminLiteral = driver === 'postgres' ? 'TRUE' : '1';
+	const adminLiteral = 'TRUE';
 
-	const ph = driver === 'postgres' ? '$1' : '?';
+	const ph = '$1';
 
 	// A duplicate member is never promoted; the claim rolls back with the refusal.
 	await db.unsafe(
-		`INSERT INTO ${users} (name,email,password,is_admin${driver === 'postgres' ? ',tenant_id' : ''}) VALUES ('Member','member@example.test','unchanged',${driver === 'postgres' ? 'FALSE,1' : '0'})`,
+		`INSERT INTO ${users} (name,email,password,is_admin${rls ? ',tenant_id' : ''}) VALUES ('Member','member@example.test','unchanged',${rls ? 'FALSE,1' : 'FALSE'})`,
 	);
 	const member = await command('MEMBER@example.test');
 
@@ -265,7 +264,7 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 		)[0]?.password,
 	).toBe('unchanged');
 
-	if (driver === 'postgres') {
+	if (rls) {
 		const missingTenant = await command('first@example.test', secret, '999');
 
 		expect(missingTenant.code).not.toBe(0);
@@ -284,7 +283,7 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 		await db.unsafe("DELETE FROM users WHERE email='other@example.test'");
 	} else {
 		await db.unsafe(
-			`INSERT INTO ${users} (name,email,password,is_admin) VALUES ('Other','other@example.test','unchanged',1)`,
+			`INSERT INTO ${users} (name,email,password,is_admin) VALUES ('Other','other@example.test','unchanged',TRUE)`,
 		);
 		const existingAdmin = await command('first@example.test');
 
@@ -295,18 +294,12 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 	}
 
 	// A SQL failure after claim acquisition must roll the claim back too.
-	if (driver === 'postgres') {
-		await db.unsafe(
-			"CREATE FUNCTION fail_admin_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.email = 'fail@example.test' THEN RAISE EXCEPTION 'fixture failure'; END IF; RETURN NEW; END $$",
-		);
-		await db.unsafe(
-			`CREATE TRIGGER fail_admin_insert BEFORE INSERT ON ${users} FOR EACH ROW EXECUTE FUNCTION fail_admin_insert()`,
-		);
-	} else {
-		await db.unsafe(
-			`CREATE TRIGGER fail_admin_insert BEFORE INSERT ON ${users} WHEN NEW.email='fail@example.test' BEGIN SELECT RAISE(ABORT, 'fixture failure'); END`,
-		);
-	}
+	await db.unsafe(
+		"CREATE FUNCTION fail_admin_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.email = 'fail@example.test' THEN RAISE EXCEPTION 'fixture failure'; END IF; RETURN NEW; END $$",
+	);
+	await db.unsafe(
+		`CREATE TRIGGER fail_admin_insert BEFORE INSERT ON ${users} FOR EACH ROW EXECUTE FUNCTION fail_admin_insert()`,
+	);
 
 	const injected = await command('fail@example.test');
 
@@ -323,8 +316,8 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 	expect(completed.stderr).toContain('fixture.cause:unique-conflict');
 	await db.unsafe(`DELETE FROM ${claims}`);
 	const results = await Promise.all([
-		command('first@example.test', secret, driver === 'postgres' ? '1' : undefined, false),
-		command('second@example.test', secret, driver === 'postgres' ? '1' : undefined, false),
+		command('first@example.test', secret, rls ? '1' : undefined, false),
+		command('second@example.test', secret, rls ? '1' : undefined, false),
 	]);
 
 	expect(results.map((result) => result.code === 0).filter(Boolean)).toHaveLength(1);
@@ -353,91 +346,74 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 	expect(await db.unsafe(`SELECT id FROM ${users} WHERE is_admin=${adminLiteral}`)).toEqual([]);
 }
 
-test('generated initial-admin command enforces atomic one-time provisioning on SQLite', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'strata-admin-sqlite-'));
+/** A fresh database owned by an administrator, plus a login role with no privileged attributes. */
+async function withRestrictedPostgres(
+	work: (database: SQL, runtimeUrl: string, role: string, directory: string) => Promise<void>,
+) {
+	const control = new SQL(process.env.MIGRATION_DATABASE_URL ?? '');
 
-	const url = join(directory, 'app.sqlite');
+	const isolated = await createIsolatedPostgres('b2_admin');
 
-	const sqlite = new Database(url, { create: true });
+	const directory = await mkdtemp(join(tmpdir(), 'strata-admin-pg-'));
 
-	const db: MigrationDatabase = {
-		async unsafe<T>(query: string, params: readonly unknown[] = []) {
-			const statement = sqlite.query(query);
+	const role = `admin_role_${crypto.randomUUID().replaceAll('-', '')}`;
 
-			if (/^SELECT/i.test(query)) {
-				return statement.all(...(params as never[])) as T[];
-			}
+	const password = crypto.randomUUID();
 
-			statement.run(...(params as never[]));
+	let roleCreated = false;
 
-			return [];
-		},
-	};
+	let database: SQL | undefined;
 
 	try {
-		await exercise('sqlite', db, url, directory);
+		await control.unsafe(
+			`CREATE ROLE ${role} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS LOGIN PASSWORD '${password}'`,
+		);
+		roleCreated = true;
+		database = new SQL(isolated.url);
+		const runtimeUrl = new URL(isolated.url);
+
+		runtimeUrl.username = role;
+		runtimeUrl.password = password;
+		await database.unsafe(`GRANT CONNECT ON DATABASE ${isolated.name} TO ${role}`);
+		const runtime = new SQL(runtimeUrl.href);
+
+		try {
+			const [actual] = await runtime.unsafe(
+				'SELECT current_user AS role,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
+			);
+
+			expect(actual).toMatchObject({ role, rolsuper: false, rolbypassrls: false });
+		} finally {
+			await runtime.close();
+		}
+		await work(database, runtimeUrl.href, role, directory);
 	} finally {
-		sqlite.close();
+		await database?.close();
+		await isolated.drop();
+
+		if (roleCreated) {
+			await control.unsafe(`DROP ROLE ${role}`);
+		}
+
+		await control.close();
 		await rm(directory, { recursive: true, force: true });
 	}
-}, 20_000);
+}
+
+test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
+	'generated initial-admin command enforces atomic one-time provisioning on Postgres without tenancy',
+	() =>
+		withRestrictedPostgres((database, url, role, directory) =>
+			exercise('none', database, url, directory, role),
+		),
+	25_000,
+);
 
 test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 	'generated initial-admin command uses a restricted Postgres role and trusted RLS scope',
-	async () => {
-		const control = new SQL(process.env.MIGRATION_DATABASE_URL ?? '');
-
-		const name = `admin_bootstrap_${crypto.randomUUID().replaceAll('-', '')}`;
-
-		const directory = await mkdtemp(join(tmpdir(), 'strata-admin-pg-'));
-
-		const role = `admin_role_${crypto.randomUUID().replaceAll('-', '')}`;
-
-		const password = crypto.randomUUID();
-
-		let roleCreated = false;
-
-		let database: SQL | undefined;
-
-		try {
-			await control.unsafe(
-				`CREATE ROLE ${role} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS LOGIN PASSWORD '${password}'`,
-			);
-			roleCreated = true;
-			await control.unsafe(`CREATE DATABASE ${name}`);
-			const ownerUrl = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
-
-			ownerUrl.pathname = `/${name}`;
-			database = new SQL(ownerUrl.href);
-			const runtimeUrl = new URL(ownerUrl.href);
-
-			runtimeUrl.username = role;
-			runtimeUrl.password = password;
-			runtimeUrl.pathname = `/${name}`;
-			await database.unsafe(`GRANT CONNECT ON DATABASE ${name} TO ${role}`);
-			const runtime = new SQL(runtimeUrl.href);
-
-			try {
-				const [actual] = await runtime.unsafe(
-					'SELECT current_user AS role,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
-				);
-
-				expect(actual).toMatchObject({ role, rolsuper: false, rolbypassrls: false });
-			} finally {
-				await runtime.close();
-			}
-			await exercise('postgres', database, runtimeUrl.href, directory, role);
-		} finally {
-			await database?.close();
-			await control.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
-
-			if (roleCreated) {
-				await control.unsafe(`DROP ROLE ${role}`);
-			}
-
-			await control.close();
-			await rm(directory, { recursive: true, force: true });
-		}
-	},
+	() =>
+		withRestrictedPostgres((database, url, role, directory) =>
+			exercise('rls', database, url, directory, role),
+		),
 	25_000,
 );

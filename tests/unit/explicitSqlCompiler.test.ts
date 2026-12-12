@@ -74,6 +74,41 @@ test('C1 explicit SQL compiler dialect overrides hostile ambient selection acros
 	});
 });
 
+test('C1 explicit PostgreSQL descriptor determines exact SQL under every ambient dialect', () => {
+	const options: QueryOptions<Widget> = {
+		select: [
+			{ kind: 'literalText', value: 'marker', as: 'kind' },
+			{ kind: 'column', table: 'widgets', column: 'id' },
+		],
+		where: { label: { ilike: 'a%' } },
+		orderBy: { column: 'label', direction: 'ASC', nulls: 'last' },
+		limit: 2,
+	};
+
+	for (const ambient of ['sqlite', 'pgsql', 'sqlite'] as const) {
+		runWithSqlDialect(ambient, () => {
+			const dialect = dialectFor('pgsql');
+
+			assert.deepEqual(
+				buildSelectQuery(dialect, widgets, options),
+				{
+					text: 'SELECT $1::text AS "kind", "widgets"."id" FROM "widgets" WHERE "widgets"."label" ILIKE $2 ORDER BY "widgets"."label" ASC NULLS LAST LIMIT 2',
+					params: ['marker', 'a%'],
+				},
+				`C1 supplied descriptor must exclusively determine exact SELECT SQL under ${ambient}`,
+			);
+			assert.deepEqual(
+				buildInsertQuery(dialect, widgets, { label: 'alpha', owner_id: 4 }),
+				{
+					text: 'INSERT INTO "widgets" ("label", "owner_id") VALUES ($1, $2) RETURNING "widgets"."id", "widgets"."label", "widgets"."owner_id"',
+					params: ['alpha', 4],
+				},
+				`C1 supplied descriptor must determine INSERT quoting, placeholders and RETURNING under ${ambient}`,
+			);
+		});
+	}
+});
+
 test('C2 explicit SQL compiler threads limited callback, through and pivot dialects with nested parameters', () => {
 	const pg = dialectFor('pgsql');
 
@@ -127,7 +162,7 @@ test('C2 explicit SQL compiler threads limited callback, through and pivot diale
 		);
 		assert.deepEqual(
 			buildHasManyThroughQuery(
-				dialectFor('sqlite'),
+				pg,
 				widgets,
 				{
 					throughTable: 'owners',
@@ -153,10 +188,10 @@ test('C2 explicit SQL compiler threads limited callback, through and pivot diale
 				},
 			),
 			{
-				text: 'SELECT * FROM (SELECT "widgets"."id", "widgets"."label", "widgets"."owner_id", "owners"."group_id" AS "__through_parent_id", ROW_NUMBER() OVER (PARTITION BY "owners"."group_id" ORDER BY "widgets"."id" ASC) AS "__strata_eager_row_number" FROM "widgets" INNER JOIN "owners" ON "owners"."id" = "widgets"."owner_id" WHERE "owners"."group_id" IN (?, ?) AND ("widgets"."label" = ? AND ("widgets"."owner_id" > ? OR "widgets"."id" > ?))) AS "__strata_eager" WHERE "__strata_eager_row_number" > 1 AND "__strata_eager_row_number" <= 3 ORDER BY "__strata_eager_row_number"',
+				text: 'SELECT * FROM (SELECT "widgets"."id", "widgets"."label", "widgets"."owner_id", "owners"."group_id" AS "__through_parent_id", ROW_NUMBER() OVER (PARTITION BY "owners"."group_id" ORDER BY "widgets"."id" ASC) AS "__strata_eager_row_number" FROM "widgets" INNER JOIN "owners" ON "owners"."id" = "widgets"."owner_id" WHERE "owners"."group_id" IN ($1, $2) AND ("widgets"."label" = $3 AND ("widgets"."owner_id" > $4 OR "widgets"."id" > $5))) AS "__strata_eager" WHERE "__strata_eager_row_number" > 1 AND "__strata_eager_row_number" <= 3 ORDER BY "__strata_eager_row_number"',
 				params: [31, 32, 'ready', 0, 9],
 			},
-			'C2 limited through callback must forward SQLite dialect and accumulate parent/filter values in order',
+			'C2 limited through callback must forward the PostgreSQL dialect and accumulate parent/filter values in order',
 		);
 		assert.deepEqual(
 			buildPivotLookupQuery(

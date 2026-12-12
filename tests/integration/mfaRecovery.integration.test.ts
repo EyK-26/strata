@@ -56,27 +56,12 @@ async function verify(database: DatabaseSession) {
 	).toEqual([{ mfa_recovery_codes: '[]' }]);
 }
 
-for (const driver of ['sqlite', 'pgsql'] as const) {
+for (const driver of ['pgsql'] as const) {
 	const source = process.env.MIGRATION_DATABASE_URL;
 
-	test.skipIf(driver !== 'sqlite' && !source)(
+	test.skipIf(!source)(
 		`${driver} recovery-code claim rejects concurrent and stale snapshots without touching another user`,
 		async () => {
-			if (driver === 'sqlite') {
-				const owner = await createNativePersistenceApplication({
-					default: 'main',
-					connections: { main: { driver, filename: ':memory:' } },
-				});
-
-				try {
-					await owner.run(verify);
-				} finally {
-					await owner.close();
-				}
-
-				return;
-			}
-
 			if (!source) {
 				throw new Error('Dedicated fixture required');
 			}

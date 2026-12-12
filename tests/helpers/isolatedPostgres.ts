@@ -73,6 +73,7 @@ let administrator: SQL | undefined;
 function control(): SQL {
 	if (administrator === undefined) {
 		const url = administratorUrl();
+
 		const database = url.pathname.slice(1);
 
 		administrator = new SQL({ url: url.href, database, max: 2 });
@@ -88,7 +89,9 @@ async function createIsolatedPostgres(label = 'isolated'): Promise<IsolatedPostg
 	}
 
 	const random = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
+
 	const name = `strata_${label}_${process.pid}_${random}_test`;
+
 	const sql = control();
 
 	await sweepAbandoned(sql);

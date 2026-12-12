@@ -8,6 +8,7 @@ import { discoverModels } from '@getstrata/bootstrap/discoverModels';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 const directories: string[] = [];
 
@@ -92,7 +93,7 @@ export const models = await discoverModels(import.meta.dir);
 			{
 				definition: {
 					default: 'main',
-					connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+					connections: { main: UNOPENED_POSTGRES },
 					repositories: loaded.models.map(
 						(definition: { repository: never }) => definition.repository,
 					),
@@ -150,7 +151,7 @@ export const AmbiguousModel=defineModel({name:"AmbiguousModel",repository,depend
 		expect(() =>
 			createDatabaseBindings({
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 				repositories: discovered.map((definition) => definition.repository),
 				models: discovered,
 			}),
