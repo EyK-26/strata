@@ -324,15 +324,18 @@ describe('request-path RLS bypass fence', () => {
 		const process = source.match(/^([ \t]+)private processOwned\([\s\S]*?^\1\}/m)?.[0] ?? '';
 
 		expect(process).toContain('assertNoOwnedTransaction(this.owner)');
-		expect(process.indexOf('assertNoOwnedTransaction(this.owner)')).toBeLessThan(
-			process.indexOf('this.owner.invoke('),
-		);
+		const invoke = process.indexOf('this.coordinator.invoke(');
+
+		expect(invoke).toBeGreaterThan(-1);
+		expect(process).toContain('assertNoOwnedTransaction(this.coordinator)');
+		expect(process.indexOf('assertNoOwnedTransaction(this.owner)')).toBeLessThan(invoke);
+		expect(process.indexOf('assertNoOwnedTransaction(this.coordinator)')).toBeLessThan(invoke);
 		const privileged =
 			source.match(/^([ \t]+)private async privileged<[^>]+>\([\s\S]*?^\1\}/m)?.[0] ?? '';
 
 		expect(unboundedPolicies(privileged)).toHaveLength(1);
 		expect(privileged).toContain(`policy: \`outbox.\${phase}\``);
-		expect(privileged).toContain('assertOwnedSession(this.owner, ports.database)');
+		expect(privileged).toContain('assertOwnedSession(this.coordinator, ports.database)');
 	});
 
 	test('generated seed bypass is development-only and owns its application', async () => {
@@ -361,7 +364,7 @@ describe('request-path RLS bypass fence', () => {
 			/policy\.run\(database,\s*\{\s*kind:\s*(["'])bypass\1\s*\},\s*work\)/,
 		);
 		expect(bootstrap).toMatch(
-			/createOwnedReadOnlyObservation\(\s*handle\.application,\s*(["'])main\1,\s*dbOptions,\s*\{\s*postgresPolicy:\s*(["'])bypass\2\s*\},?\s*\)/,
+			/createOwnedReadOnlyObservation\(\s*handle\.application,\s*isolated\?\.connection \?\? (["'])main\1,\s*privileged \?\? dbOptions,\s*isolated \? \{ session: isolated\.token \} : \{ postgresPolicy: (["'])bypass\2 \},?\s*\)/,
 		);
 		const job = await readFile(
 			join(integrations, 'src/jobs/dispatchOutboundWebhookJob.ts'),

@@ -216,7 +216,7 @@ describe('transaction rollback boundaries', () => {
 				sql
 					.filter((call) => call.query.includes("set_config('app.tenant_id'"))
 					.map((call) => call.params[0]),
-			).toEqual(['1', '1']);
+			).toEqual(['1']);
 			expect(calls).not.toContain('savepoint');
 			expect(calls).toContain('commit');
 		}));
