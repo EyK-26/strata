@@ -25,7 +25,7 @@ interface ScimThrottleOptions extends MemoryThrottleStorageOptions, ThrottleIden
 	keyPrefix?: string;
 }
 
-function resolveScimIdentity(request: Request, trustForwardedFor = false): string {
+function resolveScimIdentity(request: Request): string {
 	const authorization = request.headers.get('authorization') ?? '';
 
 	const presented = authorization.startsWith('Bearer ')
@@ -36,7 +36,7 @@ function resolveScimIdentity(request: Request, trustForwardedFor = false): strin
 		return createHash('sha256').update(presented).digest('hex');
 	}
 
-	return readClientIp(request, { TRUST_FORWARDED_FOR: String(trustForwardedFor) }) ?? 'unknown';
+	return readClientIp() ?? 'unknown';
 }
 
 function createScimThrottleMiddleware(options: ScimThrottleOptions) {
@@ -61,7 +61,7 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 			return throttleUnavailableResponse();
 		}
 
-		const identity = resolveScimIdentity(request, options.trustForwardedFor);
+		const identity = resolveScimIdentity(request);
 
 		const token = request.headers.get('authorization')?.startsWith('Bearer ')
 			? (request.headers.get('authorization')?.slice('Bearer '.length).trim() ?? '')

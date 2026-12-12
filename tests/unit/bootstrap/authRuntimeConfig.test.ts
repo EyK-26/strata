@@ -111,7 +111,6 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 		FEATURE_SCIM: 'true',
 		FEATURE_SAML: 'true',
 		FEATURE_OAUTH: 'true',
-		TRUST_FORWARDED_FOR: 'true',
 		OIDC_ALLOW_PRIVATE: 'true',
 		SAML_IDP_SSO_URL: 'https://idp.example.test/login',
 		SAML_IDP_CERT: 'certificate',

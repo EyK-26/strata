@@ -305,19 +305,22 @@ describe('HttpKernel', () => {
 		}
 	});
 
-	test('skips api throttle middleware when config is not registered', () => {
-		const kernel = createHttpKernel(createKernelDependencies());
-
-		expect(kernel.group('api')).toHaveLength(1);
-	});
-
-	test('falls back to memory throttle middleware when redis url is missing', () => {
+	test('the api group holds only CSRF; the route, not the group, carries the API throttle', () => {
 		const config = new ConfigStore();
 
 		config.set(REDIS_URL_CONFIG_KEY, '');
-		const kernel = createHttpKernel(createKernelDependencies(config));
 
-		expect(kernel.group('api')).toHaveLength(2);
+		for (const kernel of [
+			createHttpKernel(createKernelDependencies()),
+			createHttpKernel(createKernelDependencies(config)),
+		]) {
+			try {
+				// A throttle inside the group would count once per nested wrap of the same request.
+				expect(kernel.group('api')).toHaveLength(1);
+			} finally {
+				kernel.dispose();
+			}
+		}
 	});
 
 	test('wrapLogin keys JSON login on parsed email, not a missing body', async () => {

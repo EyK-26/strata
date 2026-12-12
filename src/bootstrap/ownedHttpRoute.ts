@@ -48,6 +48,15 @@ export function identityModes(handler: unknown): readonly IdentityPolicyMode[] |
 	return Object.getOwnPropertyDescriptor(handler, identityPolicy)?.value;
 }
 
+const throttlePolicy: unique symbol = Symbol('http.throttle.policy');
+
+/** Whether the route counts each request against the application's request throttle. */
+export function isThrottled(handler: unknown): boolean {
+	assertHttpHandler(handler);
+
+	return Object.getOwnPropertyDescriptor(handler, throttlePolicy)?.value === true;
+}
+
 const routeDispatch: unique symbol = Symbol('http.owned.route');
 
 export function businessPorts(value: BusinessRequestPorts): BusinessRequestPorts {
@@ -67,6 +76,7 @@ export function ownedHttpRoute<T extends Request>(
 	enter: (request: T, handler: BusinessRouteHandler<T>) => Promise<Response>,
 	modes?: readonly IdentityPolicyMode[],
 	scim?: readonly Middleware[],
+	throttled = false,
 ): ComposedRouteHandler<T> {
 	assertHttpHandler(handler);
 	assertHttpHandler(enter);
@@ -87,6 +97,7 @@ export function ownedHttpRoute<T extends Request>(
 		[routeDispatch]: dispatch,
 		...(modes ? { [identityPolicy]: Object.freeze([...modes]) } : {}),
 		...(scim ? { [scimPolicy]: Object.freeze([...scim]) } : {}),
+		...(throttled ? { [throttlePolicy]: true } : {}),
 	});
 }
 

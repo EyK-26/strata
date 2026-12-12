@@ -6,7 +6,10 @@ import { resolveAbilityChecker } from '@getstrata/core/contracts/serviceTokens';
 import { createAuthorizeMiddleware } from '@getstrata/core/http/authorizeMiddleware';
 import { createFlashMiddleware } from '@getstrata/core/http/flashMiddleware';
 import { createLoginThrottleMiddleware } from '@getstrata/core/http/loginThrottleMiddleware';
-import { createMemoryThrottleMiddleware } from '@getstrata/core/http/memoryThrottleMiddleware';
+import {
+	assertMemoryThrottleStoreOptions,
+	createMemoryThrottleStore,
+} from '@getstrata/core/http/memoryThrottleMiddleware';
 import type { Middleware, RouteHandler } from '@getstrata/core/http/middleware';
 import { createRequireAbilityMiddleware } from '@getstrata/core/http/requireAbilityMiddleware';
 import { createRequireAuthMiddleware } from '@getstrata/core/http/requireAuthMiddleware';
@@ -17,12 +20,21 @@ import { createRequireWebAuthMiddleware } from '@getstrata/core/http/requireWebA
 import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
 import type { RouteModelBindingPorts } from '@getstrata/core/http/securedRouteModelBinding';
 import { createValidateSignatureMiddleware } from '@getstrata/core/http/signedUrl';
-import { createThrottleMiddleware } from '@getstrata/core/http/throttleMiddleware';
+import {
+	assertThrottlePolicy,
+	createRedisThrottleStore,
+	createThrottleAdmission,
+	createThrottleMiddleware,
+	type ThrottleAdmission,
+	type ThrottleStore,
+	throttleUnavailableResponse,
+} from '@getstrata/core/http/throttleMiddleware';
 
 import type { ComposedRouteHandler } from '#strata-http-route';
 import {
 	assertHttpHandler,
 	identityModes,
+	isThrottled,
 	ownedHttpRoute,
 	ownedPublicHttpRoute,
 	scimMiddleware,
@@ -31,6 +43,7 @@ import {
 import {
 	CORE_CONFIG_TOKEN,
 	CORE_HTTP_CLEANUP_TOKEN,
+	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_THROTTLE_QUOTA_POLICY_TOKEN,
 	REDIS_URL_CONFIG_KEY,
@@ -59,8 +72,10 @@ function isDisposable<T extends Middleware>(throttle: T): throttle is T & { disp
 }
 
 class HttpKernel {
-	private readonly ownedThrottles = new Set<Middleware & { dispose(): void }>();
+	private readonly ownedThrottles = new Set<{ dispose(): void }>();
 	private disposed = false;
+	private store: ThrottleStore | undefined;
+	private apiAdmission: ThrottleAdmission | undefined;
 	private readonly emailVerificationRequired: boolean;
 	private readonly viewsEnabled: boolean;
 	private readonly publicReadsEnabled: boolean;
@@ -88,6 +103,13 @@ class HttpKernel {
 			json: Object.freeze(createHttpResponseMiddleware(dependencies, settings, 'json')),
 			web: Object.freeze(createHttpResponseMiddleware(dependencies, settings, 'web')),
 		});
+
+		// A throttle misconfiguration fails here, at boot, not on the first API request.
+		if (dependencies.container.has(CORE_CONFIG_TOKEN)) {
+			assertThrottlePolicy({ maxAttempts: this.apiRateLimit(), decaySeconds: 60 });
+			assertMemoryThrottleStoreOptions(this.responsePolicy.memoryThrottle);
+		}
+
 		this.persistence = dependencies.container.has(HTTP_PERSISTENCE_OPTIONS)
 			? createHttpPersistence(
 					dependencies.invoke,
@@ -170,6 +192,101 @@ class HttpKernel {
 		return throttle;
 	}
 
+	/** The application's throttle store; a kernel outside an application owns its own. */
+	private throttleStore(): ThrottleStore {
+		if (this.disposed) {
+			throw new Error('HTTP kernel is disposed.');
+		}
+
+		if (this.store) {
+			return this.store;
+		}
+
+		const { container } = this.dependencies;
+
+		const redisUrl = container.has(CORE_CONFIG_TOKEN)
+			? (container.resolve(CORE_CONFIG_TOKEN).get<string>(REDIS_URL_CONFIG_KEY)?.trim() ?? '')
+			: '';
+
+		const create = () =>
+			redisUrl
+				? createRedisThrottleStore({ redisUrl })
+				: createMemoryThrottleStore(this.responsePolicy.memoryThrottle);
+
+		if (container.has(CORE_HTTP_THROTTLE_STORE_TOKEN)) {
+			this.store = container.resolve(CORE_HTTP_THROTTLE_STORE_TOKEN).resolve(create);
+		} else {
+			this.store = create();
+			this.ownedThrottles.add(this.store);
+		}
+
+		return this.store;
+	}
+
+	/**
+	 * The API throttle a throttled route applies once per request; none for a kernel without
+	 * configuration. A disposed kernel refuses instead of admitting.
+	 */
+	private admission(): ThrottleAdmission | null {
+		const { container } = this.dependencies;
+
+		if (!container.has(CORE_CONFIG_TOKEN)) {
+			return null;
+		}
+
+		if (this.disposed) {
+			return async () => throttleUnavailableResponse();
+		}
+
+		if (!this.apiAdmission) {
+			let store: ThrottleStore;
+
+			try {
+				store = this.throttleStore();
+			} catch {
+				// Configuration was validated at construction; what remains is an application
+				// that is closing, which refuses rather than admits.
+				return async () => throttleUnavailableResponse();
+			}
+
+			const admit = createThrottleAdmission(store, {
+				namespace: this.responsePolicy.namespace,
+				maxAttempts: this.apiRateLimit(),
+				decaySeconds: 60,
+				overflow: true,
+				quotaPolicy: container.has(CORE_THROTTLE_QUOTA_POLICY_TOKEN)
+					? container.resolve(CORE_THROTTLE_QUOTA_POLICY_TOKEN)
+					: undefined,
+			});
+
+			this.apiAdmission = async (request) =>
+				this.disposed ? throttleUnavailableResponse() : await admit(request);
+		}
+
+		return this.apiAdmission;
+	}
+
+	private apiRateLimit(): number {
+		const maxAttempts = this.responsePolicy.rateLimitPerMinute ?? 120;
+
+		return Number.isFinite(maxAttempts) ? maxAttempts : 120;
+	}
+
+	/** Wrap `handler` in `middleware`, carrying its identity, SCIM and throttle declarations. */
+	private around<TRequest extends Request>(
+		handler: BusinessRouteHandler<TRequest>,
+		middleware: readonly Middleware[],
+		format: 'json' | 'web',
+	): ComposedRouteHandler<TRequest> {
+		return this.composed(
+			withMiddleware(...middleware)(handler),
+			format,
+			identityModes(handler),
+			scimMiddleware(handler),
+			isThrottled(handler),
+		);
+	}
+
 	globalMiddleware(errorFormat: 'json' | 'web' = 'json'): Middleware[] {
 		return [...this.responses[errorFormat]];
 	}
@@ -180,6 +297,7 @@ class HttpKernel {
 		format: 'json' | 'web' = 'json',
 		identity?: readonly IdentityPolicyMode[],
 		scim?: readonly Middleware[],
+		throttled = false,
 	): Promise<Response> {
 		assertHttpHandler(handler);
 		const execute = this.persistence;
@@ -188,9 +306,11 @@ class HttpKernel {
 			throw new Error('Explicit HTTP persistence composition is required.');
 		}
 
+		const admit = (throttled ? this.admission() : null) ?? undefined;
+
 		const outer = withMiddleware(...this.responses[format])((req: TRequest) =>
 			withMiddleware(...(scim ?? []))((req: TRequest) =>
-				execute(req, handler, identity, scim !== undefined),
+				execute(req, handler, identity, scim !== undefined, admit),
 			)(req),
 		);
 
@@ -202,6 +322,7 @@ class HttpKernel {
 		format: 'json' | 'web',
 		identity = identityModes(handler),
 		scim = scimMiddleware(handler),
+		throttled = isThrottled(handler),
 	): ComposedRouteHandler<TRequest> {
 		assertHttpHandler(handler);
 
@@ -211,9 +332,10 @@ class HttpKernel {
 
 		return ownedHttpRoute(
 			handler,
-			(request, work) => this.run(request, work, format, identity, scim),
+			(request, work) => this.run(request, work, format, identity, scim, throttled),
 			identity,
 			scim,
+			throttled,
 		);
 	}
 
@@ -247,13 +369,9 @@ class HttpKernel {
 			throw new Error('Explicit password confirmation configuration is required.');
 		}
 
-		return this.composed(
-			withMiddleware(createRequirePasswordConfirmMiddleware(options))(handler),
-			'json',
-			identityModes(handler),
-			scimMiddleware(handler),
-		);
+		return this.around(handler, [createRequirePasswordConfirmMiddleware(options)], 'json');
 	}
+	/** API route maps count each request once against the application throttle, as module routes do. */
 	wrapRouteMap(
 		routes: Record<string, unknown>,
 		middleware: readonly Middleware[],
@@ -264,6 +382,7 @@ class HttpKernel {
 				'json',
 				identityModes(callback),
 				scimMiddleware(callback),
+				true,
 			),
 		);
 	}
@@ -302,54 +421,8 @@ class HttpKernel {
 				return this.viewsEnabled
 					? [createFlashMiddleware(this.requireFlashOptions()), this.configuredCsrfMiddleware]
 					: [];
-			case 'api': {
-				const csrf = this.configuredCsrfMiddleware;
-
-				if (!this.dependencies.container.has(CORE_CONFIG_TOKEN)) {
-					return [csrf];
-				}
-
-				const quotaPolicy = this.dependencies.container.has(CORE_THROTTLE_QUOTA_POLICY_TOKEN)
-					? this.dependencies.container.resolve(CORE_THROTTLE_QUOTA_POLICY_TOKEN)
-					: undefined;
-
-				const config = this.dependencies.container.resolve(CORE_CONFIG_TOKEN);
-
-				const redisUrl = config.get<string>(REDIS_URL_CONFIG_KEY)?.trim() ?? '';
-
-				if (!redisUrl) {
-					const maxAttempts = this.responsePolicy.rateLimitPerMinute ?? 120;
-
-					return [
-						this.ownThrottle(
-							createMemoryThrottleMiddleware({
-								namespace: this.responsePolicy.namespace,
-								trustForwardedFor: this.responsePolicy.trustForwardedFor,
-								maxAttempts: Number.isFinite(maxAttempts) ? maxAttempts : 120,
-								decaySeconds: 60,
-								quotaPolicy,
-							}),
-						),
-						csrf,
-					];
-				}
-
-				const maxAttempts = this.responsePolicy.rateLimitPerMinute ?? 120;
-
-				return [
-					this.ownThrottle(
-						createThrottleMiddleware({
-							namespace: this.responsePolicy.namespace,
-							trustForwardedFor: this.responsePolicy.trustForwardedFor,
-							redisUrl,
-							maxAttempts: Number.isFinite(maxAttempts) ? maxAttempts : 120,
-							decaySeconds: 60,
-							quotaPolicy,
-						}),
-					),
-					csrf,
-				];
-			}
+			case 'api':
+				return [this.configuredCsrfMiddleware];
 			default:
 				throw new Error(`Unknown middleware group "${name}".`);
 		}
@@ -366,11 +439,15 @@ class HttpKernel {
 
 		const wrapped = middleware.length === 0 ? handler : withMiddleware(...middleware)(handler);
 
-		if (names.includes('api')) {
-			return this.composed(wrapped, 'json', identityModes(handler), scimMiddleware(handler));
-		}
+		const api = names.includes('api');
 
-		return this.composed(wrapped, 'web', identityModes(handler), scimMiddleware(handler));
+		return this.composed(
+			wrapped,
+			api ? 'json' : 'web',
+			identityModes(handler),
+			scimMiddleware(handler),
+			api || isThrottled(handler),
+		);
 	}
 
 	wrapApi<TRequest extends Request = Request>(
@@ -413,7 +490,13 @@ class HttpKernel {
 			return handler(request, ports);
 		});
 
-		return this.composed(guest, 'web', identityModes(handler), scimMiddleware(handler));
+		return this.composed(
+			guest,
+			'web',
+			identityModes(handler),
+			scimMiddleware(handler),
+			isThrottled(handler),
+		);
 	}
 
 	wrapWebPublicRead<TRequest extends Request = Request>(
@@ -469,12 +552,7 @@ class HttpKernel {
 		}
 
 		return this.wrapWebAuth(
-			this.composed(
-				withMiddleware(createRequirePasswordConfirmMiddleware(options))(handler),
-				'web',
-				identityModes(handler),
-				scimMiddleware(handler),
-			),
+			this.around(handler, [createRequirePasswordConfirmMiddleware(options)], 'web'),
 			{
 				verified: true,
 			},
@@ -498,14 +576,7 @@ class HttpKernel {
 			requireAbility(ability),
 		];
 
-		return this.wrapWeb(
-			this.composed(
-				withMiddleware(...middleware)(handler),
-				'web',
-				identityModes(handler),
-				scimMiddleware(handler),
-			),
-		);
+		return this.wrapWeb(this.around(handler, [...middleware], 'web'));
 	}
 
 	wrapWebGlobalAdmin<TRequest extends Request = Request>(
@@ -520,14 +591,7 @@ class HttpKernel {
 			createRequireGlobalAdminMiddleware(),
 		];
 
-		return this.wrapWeb(
-			this.composed(
-				withMiddleware(...middleware)(handler),
-				'web',
-				identityModes(handler),
-				scimMiddleware(handler),
-			),
-		);
+		return this.wrapWeb(this.around(handler, [...middleware], 'web'));
 	}
 
 	wrapAuthenticated<TRequest extends Request = Request>(
@@ -545,12 +609,7 @@ class HttpKernel {
 		assertHttpHandler(handler);
 		const middleware = [...this.group('authenticated'), ...this.verifiedMiddleware()];
 
-		return this.composed(
-			withMiddleware(...middleware)(handler),
-			'json',
-			identityModes(handler),
-			scimMiddleware(handler),
-		);
+		return this.around(handler, [...middleware], 'json');
 	}
 
 	wrapPublicRead<TRequest extends Request = Request>(
@@ -572,12 +631,7 @@ class HttpKernel {
 		assertHttpHandler(handler);
 		const middleware = [...this.group('authenticated'), createRequireGlobalAdminMiddleware()];
 
-		return this.composed(
-			withMiddleware(...middleware)(handler),
-			'json',
-			identityModes(handler),
-			scimMiddleware(handler),
-		);
+		return this.around(handler, [...middleware], 'json');
 	}
 
 	wrapAbility<TRequest extends Request = Request>(
@@ -591,12 +645,7 @@ class HttpKernel {
 
 		const middleware = [...this.group('authenticated'), requireAbility(ability)];
 
-		return this.composed(
-			withMiddleware(...middleware)(handler),
-			'json',
-			identityModes(handler),
-			scimMiddleware(handler),
-		);
+		return this.around(handler, [...middleware], 'json');
 	}
 
 	wrapPolicy<TRequest extends Request = Request>(
@@ -609,12 +658,7 @@ class HttpKernel {
 
 		const gate = this.dependencies.container.resolve(CORE_POLICY_GATE_TOKEN);
 
-		return this.composed(
-			withMiddleware(createAuthorizeMiddleware(gate, auth, resource, action))(handler),
-			'json',
-			identityModes(handler),
-			scimMiddleware(handler),
-		);
+		return this.around(handler, [createAuthorizeMiddleware(gate, auth, resource, action)], 'json');
 	}
 
 	wrapLogin<TRequest extends Request = Request>(
@@ -642,12 +686,7 @@ class HttpKernel {
 			throw new Error('Explicit signed URL configuration is required.');
 		}
 
-		return this.composed(
-			withMiddleware(createValidateSignatureMiddleware({ secret }))(handler),
-			'json',
-			identityModes(handler),
-			scimMiddleware(handler),
-		);
+		return this.around(handler, [createValidateSignatureMiddleware({ secret })], 'json');
 	}
 
 	wrapRegister<TRequest extends Request = Request>(
@@ -674,14 +713,7 @@ class HttpKernel {
 			...(options.verified ? this.verifiedMiddleware() : []),
 		];
 
-		return this.wrapWeb(
-			this.composed(
-				withMiddleware(...middleware)(handler),
-				'web',
-				identityModes(handler),
-				scimMiddleware(handler),
-			),
-		);
+		return this.wrapWeb(this.around(handler, [...middleware], 'web'));
 	}
 
 	private verifiedMiddleware(): Middleware[] {
@@ -702,70 +734,21 @@ class HttpKernel {
 		handler: BusinessRouteHandler<TRequest>,
 	): ComposedRouteHandler<TRequest> {
 		assertHttpHandler(handler);
-		const memoryKeyPrefix = scope === 'login' ? 'login-throttle:' : 'register-throttle:';
+		const policy = {
+			store: this.throttleStore(),
+			namespace: this.responsePolicy.namespace,
+			maxAttempts: rateLimit.maxAttempts,
+			decaySeconds: rateLimit.decaySeconds,
+		};
 
-		const redisUrl = this.dependencies.container.has(CORE_CONFIG_TOKEN)
-			? (this.dependencies.container
-					.resolve(CORE_CONFIG_TOKEN)
-					.get<string>(REDIS_URL_CONFIG_KEY)
-					?.trim() ?? '')
-			: '';
-
-		if (scope === 'login') {
-			return this.composed(
-				withMiddleware(
-					this.ownThrottle(
-						createLoginThrottleMiddleware({
-							namespace: this.responsePolicy.namespace,
-							trustForwardedFor: this.responsePolicy.trustForwardedFor,
-							...(redisUrl ? { redisUrl } : {}),
-							maxAttempts: rateLimit.maxAttempts,
-							decaySeconds: rateLimit.decaySeconds,
-						}),
-					),
-				)(handler),
-				'json',
-				identityModes(handler),
-				scimMiddleware(handler),
-			);
-		}
-
-		if (redisUrl) {
-			return this.composed(
-				withMiddleware(
-					this.ownThrottle(
-						createThrottleMiddleware({
-							namespace: this.responsePolicy.namespace,
-							trustForwardedFor: this.responsePolicy.trustForwardedFor,
-							redisUrl,
-							maxAttempts: rateLimit.maxAttempts,
-							decaySeconds: rateLimit.decaySeconds,
-							keyPrefix: memoryKeyPrefix,
-						}),
-					),
-				)(handler),
-				'json',
-				identityModes(handler),
-				scimMiddleware(handler),
-			);
-		}
-
-		return this.composed(
-			withMiddleware(
-				this.ownThrottle(
-					createMemoryThrottleMiddleware({
-						namespace: this.responsePolicy.namespace,
-						trustForwardedFor: this.responsePolicy.trustForwardedFor,
-						maxAttempts: rateLimit.maxAttempts,
-						decaySeconds: rateLimit.decaySeconds,
-						keyPrefix: memoryKeyPrefix,
-					}),
-				),
-			)(handler),
-			'json',
-			identityModes(handler),
-			scimMiddleware(handler),
+		// Owned, so disposing the kernel stops these routes even while the store stays open.
+		const throttle = this.ownThrottle(
+			scope === 'login'
+				? createLoginThrottleMiddleware(policy)
+				: createThrottleMiddleware({ ...policy, keyPrefix: 'register-throttle:' }),
 		);
+
+		return this.around(handler, [throttle], 'json');
 	}
 }
 

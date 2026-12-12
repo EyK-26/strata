@@ -267,6 +267,99 @@ other than `"` and `\`. Any other value, including an empty header or one with s
 non-ASCII characters, is replaced by a generated UUID, which is echoed in the response.
 An empty header used to fail every kernel route with a 500.
 
+### One API throttle per request and per application
+
+- **`kernel.group('api')` no longer throttles.** It holds only CSRF protection. The API
+  limit belongs to the route: `kernel.wrap('api', ...)`, `kernel.wrapApi(...)`,
+  `kernel.wrapRouteMap(...)` and module routes apply it, once per request however deeply
+  they nest. Code that built its own chain with `withMiddleware(...kernel.group('api'))`
+  loses the limit: wrap the handler with `kernel.wrap('api', handler)` instead, or add
+  `createThrottleMiddleware` yourself.
+- **One store per application.** All kernels of an application, and its login and
+  registration limits, count in one store (one Redis connection, or one bounded memory
+  store) that closes with the application. Before, every login and registration route
+  opened its own Redis connection, and with memory stores each kernel counted separately,
+  so two kernels gave a client twice the limit. SCIM routes still hold their own throttle
+  and connection; the credential limiter replaces them.
+- **Refused requests do no business work.** The API limit is checked after authentication
+  and tenant selection and before the business invocation; a 429 or 503 no longer opens a
+  tenant transaction.
+- **A full memory store no longer answers 503 to new API clients.** Past `maxBuckets`,
+  new identities share one overflow bucket per limit sized for `overflowIdentities`
+  identities (default 100, from 1 to 1,000,000). Login, registration and SCIM still answer
+  503 when full: an overflow there would multiply the guesses allowed against one account.
+  API, login and registration have separate bounds. Set `maxBuckets`, `pruneBatchSize` and
+  `overflowIdentities` in code, through the response policy's `memoryThrottle` option;
+  there is no environment variable. For your own middleware, opt in with
+  `overflow: true` in the throttle policy. `ThrottleStore.attempt` takes a key and a
+  `{ scope, maxAttempts, decaySeconds, overflow }` attempt.
+- **IPv6 clients count per /64.** One subscriber holds a whole /64; counting each address
+  gave them an unlimited supply of buckets. IPv4-mapped and NAT64 (`64:ff9b::/96`)
+  addresses count as their IPv4 address. Counters keyed by the old per-address identity
+  simply expire.
+- **Throttle configuration is checked at boot.** An invalid `RATE_LIMIT_PER_MINUTE` or
+  `memoryThrottle` option now fails when the kernel is built instead of on the first API
+  request. A store that cannot answer (it throws, or the application is closing) refuses
+  with 503.
+- Invalid throttle policies now say which field is wrong (`maxAttempts` or
+  `decaySeconds`) instead of "Invalid memory throttle limit."
+
+### One proxy-trust policy for client addresses and forwarded hosts
+
+- **`TRUST_FORWARDED_FOR` is removed.** It believed `X-Forwarded-For` from any peer, so a
+  client that reached the app directly, or wrote its own entries, chose the address that
+  throttles, logs, sessions and security events recorded. Name the proxies instead:
+  - `TRUSTED_PROXIES=10.0.0.0/8,2001:db8::/32`: addresses or CIDR ranges, at most 128.
+    `/0` is rejected.
+  - Or `TRUSTED_PROXY_HOPS=1` when the proxies have no stable addresses: the number of
+    proxies in front of the app, at most 16. Use it only when the app cannot be reached
+    except through those proxies; a client that reaches it directly picks its own
+    address.
+
+  Set one, not both. An application that still sets `TRUST_FORWARDED_FOR=true` without
+  either fails at startup with a message naming them.
+
+- **The client address is resolved once, at the web server.**
+  - `X-Forwarded-For` is read from the right. Starting at the socket peer, each trusted
+    proxy hands over to the entry on its left, and the first address that is not a trusted
+    proxy is the client. In hop mode exactly that many proxies hand over.
+  - A malformed entry stops the walk at the last trusted address.
+  - `X-Real-IP` is no longer read.
+  - The server stores the result in `RequestMeta.ipAddress` for every request, including
+    routes outside the HTTP kernel; nothing later replaces it. Before, the request-logging
+    middleware replaced it inside kernel routes, so sessions and security events recorded
+    whatever `X-Forwarded-For` chose when trust was on.
+  - The stored format of these values does not change.
+- **Forwarded hosts need their own opt-in.** `PublicTenancyOptions.trustedProxyAddresses`
+  is removed.
+  - `X-Forwarded-Host` selects the tenant only when `TRUST_FORWARDED_HOST=true` and the
+    socket peer is in `TRUSTED_PROXIES`.
+  - To keep forwarded-host selection, move the addresses you listed in
+    `trustedProxyAddresses` into `TRUSTED_PROXIES` (CIDR ranges are now accepted) and set
+    `TRUST_FORWARDED_HOST=true`.
+  - Turn it on only for proxies that overwrite or strip the header: many load balancers
+    pass a client's `X-Forwarded-Host` through unchanged.
+  - Hop mode cannot trust forwarded hosts, because a count does not prove the peer is a
+    proxy.
+- **Custom transports** set `RequestMeta.ipAddress`, `peerAddress` and
+  `forwardedHostTrusted` from their own socket. `createProxyTrust(...).clientAddress` and
+  `trustsForwardedHost` compute them.
+- **API changes:**
+  - `readClientIp()` takes no arguments and returns the resolved address.
+  - Removed: `trustForwardedFor`, `isPrivateAddress`, the `trustForwardedFor` field of
+    the HTTP response policy and of `AuthRuntimeConfig`, the `trustForwardedFor` options
+    of the throttle, login and SCIM middleware, and the argument of
+    `createRequestLoggingMiddleware()`.
+  - `resolveThrottleIdentity()` and `resolveLoginIdentity()` take no arguments.
+    `resolveScimIdentity(request)` takes only the request.
+  - The sixth argument of `convertAppRoutesToBunRoutes` is no longer a validation
+    callback; routes converted directly trust no proxy.
+  - The policy is available as `createProxyTrust`, `proxyTrustFromEnvironment` and
+    `NO_PROXY_TRUST` from `@getstrata/core/http/proxyTrust`.
+- **Generated apps:** delete the `trustForwardedFor: services.config.trustForwardedFor`
+  line from `wrapScim` (the field no longer exists), and replace `TRUST_FORWARDED_FOR` in
+  your environment files.
+
 ### Run the CLI with `bun strata`
 
 Documentation, generated READMEs and `AGENTS.md` now say `bun strata <command>` instead of

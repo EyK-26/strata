@@ -794,13 +794,15 @@ describe('generated deploy files', () => {
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
 		expect(readme).toContain('Set `APP_URL` to the public origin');
-		expect(readme).toContain('TRUST_FORWARDED_FOR=true');
+		expect(readme).toContain('set `TRUSTED_PROXIES` to its addresses or CIDR ranges');
 		expect(readme).toContain('Cross-origin browser calls are off in production');
 		expect(readme).toContain('framework_migrations');
 		expect(readme).toContain('starter schema migration is recorded');
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
-		expect(env).toContain('# TRUST_FORWARDED_FOR=true');
+		expect(env).toContain('# TRUSTED_PROXIES=10.0.0.0/8');
+		expect(env).toContain('# TRUSTED_PROXY_HOPS=1');
+		expect(env).not.toContain('TRUST_FORWARDED_FOR');
 	});
 });
 

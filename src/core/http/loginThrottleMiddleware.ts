@@ -1,24 +1,27 @@
-import { testState } from '#strata-test-state';
-
+import { readClientIp, throttleAddressIdentity } from './clientIp';
 import {
-	BoundedThrottleStore,
-	type MemoryThrottleStorageOptions,
-} from '../runtime/boundedThrottleStore';
-
-import { readClientIp } from './clientIp';
-import type { DisposableMemoryThrottle } from './memoryThrottleMiddleware';
-import type { Middleware } from './middleware';
+	createMemoryThrottleStore,
+	type DisposableMemoryThrottle,
+	type MemoryThrottleStoreOptions,
+} from './memoryThrottleMiddleware';
 import {
-	createRedisThrottleConsumer,
+	admissionMiddleware,
+	assertThrottlePolicy,
+	attemptOrUnavailable,
+	createRedisThrottleStore,
 	type DisposableThrottle,
 	type RedisThrottleClient,
 	redisThrottleKey,
+	type ThrottleAdmission,
 	type ThrottleIdentityPolicy,
+	type ThrottleStore,
 	throttleUnavailableResponse,
 } from './throttleMiddleware';
 import { tooManyRequestsResponse } from './throttleResponse';
 
-interface LoginThrottleOptions extends MemoryThrottleStorageOptions, ThrottleIdentityPolicy {
+interface LoginThrottleOptions extends MemoryThrottleStoreOptions, ThrottleIdentityPolicy {
+	/** A shared application store; the throttle never disposes it. */
+	store?: ThrottleStore;
 	redisUrl?: string;
 	maxAttempts: number;
 	decaySeconds: number;
@@ -27,8 +30,10 @@ interface LoginThrottleOptions extends MemoryThrottleStorageOptions, ThrottleIde
 	redisClient?: RedisThrottleClient;
 }
 
-function resolveLoginIdentity(request: Request, trustForwardedFor = false): string {
-	return readClientIp(request, { TRUST_FORWARDED_FOR: String(trustForwardedFor) }) ?? 'unknown';
+function resolveLoginIdentity(): string {
+	const address = readClientIp();
+
+	return address === undefined ? 'unknown' : throttleAddressIdentity(address);
 }
 
 async function resolveLoginEmail(request: Request): Promise<string> {
@@ -59,68 +64,22 @@ async function resolveLoginEmail(request: Request): Promise<string> {
 	}
 }
 
-function createMemoryLoginThrottleMiddleware(
+/** Counts login attempts per client address and submitted email. */
+function createLoginAdmission(
+	store: ThrottleStore,
 	options: LoginThrottleOptions,
-): DisposableMemoryThrottle {
+): ThrottleAdmission {
 	options = Object.freeze({ ...options });
-	const store = new BoundedThrottleStore(options.decaySeconds * 1000, options);
+	assertThrottlePolicy(options);
 
-	if (!Number.isSafeInteger(options.maxAttempts) || options.maxAttempts < 0) {
-		throw new Error('Invalid memory throttle limit.');
-	}
+	const prefix = options.keyPrefix ?? 'login-throttle';
 
-	let generation = testState.loginThrottleGeneration;
-
-	const middleware: Middleware = async (request, next) => {
-		if (generation !== testState.loginThrottleGeneration) {
-			store.clear();
-			generation = testState.loginThrottleGeneration;
-		}
+	return async (request) => {
+		const identity = resolveLoginIdentity();
 
 		const email = await resolveLoginEmail(request);
 
 		const key = redisThrottleKey(
-			request,
-			options.keyPrefix ?? 'login-throttle',
-			JSON.stringify([resolveLoginIdentity(request, options.trustForwardedFor), email]),
-			undefined,
-			options.namespace,
-		);
-
-		const attempts = store.consume(key);
-
-		if (attempts === null) {
-			return throttleUnavailableResponse();
-		}
-
-		if (attempts > options.maxAttempts) {
-			return await tooManyRequestsResponse(
-				request,
-				'Too many login attempts. Try again later.',
-				options.decaySeconds,
-			);
-		}
-
-		return await next();
-	};
-
-	return Object.assign(middleware, { dispose: () => store.dispose(), stats: () => store.stats() });
-}
-
-function createRedisLoginThrottleMiddleware(
-	options: LoginThrottleOptions & { redisUrl: string },
-): DisposableThrottle {
-	options = Object.freeze({ ...options });
-	const consume = createRedisThrottleConsumer(options);
-
-	const prefix = options.keyPrefix ?? 'login-throttle';
-
-	const middleware: Middleware = async (request, next) => {
-		const identity = resolveLoginIdentity(request, options.trustForwardedFor);
-
-		const email = await resolveLoginEmail(request);
-
-		const throttleKey = redisThrottleKey(
 			request,
 			prefix,
 			JSON.stringify([identity, email]),
@@ -128,14 +87,19 @@ function createRedisLoginThrottleMiddleware(
 			options.namespace,
 		);
 
-		// A failed consume, or a disposal that lands after it resolves, must never admit the request.
-		const attempts = await consume(throttleKey, options.decaySeconds).catch(() => null);
+		// No overflow: past the bucket bound a login is refused, so a flood of addresses or
+		// emails can never raise the guesses allowed against one account.
+		const decision = await attemptOrUnavailable(store, key, {
+			scope: prefix,
+			maxAttempts: options.maxAttempts,
+			decaySeconds: options.decaySeconds,
+		});
 
-		if (attempts === null || consume.isDisposed()) {
+		if (decision === 'unavailable') {
 			return throttleUnavailableResponse();
 		}
 
-		if (attempts > options.maxAttempts) {
+		if (decision === 'limited') {
 			return await tooManyRequestsResponse(
 				request,
 				'Too many login attempts. Try again later.',
@@ -143,20 +107,39 @@ function createRedisLoginThrottleMiddleware(
 			);
 		}
 
-		return await next();
+		return undefined;
 	};
-
-	return Object.assign(middleware, { dispose: () => consume.dispose() });
 }
 
-function createLoginThrottleMiddleware(options: LoginThrottleOptions): DisposableThrottle {
-	const redisUrl = options.redisUrl?.trim() ?? '';
+function createMemoryLoginThrottleMiddleware(
+	options: LoginThrottleOptions,
+): DisposableMemoryThrottle {
+	assertThrottlePolicy(options);
 
-	if (redisUrl) {
-		return createRedisLoginThrottleMiddleware({ ...options, redisUrl });
+	const store = createMemoryThrottleStore(options);
+
+	const throttle = admissionMiddleware(createLoginAdmission(store, options), () => store.dispose());
+
+	return Object.assign(throttle, { stats: () => store.stats() });
+}
+
+/** Over the shared `store` when given; otherwise over a Redis or memory store it owns. */
+function createLoginThrottleMiddleware(options: LoginThrottleOptions): DisposableThrottle {
+	if (options.store) {
+		return admissionMiddleware(createLoginAdmission(options.store, options), () => undefined);
 	}
 
-	return createMemoryLoginThrottleMiddleware(options);
+	const redisUrl = options.redisUrl?.trim() ?? '';
+
+	if (!redisUrl) {
+		return createMemoryLoginThrottleMiddleware(options);
+	}
+
+	assertThrottlePolicy(options);
+
+	const store = createRedisThrottleStore({ ...options, redisUrl });
+
+	return admissionMiddleware(createLoginAdmission(store, options), () => store.dispose());
 }
 
 export type { LoginThrottleOptions };

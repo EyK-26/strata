@@ -3,7 +3,7 @@ import type { RouteHandler } from '@getstrata/core/http/middleware';
 import type { RouteRequest } from '@getstrata/core/http/route';
 
 import type { ComposedRouteHandler } from '#strata-http-route';
-import { identityModes, scimMiddleware } from '#strata-http-route';
+import { identityModes, isThrottled, scimMiddleware } from '#strata-http-route';
 
 import type { AppDependencies } from '../contracts.ts';
 import {
@@ -118,6 +118,7 @@ function wrapWebThrottle<TRequest extends Request = Request>(
 		'web',
 		identityModes(handler),
 		scimMiddleware(handler),
+		isThrottled(handler),
 	);
 }
 

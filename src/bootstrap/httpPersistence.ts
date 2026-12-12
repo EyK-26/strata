@@ -95,6 +95,7 @@ export function createHttpPersistence(
 		handler: BusinessRouteHandler<T>,
 		identity?: readonly IdentityPolicyMode[],
 		scim = false,
+		admit?: (request: T) => Promise<Response | undefined>,
 	): Promise<Response> => {
 		const externalId = currentRequestMeta().requestId;
 
@@ -198,6 +199,18 @@ export function createHttpPersistence(
 
 		if (established instanceof Response) {
 			return established;
+		}
+
+		// Count the request once its identity and tenant are known, before the business
+		// invocation opens a transaction: a refused request costs no tenant work.
+		const refused = admit
+			? await runWithEstablishedAuth(request, established.auth, () =>
+					runWithTenant(established.tenant, () => admit(request)),
+				)
+			: undefined;
+
+		if (refused) {
+			return refused;
 		}
 
 		const claims: Record<string, string | number | boolean | readonly string[] | null> = {};

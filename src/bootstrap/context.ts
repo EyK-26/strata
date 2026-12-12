@@ -1,5 +1,10 @@
 import type { Application, ApplicationDefinition } from '@getstrata/core/contracts/application';
-import { CORE_HTTP_CLEANUP_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import {
+	CORE_HTTP_CLEANUP_TOKEN,
+	CORE_HTTP_THROTTLE_STORE_TOKEN,
+	type SharedThrottleStore,
+} from '@getstrata/core/contracts/serviceTokens';
+import type { ThrottleStore } from '@getstrata/core/http/throttleMiddleware';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import {
@@ -16,6 +21,30 @@ import { HTTP_PERSISTENCE_OPTIONS } from './httpPersistence';
 import type { HttpPersistenceOptions, PersistenceInvocation } from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
 import { createCoreProviders } from './providers';
+
+/** Every HTTP kernel of one application counts against the same store; closed with the app. */
+function sharedThrottleStore(onCleanup: (callback: () => void) => void): SharedThrottleStore {
+	let store: ThrottleStore | undefined;
+
+	return Object.freeze({
+		resolve(create: () => ThrottleStore) {
+			if (!store) {
+				const created = create();
+
+				try {
+					onCleanup(() => created.dispose());
+				} catch (error) {
+					created.dispose();
+					throw error;
+				}
+
+				store = created;
+			}
+
+			return store;
+		},
+	});
+}
 
 export type InitializedAppContext = AppContext & {
 	readonly application: Application;
@@ -148,6 +177,10 @@ export function createApplicationContext(
 
 	container.set(CORE_HTTP_CLEANUP_TOKEN, (callback: () => void | Promise<void>) =>
 		context.onCleanup(callback),
+	);
+	container.set(
+		CORE_HTTP_THROTTLE_STORE_TOKEN,
+		sharedThrottleStore((callback) => context.onCleanup(callback)),
 	);
 	let selectedProviders: readonly ServiceProvider[] = [];
 

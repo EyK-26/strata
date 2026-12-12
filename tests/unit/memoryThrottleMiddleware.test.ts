@@ -45,41 +45,28 @@ describe('createMemoryThrottleMiddleware', () => {
 		expect((await middleware(request, next)).status).toBe(200);
 	});
 
-	test('keys trusted forwarded IP or authenticated identity; forged bearer values share the guest bucket', async () => {
-		const previous = process.env.TRUST_FORWARDED_FOR;
+	test('keys the resolved client address; forged bearer values share the guest bucket', async () => {
+		const middleware = createMemoryThrottleMiddleware({
+			maxAttempts: 1,
+			decaySeconds: 60,
+			keyPrefix: 'test-throttle-c:',
+		});
 
-		process.env.TRUST_FORWARDED_FOR = 'true';
+		const next = async () => Response.json({ ok: true });
 
-		try {
-			const middleware = createMemoryThrottleMiddleware({
-				maxAttempts: 1,
-				decaySeconds: 60,
-				keyPrefix: 'test-throttle-c:',
-				trustForwardedFor: true,
-			});
+		const from = (ipAddress: string | null, request: Request) =>
+			runWithRequestMeta({ ipAddress, userAgent: null }, () => middleware(request, next));
 
-			const next = async () => Response.json({ ok: true });
+		const plain = new Request('https://example.test/api/v1/ip');
 
-			const forwardedRequest = new Request('https://example.test/api/v1/ip', {
-				headers: { 'x-forwarded-for': '203.0.113.10, 10.0.0.1' },
-			});
+		const forged = new Request('https://example.test/api/v1/ip', {
+			headers: { authorization: 'Bearer secret-token-value' },
+		});
 
-			const authRequest = new Request('https://example.test/api/v1/ip', {
-				headers: { authorization: 'Bearer secret-token-value' },
-			});
-
-			const unknownRequest = new Request('https://example.test/api/v1/ip');
-
-			expect((await middleware(forwardedRequest, next)).status).toBe(200);
-			expect((await middleware(authRequest, next)).status).toBe(200);
-			expect((await middleware(unknownRequest, next)).status).toBe(429);
-
-			expect((await middleware(forwardedRequest, next)).status).toBe(429);
-			expect((await middleware(authRequest, next)).status).toBe(429);
-			expect((await middleware(unknownRequest, next)).status).toBe(429);
-		} finally {
-			restoreEnvVar('TRUST_FORWARDED_FOR', previous);
-		}
+		expect((await from('203.0.113.10', plain)).status).toBe(200);
+		expect((await from('198.51.100.7', forged)).status).toBe(200);
+		expect((await from('198.51.100.7', plain)).status).toBe(429);
+		expect((await from('203.0.113.10', forged)).status).toBe(429);
 	});
 
 	test('uses the default key prefix when none is provided', async () => {
@@ -260,11 +247,13 @@ describe('bounded middleware admission', () => {
 		).toBe(503);
 	});
 
-	test('storage saturation and invalid policies fail closed; disposal does not affect other instances', async () => {
+	test('saturation shares an overflow bucket, invalid policies fail closed, disposal stays local', async () => {
 		const first = createMemoryThrottleMiddleware({
 			maxAttempts: 1,
 			decaySeconds: 60,
 			maxBuckets: 1,
+			overflow: true,
+			overflowIdentities: 2,
 		});
 
 		const second = createMemoryThrottleMiddleware({ maxAttempts: 1, decaySeconds: 60 });
@@ -275,11 +264,15 @@ describe('bounded middleware admission', () => {
 
 		const next = async () => new Response('ok');
 
+		const asUser = (id: number) =>
+			runWithAuthUser({ id, role: 'member' }, async () => (await first(request, next)).status);
+
 		expect((await first(request, next)).status).toBe(200);
-		expect(
-			(await runWithAuthUser({ id: 2, role: 'member' }, () => first(request, next))).status,
-		).toBe(503);
+		// Later identities share one overflow bucket sized for two identities, never a 503.
+		expect([await asUser(2), await asUser(3), await asUser(4)]).toEqual([200, 200, 429]);
+		// The live bucket is never evicted, so its lockout holds.
 		expect((await first(request, next)).status).toBe(429);
+		expect(first.stats().retainedBuckets).toBe(1);
 		first.dispose();
 		expect((await second(request, next)).status).toBe(200);
 		second.dispose();
@@ -306,7 +299,7 @@ describe('bounded middleware admission', () => {
 		}
 
 		expect(() => createMemoryThrottleMiddleware({ maxAttempts: -1, decaySeconds: 60 })).toThrow(
-			'limit',
+			'maxAttempts',
 		);
 	});
 });

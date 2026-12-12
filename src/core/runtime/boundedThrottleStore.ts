@@ -1,8 +1,31 @@
 interface MemoryThrottleStorageOptions {
-	/** Maximum live identities retained per middleware instance. */
+	/** Maximum live identities retained per window length; later identities share an overflow bucket. */
 	maxBuckets?: number;
 	/** Maximum expired entries removed on each attempt. */
 	pruneBatchSize?: number;
+}
+
+/** Validated storage bounds; throws before any request is counted. */
+function memoryThrottleStorageBounds(options: MemoryThrottleStorageOptions = {}): {
+	readonly maxBuckets: number;
+	readonly pruneBatchSize: number;
+} {
+	const maxBuckets = options.maxBuckets ?? 10_000;
+
+	const pruneBatchSize = options.pruneBatchSize ?? 32;
+
+	if (
+		!Number.isSafeInteger(maxBuckets) ||
+		maxBuckets < 1 ||
+		maxBuckets > 1_000_000 ||
+		!Number.isSafeInteger(pruneBatchSize) ||
+		pruneBatchSize < 1 ||
+		pruneBatchSize > 1024
+	) {
+		throw new Error('Invalid memory throttle storage bounds.');
+	}
+
+	return { maxBuckets, pruneBatchSize };
 }
 
 interface MemoryThrottleStats {
@@ -24,23 +47,12 @@ class BoundedThrottleStore {
 		options: MemoryThrottleStorageOptions = {},
 		private readonly now: () => number = () => performance.now(),
 	) {
-		this.maxBuckets = options.maxBuckets ?? 10_000;
-		this.pruneBatchSize = options.pruneBatchSize ?? 32;
-
 		if (!Number.isFinite(decayMs) || decayMs < 0 || decayMs > 2_147_483_647) {
 			throw new Error('Invalid memory throttle window.');
 		}
 
-		if (
-			!Number.isSafeInteger(this.maxBuckets) ||
-			this.maxBuckets < 1 ||
-			this.maxBuckets > 1_000_000 ||
-			!Number.isSafeInteger(this.pruneBatchSize) ||
-			this.pruneBatchSize < 1 ||
-			this.pruneBatchSize > 1024
-		) {
-			throw new Error('Invalid memory throttle storage bounds.');
-		}
+		({ maxBuckets: this.maxBuckets, pruneBatchSize: this.pruneBatchSize } =
+			memoryThrottleStorageBounds(options));
 	}
 
 	/** null means closed or saturated: callers must fail closed, never evict live buckets. */
@@ -102,4 +114,4 @@ class BoundedThrottleStore {
 }
 
 export type { MemoryThrottleStats, MemoryThrottleStorageOptions };
-export { BoundedThrottleStore };
+export { BoundedThrottleStore, memoryThrottleStorageBounds };
