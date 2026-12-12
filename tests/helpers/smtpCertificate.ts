@@ -11,13 +11,29 @@ async function createSmtpCertificate() {
 	const cert = join(directory, 'cert.pem');
 
 	try {
-		const generated = Bun.spawn([
-			'openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
-			'-keyout', key, '-out', cert, '-subj', '/CN=localhost',
-			'-addext', 'subjectAltName=DNS:localhost', '-days', '1',
-		], { stdout: 'ignore', stderr: 'ignore' });
+		const generated = Bun.spawn(
+			[
+				'openssl',
+				'req',
+				'-x509',
+				'-newkey',
+				'rsa:2048',
+				'-nodes',
+				'-keyout',
+				key,
+				'-out',
+				cert,
+				'-subj',
+				'/CN=localhost',
+				'-addext',
+				'subjectAltName=DNS:localhost',
+				'-days',
+				'1',
+			],
+			{ stdout: 'ignore', stderr: 'ignore' },
+		);
 
-		if (await generated.exited !== 0) {
+		if ((await generated.exited) !== 0) {
 			throw new Error('Could not generate the synthetic SMTP certificate.');
 		}
 

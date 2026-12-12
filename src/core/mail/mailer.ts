@@ -99,11 +99,7 @@ function resolveSmtpConfig(environment?: Readonly<Record<string, string | undefi
 function isLoopbackSmtpHost(host: string): boolean {
 	const name = host.toLowerCase();
 
-	return (
-		name === 'localhost' ||
-		name === '::1' ||
-		(isIP(name) === 4 && name.startsWith('127.'))
-	);
+	return name === 'localhost' || name === '::1' || (isIP(name) === 4 && name.startsWith('127.'));
 }
 
 function snapshotSmtpConfig(config: SmtpConfig): Readonly<SmtpConfig> {
@@ -345,6 +341,7 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 
 				if (replyBytes > 16384) {
 					fail(new Error('SMTP response exceeded the buffer limit.'));
+
 					return;
 				}
 
@@ -398,6 +395,7 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 		handshake(value, success, authorizationError) {
 			if (!success || authorizationError || !value.authorized) {
 				fail(new Error('SMTP TLS verification failed.'));
+
 				return;
 			}
 

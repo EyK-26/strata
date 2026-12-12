@@ -7,6 +7,7 @@ import { LocalStorageDriver, StorageManager } from '@getstrata/core/storage/stor
 
 test('local storage uses the same canonical keys for buffered, streamed and metadata operations', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-storage-contract-'));
+
 	const storage = new StorageManager(new LocalStorageDriver(directory));
 
 	try {
@@ -17,7 +18,10 @@ test('local storage uses the same canonical keys for buffered, streamed and meta
 		await storage.writeStream('tenant//stream.txt', new Blob(['streamed']));
 		const stream = await storage.readStream('/tenant/stream.txt');
 
-		if (!stream) throw new Error('Expected local file stream');
+		if (!stream) {
+			throw new Error('Expected local file stream');
+		}
+
 		expect(await Bun.readableStreamToText(stream)).toBe('streamed');
 		expect(await storage.exists('tenant/stream.txt')).toBe(true);
 		await mkdir(join(directory, 'folder'));
@@ -25,10 +29,13 @@ test('local storage uses the same canonical keys for buffered, streamed and meta
 		await expect(storage.temporaryUrl('tenant/report.txt')).rejects.toThrow('temporary URLs');
 
 		const controller = new AbortController();
+
 		controller.abort(new Error('already cancelled'));
 		const options = { signal: controller.signal };
 
-		await expect(storage.put('tenant/report.txt', 'replacement', options)).rejects.toThrow('already cancelled');
+		await expect(storage.put('tenant/report.txt', 'replacement', options)).rejects.toThrow(
+			'already cancelled',
+		);
 		await expect(storage.delete('tenant/report.txt', options)).rejects.toThrow('already cancelled');
 		expect(await readFile(join(directory, 'tenant/report.txt'), 'utf8')).toBe('original');
 		await storage.delete('/tenant//report.txt');
@@ -40,39 +47,70 @@ test('local storage uses the same canonical keys for buffered, streamed and meta
 
 test('local streaming cancellation closes the source and rejects the transfer', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-storage-abort-'));
+
 	const storage = new StorageManager(new LocalStorageDriver(directory));
+
 	const controller = new AbortController();
+
 	const reason = new Error('stop local upload');
+
 	let ready!: () => void;
-	const started = new Promise<void>((resolve) => { ready = resolve; });
+
+	const started = new Promise<void>((resolve) => {
+		ready = resolve;
+	});
+
 	let cancelled: unknown;
+
 	let sent = false;
-	const source = new ReadableStream<Uint8Array>({
-		pull(stream) {
-			if (!sent) {
-				sent = true;
-				stream.enqueue(new Uint8Array(65536));
-				ready();
-				return;
-			}
-			return new Promise<void>(() => {});
+
+	const source = new ReadableStream<Uint8Array>(
+		{
+			pull(stream) {
+				if (!sent) {
+					sent = true;
+					stream.enqueue(new Uint8Array(65536));
+					ready();
+
+					return;
+				}
+
+				return new Promise<void>(() => {});
+			},
+			cancel(value) {
+				cancelled = value;
+			},
 		},
-		cancel(value) { cancelled = value; },
-	}, { highWaterMark: 0 });
+		{ highWaterMark: 0 },
+	);
+
 	const writing = storage.writeStream('tenant/partial.bin', source, { signal: controller.signal });
-	const outcome = writing.then(() => undefined, (error: unknown) => error);
+
+	const outcome = writing.then(
+		() => undefined,
+		(error: unknown) => error,
+	);
 
 	try {
-		await Promise.race([started, outcome.then(() => { throw new Error('Transfer ended before reading input.'); })]);
+		await Promise.race([
+			started,
+			outcome.then(() => {
+				throw new Error('Transfer ended before reading input.');
+			}),
+		]);
 		controller.abort(reason);
 		expect(await outcome).toBe(reason);
 		expect(cancelled).toBe(reason);
 
 		await storage.put('tenant/read.txt', 'download');
 		const download = new AbortController();
+
 		const stream = await storage.readStream('tenant/read.txt', { signal: download.signal });
 
-		if (!stream) throw new Error('Expected local stream');
+		if (!stream) {
+			throw new Error('Expected local stream');
+		}
+
 		download.abort(reason);
 		await expect(stream.getReader().read()).rejects.toBe(reason);
 	} finally {

@@ -244,15 +244,27 @@ describe('Mailer', () => {
 			);
 		}
 
-		expect(() => snapshotSmtpConfig({
-			...base, allowInsecureLocal: true, username: 'synthetic', password: 'synthetic',
-		})).toThrow('unauthenticated loopback');
-		expect(() => snapshotSmtpConfig({
-			...base, secure: true, allowInsecureLocal: true,
-		})).toThrow('unauthenticated loopback');
-		expect(() => snapshotSmtpConfig({
-			...base, allowInsecureLocal: 'true' as never,
-		})).toThrow('allowInsecureLocal must be a boolean');
+		expect(() =>
+			snapshotSmtpConfig({
+				...base,
+				allowInsecureLocal: true,
+				username: 'synthetic',
+				password: 'synthetic',
+			}),
+		).toThrow('unauthenticated loopback');
+		expect(() =>
+			snapshotSmtpConfig({
+				...base,
+				secure: true,
+				allowInsecureLocal: true,
+			}),
+		).toThrow('unauthenticated loopback');
+		expect(() =>
+			snapshotSmtpConfig({
+				...base,
+				allowInsecureLocal: 'true' as never,
+			}),
+		).toThrow('allowInsecureLocal must be a boolean');
 	});
 
 	test('the environment exception is explicit, strictly boolean and forbidden in production', () => {
@@ -264,25 +276,33 @@ describe('Mailer', () => {
 		};
 
 		expect(resolveSmtpConfig(environment).allowInsecureLocal).toBe(true);
-		expect(() => resolveSmtpConfig({
-			...environment, MAIL_ALLOW_INSECURE_LOCAL: 'yes',
-		})).toThrow('MAIL_ALLOW_INSECURE_LOCAL="yes": expected true or false');
+		expect(() =>
+			resolveSmtpConfig({
+				...environment,
+				MAIL_ALLOW_INSECURE_LOCAL: 'yes',
+			}),
+		).toThrow('MAIL_ALLOW_INSECURE_LOCAL="yes": expected true or false');
 		for (const APP_ENV of ['production', 'staging', 'prod']) {
 			expect(() => resolveSmtpConfig({ ...environment, APP_ENV })).toThrow(
 				'MAIL_ALLOW_INSECURE_LOCAL is not allowed in production',
 			);
 		}
 
-		expect(() => resolveSmtpConfig({
-			...environment, NODE_ENV: 'production',
-		})).toThrow('MAIL_ALLOW_INSECURE_LOCAL is not allowed in production');
+		expect(() =>
+			resolveSmtpConfig({
+				...environment,
+				NODE_ENV: 'production',
+			}),
+		).toThrow('MAIL_ALLOW_INSECURE_LOCAL is not allowed in production');
 
-		expect(() => assertProductionSecrets({
-			APP_ENV: 'production',
-			TOKEN_HASH_PEPPER: 'production-pepper-' + 'x'.repeat(40),
-			MAIL_DRIVER: 'smtp',
-			MAIL_ALLOW_INSECURE_LOCAL: 'true',
-		})).toThrow('MAIL_ALLOW_INSECURE_LOCAL must be false');
+		expect(() =>
+			assertProductionSecrets({
+				APP_ENV: 'production',
+				TOKEN_HASH_PEPPER: `production-pepper-${'x'.repeat(40)}`,
+				MAIL_DRIVER: 'smtp',
+				MAIL_ALLOW_INSECURE_LOCAL: 'true',
+			}),
+		).toThrow('MAIL_ALLOW_INSECURE_LOCAL must be false');
 	});
 
 	test('buildSmtpPayload emits multipart alternative when html is present', async () => {

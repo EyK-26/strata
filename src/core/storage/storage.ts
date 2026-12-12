@@ -75,6 +75,7 @@ function signalStream(
 	if (!signal) {
 		return source;
 	}
+
 	signal.throwIfAborted();
 
 	const reader = source.getReader();
@@ -85,6 +86,7 @@ function signalStream(
 		if (released) {
 			return;
 		}
+
 		released = true;
 		signal.removeEventListener('abort', abort);
 		reader.releaseLock();
@@ -92,40 +94,47 @@ function signalStream(
 
 	let abort: () => void;
 
-	return new ReadableStream<Uint8Array>({
-		start(controller) {
-			abort = () => {
-				controller.error(signal.reason);
-				void reader.cancel(signal.reason).catch(() => {}).finally(release);
-			};
-			signal.addEventListener('abort', abort, { once: true });
-			if (signal.aborted) {
-				abort();
-			}
-		},
-		async pull(controller) {
-			try {
-				const next = await reader.read();
+	return new ReadableStream<Uint8Array>(
+		{
+			start(controller) {
+				abort = () => {
+					controller.error(signal.reason);
+					void reader
+						.cancel(signal.reason)
+						.catch(() => {})
+						.finally(release);
+				};
+				signal.addEventListener('abort', abort, { once: true });
 
-				if (next.done) {
-					release();
-					controller.close();
-				} else {
-					controller.enqueue(next.value);
+				if (signal.aborted) {
+					abort();
 				}
-			} catch (error) {
-				release();
-				controller.error(error);
-			}
+			},
+			async pull(controller) {
+				try {
+					const next = await reader.read();
+
+					if (next.done) {
+						release();
+						controller.close();
+					} else {
+						controller.enqueue(next.value);
+					}
+				} catch (error) {
+					release();
+					controller.error(error);
+				}
+			},
+			async cancel(reason) {
+				try {
+					await reader.cancel(reason);
+				} finally {
+					release();
+				}
+			},
 		},
-		async cancel(reason) {
-			try {
-				await reader.cancel(reason);
-			} finally {
-				release();
-			}
-		},
-	}, { highWaterMark: 0 });
+		{ highWaterMark: 0 },
+	);
 }
 
 // Prime one chunk so native missing-object errors retain the buffered API's null result.
@@ -135,6 +144,7 @@ async function openStream(
 	options?: StorageOperationOptions,
 ): Promise<ReadableStream<Uint8Array> | null> {
 	const signal = options?.signal;
+
 	const reader = signalStream(source, signal).getReader();
 
 	let first: Awaited<ReturnType<typeof reader.read>> | undefined;
@@ -159,6 +169,7 @@ async function openStream(
 				try {
 					signal?.throwIfAborted();
 					const next = first ?? (await reader.read());
+
 					signal?.throwIfAborted();
 
 					first = undefined;
@@ -224,6 +235,7 @@ class LocalStorageDriver implements StreamingStorage {
 		options?: StorageOperationOptions,
 	): Promise<string> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
 		const absolutePath = this.resolvePath(key);
 
@@ -235,6 +247,7 @@ class LocalStorageDriver implements StreamingStorage {
 
 	async get(path: string, options?: StorageOperationOptions): Promise<Uint8Array | null> {
 		const absolutePath = this.resolvePath(path);
+
 		options?.signal?.throwIfAborted();
 
 		try {
@@ -243,12 +256,14 @@ class LocalStorageDriver implements StreamingStorage {
 			if (hasErrorCode(error, 'ENOENT')) {
 				return null;
 			}
+
 			throw error;
 		}
 	}
 
 	async exists(path: string, options?: StorageOperationOptions): Promise<boolean> {
 		const absolutePath = this.resolvePath(path);
+
 		options?.signal?.throwIfAborted();
 
 		return Bun.file(absolutePath).exists();
@@ -259,6 +274,7 @@ class LocalStorageDriver implements StreamingStorage {
 		options?: StorageOperationOptions,
 	): Promise<ReadableStream<Uint8Array> | null> {
 		const absolutePath = this.resolvePath(path);
+
 		options?.signal?.throwIfAborted();
 
 		try {
@@ -266,7 +282,10 @@ class LocalStorageDriver implements StreamingStorage {
 				throw new Error('Storage path is not a file.');
 			}
 		} catch (error) {
-			if (hasErrorCode(error, 'ENOENT')) return null;
+			if (hasErrorCode(error, 'ENOENT')) {
+				return null;
+			}
+
 			throw error;
 		}
 
@@ -279,6 +298,7 @@ class LocalStorageDriver implements StreamingStorage {
 		options?: StorageOperationOptions,
 	): Promise<string> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
 		const absolutePath = this.resolvePath(key);
 
@@ -294,6 +314,7 @@ class LocalStorageDriver implements StreamingStorage {
 
 	async delete(path: string, options?: StorageOperationOptions): Promise<void> {
 		const absolutePath = this.resolvePath(path);
+
 		options?.signal?.throwIfAborted();
 
 		try {
@@ -302,6 +323,7 @@ class LocalStorageDriver implements StreamingStorage {
 			if (hasErrorCode(error, 'ENOENT')) {
 				return;
 			}
+
 			throw error;
 		}
 	}
@@ -316,16 +338,22 @@ class S3StorageDriver implements StreamingStorage {
 		options?: StorageOperationOptions,
 	): Promise<string> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
 
 		if (options?.signal) {
 			const bytes = typeof contents === 'string' ? new TextEncoder().encode(contents) : contents;
-			return this.writeStream(key, new ReadableStream<Uint8Array>({
-				start(controller) {
-					controller.enqueue(bytes);
-					controller.close();
-				},
-			}), options);
+
+			return this.writeStream(
+				key,
+				new ReadableStream<Uint8Array>({
+					start(controller) {
+						controller.enqueue(bytes);
+						controller.close();
+					},
+				}),
+				options,
+			);
 		}
 
 		await this.client.write(key, contents);
@@ -335,26 +363,35 @@ class S3StorageDriver implements StreamingStorage {
 
 	async get(path: string, options?: StorageOperationOptions): Promise<Uint8Array | null> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
 
 		try {
 			const file = this.client.file(key);
+
 			if (options?.signal) {
 				const stream = await openStream(file.stream(), 'NoSuchKey', options);
-				return stream === null ? null : new Uint8Array(await Bun.readableStreamToArrayBuffer(stream));
+
+				return stream === null
+					? null
+					: new Uint8Array(await Bun.readableStreamToArrayBuffer(stream));
 			}
+
 			return new Uint8Array(await file.arrayBuffer());
 		} catch (error) {
 			options?.signal?.throwIfAborted();
+
 			if (hasErrorCode(error, 'NoSuchKey')) {
 				return null;
 			}
+
 			throw error;
 		}
 	}
 
 	async exists(path: string, options?: StorageOperationOptions): Promise<boolean> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
 
 		return this.client.file(key).exists();
@@ -362,6 +399,7 @@ class S3StorageDriver implements StreamingStorage {
 
 	async temporaryUrl(path: string, options?: TemporaryUrlOptions): Promise<string> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
 		const expiresIn = options?.expiresIn ?? 900;
 
@@ -377,6 +415,7 @@ class S3StorageDriver implements StreamingStorage {
 		options?: StorageOperationOptions,
 	): Promise<ReadableStream<Uint8Array> | null> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
 
 		return openStream(this.client.file(key).stream(), 'NoSuchKey', options);
@@ -388,7 +427,9 @@ class S3StorageDriver implements StreamingStorage {
 		options?: StorageOperationOptions,
 	): Promise<string> {
 		const signal = options?.signal;
+
 		const key = normalizeStorageKey(path);
+
 		signal?.throwIfAborted();
 		const file = this.client.file(key);
 
@@ -396,8 +437,11 @@ class S3StorageDriver implements StreamingStorage {
 			await file.write(contents);
 		} else {
 			const writer = file.writer();
+
 			const source = contents instanceof Blob ? contents.stream() : contents;
+
 			let terminated: Promise<void> | undefined;
+
 			const terminate = (reason: unknown) => {
 				terminated ??= (async () => {
 					try {
@@ -406,13 +450,16 @@ class S3StorageDriver implements StreamingStorage {
 						// The transfer failure takes precedence over multipart cleanup failures.
 					}
 				})();
+
 				return terminated;
 			};
+
 			const abort = () => {
 				void terminate(signal?.reason);
 			};
 
 			signal?.addEventListener('abort', abort, { once: true });
+
 			if (signal?.aborted) {
 				abort();
 			}
@@ -442,6 +489,7 @@ class S3StorageDriver implements StreamingStorage {
 
 	async delete(path: string, options?: StorageOperationOptions): Promise<void> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
 
 		try {
@@ -450,6 +498,7 @@ class S3StorageDriver implements StreamingStorage {
 			if (hasErrorCode(error, 'NoSuchKey')) {
 				return;
 			}
+
 			throw error;
 		}
 	}
@@ -464,6 +513,7 @@ class StorageManager implements StreamingStorage {
 		options?: StorageOperationOptions,
 	): Promise<string> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
 
 		return this.driver.put(key, contents, options);
@@ -471,6 +521,7 @@ class StorageManager implements StreamingStorage {
 
 	async get(path: string, options?: StorageOperationOptions): Promise<Uint8Array | null> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
 
 		return this.driver.get(key, options);
@@ -485,7 +536,9 @@ class StorageManager implements StreamingStorage {
 		options?: StorageOperationOptions,
 	): Promise<ReadableStream<Uint8Array> | null> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
+
 		if (!('readStream' in this.driver) || typeof this.driver.readStream !== 'function') {
 			throw new TypeError('Storage driver does not support streaming reads.');
 		}
@@ -499,7 +552,9 @@ class StorageManager implements StreamingStorage {
 		options?: StorageOperationOptions,
 	): Promise<string> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
+
 		if (!('writeStream' in this.driver) || typeof this.driver.writeStream !== 'function') {
 			throw new TypeError('Storage driver does not support streaming writes.');
 		}
@@ -509,6 +564,7 @@ class StorageManager implements StreamingStorage {
 
 	async delete(path: string, options?: StorageOperationOptions): Promise<void> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
 
 		return this.driver.delete(key, options);
@@ -516,7 +572,9 @@ class StorageManager implements StreamingStorage {
 
 	async exists(path: string, options?: StorageOperationOptions): Promise<boolean> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
+
 		if (typeof this.driver.exists !== 'function') {
 			throw new TypeError('Storage driver does not support native existence checks.');
 		}
@@ -526,7 +584,9 @@ class StorageManager implements StreamingStorage {
 
 	async temporaryUrl(path: string, options?: TemporaryUrlOptions): Promise<string> {
 		const key = normalizeStorageKey(path);
+
 		options?.signal?.throwIfAborted();
+
 		if (typeof this.driver.temporaryUrl !== 'function') {
 			throw new TypeError('Storage driver does not support temporary URLs.');
 		}

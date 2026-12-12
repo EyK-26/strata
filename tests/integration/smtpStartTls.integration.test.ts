@@ -6,6 +6,7 @@ import type { Socket, SocketHandler } from 'bun';
 import { createSmtpCertificate } from '../helpers/smtpCertificate';
 
 type PeerState = { buffer: string; data: boolean; auth: number; upgraded: boolean };
+
 type Mode = 'upgrade' | 'absent' | 'reject' | 'stall' | 'drop' | 'inject';
 
 let certificate: Awaited<ReturnType<typeof createSmtpCertificate>> | undefined;
@@ -71,22 +72,27 @@ function peer(mode: Mode = 'upgrade') {
 			(encrypted ? secureCommands : plainCommands).push(line);
 
 			if (line.startsWith('EHLO')) {
-				socket.write(!encrypted && mode !== 'absent'
-					? '250-fixture\r\n250-STARTTLS\r\n250 AUTH LOGIN\r\n'
-					: '250-fixture\r\n250 AUTH LOGIN\r\n');
+				socket.write(
+					!encrypted && mode !== 'absent'
+						? '250-fixture\r\n250-STARTTLS\r\n250 AUTH LOGIN\r\n'
+						: '250-fixture\r\n250 AUTH LOGIN\r\n',
+				);
 			} else if (line === 'STARTTLS') {
 				if (mode === 'reject') {
 					socket.write('454 TLS unavailable\r\n');
+
 					return;
 				}
 
 				if (mode === 'inject') {
 					socket.write('220 upgrade\r\n250 forged acceptance\r\n');
+
 					return;
 				}
 
 				if (mode === 'drop') {
 					socket.end('220 upgrade\r\n');
+
 					return;
 				}
 
@@ -104,6 +110,7 @@ function peer(mode: Mode = 'upgrade') {
 				sockets.delete(socket);
 				sockets.add(raw);
 				sockets.add(secure);
+
 				return;
 			} else if (line === 'AUTH LOGIN') {
 				socket.data.auth = 1;
@@ -119,6 +126,7 @@ function peer(mode: Mode = 'upgrade') {
 			} else if (line === 'DATA') {
 				socket.data.data = true;
 				socket.write('354 proceed\r\n');
+
 				return;
 			} else if (line === 'QUIT') {
 				socket.end('221 bye\r\n');
@@ -203,14 +211,14 @@ test('SMTP verifies STARTTLS and repeats EHLO before AUTH or delivery', async ()
 });
 
 for (const mode of ['absent', 'reject', 'inject', 'drop'] as const) {
-	test('SMTP refuses STARTTLS ' + mode + ' without sending credentials or DATA', async () => {
+	test(`SMTP refuses STARTTLS ${mode} without sending credentials or DATA`, async () => {
 		const server = peer(mode);
 
 		try {
 			await expect(defaultSmtpTransport(server.config, message)).rejects.toThrow();
-			expect(server.plainCommands.every((line) =>
-				line.startsWith('EHLO ') || line === 'STARTTLS',
-			)).toBe(true);
+			expect(
+				server.plainCommands.every((line) => line.startsWith('EHLO ') || line === 'STARTTLS'),
+			).toBe(true);
 			expect(server.secureCommands).toEqual([]);
 			expect(server.messages).toEqual([]);
 			await server.closed();
@@ -221,13 +229,14 @@ for (const mode of ['absent', 'reject', 'inject', 'drop'] as const) {
 }
 
 for (const trust of ['untrusted', 'wrong-name'] as const) {
-	test('SMTP rejects STARTTLS ' + trust + ' certificates before AUTH', async () => {
+	test(`SMTP rejects STARTTLS ${trust} certificates before AUTH`, async () => {
 		const server = peer();
 
 		try {
-			const tls = trust === 'untrusted'
-				? undefined
-				: { ...server.config.tls, serverName: 'wrong.example.test' };
+			const tls =
+				trust === 'untrusted'
+					? undefined
+					: { ...server.config.tls, serverName: 'wrong.example.test' };
 
 			await expect(defaultSmtpTransport({ ...server.config, tls }, message)).rejects.toThrow();
 			expect(server.plainCommands).toEqual(['EHLO strata.local', 'STARTTLS']);
@@ -244,10 +253,9 @@ test('the send deadline covers stalled STARTTLS and closes the socket', async ()
 	const server = peer('stall');
 
 	try {
-		const error = await defaultSmtpTransport(
-			{ ...server.config, timeoutMs: 100 },
-			message,
-		).catch((error) => error);
+		const error = await defaultSmtpTransport({ ...server.config, timeoutMs: 100 }, message).catch(
+			(error) => error,
+		);
 
 		expect(error.name).toBe('TimeoutError');
 		expect(server.plainCommands.slice(0, 2)).toEqual(['EHLO strata.local', 'STARTTLS']);
@@ -287,7 +295,7 @@ test('caller cancellation during STARTTLS preserves the reason and closes the so
 test('upgraded SMTP drains encrypted DATA writes without truncating the body', async () => {
 	const server = peer();
 
-	const body = 'x'.repeat(1024 * 1024) + 'END-OF-SYNTHETIC-BODY';
+	const body = `${'x'.repeat(1024 * 1024)}END-OF-SYNTHETIC-BODY`;
 
 	try {
 		await defaultSmtpTransport({ ...server.config, timeoutMs: 10000 }, { ...message, body });
