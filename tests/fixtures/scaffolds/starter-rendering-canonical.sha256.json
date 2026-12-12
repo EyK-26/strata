@@ -139,7 +139,7 @@
 		"files": {
 			".bun-version": "d03d8b268b4171328ac2458ce8ca82d69a1fde38469d4e4faae4f8fa8d8a5e35",
 			".dockerignore": "24b5e39e7ba518a13b812c5ef45880b58acc5a2d64d41469aa51de899553d554",
-			".env.example": "12e77ad2d63552230d2e8f0166e2c508b66d3551ff6050e66508e329e8e76eee",
+			".env.example": "2e3eebc75b6b1f8f929bb160ad64385971851e27c20e2357afefea4f970f61b6",
 			".gitignore": "d6f5a42ca313c1c18b1dbab6b4192a12cfa579c8ef4af6f9dec79cb9870dd08e",
 			".strata/generator.json": "451bfff3ed4dbac8a26861eeb149e386400e73af0d16943fc08631f421c8e633",
 			"AGENTS.md": "9a1e14d5907d8724f13dd99027343a626adede3fbc9516cf42ae4d6aeed9c680",
@@ -177,7 +177,7 @@
 			"src/db/fresh.ts": "532e24e93c9008a17fc91e3854dcd319f1f9e27c14afc09f163a0ea12afcec98",
 			"src/db/migrate.ts": "7f7ab2033593c1720831cd3efc38fc090f1fa464708d7769b0e6eaf595463c74",
 			"src/db/migrationRuntime.ts": "361a92d8204559c3116a203e382f551fec4a9594a917634b32c13ddf4bfd82a8",
-			"src/db/migrations/0001_starter_schema.ts": "6720945288578a06a0101b5862576b83c97491d8b78ab034e9fb253e0b627a04",
+			"src/db/migrations/0001_starter_schema.ts": "aae7a5cfa4f641811844e1619b2a2ec429053c0b991d6c5f35ee665f5a593827",
 			"src/db/migrations/0002_webhooks_schema.ts": "1e577c4c7175db0342afa4020285ddd41601eb20d4a89da31f7b20b217adba89",
 			"src/db/migrations/0003_billing_schema.ts": "b93d9201d6868d9868a870f5f36200ff36eee7593d9c1f4bf34f8a5b2db5acba",
 			"src/db/migrations/0004_initial_admin_provisioning.ts": "04a41011de61411ac60c400f047aa39d62da904cfc471e43f36a4d39f83563ad",

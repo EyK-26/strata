@@ -46,12 +46,16 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 		overrides.TENANCY_DRIVER === 'rls'
 			? `schedule_main_${crypto.randomUUID().replaceAll('-', '').slice(0, 18)}`
 			: undefined;
+
 	const password = crypto.randomUUID().replaceAll('-', '');
+
 	const runtimeUrl = new URL(database.url);
+
 	if (role) {
 		runtimeUrl.username = role;
 		runtimeUrl.password = password;
 	}
+
 	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 	const changes: Record<string, string | undefined> = {
@@ -95,8 +99,10 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 	restores.push(async () => {
 		if (role) {
 			const controlUrl = new URL(database.url);
+
 			controlUrl.pathname = '/postgres';
 			const control = new SQL(controlUrl.href, { max: 1 });
+
 			try {
 				await control.unsafe(`DROP ROLE IF EXISTS ${role}`);
 			} finally {
@@ -115,12 +121,15 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 		operations = await createOperationsRole(database.url);
 		restoreEnvVar('OPERATIONS_DATABASE_URL', operations.url);
 	}
+
 	const runtime = role ? new SQL({ url: runtimeUrl.href, max: 1 }) : native;
+
 	if (runtime !== native) {
 		restores.push(() => runtime.close());
 		const [identity] = await runtime.unsafe(
 			'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
 		);
+
 		expect(identity).toEqual({ rolsuper: false, rolbypassrls: false });
 	}
 
@@ -198,11 +207,12 @@ describe('monorepo schedule:run command', () => {
 		});
 
 		await db.exec(
-			"CREATE TABLE audit_log (id BIGSERIAL PRIMARY KEY, user_id BIGINT, action TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id BIGINT, payload JSONB NOT NULL DEFAULT '{}', tenant_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), exported_at TIMESTAMPTZ, exported_by TEXT, ip_address TEXT, user_agent TEXT, checksum TEXT, trace_id TEXT)",
+			"CREATE TABLE audit_log (id BIGSERIAL PRIMARY KEY, user_id BIGINT, action TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id BIGINT, payload JSONB NOT NULL DEFAULT '{}', tenant_id INTEGER, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), exported_at TIMESTAMPTZ, exported_by TEXT, ip_address TEXT, user_agent TEXT, checksum TEXT, trace_id TEXT)",
 		);
 		await db.exec(
 			"INSERT INTO audit_log (user_id,action,subject_type,subject_id,payload,tenant_id,created_at) VALUES (1,'task.created','task',7,'{}',1,CURRENT_TIMESTAMP)",
 		);
+
 		if (tenancy === 'rls') {
 			await db.exec(`ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
 				ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
@@ -214,6 +224,7 @@ describe('monorepo schedule:run command', () => {
 					FOR EACH ROW EXECUTE FUNCTION stamp_export_role()`);
 			expect(await db.runtimeAll('SELECT id FROM audit_log')).toEqual([]);
 		}
+
 		setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
 		const delivered = mock(
 			async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
@@ -221,6 +232,7 @@ describe('monorepo schedule:run command', () => {
 				expect(JSON.parse(String(init?.body))).toMatchObject({
 					events: [{ action: 'task.created', tenant_id: 1 }],
 				});
+
 				return new Response('accepted', { status: 200 });
 			},
 		);
@@ -235,7 +247,13 @@ describe('monorepo schedule:run command', () => {
 			const { db, delivered } = await auditWorkspace(tenancy);
 
 			const output = await captured(async () => {
-				const run = await commands['schedule:run']!();
+				const loadSchedule = commands['schedule:run'];
+
+				if (!loadSchedule) {
+					throw new Error('The monorepo CLI must register schedule:run.');
+				}
+
+				const run = await loadSchedule();
 
 				await run();
 			});
@@ -247,6 +265,7 @@ describe('monorepo schedule:run command', () => {
 			expect(await db.all('SELECT id::int AS id FROM audit_log WHERE exported_at IS NULL')).toEqual(
 				[],
 			);
+
 			if (tenancy === 'rls') {
 				expect(await db.all('SELECT exported_by FROM audit_log')).toEqual([
 					{ exported_by: db.operationsRole },
