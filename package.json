@@ -27,7 +27,7 @@
 		"format:check": "bun fmt --check",
 		"format:style": "bun run lint:spacing --fix && bun run format",
 		"validate": "bun run check && bun run lint && bun run verify:generated-runtime && bun run test:all",
-		"validate:ci": "bun run validate:static && bun run release:check && bun run build:framework && bun run build:bootstrap && bun run verify:framework && bun run verify:bootstrap && bun run verify:starter && bun run verify:cli && bun run verify:create-strata && bun run verify:generated-app && bun run test:coverage && bun run test:e2e && bun run smoke:extras",
+		"validate:ci": "bun test tests/unit/resourceJournalConcurrency.test.ts tests/unit/webServerDrain.test.ts tests/integration/httpResponseDrain.integration.test.ts && bun run validate:static && bun run release:check && bun run build:framework && bun run build:bootstrap && bun run verify:framework && bun run verify:bootstrap && bun run verify:starter && bun run verify:cli && bun run verify:create-strata && bun run verify:generated-app && bun run test:coverage && bun run test:e2e && bun run smoke:extras",
 		"verify:versions": "bun scripts/verify-package-versions.ts",
 		"release:check": "bun scripts/verify-release-ready.ts",
 		"bump": "bun scripts/bump.ts",

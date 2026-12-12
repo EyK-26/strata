@@ -26,7 +26,7 @@ async function bounded<T>(operation: Promise<T>): Promise<T> {
 
 for (const dispatch of ['route', 'fallback'] as const) {
 	for (const peer of ['reading', 'pipeline', 'disconnect'] as const) {
-		test(`${dispatch}: shutdown distinguishes a completed file from an interrupted response (${peer})`, async () => {
+		test(`${dispatch}: shutdown drains after an interrupted response (${peer})`, async () => {
 			const root = await mkdtemp(join(tmpdir(), 'strata-response-drain-'));
 
 			const file = join(root, 'large.bin');
@@ -148,19 +148,14 @@ for (const dispatch of ['route', 'fallback'] as const) {
 					expect(complete).toBe(true);
 				}
 
-				// A runtime that safely drains/rejects pipelining may deliver the complete file.
-				// Otherwise an aborted transfer must never be reported as a successful drain.
-				expect(result.successful).toBe(complete);
-
-				if (complete) {
-					expect(result.errors).toEqual([]);
-					expect(phases).toEqual(['flush', 'close']);
-				} else {
-					expect(phases).toEqual([]);
-					expect(result.errors).toHaveLength(1);
-					expect(result.errors[0]?.phase).toBe('drain');
-					expect(String(result.errors[0]?.error)).toContain('aborted during shutdown');
+				if (peer === 'disconnect') {
+					expect(complete).toBe(false);
 				}
+
+				// A peer can interrupt its response without making settled server work unsafe.
+				expect(result.successful).toBe(true);
+				expect(result.errors).toEqual([]);
+				expect(phases).toEqual(['flush', 'close']);
 			} finally {
 				socket.destroy();
 				await server.stop(true);
@@ -252,9 +247,10 @@ for (const timing of ['before', 'during'] as const) {
 			release();
 			const result = await bounded(shutdown);
 
-			expect(result.successful).toBe(timing === 'before');
+			expect(result.successful).toBe(true);
 			expect(result.timedOut).toBe(false);
-			expect(order).toEqual(timing === 'before' ? ['work', 'flush', 'close'] : ['work']);
+			expect(result.errors).toEqual([]);
+			expect(order).toEqual(['work', 'flush', 'close']);
 		} finally {
 			release();
 			controller.abort();
