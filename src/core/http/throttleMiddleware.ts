@@ -31,6 +31,12 @@ interface ThrottlePolicy extends ThrottleIdentityPolicy {
 	decaySeconds: number;
 	keyPrefix?: string;
 	quotaPolicy?: ThrottleQuotaPolicy;
+	/**
+	 * Memory stores only: once the scope's buckets are full, new identities share one
+	 * overflow bucket per limit instead of being refused. Never set it for credential
+	 * limits, where the overflow would multiply the guesses allowed against one account.
+	 */
+	overflow?: boolean;
 }
 
 type ThrottleDecision = 'allowed' | 'limited' | 'unavailable';
@@ -40,9 +46,30 @@ type ThrottleDecision = 'allowed' | 'limited' | 'unavailable';
  * every throttle, so each route never opens its own connection. `unavailable` means the
  * store cannot decide: callers refuse the request rather than admit it.
  */
+/** One counted attempt. `scope` separates throttle families that share a memory store. */
+interface ThrottleAttempt {
+	readonly scope: string;
+	readonly maxAttempts: number;
+	readonly decaySeconds: number;
+	readonly overflow?: boolean;
+}
+
 interface ThrottleStore {
-	attempt(key: string, maxAttempts: number, decaySeconds: number): Promise<ThrottleDecision>;
+	attempt(key: string, attempt: ThrottleAttempt): Promise<ThrottleDecision>;
 	dispose(): void;
+}
+
+/** A store that throws cannot decide: the request is refused, never admitted. */
+async function attemptOrUnavailable(
+	store: ThrottleStore,
+	key: string,
+	attempt: ThrottleAttempt,
+): Promise<ThrottleDecision> {
+	try {
+		return await store.attempt(key, attempt);
+	} catch {
+		return 'unavailable';
+	}
 }
 
 interface RedisThrottleStoreOptions {
@@ -258,7 +285,7 @@ function createRedisThrottleStore(options: RedisThrottleStoreOptions): ThrottleS
 	const consume = createRedisThrottleConsumer(options);
 
 	return Object.freeze({
-		async attempt(key: string, maxAttempts: number, decaySeconds: number) {
+		async attempt(key: string, { maxAttempts, decaySeconds }: ThrottleAttempt) {
 			let attempts: number;
 
 			try {
@@ -316,7 +343,12 @@ function createThrottleAdmission(
 
 		const key = redisThrottleKey(request, prefix, identity, undefined, policy.namespace);
 
-		const decision = await store.attempt(key, maxAttempts, policy.decaySeconds);
+		const decision = await attemptOrUnavailable(store, key, {
+			scope: prefix,
+			maxAttempts,
+			decaySeconds: policy.decaySeconds,
+			overflow: policy.overflow === true,
+		});
 
 		if (decision === 'unavailable') {
 			return throttleUnavailableResponse();
@@ -375,6 +407,7 @@ export type {
 	RedisThrottleClient,
 	RedisThrottleStoreOptions,
 	ThrottleAdmission,
+	ThrottleAttempt,
 	ThrottleDecision,
 	ThrottleIdentityPolicy,
 	ThrottleOptions,
@@ -386,6 +419,7 @@ export type {
 export {
 	admissionMiddleware,
 	assertThrottlePolicy,
+	attemptOrUnavailable,
 	consumeRedisThrottle,
 	createRedisThrottleConsumer,
 	createRedisThrottleStore,

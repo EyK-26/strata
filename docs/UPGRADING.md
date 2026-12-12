@@ -277,19 +277,30 @@ An empty header used to fail every kernel route with a 500.
   `createThrottleMiddleware` yourself.
 - **One store per application.** All kernels of an application, and its login and
   registration limits, count in one store (one Redis connection, or one bounded memory
-  store) that closes with the application. Before, each kernel and each wrapped route
-  owned a store, so two kernels gave a client twice the limit.
+  store) that closes with the application. Before, every login and registration route
+  opened its own Redis connection, and with memory stores each kernel counted separately,
+  so two kernels gave a client twice the limit. SCIM routes still hold their own throttle
+  and connection; the credential limiter replaces them.
 - **Refused requests do no business work.** The API limit is checked after authentication
   and tenant selection and before the business invocation; a 429 or 503 no longer opens a
   tenant transaction.
-- **A full memory store no longer answers 503 to new clients.** Past `maxBuckets`, new
-  identities share one overflow bucket per limit sized for `overflowIdentities` identities
-  (default 100, from 1 to 1,000,000). Set both through the response policy's
-  `memoryThrottle` option. Live buckets are still never evicted. SCIM memory throttles are
-  unchanged.
+- **A full memory store no longer answers 503 to new API clients.** Past `maxBuckets`,
+  new identities share one overflow bucket per limit sized for `overflowIdentities`
+  identities (default 100, from 1 to 1,000,000). Login, registration and SCIM still answer
+  503 when full: an overflow there would multiply the guesses allowed against one account.
+  API, login and registration have separate bounds. Set `maxBuckets`, `pruneBatchSize` and
+  `overflowIdentities` in code, through the response policy's `memoryThrottle` option;
+  there is no environment variable. For your own middleware, opt in with
+  `overflow: true` in the throttle policy. `ThrottleStore.attempt` takes a key and a
+  `{ scope, maxAttempts, decaySeconds, overflow }` attempt.
 - **IPv6 clients count per /64.** One subscriber holds a whole /64; counting each address
-  gave them an unlimited supply of buckets. IPv4-mapped IPv6 addresses count as the IPv4
-  address. Counters keyed by the old per-address identity simply expire.
+  gave them an unlimited supply of buckets. IPv4-mapped and NAT64 (`64:ff9b::/96`)
+  addresses count as their IPv4 address. Counters keyed by the old per-address identity
+  simply expire.
+- **Throttle configuration is checked at boot.** An invalid `RATE_LIMIT_PER_MINUTE` or
+  `memoryThrottle` option now fails when the kernel is built instead of on the first API
+  request. A store that cannot answer (it throws, or the application is closing) refuses
+  with 503.
 - Invalid throttle policies now say which field is wrong (`maxAttempts` or
   `decaySeconds`) instead of "Invalid memory throttle limit."
 

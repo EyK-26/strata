@@ -12,15 +12,16 @@ import {
 	admissionMiddleware,
 	assertThrottlePolicy,
 	createThrottleAdmission,
+	type ThrottleAttempt,
 	type ThrottlePolicy,
 	type ThrottleStore,
 } from './throttleMiddleware';
 
 interface MemoryThrottleStoreOptions extends MemoryThrottleStorageOptions {
 	/**
-	 * Once `maxBuckets` identities are live, later identities share one overflow bucket per
-	 * limit, sized for this many identities. Live buckets are never evicted: evicting one
-	 * would reset a client's lockout.
+	 * For attempts that allow overflow: once `maxBuckets` identities of a scope are live,
+	 * later identities share one overflow bucket per limit, sized for this many identities.
+	 * Live buckets are never evicted: evicting one would reset a client's lockout.
 	 */
 	overflowIdentities?: number;
 }
@@ -31,33 +32,43 @@ type MemoryThrottleStore = ThrottleStore & { stats(): MemoryThrottleStats };
 
 type DisposableMemoryThrottle = Middleware & { dispose(): void; stats(): MemoryThrottleStats };
 
-/** Distinct limits sharing the overflow of one window; past this the store refuses. */
+/** Distinct limits sharing the overflow of one partition; past this the store refuses. */
 const MAX_OVERFLOW_LIMITS = 1024;
+
+/** Distinct scope and window pairs; they come from code, so more means a misuse. */
+const MAX_PARTITIONS = 64;
 
 /** Test resets of either throttle family clear every memory store. */
 function testGeneration(): number {
 	return testState.throttleGeneration + testState.loginThrottleGeneration;
 }
 
+function assertOverflowIdentities(value: number): number {
+	if (!Number.isSafeInteger(value) || value < 1 || value > 1_000_000) {
+		throw new Error('Invalid memory throttle overflow size.');
+	}
+
+	return value;
+}
+
+/** Validates options without building a store, so a misconfiguration fails at boot. */
+function assertMemoryThrottleStoreOptions(options: MemoryThrottleStoreOptions = {}): void {
+	memoryThrottleStorageBounds(options);
+	assertOverflowIdentities(options.overflowIdentities ?? 100);
+}
+
 /**
- * A process-local store for one application. Each window length keeps its own bounded
- * buckets, so insertion order still orders expiry and pruning stays O(1) per attempt.
+ * A process-local store for one application. Each scope (throttle family) and window length
+ * keeps its own bounded buckets: a flood in one family never fills another's, and insertion
+ * order still orders expiry, so pruning stays O(1) per attempt.
  */
 function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): MemoryThrottleStore {
 	const bounds = memoryThrottleStorageBounds(options);
 
-	const overflowIdentities = options.overflowIdentities ?? 100;
+	const overflowIdentities = assertOverflowIdentities(options.overflowIdentities ?? 100);
 
-	if (
-		!Number.isSafeInteger(overflowIdentities) ||
-		overflowIdentities < 1 ||
-		overflowIdentities > 1_000_000
-	) {
-		throw new Error('Invalid memory throttle overflow size.');
-	}
-
-	const windows = new Map<
-		number,
+	const partitions = new Map<
+		string,
 		{ readonly buckets: BoundedThrottleStore; readonly overflow: BoundedThrottleStore }
 	>();
 
@@ -67,47 +78,61 @@ function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): Me
 
 	let pruned = 0;
 
-	const windowFor = (decaySeconds: number) => {
+	const partitionFor = (scope: string, decaySeconds: number) => {
 		const decayMs = decaySeconds * 1000;
 
-		let window = windows.get(decayMs);
+		const id = JSON.stringify([scope, decayMs]);
 
-		if (!window) {
-			window = {
+		let partition = partitions.get(id);
+
+		if (!partition) {
+			if (partitions.size >= MAX_PARTITIONS) {
+				return undefined;
+			}
+
+			partition = {
 				buckets: new BoundedThrottleStore(decayMs, bounds),
 				overflow: new BoundedThrottleStore(decayMs, {
 					maxBuckets: MAX_OVERFLOW_LIMITS,
 					pruneBatchSize: bounds.pruneBatchSize,
 				}),
 			};
-			windows.set(decayMs, window);
+			partitions.set(id, partition);
 		}
 
-		return window;
+		return partition;
 	};
 
 	return Object.freeze({
-		async attempt(key: string, maxAttempts: number, decaySeconds: number) {
+		async attempt(key: string, { scope, maxAttempts, decaySeconds, overflow }: ThrottleAttempt) {
 			if (disposed) {
 				return 'unavailable' as const;
 			}
 
 			if (generation !== testGeneration()) {
-				windows.clear();
+				partitions.clear();
 				generation = testGeneration();
 			}
 
-			const window = windowFor(decaySeconds);
+			const partition = partitionFor(scope, decaySeconds);
 
-			const attempts = window.buckets.consume(key);
+			if (!partition) {
+				return 'unavailable' as const;
+			}
 
-			pruned = window.buckets.stats().prunedOnLastConsume;
+			const attempts = partition.buckets.consume(key);
+
+			pruned = partition.buckets.stats().prunedOnLastConsume;
 
 			if (attempts !== null) {
 				return attempts > maxAttempts ? ('limited' as const) : ('allowed' as const);
 			}
 
-			const shared = window.overflow.consume(String(maxAttempts));
+			if (!overflow) {
+				return 'unavailable' as const;
+			}
+
+			const shared = partition.overflow.consume(String(maxAttempts));
 
 			if (shared === null) {
 				return 'unavailable' as const;
@@ -119,13 +144,13 @@ function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): Me
 		},
 		dispose() {
 			disposed = true;
-			windows.clear();
+			partitions.clear();
 		},
 		stats(): MemoryThrottleStats {
 			let retainedBuckets = 0;
 
-			for (const window of windows.values()) {
-				retainedBuckets += window.buckets.stats().retainedBuckets;
+			for (const partition of partitions.values()) {
+				retainedBuckets += partition.buckets.stats().retainedBuckets;
 			}
 
 			return { retainedBuckets, prunedOnLastConsume: pruned, disposed };
@@ -155,4 +180,8 @@ export type {
 	MemoryThrottleStore,
 	MemoryThrottleStoreOptions,
 };
-export { createMemoryThrottleMiddleware, createMemoryThrottleStore };
+export {
+	assertMemoryThrottleStoreOptions,
+	createMemoryThrottleMiddleware,
+	createMemoryThrottleStore,
+};

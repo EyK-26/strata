@@ -25,7 +25,10 @@ import {
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { throttleAddressIdentity } from '@getstrata/core/http/clientIp';
 import { createLoginThrottleMiddleware } from '@getstrata/core/http/loginThrottleMiddleware';
-import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
+import {
+	assertMemoryThrottleStoreOptions,
+	createMemoryThrottleStore,
+} from '@getstrata/core/http/memoryThrottleMiddleware';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import {
 	assertThrottlePolicy,
@@ -34,12 +37,19 @@ import {
 } from '@getstrata/core/http/throttleMiddleware';
 import { SyncQueue } from '@getstrata/core/queue';
 
+import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 
 import { createMockDependencies } from './testHelpers';
 
 type Phases = string[];
+
+const api = (maxAttempts: number, decaySeconds = 60) => ({
+	scope: 'throttle',
+	maxAttempts,
+	decaySeconds,
+});
 
 /** A kernel with a two-per-minute API limit whose invocations record their phase. */
 function throttledDependencies(container = new ServiceContainer(), phases: Phases = []) {
@@ -204,6 +214,101 @@ describe('API throttle composition', () => {
 		}
 	});
 
+	test('a throttle misconfiguration fails when the kernel is built, not on a request', () => {
+		for (const [policy, message] of [
+			[{ RATE_LIMIT_PER_MINUTE: '-1' }, 'maxAttempts'],
+			[{ RATE_LIMIT_PER_MINUTE: '1.5' }, 'maxAttempts'],
+		] as const) {
+			const dependencies = throttledDependencies();
+
+			const options = dependencies.container.resolve(HTTP_PERSISTENCE_OPTIONS);
+
+			dependencies.container.set(
+				HTTP_PERSISTENCE_OPTIONS,
+				Object.freeze({ ...options, responsePolicy: resolveHttpResponsePolicy(policy) }),
+			);
+			expect(() => createHttpKernel(dependencies)).toThrow(message);
+		}
+
+		const dependencies = throttledDependencies();
+
+		const options = dependencies.container.resolve(HTTP_PERSISTENCE_OPTIONS);
+
+		dependencies.container.set(
+			HTTP_PERSISTENCE_OPTIONS,
+			Object.freeze({
+				...options,
+				responsePolicy: { ...options.responsePolicy, memoryThrottle: { overflowIdentities: 0 } },
+			}),
+		);
+		expect(() => createHttpKernel(dependencies)).toThrow('Invalid memory throttle overflow size.');
+	});
+
+	test('a store that cannot be resolved or cannot answer refuses with 503', async () => {
+		for (const shared of [
+			{
+				resolve(): ThrottleStore {
+					throw new Error('application is closing');
+				},
+			},
+			{
+				resolve: (): ThrottleStore => ({
+					attempt: async () => {
+						throw new Error('custom store failure');
+					},
+					dispose: () => undefined,
+				}),
+			},
+		]) {
+			const container = new ServiceContainer();
+
+			container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, shared);
+
+			const kernel = createHttpKernel(throttledDependencies(container));
+
+			try {
+				const route = kernel.wrap('api', async () => new Response('ok'));
+
+				expect(await statuses(route, 2)).toEqual([503, 503]);
+			} finally {
+				kernel.dispose();
+			}
+		}
+	});
+
+	test('disposing the kernel stops its login and registration routes while the shared store stays open', async () => {
+		const container = new ServiceContainer();
+
+		const store = createMemoryThrottleStore();
+
+		container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { resolve: () => store });
+
+		const kernel = createHttpKernel(throttledDependencies(container));
+
+		const login = kernel.wrapLogin(async () => new Response('ok'));
+
+		const register = kernel.wrapRegister(async () => new Response('ok'));
+
+		const post = (route: typeof login) => () =>
+			fromClient(async () =>
+				route(
+					new Request('https://api.test/login', {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ email: 'member@example.test' }),
+					}),
+				),
+			);
+
+		expect((await post(login)()).status).toBe(200);
+		expect((await post(register)()).status).toBe(200);
+		kernel.dispose();
+		expect((await post(login)()).status).toBe(503);
+		expect((await post(register)()).status).toBe(503);
+		expect(store.stats().disposed).toBe(false);
+		store.dispose();
+	});
+
 	test('a refused request never opens the business invocation', async () => {
 		const phases: Phases = [];
 
@@ -266,7 +371,7 @@ describe('API throttle composition', () => {
 		}
 
 		// The application owns the shared store; a kernel never closes it.
-		expect(await shared?.attempt('after-dispose', 5, 60)).toBe('allowed');
+		expect(await shared?.attempt('after-dispose', api(5))).toBe('allowed');
 		shared?.dispose();
 	});
 
@@ -315,64 +420,154 @@ describe('API throttle composition', () => {
 });
 
 describe('memory throttle store', () => {
+	const overflowing = (maxAttempts: number, decaySeconds = 60) => ({
+		...api(maxAttempts, decaySeconds),
+		overflow: true,
+	});
+
 	test('identities past the bucket bound share an overflow sized for overflowIdentities', async () => {
 		const store = createMemoryThrottleStore({ maxBuckets: 1, overflowIdentities: 2 });
 
 		try {
-			expect(await store.attempt('owner', 1, 60)).toBe('allowed');
+			expect(await store.attempt('owner', overflowing(1))).toBe('allowed');
 			// Two overflow identities at one attempt each fill the shared overflow bucket.
-			expect(await store.attempt('late-a', 1, 60)).toBe('allowed');
-			expect(await store.attempt('late-b', 1, 60)).toBe('allowed');
-			expect(await store.attempt('late-c', 1, 60)).toBe('limited');
+			expect(await store.attempt('late-a', overflowing(1))).toBe('allowed');
+			expect(await store.attempt('late-b', overflowing(1))).toBe('allowed');
+			expect(await store.attempt('late-c', overflowing(1))).toBe('limited');
 			// The live bucket is never evicted, so its lockout holds.
-			expect(await store.attempt('owner', 1, 60)).toBe('limited');
+			expect(await store.attempt('owner', overflowing(1))).toBe('limited');
 			// Another window has its own buckets.
-			expect(await store.attempt('late-a', 1, 30)).toBe('allowed');
+			expect(await store.attempt('late-a', overflowing(1, 30))).toBe('allowed');
 			expect(store.stats()).toMatchObject({ retainedBuckets: 2, disposed: false });
 		} finally {
 			store.dispose();
 		}
 
-		expect(await store.attempt('owner', 1, 60)).toBe('unavailable');
+		expect(await store.attempt('owner', overflowing(1))).toBe('unavailable');
 		expect(store.stats()).toMatchObject({ retainedBuckets: 0, disposed: true });
+	});
+
+	test('without overflow a full scope refuses new identities, so one account never gets more guesses', async () => {
+		const store = createMemoryThrottleStore({ maxBuckets: 2, overflowIdentities: 100 });
+
+		const login = { scope: 'login-throttle', maxAttempts: 5, decaySeconds: 60 };
+
+		try {
+			// One address fills the scope with emails it does not care about.
+			expect(await store.attempt('flood-1', login)).toBe('allowed');
+			expect(await store.attempt('flood-2', login)).toBe('allowed');
+
+			const victim: string[] = [];
+
+			for (let guess = 0; guess < 10; guess += 1) {
+				victim.push(await store.attempt('victim', login));
+			}
+
+			expect(victim).toEqual(Array(10).fill('unavailable'));
+		} finally {
+			store.dispose();
+		}
+	});
+
+	test('each scope keeps its own buckets and overflow, so a flood in one leaves the others alone', async () => {
+		const store = createMemoryThrottleStore({ maxBuckets: 1, overflowIdentities: 1 });
+
+		const register = {
+			scope: 'register-throttle:',
+			maxAttempts: 2,
+			decaySeconds: 60,
+			overflow: true,
+		};
+
+		try {
+			for (let index = 0; index < 5; index += 1) {
+				await store.attempt(`login-${index}`, {
+					scope: 'login-throttle',
+					maxAttempts: 2,
+					decaySeconds: 60,
+				});
+			}
+
+			await store.attempt('api-owner', overflowing(2));
+			// The API overflow is now in use; register still has a free bucket and its own overflow.
+			expect(await store.attempt('api-late', overflowing(2))).toBe('allowed');
+			expect(await store.attempt('register-first', register)).toBe('allowed');
+			expect(await store.attempt('register-late', register)).toBe('allowed');
+			expect(await store.attempt('register-late', register)).toBe('allowed');
+			expect(await store.attempt('register-late', register)).toBe('limited');
+		} finally {
+			store.dispose();
+		}
 	});
 
 	test('the overflow refuses once it holds the maximum number of distinct limits', async () => {
 		const store = createMemoryThrottleStore({ maxBuckets: 1 });
 
 		try {
-			await store.attempt('owner', 1, 60);
+			await store.attempt('owner', overflowing(1));
 
 			for (let limit = 1; limit <= 1024; limit += 1) {
-				expect(await store.attempt('late', limit, 60)).toBe('allowed');
+				expect(await store.attempt('late', overflowing(limit))).toBe('allowed');
 			}
 
-			expect(await store.attempt('late', 1025, 60)).toBe('unavailable');
+			expect(await store.attempt('late', overflowing(1025))).toBe('unavailable');
 		} finally {
 			store.dispose();
 		}
 	});
 
-	test('rejects an invalid overflow size', () => {
+	test('more than 64 scope and window pairs is refused', async () => {
+		const store = createMemoryThrottleStore();
+
+		try {
+			for (let window = 1; window <= 64; window += 1) {
+				expect(await store.attempt('client', api(1, window))).toBe('allowed');
+			}
+
+			expect(await store.attempt('client', api(1, 65))).toBe('unavailable');
+		} finally {
+			store.dispose();
+		}
+	});
+
+	test('rejects invalid options before any store exists', () => {
 		for (const overflowIdentities of [0, -1, 1.5, Number.NaN, 1_000_001]) {
 			expect(() => createMemoryThrottleStore({ overflowIdentities })).toThrow(
 				'Invalid memory throttle overflow size.',
 			);
+			expect(() => assertMemoryThrottleStoreOptions({ overflowIdentities })).toThrow(
+				'Invalid memory throttle overflow size.',
+			);
 		}
+
+		expect(() => assertMemoryThrottleStoreOptions({ maxBuckets: 0 })).toThrow();
+		expect(() => assertMemoryThrottleStoreOptions()).not.toThrow();
 	});
 });
 
 describe('throttle address identity', () => {
-	test('IPv6 counts per /64; IPv4 and IPv4-mapped addresses count per address', () => {
+	test('IPv6 counts per /64; IPv4, mapped and NAT64 addresses count per IPv4 address', () => {
 		for (const [address, identity] of [
 			['203.0.113.7', '203.0.113.7'],
 			['2001:db8:1:2:aaaa::1', '2001:db8:1:2::/64'],
 			['2001:db8:1:2:ffff:ffff:ffff:ffff', '2001:db8:1:2::/64'],
 			['2001:DB8:0:0:1::%eth0', '2001:db8:0:0::/64'],
-			['::1', '0:0:0:0::/64'],
+			['2001:db8::', '2001:db8:0:0::/64'],
 			['::ffff:198.51.100.9', '198.51.100.9'],
 			['::ffff:c633:6409', '198.51.100.9'],
-			['64:ff9b::198.51.100.9', '64:ff9b:0:0::/64'],
+			// NAT64 translates every IPv4 client into this /96: never one bucket for all of them.
+			['64:ff9b::198.51.100.9', '198.51.100.9'],
+			['64:ff9b::c633:640a', '198.51.100.10'],
+		] as const) {
+			expect(throttleAddressIdentity(address)).toBe(identity);
+		}
+	});
+
+	test('addresses in ::/64 count per address, so IPv4-compatible clients stay apart', () => {
+		for (const [address, identity] of [
+			['::1', '0:0:0:0:0:0:0:1'],
+			['::198.51.100.9', '0:0:0:0:0:0:c633:6409'],
+			['::198.51.100.10', '0:0:0:0:0:0:c633:640a'],
 		] as const) {
 			expect(throttleAddressIdentity(address)).toBe(identity);
 		}
@@ -387,7 +582,8 @@ describe('throttle address identity', () => {
 			'::g',
 			'::ffff:1.2.3',
 			'::ffff:1.2.3.256',
-			'1:2:3:4:5:6:7::8',
+			'1.2.3.4::',
+			'[2001:db8::1]',
 		]) {
 			expect(throttleAddressIdentity(address)).toBe(address);
 		}
@@ -415,7 +611,7 @@ describe('throttles over a shared store', () => {
 				expect((await request()).status).toBe(503);
 			}
 
-			expect(await store.attempt('still-open', 1, 60)).toBe('allowed');
+			expect(await store.attempt('still-open', api(1))).toBe('allowed');
 		} finally {
 			store.dispose();
 		}

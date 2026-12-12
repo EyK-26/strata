@@ -6,7 +6,10 @@ import { resolveAbilityChecker } from '@getstrata/core/contracts/serviceTokens';
 import { createAuthorizeMiddleware } from '@getstrata/core/http/authorizeMiddleware';
 import { createFlashMiddleware } from '@getstrata/core/http/flashMiddleware';
 import { createLoginThrottleMiddleware } from '@getstrata/core/http/loginThrottleMiddleware';
-import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
+import {
+	assertMemoryThrottleStoreOptions,
+	createMemoryThrottleStore,
+} from '@getstrata/core/http/memoryThrottleMiddleware';
 import type { Middleware, RouteHandler } from '@getstrata/core/http/middleware';
 import { createRequireAbilityMiddleware } from '@getstrata/core/http/requireAbilityMiddleware';
 import { createRequireAuthMiddleware } from '@getstrata/core/http/requireAuthMiddleware';
@@ -18,6 +21,7 @@ import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
 import type { RouteModelBindingPorts } from '@getstrata/core/http/securedRouteModelBinding';
 import { createValidateSignatureMiddleware } from '@getstrata/core/http/signedUrl';
 import {
+	assertThrottlePolicy,
 	createRedisThrottleStore,
 	createThrottleAdmission,
 	createThrottleMiddleware,
@@ -99,6 +103,13 @@ class HttpKernel {
 			json: Object.freeze(createHttpResponseMiddleware(dependencies, settings, 'json')),
 			web: Object.freeze(createHttpResponseMiddleware(dependencies, settings, 'web')),
 		});
+
+		// A throttle misconfiguration fails here, at boot, not on the first API request.
+		if (dependencies.container.has(CORE_CONFIG_TOKEN)) {
+			assertThrottlePolicy({ maxAttempts: this.apiRateLimit(), decaySeconds: 60 });
+			assertMemoryThrottleStoreOptions(this.responsePolicy.memoryThrottle);
+		}
+
 		this.persistence = dependencies.container.has(HTTP_PERSISTENCE_OPTIONS)
 			? createHttpPersistence(
 					dependencies.invoke,
@@ -228,13 +239,22 @@ class HttpKernel {
 		}
 
 		if (!this.apiAdmission) {
-			const maxAttempts = this.responsePolicy.rateLimitPerMinute ?? 120;
+			let store: ThrottleStore;
 
-			const admit = createThrottleAdmission(this.throttleStore(), {
+			try {
+				store = this.throttleStore();
+			} catch {
+				// Configuration was validated at construction; what remains is an application
+				// that is closing, which refuses rather than admits.
+				return async () => throttleUnavailableResponse();
+			}
+
+			const admit = createThrottleAdmission(store, {
 				namespace: this.responsePolicy.namespace,
 				trustForwardedFor: this.responsePolicy.trustForwardedFor,
-				maxAttempts: Number.isFinite(maxAttempts) ? maxAttempts : 120,
+				maxAttempts: this.apiRateLimit(),
 				decaySeconds: 60,
+				overflow: true,
 				quotaPolicy: container.has(CORE_THROTTLE_QUOTA_POLICY_TOKEN)
 					? container.resolve(CORE_THROTTLE_QUOTA_POLICY_TOKEN)
 					: undefined,
@@ -245,6 +265,12 @@ class HttpKernel {
 		}
 
 		return this.apiAdmission;
+	}
+
+	private apiRateLimit(): number {
+		const maxAttempts = this.responsePolicy.rateLimitPerMinute ?? 120;
+
+		return Number.isFinite(maxAttempts) ? maxAttempts : 120;
 	}
 
 	/** Wrap `handler` in `middleware`, carrying its identity, SCIM and throttle declarations. */
@@ -717,10 +743,12 @@ class HttpKernel {
 			decaySeconds: rateLimit.decaySeconds,
 		};
 
-		const throttle =
+		// Owned, so disposing the kernel stops these routes even while the store stays open.
+		const throttle = this.ownThrottle(
 			scope === 'login'
 				? createLoginThrottleMiddleware(policy)
-				: createThrottleMiddleware({ ...policy, keyPrefix: 'register-throttle:' });
+				: createThrottleMiddleware({ ...policy, keyPrefix: 'register-throttle:' }),
+		);
 
 		return this.around(handler, [throttle], 'json');
 	}

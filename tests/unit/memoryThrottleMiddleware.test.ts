@@ -265,6 +265,7 @@ describe('bounded middleware admission', () => {
 			maxAttempts: 1,
 			decaySeconds: 60,
 			maxBuckets: 1,
+			overflow: true,
 			overflowIdentities: 2,
 		});
 

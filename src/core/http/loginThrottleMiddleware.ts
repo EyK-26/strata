@@ -7,6 +7,7 @@ import {
 import {
 	admissionMiddleware,
 	assertThrottlePolicy,
+	attemptOrUnavailable,
 	createRedisThrottleStore,
 	type DisposableThrottle,
 	type RedisThrottleClient,
@@ -86,7 +87,13 @@ function createLoginAdmission(
 			options.namespace,
 		);
 
-		const decision = await store.attempt(key, options.maxAttempts, options.decaySeconds);
+		// No overflow: past the bucket bound a login is refused, so a flood of addresses or
+		// emails can never raise the guesses allowed against one account.
+		const decision = await attemptOrUnavailable(store, key, {
+			scope: prefix,
+			maxAttempts: options.maxAttempts,
+			decaySeconds: options.decaySeconds,
+		});
 
 		if (decision === 'unavailable') {
 			return throttleUnavailableResponse();

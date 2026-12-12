@@ -64,14 +64,12 @@ describe('createMemoryLoginThrottleMiddleware', () => {
 			maxAttempts: 1,
 			decaySeconds: 60,
 			maxBuckets: 1,
-			overflowIdentities: 1,
 		});
 
 		const next = async () => new Response('ok');
 
 		expect((await middleware(jsonLogin('first@example.test'), next)).status).toBe(200);
-		expect((await middleware(jsonLogin('other@example.test'), next)).status).toBe(200);
-		expect((await middleware(jsonLogin('third@example.test'), next)).status).toBe(429);
+		expect((await middleware(jsonLogin('other@example.test'), next)).status).toBe(503);
 		expect((await middleware(jsonLogin('first@example.test'), next)).status).toBe(429);
 		expect(middleware.stats().retainedBuckets).toBe(1);
 		middleware.dispose();

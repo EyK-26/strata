@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
 type EnvRecord = Record<string, string | undefined>;
@@ -61,92 +63,76 @@ function readClientIp(request: Request, env: EnvRecord = {}): string | undefined
 	return currentRequestMeta().ipAddress ?? undefined;
 }
 
-/** Expand an IPv6 address to its eight hextets; undefined when it is not one. */
-function ipv6Hextets(address: string): number[] | undefined {
+/** The eight hextets of an address `isIP` accepted as IPv6. */
+function ipv6Hextets(address: string): number[] {
 	const zoneless = address.split('%', 1)[0] ?? '';
 
-	const halves = zoneless.split('::');
+	const parse = (half: string): number[] =>
+		half
+			? half.split(':').flatMap((part) => {
+					if (!part.includes('.')) {
+						return [Number.parseInt(part, 16)];
+					}
 
-	if (halves.length > 2) {
+					const [a = 0, b = 0, c = 0, d = 0] = part.split('.').map(Number);
+
+					return [a * 256 + b, c * 256 + d];
+				})
+			: [];
+
+	const [head = '', tail] = zoneless.split('::');
+
+	const front = parse(head);
+
+	const back = tail === undefined ? [] : parse(tail);
+
+	return [...front, ...Array<number>(8 - front.length - back.length).fill(0), ...back];
+}
+
+/** IPv4 inside IPv6: mapped (::ffff:0:0/96) and the NAT64 well-known prefix (64:ff9b::/96). */
+function embeddedIpv4(hextets: readonly number[]): string | undefined {
+	const prefix = hextets.slice(0, 6);
+
+	const mapped = prefix.slice(0, 5).every((hextet) => hextet === 0) && prefix[5] === 0xffff;
+
+	const nat64 = prefix[0] === 0x64 && prefix[1] === 0xff9b && prefix.slice(2).every((h) => h === 0);
+
+	if (!mapped && !nat64) {
 		return undefined;
 	}
 
-	const parse = (half: string | undefined): number[] | undefined => {
-		const parts = half ? half.split(':') : [];
+	const [high = 0, low = 0] = hextets.slice(6);
 
-		const hextets: number[] = [];
-
-		for (const [index, part] of parts.entries()) {
-			if (index === parts.length - 1 && part.includes('.')) {
-				const fields = part.split('.');
-
-				if (
-					fields.length !== 4 ||
-					fields.some((field) => !/^\d{1,3}$/.test(field) || Number(field) > 255)
-				) {
-					return undefined;
-				}
-
-				const octets = fields.map(Number);
-
-				hextets.push(
-					(octets[0] ?? 0) * 256 + (octets[1] ?? 0),
-					(octets[2] ?? 0) * 256 + (octets[3] ?? 0),
-				);
-				continue;
-			}
-
-			if (!/^[0-9a-f]{1,4}$/i.test(part)) {
-				return undefined;
-			}
-
-			hextets.push(Number.parseInt(part, 16));
-		}
-
-		return hextets;
-	};
-
-	const head = parse(halves[0]);
-
-	const tail = parse(halves[1]);
-
-	if (!head || !tail) {
-		return undefined;
-	}
-
-	const missing = 8 - head.length - tail.length;
-
-	if (halves.length === 1 ? missing !== 0 : missing < 1) {
-		return undefined;
-	}
-
-	return [...head, ...Array<number>(halves.length === 1 ? 0 : missing).fill(0), ...tail];
+	return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
 }
 
 /**
  * The identity a throttle counts for an address. One IPv6 subscriber holds a whole /64, so
  * counting each address separately would hand them billions of fresh buckets: IPv6
- * addresses count per /64 prefix. IPv4 (including IPv4-mapped IPv6) counts per address.
+ * addresses count per /64 prefix. IPv4, and IPv4 carried in IPv6 (mapped or NAT64), counts
+ * per IPv4 address; other addresses in ::/64 (loopback, the deprecated IPv4-compatible
+ * form) count per address, so translated clients are never merged into one bucket.
  */
 function throttleAddressIdentity(address: string): string {
-	const hextets = ipv6Hextets(address);
-
-	if (!hextets) {
+	if (isIP(address) !== 6) {
 		return address;
 	}
 
-	const mappedIpv4 = hextets.slice(0, 5).every((hextet) => hextet === 0) && hextets[5] === 0xffff;
+	const hextets = ipv6Hextets(address);
 
-	if (mappedIpv4) {
-		const [high = 0, low = 0] = hextets.slice(6);
+	const ipv4 = embeddedIpv4(hextets);
 
-		return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+	if (ipv4) {
+		return ipv4;
 	}
 
-	return `${hextets
-		.slice(0, 4)
-		.map((hextet) => hextet.toString(16))
-		.join(':')}::/64`;
+	const hex = hextets.map((hextet) => hextet.toString(16));
+
+	if (hextets.slice(0, 4).every((hextet) => hextet === 0)) {
+		return hex.join(':');
+	}
+
+	return `${hex.slice(0, 4).join(':')}::/64`;
 }
 
 export { isPrivateAddress, readClientIp, throttleAddressIdentity, trustForwardedFor };
