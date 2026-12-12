@@ -24,6 +24,7 @@ import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/providers/even
 import { composeRouteMaps } from '@getstrata/bootstrap/routePlan';
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 import { type NativeServerOptions, webServerResource } from '@getstrata/bootstrap/web/server';
+import { resolveAuditExportConfig } from '@getstrata/core/audit/exportAuditLogs';
 import {
 	ADMIN_ABILITIES,
 	MEMBER_ABILITIES,
@@ -77,6 +78,7 @@ import { resolveScimTenantFromToken } from '@getstrata/core/security/scimTenantT
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
+import { resolveTracingEndpoint } from '@getstrata/core/tracing/tracingMiddleware';
 import type { WebErrorView } from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 import type { Server } from 'bun';
@@ -290,8 +292,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			delete defaults.MIGRATION_DATABASE_URL;
 		}
 
+		// Trimming only decides whether the default is blank; a padded one is validated as written.
 		const frontend =
-			supplied.FRONTEND_MODE ?? (defaults.FRONTEND_MODE?.trim() || definition.frontend);
+			supplied.FRONTEND_MODE ??
+			(defaults.FRONTEND_MODE?.trim() ? defaults.FRONTEND_MODE : definition.frontend);
 
 		const env: Readonly<Record<string, string | undefined>> = Object.freeze({
 			...defaults,
@@ -330,6 +334,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const intendedUrl = intendedUrlCookieOptionsFromEnvironment(env);
 
 		const flash = flashSessionOptionsFromEnvironment(env);
+
+		// Exporters are created when the application starts; their endpoints are checked now.
+		resolveTracingEndpoint(env);
+		resolveAuditExportConfig(env);
 
 		const runMigrate = options.migrate ?? !production;
 

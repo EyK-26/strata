@@ -93,17 +93,15 @@ const tracingEnvSchema = defineEnvSchema({
 	},
 });
 
-/** Prepare SDK transport configuration for one runtime owner; do not reuse the exporter. */
-function captureTracingOptions(options: TracingOptions = {}): TracingOptions {
-	const env = Object.freeze({ ...(options.env ?? process.env) });
-
-	const timeout = numberOption(options.exportTimeoutMillis, 5000, 'exportTimeoutMillis', 60_000);
-
-	const { OTEL_SDK_DISABLED } = tracingEnvSchema;
-
-	const disabled = resolveEnv({ OTEL_SDK_DISABLED }, env).OTEL_SDK_DISABLED;
-
-	let endpoint = options.endpoint ?? env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.trim();
+/**
+ * The collector endpoint the environment names, validated without creating an exporter, so an
+ * application can reject a bad one before it provisions or migrates anything.
+ */
+function resolveTracingEndpoint(
+	env: Readonly<Record<string, string | undefined>>,
+	override?: string,
+): string | undefined {
+	let endpoint = override ?? env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.trim();
 
 	if (!endpoint) {
 		const base = env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
@@ -132,6 +130,21 @@ function captureTracingOptions(options: TracingOptions = {}): TracingOptions {
 			throw new TypeError('Invalid tracing collector endpoint.');
 		}
 	}
+
+	return endpoint;
+}
+
+/** Prepare SDK transport configuration for one runtime owner; do not reuse the exporter. */
+function captureTracingOptions(options: TracingOptions = {}): TracingOptions {
+	const env = Object.freeze({ ...(options.env ?? process.env) });
+
+	const timeout = numberOption(options.exportTimeoutMillis, 5000, 'exportTimeoutMillis', 60_000);
+
+	const { OTEL_SDK_DISABLED } = tracingEnvSchema;
+
+	const disabled = resolveEnv({ OTEL_SDK_DISABLED }, env).OTEL_SDK_DISABLED;
+
+	const endpoint = resolveTracingEndpoint(env, options.endpoint);
 
 	const exporter = disabled
 		? undefined
@@ -247,4 +260,10 @@ function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
 }
 
 export type { TracingOptions, TracingRuntime };
-export { captureTracingOptions, createTracingRuntime, TRACES_SAMPLERS, tracingEnvSchema };
+export {
+	captureTracingOptions,
+	createTracingRuntime,
+	resolveTracingEndpoint,
+	TRACES_SAMPLERS,
+	tracingEnvSchema,
+};

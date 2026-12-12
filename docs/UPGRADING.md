@@ -468,7 +468,9 @@ startup instead of being ignored. Driver limits that the shared rules cannot exp
 Redis cache's 10000-entry ceiling, are checked at the same point, before provisioning. So are the
 settings the services and HTTP transport are built from: `QUEUE_DRIVER=redis` without
 `REDIS_URL`, `STORAGE_DRIVER=s3` without its credentials and bucket, the removed
-`TRUST_FORWARDED_FOR`, and an `SPA_PREFIX` inside `/api`. These used to fail only after
+`TRUST_FORWARDED_FOR`, an `SPA_PREFIX` inside `/api`, an invalid tracing collector endpoint
+(`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT`, checked with the exported
+`resolveTracingEndpoint`) and an unsafe `SIEM_EXPORT_URL`. These used to fail only after
 migrations had run. The services are built from the values resolved at that point
 (`resolveApplicationServiceConfig`, passed to `createApplicationServices` as `config`).
 
@@ -489,7 +491,9 @@ Values that used to fall back silently now stop startup:
   is a decimal from `0` to `1`; exponent forms such as `1e-3` are rejected.
 - `parseFrontendMode` applies the framework schema's rule (`frontendModeEnvSchema`): it throws
   an `EnvValidationError` for an unknown or padded mode (`" hybrid "`) instead of returning `api`
-  or trimming, so `strata new --frontend=htmx` fails instead of scaffolding an API app.
+  or trimming, so `strata new --frontend=htmx` fails instead of scaffolding an API app. The same
+  holds for a `FRONTEND_MODE` in `defineApp`'s `defaults`: only a blank default falls back to
+  `frontend`.
 - A blank value means unset everywhere: `QUEUE_DRIVER=` selects `sync` instead of failing.
 
 The messages changed: `Unknown queue driver.`, `Unknown cache driver.`, `Unknown storage

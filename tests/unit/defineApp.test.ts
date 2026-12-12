@@ -25,6 +25,7 @@ import {
 } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { defineModel, field } from '@getstrata/core/database/model';
+import { BadRequestError } from '@getstrata/core/errors/http';
 import type { SqlOutbox } from '@getstrata/core/events/outbox';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { Job, type JobContext, type Queue } from '@getstrata/core/queue';
@@ -587,6 +588,25 @@ test('every invalid variable is reported together before secrets, provisioning o
 	expect(owners).toEqual([]);
 });
 
+test('a padded application default is validated as written, not trimmed into a valid value', async () => {
+	const {
+		app: { bootstrapApp },
+	} = await fixture({
+		defaults: { DATABASE_URL: 'sqlite:database.sqlite', FRONTEND_MODE: ' hybrid ' },
+	});
+
+	const failure = await bootstrapApp({
+		environment: { ...process.env, DATABASE_URL: 'sqlite:database.sqlite', FRONTEND_MODE: '' },
+		migrate: false,
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	}).catch((error: unknown) => error);
+
+	expect(String(failure)).toContain('FRONTEND_MODE=" hybrid ": expected one of api');
+	expect(owners).toEqual([]);
+});
+
 test('a blank or undefined variable falls back to the application default, and config reports what the stores use', async () => {
 	const {
 		app: { bootstrapApp },
@@ -645,6 +665,21 @@ test.each([
 		new Error(
 			'TRUST_FORWARDED_FOR was removed. Set TRUSTED_PROXIES to your proxy addresses or CIDR ranges, or TRUSTED_PROXY_HOPS to the number of proxies in front of the app.',
 		),
+	],
+	[
+		'an invalid tracing endpoint',
+		{ OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: 'invalid' },
+		new TypeError('Invalid tracing collector endpoint.'),
+	],
+	[
+		'an invalid tracing base endpoint',
+		{ OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: undefined, OTEL_EXPORTER_OTLP_ENDPOINT: 'invalid' },
+		new TypeError('Invalid tracing collector endpoint.'),
+	],
+	[
+		'an unsafe SIEM export URL',
+		{ SIEM_EXPORT_URL: 'ftp://siem.example.test/events' },
+		new BadRequestError('Webhook URL must use HTTPS.'),
 	],
 	[
 		'an SPA prefix inside the API',
