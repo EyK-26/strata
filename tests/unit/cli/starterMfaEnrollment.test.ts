@@ -266,7 +266,11 @@ test.skipIf(!adminSource || !runtimeSource)(
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
 			const { value: boot } = await bootOnFreePort(async (port) =>
-				bootstrapApp({ mode: 'http', server: { port, native: { hostname: '127.0.0.1' } } }),
+				bootstrapApp({
+					migrate: true,
+					mode: 'http',
+					server: { port, native: { hostname: '127.0.0.1' } },
+				}),
 			);
 
 			const selectedUsers = (database: SelectedSession) =>
@@ -490,7 +494,11 @@ test.skipIf(!adminSource || !runtimeSource)(
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
 			const { value: boot } = await bootOnFreePort(async (port) =>
-				bootstrapApp({ mode: 'http', server: { port, native: { hostname: '127.0.0.1' } } }),
+				bootstrapApp({
+					migrate: true,
+					mode: 'http',
+					server: { port, native: { hostname: '127.0.0.1' } },
+				}),
 			);
 
 			const selectedUsers = (database: SelectedSession) =>

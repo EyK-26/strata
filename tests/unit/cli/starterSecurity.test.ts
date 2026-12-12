@@ -221,7 +221,11 @@ describe('starter security flows', () => {
 
 		async function startHttp() {
 			const { value } = await bootOnFreePort(async (port) =>
-				bootstrapApp({ mode: 'http', server: { port, native: { hostname: '127.0.0.1' } } }),
+				bootstrapApp({
+					migrate: true,
+					mode: 'http',
+					server: { port, native: { hostname: '127.0.0.1' } },
+				}),
 			);
 
 			return value;

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { configureGeneratedModuleAbilities } from '../helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 
 test('installed generated modules enforce create policy and use their boot API prefix', async () => {
@@ -63,6 +64,11 @@ test('installed generated modules enforce create policy and use their boot API p
 	}
 
 	try {
+		await configureGeneratedModuleAbilities(fixture.app, [
+			'articles:create',
+			'articles:update',
+			'articles:delete',
+		]);
 		await run(cli, 'migrate');
 		await run(cli, 'make:module', 'Article');
 		await run(cli, 'make:module', 'Badge', '--with-web');
@@ -106,16 +112,18 @@ test('installed generated modules enforce create policy and use their boot API p
 			`GRANT USAGE, SELECT ON SEQUENCE article_id_seq, badge_id_seq TO "${runtimeRole}"`,
 		);
 
-		for (const [name, permissions] of [
-			['Denied', ['articles:create']],
-			['Allowed', ['articles:create', 'articles:update', 'articles:delete']],
-			['Allowed', []],
+		for (const [name, permissions, isAdmin] of [
+			['Denied', ['articles:create'], false],
+			['Allowed', ['articles:create', 'articles:update', 'articles:delete'], false],
+			['Allowed', [], false],
+			['Allowed', ['articles:create', 'articles:update', 'articles:delete'], true],
 		] as const) {
 			const token = crypto.randomUUID();
 
 			const [row]: Array<{ id: number }> = await admin.unsafe(
-				"INSERT INTO users (name, email, password) VALUES ($1, $2, 'unused-password') RETURNING id",
-				[name, `${token}@example.test`],
+				"INSERT INTO users (name, email, password, is_admin) " +
+					"VALUES ($1, $2, 'unused-password', $3) RETURNING id",
+				[name, `${token}@example.test`, isAdmin],
 			);
 
 			ok(row);

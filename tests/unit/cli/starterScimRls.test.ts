@@ -156,6 +156,7 @@ postgresAdminTest(
 
 			const { value: boot } = await bootOnFreePort(async (port) =>
 				bootstrapApp({
+					migrate: true,
 					mode: 'http',
 					server: { port, native: { hostname: '127.0.0.1' } },
 					services: [
