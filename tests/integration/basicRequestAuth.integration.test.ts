@@ -4,7 +4,10 @@ import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInv
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { AuthManager } from '@getstrata/core/auth/guard';
 import { hashPassword } from '@getstrata/core/auth/password';
-import { persistConsumedRecoveryHash } from '@getstrata/core/auth/passwordLogin';
+import {
+	persistAcceptedTotpStep,
+	persistConsumedRecoveryHash,
+} from '@getstrata/core/auth/passwordLogin';
 import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import { createAuthMiddleware } from '@getstrata/core/http/authMiddleware';
 import { composeMiddleware } from '@getstrata/core/http/middleware';
@@ -35,19 +38,22 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 
 			const secret = generateTotpSecret();
 
+			const storedSecret = protectMfaSecret(secret, createMfaSecretCodec(process.env));
+
 			const [used, keep] = generateRecoveryCodes(2);
 
 			expect(used).toBeDefined();
 			expect(keep).toBeDefined();
 			await owner.run(async (database) => {
 				await database.execute({
-					text: 'CREATE TABLE users(id INTEGER PRIMARY KEY,mfa_recovery_codes TEXT)',
+					text: 'CREATE TABLE users(id INTEGER PRIMARY KEY,mfa_recovery_codes TEXT,mfa_secret TEXT,mfa_enabled BOOLEAN,mfa_last_totp_step BIGINT)',
 					params: [],
 				});
 				await database.execute({
-					text: 'INSERT INTO users VALUES(1,$1)',
+					text: 'INSERT INTO users VALUES(1,$1,$2,TRUE,NULL)',
 					params: [
 						JSON.stringify([hashRecoveryCode(String(used)), hashRecoveryCode(String(keep))]),
+						storedSecret,
 					],
 				});
 			});
@@ -74,10 +80,15 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 									role: 'member',
 									password,
 									mfa_enabled: true,
-									mfa_secret: protectMfaSecret(secret, createMfaSecretCodec(process.env)),
+									mfa_secret: storedSecret,
 									mfa_recovery_codes: row?.mfa_recovery_codes,
 								};
 							},
+						},
+						persistTotp: async (record, step) => {
+							await persistAcceptedTotpStep(database, record.id, record.mfa_secret, step);
+
+							return true;
 						},
 						persistRecovery: async (record, hash) => {
 							await persistConsumedRecoveryHash(
@@ -128,7 +139,12 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 				id: 1,
 			});
 			expect((await get(String(used))).status).toBe(401);
-			expect((await get(generateTotp(secret))).status).toBe(200);
+			const totp = generateTotp(secret);
+
+			const totpResponses = await Promise.all([get(totp), get(totp)]);
+
+			expect(totpResponses.map((response) => response.status).sort()).toEqual([200, 401]);
+			expect((await get(totp)).status).toBe(401);
 			expect((await get(String(keep))).status).toBe(200);
 			expect((await fetch(url)).status).toBe(401);
 			await owner.run(async (database) =>

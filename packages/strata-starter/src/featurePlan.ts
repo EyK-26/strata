@@ -247,8 +247,8 @@ export function compileStarterFeatures(
 	const decisions = Object.freeze({
 		workTracker: reference === 'work-tracker',
 		authMechanisms: Object.freeze([
-			...(token ? ['api', 'basic'] : []),
-			...(jwt ? ['jwt', ...(token ? [] : ['basic'])] : []),
+			...(token ? ['api'] : []),
+			...(jwt ? ['jwt'] : []),
 			...(cookie ? ['session'] : []),
 		]),
 		sessionSecret: cookie,

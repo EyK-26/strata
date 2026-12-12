@@ -29,9 +29,7 @@ export function renderAuthImports({
 
 	if (htmlAuth) {
 		imports.push(`import { parseFormBody } from "@getstrata/bootstrap/web/forms";`);
-		imports.push(
-			`import { wrapWebLogin, wrapWebRegister } from "@getstrata/bootstrap/web/routing";`,
-		);
+		imports.push(`import { wrapWebRegister } from "@getstrata/bootstrap/web/routing";`);
 
 		if (github) {
 			imports.push(`import { GitHubOAuthProvider } from "@getstrata/core/auth/oauth/providers";`);
@@ -42,7 +40,7 @@ export function renderAuthImports({
 		}
 	}
 
-	imports.push(`import { ConflictError } from "@getstrata/core/errors/http";`);
+	imports.push(`import { ConflictError, UnauthorizedError } from "@getstrata/core/errors/http";`);
 	imports.push(`import { isUniqueConstraintError } from "@getstrata/core/database/errors";`);
 
 	if (plan.decisions.jwt) {
@@ -54,7 +52,7 @@ export function renderAuthImports({
 		`import { AUTH_ONE_TIME_PURPOSES, consumeOneTimeToken, generateOneTimeToken, hashOneTimeToken, revokeUserSessions as revokeStoredUserSessions } from "@getstrata/core/auth/oneTimeToken";`,
 	);
 	imports.push(
-		`import { completePasswordLogin, persistConsumedRecoveryHash } from "@getstrata/core/auth/passwordLogin";`,
+		`import { completePasswordLogin, persistAcceptedTotpStep, persistConsumedRecoveryHash } from "@getstrata/core/auth/passwordLogin";`,
 	);
 
 	if (mfa) {
@@ -116,7 +114,7 @@ export function renderAuthImports({
 			`import { generateRecoveryCodes, hashRecoveryCode } from "@getstrata/core/security/recoveryCodes";`,
 		);
 		imports.push(
-			`import { buildOtpauthUrl, generateTotpSecret, verifyTotp } from "@getstrata/core/security/totp";`,
+			`import { buildOtpauthUrl, findTotpStep, generateTotpSecret } from "@getstrata/core/security/totp";`,
 		);
 	}
 

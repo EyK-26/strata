@@ -67,8 +67,27 @@ function createOidcClient(input: OidcNetworkPolicy = { production: true }): Oidc
 	});
 }
 
-function issuerOrigin(issuer: string): string {
-	return issuer.replace(/\/$/, '');
+function oidcDiscoveryUrl(issuer: string): string {
+	let url: URL;
+
+	try {
+		url = new URL(issuer);
+	} catch {
+		throw new TypeError('Invalid OIDC issuer URL.');
+	}
+
+	if (
+		issuer.trim() !== issuer ||
+		!['https:', 'http:'].includes(url.protocol) ||
+		url.username ||
+		url.password ||
+		issuer.includes('?') ||
+		issuer.includes('#')
+	) {
+		throw new TypeError('Invalid OIDC issuer URL.');
+	}
+
+	return `${issuer.replace(/\/$/, '')}/.well-known/openid-configuration`;
 }
 
 function oidcLoopbackHost(hostname: string): boolean {
@@ -130,7 +149,7 @@ async function fetchJson(url: string, state: OidcState): Promise<unknown> {
 }
 
 async function loadOidcDiscovery(issuer: string, state: OidcState): Promise<OidcDiscovery> {
-	const key = issuerOrigin(issuer);
+	const key = issuer;
 
 	const cached = state.discoveryCache.get(key);
 
@@ -138,7 +157,7 @@ async function loadOidcDiscovery(issuer: string, state: OidcState): Promise<Oidc
 		return cached.discovery;
 	}
 
-	const raw = await fetchJson(`${key}/.well-known/openid-configuration`, state);
+	const raw = await fetchJson(oidcDiscoveryUrl(issuer), state);
 
 	const document: object = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
 
@@ -261,7 +280,7 @@ function assertIdTokenClaims(
 	payload: JwtPayload,
 	options: { issuer: string; clientId: string; nonce: string; accessToken?: string },
 ): void {
-	if (payload.iss !== issuerOrigin(options.issuer)) {
+	if (payload.iss !== options.issuer) {
 		throw new Error('OIDC ID token issuer mismatch.');
 	}
 
@@ -283,16 +302,12 @@ function assertIdTokenClaims(
 		throw new Error('OIDC ID token authorized party mismatch.');
 	}
 
-	if (typeof payload.at_hash === 'string' && !options.accessToken) {
-		throw new Error('OIDC ID token access token hash mismatch.');
-	}
-
-	if (options.accessToken) {
-		const expected = oidcAccessTokenHash(options.accessToken);
-
+	// Code-flow ID tokens may omit at_hash. When supplied it must bind the access token.
+	if (payload.at_hash !== undefined) {
 		if (
 			typeof payload.at_hash !== 'string' ||
-			!timingSafeCompareString(payload.at_hash, expected)
+			!options.accessToken ||
+			!timingSafeCompareString(payload.at_hash, oidcAccessTokenHash(options.accessToken))
 		) {
 			throw new Error('OIDC ID token access token hash mismatch.');
 		}

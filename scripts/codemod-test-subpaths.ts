@@ -14,7 +14,6 @@ const SUBPATHS = new Set([
 	'auth/authContext',
 	'auth/guard',
 	'auth/membershipContext',
-	'auth/membershipScope',
 	'auth/membershipService',
 	'auth/oauth/oidcProvider',
 	'auth/oauth/providers',

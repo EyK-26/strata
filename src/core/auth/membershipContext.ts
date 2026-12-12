@@ -1,7 +1,7 @@
 import type { MembershipLookup, OrganizationMemberRole } from '../contracts/membership';
 import { createAsyncContextStore } from '../runtime/asyncContextStore';
 
-import { isGlobalAdmin, resolveUserId } from './accessControl';
+import { hasMinimumOrgRole as roleAllows, isGlobalAdmin, resolveUserId } from './accessControl';
 import type { AuthUser } from './authContext';
 
 type MembershipSnapshot = readonly Readonly<{
@@ -64,15 +64,7 @@ function currentOrganizationIds(): number[] {
 }
 
 function hasMinimumOrgRole(organizationId: number, minimum: OrganizationMemberRole): boolean {
-	const role = currentOrgRole(organizationId);
-
-	if (!role) {
-		return false;
-	}
-
-	const ranks: Record<OrganizationMemberRole, number> = { member: 1, admin: 2, owner: 3 };
-
-	return ranks[role] >= ranks[minimum];
+	return roleAllows(currentOrgRole(organizationId), minimum);
 }
 
 export type { MembershipContext, MembershipSnapshot };

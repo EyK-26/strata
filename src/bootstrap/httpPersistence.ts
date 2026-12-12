@@ -1,4 +1,5 @@
 import { establishedAuthReader, runWithEstablishedAuth } from '@getstrata/core/auth/authReader';
+import { CredentialAdmissionError } from '@getstrata/core/auth/basicAuthGuard';
 import { type AuthOutcome, validatedAuthOutcome } from '@getstrata/core/auth/guard';
 import { runWithMembershipSnapshot } from '@getstrata/core/auth/membershipContext';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
@@ -131,6 +132,14 @@ export function createHttpPersistence(
 				const lookup = options.metadata(ports);
 
 				const outcome = validatedAuthOutcome(await lookup.authenticate(request));
+
+				if (
+					outcome.status === 'error' &&
+					outcome.credentialSource === 'basic' &&
+					outcome.error instanceof CredentialAdmissionError
+				) {
+					return outcome.error.response;
+				}
 
 				if (
 					outcome.status === 'invalid' &&

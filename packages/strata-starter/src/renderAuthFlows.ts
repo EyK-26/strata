@@ -95,6 +95,7 @@ export function renderAuthHttp(plan: StarterFeaturePlan): RenderedHttpFeature | 
 		'createRegistration',
 		'completeSignedPasswordReset',
 		'persistAuthRecovery',
+		'persistAuthTotp',
 		...(context.verify ? ['completeSignedEmailVerification'] : []),
 		...(context.cookie ? ['sessionUser'] : []),
 		...(context.htmlAuth ? ['redirectTo', 'completeBrowserSsoLogin'] : []),
