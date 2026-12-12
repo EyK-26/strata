@@ -89,6 +89,48 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 					expect((await boot.application.stop()).successful).toBe(true);
 				}
 			}
+
+			if (APP_ENV === 'test') {
+				const shutdownEnvironment = { ...environment, SHUTDOWN_TIMEOUT_MS: '25' };
+				const release = Promise.withResolvers<void>();
+				const boot = await app.bootstrapApp({
+					environment: shutdownEnvironment,
+					providers: [
+						{
+							name: 'shutdown-budget',
+							setup: async (scope) => {
+								await scope.acquire({
+									name: 'shutdown-budget.witness',
+									open: () => ({ ok: true, value: true }),
+									drain: () => release.promise,
+								});
+							},
+						},
+					],
+				});
+				shutdownEnvironment.SHUTDOWN_TIMEOUT_MS = '30000';
+
+				const stop = boot.application.stop();
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				const deadline = new Promise<never>((_, reject) => {
+					timer = setTimeout(
+						() => reject(new Error('Configured shutdown timeout was ignored.')),
+						500,
+					);
+				});
+
+				try {
+					expect(boot.config.shutdownTimeoutMs).toBe(25);
+					const result = await Promise.race([stop, deadline]);
+
+					expect(result.successful).toBe(false);
+					expect(result.timedOut).toBe(true);
+				} finally {
+					clearTimeout(timer);
+					release.resolve();
+					await boot.application.completion;
+				}
+			}
 		} finally {
 			await Promise.all([database.drop(), rm(root, { recursive: true, force: true })]);
 		}

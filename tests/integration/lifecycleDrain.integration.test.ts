@@ -199,7 +199,6 @@ void fetch(server.url).catch(()=>{});
 			}),
 		]);
 		process.kill(child.pid, 'SIGTERM');
-		process.kill(child.pid, 'SIGTERM');
 		const exit = await Promise.race([
 			child.exited,
 			Bun.sleep(3000).then(() => {
@@ -219,3 +218,68 @@ void fetch(server.url).catch(()=>{});
 		await child.exited;
 	}
 }, 10_000);
+
+test('a second real signal exits nonzero while graceful shutdown is still draining', async () => {
+	const script = `
+import { LifecycleCoordinator, installGracefulShutdownSignals } from ${JSON.stringify(new URL('../../src/core/lifecycle/gracefulShutdown.ts', import.meta.url).href)};
+const lifecycle = new LifecycleCoordinator({ timeoutMs: 30_000 });
+lifecycle.register('request', async () => {
+  console.log('draining');
+  await new Promise(() => {});
+}, 'drain');
+lifecycle.register('database', () => console.log('infra-closed'), 'close');
+installGracefulShutdownSignals(undefined, lifecycle);
+console.log('ready');
+setInterval(() => {}, 30_000);
+`;
+
+	const child = Bun.spawn([process.execPath, '-e', script], {
+		stdout: 'pipe',
+		stderr: 'pipe',
+		timeout: 4000,
+		killSignal: 'SIGKILL',
+	});
+	const reader = child.stdout.getReader();
+	const stderr = new Response(child.stderr).text();
+	const decoder = new TextDecoder();
+	let output = '';
+	const waitFor = async (marker: string) => {
+		while (!output.includes(marker)) {
+			const next = await reader.read();
+
+			if (next.done) {
+				throw new Error(`The signal fixture exited before ${marker}: ${await stderr}`);
+			}
+
+			output += decoder.decode(next.value, { stream: true });
+		}
+	};
+
+	try {
+		await waitFor('ready');
+		child.kill('SIGTERM');
+		await waitFor('draining');
+		child.kill('SIGINT');
+		expect(await child.exited).toBe(1);
+
+		for (;;) {
+			const next = await reader.read();
+
+			if (next.done) {
+				break;
+			}
+
+			output += decoder.decode(next.value, { stream: true });
+		}
+
+		expect(output).not.toContain('infra-closed');
+	} finally {
+		if (child.exitCode === null && child.signalCode === null) {
+			child.kill('SIGKILL');
+		}
+
+		await child.exited;
+		await stderr;
+		reader.releaseLock();
+	}
+}, 8000);

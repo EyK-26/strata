@@ -125,6 +125,16 @@ describe('gracefulShutdown', () => {
 		expect(order).toEqual(['cleanup']);
 		expect(exitCode).toBe(0);
 	});
+	test.each([1, 2_147_483_647])(
+		'an outer coordinator gives its owner headroom for %i ms',
+		async (ownerTimeoutMs) => {
+			const lifecycle = new LifecycleCoordinator({ ownerTimeoutMs });
+
+			lifecycle.register('owner', () => Bun.sleep(15));
+
+			expect((await lifecycle.shutdown()).successful).toBe(true);
+		},
+	);
 	test('phase order is independent of resource registration and all callers await the same drain', async () => {
 		const lifecycle = new LifecycleCoordinator({ timeoutMs: 1000 });
 

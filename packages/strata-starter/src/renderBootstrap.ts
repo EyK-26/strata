@@ -28,6 +28,7 @@ import { databaseOptions } from "./database.ts";
 import { createStarterAuthServices, STARTER_AUTH_SERVICES } from "./auth.ts";
 import { modelDefinitions${plan.decisions.workTracker ? ', repositoryDefinitions' : ''} } from "../models/register.ts";
 import { applicationRoutes } from "../routes/index.ts";
+import { policies } from "../policies/register.ts";
 import { migrate } from "../db/migrate.ts";
 import { listeners } from "../outbox/registry.ts";
 import { ensureAppDatabase } from "./ensureDatabase.ts";
@@ -39,6 +40,7 @@ const { bootstrapApp, createApp, createAppServer } = defineApp({
   database: databaseOptions,
   auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES },
   models: modelDefinitions,
+  policies,
   routes: applicationRoutes,${plan.decisions.workTracker ? '\n  repositories: repositoryDefinitions,' : ''}
   migrate,
   ensureDatabase: ensureAppDatabase,
@@ -98,10 +100,23 @@ export function createSchedule(app:Pick<BootstrappedApp,"invoke"|"auditExport">,
 `;
 }
 
+/** A single application-owned policy map; route factories can use policyResource for typed keys. */
+function renderPoliciesRegisterTs(): string {
+	return `import { definePolicies } from "@getstrata/core/auth/policy";
+
+// Import your policy classes here and add resource keys to this map.
+// Use policyResource(policies, "resource") in routes for checked resource names.
+const policies = definePolicies({});
+
+export { policies };
+`;
+}
+
 export {
 	renderConfigTs,
 	renderCreateAppTs,
 	renderOutboxRegistryTs,
+	renderPoliciesRegisterTs,
 	renderScheduleTs,
 	renderServerTs,
 	renderStrataConfigTs,

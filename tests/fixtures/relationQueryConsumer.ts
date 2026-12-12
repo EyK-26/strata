@@ -55,10 +55,23 @@ class ScopedFarRepository extends BaseRepository<Far, 'id'> {
 		this.#tenantId = tenantId;
 	}
 
-	applyScope(options: QueryOptions<Far>): QueryOptions<Far> {
-		const { where = {}, ...rest } = options;
+	applyScope(options: Omit<QueryOptions<Far>, 'where'> = {}): Omit<QueryOptions<Far>, 'where'> {
+		return {
+			...options,
+			whereNodes: [
+				...(options.whereNodes ?? []),
+				{ kind: 'and', where: { tenant_id: this.#tenantId } },
+			],
+		};
+	}
+
+	protected override findWhere(
+		where: QueryWhere<Far>,
+		options: Omit<QueryOptions<Far>, 'where'> = {},
+	): Promise<Far[]> {
 		this.reads.push(where);
-		return { ...rest, where: { ...where, tenant_id: this.#tenantId } };
+
+		return super.findWhere(where, options);
 	}
 }
 
@@ -91,14 +104,8 @@ const scopedDefinition = defineRepository({
 	table: farTable,
 	dependencies: [],
 	create: (binding) => new ScopedFarRepository(binding, 7),
-	hooks: { transformQuery: scopedPlan },
 });
-function scopedPlan(
-	plan: QueryOptions<Far>,
-	binding: RepositoryBinding<Far, 'id'>,
-): QueryOptions<Far> {
-	return binding.session.repository(scopedDefinition).applyScope(plan);
-}
+
 const url = process.env.DATABASE_URL;
 assert.ok(url);
 const driver = process.env.DB_CONNECTION;
@@ -196,7 +203,12 @@ try {
 			relatedPivotKey: 'far_id',
 		});
 		const scoped = database.repository(scopedDefinition);
-		const loaded = await far.loadBelongsToManyForParents([first, first, second], pivot, scoped);
+		const loaded = await far.loadBelongsToManyForParents(
+			[first, first, second],
+			pivot,
+			scoped,
+			scoped.applyScope(),
+		);
 		assert.deepEqual(
 			loaded.get(first.id)?.map((row) => Number(row.id)),
 			[Number(visible.id)],
@@ -204,13 +216,21 @@ try {
 		assert.deepEqual(loaded.get(second.id), []);
 		assert.equal(scoped.reads.length, 1);
 		assert.equal(database.repository(scopedDefinition), scoped);
-		const empty = await far.loadBelongsToManyForParents([second], pivot, scoped);
+		const empty = await far.loadBelongsToManyForParents(
+			[second],
+			pivot,
+			scoped,
+			scoped.applyScope(),
+		);
 		assert.deepEqual(empty.get(second.id), []);
 		assert.equal(scoped.reads.length, 1);
-		assert.deepEqual(await far.loadBelongsToManyForParents([], pivot, scoped), new Map());
+		assert.deepEqual(
+			await far.loadBelongsToManyForParents([], pivot, scoped, scoped.applyScope()),
+			new Map(),
+		);
 		assert.equal(scoped.reads.length, 1);
 		console.log(
-			'PASS installed through/pivot relations, scoped predicates, soft deletes and typed query hooks and exact bound subclass dispatch',
+			'PASS installed through/pivot relations, explicit predicates, soft deletes and exact bound subclass dispatch',
 		);
 	});
 } finally {

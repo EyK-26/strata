@@ -95,10 +95,6 @@ type ModelObserver<M> = Partial<
 type RepositoryAction = 'created' | 'updated' | 'deleted' | 'restored' | 'force-deleted';
 
 interface RepositoryHooks<R extends object, K extends keyof R & string> {
-	readonly transformQuery?: (
-		plan: QueryOptions<R>,
-		binding: RepositoryBinding<R, K>,
-	) => QueryOptions<R>;
 	readonly transformWrite?: (
 		action: RepositoryAction,
 		values: Readonly<Partial<R>>,
@@ -455,7 +451,7 @@ function defineRepository<
 		hooks &&
 		Object.entries(hooks).some(
 			([key, value]) =>
-				!['transformQuery', 'transformWrite', 'hydrateRow'].includes(key) ||
+				!['transformWrite', 'hydrateRow'].includes(key) ||
 				typeof value !== 'function',
 		)
 	) {

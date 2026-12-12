@@ -39,11 +39,39 @@ const BLOCKED_POLICY_ACTIONS = new Set([
 	'__proto__',
 ]);
 
+interface PolicyGateOptions {
+	readonly onUnknownResource?: (resource: string) => void;
+}
+
+/** Retain application-local resource keys without a process-wide type registry. */
+function definePolicies<const Policies extends Record<string, Policy>>(
+	policies: Policies,
+): Readonly<Policies> {
+	return Object.freeze({ ...policies });
+}
+
+function policyResource<
+	Policies extends Record<string, Policy>,
+	Resource extends keyof Policies & string,
+>(
+	policies: Policies,
+	resource: Resource,
+): Resource {
+	if (!Object.hasOwn(policies, resource)) {
+		throw new TypeError(`Unknown policy resource ${JSON.stringify(resource)}.`);
+	}
+
+	return resource;
+}
+
 /** Supply a policy map type (or constructor map) for typed custom actions and arguments. */
 class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<string, Policy>> {
 	private readonly policies = new Map<string, Policy>();
 
-	constructor(policies?: Policies) {
+	constructor(
+		policies?: Policies,
+		private readonly options: PolicyGateOptions = {},
+	) {
 		if (policies) {
 			for (const [resource, policy] of Object.entries<Policy>(policies)) {
 				this.policies.set(resource, policy);
@@ -71,8 +99,13 @@ class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<str
 	): Promise<boolean> {
 		const policy = this.policies.get(resource);
 
+		if (!policy) {
+			this.options.onUnknownResource?.(resource);
+
+			return false;
+		}
+
 		if (
-			!policy ||
 			typeof action !== 'string' ||
 			BLOCKED_POLICY_ACTIONS.has(action) ||
 			!(action in policy)
@@ -113,5 +146,5 @@ type PolicyAuthorizer = Pick<PolicyGate, 'allows' | 'authorize'>;
 
 type PolicyRegistry = Pick<PolicyGate, 'register'>;
 
-export type { PolicyAction, PolicyAuthorizer, PolicyDecision, PolicyRegistry };
-export { Policy, PolicyDeniedError, PolicyGate };
+export type { PolicyAction, PolicyAuthorizer, PolicyDecision, PolicyGateOptions, PolicyRegistry };
+export { definePolicies, Policy, PolicyDeniedError, PolicyGate, policyResource };

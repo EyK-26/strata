@@ -1,4 +1,8 @@
 import {
+	resolveShutdownTimeoutMs,
+	shutdownTimeoutWithMargin,
+} from '@getstrata/core/lifecycle/gracefulShutdown';
+import {
 	type Application,
 	type CompletionResult,
 	createApplication,
@@ -10,10 +14,12 @@ import type { StrataAppConfig } from './types.ts';
 
 type ParentSignal = 'SIGINT' | 'SIGTERM';
 
+type ChildSignal = ParentSignal | 'SIGKILL';
+
 interface NativeChild {
 	readonly exited: Promise<number>;
 	readonly exitCode: number | null;
-	kill(signal: ParentSignal): void;
+	kill(signal: ChildSignal): void;
 }
 
 interface NativeSpawnOptions {
@@ -36,6 +42,7 @@ interface NativeHost {
 	readonly spawn?: NativeSpawn;
 	readonly signals?: SignalHost;
 	readonly shutdownTimeoutMs?: number;
+	readonly exit?: (code: number) => void;
 }
 
 interface BunChildSupervisor {
@@ -116,6 +123,8 @@ function createBunChildSupervisor(
 		},
 	};
 
+	const exit = host.exit ?? ((code: number) => process.exit(code));
+
 	const relayErrors: unknown[] = [];
 
 	let child: NativeChild | undefined;
@@ -127,6 +136,8 @@ function createBunChildSupervisor(
 	let startupSignal: AbortSignal | undefined;
 
 	let firstSignal: ParentSignal | undefined;
+
+	let forced = false;
 
 	let running: Promise<number> | undefined;
 
@@ -208,6 +219,19 @@ function createBunChildSupervisor(
 					for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 						const callback = () => {
 							if (firstSignal !== undefined) {
+								if (!forced) {
+									forced = true;
+									try {
+										if (childExitCode === null && child?.exitCode === null) {
+											child.kill('SIGKILL');
+										}
+									} catch (error) {
+										relayErrors.push(error);
+									} finally {
+										exit(1);
+									}
+								}
+
 								return;
 							}
 
@@ -245,7 +269,12 @@ function createBunChildSupervisor(
 
 	const application = createApplication({
 		providers: [{ name: 'cli.child-supervisor', setup }],
-		shutdownTimeoutMs: host.shutdownTimeoutMs,
+		// The native child has its own signal coordinator around its application owner.
+		shutdownTimeoutMs:
+			host.shutdownTimeoutMs ??
+			shutdownTimeoutWithMargin(
+				shutdownTimeoutWithMargin(resolveShutdownTimeoutMs(options.env)),
+			),
 	});
 
 	const execute = async (): Promise<number> => {
@@ -322,6 +351,7 @@ function createBunChildSupervisor(
 
 export type {
 	BunChildSupervisor,
+	ChildSignal,
 	NativeChild,
 	NativeHost,
 	NativeSpawn,

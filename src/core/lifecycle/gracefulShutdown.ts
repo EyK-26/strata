@@ -12,30 +12,54 @@ type ShutdownResult = { successful: boolean; timedOut: boolean; errors: Shutdown
 
 type Registration = { name: string; phase: ShutdownPhase; handler: ShutdownHandler };
 
+const MAX_TIMER_MS = 2_147_483_647;
+
+const SHUTDOWN_MARGIN_MS = 250;
+
 /** The typed lifecycle variables the framework reads, with the defaults it applies. */
 const lifecycleEnvSchema = defineEnvSchema({
-	SHUTDOWN_TIMEOUT_MS: { integer: true, minimum: 1, maximum: 2_147_483_647, default: '30000' },
+	SHUTDOWN_TIMEOUT_MS: { integer: true, minimum: 1, maximum: MAX_TIMER_MS, default: '30000' },
 });
 
-function resolveShutdownTimeoutMs(): number {
-	return resolveEnv(lifecycleEnvSchema, process.env).SHUTDOWN_TIMEOUT_MS;
+function resolveShutdownTimeoutMs(
+	environment: Readonly<Record<string, string | undefined>>,
+): number {
+	return resolveEnv(lifecycleEnvSchema, environment).SHUTDOWN_TIMEOUT_MS;
+}
+
+function validatedTimeout(timeoutMs: number): number {
+	if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMER_MS) {
+		throw new RangeError('Shutdown timeout must be an integer between 1 and 2147483647.');
+	}
+
+	return timeoutMs;
+}
+
+/** Headroom for parents whose own application deadline must fit one native timer. */
+function shutdownTimeoutWithMargin(timeoutMs: number): number {
+	return Math.min(validatedTimeout(timeoutMs) + SHUTDOWN_MARGIN_MS, MAX_TIMER_MS);
 }
 
 class LifecycleCoordinator {
 	private readonly handlers = new Map<string, Registration>();
 	private running?: Promise<ShutdownResult>;
 	private readonly timeoutMs: number;
+	private readonly ownerTimeoutMs?: number | (() => number | undefined);
 
-	constructor(options: { timeoutMs?: number } = {}) {
-		this.timeoutMs = options.timeoutMs ?? resolveShutdownTimeoutMs();
-
-		if (
-			!Number.isSafeInteger(this.timeoutMs) ||
-			this.timeoutMs <= 0 ||
-			this.timeoutMs > 2_147_483_647
-		) {
-			throw new RangeError('Shutdown timeout must be an integer between 1 and 2147483647.');
-		}
+	constructor(
+		options: {
+			timeoutMs?: number;
+			/** A child owner's budget. Worker boot may publish it after installing signals. */
+			ownerTimeoutMs?: number | (() => number | undefined);
+		} = {},
+	) {
+		this.ownerTimeoutMs = options.ownerTimeoutMs;
+		this.timeoutMs = validatedTimeout(
+			options.timeoutMs ??
+				(typeof options.ownerTimeoutMs === 'number'
+					? options.ownerTimeoutMs
+					: resolveShutdownTimeoutMs(process.env)),
+		);
 	}
 
 	get isShuttingDown(): boolean {
@@ -108,16 +132,31 @@ class LifecycleCoordinator {
 
 		let timer: ReturnType<typeof setTimeout> | undefined;
 
+		const ownerTimeoutMs =
+			typeof this.ownerTimeoutMs === 'function' ? this.ownerTimeoutMs() : this.ownerTimeoutMs;
+
+		const timeoutMs =
+			validatedTimeout(ownerTimeoutMs ?? this.timeoutMs) +
+			(this.ownerTimeoutMs === undefined ? 0 : SHUTDOWN_MARGIN_MS);
+
 		const deadline = new Promise<void>((resolve) => {
-			timer = setTimeout(() => {
+			const expire = () => {
 				timedOut = true;
-				const error = new Error(`Shutdown deadline exceeded after ${this.timeoutMs}ms.`);
+				const error = new Error(`Shutdown deadline exceeded after ${timeoutMs}ms.`);
 
 				errors.push({ name: 'deadline', phase: 'force', error });
 				controller.abort(error);
 				force();
 				resolve();
-			}, this.timeoutMs);
+			};
+
+			if (timeoutMs > MAX_TIMER_MS) {
+				timer = setTimeout(() => {
+					timer = setTimeout(expire, timeoutMs - MAX_TIMER_MS);
+				}, MAX_TIMER_MS);
+			} else {
+				timer = setTimeout(expire, timeoutMs);
+			}
 		});
 
 		const sequence = (async () => {
@@ -182,17 +221,31 @@ function installGracefulShutdownSignals(
 
 	let exiting = false;
 
+	let forced = false;
+
 	const handler = (signal: string) => {
 		if (exiting) {
+			forced = true;
+			uninstall();
+			process.exit(1);
+
 			return;
 		}
 
 		exiting = true;
 		void lifecycle.shutdown(signal).then(
-			(result) => process.exit(result.successful ? 0 : 1),
+			(result) => {
+				if (!forced) {
+					uninstall();
+					process.exit(result.successful ? 0 : 1);
+				}
+			},
 			(error) => {
-				console.error('[shutdown] Coordinator failed:', error);
-				process.exit(1);
+				if (!forced) {
+					console.error('[shutdown] Coordinator failed:', error);
+					uninstall();
+					process.exit(1);
+				}
 			},
 		);
 	};
@@ -221,4 +274,10 @@ function installGracefulShutdownSignals(
 }
 
 export type { ShutdownContext, ShutdownFailure, ShutdownHandler, ShutdownPhase, ShutdownResult };
-export { installGracefulShutdownSignals, LifecycleCoordinator, lifecycleEnvSchema };
+export {
+	installGracefulShutdownSignals,
+	LifecycleCoordinator,
+	lifecycleEnvSchema,
+	resolveShutdownTimeoutMs,
+	shutdownTimeoutWithMargin,
+};

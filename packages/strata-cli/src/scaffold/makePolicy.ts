@@ -31,7 +31,7 @@ import { Policy } from "@getstrata/core/auth/policy";
 
 class ${className} extends Policy {
   override view(_user: AuthUser | null, _resource: unknown): boolean {
-    return true;
+    return false;
   }
 
   override create(_user: AuthUser | null): boolean {
@@ -58,8 +58,9 @@ export default ${className};
 
 	console.log(`Created policy: ${path}`);
 	console.log(
-		`Register the policy in your application policy map: "${resource}": new ${className}().`,
+		`Import ${className} in src/policies/register.ts and add to policies: "${resource}": new ${className}().`,
 	);
+	console.log(`Use policyResource(policies, "${resource}") in routes for checked resource names.`);
 }
 
 export { makePolicyCommand };

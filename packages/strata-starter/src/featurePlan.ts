@@ -294,6 +294,7 @@ export function compileStarterFeatures(
 		'src/routes/web.ts',
 		'src/routes/index.ts',
 		'src/models/register.ts',
+		'src/policies/register.ts',
 		'src/db/migrations/0001_starter_schema.ts',
 	];
 

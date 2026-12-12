@@ -8,6 +8,7 @@ import {
 	ChildSupervisorError,
 	createBunChildSupervisor,
 	type NativeChild,
+	type ChildSignal,
 	type NativeSpawnOptions,
 	type ParentSignal,
 	type SignalHost,
@@ -51,9 +52,9 @@ class Child implements NativeChild {
 	readonly outcome = deferred<number>();
 	readonly exited = this.outcome.promise;
 	exitCode: number | null = null;
-	readonly kills: ParentSignal[] = [];
-	onKill?: (signal: ParentSignal) => void;
-	kill(signal: ParentSignal) {
+	readonly kills: ChildSignal[] = [];
+	onKill?: (signal: ChildSignal) => void;
+	kill(signal: ChildSignal) {
 		this.kills.push(signal);
 		this.onKill?.(signal);
 	}
@@ -161,7 +162,7 @@ test('private supervisor construction is effect-free and captures cwd, argv, env
 	}
 });
 
-test('first signal and reentrant repeats share one owned relay until actual child exit', async () => {
+test('the first signal drains and a repeat force-terminates the owned child once', async () => {
 	const signals = new Signals();
 
 	const child = new Child();
@@ -173,22 +174,33 @@ test('first signal and reentrant repeats share one owned relay until actual chil
 	};
 
 	signals.callbacks.SIGTERM.add(sentinel);
-	child.onKill = () => signals.emit('SIGTERM');
+	const exits: number[] = [];
+	child.onKill = (signal) => {
+		if (signal === 'SIGKILL') {
+			signals.emit('SIGTERM');
+		}
+	};
 	const supervisor = createBunChildSupervisor({ root: process.cwd() }, [], {
 		signals,
 		spawn: () => child,
+		exit: (code) => {
+			exits.push(code);
+		},
 	});
 
 	const result = supervisor.run();
 
 	await bounded(signals.ready.promise);
 	signals.emit('SIGINT');
-	signals.emit('SIGTERM');
 	const stop = supervisor.application.stop({ reason: 'later' });
 
 	assert.equal(supervisor.application.stop(), stop);
 	await pending(result);
 	assert.deepEqual(child.kills, ['SIGINT']);
+	assert.deepEqual(exits, []);
+	signals.emit('SIGTERM');
+	assert.deepEqual(child.kills, ['SIGINT', 'SIGKILL']);
+	assert.deepEqual(exits, [1]);
 	assert.ok(unrelated > 0);
 	assert.equal(signals.count, 3);
 	child.exit(7);
@@ -319,7 +331,6 @@ test('stop timeout neither acknowledges child death nor releases relays, and lat
 	assert.equal(signals.count, 2);
 	await pending(result);
 	await pending(supervisor.application.completion);
-	signals.emit('SIGTERM');
 	assert.deepEqual(child.kills, ['SIGINT']);
 	child.exit(0);
 	const error = await failure;

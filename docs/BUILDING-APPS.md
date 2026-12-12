@@ -177,6 +177,36 @@ down(schema) {
 Run `bun run db:migrate`. For a tenant-owned feature, add its tenant column,
 constraints and access rules before exposing endpoints; see [tenancy](TENANCY.md).
 
+## Constrain rows explicitly
+
+Repository hooks support write serialization and row hydration. The `transformQuery`
+hook is no longer accepted. A read plan can contain joins, projections and pagination
+that cannot consistently constrain writes.
+
+For a registered repository whose rows include `tenant_id`, select that predicate
+explicitly for both reads and conditional writes.
+
+```ts
+const selected = database.repository(taskRepository)
+	.query({ tenant_id: tenantId })
+	.protectWhere()
+	.where({ id: taskId });
+
+const changed = await selected.update({ title });
+```
+
+`protectWhere()` keeps the selected predicate in an outer AND group when later
+query constraints use OR. Pass explicit `where` or `whereNodes` predicates to
+repository reads, aggregates and relation loaders too. Named model scopes constrain
+only the queries where you apply them.
+
+A previous qualified read does not constrain a later by-id update, model save,
+atomic update, increment, delete or restore. Include authorization predicates in
+the actual conditional write, or lock the qualified row and mutate it within the same
+transaction. Use PostgreSQL RLS through the established tenant policy
+when every database access must enforce row ownership. See [TENANCY.md](TENANCY.md).
+Write serializers and hydration hooks do not replace these access controls.
+
 ## Validate input in a request
 
 Edit `src/http/requests/StoreTaskRequest.ts`:

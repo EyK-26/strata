@@ -11,13 +11,15 @@ async function runQueueWorkerCommand(options: {
 	boot: QueueWorkerBoot;
 	lifecycle?: LifecycleCoordinator;
 }): Promise<void> {
-	const lifecycle = options.lifecycle ?? new LifecycleCoordinator();
+	let application: QueueCommandApplication | undefined;
+
+	const lifecycle =
+		options.lifecycle ??
+		new LifecycleCoordinator({ ownerTimeoutMs: () => application?.config?.shutdownTimeoutMs });
 
 	if (lifecycle.isShuttingDown) {
 		throw new Error('Cannot start a worker during shutdown.');
 	}
-
-	let application: QueueCommandApplication | undefined;
 
 	let booting: Promise<unknown> | undefined;
 
@@ -92,19 +94,21 @@ async function runQueueWorkerCommand(options: {
 		failed = true;
 		failure = error;
 	}
-	const result = await lifecycle.shutdown('WORKER_FINISHED');
+	try {
+		const result = await lifecycle.shutdown('WORKER_FINISHED');
 
-	uninstall();
+		if (!result.successful) {
+			throw new AggregateError(
+				[...(failed ? [failure] : []), ...result.errors.map((entry) => entry.error)],
+				'Queue startup/runtime or shutdown failed.',
+			);
+		}
 
-	if (!result.successful) {
-		throw new AggregateError(
-			[...(failed ? [failure] : []), ...result.errors.map((entry) => entry.error)],
-			'Queue startup/runtime or shutdown failed.',
-		);
-	}
-
-	if (failed) {
-		throw failure;
+		if (failed) {
+			throw failure;
+		}
+	} finally {
+		uninstall();
 	}
 }
 

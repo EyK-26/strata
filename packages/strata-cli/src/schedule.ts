@@ -17,13 +17,15 @@ function createScheduleRunCommand(
 	close?: CloseScheduledApp,
 	options: {
 		lifecycle?: LifecycleCoordinator;
+		ownerTimeoutMs?: () => number | undefined;
 		scheduler?: SchedulerRunOptions;
 		flush?: CloseScheduledApp;
 		drain?: CloseScheduledApp;
 	} = {},
 ) {
 	return async function scheduleRunCommand(): Promise<void> {
-		const lifecycle = options.lifecycle ?? new LifecycleCoordinator();
+		const lifecycle =
+			options.lifecycle ?? new LifecycleCoordinator({ ownerTimeoutMs: options.ownerTimeoutMs });
 
 		if (lifecycle.isShuttingDown) {
 			throw new Error('Cannot start scheduling during shutdown.');
@@ -105,19 +107,21 @@ function createScheduleRunCommand(
 			failed = true;
 			failure = error;
 		}
-		const result = await lifecycle.shutdown('SCHEDULE_FINISHED');
+		try {
+			const result = await lifecycle.shutdown('SCHEDULE_FINISHED');
 
-		uninstall();
+			if (!result.successful) {
+				throw new AggregateError(
+					[...(failed ? [failure] : []), ...result.errors.map((entry) => entry.error)],
+					'Scheduler startup/runtime or shutdown failed.',
+				);
+			}
 
-		if (!result.successful) {
-			throw new AggregateError(
-				[...(failed ? [failure] : []), ...result.errors.map((entry) => entry.error)],
-				'Scheduler startup/runtime or shutdown failed.',
-			);
-		}
-
-		if (failed) {
-			throw failure;
+			if (failed) {
+				throw failure;
+			}
+		} finally {
+			uninstall();
 		}
 	};
 }
