@@ -9,6 +9,7 @@ import { getRepositoryBinding } from './baseRepository.ts';
 import { projectPluck, uniqueColumnSelect } from './pluck.ts';
 import { parseQualifiedColumn } from './query.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot';
+import { assertRestrictedWrite } from './queryWrite.ts';
 import type {
 	BelongsToManyRelation,
 	BelongsToRelation,
@@ -568,7 +569,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 	update(changes: UpdateValues<TEntity, PrimaryKey>): Promise<number> {
 		return this.runTerminal([changes], async (plan, changes) => {
-			plan.assertNoMutationEagerLoads();
+			plan.assertMutationQuery();
 
 			return plan.repository.updateWhere(changes, plan.buildOptions());
 		});
@@ -579,7 +580,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		...columns: K[]
 	): Promise<Pick<TEntity, K>[]> {
 		return this.runTerminal([changes, columns], async (plan, changes, columns) => {
-			plan.assertNoMutationEagerLoads();
+			plan.assertMutationQuery();
 
 			return plan.repository.updateWhereReturning(changes, columns, plan.buildOptions());
 		});
@@ -587,15 +588,24 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 	delete(): Promise<number> {
 		return this.runTerminal([], async (plan) => {
-			plan.assertNoMutationEagerLoads();
+			plan.assertMutationQuery();
 
 			return plan.repository.deleteWhere(plan.buildOptions());
 		});
 	}
 
-	private assertNoMutationEagerLoads(): void {
+	private assertMutationQuery(): void {
 		if (this.eagerLoads.length) {
 			throw new Error('Conditional writes do not support eager loading.');
+		}
+
+		if (this.protectedWhere.length) {
+			assertRestrictedWrite(
+				getRepositoryBinding(this.repository).dialect,
+				this.repository.getTable().name,
+				this.whereClause,
+				this.whereNodes,
+			);
 		}
 	}
 

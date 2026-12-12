@@ -17,6 +17,8 @@ interface MetricsRuntimeOptions {
 	tracing?: MetricsRoutesOptions['tracing'];
 	/** Borrowed: callers choose which transactions to instrument. */
 	transactionAcquisition?: MetricsRoutesOptions['transactionAcquisition'];
+	/** Borrowed: owned database pools retain their existing resource lifecycle. */
+	databasePools?: MetricsRoutesOptions['databasePools'];
 }
 
 interface MetricsRuntime {
@@ -42,6 +44,7 @@ function createMetricsRuntime(options: MetricsRuntimeOptions = {}): MetricsRunti
 			failedJobs,
 			tracing: options.tracing,
 			transactionAcquisition: options.transactionAcquisition,
+			databasePools: options.databasePools,
 		}),
 		close() {
 			closing ??= Promise.all([outbox?.close(), failedJobs?.close()]).then(() => undefined);

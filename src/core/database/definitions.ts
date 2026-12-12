@@ -87,7 +87,11 @@ type ModelObserver<M> = Partial<
 		| 'saving'
 		| 'saved'
 		| 'deleting'
-		| 'deleted',
+		| 'deleted'
+		| 'forceDeleting'
+		| 'forceDeleted'
+		| 'restoring'
+		| 'restored',
 		(model: M) => unknown
 	>
 >;

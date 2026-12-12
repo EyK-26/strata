@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import type {
 	AnyModelDefinition,
 	ModelBinding,
@@ -31,7 +33,14 @@ import {
 	loadRelations,
 } from './modelEagerLoaders.ts';
 import { modelFacade } from './modelFacade.ts';
-import { deleteModel, forceDeleteModel, restoreModel, saveModel } from './modelPersistence.ts';
+import {
+	deleteModel,
+	forceDeleteModel,
+	incrementModel,
+	refreshModel,
+	restoreModel,
+	saveModel,
+} from './modelPersistence.ts';
 import {
 	type ModelAttributes,
 	type ModelProjection,
@@ -75,6 +84,14 @@ import type { QueryOptions } from './types.ts';
  * sibling modules (modelFacade, modelDeclaration, modelPersistence, modelSerialization,
  * modelEagerLoaders, modelRelationBuilders) and reach private state only through ModelPort.
  */
+
+type NumericColumn<TEntity> = {
+	[Key in keyof TEntity & string]: unknown extends TEntity[Key]
+		? Key
+		: NonNullable<TEntity[Key]> extends number | bigint
+			? Key
+			: never;
+}[keyof TEntity & string];
 
 class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	#attributes: TEntity;
@@ -318,6 +335,61 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		});
 	}
 
+	/** Compare persisted identity in the same model definition, application, pool and tenant. */
+	is(other: unknown): boolean {
+		if (
+			!(other instanceof Model) ||
+			!this.#exists ||
+			!other.#exists ||
+			this.#binding.definition !== other.#binding.definition
+		) {
+			return false;
+		}
+
+		const left = getBindingPorts(this.#binding);
+		const right = getBindingPorts(other.#binding);
+		const id = this.#originalAttributes[this.#binding.table.primaryKey];
+
+		return (
+			id !== undefined &&
+			id !== null &&
+			left.app === right.app &&
+			left.pool === right.pool &&
+			isDeepStrictEqual(left.tenant, right.tenant) &&
+			isDeepStrictEqual(id, other.#originalAttributes[other.#binding.table.primaryKey])
+		);
+	}
+
+	/** Reload the scoped row, discard local edits and invalidate loaded relations. */
+	refresh(): Promise<this> {
+		return this.#mutateSnapshot(undefined, async () => {
+			await refreshModel(this, this.#port());
+
+			const previous = this.#loadedRelations;
+			const cleared = {};
+
+			getBindingPorts(this.#binding).registerRestore(() => {
+				if (this.#loadedRelations === cleared) {
+					this.#loadedRelations = previous;
+				}
+
+				return undefined;
+			});
+			this.#loadedRelations = cleared;
+
+			return this;
+		});
+	}
+
+	/** Add to the database's current value and run this model's update observers. */
+	increment(column: Exclude<NumericColumn<TEntity>, PrimaryKey>, amount = 1): Promise<this> {
+		return this.#mutateSnapshot([column, amount] as const, (attributes, _id, [column, amount]) => {
+			this.#attributes = attributes;
+
+			return incrementModel(this, this.#port(), column, amount);
+		});
+	}
+
 	delete(): Promise<boolean> {
 		return this.#mutateSnapshot(undefined, (_attributes, id) =>
 			deleteModel(this, this.#port(), id),
@@ -325,7 +397,9 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 	}
 
 	forceDelete(): Promise<boolean> {
-		return this.#mutateSnapshot(undefined, (_attributes, id) => forceDeleteModel(this.#port(), id));
+		return this.#mutateSnapshot(undefined, (_attributes, id) =>
+			forceDeleteModel(this, this.#port(), id),
+		);
 	}
 
 	restore(): Promise<this | null> {

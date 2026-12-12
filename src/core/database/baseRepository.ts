@@ -1,3 +1,4 @@
+import { withDatabaseErrorHandling } from '@getstrata/core/database/errors';
 import type { RepositoryBinding } from '@getstrata/core/database/definitions';
 
 import { getBindingPorts, typedRepositoryDefinition } from '#strata-orm-internal';
@@ -10,6 +11,7 @@ import type {
 } from '../pagination/index.ts';
 
 import { snapshotQueryPlan } from './queryPlanSnapshot';
+import { buildInsertManyQueries } from './queryWrite.ts';
 import type {
 	BelongsToManyRelation,
 	BelongsToRelation,
@@ -311,9 +313,10 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		column: keyof TEntity & string,
 		amount = 1,
 		extra: UpdateValues<TEntity, PrimaryKey> = {},
+		scope?: QueryOptions<TEntity>,
 	): Promise<TEntity | null> {
-		return this.runTerminal([id, column, amount, extra], (id, column, amount, extra) =>
-			incrementRowById(this.#ports, id, column, amount, extra),
+		return this.runTerminal([id, column, amount, extra, scope], (id, column, amount, extra, scope) =>
+			incrementRowById(this.#ports, id, column, amount, extra, scope),
 		);
 	}
 
@@ -330,6 +333,35 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 
 	create(values: MutationValues<TEntity>): Promise<TEntity> {
 		return this.runTerminal([values], (values) => createRow(this.#ports, values));
+	}
+
+	/** Insert driver-ready rows atomically. No per-row hooks, observers or repository effects run. */
+	insertMany(values: readonly MutationValues<TEntity>[]): Promise<number> {
+		return this.runTerminal([values], async (rows) => {
+			if (!rows.length) {
+				return 0;
+			}
+
+			const { dialect, table, session } = this.#binding;
+
+			return withDatabaseErrorHandling(() =>
+				session.transaction(async (tx) => {
+					let inserted = 0;
+
+					for (const statement of buildInsertManyQueries(dialect, table, rows)) {
+						const [result] = await tx.execute<{ count: number }>(statement);
+
+						if (!result) {
+							throw new Error(`Insert into ${table.name} did not return a row count.`);
+						}
+
+						inserted += result.count;
+					}
+
+					return inserted;
+				}),
+			);
+		});
 	}
 
 	/** Set-based writes intentionally bypass per-row model observers and write casts. */

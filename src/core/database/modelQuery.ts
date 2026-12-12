@@ -16,6 +16,7 @@ import {
 	type RelationNameInput,
 	resolveModelRelation,
 } from './modelRelationLoader';
+import { prepareModelUpdate } from './modelPersistence.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
 import type { AnyRelationQuery } from './relationQuery.ts';
 import type {
@@ -28,7 +29,13 @@ import type {
 	MorphToRelation,
 } from './relationships.ts';
 import { type RepositoryQuery, snapshotRepositoryQuery } from './repositoryQuery.ts';
-import type { ModelWhere, QueryLockOptions, QueryOptions, QueryWhere } from './types.ts';
+import type {
+	ModelWhere,
+	ModelWriteValues,
+	QueryLockOptions,
+	QueryOptions,
+	QueryWhere,
+} from './types.ts';
 
 /** The facade a query was built from, checked at use; row and key types are erased. */
 function modelStatics(model: object): BoundModelFacade<Record<string, unknown>, 'id', AnyModel> {
@@ -562,6 +569,32 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		this.query.onlyTrashed();
 
 		return this;
+	}
+
+	/** Set-based writes apply assignment, casts and scopes without per-model observers or effects. */
+	update(changes: ModelWriteValues<ModelAttributes<TModel>>): Promise<number> {
+		return this.terminal(async (plan, values) => {
+			plan.assertNoWriteEagerLoads();
+
+			const payload = await prepareModelUpdate(modelStatics(plan.modelClass), values);
+
+			return plan.query.update(payload);
+		}, changes);
+	}
+
+	/** Set-based delete applies the query scopes and the table's soft-delete policy. */
+	delete(): Promise<number> {
+		return this.terminal((plan) => {
+			plan.assertNoWriteEagerLoads();
+
+			return plan.query.delete();
+		});
+	}
+
+	private assertNoWriteEagerLoads(): void {
+		if (this.eager.length) {
+			throw new Error('Conditional writes do not support eager loading.');
+		}
 	}
 
 	get(): Promise<ModelQueryResult<TModel, TCounts>[]> {

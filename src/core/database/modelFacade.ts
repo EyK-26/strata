@@ -22,7 +22,7 @@ import {
 	snapshotAttributes,
 } from './modelAttributes.ts';
 import type { AuthoredModelClass } from './modelAuthoring';
-import { createOwnedModel } from './modelPersistence.ts';
+import { createOwnedModel, insertOwnedModels } from './modelPersistence.ts';
 import {
 	type AnyModel,
 	type ModelAttributes,
@@ -321,6 +321,15 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		return facade.createOwned(attributes, forced);
 	}
 
+	/** Insert model attributes as one atomic batch, without per-row observers or effects. */
+	insertMany<TModel extends object>(
+		this: { prototype: TModel },
+		values: readonly NoInfer<ModelWriteValues<ModelAttributes<TModel>>>[],
+	): Promise<number>;
+	insertMany(this: object, values: readonly Record<string, unknown>[]): Promise<number> {
+		return insertOwnedModels(modelStatics(this), values);
+	}
+
 	with<TModel extends object>(
 		this: { prototype: TModel },
 		...relations: RelationNameInput[]
@@ -377,14 +386,14 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		options: { perPage: number; cursor?: unknown },
 	): Promise<{
 		data: TModel[];
-		meta: { per_page: number; next_cursor: unknown; prev_cursor: unknown; has_more: boolean };
+		meta: { per_page: number; next_cursor: unknown; current_cursor: unknown; has_more: boolean };
 	}>;
 	cursorPaginate(
 		this: object,
 		options: { perPage: number; cursor?: unknown },
 	): Promise<{
 		data: Array<Model<Record<string, unknown>, 'id'>>;
-		meta: { per_page: number; next_cursor: unknown; prev_cursor: unknown; has_more: boolean };
+		meta: { per_page: number; next_cursor: unknown; current_cursor: unknown; has_more: boolean };
 	}> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
