@@ -152,6 +152,12 @@ only); Redis throttle keys keep their layout here.
 
 ### W3. Credential limiter and login (M, breaking)
 
+- From the W2a review: SCIM routes still build their own throttle and Redis consumer per
+  route (`createScimThrottleMiddleware`, 7 call sites in the starter's renderScim). Move
+  them onto the application store under a `scim-throttle` scope, without overflow.
+- From the W2a review (nit): the shared Redis throttle client closes on any failed command,
+  so every command in flight with it answers 503. Consider per-command failure isolation.
+
 - SEC-05 (H) = HTTP-09: brute-force limits multiply per route, method and tenant; Basic auth
   and MFA bypass the login throttle. Fix: one credential limiter keyed by normalized account
   plus a separate IP bucket, shared by every verifier (login routes, token route, MFA

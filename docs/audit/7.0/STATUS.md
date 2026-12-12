@@ -13,8 +13,8 @@
   draft PR and subscribe to CI; review in parallel; ready for review when CI is green and the
   review is applied. No local full-suite runs unless stored formats change.
 - W2a (HTTP-01, HTTP-04, OPS-08/HTTP-10/PERF-05): draft PR EyK-26/strata#467 from
-  claude/w2-request-throttling (ac708d26); subscribed to CI; scoped review running
-  (scratchpad w2/review-W2a.md). 7 revert proofs; fast checks green. Not done: optional
+  claude/w2-request-throttling (30e17be8); subscribed to CI; review applied (scratchpad
+  w2/review-W2a.md; SCIM store and Redis isolation moved to W3). 18 revert proofs. Not done: optional
   pre-auth IP limiter; a THROTTLE_MAX_BUCKETS env (memoryThrottle is a response-policy
   option only). W2b (HTTP-11 proxy trust) next, stacked on W2a.
 - Then W3..W22 in the order of CONSOLIDATED.md.
