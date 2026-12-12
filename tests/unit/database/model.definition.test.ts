@@ -17,8 +17,8 @@ import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import {
 	createIsolatedPostgres,
 	createIsolatedPostgresDatabases,
-	type IsolatedPostgres,
 	isolatedConnection,
+	type IsolatedPostgres,
 	isolatedPostgresProvider,
 	startIsolatedPostgresApplication,
 	UNOPENED_POSTGRES,
@@ -63,7 +63,7 @@ const config = {
 
 /** An application on its own PostgreSQL database; stopping the application drops it. */
 async function isolatedApplication(supplied?: IsolatedPostgres) {
-	const database = supplied ?? await createIsolatedPostgres('b1_modeldef');
+	const database = supplied ?? (await createIsolatedPostgres('b1_modeldef'));
 
 	const app = createApplication({
 		providers: [isolatedPostgresProvider(database)],
@@ -72,6 +72,7 @@ async function isolatedApplication(supplied?: IsolatedPostgres) {
 			connections: { main: isolatedConnection(database) },
 		}),
 	});
+
 	return { app, database };
 }
 
@@ -162,9 +163,11 @@ describe('declarative model repositories', () => {
 
 		await withIsolatedPostgresSetup(databases, async () => {
 			const apps = await Promise.all(databases.map((database) => isolatedApplication(database)));
+
 			try {
-				await Promise.all(apps.map(({ app, database }) =>
-					startIsolatedPostgresApplication(app, [database])));
+				await Promise.all(
+					apps.map(({ app, database }) => startIsolatedPostgresApplication(app, [database])),
+				);
 				const results = await Promise.all(
 					apps.map(({ app }, index) =>
 						app.run(async (scope) => {

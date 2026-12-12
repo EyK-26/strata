@@ -73,7 +73,7 @@ export {
 export type { DatabaseConnection } from './connectionContracts.ts';
 export type { SqlDialect } from './dialect.ts';
 export { currentSqlDialect, dialectFor, runWithSqlDialect } from './dialect.ts';
-export { foreignKeyFromTable, pivotTableName, singularize } from './inflection.ts';
+export { foreignKeyFromTable, pivotTableName, pluralize, singularize } from './inflection.ts';
 export type { CastType } from './model.ts';
 export {
 	applyCasts,

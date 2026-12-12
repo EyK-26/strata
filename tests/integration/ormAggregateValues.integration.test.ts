@@ -3,7 +3,6 @@ import { ok } from 'node:assert/strict';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
-import { PersistenceError } from '@getstrata/core/database/errors';
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
@@ -252,11 +251,8 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 					(error: unknown) => error,
 				);
 
-			expect(failure).toBeInstanceOf(PersistenceError);
-
-			if (failure instanceof PersistenceError) {
-				expect(failure.cause).toBeInstanceOf(RangeError);
-			}
+			expect(failure).toBeInstanceOf(RangeError);
+			expect(failure).toHaveProperty('message', 'Aggregate count exceeds the safe integer range.');
 		},
 	);
 });

@@ -11,8 +11,8 @@ import { runQueueWorkerCommand } from '@getstrata/cli/queueWorker';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 import { Job, type Queue } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
-import type { FailedJobId } from '@getstrata/core/queue/types';
 import { runQueueJob } from '@getstrata/core/queue/jobRunner';
+import type { FailedJobId } from '@getstrata/core/queue/types';
 
 const jobRegistry = new JobRegistry();
 

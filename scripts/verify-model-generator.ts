@@ -174,6 +174,46 @@ for (const database of databases) {
 		await run([cli, 'make:model', 'Native/Lead', '--table=native_records', '--key-type=string']);
 		await run([cli, 'make:factory', 'Native/Lead']);
 		await run([cli, 'make:model', 'Counter']);
+		for (const name of [
+			'Person',
+			'Company',
+			'Fish',
+			'News',
+			'SalesPerson',
+			'Billing/Child',
+			'HTTPStatus',
+		]) {
+			await run([cli, 'make:model', name]);
+		}
+
+		await writeFile(
+			join(fixture.app, 'inflection-contract.ts'),
+			`import assert from 'node:assert/strict';
+import {modelTable} from '@getstrata/core/database/model';
+import {foreignKeyFromTable,pivotTableName,pluralize,singularize} from '@getstrata/core/database/inflection';
+import {Person} from './src/models/Person.ts';
+import {Company} from './src/models/Company.ts';
+import {Fish} from './src/models/Fish.ts';
+import {News} from './src/models/News.ts';
+import {SalesPerson} from './src/models/SalesPerson.ts';
+import {BillingChild} from './src/models/Billing/Child.ts';
+import {HttpStatus} from './src/models/HttpStatus.ts';
+for(const [model,table,key] of [
+ [Person,'people','person_id'],[Company,'companies','company_id'],
+ [Fish,'fish','fish_id'],[News,'news','news_id'],
+ [SalesPerson,'sales_people','sales_person_id'],[BillingChild,'billing_children','billing_child_id'],
+ [HttpStatus,'http_statuses','http_status_id'],
+] as const){
+ assert.equal(modelTable(model).name,table,'Installed CLI and ORM must use the same table naming rules.');
+ assert.equal(foreignKeyFromTable(table),key);
+ assert.equal(pluralize(singularize(table)),table);
+}
+assert.equal(pivotTableName(modelTable(Person).name,modelTable(Company).name),'company_person');
+assert.equal(pivotTableName(modelTable(Fish).name,modelTable(SalesPerson).name),'fish_sales_person');
+console.log('installed inflection contract passed');
+`,
+		);
+		assert.match(await run(['inflection-contract.ts']), /installed inflection contract passed/);
 		assert.deepEqual(await readdir(migrations), initialMigrations);
 		assert.equal(await readFile(registerPath, 'utf8'), registerBefore);
 		const model = join(fixture.app, 'src/models/Native/Lead.ts');

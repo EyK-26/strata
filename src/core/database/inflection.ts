@@ -1,17 +1,139 @@
+/** Small English naming rules shared by ORM relation keys and CLI scaffolding. */
+const irregular = [
+	['person', 'people'],
+	['man', 'men'],
+	['woman', 'women'],
+	['child', 'children'],
+	['mouse', 'mice'],
+	['goose', 'geese'],
+	['tooth', 'teeth'],
+	['foot', 'feet'],
+	['ox', 'oxen'],
+	['analysis', 'analyses'],
+	['basis', 'bases'],
+	['crisis', 'crises'],
+	['diagnosis', 'diagnoses'],
+	['thesis', 'theses'],
+	['axis', 'axes'],
+	['index', 'indices'],
+	['matrix', 'matrices'],
+	['vertex', 'vertices'],
+	['status', 'statuses'],
+	['alias', 'aliases'],
+	['bus', 'buses'],
+	['gas', 'gases'],
+	['bias', 'biases'],
+	['virus', 'viruses'],
+	['octopus', 'octopuses'],
+	['quiz', 'quizzes'],
+	['leaf', 'leaves'],
+	['life', 'lives'],
+	['wife', 'wives'],
+	['knife', 'knives'],
+	['wolf', 'wolves'],
+	['shelf', 'shelves'],
+	['half', 'halves'],
+	['self', 'selves'],
+	['movie', 'movies'],
+	['cookie', 'cookies'],
+	['pie', 'pies'],
+	['tie', 'ties'],
+] as const;
+
+const plurals = new Map<string, string>(irregular);
+
+const singulars = new Map<string, string>(irregular.map(([one, many]) => [many, one] as const));
+
+const uncountable = new Set([
+	'aircraft',
+	'deer',
+	'equipment',
+	'fish',
+	'information',
+	'metadata',
+	'data',
+	'media',
+	'money',
+	'rice',
+	'software',
+	'staff',
+	'news',
+	'series',
+	'sheep',
+	'species',
+]);
+
+function preserveCase(source: string, value: string): string {
+	if (source === source.toUpperCase()) {
+		return value.toUpperCase();
+	}
+
+	return /^[A-Z]/.test(source) ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+}
+
+/** Only the last snake, kebab, spaced or camel component describes the collection. */
+function inflectLast(word: string, transform: (value: string) => string): string {
+	const component = /[^_\s-]+$/.exec(word);
+
+	if (!component) {
+		return word;
+	}
+
+	const camel = /[A-Z][a-z]+$/.exec(component[0]);
+
+	const offset = component.index + (camel?.index ?? 0);
+
+	const tail = word.slice(offset);
+
+	return word.slice(0, offset) + preserveCase(tail, transform(tail.toLowerCase()));
+}
+
 function singularize(word: string): string {
-	if (word.endsWith('ies') && word.length > 3) {
-		return `${word.slice(0, -3)}y`;
-	}
+	return inflectLast(word, (value) => {
+		if (uncountable.has(value) || plurals.has(value)) {
+			return value;
+		}
 
-	if (/(ses|xes|zes|ches|shes)$/i.test(word)) {
-		return word.slice(0, -2);
-	}
+		const irregular = singulars.get(value);
 
-	if (word.endsWith('s') && !word.endsWith('ss')) {
-		return word.slice(0, -1);
-	}
+		if (irregular) {
+			return irregular;
+		}
 
-	return word;
+		if (/[^aeiou]ies$/.test(value)) {
+			return `${value.slice(0, -3)}y`;
+		}
+
+		if (/(ches|shes|xes|zzes|sses)$/.test(value)) {
+			return value.slice(0, -2);
+		}
+
+		return /s$/.test(value) && !/(ss|us|is)$/.test(value) ? value.slice(0, -1) : value;
+	});
+}
+
+function pluralize(word: string): string {
+	return inflectLast(word, (value) => {
+		if (uncountable.has(value) || singulars.has(value)) {
+			return value;
+		}
+
+		const irregular = plurals.get(value);
+
+		if (irregular) {
+			return irregular;
+		}
+
+		if (/[^aeiou]y$/.test(value)) {
+			return `${value.slice(0, -1)}ies`;
+		}
+
+		if (/(ss|x|z|ch|sh)$/.test(value)) {
+			return `${value}es`;
+		}
+
+		return value.endsWith('s') ? value : `${value}s`;
+	});
 }
 
 function foreignKeyFromTable(tableName: string): string {
@@ -22,4 +144,4 @@ function pivotTableName(leftTable: string, rightTable: string): string {
 	return [singularize(leftTable), singularize(rightTable)].sort().join('_');
 }
 
-export { foreignKeyFromTable, pivotTableName, singularize };
+export { foreignKeyFromTable, pivotTableName, pluralize, singularize };
