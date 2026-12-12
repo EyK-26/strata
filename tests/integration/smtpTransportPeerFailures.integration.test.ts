@@ -198,10 +198,10 @@ test('a signal that reports aborted without throwing still cancels and closes th
 });
 
 for (const oversized of [false, true]) {
-	test('fragmented multiline replies enforce the cumulative byte limit: ' + oversized, async () => {
-		const continuation = '250-' + 'x'.repeat(1018) + '\r\n';
+	test(`fragmented multiline replies enforce the cumulative byte limit: ${oversized}`, async () => {
+		const continuation = `250-${'x'.repeat(1018)}\r\n`;
 
-		const terminal = '250 ' + 'x'.repeat(1018) + '\r\n';
+		const terminal = `250 ${'x'.repeat(1018)}\r\n`;
 
 		const peer = rawPeer({
 			greeting: '220 ready\r\n',

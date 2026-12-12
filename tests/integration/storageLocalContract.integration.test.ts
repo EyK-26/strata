@@ -122,12 +122,15 @@ test('local streaming cancellation closes the source and rejects the transfer', 
 
 test('signaled local readers reach EOF and support consumer cancellation independently of abort', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-storage-read-lifecycle-'));
+
 	const storage = new StorageManager(new LocalStorageDriver(directory));
+
 	const contents = new Uint8Array(131073).fill(37);
 
 	try {
 		await storage.put('source.bin', contents);
 		const complete = new AbortController();
+
 		const stream = await storage.readStream('source.bin', { signal: complete.signal });
 
 		if (!stream) {
@@ -137,6 +140,7 @@ test('signaled local readers reach EOF and support consumer cancellation indepen
 		expect(new Uint8Array(await Bun.readableStreamToArrayBuffer(stream))).toEqual(contents);
 		complete.abort(new Error('after EOF'));
 		const cancelled = new AbortController();
+
 		const second = await storage.readStream('source.bin', { signal: cancelled.signal });
 
 		if (!second) {
