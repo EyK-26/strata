@@ -7,6 +7,18 @@ import { recoveryCodeMatches } from '../security/recoveryCodes';
 import { verifyTotp } from '../security/totp';
 
 import { isAccountActive } from './accountState';
+import { verifyAccountPassword } from './password';
+
+/** Verify expensive credentials before acquiring an account transaction or row lock. */
+async function preparePasswordVerification(
+	password: string,
+	storedHash: string | null | undefined,
+) {
+	const verified = await verifyAccountPassword(password, storedHash);
+
+	return (currentHash: string | null | undefined): boolean =>
+		verified && currentHash === storedHash;
+}
 
 type PasswordLoginFailure = 'mfa_required' | 'mfa_invalid' | 'account_inactive';
 
@@ -103,4 +115,9 @@ async function persistConsumedRecoveryHash(
 }
 
 export type { PasswordLoginResult };
-export { completePasswordLogin, parseRecoveryHashes, persistConsumedRecoveryHash };
+export {
+	completePasswordLogin,
+	parseRecoveryHashes,
+	persistConsumedRecoveryHash,
+	preparePasswordVerification,
+};

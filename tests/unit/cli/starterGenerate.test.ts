@@ -541,7 +541,7 @@ describe('create-strata generate', () => {
 		expect(appConfig.metrics).toBe(false);
 		const authProvider = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
 
-		expect(authProvider).toContain('new AuthManager(new GuestGuard(snapshot))');
+		expect(authProvider).toContain('new AuthManager(new GuestGuard(snapshot), {roleAbilities:');
 		expect(authProvider).not.toContain('AUTH_DEV_HEADERS === "false"');
 		expect(readme).not.toContain('GET /metrics');
 
@@ -872,14 +872,15 @@ describe('create-strata generate', () => {
 		expect(authModule).toContain('createSamlStateCookie(authServices.config.oauth)');
 		expect(authModule).not.toContain('createOAuthStateCookie');
 		expect(authModule).toContain('JSON.stringify([])');
-		expect(authModule).toContain('abilities: []');
+		expect(authModule).toContain('abilities: authServices.roleAbilities(user.role)');
+		expect(authModule).toContain('const signing = authServices.config.jwt;');
 		expect(authModule).toContain('ports.database.model(User).create({');
 		expect(authModule).toContain('database.model(ApiToken).create({');
 		expect(authModule).not.toContain('FROM users');
 		expect(authModule).not.toContain('INTO users');
 		expect(authModule).not.toContain('INTO api_tokens');
 		expect(await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8')).toContain(
-			'createMetadataAuthManager(directory, { ...snapshot, mfaSecrets, mechanisms:',
+			'createMetadataAuthManager(directory, { ...snapshot, jwt: config.jwt, credentialAdmission,',
 		);
 		expect(existsSync(join(app, 'src/bootstrap/ensureDatabase.ts'))).toBe(true);
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');

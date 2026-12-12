@@ -76,6 +76,7 @@ try {
 		FRONTEND_MODE: 'react',
 		TENANCY_DRIVER: column ? 'column' : 'rls',
 		AUTH_DEV_HEADERS: 'false',
+		AUTH_BASIC_ENABLED: 'true',
 		FEATURE_API_TOKENS: 'true',
 		FEATURE_MFA: 'true',
 		FEATURE_EMAIL_VERIFICATION: 'true',

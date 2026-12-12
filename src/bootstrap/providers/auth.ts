@@ -22,6 +22,7 @@ import type {
 	AuthUserRecord,
 } from '@getstrata/core/contracts/authUserDirectory';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
+import type { CredentialAdmission } from '@getstrata/core/http/throttleMiddleware';
 
 import { CORE_AUTH_TOKEN } from '../config';
 import type { ServiceProvider } from '../contracts';
@@ -34,6 +35,7 @@ export interface MetadataAuthOptions {
 	readonly jwtSecret: string;
 	readonly jwt?: VerifyJwtOptions;
 	readonly mfaSecrets: MfaSecretCodec;
+	readonly credentialAdmission?: CredentialAdmission;
 	readonly hasSessionCredential?: (request: Request) => boolean;
 	readonly readSession: (request: Request) => ReturnType<typeof readSession>;
 	readonly abilities: { readonly admin: readonly string[]; readonly member: readonly string[] };
@@ -127,7 +129,7 @@ export function createMetadataAuthManager(
 			throw new TypeError('Basic authentication requires an email lookup or credential verifier.');
 		}
 
-		add('basic', new BasicAuthGuard(basic));
+		add('basic', new BasicAuthGuard({ ...basic, credentialAdmission: options.credentialAdmission }));
 	}
 
 	if (enabled.has('session')) {

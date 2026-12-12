@@ -30,7 +30,7 @@ export function renderAuthImports({
 	if (htmlAuth) {
 		imports.push(`import { parseFormBody } from "@getstrata/bootstrap/web/forms";`);
 		imports.push(
-			`import { wrapWebLogin, wrapWebRegister } from "@getstrata/bootstrap/web/routing";`,
+			`import { wrapWebRegister } from "@getstrata/bootstrap/web/routing";`,
 		);
 
 		if (github) {
@@ -42,7 +42,7 @@ export function renderAuthImports({
 		}
 	}
 
-	imports.push(`import { ConflictError } from "@getstrata/core/errors/http";`);
+	imports.push(`import { ConflictError, UnauthorizedError } from "@getstrata/core/errors/http";`);
 	imports.push(`import { isUniqueConstraintError } from "@getstrata/core/database/errors";`);
 
 	if (plan.decisions.jwt) {

@@ -32,14 +32,20 @@ export function renderApiAuthRoutes(
 	const tokenLogin = plan.decisions.token
 		? `
         "/api/v1/auth/login": {
-          POST: kernel.wrap("api", kernel.wrapLogin(kernel.wrapIdentity(${renderAction(
+          POST: kernel.wrap("api", kernel.wrapIdentity(${renderAction(
 						actions,
 						'loginWithToken',
 						`async (request, _ports) => {
             const { email, password, mfa_code } = await parseJsonBody(request, parseLoginCredentials);
 
-            return runWithLoginUser(_ports, email, async (candidate, _ports) => {
-            const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code);
+            const refused = await authServices.credentialAdmission(request, email);
+
+            if (refused) {
+              return refused;
+            }
+
+            return runWithLoginUser(_ports, email, password, async (candidate, _ports, verification) => {
+            const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
 
             if (!mfaResult.ok) {
               if (mfaResult.error === "invalid_credentials") {
@@ -65,9 +71,9 @@ export function renderApiAuthRoutes(
             await runAuthWrite(_ports, user.id, async (_ports) => {
               await _ports.database.model(ApiToken).create({
                 user_id: user.id,
-                name: "spa",
+                name: "api",
                 token_hash: hashApiToken(plain),
-                abilities: JSON.stringify([]),
+                abilities: JSON.stringify(authServices.roleAbilities(user.role)),
                 expires_at: expiresAt ? authTimestamp(_ports, expiresAt) : null,
               });
             });
@@ -86,7 +92,7 @@ export function renderApiAuthRoutes(
             return payload;
             });
           }`,
-					)}))),
+					)})),
         },
         "/api/v1/auth/me": {
           GET: kernel.wrapApi(kernel.wrapIdentity(${renderAction(
@@ -151,14 +157,20 @@ export function renderApiAuthRoutes(
 	const jwtLogin = plan.decisions.jwt
 		? `
         "/api/auth/token": {
-          POST: kernel.wrap("api", kernel.wrapLogin(kernel.wrapIdentity(${renderAction(
+          POST: kernel.wrap("api", kernel.wrapIdentity(${renderAction(
 						actions,
 						'loginWithJwt',
 						`async (request, _ports) => {
             const { email, password, mfa_code } = await parseJsonBody(request, parseLoginCredentials);
 
-            return runWithLoginUser(_ports, email, async (candidate, _ports) => {
-            const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code);
+            const refused = await authServices.credentialAdmission(request, email);
+
+            if (refused) {
+              return refused;
+            }
+
+            return runWithLoginUser(_ports, email, password, async (candidate, _ports, verification) => {
+            const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
 
             if (!mfaResult.ok) {
               if (mfaResult.error === "invalid_credentials") {
@@ -172,14 +184,18 @@ export function renderApiAuthRoutes(
 
             const user = { id: record.id, role: record.role, emailVerifiedAt: record.email_verified_at ?? null };
 
+            const signing = authServices.config.jwt;
+
+            if (!signing) throw new Error("JWT signing is not configured.");
+
             const token = signJwt({
               sub: user.id,
               authVersion: record.auth_version,
               role: user.role,
-              abilities: [],${
+              abilities: authServices.roleAbilities(user.role),${
 								verify ? '\n              emailVerifiedAt: user.emailVerifiedAt ?? null,' : ''
 							}
-            }, { secret: authServices.config.jwtSecret, ttlSeconds: authServices.config.jwtTtlSeconds });
+            }, signing);
 
             return privateJsonResponse({
               token,
@@ -188,7 +204,7 @@ export function renderApiAuthRoutes(
             });
             });
           }`,
-					)}))),
+					)})),
         },`
 		: '';
 
@@ -209,16 +225,36 @@ export function renderApiAuthRoutes(
           POST: kernel.wrap("api", ${cookie ? 'kernel.wrapIdentity(' : ''}${renderAction(
 						actions,
 						'logoutBearer',
-						`async (${cookie ? 'request' : '_request'}, _ports) => {
+						`async (${cookie || plan.decisions.token ? 'request' : '_request'}, _ports) => {
+            ${
+							cookie || plan.decisions.token
+								? `const { ${plan.decisions.token ? 'user, ' : ''}credentialSource } = await _ports.auth.resolveWithSource(request);`
+								: ''
+						}
+            ${
+							plan.decisions.token
+								? `if (credentialSource === "bearer" && user?.tokenId !== undefined) {
+              const tokenId = user.tokenId;
+
+              const userId = Number(user.id);
+
+              await runAuthWrite(_ports, userId, async (_ports) => {
+                await _ports.database.model(ApiToken).repository().deleteWhere({ where: { id: tokenId, user_id: userId } });
+              });
+            }`
+								: ''
+						}
             const payload = privateJsonResponse({ ok: true });
 
             ${
 							cookie
-								? `const sessionAuth = authServices.session(_ports);
+								? `if (credentialSource === "session") {
+              const sessionAuth = authServices.session(_ports);
 
-            const { setCookie } = await sessionAuth.signOut(request);
+              const { setCookie } = await sessionAuth.signOut(request);
 
-            payload.headers.append("set-cookie", setCookie);
+              payload.headers.append("set-cookie", setCookie);
+            }
             `
 								: ''
 						}
@@ -236,6 +272,12 @@ export function renderApiAuthRoutes(
 						'forgotPassword',
 						`async (request, _ports) => {
             const email = await parseJsonBody(request, parseForgotPasswordEmail);
+
+            const refused = await authServices.credentialAdmission(request, email);
+
+            if (refused) {
+              return refused;
+            }
 
             const user = await authServices.directory(_ports).findByEmail?.(email);
 
@@ -255,6 +297,12 @@ export function renderApiAuthRoutes(
             const body = await parseJsonBody(request, (payload) => payload);
 
             const password = typeof body === "object" && body !== null && "password" in body ? body.password : undefined;
+
+            const refused = await authServices.credentialAdmission(request, new URL(request.url).searchParams.get("email"));
+
+            if (refused) {
+              return refused;
+            }
 
             if (!(await completeSignedPasswordReset(_ports, request, password))) {
               return privateJsonResponse({ error: "Invalid or expired reset link." }, { status: 403 });
@@ -326,6 +374,12 @@ export function renderApiAuthRoutes(
                 throw new ConflictError("Account changed. Sign in again.");
               }
 
+              const refused = await authServices.credentialAdmission(request, record.email);
+
+              if (refused) {
+                return refused;
+              }
+
               if (!record.password || !(await verifyPassword(String(password), record.password))) {
                 return privateJsonResponse({ error: "That password is not correct." }, { status: 422 });
               }
@@ -363,6 +417,14 @@ export function renderApiAuthRoutes(
 
             const secret = String(fields.secret).trim();
 
+            const record = await authServices.directory(_ports).findByIdOrThrow(Number(user.id));
+
+            const refused = await authServices.credentialAdmission(request, record.email);
+
+            if (refused) {
+              return refused;
+            }
+
             if (!verifyTotp(secret, String(fields.code).trim())) {
               return privateJsonResponse({ error: "Could not confirm that code." }, { status: 422 });
             }
@@ -391,14 +453,20 @@ export function renderApiAuthRoutes(
 	const cookieJsonAuth = plan.decisions.cookieJsonLogin
 		? `
         "/api/v1/auth/login": {
-          POST: kernel.wrap("api", kernel.wrapLogin(kernel.wrapIdentity(${renderAction(
+          POST: kernel.wrap("api", kernel.wrapIdentity(${renderAction(
 						actions,
 						'loginWithCookie',
 						`async (request, _ports) => {
             const { email, password, mfa_code } = await parseJsonBody(request, parseLoginCredentials);
 
-            return runWithLoginUser(_ports, email, async (candidate, _ports) => {
-            const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code);
+            const refused = await authServices.credentialAdmission(request, email);
+
+            if (refused) {
+              return refused;
+            }
+
+            return runWithLoginUser(_ports, email, password, async (candidate, _ports, verification) => {
+            const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
 
             if (!mfaResult.ok) {
               if (mfaResult.error === "invalid_credentials") {
@@ -421,7 +489,7 @@ export function renderApiAuthRoutes(
             return payload;
             });
           }`,
-					)}))),
+					)})),
         },
         "/api/v1/auth/me": {
           GET: kernel.wrapApi(kernel.wrapIdentity(${renderAction(

@@ -13,6 +13,7 @@ import type {
 } from '../contracts/authUserDirectory';
 import type { MfaSecretCodec } from '../crypto/mfaSecret';
 import { authorizationScheme, readBasicCredentials } from '../http/statelessAuth';
+import type { CredentialAdmission } from '../http/throttleMiddleware';
 
 import { isAccountActive, isAuthUserActive } from './accountState';
 import type { AuthUser } from './authContext';
@@ -24,11 +25,18 @@ import { requireAuthCapability } from './requireAuthCapability';
 type BasicAuthGuardOptions = {
 	accounts: AuthAccountLookup;
 	mfaSecrets: MfaSecretCodec;
+	credentialAdmission?: CredentialAdmission;
 	persistRecovery(record: AuthUserRecord, hash: string): Promise<boolean>;
 } & (
 	| { emailLookup: AuthEmailLookup; credentials?: AuthCredentialVerifier }
 	| { emailLookup?: AuthEmailLookup; credentials: AuthCredentialVerifier }
 );
+
+class CredentialAdmissionError extends Error {
+	constructor(readonly response: Response) {
+		super('Credential admission refused.');
+	}
+}
 
 class BasicAuthGuard implements AuthGuard {
 	constructor(private readonly options: BasicAuthGuardOptions) {
@@ -94,6 +102,12 @@ class BasicAuthGuard implements AuthGuard {
 
 		if (!credentials) {
 			return null;
+		}
+
+		const refusal = await this.options.credentialAdmission?.(request, credentials.username);
+
+		if (refusal) {
+			throw new CredentialAdmissionError(refusal);
 		}
 
 		const record = this.options.emailLookup
@@ -197,4 +211,4 @@ class BasicAuthGuard implements AuthGuard {
 }
 
 export type { BasicAuthGuardOptions };
-export { BasicAuthGuard };
+export { BasicAuthGuard, CredentialAdmissionError };

@@ -65,7 +65,7 @@ export function renderAuthHttpImports(
 		}
 
 		if (target === 'web') {
-			add('parseFormBody', 'flashResponse');
+			add('parseFormBody', 'flashResponse', 'UnauthorizedError');
 
 			if (mfa) {
 				add(

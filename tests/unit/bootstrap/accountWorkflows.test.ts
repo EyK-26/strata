@@ -383,3 +383,78 @@ test('signed account mail waits for scoped token persistence before signing its 
 		),
 	).rejects.toBe(failed);
 });
+
+test('prepared login verification rejects changed passwords and uses fresh account state', async () => {
+	const password = await hashPassword('prepared-password');
+
+	const user = {
+		id: 4,
+		email: 'member@example.com',
+		password,
+		is_active: true,
+		mfa_enabled: false,
+		mfa_secret: null,
+		mfa_recovery_codes: null,
+	};
+
+	const secrets = createMfaSecretCodec({ APP_ENV: 'local' });
+
+	for (const change of ['none', 'password', 'inactive', 'deleted'] as const) {
+		const result = await withLoginAccount(
+			{},
+			user.email,
+			() => ({ findByEmail: async () => user }),
+			async (_ports, _id, work) =>
+				work(
+					change === 'deleted'
+						? null
+						: {
+								...user,
+								password: change === 'password' ? 'changed-hash' : password,
+								is_active: change !== 'inactive',
+							},
+					{},
+				),
+			(record, _ports, verification) =>
+				authenticatePasswordAccount(
+					record,
+					'prepared-password',
+					undefined,
+					secrets,
+					async () => {},
+					verification,
+				),
+			'prepared-password',
+		);
+
+		expect(result).toMatchObject(
+			change === 'none'
+				? { ok: true }
+				: {
+						ok: false,
+						error: change === 'inactive' ? 'account_inactive' : 'invalid_credentials',
+					},
+		);
+	}
+
+	const missing = await withLoginAccount(
+		{},
+		user.email,
+		() => ({ findByEmail: async () => null }),
+		async () => {
+			throw new Error('Missing accounts do not acquire a lock');
+		},
+		(record, _ports, verification) =>
+			authenticatePasswordAccount(
+				record,
+				'prepared-password',
+				undefined,
+				secrets,
+				async () => {},
+				verification,
+			),
+		'prepared-password',
+	);
+
+	expect(missing).toEqual({ ok: false, error: 'invalid_credentials' });
+});

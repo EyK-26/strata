@@ -19,9 +19,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
             return views.render("mfa-challenge", { layout: { title: "MFA" }, errors: {}, code: "" }, { request });
           }`,
 					)})),
-          POST: wrapWebLogin(
-            kernel,
-            kernel.wrapIdentity(${renderAction(
+          POST: kernel.wrapWeb(kernel.wrapIdentity(${renderAction(
 							actions,
 							'completeMfaChallenge',
 							`async (request, _ports) => {
@@ -44,6 +42,12 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
               return failed;
             }
 
+            const refused = await authServices.credentialAdmission(request, record.email);
+
+            if (refused) {
+              return refused;
+            }
+
             const mfaResult = completePasswordLogin(record, { mfaCode: submitted }, authServices.mfaSecrets);
 
             if (!mfaResult.ok) {
@@ -58,14 +62,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
             return signed;
             });
           }`,
-						)}),
-            ${renderAction(
-							actions,
-							'mfaChallengeThrottled',
-							`async (request) =>
-              views.render("mfa-challenge", { layout: { title: "MFA" }, errors: { code: "Too many login attempts. Try again shortly." }, code: "" }, { request, status: 429 })`,
-						)},
-          ),
+						)})),
         },
 `;
 }
@@ -127,9 +124,7 @@ ${
             views.render("login", { layout: { title: "Sign in" }, errors: {}, email: "", password: "" }, { request })`,
 					)},
           ),
-          POST: wrapWebLogin(
-            kernel,
-            kernel.wrapIdentity(${renderAction(
+          POST: kernel.wrapWeb(kernel.wrapIdentity(${renderAction(
 							actions,
 							'login',
 							`async (request, _ports) => {
@@ -137,8 +132,14 @@ ${
 
               const { email, password, mfa_code } = parseLoginCredentials(fields);
 
-              return runWithLoginUser(_ports, email, async (candidate, _ports) => {
-              const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code);
+              const refused = await authServices.credentialAdmission(request, email);
+
+              if (refused) {
+                return refused;
+              }
+
+              return runWithLoginUser(_ports, email, password, async (candidate, _ports, verification) => {
+              const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
 
               ${mfaLoginBranch}
 
@@ -147,14 +148,7 @@ ${
               return authServices.session(_ports).signInRedirect(sessionUser(user), "/");
               });
             }`,
-						)}),
-            ${renderAction(
-							actions,
-							'loginThrottled',
-							`async (request) =>
-              views.render("login", { layout: { title: "Sign in" }, errors: { email: "Too many login attempts. Try again shortly." }, email: "", password: "" }, { request, status: 429 })`,
-						)},
-          ),
+						)})),
         },
         "/register": {
           GET: kernel.wrapWebGuest(${renderAction(
@@ -230,6 +224,12 @@ ${
 
             const email = parseForgotPasswordEmail(fields);
 
+            const refused = await authServices.credentialAdmission(request, email);
+
+            if (refused) {
+              return refused;
+            }
+
             const user = await authServices.directory(_ports).findByEmail?.(email);
 
             if (user) {
@@ -263,6 +263,12 @@ ${
 
             const password = fields.password ?? "";
 
+            const refused = await authServices.credentialAdmission(request, email);
+
+            if (refused) {
+              return refused;
+            }
+
             if (!email || !(await completeSignedPasswordReset(_ports, request, password))) {
               return views.render("reset-password", { layout: { title: "Reset password" }, errors: { password: "Invalid or expired reset link." }, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request });
             }
@@ -272,7 +278,15 @@ ${
 					)}))),
         },
         "/logout": {
-          POST: kernel.wrapWebAuthenticatedAllowUnverified(kernel.wrapIdentity(${renderAction(actions, 'logout', `async (request, _ports) => { return authServices.session(_ports).signOutRedirect(request, "/"); }`)})),
+          POST: kernel.wrapWebAuthenticatedAllowUnverified(kernel.wrapIdentity(${renderAction(actions, 'logout', `async (request, _ports) => {
+            const { credentialSource } = await _ports.auth.resolveWithSource(request);
+
+            if (credentialSource !== "session") {
+              throw new UnauthorizedError("Browser session authentication is required.");
+            }
+
+            return authServices.session(_ports).signOutRedirect(request, "/");
+          }`)})),
         },${
 					verify
 						? `
@@ -351,6 +365,12 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
               return redirectTo("/login");
             }
 
+            const refused = await authServices.credentialAdmission(request, record.email);
+
+            if (refused) {
+              return refused;
+            }
+
             if (!record.password || !(await verifyPassword(password, record.password))) {
               return views.render("confirm-password", { layout: { title: "Confirm password" }, errors: { password: "That password is not correct." }, password: "" }, { request });
             }
@@ -401,6 +421,14 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
             const secret = (fields.secret ?? "").trim();
 
             const submitted = (fields.code ?? "").trim();
+
+            const record = await authServices.directory(_ports).findByIdOrThrow(Number(user.id));
+
+            const refused = await authServices.credentialAdmission(request, record.email);
+
+            if (refused) {
+              return refused;
+            }
 
             if (!secret || !verifyTotp(secret, submitted)) {
               return views.render("mfa-setup", {

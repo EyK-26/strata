@@ -26,6 +26,8 @@ import type { RouteModelBindingPorts } from '@getstrata/core/http/securedRouteMo
 import { createValidateSignatureMiddleware } from '@getstrata/core/http/signedUrl';
 import {
 	assertThrottlePolicy,
+	type CredentialAdmission,
+	createCredentialAdmission,
 	createRedisThrottleStore,
 	createThrottleAdmission,
 	createThrottleMiddleware,
@@ -80,6 +82,7 @@ class HttpKernel {
 	private disposed = false;
 	private store: ThrottleStore | undefined;
 	private apiAdmission: ThrottleAdmission | undefined;
+	private credentialAdmission: CredentialAdmission | undefined;
 	private readonly emailVerificationRequired: boolean;
 	private readonly viewsEnabled: boolean;
 	private readonly publicReadsEnabled: boolean;
@@ -103,6 +106,7 @@ class HttpKernel {
 		this.etagEnabled = settings.etagEnabled;
 		this.responsePolicy = settings.responsePolicy;
 		this.configuredCsrfMiddleware = settings.configuredCsrfMiddleware;
+		assertThrottlePolicy(settings.responsePolicy.loginRateLimit);
 		this.responses = Object.freeze({
 			json: Object.freeze(createHttpResponseMiddleware(dependencies, settings, 'json')),
 			web: Object.freeze(createHttpResponseMiddleware(dependencies, settings, 'web')),
@@ -279,6 +283,28 @@ class HttpKernel {
 		}
 
 		return this.apiAdmission;
+	}
+
+	async admitCredential(
+		request: Request,
+		account?: string | null,
+	): Promise<Response | undefined> {
+		if (this.disposed) {
+			return throttleUnavailableResponse();
+		}
+
+		try {
+			this.credentialAdmission ??= createCredentialAdmission(this.throttleStore(), {
+				...(this.responsePolicy.loginRateLimit ?? resolveLoginRateLimit()),
+				namespace: this.responsePolicy.namespace,
+			});
+
+			const refusal = await this.credentialAdmission(request, account);
+
+			return this.disposed ? throttleUnavailableResponse() : refusal;
+		} catch {
+			return throttleUnavailableResponse();
+		}
 	}
 
 	private apiRateLimit(): number {
