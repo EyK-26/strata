@@ -59,8 +59,8 @@ function resolveHttpResponsePolicy(
 		rateLimitPerMinute: Number.isFinite(maxAttempts) ? maxAttempts : 120,
 		namespace: source.APP_KEY_PREFIX?.trim() || 'strata',
 		trustForwardedFor: source.TRUST_FORWARDED_FOR === 'true',
-		loginRateLimit: Object.freeze(resolveLoginRateLimit({ APP_ENV: 'local', ...source })),
-		registerRateLimit: Object.freeze(resolveRegisterRateLimit({ APP_ENV: 'local', ...source })),
+		loginRateLimit: Object.freeze(resolveLoginRateLimit(source)),
+		registerRateLimit: Object.freeze(resolveRegisterRateLimit(source)),
 	});
 }
 

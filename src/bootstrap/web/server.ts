@@ -12,6 +12,8 @@ import type {
 	ShutdownHandler,
 	ShutdownPhase,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
+import { appLogger } from '@getstrata/core/logging/logger';
+import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { assertUrlPathUnderRoot } from '@getstrata/core/security/safePath';
 import type { WebErrorView } from '@getstrata/core/view';
 import { notFoundHtmlResponse } from '@getstrata/core/view';
@@ -83,6 +85,27 @@ function socketAddress<T>(server: Server<T> | undefined, request: Request): stri
 
 async function missingHtmlResponse(): Promise<Response> {
 	return notFoundHtmlResponse();
+}
+
+/**
+ * Outermost boundary: an error that escapes every middleware (a throwing hook, a logging or
+ * tracing step) is logged and answered with a bare 500, never Bun's development error page.
+ */
+function unhandledErrorResponse(error: unknown): Response {
+	appLogger.error('Unhandled error escaped the request pipeline', {
+		requestId: currentRequestMeta().requestId,
+		error: error instanceof Error ? error.message : String(error),
+		stack: error instanceof Error ? error.stack : undefined,
+	});
+
+	return new Response('Internal Server Error', {
+		status: 500,
+		headers: {
+			'cache-control': 'no-store',
+			'content-type': 'text/plain;charset=utf-8',
+			'x-content-type-options': 'nosniff',
+		},
+	});
 }
 
 function wrapRouteHandler<T>(
@@ -286,9 +309,9 @@ function openWebServer<T>(
 		}
 	}
 
-	const responsePolicy = resolveHttpResponsePolicy(
-		Object.freeze({ ...(options.env ?? process.env) }),
-	);
+	const environment = Object.freeze({ ...(options.env ?? process.env) });
+
+	const responsePolicy = resolveHttpResponsePolicy(environment);
 
 	if (options.cors) {
 		resolveCorsConfig(options.cors);
@@ -343,7 +366,10 @@ function openWebServer<T>(
 	const { websocket, ...native } = options.native ?? {};
 
 	const configuration = {
+		// Bun otherwise derives this from NODE_ENV, which production images often leave unset.
+		development: !isProductionEnv(environment),
 		...native,
+		error: native.error ?? unhandledErrorResponse,
 		maxRequestBodySize,
 		port: options.port,
 		...(bunRoutes ? { routes: bunRoutes } : {}),

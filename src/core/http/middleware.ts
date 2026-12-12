@@ -23,6 +23,19 @@ function isMethodRouteMap(
 	return entries.length > 0 && entries.every(([, handler]) => isRouteHandler(handler));
 }
 
+/** Plain JavaScript or an `any` cast can return a non-Response, which would become an empty 200. */
+function assertResponse(value: unknown): Response {
+	if (value instanceof Response) {
+		return value;
+	}
+
+	const route = currentRequestMeta().routeTemplate ?? 'unknown route';
+
+	throw new TypeError(
+		`The handler for ${route} returned ${value === null ? 'null' : typeof value} instead of a Response.`,
+	);
+}
+
 function composeMiddleware(...middleware: Middleware[]) {
 	return <TRequest extends Request = Request, TArguments extends unknown[] = []>(
 		handler: RouteHandler<TRequest, TArguments>,
@@ -32,7 +45,7 @@ function composeMiddleware(...middleware: Middleware[]) {
 
 			const dispatch = async (): Promise<Response> => {
 				if (index >= middleware.length) {
-					return await handler(request, ...arguments_);
+					return assertResponse(await handler(request, ...arguments_));
 				}
 
 				const current = middleware[index];

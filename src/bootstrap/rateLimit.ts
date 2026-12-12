@@ -1,3 +1,5 @@
+import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+
 interface LoginRateLimitConfig {
 	maxAttempts: number;
 	decaySeconds: number;
@@ -55,7 +57,7 @@ function parseWindowSeconds(
 }
 
 function resolveLoginRateLimit(env: RateLimitEnvironment = {}): LoginRateLimitConfig {
-	const defaults = env.APP_ENV === 'local' ? LOCAL_LOGIN_RATE_LIMIT : PRODUCTION_LOGIN_RATE_LIMIT;
+	const defaults = isProductionEnv(env) ? PRODUCTION_LOGIN_RATE_LIMIT : LOCAL_LOGIN_RATE_LIMIT;
 
 	return {
 		maxAttempts: parsePositiveInt(env.LOGIN_RATE_LIMIT_PER_WINDOW, defaults.maxAttempts),
@@ -68,10 +70,9 @@ function resolveLoginRateLimit(env: RateLimitEnvironment = {}): LoginRateLimitCo
 }
 
 function resolveRegisterRateLimit(env: RateLimitEnvironment = {}): LoginRateLimitConfig {
-	const defaults =
-		env.APP_ENV === 'local'
-			? { maxAttempts: 100, decaySeconds: 60 }
-			: { maxAttempts: 10, decaySeconds: 60 };
+	const defaults = isProductionEnv(env)
+		? { maxAttempts: 10, decaySeconds: 60 }
+		: { maxAttempts: 100, decaySeconds: 60 };
 
 	return {
 		maxAttempts: parsePositiveInt(env.REGISTER_RATE_LIMIT_PER_WINDOW, defaults.maxAttempts),

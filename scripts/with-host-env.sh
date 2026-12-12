@@ -20,6 +20,8 @@ if [ -z "${MYSQL_OBSERVABILITY_ADMIN_URL:-}" ] || [ -z "${MYSQL_URL:-}" ]; then
 fi
 export MYSQL_OBSERVABILITY_ADMIN_URL MYSQL_URL
 export PORT="${PORT:-3000}"
+# An unset APP_ENV means production; host checks and fixture commands run as tests.
+export APP_ENV="${APP_ENV:-test}"
 export CACHE_DRIVER="${CACHE_DRIVER:-redis}"
 export QUEUE_DRIVER="${QUEUE_DRIVER:-sync}"
 # Host tests have no SMTP server; log unless the caller configured another transport.

@@ -7,15 +7,21 @@ type EnvRecord = Record<string, string | undefined>;
  */
 const NON_PRODUCTION_APP_ENVS = new Set(['local', 'development', 'dev', 'test', 'testing', 'ci']);
 
+/** `NODE_ENV` values that mark a non-production process when `APP_ENV` is unset. */
+const NON_PRODUCTION_NODE_ENVS = new Set(['development', 'test']);
+
 function normalizeEnvValue(value: string | undefined): string {
 	return (value ?? '').trim().toLowerCase();
 }
 
 /**
- * Production when APP_ENV or NODE_ENV says so, including `staging`.
- * Unrecognized APP_ENV values (for example "prod" or "Production" after
- * case-folding fails to match "production") default to production so secrets
- * checks cannot be skipped by capitalization or a typo.
+ * Production unless the environment says otherwise, so a missing setting fails closed.
+ *
+ * - `APP_ENV=production` or `NODE_ENV=production`: production.
+ * - `APP_ENV` set: production unless it is one of NON_PRODUCTION_APP_ENVS. Unrecognized
+ *   values (`staging`, `prod`, typos) are production.
+ * - `APP_ENV` unset: production unless `NODE_ENV` is `development` or `test` (`bun test`
+ *   sets `test`).
  */
 function isProductionEnv(env: EnvRecord = process.env): boolean {
 	const appEnv = normalizeEnvValue(env.APP_ENV);
@@ -27,7 +33,7 @@ function isProductionEnv(env: EnvRecord = process.env): boolean {
 	}
 
 	if (appEnv === '') {
-		return false;
+		return !NON_PRODUCTION_NODE_ENVS.has(nodeEnv);
 	}
 
 	return !NON_PRODUCTION_APP_ENVS.has(appEnv);

@@ -14,8 +14,15 @@ describe('isProductionEnv', () => {
 		expect(isProductionEnv({ NODE_ENV: 'PRODUCTION' })).toBe(true);
 	});
 
+	test('fails closed when APP_ENV is unset unless NODE_ENV is development or test', () => {
+		expect(isProductionEnv({})).toBe(true);
+		expect(isProductionEnv({ APP_ENV: ' ' })).toBe(true);
+		expect(isProductionEnv({ NODE_ENV: 'staging' })).toBe(true);
+		expect(isProductionEnv({ NODE_ENV: 'development' })).toBe(false);
+		expect(isProductionEnv({ NODE_ENV: 'Test' })).toBe(false);
+	});
+
 	test('keeps known non-production app envs off unless NODE_ENV is production', () => {
-		expect(isProductionEnv({})).toBe(false);
 		expect(isProductionEnv({ APP_ENV: 'local' })).toBe(false);
 		expect(isProductionEnv({ APP_ENV: 'development' })).toBe(false);
 		expect(isProductionEnv({ APP_ENV: 'test' })).toBe(false);

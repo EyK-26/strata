@@ -15,7 +15,30 @@ const PUBLISHED_TEST_MEMBER_API_TOKEN = 'strata-member-test-token';
 
 const PUBLISHED_TEST_SCIM_BEARER_TOKEN = 'strata-scim-test-token';
 
-const MIN_SESSION_SECRET_LENGTH = 32;
+/** Minimum length of every HMAC key: shorter keys can be cracked offline from one signed value. */
+const MIN_SECRET_LENGTH = 32;
+
+/** HMAC keys: each one that is set must be at least MIN_SECRET_LENGTH characters. */
+const HMAC_SECRETS = [
+	'SESSION_SECRET',
+	'JWT_SECRET',
+	'TOKEN_HASH_PEPPER',
+	'SIGNED_URL_SECRET',
+	'OAUTH_STATE_SECRET',
+	'CSRF_SECRET',
+] as const;
+
+/** Example encryption keys published in framework and generator sources (hex). */
+const PUBLISHED_ENCRYPTION_KEYS = new Set([
+	'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+]);
+
+/** Compares decoded bytes, so the base64 spelling of a published key is caught too. */
+function isPublishedEncryptionKey(raw: string): boolean {
+	const bytes = /^[0-9a-f]{64}$/i.test(raw) ? Buffer.from(raw, 'hex') : Buffer.from(raw, 'base64');
+
+	return PUBLISHED_ENCRYPTION_KEYS.has(bytes.toString('hex'));
+}
 
 const PUBLISHED_TEST_TOKENS = new Set([
 	PUBLISHED_TEST_ADMIN_API_TOKEN,
@@ -101,11 +124,61 @@ function assertAuthDevHeadersDisabled(env: Record<string, string | undefined>): 
 }
 
 function assertSessionSecret(env: Record<string, string | undefined>): void {
-	const secret = env.SESSION_SECRET?.trim() ?? '';
-
-	if (secret.length < MIN_SESSION_SECRET_LENGTH) {
+	if (!env.SESSION_SECRET?.trim()) {
 		throw new Error(
-			'Production startup blocked: set SESSION_SECRET when FRONTEND_MODE=server-htmx or hybrid (32+ characters).',
+			`Production startup blocked: set SESSION_SECRET when FRONTEND_MODE=server-htmx or hybrid (${MIN_SECRET_LENGTH}+ characters).`,
+		);
+	}
+}
+
+function assertSecretStrength(env: Record<string, string | undefined>): void {
+	const weak = HMAC_SECRETS.filter((name) => {
+		const value = env[name]?.trim() ?? '';
+
+		return value !== '' && value.length < MIN_SECRET_LENGTH;
+	});
+
+	if (weak.length > 0) {
+		throw new Error(
+			`Production startup blocked: ${weak.join(', ')} must be at least ${MIN_SECRET_LENGTH} characters. Generate one with \`openssl rand -base64 48\`.`,
+		);
+	}
+
+	if (!env.TOKEN_HASH_PEPPER?.trim()) {
+		throw new Error(
+			'Production startup blocked: set TOKEN_HASH_PEPPER. It keys API tokens, password reset and email verification tokens, and MFA recovery codes.',
+		);
+	}
+
+	if (isPublishedEncryptionKey(env.KMS_ENCRYPTION_KEY?.trim() ?? '')) {
+		throw new Error(
+			'Production startup blocked: KMS_ENCRYPTION_KEY uses the published example key. Generate one with `openssl rand -hex 32`.',
+		);
+	}
+}
+
+/** Mail that only reaches stdout would report password resets as sent. */
+function assertMailDelivers(env: Record<string, string | undefined>): void {
+	const driver = env.MAIL_DRIVER?.trim() ?? '';
+
+	if (driver === '' || (driver === 'log' && !envFlagEnabled(env.MAIL_ALLOW_LOG_IN_PRODUCTION))) {
+		throw new Error(
+			'Production startup blocked: set MAIL_DRIVER=smtp. The log driver writes mail to stdout; set MAIL_DRIVER=log and MAIL_ALLOW_LOG_IN_PRODUCTION=true only if the app sends no mail.',
+		);
+	}
+}
+
+/** Defaults that work in production on one replica but lose work or go stale on several. */
+function warnSingleProcessDrivers(env: Record<string, string | undefined>): void {
+	if ((env.CACHE_DRIVER?.trim() || 'array') === 'array') {
+		console.warn(
+			'[secrets] CACHE_DRIVER is array: each replica keeps its own cache, so invalidation on one leaves the others stale. Use CACHE_DRIVER=redis with more than one replica.',
+		);
+	}
+
+	if ((env.QUEUE_DRIVER?.trim() || 'sync') === 'sync') {
+		console.warn(
+			'[secrets] QUEUE_DRIVER is sync: jobs run inside the request that dispatches them. Use QUEUE_DRIVER=redis for background work.',
 		);
 	}
 }
@@ -132,10 +205,6 @@ function assertPublishedTestTokensRotated(env: Record<string, string | undefined
 
 function assertTokenAuthProductionSecrets(env: Record<string, string | undefined>): void {
 	assertPublishedTestTokensRotated(env);
-
-	if (!env.TOKEN_HASH_PEPPER?.trim()) {
-		throw new Error('Production startup blocked: set TOKEN_HASH_PEPPER for API token hashing.');
-	}
 
 	if (!env.API_TOKEN_DEFAULT_EXPIRY_DAYS?.trim()) {
 		throw new Error(
@@ -379,6 +448,8 @@ function assertProductionSecrets(env: Record<string, string | undefined> = proce
 	}
 
 	assertNoPlaceholderSecrets(env);
+	assertSecretStrength(env);
+	assertMailDelivers(env);
 	assertAuthDevHeadersDisabled(env);
 	assertPublicAppUrl(env);
 
@@ -399,6 +470,7 @@ function assertProductionSecrets(env: Record<string, string | undefined> = proce
 	}
 
 	assertRlsUsesAppDatabaseRole(env);
+	warnSingleProcessDrivers(env);
 }
 
 export { assertProductionSecrets, assertRlsLiveDatabaseRole };

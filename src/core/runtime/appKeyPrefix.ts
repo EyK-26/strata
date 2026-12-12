@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import { type EnvRecord, isProductionEnv } from './appEnv';
 
 function appKeyPrefix(env: EnvRecord = process.env): string {
@@ -8,14 +10,24 @@ function appCookieName(kind: string, env: EnvRecord = process.env): string {
 	return `${appKeyPrefix(env)}_${kind}`;
 }
 
-function appDevSecret(kind: string, env: EnvRecord = process.env): string {
-	return `${appKeyPrefix(env)}-dev-${kind}`;
+const developmentSecrets = new Map<string, string>();
+
+/** A random secret per kind, fixed for this process: nothing outside it can guess it. */
+function developmentSecret(kind: string): string {
+	let secret = developmentSecrets.get(kind);
+
+	if (secret === undefined) {
+		secret = randomBytes(32).toString('base64url');
+		developmentSecrets.set(kind, secret);
+	}
+
+	return secret;
 }
 
 /**
- * Use a configured secret, or a predictable local fallback. Production,
- * staging, and unrecognized APP_ENV values treated as production must set a
- * real secret; never derive one from the app name.
+ * Use the first configured secret. Production must configure one. Development and tests fall
+ * back to a random secret per process, so values signed by one process (a queue worker, a
+ * second server) only verify in another when `.env` sets the secret.
  */
 function requireConfiguredSecret(
 	names: readonly string[],
@@ -36,7 +48,7 @@ function requireConfiguredSecret(
 		);
 	}
 
-	return appDevSecret(devKind, env);
+	return developmentSecret(devKind);
 }
 
 function namespacedRedisKey(kind: string): string {
@@ -104,7 +116,6 @@ function sdkClientClassName(): string {
 export {
 	apiPrefix,
 	appCookieName,
-	appDevSecret,
 	appDisplayName,
 	appEnv,
 	appKeyPrefix,
