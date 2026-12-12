@@ -382,10 +382,18 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 	const actualName = new URL(fixture.migrationUrl).pathname.slice(1);
 
 	assert.match(actualName, /^[A-Za-z_][A-Za-z0-9_]*$/);
-	// Configure only the owned fixture's database name and rotated password. Execute every emitted
+	assert.ok(fixture.operationsUrl);
+	const operations = new URL(fixture.operationsUrl);
+
+	assert.match(operations.username, /^qops_[a-f0-9]+$/);
+	assert.match(operations.password, /^[a-f0-9]+$/);
+	// Use the fixture's database and owned logins for every emitted
 	// role/privilege statement unchanged, without installed-package patches or altered ACLs.
 	assert.equal(emitted.split("PASSWORD 'dev-strata-app-change-me'").length - 1, 2);
 	const configured = emitted
+		.replaceAll(`strata_${originalName}_operations`, operations.username)
+		.replaceAll(`ON DATABASE "${originalName}"`, `ON DATABASE "${actualName}"`)
+		.replaceAll('dev-strata-operations-change-me', operations.password)
 		.replace(
 			`GRANT CONNECT ON DATABASE ${originalName} TO strata_app;`,
 			`GRANT CONNECT ON DATABASE ${actualName} TO strata_app;`,
@@ -393,7 +401,13 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 		.replaceAll("PASSWORD 'dev-strata-app-change-me'", `PASSWORD '${ownedPassword}'`);
 
 	await admin.unsafe(legacy);
-	await admin.unsafe(configured);
+	try {
+		await admin.unsafe(configured);
+	} catch (error) {
+		// The generated file owns BEGIN. Leave the session usable for credential restoration.
+		await admin.unsafe('ROLLBACK');
+		throw error;
+	}
 	assert.match(await run(['grant-contract.ts'], true), /"currentAndFutureMaintenanceDenied":true/);
 	await run(['run', 'check']);
 	checkInterrupted();
