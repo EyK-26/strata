@@ -215,24 +215,29 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 		setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
 		let exports = 0;
 
-		fetchSpy.mockImplementation(Object.assign(async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-			exports++;
-			expect(init?.method).toBe('POST');
-			expect(JSON.parse(String(init?.body))).toMatchObject({
-				events: [
-					{ action: 'fixture.one', tenant_id: 1 },
-					{ action: 'fixture.two', tenant_id: 2 },
-				],
-			});
-			const [active] = await admin.unsafe(
-				'SELECT count(*)::int AS count FROM pg_stat_activity WHERE usename=$1 AND xact_start IS NOT NULL',
-				[operationsRole],
-			);
+		fetchSpy.mockImplementation(
+			Object.assign(
+				async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+					exports++;
+					expect(init?.method).toBe('POST');
+					expect(JSON.parse(String(init?.body))).toMatchObject({
+						events: [
+							{ action: 'fixture.one', tenant_id: 1 },
+							{ action: 'fixture.two', tenant_id: 2 },
+						],
+					});
+					const [active] = await admin.unsafe(
+						'SELECT count(*)::int AS count FROM pg_stat_activity WHERE usename=$1 AND xact_start IS NOT NULL',
+						[operationsRole],
+					);
 
-			expect(active?.count).toBe(0);
+					expect(active?.count).toBe(0);
 
-			return new Response('accepted');
-		}, { preconnect: fetch.preconnect }));
+					return new Response('accepted');
+				},
+				{ preconnect: fetch.preconnect },
+			),
+		);
 
 		const boot = await application.createApp({
 			environment: {
@@ -362,8 +367,8 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 				cleanupErrors.push(error);
 			}
 		}
-
 	}
+
 	if (cleanupErrors.length) {
 		throw new AggregateError(cleanupErrors, 'Operations fixture failed');
 	}

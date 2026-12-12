@@ -173,6 +173,7 @@ test('isolated sessions retain their snapshot and close each owned pool', async 
 			if (!isolatedPool) {
 				throw new Error('Expected the operations pool.');
 			}
+
 			expect(() => manager.configuredPool(isolatedPool)).toThrow();
 			expect(operations.connection('operations')).toBe(operations);
 			expect(() => operations.connection('main')).toThrow();
@@ -187,9 +188,11 @@ test('isolated sessions retain their snapshot and close each owned pool', async 
 				}),
 			).toEqual([{ pool: 'core.database.pool.reporting' }]);
 		});
+
 		if (!saved) {
 			throw new Error('Expected the captured session.');
 		}
+
 		await expect(saved.execute({ text: 'SELECT 1', params: [] })).rejects.toThrow();
 	} finally {
 		const stopped = await app.stop();

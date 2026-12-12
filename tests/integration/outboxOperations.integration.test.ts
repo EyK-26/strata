@@ -451,7 +451,9 @@ test('operations reject foreign apps and pools, retaining tenant listener owners
 			expired = database;
 		});
 		assert.ok(expired);
-		await expect(outbox.getDelivery(expired, 'owned', 'effect')).rejects.toThrow('APPLICATION_SCOPE_EXPIRED');
+		await expect(outbox.getDelivery(expired, 'owned', 'effect')).rejects.toThrow(
+			'APPLICATION_SCOPE_EXPIRED',
+		);
 
 		route.listener = 'operations';
 		expect(await outbox.processNext()).toBe(true);
