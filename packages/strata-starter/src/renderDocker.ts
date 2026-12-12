@@ -26,7 +26,7 @@ function renderDockerCompose(projectName: string, plan: StarterFeaturePlan): str
 		const database = appDatabaseName(projectName);
 
 		services.push(`  postgres:
-    image: postgres:16-alpine
+    image: postgres:19.0
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${GENERATED_POSTGRES_SUPERUSER_PASSWORD}
@@ -36,7 +36,7 @@ ${renderServiceHealthcheck(['CMD-SHELL', 'PGPASSWORD="$$POSTGRES_PASSWORD" psql 
       # Localhost only. Do not publish this port on a production host.
       - "127.0.0.1:5432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql
       - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro`);
 	}
 
@@ -87,8 +87,6 @@ ${volumes.length > 0 ? `\nvolumes:\n${volumes.join('\n')}\n` : ''}`;
 }
 
 function renderDockerfile(plan: StarterFeaturePlan): string {
-	const layers = plan.layers;
-
 	const frontend = plan.decisions.frontendBuild;
 
 	const lines = [
@@ -131,13 +129,6 @@ function renderDockerfile(plan: StarterFeaturePlan): string {
 
 	lines.push('RUN mkdir -p storage && chown -R bun:bun /app', 'USER bun', 'EXPOSE 3000');
 
-	if (layers.database === 'sqlite') {
-		lines.push(
-			'# SQLite lives in storage/; mount a volume there or the data dies with the container.',
-			'VOLUME ["/app/storage"]',
-		);
-	}
-
 	lines.push(
 		'# Readiness: anonymous dependency/schema probe; use a separate process check for liveness.',
 		'HEALTHCHECK --interval=30s --timeout=3s --start-period=10s CMD ["bun", "-e", "fetch(\'http://127.0.0.1:\' + process.env.PORT + \'/health\').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]',
@@ -154,10 +145,6 @@ function renderDockerignore(plan: StarterFeaturePlan): string {
 		'.env',
 		'.env.*',
 		'!.env.example',
-		'storage/*.sqlite',
-		'storage/*.sqlite-journal',
-		'storage/*.sqlite-wal',
-		'storage/*.sqlite-shm',
 		'coverage',
 		'docker-compose.yml',
 	];

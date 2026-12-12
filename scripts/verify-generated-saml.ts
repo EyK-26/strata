@@ -10,12 +10,12 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 import { mergeCookies } from '../tests/helpers/jsonCsrf.ts';
 import { createSignedSamlResponse } from '../tests/helpers/samlFixture.ts';
 
-const engine = process.argv[2];
+const tenancy = process.argv[2];
 
-assert.ok(engine === 'postgres' || engine === 'sqlite');
+assert.ok(tenancy === 'rls' || tenancy === 'column');
 const material = await createSignedSamlResponse();
 
-const fixture = await createGeneratedSecurityApp(engine);
+const fixture = await createGeneratedSecurityApp(tenancy);
 
 const prefix = `saml_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -80,7 +80,7 @@ try {
 		APP_URL: origin,
 		SAML_ACS_URL: destination,
 		FRONTEND_MODE: 'server-htmx',
-		TENANCY_DRIVER: engine === 'postgres' ? 'rls' : 'column',
+		TENANCY_DRIVER: tenancy,
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: 'q01-saml-fixture-session-secret-at-least-32',
 		TOKEN_HASH_PEPPER: 'q01-saml-pepper',
@@ -357,7 +357,7 @@ try {
 			await persisted.update({ mfa_enabled: true });
 		};
 
-		return engine === 'postgres'
+		return tenancy === 'rls'
 			? policy.run(database, { kind: 'bypass' }, work)
 			: database.transaction(work);
 	});
@@ -626,5 +626,5 @@ if (failures.length > 1) {
 }
 
 console.log(
-	`Packed ${engine} SAML passed: signed cross-site ACS, persisted sessions/JIT/SQL replay, MFA, rejected response/state and feature gates.`,
+	`Packed ${tenancy} SAML passed: signed cross-site ACS, persisted sessions/JIT/SQL replay, MFA, rejected response/state and feature gates.`,
 );

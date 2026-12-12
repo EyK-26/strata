@@ -1,9 +1,11 @@
-type DatabaseDriver = 'pgsql' | 'sqlite';
+type DatabaseDriver = 'pgsql';
 
 interface ResolveDatabaseDriverOptions {
 	url?: string;
 	connection?: string;
 }
+
+const SQLITE_REMOVED = 'SQLite is no longer supported; Strata requires PostgreSQL.';
 
 function normalizeConnectionName(connection: string): DatabaseDriver {
 	const normalized = connection.trim().toLowerCase();
@@ -13,14 +15,20 @@ function normalizeConnectionName(connection: string): DatabaseDriver {
 	}
 
 	if (normalized === 'sqlite') {
-		return 'sqlite';
+		throw new Error(`Unsupported DB_CONNECTION: ${connection}. ${SQLITE_REMOVED}`);
 	}
 
 	throw new Error(`Unsupported DB_CONNECTION: ${connection}`);
 }
 
-function resolveDriverFromUrl(url: string): DatabaseDriver | null {
-	const normalized = url.trim().toLowerCase();
+function resolveDatabaseDriver(options: ResolveDatabaseDriverOptions): DatabaseDriver {
+	const connection = options.connection;
+
+	if (connection) {
+		return normalizeConnectionName(connection);
+	}
+
+	const normalized = (options.url ?? '').trim().toLowerCase();
 
 	if (
 		normalized.startsWith('postgres://') ||
@@ -31,25 +39,7 @@ function resolveDriverFromUrl(url: string): DatabaseDriver | null {
 	}
 
 	if (normalized.startsWith('sqlite:')) {
-		return 'sqlite';
-	}
-
-	return null;
-}
-
-function resolveDatabaseDriver(options: ResolveDatabaseDriverOptions): DatabaseDriver {
-	const connection = options.connection;
-
-	if (connection) {
-		return normalizeConnectionName(connection);
-	}
-
-	const url = options.url ?? '';
-
-	const fromUrl = resolveDriverFromUrl(url);
-
-	if (fromUrl) {
-		return fromUrl;
+		throw new Error(`Unsupported database URL scheme sqlite:. ${SQLITE_REMOVED}`);
 	}
 
 	throw new Error('An explicit database connection or supported database URL is required.');

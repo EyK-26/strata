@@ -2,7 +2,7 @@
 # Run migrations explicitly as a separate service; HTTP/workers receive no admin URL.
 services:
   postgres:
-    image: postgres:18.4
+    image: postgres:19.0
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-app}
       POSTGRES_USER: ${POSTGRES_USER:-app}

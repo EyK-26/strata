@@ -146,7 +146,7 @@ async function completeSignedPasswordReset(ports: BusinessRequestPorts, request:
   return completeAccountToken(ports, request, AUTH_ONE_TIME_PURPOSES.passwordReset, {
     transaction: runAuthTransaction, consume: consumeSignedAuthToken,
     update: (ports, userId) => runAuthWrite(ports, userId, async (ports) => {
-      const user = await ports.database.model(User).where({ id: userId })${plan.decisions.rowLocks ? '.lockForUpdate()' : ''}.first();
+      const user = await ports.database.model(User).where({ id: userId }).lockForUpdate().first();
 
       if (!user) {
         throw new Error("Reset account no longer exists.");

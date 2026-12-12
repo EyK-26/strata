@@ -1,6 +1,6 @@
 [
 	{
-		"name": "sqlite-api-headers-local",
+		"name": "api-headers-local",
 		"args": ["--yes"],
 		"files": {
 			".bun-version": "bd31e8d9cf8d14a1e9e3fdf3b9f6a524819aed0d1b14627523c6765767c7d8f1",
@@ -56,10 +56,9 @@
 		}
 	},
 	{
-		"name": "postgres-htmx-cookie-tools",
+		"name": "htmx-cookie-tools",
 		"args": [
 			"--frontend=server-htmx",
-			"--database=postgres",
 			"--auth=cookie",
 			"--mfa",
 			"--email-verification",
@@ -139,10 +138,9 @@
 		}
 	},
 	{
-		"name": "postgres-hybrid-combined-rls",
+		"name": "hybrid-combined-rls",
 		"args": [
 			"--frontend=hybrid",
-			"--database=postgres",
 			"--auth=cookie-token-jwt",
 			"--tenancy=rls",
 			"--mfa",
@@ -259,7 +257,7 @@
 		}
 	},
 	{
-		"name": "sqlite-spa-jwt-local",
+		"name": "spa-jwt-local",
 		"args": [
 			"--frontend=spa-react",
 			"--auth=jwt",
@@ -346,10 +344,9 @@
 		}
 	},
 	{
-		"name": "postgres-api-token-column-partial-tools",
+		"name": "api-token-column-partial-tools",
 		"args": [
 			"--frontend=api",
-			"--database=postgres",
 			"--auth=token",
 			"--tenancy=column",
 			"--cache=redis",
@@ -421,9 +418,8 @@
 		}
 	},
 	{
-		"name": "postgres-api-cookie-token-column-local",
+		"name": "api-cookie-token-column-local",
 		"args": [
-			"--database=postgres",
 			"--auth=cookie-token",
 			"--tenancy=column",
 			"--mfa",
@@ -506,8 +502,8 @@
 		}
 	},
 	{
-		"name": "postgres-htmx-cookie-local",
-		"args": ["--frontend=server-htmx", "--database=postgres", "--auth=cookie", "--no-docker"],
+		"name": "htmx-cookie-local",
+		"args": ["--frontend=server-htmx", "--auth=cookie", "--no-docker"],
 		"files": {
 			".bun-version": "bd31e8d9cf8d14a1e9e3fdf3b9f6a524819aed0d1b14627523c6765767c7d8f1",
 			".dockerignore": "e224b320b16b8c87f955b8d19aee9fe2b8b1ef389665c5dec05a441c05741fba",
@@ -574,10 +570,9 @@
 		}
 	},
 	{
-		"name": "postgres-hybrid-headers-redis-tools",
+		"name": "hybrid-headers-redis-tools",
 		"args": [
 			"--frontend=hybrid",
-			"--database=postgres",
 			"--auth=headers",
 			"--tenancy=column",
 			"--cache=redis",

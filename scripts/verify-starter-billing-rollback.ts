@@ -5,20 +5,19 @@ import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-const database = process.argv.find((arg) => arg.startsWith('--database='))?.slice(11);
-
 const tenancy = process.argv.find((arg) => arg.startsWith('--tenancy='))?.slice(10);
 
 const webhooks = process.argv.includes('--webhooks');
 
-assert.ok(database === 'sqlite' || database === 'postgres');
 assert.ok(
-	tenancy === 'none' || tenancy === 'column' || (database === 'postgres' && tenancy === 'rls'),
+	!process.argv.some((arg) => arg.startsWith('--database')),
+	'PostgreSQL is the only database; drop the --database argument.',
 );
+assert.ok(tenancy === 'none' || tenancy === 'column' || tenancy === 'rls');
 const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
 const fixture = await createGeneratedSecurityApp(
-	database,
+	tenancy === 'rls' ? 'rls' : 'column',
 	[
 		'--frontend=api',
 		'--auth=cookie',
@@ -197,8 +196,8 @@ function missingTable(error:unknown,table:string):boolean{
  if(error instanceof PersistenceError)return error.code==='DATABASE_OPERATION_FAILED'&&missingTable(error.cause,table);
  if(error instanceof AggregateError)return error.errors.length>0&&error.errors.every(cause=>missingTable(cause,table));
  if(!(error instanceof Error))return false;
- const code=Reflect.get(error,'code')${database === 'postgres' ? ",errno=Reflect.get(error,'errno')" : ''};
- return ${database === 'sqlite' ? "code==='SQLITE_ERROR'&&error.message.includes('no such table: '+table)" : "(errno==='42P01'||code==='42P01')&&error.message.includes('relation \"'+table+'\" does not exist')"};
+ const code=Reflect.get(error,'code'),errno=Reflect.get(error,'errno');
+ return (errno==='42P01'||code==='42P01')&&error.message.includes('relation "'+table+'" does not exist');
 }
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
@@ -245,7 +244,7 @@ try {
 		await successful(
 			[
 				'-e',
-				`import {Schema} from '@getstrata/core/database/schema';import {withMigrationDatabase} from './src/db/migrationRuntime.ts';await withMigrationDatabase(db=>Schema.run(db,${JSON.stringify(database === 'postgres' ? 'pgsql' : database)},schema=>schema.table('tenant',table=>{table.text('unrelated_marker').nullable();})));`,
+				`import {Schema} from '@getstrata/core/database/schema';import {withMigrationDatabase} from './src/db/migrationRuntime.ts';await withMigrationDatabase(db=>Schema.run(db,"pgsql",schema=>schema.table('tenant',table=>{table.text('unrelated_marker').nullable();})));`,
 			],
 			{ admin: true },
 		);
@@ -291,5 +290,5 @@ try {
 }
 throwFailures(failures, 'Billing rollback verification and cleanup failed.');
 console.log(
-	`PASS ${database}/${tenancy}/webhooks=${webhooks}: two later-batch billing rollback/reapply cycles preserve unrelated tenant schema and data`,
+	`PASS postgres/${tenancy}/webhooks=${webhooks}: two later-batch billing rollback/reapply cycles preserve unrelated tenant schema and data`,
 );

@@ -208,7 +208,7 @@ describe('create-strata integration extras', () => {
 		expect(job).toContain('const allowPrivate = payload.allowPrivate === true');
 		expect(job).toContain('allowHttp: allowPrivate');
 		expect(job).toContain('payload.allowPrivate === true');
-		expect(job).toContain('VALUES (?, ?, ?, ?, ?, ?)');
+		expect(job).toContain('VALUES ($1, $2, $3, $4, $5, $6)');
 		expect(job).toContain('payload.event');
 		expect(job).toContain('await context.database.execute({');
 		expect(job).toContain('Webhook delivery requires an owned queue invocation.');
@@ -233,7 +233,6 @@ describe('create-strata integration extras', () => {
 
 		const app = generateFromArgs(root, [
 			'pg-app',
-			'--database=postgres',
 			'--tenancy=column',
 			'--webhooks',
 			'--billing',

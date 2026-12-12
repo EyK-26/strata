@@ -152,7 +152,7 @@ const migration: Migration = {
 export default migration;
 ```
 
-Apply the additive migration before starting new writers. Existing rows and old writers retain `NULL`; do not invent a historical identity from a business payload. The upgrade is covered against populated SQLite and Postgres tables. Downgrading binaries may leave the nullable column in place; dropping it discards recorded identities and requires stopping every new reader/writer first. No framework startup silently alters schema.
+Apply the additive migration before starting new writers. Existing rows and old writers retain `NULL`; do not invent a historical identity from a business payload. The upgrade is covered against populated Postgres tables. Downgrading binaries may leave the nullable column in place; dropping it discards recorded identities and requires stopping every new reader/writer first. No framework startup silently alters schema.
 
 Streams failures, including cancellation and expiry, store their logical ID with SQL recovery. `queue:retry` uses the optional typed `Queue.replay(job, payload, jobId)` capability. Streams replay preserves that ID, resets attempts to zero, and clears deadlines/cancellation opt-in. It accepts IDs from the same application queue namespace, including IDs captured from legacy-converted stream entries; priority changes within that namespace are supported. A namespace mismatch or configured transport without replay support rejects admission and retains the SQL row. Recovery rows with `NULL` IDs keep the existing ordinary dispatch path, which allocates a fresh Streams ID if applicable.
 

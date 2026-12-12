@@ -46,12 +46,10 @@ function createSqlOutboxBindings(options: SqlOutboxBindingOptions): SqlOutboxBin
 
 			if (
 				snapshot.tenancy === 'rls' &&
-				(configuredPool.driver !== 'pgsql' ||
-					(configuredPool.max !== undefined && configuredPool.max < 2))
+				configuredPool.max !== undefined &&
+				configuredPool.max < 2
 			) {
-				throw new Error(
-					'RLS outbox workers require PostgreSQL with at least two configured connections.',
-				);
+				throw new Error('RLS outbox workers require at least two configured connections.');
 			}
 
 			// The placeholder brand is replaced below by a non-enumerable, read-only self-reference.

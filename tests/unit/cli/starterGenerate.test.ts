@@ -66,6 +66,10 @@ function fixtureRun(boot: { invoke: PersistenceInvocation }): FixtureRun {
 		);
 }
 
+/** Injected write failure: a check violation (23514) is a classified constraint failure, a 400. */
+const REJECT_WRITE_FUNCTION =
+	"CREATE OR REPLACE FUNCTION reject_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected write failure' USING ERRCODE = 'check_violation'; END $$";
+
 function executeFixture(run: FixtureRun, text: string, params: readonly unknown[] = []) {
 	return run((database) => database.execute({ text, params }));
 }
@@ -90,14 +94,27 @@ import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starte
 import { type Prompter, promptLayers } from '../../../packages/strata-starter/src/prompt.ts';
 import { candidatePackage } from '../../../scripts/candidate-packages.ts';
 import { bootstrapOnFreePort } from '../../helpers/freePort.ts';
+import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 
 import { appTest, installGeneratedAppDependencies, repoRoot } from './helpers';
 
 const tempDirectories: string[] = [];
 
+const databases: IsolatedPostgres[] = [];
+
+/** A throwaway PostgreSQL database for one generated app, dropped after the test. */
+async function isolatedDatabaseUrl(): Promise<string> {
+	const database = await createIsolatedPostgres('starter_generate');
+
+	databases.push(database);
+
+	return database.url;
+}
+
 const ENV_KEYS = [
 	'APP_DATABASE_URL',
+	'MIGRATION_DATABASE_URL',
 	'FEATURE_SCIM',
 	'SCIM_BEARER_TOKEN',
 	'SCIM_TENANT_TOKENS',
@@ -142,6 +159,10 @@ afterEach(async () => {
 		if (directory) {
 			await rm(directory, { recursive: true, force: true });
 		}
+	}
+
+	for (const database of databases.splice(0)) {
+		await database.drop();
 	}
 });
 
@@ -303,14 +324,14 @@ function scriptedPrompter(script: {
 }
 
 describe('create-strata args', () => {
-	test('defaults to sqlite JSON API without docker', () => {
+	test('defaults to a JSON API without docker', () => {
 		const flags = parseCreateStrataArgs(['acme', '--yes']);
 
 		expect(flags.projectName).toBe('acme');
 		const layers = layersFromFlags(flags);
 
 		expect(layers.frontend).toBe('api');
-		expect(layers.database).toBe('sqlite');
+		expect('database' in layers).toBe(false);
 		expect(layers.auth).toBe('headers');
 		expect(layers.docker.enabled).toBe(false);
 	});
@@ -319,7 +340,6 @@ describe('create-strata args', () => {
 		const flags = parseCreateStrataArgs([
 			'acme',
 			'--frontend=server-htmx',
-			'--database=sqlite',
 			'--auth=cookie-token',
 			'--cache=redis',
 			'--queue=redis',
@@ -330,11 +350,11 @@ describe('create-strata args', () => {
 		const layers = layersFromFlags(flags);
 
 		expect(layers.frontend).toBe('server-htmx');
-		expect(layers.database).toBe('sqlite');
 		expect(layers.auth).toBe('cookie-token');
 		expect(layers.cache).toBe('redis');
 		expect(layers.docker.enabled).toBe(true);
-		expect(layers.docker.services.postgres).toBe(false);
+		// Every app needs PostgreSQL, so --docker always includes it.
+		expect(layers.docker.services.postgres).toBe(true);
 		expect(layers.docker.services.redis).toBe(true);
 		expect(layers.docker.services.adminer).toBe(false);
 	});
@@ -342,7 +362,6 @@ describe('create-strata args', () => {
 	test('parses docker flags and last-wins --no-docker', () => {
 		const docker = parseCreateStrataArgs([
 			'acme',
-			'--database=postgres',
 			'--cache=redis',
 			'--queue=redis',
 			'--docker',
@@ -356,7 +375,6 @@ describe('create-strata args', () => {
 
 		const local = parseCreateStrataArgs([
 			'acme',
-			'--database=postgres',
 			'--cache=redis',
 			'--docker',
 			'--no-docker',
@@ -368,7 +386,6 @@ describe('create-strata args', () => {
 
 		const subset = parseCreateStrataArgs([
 			'acme',
-			'--database=postgres',
 			'--cache=redis',
 			'--queue=redis',
 			'--docker-services=postgres,redis',
@@ -415,7 +432,7 @@ describe('create-strata generate', () => {
 		}
 	});
 
-	test('default app is sqlite headers API without docker compose', async () => {
+	test('default app is a headers API without docker compose', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, ['hobby-app', '--yes']);
@@ -423,7 +440,9 @@ describe('create-strata generate', () => {
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
 		expect(env).toContain('FRONTEND_MODE=api');
-		expect(env).toContain('sqlite:./storage/app.sqlite');
+		expect(env).toMatch(
+			/^DATABASE_URL=postgresql:\/\/strata_app:dev-strata-app-change-me@localhost:5432\/hobby_app$/m,
+		);
 		expect(env).toContain('AUTH_DEV_HEADERS=true');
 		expect(existsSync(join(app, 'docker-compose.yml'))).toBe(false);
 
@@ -435,7 +454,7 @@ describe('create-strata generate', () => {
 
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-		expect(readme).toContain('Docker Compose | not needed');
+		expect(readme).toContain('Docker Compose | off (local installs)');
 		expect(readme).not.toContain('docker compose up -d');
 		expect(readme).not.toContain('Laravel');
 		expect(readme).not.toContain('WorkHub');
@@ -472,7 +491,7 @@ describe('create-strata generate', () => {
 
 		const database = await readFile(join(app, 'src/bootstrap/database.ts'), 'utf8');
 
-		expect(database).toContain('driver: "sqlite"');
+		expect(database).toContain('driver: "pgsql"');
 		expect(database).not.toContain('from "@getstrata/core"');
 
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
@@ -581,7 +600,6 @@ describe('create-strata generate', () => {
 		const app = generateFromArgs(root, [
 			'ent-app',
 			'--frontend=server-htmx',
-			'--database=postgres',
 			'--auth=cookie-token-jwt',
 			'--cache=redis',
 			'--queue=redis',
@@ -649,7 +667,6 @@ describe('create-strata generate', () => {
 		const app = generateFromArgs(root, [
 			'team-local',
 			'--frontend=server-htmx',
-			'--database=postgres',
 			'--auth=cookie',
 			'--cache=redis',
 			'--queue=redis',
@@ -688,7 +705,6 @@ describe('create-strata generate', () => {
 
 		const app = generateFromArgs(root, [
 			'team-pg',
-			'--database=postgres',
 			'--cache=redis',
 			'--queue=redis',
 			'--docker-services=postgres',
@@ -707,7 +723,6 @@ describe('create-strata generate', () => {
 
 		const app = generateFromArgs(root, [
 			'team-pg-ui',
-			'--database=postgres',
 			'--cache=redis',
 			'--queue=redis',
 			'--docker-services=postgres,adminer',
@@ -727,32 +742,22 @@ describe('create-strata generate', () => {
 		expect(readme).toContain('skips FORCE RLS');
 	});
 
-	test('example app maps are sqlite API, postgres HTML, and postgres HTMX enterprise', () => {
-		expect(exampleAppLayers('hiroapp-hobby').database).toBe('sqlite');
+	test('example app maps are an API, HTML, and HTMX enterprise with RLS', () => {
+		expect(exampleAppLayers('hiroapp-hobby').frontend).toBe('api');
 		expect(exampleAppLayers('hiroapp-team').frontend).toBe('server-htmx');
 		expect(exampleAppLayers('hiroapp').frontend).toBe('server-htmx');
-		expect(exampleAppLayers('hiroapp').database).toBe('postgres');
 		expect(exampleAppLayers('hiroapp').tenancy).toBe('rls');
 		expect(exampleAppLayers('hiroapp-hobby').docker.services.adminer).toBe(false);
 		expect(exampleAppLayers('hiroapp-team').docker.services.adminer).toBe(false);
 		expect(exampleAppLayers('hiroapp').docker.services.adminer).toBe(false);
-		expect(defaultLayers().database).toBe('sqlite');
+		expect('database' in defaultLayers()).toBe(false);
 	});
 
-	test('sqlite coerces --tenancy=rls to column because RLS is Postgres-only', () => {
-		const sqlite = layersFromFlags(
-			parseCreateStrataArgs(['demo', '--database=sqlite', '--tenancy=rls', '--yes']),
-		);
-
-		expect(sqlite.tenancy).toBe('column');
-	});
-
-	test('sqlite --tenancy=column writes a tenant table', async () => {
+	test('--tenancy=column writes a tenant table', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
-			'tenant-sqlite',
-			'--database=sqlite',
+			'tenant-column',
 			'--auth=cookie',
 			'--tenancy=column',
 			'--yes',
@@ -778,7 +783,6 @@ describe('create-strata generate', () => {
 		const app = generateFromArgs(root, [
 			'acme',
 			'--frontend=server-htmx',
-			'--database=postgres',
 			'--auth=cookie-token-jwt',
 			'--tenancy=rls',
 			'--yes',
@@ -866,7 +870,6 @@ describe('create-strata generate', () => {
 		const app = generateFromArgs(root, [
 			'acme-docker',
 			'--frontend=server-htmx',
-			'--database=postgres',
 			'--auth=cookie',
 			'--tenancy=rls',
 			'--docker',
@@ -903,7 +906,6 @@ describe('create-strata generate', () => {
 		const app = generateFromArgs(root, [
 			'extras-app',
 			'--frontend=server-htmx',
-			'--database=sqlite',
 			'--auth=cookie',
 			'--mfa',
 			'--email-verification',
@@ -944,7 +946,6 @@ describe('create-strata generate', () => {
 		const app = generateFromArgs(root, [
 			'model-app',
 			'--frontend=server-htmx',
-			'--database=sqlite',
 			'--auth=cookie-token',
 			'--tenancy=column',
 			'--scim',
@@ -1125,12 +1126,12 @@ describe('create-strata CLI', () => {
 
 		expect(out).toContain('bun run db:migrate');
 		expect(out).toContain('bun run dev');
-		expect(out).toContain('docker=none');
+		expect(out).toContain('docker=local');
 		expect(out).not.toContain('docker compose up -d');
 		expect(existsSync(join(root, 'cli-hobby/src/bootstrap/createApp.ts'))).toBe(true);
 	});
 
-	test('scaffolds postgres HTML with --no-docker', async () => {
+	test('scaffolds HTML with --no-docker', async () => {
 		const root = await tempDir();
 
 		const result = Bun.spawnSync({
@@ -1140,8 +1141,6 @@ describe('create-strata CLI', () => {
 				'cli-team-local',
 				'--frontend',
 				'server-htmx',
-				'--database',
-				'postgres',
 				'--auth',
 				'cookie',
 				'--cache',
@@ -1168,13 +1167,12 @@ describe('create-strata CLI', () => {
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['api', 'sqlite', 'headers', 'none', 'array', 'sync', 'log'],
+				select: ['api', 'headers', 'none', 'array', 'sync', 'log', 'local'],
 				multiSelect: [[]],
 			}),
 		);
 
 		expect(layers.frontend).toBe('api');
-		expect(layers.database).toBe('sqlite');
 		expect(layers.docker.enabled).toBe(false);
 		expect(layers.extras).toEqual({
 			mfa: false,
@@ -1196,7 +1194,7 @@ describe('create-strata CLI', () => {
 				const layers = await promptLayers(
 					parseCreateStrataArgs(['adminer-choice']),
 					scriptedPrompter({
-						select: ['server-htmx', 'postgres', 'cookie', 'none', 'array', 'sync', 'smtp', mode],
+						select: ['server-htmx', 'cookie', 'none', 'array', 'sync', 'smtp', mode],
 						multiSelect: [['mfa', 'emailVerification']],
 						confirm: mode === 'docker' ? [adminer] : [true, false, adminer],
 						onConfirm: (message) => confirmations.push(message),
@@ -1218,7 +1216,7 @@ describe('create-strata CLI', () => {
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['adminer-local']),
 			scriptedPrompter({
-				select: ['server-htmx', 'postgres', 'cookie', 'none', 'array', 'sync', 'smtp', 'mix'],
+				select: ['server-htmx', 'cookie', 'none', 'array', 'sync', 'smtp', 'mix'],
 				multiSelect: [[]],
 				confirm: [false, true],
 				onConfirm: (message) => confirmations.push(message),
@@ -1238,7 +1236,6 @@ describe('create-strata CLI', () => {
 				'bun',
 				join(repoRoot, 'packages/strata-starter/cli.ts'),
 				'adminer-guide',
-				'--database=postgres',
 				'--docker-services=postgres,adminer',
 				'--yes',
 			],
@@ -1256,25 +1253,11 @@ describe('create-strata CLI', () => {
 		expect(readme).toContain('plain `docker compose up -d` does not start Adminer');
 	});
 
-	test('Adminer is not offered for SQLite even when SMTP uses Docker', async () => {
-		const layers = await promptLayers(
-			parseCreateStrataArgs(['adminer-sqlite']),
-			scriptedPrompter({
-				select: ['server-htmx', 'sqlite', 'cookie', 'none', 'array', 'sync', 'smtp', 'docker'],
-				multiSelect: [[]],
-				confirm: [],
-			}),
-		);
-
-		expect(layers.docker.services.adminer).toBe(false);
-		expect(layers.docker.services.mailpit).toBe(true);
-	});
-
 	test('wizard can choose local tools or a docker mix', async () => {
 		const local = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['server-htmx', 'postgres', 'cookie', 'none', 'redis', 'redis', 'log', 'local'],
+				select: ['server-htmx', 'cookie', 'none', 'redis', 'redis', 'log', 'local'],
 				multiSelect: [[]],
 			}),
 		);
@@ -1284,7 +1267,7 @@ describe('create-strata CLI', () => {
 		const mix = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['server-htmx', 'postgres', 'cookie', 'none', 'redis', 'redis', 'log', 'mix'],
+				select: ['server-htmx', 'cookie', 'none', 'redis', 'redis', 'log', 'mix'],
 				multiSelect: [[]],
 				confirm: [true, false, true],
 			}),
@@ -1297,7 +1280,7 @@ describe('create-strata CLI', () => {
 		const dbLocal = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['server-htmx', 'postgres', 'cookie', 'none', 'redis', 'redis', 'log', 'mix'],
+				select: ['server-htmx', 'cookie', 'none', 'redis', 'redis', 'log', 'mix'],
 				multiSelect: [[]],
 				confirm: [false, true],
 			}),
@@ -1312,7 +1295,7 @@ describe('create-strata CLI', () => {
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['api', 'sqlite', 'cookie', 'none', 'array', 'sync', 'log'],
+				select: ['api', 'cookie', 'none', 'array', 'sync', 'log', 'local'],
 				multiSelect: [['mfa', 'scim']],
 			}),
 		);
@@ -1329,7 +1312,7 @@ describe('create-strata CLI', () => {
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['api', 'sqlite', 'headers', 'none', 'array', 'sync', 'log'],
+				select: ['api', 'headers', 'none', 'array', 'sync', 'log', 'local'],
 				multiSelect: [['metrics']],
 				onMultiSelect: (_message, values) => {
 					extraValues = values;
@@ -1350,7 +1333,7 @@ describe('create-strata CLI', () => {
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['demo', '--no-metrics']),
 			scriptedPrompter({
-				select: ['api', 'sqlite', 'headers', 'none', 'array', 'sync', 'log'],
+				select: ['api', 'headers', 'none', 'array', 'sync', 'log', 'local'],
 				multiSelect: [[]],
 				onMultiSelect: (_message, values) => {
 					extraValues = values;
@@ -1367,7 +1350,7 @@ describe('create-strata CLI', () => {
 		const cookie = await promptLayers(
 			parseCreateStrataArgs(['demo', '--no-metrics']),
 			scriptedPrompter({
-				select: ['api', 'sqlite', 'cookie', 'none', 'array', 'sync', 'log'],
+				select: ['api', 'cookie', 'none', 'array', 'sync', 'log', 'local'],
 				multiSelect: [[]],
 				onMultiSelect: (_message, values) => {
 					extraValues = values;
@@ -1389,7 +1372,7 @@ describe('create-strata CLI', () => {
 		const allFlagged = await promptLayers(
 			parseCreateStrataArgs(['demo', '--mfa', '--email-verification', '--scim', '--metrics']),
 			scriptedPrompter({
-				select: ['api', 'sqlite', 'cookie', 'none', 'array', 'sync', 'log'],
+				select: ['api', 'cookie', 'none', 'array', 'sync', 'log', 'local'],
 				multiSelect: [[]],
 			}),
 		);
@@ -1412,7 +1395,7 @@ describe('create-strata CLI', () => {
 		await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['api', 'sqlite', 'token', 'none', 'array', 'sync', 'log'],
+				select: ['api', 'token', 'none', 'array', 'sync', 'log', 'local'],
 				multiSelect: [[]],
 				onMultiSelect: (_message, values) => {
 					extraValues = values;
@@ -1499,8 +1482,11 @@ export default probeModule;
 		installGeneratedAppDependencies(app);
 
 		process.chdir(app);
-		process.env.DATABASE_URL = 'sqlite:./storage/app.sqlite';
-		process.env.APP_DATABASE_URL = 'sqlite:./storage/app.sqlite';
+		const databaseUrl = await isolatedDatabaseUrl();
+
+		process.env.DATABASE_URL = databaseUrl;
+		process.env.APP_DATABASE_URL = databaseUrl;
+		process.env.MIGRATION_DATABASE_URL = databaseUrl;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
 		process.env.AUTH_DEV_HEADERS = 'true';
@@ -1555,8 +1541,11 @@ export default probeModule;
 		await writeFile(packagePath, `${JSON.stringify(pkg, null, 2)}\n`);
 		installGeneratedAppDependencies(app);
 		process.chdir(app);
-		process.env.DATABASE_URL = 'sqlite:./storage/app.sqlite';
-		process.env.APP_DATABASE_URL = 'sqlite:./storage/app.sqlite';
+		const databaseUrl = await isolatedDatabaseUrl();
+
+		process.env.DATABASE_URL = databaseUrl;
+		process.env.APP_DATABASE_URL = databaseUrl;
+		process.env.MIGRATION_DATABASE_URL = databaseUrl;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
 		process.env.AUTH_DEV_HEADERS = 'true';
@@ -1596,7 +1585,7 @@ export default probeModule;
 			// Dev boot runs file migrations. The collector only reads strata_outbox_*.
 			const tables = await run((database) =>
 				database.execute<{ name: string }>({
-					text: "SELECT name FROM sqlite_master WHERE type='table'",
+					text: "SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public'",
 					params: [],
 				}),
 			);
@@ -1618,7 +1607,7 @@ export default probeModule;
 		}
 	});
 
-	appTest('sqlite API app boots and answers GET /health', async () => {
+	appTest('API app boots and answers GET /health', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, ['boot-hobby', '--yes']);
@@ -1637,8 +1626,11 @@ export default probeModule;
 		installGeneratedAppDependencies(app);
 
 		process.chdir(app);
-		process.env.DATABASE_URL = 'sqlite:./storage/app.sqlite';
-		process.env.APP_DATABASE_URL = 'sqlite:./storage/app.sqlite';
+		const databaseUrl = await isolatedDatabaseUrl();
+
+		process.env.DATABASE_URL = databaseUrl;
+		process.env.APP_DATABASE_URL = databaseUrl;
+		process.env.MIGRATION_DATABASE_URL = databaseUrl;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
 		process.env.AUTH_DEV_HEADERS = 'true';
@@ -1664,7 +1656,7 @@ export default probeModule;
 
 				expect(cold.status).toBe(503);
 				expect(await cold.text()).toBe('degraded');
-				// /ready only pings; on an unmigrated SQLite file it is 200, which is why /health is the gate.
+				// /ready only pings; on an unmigrated database it is 200, which is why /health is the gate.
 				const ready = await fetch(`http://127.0.0.1:${coldServer.port}/ready`);
 
 				expect(ready.status).toBe(200);
@@ -1710,7 +1702,6 @@ export default probeModule;
 			const app = generateFromArgs(root, [
 				`views-${auth}`,
 				'--frontend=server-htmx',
-				'--database=sqlite',
 				`--auth=${auth}`,
 				...(auth === 'headers' ? [] : ['--oidc']),
 				'--yes',
@@ -1752,14 +1743,13 @@ export default probeModule;
 	});
 
 	appTest(
-		'generated SQLite column tenancy resolves repeated SCIM and authenticated requests',
+		'generated column tenancy resolves repeated SCIM and authenticated requests',
 		async () => {
 			const root = await tempDir();
 
 			const app = generateFromArgs(root, [
 				'tenant-runtime',
 				'--frontend=api',
-				'--database=sqlite',
 				'--auth=cookie-token-jwt',
 				'--tenancy=column',
 				'--scim',
@@ -1778,9 +1768,12 @@ export default probeModule;
 			await writeFile(packagePath, JSON.stringify(pkg));
 			await installPackedGeneratedApp(app);
 			process.chdir(app);
+			const databaseUrl = await isolatedDatabaseUrl();
+
 			Object.assign(process.env, {
-				DATABASE_URL: 'sqlite:./storage/app.sqlite',
-				APP_DATABASE_URL: 'sqlite:./storage/app.sqlite',
+				DATABASE_URL: databaseUrl,
+				APP_DATABASE_URL: databaseUrl,
+				MIGRATION_DATABASE_URL: databaseUrl,
 				APP_ENV: 'local',
 				FRONTEND_MODE: 'api',
 				TENANCY_DRIVER: 'column',
@@ -1812,8 +1805,8 @@ export default probeModule;
 
 			process.env.APP_URL = origin;
 			try {
-				await executeFixture(run, 'INSERT INTO tenant(slug) VALUES(?)', ['first']);
-				await executeFixture(run, 'INSERT INTO tenant(slug) VALUES(?)', ['second']);
+				await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['first']);
+				await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['second']);
 				const password = await hashPassword('Initial!Password123');
 
 				const first = await run(async (database) =>
@@ -1940,7 +1933,6 @@ export default probeModule;
 				const app = generateFromArgs(root, [
 					'scim-runtime',
 					'--frontend=api',
-					'--database=sqlite',
 					'--auth=cookie-token-jwt',
 					`--tenancy=${tenancy}`,
 					'--scim',
@@ -1959,9 +1951,12 @@ export default probeModule;
 				await writeFile(packagePath, JSON.stringify(pkg));
 				await installPackedGeneratedApp(app);
 				process.chdir(app);
+				const databaseUrl = await isolatedDatabaseUrl();
+
 				Object.assign(process.env, {
-					DATABASE_URL: 'sqlite:./storage/app.sqlite',
-					APP_DATABASE_URL: 'sqlite:./storage/app.sqlite',
+					DATABASE_URL: databaseUrl,
+					APP_DATABASE_URL: databaseUrl,
+					MIGRATION_DATABASE_URL: databaseUrl,
 					APP_ENV: 'local',
 					FRONTEND_MODE: 'api',
 					TENANCY_DRIVER: tenancy,
@@ -2025,8 +2020,8 @@ export default probeModule;
 
 					expect(missingTenant.status).toBe(401);
 					expect(missingTenant.body.detail).toBe('SCIM tenant not found.');
-					await executeFixture(run, 'INSERT INTO tenant(slug) VALUES(?)', ['first']);
-					await executeFixture(run, 'INSERT INTO tenant(slug) VALUES(?)', ['second']);
+					await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['first']);
+					await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['second']);
 					const password = await hashPassword('Initial!Password123');
 
 					const target = await run(async (database) =>
@@ -2312,7 +2307,6 @@ export default probeModule;
 			const app = generateFromArgs(root, [
 				'verify-runtime',
 				'--frontend=hybrid',
-				'--database=sqlite',
 				'--auth=cookie-token-jwt',
 				'--email-verification',
 				'--yes',
@@ -2330,9 +2324,12 @@ export default probeModule;
 			await writeFile(packagePath, JSON.stringify(pkg));
 			installGeneratedAppDependencies(app);
 			process.chdir(app);
+			const databaseUrl = await isolatedDatabaseUrl();
+
 			Object.assign(process.env, {
-				DATABASE_URL: 'sqlite:./storage/app.sqlite',
-				APP_DATABASE_URL: 'sqlite:./storage/app.sqlite',
+				DATABASE_URL: databaseUrl,
+				APP_DATABASE_URL: databaseUrl,
+				MIGRATION_DATABASE_URL: databaseUrl,
 				APP_ENV: 'local',
 				FRONTEND_MODE: 'hybrid',
 				TENANCY_DRIVER: 'none',
@@ -2386,8 +2383,13 @@ export default probeModule;
 				);
 				await executeFixture(
 					run,
-					'CREATE TRIGGER count_verification AFTER UPDATE OF email_verified_at ON users BEGIN INSERT INTO verification_effect_count VALUES(NEW.id,1) ON CONFLICT(user_id) DO UPDATE SET writes=writes+1; END',
+					'CREATE FUNCTION count_verification() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO verification_effect_count VALUES (NEW.id, 1) ON CONFLICT (user_id) DO UPDATE SET writes = verification_effect_count.writes + 1; RETURN NEW; END $$',
 				);
+				await executeFixture(
+					run,
+					'CREATE TRIGGER count_verification AFTER UPDATE OF email_verified_at ON users FOR EACH ROW EXECUTE FUNCTION count_verification()',
+				);
+				await executeFixture(run, REJECT_WRITE_FUNCTION);
 				const password = await hashPassword('Initial!Password123');
 
 				const neighbor = await run(async (database) =>
@@ -2489,12 +2491,12 @@ export default probeModule;
 					).toBeNull();
 					await executeFixture(
 						run,
-						`CREATE TRIGGER reject_verification BEFORE UPDATE ON users WHEN OLD.id=${id} BEGIN SELECT RAISE(ABORT,'injected verification failure'); END`,
+						`CREATE TRIGGER reject_verification BEFORE UPDATE ON users FOR EACH ROW WHEN (OLD.id = ${id}) EXECUTE FUNCTION reject_write()`,
 					);
 					try {
 						expect((await submit(valid.link)).status).toBe(400);
 					} finally {
-						await executeFixture(run, 'DROP TRIGGER reject_verification');
+						await executeFixture(run, 'DROP TRIGGER reject_verification ON users');
 					}
 					expect(await consumed(valid.row)).toBeNull();
 					expect(
@@ -2519,9 +2521,11 @@ export default probeModule;
 						).get('email_verified_at'),
 					).toBeNull();
 					expect(
-						await executeFixture(run, 'SELECT * FROM verification_effect_count WHERE user_id=?', [
-							id,
-						]),
+						await executeFixture(
+							run,
+							'SELECT * FROM verification_effect_count WHERE user_id = $1',
+							[id],
+						),
 					).toHaveLength(0);
 					const success = await submit(valid.link);
 
@@ -2541,11 +2545,11 @@ export default probeModule;
 								database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).findOrFail(id),
 							)
 						).get('email_verified_at'),
-					).toBe(verified);
+					).toEqual(verified);
 					expect(
 						await executeFixture(
 							run,
-							'SELECT writes FROM verification_effect_count WHERE user_id=?',
+							'SELECT writes FROM verification_effect_count WHERE user_id = $1',
 							[id],
 						),
 					).toEqual([{ writes: 1 }]);
@@ -2598,7 +2602,7 @@ export default probeModule;
 					expect(
 						await executeFixture(
 							run,
-							'SELECT writes FROM verification_effect_count WHERE user_id=?',
+							'SELECT writes FROM verification_effect_count WHERE user_id = $1',
 							[nextId],
 						),
 					).toEqual([{ writes: 1 }]);
@@ -2634,7 +2638,6 @@ export default probeModule;
 			const app = generateFromArgs(root, [
 				'reset-runtime',
 				'--frontend=hybrid',
-				'--database=sqlite',
 				'--auth=cookie-token-jwt',
 				'--yes',
 			]);
@@ -2651,8 +2654,11 @@ export default probeModule;
 			await writeFile(packagePath, JSON.stringify(pkg));
 			installGeneratedAppDependencies(app);
 			process.chdir(app);
-			process.env.DATABASE_URL = 'sqlite:./storage/app.sqlite';
-			process.env.APP_DATABASE_URL = 'sqlite:./storage/app.sqlite';
+			const databaseUrl = await isolatedDatabaseUrl();
+
+			process.env.DATABASE_URL = databaseUrl;
+			process.env.APP_DATABASE_URL = databaseUrl;
+			process.env.MIGRATION_DATABASE_URL = databaseUrl;
 			process.env.APP_ENV = 'local';
 			process.env.FRONTEND_MODE = 'hybrid';
 			process.env.TENANCY_DRIVER = 'none';
@@ -2831,17 +2837,19 @@ export default probeModule;
 						expect(await consumed()).toBeNull();
 					}
 
+					await executeFixture(run, REJECT_WRITE_FUNCTION);
+
 					for (const table of ['users', 'api_tokens']) {
 						const operation = table === 'users' ? 'UPDATE' : 'DELETE';
 
 						await executeFixture(
 							run,
-							`CREATE TRIGGER reject_reset BEFORE ${operation} ON ${table} BEGIN SELECT RAISE(ABORT, 'injected reset failure'); END`,
+							`CREATE TRIGGER reject_reset BEFORE ${operation} ON ${table} FOR EACH ROW EXECUTE FUNCTION reject_write()`,
 						);
 						try {
 							expect((await submit(replacement)).status).toBe(400);
 						} finally {
-							await executeFixture(run, 'DROP TRIGGER reject_reset');
+							await executeFixture(run, `DROP TRIGGER reject_reset ON ${table}`);
 						}
 						expect(await consumed()).toBeNull();
 						expect(
@@ -2897,14 +2905,13 @@ export default probeModule;
 		},
 	);
 
-	appTest('cookie sqlite HTML app serves welcome, login, register, and signs in', async () => {
+	appTest('cookie HTML app serves welcome, login, register, and signs in', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
 			'cookie-app',
 			'--oidc',
 			'--frontend=server-htmx',
-			'--database=sqlite',
 			'--auth=cookie',
 			'--yes',
 		]);
@@ -2922,8 +2929,11 @@ export default probeModule;
 		await installPackedGeneratedApp(app);
 
 		process.chdir(app);
-		process.env.DATABASE_URL = 'sqlite:./storage/app.sqlite';
-		process.env.APP_DATABASE_URL = 'sqlite:./storage/app.sqlite';
+		const databaseUrl = await isolatedDatabaseUrl();
+
+		process.env.DATABASE_URL = databaseUrl;
+		process.env.APP_DATABASE_URL = databaseUrl;
+		process.env.MIGRATION_DATABASE_URL = databaseUrl;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'server-htmx';
 		process.env.TENANCY_DRIVER = 'none';
@@ -2972,7 +2982,7 @@ export default probeModule;
 
 			const { seed } = await import(join(app, 'src/db/migrate.ts'));
 
-			expect(await executeFixture(run, 'SELECT COUNT(*) AS count FROM users')).toEqual([
+			expect(await executeFixture(run, 'SELECT COUNT(*)::int AS count FROM users')).toEqual([
 				{ count: 0 },
 			]);
 			const previousAppEnv = process.env.APP_ENV;
@@ -2991,7 +3001,7 @@ export default probeModule;
 					process.env.APP_ENV = previousAppEnv;
 				}
 			}
-			expect(await executeFixture(run, 'SELECT COUNT(*) AS count FROM users')).toEqual([
+			expect(await executeFixture(run, 'SELECT COUNT(*)::int AS count FROM users')).toEqual([
 				{ count: 0 },
 			]);
 			await (await import(join(app, 'src/db/migrate.ts'))).seed();
@@ -3160,16 +3170,10 @@ export default probeModule;
 		}
 	});
 
-	appTest('token sqlite API app mints expiring tokens and rejects expired ones', async () => {
+	appTest('token API app mints expiring tokens and rejects expired ones', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, [
-			'token-app',
-			'--frontend=api',
-			'--database=sqlite',
-			'--auth=token',
-			'--yes',
-		]);
+		const app = generateFromArgs(root, ['token-app', '--frontend=api', '--auth=token', '--yes']);
 
 		const repo = repoRoot;
 
@@ -3184,8 +3188,11 @@ export default probeModule;
 		installGeneratedAppDependencies(app);
 
 		process.chdir(app);
-		process.env.DATABASE_URL = 'sqlite:./storage/app.sqlite';
-		process.env.APP_DATABASE_URL = 'sqlite:./storage/app.sqlite';
+		const databaseUrl = await isolatedDatabaseUrl();
+
+		process.env.DATABASE_URL = databaseUrl;
+		process.env.APP_DATABASE_URL = databaseUrl;
+		process.env.MIGRATION_DATABASE_URL = databaseUrl;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
 		process.env.TENANCY_DRIVER = 'none';
@@ -3258,7 +3265,7 @@ export default probeModule;
 				// Backdate the stored expiry: the same token must now be unauthorized.
 				await executeFixture(
 					run,
-					'UPDATE api_tokens SET expires_at = ? WHERE id = (SELECT MAX(id) FROM api_tokens)',
+					'UPDATE api_tokens SET expires_at = $1 WHERE id = (SELECT MAX(id) FROM api_tokens)',
 					[new Date(Date.now() - 60_000).toISOString()],
 				);
 				const expired = await fetch(`${origin}/api/v1/auth/me`, {

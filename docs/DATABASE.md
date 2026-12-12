@@ -4,22 +4,20 @@ Use model classes for ordinary application data and select them from the current
 execution's database session. Migrations create the schema. Custom repositories,
 compiled SQL and native adapters remain available for specialized data access.
 
-## Choose an engine
+## The engine
 
-| Engine     | Application driver | Official adapter    | Important differences                                |
-| ---------- | ------------------ | ------------------- | ---------------------------------------------------- |
-| PostgreSQL | `pgsql`            | Native Bun `SQL`    | RLS, `ILIKE`, full-text `tsMatch`, `RETURNING`       |
-| SQLite     | `sqlite`           | Native `bun:sqlite` | File or private memory database; no row locks or RLS |
+Strata supports PostgreSQL only, through Bun's native `SQL` client (application
+driver `pgsql`). Development Compose files and generated apps pin the
+`postgres:19.0` image. RLS tenancy, `ILIKE`, full-text `tsMatch`, `RETURNING` and
+row locks are available everywhere.
 
-The starter's `--database` flag accepts `postgres` or `sqlite`. Its
-application definition captures connection configuration from the environment;
-framework bindings receive explicit configuration rather than reading `.env`.
-Choose one primary database for a feature. Named connections can support separate
-stores, but a transaction cannot atomically commit across them.
+A generated application's definition captures connection configuration from the
+environment; framework bindings receive explicit configuration rather than reading
+`.env`. Choose one primary database for a feature. Named connections can support
+separate stores, but a transaction cannot atomically commit across them.
 
-PostgreSQL connections use `{ driver: "pgsql", url }`; SQLite uses
-`{ driver: "sqlite", filename: "./storage/app.sqlite" }`. PostgreSQL accepts a
-positive `max` pool size and `idleTimeout`, `maxLifetime` and `connectionTimeout`
+Connections use `{ driver: "pgsql", url }` with a `postgres://` or `postgresql://`
+URL. A connection also accepts a positive `max` pool size and `idleTimeout`, `maxLifetime` and `connectionTimeout`
 in seconds. See [session configuration](DATABASE-SESSIONS.md).
 
 ## Declare a model
@@ -196,8 +194,8 @@ atomically commit an email, object upload or another database connection.
 For cancellation, checkout metrics, cleanup and outcome rules, see
 [database sessions](DATABASE-SESSIONS.md).
 
-PostgreSQL supports RLS tenancy with a restricted runtime role. SQLite supports
-application column tenancy. Tenant-owned reads and writes must retain the
+PostgreSQL supports RLS tenancy with a restricted runtime role, and application
+column tenancy without RLS. Tenant-owned reads and writes must retain the
 selected policy and authorized tenant predicates; a `tenant_id` column alone does
 not isolate rows. Cross-owner or cross-tenant nesting rejects. Runtime credentials
 must not provision roles or perform migrations. See [tenancy](TENANCY.md).
@@ -237,15 +235,13 @@ does not make DDL transactional.
 
 Schema details worth deciding before migration:
 
-- `uuid("id").primary()` uses PostgreSQL UUID and SQLite TEXT;
+- `uuid("id").primary()` uses the PostgreSQL UUID type;
   it does not generate UUIDs. Supply validated strings, for example `crypto.randomUUID()`.
 - `bigId()` generates 64-bit identities; `bigInteger()` is not automatically generated.
   Match foreign-key widths and handle values above JavaScript's safe-integer range.
-- SQLite cannot add a column-level unique constraint with `ADD COLUMN`. Add a
-  nullable column plus a separate `table.unique(...)` index. Some constraint changes
-  require a table rebuild. Unsupported alterations reject rather than disappear.
+- Unsupported alterations reject rather than disappear.
 - `schema.drop` uses PostgreSQL CASCADE. Use explicit restrictive SQL when dependent
-  data must prevent a rollback. String length enforcement also differs by engine.
+  data must prevent a rollback.
 
 For supported constraints and explicit engine selection, see the
 [schema API](../src/core/database/schema/schema.ts) and
@@ -263,33 +259,22 @@ plaintext secrets into bulk writes expecting instance write hooks.
 
 Inside an owned transaction, `lockForUpdate`/`sharedLock` support PostgreSQL row
 locks with wait/nowait/skip-locked options and locking selected tables with `of`.
-SQLite rejects row locking; its write transactions serialize instead. Keep lock
-order consistent.
+Keep lock order consistent.
 
-Raw `execute({ text, params })` uses the selected driver's placeholders (`$1` on
-PostgreSQL, `?` on SQLite). Bind values instead of interpolating request data.
+Raw `execute({ text, params })` uses PostgreSQL placeholders (`$1`, `$2`, ...).
+Bind values instead of interpolating request data.
 Identifiers must be trusted declared names. Select a named connection with
 `database.connection("reporting")` before opening a transaction; unknown names and
 cross-pool transaction switches reject.
 
-Use UTC timestamps consistently. PostgreSQL stores instants; SQLite timestamp text
-must use a consistent ISO format. Use explicit domain conversion and JSON encoding.
-SQLite VM/file work is synchronous under its asynchronous session interface;
-consider the workload's write concurrency.
+Use UTC timestamps consistently; `timestamptz` columns store instants and read back
+as `Date`. Use explicit domain conversion and JSON encoding.
 
 Advanced construction is documented by the public [definitions](../src/core/database/definitions.ts),
 [repository query](../src/core/database/repositoryQuery.ts) and
 [connection contracts](../src/core/database/driverPorts.ts). Existing `createModel`
 definitions and custom repositories remain supported without changing ordinary
 class-model authoring. Explicit native clients own their connection cleanup.
-
-### Independent SQLite observations
-
-File-backed SQLite adapters optionally expose `observeReadOnly` through an isolated
-read-only Bun process; deadlines include startup and cancellation waits for exit.
-Private `:memory:` databases cannot use it. Ordinary queries keep their existing
-connection path. See the [connection contract](../src/core/database/driverPorts.ts)
-for the optional capability and limits.
 
 ## Factories
 

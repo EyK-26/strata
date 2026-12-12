@@ -7,7 +7,6 @@ import { createStarterPairwiseInventory } from '../../helpers/starterPairwisePro
 // Deliberately independent of the generator's dimension list and completion logic.
 const axes: Record<string, readonly (string | boolean)[]> = {
 	frontend: ['api', 'server-htmx', 'spa-react', 'hybrid'],
-	database: ['sqlite', 'postgres'],
 	auth: ['headers', 'cookie', 'token', 'jwt', 'cookie-token', 'cookie-token-jwt'],
 	tenancy: ['none', 'column', 'rls'],
 	cache: ['array', 'redis'],
@@ -54,10 +53,6 @@ function valueAt(layers: StarterLayers, path: string): Value {
 
 function unsupportedPair(a: string, av: Value, b: string, bv: Value): boolean {
 	const chosen: Record<string, Value> = { [a]: av, [b]: bv };
-
-	if (chosen.tenancy === 'rls' && chosen.database !== undefined && chosen.database !== 'postgres') {
-		return true;
-	}
 
 	const auth = chosen.auth;
 
@@ -133,7 +128,7 @@ describe('starter constrained pairwise planning inventory', () => {
 			feasible: inventory.feasiblePairs,
 			covered: inventory.coveredPairs,
 			impossible: impossible.size,
-		}).toEqual({ total: 1040, feasible: 1028, covered: 1028, impossible: 12 });
+		}).toEqual({ total: 950, feasible: 939, covered: 939, impossible: 11 });
 		for (const [axis, values] of entries) {
 			expect(new Set(inventory.profiles.map(({ layers }) => valueAt(layers, axis)))).toEqual(
 				new Set(values),
@@ -142,9 +137,7 @@ describe('starter constrained pairwise planning inventory', () => {
 	});
 
 	test('impossible pair examples reject in the actual compiler and carry explanations', () => {
-		const base = inventory.profiles.find(
-			({ name }) => name === 'postgres-rls-api-token-local',
-		)?.layers;
+		const base = inventory.profiles.find(({ name }) => name === 'rls-api-token-local')?.layers;
 
 		if (!base) {
 			throw new Error('Missing explicit token seed.');
@@ -186,15 +179,15 @@ describe('starter constrained pairwise planning inventory', () => {
 		expect(
 			inventory.profiles.filter(({ source }) => source === 'risk-seed').map(({ name }) => name),
 		).toEqual([
-			'postgres-rls-cookie-all-extras',
-			'postgres-rls-api-token-local',
-			'postgres-column-hybrid-combined-redis-smtp',
-			'sqlite-cookie-column-no-docker',
+			'rls-cookie-all-extras',
+			'rls-api-token-local',
+			'column-hybrid-combined-redis-smtp',
+			'cookie-column-no-docker',
 		]);
 		expect(inventory.profiles).toHaveLength(24);
 		expect(
 			new Bun.CryptoHasher('sha256').update(JSON.stringify(inventory.profiles)).digest('hex'),
-		).toBe('3cbf25e085c4b8380ac8e0779dfb75d8d1da0e242c50b364d8aea53f866df297');
+		).toBe('4df2b7cbe9a06c806fc96dfde70518ff491b5e40e1841587836f573b84430b12');
 		expect(createStarterPairwiseInventory()).toEqual(inventory);
 		expect(inventory.spaPrefixBoundaryRepresentatives).toEqual([
 			'/app',

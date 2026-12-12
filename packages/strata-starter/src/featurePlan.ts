@@ -8,7 +8,6 @@ import {
 	authUsesToken,
 	CACHE_DRIVERS,
 	type CorporateExtras,
-	DATABASES,
 	DOCKER_SERVICE_NAMES,
 	type DockerServiceName,
 	extraApplies,
@@ -41,8 +40,6 @@ export interface StarterFeaturePlan {
 	readonly conflicts: readonly string[];
 	readonly decisions: Readonly<{
 		rls: boolean;
-		sqlDriver: 'pgsql' | 'sqlite';
-		rowLocks: boolean;
 		schemaTenants: boolean;
 		mfa: boolean;
 		emailVerification: boolean;
@@ -66,7 +63,6 @@ export interface StarterFeaturePlan {
 		jsonVerification: boolean;
 		cookieJsonLogin: boolean;
 		htmlCookieAccounts: boolean;
-		ensureDatabase: boolean;
 		signedUrls: boolean;
 		dedicatedSigningSecret: boolean;
 		users: boolean;
@@ -111,9 +107,16 @@ export function compileStarterFeatures(
 		throw new Error('Starter layers are required.');
 	}
 
+	// Layer manifests record `database: "postgres"`; any other stored choice is refused, not ignored.
+	if (
+		Object.hasOwn(input, 'database') &&
+		(input as { database?: unknown }).database !== 'postgres'
+	) {
+		throw new Error('Invalid starter database: PostgreSQL is the only database Strata supports.');
+	}
+
 	const choices = {
 		frontend: FRONTENDS,
-		database: DATABASES,
 		auth: AUTH_STACKS,
 		tenancy: TENANCY_DRIVERS,
 		cache: CACHE_DRIVERS,
@@ -153,10 +156,6 @@ export function compileStarterFeatures(
 
 	if (input.tenancy === 'rls') {
 		requirements.push({ feature: 'tenancy:rls', capability: 'database:postgres' });
-
-		if (input.database !== 'postgres') {
-			conflicts.push('RLS tenancy requires PostgreSQL.');
-		}
 	}
 
 	for (const key of EXTRA_KEYS) {
@@ -193,7 +192,6 @@ export function compileStarterFeatures(
 
 	const layers = Object.freeze({
 		frontend: input.frontend,
-		database: input.database,
 		auth: input.auth,
 		tenancy: input.tenancy,
 		cache: input.cache,
@@ -252,12 +250,9 @@ export function compileStarterFeatures(
 		jsonVerification: (bearerApi || jsonCookieAccounts) && layers.extras.emailVerification,
 		cookieJsonLogin: cookie && !bearerApi,
 		htmlCookieAccounts: cookie && serverViews,
-		ensureDatabase: layers.database !== 'sqlite',
 		signedUrls: users,
 		dedicatedSigningSecret: users && !cookie && !serverViews,
 		rls: layers.tenancy === 'rls',
-		sqlDriver: layers.database === 'postgres' ? ('pgsql' as const) : layers.database,
-		rowLocks: layers.database !== 'sqlite',
 		schemaTenants: tenantTable || layers.extras.scim,
 		mfa: layers.extras.mfa && users,
 		emailVerification: layers.extras.emailVerification && users,

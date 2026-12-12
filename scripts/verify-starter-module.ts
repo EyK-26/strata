@@ -11,10 +11,6 @@ import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 const auth = process.argv.find((arg) => arg.startsWith('--auth='))?.slice(7) ?? 'cookie';
 
 assert.ok(['headers', 'cookie', 'token', 'jwt', 'cookie-token', 'cookie-token-jwt'].includes(auth));
-const postgres = process.argv.includes('--postgres');
-
-const database = postgres ? 'postgres' : 'sqlite';
-
 const redisServices = process.argv.includes('--redis');
 
 const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
@@ -38,7 +34,7 @@ assert.ok(
 	'Scoped CRUD uses an issued opaque fixture token and an app-owned module schema.',
 );
 const fixture = await createGeneratedSecurityApp(
-	database,
+	'column',
 	[
 		'--frontend=server-htmx',
 		`--auth=${auth}`,
@@ -73,7 +69,7 @@ const env = {
 	MIGRATION_DATABASE_URL: '',
 	APP_ENV: 'local',
 	APP_DEBUG: process.argv.includes('--diagnostic') ? 'true' : 'false',
-	DB_CONNECTION: postgres ? 'pgsql' : database,
+	DB_CONNECTION: 'pgsql',
 	APP_URL: origin,
 	PORT: '0',
 	HOST: '127.0.0.1',
@@ -903,5 +899,5 @@ if (redisReceipt) {
 
 throwFailures(failures, 'Installed module verification and cleanup failed.');
 console.log(
-	`PASS installed module ${database}/${auth}/${dev ? 'dev' : 'start'}: explicit model/repository registration, CLI module discovery, API-only OpenAPI, guest 401, unscoped identity 403 and shutdown`,
+	`PASS installed module ${auth}/${dev ? 'dev' : 'start'}: explicit model/repository registration, CLI module discovery, API-only OpenAPI, guest 401, unscoped identity 403 and shutdown`,
 );

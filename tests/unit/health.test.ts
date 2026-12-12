@@ -1,12 +1,21 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 
 import { CORE_CONFIG_TOKEN, REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { checkDatabase, createHealthRoutes } from '@getstrata/bootstrap/health';
+import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
+import type { Application } from '@getstrata/core/contracts/application';
+import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { createApplication } from '@getstrata/core/runtime/application';
 
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+} from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 import { createMockDependencies as createBaseDependencies } from './testHelpers';
@@ -15,10 +24,40 @@ let queryLog: string[] | undefined;
 
 let databaseFailure: Error | undefined;
 
+/** The database the probes ping: one isolated PostgreSQL database for this file. */
+let database: Application | undefined;
+
+beforeAll(async () => {
+	const isolated = await createIsolatedPostgres('health');
+
+	database = createApplication({
+		providers: [isolatedPostgresProvider(isolated)],
+		services: createDatabaseBindings({
+			default: 'main',
+			connections: { main: isolatedConnection(isolated) },
+		}),
+	});
+	await database.start();
+});
+
+afterAll(async () => {
+	await database?.stop();
+});
+
 function createMockDependencies(
-	...args: Parameters<typeof createBaseDependencies>
+	container: Parameters<typeof createBaseDependencies>[0],
+	cache?: Parameters<typeof createBaseDependencies>[1],
 ): ReturnType<typeof createBaseDependencies> {
-	const actual = createBaseDependencies(...args);
+	if (!database) {
+		throw new Error('The health test database is not started.');
+	}
+
+	const actual = createBaseDependencies(
+		container,
+		cache,
+		undefined,
+		createPersistenceInvocation(database, 'main'),
+	);
 
 	const log = queryLog;
 

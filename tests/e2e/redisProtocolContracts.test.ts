@@ -6,7 +6,6 @@ test('installed public Redis protocols preserve delivery, cache coordination and
 		[
 			process.execPath,
 			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
-			'--database=sqlite',
 			'--redis-protocol-contracts',
 		],
 		{

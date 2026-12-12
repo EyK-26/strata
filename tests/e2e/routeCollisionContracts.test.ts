@@ -6,7 +6,6 @@ test("installed route aliases retain the winning handler's metadata and existing
 		[
 			process.execPath,
 			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
-			'--database=sqlite',
 			'--route-collision-contracts',
 		],
 		{

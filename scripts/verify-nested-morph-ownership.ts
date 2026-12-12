@@ -5,12 +5,12 @@ import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
 
-const engineArgument = process.argv.find((arg) => arg.startsWith('--database='))?.slice(11);
-
 const version = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
-assert.ok(engineArgument === 'postgres' || engineArgument === 'sqlite');
-const engine = engineArgument;
+assert.ok(
+	!process.argv.some((arg) => arg.startsWith('--database')),
+	'PostgreSQL is the only database; drop the --database argument.',
+);
 
 const outputArgument = process.argv.find((arg) => arg.startsWith('--evidence='))?.slice(11);
 
@@ -35,7 +35,7 @@ assert.equal(
 );
 await writeFile(join(output, 'consumer.test.ts'), consumer);
 const fixture = await createGeneratedSecurityApp(
-	engine,
+	'column',
 	[
 		'--frontend=api',
 		'--auth=headers',
@@ -104,9 +104,9 @@ try {
 				['PATH', 'HOME', 'TMPDIR', 'USER', 'SHELL'].includes(key),
 			),
 		),
-		QUALIFICATION_DATABASE: engine,
+		QUALIFICATION_DATABASE: 'postgres',
 		DATABASE_URL: fixture.runtimeUrl,
-		DB_CONNECTION: engine === 'postgres' ? 'pgsql' : engine,
+		DB_CONNECTION: 'pgsql',
 		APP_DATABASE_URL: fixture.runtimeUrl,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	};
@@ -141,7 +141,7 @@ try {
 		join(output, 'execution.json'),
 		`${JSON.stringify(
 			{
-				engine,
+				engine: 'postgres',
 				mode: version ? 'exact-published' : 'candidate-packed',
 				version: version ?? null,
 				exitCode,

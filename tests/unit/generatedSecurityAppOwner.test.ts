@@ -623,3 +623,56 @@ test('injected fulfilled owner exit plus rejected stream permits exact native/ro
 		await rm(root, { recursive: true, force: true });
 	}
 });
+
+test('a dedicated runtime role is dropped after the database and its absence is confirmed', async () => {
+	const owner = new GeneratedSecurityAppOwner(databaseName);
+
+	const role = `q01_${'b'.repeat(18)}`;
+
+	owner.database = 'acquired';
+	owner.role = role;
+	owner.roleState = 'acquired';
+	const seen: Array<[string, unknown]> = [];
+
+	owner.postgres = {
+		unsafe: async (sql, values) => {
+			seen.push([sql, values]);
+
+			return [];
+		},
+		close: () => undefined,
+	};
+	await owner.close();
+	expect(seen).toEqual([
+		[`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`, undefined],
+		['SELECT datname FROM pg_database WHERE datname = $1', [databaseName]],
+		[`DROP ROLE IF EXISTS ${role}`, undefined],
+		['SELECT rolname FROM pg_roles WHERE rolname = $1', [role]],
+	]);
+	expect(String(owner.roleState)).toBe('absent');
+});
+
+test('a dedicated runtime role that remains present is reported as unresolved', async () => {
+	const owner = new GeneratedSecurityAppOwner(databaseName);
+
+	const role = `q01_${'c'.repeat(18)}`;
+
+	owner.role = role;
+	owner.roleState = 'attempted';
+	owner.postgres = {
+		unsafe: async (sql) => (sql.startsWith('SELECT rolname') ? [{ rolname: role }] : []),
+		close: () => undefined,
+	};
+	const error = await rejection(owner.close());
+
+	expect(error).toBeInstanceOf(AggregateError);
+
+	if (error instanceof AggregateError) {
+		expect((error.errors[0] as Error).message).toContain('Owned PostgreSQL role remains present');
+		expect((error.errors[1] as Error).message).toContain(
+			`Unresolved generated fixture role: ${role}`,
+		);
+	}
+
+	expect(owner.roleState).toBe('attempted');
+});

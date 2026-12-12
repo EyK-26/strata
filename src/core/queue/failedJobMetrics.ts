@@ -40,12 +40,6 @@ const schemaQuery = `SELECT c.relkind = 'r' AND c.relpersistence = 'p' AND NOT c
     AND a.atttypid IN ('int2'::regtype, 'int4'::regtype, 'int8'::regtype)
 ) AS supported FROM pg_class c WHERE c.oid = 'failed_job'::regclass`;
 
-const sqliteSchemaQuery = `SELECT 1 AS supported FROM main.sqlite_schema
-WHERE name='failed_job' AND type='table' AND rootpage > 0
-AND (SELECT COUNT(*) FROM pragma_table_xinfo('failed_job', 'main') WHERE pk > 0) = 1
-AND EXISTS (SELECT 1 FROM pragma_table_xinfo('failed_job', 'main')
-  WHERE name='id' AND pk=1 AND upper(type)='INTEGER' AND hidden=0) LIMIT 1`;
-
 function createFailedJobMetricsCollector(
 	options: FailedJobMetricsOptions,
 ): FailedJobMetricsCollector {
@@ -81,23 +75,17 @@ function createFailedJobMetricsCollector(
 
 			const work = options.observeReadOnly(timeoutMs, async (database, remaining) => {
 				// ACCESS SHARE prevents concurrent DDL/RLS/index changes between validation and projection.
-				const driver = database.dialect.driver;
-
-				const postgres = driver === 'pgsql';
-
-				if (postgres) {
-					await database.execute({
-						text: 'LOCK TABLE "failed_job" IN ACCESS SHARE MODE',
-						params: [],
-					});
-				}
-
-				const schema = await database.execute<{ supported: boolean | number }>({
-					text: postgres ? schemaQuery : sqliteSchemaQuery,
+				await database.execute({
+					text: 'LOCK TABLE "failed_job" IN ACCESS SHARE MODE',
 					params: [],
 				});
 
-				if (schema.length !== 1 || schema[0]?.supported !== (postgres ? true : 1)) {
+				const schema = await database.execute<{ supported: boolean }>({
+					text: schemaQuery,
+					params: [],
+				});
+
+				if (schema.length !== 1 || schema[0]?.supported !== true) {
 					throw new Error(
 						'Failed-job metrics require the standard global table with an ID primary key and no RLS.',
 					);

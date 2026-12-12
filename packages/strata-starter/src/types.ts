@@ -1,7 +1,5 @@
 const FRONTENDS = ['api', 'server-htmx', 'spa-react', 'hybrid'] as const;
 
-const DATABASES = ['sqlite', 'postgres'] as const;
-
 const AUTH_STACKS = [
 	'headers',
 	'cookie',
@@ -24,8 +22,6 @@ const DOCKER_SERVICE_NAMES = ['postgres', 'redis', 'mailpit', 'adminer'] as cons
 const EXAMPLE_APP_IDS = ['hiroapp-hobby', 'hiroapp-team', 'hiroapp'] as const;
 
 type FrontendMode = (typeof FRONTENDS)[number];
-
-type DatabaseLayer = (typeof DATABASES)[number];
 
 type AuthStack = (typeof AUTH_STACKS)[number];
 
@@ -65,7 +61,6 @@ interface DockerLayer {
 }
 
 interface DockerNeedles {
-	database: DatabaseLayer;
 	cache: CacheLayer;
 	queue: QueueLayer;
 	mail: MailLayer;
@@ -73,7 +68,6 @@ interface DockerNeedles {
 
 interface StarterLayers {
 	frontend: FrontendMode;
-	database: DatabaseLayer;
 	auth: AuthStack;
 	tenancy: TenancyLayer;
 	cache: CacheLayer;
@@ -149,14 +143,6 @@ function emptyDockerServices(): Record<DockerServiceName, boolean> {
 	return { postgres: false, redis: false, mailpit: false, adminer: false };
 }
 
-function dockerDatabaseService(database: DatabaseLayer): 'postgres' | null {
-	if (database === 'postgres') {
-		return database;
-	}
-
-	return null;
-}
-
 function enableDockerServices(
 	names: readonly DockerServiceName[],
 ): Record<DockerServiceName, boolean> {
@@ -170,11 +156,8 @@ function enableDockerServices(
 }
 
 function neededDockerServices(layers: DockerNeedles): DockerServiceName[] {
-	const needed: DockerServiceName[] = [];
-
-	if (layers.database === 'postgres') {
-		needed.push('postgres');
-	}
+	// PostgreSQL is the only database, so every generated app needs it.
+	const needed: DockerServiceName[] = ['postgres'];
 
 	if (needsRedis(layers)) {
 		needed.push('redis');
@@ -194,9 +177,7 @@ function selectedDockerServices(layers: StarterLayers): DockerServiceName[] {
 
 	const selected = neededDockerServices(layers).filter((name) => layers.docker.services[name]);
 
-	const databaseService = dockerDatabaseService(layers.database);
-
-	if (databaseService && selected.includes(databaseService) && layers.docker.services.adminer) {
+	if (selected.includes('postgres') && layers.docker.services.adminer) {
 		selected.push('adminer');
 	}
 
@@ -236,7 +217,6 @@ export type {
 	AuthStack,
 	CacheLayer,
 	CorporateExtras,
-	DatabaseLayer,
 	DockerLayer,
 	DockerServiceName,
 	ExampleAppId,
@@ -254,11 +234,9 @@ export {
 	authUsesJwt,
 	authUsesToken,
 	CACHE_DRIVERS,
-	DATABASES,
 	DOCKER_SERVICE_LABELS,
 	DOCKER_SERVICE_NAMES,
 	dockerComposeUpCommand,
-	dockerDatabaseService,
 	dockerLayerForNeeded,
 	EXAMPLE_APP_IDS,
 	emptyDockerServices,

@@ -5,20 +5,16 @@ import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-const dialects = ['sqlite', 'postgres'] as const;
-
-const selected = process.argv.find((arg) => arg.startsWith('--database='))?.slice(11);
-
 assert.ok(
-	selected === undefined || dialects.some((dialect) => dialect === selected),
-	'Unknown model verification database.',
+	!process.argv.some((arg) => arg.startsWith('--database')),
+	'PostgreSQL is the only database; drop the --database argument.',
 );
-const databases = selected ? dialects.filter((dialect) => dialect === selected) : dialects;
+const databases = ['postgres'] as const;
 
 const passed: string[] = [];
 
 for (const database of databases) {
-	const fixture = await createGeneratedSecurityApp(database, [
+	const fixture = await createGeneratedSecurityApp('column', [
 		'--frontend=server-htmx',
 		'--auth=headers',
 		'--tenancy=none',
@@ -295,20 +291,18 @@ for (const database of databases) {
 		);
 
 		assert.ok(migrationName);
-		const driver = database === 'postgres' ? 'pgsql' : database;
-
 		await writeFile(
 			join(migrations, migrationName),
 			`import type { Migration } from "@getstrata/core/database/migrations/types";
 import { Schema } from "@getstrata/core/database/schema";
 const migration: Migration = {
   name: "${migrationName.slice(0, -3)}",
-  up: (db) => Schema.run(db, "${driver}", (schema) => {
+  up: (db) => Schema.run(db, "pgsql", (schema) => {
     schema.create("native_records", (table) => { table.uuid("id").primary(); });
     schema.create("counters", (table) => { table.id(); });
     schema.create("workflow_contacts", (table) => { table.uuid("id").primary(); table.string("name"); });
   }),
-  down: (db) => Schema.run(db, "${driver}", (schema) => {
+  down: (db) => Schema.run(db, "pgsql", (schema) => {
     schema.drop("workflow_contacts"); schema.drop("counters"); schema.drop("native_records");
   }),
 };
@@ -336,8 +330,8 @@ function nativeDuplicate(error:unknown):boolean{
  if(error instanceof PersistenceError)return error.code==='DATABASE_UNIQUE_CONSTRAINT'&&nativeDuplicate(error.cause);
  if(error instanceof AggregateError)return error.errors.length>0&&error.errors.every(nativeDuplicate);
  if(error===null||typeof error!=='object')return false;
- const code=Reflect.get(error,'code')${database === 'sqlite' ? '' : ",errno=Reflect.get(error,'errno')"};
- return ${database === 'sqlite' ? "code==='SQLITE_CONSTRAINT_PRIMARYKEY'||code==='SQLITE_CONSTRAINT_UNIQUE'" : "errno==='23505'||code==='23505'"};
+ const code=Reflect.get(error,'code'),errno=Reflect.get(error,'errno');
+ return errno==='23505'||code==='23505';
 }
 let owner:Application|undefined;const errors:unknown[]=[];
 try{

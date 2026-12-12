@@ -27,18 +27,17 @@ const mfa = process.argv.includes('--mfa');
 
 const expiry = process.argv.includes('--expiry');
 
-const database = process.argv.find((a) => a.startsWith('--database='))?.slice(11) ?? 'sqlite';
-
 const tenancy = process.argv.find((a) => a.startsWith('--tenancy='))?.slice(10) ?? 'none';
 
-assert.ok(database === 'sqlite' || database === 'postgres');
 assert.ok(
-	tenancy === 'none' || tenancy === 'column' || (tenancy === 'rls' && database === 'postgres'),
+	!process.argv.some((arg) => arg.startsWith('--database')),
+	'PostgreSQL is the only database; drop the --database argument.',
 );
+assert.ok(tenancy === 'none' || tenancy === 'column' || tenancy === 'rls');
 const publishedVersion = process.argv.find((a) => a.startsWith('--published='))?.slice(12);
 
 const fixture = await createGeneratedSecurityApp(
-	database,
+	tenancy === 'rls' ? 'rls' : 'column',
 	[
 		`--frontend=${frontend}`,
 		`--auth=${auth}`,
@@ -627,7 +626,7 @@ export default {name:'acceptance',routes({kernel}){return {
 '/api/v1/acceptance-notes':{POST:kernel.wrapApi(async(request,ports)=>{await ports.auth.requireUser(request);const input=await parseJsonBody(request,value=>value as {body:string});const note=await ports.database.model(Note).create({body:input.body${tenancy !== 'none' ? ',tenant_id:ports.established.tenant.id' : ''}});return jsonResponse(note.toObject(),{status:201});})}
 };}} satisfies AppModule;`,
 	);
-	await installQualificationNotes(fixture.app, database, tenancy);
+	await installQualificationNotes(fixture.app, tenancy);
 	const { TENANCY_ENABLED } = await import(join(fixture.app, 'frontend/src/config.ts'));
 
 	assert.equal(TENANCY_ENABLED, tenancy !== 'none');
@@ -1203,5 +1202,5 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 }
 throwFailures(failures, 'Mounted React verification and cleanup failed.');
 console.log(
-	`PASS mounted ${database}/${tenancy}/${frontend}/${auth}${dev ? '/dev' : ''}${mfa ? '/mfa' : ''}${expiry ? '/expiry' : ''}: local official CLI, login, wrong password where applicable, real guard identity, reload lifetime, logout, no credential persistence and confirmed cleanup`,
+	`PASS mounted postgres/${tenancy}/${frontend}/${auth}${dev ? '/dev' : ''}${mfa ? '/mfa' : ''}${expiry ? '/expiry' : ''}: local official CLI, login, wrong password where applicable, real guard identity, reload lifetime, logout, no credential persistence and confirmed cleanup`,
 );

@@ -1,54 +1,32 @@
 import { generatedRlsBootstrapSql } from '../../../src/core/tenant/enableTenantRls.ts';
 
 import type { StarterFeaturePlan } from './featurePlan.ts';
-import type { DatabaseLayer } from './types.ts';
 
-function ensureImport(plan: StarterFeaturePlan): string {
-	return plan.decisions.ensureDatabase
-		? `import { ensureAppDatabase } from "../bootstrap/ensureDatabase.ts";\n`
-		: '';
+const ENSURE_IMPORT = `import { ensureAppDatabase } from "../bootstrap/ensureDatabase.ts";\n`;
+
+function ensureCall(provision = true): string {
+	return `\n  await ensureAppDatabase({ provision: ${provision}, environment });\n\n`;
 }
 
-function ensureCall(plan: StarterFeaturePlan, provision = true): string {
-	return plan.decisions.ensureDatabase
-		? `\n  await ensureAppDatabase({ provision: ${provision}, environment });\n\n`
-		: '';
-}
-
-function dialectFragments(database: DatabaseLayer) {
-	if (database === 'sqlite') {
-		return {
-			id: 'INTEGER PRIMARY KEY AUTOINCREMENT',
-			text: 'TEXT',
-			keyText: 'TEXT',
-			defaultText: 'TEXT',
-			timestamp: 'TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP',
-			timestampNull: 'TEXT',
-			bool: 'INTEGER NOT NULL DEFAULT 0',
-		};
-	}
-
-	return {
-		id: 'SERIAL PRIMARY KEY',
-		text: 'TEXT',
-		keyText: 'TEXT',
-		defaultText: 'TEXT',
-		timestamp: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-		timestampNull: 'TIMESTAMPTZ',
-		bool: 'BOOLEAN NOT NULL DEFAULT FALSE',
-	};
-}
+/** Column fragments shared by the generated PostgreSQL schema migrations. */
+const SQL_COLUMNS = Object.freeze({
+	id: 'SERIAL PRIMARY KEY',
+	text: 'TEXT',
+	keyText: 'TEXT',
+	defaultText: 'TEXT',
+	timestamp: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
+	timestampNull: 'TIMESTAMPTZ',
+	bool: 'BOOLEAN NOT NULL DEFAULT FALSE',
+});
 
 function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
-	const layers = plan.layers;
-
-	const d = dialectFragments(layers.database);
+	const d = SQL_COLUMNS;
 
 	const statements: string[] = [];
 
 	const mfaOn = plan.decisions.mfa;
 
-	const payloadType = layers.database === 'postgres' ? 'JSONB NOT NULL' : `${d.text} NOT NULL`;
+	const payloadType = 'JSONB NOT NULL';
 
 	statements.push(`CREATE TABLE IF NOT EXISTS failed_job (
     id ${d.id},
@@ -107,11 +85,9 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
     created_at ${d.timestamp}
   )`);
 
-		if (layers.database === 'postgres') {
-			statements.push(
-				'ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
-			);
-		}
+		statements.push(
+			'ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
+		);
 
 		statements.push(`CREATE TABLE IF NOT EXISTS auth_saml_assertions (
     assertion_id ${d.keyText} PRIMARY KEY,
@@ -158,18 +134,14 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 }
 
 function renderStarterSchemaMigration(plan: StarterFeaturePlan): string {
-	const layers = plan.layers;
-
 	const statements = starterSchemaStatements(plan);
-
-	const cascade = layers.database === 'sqlite' ? '' : ' CASCADE';
 
 	const upCalls = statements
 		.map((sql) => `    await db.unsafe(${JSON.stringify(sql)});`)
 		.join('\n');
 
 	const downCalls = dropTables(plan)
-		.map((table) => `    await db.unsafe("DROP TABLE IF EXISTS ${table}${cascade}");`)
+		.map((table) => `    await db.unsafe("DROP TABLE IF EXISTS ${table} CASCADE");`)
 		.join('\n');
 
 	return `import type { Migration } from "@getstrata/core/database/migrations/types";
@@ -248,7 +220,7 @@ import { User } from "../models/User.ts";
 		? `policy.run(database, {kind:"bypass"}, writeSeed)`
 		: `database.transaction(writeSeed)`;
 
-	return `${imports}${ensureImport(plan)}import { createApplication } from "@getstrata/core/runtime/application";
+	return `${imports}${ENSURE_IMPORT}import { createApplication } from "@getstrata/core/runtime/application";
 import { createDatabaseBindings } from "@getstrata/core/database/bindings";
 import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
 import { createPersistenceInvocation } from "@getstrata/bootstrap/persistenceInvocation";
@@ -265,7 +237,7 @@ export async function seed(input: Readonly<Record<string, string | undefined>> =
     throw new Error("Demo seeding is disabled in production and staging.");
   }
 
-${ensureCall(plan)}  const connection = databaseOptions(environment);
+${ensureCall()}  const connection = databaseOptions(environment);
 
   const application = createApplication({providers:[],services:createDatabaseBindings({default:"main",connections:{main:connection},models:[${usersOn ? 'User' : ''}]})});
 
@@ -286,7 +258,7 @@ ${ensureCall(plan)}  const connection = databaseOptions(environment);
 
 export async function migrate(input: Readonly<Record<string, string | undefined>> = process.env) {
   const environment = databaseEnvironment(input);
-${ensureCall(plan) || '\n'}  await withMigrationDatabase(async (db) => {
+${ensureCall()}  await withMigrationDatabase(async (db) => {
     await migrateDatabase(db, await loadStarterMigrations());
   }, { environment });
 }
@@ -322,8 +294,8 @@ function dropTables(plan: StarterFeaturePlan): string[] {
 	return ordered;
 }
 
-function renderFreshTs(plan: StarterFeaturePlan): string {
-	return `${ensureImport(plan)}import { isProductionEnv } from "@getstrata/core/runtime/appEnv";
+function renderFreshTs(): string {
+	return `${ENSURE_IMPORT}import { isProductionEnv } from "@getstrata/core/runtime/appEnv";
 import { freshDatabase } from "@getstrata/core/database/migrations";
 import { loadStarterMigrations, withMigrationDatabase } from "./migrationRuntime.ts";
 import { databaseEnvironment } from "../bootstrap/database.ts";
@@ -335,7 +307,7 @@ export async function fresh(input: Readonly<Record<string, string | undefined>> 
     throw new Error("migrate:fresh is only available in development/test environments.");
   }
 
-${ensureCall(plan)}  await withMigrationDatabase(async (db) => {
+${ensureCall()}  await withMigrationDatabase(async (db) => {
     await freshDatabase(db, await loadStarterMigrations(), { destructive: true, environment });
   }, { environment });
 }
@@ -360,18 +332,16 @@ if (import.meta.main) {
 `;
 }
 
-function renderStatusTs(plan: StarterFeaturePlan): string {
-	const layers = plan.layers;
-
-	return `${ensureImport(plan)}import { getMigrationStatus } from "@getstrata/core/database/migrations";
+function renderStatusTs(): string {
+	return `${ENSURE_IMPORT}import { getMigrationStatus } from "@getstrata/core/database/migrations";
 import { loadStarterMigrations, withMigrationDatabase } from "./migrationRuntime.ts";
 import { databaseEnvironment } from "../bootstrap/database.ts";
 
 export async function status(input: Readonly<Record<string, string | undefined>> = process.env) {
   const environment = databaseEnvironment(input);
-${ensureCall(plan, false) || '\n'}  const rows = await withMigrationDatabase(async (db) => {
+${ensureCall(false)}  const rows = await withMigrationDatabase(async (db) => {
     return getMigrationStatus(db, await loadStarterMigrations());
-  }, { environment${layers.database === 'postgres' ? ', grantRuntimePrivileges: false' : ''} });
+  }, { environment, grantRuntimePrivileges: false });
 
   console.log("Migrations:");
   for (const row of rows) {
@@ -388,14 +358,14 @@ if (import.meta.main) {
 `;
 }
 
-function renderRollbackTs(plan: StarterFeaturePlan): string {
-	return `${ensureImport(plan)}import { rollbackDatabase } from "@getstrata/core/database/migrations";
+function renderRollbackTs(): string {
+	return `${ENSURE_IMPORT}import { rollbackDatabase } from "@getstrata/core/database/migrations";
 import { loadStarterMigrations, withMigrationDatabase } from "./migrationRuntime.ts";
 import { databaseEnvironment } from "../bootstrap/database.ts";
 
 export async function rollback(input: Readonly<Record<string, string | undefined>> = process.env) {
   const environment = databaseEnvironment(input);
-${ensureCall(plan, false) || '\n'}  const rolledBack = await withMigrationDatabase(async (db) => {
+${ensureCall(false)}  const rolledBack = await withMigrationDatabase(async (db) => {
     return rollbackDatabase(db, await loadStarterMigrations(), {
       onMigration: (name) => {
         console.log(\`rolled back \${name}\`);
@@ -417,27 +387,23 @@ if (import.meta.main) {
 }
 
 function renderAccountStateMigration(plan: StarterFeaturePlan): string {
-	const driver = plan.decisions.sqlDriver;
-
 	return `import { createAccountStateMigration } from "@getstrata/core/auth/accountStateMigration";
 
-export default createAccountStateMigration("0006_account_state", "${driver}", { sessions: ${plan.decisions.cookie} });
+export default createAccountStateMigration("0006_account_state", "pgsql", { sessions: ${plan.decisions.cookie} });
 `;
 }
 
 function renderOutboxMigration(plan: StarterFeaturePlan): string {
-	const driver = plan.decisions.sqlDriver;
-
 	const rls = plan.decisions.rls;
 
 	return `import { createOutboxMigration } from "@getstrata/core/events/outbox";
 
-export default createOutboxMigration("0005_outbox", "${driver}", { rls: ${rls} });
+export default createOutboxMigration("0005_outbox", "pgsql", { rls: ${rls} });
 `;
 }
 
 export {
-	dialectFragments,
+	SQL_COLUMNS,
 	renderAccountStateMigration,
 	renderFreshTs,
 	renderMigrateTs,

@@ -7,7 +7,7 @@ import { SQL } from 'bun';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
-const fixture = await createGeneratedSecurityApp('postgres', [
+const fixture = await createGeneratedSecurityApp('rls', [
 	'--frontend=hybrid',
 	'--auth=cookie',
 	'--tenancy=rls',
@@ -325,7 +325,7 @@ try {
 	assert.equal(decodeURIComponent(runtime.username), 'strata_app');
 	const cli = join(fixture.app, 'node_modules/.bin/strata');
 
-	await installQualificationNotes(fixture.app, 'postgres', 'rls');
+	await installQualificationNotes(fixture.app, 'rls');
 	provisioningStarted = true;
 	await run([cli, 'migrate']);
 	await run([cli, 'make:migration', 'create_acl_future_notes']);

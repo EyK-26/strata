@@ -1,15 +1,6 @@
 import { ControllerActions, renderAction, type RenderedHttpFeature } from './controllerActions.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
-import { dialectFragments } from './renderMigrations.ts';
-import type { DatabaseLayer, StarterLayers } from './types.ts';
-
-function activeBoolColumn(database: DatabaseLayer): string {
-	if (database === 'postgres') {
-		return 'BOOLEAN NOT NULL DEFAULT TRUE';
-	}
-
-	return 'INTEGER NOT NULL DEFAULT 1';
-}
+import { SQL_COLUMNS } from './renderMigrations.ts';
 
 function webhookMigrationName(plan: StarterFeaturePlan): string | null {
 	const layers = plan.layers;
@@ -35,7 +26,7 @@ function renderFileMigration(
 	name: string,
 	upSql: string[],
 	downSql: string[],
-	columnCleanup?: { database: StarterLayers['database']; table: string; column: string },
+	columnCleanup?: { table: string; column: string },
 ): string {
 	const upCalls = upSql.map((sql) => `    await db.unsafe(${JSON.stringify(sql)});`).join('\n');
 
@@ -46,7 +37,7 @@ function renderFileMigration(
 		: '';
 
 	const dropColumn = columnCleanup
-		? `\n    await Schema.run(db, "${columnCleanup.database === 'postgres' ? 'pgsql' : columnCleanup.database}", schema => {
+		? `\n    await Schema.run(db, "pgsql", schema => {
       schema.table(${JSON.stringify(columnCleanup.table)}, table => {
         table.dropColumn(${JSON.stringify(columnCleanup.column)});
       });
@@ -72,19 +63,13 @@ export default migration;
 }
 
 function renderWebhooksMigration(plan: StarterFeaturePlan): string | null {
-	const layers = plan.layers;
-
 	const name = webhookMigrationName(plan);
 
 	if (!name) {
 		return null;
 	}
 
-	const d = dialectFragments(layers.database);
-
-	const payloadType = layers.database === 'postgres' ? 'JSONB NOT NULL' : `${d.text} NOT NULL`;
-
-	const cascade = layers.database === 'sqlite' ? '' : ' CASCADE';
+	const d = SQL_COLUMNS;
 
 	return renderFileMigration(
 		name,
@@ -94,41 +79,34 @@ function renderWebhooksMigration(plan: StarterFeaturePlan): string | null {
     url ${d.text} NOT NULL,
     secret ${d.text} NOT NULL,
     events ${d.defaultText} NOT NULL DEFAULT '*',
-    active ${activeBoolColumn(layers.database)},
+    active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at ${d.timestamp}
   )`,
 			`CREATE TABLE IF NOT EXISTS webhook_deliveries (
     id ${d.id},
     webhook_id INTEGER NOT NULL,
     event ${d.keyText} NOT NULL,
-    payload ${payloadType},
+    payload JSONB NOT NULL,
     response_status INTEGER,
     attempt INTEGER NOT NULL DEFAULT 1,
     error ${d.text},
     created_at ${d.timestamp}
   )`,
 		],
-		[
-			`DROP TABLE IF EXISTS webhook_deliveries${cascade}`,
-			`DROP TABLE IF EXISTS webhooks${cascade}`,
-		],
+		['DROP TABLE IF EXISTS webhook_deliveries CASCADE', 'DROP TABLE IF EXISTS webhooks CASCADE'],
 	);
 }
 
 function renderBillingMigration(plan: StarterFeaturePlan): string | null {
-	const layers = plan.layers;
-
 	const name = billingMigrationName(plan);
 
 	if (!name) {
 		return null;
 	}
 
-	const d = dialectFragments(layers.database);
+	const d = SQL_COLUMNS;
 
 	const tenancyOn = plan.decisions.tenantTable;
-
-	const cascade = layers.database === 'sqlite' ? '' : ' CASCADE';
 
 	const up: string[] = [];
 
@@ -155,30 +133,24 @@ function renderBillingMigration(plan: StarterFeaturePlan): string | null {
     processed_at ${d.timestamp}
   )`);
 	const down = [
-		`DROP TABLE IF EXISTS stripe_webhook_event${cascade}`,
-		`DROP TABLE IF EXISTS subscription${cascade}`,
+		'DROP TABLE IF EXISTS stripe_webhook_event CASCADE',
+		'DROP TABLE IF EXISTS subscription CASCADE',
 	];
 
 	return renderFileMigration(
 		name,
 		up,
 		down,
-		tenancyOn
-			? { database: layers.database, table: 'tenant', column: 'stripe_customer_id' }
-			: undefined,
+		tenancyOn ? { table: 'tenant', column: 'stripe_customer_id' } : undefined,
 	);
 }
 
-function sqlParams(database: DatabaseLayer, count: number): string {
-	return Array.from({ length: count }, (_, index) =>
-		database === 'postgres' ? `$${index + 1}` : '?',
-	).join(', ');
+function sqlParams(count: number): string {
+	return Array.from({ length: count }, (_, index) => `$${index + 1}`).join(', ');
 }
 
-function renderDispatchOutboundWebhookJob(plan: StarterFeaturePlan): string {
-	const layers = plan.layers;
-
-	const values = sqlParams(layers.database, 6);
+function renderDispatchOutboundWebhookJob(): string {
+	const values = sqlParams(6);
 
 	return `import { Job, type JobContext } from "@getstrata/core/queue";
 import { safeFetch } from "@getstrata/core/security/safeFetch";
@@ -336,11 +308,9 @@ export { applyStripeWebhook };
 }
 
 function renderBillingParts(plan: StarterFeaturePlan, actions?: ControllerActions) {
-	const layers = plan.layers;
-
 	const tenancyOn = plan.decisions.tenantTable;
 
-	const tenantPlaceholder = layers.database === 'postgres' ? '$1' : '?';
+	const tenantPlaceholder = '$1';
 
 	const subscriptionQuery = tenancyOn
 		? `        const tenant = ports.established.tenant;

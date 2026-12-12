@@ -146,7 +146,6 @@ const neutralEdges: Readonly<
 			'database/ormInternal',
 			'database/modelRegistry',
 			'database/rawPostgres',
-			'database/rawSqlite',
 			'database/sessionFactory',
 			'database/tokens',
 		],
@@ -236,10 +235,6 @@ const neutralEdges: Readonly<
 			'database/modelAuthoring',
 			'contracts/token',
 		],
-	},
-	[PATH('database/rawSqlite')]: {
-		values: ['database/nativeTransactions', 'database/sqlDialects'],
-		types: ['contracts/application', 'database/driverPorts'],
 	},
 	[PATH('database/rawPostgres')]: {
 		values: [
@@ -712,13 +707,7 @@ const neutralEdges: Readonly<
 	[PATH('database/relationships')]: { values: [], types: [] },
 	[PATH('database/keyset')]: {
 		values: [],
-		types: [
-			'pagination/index',
-			'database/sqlDialects',
-			'database/table',
-			'database/types',
-			'database/whereBuilder',
-		],
+		types: ['pagination/index', 'database/table', 'database/types', 'database/whereBuilder'],
 	},
 	[PATH('database/inflection')]: { values: [], types: [] },
 	[PATH('database/table')]: { values: [], types: ['database/types'] },
@@ -959,7 +948,6 @@ function allows(file: string, edge: DependencyEdge): boolean {
 	}
 
 	const nativeEdges: Readonly<Record<string, readonly string[]>> = {
-		[PATH('database/rawSqlite')]: ['bun:sqlite', 'node:path'],
 		[PATH('database/postgresNative')]: ['bun'],
 		[PATH('database/rawPostgres')]: edge.typeOnly ? ['bun'] : [],
 	};

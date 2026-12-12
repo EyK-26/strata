@@ -11,7 +11,6 @@ import { dockerComposeUpCommand } from '../../../packages/strata-starter/src/typ
 test(`generated postgres and supporting services have real readiness probes`, () => {
 	const layers = layersFromFlags(
 		parseCreateStrataArgs([
-			`--database=postgres`,
 			'--cache=redis',
 			'--mail=smtp',
 			`--docker-services=postgres,redis,mailpit,adminer`,
@@ -38,7 +37,7 @@ test(`generated postgres and supporting services have real readiness probes`, ()
 });
 
 test('required services without Adminer also wait and Local never adds services', () => {
-	const flags = ['--database=postgres', '--docker'];
+	const flags = ['--docker'];
 
 	const layers = layersFromFlags(parseCreateStrataArgs(flags));
 
@@ -49,9 +48,7 @@ test('required services without Adminer also wait and Local never adds services'
 	expect(
 		renderDockerCompose(
 			'ready-app',
-			compileStarterFeatures(
-				layersFromFlags(parseCreateStrataArgs(['--database=postgres', '--no-docker'])),
-			),
+			compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['--no-docker']))),
 		),
 	).toBeNull();
 });

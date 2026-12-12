@@ -41,7 +41,6 @@ function defaultLayers(): StarterLayers {
 	return withDocker(
 		{
 			frontend: 'api',
-			database: 'sqlite',
 			auth: 'headers',
 			tenancy: 'none',
 			cache: 'array',
@@ -59,7 +58,6 @@ const EXAMPLE_APPS: Record<ExampleAppId, StarterLayers> = {
 	'hiroapp-team': withDocker(
 		{
 			frontend: 'server-htmx',
-			database: 'postgres',
 			auth: 'cookie',
 			tenancy: 'none',
 			cache: 'redis',
@@ -73,7 +71,6 @@ const EXAMPLE_APPS: Record<ExampleAppId, StarterLayers> = {
 	hiroapp: withDocker(
 		{
 			frontend: 'server-htmx',
-			database: 'postgres',
 			auth: 'cookie-token-jwt',
 			tenancy: 'rls',
 			cache: 'redis',

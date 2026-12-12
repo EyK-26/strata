@@ -450,13 +450,13 @@ handler without the middleware after it.
 
 ### MySQL and MariaDB are no longer supported
 
-Strata 7 supports PostgreSQL, and SQLite for now. MySQL and MariaDB support is removed
-without a compatibility layer:
+Strata 7 supports PostgreSQL only. MySQL and MariaDB support is removed without a
+compatibility layer:
 
 - **Drivers.** `driver: 'mysql'` in a connection definition, `DB_CONNECTION=mysql` or
   `mariadb`, and a `mysql://` or `mariadb://` database URL are rejected by the existing
   configuration checks, like any other unknown driver or scheme. `DatabaseDriver` and
-  `SqlDriver` are `'pgsql' | 'sqlite'`.
+  `SqlDriver` are `'pgsql'`.
 - **Removed exports.** `@getstrata/core/database/mysqlConnection` (`createMysqlConnection`,
   `createMysqlPool`, `createMysqlConnectionFromPool` and their types), `resetMysqlLoaderForTests`
   from `@getstrata/core/testing`, and `MySqlGrammar` from the schema exports.
@@ -466,10 +466,10 @@ without a compatibility layer:
   `IF NOT EXISTS` / `IF EXISTS`.
 - **Persistence error codes.** `DATABASE_FOREIGN_KEY_CONSTRAINT` and
   `DATABASE_REFERENCED_RECORD` were produced only for MySQL errors and are removed from
-  `PersistenceErrorCode`. PostgreSQL and SQLite foreign-key failures keep reporting
+  `PersistenceErrorCode`. PostgreSQL foreign-key failures keep reporting
   `DATABASE_RELATED_RECORD_CONSTRAINT`.
-- **Starter.** `create-strata --database` accepts `sqlite` or `postgres`; `--database=mysql`
-  and a `mysql` entry in `--docker-services` are rejected. Generated apps no longer write
+- **Starter.** `create-strata` has no `--database` option (see the next section), and a
+  `mysql` entry in `--docker-services` is rejected. Generated apps no longer write
   `MYSQL_URL` or a MySQL Compose service, and never depend on `mysql2`.
 - **Environment.** The framework and its test tooling no longer read `MYSQL_URL` or
   `MYSQL_OBSERVABILITY_ADMIN_URL`.
@@ -479,6 +479,56 @@ without a compatibility layer:
 `DATABASE_URL` at it with a `postgres://` or `postgresql://` URL and remove `mysql2`,
 `MYSQL_URL` and any MySQL Compose service. Review raw SQL for `?` placeholders, backtick
 quoting and MySQL-only functions; PostgreSQL uses `$1` placeholders and double quotes.
+
+### SQLite is no longer supported
+
+SQLite support is removed as well, without a compatibility layer. Configuration that an
+older application still carries is refused at the first point that reads it, with a message
+that names PostgreSQL:
+
+- **Drivers.** `driver: 'sqlite'` in a connection definition fails with a `PersistenceError`
+  (`DATABASE_CONFIG_INVALID`). `DB_CONNECTION=sqlite`, a `sqlite:` `DATABASE_URL` or
+  `APP_DATABASE_URL`, and the same settings for the queue commands fail at boot. A migration
+  declared for a driver other than `pgsql` fails when it is declared.
+  `DatabaseConnectionOptions` is the PostgreSQL options type; `SqliteDatabaseOptions` is
+  removed.
+- **Removed exports.** `@getstrata/core/database/sqliteConnection` and
+  `createSqliteConnection` (also from the root and `@getstrata/core/database`), `SqliteGrammar`,
+  and the optional `DatabaseConnection.observeReadOnly`. That independent read-only observation
+  existed only for file-backed SQLite; the outbox and failed-job metrics collectors observe
+  PostgreSQL through their scoped read-only transaction, as before.
+- **Signatures.** `resolveDatabaseOptions` from `@getstrata/bootstrap/databaseCommands` no
+  longer takes `root`, which only resolved SQLite file paths.
+- **Errors.** `SQLITE_*` driver codes are no longer classified: `mapDatabaseError` reports
+  `DATABASE_OPERATION_FAILED` for them and `mapDatabaseHttpError` a 500. The outbox worker's
+  RLS check now reads `RLS outbox workers require at least two configured connections.`
+- **Testing.** `createTestApp()` no longer defaults to an in-memory SQLite database. Pass
+  `databaseUrl` (a PostgreSQL URL) for its default application, or `application` for your
+  own. With neither it throws a `TypeError` that names both options. It never reads
+  `process.env`, so pass the URL your test environment provides.
+- **Starter.** `create-strata` no longer has a `--database` option and the wizard no longer
+  asks for one. An explicit `--database`, whatever its value, fails with a message that names
+  PostgreSQL. `strata.layers.json` still records `"database": "postgres"`; a layers file that
+  records any other database is refused. Every generated app now gets the restricted
+  `strata_app` runtime role, its provisioning in `src/bootstrap/ensureDatabase.ts` and
+  `db/ensure-postgres-app-role.sql`, and `--docker` always includes the `postgres` service.
+  `--tenancy=column` and `--tenancy=none` work as before, and `--yes` still selects no tenancy.
+  Generated Dockerfiles no longer declare a storage volume for a database file.
+- **PostgreSQL 19 images.** The repository's Compose files and the generated
+  `docker-compose.yml` pin `postgres:19.0` (generated apps used `postgres:16-alpine`, the
+  repository `postgres:18.4`). The generated data volume now mounts at `/var/lib/postgresql`,
+  as images from PostgreSQL 18 on require. The new image does not start on a data volume
+  written by an older major version: dump the old database (`pg_dumpall`) and restore it into
+  the new container, or keep the previous image tag until you do.
+
+**Action:** move the application's data to PostgreSQL before upgrading, then point
+`DATABASE_URL` and `MIGRATION_DATABASE_URL` at it with `postgres://` or `postgresql://`
+URLs and remove `DB_CONNECTION=sqlite`. Replace `createSqliteConnection` and
+`{ driver: 'sqlite', filename }` with `{ driver: 'pgsql', url }`, give `createTestApp` a
+`databaseUrl`, and drop `--database` from scripts that run `create-strata`. Review raw SQL for
+`?` placeholders and SQLite functions such as `strftime`, `julianday` and `typeof`;
+PostgreSQL uses `$1` placeholders, and `timestamptz` columns read back as `Date`, not ISO
+text.
 
 ### One validated environment
 
@@ -541,13 +591,9 @@ for a `pattern`). A rule whose `default` breaks the rule itself, or that is both
 defaulted, now throws a `TypeError` when it is checked; `configEnum` rejects an empty choice.
 `composeEnvSchemas` joins subsystem schemas and throws if two declare the same variable.
 
-A `DATABASE_URL` or `APP_DATABASE_URL` whose scheme does not match the application's driver is
-rejected: a SQLite application given `postgres://…` used to create a file named after the URL.
-Schemes are read case-insensitively (`SQLITE::memory:` is an in-memory database, as
-`sqlite::memory:` is). A server URL must also be complete: `postgres:`, `postgres://` or
-`postgres:local` fails at boot rather than at connect time. Where no
-driver is declared (the core configuration provider), a bare `sqlite:` is rejected too; an
-application with the SQLite driver still reads it as its default file.
+A `DATABASE_URL` or `APP_DATABASE_URL` that is not a `postgres://` or `postgresql://` URL is
+rejected at boot; schemes are read case-insensitively. A server URL must also be complete:
+`postgres:`, `postgres://` or `postgres:local` fails at boot rather than at connect time.
 
 Removed: `appEnvSchema` (it declared defaults the runtime ignored), the bootstrap constants
 `DEFAULT_CACHE_TTL_MS`, `DEFAULT_CACHE_MAX_ENTRIES`, `DEFAULT_CACHE_DRIVER`, `DEFAULT_QUEUE_DRIVER`

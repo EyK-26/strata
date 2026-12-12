@@ -54,7 +54,6 @@ test('optional integration and work controllers retain their admission and trans
 		layersFromFlags(
 			parseCreateStrataArgs([
 				'--frontend=server-htmx',
-				'--database=postgres',
 				'--auth=cookie-token-jwt',
 				'--tenancy=rls',
 				'--scim',
@@ -93,7 +92,6 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 			layersFromFlags(
 				parseCreateStrataArgs([
 					`--frontend=${frontend}`,
-					'--database=postgres',
 					'--auth=cookie-token-jwt',
 					'--tenancy=rls',
 					'--scim',

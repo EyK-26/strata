@@ -39,6 +39,6 @@ Keep the CLI's `runInitialAdminCommand` from `@getstrata/cli/initialAdmin` for b
 
 Demo seeds stay development-only. This command does not audit, disable or rotate accounts already present in a legacy database. Additional administrators, lost-admin recovery, tenant lifecycle and session/token revocation remain explicit application administration with its own authorization/audit requirements. Provisioning does not substitute for deployment security review or provider qualification.
 
-Verification covers generated command execution on SQLite and Postgres with a real restricted RLS role, concurrent independent processes, existing-account/admin refusal, SQL failures after claim acquisition, rollback, hashed credentials, unchanged verification/MFA state, and permanent-claim replay refusal.
+Verification covers generated command execution on Postgres with and without a real restricted RLS role, concurrent independent processes, existing-account/admin refusal, SQL failures after claim acquisition, rollback, hashed credentials, unchanged verification/MFA state, and permanent-claim replay refusal.
 
 Generated reset acceptance additionally exercises all three engines with no/column tenancy and Postgres RLS: a later claim migration batch, real provisioning, ordinary rollback refusal, unchanged claims/users after production and staging reset refusal, explicit local fresh, concurrent post-reset provisioning with one winner, and explicit seeded fresh. The original claim, input, credential and failure assertions remain required.

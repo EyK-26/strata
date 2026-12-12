@@ -59,8 +59,8 @@ afterEach(() => {
 });
 
 async function withApp(
-	driver: 'sqlite' | 'postgres',
-	verify: (app: string, admin?: SQL) => Promise<void>,
+	tenancy: 'none' | 'rls',
+	verify: (app: string, admin: SQL) => Promise<void>,
 ) {
 	const root = await mkdtemp(join(tmpdir(), 'strata-mfa-enroll-'));
 
@@ -74,8 +74,7 @@ async function withApp(
 		const flags = parseCreateStrataArgs([
 			'app',
 			'--frontend=hybrid',
-			`--database=${driver}`,
-			`--tenancy=${driver === 'postgres' ? 'rls' : 'none'}`,
+			`--tenancy=${tenancy}`,
 			'--auth=cookie-token-jwt',
 			'--mfa',
 			'--email-verification',
@@ -104,7 +103,7 @@ async function withApp(
 			APP_ENV: 'local',
 			FRONTEND_MODE: 'hybrid',
 			AUTH_DEV_HEADERS: 'false',
-			TENANCY_DRIVER: driver === 'postgres' ? 'rls' : 'none',
+			TENANCY_DRIVER: tenancy,
 			SESSION_SECRET: 'dev-mfa-enrollment-secret-at-least-32-characters',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
@@ -117,27 +116,21 @@ async function withApp(
 		delete process.env.KMS_ENCRYPTION_KEYRING;
 		delete process.env.KMS_ENCRYPTION_ACTIVE_KEY;
 
-		if (driver === 'postgres') {
-			if (!adminSource || !runtimeSource) {
-				throw new Error('Dedicated Postgres roles required');
-			}
-
-			control = new SQL(adminSource);
-			await control.unsafe(`CREATE DATABASE ${name}`);
-			created = true;
-			const a = new URL(adminSource),
-				r = new URL(runtimeSource);
-
-			a.pathname = r.pathname = `/${name}`;
-			process.env.DATABASE_URL = r.href;
-			process.env.APP_DATABASE_URL = r.href;
-			process.env.MIGRATION_DATABASE_URL = a.href;
-			admin = new SQL(a.href);
-		} else {
-			process.env.DATABASE_URL = 'sqlite:./storage/app.sqlite';
-			delete process.env.APP_DATABASE_URL;
-			delete process.env.MIGRATION_DATABASE_URL;
+		if (!adminSource || !runtimeSource) {
+			throw new Error('Dedicated Postgres roles required');
 		}
+
+		control = new SQL(adminSource);
+		await control.unsafe(`CREATE DATABASE ${name}`);
+		created = true;
+		const a = new URL(adminSource),
+			r = new URL(runtimeSource);
+
+		a.pathname = r.pathname = `/${name}`;
+		process.env.DATABASE_URL = r.href;
+		process.env.APP_DATABASE_URL = r.href;
+		process.env.MIGRATION_DATABASE_URL = a.href;
+		admin = new SQL(a.href);
 
 		await verify(app, admin);
 	} finally {
@@ -266,10 +259,10 @@ async function client(origin: string, email: string, password: string, secret?: 
 	return { request, statuses, confirm, setup, submit };
 }
 
-test(
-	'generated SQLite enrollment rolls back every write boundary and recovers an unreceived success without replaying secrets',
+test.skipIf(!adminSource || !runtimeSource)(
+	'generated enrollment without tenancy rolls back every write boundary and recovers an unreceived success without replaying secrets',
 	async () =>
-		withApp('sqlite', async (app) => {
+		withApp('none', async (app, admin) => {
 			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 			const { User } = await import(join(app, 'src/models/User.ts'));
@@ -342,23 +335,24 @@ test(
 
 				const before = await run(async (database) => selectedUsers(database).findOrFail(id));
 
+				// The runtime role is DML-only; the schema owner installs the injected failures.
+				// A check violation (23514) is a classified constraint failure, answered with a 400.
+				await admin.unsafe(
+					"CREATE FUNCTION reject_enrollment() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected enrollment failure' USING ERRCODE = 'check_violation'; END $$",
+				);
+
 				for (const [table, operation, predicate] of [
 					['users', 'UPDATE', `OLD.id=${id}`],
 					['sessions', 'DELETE', `OLD.user_id=${id}`],
 					['api_tokens', 'DELETE', `OLD.user_id=${id}`],
 				]) {
-					await run(async (database) =>
-						database.execute({
-							text: `CREATE TRIGGER reject_enrollment BEFORE ${operation} ON ${table} WHEN ${predicate} BEGIN SELECT RAISE(ABORT,'injected enrollment failure'); END`,
-							params: [],
-						}),
+					await admin.unsafe(
+						`CREATE TRIGGER reject_enrollment BEFORE ${operation} ON ${table} FOR EACH ROW WHEN (${predicate}) EXECUTE FUNCTION reject_enrollment()`,
 					);
 					try {
 						expect((await actor.submit(secret)).status).toBe(400);
 					} finally {
-						await run(async (database) =>
-							database.execute({ text: 'DROP TRIGGER reject_enrollment', params: [] }),
-						);
+						await admin.unsafe(`DROP TRIGGER reject_enrollment ON ${table}`);
 					}
 					const row = await run(async (database) => selectedUsers(database).findOrFail(id));
 
@@ -492,11 +486,7 @@ test(
 test.skipIf(!adminSource || !runtimeSource)(
 	'generated Postgres RLS initial and replacement races reject stale writes and disclose only the winning recovery page',
 	async () =>
-		withApp('postgres', async (app, admin) => {
-			if (!admin) {
-				throw new Error('Owned Postgres required');
-			}
-
+		withApp('rls', async (app, admin) => {
 			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 			const { User } = await import(join(app, 'src/models/User.ts'));

@@ -34,28 +34,21 @@ async function bootQueueApplication(
 		throw new Error('Queue commands require DATABASE_URL.');
 	}
 
-	const configuredDriver =
-		environment.DB_CONNECTION ?? (url.startsWith('sqlite:') ? 'sqlite' : 'pgsql');
+	const driver = environment.DB_CONNECTION ?? 'pgsql';
 
-	const driver = configuredDriver === 'postgresql' ? 'pgsql' : configuredDriver;
-
-	if (!['sqlite', 'pgsql', 'postgres'].includes(driver)) {
-		throw new Error('Unsupported queue database driver.');
+	if (driver === 'sqlite' || /^sqlite:/i.test(url)) {
+		throw new Error(
+			'Queue commands no longer support SQLite; set DATABASE_URL to a postgres:// or postgresql:// URL.',
+		);
 	}
 
-	if (driver === 'sqlite' && !url.startsWith('sqlite:')) {
-		throw new Error('SQLite queue commands require a sqlite: DATABASE_URL.');
+	if (!['pgsql', 'postgres', 'postgresql'].includes(driver)) {
+		throw new Error('Unsupported queue database driver.');
 	}
 
 	const connection = 'primary';
 
-	const options =
-		driver === 'pgsql' || driver === 'postgres'
-			? { driver: 'pgsql' as const, url: url }
-			: {
-					driver: 'sqlite' as const,
-					filename: url.slice('sqlite:'.length).replace(/^\/\//, ''),
-				};
+	const options = { driver: 'pgsql' as const, url };
 
 	const redisUrl = environment.REDIS_URL;
 

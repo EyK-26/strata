@@ -1,5 +1,6 @@
 /** Real generated/installed app behind an owned HTTPS edge; no application adapter.
- * --published=VERSION qualifies exact registry packages. No mail or external database. */
+ * --published=VERSION qualifies exact registry packages. No mail; the database is a throwaway
+ * PostgreSQL fixture. */
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,7 +13,7 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 const publishedVersion = process.argv.find((value) => value.startsWith('--published='))?.slice(12);
 
 const fixture = await createGeneratedSecurityApp(
-	'sqlite',
+	'column',
 	[
 		'--frontend=server-htmx',
 		'--auth=headers',
@@ -285,7 +286,7 @@ if(signalled){
 		APP_DEBUG: 'false',
 		DATABASE_URL: fixture.runtimeUrl,
 		APP_DATABASE_URL: fixture.runtimeUrl,
-		DB_CONNECTION: 'sqlite',
+		DB_CONNECTION: 'pgsql',
 		SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',

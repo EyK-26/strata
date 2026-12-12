@@ -81,29 +81,26 @@ describe('resolveProjectTarget', () => {
 });
 
 describe('database portability', () => {
-	test('postgres and sqlite keep unbounded TEXT for the same columns', async () => {
+	test('the starter schema keeps unbounded TEXT columns', async () => {
 		const root = await tempDir();
 
-		for (const database of ['postgres', 'sqlite']) {
-			const app = generateFromArgs(root, [
-				`pg-${database}`,
-				'--frontend=server-htmx',
-				`--database=${database}`,
-				'--auth=cookie-token',
-				'--yes',
-			]);
+		const app = generateFromArgs(root, [
+			'pg-text',
+			'--frontend=server-htmx',
+			'--auth=cookie-token',
+			'--yes',
+		]);
 
-			const migrate = await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8');
+		const migrate = await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8');
 
-			expect(migrate).toContain('email TEXT NOT NULL UNIQUE');
-			expect(migrate).not.toContain('VARCHAR(255)');
-		}
+		expect(migrate).toContain('email TEXT NOT NULL UNIQUE');
+		expect(migrate).not.toContain('VARCHAR(255)');
 	});
 
 	test('postgres ensureAppDatabase delegates to the framework provisioning helper', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['myapp2', '--database=postgres', '--yes']);
+		const app = generateFromArgs(root, ['myapp2', '--yes']);
 
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
 
@@ -121,7 +118,7 @@ describe('database portability', () => {
 	test('migrate and fresh use a finally-owned migration connection', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['myclose', '--database=postgres', '--yes']);
+		const app = generateFromArgs(root, ['myclose', '--yes']);
 
 		const runtime = await readFile(join(app, 'src/db/migrationRuntime.ts'), 'utf8');
 
@@ -140,7 +137,7 @@ describe('database name resolution', () => {
 	test('no layer combination renames the database to a _test suffix', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['acme-postgres', '--database=postgres', '--yes']);
+		const app = generateFromArgs(root, ['acme-postgres', '--yes']);
 
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
 
@@ -154,7 +151,7 @@ describe('database name resolution', () => {
 	test('APP_DATABASE_URL stays the documented override', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['ovr', '--database=postgres', '--yes']);
+		const app = generateFromArgs(root, ['ovr', '--yes']);
 
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
 
@@ -170,48 +167,26 @@ describe('database name resolution', () => {
 		expect(readme).toContain('## Database');
 		expect(readme).toContain('APP_DATABASE_URL');
 	});
-
-	test('sqlite apps do not mention APP_DATABASE_URL', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, ['lite', '--database=sqlite', '--yes']);
-
-		const env = await readFile(join(app, '.env.example'), 'utf8');
-
-		expect(env).not.toContain('APP_DATABASE_URL');
-		const readme = await readFile(join(app, 'README.md'), 'utf8');
-
-		expect(readme).not.toContain('APP_DATABASE_URL');
-	});
 });
 
-describe('tenancy rls coercion is visible', () => {
-	test('sqlite prints why rls became column', () => {
-		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
-
-		try {
-			const sqlite = layersFromFlags(
-				parseCreateStrataArgs(['demo', '--database=sqlite', '--tenancy=rls', '--yes']),
+describe('PostgreSQL is the only database', () => {
+	test('an explicit --database option fails and names PostgreSQL', () => {
+		for (const argv of [
+			['demo', '--database=sqlite', '--yes'],
+			['demo', '--database=postgres', '--yes'],
+			['demo', '--database', 'postgres', '--yes'],
+		]) {
+			expect(() => parseCreateStrataArgs(argv)).toThrow(
+				'--database is no longer an option: PostgreSQL is the only database Strata supports.',
 			);
-
-			expect(sqlite.tenancy).toBe('column');
-
-			const messages = warn.mock.calls.map((call) => String(call[0]));
-
-			expect(messages.filter((m) => m.includes('Using --tenancy column'))).toHaveLength(1);
-			expect(messages.some((m) => m.includes('sqlite has no equivalent'))).toBe(true);
-		} finally {
-			warn.mockRestore();
 		}
 	});
 
-	test('postgres keeps rls without a notice', () => {
+	test('rls is kept without a notice', () => {
 		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
 
 		try {
-			const layers = layersFromFlags(
-				parseCreateStrataArgs(['demo', '--database=postgres', '--tenancy=rls', '--yes']),
-			);
+			const layers = layersFromFlags(parseCreateStrataArgs(['demo', '--tenancy=rls', '--yes']));
 
 			expect(layers.tenancy).toBe('rls');
 			expect(warn.mock.calls.some((call) => String(call[0]).includes('tenancy'))).toBe(false);
@@ -640,13 +615,12 @@ describe('production defaults', () => {
 });
 
 describe('generated deploy files', () => {
-	test('sqlite cookie app gets a production Dockerfile with a storage volume', async () => {
+	test('cookie app gets a production Dockerfile without a storage volume', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
 			'deploy-lite',
 			'--frontend=server-htmx',
-			'--database=sqlite',
 			'--auth=cookie',
 			'--yes',
 		]);
@@ -663,7 +637,7 @@ describe('generated deploy files', () => {
 		expect(dockerfile).toContain('ENV APP_ENV=production');
 		expect(dockerfile).toContain('ENV AUTH_DEV_HEADERS=false');
 		expect(dockerfile).toContain('USER bun');
-		expect(dockerfile).toContain('VOLUME ["/app/storage"]');
+		expect(dockerfile).not.toContain('VOLUME');
 		expect(dockerfile).toContain('HEALTHCHECK');
 		expect(dockerfile).toContain('CMD ["bun", "./node_modules/.bin/strata", "start"]');
 		expect(dockerfile).not.toContain('AS frontend');
@@ -679,20 +653,15 @@ describe('generated deploy files', () => {
 
 		expect(readme).toContain('## Deploy');
 		expect(readme).toContain('docker build -t deploy-lite .');
-		expect(readme).toContain('mount a volume');
-
-		const gitignore = await readFile(join(app, '.gitignore'), 'utf8');
-
-		expect(gitignore).toContain('storage/*.sqlite-wal');
+		expect(readme).not.toContain('mount a volume');
 	});
 
-	test('postgres hybrid app builds the frontend inside the image and has no sqlite volume', async () => {
+	test('hybrid app builds the frontend inside the image and has no volume', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
 			'deploy-hybrid',
 			'--frontend=hybrid',
-			'--database=postgres',
 			'--auth=cookie-token',
 			'--yes',
 		]);

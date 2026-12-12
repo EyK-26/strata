@@ -15,7 +15,7 @@ const app = createApplication({
 	services: createDatabaseBindings({
 		default: 'primary',
 		connections: {
-			primary: { driver: 'sqlite', filename: './application.sqlite' },
+			primary: { driver: 'pgsql', url: 'postgresql://app@localhost:5432/app' },
 		},
 	}),
 });
@@ -29,7 +29,7 @@ try {
 			params: [],
 		});
 		await db.transaction(async (tx) => {
-			await tx.execute({ text: 'INSERT INTO purchases (id) VALUES (?)', params: [1] });
+			await tx.execute({ text: 'INSERT INTO purchases (id) VALUES ($1)', params: [1] });
 			tx.afterCommit(async () => {
 				await db.execute({ text: 'SELECT id FROM purchases', params: [] });
 			});
@@ -76,7 +76,7 @@ a connection or confer execution authority.
 
 ## Transaction work and outcomes
 
-Each transaction owns one physical connection, or one serialized SQLite slot.
+Each transaction owns one physical connection.
 Nested `tx.transaction` calls use savepoints on that same connection. Parent and
 sibling transaction methods reject while a child savepoint is active. A child
 that rolls back completely can be caught while the healthy parent continues.
@@ -103,8 +103,9 @@ the underlying query or allow shutdown to close its connection early.
 Cancellation stops new admission. It does not pretend that an already admitted
 native query stopped, or automatically roll back successful work merely because
 its caller's signal changed. Explicit acquisition cancellation and metrics are
-available only when the selected driver advertises those capabilities; SQLite
-rejects unsupported acquisition options before checkout.
+available only when the selected driver advertises those capabilities; the
+PostgreSQL driver advertises both. A custom driver without them rejects those
+acquisition options before checkout.
 
 ## After commit and failures
 

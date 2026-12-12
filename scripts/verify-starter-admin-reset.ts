@@ -5,18 +5,17 @@ import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-const database = process.argv.find((arg) => arg.startsWith('--database='))?.slice(11);
-
 const tenancy = process.argv.find((arg) => arg.startsWith('--tenancy='))?.slice(10);
 
-assert.ok(database === 'sqlite' || database === 'postgres');
 assert.ok(
-	tenancy === 'none' || tenancy === 'column' || (database === 'postgres' && tenancy === 'rls'),
+	!process.argv.some((arg) => arg.startsWith('--database')),
+	'PostgreSQL is the only database; drop the --database argument.',
 );
+assert.ok(tenancy === 'none' || tenancy === 'column' || tenancy === 'rls');
 const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
 const fixture = await createGeneratedSecurityApp(
-	database,
+	tenancy === 'rls' ? 'rls' : 'column',
 	[
 		'--frontend=api',
 		'--auth=cookie',
@@ -190,7 +189,7 @@ const tenants=defineRepository({name:'FixtureAdminTenants',table:defineTable<{id
 let owner:Application|undefined;const errors:unknown[]=[];let result:unknown;
 try{
  const app=await bootstrapApp({migrate:false,mode:'command',persistence:{repositories:[claims${tenancy === 'none' ? '' : ',tenants'}]},onConstructed:application=>{owner=application;return undefined;}});
- result=await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.admin-account-inventory'}},async({database${database === 'postgres' ? ',policy' : ''}})=>{
+ result=await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.admin-account-inventory'}},async({database,policy})=>{
   const inspect=async(selected:import('@getstrata/core/contracts/persistence').SelectedSession)=>{
    if(process.argv[2]==='prepare'){
     const tenant=await selected.repository(tenants).create({slug:'owned-test'});assert.equal(tenant.id,1);return null;
@@ -204,7 +203,7 @@ try{
    }
    return {users:userCount,claims:claimCount};
   };
-  return ${database === 'postgres' ? "policy.run(database,{kind:'bypass'},inspect)" : 'inspect(database)'};
+  return policy.run(database,{kind:'bypass'},inspect);
  });
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'Admin data probe complete'});if(!stopped.successful)throw new Error('Admin data owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
@@ -342,5 +341,5 @@ try {
 }
 throwFailures(failures, 'Admin reset verification and cleanup failed.');
 console.log(
-	`PASS ${database}/${tenancy}: real admin provisioning, protected rollback, production/staging refusal, explicit local reset and concurrent claim`,
+	`PASS postgres/${tenancy}: real admin provisioning, protected rollback, production/staging refusal, explicit local reset and concurrent claim`,
 );

@@ -42,7 +42,7 @@ test('postgres runtime resolution never provisions production/staging', async ()
 	generateProject({
 		projectName: 'runtime',
 		targetDir: dir,
-		layers: layersFromFlags(parseCreateStrataArgs(['runtime', '--database=postgres', '--yes'])),
+		layers: layersFromFlags(parseCreateStrataArgs(['runtime', '--yes'])),
 		templateRoot: resolveTemplateRoot(),
 		overlayRoot: resolveOverlayRoot(),
 	});
@@ -99,7 +99,9 @@ test('postgres runtime resolution never provisions production/staging', async ()
 		join(dir, 'fake.ts'),
 		`export const POSTGRES_APP_ROLE_PASSWORD="dev-strata-app-change-me";
 export const calls: unknown[]=[];
-export async function ensurePostgresDatabaseAndAppRole(options:unknown){calls.push(options);}`,
+export async function ensurePostgresDatabaseAndAppRole(options:unknown){calls.push(options);}
+const unused=()=>{throw new Error("Runtime provisioning must not open a migration connection.");};
+export {unused as grantPostgresAppRolePrivileges,unused as openPostgresAdminConnection,unused as postgresDatabaseNameFromUrl};`,
 	);
 	await Bun.write(
 		join(dir, 'probe.ts'),

@@ -8,7 +8,8 @@ import { installQualificationNotes } from '../tests/helpers/qualificationNotes.t
 
 const mode = process.argv[2] ?? 'sso';
 
-const engine = process.argv[3] ?? 'sqlite';
+// The engine argument stays positional so callers keep their argument order.
+const engine = process.argv[3] ?? 'postgres';
 
 const frontend = process.argv[4] ?? 'api';
 
@@ -21,13 +22,13 @@ const publishedVersion = process.argv
 assert.ok(['sso', 'http', 'webhook', 'orm'].includes(mode));
 assert.ok(queue === 'sync' || queue === 'redis');
 
-if (engine !== 'sqlite' && engine !== 'postgres') {
-	throw new Error('Unknown SQL engine');
+if (engine !== 'postgres') {
+	throw new Error(`Unknown SQL engine "${engine}": PostgreSQL is the only database.`);
 }
 
 assert.ok(['api', 'spa-react', 'hybrid'].includes(frontend));
 const fixture = await createGeneratedSecurityApp(
-	engine,
+	'rls',
 	[
 		`--frontend=${frontend}`,
 		'--auth=cookie',
@@ -108,7 +109,7 @@ async function run(command: string[], env: Record<string, string | undefined>): 
 
 try {
 	if (mode === 'webhook') {
-		await installQualificationNotes(fixture.app, engine, 'none', { webhook: true });
+		await installQualificationNotes(fixture.app, 'none', { webhook: true });
 	}
 
 	if (mode === 'orm') {

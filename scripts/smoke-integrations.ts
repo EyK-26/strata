@@ -3,7 +3,7 @@
  * Runs after generated CLI HTTP smoke — isolated subprocess, not part of bun test coverage.
  */
 import { createHmac } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,6 +16,10 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../packages/strata-starter/src/parseArgs.ts';
+import {
+	createIsolatedPostgres,
+	type IsolatedPostgres,
+} from '../tests/helpers/isolatedPostgres.ts';
 
 const repoRoot = join(import.meta.dir, '..');
 
@@ -90,11 +94,13 @@ async function main(): Promise<void> {
 
 	let terminationConfirmed = true;
 
+	let database: IsolatedPostgres | undefined;
+
 	try {
 		const flags = parseCreateStrataArgs([
 			'integrations-smoke',
 			'--frontend=server-htmx',
-			'--database=sqlite',
+			'--tenancy=none',
 			'--auth=cookie',
 			'--oauth-github',
 			'--oidc',
@@ -125,13 +131,14 @@ async function main(): Promise<void> {
 
 		await runChild(['bun', 'install'], app, children);
 
-		await mkdir(join(app, 'storage'), { recursive: true });
-		const databaseUrl = `sqlite:${join(app, 'storage/app.sqlite')}`;
+		// A throwaway PostgreSQL database; the smoke migrates and serves through one URL.
+		database = await createIsolatedPostgres('integrations_smoke');
+		const databaseUrl = database.url;
 
 		process.env.DATABASE_URL = databaseUrl;
 		process.env.APP_DATABASE_URL = databaseUrl;
 		process.env.MIGRATION_DATABASE_URL = databaseUrl;
-		process.env.DB_CONNECTION = 'sqlite';
+		process.env.DB_CONNECTION = 'pgsql';
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'server-htmx';
 		process.env.TENANCY_DRIVER = 'none';
@@ -376,6 +383,12 @@ async function main(): Promise<void> {
 		}
 
 		if (terminationConfirmed) {
+			try {
+				await database?.drop();
+			} catch (error) {
+				cleanupErrors.push(error);
+			}
+
 			try {
 				await rm(root, { recursive: true, force: true });
 			} catch (error) {

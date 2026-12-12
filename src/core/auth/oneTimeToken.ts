@@ -98,33 +98,19 @@ async function deleteOptionalCredentials(
 ): Promise<void> {
 	const dialect = sql.dialect;
 
-	if (dialect.driver === 'pgsql') {
-		// Catching undefined_table does not restore an aborted Postgres transaction.
-		// Resolve optional storage without issuing a failing statement in that transaction.
-		const [row] = await executeRows<{ relation: string | null }>(
-			sql,
-			`SELECT to_regclass(${dialect.placeholder(1)}) AS relation`,
-			[table],
-		);
+	// Catching undefined_table does not restore an aborted Postgres transaction.
+	// Resolve optional storage without issuing a failing statement in that transaction.
+	const [row] = await executeRows<{ relation: string | null }>(
+		sql,
+		`SELECT to_regclass(${dialect.placeholder(1)}) AS relation`,
+		[table],
+	);
 
-		if (row?.relation == null) {
-			return;
-		}
+	if (row?.relation == null) {
+		return;
 	}
 
-	if (dialect.driver !== 'pgsql') {
-		const [row] = await executeRows<{ relation: string }>(
-			sql,
-			`SELECT name AS relation FROM sqlite_master WHERE type = 'table' AND name = ${dialect.placeholder(1)}`,
-			[table],
-		);
-
-		if (!row) {
-			return;
-		}
-	}
-
-	// Concurrent DDL or credential deletion failure must fail the caller on every driver.
+	// Concurrent DDL or credential deletion failure must fail the caller.
 	// Canonical sessions preserve the native error as the opaque PersistenceError cause.
 	await executeRows(sql, `DELETE FROM ${table} WHERE user_id = ${dialect.placeholder(1)}`, [
 		userId,

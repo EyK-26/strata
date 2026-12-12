@@ -19,7 +19,7 @@ docker build -t my-app .
 docker run --rm -p 3000:3000 --env-file .env.production my-app
 ```
 
-Mount persistent storage for SQLite and local uploads. Generated Compose files and `.env.example` are development starting points; replace credentials and review network exposure before deployment. Keep databases, Redis, and administrative tools off public ingress.
+Mount persistent storage for local uploads. Generated Compose files and `.env.example` are development starting points; replace credentials and review network exposure before deployment. Keep databases, Redis, and administrative tools off public ingress.
 
 ## Environment and secrets
 
@@ -78,8 +78,6 @@ Explicit encryption keyrings are validated even when encryption features are dis
 HTTP and workers should use a restricted runtime identity. Keep `MIGRATION_DATABASE_URL` and provisioning credentials in the administrative deployment process, targeting the same application database.
 
 For PostgreSQL RLS, the runtime role must be non-owning, `NOSUPERUSER`, and `NOBYPASSRLS`. Runtime startup rejects `postgres`/`root` usernames and checks live role privileges, including outside production. Preserve `FORCE ROW LEVEL SECURITY`, generated policies, and transaction-local tenant context. Generated PostgreSQL runtime URLs use `strata_app`; replace its development password.
-
-For SQLite, restrict filesystem access and use a supported consistent backup procedure.
 
 Managed PostgreSQL services may allow schema migrations while restricting cluster-wide role provisioning. Qualify those operations separately; `CREATEROLE` alone does not authorize every provisioning operation. See [PostgreSQL provisioning](POSTGRES-PROVISIONING.md) and [tenancy](TENANCY.md).
 

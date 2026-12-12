@@ -291,7 +291,7 @@ function createDatabaseOwnership(
 	for (const [name, options] of Object.entries(config)) {
 		connections[name] = Object.freeze({
 			driver: options.driver,
-			max: options.driver === 'sqlite' ? undefined : options.max,
+			max: options.max,
 		});
 	}
 

@@ -6,10 +6,6 @@ function renderGitignore(): string {
 .env.local
 dist
 frontend/dist
-storage/*.sqlite
-storage/*.sqlite-journal
-storage/*.sqlite-wal
-storage/*.sqlite-shm
 coverage
 *.tsbuildinfo
 `;
@@ -81,7 +77,7 @@ function renderLayersManifest(projectName: string, plan: StarterFeaturePlan): st
 			generatedBy: 'create-strata',
 			layers: {
 				frontend: layers.frontend,
-				database: layers.database,
+				database: 'postgres',
 				auth: layers.auth,
 				tenancy: layers.tenancy,
 				cache: layers.cache,

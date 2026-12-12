@@ -24,7 +24,8 @@ import { dialectFor } from '../../src/core/database/sqlDialects';
 
 import { UNOPENED_POSTGRES } from './isolatedPostgres';
 
-type Driver = 'pgsql' | 'sqlite';
+/** PostgreSQL is the only driver; the parameter stays so callers can name it. */
+type Driver = 'pgsql';
 
 type SqlFixture = Pick<DatabaseConnection, 'unsafe' | 'begin'>;
 
@@ -113,8 +114,8 @@ function syntheticRepositoryPool(connection: SqlFixture, driver: Driver): RawPoo
 			driver,
 			transactions: true,
 			savepoints: true,
-			rowLocks: driver !== 'sqlite',
-			postgresRls: driver === 'pgsql',
+			rowLocks: true,
+			postgresRls: true,
 			cancellableCheckout: false,
 			observableCheckout: false,
 			isolatedDiscard: false,

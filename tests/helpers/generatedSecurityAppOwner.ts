@@ -28,6 +28,9 @@ export class GeneratedSecurityAppOwner {
 	postgres?: PgControl;
 	connectionAttempted = false;
 	database: Acquisition = 'not-attempted';
+	/** A dedicated runtime login role, dropped after the database. */
+	role?: string;
+	roleState: Acquisition = 'not-attempted';
 	private readonly cancellation = new AbortController();
 	private readonly interruption = new Error('Generated security setup interrupted by SIGTERM.');
 	private readonly errors: unknown[] = [];
@@ -259,6 +262,30 @@ export class GeneratedSecurityAppOwner {
 						this.errors.push(
 							new Error(`Unresolved generated fixture database: ${this.databaseName}`),
 						);
+					}
+				}
+
+				const role = this.role;
+
+				if (role && this.roleState !== 'not-attempted' && this.roleState !== 'absent') {
+					assert.match(role, /^q01_[a-f0-9]{18}$/);
+
+					if (postgres) {
+						await attempt(() => postgres.unsafe(`DROP ROLE IF EXISTS ${role}`));
+						await attempt(async () => {
+							const rows = await postgres.unsafe(
+								'SELECT rolname FROM pg_roles WHERE rolname = $1',
+								[role],
+							);
+
+							assert.ok(Array.isArray(rows), 'Malformed PostgreSQL role absence result.');
+							assert.equal(rows.length, 0, 'Owned PostgreSQL role remains present.');
+							this.roleState = 'absent';
+						});
+					}
+
+					if ((this.roleState as Acquisition) !== 'absent') {
+						this.errors.push(new Error(`Unresolved generated fixture role: ${role}`));
 					}
 				}
 			}

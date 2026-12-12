@@ -5,7 +5,7 @@ import FailedJobService from '@getstrata/core/queue/failedJobService';
 
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 
-test('native SQLite stores and replays the declared JSON payload and failure timestamp', async () => {
+test('PostgreSQL stores and replays the declared JSON payload and failure timestamp', async () => {
 	const fixture = await createQueuePersistenceFixture();
 
 	try {
@@ -52,6 +52,30 @@ test('native SQLite stores and replays the declared JSON payload and failure tim
 				expect(await service.listRecent()).toHaveLength(1);
 			});
 			expect(await service.listRecent()).toEqual([]);
+		});
+	} finally {
+		expect((await fixture.application.stop()).successful).toBe(true);
+	}
+});
+
+test('a payload stored as a JSON string is read as the object it encodes', async () => {
+	const fixture = await createQueuePersistenceFixture();
+
+	try {
+		await fixture.run(async (database) => {
+			const payload = { event: 'orders.created', nested: { count: 3 } };
+
+			// A writer that serialized the payload itself stored a JSONB string scalar.
+			await database.execute({
+				text: "INSERT INTO failed_job (job_name, payload, exception) VALUES ('string-payload', to_jsonb($1::text), 'HTTP 503')",
+				params: [JSON.stringify(payload)],
+			});
+
+			const [listed] = await new FailedJobService(
+				database.repository(failedJobRepository),
+			).listRecent();
+
+			expect(listed?.payload).toEqual(payload);
 		});
 	} finally {
 		expect((await fixture.application.stop()).successful).toBe(true);

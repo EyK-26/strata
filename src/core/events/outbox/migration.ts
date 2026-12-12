@@ -1,6 +1,7 @@
 import { guardMigrationRollback } from '../../database/migrations/rollbackGuard';
 import type { Migration } from '../../database/migrations/types';
 import type { DatabaseDriver } from '../../database/schema/driver';
+import { dialectFor } from '../../database/sqlDialects';
 
 /** Infrastructure tables belong to core; apps choose the file migration name and RLS mode. */
 function createOutboxMigration(
@@ -8,6 +9,9 @@ function createOutboxMigration(
 	driver: DatabaseDriver,
 	options: { rls?: boolean } = {},
 ): Migration {
+	// A migration written for a driver this release cannot run fails when it is declared.
+	dialectFor(driver);
+
 	return {
 		name,
 		async up(db) {
@@ -30,7 +34,7 @@ function createOutboxMigration(
 				'CREATE INDEX IF NOT EXISTS strata_outbox_expired ON strata_outbox_delivery (status, lease_until, event_id, listener_name)',
 			);
 
-			if (driver === 'pgsql' && options.rls) {
+			if (options.rls) {
 				await db.unsafe(`ALTER TABLE strata_outbox_event ENABLE ROW LEVEL SECURITY`);
 				await db.unsafe(`ALTER TABLE strata_outbox_event FORCE ROW LEVEL SECURITY`);
 				await db.unsafe(`DROP POLICY IF EXISTS strata_outbox_scope ON strata_outbox_event`);

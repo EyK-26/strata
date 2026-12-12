@@ -21,7 +21,7 @@ async function run(args: string[], cwd: string, timeout = 30000) {
 	return stdout;
 }
 
-test('installed explicit database sessions preserve package identity, native SQLite semantics and strict public types', async () => {
+test('installed explicit database sessions preserve package identity, native PostgreSQL semantics and strict public types', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-database-consumer-'));
 
 	const root = join(import.meta.dir, '../..');

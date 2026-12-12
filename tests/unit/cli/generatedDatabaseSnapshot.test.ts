@@ -12,30 +12,41 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs';
+import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
 
 const root = resolve(import.meta.dir, '../../..');
 
 const directories: string[] = [];
 
+const databases: IsolatedPostgres[] = [];
+
 afterEach(async () => {
 	for (const directory of directories.splice(0)) {
 		await rm(directory, { recursive: true, force: true });
 	}
+
+	for (const database of databases.splice(0)) {
+		await database.drop();
+	}
 });
 
 test.each(['headers', 'token'] as const)(
-	'generated migration, seed and runtime share root-anchored SQLite paths from a different cwd (%s)',
+	'generated migration, seed and runtime use the captured environment snapshot from a different cwd (%s)',
 	async (auth) => {
 		const parent = await mkdtemp(join(tmpdir(), 'strata-database-snapshot-'));
 
 		directories.push(parent);
 		const directory = join(parent, 'app');
 
+		const database = await createIsolatedPostgres('db_snapshot');
+
+		databases.push(database);
+
 		generateProject({
 			projectName: 'snapshot',
 			targetDir: directory,
 			layers: layersFromFlags(
-				parseCreateStrataArgs(['snapshot', '--database=sqlite', `--auth=${auth}`, '--yes']),
+				parseCreateStrataArgs(['snapshot', `--auth=${auth}`, '--tenancy=none', '--yes']),
 			),
 			templateRoot: resolveTemplateRoot(),
 			overlayRoot: resolveOverlayRoot(),
@@ -53,23 +64,25 @@ test.each(['headers', 'token'] as const)(
 		await writeFile(
 			join(directory, 'probe.ts'),
 			`import { strict as assert } from "node:assert";
-import { existsSync } from "node:fs";
 import { databaseOptions } from "./src/bootstrap/database.ts";
 import { createApplication } from "@getstrata/core/runtime/application";
 import { createDatabaseBindings } from "@getstrata/core/database/bindings";
 import { DATABASE_SESSION_TOKEN } from "@getstrata/core/database/tokens";
-import { join } from "node:path";
 import { migrate, seed } from "./src/db/migrate.ts";
 import { fresh } from "./src/db/fresh.ts";
 import { status } from "./src/db/status.ts";
 import { rollback } from "./src/db/rollback.ts";
 import { withMigrationDatabase } from "./src/db/migrationRuntime.ts";
-const selected = join(import.meta.dir,"custom","selected.sqlite"), unexpected = join(import.meta.dir,"unexpected.sqlite");
-const countSql = ${JSON.stringify(auth === 'token' ? 'SELECT COUNT(*) AS count FROM users' : "SELECT COUNT(*) AS count FROM framework_migrations WHERE name = '0001_starter_schema'")};
-const snapshot = Object.freeze({APP_ENV:"local",DATABASE_URL:"sqlite:./custom/selected.sqlite"});
+const selected = ${JSON.stringify(database.url)}, unexpected = "postgres://strata@127.0.0.1:1/unexpected_test";
+const countSql = ${JSON.stringify(auth === 'token' ? 'SELECT COUNT(*)::int AS count FROM users' : "SELECT COUNT(*)::int AS count FROM framework_migrations WHERE name = '0001_starter_schema'")};
+const snapshot = Object.freeze({APP_ENV:"local",DATABASE_URL:selected,MIGRATION_DATABASE_URL:selected});
 assert.notEqual(process.cwd(),import.meta.dir);
-assert.deepEqual(databaseOptions(snapshot),{driver:"sqlite",filename:selected});
-process.env.DATABASE_URL="sqlite:"+unexpected;
+assert.equal(databaseOptions(snapshot).driver,"pgsql");
+assert.equal(databaseOptions(snapshot).url,selected);
+// Every command must read the captured snapshot; the live process points elsewhere.
+process.env.DATABASE_URL=unexpected;
+process.env.APP_DATABASE_URL=unexpected;
+process.env.MIGRATION_DATABASE_URL=unexpected;
 process.env.APP_ENV="production";
 await migrate(snapshot);
 await seed(snapshot);
@@ -83,9 +96,6 @@ await withMigrationDatabase(async db => { const rows = await db.unsafe<{count:nu
 ${auth === 'token' ? 'await assert.rejects(() => rollback(snapshot), /Removing account state/);' : 'await rollback(snapshot);'}
 await fresh(snapshot);
 await withMigrationDatabase(async db => { const rows = await db.unsafe<{count:number}>(countSql); assert.equal(rows[0]?.count,${auth === 'token' ? 0 : 1}); }, {environment:snapshot});
-assert.equal(existsSync(selected),true);
-assert.equal(existsSync(unexpected),false);
-assert.equal(existsSync(join(process.cwd(),"custom","selected.sqlite")),false);
 console.log("PASS generated root-anchored database snapshot");
 `,
 		);

@@ -48,12 +48,7 @@ test('canonical auth artifact inventory retains the 64 existing profiles', () =>
 
 function renderedSignup() {
 	const layers = layersFromFlags(
-		parseCreateStrataArgs([
-			'--frontend=api',
-			'--auth=token',
-			'--database=sqlite',
-			'--tenancy=none',
-		]),
+		parseCreateStrataArgs(['--frontend=api', '--auth=token', '--tenancy=none']),
 	);
 
 	const source = auth.renderAuthModule(compileStarterFeatures(layers));

@@ -17,6 +17,6 @@ export { resolveDatabaseDriver } from './driver.ts';
 export { UnsupportedSchemaFeatureError } from '@getstrata/core/database/errors';
 export { compileBlueprint } from './grammars/compileStatements.ts';
 export type { Grammar } from './grammars/grammar.ts';
-export { grammarForDriver, PostgresGrammar, SqliteGrammar } from './grammars/index.ts';
+export { grammarForDriver, PostgresGrammar } from './grammars/index.ts';
 export type { BlueprintCallback } from './schema.ts';
 export { createSchemaBuilder, Schema, SchemaBuilder } from './schema.ts';

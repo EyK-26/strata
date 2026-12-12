@@ -11,6 +11,9 @@
  * reproduced.
  *
  * Run: bun scripts/verify-generated-app.ts
+ *
+ * The packed model probe needs a PostgreSQL server: set MIGRATION_DATABASE_URL (or
+ * DATABASE_URL) to an administrator URL; each case gets its own throwaway database.
  */
 
 import { createHash } from 'node:crypto';
@@ -21,6 +24,7 @@ import { join } from 'node:path';
 
 import { spawn } from 'bun';
 
+import { createIsolatedPostgres } from '../tests/helpers/isolatedPostgres';
 import { verifyModelRepositoryRejections } from '../tests/helpers/modelRepositoryTypeContract';
 
 const ROOT = join(import.meta.dir, '..');
@@ -43,10 +47,9 @@ const PACKAGE_DIRS = [
 /** One case per code path the generator can emit. Keep every auth kit covered. */
 const CASES: Array<{ name: string; flags: string[] }> = [
 	{
-		name: 'htmx-postgres-cookie-token-redis-smtp',
+		name: 'htmx-cookie-token-redis-smtp',
 		flags: [
 			'--frontend=server-htmx',
-			'--database=postgres',
 			'--auth=cookie-token',
 			'--tenancy=none',
 			'--cache=redis',
@@ -59,43 +62,33 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 		],
 	},
 	{
-		name: 'api-postgres-cookie-security-extras',
-		flags: [
-			'--frontend=api',
-			'--database=postgres',
-			'--auth=cookie',
-			'--tenancy=none',
-			'--mfa',
-			'--email-verification',
-		],
+		name: 'api-cookie-security-extras',
+		flags: ['--frontend=api', '--auth=cookie', '--tenancy=none', '--mfa', '--email-verification'],
 	},
 	{
-		name: 'spa-sqlite-cookie-security-extras',
+		name: 'spa-column-cookie-security-extras',
 		flags: [
 			'--frontend=spa-react',
-			'--database=sqlite',
 			'--auth=cookie',
 			'--tenancy=column',
 			'--mfa',
 			'--email-verification',
 		],
 	},
-	{ name: 'api-sqlite-headers', flags: [] },
+	{ name: 'defaults', flags: [] },
 	{
-		name: 'spa-react-sqlite-token',
-		flags: ['--frontend', 'spa-react', '--database', 'sqlite', '--auth', 'token'],
+		name: 'spa-react-column-token',
+		flags: ['--frontend', 'spa-react', '--tenancy', 'column', '--auth', 'token'],
 	},
 	{
-		name: 'htmx-sqlite-cookie',
-		flags: ['--frontend', 'server-htmx', '--database', 'sqlite', '--auth', 'cookie'],
+		name: 'htmx-column-cookie',
+		flags: ['--frontend', 'server-htmx', '--tenancy', 'column', '--auth', 'cookie'],
 	},
 	{
-		name: 'htmx-postgres-cookie-all-extras',
+		name: 'htmx-rls-cookie-all-extras',
 		flags: [
 			'--frontend',
 			'server-htmx',
-			'--database',
-			'postgres',
 			'--auth',
 			'cookie-token-jwt',
 			'--tenancy',
@@ -111,14 +104,13 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 		],
 	},
 	{
-		name: 'api-postgres-token',
-		flags: ['--frontend', 'api', '--database', 'postgres', '--auth', 'token'],
+		name: 'api-token',
+		flags: ['--frontend', 'api', '--auth', 'token'],
 	},
 	{
-		name: 'htmx-postgres-cookie-security-extras',
+		name: 'htmx-cookie-security-extras',
 		flags: [
 			'--frontend=server-htmx',
-			'--database=postgres',
 			'--auth=cookie',
 			'--tenancy=none',
 			'--mfa',
@@ -126,18 +118,12 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 		],
 	},
 	{
-		name: 'api-postgres-jwt-no-tenancy',
-		flags: [
-			'--frontend=api',
-			'--database=postgres',
-			'--auth=jwt',
-			'--tenancy=none',
-			'--email-verification',
-		],
+		name: 'api-jwt-no-tenancy',
+		flags: ['--frontend=api', '--auth=jwt', '--tenancy=none', '--email-verification'],
 	},
 	{
-		name: 'hybrid-sqlite-cookie-token',
-		flags: ['--frontend', 'hybrid', '--database', 'sqlite', '--auth', 'cookie-token'],
+		name: 'hybrid-column-cookie-token',
+		flags: ['--frontend', 'hybrid', '--tenancy', 'column', '--auth', 'cookie-token'],
 	},
 ];
 
@@ -553,6 +539,8 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 			console.log(`FAIL ${testCase.name} (TS ${version})`);
 		}
 
+		const probeDatabase = await createIsolatedPostgres('generated_app_probe');
+
 		const modelRuntime = await run(
 			[
 				'bun',
@@ -612,9 +600,9 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
         upperBody() { return this.get("body").toUpperCase(); }
         category() { return this.belongsTo(PackedCategory,"category_id"); }
       }
-      // The neutral definitions bind in a real owned SQLite app; emitted native drivers are typechecked above.
+      // The neutral definitions bind in a real owned app on a throwaway PostgreSQL database.
       const application = createApplication({providers:[],services:createDatabaseBindings({
-        default:"main",connections:{main:{driver:"sqlite",filename:":memory:"}},models:[...modelDefinitions,AuthoringProbe,PackedCategory,PackedEntry],
+        default:"main",connections:{main:{driver:"pgsql",url:process.env.PROBE_DATABASE_URL}},models:[...modelDefinitions,AuthoringProbe,PackedCategory,PackedEntry],
       })});
       const probeFailures = [];
       try {
@@ -622,13 +610,13 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
         await application.run({kind:"command",actor:{kind:"system",policy:"generated.model-startup-proof"}},async scope=>{
           const selected=scope.resolve(DATABASE_SESSION_TOKEN);
           const rows=await selected.execute({text:"SELECT 1 AS value",params:[]});
-          if (rows[0]?.value !== 1) throw new Error("Owned SQLite startup query failed");
+          if (rows[0]?.value !== 1) throw new Error("Owned PostgreSQL startup query failed");
           const bound=selected.model(AuthoringProbe);
           const entity=bound.newRecord({id:1});
           if (Object.getPrototypeOf(entity) !== AuthoringProbe.prototype || !(entity instanceof AuthoringProbe) || !(entity instanceof core.Model)) throw new Error("Generated model binding/constructor identity differs");
           if (bound.repository().getTable().name !== "authoring_probes") throw new Error("Missing selected default model repository");
-          await selected.execute({text:"CREATE TABLE packed_categories(id INTEGER PRIMARY KEY,name TEXT NOT NULL)",params:[]});
-          await selected.execute({text:"CREATE TABLE packed_entries(id INTEGER PRIMARY KEY,category_id INTEGER NOT NULL,body TEXT NOT NULL)",params:[]});
+          await selected.execute({text:"CREATE TABLE packed_categories(id SERIAL PRIMARY KEY,name TEXT NOT NULL)",params:[]});
+          await selected.execute({text:"CREATE TABLE packed_entries(id SERIAL PRIMARY KEY,category_id INTEGER NOT NULL,body TEXT NOT NULL)",params:[]});
           const category=await selected.model(PackedCategory).create({name:"packed"});
           const entry=await selected.model(PackedEntry).create({category_id:category.id,body:"authoring proof"});
           if (!(entry instanceof PackedEntry) || entry.upperBody() !== "AUTHORING PROOF") throw new Error("Packed class methods were not hydrated");
@@ -651,7 +639,8 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
     `,
 			],
 			appDir,
-		);
+			{ PROBE_DATABASE_URL: probeDatabase.url },
+		).finally(() => probeDatabase.drop());
 
 		if (modelRuntime.exitCode !== 0) {
 			failures.push(`${testCase.name}: packed model startup failed\n${modelRuntime.output}`);

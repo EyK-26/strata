@@ -39,7 +39,7 @@ for (const key of [
 }
 
 const fixture = await createGeneratedSecurityApp(
-	'sqlite',
+	'column',
 	[
 		`--frontend=${frontend}`,
 		`--spa-prefix=${prefix}`,

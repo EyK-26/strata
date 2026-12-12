@@ -75,7 +75,7 @@ class Blueprint {
 		return column;
 	}
 
-	/** Application-supplied UUID: native PostgreSQL UUID, SQLite TEXT. */
+	/** Application-supplied UUID: native PostgreSQL UUID. */
 	uuid(name: string): ColumnDefinition {
 		const column = new ColumnDefinition(name, 'uuid');
 

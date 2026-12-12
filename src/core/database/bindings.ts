@@ -18,7 +18,6 @@ import type { DatabaseConnectionOptions, DatabaseDefinition, RawPool } from './d
 import { DatabaseManager } from './manager';
 import { type PreparedRegistry, prepareRegistry, snapshotRegistry } from './modelRegistry';
 import { createRawPostgresPool } from './rawPostgres';
-import { openRawSqlitePool } from './rawSqlite';
 import { createDatabaseSession } from './sessionFactory';
 
 function invalid(): never {
@@ -89,13 +88,9 @@ function connectionOptions(input: unknown): DatabaseConnectionOptions {
 	const all = record(input);
 
 	if (all.driver === 'sqlite') {
-		if (Object.keys(all).some((key) => !['driver', 'filename'].includes(key))) {
-			invalid();
-		}
-
-		nonempty(all.filename);
-
-		return { driver: 'sqlite', filename: all.filename };
+		throw new PersistenceError('DATABASE_CONFIG_INVALID', {
+			cause: new TypeError('SQLite is no longer supported; Strata requires PostgreSQL.'),
+		});
 	}
 
 	if (all.driver !== 'pgsql') {
@@ -175,12 +170,7 @@ function snapshotDatabaseDefinition(input: DatabaseDefinition): DatabaseDefiniti
 }
 
 async function openPool(options: DatabaseConnectionOptions): Promise<OpenOutcome<RawPool>> {
-	switch (options.driver) {
-		case 'sqlite':
-			return openRawSqlitePool(options);
-		case 'pgsql':
-			return { ok: true, value: await createRawPostgresPool(options) };
-	}
+	return { ok: true, value: await createRawPostgresPool(options) };
 }
 
 /** Every configured pool has its own declaration and journal acquisition. */

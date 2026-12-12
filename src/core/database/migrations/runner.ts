@@ -70,13 +70,7 @@ function requireMigrationDefinitions(
 }
 
 function migrationsRunOnColumn(): string {
-	const dialect = currentSqlDialect();
-
-	if (dialect.driver === 'pgsql') {
-		return `TIMESTAMPTZ NOT NULL DEFAULT ${dialect.nowExpression()}`;
-	}
-
-	return 'TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP';
+	return `TIMESTAMPTZ NOT NULL DEFAULT ${currentSqlDialect().nowExpression()}`;
 }
 
 async function ensureMigrationsTable(db: MigrationDatabase): Promise<void> {

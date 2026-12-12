@@ -85,7 +85,7 @@ test('generated CSRF target example is opt-in and config providers wire its expl
 
 const appConfig = {
 	appUrl: 'https://owner.test',
-	databaseUrl: 'sqlite::memory:',
+	databaseUrl: 'postgres://strata@127.0.0.1:1/unopened_test',
 	port: 3000,
 	shutdownTimeoutMs: 30000,
 };

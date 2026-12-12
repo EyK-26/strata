@@ -7,16 +7,17 @@ import { join } from 'node:path';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
-const database = process.argv.find((a) => a.startsWith('--database='))?.slice(11);
-
 const tenancy = process.argv.find((a) => a.startsWith('--tenancy='))?.slice(10);
 
-assert.ok(database === 'sqlite' || database === 'postgres');
-assert.ok(tenancy === 'column' || (database === 'postgres' && tenancy === 'rls'));
+assert.ok(
+	!process.argv.some((arg) => arg.startsWith('--database')),
+	'PostgreSQL is the only database; drop the --database argument.',
+);
+assert.ok(tenancy === 'column' || tenancy === 'rls');
 const publishedVersion = process.argv.find((a) => a.startsWith('--published='))?.slice(12);
 
 const fixture = await createGeneratedSecurityApp(
-	database,
+	tenancy,
 	[
 		'--frontend=api',
 		'--auth=headers',
@@ -368,7 +369,7 @@ try {
 		false,
 		'Header apps must remain account-free',
 	);
-	await installQualificationNotes(fixture.app, database, tenancy, { seed: true });
+	await installQualificationNotes(fixture.app, tenancy, { seed: true });
 	await mkdir(join(fixture.app, 'src/modules/guest-notes'), { recursive: true });
 	await writeFile(
 		join(fixture.app, 'src/modules/guest-notes/index.ts'),
@@ -413,8 +414,8 @@ function missingUsers(error:unknown):boolean{
  if(error instanceof PersistenceError)return error.code==='DATABASE_OPERATION_FAILED'&&missingUsers(error.cause);
  if(error instanceof AggregateError)return error.errors.length>0&&error.errors.every(missingUsers);
  if(!(error instanceof Error))return false;
- const code=Reflect.get(error,'code')${database === 'postgres' ? ",errno=Reflect.get(error,'errno')" : ''};
- return ${database === 'sqlite' ? "code==='SQLITE_ERROR'&&error.message.includes('no such table: users')" : "(errno==='42P01'||code==='42P01')&&error.message.includes('relation \"users\" does not exist')"};
+ const code=Reflect.get(error,'code'),errno=Reflect.get(error,'errno');
+ return (errno==='42P01'||code==='42P01')&&error.message.includes('relation "users" does not exist');
 }
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
@@ -559,5 +560,5 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 }
 throwFailures(failures, 'Installed guest tenancy verification and cleanup failed.');
 console.log(
-	`PASS ${database}/${tenancy}: local official CLI boots; no users table; account-free identity, explicit tenant predicates and writes, captured header policy, disabled-header refusal and confirmed shutdown`,
+	`PASS postgres/${tenancy}: local official CLI boots; no users table; account-free identity, explicit tenant predicates and writes, captured header policy, disabled-header refusal and confirmed shutdown`,
 );

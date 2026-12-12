@@ -16,7 +16,7 @@ export async function withPolicyPersistence<T>(
 	connection: SqlFixture,
 	work: (ports: ExecutionPersistence) => T | Promise<T>,
 	options: {
-		driver?: 'pgsql' | 'sqlite';
+		driver?: 'pgsql';
 		envelope?: ExecutionEnvelope;
 	} = {},
 ): Promise<T> {

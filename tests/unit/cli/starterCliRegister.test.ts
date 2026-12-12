@@ -211,7 +211,6 @@ describe('generated src/cli/register.ts', () => {
 
 		const app = generateFromArgs(root, [
 			'cli-register-redis',
-			'--database=sqlite',
 			'--auth=headers',
 			'--frontend=api',
 			'--yes',
@@ -253,8 +252,9 @@ console.log("missing-redis-before-application");
 			...process.env,
 			APP_ENV: 'local',
 			NODE_ENV: 'test',
-			DATABASE_URL: 'sqlite://:memory:',
-			APP_DATABASE_URL: 'sqlite://:memory:',
+			// Never opened: the probe must reject before the Application is constructed.
+			DATABASE_URL: 'postgres://strata@127.0.0.1:1/unopened_test',
+			APP_DATABASE_URL: 'postgres://strata@127.0.0.1:1/unopened_test',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
 			SESSION_SECRET: 'generator-contracts-fixed-fixture-secret',

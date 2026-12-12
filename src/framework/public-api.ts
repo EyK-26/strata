@@ -392,7 +392,6 @@ export {
 	PostgresGrammar,
 	resolveDatabaseDriver,
 	Schema,
-	SqliteGrammar,
 	UnsupportedSchemaFeatureError,
 } from '../core/database/schema/index.ts';
 export {
@@ -409,7 +408,6 @@ export type {
 	TransactionOptions,
 	TransactionSession,
 } from '../core/database/session';
-export { createSqliteConnection } from '../core/database/sqliteConnection.ts';
 export { defineTable } from '../core/database/table.ts';
 export type {
 	ModelWhere,

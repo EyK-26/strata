@@ -205,7 +205,7 @@ ${tokenLookup}
 
 export async function runWithLockedAuthUser<T>(ports: StarterAuthPersistence, id: number, operation: (record: StarterAuthUserRecord | null, child: StarterAuthPersistence) => Promise<T>): Promise<T> {
   return withAuthIdentifier(ports, id, async (database) => {
-    const user = await database.model(User).where({ id })${plan.decisions.rowLocks ? '.lockForUpdate()' : ''}.first();
+    const user = await database.model(User).where({ id }).lockForUpdate().first();
 
     return operation(user ? mapUserRow(user) : null, { ...ports, database });
   });

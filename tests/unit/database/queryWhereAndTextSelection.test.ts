@@ -25,7 +25,7 @@ test('undefined where filters are omitted rather than bound', () => {
 	});
 });
 
-test('PostgreSQL text column selections use the dialect cast without the SQLite REAL guard', () => {
+test('PostgreSQL text column selections use the dialect text cast', () => {
 	const query = buildSelectQuery(dialectFor('pgsql'), invoices, {
 		select: [
 			{ kind: 'column', table: 'invoices', column: 'id' },

@@ -13,11 +13,11 @@ import {
 import { ForbiddenError, HttpError } from '@getstrata/core/errors/http';
 
 describe('isUniqueConstraintError', () => {
-	test('detects postgres and sqlite unique failures', () => {
+	test('detects postgres unique failures', () => {
 		expect(isUniqueConstraintError({ code: '23505' })).toBe(true);
 		expect(isUniqueConstraintError({ errno: '23505' })).toBe(true);
-		expect(isUniqueConstraintError({ code: 'SQLITE_CONSTRAINT_UNIQUE' })).toBe(true);
-		expect(isUniqueConstraintError({ code: 'SQLITE_CONSTRAINT_PRIMARYKEY' })).toBe(true);
+		// Driver codes that are not a SQLSTATE (the removed SQLite driver's, for one) are not classified.
+		expect(isUniqueConstraintError({ code: 'SQLITE_CONSTRAINT_UNIQUE' })).toBe(false);
 		expect(isUniqueConstraintError(new Error('nope'))).toBe(false);
 		expect(isUniqueConstraintError(new PersistenceError('DATABASE_UNIQUE_CONSTRAINT'))).toBe(true);
 		expect(isUniqueConstraintError(new PersistenceError('DATABASE_OPERATION_FAILED'))).toBe(false);
@@ -34,12 +34,7 @@ describe('isPostgresError', () => {
 
 test('database boundary classifications are neutral codes with original opaque causes and no HTTP fields', () => {
 	const cases: Array<[unknown, PersistenceErrorCode]> = [
-		[{ code: 'SQLITE_CONSTRAINT_UNIQUE', errno: 2067 }, 'DATABASE_UNIQUE_CONSTRAINT'],
-		[{ code: 'SQLITE_CONSTRAINT_PRIMARYKEY', errno: 1555 }, 'DATABASE_UNIQUE_CONSTRAINT'],
-		[{ code: 'SQLITE_CONSTRAINT_FOREIGNKEY', errno: 787 }, 'DATABASE_RELATED_RECORD_CONSTRAINT'],
-		[{ code: 'SQLITE_CONSTRAINT_NOTNULL', errno: 1299 }, 'DATABASE_NOT_NULL_CONSTRAINT'],
-		[{ code: 'SQLITE_CONSTRAINT_CHECK', errno: 275 }, 'DATABASE_CHECK_CONSTRAINT'],
-		[{ code: 'SQLITE_BUSY', errno: 5 }, 'DATABASE_OPERATION_FAILED'],
+		[{ code: 'SQLITE_CONSTRAINT_UNIQUE', errno: 2067 }, 'DATABASE_OPERATION_FAILED'],
 		[{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23505' }, 'DATABASE_UNIQUE_CONSTRAINT'],
 		[{ errno: 23505 }, 'DATABASE_UNIQUE_CONSTRAINT'],
 		[{ code: '23503' }, 'DATABASE_RELATED_RECORD_CONSTRAINT'],

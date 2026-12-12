@@ -52,10 +52,6 @@ function createFieldEncryptionRotationMigration(
 	driver: DatabaseDriver,
 	options: { rls?: boolean } = {},
 ): Migration {
-	if (options.rls && driver !== 'pgsql') {
-		throw new Error('Encryption checkpoint RLS requires Postgres.');
-	}
-
 	return {
 		name,
 		async up(db) {
@@ -231,12 +227,6 @@ async function runFieldEncryptionRotationBatch<
 					!Number.isSafeInteger(savedCursor))
 			) {
 				throw new Error('Invalid cursor');
-			}
-
-			const completion: unknown = checkpoint.completed;
-
-			if (completion !== true && completion !== false && completion !== 0 && completion !== 1) {
-				throw new Error('Invalid completion state');
 			}
 
 			if (checkpoint.completed) {

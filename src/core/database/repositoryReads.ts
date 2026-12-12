@@ -436,7 +436,7 @@ export async function keysetPaginateRows<
 		where: {},
 		whereNodes: [
 			{ kind: 'and', group: filters },
-			...keysetBoundary<TEntity>(ports.dialect, order, options.cursor),
+			...keysetBoundary<TEntity>(order, options.cursor),
 		],
 		orderBy: order,
 		limit: options.perPage + 1,

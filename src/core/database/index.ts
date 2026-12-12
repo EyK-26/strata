@@ -154,10 +154,8 @@ export {
 	PostgresGrammar,
 	resolveDatabaseDriver,
 	Schema,
-	SqliteGrammar,
 	UnsupportedSchemaFeatureError,
 } from './schema/index.ts';
-export { createSqliteConnection } from './sqliteConnection.ts';
 export type { TableDefinition } from './table.ts';
 export { defineTable } from './table.ts';
 export type {

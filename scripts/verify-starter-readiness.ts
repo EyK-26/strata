@@ -11,15 +11,16 @@ import { installerEnvironment } from './installer-environment';
 
 const repo = join(import.meta.dir, '..');
 
-const database = process.argv.find((arg) => arg.startsWith('--database='))?.slice(11);
-
-assert.ok(database === 'postgres' || database === 'sqlite');
+assert.ok(
+	!process.argv.some((arg) => arg.startsWith('--database')),
+	'PostgreSQL is the only database; drop the --database argument.',
+);
 const published = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
 assert.ok(!published || /^\d+\.\d+\.\d+$/.test(published));
 const root = await mkdtemp(join(tmpdir(), 'strata-ready-'));
 
-const name = `ready-${database}`,
+const name = 'ready-postgres',
 	app = join(root, name);
 
 const project = `strata-ready-${crypto.randomUUID().replaceAll('-', '')}`;
@@ -170,7 +171,8 @@ try {
 			name,
 			'--yes',
 			'--frontend=server-htmx',
-			`--database=${database}`,
+			// Generators before 7.0 need PostgreSQL selected explicitly.
+			...(published && Number(published.split('.')[0]) < 7 ? ['--database=postgres'] : []),
 			'--auth=cookie',
 			'--tenancy=none',
 			'--cache=redis',
@@ -190,7 +192,7 @@ try {
 
 	assert.ok(generated.includes(startup));
 	assert.ok(readme.includes(startup));
-	const services = [...(database === 'sqlite' ? [] : [database]), 'redis', 'mailpit'];
+	const services = ['postgres', 'redis', 'mailpit'];
 
 	const ports = { postgres: [5432], redis: [6379], mailpit: [1025, 8025] };
 
@@ -306,7 +308,7 @@ try {
 	);
 	await compose(['up', '-d', '--wait', '--wait-timeout', '5'], ['-f', 'unhealthy.yml'], 1);
 	console.log(
-		`PASS ${database}: generated healthy dependencies, first/repeated migration, HTTP and unhealthy-service refusal`,
+		`PASS postgres: generated healthy dependencies, first/repeated migration, HTTP and unhealthy-service refusal`,
 	);
 } finally {
 	process.removeListener('SIGTERM', terminate);

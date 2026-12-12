@@ -105,7 +105,6 @@ const CORE_SUBPATHS = [
 	'database/seeders',
 	'database/seeders/types',
 	'database/schema',
-	'database/sqliteConnection',
 	'database/table',
 	'database/types',
 	'database/whereBuilder',

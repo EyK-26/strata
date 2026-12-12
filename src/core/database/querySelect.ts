@@ -36,13 +36,7 @@ function buildSelectList<TEntity extends object>(
 			if (item.kind === 'textColumn') {
 				const column = qualifyColumn(dialect, item.table, item.column);
 
-				// SQLite's ordinary REAL-to-TEXT cast rounds to 15 significant digits.
-				const text =
-					dialect.driver === 'sqlite'
-						? `CASE WHEN typeof(${column}) = 'real' THEN printf('%!.26g', ${column}) ELSE ${dialect.castToText(column)} END`
-						: dialect.castToText(column);
-
-				return `${text} AS ${quoteIdentifier(dialect, item.as)}`;
+				return `${dialect.castToText(column)} AS ${quoteIdentifier(dialect, item.as)}`;
 			}
 
 			if (item.kind === 'literalText') {
@@ -73,12 +67,6 @@ function buildSelectLock<TEntity extends object>(
 
 	if (!lock) {
 		return '';
-	}
-
-	const driver = dialect.driver;
-
-	if (driver === 'sqlite') {
-		throw new Error('Row locks are not supported on SQLite; use an explicit write transaction.');
 	}
 
 	if (lock.mode !== 'update' && lock.mode !== 'share') {

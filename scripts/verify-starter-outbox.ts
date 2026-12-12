@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
-const fixture = await createGeneratedSecurityApp('postgres', [
+const fixture = await createGeneratedSecurityApp('rls', [
 	'--frontend=api',
 	'--auth=headers',
 	'--tenancy=rls',
@@ -694,7 +694,7 @@ try {
 			'MIGRATION_DATABASE_URL=',
 		),
 	);
-	await installQualificationNotes(fixture.app, 'postgres', 'rls');
+	await installQualificationNotes(fixture.app, 'rls');
 	await writeFile(join(fixture.app, 'src/outbox/registry.ts'), registry);
 	await writeFile(join(fixture.app, 'src/outbox-publisher.contract.ts'), typeContract);
 	await writeFile(join(fixture.app, 'src/outbox-data.ts'), data);

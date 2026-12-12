@@ -73,28 +73,17 @@ function compileAlterTable(driver: DatabaseDriver, blueprint: Blueprint): string
 	const table = quoteIdentifier(blueprint.table);
 
 	for (const column of blueprint.columns) {
-		const addPrefix = driver === 'pgsql' ? 'ADD COLUMN IF NOT EXISTS' : 'ADD COLUMN';
-
-		statements.push(`ALTER TABLE ${table}\n${addPrefix} ${compileColumn(driver, column, 'alter')}`);
+		statements.push(
+			`ALTER TABLE ${table}\nADD COLUMN IF NOT EXISTS ${compileColumn(driver, column, 'alter')}`,
+		);
 	}
 
-	if (blueprint.foreignKeys.length || blueprint.checks.length) {
-		if (driver === 'sqlite') {
-			throw new UnsupportedSchemaFeatureError(
-				'adding table constraints; rebuild the SQLite table',
-				driver,
-			);
-		}
-
-		for (const constraint of compileTableConstraints(driver, blueprint)) {
-			statements.push(`ALTER TABLE ${table} ADD ${constraint}`);
-		}
+	for (const constraint of compileTableConstraints(driver, blueprint)) {
+		statements.push(`ALTER TABLE ${table} ADD ${constraint}`);
 	}
 
 	for (const columnName of blueprint.droppedColumns) {
-		const dropPrefix = driver === 'pgsql' ? 'DROP COLUMN IF EXISTS' : 'DROP COLUMN';
-
-		statements.push(`ALTER TABLE ${table} ${dropPrefix} ${quoteIdentifier(columnName)}`);
+		statements.push(`ALTER TABLE ${table} DROP COLUMN IF EXISTS ${quoteIdentifier(columnName)}`);
 	}
 
 	for (const indexName of blueprint.droppedIndexes) {
@@ -115,9 +104,7 @@ function compileAlterTable(driver: DatabaseDriver, blueprint: Blueprint): string
 function compileDropTable(driver: DatabaseDriver, tableName: string): string[] {
 	const quoteIdentifier = dialectFor(driver).quoteIdentifier;
 
-	const cascade = driver === 'pgsql' ? ' CASCADE' : '';
-
-	return [`DROP TABLE IF EXISTS ${quoteIdentifier(tableName)}${cascade}`];
+	return [`DROP TABLE IF EXISTS ${quoteIdentifier(tableName)} CASCADE`];
 }
 
 function compileColumn(
@@ -125,25 +112,12 @@ function compileColumn(
 	column: ColumnDefinition,
 	mode: 'create' | 'alter',
 ): string {
-	if (driver === 'sqlite' && mode === 'alter' && column.isUnique) {
-		throw new UnsupportedSchemaFeatureError(
-			'column-level unique() in ADD COLUMN (add the column without unique() and use table.unique(columnName) in the same schema.table callback instead)',
-			driver,
-		);
-	}
-
 	const quoteIdentifier = dialectFor(driver).quoteIdentifier;
 
 	const parts = [quoteIdentifier(column.name), compileColumnType(driver, column)];
 
 	if (column.isPrimary && mode === 'create') {
-		if (driver === 'sqlite' && column.autoIncrement) {
-			parts.push('PRIMARY KEY AUTOINCREMENT');
-		} else {
-			parts.push(
-				driver === 'sqlite' && !column.isNullable ? 'PRIMARY KEY NOT NULL' : 'PRIMARY KEY',
-			);
-		}
+		parts.push('PRIMARY KEY');
 	} else if (!column.isNullable) {
 		parts.push('NOT NULL');
 	} else if (column.isNullable) {
@@ -219,35 +193,21 @@ function compileSpecialIndex(
 	switch (index.kind) {
 		case 'partial':
 		case 'uniquePartial': {
-			if (driver !== 'pgsql') {
-				throw new UnsupportedSchemaFeatureError('partialIndex()', driver);
-			}
-
 			const unique = index.kind === 'uniquePartial' ? 'UNIQUE ' : '';
 
 			return [
 				`CREATE ${unique}INDEX IF NOT EXISTS ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)}(${columns}) WHERE ${index.where}`,
 			];
 		}
-		case 'gin': {
-			if (driver !== 'pgsql') {
-				throw new UnsupportedSchemaFeatureError('ginIndex()', driver);
-			}
-
+		case 'gin':
 			return [
 				`CREATE INDEX IF NOT EXISTS ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)} USING GIN(${columns})`,
 			];
-		}
-		case 'fullText': {
-			if (driver === 'pgsql') {
-				throw new UnsupportedSchemaFeatureError(
-					'fullText(); use ginIndex() with a tsvector column on PostgreSQL',
-					driver,
-				);
-			}
-
-			throw new UnsupportedSchemaFeatureError('fullText()', driver);
-		}
+		case 'fullText':
+			throw new UnsupportedSchemaFeatureError(
+				'fullText(); use ginIndex() with a tsvector column on PostgreSQL',
+				driver,
+			);
 		default:
 			return [];
 	}

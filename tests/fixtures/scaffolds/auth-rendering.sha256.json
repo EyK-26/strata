@@ -1,7 +1,7 @@
 [
 	{
 		"name": "api-headers-bare",
-		"args": ["--frontend=api", "--auth=headers", "--database=sqlite", "--tenancy=none"],
+		"args": ["--frontend=api", "--auth=headers", "--tenancy=none"],
 		"hashes": {
 			"module": null,
 			"directory": null,
@@ -15,7 +15,6 @@
 		"args": [
 			"--frontend=api",
 			"--auth=headers",
-			"--database=sqlite",
 			"--tenancy=none",
 			"--mfa",
 			"--email-verification",
@@ -32,7 +31,7 @@
 	},
 	{
 		"name": "api-cookie-bare",
-		"args": ["--frontend=api", "--auth=cookie", "--database=sqlite", "--tenancy=none"],
+		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none"],
 		"hashes": {
 			"module": "3af4a702f4e15392eb0fd26196f16d9c3cc472e61c03a34fde431d8dfddeae82",
 			"directory": "1000886a4996093fd313265b3cad37144b1d498699a9a40a6327aa8c1a73e49d",
@@ -46,7 +45,6 @@
 		"args": [
 			"--frontend=api",
 			"--auth=cookie",
-			"--database=sqlite",
 			"--tenancy=none",
 			"--mfa",
 			"--email-verification",
@@ -63,7 +61,7 @@
 	},
 	{
 		"name": "api-cookie-mfa",
-		"args": ["--frontend=api", "--auth=cookie", "--database=sqlite", "--tenancy=none", "--mfa"],
+		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--mfa"],
 		"hashes": {
 			"module": "a837eac460a5cfbf668d8f5759bf47f5b1384441d12c5661c08f21181d0b9f3f",
 			"directory": "8688ab85971c31c1ee8df316040f6940058b08c13bba353f94ca96ac1e953bf4",
@@ -74,13 +72,7 @@
 	},
 	{
 		"name": "api-cookie-verification",
-		"args": [
-			"--frontend=api",
-			"--auth=cookie",
-			"--database=sqlite",
-			"--tenancy=none",
-			"--email-verification"
-		],
+		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--email-verification"],
 		"hashes": {
 			"module": "3273ca39d7b97798099e0749aa3ecd599f91b134350c53133b7a795648e5700c",
 			"directory": "1000886a4996093fd313265b3cad37144b1d498699a9a40a6327aa8c1a73e49d",
@@ -91,13 +83,7 @@
 	},
 	{
 		"name": "api-cookie-github",
-		"args": [
-			"--frontend=api",
-			"--auth=cookie",
-			"--database=sqlite",
-			"--tenancy=none",
-			"--oauth-github"
-		],
+		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--oauth-github"],
 		"hashes": {
 			"module": "aaa05f3f5f9384cf9af861a9e78ef40d0d2234d8ea313fb9e4cb7f126d01dbb4",
 			"directory": "1000886a4996093fd313265b3cad37144b1d498699a9a40a6327aa8c1a73e49d",
@@ -108,7 +94,7 @@
 	},
 	{
 		"name": "api-cookie-oidc",
-		"args": ["--frontend=api", "--auth=cookie", "--database=sqlite", "--tenancy=none", "--oidc"],
+		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--oidc"],
 		"hashes": {
 			"module": "5c6a7dfab509ac01a58a9e19afc15b721575922c51e17c5d2db3621aff94ee81",
 			"directory": "1000886a4996093fd313265b3cad37144b1d498699a9a40a6327aa8c1a73e49d",
@@ -119,7 +105,7 @@
 	},
 	{
 		"name": "api-token-bare",
-		"args": ["--frontend=api", "--auth=token", "--database=sqlite", "--tenancy=none"],
+		"args": ["--frontend=api", "--auth=token", "--tenancy=none"],
 		"hashes": {
 			"module": "fb42a7a68bc8e3574de3483624d6c8493a6e1bf661f6dcfa1d410e36e46ecc7d",
 			"directory": "bc87c70d4e740d55753376f3b26f98fba9812312fe7e2c9625f1725a7fd2ac1a",
@@ -133,7 +119,6 @@
 		"args": [
 			"--frontend=api",
 			"--auth=token",
-			"--database=sqlite",
 			"--tenancy=none",
 			"--mfa",
 			"--email-verification",
@@ -150,7 +135,7 @@
 	},
 	{
 		"name": "api-jwt-bare",
-		"args": ["--frontend=api", "--auth=jwt", "--database=sqlite", "--tenancy=none"],
+		"args": ["--frontend=api", "--auth=jwt", "--tenancy=none"],
 		"hashes": {
 			"module": "351d7611f617b9cdf8bdc859e215da60b21978458a0536b7d756111a09a807b2",
 			"directory": "1000886a4996093fd313265b3cad37144b1d498699a9a40a6327aa8c1a73e49d",
@@ -164,7 +149,6 @@
 		"args": [
 			"--frontend=api",
 			"--auth=jwt",
-			"--database=sqlite",
 			"--tenancy=none",
 			"--mfa",
 			"--email-verification",
@@ -181,7 +165,7 @@
 	},
 	{
 		"name": "api-cookie-token-bare",
-		"args": ["--frontend=api", "--auth=cookie-token", "--database=sqlite", "--tenancy=none"],
+		"args": ["--frontend=api", "--auth=cookie-token", "--tenancy=none"],
 		"hashes": {
 			"module": "a58b9abe2b8a54a8e9b6a98dc0f7b2e689ae8e19c6bfb14e09c2e272aea55149",
 			"directory": "bc87c70d4e740d55753376f3b26f98fba9812312fe7e2c9625f1725a7fd2ac1a",
@@ -195,7 +179,6 @@
 		"args": [
 			"--frontend=api",
 			"--auth=cookie-token",
-			"--database=sqlite",
 			"--tenancy=none",
 			"--mfa",
 			"--email-verification",
@@ -212,7 +195,7 @@
 	},
 	{
 		"name": "api-cookie-token-jwt-bare",
-		"args": ["--frontend=api", "--auth=cookie-token-jwt", "--database=sqlite", "--tenancy=none"],
+		"args": ["--frontend=api", "--auth=cookie-token-jwt", "--tenancy=none"],
 		"hashes": {
 			"module": "cec9d856bb2c3163e2a14a12d3fc0fbcec7aab74687a66205533335538145426",
 			"directory": "bc87c70d4e740d55753376f3b26f98fba9812312fe7e2c9625f1725a7fd2ac1a",
@@ -226,7 +209,6 @@
 		"args": [
 			"--frontend=api",
 			"--auth=cookie-token-jwt",
-			"--database=sqlite",
 			"--tenancy=none",
 			"--mfa",
 			"--email-verification",
@@ -243,7 +225,7 @@
 	},
 	{
 		"name": "server-htmx-headers-bare",
-		"args": ["--frontend=server-htmx", "--auth=headers", "--database=postgres", "--tenancy=column"],
+		"args": ["--frontend=server-htmx", "--auth=headers", "--tenancy=column"],
 		"hashes": {
 			"module": null,
 			"directory": null,
@@ -257,7 +239,6 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=headers",
-			"--database=postgres",
 			"--tenancy=column",
 			"--mfa",
 			"--email-verification",
@@ -274,7 +255,7 @@
 	},
 	{
 		"name": "server-htmx-cookie-bare",
-		"args": ["--frontend=server-htmx", "--auth=cookie", "--database=postgres", "--tenancy=column"],
+		"args": ["--frontend=server-htmx", "--auth=cookie", "--tenancy=column"],
 		"hashes": {
 			"module": "946405ddd02894bc8171fe9df9aed06404fb8ac73c05373fd7e14838812d0ea3",
 			"directory": "3fc6a22ad16c7cabf6f588e1030a359379825c056c2906c65f22cf82fb1ffbcc",
@@ -288,7 +269,6 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=cookie",
-			"--database=postgres",
 			"--tenancy=column",
 			"--mfa",
 			"--email-verification",
@@ -305,13 +285,7 @@
 	},
 	{
 		"name": "server-htmx-cookie-mfa",
-		"args": [
-			"--frontend=server-htmx",
-			"--auth=cookie",
-			"--database=postgres",
-			"--tenancy=column",
-			"--mfa"
-		],
+		"args": ["--frontend=server-htmx", "--auth=cookie", "--tenancy=column", "--mfa"],
 		"hashes": {
 			"module": "71ab58848fec28844cf4f41bb8c210415a583478e5545617a2380d082ad97924",
 			"directory": "1063f2a2ec2838de9e9f7a88dac60b666629da577c9c34c66690ae8429f5f57e",
@@ -322,13 +296,7 @@
 	},
 	{
 		"name": "server-htmx-cookie-verification",
-		"args": [
-			"--frontend=server-htmx",
-			"--auth=cookie",
-			"--database=postgres",
-			"--tenancy=column",
-			"--email-verification"
-		],
+		"args": ["--frontend=server-htmx", "--auth=cookie", "--tenancy=column", "--email-verification"],
 		"hashes": {
 			"module": "79d12460357cc04ee2c8f350a75fa102b3c7e6b3b72e639bad195a6804b63237",
 			"directory": "3fc6a22ad16c7cabf6f588e1030a359379825c056c2906c65f22cf82fb1ffbcc",
@@ -339,13 +307,7 @@
 	},
 	{
 		"name": "server-htmx-cookie-github",
-		"args": [
-			"--frontend=server-htmx",
-			"--auth=cookie",
-			"--database=postgres",
-			"--tenancy=column",
-			"--oauth-github"
-		],
+		"args": ["--frontend=server-htmx", "--auth=cookie", "--tenancy=column", "--oauth-github"],
 		"hashes": {
 			"module": "96594fe12b366be21d811e850189defcb3856ea0622bff3ad4d9e2b9b05668f0",
 			"directory": "3fc6a22ad16c7cabf6f588e1030a359379825c056c2906c65f22cf82fb1ffbcc",
@@ -356,13 +318,7 @@
 	},
 	{
 		"name": "server-htmx-cookie-oidc",
-		"args": [
-			"--frontend=server-htmx",
-			"--auth=cookie",
-			"--database=postgres",
-			"--tenancy=column",
-			"--oidc"
-		],
+		"args": ["--frontend=server-htmx", "--auth=cookie", "--tenancy=column", "--oidc"],
 		"hashes": {
 			"module": "5a3e7c47864481b32cd9cb8d9691392b1692a10d3cac69fc34e34f9f4765d50d",
 			"directory": "3fc6a22ad16c7cabf6f588e1030a359379825c056c2906c65f22cf82fb1ffbcc",
@@ -373,7 +329,7 @@
 	},
 	{
 		"name": "server-htmx-token-bare",
-		"args": ["--frontend=server-htmx", "--auth=token", "--database=postgres", "--tenancy=column"],
+		"args": ["--frontend=server-htmx", "--auth=token", "--tenancy=column"],
 		"hashes": {
 			"module": "a8388112f851ed6ece49a1c4009f6b7494d9da59663860121a898f0b7050831f",
 			"directory": "2425573396407a186d157ebaae2baff3a96f7867c1172f927d96ef23059a78f2",
@@ -387,7 +343,6 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=token",
-			"--database=postgres",
 			"--tenancy=column",
 			"--mfa",
 			"--email-verification",
@@ -404,7 +359,7 @@
 	},
 	{
 		"name": "server-htmx-jwt-bare",
-		"args": ["--frontend=server-htmx", "--auth=jwt", "--database=postgres", "--tenancy=column"],
+		"args": ["--frontend=server-htmx", "--auth=jwt", "--tenancy=column"],
 		"hashes": {
 			"module": "f93682ee4e8ae826e910b8395de8d068017bcb3c517d938fe19e04e1c029bd6a",
 			"directory": "3fc6a22ad16c7cabf6f588e1030a359379825c056c2906c65f22cf82fb1ffbcc",
@@ -418,7 +373,6 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=jwt",
-			"--database=postgres",
 			"--tenancy=column",
 			"--mfa",
 			"--email-verification",
@@ -435,12 +389,7 @@
 	},
 	{
 		"name": "server-htmx-cookie-token-bare",
-		"args": [
-			"--frontend=server-htmx",
-			"--auth=cookie-token",
-			"--database=postgres",
-			"--tenancy=column"
-		],
+		"args": ["--frontend=server-htmx", "--auth=cookie-token", "--tenancy=column"],
 		"hashes": {
 			"module": "53ccbd7489c34adcd597c689f1f3854663225c87b1f1542e749f179be79ba6f2",
 			"directory": "2425573396407a186d157ebaae2baff3a96f7867c1172f927d96ef23059a78f2",
@@ -454,7 +403,6 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=cookie-token",
-			"--database=postgres",
 			"--tenancy=column",
 			"--mfa",
 			"--email-verification",
@@ -471,12 +419,7 @@
 	},
 	{
 		"name": "server-htmx-cookie-token-jwt-bare",
-		"args": [
-			"--frontend=server-htmx",
-			"--auth=cookie-token-jwt",
-			"--database=postgres",
-			"--tenancy=column"
-		],
+		"args": ["--frontend=server-htmx", "--auth=cookie-token-jwt", "--tenancy=column"],
 		"hashes": {
 			"module": "fa0647e279c6f446f1f6b23955910db81c6ce0aebbf1a68f477d1a3137a1ada1",
 			"directory": "2425573396407a186d157ebaae2baff3a96f7867c1172f927d96ef23059a78f2",
@@ -490,7 +433,6 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=cookie-token-jwt",
-			"--database=postgres",
 			"--tenancy=column",
 			"--mfa",
 			"--email-verification",
@@ -507,7 +449,7 @@
 	},
 	{
 		"name": "spa-react-headers-bare",
-		"args": ["--frontend=spa-react", "--auth=headers", "--database=postgres", "--tenancy=rls"],
+		"args": ["--frontend=spa-react", "--auth=headers", "--tenancy=rls"],
 		"hashes": {
 			"module": null,
 			"directory": null,
@@ -521,7 +463,6 @@
 		"args": [
 			"--frontend=spa-react",
 			"--auth=headers",
-			"--database=postgres",
 			"--tenancy=rls",
 			"--mfa",
 			"--email-verification",
@@ -538,7 +479,7 @@
 	},
 	{
 		"name": "spa-react-cookie-bare",
-		"args": ["--frontend=spa-react", "--auth=cookie", "--database=postgres", "--tenancy=rls"],
+		"args": ["--frontend=spa-react", "--auth=cookie", "--tenancy=rls"],
 		"hashes": {
 			"module": "8449109134d765b4d91ce751f00c0522cc66ab1e729aa29eb225510bcbea6e6f",
 			"directory": "3fc6a22ad16c7cabf6f588e1030a359379825c056c2906c65f22cf82fb1ffbcc",
@@ -552,7 +493,6 @@
 		"args": [
 			"--frontend=spa-react",
 			"--auth=cookie",
-			"--database=postgres",
 			"--tenancy=rls",
 			"--mfa",
 			"--email-verification",
@@ -569,13 +509,7 @@
 	},
 	{
 		"name": "spa-react-cookie-mfa",
-		"args": [
-			"--frontend=spa-react",
-			"--auth=cookie",
-			"--database=postgres",
-			"--tenancy=rls",
-			"--mfa"
-		],
+		"args": ["--frontend=spa-react", "--auth=cookie", "--tenancy=rls", "--mfa"],
 		"hashes": {
 			"module": "74ec5e6e83dac901a99ad4c82bead3dd85256d062499625fa0829537c6afdaf6",
 			"directory": "1063f2a2ec2838de9e9f7a88dac60b666629da577c9c34c66690ae8429f5f57e",
@@ -586,13 +520,7 @@
 	},
 	{
 		"name": "spa-react-cookie-verification",
-		"args": [
-			"--frontend=spa-react",
-			"--auth=cookie",
-			"--database=postgres",
-			"--tenancy=rls",
-			"--email-verification"
-		],
+		"args": ["--frontend=spa-react", "--auth=cookie", "--tenancy=rls", "--email-verification"],
 		"hashes": {
 			"module": "4125cb94b472e2f749ebbb902027dbd2d34c733df6b0b9478dc49416468155ee",
 			"directory": "3fc6a22ad16c7cabf6f588e1030a359379825c056c2906c65f22cf82fb1ffbcc",
@@ -603,13 +531,7 @@
 	},
 	{
 		"name": "spa-react-cookie-github",
-		"args": [
-			"--frontend=spa-react",
-			"--auth=cookie",
-			"--database=postgres",
-			"--tenancy=rls",
-			"--oauth-github"
-		],
+		"args": ["--frontend=spa-react", "--auth=cookie", "--tenancy=rls", "--oauth-github"],
 		"hashes": {
 			"module": "4c4f5250fdeb933cd51862f23a353e7fa6cf0922b4112bea99afc1d15ca9a1be",
 			"directory": "3fc6a22ad16c7cabf6f588e1030a359379825c056c2906c65f22cf82fb1ffbcc",
@@ -620,13 +542,7 @@
 	},
 	{
 		"name": "spa-react-cookie-oidc",
-		"args": [
-			"--frontend=spa-react",
-			"--auth=cookie",
-			"--database=postgres",
-			"--tenancy=rls",
-			"--oidc"
-		],
+		"args": ["--frontend=spa-react", "--auth=cookie", "--tenancy=rls", "--oidc"],
 		"hashes": {
 			"module": "91f27f62cffb1cd47c58004dd6e7beb90eb6d14bab69170ebbfc444b6def12e0",
 			"directory": "3fc6a22ad16c7cabf6f588e1030a359379825c056c2906c65f22cf82fb1ffbcc",
@@ -637,7 +553,7 @@
 	},
 	{
 		"name": "spa-react-token-bare",
-		"args": ["--frontend=spa-react", "--auth=token", "--database=postgres", "--tenancy=rls"],
+		"args": ["--frontend=spa-react", "--auth=token", "--tenancy=rls"],
 		"hashes": {
 			"module": "a8388112f851ed6ece49a1c4009f6b7494d9da59663860121a898f0b7050831f",
 			"directory": "2425573396407a186d157ebaae2baff3a96f7867c1172f927d96ef23059a78f2",
@@ -651,7 +567,6 @@
 		"args": [
 			"--frontend=spa-react",
 			"--auth=token",
-			"--database=postgres",
 			"--tenancy=rls",
 			"--mfa",
 			"--email-verification",
@@ -668,7 +583,7 @@
 	},
 	{
 		"name": "spa-react-jwt-bare",
-		"args": ["--frontend=spa-react", "--auth=jwt", "--database=postgres", "--tenancy=rls"],
+		"args": ["--frontend=spa-react", "--auth=jwt", "--tenancy=rls"],
 		"hashes": {
 			"module": "f93682ee4e8ae826e910b8395de8d068017bcb3c517d938fe19e04e1c029bd6a",
 			"directory": "3fc6a22ad16c7cabf6f588e1030a359379825c056c2906c65f22cf82fb1ffbcc",
@@ -682,7 +597,6 @@
 		"args": [
 			"--frontend=spa-react",
 			"--auth=jwt",
-			"--database=postgres",
 			"--tenancy=rls",
 			"--mfa",
 			"--email-verification",
@@ -699,7 +613,7 @@
 	},
 	{
 		"name": "spa-react-cookie-token-bare",
-		"args": ["--frontend=spa-react", "--auth=cookie-token", "--database=postgres", "--tenancy=rls"],
+		"args": ["--frontend=spa-react", "--auth=cookie-token", "--tenancy=rls"],
 		"hashes": {
 			"module": "90dd64026dfe259b5f5269a2ae72b75147218b9e841e98ab4621f85ac38968dc",
 			"directory": "2425573396407a186d157ebaae2baff3a96f7867c1172f927d96ef23059a78f2",
@@ -713,7 +627,6 @@
 		"args": [
 			"--frontend=spa-react",
 			"--auth=cookie-token",
-			"--database=postgres",
 			"--tenancy=rls",
 			"--mfa",
 			"--email-verification",
@@ -730,12 +643,7 @@
 	},
 	{
 		"name": "spa-react-cookie-token-jwt-bare",
-		"args": [
-			"--frontend=spa-react",
-			"--auth=cookie-token-jwt",
-			"--database=postgres",
-			"--tenancy=rls"
-		],
+		"args": ["--frontend=spa-react", "--auth=cookie-token-jwt", "--tenancy=rls"],
 		"hashes": {
 			"module": "607f79042046c609a3e5f63ee6f76f1d8ad57d795cd7ecb1775b4d658db92a8b",
 			"directory": "2425573396407a186d157ebaae2baff3a96f7867c1172f927d96ef23059a78f2",
@@ -749,7 +657,6 @@
 		"args": [
 			"--frontend=spa-react",
 			"--auth=cookie-token-jwt",
-			"--database=postgres",
 			"--tenancy=rls",
 			"--mfa",
 			"--email-verification",
@@ -766,7 +673,7 @@
 	},
 	{
 		"name": "hybrid-headers-bare",
-		"args": ["--frontend=hybrid", "--auth=headers", "--database=sqlite", "--tenancy=none"],
+		"args": ["--frontend=hybrid", "--auth=headers", "--tenancy=none"],
 		"hashes": {
 			"module": null,
 			"directory": null,
@@ -780,7 +687,6 @@
 		"args": [
 			"--frontend=hybrid",
 			"--auth=headers",
-			"--database=sqlite",
 			"--tenancy=none",
 			"--mfa",
 			"--email-verification",
@@ -797,7 +703,7 @@
 	},
 	{
 		"name": "hybrid-cookie-bare",
-		"args": ["--frontend=hybrid", "--auth=cookie", "--database=sqlite", "--tenancy=none"],
+		"args": ["--frontend=hybrid", "--auth=cookie", "--tenancy=none"],
 		"hashes": {
 			"module": "3af4a702f4e15392eb0fd26196f16d9c3cc472e61c03a34fde431d8dfddeae82",
 			"directory": "1000886a4996093fd313265b3cad37144b1d498699a9a40a6327aa8c1a73e49d",
@@ -811,7 +717,6 @@
 		"args": [
 			"--frontend=hybrid",
 			"--auth=cookie",
-			"--database=sqlite",
 			"--tenancy=none",
 			"--mfa",
 			"--email-verification",
@@ -828,7 +733,7 @@
 	},
 	{
 		"name": "hybrid-cookie-mfa",
-		"args": ["--frontend=hybrid", "--auth=cookie", "--database=sqlite", "--tenancy=none", "--mfa"],
+		"args": ["--frontend=hybrid", "--auth=cookie", "--tenancy=none", "--mfa"],
 		"hashes": {
 			"module": "a837eac460a5cfbf668d8f5759bf47f5b1384441d12c5661c08f21181d0b9f3f",
 			"directory": "8688ab85971c31c1ee8df316040f6940058b08c13bba353f94ca96ac1e953bf4",
@@ -839,13 +744,7 @@
 	},
 	{
 		"name": "hybrid-cookie-verification",
-		"args": [
-			"--frontend=hybrid",
-			"--auth=cookie",
-			"--database=sqlite",
-			"--tenancy=none",
-			"--email-verification"
-		],
+		"args": ["--frontend=hybrid", "--auth=cookie", "--tenancy=none", "--email-verification"],
 		"hashes": {
 			"module": "3273ca39d7b97798099e0749aa3ecd599f91b134350c53133b7a795648e5700c",
 			"directory": "1000886a4996093fd313265b3cad37144b1d498699a9a40a6327aa8c1a73e49d",
@@ -856,13 +755,7 @@
 	},
 	{
 		"name": "hybrid-cookie-github",
-		"args": [
-			"--frontend=hybrid",
-			"--auth=cookie",
-			"--database=sqlite",
-			"--tenancy=none",
-			"--oauth-github"
-		],
+		"args": ["--frontend=hybrid", "--auth=cookie", "--tenancy=none", "--oauth-github"],
 		"hashes": {
 			"module": "aaa05f3f5f9384cf9af861a9e78ef40d0d2234d8ea313fb9e4cb7f126d01dbb4",
 			"directory": "1000886a4996093fd313265b3cad37144b1d498699a9a40a6327aa8c1a73e49d",
@@ -873,7 +766,7 @@
 	},
 	{
 		"name": "hybrid-cookie-oidc",
-		"args": ["--frontend=hybrid", "--auth=cookie", "--database=sqlite", "--tenancy=none", "--oidc"],
+		"args": ["--frontend=hybrid", "--auth=cookie", "--tenancy=none", "--oidc"],
 		"hashes": {
 			"module": "5c6a7dfab509ac01a58a9e19afc15b721575922c51e17c5d2db3621aff94ee81",
 			"directory": "1000886a4996093fd313265b3cad37144b1d498699a9a40a6327aa8c1a73e49d",
@@ -884,7 +777,7 @@
 	},
 	{
 		"name": "hybrid-token-bare",
-		"args": ["--frontend=hybrid", "--auth=token", "--database=sqlite", "--tenancy=none"],
+		"args": ["--frontend=hybrid", "--auth=token", "--tenancy=none"],
 		"hashes": {
 			"module": "fb42a7a68bc8e3574de3483624d6c8493a6e1bf661f6dcfa1d410e36e46ecc7d",
 			"directory": "bc87c70d4e740d55753376f3b26f98fba9812312fe7e2c9625f1725a7fd2ac1a",
@@ -898,7 +791,6 @@
 		"args": [
 			"--frontend=hybrid",
 			"--auth=token",
-			"--database=sqlite",
 			"--tenancy=none",
 			"--mfa",
 			"--email-verification",
@@ -915,7 +807,7 @@
 	},
 	{
 		"name": "hybrid-jwt-bare",
-		"args": ["--frontend=hybrid", "--auth=jwt", "--database=sqlite", "--tenancy=none"],
+		"args": ["--frontend=hybrid", "--auth=jwt", "--tenancy=none"],
 		"hashes": {
 			"module": "351d7611f617b9cdf8bdc859e215da60b21978458a0536b7d756111a09a807b2",
 			"directory": "1000886a4996093fd313265b3cad37144b1d498699a9a40a6327aa8c1a73e49d",
@@ -929,7 +821,6 @@
 		"args": [
 			"--frontend=hybrid",
 			"--auth=jwt",
-			"--database=sqlite",
 			"--tenancy=none",
 			"--mfa",
 			"--email-verification",
@@ -946,7 +837,7 @@
 	},
 	{
 		"name": "hybrid-cookie-token-bare",
-		"args": ["--frontend=hybrid", "--auth=cookie-token", "--database=sqlite", "--tenancy=none"],
+		"args": ["--frontend=hybrid", "--auth=cookie-token", "--tenancy=none"],
 		"hashes": {
 			"module": "a58b9abe2b8a54a8e9b6a98dc0f7b2e689ae8e19c6bfb14e09c2e272aea55149",
 			"directory": "bc87c70d4e740d55753376f3b26f98fba9812312fe7e2c9625f1725a7fd2ac1a",
@@ -960,7 +851,6 @@
 		"args": [
 			"--frontend=hybrid",
 			"--auth=cookie-token",
-			"--database=sqlite",
 			"--tenancy=none",
 			"--mfa",
 			"--email-verification",
@@ -977,7 +867,7 @@
 	},
 	{
 		"name": "hybrid-cookie-token-jwt-bare",
-		"args": ["--frontend=hybrid", "--auth=cookie-token-jwt", "--database=sqlite", "--tenancy=none"],
+		"args": ["--frontend=hybrid", "--auth=cookie-token-jwt", "--tenancy=none"],
 		"hashes": {
 			"module": "cec9d856bb2c3163e2a14a12d3fc0fbcec7aab74687a66205533335538145426",
 			"directory": "bc87c70d4e740d55753376f3b26f98fba9812312fe7e2c9625f1725a7fd2ac1a",
@@ -991,7 +881,6 @@
 		"args": [
 			"--frontend=hybrid",
 			"--auth=cookie-token-jwt",
-			"--database=sqlite",
 			"--tenancy=none",
 			"--mfa",
 			"--email-verification",

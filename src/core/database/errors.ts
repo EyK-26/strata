@@ -138,28 +138,6 @@ function getPostgresSqlState(error: PostgresErrorLike): string | undefined {
 }
 
 function driverErrorCode(error: PostgresErrorLike): PersistenceErrorCode {
-	const code = typeof error.code === 'string' ? error.code : '';
-
-	if (code.startsWith('SQLITE_')) {
-		if (code === 'SQLITE_CONSTRAINT_UNIQUE' || code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
-			return 'DATABASE_UNIQUE_CONSTRAINT';
-		}
-
-		if (code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
-			return 'DATABASE_RELATED_RECORD_CONSTRAINT';
-		}
-
-		if (code === 'SQLITE_CONSTRAINT_NOTNULL') {
-			return 'DATABASE_NOT_NULL_CONSTRAINT';
-		}
-
-		if (code.startsWith('SQLITE_CONSTRAINT')) {
-			return 'DATABASE_CHECK_CONSTRAINT';
-		}
-
-		return 'DATABASE_OPERATION_FAILED';
-	}
-
 	switch (getPostgresSqlState(error)) {
 		case '23505':
 			return 'DATABASE_UNIQUE_CONSTRAINT';
@@ -194,7 +172,6 @@ function isNativeDatabaseError(error: unknown): error is PostgresErrorLike {
 	const code = typeof error.code === 'string' ? error.code : '';
 
 	return (
-		code.startsWith('SQLITE_') ||
 		code === 'ERR_POSTGRES_SERVER_ERROR' ||
 		/^\d{5}$/.test(code) ||
 		(code === '' && getPostgresSqlState(error) !== undefined)
@@ -223,10 +200,6 @@ function isUniqueConstraintError(error: unknown): boolean {
 
 	if (!isPostgresError(error)) {
 		return false;
-	}
-
-	if (error.code === 'SQLITE_CONSTRAINT_UNIQUE' || error.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
-		return true;
 	}
 
 	return getPostgresSqlState(error) === '23505';
