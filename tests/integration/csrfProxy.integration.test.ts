@@ -315,7 +315,7 @@ async function fixture(
 		);
 		const ownedKernel = kernel;
 
-		csrf = async (request, next) => await ownedKernel.wrapWeb(async () => next())(request);
+		csrf = async (request, next) => await ownedKernel.route(async () => next(), { surface: 'web' })(request);
 	} else if (options.targetOrigin) {
 		csrf = createCsrfMiddleware({
 			...csrfMiddlewareOptionsFromEnvironment(process.env),

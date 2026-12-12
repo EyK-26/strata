@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { convertAppRoutesToBunRoutes, createWebServer } from '@getstrata/bootstrap/web/server';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -62,11 +63,11 @@ describe('native registered-route preflights', () => {
 					routes({ kernel }) {
 						return {
 							'/api/v1/orders': {
-								POST: kernel.wrap('authenticated', async () => {
+								POST: kernel.route(async () => {
 									writes++;
 
 									return Response.json({ paid: false });
-								}),
+								}, { auth: 'required' }),
 							},
 						};
 					},
@@ -122,18 +123,21 @@ describe('native registered-route preflights', () => {
 		}
 	});
 
-	test('GET shorthand, HEAD fallback and parameterized method maps retain native dispatch', async () => {
+	test('callable routes dispatch each method and retain native HEAD and parameters', async () => {
 		let calls = 0;
 
+		const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
 		const server = createWebServer({
 			cors: resolveHttpResponsePolicy(process.env).cors,
 			port: 0,
 			native: { hostname: '127.0.0.1' },
+			enter: (request, work) => kernel.run(request, work),
+			respond: (request, work) => kernel.runPublic(request, work),
 			routes: {
-				'/read': () => {
+				'/read': (request: Request) => {
 					calls++;
 
-					return new Response('read');
+					return new Response(request.method, { headers: { 'x-example': 'read' } });
 				},
 				'/things/:id': {
 					PATCH: () => {
@@ -153,14 +157,87 @@ describe('native registered-route preflights', () => {
 			}
 
 			expect(calls).toBe(0);
-			expect(await (await fetch(`${url}/read`)).text()).toBe('read');
+			const get = await fetch(`${url}/read`);
+
+			expect(await get.text()).toBe('GET');
 			const head = await fetch(`${url}/read`, { method: 'HEAD' });
 
-			expect(head.status).toBe(200);
+			expect(head.status).toBe(get.status);
+			expect(head.headers.get('x-example')).toBe(get.headers.get('x-example'));
 			expect(await head.text()).toBe('');
+
+			for (const method of ['POST', 'PATCH', 'OPTIONS', 'TRACE']) {
+				const response = await fetch(`${url}/read`, { method });
+
+				expect(response.status).toBe(200);
+				expect(await response.text()).toBe(method);
+			}
+
+			expect(calls).toBe(6);
 			expect(await (await fetch(`${url}/things/123`, { method: 'PATCH' })).text()).toBe(
 				'/things/:id',
 			);
+		} finally {
+			server.stop(true);
+		}
+	});
+
+	test('known method-map paths return 405 with Allow before reaching a fallback', async () => {
+		let hits = 0;
+		const kernel = createHttpKernel(createMockDependencies(new ServiceContainer()));
+		const server = createWebServer({
+			port: 0,
+			native: { hostname: '127.0.0.1' },
+			respond: (request, work) => kernel.runPublic(request, work),
+			routes: {
+				'/items/:id': {
+					GET: (request: Request & { params: { id: string } }) => {
+						hits++;
+
+						return new Response(request.params.id);
+					},
+					PATCH: () => new Response(null, { status: 204 }),
+				},
+				'/explicit-head': {
+					GET: () => new Response('get'),
+					HEAD: () => new Response('head', { status: 202 }),
+				},
+				'/static': new Response('static'),
+				'/*': () => new Response('fallback', { status: 404 }),
+			},
+		});
+
+		try {
+			const url = `http://127.0.0.1:${server.port}`;
+
+			for (const method of ['POST', 'TRACE']) {
+				const response = await fetch(`${url}/items/123`, { method });
+
+				expect(response.status).toBe(405);
+				expect(response.headers.get('allow')).toBe('GET, PATCH, HEAD, OPTIONS');
+				expect(response.headers.get('x-request-id')).toBeTruthy();
+				expect(await response.text()).toBe('');
+			}
+
+			expect(hits).toBe(0);
+			expect(await (await fetch(`${url}/items/123`)).text()).toBe('123');
+			const head = await fetch(`${url}/items/123`, { method: 'HEAD' });
+
+			expect(head.status).toBe(200);
+			expect(await head.text()).toBe('');
+			expect(hits).toBe(2);
+
+			const explicitHead = await fetch(`${url}/explicit-head`, { method: 'HEAD' });
+
+			expect(explicitHead.status).toBe(202);
+			expect(await explicitHead.text()).toBe('');
+
+			expect(await (await fetch(`${url}/static`, { method: 'POST' })).text()).toBe('static');
+			const staticMiss = await fetch(`${url}/static`, { method: 'TRACE' });
+
+			expect(staticMiss.status).toBe(405);
+			expect(staticMiss.headers.get('allow')).toBe('GET, HEAD, POST, PUT, DELETE, PATCH, OPTIONS');
+			expect((await fetch(`${url}/missing`, { method: 'POST' })).status).toBe(404);
 		} finally {
 			server.stop(true);
 		}
@@ -203,36 +280,28 @@ describe('native registered-route preflights', () => {
 			},
 		});
 
-		const handlers = routes['/read'];
+		const handler = routes['/read'];
 
-		if (!handlers?.GET || !handlers.OPTIONS) {
-			throw new Error('Expected GET and synthesized OPTIONS handlers.');
+		if (!handler) {
+			throw new Error('Expected route handler.');
 		}
 
-		type NativeRequest = Parameters<typeof handlers.GET>[0];
+		type NativeRequest = Parameters<typeof handler>[0];
 
-		// No native server: the converted handlers are invoked directly, as an embedding host would.
-		const server = undefined as unknown as Parameters<typeof handlers.GET>[1];
+		// No native server: the converted handler is invoked directly, as an embedding host would.
+		const server = undefined as unknown as Parameters<typeof handler>[1];
 
-		const read = await handlers.GET(new Request('http://local.test/read') as NativeRequest, server);
+		const read = await handler(new Request('http://local.test/read') as NativeRequest, server);
 
 		expect(await read.text()).toBe('/read');
 		expect(business).toBe(1);
 
-		const preflightResponse = await handlers.OPTIONS(
-			new Request('http://local.test/read', { method: 'OPTIONS' }) as NativeRequest,
+		const preflightResponse = await handler(
+			new Request('http://local.test/read', preflight()) as NativeRequest,
 			server,
 		);
 
 		expect(preflightResponse.status).toBe(204);
-
-		// A host that misroutes a non-OPTIONS request to the synthesized preflight gets 405.
-		const misrouted = await handlers.OPTIONS(
-			new Request('http://local.test/read', { method: 'POST' }) as NativeRequest,
-			server,
-		);
-
-		expect(misrouted.status).toBe(405);
 		expect(business).toBe(1);
 	});
 

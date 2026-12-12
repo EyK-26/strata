@@ -2,8 +2,6 @@ import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import { PayloadTooLargeError } from '@getstrata/core/errors/http';
 import { errorResponse } from '@getstrata/core/http/response';
 
-import type { Middleware } from './middleware';
-
 type BodyGuard = { maxBytes: number; exceeded: boolean };
 
 const guards = new WeakMap<Request, BodyGuard>();
@@ -42,9 +40,10 @@ function guardBody(request: Request, maxBytes: number): BodyGuard {
 				controller.enqueue(bytes);
 			},
 		}),
+		{ signal: request.signal },
 	);
 
-	const bounded = new Request(request, { body: stream });
+	const bounded = new Request(request, { body: stream, signal: request.signal });
 
 	const decorateClone = (clone: Request): Request => {
 		for (const field of ['params', 'cookies'] as const) {
@@ -101,16 +100,25 @@ function resolveMaxBodyBytes(value?: string): number {
 	return resolveEnv(bodySizeEnvSchema, { MAX_REQUEST_BODY_BYTES: value }).MAX_REQUEST_BODY_BYTES;
 }
 
-function createBodySizeLimitMiddleware(maxBytes = resolveMaxBodyBytes()): Middleware {
+function createBodySizeLimitMiddleware(
+	maxBytes = resolveMaxBodyBytes(),
+	onRejected: (request: Request, response: Response) => Response | Promise<Response> = (
+		_request,
+		response,
+	) => response,
+) {
 	if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
 		throw new RangeError('Body limit must be a positive safe integer.');
 	}
 
-	return async (request, next) => {
+	return async <Result extends Response | undefined>(
+		request: Request,
+		next: () => Promise<Result>,
+	): Promise<Response | Result> => {
 		const tooLarge = () => {
 			const error = new PayloadTooLargeError(`Request body exceeds the ${maxBytes} byte limit.`);
 
-			return errorResponse(error);
+			return onRejected(request, errorResponse(error));
 		};
 
 		const length = Number(request.headers.get('content-length'));
@@ -124,7 +132,7 @@ function createBodySizeLimitMiddleware(maxBytes = resolveMaxBodyBytes()): Middle
 		try {
 			const response = await next();
 
-			return state.exceeded ? tooLarge() : response;
+			return state.exceeded && response?.status !== 413 ? tooLarge() : response;
 		} catch (error) {
 			if (state.exceeded || error instanceof PayloadTooLargeError) {
 				return tooLarge();

@@ -236,22 +236,24 @@ multiplicity explicitly. Validation does not authorize a row or replace `$fillab
 Edit `src/http/controllers/TaskController.ts`:
 
 ```ts
-import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
+import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
 import { createdResponse, jsonResponse } from '@getstrata/core/http/response';
 
 import { Task } from '../../models/Task';
 import StoreTaskRequest from '../requests/StoreTaskRequest';
 
 export class TaskController {
-	readonly index: BusinessRouteHandler = async (_request, { database }) => {
-		const tasks = await database.model(Task).query().orderBy({ id: 'desc' }).limit(50).get();
-		return jsonResponse(tasks.map((task) => task.toArray()));
+	constructor(private readonly database: BusinessRequestPorts['database']) {}
+
+	readonly index = async (): Promise<Response> => {
+		const tasks = await this.database.model(Task).query().orderBy({ id: 'desc' }).limit(50).get();
+		return jsonResponse(tasks.map((task) => task.toObject()));
 	};
 
-	readonly store: BusinessRouteHandler = async (request, { database }) => {
+	readonly store = async (request: Request): Promise<Response> => {
 		const values = await new StoreTaskRequest().validate(request);
-		const task = await database.model(Task).create(values);
-		return createdResponse(task.toArray());
+		const task = await this.database.model(Task).create(values);
+		return createdResponse(task.toObject());
 	};
 }
 ```
@@ -265,12 +267,17 @@ import type { AppRouteMap, ModuleRouteContext } from '@getstrata/bootstrap/contr
 import { TaskController } from '../http/controllers/TaskController';
 
 export function apiRoutes(context: ModuleRouteContext): AppRouteMap {
-	const tasks = new TaskController();
 	return {
 		// Keep the application's other route entries here too.
 		'/api/v1/tasks': {
-			GET: context.kernel.wrapAuthenticated(tasks.index),
-			POST: context.kernel.wrapAbility('tasks:create', tasks.store),
+			GET: context.kernel.route(
+				(_request, ports) => new TaskController(ports.database).index(),
+				{ auth: 'required' },
+			),
+			POST: context.kernel.route(
+				(request, ports) => new TaskController(ports.database).store(request),
+				{ auth: 'required', ability: 'tasks:create' },
+			),
 		},
 	};
 }
@@ -282,11 +289,18 @@ grant it. For row-specific decisions, implement and register `TaskPolicy`, then
 apply the policy to the loaded row. A generated policy has no effect until wired
 into authorization. See [authentication and policies](AUTH.md).
 
-Controllers receive native `Request` values and return native `Response` values.
-The kernel supplies request-scoped database, authentication and tenant policy
-ports. Keep database sessions in the handler's execution. Application-lifetime
-controllers may retain stable services, not a previous request's session.
-Use transactions for multi-write workflows; see [databases](DATABASE.md).
+Declare actions as readonly arrow fields so passing an action as a callback keeps
+its controller receiver. Inject dependencies through the constructor; omit a
+constructor when no dependencies are needed. Include a typed native `Request`
+parameter only when the action reads it. Resource actions use
+`RouteRequest<{ id: string }>` for their route parameters and return native
+`Response` values.
+
+The example constructs a controller inside each execution because it retains that
+execution's database. Reusable controllers may retain stable services and accept
+typed request ports in the action instead. Never retain a previous request's
+session, actor or transaction in an application-lifetime controller. Use
+transactions for multi-write workflows; see [databases](DATABASE.md).
 
 ## Views and errors
 

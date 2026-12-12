@@ -1,6 +1,6 @@
 import { apiPrefix } from '../runtime/appKeyPrefix';
 
-import type { RegisteredRoute } from './registeredRoute';
+import type { OpenApiOperation, OpenApiResponse, RegisteredRoute } from './registeredRoute';
 
 interface OpenApiConfig {
 	readonly appName: string;
@@ -54,6 +54,7 @@ interface OperationMetadata {
 	readonly requestBody?: unknown;
 	readonly operationId?: unknown;
 	readonly responses?: unknown;
+	readonly security?: unknown;
 }
 
 /**
@@ -64,173 +65,115 @@ function operationMetadata(operation: unknown): OperationMetadata {
 	return operation as OperationMetadata;
 }
 
-const PUBLIC_ROUTE_DESCRIPTIONS: Record<string, string> = {
-	'GET /auth/me': 'Current authenticated user',
-	'POST /auth/login': 'Login with email and password',
-	'POST /auth/two-factor-challenge': 'Complete two-factor login challenge',
-	'POST /auth/register': 'Register with name, email, and password',
-	'POST /auth/forgot-password': 'Request a password reset email',
-	'POST /auth/reset-password': 'Reset password with email and token',
-	'POST /auth/email/verification-notification': 'Resend email verification link',
-	'GET /auth/tokens': 'List API tokens',
-	'POST /auth/tokens': 'Create API token',
-	'DELETE /auth/tokens/:id': 'Revoke API token',
-	'POST /auth/token': 'Mint a short-lived JWT with email and password',
-	'POST /login': 'Login with email and password',
-	'GET /careers': 'List public career postings',
-	'GET /careers/:id': 'Show a public career posting',
-	'GET /integrations/ping': 'Partner heartbeat (requires integrations:ping)',
-	'GET /audit-logs/export': 'Download audit events as JSON or CEF',
-	'GET /users/me/export': 'GDPR export of user data',
-	'GET /users/me/current-organization': 'Current organization',
-	'PUT /users/me/current-organization': 'Switch current organization',
-	'GET /users/me/invitations': 'List pending team invitations for the signed-in email',
-	'POST /users/me/invitations/:id/accept': 'Accept a pending team invitation',
-	'DELETE /users/me/invitations/:id': 'Decline a pending team invitation',
-	'GET /users/me/sessions': 'List active browser sessions for the signed-in user',
-	'DELETE /users/me/sessions/:id':
-		'Revoke one browser session (HMAC cookie then fails SessionGuard)',
-	'DELETE /users/me': 'GDPR account erasure (anonymize user, revoke tokens)',
-	'GET /organizations': 'List organizations',
-	'POST /organizations': 'Create organization',
-	'GET /organizations/:id/members': 'List organization members',
-	'POST /organizations/:id/invitations/:invitationId/resend':
-		'Resend a pending team invitation and rotate its token',
-	'GET /projects': 'List projects',
-	'POST /projects': 'Create project',
-	'GET /tasks': 'List tasks',
-	'POST /tasks': 'Create task',
-	'GET /search': 'Full-text search tasks and comments',
-	'GET /audit-logs': 'List audit log entries',
-	'GET /reports/summary': 'Cross-module summary report',
-	'GET /admin/stats': 'Platform statistics',
-	'GET /admin/tenants': 'List tenants',
-	'GET /admin/features': 'Runtime feature flags',
-	'GET /scim/v2/Users': 'SCIM list users',
-	'POST /scim/v2/Users': 'SCIM create user',
-	'GET /health': 'Liveness probe',
-	'GET /ready': 'Readiness probe',
-	'GET /metrics': 'Prometheus metrics',
-	'GET /api/user': 'Current authenticated user',
-	'POST /api/login': 'Login with email and password',
-	'POST /api/auth/token': 'Mint a short-lived JWT with email and password',
-	'POST /api/apply/login': 'Candidate portal login (opaque token)',
-	'POST /api/apply/logout': 'Revoke the candidate portal token',
-	'GET /api/apply/me': 'Candidate portal current user',
-	'GET /api/apply/positions': 'Published jobs for the candidate portal',
-	'GET /api/apply/applications': 'Candidate portal applications',
-	'POST /api/apply/applications': 'Apply from the candidate portal',
-	'GET /api/apply/interviews': 'Candidate portal interviews',
-	'GET /api/apply/offers': 'Candidate portal offers',
-	'PATCH /api/apply/profile': 'Update candidate portal profile',
-	'GET /api/kiosk/scorecards': 'List on-site kiosk scorecards',
-	'POST /api/kiosk/scorecards': 'Store an on-site kiosk scorecard',
-	'POST /api/kiosk/sync': 'Sync kiosk scorecards into Postgres',
-	'GET /api/integrations/ping': 'Partner heartbeat (requires integrations:ping)',
-	'GET /api/audit-logs/export': 'Download audit events as JSON or CEF',
-	'GET /api/careers': 'List public career postings',
-	'GET /api/careers/:id': 'Show a public career posting',
-	'POST /api/logout': 'Log out the current cookie session',
-	'POST /api/auth/two-factor-challenge': 'Complete staff two-factor login challenge',
-	'GET /api/users/me': 'Current user profile',
-	'PATCH /api/users/me': 'Update profile name and email',
-	'PUT /api/users/me/password': 'Change password',
-	'GET /api/users/me/sessions': 'List cookie browser sessions',
-	'DELETE /api/users/me/sessions/:id': 'Revoke one cookie browser session',
-	'GET /api/auth/tokens': 'List API tokens',
-	'POST /api/auth/tokens': 'Create API token',
-	'DELETE /api/auth/tokens/:id': 'Revoke API token',
-	'GET /api/applications': 'List applications',
-	'POST /api/applications': 'Submit an application',
-	'GET /api/positions': 'List hiring positions',
-	'GET /api/departments': 'List departments',
-	'GET /api/audit-logs': 'List hiring audit log entries',
-	'GET /scim/v2/Groups': 'SCIM list groups (departments)',
+const OPENAPI_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS', 'TRACE'];
+const BODY_MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+const DEFAULT_RESPONSES = {
+	default: { description: 'Response from the handler' },
 };
 
 function toOpenApiPath(path: string): string {
 	return path.replace(/:([A-Za-z_][A-Za-z0-9_]*)/g, '{$1}');
 }
 
-function toRelativeApiPath(path: string, prefix: string): string {
-	if (path === prefix) {
-		return '/';
+type SecurityRequirements = NonNullable<OpenApiOperation['security']>;
+
+function operationSecurity(route: RegisteredRoute): SecurityRequirements | undefined {
+	const declared = route.openApi?.security;
+	const required: SecurityRequirements[number] = {};
+
+	if (route.middleware.includes('scim')) {
+		required.scimBearerAuth = [];
+	} else if (needsAuthentication(route.middleware)) {
+		required.bearerAuth = [];
 	}
 
-	if (path.startsWith(`${prefix}/`)) {
-		return path.slice(prefix.length);
+	if (route.middleware.includes('signed')) {
+		required.signedUrlAuth = [];
 	}
 
-	return path;
+	if (!Object.keys(required).length) {
+		return declared;
+	}
+
+	// A declared alternative credential can refine the scheme. An anonymous
+	// alternative cannot waive middleware that actually requires credentials.
+	const alternatives = declared?.filter((alternative) => Object.keys(alternative).length);
+
+	return alternatives?.length
+		? alternatives.map((alternative) =>
+				required.signedUrlAuth ? { ...alternative, signedUrlAuth: [] } : alternative,
+			)
+		: [required];
 }
 
-function requiresBearerAuth(path: string, method: string, prefix: string): boolean {
-	const relative = toRelativeApiPath(path, prefix);
+function needsAuthentication(middleware: readonly string[]): boolean {
+	return middleware.includes('authenticated') || middleware.includes('password-confirm');
+}
+
+function operationResponses(route: RegisteredRoute): Record<string, OpenApiResponse> {
+	const declared = route.openApi?.responses;
+	const status = route.responseStatus;
+	const responses: Record<string, OpenApiResponse> =
+		status !== undefined && status >= 100 && status <= 599
+			? { [status]: { description: 'Declared response' } }
+			: Object.keys(declared ?? {}).length
+				? {}
+				: structuredClone(DEFAULT_RESPONSES);
+
+	const middleware = route.middleware;
+	const requestMedia = Object.entries(route.openApi?.requestBody?.content ?? {});
 
 	if (
-		relative.startsWith('/auth/login') ||
-		relative.startsWith('/auth/two-factor-challenge') ||
-		relative.startsWith('/auth/register') ||
-		relative.startsWith('/auth/forgot-password') ||
-		relative.startsWith('/auth/reset-password') ||
-		relative.startsWith('/auth/email/verification-notification') ||
-		relative.startsWith('/auth/oauth') ||
-		relative === '/auth/token' ||
-		relative === '/apply/login' ||
-		relative === '/login' ||
-		path === '/login' ||
-		path === '/api/login' ||
-		path === '/api/apply/login'
+		requestMedia.some(([type]) => {
+			const mediaType = type.split(';', 1)[0]?.trim().toLowerCase();
+
+			return mediaType === 'application/json' || mediaType?.endsWith('+json');
+		})
 	) {
-		return false;
+		responses['400'] = { description: 'Malformed JSON request' };
 	}
 
-	if (
-		relative.startsWith('/scim/') ||
-		relative.startsWith('/billing/webhooks/') ||
-		path.startsWith('/scim/') ||
-		path.startsWith('/billing/webhooks/')
-	) {
-		return false;
+	if (needsAuthentication(middleware) || middleware.includes('scim')) {
+		responses['401'] = { description: 'Unauthorized' };
 	}
 
-	if (
-		['/health', '/ready', '/metrics', '/'].includes(relative) ||
-		['/health', '/ready', '/metrics', '/'].includes(path)
-	) {
-		return false;
-	}
+	const csrf =
+		middleware.includes('csrf') &&
+		!middleware.includes('csrf-exempt') &&
+		BODY_MUTATING_METHODS.has(route.method.toUpperCase());
 
 	if (
-		method === 'GET' &&
-		['/organizations', '/projects', '/tasks', '/search', '/careers'].some(
-			(prefix) => relative.startsWith(prefix) || path.startsWith(prefix),
+		csrf ||
+		middleware.some(
+			(policy) =>
+				policy === 'verified' ||
+				policy === 'signed' ||
+				policy === 'admin' ||
+				policy.startsWith('ability:') ||
+				policy.startsWith('policy:'),
 		)
 	) {
-		return false;
+		responses['403'] = { description: 'Forbidden' };
 	}
 
-	return (
-		relative.startsWith('/auth/') ||
-		relative.startsWith('/users/me') ||
-		path.startsWith('/users/me') ||
-		relative === '/user' ||
-		relative.startsWith('/integrations/') ||
-		relative.startsWith('/audit-logs') ||
-		['POST', 'PATCH', 'PUT', 'DELETE'].includes(method)
-	);
-}
+	if (
+		route.openApi?.parameters?.some((parameter) => parameter.schema !== undefined) ||
+		requestMedia.some(([, media]) => media.schema !== undefined)
+	) {
+		responses['422'] = { description: 'Request validation failed' };
+	}
 
-const DEFAULT_RESPONSES = {
-	'200': { description: 'OK' },
-	'201': { description: 'Created' },
-	'204': { description: 'No Content' },
-	'400': { description: 'Bad Request' },
-	'401': { description: 'Unauthorized' },
-	'403': { description: 'Forbidden' },
-	'404': { description: 'Not Found' },
-	'422': { description: 'Validation Error' },
-};
+	if (middleware.includes('password-confirm')) {
+		responses['423'] = { description: 'Password confirmation required' };
+	}
+
+	if (middleware.includes('login') || middleware.includes('register')) {
+		responses['429'] = { description: 'Too many requests' };
+	}
+
+	return { ...responses, ...declared };
+}
 
 function generateOpenApiSpec(
 	routes: readonly RegisteredRoute[],
@@ -242,7 +185,7 @@ function generateOpenApiSpec(
 	// operations; explicit per-method contracts override the wildcard defaults below.
 	const expanded = routes.flatMap((route) =>
 		route.method === '*'
-			? ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS', 'TRACE'].map((method) => ({
+			? OPENAPI_METHODS.map((method) => ({
 					...route,
 					method,
 					openApi: undefined,
@@ -251,25 +194,25 @@ function generateOpenApiSpec(
 	);
 
 	for (const route of [...expanded, ...routes.filter((route) => route.method !== '*')]) {
+		const method = route.method.toUpperCase();
+
+		if (!OPENAPI_METHODS.includes(method)) {
+			continue;
+		}
+
 		const openApiPath = toOpenApiPath(route.path);
-
-		const method = route.method.toLowerCase();
-
-		const description =
-			PUBLIC_ROUTE_DESCRIPTIONS[
-				`${route.method} ${toRelativeApiPath(route.path, config.apiPrefix)}`
-			] ??
-			PUBLIC_ROUTE_DESCRIPTIONS[`${route.method} ${route.path}`] ??
-			`${route.method} ${route.path}`;
+		const security = operationSecurity(route);
+		const middleware = route.middleware.filter(
+			(policy) => policy !== 'global' && policy !== 'api' && policy !== 'web',
+		);
 
 		paths[openApiPath] ??= {};
-		paths[openApiPath][method] = {
-			summary: description,
-			...(requiresBearerAuth(route.path, route.method, config.apiPrefix)
-				? { security: [{ bearerAuth: [] }] }
-				: {}),
+		paths[openApiPath][method.toLowerCase()] = {
+			summary: `${method} ${route.path}`,
 			...route.openApi,
-			responses: route.openApi?.responses ?? structuredClone(DEFAULT_RESPONSES),
+			...(security ? { security } : {}),
+			...(middleware.length ? { 'x-strata-middleware': middleware } : {}),
+			responses: operationResponses(route),
 		};
 	}
 
@@ -289,6 +232,15 @@ function generateOpenApiSpec(
 				bearerAuth: {
 					type: 'http',
 					scheme: 'bearer',
+				},
+				scimBearerAuth: {
+					type: 'http',
+					scheme: 'bearer',
+				},
+				signedUrlAuth: {
+					type: 'apiKey',
+					in: 'query',
+					name: 'signature',
 				},
 			},
 			schemas: {
@@ -381,6 +333,7 @@ function renderTypeScriptSdk(
 							operation.parameters ||
 							operation.requestBody ||
 							operation.operationId ||
+							operation.security !== undefined ||
 							JSON.stringify(operation.responses) !== JSON.stringify(DEFAULT_RESPONSES)
 						);
 					}),

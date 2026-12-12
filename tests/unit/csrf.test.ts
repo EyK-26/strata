@@ -111,7 +111,7 @@ describe('csrfToken', () => {
 });
 
 describe('createCsrfMiddleware', () => {
-	test('allows safe methods and sets csrf cookie when needed', async () => {
+	test('allows safe methods without minting an unused csrf cookie', async () => {
 		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
 
 		const response = await middleware(
@@ -120,7 +120,7 @@ describe('createCsrfMiddleware', () => {
 		);
 
 		expect(response.status).toBe(200);
-		expect(response.headers.get('set-cookie')).toContain(`${appCookieName('csrf')}=`);
+		expect(response.headers.get('set-cookie')).toBeNull();
 	});
 
 	test('rejects mutating requests without a csrf token', async () => {
@@ -220,82 +220,30 @@ describe('createCsrfMiddleware', () => {
 		).rejects.toThrow(ForbiddenError);
 	});
 
-	test('skips CSRF on the SAML ACS callback path', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
+	for (const path of [
+		'/auth/saml/acs',
+		'/billing/webhooks/stripe',
+		'/scim/v2/Users',
+		'/sso/acs',
+	]) {
+		test(`product path ${path} requires an explicit CSRF exemption`, async () => {
+			const request = new Request(`http://example.test${path}`, { method: 'POST' });
 
-		const response = await middleware(
-			new Request('http://example.test/auth/saml/acs', { method: 'POST' }),
-			async () => new Response('ok'),
-		);
-
-		expect(response.status).toBe(200);
-	});
-
-	test('skips CSRF on inbound Stripe billing webhook paths', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
-
-		const response = await middleware(
-			new Request('http://example.test/billing/webhooks/stripe', { method: 'POST' }),
-			async () => new Response('ok'),
-		);
-
-		expect(response.status).toBe(200);
-	});
-
-	test('skips CSRF on SCIM mutating paths that use their own bearer', async () => {
-		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
-
-		const response = await middleware(
-			new Request('http://example.test/scim/v2/Users', { method: 'POST' }),
-			async () => new Response('ok'),
-		);
-
-		expect(response.status).toBe(200);
-	});
-
-	test('skips CSRF on the configured SAML ACS pathname', async () => {
-		const previous = process.env.SAML_ACS_URL;
-
-		process.env.SAML_ACS_URL = 'https://app.example.test/sso/acs';
-		try {
-			const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
-
-			const response = await middleware(
-				new Request('http://example.test/sso/acs', { method: 'POST' }),
-				async () => new Response('ok'),
-			);
+			await expect(
+				createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env))(
+					request,
+					async () => new Response('must not run'),
+				),
+			).rejects.toThrow(ForbiddenError);
+			const response = await createCsrfMiddleware({
+				...csrfMiddlewareOptionsFromEnvironment(process.env),
+				exempt: true,
+			})(request, async () => new Response('explicit protocol route'));
 
 			expect(response.status).toBe(200);
-		} finally {
-			if (previous === undefined) {
-				delete process.env.SAML_ACS_URL;
-			} else {
-				process.env.SAML_ACS_URL = previous;
-			}
-		}
-	});
-
-	test('treats an unparsable SAML ACS URL as the default path', async () => {
-		const previous = process.env.SAML_ACS_URL;
-
-		process.env.SAML_ACS_URL = 'http://%';
-		try {
-			const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
-
-			const response = await middleware(
-				new Request('http://example.test/auth/saml/acs', { method: 'POST' }),
-				async () => new Response('ok'),
-			);
-
-			expect(response.status).toBe(200);
-		} finally {
-			if (previous === undefined) {
-				delete process.env.SAML_ACS_URL;
-			} else {
-				process.env.SAML_ACS_URL = previous;
-			}
-		}
-	});
+			expect(response.headers.getSetCookie()).toEqual([]);
+		});
+	}
 
 	test('rejects guest mutating requests without a csrf token', async () => {
 		const middleware = createCsrfMiddleware(csrfMiddlewareOptionsFromEnvironment(process.env));
@@ -524,7 +472,7 @@ test("GET CSRF scopes the explicit request without mutating or relabeling anothe
 	await runWithRequestMeta(outer, async () => {
 		const response = await middleware(requestA, async () => {
 			expect(currentRequestMeta().request).toBe(requestA);
-			expect(currentRequestMeta().csrfToken).toBe(first.token);
+			expect(resolveCsrfTokenForRequest(requestA, policy)).toBe(first.token);
 			expect(currentRequestMeta().cspNonce).toBeUndefined();
 			expect(currentRequestMeta().flash).toBeUndefined();
 

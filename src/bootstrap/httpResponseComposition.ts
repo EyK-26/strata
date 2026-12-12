@@ -1,7 +1,8 @@
 import { CORE_TRACING_RUNTIME_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createBodySizeLimitMiddleware } from '@getstrata/core/http/bodySizeLimitMiddleware';
 import { createCorsMiddleware, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
-import { createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';
+import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { createCsrfLifecycle, createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';
 import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
 import type { Middleware } from '@getstrata/core/http/middleware';
 import { requestIdMiddleware } from '@getstrata/core/http/middleware';
@@ -70,7 +71,9 @@ function resolveHttpResponseSettings(
 		? dependencies.container.resolve(CORE_CONFIG_TOKEN).get<string>(CSRF_TARGET_ORIGIN_CONFIG_KEY)
 		: undefined;
 
-	const configuredCsrfMiddleware = createCsrfMiddleware({ targetOrigin, ...http?.csrf });
+	const csrf = { targetOrigin, ...http?.csrf, exempt: false };
+
+	const configuredCsrfMiddleware = createCsrfMiddleware(csrf);
 
 	return {
 		emailVerificationRequired,
@@ -79,6 +82,8 @@ function resolveHttpResponseSettings(
 		etagEnabled,
 		responsePolicy,
 		configuredCsrfMiddleware,
+		exemptCsrfMiddleware: createCsrfMiddleware({ ...csrf, exempt: true }),
+		csrfLifecycle: createCsrfLifecycle(csrf),
 	};
 }
 
@@ -87,16 +92,26 @@ function createHttpResponseMiddleware(
 	settings: ReturnType<typeof resolveHttpResponseSettings>,
 	errorFormat: 'json' | 'web',
 ): Middleware[] {
+	const bodyLimit = createBodySizeLimitMiddleware(settings.responsePolicy.maxBodyBytes);
+
 	return [
-		createCorsMiddleware(settings.responsePolicy.cors),
+		// The transport handles synthesized preflights after finding the route.
+		createCorsMiddleware(settings.responsePolicy.cors, { handlePreflight: false }),
 		createSecurityHeadersMiddleware(settings.responsePolicy.securityHeaders),
-		createBodySizeLimitMiddleware(settings.responsePolicy.maxBodyBytes),
+		(request, next) => {
+			const meta = currentRequestMeta();
+
+			return meta.request === request && meta.transportBodyLimitEnforced
+				? next()
+				: bodyLimit(request, next);
+		},
 		...(dependencies.container.has(CORE_TRACING_RUNTIME_TOKEN)
 			? [createTracingMiddleware(dependencies.container.resolve(CORE_TRACING_RUNTIME_TOKEN))]
 			: []),
 		createMetricsMiddleware(),
 		createRequestLoggingMiddleware(),
 		requestIdMiddleware,
+		settings.csrfLifecycle,
 		// Commit and deferred listeners finish inside this boundary, before telemetry records the result.
 		errorFormat === 'json'
 			? createJsonErrorMiddleware()

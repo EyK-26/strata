@@ -73,5 +73,5 @@ export function qualificationNotesModule(tenant: boolean): string {
 	return `import type {AppModule} from '@getstrata/bootstrap/contracts';
 import {jsonResponse} from '@getstrata/core/http/response';
 import {Note} from '../../models/Note.ts';
-export default {name:'notes',routes({kernel}){return {'/api/v1/notes':{GET:kernel.wrapApi(async(_request,ports)=>{const rows=await ports.database.model(Note).query()${tenant ? '.where({tenant_id:ports.established.tenant.id})' : ''}.orderBy({column:'id',direction:'DESC'}).limit(100).get();return jsonResponse({data:rows.map(row=>row.toObject())});})}};}} satisfies AppModule;`;
+export default {name:'notes',routes({kernel}){return {'/api/v1/notes':{GET:kernel.route(async(_request,ports)=>{const rows=await ports.database.model(Note).query()${tenant ? '.where({tenant_id:ports.established.tenant.id})' : ''}.orderBy({column:'id',direction:'DESC'}).limit(100).get();return jsonResponse({data:rows.map(row=>row.toObject())});}, { auth: 'required' })}};}} satisfies AppModule;`;
 }

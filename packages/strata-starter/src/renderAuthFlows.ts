@@ -32,9 +32,8 @@ const siteModule: AppModule = {
   webRoutes({ kernel, dependencies }) {
     const views = dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN);
     return {
-      "/": kernel.wrapWeb(async (request) =>
-        views.render("home", { layout: { title: "Welcome", description: "Welcome to your Strata app. Edit resources/js/Pages/Home.tsx to make it your own." } }, { request }),
-      ),
+      "/": kernel.route(async (request) =>
+        views.render("home", { layout: { title: "Welcome", description: "Welcome to your Strata app. Edit resources/js/Pages/Home.tsx to make it your own." } }, { request }), { surface: "web" }),
     };
   },
 };
@@ -150,7 +149,7 @@ import type { ViewRenderer } from "@getstrata/core/view";
 export class HomeController {
   constructor(private readonly views: ViewRenderer) {}
 
-  index: BusinessRouteHandler = async (request) =>
+  readonly index: BusinessRouteHandler = async (request) =>
     this.views.render("home", { layout: { title: "Welcome", description: "Welcome to your Strata app. Edit resources/js/Pages/Home.tsx to make it your own." } }, { request });
 }
 `,
@@ -162,7 +161,7 @@ export class HomeController {
 
   const controller = new HomeController(views);
 
-  return { "/": context.kernel.wrapWeb(controller.index) };
+  return { "/": context.kernel.route(controller.index, { surface: "web" }) };
 }
 `,
 		},

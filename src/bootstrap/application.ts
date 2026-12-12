@@ -127,7 +127,7 @@ export interface BootstrapOptions {
 		'repositories' | 'models' | 'repositoryEffects'
 	>;
 	mode?: 'http' | 'command' | 'worker' | 'outbox-worker';
-	server?: { port?: number; native?: NativeServerOptions };
+	server?: { port?: number; native?: NativeServerOptions; requestDeadlineMs?: number | false };
 	onConstructed?: (application: Application) => undefined;
 	runtimeMetrics?: Omit<MetricsRuntimeOptions, 'failedJobs' | 'outbox'> & {
 		failedJobs?: Omit<NonNullable<MetricsRuntimeOptions['failedJobs']>, 'observeReadOnly'>;
@@ -635,7 +635,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 										},
 									),
 							}),
-						).map(([path, handler]) => [path, kernel.wrapPublicDocument(handler)]),
+						).map(([path, handler]) => [path, kernel.document(handler)]),
 					),
 					buildRoutes(dependencies, modules, { frontend: frontendMode }),
 					...(definition.metrics
@@ -646,7 +646,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 											...metrics?.options,
 											authorization: { token: env.METRICS_TOKEN, production },
 										}),
-									).map(([path, handler]) => [path, kernel.wrapPublicDocument(handler)]),
+									).map(([path, handler]) => [path, kernel.document(handler)]),
 								),
 							]
 						: []),
@@ -674,7 +674,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				csrf: {
 					token: csrfTokenOptionsFromEnvironment(env),
 					allowDevelopmentHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
-					samlAcsUrl: env.SAML_ACS_URL ?? '',
 				},
 				tenancy: definition.tenancy,
 				production,
@@ -862,6 +861,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 											webServerResource({
 												env,
 												port: options.server?.port ?? config.port,
+												requestDeadlineMs: options.server?.requestDeadlineMs,
 												native: {
 													maxRequestBodySize: responsePolicy.maxBodyBytes,
 													...(config.hostname ? { hostname: config.hostname } : {}),

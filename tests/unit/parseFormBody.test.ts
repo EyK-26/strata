@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BadRequestError } from '@getstrata/core/errors/http';
+import { BadRequestError, PayloadTooLargeError } from '@getstrata/core/errors/http';
 import { formDataToRecord, parseFormBody } from '@getstrata/core/http/parseFormBody';
 
 describe('parseFormBody', () => {
@@ -69,4 +69,43 @@ describe('formDataToRecord', () => {
 
 		expect(formDataToRecord(formData)).toEqual({ name: 'Relay' });
 	});
+});
+
+test('native form decoding safely handles malformed escapes and exact media types', async () => {
+	const form = (body: string, type = 'application/x-www-form-urlencoded') =>
+		new Request('http://example.test', {
+			method: 'POST',
+			headers: { 'content-type': type },
+			body,
+		});
+
+	expect(await parseFormBody(form('name=100%25+done&stray=%&flag'))).toEqual({
+		name: '100% done',
+		stray: '%',
+		flag: '',
+	});
+	expect(await parseFormBody(form('__proto__=text'))).toEqual(
+		Object.fromEntries([['__proto__', 'text']]),
+	);
+	await expect(parseFormBody(form('broken', 'multipart/form-data'))).rejects.toThrow(
+		new BadRequestError('Request body must be valid form data.'),
+	);
+	await expect(parseFormBody(form('name=x', 'text/plain; note=application/x-www-form-urlencoded'))).rejects.toThrow(
+		new BadRequestError('Expected a form submission.'),
+	);
+});
+
+test('native stream failures retain an existing HTTP admission error', async () => {
+	const error = new PayloadTooLargeError();
+	const body = new ReadableStream({
+		start(controller) {
+			controller.error(error);
+		},
+	});
+
+	await expect(parseFormBody(new Request('http://example.test', {
+		method: 'POST',
+		headers: { 'content-type': 'application/x-www-form-urlencoded' },
+		body,
+	}))).rejects.toBe(error);
 });

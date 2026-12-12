@@ -487,7 +487,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 
 		kernel = selectedKernel;
 		const route = (action: 'view' | 'update') =>
-			selectedKernel.wrapApi<RouteRequest<Params>>(async (req, ports) => {
+			selectedKernel.route<RouteRequest<Params>>(async (req, ports) => {
 				const repository = ports.database.repository(widgets);
 
 				return securedBindRouteModel(
@@ -513,7 +513,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 					},
 					selectedKernel.routeModelBindingPorts(ports.auth),
 				)(req);
-			});
+			}, { auth: 'required' });
 
 		return {
 			route,

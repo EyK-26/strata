@@ -84,8 +84,8 @@ export function ownedHttpRoute<T extends Request>(
 		request: T,
 		before?: (ports: BusinessRequestPorts) => Interception | Promise<Interception>,
 	) =>
-		enter(request, async (req, ports) => {
-			const intercepted = await before?.(ports);
+		!before ? enter(request, handler) : enter(request, async (req, ports) => {
+			const intercepted = await before(ports);
 
 			return intercepted instanceof Response ? intercepted : handler(req, ports);
 		});

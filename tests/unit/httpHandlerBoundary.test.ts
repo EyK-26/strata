@@ -158,6 +158,11 @@ test('real kernel rejects original malformed handlers before configuration, serv
 	);
 
 	const options = {
+		get auth(): 'public-read' {
+			counts.option++;
+
+			return 'public-read';
+		},
 		get allowAnonymous() {
 			counts.option++;
 
@@ -165,31 +170,47 @@ test('real kernel rejects original malformed handlers before configuration, serv
 		},
 	};
 
+	const webOptions = {
+		get surface(): 'web' {
+			counts.option++;
+
+			return 'web';
+		},
+		get auth(): 'public-read' {
+			counts.option++;
+
+			return 'public-read';
+		},
+		get allowAnonymous() {
+			return options.allowAnonymous;
+		},
+	};
+
 	// Representative entry families, not every wrapper/value combination.
 	const attempts: Array<[string, () => unknown]> = [
 		['run', () => kernel.run(new Request('http://example.test'), null as never)],
-		['composed explicit metadata', () => kernel.composed(undefined as never, 'json', [], [])],
+		['composed explicit metadata', () => kernel.route(undefined as never, { surface: 'api', identity: true, scim: [] })],
 		[
 			'public document',
-			() => kernel.wrapPublicDocument(new Response('invalid direct response') as never),
+			() => kernel.document(new Response('invalid direct response') as never),
 		],
-		['group throttle allocation', () => kernel.wrap('api', 7 as never)],
-		['password configuration', () => kernel.wrapPasswordConfirm({} as never)],
-		['web password configuration', () => kernel.wrapWebPasswordConfirm(null as never)],
-		['ability service', () => kernel.wrapAbility('notes.view', invalidProxy as never)],
-		['web ability service', () => kernel.wrapWebAbility('notes.view', undefined as never)],
-		['policy service', () => kernel.wrapPolicy('notes', 'view', new Response('invalid') as never)],
-		['login throttle', () => kernel.wrapLogin(0 as never)],
-		['register throttle', () => kernel.wrapRegister({} as never)],
-		['signature configuration', () => kernel.wrapSigned(null as never)],
-		['guest closure', () => kernel.wrapWebGuest(invalidProxy as never)],
-		['public-read option', () => kernel.wrapPublicRead(undefined as never, options)],
-		['web public-read option', () => kernel.wrapWebPublicRead({} as never, options)],
-		['web admin group', () => kernel.wrapWebGlobalAdmin(null as never)],
-		['verified group', () => kernel.wrapVerified({} as never)],
-		['admin group', () => kernel.wrapGlobalAdmin(1 as never)],
-		['SCIM metadata', () => kernel.wrapScim(invalidProxy as never)],
-		['identity metadata', () => kernel.wrapIdentity(null as never)],
+		['group throttle allocation', () => kernel.route(7 as never)],
+		['password configuration', () => kernel.route({} as never, { passwordConfirm: true })],
+		['web password configuration', () => kernel.route(null as never, { surface: 'web', auth: 'verified', passwordConfirm: true })],
+		['ability service', () => kernel.route(invalidProxy as never, { auth: 'required', ability: 'notes.view' })],
+		['web ability service', () => kernel.route(undefined as never, { surface: 'web', auth: 'verified', ability: 'notes.view' })],
+		['policy service', () => kernel.route(new Response('invalid') as never, { policy: { resource: 'notes', action: 'view' } })],
+		['login throttle', () => kernel.route(0 as never, { throttle: 'login' })],
+		['register throttle', () => kernel.route({} as never, { throttle: 'register' })],
+		['signature configuration', () => kernel.route(null as never, { signed: true })],
+		['guest closure', () => kernel.route(invalidProxy as never, { surface: 'web', auth: 'guest' })],
+		['public-read option', () => kernel.route(undefined as never, options)],
+		['web public-read option', () => kernel.route({} as never, webOptions)],
+		['web admin group', () => kernel.route(null as never, { surface: 'web', auth: 'verified', admin: true })],
+		['verified group', () => kernel.route({} as never, { auth: 'verified' })],
+		['admin group', () => kernel.route(1 as never, { auth: 'required', admin: true })],
+		['SCIM metadata', () => kernel.route(invalidProxy as never, { scim: [] })],
+		['identity metadata', () => kernel.route(null as never, { surface: 'web', identity: true })],
 	];
 
 	try {
@@ -276,13 +297,13 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 			Array.from(await ports.database.execute({ text: 'SELECT 23 AS value', params: [] })),
 			[{ value: 23 }],
 		);
-		const inner = kernel.composed<NarrowRequest>((sameRequest, samePorts) => {
+		const inner = kernel.route<NarrowRequest>((sameRequest, samePorts) => {
 			nested++;
 			assert.equal(sameRequest, original);
 			assert.equal(samePorts, ports);
 
 			return new Response('narrow');
-		}, 'json');
+		}, { surface: 'api' });
 
 		return inner(original, ports);
 	};
@@ -295,7 +316,7 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 		assert.equal(counts.invoke, 2, 'Nested branded composition must not enter another invocation');
 		assert.equal(counts.metadata, 1);
 		assert.equal(
-			await (await kernel.composed(() => new Response('no-argument'), 'json')(request)).text(),
+			await (await kernel.route(() => new Response('no-argument'), { surface: 'api' })(request)).text(),
 			'no-argument',
 		);
 		const publicRoute = ownedPublicHttpRoute(
@@ -304,19 +325,19 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 		);
 
 		assert.equal(await (await publicRoute(request)).text(), 'public async');
-		const modes: Array<'identifier'> = ['identifier'];
+		const options: { surface: 'web'; identity: boolean } = { surface: 'web', identity: true };
 
-		const annotated = kernel.wrapIdentity(handle, modes);
+		const annotated = kernel.route(handle, options);
 
-		modes.push('identifier');
+		options.identity = false;
 		assert.deepEqual(identityModes(annotated), ['identifier']);
 		assert.equal(Object.isFrozen(identityModes(annotated)), true);
-		const scim = kernel.wrapScim(handle);
+		const scim = kernel.route(handle, { scim: [] });
 
 		assert.deepEqual(scimMiddleware(scim), []);
 		assert.equal(Object.isFrozen(scimMiddleware(scim)), true);
-		assert.throws(() => kernel.wrapIdentity(scim), /cannot be combined/);
-		assert.throws(() => kernel.wrapScim(annotated), /cannot be combined/);
+		assert.throws(() => kernel.route(scim, { surface: 'web', identity: true }), /cannot be combined/);
+		assert.throws(() => kernel.route(annotated, { scim: [] }), /cannot be combined/);
 	} finally {
 		await close();
 	}

@@ -35,6 +35,12 @@ async function wrappedContracts(request: Request, server: { port: number }) {
 	);
 
 	const wrapped = wrapRouteHandler(handler, []);
+ // @ts-expect-error A middleware endpoint must return a Response.
+ wrapRouteHandler((_request: Request) => 'wrong', []);
+ // @ts-expect-error Invalid method maps cannot fall back to the static overload.
+ wrapRouteHandler({GET: async () => ({ value: 1 })}, []);
+ // @ts-expect-error A route map must preserve the response contract at each path.
+ applyMiddlewareToRoutes({ '/wrong': () => 204 }, []);
 
 	const response: Response = await wrapped(request, server);
 

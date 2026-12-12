@@ -22,9 +22,9 @@ export function parseLoginCredentials(payload: unknown) {
 	});
 
 	return {
-		email: String(body.email).toLowerCase(),
-		password: String(body.password ?? ''),
-		mfa_code: typeof body.mfa_code === 'string' ? body.mfa_code : undefined,
+		email: body.email.toLowerCase(),
+		password: body.password,
+		mfa_code: body.mfa_code,
 	};
 }
 
@@ -36,7 +36,7 @@ export function parseRegisterCredentials(payload: unknown) {
 	});
 
 	return {
-		name: String(body.name ?? ''),
+		name: body.name,
 		email: String(body.email).toLowerCase(),
 		password: String(body.password ?? ''),
 	};

@@ -91,7 +91,7 @@ export {
 	securedBindRouteModel,
 	securedBindRouteModelByKey,
 } from './http/securedRouteModelBinding.ts';
-export { createHttpKernel, type HttpKernel, type MiddlewareGroupName } from './httpKernel.ts';
+export { createHttpKernel, type HttpKernel, type HttpRouteOptions, readHttpRoutePolicy } from './httpKernel.ts';
 export { resolveMembershipService } from './membershipService.ts';
 export type {
 	MetricsRoutesOptions,
@@ -132,6 +132,4 @@ export {
 	toRouteRequest,
 	type WebServerOptions,
 	wrapSecuredRouteModelByKey,
-	wrapWebLogin,
-	wrapWebRegister,
 } from './web/index.ts';

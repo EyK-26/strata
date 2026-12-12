@@ -53,7 +53,7 @@ export class Save${moduleName}Request extends FormRequest<{ name: string }> {
       name: [required(), stringRule(), minLength(1), maxLength(120)],
     });
 
-    return { name: data.name as string };
+    return { name: data.name };
   }
 }
 `,
@@ -101,23 +101,23 @@ export class ${moduleName}Controller {
     private readonly tenantId: number,
   ) {}
 
-  async index(request: Request) {
+  readonly index = async (request: Request): Promise<Response> => {
     const page = parsePaginationQuery(request);
 
     const { data, meta } = await this.database.model(ModuleModel).query().paginate(page);
 
     return privateJsonResponse({ data: data.map(resource), meta });
-  }
+  };
 
-  async show(request: RecordRequest) {
+  readonly show = async (request: RecordRequest): Promise<Response> => {
     const record = await this.find(request);
 
     await this.authorize("${moduleSlug}", "view", this.user, record);
 
     return privateJsonResponse(resource(record));
-  }
+  };
 
-  async store(request: Request) {
+  readonly store = async (request: Request): Promise<Response> => {
     const data = await input.validate(request);
 
     const record = await this.database.model(ModuleModel).create(data, {
@@ -125,25 +125,25 @@ export class ${moduleName}Controller {
     });
 
     return privateJsonResponse(resource(record), { status: 201 });
-  }
+  };
 
-  async update(request: RecordRequest) {
+  readonly update = async (request: RecordRequest): Promise<Response> => {
     const record = await this.find(request);
 
     await this.authorize("${moduleSlug}", "update", this.user, record);
     await record.update(await input.validate(request));
 
     return privateJsonResponse(resource(record));
-  }
+  };
 
-  async destroy(request: RecordRequest) {
+  readonly destroy = async (request: RecordRequest): Promise<Response> => {
     const record = await this.find(request);
 
     await this.authorize("${moduleSlug}", "delete", this.user, record);
     await record.delete();
 
     return noContentResponse();
-  }
+  };
 
   private async find(request: RecordRequest) {
     const record = await this.database.model(ModuleModel).find(parsePositiveIntParam(request.params.id, "id"));
@@ -177,28 +177,13 @@ export function create${moduleName}Routes(kernel: HttpKernel) {
 
   return {
     "/${collection}": {
-      GET: kernel.wrapAbility(
-        "${collection}:list",
-        kernel.wrapPolicy("${moduleSlug}", "view", (request, ports) => controller(ports).index(request)),
-      ),
-      POST: kernel.wrapAbility(
-        "${collection}:create",
-        kernel.wrapPolicy("${moduleSlug}", "create", (request, ports) => controller(ports).store(request)),
-      ),
+      GET: kernel.route((request, ports) => controller(ports).index(request), { auth: "required", ability: "${collection}:list", policy: { resource: "${moduleSlug}", action: "view" } }),
+      POST: kernel.route((request, ports) => controller(ports).store(request), { auth: "required", ability: "${collection}:create", policy: { resource: "${moduleSlug}", action: "create" } }),
     },
     "/${collection}/:id": {
-      GET: kernel.wrapAbility(
-        "${collection}:view",
-        (request: RecordRequest, ports) => controller(ports).show(request),
-      ),
-      PATCH: kernel.wrapAbility(
-        "${collection}:update",
-        (request: RecordRequest, ports) => controller(ports).update(request),
-      ),
-      DELETE: kernel.wrapAbility(
-        "${collection}:delete",
-        (request: RecordRequest, ports) => controller(ports).destroy(request),
-      ),
+      GET: kernel.route((request: RecordRequest, ports) => controller(ports).show(request), { auth: "required", ability: "${collection}:view" }),
+      PATCH: kernel.route((request: RecordRequest, ports) => controller(ports).update(request), { auth: "required", ability: "${collection}:update" }),
+      DELETE: kernel.route((request: RecordRequest, ports) => controller(ports).destroy(request), { auth: "required", ability: "${collection}:delete" }),
     },
   };
 }

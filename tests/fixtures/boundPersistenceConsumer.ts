@@ -241,13 +241,13 @@ try {
 			});
 			const kernel = kernels[index];
 			assert.ok(kernel);
-			const response = await kernel.wrapApi(async (_request, ports) => {
+			const response = await kernel.route(async (_request, ports) => {
 				const repository = ports.database.repository(notes);
 				const entity = await ports.database
 					.model(note)
 					.create({ title: `${repository.label()}:http` });
 				return Response.json({ label: repository.label(), memo: entity.memo() });
-			})(new Request('http://installed.test/notes', { headers: { accept: 'application/json' } }));
+			}, { auth: 'required' })(new Request('http://installed.test/notes', { headers: { accept: 'application/json' } }));
 			assert.equal(response.status, 200);
 			assert.ok(
 				response.headers
@@ -279,7 +279,7 @@ try {
 					'https://installed.test',
 					`installed-${label}-signing-secret`,
 				);
-				return kernel.wrapSigned(async (_request, ports) => {
+				return kernel.route(async (_request, ports) => {
 					assert.equal((await ports.auth.requireUser()).id, index + 1);
 					assert.equal(ports.established.tenant?.slug, label);
 					const own = entered[index];
@@ -291,7 +291,7 @@ try {
 						label: ports.database.repository(notes).label(),
 						titles: (await ports.database.repository(notes).findAll()).map((row) => row.title),
 					});
-				})(new Request(signed, { headers: { accept: 'application/json' } }));
+				}, { signed: true })(new Request(signed, { headers: { accept: 'application/json' } }));
 			}),
 		);
 		for (const [index, response] of overlap.entries()) {
@@ -312,9 +312,9 @@ try {
 				'https://installed.test',
 				`installed-${index === 0 ? 'two' : 'one'}-signing-secret`,
 			);
-			const denied = await kernel.wrapSigned(async () => {
+			const denied = await kernel.route(async () => {
 				throw new Error('Foreign application signature must not enter handler');
-			})(new Request(wrong, { headers: { accept: 'application/json' } }));
+			}, { signed: true })(new Request(wrong, { headers: { accept: 'application/json' } }));
 			assert.equal(denied.status, 403);
 		}
 		// Root workers must catch the same canonical admission error thrown by granular services.

@@ -28,9 +28,7 @@ resourceRoutes('/orders', {
 
 function kernelContract(kernel: import('@getstrata/bootstrap/httpKernel').HttpKernel) {
 	return resourceRoutes('/orders', {
-		show: kernel.wrapWebAuthenticated(
-			(request: Request & { params: { id: string } }) => new Response(request.params.id),
-		),
+		show: kernel.route((request: Request & { params: { id: string } }) => new Response(request.params.id), { surface: 'web', auth: 'verified' }),
 	});
 }
 

@@ -7,7 +7,7 @@ import {
 } from '@getstrata/bootstrap/config';
 import type { AppDependencies } from '@getstrata/bootstrap/contracts';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { createHttpKernel, type MiddlewareGroupName } from '@getstrata/bootstrap/httpKernel';
+import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { HttpPersistenceOptions } from '@getstrata/bootstrap/persistenceContracts';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import {
@@ -74,7 +74,7 @@ describe('HttpKernel explicit configuration guards', () => {
 	test('web routes require explicit flash configuration when views are enabled', () => {
 		const kernel = createHttpKernel(dependencies({ flash: undefined }));
 
-		expect(() => kernel.wrapWeb(handler)).toThrow(
+		expect(() => kernel.route(handler, { surface: 'web' })).toThrow(
 			'Explicit flash configuration is required for web routes.',
 		);
 	});
@@ -82,7 +82,7 @@ describe('HttpKernel explicit configuration guards', () => {
 	test('web authentication requires explicit intended URL cookie configuration', () => {
 		const kernel = createHttpKernel(dependencies({ intendedUrl: undefined }));
 
-		expect(() => kernel.wrapWebAuthenticated(handler)).toThrow(
+		expect(() => kernel.route(handler, { surface: 'web', auth: 'verified' })).toThrow(
 			'Explicit intended URL cookie configuration is required for web authentication.',
 		);
 	});
@@ -90,10 +90,10 @@ describe('HttpKernel explicit configuration guards', () => {
 	test('password confirmation wrappers require explicit configuration', () => {
 		const kernel = createHttpKernel(dependencies({ passwordConfirmation: undefined }));
 
-		expect(() => kernel.wrapPasswordConfirm(handler)).toThrow(
+		expect(() => kernel.route(handler, { passwordConfirm: true })).toThrow(
 			'Explicit password confirmation configuration is required.',
 		);
-		expect(() => kernel.wrapWebPasswordConfirm(handler)).toThrow(
+		expect(() => kernel.route(handler, { surface: 'web', auth: 'verified', passwordConfirm: true })).toThrow(
 			'Explicit password confirmation configuration is required.',
 		);
 	});
@@ -101,7 +101,7 @@ describe('HttpKernel explicit configuration guards', () => {
 	test('signed routes require an explicit signature secret', () => {
 		const kernel = createHttpKernel(dependencies({ signatureSecret: undefined }));
 
-		expect(() => kernel.wrapSigned(handler)).toThrow(
+		expect(() => kernel.route(handler, { signed: true })).toThrow(
 			'Explicit signed URL configuration is required.',
 		);
 	});
@@ -129,16 +129,16 @@ describe('HttpKernel explicit configuration guards', () => {
 	test('rejects unknown middleware groups and invalid identity declarations', () => {
 		const kernel = createHttpKernel(dependencies());
 
-		expect(() => kernel.group('admin' as MiddlewareGroupName)).toThrow(
-			'Unknown middleware group "admin".',
+		expect(() => kernel.route(handler, { surface: 'admin' as never })).toThrow(
+			'Unknown route surface "admin".',
 		);
-		expect(() => kernel.wrapIdentity(handler, ['tenant' as never])).toThrow(
+		expect(() => kernel.route(handler, { surface: 'web', identity: ['tenant'] as never })).toThrow(
 			'Invalid identity route policy modes.',
 		);
-		expect(() => kernel.wrapIdentity(handler, 'identifier' as never)).toThrow(
+		expect(() => kernel.route(handler, { surface: 'web', identity: 'identifier' as never })).toThrow(
 			'Invalid identity route policy modes.',
 		);
-		expect(() => kernel.composed(handler, 'json', ['identifier'], [])).toThrow(
+		expect(() => kernel.route(handler, { surface: 'api', identity: true, scim: [] })).toThrow(
 			'SCIM and identity operation declarations cannot be combined.',
 		);
 	});
@@ -169,7 +169,7 @@ describe('HttpKernel authenticated web wrappers', () => {
 
 		const unverified = { 'x-authenticated-email-verified': 'false' };
 
-		const allowUnverified = kernel.wrapWebAuthenticatedAllowUnverified(handler);
+		const allowUnverified = kernel.route(handler, { surface: 'web', auth: 'required' });
 
 		expect((await allowUnverified(signedIn('/logout', unverified))).status).toBe(200);
 
@@ -178,7 +178,7 @@ describe('HttpKernel authenticated web wrappers', () => {
 		expect(guest.status).toBe(302);
 		expect(guest.headers.get('Location')).toBe('/login?redirect=%2Flogout');
 
-		const verifiedOnly = kernel.wrapWebVerified(handler);
+		const verifiedOnly = kernel.route(handler, { surface: 'web', auth: 'verified' });
 
 		const redirected = await verifiedOnly(signedIn('/billing', unverified));
 
@@ -195,19 +195,19 @@ describe('HttpKernel authenticated web wrappers', () => {
 
 		const guest = () => new Request('http://example.test/projects');
 
-		const closed = await kernel.wrapWebPublicRead(handler, { allowAnonymous: false })(guest());
+		const closed = await kernel.route(handler, { surface: 'web', auth: 'public-read', allowAnonymous: false })(guest());
 
 		expect(closed.status).toBe(302);
 		expect(closed.headers.get('Location')).toBe('/login?redirect=%2Fprojects');
 		expect(
-			(await kernel.wrapWebPublicRead(handler, { allowAnonymous: true })(guest())).status,
+			(await kernel.route(handler, { surface: 'web', auth: 'public-read', allowAnonymous: true })(guest())).status,
 		).toBe(200);
 	});
 
 	test('wrapPasswordConfirm answers JSON 423 until the confirmation cookie is fresh', async () => {
 		const kernel = createHttpKernel(dependencies());
 
-		const confirmed = kernel.wrapPasswordConfirm(handler);
+		const confirmed = kernel.route(handler, { passwordConfirm: true });
 
 		const json = { accept: 'application/json' };
 
@@ -236,7 +236,8 @@ test.skipIf(!process.env.REDIS_URL)(
 		config.set(REDIS_URL_CONFIG_KEY, process.env.REDIS_URL);
 		const kernel = createHttpKernel(dependencies(undefined, config));
 
-		const register = kernel.wrapRegister(handler);
+		// This test isolates Redis admission; web registration CSRF has separate coverage.
+		const register = kernel.route(handler, { throttle: 'register', csrf: 'exempt' });
 
 		const request = () =>
 			new Request('http://example.test/register', {

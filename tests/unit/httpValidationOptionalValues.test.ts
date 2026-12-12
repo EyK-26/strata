@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BadRequestError } from '@getstrata/core/errors/http';
+import { ValidationError } from '@getstrata/core/errors/http';
 import {
 	expectObject,
 	parseOptionalBooleanQueryParam,
@@ -46,7 +46,7 @@ describe('expectObject', () => {
 
 		expect(expectObject(payload)).toBe(payload);
 		expect(() => expectObject([], 'filters')).toThrow(
-			new BadRequestError('filters must be a JSON object.'),
+			new ValidationError('filters must be a JSON object.'),
 		);
 		expect(() => expectObject(null)).toThrow('request body must be a JSON object.');
 	});

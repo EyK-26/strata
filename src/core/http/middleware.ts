@@ -80,7 +80,13 @@ async function requestIdMiddleware(
 	});
 }
 
-type AnyRouteFunction = (...arguments_: never[]) => unknown;
+type AnyRouteFunction = (...arguments_: never[]) => Response | Promise<Response>;
+type Callable = (...arguments_: never[]) => unknown;
+type CheckedRoute<Value> = Value extends Callable
+ ? Value extends AnyRouteFunction ? Value : never
+ : Value extends Readonly<Record<string, Callable>>
+ ? Value extends Readonly<Record<string, AnyRouteFunction>> ? Value : never
+ : Value;
 
 /**
  * What wrapping does to a callable route: the parameters are kept and the result is awaited,
@@ -116,7 +122,7 @@ function wrapRouteHandler<TMethods extends Readonly<Record<string, AnyRouteFunct
 
 /** Any other value (a static Response, metadata, a mixed method map) is returned unchanged. */
 function wrapRouteHandler<TValue>(
-	handler: TValue extends AnyRouteFunction ? never : TValue,
+	handler: TValue extends Callable | Readonly<Record<string, Callable>> ? never : TValue,
 	middleware: Middleware[],
 ): TValue;
 
@@ -140,7 +146,7 @@ function wrapRouteHandler(handler: unknown, middleware: Middleware[]): unknown {
 
 /** Wrap every route of a map, recording each route's template for the request metadata. */
 function applyMiddlewareToRoutes<TRoutes extends Record<string, unknown>>(
-	routes: TRoutes,
+	routes: TRoutes & { [Path in keyof TRoutes]: CheckedRoute<TRoutes[Path]> },
 	middleware: Middleware[],
 ): WrappedRoutes<TRoutes>;
 

@@ -328,7 +328,7 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 	}
 
     return {"/api/v1/work":{
-      GET:kernel.wrapApi(${renderAction(
+      GET:kernel.route(${renderAction(
 				actions,
 				'index',
 				`async(request,ports)=>{
@@ -338,8 +338,8 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 
         return jsonResponse(organization?await service.tasks(organization):await service.organizations());
       }`,
-			)}),
-      POST:kernel.wrapApi(${renderAction(actions, 'store', `async(request,ports)=>jsonResponse(await mutate(await fields(request),ports,publisher))`)}),
+			)}, { auth: "required" }),
+      POST:kernel.route(${renderAction(actions, 'store', `async(request,ports)=>jsonResponse(await mutate(await fields(request),ports,publisher))`)}, { auth: "required" }),
     }};
   }${actions ? '' : ','}
 `;
@@ -357,7 +357,7 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 	}
 
     return {"/work":{
-      GET:kernel.wrapWebAuthenticated(${renderAction(
+      GET:kernel.route(${renderAction(
 				actions,
 				'showPage',
 				`async(request,ports)=>{
@@ -379,8 +379,8 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 
         return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"private, no-store"}});
       }`,
-			)}),
-      POST:kernel.wrapWebAuthenticated(${renderAction(
+			)}, { surface: "web", auth: "verified" }),
+      POST:kernel.route(${renderAction(
 				actions,
 				'storeFromPage',
 				`async(request,ports)=>{
@@ -392,7 +392,7 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 
         return new Response(null,{status:303,headers:{location:"/work?organization="+encodeURIComponent(organization)}});
       }`,
-			)}),
+			)}, { surface: "web", auth: "verified" }),
     }};
   }${actions ? '' : ',\n};\nexport default module;'}
 `;

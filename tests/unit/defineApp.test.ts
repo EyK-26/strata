@@ -582,17 +582,14 @@ test('explicit boot environments isolate concurrent apps and discard later input
 			return { driver: 'pgsql', url: databaseUrl, max: 2 };
 		},
 		routes: (dependencies) => ({
-			'/owner': createHttpKernel(dependencies).wrapPublicRead(
-				async (_request, { database }) => {
+			'/owner': createHttpKernel(dependencies).route(async (_request, { database }) => {
 					const rows = await database.execute<{ name: string }>({
 						text: 'SELECT name FROM boot_owner',
 						params: [],
 					});
 
 					return Response.json(rows[0]);
-				},
-				{ allowAnonymous: true },
-			),
+				}, { auth: 'public-read', allowAnonymous: true }),
 		}),
 	});
 
@@ -952,9 +949,8 @@ test('defineApp registers one custom view provider per boot and renders its page
 			const renderer = dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN);
 
 			return {
-				'/home': createHttpKernel(dependencies).wrapPublicDocument((request) =>
-					renderer.render('home', {}, { request }),
-				),
+				'/home': createHttpKernel(dependencies).document((request) =>
+					renderer.render('home', {}, { request })),
 			};
 		},
 	});
@@ -1043,10 +1039,7 @@ test('per-boot context providers register after framework bindings and boot befo
 			const owner = dependencies.container.resolve(label);
 
 			return {
-				'/context-owner': createHttpKernel(dependencies).wrapPublicRead(
-					async () => Response.json({ owner }),
-					{ allowAnonymous: true },
-				),
+				'/context-owner': createHttpKernel(dependencies).route(async () => Response.json({ owner }), { auth: 'public-read', allowAnonymous: true }),
 			};
 		},
 	});
@@ -1174,10 +1167,7 @@ test('context providers share selected application services and their owner life
 			expect(consumed.has(resource)).toBe(true);
 
 			return {
-				'/context-service': createHttpKernel(dependencies).wrapPublicRead(
-					async () => Response.json(resource),
-					{ allowAnonymous: true },
-				),
+				'/context-service': createHttpKernel(dependencies).route(async () => Response.json(resource), { auth: 'public-read', allowAnonymous: true }),
 			};
 		},
 	});
@@ -1385,9 +1375,8 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 			],
 		},
 		routes: (dependencies) => ({
-			'/directory': createHttpKernel(dependencies).wrapScim(async (_request, { established }) =>
-				Response.json(established.tenant),
-			),
+			'/directory': createHttpKernel(dependencies).route(async (_request, { established }) =>
+				Response.json(established.tenant), { scim: [] }),
 		}),
 	});
 
@@ -1569,10 +1558,7 @@ async function startPublicTenantServer(
 	const { definition } = await fixture({
 		tenancy: 'rls',
 		routes: (dependencies) => ({
-			'/tenant': createHttpKernel(dependencies).wrapPublicRead(
-				async (_request, { established }) => Response.json({ tenant: established.tenant.id }),
-				{ allowAnonymous: true },
-			),
+			'/tenant': createHttpKernel(dependencies).route(async (_request, { established }) => Response.json({ tenant: established.tenant.id }), { auth: 'public-read', allowAnonymous: true }),
 		}),
 	});
 
@@ -1706,10 +1692,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 			},
 		},
 		routes: (dependencies) => ({
-			'/tenant': createHttpKernel(dependencies).wrapPublicRead(
-				async (_request, { established }) => Response.json({ tenant: established.tenant.id }),
-				{ allowAnonymous: true },
-			),
+			'/tenant': createHttpKernel(dependencies).route(async (_request, { established }) => Response.json({ tenant: established.tenant.id }), { auth: 'public-read', allowAnonymous: true }),
 		}),
 	});
 
@@ -2442,13 +2425,13 @@ test.each(['default', 'replacement'] as const)(
 				const controller = new DispatchController(context.services);
 
 				return {
-					'/queued': context.kernel.wrapPublicRead(controller.submit, { allowAnonymous: true }),
+					'/queued': context.kernel.route(controller.submit, { auth: 'public-read', allowAnonymous: true }),
 				};
 			},
 			webRoutes(context) {
 				const controller = new DispatchController(context.services);
 
-				return { '/queued-web': context.kernel.wrapWeb(controller.submit) };
+				return { '/queued-web': context.kernel.route(controller.submit, { surface: 'web' }) };
 			},
 		};
 
@@ -2624,13 +2607,9 @@ test('application policy registration snapshots its map and shares authorization
 			const kernel = createHttpKernel(dependencies);
 
 			return {
-				'/notes': kernel.wrapPolicy(
-					policyResource(policies, 'notes'),
-					'view',
-					async () => new Response('visible'),
-				),
-				'/denied': kernel.wrapPolicy('notes', 'create', async () => new Response('unreachable')),
-				'/module': kernel.wrapPolicy('module', 'view', async () => new Response('module')),
+				'/notes': kernel.route(async () => new Response('visible'), { policy: { resource: policyResource(policies, 'notes'), action: 'view' } }),
+				'/denied': kernel.route(async () => new Response('unreachable'), { policy: { resource: 'notes', action: 'create' } }),
+				'/module': kernel.route(async () => new Response('module'), { policy: { resource: 'module', action: 'view' } }),
 			};
 		},
 	});

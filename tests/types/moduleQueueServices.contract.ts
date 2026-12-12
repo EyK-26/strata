@@ -21,12 +21,12 @@ export const receiptModule: AppModule = {
 	routes(context) {
 		const controller = new ReceiptController(context.services);
 
-		return { '/receipts': context.kernel.wrapAuthenticated(controller.submit) };
+		return { '/receipts': context.kernel.route(controller.submit, { auth: 'required' }) };
 	},
 	webRoutes(context) {
 		const controller = new ReceiptController(context.services);
 
-		return { '/receipts': context.kernel.wrapWebAuthenticated(controller.submit) };
+		return { '/receipts': context.kernel.route(controller.submit, { surface: 'web', auth: 'verified' }) };
 	},
 };
 

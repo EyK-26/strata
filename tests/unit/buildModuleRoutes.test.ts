@@ -66,17 +66,16 @@ const loginModule: AppModule = {
 	routes({ kernel }) {
 		return {
 			'/api/v1/auth/csrf': {
-				GET: kernel.wrap('api', async (request) =>
+				GET: kernel.route(async (request) =>
 					Response.json({
 						token: resolveCsrfTokenForRequest(
 							request,
 							csrfTokenOptionsFromEnvironment(process.env),
 						),
-					}),
-				),
+					})),
 			},
 			'/api/v1/auth/login': {
-				POST: kernel.wrap('api', async () => Response.json({ ok: true })),
+				POST: kernel.route(async () => Response.json({ ok: true })),
 			},
 		};
 	},

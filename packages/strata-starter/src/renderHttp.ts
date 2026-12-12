@@ -35,7 +35,7 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 					]
 				: []),
 			...(plan.decisions.scim
-				? ['import { ScimController, wrapScim } from "../http/controllers/ScimController.ts";']
+				? ['import { ScimController, scimHandler } from "../http/controllers/ScimController.ts";']
 				: []),
 			...(plan.layers.extras.billing
 				? [
@@ -55,7 +55,6 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 				? [
 						'import { AuthWebController } from "../http/controllers/AuthWebController.ts";',
 						'import { STARTER_AUTH_SERVICES } from "../bootstrap/auth.ts";',
-						'import { wrapWebRegister } from "@getstrata/bootstrap/web/routing";',
 					]
 				: []),
 			...(plan.decisions.workTracker

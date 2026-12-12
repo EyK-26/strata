@@ -1,4 +1,4 @@
-import { BadRequestError } from '@getstrata/core/errors/http';
+import { BadRequestError, HttpError } from '@getstrata/core/errors/http';
 
 interface FormDataLike<T = unknown> {
 	entries(): Iterable<[string, T]>;
@@ -27,16 +27,28 @@ async function parseFormBody(
 	request: Request,
 	options: FormBodyOptions = {},
 ): Promise<Record<string, string> | PreservedFormValues> {
-	const contentType = request.headers.get('content-type')?.toLowerCase() ?? '';
+	const contentType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
 
 	if (
-		!contentType.includes('application/x-www-form-urlencoded') &&
-		!contentType.includes('multipart/form-data')
+		contentType !== 'application/x-www-form-urlencoded' &&
+		contentType !== 'multipart/form-data'
 	) {
 		throw new BadRequestError('Expected a form submission.');
 	}
 
-	return formDataToRecord(await request.formData(), options);
+	let form: FormData;
+
+	try {
+		form = await request.formData();
+	} catch (error) {
+		if (error instanceof HttpError) {
+			throw error;
+		}
+
+		throw new BadRequestError('Request body must be valid form data.');
+	}
+
+	return formDataToRecord(form, options);
 }
 
 function formDataToRecord(
@@ -80,15 +92,15 @@ function formDataToRecord<T>(
 		return Object.fromEntries(values);
 	}
 
-	const values: Record<string, string> = {};
+	const values = new Map<string, string>();
 
 	for (const [key, value] of formData.entries()) {
 		if (typeof value === 'string') {
-			values[key] = value;
+			values.set(key, value);
 		}
 	}
 
-	return values;
+	return Object.fromEntries(values);
 }
 
 export type { FormBodyOptions, PreservedFormValues };
