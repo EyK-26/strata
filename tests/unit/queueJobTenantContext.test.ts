@@ -49,6 +49,7 @@ describe('queue job tenant context', () => {
 
 		const invalid = services({ id: 0 }, async () => {
 			resolved++;
+
 			return null;
 		});
 

@@ -2315,11 +2315,13 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 		const terminalFailures = await boot.queueServices.listRecent();
 
 		expect(terminalFailures).toHaveLength(2);
-		expect(terminalFailures).toContainEqual(expect.objectContaining({
-			job_id: expiredId,
-			exception: 'Streams job deadline exceeded',
-			payload: { id: 2 },
-		}));
+		expect(terminalFailures).toContainEqual(
+			expect.objectContaining({
+				job_id: expiredId,
+				exception: 'Streams job deadline exceeded',
+				payload: { id: 2 },
+			}),
+		);
 		expect(await client.send('XLEN', [stream])).toBe(0);
 
 		expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);

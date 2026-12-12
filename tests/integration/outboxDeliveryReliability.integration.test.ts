@@ -4,7 +4,6 @@ import type { DurableListener } from '@getstrata/core/events/outbox';
 import { SQL } from 'bun';
 
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
-
 import { withOutboxes } from '../helpers/outboxApplication';
 
 const listener = (name: string, handle: DurableListener['handle']): DurableListener => ({
@@ -275,10 +274,15 @@ test('a worker rejects an admin event-name correction committed between eligibil
 				async (fixture) => {
 					const worker = fixture.outboxes[0];
 
-					if (!worker) throw new Error('Missing worker');
-					expect(await fixture.db.unsafe(
-						"SELECT current_setting('default_transaction_isolation') AS isolation",
-					)).toEqual([{ isolation: 'read committed' }]);
+					if (!worker) {
+						throw new Error('Missing worker');
+					}
+
+					expect(
+						await fixture.db.unsafe(
+							"SELECT current_setting('default_transaction_isolation') AS isolation",
+						),
+					).toEqual([{ isolation: 'read committed' }]);
 					await fixture.publish(worker, 'corrected-event');
 					fixture.faults.afterExecute = async (policy, { text }, rows) => {
 						if (
@@ -294,6 +298,7 @@ test('a worker rejects an admin event-name correction committed between eligibil
 							);
 							corrected = true;
 						}
+
 						return undefined;
 					};
 					expect(await worker.processNext()).toBe(true);
@@ -332,7 +337,10 @@ test('a worker rejects a valid JSON payload above its own UTF-8 byte limit', asy
 		async (fixture) => {
 			const [publisher, worker] = fixture.outboxes;
 
-			if (!publisher || !worker) throw new Error('Missing coordinators');
+			if (!publisher || !worker) {
+				throw new Error('Missing coordinators');
+			}
+
 			await fixture.publish(publisher, 'worker-payload-bound', payload);
 			expect(await worker.processNext()).toBe(true);
 			expect((await fixture.delivery())[0]).toMatchObject({
@@ -356,22 +364,27 @@ test('a resolver result with non-cloneable tenant metadata fails permanently bef
 	});
 
 	await withOutboxes(
-		[{
-			resolveTenant: async () => ({
-				id: 42,
-				slug: 'non-cloneable',
-				metadata: {
-					callback: () => {
-						metadataCalls++;
+		[
+			{
+				resolveTenant: async () => ({
+					id: 42,
+					slug: 'non-cloneable',
+					metadata: {
+						callback: () => {
+							metadataCalls++;
+						},
 					},
-				},
-			}),
-			listeners: [receipt],
-		}],
+				}),
+				listeners: [receipt],
+			},
+		],
 		async (fixture) => {
 			const worker = fixture.outboxes[0];
 
-			if (!worker) throw new Error('Missing worker');
+			if (!worker) {
+				throw new Error('Missing worker');
+			}
+
 			await fixture.publish(worker, 'non-cloneable-tenant', {}, 42);
 			expect(await worker.processNext()).toBe(true);
 			expect((await fixture.delivery())[0]).toMatchObject({
