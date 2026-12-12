@@ -125,6 +125,29 @@ describe('gracefulShutdown', () => {
 		expect(order).toEqual(['cleanup']);
 		expect(exitCode).toBe(0);
 	});
+	test('the longest native timer schedules only the remaining margin on expiry', async () => {
+		const lifecycle = new LifecycleCoordinator({ ownerTimeoutMs: 2_147_483_647 });
+
+		const timers = spyOn(globalThis, 'setTimeout');
+
+		try {
+			const shutdown = lifecycle.shutdown();
+
+			const first = timers.mock.calls.findIndex((call) => call[1] === 2_147_483_647);
+
+			const callback = timers.mock.calls[first]?.[0];
+
+			if (typeof callback !== 'function') throw new Error('Missing first deadline timer.');
+
+			clearTimeout(timers.mock.results[first]?.value);
+			Reflect.apply(callback, undefined, []);
+			expect(timers.mock.calls.some((call) => call[1] === 250)).toBe(true);
+			expect((await shutdown).successful).toBe(true);
+		} finally {
+			timers.mockRestore();
+		}
+	});
+
 	test.each([1, 2_147_483_647])(
 		'an outer coordinator gives its owner headroom for %i ms',
 		async (ownerTimeoutMs) => {

@@ -129,9 +129,10 @@ describe('bootstrap App', () => {
 		const exit = spyOn(process, 'exit').mockImplementation((() => undefined) as never);
 
 		try {
-			for (const [failCleanup, expectedCode] of [
-				[false, 0],
-				[true, 1],
+			for (const [failCleanup, repeatSignal, expectedCode] of [
+				[false, false, 0],
+				[true, false, 1],
+				[false, true, 1],
 			] as const) {
 				const before = process.listeners('SIGTERM');
 
@@ -156,8 +157,11 @@ describe('bootstrap App', () => {
 				assert.ok(listener);
 				exit.mockClear();
 				(listener as () => void)();
-				// Signals during an in-flight shutdown are ignored.
-				(listener as () => void)();
+				if (repeatSignal) {
+					(listener as () => void)();
+					expect(exit.mock.calls).toEqual([[1]]);
+					await app.application.completion;
+				}
 
 				while (exit.mock.calls.length === 0) {
 					await Bun.sleep(5);
