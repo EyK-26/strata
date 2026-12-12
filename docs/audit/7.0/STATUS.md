@@ -47,3 +47,24 @@
   claude/loving-brahmagupta-w1th5i.
 - Keep tool output short (line limits, counts); `bunfig.measure.toml` is in .git/info/exclude
   (re-add it in a new container: `echo bunfig.measure.toml >> .git/info/exclude`).
+
+## External review of merges up to #470
+
+All 14 findings verified against the code; all confirmed.
+
+| Id | Finding | Plan |
+| --- | --- | --- |
+| C1 | Array cache: a new tag joins a fill that started before its invalidation | Cache PR; test in the cross-driver loop |
+| C2 | Redis flush applies the 32-tag limit; a scoped global flush doubles tags | Cache PR; put/flush tests at 15/16/17/32/33 |
+| C3 | Redis bypass loader gets no signal, deadline, close or capacity | Cache PR; one `runLoader()` |
+| Q1 | Streams cancellation and expiry act before handoff verification | Queue PR; admission matrix |
+| Q2 | Quarantine inferred from `instanceof QueueHandoffError` on handler errors | Queue PR; typed outcome |
+| Q3 | Quarantine CLI reads raw `process.env`, missing generated-app defaults | Queue PR; pure env merge from defineApp |
+| Q4 | `COUNT_AND_DELETE` deletes while type-checking | Queue PR; two-pass script |
+| F1 | Fixture scripts overwrite `APP_ENV`, ignore the skip flag, name check over the whole URL | Fixture PR; hostile-env tooling test |
+| F2 | Token-only starters need an undocumented `SESSION_SECRET` in production | Starter PR; documented-env production boot per preset |
+| F3 | Token hashing and other helpers read `process.env` | Ratchet in #471; removal in W19 |
+| F4 | Dependabot `npm` ecosystem ignores `bun.lock` | Fixed in #471 |
+| #470 | CI fix, config consistency, error identity, SQLite normalisation | Fixed in #470 |
+
+Harness: #470 widens the identity and cold-import checks and adds `test:related`; #471 adds the ambient-env ratchet, the Dependabot test and six checklist rules.
