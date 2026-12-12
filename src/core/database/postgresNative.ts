@@ -17,8 +17,11 @@ const POSTGRES_URL = /^postgres(?:ql)?:\/\//i;
  * host `postgres` to Bun, but the scheme `postgres:` to `new URL`.
  * Bun lets `PGDATABASE`, `PG_DATABASE` and a `dbname` query parameter replace the path, so
  * pools pass this name explicitly: the configured URL's database is the one connected to.
+ * Surrounding whitespace is ignored, as Bun ignores it.
  */
-function databaseNamedInUrl(url: string): string | undefined {
+function databaseNamedInUrl(input: string): string | undefined {
+	const url = input.trim();
+
 	if (!POSTGRES_URL.test(url)) {
 		return undefined;
 	}
@@ -46,16 +49,25 @@ function databaseNamedInUrl(url: string): string | undefined {
 	}
 }
 
+/**
+ * The URL and database a pool connects with: the URL without surrounding whitespace and, when it
+ * names one, its database, pinned so that ambient `PG*` variables cannot replace it.
+ */
+function postgresUrlOptions(url: string): { url: string; database?: string } {
+	const trimmed = url.trim();
+
+	const database = databaseNamedInUrl(trimmed);
+
+	return database === undefined ? { url: trimmed } : { url: trimmed, database };
+}
+
 function createNativePostgresPool(options: CreateBunSqlPoolOptions): InstanceType<typeof SQL> {
-	if (!options.url) {
+	if (!options.url.trim()) {
 		throw new Error('DATABASE_URL is not configured. Set url before creating a Bun SQL pool.');
 	}
 
-	const database = databaseNamedInUrl(options.url);
-
 	return new SQL({
-		url: options.url,
-		...(database === undefined ? {} : { database }),
+		...postgresUrlOptions(options.url),
 		max: options.max ?? 10,
 		idleTimeout: options.idleTimeout ?? 30,
 		maxLifetime: options.maxLifetime ?? 3600,
@@ -64,4 +76,4 @@ function createNativePostgresPool(options: CreateBunSqlPoolOptions): InstanceTyp
 }
 
 export type { CreateBunSqlPoolOptions };
-export { createNativePostgresPool, databaseNamedInUrl };
+export { createNativePostgresPool, databaseNamedInUrl, postgresUrlOptions };

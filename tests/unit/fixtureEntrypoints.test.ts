@@ -179,6 +179,35 @@ describe('fixture entrypoints run with a hostile environment', () => {
 		expect(exitCode).not.toBe(0);
 	}, 60_000);
 
+	describe('with the fixture bootstrap skipped and an application database URL', () => {
+		const env = {
+			APP_ENV: 'test',
+			SKIP_FIXTURE_TEST_BOOTSTRAP: '1',
+			DATABASE_URL: `${UNREACHABLE}/app`,
+		};
+
+		test('a test that needs no database runs', async () => {
+			const { exitCode, output } = await run(
+				[process.execPath, 'test', './tests/fixtures/databaseIndependentTest.ts'],
+				env,
+			);
+
+			expect(output).not.toContain('Refusing fixture database');
+			expect(output).toContain(' 1 pass');
+			expect(exitCode).toBe(0);
+		});
+
+		test('a test that asks for the database is refused', async () => {
+			const { exitCode, output } = await run(
+				[process.execPath, 'test', './tests/fixtures/databaseDependentTest.ts'],
+				env,
+			);
+
+			expect(output).toContain('Refusing fixture database "app"');
+			expect(exitCode).not.toBe(0);
+		});
+	});
+
 	test('the reset script judges the database name, not a test segment elsewhere in the URL', async () => {
 		const { exitCode, output } = await run([process.execPath, 'scripts/reset-test-fixture.ts'], {
 			APP_ENV: 'test',

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 
@@ -6,6 +6,13 @@ import { databaseNamedInUrl } from '../../src/core/database/postgresNative';
 import { createDatabaseConnection } from '../../src/db/connection/createConnection';
 
 const ambient = { PGDATABASE: process.env.PGDATABASE, PG_DATABASE: process.env.PG_DATABASE };
+
+// Bun reads these for any URL the pools leave to it, so each test starts without them.
+beforeEach(() => {
+	for (const key of Object.keys(ambient)) {
+		delete process.env[key];
+	}
+});
 
 afterEach(() => {
 	for (const [key, value] of Object.entries(ambient)) {
@@ -70,6 +77,20 @@ describe('pools connect to the database the URL names', () => {
 			await sql.close();
 		});
 
+		test(`${name} refuses a URL of only whitespace`, () => {
+			expect(() => create(' \n')).toThrow('DATABASE_URL is not configured');
+		});
+
+		test(`${name} ignores whitespace around the URL, as Bun does`, async () => {
+			process.env.PGDATABASE = 'ambient_pgdatabase';
+			const sql = create(` \t${url}\n`);
+
+			expect(sql.options.hostname).toBe('127.0.0.1');
+			expect(sql.options.port).toBe(1);
+			expect(sql.options.database).toBe('wanted_test');
+			await sql.close();
+		});
+
 		test(`${name} ignores a dbname query parameter`, async () => {
 			const sql = create(`${url}?dbname=other_test`);
 
@@ -83,6 +104,7 @@ describe('pools connect to the database the URL names', () => {
 		expect(databaseNamedInUrl('postgresql://host:5432/app')).toBe('app');
 		expect(databaseNamedInUrl('postgres:///app')).toBe('app');
 		expect(databaseNamedInUrl('POSTGRESQL://host/app')).toBe('app');
+		expect(databaseNamedInUrl(' postgresql://db/app\n')).toBe('app');
 		expect(databaseNamedInUrl('postgres://host/')).toBeUndefined();
 		expect(databaseNamedInUrl('postgres://host')).toBeUndefined();
 		expect(databaseNamedInUrl('not a url')).toBeUndefined();
