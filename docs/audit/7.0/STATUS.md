@@ -12,9 +12,11 @@
 - Cycle (approved 2026-12-12): targeted tests + revert proofs + fast checks locally; open a
   draft PR and subscribe to CI; review in parallel; ready for review when CI is green and the
   review is applied. No local full-suite runs unless stored formats change.
-- W2a (shared throttle store, admission before the business invocation): WIP commit on
-  claude/w2-request-throttling, not pushed; remaining steps in scratchpad w2/NEXT.md
-  (kernel group test, httpThrottleComposition tests, docs). W2b (proxy trust) after.
+- W2a (HTTP-01, HTTP-04, OPS-08/HTTP-10/PERF-05): draft PR EyK-26/strata#467 from
+  claude/w2-request-throttling (ac708d26); subscribed to CI; scoped review running
+  (scratchpad w2/review-W2a.md). 7 revert proofs; fast checks green. Not done: optional
+  pre-auth IP limiter; a THROTTLE_MAX_BUCKETS env (memoryThrottle is a response-policy
+  option only). W2b (HTTP-11 proxy trust) next, stacked on W2a.
 - Then W3..W22 in the order of CONSOLIDATED.md.
 
 ## Working agreements (approved 2026-12-12)
