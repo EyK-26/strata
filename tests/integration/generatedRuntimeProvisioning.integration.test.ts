@@ -198,6 +198,8 @@ try {
 						CACHE_DRIVER: 'array',
 						QUEUE_DRIVER: 'sync',
 						MAIL_DRIVER: 'log',
+						// The probe app sends no mail; production refuses the log driver without this.
+						MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 						FEATURE_PUBLIC_READS: 'false',
 						FEATURE_API_TOKENS: 'false',
 						FEATURE_SCIM: 'false',
@@ -240,7 +242,18 @@ try {
 							new Response(child.stderr).text(),
 						]);
 
-						expect({ exit, stderr }).toEqual({ exit: 0, stderr: '' });
+						// The probe runs one process with the array cache and sync queue, so production
+						// names exactly those two drivers; anything else on stderr is a failure.
+						expect({
+							exit,
+							stderr: stderr
+								.split('\n')
+								.filter(Boolean)
+								.map((line) => line.split(':', 1)[0]),
+						}).toEqual({
+							exit: 0,
+							stderr: ['[production] CACHE_DRIVER is array', '[production] QUEUE_DRIVER is sync'],
+						});
 
 						if (denied) {
 							await owner.unsafe(`GRANT SELECT ON framework_migrations TO ${role}`);
