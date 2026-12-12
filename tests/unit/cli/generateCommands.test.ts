@@ -161,6 +161,7 @@ describe('newCommand', () => {
 				);
 			}
 
+			await expect(newCommand('--env')).rejects.toThrow('Missing value for --env.');
 			await expect(newCommand('--spa-prefix=/app')).rejects.toThrow('Unsupported new option');
 			expect(existsSync(join(workspace, '.env.test'))).toBe(false);
 		});
