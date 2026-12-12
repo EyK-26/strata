@@ -459,13 +459,18 @@ combines them. One `EnvValidationError` (from `@getstrata/core/config/envSchema`
 integers, flags and choices, and only when it is a short name-like string such as `Redis` or
 `12O`; URLs, keys and anything else never appear in the message. Values are compared exactly,
 so `" true"` or `"redis "` is an error rather than a value one reader trims and another does
-not. A blank variable counts as unset, so it falls back to the application's own default (from
-`defineApp`'s `defaults`) before the framework's.
+not. A blank variable, or one passed as `undefined` in `environment`, counts as unset, so it falls
+back to the application's own default (from `defineApp`'s `defaults`) before the framework's.
 
 Variables of features that are switched off are checked too: `API_TOKEN_DEFAULT_EXPIRY_DAYS=0`
 in a cookie-only application, or a malformed `MAIL_PORT` with `MAIL_DRIVER=log`, now stops
 startup instead of being ignored. Driver limits that the shared rules cannot express, such as a
-Redis cache's 10000-entry ceiling, are checked at the same point, before provisioning.
+Redis cache's 10000-entry ceiling, are checked at the same point, before provisioning. So are the
+settings the services and HTTP transport are built from: `QUEUE_DRIVER=redis` without
+`REDIS_URL`, `STORAGE_DRIVER=s3` without its credentials and bucket, the removed
+`TRUST_FORWARDED_FOR`, and an `SPA_PREFIX` inside `/api`. These used to fail only after
+migrations had run. The services are built from the values resolved at that point
+(`resolveApplicationServiceConfig`, passed to `createApplicationServices` as `config`).
 
 Values that used to fall back silently now stop startup:
 
@@ -482,13 +487,14 @@ Values that used to fall back silently now stop startup:
 - Integers are whole decimal numbers everywhere: `1e3` and `1.0` are rejected for
   `QUEUE_MAX_ATTEMPTS`, `QUEUE_BACKOFF_MS`, `MAIL_PORT` and the others. `OTEL_TRACES_SAMPLER_ARG`
   is a decimal from `0` to `1`; exponent forms such as `1e-3` are rejected.
-- `parseFrontendMode` throws for an unknown mode instead of returning `api`, so
-  `strata new --frontend=htmx` fails instead of scaffolding an API app.
+- `parseFrontendMode` applies the framework schema's rule (`frontendModeEnvSchema`): it throws
+  an `EnvValidationError` for an unknown or padded mode (`" hybrid "`) instead of returning `api`
+  or trimming, so `strata new --frontend=htmx` fails instead of scaffolding an API app.
 - A blank value means unset everywhere: `QUEUE_DRIVER=` selects `sync` instead of failing.
 
 The messages changed: `Unknown queue driver.`, `Unknown cache driver.`, `Unknown storage
 driver.`, `Unknown mail driver.`, `Unsupported tracing sampler.`, `Unsupported scheduler
-coordination.`, `Unsupported FRONTEND_MODE.`, `MAIL_SECURE must be true or false.`,
+coordination.`, `Unsupported FRONTEND_MODE.`, `Unknown frontend mode …`, `MAIL_SECURE must be true or false.`,
 `SHUTDOWN_TIMEOUT_MS must be …` and `Environment variable "X" must be …` are now
 `EnvValidationError` lines such as `QUEUE_DRIVER="Redis": expected one of sync, async, redis`.
 Match on the error class or its `issues`, not on the text.
@@ -503,7 +509,10 @@ A `DATABASE_URL` or `APP_DATABASE_URL` whose scheme does not match the applicati
 rejected: a SQLite application given `postgres://…` used to create a file named after the URL.
 Schemes are read case-insensitively (`SQLITE::memory:` is an in-memory database, as
 `sqlite::memory:` is), and MySQL applications accept `mysql://` and `mariadb://`; any other
-scheme, `mysql2://` included, is rejected.
+scheme, `mysql2://` included, is rejected. A server URL must also be complete: `postgres:`,
+`postgres://`, `postgres:local` or `mysql:` fails at boot rather than at connect time. Where no
+driver is declared (the core configuration provider), a bare `sqlite:` is rejected too; an
+application with the SQLite driver still reads it as its default file.
 
 Removed: `appEnvSchema` (it declared defaults the runtime ignored), the bootstrap constants
 `DEFAULT_CACHE_TTL_MS`, `DEFAULT_CACHE_MAX_ENTRIES`, `DEFAULT_CACHE_DRIVER`, `DEFAULT_QUEUE_DRIVER`

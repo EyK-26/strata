@@ -119,7 +119,7 @@ describe('newCommand', () => {
 		expect(parseFrontendMode('hybrid')).toBe('hybrid');
 		expect(parseFrontendMode(undefined)).toBe('api');
 		expect(() => parseFrontendMode('unknown')).toThrow(
-			'Unknown frontend mode "unknown": expected one of api, server-htmx, spa-react, hybrid.',
+			'FRONTEND_MODE="unknown": expected one of api, server-htmx, spa-react, hybrid',
 		);
 	});
 

@@ -587,7 +587,7 @@ test('every invalid variable is reported together before secrets, provisioning o
 	expect(owners).toEqual([]);
 });
 
-test('a blank variable falls back to the application default, and config reports what the stores use', async () => {
+test('a blank or undefined variable falls back to the application default, and config reports what the stores use', async () => {
 	const {
 		app: { bootstrapApp },
 	} = await fixture({
@@ -595,6 +595,7 @@ test('a blank variable falls back to the application default, and config reports
 			DATABASE_URL: 'sqlite:database.sqlite',
 			CACHE_TTL_MS: '5000',
 			CACHE_MAX_ENTRIES: '7',
+			QUEUE_DRIVER: 'async',
 		},
 	});
 
@@ -605,6 +606,7 @@ test('a blank variable falls back to the application default, and config reports
 			CACHE_TTL_MS: '',
 			CACHE_MAX_ENTRIES: ' ',
 			APP_URL: ' ',
+			QUEUE_DRIVER: undefined,
 		},
 		migrate: false,
 		onConstructed: (owner) => {
@@ -615,11 +617,43 @@ test('a blank variable falls back to the application default, and config reports
 	expect(boot.context.config.get('cache.ttlMs')).toBe(5000);
 	expect(boot.context.config.get('cache.maxEntries')).toBe(7);
 	expect(boot.context.config.get('cache.driver')).toBe('array');
-	expect(boot.context.config.get('queue.driver')).toBe('sync');
+	expect(boot.context.config.get('queue.driver')).toBe('async');
 	expect(boot.config.appUrl).toBe('http://localhost:3000');
 });
 
-test('a driver limit outside the shared schema still fails before provisioning', async () => {
+test.each([
+	[
+		'a Redis cache limit',
+		{ CACHE_DRIVER: 'redis', REDIS_URL: 'redis://127.0.0.1:1', CACHE_MAX_ENTRIES: '10001' },
+		new RangeError('maxEntries must be between 1 and 10000.'),
+	],
+	[
+		'a Redis queue without REDIS_URL',
+		{ CACHE_DRIVER: 'array', QUEUE_DRIVER: 'redis', REDIS_URL: undefined },
+		new Error('QUEUE_DRIVER="redis" requires REDIS_URL to be set.'),
+	],
+	[
+		'S3 storage without its settings',
+		{ STORAGE_DRIVER: 's3', AWS_ACCESS_KEY_ID: undefined },
+		new Error(
+			'STORAGE_DRIVER="s3" requires AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, and AWS_BUCKET.',
+		),
+	],
+	[
+		'a removed proxy setting',
+		{ TRUST_FORWARDED_FOR: 'true', TRUSTED_PROXIES: undefined, TRUSTED_PROXY_HOPS: undefined },
+		new Error(
+			'TRUST_FORWARDED_FOR was removed. Set TRUSTED_PROXIES to your proxy addresses or CIDR ranges, or TRUSTED_PROXY_HOPS to the number of proxies in front of the app.',
+		),
+	],
+	[
+		'an SPA prefix inside the API',
+		{ SPA_PREFIX: '/api' },
+		new Error(
+			'SPA_PREFIX must be a dedicated URL path outside API, assets and health/metrics routes.',
+		),
+	],
+] as const)('%s fails before provisioning or migrations', async (_case, settings, expected) => {
 	const reached: string[] = [];
 
 	const {
@@ -634,20 +668,14 @@ test('a driver limit outside the shared schema still fails before provisioning',
 	});
 
 	const failure = await bootstrapApp({
-		environment: {
-			...process.env,
-			DATABASE_URL: 'sqlite:database.sqlite',
-			CACHE_DRIVER: 'redis',
-			REDIS_URL: 'redis://127.0.0.1:1',
-			CACHE_MAX_ENTRIES: '10001',
-		},
+		environment: { ...process.env, DATABASE_URL: 'sqlite:database.sqlite', ...settings },
 		migrate: true,
 		onConstructed: (owner) => {
 			owners.push(owner);
 		},
 	}).catch((error: unknown) => error);
 
-	expect(failure).toEqual(new RangeError('maxEntries must be between 1 and 10000.'));
+	expect(failure).toEqual(expected);
 	expect(reached).toEqual([]);
 	expect(owners).toEqual([]);
 });

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
+import { EnvValidationError } from '@getstrata/core/config/envSchema';
+
 import {
 	DEFAULT_SPA_PREFIX,
 	FRONTEND_MODE_PATTERN,
@@ -67,15 +69,16 @@ describe('frontend mode', () => {
 		expect(isSpaEnabled()).toBe(true);
 	});
 
-	test('parseFrontendMode is the single allowed-value list', () => {
+	test('parseFrontendMode applies the framework schema rule, exact and without echoing a URL', () => {
+		const expected = 'one of api, server-htmx, spa-react, hybrid';
+
 		expect(parseFrontendMode('hybrid')).toBe('hybrid');
-		expect(() => parseFrontendMode(' unknown ')).toThrow(
-			new TypeError(
-				'Unknown frontend mode "unknown": expected one of api, server-htmx, spa-react, hybrid.',
-			),
+		// Padding is an error here as in the boot schema, not trimmed into a valid mode.
+		expect(() => parseFrontendMode(' hybrid ')).toThrow(
+			new EnvValidationError([{ name: 'FRONTEND_MODE', value: ' hybrid ', expected }]),
 		);
 		expect(() => parseFrontendMode('https://user:secret@example.test')).toThrow(
-			new TypeError('Unknown frontend mode: expected one of api, server-htmx, spa-react, hybrid.'),
+			`Invalid environment:\n  FRONTEND_MODE: expected ${expected}`,
 		);
 		expect(parseFrontendMode(undefined)).toBe('api');
 		expect(parseFrontendMode(' ')).toBe('api');

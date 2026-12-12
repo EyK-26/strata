@@ -63,8 +63,22 @@ function assertUrlMatchesDriver(driver: Driver, scheme: string | undefined, sour
 }
 
 /**
- * An assembly that declares no driver takes it from the URL, so the URL must name one. As
- * above, only a recognised scheme is reported.
+ * A server URL needs `//` and something after it (`postgres:///app` reaches a local socket);
+ * `postgres:`, `postgres://` or `postgres:local` would otherwise fail only at connect time.
+ * The message names the scheme alone, so nothing from the URL's credentials is shown.
+ */
+function assertCompleteServerUrl(url: string, scheme: string, source: string): void {
+	if (scheme !== 'sqlite' && !/^[^:]+:\/\/\S+$/.test(url.trim())) {
+		throw new TypeError(
+			`${source} is an incomplete ${scheme}: URL. Expected ${scheme}://host/database.`,
+		);
+	}
+}
+
+/**
+ * An assembly that declares no driver takes it from the URL, so the URL must name one and
+ * be complete, sqlite included: there is no default file to fall back to here. As above,
+ * only a recognised scheme is reported.
  */
 export function assertDatabaseUrlNamesDriver(url: string, variable: string): void {
 	const scheme = urlScheme(url);
@@ -73,6 +87,12 @@ export function assertDatabaseUrlNamesDriver(url: string, variable: string): voi
 		throw new TypeError(
 			`${variable} ${describeScheme(scheme)}. Expected a postgres://, postgresql://, mysql://, mariadb:// or sqlite: URL.`,
 		);
+	}
+
+	assertCompleteServerUrl(url, scheme, variable);
+
+	if (scheme === 'sqlite' && !/^sqlite:(?:\/\/)?\S+$/i.test(url.trim())) {
+		throw new TypeError(`${variable} is an incomplete sqlite: URL. Expected sqlite:path/to/file.`);
 	}
 }
 
@@ -99,11 +119,13 @@ export function resolveDatabaseOptions(
 
 	const scheme = urlScheme(url);
 
-	assertUrlMatchesDriver(
-		defaults.driver,
-		scheme,
-		variable ?? "the application's default database URL",
-	);
+	const source = variable ?? "the application's default database URL";
+
+	assertUrlMatchesDriver(defaults.driver, scheme, source);
+
+	if (scheme !== undefined) {
+		assertCompleteServerUrl(url, scheme, source);
+	}
 
 	if (defaults.driver === 'sqlite') {
 		const path = scheme === undefined ? url : url.slice(scheme.length + 1).replace(/^\/\//, '');

@@ -370,6 +370,27 @@ test('sqlite and mysql URLs are read by their scheme, whatever its case', () => 
 	).toEqual({ driver: 'mysql', url: 'mariadb://u:p@db/app' });
 });
 
+test('a server URL must be complete, while sqlite: alone still selects the default file', () => {
+	for (const [driver, url] of [
+		['pgsql', 'postgres:'],
+		['pgsql', 'postgresql://'],
+		['pgsql', 'postgres:local'],
+		['mysql', 'mysql:'],
+		['mysql', 'mariadb://user:secret@ host'],
+	] as const) {
+		expect(() => resolveDatabaseOptions({ DATABASE_URL: url }, { driver })).toThrow(
+			/^DATABASE_URL is an incomplete (postgres|postgresql|mysql|mariadb): URL\. Expected/,
+		);
+	}
+
+	expect(() =>
+		resolveDatabaseOptions({ DATABASE_URL: 'mysql://user:secret@ host' }, { driver: 'mysql' }),
+	).toThrow(expect.not.stringContaining('secret'));
+	expect(
+		resolveDatabaseOptions({ DATABASE_URL: 'sqlite:' }, { driver: 'sqlite', root: '/r' }),
+	).toEqual({ driver: 'sqlite', filename: '/r/storage/app.sqlite' });
+});
+
 test("an application's default URL is named as such when it does not match the driver", () => {
 	expect(() =>
 		resolveDatabaseOptions(

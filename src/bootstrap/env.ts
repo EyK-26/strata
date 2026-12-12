@@ -11,7 +11,7 @@ import { uploadEnvSchema } from '@getstrata/core/http/uploads';
 import { lifecycleEnvSchema } from '@getstrata/core/lifecycle/gracefulShutdown';
 import { mailEnvSchema } from '@getstrata/core/mail/mailer';
 import { queueEnvSchema } from '@getstrata/core/queue/queueConfig';
-import { FRONTEND_MODES } from '@getstrata/core/runtime/frontendMode';
+import { frontendModeEnvSchema } from '@getstrata/core/runtime/frontendMode';
 import { schedulerEnvSchema } from '@getstrata/core/scheduler/schedule';
 import { tokenExpiryEnvSchema } from '@getstrata/core/security/tokenExpiry';
 import { storageEnvSchema } from '@getstrata/core/storage/storage';
@@ -64,7 +64,7 @@ const flagRules: Record<string, EnvRule> = Object.fromEntries(
  */
 const frameworkEnvSchema: Readonly<EnvSchema> = composeEnvSchemas(
 	applicationEnvSchema,
-	{ FRONTEND_MODE: { oneOf: FRONTEND_MODES } },
+	frontendModeEnvSchema,
 	flagRules,
 	queueEnvSchema,
 	cacheEnvSchema,

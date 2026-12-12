@@ -55,37 +55,55 @@ export function resolveSpecifier(from: string, specifier: string): string | unde
 	);
 }
 
-/** Every importing file of each repository file, from a static scan of all TypeScript sources. */
-async function reverseImports(): Promise<Map<string, Set<string>>> {
+/**
+ * Every importing file of each repository file. A source whose imports cannot be scanned is
+ * reported in `unscanned`: its edges are unknown, so an empty selection would not be trusted.
+ */
+export function buildImporters(sources: Iterable<readonly [path: string, source: string]>): {
+	importers: Map<string, Set<string>>;
+	unscanned: string[];
+} {
 	const importers = new Map<string, Set<string>>();
 
-	for (const root of SOURCE_ROOTS) {
-		for await (const path of new Bun.Glob('**/*.ts').scan(join(repository, root))) {
-			if (path.includes('node_modules/') || path.includes('/dist/')) {
-				continue;
-			}
+	const unscanned: string[] = [];
 
-			const file = join(repository, root, path);
+	for (const [file, source] of sources) {
+		let imports: { path: string }[];
 
-			let imports: { path: string }[];
+		try {
+			// The scanner rejects a shebang line, which every executable script starts with.
+			imports = transpiler.scanImports(source.replace(/^#!.*/, ''));
+		} catch {
+			unscanned.push(relative(repository, file));
+			continue;
+		}
 
-			try {
-				imports = transpiler.scanImports(readFileSync(file, 'utf8'));
-			} catch {
-				continue;
-			}
+		for (const { path: specifier } of imports) {
+			const target = resolveSpecifier(file, specifier);
 
-			for (const { path: specifier } of imports) {
-				const target = resolveSpecifier(file, specifier);
-
-				if (target !== undefined) {
-					importers.set(target, (importers.get(target) ?? new Set()).add(file));
-				}
+			if (target !== undefined) {
+				importers.set(target, (importers.get(target) ?? new Set()).add(file));
 			}
 		}
 	}
 
-	return importers;
+	return { importers, unscanned };
+}
+
+async function repositorySources(): Promise<Array<[string, string]>> {
+	const sources: Array<[string, string]> = [];
+
+	for (const root of SOURCE_ROOTS) {
+		for await (const path of new Bun.Glob('**/*.ts').scan(join(repository, root))) {
+			if (!path.includes('node_modules/') && !path.includes('/dist/')) {
+				const file = join(repository, root, path);
+
+				sources.push([file, readFileSync(file, 'utf8')]);
+			}
+		}
+	}
+
+	return sources;
 }
 
 /** Test files that reach any of `changed` through the reverse import graph. */
@@ -112,17 +130,50 @@ export function affectedTests(
 		.sort();
 }
 
-function changedFiles(base: string): string[] {
-	const git = (...args: string[]) =>
-		Bun.spawnSync(['git', ...args], { cwd: repository })
-			.stdout.toString()
-			.split('\n');
+export type GitRunner = (args: readonly string[]) => {
+	exitCode: number;
+	stdout: string;
+	stderr: string;
+};
+
+const runGit: GitRunner = (args) => {
+	const result = Bun.spawnSync(['git', ...args], { cwd: repository });
+
+	return {
+		exitCode: result.exitCode,
+		stdout: result.stdout.toString(),
+		stderr: result.stderr.toString(),
+	};
+};
+
+/**
+ * Files changed since `base`, uncommitted or untracked. A git failure, an unknown base
+ * included, throws: an empty list must mean nothing changed, not that git could not tell.
+ */
+export function changedFiles(base: string, git: GitRunner = runGit): string[] {
+	const lines = (...args: string[]) => {
+		const result = git(args);
+
+		if (result.exitCode !== 0) {
+			throw new Error(
+				`git ${args.join(' ')} failed (exit ${result.exitCode}): ${result.stderr.trim()}`,
+			);
+		}
+
+		return result.stdout.split('\n');
+	};
+
+	if (git(['rev-parse', '--verify', '--quiet', `${base}^{commit}`]).exitCode !== 0) {
+		throw new Error(
+			`Unknown comparison base "${base}". Fetch it (git fetch origin main) or pass another base.`,
+		);
+	}
 
 	return [
 		...new Set([
-			...git('diff', '--name-only', `${base}...HEAD`),
-			...git('diff', '--name-only', 'HEAD'),
-			...git('ls-files', '--others', '--exclude-standard'),
+			...lines('diff', '--name-only', `${base}...HEAD`),
+			...lines('diff', '--name-only', 'HEAD'),
+			...lines('ls-files', '--others', '--exclude-standard'),
 		]),
 	]
 		.filter((file) => file.endsWith('.ts'))
@@ -135,7 +186,22 @@ if (import.meta.main) {
 
 	const base = args.find((arg) => !arg.startsWith('--')) ?? 'origin/main';
 
-	const tests = affectedTests(changedFiles(base), await reverseImports());
+	const changed = changedFiles(base);
+
+	const { importers, unscanned } = buildImporters(await repositorySources());
+
+	if (unscanned.length > 0) {
+		console.error(`Could not scan the imports of:\n  ${unscanned.join('\n  ')}`);
+		process.exit(1);
+	}
+
+	const tests = affectedTests(changed, importers);
+
+	if (tests.length === 0) {
+		console.error(
+			`No unit, CLI or integration test imports the ${changed.length} TypeScript files changed since ${base}.`,
+		);
+	}
 
 	if (!args.includes('--run')) {
 		console.log(tests.join('\n'));

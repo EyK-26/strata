@@ -62,7 +62,6 @@ import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
-import { resolveQueueConfig, resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
 import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
@@ -98,10 +97,10 @@ import {
 	APPLICATION_STORAGE,
 	createApplicationProviders,
 	createApplicationServices,
+	resolveApplicationServiceConfig,
 } from './application/services';
 import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
-import { cacheStoreOptionsFromEnvironment } from './cacheStoreOptions';
 import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
 import type { HttpPersistenceOptions } from './persistenceContracts';
@@ -271,11 +270,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	async function bootstrapApp(options: BootstrapOptions = {}): Promise<BootstrappedApp> {
 		const defaults = { ...definition.defaults };
 
-		// A blank variable means unset everywhere, so it falls back to the application's default
-		// rather than overriding it with an empty string the framework would read as its own default.
-		const supplied = Object.fromEntries(
+		// A missing, undefined or blank variable means unset everywhere, so it falls back to the
+		// application's default rather than overriding it with a value read as the framework's.
+		const supplied: Record<string, string> = Object.fromEntries(
 			Object.entries(options.environment ?? process.env).filter(
-				([, value]) => value === undefined || value.trim() !== '',
+				(entry): entry is [string, string] => entry[1] !== undefined && entry[1].trim() !== '',
 			),
 		);
 
@@ -314,13 +313,23 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			);
 		}
 
-		// Driver limits (a Redis cache allows at most 10000 entries) fail here too, before any
-		// provisioning; the stores are built later from the same frozen environment.
-		cacheStoreOptionsFromEnvironment(env);
+		// Every deterministic setting is resolved here, before provisioning or migrations, and the
+		// services, routes and HTTP transport are built from these values rather than re-reading.
+		const serviceConfig = resolveApplicationServiceConfig(env, definition.root, {
+			tenantScopedCache: definition.tenantScopedCache,
+		});
 
-		const queueRuntime = resolveQueueRuntimeConfig(env);
+		const queueRuntime = serviceConfig.runtime;
 
-		const retryPolicy = resolveQueueConfig(env);
+		const retryPolicy = serviceConfig.retryPolicy;
+
+		const responsePolicy = resolveHttpResponsePolicy(env);
+
+		const spaPrefix = validateSpaPrefix(env.SPA_PREFIX);
+
+		const intendedUrl = intendedUrlCookieOptionsFromEnvironment(env);
+
+		const flash = flashSessionOptionsFromEnvironment(env);
 
 		const runMigrate = options.migrate ?? !production;
 
@@ -575,7 +584,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					{
 						enabled: isSpaMode(frontendMode),
 						viewsEnabled: isViewsMode(frontendMode),
-						prefix: validateSpaPrefix(env.SPA_PREFIX),
+						prefix: spaPrefix,
 						distDirectory: join(definition.root, 'frontend/dist'),
 						wrap: (handler) => kernel.wrapPublicDocument(handler),
 					},
@@ -591,9 +600,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					name: auth.config.sessionCookie.cookieName,
 					expiredHeader: clearSessionCookie(auth.config.sessionCookie),
 				},
-				responsePolicy: resolveHttpResponsePolicy(env),
-				intendedUrl: intendedUrlCookieOptionsFromEnvironment(env),
-				flash: flashSessionOptionsFromEnvironment(env),
+				responsePolicy,
+				intendedUrl,
+				flash,
 				features: {
 					emailVerificationRequired: env.FEATURE_EMAIL_VERIFICATION === 'true',
 					viewsEnabled: ['server-htmx', 'hybrid'].includes(
@@ -730,8 +739,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							...(options.services ?? []),
 							...outbox.services,
 							...createApplicationServices(env, run, definition.root, {
-								tenantScopedCache: definition.tenantScopedCache,
 								resolveTenant: tenantResolver,
+								config: serviceConfig,
 							}),
 							...createDatabaseReadinessBindings('main', env),
 							...catalog.flatMap((declaration) => declaration.services),
@@ -770,11 +779,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 												env,
 												port: options.server?.port ?? config.port,
 												native: {
-													maxRequestBodySize: resolveHttpResponsePolicy(env).maxBodyBytes,
+													maxRequestBodySize: responsePolicy.maxBodyBytes,
 													...(config.hostname ? { hostname: config.hostname } : {}),
 													...options.server?.native,
 												},
-												cors: resolveHttpResponsePolicy(env).cors,
+												cors: responsePolicy.cors,
 												routes,
 												errorView,
 												publicDir: join(definition.root, 'public'),

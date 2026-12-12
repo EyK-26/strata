@@ -60,8 +60,23 @@ test('core config and cache declarations reject invalid settings synchronously',
 			APP_DATABASE_URL: 'redis://user:secret@host/0',
 		}),
 	).toThrow(/^APP_DATABASE_URL starts with "redis:"\. Expected/);
+	// The URL must be complete, as before driver matching: these failed only at connect time.
+	for (const [url, scheme] of [
+		['postgres:', 'postgres'],
+		['postgres://', 'postgres'],
+		['postgres:local', 'postgres'],
+		['mysql:', 'mysql'],
+		['mysql://user:secret@ host', 'mysql'],
+		['sqlite:', 'sqlite'],
+	] as const) {
+		expect(() => createConfigProvider({ DATABASE_URL: url })).toThrow(
+			`DATABASE_URL is an incomplete ${scheme}: URL.`,
+		);
+	}
+
 	for (const url of [
 		'postgres://h/db',
+		'postgres:///db',
 		'POSTGRESQL://h/db',
 		'mysql://h/db',
 		'mariadb://h/db',
