@@ -224,9 +224,7 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		lines.push('MAIL_HOST=localhost');
 		lines.push('MAIL_PORT=1025');
 		lines.push(`MAIL_FROM=noreply@${projectName}.local`);
-		lines.push(
-			'# SMTP uses STARTTLS by default. Set MAIL_SECURE=true for implicit TLS.',
-		);
+		lines.push('# SMTP uses STARTTLS by default. Set MAIL_SECURE=true for implicit TLS.');
 		lines.push('MAIL_SECURE=false');
 		lines.push('# Only for unauthenticated Mailpit on loopback. Remove for deployment.');
 		lines.push('MAIL_ALLOW_INSECURE_LOCAL=true');

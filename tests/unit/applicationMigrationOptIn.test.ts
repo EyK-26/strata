@@ -5,16 +5,19 @@ import { join } from 'node:path';
 
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
-import {
-	type ApplicationAuthServices,
-	defineApp,
-} from '../../src/bootstrap/application';
+import { type ApplicationAuthServices, defineApp } from '../../src/bootstrap/application';
 import { ensureDatabase } from '../../src/bootstrap/databaseCommands';
-import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	UNOPENED_POSTGRES,
+} from '../helpers/isolatedPostgres';
 
 for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 	test(`bootstrap in ${APP_ENV} leaves schema changes opt-in`, async () => {
 		const root = await mkdtemp(join(tmpdir(), 'migration-opt-in-'));
+
+		const database = await createIsolatedPostgres('migration_opt_in');
 
 		const provisions: boolean[] = [];
 
@@ -26,7 +29,7 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 			tenancy: 'none',
 			models: [],
 			repositories: [],
-			database: () => UNOPENED_POSTGRES,
+			database: () => isolatedConnection(database),
 			migrate: async () => {
 				migrations++;
 			},
@@ -60,7 +63,7 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 		const environment = {
 			APP_ENV,
 			APP_URL: 'https://migration-opt-in.example.test',
-			APP_DATABASE_URL: UNOPENED_POSTGRES.url,
+			APP_DATABASE_URL: database.url,
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
 			MAIL_DRIVER: 'smtp',
@@ -86,7 +89,7 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 				}
 			}
 		} finally {
-			await rm(root, { recursive: true, force: true });
+			await Promise.all([database.drop(), rm(root, { recursive: true, force: true })]);
 		}
 	});
 }
@@ -101,6 +104,7 @@ test('database resolution never provisions implicitly and explicit production pr
 			}),
 		).toBe(UNOPENED_POSTGRES.url);
 	}
+
 	await expect(
 		ensureDatabase({
 			driver: 'pgsql',

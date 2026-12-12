@@ -19,28 +19,36 @@ for (const command of ['dev', 'start']) {
 					join(root, 'strata.config.ts'),
 					'export default { server: "server.ts", migrate: "migrate.ts" };',
 				);
-				await writeFile(join(root, 'migrate.ts'), `
+				await writeFile(
+					join(root, 'migrate.ts'),
+					`
 import {appendFile} from 'node:fs/promises';
 await appendFile('events', 'import\\n');
 export async function migrate(){await appendFile('events','migrate\\n');}
 export async function close(){await appendFile('events','close\\n');}
-`);
-				await writeFile(join(root, 'server.ts'), `
+`,
+				);
+				await writeFile(
+					join(root, 'server.ts'),
+					`
 import {appendFile} from 'node:fs/promises';
 const timer=setInterval(()=>{},1000);
 process.on('SIGTERM',()=>{clearInterval(timer);process.exit(0);});
 await appendFile('events','server\\n');
 await Bun.write('ready','ready');
-`);
-				child = Bun.spawn([process.execPath, '--no-env-file', cli, command,
-					...(migrate ? ['--migrate'] : [])], {
-					cwd: root,
-					stdin: 'ignore',
-					stdout: 'pipe',
-					stderr: 'pipe',
-					timeout: 8000,
-					killSignal: 'SIGKILL',
-				});
+`,
+				);
+				child = Bun.spawn(
+					[process.execPath, '--no-env-file', cli, command, ...(migrate ? ['--migrate'] : [])],
+					{
+						cwd: root,
+						stdin: 'ignore',
+						stdout: 'pipe',
+						stderr: 'pipe',
+						timeout: 8000,
+						killSignal: 'SIGKILL',
+					},
+				);
 				observation = Promise.all([
 					child.exited,
 					new Response(child.stdout).text(),
@@ -49,9 +57,13 @@ await Bun.write('ready','ready');
 				const deadline = Date.now() + 5000;
 
 				while (!(await Bun.file(join(root, 'ready')).exists()) && Date.now() < deadline) {
-					if (child.exitCode !== null) break;
+					if (child.exitCode !== null) {
+						break;
+					}
+
 					await Bun.sleep(10);
 				}
+
 				expect(await Bun.file(join(root, 'ready')).exists()).toBe(true);
 				expect((await readFile(join(root, 'events'), 'utf8')).trim().split('\n')).toEqual(
 					migrate ? ['import', 'migrate', 'close', 'server'] : ['server'],
@@ -61,7 +73,10 @@ await Bun.write('ready','ready');
 
 				expect(exit).toBe(0);
 			} finally {
-				if (child?.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+				if (child?.exitCode === null && child.signalCode === null) {
+					child.kill('SIGKILL');
+				}
+
 				await observation;
 				await rm(root, { recursive: true, force: true });
 			}
