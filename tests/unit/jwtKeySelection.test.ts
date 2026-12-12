@@ -11,6 +11,7 @@ import {
 import { JwtGuard } from '@getstrata/core/auth/jwtGuard';
 
 const active = 'synthetic-active-jwt-key-at-least-32-bytes';
+
 const previous = 'synthetic-previous-jwt-key-at-least-32-bytes';
 
 function token(
@@ -96,7 +97,7 @@ describe('JWT time and signing key selection', () => {
 	});
 
 	test('validates every key, rejects ambiguous configuration and snapshots the ring', () => {
-		for (const secret of ['', ' ', 'short', ' '.repeat(40) + 'short']) {
+		for (const secret of ['', ' ', 'short', `${' '.repeat(40)}short`]) {
 			expect(() => signJwt({ sub: 1 }, { secret })).toThrow();
 			expect(
 				() =>
@@ -212,6 +213,7 @@ describe('JWT time and signing key selection', () => {
 			directory: {
 				async findByIdOrThrow(id) {
 					lookups += 1;
+
 					return { id, role: 'member' };
 				},
 			},

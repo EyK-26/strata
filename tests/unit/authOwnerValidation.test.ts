@@ -136,11 +136,14 @@ test('OIDC discovery rejects malformed endpoints and exposes an immutable valida
 		expect(
 			Reflect.set(discovery, 'authorization_endpoint', 'https://attacker.test/authorize'),
 		).toBe(false);
-		expect(await client.loadDiscovery(`${issuer}/`)).toBe(discovery);
+		const withSlash = await client.loadDiscovery(`${issuer}/`);
+
+		expect(withSlash).not.toBe(discovery);
+		expect(await client.loadDiscovery(`${issuer}/`)).toBe(withSlash);
 		expect((await client.loadDiscovery(issuer)).authorization_endpoint).toBe(
 			valid.authorization_endpoint,
 		);
-		expect(requests).toBe(1);
+		expect(requests).toBe(2);
 	} finally {
 		globalThis.fetch = originalFetch;
 		resetDnsLookupForTests();

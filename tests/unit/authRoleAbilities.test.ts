@@ -113,7 +113,7 @@ test('an opaque token without capabilities is not upgraded to full role privileg
 	expect((await auth.resolve(request('Bearer')))?.abilities).toEqual([]);
 });
 
-test('named and shared guards retain each manager's ability policy', async () => {
+test('named and shared guards retain the ability policy of each manager', async () => {
 	const principal: AuthUser = { id: 7, role: 'member', tokenId: 3, abilities: ['*'] };
 
 	const guard = { authenticate: () => authenticatedAuth(principal, 'bearer') };

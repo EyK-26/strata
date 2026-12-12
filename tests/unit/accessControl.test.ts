@@ -50,6 +50,7 @@ test('numeric principal ids must be canonical positive safe integers', () => {
 	for (const id of [1, Number.MAX_SAFE_INTEGER, '1', String(Number.MAX_SAFE_INTEGER)]) {
 		expect(resolveUserId({ id })).toBe(Number(id));
 	}
+
 	for (const id of [
 		'',
 		'0',
@@ -81,6 +82,7 @@ test('numeric principal ids must be canonical positive safe integers', () => {
 			expect(error).toMatchObject({ status: 403 });
 		}
 	}
+
 	for (const user of [null, undefined]) {
 		expect(() => resolveUserId(user)).toThrow(ForbiddenError);
 	}

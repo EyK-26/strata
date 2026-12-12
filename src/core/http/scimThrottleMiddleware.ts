@@ -49,6 +49,7 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 	if (!Number.isSafeInteger(options.maxAttempts) || options.maxAttempts < 0) {
 		throw new Error('Invalid SCIM throttle limit.');
 	}
+
 	assertThrottlePolicy(options);
 	const redisUrl = options.redisUrl?.trim() ?? '';
 
@@ -63,7 +64,9 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 	let disposed = false;
 
 	const middleware: Middleware = async (request, next) => {
-		if (disposed) return throttleUnavailableResponse();
+		if (disposed) {
+return throttleUnavailableResponse();
+}
 
 		let key: string;
 
@@ -93,7 +96,10 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 			decaySeconds: options.decaySeconds,
 		});
 
-		if (disposed || decision === 'unavailable') return throttleUnavailableResponse();
+		if (disposed || decision === 'unavailable') {
+return throttleUnavailableResponse();
+}
+
 		if (decision === 'limited') {
 			return Response.json(
 				{ error: 'Too many SCIM requests.' },
@@ -106,9 +112,15 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 
 	return Object.assign(middleware, {
 		dispose: () => {
-			if (disposed) return;
+			if (disposed) {
+return;
+}
+
 			disposed = true;
-			if (!options.store) store.dispose();
+
+			if (!options.store) {
+store.dispose();
+}
 		},
 		stats: () => memory?.stats(),
 	});

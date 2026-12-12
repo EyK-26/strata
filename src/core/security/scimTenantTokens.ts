@@ -3,7 +3,9 @@ import { timingSafeCompareString } from './timingSafeCompare';
 function parseScimTenantTokens(raw: string | undefined): Map<number, string> {
 	const tokens = new Map<number, string>();
 
-	if (raw === undefined || raw.trim() === '') return tokens;
+	if (raw === undefined || raw.trim() === '') {
+return tokens;
+}
 
 	const credentials = new Set<string>();
 
@@ -54,9 +56,14 @@ function createScimTokenResolver(
 	return (token) => {
 		const presented = token.trim();
 
-		if (!presented) return null;
+		if (!presented) {
+return null;
+}
+
 		for (const [tenantId, expectedToken] of tenantTokens) {
-			if (timingSafeCompareString(presented, expectedToken)) return tenantId;
+			if (timingSafeCompareString(presented, expectedToken)) {
+return tenantId;
+}
 		}
 
 		return fallbackToken && timingSafeCompareString(presented, fallbackToken) ? 1 : null;

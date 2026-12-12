@@ -96,6 +96,7 @@ test('SCIM rejects lossy IDs, empty entries, duplicate tenants and ambiguous cre
 			expect(String(error)).not.toContain('secret');
 		}
 	}
+
 	expect(() => createScimTokenResolver({
 		SCIM_TENANT_TOKENS: '2:shared',
 		SCIM_BEARER_TOKEN: 'shared',

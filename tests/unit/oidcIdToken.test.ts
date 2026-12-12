@@ -281,6 +281,7 @@ describe('oidcIdToken', () => {
 			const path = requestPath(input);
 
 			paths.push(path);
+
 			return Response.json(path.includes('openid-configuration') ? {
 				issuer,
 				authorization_endpoint: 'https://issuer.example.com/authorize',

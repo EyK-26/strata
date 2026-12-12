@@ -22,7 +22,7 @@ test('auth runtime snapshots feature policy and resolves documented blank defaul
 	};
 
 	const config = createAuthRuntimeConfig(
-		{ environment, production: false, jwtSecret: 'secret' },
+		{ environment, production: false, jwtSecret: 'j'.repeat(40) },
 		features,
 	);
 
@@ -44,7 +44,7 @@ test.each(['12junk', '1.5', '1e3', '9007199254740992', '0'])(
 			() => resolveDefaultTokenExpiryDays(raw),
 			() =>
 				createAuthRuntimeConfig(
-					{ environment: { JWT_TTL_SECONDS: raw }, production: false, jwtSecret: 'secret' },
+					{ environment: { JWT_TTL_SECONDS: raw }, production: false, jwtSecret: 'j'.repeat(40) },
 					features,
 				),
 		];
@@ -62,7 +62,7 @@ test('auth configuration exposes numeric expiry contracts for every enabled tran
 				{
 					environment: { API_TOKEN_DEFAULT_EXPIRY_DAYS: '7', JWT_TTL_SECONDS: '120' },
 					production: false,
-					jwtSecret: 'secret',
+					jwtSecret: 'j'.repeat(40),
 				},
 				{ ...features, token, jwt },
 			);
@@ -96,7 +96,7 @@ test('enabled auth transports require explicit composition secrets', () => {
 	).toThrow('Set JWT_SECRET');
 	expect(() =>
 		createAuthRuntimeConfig(
-			{ environment: {}, production: false, jwtSecret: 'secret' },
+			{ environment: {}, production: false, jwtSecret: 'j'.repeat(40) },
 			{ ...features, cookie: true },
 		),
 	).toThrow('SESSION_SECRET');

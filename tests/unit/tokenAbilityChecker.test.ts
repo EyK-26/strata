@@ -28,6 +28,7 @@ test('malformed capability metadata and blank ability checks fail closed', () =>
 			false,
 		);
 	}
+
 	const checker = createTokenAbilityChecker();
 
 	for (const ability of ['', ' ', '\n']) {
