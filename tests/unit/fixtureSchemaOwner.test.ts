@@ -23,6 +23,7 @@ const state: {
 	policyRuns: number;
 	statements: Array<{ text: string; params: readonly unknown[] }>;
 	stopMode: 'success' | 'throw' | 'report';
+	currentDatabase: string;
 	cleanup: unknown;
 	report: object;
 } = {
@@ -32,6 +33,7 @@ const state: {
 	policyRuns: 0,
 	statements: [],
 	stopMode: 'success',
+	currentDatabase: 'db_test',
 	cleanup: undefined,
 	report: { successful: false },
 };
@@ -42,7 +44,9 @@ const selected = {
 	async execute(statement: { text: string; params: readonly unknown[] }) {
 		state.statements.push(statement);
 
-		return [];
+		return statement.text === 'SELECT current_database() AS name'
+			? [{ name: state.currentDatabase }]
+			: [];
 	},
 };
 
@@ -105,7 +109,7 @@ mock.module(invocationPath, () => ({
 }));
 // This is the ACTUAL frozen source module, not a copied owner body. Only orchestration
 // dependencies are controlled; this suite makes no native ACK/cleanup protocol claim.
-const { fixtureDatabaseUrl, withFixtureSchema, FIXTURE_SCHEMA_LOCK_KEY } =
+const { fixtureDatabaseTarget, fixtureDatabaseUrl, withFixtureSchema, FIXTURE_SCHEMA_LOCK_KEY } =
 	await import('../../src/db/fixtureSchemaOwner');
 
 function reset() {
@@ -116,6 +120,7 @@ function reset() {
 		policyRuns: 0,
 		statements: [],
 		stopMode: 'success',
+		currentDatabase: 'db_test',
 		cleanup: undefined,
 		report: { successful: false },
 	});
@@ -130,6 +135,7 @@ function assertOwnedWork() {
 	expect(state.policyRuns).toBe(1);
 	expect(state.statements).toEqual([
 		{ text: 'SELECT pg_advisory_xact_lock($1)', params: [FIXTURE_SCHEMA_LOCK_KEY] },
+		{ text: 'SELECT current_database() AS name', params: [] },
 	]);
 }
 
@@ -231,6 +237,23 @@ test('fixture owner returns successful work after observing clean stop', async (
 		),
 	).toBe(result);
 	expect(work).toBe(1);
+	assertOwnedWork();
+});
+
+test('fixture owner refuses a connection that reached another database before any work', async () => {
+	reset();
+	state.currentDatabase = 'hiroapp_test';
+	let work = 0;
+
+	await expect(
+		withFixtureSchema(
+			async () => {
+				work++;
+			},
+			{ databaseUrl: 'postgres://fixture/db_test' },
+		),
+	).rejects.toThrow('Fixture connection reached database "hiroapp_test", expected "db_test".');
+	expect(work).toBe(0);
 	assertOwnedWork();
 });
 
@@ -391,6 +414,34 @@ describe('the fixture target is judged by its own database name', () => {
 				'must be a PostgreSQL database URL',
 			);
 		}
+	});
+
+	describe('PostgreSQL keeps 63 bytes of a name, so a longer one is refused', () => {
+		const url = (name: string) => `postgres://fixture/${encodeURIComponent(name)}`;
+
+		test.each([
+			['ASCII', `${'a'.repeat(58)}_test`, `${'a'.repeat(59)}_test`],
+			['two-byte', `${'é'.repeat(29)}_test`, `${'é'.repeat(29)}a_test`],
+		])('%s: 63 bytes connects, 64 bytes is refused', (_label, fits, tooLong) => {
+			expect(new TextEncoder().encode(fits)).toHaveLength(63);
+			expect(new TextEncoder().encode(tooLong)).toHaveLength(64);
+			expect(fixtureDatabaseTarget({ databaseUrl: url(fits), env })).toEqual({
+				url: url(fits),
+				database: fits,
+			});
+			expect(() => fixtureDatabaseUrl({ databaseUrl: url(tooLong), env })).toThrow(
+				`Fixture database name "${tooLong}" is longer than 63 bytes`,
+			);
+		});
+
+		test('the override does not lift the limit', () => {
+			expect(() =>
+				fixtureDatabaseUrl({
+					databaseUrl: url('a'.repeat(64)),
+					env: { ...env, STRATA_ALLOW_TEST_DB_RESET: '1' },
+				}),
+			).toThrow('is longer than 63 bytes');
+		});
 	});
 
 	test('STRATA_ALLOW_TEST_DB_RESET=1 lifts the name rule but never production', () => {

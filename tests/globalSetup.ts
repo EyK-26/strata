@@ -7,4 +7,4 @@ if (process.env.DATABASE_URL) {
 
 // `--isolate` reruns preloads for every file: isolated runners reset once beforehand
 // (scripts/reset-test-fixture.ts) and set SKIP_FIXTURE_TEST_BOOTSTRAP=1, which the reset honours.
-await resetFixtureDatabase(() => fixtureDatabase.ping());
+await resetFixtureDatabase();

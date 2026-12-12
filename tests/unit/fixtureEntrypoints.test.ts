@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import type { FixtureDatabaseTarget } from '../../src/db/fixtureSchemaOwner';
 import { resetFixtureDatabase } from '../helpers/resetFixtureDatabase';
 
 const root = new URL('../../', import.meta.url).pathname;
@@ -8,12 +9,13 @@ const root = new URL('../../', import.meta.url).pathname;
 const UNREACHABLE = 'postgres://postgres:secret@127.0.0.1:1';
 
 const probe = () => {
-	const calls = { count: 0 };
+	const calls = { count: 0, targets: [] as FixtureDatabaseTarget[] };
 
 	return {
 		calls,
-		reachable: async () => {
+		reachable: async (target: FixtureDatabaseTarget) => {
 			calls.count++;
+			calls.targets.push(target);
 
 			return false;
 		},
@@ -63,6 +65,18 @@ describe('resetFixtureDatabase', () => {
 			}),
 		).toBe('unreachable');
 		expect(calls.count).toBe(1);
+	});
+
+	test('the probe gets the checked target, not the configured string', async () => {
+		const { calls, reachable } = probe();
+
+		await resetFixtureDatabase(reachable, {
+			APP_ENV: 'test',
+			DATABASE_URL: `${UNREACHABLE}/app%5Ftest?SSLMODE=disable`,
+		});
+		expect(calls.targets).toEqual([
+			{ url: `${UNREACHABLE}/app_test?sslmode=disable`, database: 'app_test' },
+		]);
 	});
 });
 

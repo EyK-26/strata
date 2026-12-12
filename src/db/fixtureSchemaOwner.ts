@@ -11,7 +11,17 @@ export interface FixtureSchemaOptions {
 	env?: Readonly<Record<string, string | undefined>>;
 }
 
+export interface FixtureDatabaseTarget {
+	/** The URL to connect with, rebuilt from the checked parts. */
+	readonly url: string;
+	/** The database it names, which the connection must report as `current_database()`. */
+	readonly database: string;
+}
+
 export const FIXTURE_SCHEMA_LOCK_KEY = 42_424_242;
+
+/** PostgreSQL truncates longer names at connection startup (NAMEDATALEN - 1). */
+const POSTGRES_NAME_BYTES = 63;
 
 /** `test` or `testing`, alone or after an underscore: `bun_testing_test`, `app_test`. */
 const TEST_DATABASE_NAME = /^(?:.+_)?(?:test|testing)$/i;
@@ -31,6 +41,12 @@ function databaseName(parsed: URL): string {
 
 	if (!name || name.includes('/')) {
 		throw invalidUrl();
+	}
+
+	if (new TextEncoder().encode(name).length > POSTGRES_NAME_BYTES) {
+		throw new Error(
+			`Fixture database name "${name}" is longer than ${POSTGRES_NAME_BYTES} bytes; PostgreSQL would connect to a truncated name.`,
+		);
 	}
 
 	return name;
@@ -73,7 +89,7 @@ function canonicalUrl(parsed: URL, name: string): string {
  * test database. `STRATA_ALLOW_TEST_DB_RESET=1` lifts the name rule, not the production one.
  * Returns the canonical URL to connect with, never the input string.
  */
-export function fixtureDatabaseUrl(options: FixtureSchemaOptions = {}): string {
+export function fixtureDatabaseTarget(options: FixtureSchemaOptions = {}): FixtureDatabaseTarget {
 	const env = options.env ?? process.env;
 
 	if (isProductionEnv(env)) {
@@ -108,7 +124,33 @@ export function fixtureDatabaseUrl(options: FixtureSchemaOptions = {}): string {
 		);
 	}
 
-	return canonicalUrl(parsed, name);
+	return { url: canonicalUrl(parsed, name), database: name };
+}
+
+/** The canonical URL of {@link fixtureDatabaseTarget}. */
+export function fixtureDatabaseUrl(options: FixtureSchemaOptions = {}): string {
+	return fixtureDatabaseTarget(options).url;
+}
+
+/** The server's own answer, before anything is changed: the check above judged a name, not a connection. */
+async function assertConnectedTo(
+	selected: {
+		execute<Row>(statement: { text: string; params: readonly unknown[] }): Promise<Iterable<Row>>;
+	},
+	expected: string,
+): Promise<void> {
+	const [row] = [
+		...(await selected.execute<{ name: string }>({
+			text: 'SELECT current_database() AS name',
+			params: [],
+		})),
+	];
+
+	if (row?.name !== expected) {
+		throw new Error(
+			`Fixture connection reached database "${String(row?.name)}", expected "${expected}".`,
+		);
+	}
 }
 
 /** One canonical pinned PostgreSQL transaction owns schema, history and optional seed rows. */
@@ -116,13 +158,13 @@ export async function withFixtureSchema<T>(
 	work: (database: MigrationDatabase) => Promise<T>,
 	options: FixtureSchemaOptions = {},
 ): Promise<T> {
-	const url = fixtureDatabaseUrl(options);
+	const target = fixtureDatabaseTarget(options);
 
 	const application = createApplication({
 		providers: [],
 		services: createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'pgsql', url } },
+			connections: { main: { driver: 'pgsql', url: target.url } },
 		}),
 	});
 
@@ -143,6 +185,7 @@ export async function withFixtureSchema<T>(
 							text: 'SELECT pg_advisory_xact_lock($1)',
 							params: [FIXTURE_SCHEMA_LOCK_KEY],
 						});
+						await assertConnectedTo(selected, target.database);
 						const executor: MigrationDatabase = {
 							unsafe: async <Row>(text: string, params: readonly unknown[] = []) => [
 								...(await selected.execute<Row>({ text, params })),

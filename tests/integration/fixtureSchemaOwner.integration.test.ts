@@ -179,6 +179,14 @@ test('private PostgreSQL commands retain 39 migrations, 3 seeders, command rollb
 		expect(await decoy.unsafe("SELECT to_regclass('framework_migrations') AS name")).toEqual([
 			{ name: null },
 		]);
+		// Bun lets PGDATABASE and PG_DATABASE replace the URL's database; neither may redirect a reset.
+		await command(url.href, 'await m.freshDatabase({seed:true})', true, {
+			PGDATABASE: decoyName,
+			PG_DATABASE: decoyName,
+		});
+		expect(await decoy.unsafe("SELECT to_regclass('framework_migrations') AS name")).toEqual([
+			{ name: null },
+		]);
 		expect((await db.unsafe('SELECT count(*)::int AS n FROM users'))[0].n).toBe(2);
 		expect((await db.unsafe('SELECT count(*)::int AS n FROM organization'))[0].n).toBe(2);
 		expect((await db.unsafe('SELECT count(*)::int AS n FROM task'))[0].n).toBe(4);

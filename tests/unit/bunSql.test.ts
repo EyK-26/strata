@@ -1,6 +1,21 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 
 import { createBunSqlPool } from '@getstrata/core/database/bunSql';
+
+import { databaseNamedInUrl } from '../../src/core/database/postgresNative';
+import { createDatabaseConnection } from '../../src/db/connection/createConnection';
+
+const ambient = { PGDATABASE: process.env.PGDATABASE, PG_DATABASE: process.env.PG_DATABASE };
+
+afterEach(() => {
+	for (const [key, value] of Object.entries(ambient)) {
+		if (value === undefined) {
+			delete process.env[key];
+		} else {
+			process.env[key] = value;
+		}
+	}
+});
 
 describe('explicit Bun SQL pool constructor', () => {
 	test('createBunSqlPool requires a url', () => {
@@ -27,5 +42,47 @@ describe('explicit Bun SQL pool constructor', () => {
 
 		expect(typeof sql.unsafe).toBe('function');
 		await sql.close();
+	});
+});
+
+describe('pools connect to the database the URL names', () => {
+	const url = 'postgres://postgres:postgres@127.0.0.1:1/wanted_test';
+
+	const pools = {
+		createBunSqlPool: (target: string) => createBunSqlPool({ url: target, connectionTimeout: 1 }),
+		createDatabaseConnection: (target: string) =>
+			createDatabaseConnection({
+				url: target,
+				poolMax: 1,
+				idleTimeoutSeconds: 1,
+				maxLifetimeSeconds: 1,
+				connectionTimeoutSeconds: 1,
+			}),
+	};
+
+	for (const [name, create] of Object.entries(pools)) {
+		test(`${name} ignores ambient PGDATABASE and PG_DATABASE`, async () => {
+			process.env.PGDATABASE = 'ambient_pgdatabase';
+			process.env.PG_DATABASE = 'ambient_pg_database';
+			const sql = create(url);
+
+			expect(sql.options.database).toBe('wanted_test');
+			await sql.close();
+		});
+
+		test(`${name} ignores a dbname query parameter`, async () => {
+			const sql = create(`${url}?dbname=other_test`);
+
+			expect(sql.options.database).toBe('wanted_test');
+			await sql.close();
+		});
+	}
+
+	test('databaseNamedInUrl decodes the path and names nothing for a URL without one', () => {
+		expect(databaseNamedInUrl('postgres://host/app%5Ftest')).toBe('app_test');
+		expect(databaseNamedInUrl('postgres://host/')).toBeUndefined();
+		expect(databaseNamedInUrl('postgres://host')).toBeUndefined();
+		expect(databaseNamedInUrl('not a url')).toBeUndefined();
+		expect(databaseNamedInUrl('postgres://host/app%E0')).toBeUndefined();
 	});
 });

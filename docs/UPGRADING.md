@@ -528,6 +528,14 @@ read the variable.
 environment (`BootstrappedApp.config.shutdownTimeoutMs`), not from `process.env`, so an
 `environment` passed to `bootstrapApp` governs `SHUTDOWN_TIMEOUT_MS` like every other variable.
 
+### A PostgreSQL pool connects to the database its URL names
+
+Bun lets `PGDATABASE`, `PG_DATABASE` and a `dbname` query parameter replace the database in a
+connection URL's path. `createBunSqlPool` and the framework's own pool now pass the path's
+database to Bun explicitly, so a URL such as `postgres://host/app` always connects to `app`.
+If you relied on one of those variables or on `?dbname=` to choose the database, put the name
+in the URL path instead.
+
 ## 6.0 → 6.1
 
 6.1 needs no code changes for applications that work today. Malformed input from token
