@@ -210,7 +210,9 @@ test('packaged outbox keeps its original application transaction and worker shut
 		]);
 		await expect(operations.listFailed(101)).rejects.toThrow('Failed outbox limit');
 		const commandApps: BootstrappedApp[] = [];
+
 		const openCommandApp = bootCommand;
+
 		const cli = createOutboxFailedCommands(async () => {
 			const owned = await openCommandApp();
 
@@ -218,6 +220,7 @@ test('packaged outbox keeps its original application transaction and worker shut
 
 			return owned;
 		});
+
 		const output = spyOn(console, 'log').mockImplementation(() => {});
 
 		try {

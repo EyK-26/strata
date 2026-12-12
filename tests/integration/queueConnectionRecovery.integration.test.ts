@@ -125,7 +125,12 @@ for (const error of [
 
 			const worker = new RedisStreamsWorker(
 				url,
-				{ ...failedJobs, admit: () => { throw error; } },
+				{
+					...failedJobs,
+					admit: () => {
+						throw error;
+					},
+				},
 				jobRegistry,
 				0,
 				[key],
@@ -133,10 +138,15 @@ for (const error of [
 
 			try {
 				await oracle.send('XADD', [
-					streamQueueKey(key), '*', 'payload',
+					streamQueueKey(key),
+					'*',
+					'payload',
 					JSON.stringify({
-						name: 'failure', payload: {}, attempts: 0,
-						jobId: 'failure', cancellable: true,
+						name: 'failure',
+						payload: {},
+						attempts: 0,
+						jobId: 'failure',
+						cancellable: true,
 					}),
 				]);
 				await expect(worker.run()).rejects.toBe(error);

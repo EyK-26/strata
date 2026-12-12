@@ -111,9 +111,7 @@ describe('queue configuration snapshots', () => {
 		expect(readQueueConcurrency({ QUEUE_CONCURRENCY: '8' })).toBe(8);
 		expect(readQueueConcurrency({ QUEUE_CONCURRENCY: String(MAX_QUEUE_CONCURRENCY) })).toBe(256);
 		for (const value of ['0', '-1', '1.5', 'oops', 'Infinity', '257']) {
-			expect(() => readQueueConcurrency({ QUEUE_CONCURRENCY: value })).toThrow(
-				'QUEUE_CONCURRENCY',
-			);
+			expect(() => readQueueConcurrency({ QUEUE_CONCURRENCY: value })).toThrow('QUEUE_CONCURRENCY');
 		}
 
 		for (const concurrency of [0, -1, 1.5, Number.NaN, Infinity, 257, '2', null]) {

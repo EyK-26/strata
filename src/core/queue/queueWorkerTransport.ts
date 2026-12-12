@@ -47,7 +47,7 @@ function createQueueWorkerTransport(options: {
 	const retryPolicy = snapshotQueueRetryPolicy(options.retryPolicy ?? resolveQueueConfig());
 
 	const concurrency = snapshotQueueConcurrency(
-		options.concurrency === undefined ? runtime.concurrency ?? 1 : options.concurrency,
+		options.concurrency === undefined ? (runtime.concurrency ?? 1) : options.concurrency,
 	);
 
 	const { redisUrl, queueServices } = options;

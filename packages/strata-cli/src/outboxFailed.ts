@@ -16,6 +16,7 @@ async function withOutboxApplication(
 	work: (operations: OutboxCommandOperations) => Promise<void>,
 ): Promise<void> {
 	const app = await boot();
+
 	const errors: unknown[] = [];
 
 	try {
@@ -54,6 +55,7 @@ function createOutboxFailedCommands(boot: OutboxFailedBoot): {
 	return {
 		async outboxFailedCommand(...args) {
 			const [raw] = args;
+
 			const limit = raw === undefined ? undefined : Number(raw);
 
 			if (

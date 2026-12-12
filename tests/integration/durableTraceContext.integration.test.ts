@@ -38,9 +38,16 @@ const sampled = `00-${origin.traceId}-${origin.spanId}-01`;
 test('durable metadata validates identities and restores the caller scope', async () => {
 	expect(currentTraceparent()).toBeUndefined();
 	for (const value of [
-		undefined, null, 1, '', 'secret-value', sampled.toUpperCase(),
-		sampled.replace(/^00/, 'ff'), `00-${'0'.repeat(32)}-${origin.spanId}-01`,
-		`00-${origin.traceId}-${'0'.repeat(16)}-01`, `${sampled}-extra`,
+		undefined,
+		null,
+		1,
+		'',
+		'secret-value',
+		sampled.toUpperCase(),
+		sampled.replace(/^00/, 'ff'),
+		`00-${'0'.repeat(32)}-${origin.spanId}-01`,
+		`00-${origin.traceId}-${'0'.repeat(16)}-01`,
+		`${sampled}-extra`,
 	]) {
 		expect(validTraceparent(value)).toBe(false);
 		const envelope = { name: 'job', payload: {}, traceparent: value };
@@ -51,10 +58,12 @@ test('durable metadata validates identities and restores the caller scope', asyn
 
 	await runWithTraceContext(origin, async () => {
 		expect(currentTraceparent()).toBe(sampled);
-		expect(() => runWithTraceparent(undefined, () => {
-			expect(currentTraceId()).toBeNull();
-			throw new Error('callback failure');
-		})).toThrow('callback failure');
+		expect(() =>
+			runWithTraceparent(undefined, () => {
+				expect(currentTraceId()).toBeNull();
+				throw new Error('callback failure');
+			}),
+		).toThrow('callback failure');
 		expect(currentTraceparent()).toBe(sampled);
 		await runWithTraceparent(sampled.replace(/01$/, '00'), async () => {
 			await Promise.resolve();
@@ -67,9 +76,15 @@ test('durable metadata validates identities and restores the caller scope', asyn
 	expect(runWithTraceContext({ ...origin, traceFlags: undefined }, currentTraceparent)).toBe(
 		sampled.replace(/01$/, '00'),
 	);
-	expect(parseQueueJobEnvelope(JSON.stringify({
-		name: 'job', payload: {}, traceparent: sampled,
-	}))?.traceparent).toBe(sampled);
+	expect(
+		parseQueueJobEnvelope(
+			JSON.stringify({
+				name: 'job',
+				payload: {},
+				traceparent: sampled,
+			}),
+		)?.traceparent,
+	).toBe(sampled);
 });
 
 redisTest('Streams preserves sampling, signed admission and retries', async () => {
@@ -95,6 +110,7 @@ redisTest('Streams preserves sampling, signed admission and retries', async () =
 			async handle(payload: { marker: string }, context?: JobContext) {
 				expect(context?.actor).toEqual({ kind: 'principal', claims: { id: 7 } });
 				seen.push({ marker: payload.marker, parent: currentTraceparent() });
+
 				if (payload.marker === 'retry' && retry++ === 0) {
 					throw new Error('Retry fixture');
 				}
@@ -104,7 +120,8 @@ redisTest('Streams preserves sampling, signed admission and retries', async () =
 		registry.register('trace.job', () => job);
 		registry.track('trace.job', job);
 		const handoff = createQueueHandoff({
-			key: new Uint8Array(32).fill(17), audience: 'trace.fixture',
+			key: new Uint8Array(32).fill(17),
+			audience: 'trace.fixture',
 		});
 
 		const producer = new RedisStreamsQueue(url, registry, keys);
@@ -116,7 +133,13 @@ redisTest('Streams preserves sampling, signed admission and retries', async () =
 		const services = createSystemQueueServices(persistence.invoke, { handoff });
 
 		const worker = new RedisStreamsWorker(
-			url, services, registry, 0, keys, { maxAttempts: 2, backoffMs: 0 }, 200,
+			url,
+			services,
+			registry,
+			0,
+			keys,
+			{ maxAttempts: 2, backoffMs: 0 },
+			200,
 		);
 
 		try {
@@ -133,7 +156,7 @@ redisTest('Streams preserves sampling, signed admission and retries', async () =
 						},
 					);
 
-					const parent = response.headers.get('traceparent');
+					const parent = response.headers.get('traceparent') ?? undefined;
 
 					expect(validTraceparent(parent)).toBe(true);
 					expect(parent?.slice(-2)).toBe(sampleRatio ? '01' : '00');
@@ -148,9 +171,9 @@ redisTest('Streams preserves sampling, signed admission and retries', async () =
 			}
 
 			await identityQueue.dispatch(job, { marker: 'plain' });
-			const plain = (await client.send('XRANGE', [
-				streamQueueKey(keys[1]), '-', '+',
-			])) as Array<[string, string[]]>;
+			const plain = (await client.send('XRANGE', [streamQueueKey(keys[1]), '-', '+'])) as Array<
+				[string, string[]]
+			>;
 
 			expect(JSON.parse(plain[0]?.[1][1] ?? '{}')).not.toHaveProperty('traceparent');
 			await runWithTraceContext(unrelated, () => worker.processNext());
@@ -163,15 +186,19 @@ redisTest('Streams preserves sampling, signed admission and retries', async () =
 			expect(JSON.parse(String(retries[0])).traceparent).toBe(sampled);
 			await expect(worker.processNext()).resolves.toBe(true);
 			expect(seen.filter((item) => item.marker === 'retry')).toEqual([
-				{ marker: 'retry', parent: sampled }, { marker: 'retry', parent: sampled },
+				{ marker: 'retry', parent: sampled },
+				{ marker: 'retry', parent: sampled },
 			]);
 
 			const invalidTracePayload = { marker: 'invalid-trace' };
 
 			await client.send('XADD', [
-				streamQueueKey(keys[1]), '*', 'payload',
+				streamQueueKey(keys[1]),
+				'*',
+				'payload',
 				JSON.stringify({
-					name: 'trace.job', payload: invalidTracePayload,
+					name: 'trace.job',
+					payload: invalidTracePayload,
 					traceparent: 'private-parent-secret',
 					handoff: handoff.seal('trace.job', invalidTracePayload, {
 						actor: { kind: 'principal', claims: { id: 7 } },
@@ -183,12 +210,20 @@ redisTest('Streams preserves sampling, signed admission and retries', async () =
 			const before = seen.length;
 
 			await client.send('XADD', [
-				streamQueueKey(keys[1]), '*', 'payload',
+				streamQueueKey(keys[1]),
+				'*',
+				'payload',
 				JSON.stringify({
-					name: 'trace.job', payload: { marker: 'tampered' }, traceparent: sampled,
-					handoff: handoff.seal('trace.job', { marker: 'signed' }, {
-						actor: { kind: 'principal', claims: { id: 7 } },
-					}),
+					name: 'trace.job',
+					payload: { marker: 'tampered' },
+					traceparent: sampled,
+					handoff: handoff.seal(
+						'trace.job',
+						{ marker: 'signed' },
+						{
+							actor: { kind: 'principal', claims: { id: 7 } },
+						},
+					),
 				}),
 			]);
 			await expect(worker.processNext()).resolves.toBe(true);
@@ -212,72 +247,83 @@ test('outbox preserves optional origin through retry and replay', async () => {
 
 	let attempts = 0;
 
-	await withOutboxes([{
-		maxAttempts: 2,
-		retryDelayMs: 1,
-		listeners: [{
-			name: 'receipt',
-			event: 'orders.created',
-			async handle(event) {
-				seen.push({ id: event.id, parent: currentTraceparent() });
-				if (event.id === 'retry' && ++attempts <= 2) {
-					throw new Error('private-listener-secret');
-				}
+	await withOutboxes(
+		[
+			{
+				maxAttempts: 2,
+				retryDelayMs: 1,
+				listeners: [
+					{
+						name: 'receipt',
+						event: 'orders.created',
+						async handle(event) {
+							seen.push({ id: event.id, parent: currentTraceparent() });
+
+							if (event.id === 'retry' && ++attempts <= 2) {
+								throw new Error('private-listener-secret');
+							}
+						},
+					},
+				],
 			},
-		}],
-	}], async (fixture) => {
-		const outbox = fixture.outboxes[0];
+		],
+		async (fixture) => {
+			const outbox = fixture.outboxes[0];
 
-		if (!outbox) {
-			throw new Error('Missing fixture outbox');
-		}
+			if (!outbox) {
+				throw new Error('Missing fixture outbox');
+			}
 
-		const process = () => runWithTraceContext(unrelated, async () => {
-			await expect(outbox.processNext()).resolves.toBe(true);
-			expect(currentTraceId()).toBe(unrelated.traceId);
-		});
+			const process = () =>
+				runWithTraceContext(unrelated, async () => {
+					await expect(outbox.processNext()).resolves.toBe(true);
+					expect(currentTraceId()).toBe(unrelated.traceId);
+				});
 
-		await fixture.publish(outbox, 'plain');
-		await process();
-		expect(seen.at(-1)).toEqual({ id: 'plain', parent: undefined });
-		for (const traceFlags of [0, 1]) {
-			const id = `sample-${traceFlags}`;
-
-			await runWithTraceContext({ ...origin, traceFlags }, () => fixture.publish(outbox, id));
-			await runWithTraceContext(unrelated, () => fixture.publish(outbox, id));
+			await fixture.publish(outbox, 'plain');
 			await process();
-			expect(seen.at(-1)).toEqual({
-				id, parent: sampled.slice(0, -2) + (traceFlags ? '01' : '00'),
-			});
-		}
+			expect(seen.at(-1)).toEqual({ id: 'plain', parent: undefined });
+			for (const traceFlags of [0, 1]) {
+				const id = `sample-${traceFlags}`;
 
-		await fixture.publish(outbox, 'invalid');
-		await fixture.db.unsafe(
-			"UPDATE strata_outbox_event SET traceparent='private-parent-secret' WHERE id='invalid'",
-		);
-		await process();
-		expect(seen.at(-1)).toEqual({ id: 'invalid', parent: undefined });
-		await runWithTraceContext(origin, () => fixture.publish(outbox, 'retry'));
-		await process();
-		await fixture.db.unsafe(
-			"UPDATE strata_outbox_delivery SET available_at=0 WHERE event_id='retry'",
-		);
-		await process();
-		expect(await fixture.inspect(outbox, 'retry', 'receipt')).toMatchObject({ status: 'failed' });
-		const diagnostics = await fixture.db.unsafe(
-			"SELECT error_message FROM strata_outbox_delivery WHERE event_id='retry'",
-		);
+				await runWithTraceContext({ ...origin, traceFlags }, () => fixture.publish(outbox, id));
+				await runWithTraceContext(unrelated, () => fixture.publish(outbox, id));
+				await process();
+				expect(seen.at(-1)).toEqual({
+					id,
+					parent: sampled.slice(0, -2) + (traceFlags ? '01' : '00'),
+				});
+			}
 
-		expect(JSON.stringify(diagnostics)).not.toContain('private-listener-secret');
-		await outbox.replay('retry', 'receipt');
-		await process();
-		expect(seen.filter((item) => item.id === 'retry')).toEqual([
-			{ id: 'retry', parent: sampled }, { id: 'retry', parent: sampled },
-			{ id: 'retry', parent: sampled },
-		]);
-		expect(await fixture.db.unsafe(
-			"SELECT traceparent FROM strata_outbox_event WHERE id='plain'",
-		)).toEqual([{ traceparent: null }]);
-		expect(currentTraceId()).toBeNull();
-	});
+			await fixture.publish(outbox, 'invalid');
+			await fixture.db.unsafe(
+				"UPDATE strata_outbox_event SET traceparent='private-parent-secret' WHERE id='invalid'",
+			);
+			await process();
+			expect(seen.at(-1)).toEqual({ id: 'invalid', parent: undefined });
+			await runWithTraceContext(origin, () => fixture.publish(outbox, 'retry'));
+			await process();
+			await fixture.db.unsafe(
+				"UPDATE strata_outbox_delivery SET available_at=0 WHERE event_id='retry'",
+			);
+			await process();
+			expect(await fixture.inspect(outbox, 'retry', 'receipt')).toMatchObject({ status: 'failed' });
+			const diagnostics = await fixture.db.unsafe(
+				"SELECT error_message FROM strata_outbox_delivery WHERE event_id='retry'",
+			);
+
+			expect(JSON.stringify(diagnostics)).not.toContain('private-listener-secret');
+			await outbox.replay('retry', 'receipt');
+			await process();
+			expect(seen.filter((item) => item.id === 'retry')).toEqual([
+				{ id: 'retry', parent: sampled },
+				{ id: 'retry', parent: sampled },
+				{ id: 'retry', parent: sampled },
+			]);
+			expect(
+				await fixture.db.unsafe("SELECT traceparent FROM strata_outbox_event WHERE id='plain'"),
+			).toEqual([{ traceparent: null }]);
+			expect(currentTraceId()).toBeNull();
+		},
+	);
 });

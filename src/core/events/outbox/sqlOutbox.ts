@@ -10,12 +10,12 @@ import type { ExecutionOptions } from '../../contracts/application';
 import type { SelectedSession } from '../../contracts/persistence';
 import type { TransactionSession } from '../../database/session';
 import { resolveTenant } from '../../tenant/resolveTenant';
-import { currentTraceparent, runWithTraceparent } from '../../tracing/traceContext';
 import {
 	runWithTenant,
 	snapshotTenantContext,
 	type TenantContext,
 } from '../../tenant/tenantContext';
+import { currentTraceparent, runWithTraceparent } from '../../tracing/traceContext';
 
 import {
 	type DeliveryFailure,

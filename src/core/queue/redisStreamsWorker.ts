@@ -489,11 +489,13 @@ class RedisStreamsWorker {
 
 					// Drain all old leases before a different connection can carry any mutation.
 					this.client.close();
+
 					if (this.stopping) {
 						return;
 					}
 
 					await Bun.sleep(250);
+
 					if (this.stopping) {
 						return;
 					}
@@ -508,6 +510,7 @@ class RedisStreamsWorker {
 
 				if (this.stopping) {
 					await Promise.all(active.values());
+
 					if (failures.length) {
 						continue;
 					}

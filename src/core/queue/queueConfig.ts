@@ -68,7 +68,11 @@ function resolveQueueConfig(env: QueueEnvironment = process.env): Readonly<Queue
 }
 
 function snapshotQueueConcurrency(concurrency: number): number {
-	if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > MAX_QUEUE_CONCURRENCY) {
+	if (
+		!Number.isSafeInteger(concurrency) ||
+		concurrency < 1 ||
+		concurrency > MAX_QUEUE_CONCURRENCY
+	) {
 		throw new TypeError(
 			`Queue concurrency must be an integer between 1 and ${MAX_QUEUE_CONCURRENCY}.`,
 		);
@@ -111,7 +115,9 @@ function snapshotQueueRuntimeConfig(config: QueueRuntimeConfig): QueueRuntimeCon
 	const queueKeys: QueueRuntimeConfig['queueKeys'] = Object.freeze([...config.queueKeys]);
 
 	return Object.freeze({
-		concurrency: snapshotQueueConcurrency(config.concurrency === undefined ? 1 : config.concurrency),
+		concurrency: snapshotQueueConcurrency(
+			config.concurrency === undefined ? 1 : config.concurrency,
+		),
 		queueKeys,
 		visibilityMs: readQueueVisibilityMs({ QUEUE_VISIBILITY_MS: String(config.visibilityMs) }),
 	});

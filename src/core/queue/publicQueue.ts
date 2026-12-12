@@ -86,7 +86,7 @@ function createQueueWorker(
 		retry,
 		runtime.visibilityMs,
 		snapshotQueueConcurrency(
-			options.concurrency === undefined ? runtime.concurrency ?? 1 : options.concurrency,
+			options.concurrency === undefined ? (runtime.concurrency ?? 1) : options.concurrency,
 		),
 	);
 }

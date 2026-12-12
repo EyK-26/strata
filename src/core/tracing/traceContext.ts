@@ -41,8 +41,7 @@ function currentTraceparent(): string | undefined {
 		return undefined;
 	}
 
-	const parent =
-		`00-${context.traceId}-${context.spanId}-${flags.toString(16).padStart(2, '0')}`;
+	const parent = `00-${context.traceId}-${context.spanId}-${flags.toString(16).padStart(2, '0')}`;
 
 	return validTraceparent(parent) ? parent : undefined;
 }

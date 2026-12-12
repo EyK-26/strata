@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
+import { classifyPostgresFailure } from '@getstrata/core/database/errors';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { createQueueWorker } from '@getstrata/core/queue/createAppQueue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
-import { createApplication } from '@getstrata/core/runtime/application';
 import {
 	RedisStreamsWorker,
 	STREAM_GROUP,
@@ -12,6 +12,7 @@ import {
 	streamQueueKey,
 	streamRetryKey,
 } from '@getstrata/core/queue/redisQueue';
+import { createApplication } from '@getstrata/core/runtime/application';
 import { RedisClient } from 'bun';
 
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
@@ -102,13 +103,17 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 
 			let finished = 0;
 
-			registry.register('bounded', () => new (class extends Job {
-				async handle() {
-					started++;
-					await gate.promise;
-					finished++;
-				}
-			})());
+			registry.register(
+				'bounded',
+				() =>
+					new (class extends Job {
+						async handle() {
+							started++;
+							await gate.promise;
+							finished++;
+						}
+					})(),
+			);
 			const runtime = {
 				queueKeys: keys,
 				visibilityMs: 120,
@@ -140,7 +145,7 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 
 			options.concurrency = 1;
 			runtime.concurrency = 1;
-			const application = createApplication({ transports: [transport.transport] });
+			const application = createApplication({ providers: [], transports: [transport.transport] });
 
 			await application.start();
 			await add({});
@@ -173,13 +178,17 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 
 			let finished = 0;
 
-			registry.register('bounded', () => new (class extends Job {
-				async handle() {
-					started++;
-					await gate.promise;
-					finished++;
-				}
-			})());
+			registry.register(
+				'bounded',
+				() =>
+					new (class extends Job {
+						async handle() {
+							started++;
+							await gate.promise;
+							finished++;
+						}
+					})(),
+			);
 			await add({});
 			await add({});
 			await add({});
@@ -191,7 +200,11 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 				await expect(worker.processNext()).rejects.toThrow('already processing');
 				await Bun.sleep(300);
 				const pending = (await client.send('XPENDING', [
-					streamQueueKey(key), STREAM_GROUP, '-', '+', '10',
+					streamQueueKey(key),
+					STREAM_GROUP,
+					'-',
+					'+',
+					'10',
 				])) as Array<[string, string, number, number]>;
 
 				expect(pending).toHaveLength(2);
@@ -225,18 +238,22 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 
 			let peak = 0;
 
-			registry.register('bounded', () => new (class extends Job<{ index: number }> {
-				async handle(payload: { index: number }) {
-					started++;
-					active++;
-					peak = Math.max(peak, active);
-					try {
-						await gates[payload.index]?.promise;
-					} finally {
-						active--;
-					}
-				}
-			})());
+			registry.register(
+				'bounded',
+				() =>
+					new (class extends Job<{ index: number }> {
+						async handle(payload: { index: number }) {
+							started++;
+							active++;
+							peak = Math.max(peak, active);
+							try {
+								await gates[payload.index]?.promise;
+							} finally {
+								active--;
+							}
+						}
+					})(),
+			);
 			for (let index = 0; index < 3; index++) {
 				await add({ index });
 			}
@@ -274,12 +291,16 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 
 			let started = 0;
 
-			registry.register('bounded', () => new (class extends Job {
-				async handle() {
-					started++;
-					await gate.promise;
-				}
-			})());
+			registry.register(
+				'bounded',
+				() =>
+					new (class extends Job {
+						async handle() {
+							started++;
+							await gate.promise;
+						}
+					})(),
+			);
 			await add({});
 			await add({});
 			const poll = worker.processNext();
@@ -303,18 +324,22 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 		await fixture(async ({ worker, registry, add, client, key, persistence }) => {
 			const signals: AbortSignal[] = [];
 
-			registry.register('bounded', () => new (class extends Job {
-				async handle(_payload: object, context?: JobContext) {
-					if (!context) {
-						throw new Error('Expected attempt context');
-					}
+			registry.register(
+				'bounded',
+				() =>
+					new (class extends Job {
+						async handle(_payload: object, context?: JobContext) {
+							if (!context) {
+								throw new Error('Expected attempt context');
+							}
 
-					signals.push(context.signal);
-					await new Promise<void>((resolve) => {
-						context.signal.addEventListener('abort', () => resolve(), { once: true });
-					});
-				}
-			})());
+							signals.push(context.signal);
+							await new Promise<void>((resolve) => {
+								context.signal.addEventListener('abort', () => resolve(), { once: true });
+							});
+						}
+					})(),
+			);
 			await add({});
 			await add({});
 			const run = worker.run();
@@ -329,14 +354,24 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 
 				const recoveryRegistry = new JobRegistry();
 
-				recoveryRegistry.register('bounded', () => new (class extends Job {
-					async handle() {
-						recovered++;
-					}
-				})());
+				recoveryRegistry.register(
+					'bounded',
+					() =>
+						new (class extends Job {
+							async handle() {
+								recovered++;
+							}
+						})(),
+				);
 				const recovery = new RedisStreamsWorker(
-					redisUrl, persistence.services, recoveryRegistry, 0,
-					[key], { maxAttempts: 1, backoffMs: 0 }, 30, 2,
+					redisUrl,
+					persistence.services,
+					recoveryRegistry,
+					0,
+					[key],
+					{ maxAttempts: 1, backoffMs: 0 },
+					30,
+					2,
 				);
 
 				try {
@@ -361,24 +396,32 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 
 			const signals: AbortSignal[] = [];
 
-			registry.register('bounded', () => new (class extends Job {
-				async handle(_payload: object, context?: JobContext) {
-					if (!context) {
-						throw new Error('Expected attempt context');
-					}
+			registry.register(
+				'bounded',
+				() =>
+					new (class extends Job {
+						async handle(_payload: object, context?: JobContext) {
+							if (!context) {
+								throw new Error('Expected attempt context');
+							}
 
-					signals.push(context.signal);
-					await Promise.race([
-						gate.promise,
-						new Promise<void>((resolve) => {
-							context.signal.addEventListener('abort', () => {
-								worker.requestStop();
-								resolve();
-							}, { once: true });
-						}),
-					]);
-				}
-			})());
+							signals.push(context.signal);
+							await Promise.race([
+								gate.promise,
+								new Promise<void>((resolve) => {
+									context.signal.addEventListener(
+										'abort',
+										() => {
+											worker.requestStop();
+											resolve();
+										},
+										{ once: true },
+									);
+								}),
+							]);
+						}
+					})(),
+			);
 			await add({});
 			await add({});
 			const run = worker.run();
@@ -386,7 +429,11 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 			try {
 				await until(() => signals.length === 2);
 				const pending = (await client.send('XPENDING', [
-					streamQueueKey(key), STREAM_GROUP, '-', '+', '10',
+					streamQueueKey(key),
+					STREAM_GROUP,
+					'-',
+					'+',
+					'10',
 				])) as Array<[string, string, number, number]>;
 
 				const first = pending[0];
@@ -396,14 +443,23 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 				}
 
 				await client.send('XCLAIM', [
-					streamQueueKey(key), STREAM_GROUP, 'foreign-owner', '0', first[0], 'JUSTID',
+					streamQueueKey(key),
+					STREAM_GROUP,
+					'foreign-owner',
+					'0',
+					first[0],
+					'JUSTID',
 				]);
 				await until(() => signals.some((signal) => signal.aborted));
 				expect(signals.filter((signal) => signal.aborted)).toHaveLength(1);
 				gate.release();
 				await run;
 				const retained = (await client.send('XPENDING', [
-					streamQueueKey(key), STREAM_GROUP, '-', '+', '10',
+					streamQueueKey(key),
+					STREAM_GROUP,
+					'-',
+					'+',
+					'10',
 				])) as Array<[string, string, number, number]>;
 
 				expect(retained).toHaveLength(1);
@@ -421,18 +477,22 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 		await fixture(async ({ worker, registry, add, client, key, persistence }) => {
 			let handled = 0;
 
-			registry.register('bounded', () => new (class extends Job<{ fail?: boolean }> {
-				override readonly maxAttempts = 1;
+			registry.register(
+				'bounded',
+				() =>
+					new (class extends Job<{ fail?: boolean }> {
+						override readonly maxAttempts = 1;
 
-				async handle(payload: { fail?: boolean }) {
-					if (payload.fail) {
-						throw new Error('Expected concurrent handler failure');
-					}
+						async handle(payload: { fail?: boolean }) {
+							if (payload.fail) {
+								throw new Error('Expected concurrent handler failure');
+							}
 
-					handled++;
-					worker.requestStop();
-				}
-			})());
+							handled++;
+							worker.requestStop();
+						}
+					})(),
+			);
 			await add({}, { attempts: -1 });
 			await add({ fail: true });
 			await add({});
@@ -455,13 +515,17 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 
 			let drained = false;
 
-			registry.register('bounded', () => new (class extends Job {
-				async handle(_payload: object, context?: JobContext) {
-					signal = context?.signal;
-					await gate.promise;
-					drained = true;
-				}
-			})());
+			registry.register(
+				'bounded',
+				() =>
+					new (class extends Job {
+						async handle(_payload: object, context?: JobContext) {
+							signal = context?.signal;
+							await gate.promise;
+							drained = true;
+						}
+					})(),
+			);
 			await add({});
 			const outcome = worker.run().then(
 				() => ({ error: undefined }),
@@ -478,7 +542,8 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 				gate.release();
 				const result = await outcome;
 
-				expect(String(result.error)).toContain('failed_job');
+				expect(result.error).toMatchObject({ code: 'DATABASE_OPERATION_FAILED' });
+				expect(classifyPostgresFailure(result.error)?.sqlState).toBe('42P01');
 				expect(drained).toBe(true);
 				expect(worker.isRunning()).toBe(false);
 				expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(2);
