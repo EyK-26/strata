@@ -14,6 +14,36 @@ type Environment = Readonly<Record<string, string | undefined>>;
 
 type Driver = DatabaseConnectionOptions['driver'];
 
+const DRIVER_SCHEMES: Readonly<Record<Driver, readonly string[]>> = Object.freeze({
+	pgsql: ['postgres', 'postgresql'],
+	mysql: ['mysql'],
+	sqlite: ['sqlite'],
+});
+
+/**
+ * A URL for another database fails before anything opens: a sqlite application would
+ * otherwise create a file named after a postgres:// URL. Only the scheme is reported, so
+ * credentials in the URL never reach the message.
+ */
+function assertUrlMatchesDriver(driver: Driver, url: string, variable: string): void {
+	const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url.trim())?.[1]?.toLowerCase();
+
+	// A sqlite file path has no scheme; a single letter is a Windows drive, not a scheme.
+	const isPath = scheme === undefined || (driver === 'sqlite' && scheme.length === 1);
+
+	if (isPath ? driver === 'sqlite' : DRIVER_SCHEMES[driver].includes(scheme)) {
+		return;
+	}
+
+	const expected = DRIVER_SCHEMES[driver].map((name) =>
+		name === 'sqlite' ? 'sqlite:' : `${name}://`,
+	);
+
+	throw new TypeError(
+		`This application uses the ${driver} driver, but ${variable} ${scheme === undefined ? 'has no URL scheme' : `starts with "${scheme}:"`}. Expected a ${expected.join(' or ')} URL${driver === 'sqlite' ? ' or a file path' : ''}.`,
+	);
+}
+
 /** Resolve a configuration snapshot without opening a connection or mutating the environment. */
 export function resolveDatabaseOptions(
 	environment: Environment,
@@ -29,6 +59,12 @@ export function resolveDatabaseOptions(
 	if (!url) {
 		throw new Error('DATABASE_URL or APP_DATABASE_URL is required in production/staging.');
 	}
+
+	assertUrlMatchesDriver(
+		defaults.driver,
+		url,
+		environment.APP_DATABASE_URL?.trim() ? 'APP_DATABASE_URL' : 'DATABASE_URL',
+	);
 
 	if (defaults.driver === 'sqlite') {
 		const value = url.trim();

@@ -1,3 +1,4 @@
+import { jwtEnvSchema } from '@getstrata/core/auth/jwt';
 import {
 	passwordConfirmCookieName,
 	passwordConfirmTtlSeconds,
@@ -8,6 +9,7 @@ import { resolveEnv } from '@getstrata/core/config/envSchema';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { resolveScimTenantFromToken } from '@getstrata/core/security/scimTenantTokens';
+import { tokenExpiryEnvSchema } from '@getstrata/core/security/tokenExpiry';
 
 export interface AuthRuntimeOptions {
 	readonly environment: Readonly<Record<string, string | undefined>>;
@@ -35,10 +37,7 @@ export function createAuthRuntimeConfig(
 	const env = Object.freeze({ ...options.environment });
 
 	const numeric = resolveEnv(
-		{
-			API_TOKEN_DEFAULT_EXPIRY_DAYS: { integer: true, minimum: 1 },
-			JWT_TTL_SECONDS: { integer: true, minimum: 1, default: '3600' },
-		},
+		{ ...tokenExpiryEnvSchema, ...jwtEnvSchema },
 		{
 			API_TOKEN_DEFAULT_EXPIRY_DAYS: features.token ? env.API_TOKEN_DEFAULT_EXPIRY_DAYS : undefined,
 			JWT_TTL_SECONDS: features.jwt ? env.JWT_TTL_SECONDS : undefined,

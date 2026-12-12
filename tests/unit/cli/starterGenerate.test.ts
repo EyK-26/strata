@@ -1568,6 +1568,7 @@ export default probeModule;
 		installGeneratedAppDependencies(app);
 		process.chdir(app);
 		process.env.DATABASE_URL = 'sqlite:./storage/app.sqlite';
+		process.env.APP_DATABASE_URL = 'sqlite:./storage/app.sqlite';
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
 		process.env.AUTH_DEV_HEADERS = 'true';
@@ -2343,6 +2344,7 @@ export default probeModule;
 			process.chdir(app);
 			Object.assign(process.env, {
 				DATABASE_URL: 'sqlite:./storage/app.sqlite',
+				APP_DATABASE_URL: 'sqlite:./storage/app.sqlite',
 				APP_ENV: 'local',
 				FRONTEND_MODE: 'hybrid',
 				TENANCY_DRIVER: 'none',
@@ -2662,6 +2664,7 @@ export default probeModule;
 			installGeneratedAppDependencies(app);
 			process.chdir(app);
 			process.env.DATABASE_URL = 'sqlite:./storage/app.sqlite';
+			process.env.APP_DATABASE_URL = 'sqlite:./storage/app.sqlite';
 			process.env.APP_ENV = 'local';
 			process.env.FRONTEND_MODE = 'hybrid';
 			process.env.TENANCY_DRIVER = 'none';
@@ -2932,6 +2935,7 @@ export default probeModule;
 
 		process.chdir(app);
 		process.env.DATABASE_URL = 'sqlite:./storage/app.sqlite';
+		process.env.APP_DATABASE_URL = 'sqlite:./storage/app.sqlite';
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'server-htmx';
 		process.env.TENANCY_DRIVER = 'none';
@@ -3060,7 +3064,16 @@ export default probeModule;
 
 				process.env.OIDC_CLIENT_ID = 'fixture-client';
 				process.env.OIDC_CLIENT_SECRET = 'fixture-secret';
-				for (const flag of ['true', '1', 'false']) {
+				// A flag is exactly true or false: `1` used to switch OAuth off silently.
+				process.env.FEATURE_OAUTH = '1';
+				await expect(
+					bootstrapOnFreePort(bootstrapApp, {
+						mode: 'http',
+						server: { native: { hostname: '127.0.0.1' } },
+					}),
+				).rejects.toThrow('FEATURE_OAUTH="1": expected true or false');
+
+				for (const flag of ['true', 'false']) {
 					process.env.FEATURE_OAUTH = flag;
 					const featureBoot = await bootstrapOnFreePort(bootstrapApp, {
 						mode: 'http',
@@ -3184,6 +3197,7 @@ export default probeModule;
 
 		process.chdir(app);
 		process.env.DATABASE_URL = 'sqlite:./storage/app.sqlite';
+		process.env.APP_DATABASE_URL = 'sqlite:./storage/app.sqlite';
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
 		process.env.TENANCY_DRIVER = 'none';

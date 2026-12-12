@@ -1,3 +1,5 @@
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
+
 type ShutdownPhase = 'stop' | 'drain' | 'flush' | 'close' | 'force';
 
 type ShutdownContext = { signal: AbortSignal; reason: string };
@@ -10,16 +12,13 @@ type ShutdownResult = { successful: boolean; timedOut: boolean; errors: Shutdown
 
 type Registration = { name: string; phase: ShutdownPhase; handler: ShutdownHandler };
 
+/** The typed lifecycle variables the framework reads, with the defaults it applies. */
+const lifecycleEnvSchema = defineEnvSchema({
+	SHUTDOWN_TIMEOUT_MS: { integer: true, minimum: 1, maximum: 2_147_483_647, default: '30000' },
+});
+
 function resolveShutdownTimeoutMs(): number {
-	const configured = process.env.SHUTDOWN_TIMEOUT_MS;
-
-	const value = configured === undefined ? 30_000 : Number(configured);
-
-	if (!Number.isSafeInteger(value) || value <= 0 || value > 2_147_483_647) {
-		throw new RangeError('SHUTDOWN_TIMEOUT_MS must be an integer between 1 and 2147483647.');
-	}
-
-	return value;
+	return resolveEnv(lifecycleEnvSchema, process.env).SHUTDOWN_TIMEOUT_MS;
 }
 
 class LifecycleCoordinator {
@@ -222,4 +221,4 @@ function installGracefulShutdownSignals(
 }
 
 export type { ShutdownContext, ShutdownFailure, ShutdownHandler, ShutdownPhase, ShutdownResult };
-export { installGracefulShutdownSignals, LifecycleCoordinator };
+export { installGracefulShutdownSignals, LifecycleCoordinator, lifecycleEnvSchema };

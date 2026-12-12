@@ -327,7 +327,7 @@ test('async queue resource drains admitted jobs before its application finishes 
 test('invalid queue configuration is rejected before any application resources open', () => {
 	expect(() =>
 		createApplicationServices({ QUEUE_DRIVER: 'unknown' }, unusedInvoke, '/tmp'),
-	).toThrow('Unknown queue driver');
+	).toThrow('QUEUE_DRIVER="unknown": expected one of sync, async, redis');
 });
 
 for (const appUrl of [

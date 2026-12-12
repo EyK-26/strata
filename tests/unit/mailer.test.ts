@@ -169,7 +169,7 @@ describe('Mailer', () => {
 
 		for (const MAIL_PORT of ['0', '-25', '65536', '25.5', 'smtp']) {
 			expect(() => resolveSmtpConfig({ ...env, MAIL_PORT })).toThrow(
-				'Environment variable "MAIL_PORT" must be a positive integer.',
+				`MAIL_PORT=${JSON.stringify(MAIL_PORT)}: expected an integer between 1 and 65535`,
 			);
 		}
 
@@ -183,7 +183,7 @@ describe('Mailer', () => {
 				MAIL_FROM: 'noreply@strata.test',
 				MAIL_SECURE: 'yes',
 			}),
-		).toThrow('MAIL_SECURE must be true or false.');
+		).toThrow('MAIL_SECURE="yes": expected true or false');
 	});
 
 	test('snapshotSmtpConfig freezes a copied list of TLS certificate authorities', () => {
@@ -213,7 +213,7 @@ describe('Mailer', () => {
 			}),
 		).toBeInstanceOf(SmtpMailDriver);
 		expect(() => createMailDriver({ MAIL_DRIVER: 'carrier-pigeon' })).toThrow(
-			'Unknown mail driver.',
+			'MAIL_DRIVER="carrier-pigeon": expected one of log, smtp',
 		);
 	});
 
@@ -377,7 +377,9 @@ describe('Mailer', () => {
 
 			expect(smtp.timeoutMs).toBe(125);
 			process.env.MAIL_TIMEOUT_MS = '125bad';
-			expect(() => resolveSmtpConfig()).toThrow(/timeoutMs/);
+			expect(() => resolveSmtpConfig()).toThrow(
+				'MAIL_TIMEOUT_MS="125bad": expected an integer between 1 and 2147483647',
+			);
 		} finally {
 			for (const [key, value] of Object.entries(previous)) {
 				if (value === undefined) {

@@ -99,7 +99,7 @@ const siem = { APP_ENV: 'test', SIEM_EXPORT_URL: 'http://siem.example.test/inges
 describe('core.queue provider', () => {
 	test('an unrecognised QUEUE_DRIVER is rejected when the provider is declared', () => {
 		expect(() => createQueueProvider({ QUEUE_DRIVER: 'carrier-pigeon' })).toThrow(
-			'Unknown queue driver.',
+			'QUEUE_DRIVER="carrier-pigeon": expected one of sync, async, redis',
 		);
 	});
 

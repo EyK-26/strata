@@ -155,14 +155,21 @@ describe('proxy trust from the environment', () => {
 	test('reads TRUST_FORWARDED_HOST as an opt-in for the listed proxies', () => {
 		const trust = proxyTrustFromEnvironment({
 			TRUSTED_PROXIES: '10.0.0.0/8',
-			TRUST_FORWARDED_HOST: ' true ',
+			TRUST_FORWARDED_HOST: 'true',
 		});
 
 		expect(trust.trustsForwardedHost('10.1.2.3')).toBe(true);
 		expect(
-			proxyTrustFromEnvironment({ TRUSTED_PROXIES: '10.0.0.0/8', TRUST_FORWARDED_HOST: 'yes' })
+			proxyTrustFromEnvironment({ TRUSTED_PROXIES: '10.0.0.0/8', TRUST_FORWARDED_HOST: 'false' })
 				.forwardedHost,
 		).toBe(false);
+		// Anything but exactly true or false is a mistake, not a silent "off".
+		for (const value of ['yes', ' true ', 'TRUE']) {
+			expect(() =>
+				proxyTrustFromEnvironment({ TRUSTED_PROXIES: '10.0.0.0/8', TRUST_FORWARDED_HOST: value }),
+			).toThrow(`TRUST_FORWARDED_HOST=${JSON.stringify(value)}: expected true or false`);
+		}
+
 		expect(() => proxyTrustFromEnvironment({ TRUST_FORWARDED_HOST: 'true' })).toThrow(
 			'requires trusted proxy addresses',
 		);
@@ -172,10 +179,13 @@ describe('proxy trust from the environment', () => {
 		expect(proxyTrustFromEnvironment({ TRUSTED_PROXY_HOPS: ' 2 ' }).hops).toBe(2);
 		expect(proxyTrustFromEnvironment({ TRUSTED_PROXY_HOPS: '' }).hops).toBe(0);
 		expect(() => proxyTrustFromEnvironment({ TRUSTED_PROXY_HOPS: 'two' })).toThrow(
-			'integer from 0 to 16',
+			'TRUSTED_PROXY_HOPS="two": expected an integer between 0 and 16',
 		);
 		expect(() => proxyTrustFromEnvironment({ TRUSTED_PROXY_HOPS: '1e1' })).toThrow(
-			'integer from 0 to 16',
+			'TRUSTED_PROXY_HOPS="1e1": expected an integer between 0 and 16',
+		);
+		expect(() => proxyTrustFromEnvironment({ TRUSTED_PROXY_HOPS: '17' })).toThrow(
+			'TRUSTED_PROXY_HOPS="17": expected an integer between 0 and 16',
 		);
 	});
 

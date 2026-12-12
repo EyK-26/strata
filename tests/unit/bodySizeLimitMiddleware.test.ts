@@ -177,7 +177,7 @@ describe('bodySizeLimitMiddleware', () => {
 		})(valid);
 	});
 
-	test('invalid limits fail at construction and malformed environment values retain the default', () => {
+	test('invalid limits fail at construction and malformed environment values are rejected', () => {
 		for (const limit of [0, -1, NaN, Infinity, 1.5]) {
 			expect(() => createBodySizeLimitMiddleware(limit)).toThrow(RangeError);
 		}
@@ -186,7 +186,10 @@ describe('bodySizeLimitMiddleware', () => {
 
 		try {
 			process.env.MAX_REQUEST_BODY_BYTES = '8junk';
-			expect(resolveMaxBodyBytes(process.env.MAX_REQUEST_BODY_BYTES)).toBe(1_048_576);
+			expect(() => resolveMaxBodyBytes(process.env.MAX_REQUEST_BODY_BYTES)).toThrow(
+				'MAX_REQUEST_BODY_BYTES="8junk": expected an integer >= 1',
+			);
+			expect(resolveMaxBodyBytes(undefined)).toBe(1_048_576);
 			process.env.MAX_REQUEST_BODY_BYTES = '8';
 			expect(resolveMaxBodyBytes(process.env.MAX_REQUEST_BODY_BYTES)).toBe(8);
 		} finally {

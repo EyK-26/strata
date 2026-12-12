@@ -342,3 +342,61 @@ test.skipIf(!process.env.MYSQL_OBSERVABILITY_ADMIN_URL)(
 		}
 	},
 );
+
+test('a database URL for another driver fails before anything opens, without credentials', () => {
+	for (const [driver, url, message] of [
+		[
+			'sqlite',
+			'postgres://admin:hunter2@db/app',
+			'This application uses the sqlite driver, but DATABASE_URL starts with "postgres:". Expected a sqlite: URL or a file path.',
+		],
+		[
+			'pgsql',
+			'mysql://admin:hunter2@db/app',
+			'This application uses the pgsql driver, but DATABASE_URL starts with "mysql:". Expected a postgres:// or postgresql:// URL.',
+		],
+		[
+			'mysql',
+			'sqlite:./storage/app.sqlite',
+			'This application uses the mysql driver, but DATABASE_URL starts with "sqlite:". Expected a mysql:// URL.',
+		],
+		[
+			'pgsql',
+			'./storage/app.sqlite',
+			'This application uses the pgsql driver, but DATABASE_URL has no URL scheme. Expected a postgres:// or postgresql:// URL.',
+		],
+	] as const) {
+		expect(() => resolveDatabaseOptions({ DATABASE_URL: url }, { driver })).toThrow(
+			new TypeError(message),
+		);
+	}
+
+	expect(() =>
+		resolveDatabaseOptions(
+			{ APP_DATABASE_URL: 'postgres://admin:hunter2@db/app' },
+			{ driver: 'sqlite' },
+		),
+	).toThrow('but APP_DATABASE_URL starts with "postgres:"');
+
+	let message = '';
+
+	try {
+		resolveDatabaseOptions(
+			{ DATABASE_URL: 'postgres://admin:hunter2@db/app' },
+			{ driver: 'mysql' },
+		);
+	} catch (error) {
+		message = String(error);
+	}
+
+	expect(message).not.toContain('hunter2');
+	expect(
+		resolveDatabaseOptions({ DATABASE_URL: 'POSTGRESQL://db/app' }, { driver: 'pgsql' }),
+	).toMatchObject({ driver: 'pgsql' });
+	expect(
+		resolveDatabaseOptions(
+			{ DATABASE_URL: 'C:\\data\\app.sqlite' },
+			{ driver: 'sqlite', root: '/' },
+		),
+	).toMatchObject({ driver: 'sqlite' });
+});

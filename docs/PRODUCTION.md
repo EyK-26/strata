@@ -34,6 +34,21 @@ TENANT_DEV_HEADERS=false
 FEATURE_PUBLIC_READS=false
 ```
 
+Every boot first checks the typed variables the framework reads (drivers, modes, integers and
+`true`/`false` flags) against `frameworkEnvSchema` from `@getstrata/bootstrap`, before the
+secrets checks, provisioning, migrations or any connection. One `EnvValidationError` lists every
+invalid value, for example:
+
+```text
+Invalid environment:
+  QUEUE_DRIVER="Redis": expected one of sync, async, redis
+  AUTH_DEV_HEADERS="1": expected true or false
+```
+
+Flags accept exactly `true` or `false`. A blank value counts as unset. A `DATABASE_URL` whose
+scheme does not match the application's database driver is rejected by name, without its
+credentials.
+
 Production checks also apply to staging, `NODE_ENV=production`, unrecognized `APP_ENV` values, and an unset `APP_ENV` unless `NODE_ENV` is `development` or `test`. Generated application startup runs `assertProductionSecrets()`; check configuration before promotion from inside the app:
 
 ```bash

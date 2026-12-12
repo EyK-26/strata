@@ -69,8 +69,13 @@ describe('frontend mode', () => {
 
 	test('parseFrontendMode is the single allowed-value list', () => {
 		expect(parseFrontendMode('hybrid')).toBe('hybrid');
-		expect(parseFrontendMode(' unknown ')).toBe('api');
+		expect(() => parseFrontendMode(' unknown ')).toThrow(
+			new TypeError(
+				'Unknown frontend mode "unknown": expected one of api, server-htmx, spa-react, hybrid.',
+			),
+		);
 		expect(parseFrontendMode(undefined)).toBe('api');
+		expect(parseFrontendMode(' ')).toBe('api');
 		expect(isViewsMode('hybrid')).toBe(true);
 		expect(isSpaMode('hybrid')).toBe(true);
 		expect(isViewsMode('api')).toBe(false);

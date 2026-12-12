@@ -1,5 +1,7 @@
 import { BlockList, isIP } from 'node:net';
 
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
+
 type EnvRecord = Readonly<Record<string, string | undefined>>;
 
 interface ProxyTrustOptions {
@@ -157,21 +159,25 @@ const NO_PROXY_TRUST = createProxyTrust();
  * `TRUST_FORWARDED_FOR=true` believed any X-Forwarded-For; it now stops startup until one of
  * the two says which proxies to believe.
  */
+/** The typed proxy variables the framework reads. TRUSTED_PROXIES is a free-form list. */
+const proxyTrustEnvSchema = defineEnvSchema({
+	TRUSTED_PROXY_HOPS: { integer: true, minimum: 0, maximum: MAX_HOPS, default: '0' },
+	TRUST_FORWARDED_HOST: { boolean: true, default: 'false' },
+});
+
 function proxyTrustFromEnvironment(env: EnvRecord): ProxyTrust {
 	const proxies = (env.TRUSTED_PROXIES ?? '')
 		.split(',')
 		.map((entry) => entry.trim())
 		.filter(Boolean);
 
-	const rawHops = env.TRUSTED_PROXY_HOPS?.trim() ?? '';
+	const values = resolveEnv(proxyTrustEnvSchema, env);
 
-	if (rawHops && !/^\d+$/.test(rawHops)) {
-		throw new Error(`Trusted proxy hops must be an integer from 0 to ${MAX_HOPS}.`);
-	}
-
-	const hops = rawHops ? Number(rawHops) : 0;
-
-	if (env.TRUST_FORWARDED_FOR?.trim() === 'true' && proxies.length === 0 && hops === 0) {
+	if (
+		env.TRUST_FORWARDED_FOR?.trim() === 'true' &&
+		proxies.length === 0 &&
+		values.TRUSTED_PROXY_HOPS === 0
+	) {
 		throw new Error(
 			'TRUST_FORWARDED_FOR was removed. Set TRUSTED_PROXIES to your proxy addresses or CIDR ranges, or TRUSTED_PROXY_HOPS to the number of proxies in front of the app.',
 		);
@@ -179,10 +185,10 @@ function proxyTrustFromEnvironment(env: EnvRecord): ProxyTrust {
 
 	return createProxyTrust({
 		proxies,
-		hops,
-		forwardedHost: env.TRUST_FORWARDED_HOST?.trim() === 'true',
+		hops: values.TRUSTED_PROXY_HOPS,
+		forwardedHost: values.TRUST_FORWARDED_HOST,
 	});
 }
 
 export type { ProxyTrust, ProxyTrustOptions };
-export { createProxyTrust, NO_PROXY_TRUST, proxyTrustFromEnvironment };
+export { createProxyTrust, NO_PROXY_TRUST, proxyTrustEnvSchema, proxyTrustFromEnvironment };

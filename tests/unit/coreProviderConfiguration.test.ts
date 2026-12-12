@@ -45,12 +45,22 @@ test('core settings and response policy are captured before application startup'
 });
 
 test('core config and cache declarations reject invalid settings synchronously', () => {
-	expect(() => createConfigProvider({ DATABASE_URL: 'invalid' })).toThrow();
+	expect(() => createConfigProvider({})).toThrow('DATABASE_URL: expected a value (required)');
 	expect(() =>
-		createConfigProvider({ DATABASE_URL: 'sqlite://:memory:', QUEUE_BACKOFF_MS: '-1' }),
-	).toThrow();
+		createConfigProvider({
+			DATABASE_URL: 'sqlite://:memory:',
+			QUEUE_BACKOFF_MS: '-1',
+			AUTH_DEV_HEADERS: '1',
+		}),
+	).toThrow(
+		[
+			'Invalid environment:',
+			'  AUTH_DEV_HEADERS="1": expected true or false',
+			'  QUEUE_BACKOFF_MS="-1": expected an integer between 0 and 2147483647',
+		].join('\n'),
+	);
 	expect(() => createCacheProvider({ CACHE_DRIVER: 'unknown' })).toThrow(
-		new TypeError('Unknown cache driver.'),
+		'CACHE_DRIVER="unknown": expected one of array, redis',
 	);
 	expect(() => createCacheProvider({ CACHE_DRIVER: 'unknown', TENANCY_DRIVER: 'invalid' })).toThrow(
 		/TENANCY_DRIVER/,

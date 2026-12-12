@@ -5,6 +5,7 @@ import { CORE_STORAGE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { S3Client } from 'bun';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { assertPathUnderRoot } from '../security/safePath';
 
 /** Missing reads return null; deletion is idempotent. All other failures reject. */
@@ -400,20 +401,21 @@ function resolveS3Config(
 	});
 }
 
+const STORAGE_DRIVERS = ['local', 's3'] as const;
+
+/** The typed storage variables the framework reads, with the defaults its readers apply. */
+const storageEnvSchema = defineEnvSchema({
+	STORAGE_DRIVER: { oneOf: STORAGE_DRIVERS, default: 'local' },
+});
+
 function resolveStorageConfig(
 	env: Readonly<Record<string, string | undefined>> = process.env,
 ): StorageConfig {
-	const driver = env.STORAGE_DRIVER ?? 'local';
-
-	if (driver === 's3') {
-		return snapshotStorageConfig({ driver, s3: resolveS3Config(env) });
+	if (resolveEnv(storageEnvSchema, env).STORAGE_DRIVER === 's3') {
+		return snapshotStorageConfig({ driver: 's3', s3: resolveS3Config(env) });
 	}
 
-	if (driver !== 'local') {
-		throw new TypeError('Unknown storage driver.');
-	}
-
-	return snapshotStorageConfig({ driver, rootDirectory: env.STORAGE_PATH ?? 'storage' });
+	return snapshotStorageConfig({ driver: 'local', rootDirectory: env.STORAGE_PATH ?? 'storage' });
 }
 
 function createS3Client(config: Readonly<S3StorageConfig>): S3Client {
@@ -430,6 +432,8 @@ function createStorageDriver(config: StorageConfig): StorageDriver {
 
 export type { S3StorageConfig, Storage, StorageConfig, StorageDriver, StreamingStorage };
 export {
+	STORAGE_DRIVERS,
+	storageEnvSchema,
 	CORE_STORAGE_TOKEN,
 	createS3Client,
 	createStorageDriver,

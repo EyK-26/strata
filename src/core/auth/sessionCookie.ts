@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { resolveEnv } from '../config/envSchema';
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { readRequestCookie } from '../http/cookies';
 import { isProductionEnv } from '../runtime/appEnv';
 import { appCookieName, requireConfiguredSecret } from '../runtime/appKeyPrefix';
@@ -10,6 +10,16 @@ const SESSION_COOKIE = 'strata_session';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
 
 const SESSION_REMEMBER_TTL_SECONDS = 60 * 60 * 24 * 30;
+
+/** The typed session variables the framework reads, with the defaults it applies. */
+const sessionEnvSchema = defineEnvSchema({
+	SESSION_TTL_SECONDS: { integer: true, minimum: 1, default: String(SESSION_TTL_SECONDS) },
+	SESSION_REMEMBER_TTL_SECONDS: {
+		integer: true,
+		minimum: 1,
+		default: String(SESSION_REMEMBER_TTL_SECONDS),
+	},
+});
 
 interface CreateSessionCookieOptions {
 	remember?: boolean;
@@ -67,23 +77,15 @@ function sessionCookieName(env: Readonly<Record<string, string | undefined>>): s
 }
 
 function sessionTtlSeconds(env: Readonly<Record<string, string | undefined>>): number {
-	return resolveEnv(
-		{ SESSION_TTL_SECONDS: { integer: true, minimum: 1, default: String(SESSION_TTL_SECONDS) } },
-		env,
-	).SESSION_TTL_SECONDS;
+	const { SESSION_TTL_SECONDS } = sessionEnvSchema;
+
+	return resolveEnv({ SESSION_TTL_SECONDS }, env).SESSION_TTL_SECONDS;
 }
 
 function sessionRememberTtlSeconds(env: Readonly<Record<string, string | undefined>>): number {
-	return resolveEnv(
-		{
-			SESSION_REMEMBER_TTL_SECONDS: {
-				integer: true,
-				minimum: 1,
-				default: String(SESSION_REMEMBER_TTL_SECONDS),
-			},
-		},
-		env,
-	).SESSION_REMEMBER_TTL_SECONDS;
+	const { SESSION_REMEMBER_TTL_SECONDS } = sessionEnvSchema;
+
+	return resolveEnv({ SESSION_REMEMBER_TTL_SECONDS }, env).SESSION_REMEMBER_TTL_SECONDS;
 }
 
 function missingSessionSecret(): never {
@@ -309,6 +311,7 @@ function clearSessionCookie(
 
 export type { CreateSessionCookieOptions, SessionCookieDetails, SignedSession };
 export {
+	sessionEnvSchema,
 	clearSessionCookie,
 	createSessionCookie,
 	createSessionCookieDetails,

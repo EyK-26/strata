@@ -448,6 +448,53 @@ that escape every middleware are logged and answered with a plain 500 instead of
 Bun. A hole in a sparse middleware list is skipped; it used to end the chain and call the
 handler without the middleware after it.
 
+### One validated environment
+
+Boot now checks every typed variable the framework reads before anything else: before the
+production secrets checks, database provisioning, migrations and connections. Each subsystem
+owns its rules (`queueEnvSchema`, `cacheEnvSchema`, `mailEnvSchema` and so on, exported next to
+their readers) and reads through them; `frameworkEnvSchema` from `@getstrata/bootstrap`
+combines them. One `EnvValidationError` (from `@getstrata/core/config/envSchema`, with an
+`issues` list) names every invalid variable, its value and what was expected. Values are shown
+only for integers, flags and choices; free-form values such as URLs and keys never appear in
+the message.
+
+Values that used to fall back silently now stop startup:
+
+- Flags (`AUTH_DEV_HEADERS`, `TENANT_DEV_HEADERS`, `APP_DEBUG`, every `FEATURE_*`,
+  `MAIL_SECURE`, `TRUST_FORWARDED_HOST`, `UPLOAD_ALLOW_UNKNOWN_MIME`, `OTEL_SDK_DISABLED` and
+  the other `*_ALLOW_*` flags) accept exactly `true` or `false`. `1`, `yes` and `TRUE` used to
+  read as off.
+- `RATE_LIMIT_PER_MINUTE`, `MAX_REQUEST_BODY_BYTES`, `LOGIN_RATE_LIMIT_*` and
+  `REGISTER_RATE_LIMIT_*` must be positive whole numbers. A malformed value used to fall back to
+  the default, and a fraction was truncated.
+- `SIEM_EXPORT_FORMAT` must be `json` or `cef` (an unknown value used to mean `json`), and
+  `SIEM_EXPORT_BATCH_SIZE` a whole number from 1 to 10000.
+- Integers are whole decimal numbers everywhere: `1e3` and `1.0` are rejected for
+  `QUEUE_MAX_ATTEMPTS`, `QUEUE_BACKOFF_MS`, `MAIL_PORT` and the others.
+- `parseFrontendMode` throws for an unknown mode instead of returning `api`, so
+  `strata new --frontend=htmx` fails instead of scaffolding an API app.
+- A blank value means unset everywhere: `QUEUE_DRIVER=` selects `sync` instead of failing.
+
+The messages changed: `Unknown queue driver.`, `Unknown cache driver.`, `Unknown storage
+driver.`, `Unknown mail driver.`, `Unsupported tracing sampler.`, `Unsupported scheduler
+coordination.`, `Unsupported FRONTEND_MODE.`, `MAIL_SECURE must be true or false.`,
+`SHUTDOWN_TIMEOUT_MS must be …` and `Environment variable "X" must be …` are now
+`EnvValidationError` lines such as `QUEUE_DRIVER="Redis": expected one of sync, async, redis`.
+Match on the error class or its `issues`, not on the text.
+
+`parseApplicationConfig` and `configInteger` never echo a value, whatever the rule says, and
+schemas passed to them may now use `oneOf`, `boolean`, `secret` and `expected` (a description
+for a `pattern`).
+
+A `DATABASE_URL` or `APP_DATABASE_URL` whose scheme does not match the application's driver is
+rejected: a SQLite application given `postgres://…` used to create a file named after the URL.
+
+Removed: `appEnvSchema` (it declared defaults the runtime ignored), the bootstrap constants
+`DEFAULT_CACHE_TTL_MS`, `DEFAULT_CACHE_MAX_ENTRIES`, `DEFAULT_CACHE_DRIVER`, `DEFAULT_QUEUE_DRIVER`
+and `DEFAULT_API_TOKEN`, and `isCacheDriver` (use `CACHE_DRIVERS`). Generated apps no longer
+write `DB_CONNECTION`: their database module fixes the driver, so the variable did nothing.
+
 ## 6.0 → 6.1
 
 6.1 needs no code changes for applications that work today. Malformed input from token

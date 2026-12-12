@@ -402,3 +402,58 @@ test('object config snapshots copy plain records and reject arrays and exotic ob
 		'Application config must contain only plain objects and arrays.',
 	);
 });
+
+test('application schemas use choices, flags and pattern descriptions without echoing values', () => {
+	const choices = ['email', 'sms'];
+
+	const settings = parseApplicationConfig(
+		{
+			CHANNEL: { oneOf: choices, default: 'email' },
+			ENABLED: { boolean: true, secret: false, default: 'false' },
+			CODE: { pattern: /^[A-Z]{3}$/, expected: 'three capital letters', default: 'ABC' },
+		},
+		{ CHANNEL: 'sms', ENABLED: 'true' },
+		(values) => ({ channel: values.CHANNEL, enabled: values.ENABLED, code: values.CODE }),
+	);
+
+	choices.push('push');
+	expect(settings).toEqual({ channel: 'sms', enabled: 'true', code: 'ABC' });
+
+	// A rule that asks to show values is still hidden: application settings may hold anything.
+	for (const [input, message] of [
+		[{ CHANNEL: 'pager' }, 'CHANNEL: expected one of email, sms'],
+		[{ ENABLED: 'yes' }, 'ENABLED: expected true or false'],
+		[{ CODE: 'abc' }, 'CODE: expected three capital letters'],
+	] as const) {
+		let error = '';
+
+		try {
+			parseApplicationConfig(
+				{
+					CHANNEL: { oneOf: ['email', 'sms'] },
+					ENABLED: { boolean: true, secret: false },
+					CODE: { pattern: /^[A-Z]{3}$/, expected: 'three capital letters' },
+				},
+				input,
+				() => ({}),
+			);
+		} catch (caught) {
+			error = String(caught);
+		}
+
+		expect(error).toContain(message);
+		expect(error).not.toContain(Object.values(input)[0] ?? '');
+	}
+
+	for (const rule of [
+		{ oneOf: 'email' },
+		{ oneOf: [1] },
+		{ boolean: 'yes' },
+		{ secret: 1 },
+		{ expected: 3 },
+	]) {
+		expect(() => parseApplicationConfig({ FIELD: rule as never }, {}, () => ({}))).toThrow(
+			'Configuration rule for "FIELD" must contain valid own data fields.',
+		);
+	}
+});

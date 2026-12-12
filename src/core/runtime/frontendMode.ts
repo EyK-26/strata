@@ -6,14 +6,19 @@ type FrontendMode = (typeof FRONTEND_MODES)[number];
 
 const FRONTEND_MODE_PATTERN = new RegExp(`^(${FRONTEND_MODES.join('|')})$`);
 
+/** Unset or blank selects `api`; any other value must name a mode exactly. */
 function parseFrontendMode(value: string | undefined): FrontendMode {
-	const mode = (value ?? 'api').trim();
+	const mode = value?.trim() || 'api';
 
-	if (mode === 'server-htmx' || mode === 'spa-react' || mode === 'hybrid') {
-		return mode;
+	const match = FRONTEND_MODES.find((candidate) => candidate === mode);
+
+	if (match === undefined) {
+		throw new TypeError(
+			`Unknown frontend mode ${JSON.stringify(mode)}: expected one of ${FRONTEND_MODES.join(', ')}.`,
+		);
 	}
 
-	return 'api';
+	return match;
 }
 
 function readFrontendMode(): FrontendMode {

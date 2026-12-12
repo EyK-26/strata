@@ -88,5 +88,10 @@ function createTracingMiddleware(runtime: TracingRuntime): Middleware {
 export type { TracingMetricsSnapshot } from './health';
 export { renderTracingMetrics } from './health';
 export type { TracingOptions, TracingRuntime } from './otel';
-export { captureTracingOptions, createTracingRuntime } from './otel';
+export {
+	captureTracingOptions,
+	createTracingRuntime,
+	TRACES_SAMPLERS,
+	tracingEnvSchema,
+} from './otel';
 export { createTracingMiddleware };

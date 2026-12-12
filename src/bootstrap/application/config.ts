@@ -1,8 +1,13 @@
-import { resolveEnv } from '@getstrata/core/config/envSchema';
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import {
 	normalizeTenantHostname,
 	type PublicTenancyOptions,
 } from '@getstrata/core/tenant/publicTenantHost';
+
+/** The typed application variables the framework reads, with the defaults it applies. */
+export const applicationEnvSchema = defineEnvSchema({
+	PORT: { integer: true, minimum: 0, maximum: 65535, default: '3000' },
+});
 
 export interface ApplicationConfig {
 	readonly port: number;
@@ -44,10 +49,7 @@ export function loadApplicationConfig(
 	env: Readonly<Record<string, string | undefined>>,
 ): ApplicationConfig {
 	const values = resolveEnv(
-		{
-			DATABASE_URL: { required: true },
-			PORT: { integer: true, minimum: 0, maximum: 65535, default: '3000' },
-		},
+		{ DATABASE_URL: { required: true }, ...applicationEnvSchema },
 		{ ...env, DATABASE_URL: env.APP_DATABASE_URL?.trim() || env.DATABASE_URL },
 	);
 

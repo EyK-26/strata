@@ -11,6 +11,7 @@ import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
 import { createViewProvider } from '@getstrata/bootstrap/providers/view';
 import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '@getstrata/core/auth/abilityCatalog';
+import { EnvValidationError } from '@getstrata/core/config/envSchema';
 import type { Application } from '@getstrata/core/contracts/application';
 import {
 	CORE_PUBLIC_TENANCY_TOKEN,
@@ -530,6 +531,55 @@ test('explicit boot environments isolate concurrent apps and discard later input
 	expect(await (await fetch(new URL('/owner', b.server.url))).json()).toEqual({ name: 'second' });
 });
 
+test('every invalid variable is reported together before secrets, provisioning or migrations', async () => {
+	const reached: string[] = [];
+
+	const {
+		app: { bootstrapApp },
+	} = await fixture({
+		defaults: { DATABASE_URL: 'sqlite:database.sqlite', FRONTEND_MODE: 'htmx' },
+		createPublicTenancy: () => {
+			reached.push('tenancy');
+
+			return undefined;
+		},
+		ensureDatabase: async () => {
+			reached.push('provision');
+		},
+		migrate: async () => {
+			reached.push('migrate');
+		},
+	});
+
+	const failure = await bootstrapApp({
+		environment: {
+			APP_ENV: 'production',
+			DATABASE_URL: 'sqlite:database.sqlite',
+			QUEUE_DRIVER: 'Redis',
+			AUTH_DEV_HEADERS: '1',
+			PORT: 'abc',
+			RATE_LIMIT_PER_MINUTE: '12O',
+		},
+		migrate: true,
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	}).catch((error: unknown) => error);
+
+	expect(failure).toBeInstanceOf(EnvValidationError);
+	// Production secrets are missing too, but the environment is reported first and whole.
+	expect(failure instanceof EnvValidationError && failure.issues.map(({ name }) => name)).toEqual([
+		'PORT',
+		'FRONTEND_MODE',
+		'AUTH_DEV_HEADERS',
+		'QUEUE_DRIVER',
+		'RATE_LIMIT_PER_MINUTE',
+	]);
+	expect(String(failure)).toContain('FRONTEND_MODE="htmx": expected one of api, server-htmx');
+	expect(reached).toEqual([]);
+	expect(owners).toEqual([]);
+});
+
 test('production derived from defaults never provisions from a development database default', async () => {
 	let provisions = 0;
 
@@ -564,7 +614,7 @@ test('production derived from defaults never provisions from a development datab
 	};
 
 	await expect(app.createApp({ environment, onConstructed })).rejects.toThrow(
-		'Missing required environment variable "DATABASE_URL"',
+		'DATABASE_URL: expected a value (required)',
 	);
 	expect(provisions).toBe(0);
 

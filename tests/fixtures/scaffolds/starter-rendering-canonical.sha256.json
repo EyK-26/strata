@@ -34,7 +34,7 @@
 			"AGENTS.md": "d95fc93d28631e10e5210f0660f00191ce6222593d2bb50901d3e4c967662580",
 			"package.json": "07de1b01510ad6446fc12bad025343284c3000825154d928c95dad340232567c",
 			".gitignore": "7fb61e9843a3965a249599068ad24c3879e191a0f07e4a2ef411c2987a793abd",
-			".env.example": "9941fe0f989e8d49354f4563e80e5bf19a98825105b487e692acbbd5210df6b8",
+			".env.example": "650a3d0e327b419c78fb663e08963f91175b7a8aa23b6e30cf2c025d39bfece5",
 			".bun-version": "d03d8b268b4171328ac2458ce8ca82d69a1fde38469d4e4faae4f8fa8d8a5e35",
 			"tsconfig.json": "71db9d60dd8e227dc841b6277c05818ba3644e117bfd541136e1d86ea891139f"
 		}
@@ -109,7 +109,7 @@
 			"AGENTS.md": "985eb945c56ac60fccd6ee6e0de872764be60696cd2a91bc49fe45aa66108932",
 			"package.json": "f814a23564e752daa557b3b72829483de9f8e88e5b007b92365d87c77052144a",
 			".gitignore": "7fb61e9843a3965a249599068ad24c3879e191a0f07e4a2ef411c2987a793abd",
-			".env.example": "56da2b67fc739722ced9bf4f85a16c11c1e89bdf66f1c7cd1c85bcb1dc88053e",
+			".env.example": "f4eb4995955e7da92d4bd514b39c356fd07aa3fd2afaa82b1df296eec6772744",
 			".bun-version": "d03d8b268b4171328ac2458ce8ca82d69a1fde38469d4e4faae4f8fa8d8a5e35",
 			"tsconfig.json": "71db9d60dd8e227dc841b6277c05818ba3644e117bfd541136e1d86ea891139f",
 			"src/db/factories/UserFactory.ts": "ae561ae0691d2f0258cc73e3cf6c09f1e780c7814036e89ac58ce003eeb3bdf9"
@@ -202,7 +202,7 @@
 			"AGENTS.md": "ea4a0ba296454058144b1f63bd5fb0d5764b57cb0a3cbf39a832a2d761bda3dd",
 			"package.json": "703f09543ed50b99bd05a0a60e071ff23c982d31faddfd962a85187cf953f779",
 			".gitignore": "7fb61e9843a3965a249599068ad24c3879e191a0f07e4a2ef411c2987a793abd",
-			".env.example": "f410fa1ac1edaa1d09c20b067548113644680b62872f113b260cf7d547664cce",
+			".env.example": "20e6230192713a066630566ad3c672c52baa12e654589cf18e9dbd6fb6d73f23",
 			".bun-version": "d03d8b268b4171328ac2458ce8ca82d69a1fde38469d4e4faae4f8fa8d8a5e35",
 			"frontend/package.json": "0924dc029aca4e46e6b44e801f33ebdfbcef27d3e8c036e4843fc28c1d59f65e",
 			"frontend/src/config.ts": "c78567410169c5ff343d8c4f062ee125752c0f5d15f0fc2eb877e9b44e47a1a6",
@@ -275,7 +275,7 @@
 			"AGENTS.md": "19e2ec4bd2e60cc4bb7645298b404d2b706fd9958baf700222135dd13bc6f0f9",
 			"package.json": "1d61d0e2136da8424b5556e1d4a95185d2f38a0d112e776c675d09471e99818d",
 			".gitignore": "7fb61e9843a3965a249599068ad24c3879e191a0f07e4a2ef411c2987a793abd",
-			".env.example": "98cfea6cfd5c14a38e84b8d08970588a19ed96baff0d5c3bd2379dbb7e804079",
+			".env.example": "4de6d727c695d42328a03ecd7260dcfa748dc6a60678cd783e2310800a8d26c6",
 			".bun-version": "d03d8b268b4171328ac2458ce8ca82d69a1fde38469d4e4faae4f8fa8d8a5e35",
 			"frontend/package.json": "798dda6322f432a44a9ddcb8ed62c7adc7ddb210e291614cedab006dfae0d173",
 			"frontend/src/config.ts": "2e295734cb26a851de19f2bd9a0a04e6b7b123bbaaefefa7df4dfdf8abeb0481",
@@ -354,7 +354,7 @@
 			"AGENTS.md": "7ecffecb8749ded232305ff7d23f70be51258385ee988f827dddc540bd6a49df",
 			"package.json": "42b404f5bf0aaab6132cfdcf904c4a145bd57408ad40db76b5ee819ec26f9f6d",
 			".gitignore": "7fb61e9843a3965a249599068ad24c3879e191a0f07e4a2ef411c2987a793abd",
-			".env.example": "185219c7264b4fd1a230fc4a8f4c62d6c8863701058dea6e81d43e7f1f1752f0",
+			".env.example": "f777ae9f585f6e68329a86d5e1293df0170d941f7ba7d63057c09886769c30c3",
 			".bun-version": "d03d8b268b4171328ac2458ce8ca82d69a1fde38469d4e4faae4f8fa8d8a5e35",
 			"tsconfig.json": "71db9d60dd8e227dc841b6277c05818ba3644e117bfd541136e1d86ea891139f",
 			"src/db/factories/UserFactory.ts": "f054b8a22258464736420440a56f03515419c5c2c6dd6615509c8caa076ee8e8"
@@ -430,7 +430,7 @@
 			"AGENTS.md": "927e90c2d32ace5a15e532bdfe66c4b59cd132bcab5b9ee6822dafb2f24793b9",
 			"package.json": "f211963ae6b0e6176680c764b2f1a5c0f98fd2bf01af3de564e6e573fd1f4c71",
 			".gitignore": "7fb61e9843a3965a249599068ad24c3879e191a0f07e4a2ef411c2987a793abd",
-			".env.example": "75737ffd8f0eafe86d8a83bb45169055e347df9edacf4bdd3cafc6df0c04969b",
+			".env.example": "7459ab82a12923340c50a863d7d04f966f3dde41504cf4fdaf3bc36c944c34d0",
 			".bun-version": "d03d8b268b4171328ac2458ce8ca82d69a1fde38469d4e4faae4f8fa8d8a5e35",
 			"tsconfig.json": "71db9d60dd8e227dc841b6277c05818ba3644e117bfd541136e1d86ea891139f",
 			"src/db/factories/UserFactory.ts": "4ced461c19d7ef22ee0891eedb05aac77fe43d31bb4056901b120cc81b6f12bd"
@@ -491,7 +491,7 @@
 			"AGENTS.md": "77f0f2156079b6f12515da6c4b6f270d5b8bbf8f9659e22617319830aab0b895",
 			"package.json": "f211963ae6b0e6176680c764b2f1a5c0f98fd2bf01af3de564e6e573fd1f4c71",
 			".gitignore": "7fb61e9843a3965a249599068ad24c3879e191a0f07e4a2ef411c2987a793abd",
-			".env.example": "0bd43709c2e411edbd5db72a6a88dcdd570e1c26c769b2a38ccf7270c17aae88",
+			".env.example": "0d6853605feed8ac5791166345969865de0b60fce0ce6f0258a04ff2bbeb6726",
 			".bun-version": "d03d8b268b4171328ac2458ce8ca82d69a1fde38469d4e4faae4f8fa8d8a5e35",
 			"tsconfig.json": "71db9d60dd8e227dc841b6277c05818ba3644e117bfd541136e1d86ea891139f",
 			"src/db/factories/UserFactory.ts": "939e8e97a56a0d596a60c5c9da46842a4820258976cae776ee54b6818f8b70f5"
@@ -548,7 +548,7 @@
 			"AGENTS.md": "a1ba39c2c4fd51ac00bf3704dca0deca282850709346f8d0a9b82f7b8606dd38",
 			"package.json": "badf1392b47598fe205e630029cd27b62c5958875401e91062e045fc4123de57",
 			".gitignore": "7fb61e9843a3965a249599068ad24c3879e191a0f07e4a2ef411c2987a793abd",
-			".env.example": "e8a295c392540dea1ef40b7caf2d7ef6d97fc08967888a78366b53a7c658fd8d",
+			".env.example": "62ac03c89475bb14d48e474e43be8c26ff864a94c7b0b86c3a65a1b7e0f2b7de",
 			".bun-version": "d03d8b268b4171328ac2458ce8ca82d69a1fde38469d4e4faae4f8fa8d8a5e35",
 			"frontend/package.json": "798dda6322f432a44a9ddcb8ed62c7adc7ddb210e291614cedab006dfae0d173",
 			"frontend/src/config.ts": "c78567410169c5ff343d8c4f062ee125752c0f5d15f0fc2eb877e9b44e47a1a6",

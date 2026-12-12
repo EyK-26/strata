@@ -49,7 +49,7 @@ describe('storage configuration', () => {
 			}),
 		).toMatchObject({ driver: 's3', s3: { bucket: 'bucket', region: 'us-east-1' } });
 		expect(() => resolveStorageConfig({ STORAGE_DRIVER: 'ftp' })).toThrow(
-			'Unknown storage driver.',
+			'STORAGE_DRIVER="ftp": expected one of local, s3',
 		);
 		expect(() =>
 			snapshotStorageConfig(

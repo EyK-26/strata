@@ -1,6 +1,7 @@
 import { CORE_MAIL_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import type { TLSOptions } from 'bun';
 
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { smtpEhloHost } from '../runtime/appKeyPrefix';
 
 import {
@@ -40,8 +41,22 @@ interface SmtpConfig {
 
 type SmtpTransport = (config: SmtpConfig, message: MailMessage) => Promise<void>;
 
+const MAIL_DRIVERS = ['log', 'smtp'] as const;
+
+/** The typed mail variables the framework reads, with the defaults its readers apply. */
+const mailEnvSchema = defineEnvSchema({
+	MAIL_DRIVER: { oneOf: MAIL_DRIVERS, default: 'log' },
+	MAIL_PORT: { integer: true, minimum: 1, maximum: 65535, default: '587' },
+	MAIL_SECURE: { boolean: true, default: 'false' },
+	MAIL_TIMEOUT_MS: { integer: true, minimum: 1, maximum: 2147483647 },
+});
+
 function resolveSmtpConfig(environment?: Readonly<Record<string, string | undefined>>): SmtpConfig {
 	const env = environment ?? process.env;
+
+	const { MAIL_PORT, MAIL_SECURE, MAIL_TIMEOUT_MS } = mailEnvSchema;
+
+	const values = resolveEnv({ MAIL_PORT, MAIL_SECURE, MAIL_TIMEOUT_MS }, env);
 
 	const host = env.MAIL_HOST?.trim();
 
@@ -55,25 +70,13 @@ function resolveSmtpConfig(environment?: Readonly<Record<string, string | undefi
 		throw new Error('MAIL_DRIVER="smtp" requires MAIL_FROM to be set.');
 	}
 
-	if (env.MAIL_SECURE !== undefined && !['true', 'false'].includes(env.MAIL_SECURE)) {
-		throw new TypeError('MAIL_SECURE must be true or false.');
-	}
-
-	const port = Number(env.MAIL_PORT ?? '587');
-
-	if (!Number.isInteger(port) || port <= 0 || port > 65535) {
-		throw new Error('Environment variable "MAIL_PORT" must be a positive integer.');
-	}
-
 	return snapshotSmtpConfig({
 		host,
 		ehloHost: smtpEhloHost(env),
-		port,
+		port: values.MAIL_PORT,
 		from,
-		secure: (env.MAIL_SECURE ?? 'false') === 'true',
-		...(env.MAIL_TIMEOUT_MS !== undefined
-			? { timeoutMs: smtpTimeout(Number(env.MAIL_TIMEOUT_MS)) }
-			: {}),
+		secure: values.MAIL_SECURE,
+		...(values.MAIL_TIMEOUT_MS !== undefined ? { timeoutMs: values.MAIL_TIMEOUT_MS } : {}),
 		...(env.MAIL_USERNAME?.trim() ? { username: env.MAIL_USERNAME.trim() } : {}),
 		...(env.MAIL_PASSWORD?.trim() ? { password: env.MAIL_PASSWORD.trim() } : {}),
 	});
@@ -479,14 +482,10 @@ class Mailer implements MailSender {
 function createMailDriver(
 	env: Readonly<Record<string, string | undefined>> = process.env,
 ): MailDriver {
-	const driver = env.MAIL_DRIVER ?? 'log';
+	const { MAIL_DRIVER } = mailEnvSchema;
 
-	if (driver === 'smtp') {
+	if (resolveEnv({ MAIL_DRIVER }, env).MAIL_DRIVER === 'smtp') {
 		return new SmtpMailDriver(resolveSmtpConfig(env));
-	}
-
-	if (driver !== 'log') {
-		throw new TypeError('Unknown mail driver.');
 	}
 
 	return new LogMailDriver();
@@ -494,6 +493,8 @@ function createMailDriver(
 
 export type { MailDriver, MailMessage, MailSender, SmtpConfig, SmtpTransport };
 export {
+	MAIL_DRIVERS,
+	mailEnvSchema,
 	assertSafeSmtpAddress,
 	assertSafeSmtpField,
 	buildSmtpPayload,

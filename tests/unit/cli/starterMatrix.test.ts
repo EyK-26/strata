@@ -4,6 +4,8 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join } from 'node:path';
 
+import { validateEnv } from '@getstrata/core/config/envSchema';
+
 import {
 	generateProject,
 	resolveOverlayRoot,
@@ -13,6 +15,14 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
+import { frameworkEnvSchema } from '../../../src/bootstrap/env.ts';
+
+/** The assignments a generated .env.example sets, as boot would read them. */
+function envAssignments(text: string): Record<string, string> {
+	return Object.fromEntries(
+		[...text.matchAll(/^([A-Z][A-Z0-9_]*)=(.*)$/gm)].map(([, name, value]) => [name, value]),
+	);
+}
 
 test('all 2688 supported starter core/infrastructure shapes generate consistent, parseable output', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-sanity-matrix-')),
@@ -110,9 +120,10 @@ test('all 2688 supported starter core/infrastructure shapes generate consistent,
 											const env = await readFile(join(app, '.env.example'), 'utf8'),
 												manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
-											expect(env).toContain(
-												`DB_CONNECTION=${database === 'postgres' ? 'pgsql' : database}`,
-											);
+											// The driver is fixed by the generated database module, never by the env.
+											expect(env).not.toContain('DB_CONNECTION');
+											// Every generated environment boots past the framework's validation.
+											validateEnv(frameworkEnvSchema, envAssignments(env));
 											expect(env).toContain(`TENANCY_DRIVER=${tenancy}`);
 											expect(!!manifest.dependencies.mysql2).toBe(database === 'mysql');
 											const cookie = auth.startsWith('cookie'),

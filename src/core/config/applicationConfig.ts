@@ -14,6 +14,19 @@ interface ConfigIntegerBounds {
 	readonly maximum?: number;
 }
 
+const RULE_KEYS: readonly string[] = [
+	'required',
+	'integer',
+	'minimum',
+	'maximum',
+	'oneOf',
+	'boolean',
+	'secret',
+	'default',
+	'pattern',
+	'expected',
+];
+
 function invalidRule(field: string): never {
 	throw new TypeError(`Configuration rule for "${field}" must contain valid own data fields.`);
 }
@@ -56,7 +69,7 @@ function schemaSnapshot(schema: EnvSchema): EnvSchema {
 
 			const value: unknown = descriptor.value;
 
-			if (!['required', 'integer', 'minimum', 'maximum', 'default', 'pattern'].includes(key)) {
+			if (!RULE_KEYS.includes(key)) {
 				invalidRule(field);
 			}
 
@@ -64,15 +77,27 @@ function schemaSnapshot(schema: EnvSchema): EnvSchema {
 				continue;
 			}
 
-			if (key === 'required' || key === 'integer') {
+			if (key === 'required' || key === 'integer' || key === 'boolean' || key === 'secret') {
 				if (typeof value !== 'boolean') {
 					invalidRule(field);
 				}
+
+				// Every application setting is treated as secret below, whatever the rule says.
+				if (key === 'secret') {
+					continue;
+				}
+			} else if (key === 'oneOf') {
+				if (!Array.isArray(value) || value.some((choice) => typeof choice !== 'string')) {
+					invalidRule(field);
+				}
+
+				Object.defineProperty(copied, key, { value: Object.freeze([...value]), enumerable: true });
+				continue;
 			} else if (key === 'minimum' || key === 'maximum') {
 				if (typeof value !== 'number') {
 					invalidRule(field);
 				}
-			} else if (key === 'default') {
+			} else if (key === 'default' || key === 'expected') {
 				if (typeof value !== 'string') {
 					invalidRule(field);
 				}
@@ -92,6 +117,8 @@ function schemaSnapshot(schema: EnvSchema): EnvSchema {
 			invalidRule(field);
 		}
 
+		// Application settings may hold anything, so their diagnostics never echo a value.
+		Object.defineProperty(copied, 'secret', { value: true, enumerable: true });
 		Object.defineProperty(snapshot, field, { value: copied, enumerable: true });
 	}
 
@@ -166,7 +193,13 @@ function parseApplicationConfig<const Schema extends EnvSchema, Settings extends
 function configInteger(field: string, value: string, bounds: ConfigIntegerBounds = {}): number {
 	const resolved = validateEnv(
 		{
-			[field]: { required: true, integer: true, minimum: bounds.minimum, maximum: bounds.maximum },
+			[field]: {
+				required: true,
+				integer: true,
+				minimum: bounds.minimum,
+				maximum: bounds.maximum,
+				secret: true,
+			},
 		},
 		{ [field]: value },
 	);

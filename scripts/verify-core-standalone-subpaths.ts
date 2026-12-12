@@ -112,7 +112,6 @@ for (const subpath of canonical) {
 
 		assert(
 			canonical.has(target) ||
-				(subpath === 'config/applicationConfig' && target === 'config/envSchema') ||
 				(subpath === 'queue/failedJobRepository' && target === 'database/table'),
 			`${subpath} imports unexpected ${target}`,
 		);

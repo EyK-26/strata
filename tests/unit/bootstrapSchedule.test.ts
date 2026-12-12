@@ -199,7 +199,7 @@ describe('schedule run options', () => {
 
 	test('rejects unsupported coordination', () => {
 		expect(() => createScheduleRunOptions({ SCHEDULER_COORDINATION: 'gossip' })).toThrow(
-			'Unsupported scheduler coordination.',
+			'SCHEDULER_COORDINATION="gossip": expected one of redis, single-runner',
 		);
 	});
 });

@@ -13,6 +13,7 @@ import {
 } from '@opentelemetry/sdk-trace-base';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 
+import { defineEnvSchema, resolveEnv } from '../config/envSchema';
 import { otelServiceName } from '../runtime/appKeyPrefix';
 
 import { createTracingHealth, type TracingMetricsSnapshot } from './health';
@@ -72,13 +73,35 @@ function ensureContextManager(): void {
 	state[key] = true;
 }
 
+const TRACES_SAMPLERS = [
+	'always_on',
+	'always_off',
+	'traceidratio',
+	'parentbased_always_on',
+	'parentbased_always_off',
+	'parentbased_traceidratio',
+] as const;
+
+/** The typed tracing variables the framework reads, with the defaults its readers apply. */
+const tracingEnvSchema = defineEnvSchema({
+	OTEL_SDK_DISABLED: { boolean: true, default: 'false' },
+	OTEL_TRACES_SAMPLER: { oneOf: TRACES_SAMPLERS, default: 'parentbased_traceidratio' },
+	OTEL_TRACES_SAMPLER_ARG: {
+		pattern: /^(?:0(?:\.\d+)?|0?\.\d+|1(?:\.0+)?)$/,
+		expected: 'a ratio from 0 to 1',
+		default: '1',
+	},
+});
+
 /** Prepare SDK transport configuration for one runtime owner; do not reuse the exporter. */
 function captureTracingOptions(options: TracingOptions = {}): TracingOptions {
 	const env = Object.freeze({ ...(options.env ?? process.env) });
 
 	const timeout = numberOption(options.exportTimeoutMillis, 5000, 'exportTimeoutMillis', 60_000);
 
-	const disabled = env.OTEL_SDK_DISABLED === 'true';
+	const { OTEL_SDK_DISABLED } = tracingEnvSchema;
+
+	const disabled = resolveEnv({ OTEL_SDK_DISABLED }, env).OTEL_SDK_DISABLED;
 
 	let endpoint = options.endpoint ?? env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.trim();
 
@@ -124,20 +147,16 @@ function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
 	ensureContextManager();
 	const env = options.env ?? process.env;
 
-	const disabled = env.OTEL_SDK_DISABLED === 'true';
+	const values = resolveEnv(tracingEnvSchema, env);
+
+	const disabled = values.OTEL_SDK_DISABLED;
 
 	const samplerName =
-		options.sampleRatio === undefined
-			? (env.OTEL_TRACES_SAMPLER ?? 'parentbased_traceidratio')
-			: 'parentbased_traceidratio';
+		options.sampleRatio === undefined ? values.OTEL_TRACES_SAMPLER : 'parentbased_traceidratio';
 
 	const rootName = samplerName.replace(/^parentbased_/, '');
 
-	if (!['always_on', 'always_off', 'traceidratio'].includes(rootName)) {
-		throw new TypeError('Unsupported tracing sampler.');
-	}
-
-	const ratio = options.sampleRatio ?? Number(env.OTEL_TRACES_SAMPLER_ARG ?? '1');
+	const ratio = options.sampleRatio ?? Number(values.OTEL_TRACES_SAMPLER_ARG);
 
 	if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1) {
 		throw new TypeError('Invalid tracing sampleRatio.');
@@ -228,4 +247,4 @@ function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
 }
 
 export type { TracingOptions, TracingRuntime };
-export { captureTracingOptions, createTracingRuntime };
+export { captureTracingOptions, createTracingRuntime, TRACES_SAMPLERS, tracingEnvSchema };

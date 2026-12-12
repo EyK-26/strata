@@ -108,6 +108,7 @@ const neutralEdges: Readonly<
 			'cache/simpleCacheStore',
 			'cache/tenantCacheScope',
 			'config/configSnapshot',
+			'config/envSchema',
 		],
 		types: ['cache/store'],
 	},

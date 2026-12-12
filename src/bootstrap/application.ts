@@ -32,6 +32,7 @@ import {
 import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
 import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
 import { clearSessionCookie } from '@getstrata/core/auth/sessionCookie';
+import { validateEnv } from '@getstrata/core/config/envSchema';
 import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import {
@@ -67,10 +68,10 @@ import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { defineProvider } from '@getstrata/core/runtime/application';
 import {
-	FRONTEND_MODES,
 	type FrontendMode,
 	isSpaMode,
 	isViewsMode,
+	parseFrontendMode,
 	validateSpaPrefix,
 } from '@getstrata/core/runtime/frontendMode';
 import { resolveScimTenantFromToken } from '@getstrata/core/security/scimTenantTokens';
@@ -101,6 +102,7 @@ import {
 import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule } from './contracts';
+import { frameworkEnvSchema } from './env';
 import type { HttpPersistenceOptions } from './persistenceContracts';
 import type { MetadataAuthOptions } from './providers/auth';
 
@@ -284,24 +286,23 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const frontend = supplied.FRONTEND_MODE ?? defaults.FRONTEND_MODE ?? definition.frontend;
 
-		const frontendMode = FRONTEND_MODES.find((mode) => mode === frontend);
-
-		if (!frontendMode) {
-			throw new TypeError('Unsupported FRONTEND_MODE.');
-		}
-
-		if (supplied.TENANCY_DRIVER && supplied.TENANCY_DRIVER !== definition.tenancy) {
-			throw new TypeError(
-				"TENANCY_DRIVER must match the application's schema tenancy configuration.",
-			);
-		}
-
 		const env: Readonly<Record<string, string | undefined>> = Object.freeze({
 			...defaults,
 			...supplied,
 			FRONTEND_MODE: frontend,
 			TENANCY_DRIVER: definition.tenancy,
 		});
+
+		// Every invalid value at once, before secrets checks, migrations or any connection.
+		validateEnv(frameworkEnvSchema, env);
+
+		const frontendMode = parseFrontendMode(env.FRONTEND_MODE);
+
+		if (supplied.TENANCY_DRIVER && supplied.TENANCY_DRIVER !== definition.tenancy) {
+			throw new TypeError(
+				`TENANCY_DRIVER=${JSON.stringify(supplied.TENANCY_DRIVER)} does not match the application's schema tenancy "${definition.tenancy}".`,
+			);
+		}
 
 		const queueRuntime = resolveQueueRuntimeConfig(env);
 
