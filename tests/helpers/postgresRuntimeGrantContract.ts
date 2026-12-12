@@ -341,8 +341,11 @@ export async function observePostgresRuntimeGrants(
 							?.count ?? -1;
 					await tx.unsafe("SELECT set_config('app.tenant_id','1',true)");
 					bypass =
-						(await tx.unsafe<{ bypass: boolean }[]>('SELECT app_bypass_rls() AS bypass'))[0]
-							?.bypass ?? true;
+						(
+							await tx.unsafe<{ bypass: boolean }[]>(
+								'SELECT rolsuper OR rolbypassrls AS bypass FROM pg_roles WHERE rolname=current_user',
+							)
+						)[0]?.bypass ?? true;
 					try {
 						await tx.savepoint(async (sp) => {
 							await sp.unsafe(`TRUNCATE TABLE ${table}`);

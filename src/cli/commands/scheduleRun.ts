@@ -1,29 +1,28 @@
 import { createScheduleRunCommand } from '@getstrata/cli/schedule';
 import { createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 
-import { createAppSchedule } from '../../bootstrap/schedule';
+import { createAppSchedule, createScheduleRunOptions } from '../../bootstrap/schedule';
 
 import { bootQueueApplication } from './queueApplication';
 
-async function scheduleRunCommand(): Promise<void> {
-	const environment = Object.freeze({ ...process.env });
+async function scheduleRunCommand(
+	env: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<void> {
+	const environment = Object.freeze({ ...env });
 
 	let app: Awaited<ReturnType<typeof bootQueueApplication>> | undefined;
 
 	await createScheduleRunCommand(
 		async () => {
-			app = await bootQueueApplication(false);
-			const invoke = app.context.invoke;
+			app = await bootQueueApplication(false, { environment });
+			const invoke = app.operations ?? app.context.invoke;
 
 			const auditExport = createAuditExporter({
 				environment,
 				runSql: (work) =>
 					invoke(
 						{ kind: 'command', actor: { kind: 'system', policy: 'audit.export' } },
-						({ database, policy }) =>
-							environment.TENANCY_DRIVER === 'rls'
-								? policy.run(database, { kind: 'bypass' }, work)
-								: database.transaction(work),
+						({ database }) => database.transaction(work),
 					),
 			});
 
@@ -40,6 +39,7 @@ async function scheduleRunCommand(): Promise<void> {
 				throw Error('Schedule application shutdown did not complete cleanly.');
 			}
 		},
+		{ scheduler: createScheduleRunOptions(environment) },
 	)();
 }
 

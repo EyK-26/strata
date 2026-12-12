@@ -1,3 +1,5 @@
+import { PersistenceError } from '@getstrata/core/database/errors';
+
 import {
 	assertNoOwnedTransaction,
 	assertOwnedSession,
@@ -49,18 +51,33 @@ class SqlOutbox {
 		id: number,
 	) => Promise<TenantContext | null>;
 	private readonly owner: SqlOutboxOwner;
+	private readonly operationsOwner: SqlOutboxOwner | undefined;
+	private readonly coordinator: SqlOutboxOwner;
 	private readonly tenancy: 'none' | 'column' | 'rls';
 
 	constructor(options: SqlOutboxOptions) {
-		if (
-			!options.owner ||
-			Object.getOwnPropertyDescriptor(options.owner, ownerBrand)?.value !== options.owner ||
-			!Object.isFrozen(options.owner)
-		) {
-			throw new TypeError('Outbox requires its original graph-owned identity.');
+		const owners = options.operationsOwner
+			? [options.owner, options.operationsOwner]
+			: [options.owner];
+
+		for (const owner of owners) {
+			if (
+				!owner ||
+				Object.getOwnPropertyDescriptor(owner, ownerBrand)?.value !== owner ||
+				!Object.isFrozen(owner) ||
+				owner.app !== options.owner.app
+			) {
+				throw new TypeError('Outbox requires its original graph-owned identity.');
+			}
+		}
+
+		if (options.tenancy === 'rls' && !options.operationsOwner) {
+			throw new TypeError('RLS outbox requires a distinct operations connection.');
 		}
 
 		this.owner = options.owner;
+		this.operationsOwner = options.operationsOwner;
+		this.coordinator = options.operationsOwner ?? options.owner;
 		this.tenancy = options.tenancy;
 		this.leaseMs = positiveInteger(options.leaseMs ?? 60_000, 'leaseMs');
 		this.maxAttempts = positiveInteger(options.maxAttempts ?? 5, 'maxAttempts');
@@ -81,14 +98,19 @@ class SqlOutbox {
 	): Promise<T> {
 		for (let attempt = 0; ; attempt++) {
 			try {
-				return await this.owner.invoke(
+				return await this.coordinator.invoke(
 					{ kind: 'command', actor: { kind: 'system', policy: `outbox.${phase}` } },
 					(ports) => {
-						assertOwnedSession(this.owner, ports.database);
+						assertOwnedSession(this.coordinator, ports.database);
 
-						return this.tenancy === 'rls'
-							? ports.policy.run(ports.database, { kind: 'bypass' }, work)
-							: ports.database.transaction(work);
+						return ports.database.transaction(async (selected) => {
+							const result = await work(selected);
+
+							// A lock wait can outlive the admitted execution's shutdown deadline.
+							assertOwnedSession(this.coordinator, selected, true);
+
+							return result;
+						});
 					},
 					options?.execution,
 				);
@@ -119,15 +141,36 @@ class SqlOutbox {
 		listenerName: string,
 	): Promise<OutboxDeliverySnapshot | null> {
 		try {
-			assertOwnedSession(this.owner, db);
+			const owner = this.observationOwner(db);
+
 			identifier(eventId, 64);
 			identifier(listenerName, 128);
 
-			return runOwnedSession(this.owner, db, () => this.readDelivery(db, eventId, listenerName));
+			return runOwnedSession(owner, db, () => this.readDelivery(db, eventId, listenerName));
 		} catch (error) {
 			return rejected(error);
 		}
 	}
+	private observationOwner(db: SelectedSession): SqlOutboxOwner {
+		try {
+			assertOwnedSession(this.owner, db);
+
+			return this.owner;
+		} catch (error) {
+			if (
+				!this.operationsOwner ||
+				!(error instanceof PersistenceError) ||
+				error.code !== 'DATABASE_TRANSACTION_SCOPE'
+			) {
+				throw error;
+			}
+
+			assertOwnedSession(this.operationsOwner, db);
+
+			return this.operationsOwner;
+		}
+	}
+
 	private async readDelivery(
 		db: SelectedSession,
 		eventId: string,
@@ -517,18 +560,19 @@ class SqlOutbox {
 		try {
 			applicationShutdown?.throwIfAborted();
 			assertNoOwnedTransaction(this.owner);
+			assertNoOwnedTransaction(this.coordinator);
 		} catch (error) {
 			return rejected(error);
 		}
 
-		return this.owner.invoke(
+		return this.coordinator.invoke(
 			{
 				kind: 'command',
 				actor: { kind: 'system', policy: 'outbox.process' },
 				...(options.signal ? { signal: options.signal } : {}),
 			},
 			(ports) => {
-				const scope = assertOwnedSession(this.owner, ports.database);
+				const scope = assertOwnedSession(this.coordinator, ports.database);
 
 				return this.processSelected(
 					{ signal: scope.signal, poll: options.poll === true },
@@ -688,7 +732,9 @@ class SqlOutbox {
 				throw new PermanentOutboxFailure('tenant_unresolved');
 			}
 
-			await this.owner.invoke(
+			const listenerOwner = tenant ? this.owner : this.coordinator;
+
+			await listenerOwner.invoke(
 				{
 					kind: 'job',
 					actor: { kind: 'system', policy: 'outbox.listener' },
@@ -696,9 +742,9 @@ class SqlOutbox {
 					signal: controller.signal,
 				},
 				(ports) => {
-					assertOwnedSession(this.owner, ports.database);
+					assertOwnedSession(listenerOwner, ports.database);
 					const handle = async (database: SelectedSession) => {
-						const scope = assertOwnedSession(this.owner, database);
+						const scope = assertOwnedSession(listenerOwner, database);
 
 						scope.signal.throwIfAborted();
 						const invoke = () => listener.handle(event, { signal: scope.signal, database });
@@ -707,15 +753,13 @@ class SqlOutbox {
 						scope.signal.throwIfAborted();
 					};
 
-					if (this.tenancy === 'rls') {
-						return ports.policy.run(
-							ports.database,
-							tenant ? { kind: 'tenant', tenantId: tenant.id } : { kind: 'bypass' },
-							handle,
-						);
+					if (this.tenancy !== 'rls') {
+						return handle(ports.database);
 					}
 
-					return handle(ports.database);
+					return tenant
+						? ports.policy.run(ports.database, { kind: 'tenant', tenantId: tenant.id }, handle)
+						: ports.database.transaction(handle);
 				},
 			);
 			success = true;
@@ -785,6 +829,7 @@ class SqlOutbox {
 	work(options: { signal: AbortSignal; pollMs?: number }): Promise<void> {
 		try {
 			assertNoOwnedTransaction(this.owner);
+			assertNoOwnedTransaction(this.coordinator);
 
 			const shutdownPort = Object.getOwnPropertyDescriptor(options, workerApplicationShutdown);
 
@@ -795,14 +840,14 @@ class SqlOutbox {
 
 			const pollMs = positiveInteger(options.pollMs ?? 1000, 'pollMs');
 
-			return this.owner.invoke(
+			return this.coordinator.invoke(
 				{
 					kind: 'command',
 					actor: { kind: 'system', policy: 'outbox.worker' },
 					signal: options.signal,
 				},
 				async (ports) => {
-					const { signal } = assertOwnedSession(this.owner, ports.database);
+					const { signal } = assertOwnedSession(this.coordinator, ports.database);
 
 					while (!signal.aborted) {
 						if (await this.processOwned({ signal, poll: true }, applicationShutdown)) {
@@ -836,16 +881,17 @@ class SqlOutbox {
 	replay(eventId: string, listenerName: string): Promise<boolean> {
 		try {
 			assertNoOwnedTransaction(this.owner);
+			assertNoOwnedTransaction(this.coordinator);
 			identifier(eventId, 64);
 			identifier(listenerName, 128);
 		} catch (error) {
 			return rejected(error);
 		}
 
-		return this.owner.invoke(
+		return this.coordinator.invoke(
 			{ kind: 'command', actor: { kind: 'system', policy: 'outbox.replay-operation' } },
 			(ports) => {
-				assertOwnedSession(this.owner, ports.database);
+				assertOwnedSession(this.coordinator, ports.database);
 				identifier(eventId, 64);
 				identifier(listenerName, 128);
 

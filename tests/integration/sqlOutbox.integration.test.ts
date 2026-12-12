@@ -5,7 +5,7 @@ import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInv
 import { runOutboxWorkerCommand } from '@getstrata/cli/outboxWorker';
 import type { ResourceSpec } from '@getstrata/core/contracts/application';
 import { resourceService } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
+import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
 import { createTransactionAcquisitionMetrics } from '@getstrata/core/database/acquisitionMetrics';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import type {
@@ -22,6 +22,7 @@ import type {
 	TransactionOptions,
 	TransactionSession,
 } from '@getstrata/core/database/session';
+import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
 import {
 	createOutboxMetricsCollector,
 	createOutboxMigration,
@@ -37,6 +38,7 @@ import { SQL } from 'bun';
 import { snapshotQuery } from '../../src/core/events/outbox/metrics';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
+import { createOperationsRole } from '../helpers/operationsRole';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const adminUrl = process.env.MIGRATION_DATABASE_URL;
@@ -95,6 +97,12 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 	let invoke: ReturnType<typeof createPersistenceInvocation>;
 
+	let operationsInvoke: ReturnType<typeof createPersistenceInvocation>;
+
+	let operations: Awaited<ReturnType<typeof createOperationsRole>>;
+
+	const operationsSession = createServiceToken<DatabaseSession>('fixture.sql-outbox.operations');
+
 	let outbox: SqlOutbox;
 
 	let handler: DurableListener['handle'] = async () => {};
@@ -117,10 +125,10 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			policy.run(database, { kind: 'tenant', tenantId: value.id }, work),
 		);
 
-	const runWithMigrationBypass = <T>(work: (selected: TransactionSession) => T | Promise<T>) =>
-		invoke(
+	const runWithOperations = <T>(work: (selected: TransactionSession) => T | Promise<T>) =>
+		operationsInvoke(
 			{ kind: 'command', actor: { kind: 'system', policy: 'integration.operator' } },
-			({ database, policy }) => policy.run(database, { kind: 'bypass' }, work),
+			({ database }) => database.transaction(work),
 		);
 
 	const collect = (options: { timeoutMs?: number; sampleLimit?: number } = {}) =>
@@ -134,7 +142,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 	) => outbox.publish(selected, name, payload, { ...options, tenantId: tenant.id });
 
 	// Hold the application's actual native pool, with explicit selected transactions.
-	const saturate = async () => {
+	const saturate = async (transaction: typeof runInTransaction = runInTransaction) => {
 		const held: { release(): void; done: Promise<void> }[] = [];
 
 		for (let i = 0; i < 8; i++) {
@@ -150,7 +158,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 				release = resolve;
 			});
 
-			const done = runInTransaction(async (selected) => {
+			const done = transaction(async (selected) => {
 				await selected.execute({ text: 'SELECT 1', params: [] });
 				admitted();
 				await gate;
@@ -185,6 +193,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		r.pathname = `/${database}`;
 		workerUrl = r.toString();
 		admin = new SQL(a.toString());
+		operations = await createOperationsRole(a.href);
 		pool = new SQL({ url: workerUrl, max: 8 });
 		const [role] = await pool.unsafe<{ role: string; rolsuper: boolean; rolbypassrls: boolean }[]>(
 			'SELECT current_user AS role, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user',
@@ -207,24 +216,50 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 		const bindings = createSqlOutboxBindings({
 			invoke: (input, work) => invoke(input, work),
+			operations: {
+				connection: 'operations',
+				invoke: (input, work, options) => operationsInvoke(input, work, options),
+			},
 			connection: 'main',
 			tenancy: 'rls',
 			leaseMs: 300,
 			resolveTenant: async () => tenant,
 			listeners: [
-				{ name: 'effect', event: 'order', handle: (event, context) => handler(event, context) },
+				{
+					name: 'effect',
+					event: 'order',
+					async handle(event, context) {
+						const [identity] = await context.database.execute<{
+							role: string;
+							rolbypassrls: boolean;
+						}>({
+							text: 'SELECT current_user AS role,rolbypassrls FROM pg_roles WHERE rolname=current_user',
+							params: [],
+						});
+
+						expect(identity).toEqual({ role: role.role, rolbypassrls: false });
+
+						return handler(event, context);
+					},
+				},
 			],
 		});
 
 		const databaseBindings = createDatabaseBindings({
 			default: 'main',
-			connections: { main: connection },
+			connections: {
+				main: connection,
+				operations: { driver: 'pgsql', url: operations.url, max: 8 },
+			},
+			isolated: { connection: 'operations', token: operationsSession },
 			preparation: [bindings.token],
 		});
 
-		const declaration = databaseBindings.find((item) => item.kind === 'resource');
+		const declaration = databaseBindings.find(
+			(item) => item.kind === 'resource' && item.token.name === 'core.database.pool.operations',
+		);
 
-		if (!declaration) {
+		if (declaration?.kind !== 'resource') {
 			throw new Error('Missing original native pool declaration');
 		}
 
@@ -295,10 +330,31 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		});
 		await application.start();
 		invoke = createPersistenceInvocation(application, 'main');
-		outbox = await application.run((scope) => scope.resolve(bindings.token));
-		observeReadOnly = createOwnedReadOnlyObservation(application, 'main', connection, {
-			postgresPolicy: 'bypass',
+		operationsInvoke = createPersistenceInvocation(application, operationsSession);
+		const [operator] = await operationsInvoke({ kind: 'command' }, ({ database }) =>
+			database.execute<{
+				role: string;
+				rolsuper: boolean;
+				rolbypassrls: boolean;
+				bypass: string | null;
+			}>({
+				text: "SELECT current_user AS role,rolsuper,rolbypassrls,current_setting('app.bypass_rls',true) AS bypass FROM pg_roles WHERE rolname=current_user",
+				params: [],
+			}),
+		);
+
+		expect(operator).toMatchObject({ role: operations.role, rolsuper: false, rolbypassrls: true });
+		expect(operator?.bypass).not.toBe('true');
+		await run((database) => {
+			expect(() => database.connection('operations')).toThrow();
 		});
+		outbox = await application.run((scope) => scope.resolve(bindings.token));
+		observeReadOnly = createOwnedReadOnlyObservation(
+			application,
+			'operations',
+			{ driver: 'pgsql', url: operations.url, max: 8 },
+			{ session: operationsSession },
+		);
 	});
 	afterAll(async () => {
 		if (application) {
@@ -312,6 +368,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			await control.unsafe(`DROP DATABASE ${database} WITH (FORCE)`);
 		}
 
+		await operations?.drop();
 		await control?.close();
 	});
 	const make = (handle: DurableListener['handle']) => {
@@ -409,15 +466,22 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
           import {createApplication} from ${JSON.stringify(new URL('runtime/application.ts', base).pathname)};
           import {createOwnedReadOnlyObservation} from ${JSON.stringify(new URL('database/ownedReadOnlyObservation.ts', base).pathname)};
           import {createOutboxMetricsCollector} from ${JSON.stringify(new URL('events/outbox/index.ts', base).pathname)};
+          import {createServiceToken} from '@getstrata/core/contracts/token';
           const connection={driver:"pgsql",url:process.env.OUTBOX_TEST_DATABASE_URL,max:2};
-          const app=createApplication({providers:[],services:createDatabaseBindings({default:"main",connections:{main:connection}})});
+          const operations={driver:"pgsql",url:process.env.OUTBOX_TEST_OPERATIONS_URL,max:2};
+          const token=createServiceToken("fixture.child.operations");
+          const app=createApplication({providers:[],services:createDatabaseBindings({default:"main",connections:{main:connection,operations},isolated:{connection:"operations",token}})});
           await app.start();
-          const collector=createOutboxMetricsCollector({sampleLimit:2,observeReadOnly:createOwnedReadOnlyObservation(app,"main",connection,{postgresPolicy:"bypass"})});
+          const collector=createOutboxMetricsCollector({sampleLimit:2,observeReadOnly:createOwnedReadOnlyObservation(app,"operations",operations,{session:token})});
           try { console.log(JSON.stringify((await collector.collect()).states.map(({state,count,capped})=>({state,count,capped})))); }
           finally { await collector.close(); const result=await app.stop(); if(!result.successful)throw Error("Unclean observation shutdown"); }`;
 
 					const child = Bun.spawn([process.execPath, '--no-env-file', '-e', code], {
-						env: { ...process.env, OUTBOX_TEST_DATABASE_URL: workerUrl },
+						env: {
+							...process.env,
+							OUTBOX_TEST_DATABASE_URL: workerUrl,
+							OUTBOX_TEST_OPERATIONS_URL: operations.url,
+						},
 						stdout: 'pipe',
 						stderr: 'pipe',
 					});
@@ -455,7 +519,22 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 			expect(settings?.timeout).toBe('0');
 			expect(settings?.bypass === 'true').toBe(false);
-			await runInTransaction(async (selected) => {
+			await runWithTenantDatabase(tenant, async (selected) => {
+				await expect(outbox.processNext()).rejects.toThrow('outside business transactions');
+				const duringBusiness = await collector.collect();
+
+				expect(duringBusiness.states.map(({ state, count }) => ({ state, count }))).toEqual(
+					snapshot.states.map(({ state, count }) => ({ state, count })),
+				);
+				const [retainedScope] = await selected.execute<{ tenant: string; bypass: string | null }>({
+					text: "SELECT current_setting('app.tenant_id',true) AS tenant,current_setting('app.bypass_rls',true) AS bypass",
+					params: [],
+				});
+
+				expect(retainedScope?.tenant).toBe('101');
+				expect(retainedScope?.bypass).not.toBe('true');
+			});
+			await runWithOperations(async (selected) => {
 				const deny = async () => {
 					const before = { ...nativeAdmission };
 
@@ -483,7 +562,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		await expect(collector.collect()).rejects.toThrow('closed');
 	});
 
-	test('real RLS plans seek indexes instead of scanning completed history', async () => {
+	test('operations on RLS tables seek indexes instead of scanning completed history', async () => {
 		await admin.unsafe(
 			`INSERT INTO strata_outbox_event VALUES ('metrics-plan', 'private', 1, 999, 'private', 1, 'private')`,
 		);
@@ -492,8 +571,14 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
         SELECT 'metrics-plan', 'completed-' || n, 'completed', 3, n FROM generate_series(1, 20000) n`);
 			await admin.unsafe(`INSERT INTO strata_outbox_delivery (event_id, listener_name, status, max_attempts, available_at)
         SELECT 'metrics-plan', 'pending-' || n, 'pending', 3, n FROM generate_series(1, 1000) n`);
+			// Give both due and expiry probes a populated range to seek.
+			await admin.unsafe(`INSERT INTO strata_outbox_delivery
+        (event_id, listener_name, status, max_attempts, available_at, lease_until)
+        SELECT 'metrics-plan', 'processing-' || n, 'processing', 3, n,
+          (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint + n * 1000
+        FROM generate_series(-500, 500) n`);
 			await admin.unsafe('ANALYZE strata_outbox_delivery');
-			const plans = await runWithMigrationBypass((selected) =>
+			const plans = await runWithOperations((selected) =>
 				sessionSql(selected).unsafe<{ 'QUERY PLAN': unknown }>(
 					`EXPLAIN (ANALYZE, FORMAT JSON) ${snapshotQuery}`,
 					[3],
@@ -577,7 +662,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 	});
 
 	test('pool checkout timeout does not multiply pending transactions', async () => {
-		const reserved = await saturate();
+		const reserved = await saturate(runWithOperations);
 
 		const collector = collect({ timeoutMs: 50 });
 
@@ -666,7 +751,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 								"SELECT current_setting('app.bypass_rls', true) AS bypass, current_setting('app.tenant_id', true) AS tenant",
 							);
 
-							expect(settings).toEqual({ bypass: 'false', tenant: '101' });
+							expect(settings?.tenant).toBe('101');
+							expect(settings?.bypass).not.toBe('true');
 							await scoped.transaction((child) => sessionSql(child).unsafe('SELECT 1'));
 							await Bun.sleep(20);
 						});
@@ -717,16 +803,22 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 		let nativePool: RawPool | undefined;
 
+		let ordinaryPool: RawPool | undefined;
+
 		const bindings = createSqlOutboxBindings({
 			connection: 'main',
 			tenancy: 'rls',
 			listeners: [{ name: 'probe', event: 'idle', async handle() {} }],
-			invoke: (input, work, options) => {
-				if (input.actor?.kind === 'system' && input.actor.policy === 'outbox.claim') {
-					polls++;
-				}
+			invoke: (input, work, options) => invokeManaged(input, work, options),
+			operations: {
+				connection: 'operations',
+				invoke: (input, work, options) => {
+					if (input.actor?.kind === 'system' && input.actor.policy === 'outbox.claim') {
+						polls++;
+					}
 
-				return invokeManaged(input, work, options);
+					return invokeManagedOperations(input, work, options);
+				},
 			},
 		});
 
@@ -734,18 +826,32 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 		const services = createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'pgsql', url: workerUrl } },
+			connections: {
+				main: { driver: 'pgsql', url: workerUrl },
+				operations: { driver: 'pgsql', url: operations.url, max: 8 },
+			},
+			isolated: { connection: 'operations', token: operationsSession },
 			preparation: [bindings.token],
 		});
 
-		const pool = services.find((service) => service.kind === 'resource');
+		const pool = services.find(
+			(service) =>
+				service.kind === 'resource' && service.token.name === 'core.database.pool.operations',
+		);
 
-		if (!pool) {
+		if (pool?.kind !== 'resource') {
 			throw new Error('Outbox claim requires a native pool.');
 		}
 
 		const managed = createApplication({
-			providers: [],
+			providers: [
+				{
+					name: 'capture.ordinary.pool',
+					setup(scope) {
+						ordinaryPool = scope.resolve(DATABASE_MANAGER_TOKEN).connection('main');
+					},
+				},
+			],
 			services: [...services, ...bindings.services],
 			transports: [worker.transport],
 			overrides: [
@@ -826,6 +932,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 		const invokeManaged = createPersistenceInvocation(managed, 'main');
 
+		const invokeManagedOperations = createPersistenceInvocation(managed, operationsSession);
+
 		try {
 			await managed.start();
 			const running = worker.start();
@@ -850,6 +958,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 			if (!(await managed.stop()).successful) {
 				await nativePool?.close();
+				await ordinaryPool?.close();
 			}
 		}
 	});
@@ -866,6 +975,11 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			tenancy: 'rls',
 			leaseMs: 300,
 			invoke: (input, work) => createPersistenceInvocation(managed, 'main')(input, work),
+			operations: {
+				connection: 'operations',
+				invoke: (input, work, options) =>
+					createPersistenceInvocation(managed, operationsSession)(input, work, options),
+			},
 			resolveTenant: async () => tenant,
 			listeners: [
 				{
@@ -893,7 +1007,11 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			services: [
 				...createDatabaseBindings({
 					default: 'main',
-					connections: { main: { driver: 'pgsql', url: workerUrl, max: 8 } },
+					connections: {
+						main: { driver: 'pgsql', url: workerUrl, max: 8 },
+						operations: { driver: 'pgsql', url: operations.url, max: 8 },
+					},
+					isolated: { connection: 'operations', token: operationsSession },
 					preparation: [bindings.token],
 				}),
 				...bindings.services,
@@ -956,7 +1074,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 				"SELECT current_setting('app.bypass_rls', true) AS bypass, current_setting('app.tenant_id', true) AS tenant",
 			);
 
-			expect(settings).toEqual({ bypass: 'false', tenant: '101' });
+			expect(settings?.tenant).toBe('101');
+			expect(settings?.bypass).not.toBe('true');
 			await db.unsafe('INSERT INTO effects VALUES ($1, $2) ON CONFLICT DO NOTHING', [
 				event.id,
 				tenant.id,
@@ -990,7 +1109,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			{ event_id: 'committed', tenant_id: 101 },
 		]);
 	});
-	test('public delivery inspection retains caller RLS and explicit operator bypass', async () => {
+	test('public delivery inspection retains caller RLS and native operations access', async () => {
 		const outbox = make(async () => {});
 
 		const id = 'inspection-private';
@@ -1017,7 +1136,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 				await runInTransaction((selected) => outbox.getDelivery(selected, id, 'effect')),
 			).toBeNull();
 			expect(
-				await runWithMigrationBypass((selected) => outbox.getDelivery(selected, id, 'effect')),
+				await runWithOperations((selected) => outbox.getDelivery(selected, id, 'effect')),
 			).toEqual({
 				status: 'pending',
 				attempts: 0,
@@ -1031,7 +1150,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 					"SELECT current_setting('app.bypass_rls', true) AS bypass",
 				);
 
-				expect(settings?.bypass).toBe('false');
+				expect(settings?.bypass).not.toBe('true');
 			});
 		} finally {
 			await admin.unsafe('DELETE FROM strata_outbox_event WHERE id=$1', [id]);
@@ -1080,6 +1199,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 				env: {
 					...process.env,
 					OUTBOX_TEST_DATABASE_URL: workerUrl,
+					OUTBOX_TEST_OPERATIONS_DATABASE_URL: operations.url,
 					OUTBOX_TEST_ADMIN_URL: adminUrl
 						? (() => {
 								const u = new URL(adminUrl);
@@ -1165,6 +1285,12 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 
 			let originalPool: RawPool | undefined;
 
+			let ordinaryPool: RawPool | undefined;
+
+			let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
+
+			const operationsSession = createServiceToken<DatabaseSession>('fixture.finish.operations');
+
 			let poolCloses = 0;
 
 			let operatorCloses = 0;
@@ -1217,6 +1343,9 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 
 				runtimeUrl.pathname = `/${name}`;
 				admin = new SQL(ownerUrl.toString());
+				operations = await createOperationsRole(ownerUrl.href);
+				const operationsRole = operations.role;
+
 				const bindings = createSqlOutboxBindings({
 					connection: 'main',
 					tenancy: 'rls',
@@ -1227,6 +1356,16 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 						}
 
 						return createPersistenceInvocation(application, 'main')(...args);
+					},
+					operations: {
+						connection: 'operations',
+						invoke: (...args) => {
+							if (!application) {
+								throw new Error('Missing operations application.');
+							}
+
+							return createPersistenceInvocation(application, operationsSession)(...args);
+						},
 					},
 					resolveTenant: async () => tenant,
 					listeners: [
@@ -1249,18 +1388,31 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 					default: 'main',
 					connections: {
 						main: { driver: 'pgsql', url: runtimeUrl.toString(), max: 3 },
+						operations: { driver: 'pgsql', url: operations.url, max: 3 },
 					},
+					isolated: { connection: 'operations', token: operationsSession },
 					preparation: [bindings.token],
 				});
 
-				const pool = database.find((declaration) => declaration.kind === 'resource');
+				const pool = database.find(
+					(declaration) =>
+						declaration.kind === 'resource' &&
+						declaration.token.name === 'core.database.pool.operations',
+				);
 
 				if (pool?.kind !== 'resource') {
 					throw new Error('Missing original native pool resource.');
 				}
 
 				application = createApplication({
-					providers: [],
+					providers: [
+						{
+							name: 'capture.ordinary.pool',
+							setup(scope) {
+								ordinaryPool = scope.resolve(DATABASE_MANAGER_TOKEN).connection('main');
+							},
+						},
+					],
 					shutdownTimeoutMs: timesOut ? 1_000 : undefined,
 					services: [...database, ...bindings.services],
 					transports: [worker.transport],
@@ -1496,7 +1648,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 						"SELECT pid,datname,usename,wait_event_type,query,pg_blocking_pids(pid) AS blockers FROM pg_stat_activity WHERE datname=$1 AND usename=$2 AND state='active' AND wait_event_type='Lock' AND query LIKE $3",
 						[
 							name,
-							role.role,
+							operationsRole,
 							expires
 								? 'SELECT lease_until FROM strata_outbox_delivery%AND attempts =%FOR UPDATE'
 								: 'UPDATE strata_outbox_delivery SET status =%completed_at%',
@@ -1518,7 +1670,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 
 				expect(blocked.pid).not.toBe(holderPid);
 				expect(blocked.datname).toBe(name);
-				expect(blocked.usename).toBe(role.role);
+				expect(blocked.usename).toBe(operationsRole);
 				expect(blocked.wait_event_type).toBe('Lock');
 				expect(blocked.query).toContain('lease_token');
 				observations.admission = {
@@ -1537,7 +1689,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 					{ pid: number; wait_event_type: string; blockers: number[] }[]
 				>(
 					'SELECT pid,wait_event_type,pg_blocking_pids(pid) AS blockers FROM pg_stat_activity WHERE pid=$1 AND datname=$2 AND usename=$3',
-					[blocked.pid, name, role.role],
+					[blocked.pid, name, operationsRole],
 				);
 
 				expect(stillBlocked?.wait_event_type).toBe('Lock');
@@ -1738,6 +1890,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 					if (originalPool && poolCloses === 0) {
 						await originalPool.close();
 						operatorCloses++;
+						await ordinaryPool?.close();
 					}
 				} catch (error) {
 					errors.push(error);
@@ -1759,6 +1912,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 					errors.push(error);
 				}
 				try {
+					await operations?.drop();
 					await control.close();
 				} catch (error) {
 					errors.push(error);

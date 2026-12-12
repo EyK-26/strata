@@ -32,6 +32,23 @@ const base = () =>
 	);
 
 describe('awaited provider lifecycle', () => {
+	test('module providers follow core providers in order without changing the boot defaults', () => {
+		const first = { name: 'first', register: () => undefined };
+
+		const second = { name: 'second', register: () => undefined };
+
+		const defaults = collectProviders().map((provider) => provider.name);
+
+		const providers = collectProviders([
+			{ name: 'billing', providers: [first] },
+			{ name: 'pages' },
+			{ name: 'reports', providers: [second] },
+		]);
+
+		expect(providers.map((provider) => provider.name)).toEqual([...defaults, 'first', 'second']);
+		expect(collectProviders().map((provider) => provider.name)).toEqual(defaults);
+	});
+
 	test('HTTP cleanup registration is scoped to each application context', async () => {
 		const first = await createAppContext(base());
 
@@ -391,6 +408,27 @@ test('provider disposal drains before flushing and closing, even when registered
 
 	await context.dispose();
 	expect(order).toEqual(['drain', 'flush', 'close']);
+});
+
+test('concurrent explicit drains share cleanup with subsequent disposal', async () => {
+	let drains = 0;
+
+	const context = await createAppContext([
+		...base(),
+		{
+			name: 'drain',
+			register({ onCleanup }) {
+				onCleanup(() => {
+					drains++;
+				}, 'drain');
+			},
+		},
+	]);
+
+	await Promise.all([context.drain(), context.drain()]);
+	expect(drains).toBe(1);
+	await context.dispose();
+	expect(drains).toBe(1);
 });
 
 test('failed provider drain leaves infrastructure open instead of closing beneath live work', async () => {

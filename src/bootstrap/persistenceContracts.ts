@@ -88,4 +88,4 @@ export interface HttpPersistenceOptions {
 	readonly passwordConfirmation?: import('@getstrata/core/auth/passwordConfirmCookie').PasswordConfirmReadOptions;
 }
 
-export type IdentityPolicyMode = 'identifier' | 'bypass';
+export type IdentityPolicyMode = 'identifier';

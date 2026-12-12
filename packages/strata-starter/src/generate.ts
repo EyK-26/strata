@@ -154,7 +154,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		removeIfExists(join(targetDir, 'docker-compose.yml'));
 	}
 
-	const postgresInit = renderPostgresAppRoleInitSql(projectName);
+	const postgresInit = renderPostgresAppRoleInitSql(projectName, plan);
 
 	writeText(join(targetDir, 'db/ensure-postgres-app-role.sql'), postgresInit);
 
@@ -167,9 +167,9 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(src, 'config/app.ts'), renderConfigTs(plan, projectName));
 	writeText(join(src, 'bootstrap/server.ts'), renderServerTs());
 	writeText(join(targetDir, 'strata.config.ts'), renderStrataConfigTs());
-	writeText(join(src, 'bootstrap/database.ts'), renderDatabaseTs(projectName));
+	writeText(join(src, 'bootstrap/database.ts'), renderDatabaseTs(projectName, plan));
 
-	writeText(join(src, 'bootstrap/ensureDatabase.ts'), renderEnsureDatabaseTs(projectName));
+	writeText(join(src, 'bootstrap/ensureDatabase.ts'), renderEnsureDatabaseTs(projectName, plan));
 
 	writeText(join(src, 'bootstrap/createApp.ts'), renderCreateAppTs(plan));
 	writeText(join(src, 'bootstrap/schedule.ts'), renderScheduleTs());

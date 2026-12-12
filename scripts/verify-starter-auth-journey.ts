@@ -231,6 +231,7 @@ try {
 	Object.assign(process.env, {
 		DATABASE_URL: fixture.runtimeUrl,
 		APP_DATABASE_URL: fixture.runtimeUrl,
+		OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 		DB_CONNECTION: 'pgsql',
 		APP_ENV: 'local',
@@ -279,11 +280,7 @@ try {
 		],
 		{
 			cwd: fixture.app,
-			env: {
-				...process.env,
-				DATABASE_URL: fixture.migrationUrl,
-				APP_DATABASE_URL: fixture.migrationUrl,
-			},
+			env: process.env,
 			stdout: 'pipe',
 			stderr: 'pipe',
 			timeout: 60000,

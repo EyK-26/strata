@@ -51,6 +51,7 @@ for (const [tenancy, transport, frontend] of [
 						...process.env,
 						DATABASE_URL: fixture.runtimeUrl,
 						APP_DATABASE_URL: fixture.runtimeUrl,
+						OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 						MIGRATION_DATABASE_URL: fixture.migrationUrl,
 						APP_ENV: 'local',
 						FRONTEND_MODE: frontend,

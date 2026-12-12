@@ -1,11 +1,15 @@
+import { postgresOperationsRoleSql } from '@getstrata/bootstrap/databaseCommands';
 import { postgresAppRoleSql } from '@getstrata/core/tenant/enableTenantRls';
 
 import {
 	appDatabaseName,
 	defaultDatabaseUrl,
 	defaultMigrationDatabaseUrl,
+	defaultOperationsDatabaseUrl,
 	GENERATED_POSTGRES_APP_PASSWORD,
 	GENERATED_POSTGRES_APP_ROLE,
+	GENERATED_POSTGRES_OPERATIONS_PASSWORD,
+	operationsRoleName,
 } from './databaseDefaults.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
@@ -26,13 +30,21 @@ function postgresAppRoleEnvNotes(plan: StarterFeaturePlan): string[] {
 	];
 }
 
-function renderPostgresAppRoleInitSql(projectName: string): string {
+function renderPostgresAppRoleInitSql(projectName: string, plan?: StarterFeaturePlan): string {
+	const operations = plan?.decisions.rls
+		? postgresOperationsRoleSql({
+				database: appDatabaseName(projectName),
+				role: operationsRoleName(projectName),
+				password: GENERATED_POSTGRES_OPERATIONS_PASSWORD,
+			})
+		: '';
+
 	return `BEGIN;
 ${postgresAppRoleSql({
 	database: appDatabaseName(projectName),
 	role: GENERATED_POSTGRES_APP_ROLE,
 	password: GENERATED_POSTGRES_APP_PASSWORD,
-})}COMMIT;
+})}${operations}COMMIT;
 `;
 }
 
@@ -54,6 +66,13 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		`DATABASE_URL=${defaultDatabaseUrl(projectName)}`,
 		...postgresAppRoleEnvNotes(plan),
 		`MIGRATION_DATABASE_URL=${defaultMigrationDatabaseUrl(projectName)}`,
+		...(plan.decisions.rls
+			? [
+					'# Dedicated local RLS operations login: BYPASSRLS, DML only; never use for request traffic.',
+					`OPERATIONS_DATABASE_URL=${defaultOperationsDatabaseUrl(projectName)}`,
+					'# Production/staging operations credentials and grants must be managed externally.',
+				]
+			: []),
 		'# Optional. Point runtime at a different database than DATABASE_URL.',
 		'# APP_DATABASE_URL=',
 		`FRONTEND_MODE=${layers.frontend}`,

@@ -5,6 +5,12 @@ Read every section between your current version and the target before deploying.
 
 ## 6.x → 7.0
 
+For PostgreSQL RLS, configure a distinct `OPERATIONS_DATABASE_URL` alongside the
+restricted request login. Keep `MIGRATION_DATABASE_URL` for schema commands.
+Replace unbounded database policies in trusted maintenance commands with a command
+boot's operations invocation. Recreate tenant policies using the current schema
+helpers. See [tenancy and database roles](TENANCY.md#postgresql-connections-for-rls).
+
 Set `FRONTEND_MODE=react` for server-rendered pages or `FRONTEND_MODE=api` for a JSON API.
 Remove `SPA_PREFIX` and the separate frontend build. For an HTML app, copy the React
 dependencies, layout and `resources/js/render.tsx` from a new starter. Pass `renderPage`
@@ -271,7 +277,7 @@ These calls used to throw synchronously for some invalid input and now return a 
 promise, like every other failure they report:
 
 - `policy.run(...)` (the scoped database policy), `runWithTenantDatabase`,
-  `runWithScopedTenantTransaction`, `runWithMigrationBypass` and
+  `runWithScopedTenantTransaction` and
   `runWithMigrationBypassForIdentifier`: a tenant mismatch, a session from another pool, a
   malformed policy, or a missing tenant or policy.
 - `outbox.publish(...)` and `outbox.work(...)`: a foreign or expired session, malformed

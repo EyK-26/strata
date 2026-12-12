@@ -4,12 +4,14 @@ import type { MigrationDatabase } from '@getstrata/core/database/migrations/type
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import {
-	ensurePostgresDatabaseAndAppRole,
-	grantPostgresAppRolePrivileges,
 	openPostgresAdminConnection,
 	POSTGRES_APP_ROLE_PASSWORD,
-	postgresDatabaseNameFromUrl,
 } from '@getstrata/core/tenant/enableTenantRls';
+
+import { grantMigrationDatabaseRoles, provisionDatabaseRoles } from './databaseProvisioning';
+import { resolveLocalOperationsRole } from './postgresOperationsRole.ts';
+
+export { postgresOperationsRoleSql } from './postgresOperationsRole.ts';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -154,6 +156,8 @@ interface ProvisionDatabaseOptions {
 	readonly password?: string;
 	readonly production: boolean;
 	readonly provision?: boolean;
+	readonly rls?: boolean;
+	readonly operationsUrl?: string;
 }
 
 /** Resolve without provisioning unless the caller explicitly requests it. */
@@ -174,11 +178,17 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 		}
 	}
 
-	await ensurePostgresDatabaseAndAppRole({
-		runtimeUrl: options.runtimeUrl,
-		migrationUrl: options.migrationUrl,
-		password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
-	});
+	const operations =
+		options.rls && !options.production ? resolveLocalOperationsRole(options) : undefined;
+
+	await provisionDatabaseRoles(
+		{
+			runtimeUrl: options.runtimeUrl,
+			migrationUrl: options.migrationUrl,
+			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
+		},
+		operations,
+	);
 
 	return options.runtimeUrl;
 }
@@ -200,9 +210,7 @@ export async function withMigrationDatabase<T>(
 		const result = await runWithSqlDialect(options.driver, () => operation(connection));
 
 		if (controls.grantRuntimePrivileges !== false) {
-			await grantPostgresAppRolePrivileges(connection, {
-				database: postgresDatabaseNameFromUrl(options.url),
-			});
+			await grantMigrationDatabaseRoles(connection, options.url, environment);
 		}
 
 		return result;

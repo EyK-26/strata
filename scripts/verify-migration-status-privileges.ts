@@ -42,6 +42,7 @@ const env = {
 	APP_ENV: 'local',
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
+	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	DB_CONNECTION: 'pgsql',
 	TENANCY_DRIVER: 'rls',

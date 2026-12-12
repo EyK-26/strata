@@ -21,6 +21,7 @@ import { SQL } from 'bun';
 
 import { defined } from '../helpers/defined';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
+import { createOperationsRole } from '../helpers/operationsRole';
 import { withOutboxes } from '../helpers/outboxApplication';
 
 type Organization = { id: number; name: string; tenant_id: number };
@@ -61,6 +62,8 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 
 		let created = false;
 
+		let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
+
 		try {
 			await control.unsafe(`CREATE DATABASE ${name}`);
 			created = true;
@@ -71,6 +74,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 
 			r.pathname = `/${name}`;
 			admin = new SQL(a.href);
+			operations = await createOperationsRole(a.href);
 			pool = new SQL({ url: r.href, max: 4 });
 			const [role] = await pool.unsafe(
 				'SELECT current_user AS role, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user',
@@ -226,6 +230,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 				},
 				{
 					connection: { driver: 'pgsql', url: r.href, max: 8 },
+					operations: { driver: 'pgsql', url: operations.url, max: 2 },
 					tenancy: 'rls',
 					migrate: false,
 					prepare: (bindings) => {
@@ -277,6 +282,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 				await control.unsafe(`DROP DATABASE ${name} WITH (FORCE)`);
 			}
 
+			await operations?.drop();
 			await control.close();
 		}
 	},

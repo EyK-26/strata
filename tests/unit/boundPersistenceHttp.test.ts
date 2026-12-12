@@ -68,7 +68,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 
 	let handlers = 0;
 
-	let bypassEffects = 0;
+	let forbiddenPolicyEffects = 0;
 
 	const tenant = { id: 1, slug: 'one', plan: 'free' as const, region: 'eu' as const };
 
@@ -153,11 +153,16 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 	const plain = async () => Response.json({ plain: true });
 
 	assert.throws(
-		() => kernel.wrapScim(kernel.wrapIdentity(plain, ['bypass'])),
+		() => kernel.wrapIdentity(plain, ['bypass' as never]),
+		/Invalid identity route policy modes/,
+	);
+
+	assert.throws(
+		() => kernel.wrapScim(kernel.wrapIdentity(plain, ['identifier'])),
 		'SCIM cannot retain an identity-operation grant through nesting',
 	);
 	assert.throws(
-		() => kernel.wrapIdentity(kernel.wrapScim(plain), ['bypass']),
+		() => kernel.wrapIdentity(kernel.wrapScim(plain), ['identifier']),
 		'Reverse wrapper order cannot mix SCIM with identity grants',
 	);
 	try {
@@ -193,9 +198,13 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 			assert.equal((await nested(request, ports)).status, 200);
 			assert.equal(nestedCalls, 1);
 			await assert.rejects(async () =>
-				ports.policy.run(ports.database, { kind: 'bypass' }, () => {
-					bypassEffects++;
-				}),
+				ports.policy.run(
+					ports.database,
+					{ kind: 'identifier', identifier: 'forbidden@example.test' },
+					() => {
+						forbiddenPolicyEffects++;
+					},
+				),
 			);
 			assert.equal((await ports.auth.requireUser(request)).id, 1);
 			assert.equal((await ports.auth.requireUser()).id, 1);
@@ -264,7 +273,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 		}
 
 		assert.equal(handlers, 2);
-		assert.equal(bypassEffects, 0);
+		assert.equal(forbiddenPolicyEffects, 0);
 		assert.equal(consumption, 1);
 		assert.equal(sessionReads, 1);
 		await app.run(async (scope) => {
@@ -289,8 +298,8 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 						'Identity operation starts on selected root, not normal tenant transaction',
 					);
 					await assert.rejects(async () =>
-						ports.policy.run(ports.database, { kind: 'bypass' }, () => {
-							bypassEffects++;
+						ports.policy.run(ports.database, { kind: 'bypass' } as never, () => {
+							forbiddenPolicyEffects++;
 						}),
 					);
 
@@ -332,7 +341,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 			assert.equal(identityEnvelope.actor.policy, 'http.identity-operation');
 		}
 
-		assert.equal(bypassEffects, 0);
+		assert.equal(forbiddenPolicyEffects, 0);
 
 		let nativeEntries = 0;
 
@@ -1016,9 +1025,13 @@ test('owned HTTP business admission carries detached principal claims and never 
 			assert.equal(ports.established.auth.user, null);
 			await assert.rejects(ports.auth.requireUser(request));
 			await assert.rejects(
-				ports.policy.run(ports.database, { kind: 'bypass' }, () => {
-					throw new Error('Guest bypass must never be admitted');
-				}),
+				ports.policy.run(
+					ports.database,
+					{ kind: 'identifier', identifier: 'forbidden@example.test' },
+					() => {
+						throw new Error('Guest identifier policy must never be admitted');
+					},
+				),
 				/not allowed by this route declaration/,
 			);
 		}

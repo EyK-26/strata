@@ -448,6 +448,9 @@ for (const tenancy of ['none', 'rls'] as const) {
 				},
 				createPersistenceInvocation(fixture.application, 'test'),
 				root,
+				tenancy === 'rls'
+					? { operations: createPersistenceInvocation(fixture.application, 'test') }
+					: {},
 			),
 			providers: [
 				defineProvider({
@@ -466,7 +469,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				throw new Error('Audit exporter was not assembled.');
 			}
 
-			// Under `rls` the export runs inside the established bypass policy, which PostgreSQL honours.
+			// RLS exports use the explicitly supplied operations invocation.
 			expect(await exportLogs()).toBe(1);
 			expect(await exportLogs()).toBe(0);
 			expect(outgoing).toHaveLength(1);

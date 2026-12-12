@@ -42,6 +42,7 @@ services:
       MAIL_SECURE: ${MAIL_SECURE:-false}
       APP_DATABASE_URL: postgresql://strata_app:${STRATA_APP_PASSWORD:?STRATA_APP_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-app}
       DATABASE_URL: postgresql://strata_app:${STRATA_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-app}
+      OPERATIONS_DATABASE_URL: ${OPERATIONS_DATABASE_URL:-}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       CACHE_DRIVER: redis
       QUEUE_DRIVER: redis
@@ -75,6 +76,7 @@ services:
       MAIL_SECURE: ${MAIL_SECURE:-false}
       APP_DATABASE_URL: postgresql://strata_app:${STRATA_APP_PASSWORD:?STRATA_APP_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-app}
       DATABASE_URL: postgresql://strata_app:${STRATA_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-app}
+      OPERATIONS_DATABASE_URL: ${OPERATIONS_DATABASE_URL:-}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       QUEUE_DRIVER: redis
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
