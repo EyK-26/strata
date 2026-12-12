@@ -1,9 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import {
-	migrateDatabase,
-	rollbackDatabase,
-} from '@getstrata/core/database/migrations/runner';
+import { migrateDatabase, rollbackDatabase } from '@getstrata/core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { SQL } from 'bun';
 
@@ -13,6 +10,7 @@ import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 function postgres(work: (first: SQL, second: SQL) => Promise<void>) {
 	return withIsolatedPostgres(async (database) => {
 		const first = new SQL({ url: database.url, max: 1 });
+
 		const second = new SQL({ url: database.url, max: 1 });
 
 		try {
@@ -38,6 +36,7 @@ function pauseAfterFirstCommit(
 			await sql.begin(async (selected) => {
 				await work(selected);
 			});
+
 			if (!committed) {
 				committed = true;
 				entered.resolve();
@@ -50,8 +49,11 @@ function pauseAfterFirstCommit(
 test('migrate refuses a removed dependency before applying its next migration', () =>
 	postgres(async (first, second) => {
 		const committed = deferred();
+
 		const resume = deferred();
+
 		let childUpCalls = 0;
+
 		const parent: Migration = {
 			name: '001_parent',
 			async up(db) {
@@ -61,6 +63,7 @@ test('migrate refuses a removed dependency before applying its next migration', 
 				await db.unsafe('DROP TABLE parent_rows');
 			},
 		};
+
 		const child: Migration = {
 			name: '002_child',
 			async up(db) {
@@ -71,6 +74,7 @@ test('migrate refuses a removed dependency before applying its next migration', 
 				await db.unsafe('DROP TABLE child_rows');
 			},
 		};
+
 		const migrating = migrateDatabase(pauseAfterFirstCommit(first, committed, resume), [
 			parent,
 			child,
@@ -87,9 +91,11 @@ test('migrate refuses a removed dependency before applying its next migration', 
 			});
 			expect(childUpCalls).toBe(0);
 			expect(await first.unsafe('SELECT name FROM framework_migrations')).toEqual([]);
-			expect(await first.unsafe(
-				"SELECT to_regclass('parent_rows') AS parent, to_regclass('child_rows') AS child",
-			)).toEqual([{ parent: null, child: null }]);
+			expect(
+				await first.unsafe(
+					"SELECT to_regclass('parent_rows') AS parent, to_regclass('child_rows') AS child",
+				),
+			).toEqual([{ parent: null, child: null }]);
 		} finally {
 			resume.resolve();
 			await migrating.catch(() => {});
@@ -99,9 +105,13 @@ test('migrate refuses a removed dependency before applying its next migration', 
 test('rollback refuses a migration reapplied in a newer batch after its plan was read', () =>
 	postgres(async (first, second) => {
 		const planned = deferred();
+
 		const resume = deferred();
+
 		let generation = 0;
+
 		let downCalls = 0;
+
 		const base: Migration = {
 			name: '001_base',
 			async up(db) {
@@ -112,6 +122,7 @@ test('rollback refuses a migration reapplied in a newer batch after its plan was
 				await db.unsafe('DROP TABLE base_rows');
 			},
 		};
+
 		const child: Migration = {
 			name: '002_child',
 			async up(db) {
@@ -125,6 +136,7 @@ test('rollback refuses a migration reapplied in a newer batch after its plan was
 				await db.unsafe('DROP TABLE child_rows');
 			},
 		};
+
 		const migrations = [base, child];
 
 		expect(await migrateDatabase(first, migrations)).toBe(2);
@@ -165,8 +177,11 @@ test('rollback refuses a migration reapplied in a newer batch after its plan was
 test('rollback skips history already removed by a completed competing rollback', () =>
 	postgres(async (first, second) => {
 		const planned = deferred();
+
 		const resume = deferred();
+
 		let downCalls = 0;
+
 		const migration: Migration = {
 			name: '001_once',
 			async up(db) {
@@ -179,7 +194,9 @@ test('rollback skips history already removed by a completed competing rollback',
 		};
 
 		expect(await migrateDatabase(first, [migration])).toBe(1);
-		const rollingBack = rollbackDatabase(pauseAfterFirstCommit(first, planned, resume), [migration]);
+		const rollingBack = rollbackDatabase(pauseAfterFirstCommit(first, planned, resume), [
+			migration,
+		]);
 
 		void rollingBack.catch(() => {});
 		try {
@@ -189,7 +206,9 @@ test('rollback skips history already removed by a completed competing rollback',
 			expect(await bounded(rollingBack)).toBe(0);
 			expect(downCalls).toBe(1);
 			expect(await first.unsafe('SELECT name FROM framework_migrations')).toEqual([]);
-			expect(await first.unsafe("SELECT to_regclass('once_rows') AS name")).toEqual([{ name: null }]);
+			expect(await first.unsafe("SELECT to_regclass('once_rows') AS name")).toEqual([
+				{ name: null },
+			]);
 		} finally {
 			resume.resolve();
 			await rollingBack.catch(() => {});
