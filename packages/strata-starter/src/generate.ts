@@ -14,6 +14,7 @@ import {
 	renderConfigTs,
 	renderCreateAppTs,
 	renderOutboxRegistryTs,
+	renderPoliciesRegisterTs,
 	renderScheduleTs,
 	renderServerTs,
 	renderStrataConfigTs,
@@ -204,6 +205,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 		removeIfExists(join(src, 'models/ApiToken.ts'));
 	}
 
+	writeText(join(src, 'policies/register.ts'), renderPoliciesRegisterTs());
 	writeText(join(src, 'models/register.ts'), renderModelsRegister(plan));
 	writeText(join(src, 'db/migrate.ts'), renderMigrateTs(plan));
 	writeText(join(src, 'db/migrationRuntime.ts'), renderMigrationRuntimeTs(plan));

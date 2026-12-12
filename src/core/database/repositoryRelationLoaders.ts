@@ -138,11 +138,9 @@ export async function loadHasManyThrough<
 		return indexHasManyThroughRelation(parents, [], relation);
 	}
 
-	options = ports.transformQuery(options);
-
 	if (options.joins?.some((join) => join.table === relation.throughTable)) {
 		throw new Error(
-			'A related model scope joins the through table twice; use an explicitly aliased correlated predicate instead.',
+			'A relation query joins the through table twice; use an explicitly aliased correlated predicate instead.',
 		);
 	}
 

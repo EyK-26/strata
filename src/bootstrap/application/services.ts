@@ -51,7 +51,7 @@ import {
 	DATABASE_URL_CONFIG_KEY,
 	REDIS_URL_CONFIG_KEY,
 } from '../config';
-import policyProvider from '../providers/policy';
+import { createPolicyProvider } from '../providers/policy';
 import { createTracingProvider } from '../providers/tracing';
 import { createViewProvider } from '../providers/view';
 import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../tenantResolution';
@@ -314,7 +314,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 						},
 					},
 				}),
-		policyProvider,
+		createPolicyProvider(env),
 		createEventsProvider(events),
 	]);
 }

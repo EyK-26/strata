@@ -393,6 +393,27 @@ test('provider disposal drains before flushing and closing, even when registered
 	expect(order).toEqual(['drain', 'flush', 'close']);
 });
 
+test('concurrent explicit drains share cleanup with subsequent disposal', async () => {
+	let drains = 0;
+
+	const context = await createAppContext([
+		...base(),
+		{
+			name: 'drain',
+			register({ onCleanup }) {
+				onCleanup(() => {
+					drains++;
+				}, 'drain');
+			},
+		},
+	]);
+
+	await Promise.all([context.drain(), context.drain()]);
+	expect(drains).toBe(1);
+	await context.dispose();
+	expect(drains).toBe(1);
+});
+
 test('failed provider drain leaves infrastructure open instead of closing beneath live work', async () => {
 	let closed = false;
 

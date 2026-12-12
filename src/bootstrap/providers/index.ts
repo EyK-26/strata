@@ -6,7 +6,7 @@ import type { ServiceProvider } from '../contracts';
 import authProvider from './auth';
 import { createCacheProvider } from './cacheProvider';
 import { createConfigProvider } from './config';
-import policyProvider from './policy';
+import { createPolicyProvider } from './policy';
 import { createQueueProvider } from './queue';
 import { createStorageProvider } from './storage';
 import { createTracingProvider } from './tracing';
@@ -30,7 +30,7 @@ function createCoreProviders(
 		cacheProvider,
 		storageProvider,
 		authProvider,
-		policyProvider,
+		createPolicyProvider(env),
 		options.queue ?? createQueueProvider(env),
 		createViewProvider({ env, renderPage }),
 	];

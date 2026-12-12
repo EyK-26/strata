@@ -102,7 +102,10 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 				async () => {
 					await app?.context.dispose();
 				},
-				{ scheduler: createScheduleRunOptions(environment) },
+				{
+					scheduler: createScheduleRunOptions(environment),
+					ownerTimeoutMs: () => app?.config?.shutdownTimeoutMs,
+				},
 			)();
 		};
 	}

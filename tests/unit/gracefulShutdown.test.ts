@@ -125,6 +125,43 @@ describe('gracefulShutdown', () => {
 		expect(order).toEqual(['cleanup']);
 		expect(exitCode).toBe(0);
 	});
+	test('the longest native timer schedules only the remaining margin on expiry', async () => {
+		const lifecycle = new LifecycleCoordinator({ ownerTimeoutMs: 2_147_483_647 });
+
+		const timers = spyOn(globalThis, 'setTimeout');
+
+		try {
+			const shutdown = lifecycle.shutdown();
+
+			// Shutdown installs the deadline in its first microtask.
+			await Promise.resolve();
+			const first = timers.mock.calls.findIndex((call) => call[1] === 2_147_483_647);
+
+			const callback = timers.mock.calls[first]?.[0];
+
+			if (typeof callback !== 'function') {
+				throw new Error('Missing first deadline timer.');
+			}
+
+			clearTimeout(Number(timers.mock.results[first]?.value));
+			Reflect.apply(callback, undefined, []);
+			expect(timers.mock.calls.some((call) => call[1] === 250)).toBe(true);
+			expect((await shutdown).successful).toBe(true);
+		} finally {
+			timers.mockRestore();
+		}
+	});
+
+	test.each([1, 2_147_483_647])(
+		'an outer coordinator gives its owner headroom for %i ms',
+		async (ownerTimeoutMs) => {
+			const lifecycle = new LifecycleCoordinator({ ownerTimeoutMs });
+
+			lifecycle.register('owner', () => Bun.sleep(15));
+
+			expect((await lifecycle.shutdown()).successful).toBe(true);
+		},
+	);
 	test('phase order is independent of resource registration and all callers await the same drain', async () => {
 		const lifecycle = new LifecycleCoordinator({ timeoutMs: 1000 });
 
