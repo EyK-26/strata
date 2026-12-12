@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { RedisClient } from 'bun';
 
+import { CacheLoader } from '../../src/core/cache/cacheLoader';
 import { CACHE_ENTRY_MAX_TAGS } from '../../src/core/cache/entryTags';
 import RedisCacheStore, {
 	normalizeRedisCacheOptions,
@@ -97,7 +98,10 @@ function interceptOperation(
 
 		const request = command === 'EVAL' || command === 'EVAL_RO' ? args.at(-1) : undefined;
 
-		if (request && (JSON.parse(request) as { op?: string }).op === op) {
+		if (
+			(command === 'SCAN' && op === 'SCAN') ||
+			(request && (JSON.parse(request) as { op?: string }).op === op)
+		) {
 			return handle(forward) as ReturnType<RedisClient['send']>;
 		}
 
@@ -352,14 +356,61 @@ describe('Redis cache script replies', () => {
 	test('off-contract script replies fail the operation instead of being trusted', async () => {
 		const [store] = sharedStores(1, fast);
 
-		const replies = ['null', '[]', '{"payload":3}', '{"kind":"stale"}'];
+		const replies = ['null', '[]', '{"payload":3}', '{"kind":"stale"}', '{"kind":"value"}'];
 
 		interceptOperation('get', async () => replies.shift());
 
-		for (let attempt = 0; attempt < 4; attempt++) {
+		for (let attempt = 0; attempt < 5; attempt++) {
 			await expect(store?.get('item')).rejects.toThrow('Invalid Redis cache script result.');
 		}
 
 		expect(replies).toHaveLength(0);
 	});
+});
+
+test('invalid cache settings, tags and enumeration replies are rejected', async () => {
+	const obsolete = { ...fast, maxEntries: 7 };
+
+	expect(() => normalizeRedisCacheOptions(1000, obsolete)).toThrow(
+		'Unknown Redis cache option: maxEntries',
+	);
+	const [store] = sharedStores(1);
+
+	await expect(store?.flushTags(['é'.repeat(513)])).rejects.toThrow('1024 bytes');
+	const replies = [[], ['0', [1]]];
+
+	interceptOperation('SCAN', async () => replies.shift());
+	await expect(store?.size()).rejects.toThrow('Invalid Redis cache scan result.');
+	await expect(store?.size()).rejects.toThrow('Invalid Redis cache scan result.');
+	expect(replies).toHaveLength(0);
+});
+
+test('retired caches reject new claims, enumeration and bypass loads', async () => {
+	const [store] = sharedStores(1);
+
+	const loads = new CacheLoader(1, 200);
+
+	let attempts = 0;
+
+	const loader = async () => ++attempts;
+
+	loads.close();
+	store?.close();
+	await expect(store?.getOrSet('retired', loader)).rejects.toThrow('closed');
+	await expect(store?.size()).rejects.toThrow('closed');
+	await expect(loads.runLoader(loader)).rejects.toThrow('closed');
+	expect(attempts).toBe(0);
+});
+
+test('administrative enumeration matches literal Redis glob characters', async () => {
+	const namespace = `wild:*?[x]:${crypto.randomUUID()}:`;
+
+	const store = new RedisCacheStore(redisUrl, 10000, fast, namespace);
+
+	try {
+		await store.set('first', 1);
+		expect(await store.size()).toBe(1);
+	} finally {
+		store.close();
+	}
 });

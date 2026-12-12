@@ -437,6 +437,31 @@ describe('SamlServiceProvider', () => {
 		await expect(provider.consumePost('Zg==')).rejects.toThrow('replay');
 	});
 
+	test('keeps unrelated identity provider validation errors intact', async () => {
+		const failure = new Error('SAML validation is unavailable.');
+
+		setNodeSamlLoaderForTests(async () => ({
+			SAML: class {
+				async getAuthorizeUrlAsync() {
+					return SSO;
+				}
+				async validatePostResponseAsync(): Promise<never> {
+					throw failure;
+				}
+			},
+		}));
+		const provider = new SamlServiceProvider({
+			replayStore,
+			idpSsoUrl: SSO,
+			idpIssuer: IDP_ISSUER,
+			idpCert: 'cert',
+			spEntityId: SP_ENTITY,
+			acsUrl: ACS,
+		});
+
+		await expect(provider.consumePost('Zg==')).rejects.toBe(failure);
+	});
+
 	test('consumePost rejects a signed assertion from a different IdP issuer', async () => {
 		const fixture = await createSignedSamlResponse({
 			audience: SP_ENTITY,

@@ -17,7 +17,7 @@ import {
 	trace,
 } from '@opentelemetry/api';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
-import { InMemorySpanExporter, type SpanExporter } from '@opentelemetry/sdk-trace-base';
+import { InMemorySpanExporter, type SpanExporter } from '@opentelemetry/sdk-trace';
 
 import { ConfigStore, type ProviderContext, ServiceContainer } from '../../src/bootstrap/contracts';
 import { createTracingProvider } from '../../src/bootstrap/providers/tracing';

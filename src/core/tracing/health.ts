@@ -5,7 +5,7 @@ import {
 	type ObservableCallback,
 } from '@opentelemetry/api';
 import { ExportResultCode } from '@opentelemetry/core';
-import type { SpanExporter } from '@opentelemetry/sdk-trace-base';
+import type { SpanExporter } from '@opentelemetry/sdk-trace';
 
 interface TracingMetricsSnapshot {
 	enabled: boolean;

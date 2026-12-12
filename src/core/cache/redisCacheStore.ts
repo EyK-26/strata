@@ -230,6 +230,7 @@ class RedisCacheStore implements CacheStore {
 				throw new Error('Redis cache fill wait deadline exceeded.');
 			}
 
+			this.closing.signal.throwIfAborted();
 			await new Promise<void>((resolve, reject) => {
 				const abort = () => {
 					this.closing.signal.removeEventListener('abort', abort);
@@ -246,10 +247,6 @@ class RedisCacheStore implements CacheStore {
 				);
 
 				this.closing.signal.addEventListener('abort', abort, { once: true });
-
-				if (this.closing.signal.aborted) {
-					abort();
-				}
 			});
 		}
 
