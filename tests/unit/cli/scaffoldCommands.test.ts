@@ -100,7 +100,9 @@ describe('makeModuleCommand', () => {
 				output.restore();
 			}
 
-			expect(await Bun.file(join(workspace, 'resources/js/Pages/CatalogItems/Index.tsx')).exists()).toBe(true);
+			expect(
+				await Bun.file(join(workspace, 'resources/js/Pages/CatalogItems/Index.tsx')).exists(),
+			).toBe(true);
 		});
 	});
 
@@ -553,9 +555,9 @@ test('module compatibility checks selected app choices before writes or boot', a
 				choices.views ? 'tenancy' : 'server view renderer',
 			);
 			expect(await Bun.file(join(workspace, 'src/modules/product/index.ts')).exists()).toBe(false);
-			expect(await Bun.file(join(workspace, 'resources/js/Pages/Products/Index.tsx')).exists()).toBe(
-				false,
-			);
+			expect(
+				await Bun.file(join(workspace, 'resources/js/Pages/Products/Index.tsx')).exists(),
+			).toBe(false);
 
 			if (choices.tenancy !== 'none') {
 				await expect(makeModuleCommand('Product')).rejects.toThrow('tenant scoping');

@@ -336,8 +336,7 @@ PublicViews.htmlErrorResponse(
 void CORE_WEB_ERROR_VIEW_TOKEN;
 PublicViewProvider.createViewProvider({
 	enabled: true,
-	rootDir: '/app',
-	directory: 'views',
+	renderPage: () => '<main>Home</main>',
 	error: { render: ownedErrorView },
 });
 // @ts-expect-error View configuration cannot write a process-global renderer.

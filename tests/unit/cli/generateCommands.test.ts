@@ -160,6 +160,7 @@ describe('newCommand', () => {
 					'expected one of api, react',
 				);
 			}
+
 			await expect(newCommand('--spa-prefix=/app')).rejects.toThrow('Unsupported new option');
 			expect(existsSync(join(workspace, '.env.test'))).toBe(false);
 		});

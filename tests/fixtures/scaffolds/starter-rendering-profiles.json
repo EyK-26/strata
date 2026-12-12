@@ -1,10 +1,7 @@
 [
 	{
 		"name": "api-headers-local",
-		"args": [
-			"--frontend=api",
-			"--yes"
-		]
+		"args": ["--frontend=api", "--yes"]
 	},
 	{
 		"name": "react-cookie-tools",
@@ -41,13 +38,7 @@
 	},
 	{
 		"name": "react-jwt-local",
-		"args": [
-			"--frontend=react",
-			"--auth=jwt",
-			"--email-verification",
-			"--mail=smtp",
-			"--no-docker"
-		]
+		"args": ["--frontend=react", "--auth=jwt", "--email-verification", "--mail=smtp", "--no-docker"]
 	},
 	{
 		"name": "api-token-column-partial-tools",
@@ -76,11 +67,7 @@
 	},
 	{
 		"name": "react-cookie-local",
-		"args": [
-			"--frontend=react",
-			"--auth=cookie",
-			"--no-docker"
-		]
+		"args": ["--frontend=react", "--auth=cookie", "--no-docker"]
 	},
 	{
 		"name": "react-headers-redis-tools",

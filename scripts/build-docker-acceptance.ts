@@ -1,10 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import {
-	generateProject,
-	resolveTemplateRoot,
-} from '../packages/strata-starter/src/generate.ts';
+import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate.ts';
 import { exampleAppLayers } from '../packages/strata-starter/src/presets.ts';
 
 // Build input for the framework's acceptance image, never a deployable product demo.

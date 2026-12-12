@@ -3,10 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-	generateProject,
-	resolveTemplateRoot,
-} from '../packages/strata-starter/src/generate.ts';
+import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate.ts';
 import {
 	layersFromFlags,
 	parseCreateStrataArgs,
@@ -143,7 +140,7 @@ async function main(): Promise<void> {
 		assert(server, 'HTTP bootstrap did not return its acquired server');
 		const origin = server.url.origin;
 
-		const response = await fetch(origin + '/');
+		const response = await fetch(`${origin}/`);
 
 		const html = await response.text();
 
@@ -154,7 +151,7 @@ async function main(): Promise<void> {
 			'The home page must be rendered on the server',
 		);
 		assert(!html.includes('id="root"'), 'The document must not require a client mount');
-		const missing = await fetch(origin + '/not-a-route');
+		const missing = await fetch(`${origin}/not-a-route`);
 
 		assert(missing.status === 404, 'Unknown paths must not use a SPA history fallback');
 	} catch (error) {

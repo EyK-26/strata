@@ -143,21 +143,17 @@ describe('registerAppOpenApiRoutes', () => {
 
 	test('keeps application paths isolated across concurrent CLI bootstraps', async () => {
 		const [first, second] = await Promise.all([
-			registerAppOpenApiRoutes(
-				async () => ({
-					routes: {
-						'/api/v1/products': () => new Response(),
-						'/portal': () => new Response(),
-						'/portal/dashboard': () => new Response(),
-						'/app/legacy': () => new Response(),
-					},
-				}),
-			),
-			registerAppOpenApiRoutes(
-				async () => ({
-					routes: { '/other': { POST: () => new Response() } },
-				}),
-			),
+			registerAppOpenApiRoutes(async () => ({
+				routes: {
+					'/api/v1/products': () => new Response(),
+					'/portal': () => new Response(),
+					'/portal/dashboard': () => new Response(),
+					'/app/legacy': () => new Response(),
+				},
+			})),
+			registerAppOpenApiRoutes(async () => ({
+				routes: { '/other': { POST: () => new Response() } },
+			})),
 		]);
 
 		expect(Object.keys(generateOpenApiSpec(first).paths).sort()).toEqual([

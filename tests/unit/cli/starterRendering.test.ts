@@ -117,7 +117,6 @@ for (const { name, args, files: expected } of baselines) {
 			}
 
 			await visit(directory);
-			console.log('Inventory-starter', name, JSON.stringify(actual));
 			expect(actual).toEqual(expected);
 			expect(lintedFiles).toBeGreaterThan(0);
 			expect(lintDiagnostics).toEqual([]);
@@ -129,7 +128,5 @@ for (const { name, args, files: expected } of baselines) {
 
 test('canonical starter inventory covers eight representative profiles', () => {
 	expect(baselines).toHaveLength(8);
-	expect(baselines.map(({ name, args }) => ({ name, args }))).toEqual(
-		profiles,
-	);
+	expect(baselines.map(({ name, args }) => ({ name, args }))).toEqual(profiles);
 });

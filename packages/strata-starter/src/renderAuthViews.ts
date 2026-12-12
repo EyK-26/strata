@@ -147,10 +147,14 @@ function renderReactPages(
 	projectName: string,
 ): Readonly<Record<string, string>> {
 	const files: Record<string, string> = {};
+
 	const auth = plan.decisions.htmlAuth;
+
 	const project = JSON.stringify(projectName);
+
 	const addPage = (name: string, component: string, body: string) => {
 		const path = name === 'home' ? 'Home' : `Auth/${component}`;
+
 		files[`resources/js/Pages/${path}.tsx`] = body;
 	};
 
@@ -190,7 +194,9 @@ ${auth ? '  const currentUser = pageRecord(data.currentUser);\n' : ''}  const ti
       <body>
         <header className="site-header">
           <a className="brand" href="/">{${project}}</a>
-${auth ? `          <nav aria-label="Account">
+${
+	auth
+		? `          <nav aria-label="Account">
             {data.currentUser ? (
               <>
                 <span className="muted">{pageText(currentUser.email)}</span>
@@ -206,7 +212,9 @@ ${plan.layers.extras.mfa ? '                <a href="/account/mfa">MFA</a>\n' : 
               </>
             )}
           </nav>
-` : ''}        </header>
+`
+		: ''
+}        </header>
         <main>
           {pageText(flash.message) && (
             <p className={"flash flash-" + pageText(flash.level)} role="status">
@@ -219,7 +227,9 @@ ${plan.layers.extras.mfa ? '                <a href="/account/mfa">MFA</a>\n' : 
     </html>
   );
 }
-${auth ? `
+${
+	auth
+		? `
 export function CsrfToken({ data }: PageProps) {
   return <input type="hidden" name="_token" value={pageText(data.csrfToken)} />;
 }
@@ -280,13 +290,20 @@ export function Field({
     </label>
   );
 }
-` : ''}`;
-	addPage('home', 'Home', `${auth ? 'import { pageRecord, pageText, type PageProps } from "../Layouts/App";\n\n' : ''}export default function Home(${auth ? '{ data }: PageProps' : ''}) {
+`
+		: ''
+}`;
+	addPage(
+		'home',
+		'Home',
+		`${auth ? 'import { pageRecord, pageText, type PageProps } from "../Layouts/App";\n\n' : ''}export default function Home(${auth ? '{ data }: PageProps' : ''}) {
 ${auth ? '  const currentUser = pageRecord(data.currentUser);\n\n' : ''}  return (
     <section className="section hero">
       <h1>Welcome to {${project}}</h1>
       <p><a href="/">Refresh this page</a></p>
-${auth ? `      {!data.currentUser ? (
+${
+	auth
+		? `      {!data.currentUser ? (
         <>
           <p className="lede">Sign in or create an account. Edit <code>resources/js/Pages/Home.tsx</code> and <code>public/assets/site.css</code> to restyle this page.</p>
           <div className="actions">
@@ -300,16 +317,22 @@ ${auth ? `      {!data.currentUser ? (
           <p>Add routes in <code>src/modules</code>. This homepage is yours to restyle.</p>
         </>
       )}
-` : `      <p className="lede">Edit <code>resources/js/Pages/Home.tsx</code> and <code>public/assets/site.css</code> to restyle this page.</p>
+`
+		: `      <p className="lede">Edit <code>resources/js/Pages/Home.tsx</code> and <code>public/assets/site.css</code> to restyle this page.</p>
       <p className="muted">Auth stack: <code>{${JSON.stringify(plan.layers.auth)}}</code>.</p>
-`}      <p>Health check: <a href="/health"><code>/health</code></a>.</p>
+`
+}      <p>Health check: <a href="/health"><code>/health</code></a>.</p>
 ${plan.decisions.token ? '      <p className="muted">API token: <code>POST /api/v1/auth/login</code> with email and password.</p>\n' : ''}${plan.decisions.jwt ? '      <p className="muted">JWT: <code>POST /api/auth/token</code> with email and password.</p>\n' : ''}    </section>
   );
 }
-`);
+`,
+	);
 
 	if (auth) {
-		addPage('auth/login', 'Login', `import { AuthForm, Field, type PageProps } from "../../Layouts/App";
+		addPage(
+			'auth/login',
+			'Login',
+			`import { AuthForm, Field, type PageProps } from "../../Layouts/App";
 
 export default function Login({ data }: PageProps) {
   return (
@@ -324,8 +347,12 @@ ${plan.decisions.github ? '        <a href="/auth/github">Sign in with GitHub</a
     </AuthForm>
   );
 }
-`);
-		addPage('auth/register', 'Register', `import { AuthForm, Field, type PageProps } from "../../Layouts/App";
+`,
+		);
+		addPage(
+			'auth/register',
+			'Register',
+			`import { AuthForm, Field, type PageProps } from "../../Layouts/App";
 
 export default function Register({ data }: PageProps) {
   return (
@@ -337,8 +364,12 @@ export default function Register({ data }: PageProps) {
     </AuthForm>
   );
 }
-`);
-		addPage('auth/forgot-password', 'ForgotPassword', `import { AuthForm, Field, type PageProps } from "../../Layouts/App";
+`,
+		);
+		addPage(
+			'auth/forgot-password',
+			'ForgotPassword',
+			`import { AuthForm, Field, type PageProps } from "../../Layouts/App";
 
 export default function ForgotPassword({ data }: PageProps) {
   return (
@@ -348,8 +379,12 @@ export default function ForgotPassword({ data }: PageProps) {
     </AuthForm>
   );
 }
-`);
-		addPage('auth/reset-password', 'ResetPassword', `import { AuthForm, Field, pageText, type PageProps } from "../../Layouts/App";
+`,
+		);
+		addPage(
+			'auth/reset-password',
+			'ResetPassword',
+			`import { AuthForm, Field, pageText, type PageProps } from "../../Layouts/App";
 
 export default function ResetPassword({ data }: PageProps) {
   return (
@@ -360,9 +395,14 @@ export default function ResetPassword({ data }: PageProps) {
     </AuthForm>
   );
 }
-`);
+`,
+		);
+
 		if (plan.layers.extras.emailVerification) {
-			addPage('auth/verify-email', 'VerifyEmail', `import { AuthForm, type PageProps } from "../../Layouts/App";
+			addPage(
+				'auth/verify-email',
+				'VerifyEmail',
+				`import { AuthForm, type PageProps } from "../../Layouts/App";
 
 export default function VerifyEmail({ data }: PageProps) {
   return (
@@ -371,10 +411,15 @@ export default function VerifyEmail({ data }: PageProps) {
     </AuthForm>
   );
 }
-`);
+`,
+			);
 		}
+
 		if (plan.layers.extras.mfa) {
-			addPage('auth/mfa-challenge', 'MfaChallenge', `import { AuthForm, Field, type PageProps } from "../../Layouts/App";
+			addPage(
+				'auth/mfa-challenge',
+				'MfaChallenge',
+				`import { AuthForm, Field, type PageProps } from "../../Layouts/App";
 
 export default function MfaChallenge({ data }: PageProps) {
   return (
@@ -384,8 +429,12 @@ export default function MfaChallenge({ data }: PageProps) {
     </AuthForm>
   );
 }
-`);
-			addPage('auth/confirm-password', 'ConfirmPassword', `import { AuthForm, Field, type PageProps } from "../../Layouts/App";
+`,
+			);
+			addPage(
+				'auth/confirm-password',
+				'ConfirmPassword',
+				`import { AuthForm, Field, type PageProps } from "../../Layouts/App";
 
 export default function ConfirmPassword({ data }: PageProps) {
   return (
@@ -395,8 +444,12 @@ export default function ConfirmPassword({ data }: PageProps) {
     </AuthForm>
   );
 }
-`);
-			addPage('auth/mfa-setup', 'MfaSetup', `import { AuthForm, Field, pageText, type PageProps } from "../../Layouts/App";
+`,
+			);
+			addPage(
+				'auth/mfa-setup',
+				'MfaSetup',
+				`import { AuthForm, Field, pageText, type PageProps } from "../../Layouts/App";
 
 export default function MfaSetup({ data }: PageProps) {
   const recoveryCodes = Array.isArray(data.recoveryCodes)
@@ -421,7 +474,8 @@ export default function MfaSetup({ data }: PageProps) {
     </>
   );
 }
-`);
+`,
+			);
 		}
 	}
 
@@ -454,6 +508,7 @@ export function renderPage(name: string, data: Record<string, unknown>): string 
   );
 }
 `;
+
 	return Object.freeze(files);
 }
 

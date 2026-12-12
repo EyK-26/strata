@@ -148,9 +148,9 @@ describe('mergeWebRoutes', () => {
 		process.env.FRONTEND_MODE = 'react';
 		const existing = { '/assets/*': async () => new Response('module') };
 
-		expect(() =>
-			mergeWebRoutes(createTestDependencies(), existing, { modules: [] }),
-		).toThrow('Duplicate route');
+		expect(() => mergeWebRoutes(createTestDependencies(), existing, { modules: [] })).toThrow(
+			'Duplicate route',
+		);
 	});
 
 	test('API and module web methods compose without losing operations', () => {

@@ -108,13 +108,7 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 	},
 	{
 		name: 'react-cookie-security-extras',
-		flags: [
-			'--frontend=react',
-			'--auth=cookie',
-			'--tenancy=none',
-			'--mfa',
-			'--email-verification',
-		],
+		flags: ['--frontend=react', '--auth=cookie', '--tenancy=none', '--mfa', '--email-verification'],
 	},
 	{
 		name: 'api-jwt-no-tenancy',
@@ -644,7 +638,6 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 		if (modelRuntime.exitCode !== 0) {
 			failures.push(`${testCase.name}: packed model startup failed\n${modelRuntime.output}`);
 		}
-
 	}
 } finally {
 	if (evidenceDirectory) {

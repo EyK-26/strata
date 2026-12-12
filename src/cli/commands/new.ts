@@ -46,6 +46,7 @@ function parseArgs(args: string[]): { template: ScaffoldTemplate; envPath: strin
 			} else {
 				template = parseTemplateMode(value);
 			}
+
 			continue;
 		}
 

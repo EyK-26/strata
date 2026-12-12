@@ -168,9 +168,7 @@ describe('starter feature compilation', () => {
 		mkdirSync(join(brokenTemplate, 'resources/js/render.tsx'), { recursive: true });
 		writeFileSync(join(brokenTemplate, 'partial.txt'), 'partially copied');
 		options.layers.frontend = 'react';
-		expect(() =>
-			generateProject({ ...options, templateRoot: brokenTemplate }),
-		).toThrow();
+		expect(() => generateProject({ ...options, templateRoot: brokenTemplate })).toThrow();
 		expect(existsSync(options.targetDir)).toBe(false);
 		generateProject(options);
 		expect(existsSync(join(options.targetDir, 'resources/js/Pages/Auth/Login.tsx'))).toBe(true);

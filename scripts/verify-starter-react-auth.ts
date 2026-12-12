@@ -15,9 +15,7 @@ const auth = process.argv.find((a) => a.startsWith('--auth='))?.slice(7);
 
 const frontend = process.argv.find((a) => a.startsWith('--frontend='))?.slice(11);
 
-assert.ok(
-	auth && ['cookie', 'cookie-token', 'cookie-token-jwt'].includes(auth),
-);
+assert.ok(auth && ['cookie', 'cookie-token', 'cookie-token-jwt'].includes(auth));
 assert.equal(frontend, 'react');
 
 const mfa = process.argv.includes('--mfa');
@@ -515,7 +513,7 @@ async function stopChild(owner: OwnedChild | undefined): Promise<void> {
 	try {
 		await assert.rejects(
 			() =>
-				fetch(owner.listener + (owner.group ? '/app/' : '/health'), {
+				fetch(`${owner.listener}/health`, {
 					signal: AbortSignal.timeout(2000),
 				}),
 			`${owner.label} listener must stop before fixture removal or reboot.`,
@@ -669,7 +667,6 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		await command(['other-tenant.ts']);
 	}
 
-
 	await start();
 	const { chromium } = await import('playwright');
 
@@ -682,26 +679,29 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 	browserPage.on('pageerror', (error) => errors.push(error.message));
 	browserPage.on('response', responseLog);
-	const home = await browserPage.goto(origin + '/');
+	const home = await browserPage.goto(`${origin}/`);
 
 	assert.ok(home);
 	assert.equal(home.status(), 200);
 	assert.match(await home.text(), /<!DOCTYPE html>/i);
 	await browserPage.getByRole('heading', { name: /^Welcome to / }).waitFor();
-	await browserPage.goto(origin + '/login');
+	await browserPage.goto(`${origin}/login`);
 	await browserPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
 	assert.equal(await browserPage.locator('form[action="/login"]').getAttribute('method'), 'post');
 	assert.ok(await browserPage.locator('input[name="_token"]').inputValue());
 
-	const csrfResponse = await browserPage.request.get(origin + '/api/v1/auth/csrf');
+	const csrfResponse = await browserPage.request.get(`${origin}/api/v1/auth/csrf`);
+
 	const { token: csrfToken } = (await csrfResponse.json()) as { token: string };
 
 	assert.equal(csrfResponse.status(), 200);
 	assert.equal(
-		(await browserPage.request.post(origin + '/api/v1/auth/login', {
-			headers: { origin: 'https://untrusted.example.test', 'x-csrf-token': csrfToken },
-			data: { email: 'demo@example.com', password: 'StrataDemo!ChangeMe' },
-		})).status(),
+		(
+			await browserPage.request.post(`${origin}/api/v1/auth/login`, {
+				headers: { origin: 'https://untrusted.example.test', 'x-csrf-token': csrfToken },
+				data: { email: 'demo@example.com', password: 'StrataDemo!ChangeMe' },
+			})
+		).status(),
 		403,
 		'Cross-site JSON login must retain CSRF refusal',
 	);
@@ -729,16 +729,18 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 	assert.ok(session?.httpOnly, 'The authenticated cookie must be HttpOnly');
 	assert.equal(session.sameSite, 'Lax');
-	const identityResponse = await browserPage.request.get(origin + '/api/v1/acceptance-identity');
+	const identityResponse = await browserPage.request.get(`${origin}/api/v1/acceptance-identity`);
 
 	assert.equal(identityResponse.status(), 200);
 	const identity = (await identityResponse.json()) as { id: number; role: string };
 
 	assert.ok(identity.id);
 	assert.equal(identityResponse.headers().etag, 'identity-v1');
-	const csrf = await browserPage.request.get(origin + '/api/v1/auth/csrf');
+	const csrf = await browserPage.request.get(`${origin}/api/v1/auth/csrf`);
+
 	const { token } = (await csrf.json()) as { token: string };
-	const createdResponse = await browserPage.request.post(origin + '/api/v1/acceptance-notes', {
+
+	const createdResponse = await browserPage.request.post(`${origin}/api/v1/acceptance-notes`, {
 		headers: { origin, 'x-csrf-token': token },
 		data: { body: 'browser-authenticated-write' },
 	});
@@ -748,22 +750,27 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 	assert.ok(created.id);
 	assert.equal(created.body, 'browser-authenticated-write');
-	const notesResponse = await browserPage.request.get(origin + '/api/v1/notes');
+	const notesResponse = await browserPage.request.get(`${origin}/api/v1/notes`);
+
 	const notes = (await notesResponse.json()) as { data: { id: number; tenant_id?: number }[] };
 
 	assert.equal(notesResponse.status(), 200);
 	assert.ok(notes.data.some((note) => note.id === created.id));
-	if (tenancy !== 'none') assert.ok(notes.data.every((note) => note.tenant_id === 1));
+
+	if (tenancy !== 'none') {
+		assert.ok(notes.data.every((note) => note.tenant_id === 1));
+	}
+
 	await browserPage.reload();
 	await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
 
 	if (mfa) {
-		await browserPage.goto(origin + '/account/mfa');
+		await browserPage.goto(`${origin}/account/mfa`);
 		await browserPage.getByRole('heading', { name: 'Authenticator app', exact: true }).waitFor();
 		const secret = await browserPage.locator('input[name="secret"]').inputValue();
 
 		assert.ok(secret);
-		await browserPage.goto(origin + '/confirm-password');
+		await browserPage.goto(`${origin}/confirm-password`);
 		await browserPage.getByLabel('Current password', { exact: true }).fill('StrataDemo!ChangeMe');
 		await browserPage.getByRole('button', { name: 'Confirm', exact: true }).click();
 		const { generateTotp } = await import(fixture.resolve('@getstrata/core/security/totp'));
@@ -780,17 +787,17 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 		assert.ok(recovery);
 		assert.equal(
-			(await browserPage.request.get(origin + '/api/v1/acceptance-identity')).status(),
+			(await browserPage.request.get(`${origin}/api/v1/acceptance-identity`)).status(),
 			401,
 			'Enrollment must revoke the previous authenticated session',
 		);
-		await browserPage.goto(origin + '/login');
+		await browserPage.goto(`${origin}/login`);
 		await login();
 		await browserPage.getByRole('heading', { name: 'Two-factor code', exact: true }).waitFor();
 		await browserPage.getByLabel('Authenticator or recovery code', { exact: true }).fill(recovery);
 		await browserPage.getByRole('button', { name: 'Continue', exact: true }).click();
 		await browserPage.getByRole('button', { name: 'Sign out', exact: true }).click();
-		await browserPage.goto(origin + '/login');
+		await browserPage.goto(`${origin}/login`);
 		await login();
 		await browserPage.getByLabel('Authenticator or recovery code', { exact: true }).fill(recovery);
 		await browserPage.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -804,26 +811,26 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		await writeFile(join(fixture.app, 'account-state.ts'), accountProbe);
 		await command(['account-state.ts']);
 		assert.equal(
-			(await browserPage.request.get(origin + '/api/v1/acceptance-identity')).status(),
+			(await browserPage.request.get(`${origin}/api/v1/acceptance-identity`)).status(),
 			401,
 			'Disabled accounts must invalidate the real session guard',
 		);
 		await command(['account-state.ts', '--active']);
-		await browserPage.request.post(origin + '/api/v1/auth/logout', {
+		await browserPage.request.post(`${origin}/api/v1/auth/logout`, {
 			headers: { origin, 'x-csrf-token': token },
 			data: {},
 		});
-		await browserPage.goto(origin + '/login');
+		await browserPage.goto(`${origin}/login`);
 		await login();
 		await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
 	}
 
 	await browserPage.getByRole('button', { name: 'Sign out', exact: true }).click();
 	assert.equal(
-		(await browserPage.request.get(origin + '/api/v1/acceptance-identity')).status(),
+		(await browserPage.request.get(`${origin}/api/v1/acceptance-identity`)).status(),
 		401,
 	);
-	await browserPage.goto(origin + '/login');
+	await browserPage.goto(`${origin}/login`);
 	await browserPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
 	assert.deepEqual(errors, [], 'React documents must work without client JavaScript');
 	checkInterrupted();

@@ -50,7 +50,6 @@ function createOpenApiCommand(
 	bootstrap: AppBootstrap,
 	operation: (routes: readonly RegisteredRoute[]) => Promise<number | undefined>,
 	close: AppCleanup | undefined,
-
 ) {
 	return async (): Promise<void> => {
 		const exitCode = await withCommandCleanup(async () => {
@@ -69,7 +68,6 @@ function createOpenApiGenerateCommand(
 	bootstrap: AppBootstrap,
 	close?: AppCleanup,
 	config: OpenApiConfig = resolveOpenApiConfig(process.env),
-
 ) {
 	config = Object.freeze({ ...config });
 
@@ -88,7 +86,6 @@ function createOpenApiGenerateCommand(
 			return undefined;
 		},
 		close,
-
 	);
 }
 
@@ -96,7 +93,6 @@ function createOpenApiValidateCommand(
 	bootstrap: AppBootstrap,
 	close?: AppCleanup,
 	config: OpenApiConfig = resolveOpenApiConfig(process.env),
-
 ) {
 	config = Object.freeze({ ...config });
 
@@ -121,7 +117,6 @@ function createOpenApiValidateCommand(
 			return undefined;
 		},
 		close,
-
 	);
 }
 
@@ -129,7 +124,6 @@ function createOpenApiCheckCommand(
 	bootstrap: AppBootstrap,
 	close?: AppCleanup,
 	config: OpenApiConfig = resolveOpenApiConfig(process.env),
-
 ) {
 	config = Object.freeze({ ...config });
 
@@ -170,7 +164,6 @@ function createOpenApiCheckCommand(
 			return undefined;
 		},
 		close,
-
 	);
 }
 

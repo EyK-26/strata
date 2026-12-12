@@ -96,9 +96,5 @@ class ViewRenderer {
 }
 
 export { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view/tokens';
-export type {
-	NamespacedViewRenderer,
-	ViewNamespaceOptions,
-	ViewResponseOptions,
-};
+export type { NamespacedViewRenderer, ViewNamespaceOptions, ViewResponseOptions };
 export { ViewRenderer };

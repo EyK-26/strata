@@ -112,7 +112,7 @@ for (const create of [granularViewProvider]) {
 	const config = new Container.ConfigStore();
 	const provider = create({
 		enabled: true,
-	renderPage: (_name, props) => `<p>${props.label}</p>`,
+		renderPage: (_name, props) => `<p>${props.label}</p>`,
 		data: { loadUser: async () => null },
 	});
 	await provider.register?.({
@@ -161,7 +161,7 @@ try {
 				},
 				granularViewProvider({
 					enabled: true,
-				renderPage: (_name, props) => `<p>${props.label}:${props.message}</p>`,
+					renderPage: (_name, props) => `<p>${props.label}:${props.message}</p>`,
 					data: { extra: { label } },
 				}),
 			],

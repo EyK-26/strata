@@ -161,7 +161,7 @@ test('shared request props override page props without changing the caller data'
 
 	const props = { source: 'page', appName: 'spoofed', unique: 42, csrfToken: 'spoofed' };
 
-	await runWithRequestMeta({ request: ambient }, async () => {
+	await runWithRequestMeta({ request: ambient, ipAddress: null, userAgent: null }, async () => {
 		const renderer = container.resolve(CORE_VIEW_RENDERER_TOKEN);
 
 		expect(await (await renderer.render('account', props)).text()).toBe('rendered');
@@ -175,6 +175,7 @@ test('shared request props override page props without changing the caller data'
 		expect(call.data).toMatchObject({ source: 'shared', appName: 'Owned app', unique: 42 });
 		expect(call.data.csrfToken).not.toBe('spoofed');
 	}
+
 	expect(props).toEqual({ source: 'page', appName: 'spoofed', unique: 42, csrfToken: 'spoofed' });
 });
 

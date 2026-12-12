@@ -120,6 +120,7 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 		expect(files['http/controllers/AuthController.ts']).toContain(
 			'private readonly authServices: StarterAuthServices',
 		);
+
 		if (frontend === 'react') {
 			expect(files['http/controllers/AuthWebController.ts']).toContain(
 				'private readonly views: NamespacedViewRenderer',
@@ -127,6 +128,7 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 		} else {
 			expect(files['http/controllers/AuthWebController.ts']).toBeUndefined();
 		}
+
 		expect(files['http/controllers/BillingController.ts']).toContain(
 			'private readonly billingEnabled: boolean',
 		);
@@ -134,8 +136,8 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 			'private readonly publisher: WorkPublisher',
 		);
 		expect(files['routes/api.ts']).toContain('new BillingController(enabled, stripeSecret)');
-		expect(files['routes/web.ts'].includes('new AuthWebController(authServices, views)')).toBe(
-			frontend === 'react',
-		);
+		const web = files['routes/web.ts'] ?? '';
+
+		expect(web.includes('new AuthWebController(authServices, views)')).toBe(frontend === 'react');
 	}
 });

@@ -338,9 +338,8 @@ describe('create-strata args', () => {
 			'headers',
 		);
 		expect(
-			layersFromFlags(
-				parseCreateStrataArgs(['api', '--frontend=api', '--auth=cookie', '--yes']),
-			).auth,
+			layersFromFlags(parseCreateStrataArgs(['api', '--frontend=api', '--auth=cookie', '--yes']))
+				.auth,
 		).toBe('cookie');
 	});
 
@@ -1413,13 +1412,7 @@ describe('create-strata CLI', () => {
 			}),
 		);
 
-		expect(extraValues).toEqual([
-			'mfa',
-			'emailVerification',
-			'scim',
-			'billing',
-			'webhooks',
-		]);
+		expect(extraValues).toEqual(['mfa', 'emailVerification', 'scim', 'billing', 'webhooks']);
 		expect(cookie.extras.metrics).toBe(false);
 
 		await promptLayers(
@@ -3127,7 +3120,9 @@ export default probeModule;
 					expect(response.headers.get('vary')?.toLowerCase() ?? '').not.toContain('hx-');
 				}
 
-				const requestedLogin = await fetch(`${origin}/login`, { headers: { 'HX-Request': 'true' } });
+				const requestedLogin = await fetch(`${origin}/login`, {
+					headers: { 'HX-Request': 'true' },
+				});
 
 				expect(await requestedLogin.text()).toContain('<div id="page-content">');
 				expect(login.status).toBe(200);

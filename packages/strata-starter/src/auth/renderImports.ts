@@ -8,14 +8,7 @@ export function renderAuthImports({
 	mfa,
 }: Pick<
 	AuthRenderingContext,
-	| 'plan'
-	| 'htmlAuth'
-	| 'github'
-	| 'oidc'
-	| 'mfa'
-	| 'verify'
-	| 'bearerApi'
-	| 'jsonCookieAccounts'
+	'plan' | 'htmlAuth' | 'github' | 'oidc' | 'mfa' | 'verify' | 'bearerApi' | 'jsonCookieAccounts'
 >) {
 	const imports: string[] = [
 		`import { prepareAccountMail, registerAccount, completeAccountToken, authenticatePasswordAccount, withLoginAccount, parseLoginCredentials, parseRegisterCredentials, parseForgotPasswordEmail } from "@getstrata/bootstrap/auth/accountWorkflows";`,

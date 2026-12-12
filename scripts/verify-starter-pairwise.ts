@@ -5,10 +5,7 @@ import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-	generateProject,
-	resolveTemplateRoot,
-} from '../packages/strata-starter/src/generate';
+import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate';
 import { starterInstallIdentity } from '../tests/helpers/starterInstallIdentity';
 import {
 	createStarterPairwiseDatabase,

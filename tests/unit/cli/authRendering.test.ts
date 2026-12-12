@@ -34,16 +34,13 @@ for (const { name, args, hashes } of baselines) {
 			]),
 		);
 
-		console.log('Inventory-auth', name, JSON.stringify(actual));
 		expect(actual).toEqual(hashes);
 	});
 }
 
 test('canonical auth artifact inventory covers the 30 supported profiles', () => {
 	expect(baselines).toHaveLength(30);
-	expect(baselines.map(({ name, args }) => ({ name, args }))).toEqual(
-		profiles,
-	);
+	expect(baselines.map(({ name, args }) => ({ name, args }))).toEqual(profiles);
 });
 
 function renderedSignup() {

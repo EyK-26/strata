@@ -373,6 +373,7 @@ try {
 	}
 
 	await bootApplication();
+
 	if (profile.frontend === 'api') {
 		for (const path of ['/login', '/register', '/login/mfa', '/account/mfa']) {
 			const response = await journeyFetch(origin + path, { redirect: 'manual' });
@@ -381,6 +382,7 @@ try {
 			assert.ok(!(await response.text()).includes('<form'));
 		}
 	}
+
 	type UserFields = {
 		id: number;
 		tenant_id?: number;
@@ -455,8 +457,7 @@ try {
 
 	const cookieAuth = profile.auth.includes('cookie');
 
-	const browser =
-		cookieAuth && profile.frontend === 'react';
+	const browser = cookieAuth && profile.frontend === 'react';
 
 	const email = `journey-${crypto.randomUUID()}@example.test`;
 

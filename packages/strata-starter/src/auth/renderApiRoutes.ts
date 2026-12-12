@@ -524,8 +524,9 @@ export function renderApiAuthRoutes(
         },`
 		: '';
 
-	const githubRoutes = htmlAuth && github
-		? `
+	const githubRoutes =
+		htmlAuth && github
+			? `
         "/auth/github": {
           GET: kernel.wrap("api", ${renderAction(
 						actions,
@@ -606,10 +607,11 @@ export function renderApiAuthRoutes(
           }`,
 					)})),
         },`
-		: '';
+			: '';
 
-	const oidcRoutes = htmlAuth && oidc
-		? `
+	const oidcRoutes =
+		htmlAuth && oidc
+			? `
         "/auth/oidc": {
           GET: kernel.wrap("api", ${renderAction(
 						actions,
@@ -705,7 +707,7 @@ export function renderApiAuthRoutes(
           }`,
 					)})),
         },`
-		: '';
+			: '';
 
 	const apiRoutes = plan.decisions.users
 		? `

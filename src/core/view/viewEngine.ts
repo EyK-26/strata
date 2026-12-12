@@ -1,8 +1,5 @@
 /** Controller props plus the layout data resolved for this request. */
-type PageRenderer = (
-	name: string,
-	data: Record<string, unknown>,
-) => string | Promise<string>;
+type PageRenderer = (name: string, data: Record<string, unknown>) => string | Promise<string>;
 
 interface ViewEngine {
 	render(

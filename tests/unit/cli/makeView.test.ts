@@ -1,6 +1,15 @@
 import { expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	realpath,
+	rm,
+	symlink,
+	writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -59,7 +68,12 @@ test('make:view accepts .tsx, normalizes path segments and ignores legacy view r
 		await command('partials/_card');
 		await command('errors/404');
 		await command('invoices/monthly-summary');
-		for (const name of ['Emails/Welcome', 'Partials/Card', 'Errors/404', 'Invoices/MonthlySummary']) {
+		for (const name of [
+			'Emails/Welcome',
+			'Partials/Card',
+			'Errors/404',
+			'Invoices/MonthlySummary',
+		]) {
 			expect(existsSync(join(root, 'resources/js/Pages', `${name}.tsx`))).toBe(true);
 		}
 
@@ -77,14 +91,21 @@ test('make:view refuses duplicate output and keeps existing bytes', () =>
 		expect(await readFile(path, 'utf8')).toBe('<p>Handwritten</p>');
 	}));
 
-for (const parent of ['resources', 'resources/js', 'resources/js/Pages', 'resources/js/Pages/Reports']) {
+for (const parent of [
+	'resources',
+	'resources/js',
+	'resources/js/Pages',
+	'resources/js/Pages/Reports',
+]) {
 	test(`make:view refuses live and dangling output symlinks at ${parent}`, () =>
 		workspace(async (root, command) => {
 			await mkdir(join(root, 'outside'));
 			const segments = parent.split('/');
+
 			if (segments.length > 1) {
 				await mkdir(join(root, ...segments.slice(0, -1)), { recursive: true });
 			}
+
 			await symlink(join(root, 'outside'), join(root, parent));
 			await expect(command('reports/welcome')).rejects.toThrow(/symbolic link/i);
 			expect(await readdir(join(root, 'outside'))).toEqual([]);
@@ -143,6 +164,7 @@ test('web modules render an extensionless namespaced React index page', () => {
 		moduleIdentifier: 'invoice',
 		withWeb: true,
 	});
+
 	const source = viewFiles.get('Index.tsx');
 
 	expect(source).toBeDefined();

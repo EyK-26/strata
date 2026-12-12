@@ -4,10 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, open, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 
-import {
-	generateProject,
-	resolveTemplateRoot,
-} from '../packages/strata-starter/src/generate.ts';
+import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate.ts';
 import {
 	layersFromFlags,
 	parseCreateStrataArgs,

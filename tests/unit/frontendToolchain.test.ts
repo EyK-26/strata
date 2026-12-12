@@ -21,6 +21,7 @@ describe('frontend toolchain', () => {
 			if (mode === 'api') {
 				args.push('--frontend', 'api');
 			}
+
 			const layers = layersFromFlags(parseCreateStrataArgs(args));
 
 			expect(layers.frontend).toBe(mode);

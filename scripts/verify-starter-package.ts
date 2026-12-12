@@ -87,9 +87,7 @@ try {
 		assert.equal(Boolean(generated.dependencies.react), frontend === 'react');
 	}
 
-	console.log(
-		`PASS ${manifest.name}@${manifest.version}: packed CLI generates API and react apps`,
-	);
+	console.log(`PASS ${manifest.name}@${manifest.version}: packed CLI generates API and react apps`);
 } finally {
 	await rm(root, { recursive: true, force: true });
 }

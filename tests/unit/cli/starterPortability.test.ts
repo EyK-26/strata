@@ -319,7 +319,12 @@ describe('server-rendered React wiring', () => {
 	test('React pages only link to routes the generated backend serves', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['react-token', '--frontend=react', '--auth=token', '--yes']);
+		const app = generateFromArgs(root, [
+			'react-token',
+			'--frontend=react',
+			'--auth=token',
+			'--yes',
+		]);
 
 		const pages = join(app, 'resources/js/Pages');
 
@@ -563,12 +568,7 @@ describe('production defaults', () => {
 	test('HTML apps explain the FEATURE_PUBLIC_READS default they ship', async () => {
 		const root = await tempDir();
 
-		const html = generateFromArgs(root, [
-			'pr-html',
-			'--frontend=react',
-			'--auth=cookie',
-			'--yes',
-		]);
+		const html = generateFromArgs(root, ['pr-html', '--frontend=react', '--auth=cookie', '--yes']);
 
 		const env = await readFile(join(html, '.env.example'), 'utf8');
 

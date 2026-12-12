@@ -868,7 +868,6 @@ test('defineApp registers one custom view provider per boot and renders its page
 
 			const provider = createViewProvider({
 				env: environment,
-				layout: false,
 				renderPage(page, data) {
 					if (page === 'home') {
 						return `<main>Welcome to ${data.appName}</main>`;

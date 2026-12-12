@@ -52,6 +52,7 @@ describe('frontend mode', () => {
 		for (const mode of FRONTEND_MODES) {
 			expect(FRONTEND_MODE_PATTERN.test(mode)).toBe(true);
 		}
+
 		for (const invalid of ['server-htmx', 'spa-react', 'hybrid', 'garbage']) {
 			expect(FRONTEND_MODE_PATTERN.test(invalid)).toBe(false);
 			expect(() => parseFrontendMode(invalid)).toThrow('FRONTEND_MODE');
