@@ -38,11 +38,7 @@ const ARGON_HASH_PATTERN =
 	/^\$argon2(?:id|i|d)\$(?:v=(16|19)\$)?m=([1-9]\d*),t=([1-9]\d*),p=([1-9]\d*)\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)$/;
 
 function isEncodedHashPart(value: string | undefined, minimumBytes: number): boolean {
-	if (!value) {
-		return false;
-	}
-
-	const decoded = Buffer.from(value, 'base64');
+	const decoded = Buffer.from(value ?? '', 'base64');
 
 	return decoded.length >= minimumBytes && decoded.toString('base64').replace(/=+$/, '') === value;
 }

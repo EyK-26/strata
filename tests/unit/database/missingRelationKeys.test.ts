@@ -11,6 +11,7 @@ import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 type Parent = { id: number; name: string };
@@ -259,6 +260,39 @@ test('association writes accept the returned key, preserve edits and invalidate 
 
 			expect(await child.parent().get()).toBeNull();
 			expect(statements).toHaveLength(calls);
+		},
+	);
+});
+
+test('through existence and absence work when the bridge has no soft-delete column', async () => {
+	await withIsolatedBoundDatabase(
+		'plain_through_exists',
+		{
+			definition: {
+				default: 'main',
+				repositories: [parentRepository, childRepository, bridgeRepository],
+				models: [parentDefinition, childDefinition, bridgeDefinition],
+			},
+		},
+		async (database) => {
+			for (const text of [
+				'CREATE TABLE parents (id INTEGER PRIMARY KEY, name TEXT)',
+				'CREATE TABLE bridges (id INTEGER PRIMARY KEY, parent_id INTEGER)',
+				'CREATE TABLE children (id INTEGER PRIMARY KEY, bridge_id INTEGER)',
+				"INSERT INTO parents VALUES(1,'Linked'),(2,'Empty')",
+				'INSERT INTO bridges VALUES(10,1),(20,2)',
+				'INSERT INTO children VALUES(100,10)',
+			]) {
+				await database.execute({ text, params: [] });
+			}
+
+			const Parents = database.model(parentDefinition);
+
+			expect((await Parents.query().whereHas('through').get()).map((row) => row.id)).toEqual([1]);
+			expect((await Parents.query().doesntHave('through').get()).map((row) => row.id)).toEqual([2]);
+			const rows = await Parents.query().orderBy({ id: 'asc' }).withCount('through', 'total').get();
+
+			expect(rows.map((row) => row.toObject().total)).toEqual(['1', '0']);
 		},
 	);
 });

@@ -534,6 +534,33 @@ describe('related target model scopes', () => {
 			).toEqual(['1', '1', '0', '0', '1']);
 		});
 	});
+
+	test('eager morphs skip null ids and all-null pivots never fetch unrelated targets', async () => {
+		await withModels(async ({ database, Parent, Image, trace }) => {
+			await database.execute({
+				text: "INSERT INTO scope_images VALUES(8,'parents',NULL,1,NULL)",
+				params: [],
+			});
+			await database.execute({ text: 'DELETE FROM scope_pivot WHERE parent_id = 1', params: [] });
+			await database.execute({
+				text: 'INSERT INTO scope_pivot VALUES(1,NULL)',
+				params: [],
+			});
+			trace.calls = 0;
+			const images = await Image.query().where({ id: 8 }).with('imageable').get();
+
+			expect(images).toHaveLength(1);
+			expect(images[0]?.loaded('imageable')).toBeUndefined();
+			expect(trace.calls).toBe(1);
+
+			trace.calls = 0;
+			const parents = await Parent.query().where({ id: 1 }).with('tags').get();
+
+			expect(parents).toHaveLength(1);
+			expect(parents[0]?.loaded('tags')).toEqual([]);
+			expect(trace.calls).toBe(2); // Parents + pivot; no target query for a null tag id.
+		});
+	});
 	test('PostgreSQL placeholders preserve through and polymorphic parameter order', async () => {
 		await withModels(async ({ Parent, Image, trace }) => {
 			trace.sqlLog = [];
@@ -780,5 +807,62 @@ describe('relation query terminals', () => {
 				'Related repository requires the exact active session.',
 			);
 		});
+	});
+});
+
+test('rolled-back associations restore existing or absent foreign keys and loaded relations', async () => {
+	await withModels(async ({ database, Parent, trace }) => {
+		for (const projected of [false, true]) {
+			let parent!: ParentEntity;
+
+			let children: unknown;
+
+			await database.transaction(async (transaction) => {
+				const BoundParent = transaction.model(ParentDefinition);
+
+				parent = projected
+					? BoundParent.newFromTrustedRecord({ id: 1 })
+					: await BoundParent.findOrFail(1);
+				await parent.load('children');
+				children = parent.loaded('children');
+				expect(children).toHaveLength(1);
+				await parent.child().associate({ id: 3 });
+				expect(parent.get('child_id')).toBe(3);
+				expect(parent.loaded('children')).toBeUndefined();
+				transaction.requestRollback();
+			});
+
+			expect(parent.get('child_id')).toBe(projected ? undefined : 1);
+			expect(Object.hasOwn(parent.toObject(), 'child_id')).toBe(!projected);
+			expect(parent.loaded('children')).toBe(children);
+			expect((await Parent.findOrFail(1)).get('child_id')).toBe(1);
+			const beforeSave = trace.sqlLog.filter((sql) => sql.startsWith('UPDATE')).length;
+
+			await Parent.bind(parent).save();
+			expect(trace.sqlLog.filter((sql) => sql.startsWith('UPDATE'))).toHaveLength(beforeSave);
+		}
+	});
+});
+
+test('association rollback preserves a later unsaved foreign-key edit for a rebound retry', async () => {
+	await withModels(async ({ database, Parent }) => {
+		let parent!: ParentEntity;
+
+		let children: unknown;
+
+		await database.transaction(async (transaction) => {
+			parent = await transaction.model(ParentDefinition).findOrFail(1);
+			await parent.load('children');
+			children = parent.loaded('children');
+			await parent.child().associate({ id: 3 });
+			parent.set('child_id', 4);
+			transaction.requestRollback();
+		});
+
+		expect(parent.get('child_id')).toBe(4);
+		expect(parent.loaded('children')).toBe(children);
+		expect((await Parent.findOrFail(1)).get('child_id')).toBe(1);
+		await Parent.bind(parent).save();
+		expect((await Parent.findOrFail(1)).get('child_id')).toBe(4);
 	});
 });

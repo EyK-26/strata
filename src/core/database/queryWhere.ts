@@ -35,21 +35,28 @@ function assertDefinedValues(values: readonly unknown[]): void {
 	}
 }
 
+function assertDefinedFilter(
+	column: string,
+	value: QueryFilterValue | undefined,
+): asserts value is QueryFilterValue {
+	if (value === undefined) {
+		throw new TypeError(
+			`WHERE value for ${column} must not be undefined; omit the filter or use null explicitly.`,
+		);
+	}
+
+	if (Array.isArray(value)) {
+		assertDefinedValues(value);
+	} else if (isQueryOperator(value)) {
+		for (const operand of Object.values(value)) {
+			assertDefinedValues(Array.isArray(operand) ? operand : [operand]);
+		}
+	}
+}
+
 function assertDefinedWhere<TEntity extends object>(where: QueryWhere<TEntity>): void {
 	for (const [column, value] of Object.entries(where)) {
-		if (value === undefined) {
-			throw new TypeError(
-				`WHERE value for ${column} must not be undefined; omit the filter or use null explicitly.`,
-			);
-		}
-
-		if (Array.isArray(value)) {
-			assertDefinedValues(value);
-		} else if (isQueryOperator(value)) {
-			for (const operand of Object.values(value)) {
-				assertDefinedValues(Array.isArray(operand) ? operand : [operand]);
-			}
-		}
+		assertDefinedFilter(column, value);
 	}
 }
 
@@ -138,16 +145,13 @@ function appendWhereParts<TEntity extends object>(
 	where: QueryWhere<TEntity>,
 	params: unknown[],
 ): string {
-	assertDefinedWhere(where);
 	const clauses: string[] = [];
 
 	// Qualified and declared column filters alike are read through QueryWhere's string-keyed half.
 	const filters: Partial<Record<string, QueryFilterValue>> = where;
 
 	for (const [columnName, filterValue] of Object.entries(filters)) {
-		if (filterValue === undefined) {
-			throw new TypeError(`WHERE value for ${columnName} must not be undefined.`);
-		}
+		assertDefinedFilter(columnName, filterValue);
 
 		const column = resolveQualifiedColumn(dialect, tableName, columnName);
 

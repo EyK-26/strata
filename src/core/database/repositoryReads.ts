@@ -20,55 +20,10 @@ import {
 	type RepositoryPorts,
 } from './repositoryPorts.ts';
 import type { TableDefinition } from './table.ts';
-import type { QueryOptions, QueryOrder, QueryWhere } from './types.ts';
+import type { QueryOptions, QueryWhere } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
 
 /** Row reads and pagination: findAll, count, offset/cursor/keyset pages and chunking. */
-
-function listOrders<TEntity extends object>(
-	orderBy:
-		QueryOptions<TEntity>['orderBy'] | QueryOrder<TEntity> | QueryOrder<TEntity>[] | undefined,
-): Array<{ column: string; direction: 'asc' | 'desc'; nulls?: string }> {
-	if (!orderBy) {
-		return [];
-	}
-
-	if (Array.isArray(orderBy)) {
-		return orderBy.map(readOrder);
-	}
-
-	if ('column' in orderBy) {
-		return [readOrder(orderBy)];
-	}
-
-	return Object.entries(orderBy).flatMap(([column, direction]) => {
-		if (direction === undefined) {
-			return [];
-		}
-
-		return [
-			{
-				column,
-				direction:
-					String(direction).toUpperCase() === 'DESC' ? ('desc' as const) : ('asc' as const),
-			},
-		];
-	});
-}
-
-function readOrder<TEntity extends object>(
-	order: QueryOrder<TEntity>,
-): {
-	column: string;
-	direction: 'asc' | 'desc';
-	nulls?: string;
-} {
-	return {
-		column: String(order.column),
-		direction: String(order.direction).toUpperCase() === 'DESC' ? 'desc' : 'asc',
-		...(order.nulls === undefined ? {} : { nulls: order.nulls }),
-	};
-}
 
 function primaryKeySeekDirection<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
 	table: TableDefinition<TEntity, PrimaryKey>,
@@ -86,7 +41,7 @@ function primaryKeySeekDirection<TEntity extends object, PrimaryKey extends keyo
 		return null;
 	}
 
-	const orders = listOrders(options.orderBy ?? table.defaultOrderBy);
+	const orders = normalizeOrderBy(options.orderBy ?? table.defaultOrderBy);
 
 	const order = orders[0];
 
@@ -94,7 +49,7 @@ function primaryKeySeekDirection<TEntity extends object, PrimaryKey extends keyo
 		return null;
 	}
 
-	return order.direction;
+	return order.direction.toUpperCase() === 'DESC' ? 'desc' : 'asc';
 }
 
 export async function findRowByIdOrThrow<

@@ -96,8 +96,8 @@ async function withFixture(
 	);
 }
 
-function test(name: string, work: Parameters<typeof withFixture>[0]) {
-	bunTest(name, () => withFixture(work));
+function test(name: string, work: Parameters<typeof withFixture>[0], timeout?: number) {
+	bunTest(name, () => withFixture(work), timeout);
 }
 
 describe('transactional pivot writes', () => {
@@ -254,4 +254,74 @@ describe('transactional pivot writes', () => {
 			{ user_id: 1, tag_id: 1 },
 		]);
 	});
+	for (const type of ['TIMESTAMPTZ', 'BYTEA'] as const) {
+		test(`sync retains equivalent ${type} keys without replacing pivot values`, async ({
+			user,
+			db,
+		}) => {
+			await db.unsafe('DROP TABLE pivot_links');
+			await db.unsafe(
+				`CREATE TABLE pivot_links (user_id INTEGER, tag_id ${type}, note TEXT, UNIQUE(user_id, tag_id))`,
+			);
+			const key =
+				type === 'TIMESTAMPTZ' ? new Date('2026-01-02T03:04:05.000Z') : new Uint8Array([0, 1, 255]);
+
+			const equivalent = key instanceof Date ? new Date(key.getTime()) : new Uint8Array(key);
+
+			const model = user(true);
+
+			await model.tags().withPivotValues({ note: 'original' }).attach(key);
+			await model.tags().withPivotValues({ note: 'replacement' }).sync([equivalent]);
+			const rows = await db.unsafe<{ tag_id: unknown; note: string }>(
+				'SELECT tag_id, note FROM pivot_links',
+			);
+
+			expect(rows).toHaveLength(1);
+			expect(rows[0]?.note).toBe('original');
+			if (key instanceof Date) {
+				expect(rows[0]?.tag_id).toBeInstanceOf(Date);
+				expect((rows[0]?.tag_id as Date).toISOString()).toBe(key.toISOString());
+			} else {
+				expect(rows[0]?.tag_id).toBeInstanceOf(Uint8Array);
+				expect(Array.from(rows[0]?.tag_id as Uint8Array)).toEqual(Array.from(key));
+			}
+		});
+	}
+
+	test('an oversized pivot row fails before writing and leaves the connection usable', async ({
+		user,
+		db,
+	}) => {
+		const values = Object.fromEntries(
+			Array.from({ length: 65_534 }, (_, index) => [`column_${index}`, index]),
+		);
+
+		const model = user(true);
+
+		await expect(model.tags().withPivotValues(values).attach(1)).rejects.toThrow(
+			'Pivot data exceeds the PostgreSQL parameter limit.',
+		);
+		expect(await db.unsafe('SELECT * FROM pivot_links')).toEqual([]);
+		await model.tags().attach(2);
+		expect(await db.unsafe('SELECT tag_id FROM pivot_links')).toEqual([{ tag_id: 2 }]);
+	});
+
+	test(
+		'pivot inserts split at the parameter limit and roll back every chunk on later failure',
+		async ({ user, db }) => {
+			const model = user(true);
+
+			const ids = Array.from({ length: 32_768 }, (_, index) => index + 1);
+
+			await expect(model.tags().attach([...ids.slice(0, -1), -1])).rejects.toThrow();
+			expect(await db.unsafe('SELECT * FROM pivot_links')).toEqual([]);
+			await model.tags().attach(ids);
+			expect(
+				await db.unsafe(
+					'SELECT COUNT(*)::INTEGER AS count, MIN(tag_id) AS first, MAX(tag_id) AS last FROM pivot_links',
+				),
+			).toEqual([{ count: ids.length, first: 1, last: ids.length }]);
+		},
+		15_000,
+	);
 });

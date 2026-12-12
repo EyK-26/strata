@@ -18,11 +18,17 @@ const table = defineTable<Row, 'id'>({
 	softDeletes: true,
 });
 
+class BatchRepository extends BaseRepository<Row, 'id'> {
+	countVisible(): Promise<number> {
+		return this.countWhere();
+	}
+}
+
 const rows = defineRepository({
 	name: 'batch.contract.rows',
 	table,
 	dependencies: [],
-	create: (binding) => new BaseRepository(binding),
+	create: (binding) => new BatchRepository(binding),
 });
 
 class Entry extends Model<Row, 'id'> {
@@ -186,6 +192,51 @@ test('lazy is deferred, captures its query and stops fetching when the consumer 
 
 		expect(direct).toEqual([2, 4]);
 		await expect(database.repository(rows).query().lazy(0).next()).rejects.toThrow('Chunk size');
+	}));
+
+test('grouped iteration handles short pages and validates cursor projections before SQL', () =>
+	fixture(async (database, statements) => {
+		const repository = database.repository(rows);
+
+		expect(await repository.countVisible()).toBe(8);
+		const start = statements.length;
+
+		await expect(repository.lazy(2, { offset: -1 }).next()).rejects.toThrow('non-negative');
+		await expect(
+			repository.chunkById(2, async () => undefined, { groupBy: 'bucket' }),
+		).rejects.toThrow('ungrouped');
+		await expect(
+			repository.chunkById(2, async () => undefined, {
+				select: [{ kind: 'column', table: table.name, column: 'bucket' }],
+			}),
+		).rejects.toThrow('selected primary key');
+		expect(statements).toHaveLength(start);
+
+		for (const groupBy of ['bucket', ['bucket']] as const) {
+			const seen: string[] = [];
+
+			for await (const row of repository.lazy(8, {
+				groupBy: typeof groupBy === 'string' ? groupBy : [...groupBy],
+				select: [{ kind: 'column', table: table.name, column: 'bucket' }],
+			})) {
+				seen.push(row.bucket);
+			}
+
+			expect(seen).toEqual(['a', 'b', 'c', 'd', 'z']);
+		}
+
+		const ids: number[] = [];
+
+		await repository.chunkById(
+			3,
+			async (batch) => {
+				ids.push(...batch.map((row) => row.id));
+
+				return undefined;
+			},
+			{ select: [{ kind: 'column', table: table.name, column: 'id' }] },
+		);
+		expect(ids).toEqual([1, 2, 4, 5, 6, 7, 8, 10]);
 	}));
 
 test('grouped count and pagination count matching groups with WHERE, HAVING and soft deletes', () =>

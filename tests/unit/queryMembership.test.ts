@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
 import { buildInClause, IN_ARRAY_THRESHOLD } from '../../src/core/database/queryMembership';
+import { buildCountQuery } from '../../src/core/database/querySelect';
+import { pushParam } from '../../src/core/database/querySql';
 import { buildWhereClause } from '../../src/core/database/queryWhere';
 import {
 	buildHasManyThroughQuery,
@@ -52,6 +54,7 @@ describe('PostgreSQL membership parameters', () => {
 
 		expect(buildInClause(dialect, '"id"', [1, 2], params)).toBe('"id" = ANY($65535)');
 		expect(params).toHaveLength(65535);
+		expect(() => pushParam(dialect, params, 'overflow')).toThrow('65535');
 		expect(() => buildInClause(dialect, '"id"', [1], params)).toThrow('65535');
 	});
 
@@ -89,6 +92,11 @@ describe('PostgreSQL membership parameters', () => {
 			name: 'items',
 			primaryKey: 'id',
 			columns: ['id', 'bridge_id', 'position'],
+		});
+
+		expect(buildCountQuery(dialect, table)).toEqual({
+			text: 'SELECT COUNT(*) AS count FROM "items"',
+			params: [],
 		});
 
 		const relation = {
