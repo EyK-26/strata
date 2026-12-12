@@ -1,5 +1,15 @@
 # 7.0 implementation status (resume here)
 
+- **Target architecture (user, 2026-12-12):** PostgreSQL only; native Bun Redis with Streams;
+  React SSR standard frontend with API-only as the alternative; a substantially simplified
+  application structure; no production consumers. No further work on SQLite, MySQL, Redis
+  Lists, Eta, HTMX, the legacy SPA, hybrid modes or compatibility code scheduled for removal.
+  **BACKLOG.md** reclassifies every outstanding finding (fix now, fix during refactoring,
+  resolved by removal, verify after replacement) and replaces the W3-W22 order below. Its
+  assumptions await confirmation.
+- #470 (W1b) at 1614aa51 and #471 (harness) at 8cb1a3ec: third external review applied; CI
+  running.
+
 - Plan: CONSOLIDATED.md (approved 2026-12-11 with all six decisions). Evidence: this folder.
 - W0: merged as EyK-26/strata#465 (e67bf692).
 - W1a (SEC-01, HTTP-03/V01, DX-23, HTTP-08/V02, SEC-02, SEC-06, OPS-09): merged as
