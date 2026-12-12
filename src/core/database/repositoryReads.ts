@@ -49,7 +49,7 @@ function primaryKeySeekDirection<TEntity extends object, PrimaryKey extends keyo
 		return null;
 	}
 
-	return order.direction.toUpperCase() === 'DESC' ? 'desc' : 'asc';
+	return order.direction?.toUpperCase() === 'DESC' ? 'desc' : 'asc';
 }
 
 export async function findRowByIdOrThrow<
