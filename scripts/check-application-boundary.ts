@@ -204,7 +204,10 @@ const neutralEdges: Readonly<
 		],
 		types: [],
 	},
-	[PATH('database/querySql')]: { values: [], types: ['database/sqlDialects'] },
+	[PATH('database/querySql')]: {
+		values: ['database/ormInternal'],
+		types: ['database/sqlDialects'],
+	},
 	[PATH('database/queryMembership')]: {
 		values: ['database/querySql'],
 		types: ['database/sqlDialects'],
@@ -525,7 +528,6 @@ const neutralEdges: Readonly<
 			'database/modelFacade',
 			'database/modelObservers',
 			'database/query',
-			'database/querySql',
 		],
 		types: ['database/model', 'database/types'],
 	},

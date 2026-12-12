@@ -1,3 +1,5 @@
+import { JsonScalarParameter } from '#strata-orm-internal';
+
 import type { SqlDialect } from './sqlDialects.ts';
 
 function quoteIdentifier(dialect: SqlDialect, identifier: string): string {
@@ -44,20 +46,13 @@ function normalizeDirection(direction: 'ASC' | 'DESC' | 'asc' | 'desc' = 'ASC'):
 	return direction.toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
 }
 
-/** Bun infers these primitive bindings as SQL numbers or booleans, even in JSON columns. */
-const jsonScalar = Symbol.for('@getstrata/core/database/json-scalar');
-
-function jsonScalarParameter(value: number | boolean) {
-	return { [jsonScalar]: value };
-}
-
 function pushParam(dialect: SqlDialect, values: unknown[], value: unknown): string {
 	if (values.length >= 65535) {
 		throw new RangeError('PostgreSQL queries cannot exceed 65535 bound parameters.');
 	}
 
-	if (typeof value === 'object' && value !== null && jsonScalar in value) {
-		values.push(JSON.stringify(value[jsonScalar]));
+	if (value instanceof JsonScalarParameter) {
+		values.push(JSON.stringify(value.value));
 
 		return `${dialect.placeholder(values.length)}::text::json`;
 	}
@@ -68,7 +63,6 @@ function pushParam(dialect: SqlDialect, values: unknown[], value: unknown): stri
 }
 
 export {
-	jsonScalarParameter,
 	normalizeDirection,
 	parseQualifiedColumn,
 	pushParam,

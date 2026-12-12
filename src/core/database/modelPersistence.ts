@@ -1,4 +1,4 @@
-import { getBindingPorts } from '#strata-orm-internal';
+import { getBindingPorts, JsonScalarParameter } from '#strata-orm-internal';
 
 import type { Model } from './model.ts';
 import { acceptModelRecord, type ModelPort } from './modelAccess.ts';
@@ -14,7 +14,6 @@ import {
 import { type BoundModelFacade, modelFacade } from './modelFacade.ts';
 import { runObservers } from './modelObservers.ts';
 import { resolveSoftDeleteColumn } from './query.ts';
-import { jsonScalarParameter } from './querySql.ts';
 import type { MutationValues, UpdateValues } from './types.ts';
 
 /**
@@ -31,7 +30,7 @@ function writePayload<TEntity extends object>(
 		const value = values[key];
 
 		if (cast === 'json' && (typeof value === 'boolean' || typeof value === 'number')) {
-			values[key] = jsonScalarParameter(value);
+			values[key] = new JsonScalarParameter(value);
 		}
 	}
 
