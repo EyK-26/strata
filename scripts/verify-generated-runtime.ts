@@ -480,7 +480,9 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 				await admin.unsafe('INSERT INTO runtime_isolation_probe VALUES (7)');
 				await admin.unsafe(`GRANT USAGE ON SCHEMA public TO ${quotedSharedRole}`);
 				await admin.unsafe(`GRANT SELECT ON runtime_isolation_probe TO ${quotedSharedRole}`);
-				const sharedRows = await connect(sharedUrl).unsafe('SELECT id FROM runtime_isolation_probe');
+				const sharedRows = await connect(sharedUrl).unsafe(
+					'SELECT id FROM runtime_isolation_probe',
+				);
 
 				assert.deepEqual([...sharedRows], [{ id: 7 }]);
 
@@ -495,15 +497,18 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 							FROM pg_roles WHERE rolname = current_user`,
 					);
 
-					assert.deepEqual([...roles], [
-						{
-							rolsuper: false,
-							rolcreatedb: false,
-							rolcreaterole: false,
-							rolinherit: false,
-							rolbypassrls: bypass,
-						},
-					]);
+					assert.deepEqual(
+						[...roles],
+						[
+							{
+								rolsuper: false,
+								rolcreatedb: false,
+								rolcreaterole: false,
+								rolinherit: false,
+								rolbypassrls: bypass,
+							},
+						],
+					);
 					const memberships = await client.unsafe(
 						`SELECT 1 FROM pg_auth_members m
 							JOIN pg_roles r ON r.oid IN (m.roleid, m.member)
