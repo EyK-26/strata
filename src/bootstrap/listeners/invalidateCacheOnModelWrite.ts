@@ -141,7 +141,9 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 			// Keep the action-specific row type, including the key-only force-deleted payload.
 			if (action === 'force-deleted') {
 				const listener =
-					createServiceToken<AfterCommitRepositoryRegistration<ForceDeletedRow<object, never>>>(name);
+					createServiceToken<AfterCommitRepositoryRegistration<ForceDeletedRow<object, never>>>(
+						name,
+					);
 
 				services.push(
 					service(listener, { lifetime: 'application', dependencies, create: invalidate }),

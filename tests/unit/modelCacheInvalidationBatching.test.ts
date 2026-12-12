@@ -1,8 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import {
-	createModelCacheInvalidationEffects,
-} from '@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite';
+import { createModelCacheInvalidationEffects } from '@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
@@ -49,7 +47,9 @@ async function withInvalidation(
 	dispatchFailure?: Error,
 ): Promise<void> {
 	const cache = new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20)));
+
 	const dispatched: InvalidateCacheTagsPayload[] = [];
+
 	const queue = {
 		dispatch: async (job: InvalidateCacheTagsJob, payload: InvalidateCacheTagsPayload) => {
 			dispatched.push(payload);
@@ -61,10 +61,12 @@ async function withInvalidation(
 			await job.handle(payload);
 		},
 	} as unknown as Queue;
+
 	const tokens = {
 		cache: createServiceToken<CacheRepository>('batch-cache'),
 		queue: createServiceToken<Queue>('batch-queue'),
 	};
+
 	const effects = createModelCacheInvalidationEffects(
 		[],
 		[
@@ -74,7 +76,9 @@ async function withInvalidation(
 		tokens,
 		[Organization, Report],
 	);
+
 	const isolated = await createIsolatedPostgres('cache_batch');
+
 	const app = createApplication({
 		providers: [isolatedPostgresProvider(isolated)],
 		services: [
@@ -189,27 +193,24 @@ test('a shared transaction keeps tenant partitions separate', async () => {
 test('invalidation failures propagate after commit and preserve committed rows', async () => {
 	const failure = new Error('invalidation unavailable');
 
-	await withInvalidation(
-		async (database, _cache, dispatched) => {
-			await expect(
-				database.transaction(async (tx) => {
-					await tx.model(Organization).create({ id: 1 });
-					await tx.model(Organization).create({ id: 2 });
-				}),
-			).rejects.toMatchObject({
-				code: 'DATABASE_POST_COMMIT_FAILED',
-				cause: failure,
-			});
-			expect(dispatched).toEqual([{ tags: ['organizations'], scope: null }]);
-			expect(
-				await database.execute({
-					text: 'SELECT id FROM organization ORDER BY id',
-					params: [],
-				}),
-			).toEqual([{ id: 1 }, { id: 2 }]);
-		},
-		failure,
-	);
+	await withInvalidation(async (database, _cache, dispatched) => {
+		await expect(
+			database.transaction(async (tx) => {
+				await tx.model(Organization).create({ id: 1 });
+				await tx.model(Organization).create({ id: 2 });
+			}),
+		).rejects.toMatchObject({
+			code: 'DATABASE_POST_COMMIT_FAILED',
+			cause: failure,
+		});
+		expect(dispatched).toEqual([{ tags: ['organizations'], scope: null }]);
+		expect(
+			await database.execute({
+				text: 'SELECT id FROM organization ORDER BY id',
+				params: [],
+			}),
+		).toEqual([{ id: 1 }, { id: 2 }]);
+	}, failure);
 });
 
 test('a cache-refilling commit callback separates invalidation batches', async () => {
@@ -251,35 +252,33 @@ test('successful nested savepoints join adjacent invalidations at the root commi
 test('a failed partition dispatch does not abandon other committed invalidations', async () => {
 	const failure = new Error('invalidation unavailable');
 
-	await withInvalidation(
-		async (database, _cache, dispatched) => {
-			await expect(
-				database.transaction(async (tx) => {
-					await runWithTenant({ id: 5, slug: 'five' }, () =>
-						tx.model(Organization).create({ id: 1 }),
-					);
-					await runWithTenant({ id: 6, slug: 'six' }, () =>
-						tx.model(Report).create({ id: 1 }),
-					);
-				}),
-			).rejects.toMatchObject({
-				code: 'DATABASE_POST_COMMIT_FAILED',
-				cause: { errors: [failure, failure] },
-			});
-			expect(dispatched).toEqual([
-				{ tags: ['organizations'], scope: 'tenant:5' },
-				{ tags: ['reports'], scope: 'tenant:6' },
-			]);
-		},
-		failure,
-	);
+	await withInvalidation(async (database, _cache, dispatched) => {
+		await expect(
+			database.transaction(async (tx) => {
+				await runWithTenant({ id: 5, slug: 'five' }, () =>
+					tx.model(Organization).create({ id: 1 }),
+				);
+				await runWithTenant({ id: 6, slug: 'six' }, () => tx.model(Report).create({ id: 1 }));
+			}),
+		).rejects.toMatchObject({
+			code: 'DATABASE_POST_COMMIT_FAILED',
+			cause: { errors: [failure, failure] },
+		});
+		expect(dispatched).toEqual([
+			{ tags: ['organizations'], scope: 'tenant:5' },
+			{ tags: ['reports'], scope: 'tenant:6' },
+		]);
+	}, failure);
 });
 
 test('commit batches collect adjacent matching entries and snapshot metadata', async () => {
 	await withInvalidation(async (database) => {
 		const key = Object.freeze({});
+
 		const otherKey = Object.freeze({});
+
 		const order: string[] = [];
+
 		const identities: object[] = [];
 
 		await database.transaction(async (tx) => {
@@ -298,35 +297,44 @@ test('commit batches collect adjacent matching entries and snapshot metadata', a
 			batch.collect = () => {
 				throw new Error('Metadata was not captured');
 			};
-			tx.afterCommit(() => {
-				throw new Error('Duplicate flush');
-			}, {
-				key,
-				collect: (identity) => {
-					identities.push(identity);
-					order.push('collect:second');
+			tx.afterCommit(
+				() => {
+					throw new Error('Duplicate flush');
 				},
-			});
+				{
+					key,
+					collect: (identity) => {
+						identities.push(identity);
+						order.push('collect:second');
+					},
+				},
+			);
 			tx.afterCommit(() => {
 				order.push('barrier');
 			});
-			tx.afterCommit(() => {
-				order.push('flush:third');
-			}, {
-				key,
-				collect: (identity) => {
-					identities.push(identity);
-					order.push('collect:third');
+			tx.afterCommit(
+				() => {
+					order.push('flush:third');
 				},
-			});
-			tx.afterCommit(() => {
-				order.push('flush:other');
-			}, {
-				key: otherKey,
-				collect: () => {
-					order.push('collect:other');
+				{
+					key,
+					collect: (identity) => {
+						identities.push(identity);
+						order.push('collect:third');
+					},
 				},
-			});
+			);
+			tx.afterCommit(
+				() => {
+					order.push('flush:other');
+				},
+				{
+					key: otherKey,
+					collect: () => {
+						order.push('collect:other');
+					},
+				},
+			);
 		});
 		expect(order).toEqual([
 			'collect:first',
@@ -363,19 +371,23 @@ test('invalid batch metadata is rejected before registration', async () => {
 test('collector failures retain the committed outcome and original cause', async () => {
 	await withInvalidation(async (database) => {
 		const failure = new Error('collection failed');
+
 		let flushed = false;
 
 		await expect(
 			database.transaction(async (tx) => {
 				await tx.execute({ text: 'INSERT INTO organization VALUES (1)', params: [] });
-				tx.afterCommit(() => {
-					flushed = true;
-				}, {
-					key: {},
-					collect: () => {
-						throw failure;
+				tx.afterCommit(
+					() => {
+						flushed = true;
 					},
-				});
+					{
+						key: {},
+						collect: () => {
+							throw failure;
+						},
+					},
+				);
 			}),
 		).rejects.toMatchObject({
 			code: 'DATABASE_POST_COMMIT_FAILED',
@@ -412,14 +424,11 @@ test('cache effects declare post-commit work without requiring transactional pre
 test('standalone cache invalidation awaits dispatch and preserves its failure after the write', async () => {
 	const failure = new Error('standalone invalidation unavailable');
 
-	await withInvalidation(
-		async (database, _cache, dispatched) => {
-			await expect(database.model(Organization).create({ id: 1 })).rejects.toBe(failure);
-			expect(dispatched).toEqual([{ tags: ['organizations'], scope: null }]);
-			expect(
-				await database.execute({ text: 'SELECT id FROM organization', params: [] }),
-			).toEqual([{ id: 1 }]);
-		},
-		failure,
-	);
+	await withInvalidation(async (database, _cache, dispatched) => {
+		await expect(database.model(Organization).create({ id: 1 })).rejects.toBe(failure);
+		expect(dispatched).toEqual([{ tags: ['organizations'], scope: null }]);
+		expect(await database.execute({ text: 'SELECT id FROM organization', params: [] })).toEqual([
+			{ id: 1 },
+		]);
+	}, failure);
 });

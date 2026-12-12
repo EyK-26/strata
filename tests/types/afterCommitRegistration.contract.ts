@@ -18,16 +18,22 @@ export function afterCommitRegistrationContract(): void {
 		dependencies: [] as const,
 		create: (binding) => new BaseRepository(binding),
 	});
+
 	const listener = createServiceToken<AfterCommitRepositoryListener<Row>>('ordinary-after-commit');
+
 	const registration =
 		createServiceToken<AfterCommitRepositoryRegistration<Row>>('prepared-after-commit');
+
 	const key = Object.freeze({});
+
 	const prepared: AfterCommitRepositoryRegistration<Row> = {
 		register(row, schedule) {
 			const id: number = row.id;
 
 			return schedule(
-				() => { void id; },
+				() => {
+					void id;
+				},
 				{
 					key,
 					collect(identity) {
