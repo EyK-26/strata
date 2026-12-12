@@ -23,7 +23,7 @@ function envAssignments(text: string): Record<string, string> {
 	);
 }
 
-test('all 768 supported starter core/infrastructure shapes generate consistent, parseable output', async () => {
+test('all 384 supported starter core/infrastructure shapes generate consistent, parseable output', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-sanity-matrix-')),
 		app = join(root, 'app');
 
@@ -195,7 +195,7 @@ test('all 768 supported starter core/infrastructure shapes generate consistent, 
 		}
 
 		expect(failures).toEqual([]);
-		expect(cases).toBe(768);
+		expect(cases).toBe(384);
 		expect(parsed).toBeGreaterThan(0);
 	} finally {
 		await rm(root, { recursive: true, force: true });

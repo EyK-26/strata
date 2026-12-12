@@ -38,10 +38,9 @@ class JobRegistry {
 
 		const declared = 'jobName' in jobClass ? jobClass.jobName : undefined;
 
-		const label =
-			typeof declared === 'string' && declared.trim()
-				? declared
-				: jobClass.name || '<anonymous>';
+		const fallback = jobClass.name || '<anonymous>';
+
+		const label = typeof declared === 'string' && declared.trim() ? declared : fallback;
 
 		throw new Error(
 			'Job is not registered with the queue worker registry. ' +

@@ -916,7 +916,7 @@ describe('create-strata generate', () => {
 		expect(authModule).not.toContain('INTO users');
 		expect(authModule).not.toContain('INTO api_tokens');
 		expect(await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8')).toContain(
-			'createMetadataAuthManager(directory, { ...snapshot, jwt: config.jwt, credentialAdmission,',
+			'createMetadataAuthManager(directory, { ...snapshot, jwt: config.jwt, tokenPepper: config.tokenPepper, credentialAdmission,',
 		);
 		expect(existsSync(join(app, 'src/bootstrap/ensureDatabase.ts'))).toBe(true);
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
