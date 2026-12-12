@@ -3,15 +3,19 @@
 - Plan: CONSOLIDATED.md (approved 2026-12-11 with all six decisions). Evidence: this folder.
 - W0: merged as EyK-26/strata#465 (e67bf692).
 - W1 split. W1a (SEC-01, HTTP-03/V01, DX-23, HTTP-08/V02, SEC-02, SEC-06, OPS-09): draft PR
-  EyK-26/strata#466 from claude/w1-production-safety; subscribed to its CI; independent review
-  running (scratchpad w1/review-W1a.md). Deferred: generator-written random .env (Bun auto-loads
+  EyK-26/strata#466 from claude/w1-production-safety; subscribed to its CI. Review applied in
+  83dca82f (both blockers fixed; 8 revert proofs; fast checks green). Not done from the review:
+  AnyRouteFunction type tightening (design nit). Next: ready for review once CI is green. Deferred: generator-written random .env (Bun auto-loads
   .env in e2e/verify runs) and pepper injection into the auth composition (-> W1b).
   W1b (OPS-14 config validation, DX-16, DX-06): not started; overlaps W1a files, start after
   W1a merges.
 - Cycle (approved 2026-12-12): targeted tests + revert proofs + fast checks locally; open a
   draft PR and subscribe to CI; review in parallel; ready for review when CI is green and the
   review is applied. No local full-suite runs unless stored formats change.
-- Then W2..W22 in the order of CONSOLIDATED.md.
+- W2a (shared throttle store, admission before the business invocation): WIP commit on
+  claude/w2-request-throttling, not pushed; remaining steps in scratchpad w2/NEXT.md
+  (kernel group test, httpThrottleComposition tests, docs). W2b (proxy trust) after.
+- Then W3..W22 in the order of CONSOLIDATED.md.
 
 ## Working agreements (approved 2026-12-12)
 
