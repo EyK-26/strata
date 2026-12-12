@@ -32,6 +32,8 @@ let edge: ReturnType<typeof Bun.serve> | undefined;
 
 const redisPassword = crypto.randomUUID().replaceAll('-', '');
 
+const operationsPassword = crypto.randomUUID().replaceAll('-', '');
+
 const secrets = Array.from({ length: 5 }, () => crypto.randomUUID().replaceAll('-', ''));
 
 const [adminPassword, appPassword, session, pepper, metrics] = secrets as [
@@ -45,7 +47,7 @@ const [adminPassword, appPassword, session, pepper, metrics] = secrets as [
 const encryptionKey =
 	crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
 
-secrets.push(encryptionKey, redisPassword);
+secrets.push(encryptionKey, redisPassword, operationsPassword);
 const directory = await mkdtemp(join(tmpdir(), 'strata-docker-'));
 
 async function run(
@@ -98,6 +100,7 @@ try {
 		APP_URL: 'https://docker-acceptance.example.test',
 		POSTGRES_USER: 'postgres',
 		POSTGRES_DB: 'docker_acceptance',
+		OPERATIONS_DATABASE_URL: `postgresql://strata_operations:${operationsPassword}@postgres:5432/docker_acceptance`,
 		POSTGRES_PASSWORD: adminPassword,
 		STRATA_APP_PASSWORD: appPassword,
 		REDIS_PASSWORD: redisPassword,
@@ -139,6 +142,10 @@ try {
 			assert.equal(
 				new URL(config.services[service].environment.DATABASE_URL).username,
 				'strata_app',
+			);
+			assert.equal(
+				new URL(config.services[service].environment.OPERATIONS_DATABASE_URL).username,
+				'strata_operations',
 			);
 			assert.ok(!config.services[service].command.includes('migrate'));
 			assert.ok(!config.services[service].command.includes('seed'));
@@ -222,6 +229,7 @@ try {
 	const common = {
 		DATABASE_URL: runtime,
 		APP_DATABASE_URL: runtime,
+		OPERATIONS_DATABASE_URL: `postgresql://strata_operations:${operationsPassword}@${database}:5432/docker_acceptance`,
 		APP_NAME: 'Strata acceptance',
 		APP_KEY_PREFIX: `docker_${id}`,
 		APP_URL: 'https://docker-acceptance.example.test',
@@ -261,14 +269,20 @@ try {
 
 	const productionMigrationEnv = join(directory, 'production-migration.env');
 
+	// Local role provisioning runs on the database container's own loopback interface.
+	const local = runtime.replace(database, '127.0.0.1');
+
 	await writeFile(
 		migrateEnv,
 		envText({
 			...common,
+			DATABASE_URL: local,
+			APP_DATABASE_URL: local,
+			OPERATIONS_DATABASE_URL: common.OPERATIONS_DATABASE_URL.replace(database, '127.0.0.1'),
 			APP_ENV: 'local',
 			NODE_ENV: 'development',
 			STRATA_APP_PASSWORD: appPassword,
-			MIGRATION_DATABASE_URL: `postgresql://postgres:${adminPassword}@${database}:5432/postgres`,
+			MIGRATION_DATABASE_URL: `postgresql://postgres:${adminPassword}@127.0.0.1:5432/postgres`,
 		}),
 		{ mode: 0o600 },
 	);
@@ -314,7 +328,7 @@ try {
 		'--name',
 		migration,
 		'--network',
-		networkName,
+		`container:${database}`,
 		'--env-file',
 		migrateEnv,
 		image,
@@ -329,7 +343,7 @@ try {
 		'--name',
 		migration,
 		'--network',
-		networkName,
+		`container:${database}`,
 		'--env-file',
 		migrateEnv,
 		image,

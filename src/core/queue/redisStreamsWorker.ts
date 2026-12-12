@@ -341,6 +341,8 @@ class RedisStreamsWorker {
 			Math.max(1, Math.floor(this.visibilityMs / 3)),
 		);
 
+		const jobId = envelope.jobId;
+
 		try {
 			await runWithTraceparent(envelope.traceparent, () =>
 				runQueueJob(envelope, this.failedJobs, this.registry, {
@@ -350,7 +352,7 @@ class RedisStreamsWorker {
 						quarantine = reason;
 					},
 					context: {
-						jobId: envelope.jobId,
+						jobId,
 						signal: controller.signal,
 						deadlineAtMs: envelope.deadlineAtMs,
 					},

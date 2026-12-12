@@ -6,7 +6,7 @@ import {
 	createTracingMiddleware,
 	createTracingRuntime,
 } from '@getstrata/core/tracing/tracingMiddleware';
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-base';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 

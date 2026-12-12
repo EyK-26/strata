@@ -47,5 +47,5 @@ class PermanentOutboxFailure extends Error {
 	}
 }
 
-export type { DeliveryFailure };
+export type { DeliveryFailure, DeliveryFailureCode };
 export { deliveryFailure, isDeliveryFailureCode, PermanentOutboxFailure };

@@ -4,15 +4,15 @@ import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-ho
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
-import { BatchSpanProcessor } from '@opentelemetry/sdk-trace';
 import {
 	AlwaysOffSampler,
 	AlwaysOnSampler,
+	BatchSpanProcessor,
 	ParentBasedSampler,
 	type SpanExporter,
 	TraceIdRatioBasedSampler,
-} from '@opentelemetry/sdk-trace-base';
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+	TracerProvider,
+} from '@opentelemetry/sdk-trace';
 
 import { otelServiceName } from '../runtime/appKeyPrefix';
 
@@ -205,7 +205,7 @@ function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
 
 	const health = createTracingHealth(!disabled, exporter !== undefined, timeout);
 
-	const provider = new NodeTracerProvider({
+	const provider = new TracerProvider({
 		resource: resourceFromAttributes({
 			'service.name': options.serviceName ?? otelServiceName(env),
 		}),
@@ -228,7 +228,6 @@ function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
 			eventCountLimit: 8,
 			linkCountLimit: 8,
 		},
-		forceFlushTimeoutMillis: timeout,
 	});
 
 	let shutdown: Promise<void> | undefined;
@@ -240,7 +239,7 @@ function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
 		metrics: () => health.snapshot(),
 		async forceFlush() {
 			try {
-				await provider.forceFlush();
+				await provider.forceFlush({ timeoutMillis: timeout });
 			} catch (error) {
 				health.state.flushFailures++;
 				throw error;
