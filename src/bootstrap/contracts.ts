@@ -28,7 +28,6 @@ import type {
 	CachedJson,
 	ServiceProvider,
 } from '@getstrata/core/contracts/di';
-
 import type { QueueDispatcher } from '@getstrata/core/queue';
 
 import type { HttpKernel } from './httpKernel.ts';

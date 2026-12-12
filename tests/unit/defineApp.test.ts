@@ -2444,6 +2444,7 @@ test.each(['default', 'replacement'] as const)(
 				expect(response.status).toBe(200);
 				expect(await response.json()).toEqual({ queued: true });
 			}
+
 			expect(handled).toEqual([7, 7]);
 			expect(replacementDispatches).toBe(selection === 'replacement' ? 2 : 0);
 
@@ -2539,6 +2540,9 @@ test('exposing the managed queue itself never creates a second shutdown owner', 
 		},
 	});
 
+	if (!queue) {
+		throw new Error('Queue replacement was not installed.');
+	}
 	expect(boot.queue).toBe(queue);
 	expect((await boot.application.stop()).successful).toBe(true);
 	expect(closes).toBe(1);

@@ -174,7 +174,15 @@ for (const database of databases) {
 		await run([cli, 'make:model', 'Native/Lead', '--table=native_records', '--key-type=string']);
 		await run([cli, 'make:factory', 'Native/Lead']);
 		await run([cli, 'make:model', 'Counter']);
-		for (const name of ['Person', 'Company', 'Fish', 'News', 'SalesPerson', 'Billing/Child', 'HTTPStatus']) {
+		for (const name of [
+			'Person',
+			'Company',
+			'Fish',
+			'News',
+			'SalesPerson',
+			'Billing/Child',
+			'HTTPStatus',
+		]) {
 			await run([cli, 'make:model', name]);
 		}
 

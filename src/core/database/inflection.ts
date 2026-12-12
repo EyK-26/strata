@@ -41,7 +41,9 @@ const irregular = [
 ] as const;
 
 const plurals = new Map<string, string>(irregular);
+
 const singulars = new Map<string, string>(irregular.map(([one, many]) => [many, one] as const));
+
 const uncountable = new Set([
 	'aircraft',
 	'deer',
