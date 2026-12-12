@@ -11,9 +11,16 @@ export type {
 	PolicyAction,
 	PolicyAuthorizer,
 	PolicyDecision,
+	PolicyGateOptions,
 	PolicyRegistry,
 } from '@getstrata/core/auth/policy';
-export { Policy, PolicyDeniedError, PolicyGate } from '@getstrata/core/auth/policy';
+export {
+	definePolicies,
+	Policy,
+	PolicyDeniedError,
+	PolicyGate,
+	policyResource,
+} from '@getstrata/core/auth/policy';
 export { CORE_CACHE_TOKEN } from '@getstrata/core/cache/tokens';
 export type {
 	ConfigIntegerBounds,
@@ -619,8 +626,10 @@ export {
 	installGracefulShutdownSignals,
 	LifecycleCoordinator,
 	lifecycleEnvSchema,
+	resolveShutdownTimeoutMs,
 	type ShutdownContext,
 	type ShutdownResult,
+	shutdownTimeoutWithMargin,
 } from '../core/lifecycle/gracefulShutdown.ts';
 export { createRequestLoggingMiddleware } from '../core/logging/requestLoggingMiddleware.ts';
 export type {
