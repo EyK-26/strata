@@ -149,12 +149,12 @@ export class HiroAppClient {
     return await this.request("/v1/auth/mfa", { ...init, method: "GET" });
   }
 
-  async headV1AuthMfa(init: RequestInit = {}): Promise<Response> {
-    return await this.request("/v1/auth/mfa", { ...init, method: "HEAD" });
-  }
-
   async postV1AuthMfa(init: RequestInit = {}): Promise<Response> {
     return await this.request("/v1/auth/mfa", { ...init, method: "POST" });
+  }
+
+  async headV1AuthMfa(init: RequestInit = {}): Promise<Response> {
+    return await this.request("/v1/auth/mfa", { ...init, method: "HEAD" });
   }
 
   async postV1AuthRegister(init: RequestInit = {}): Promise<Response> {

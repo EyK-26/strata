@@ -1112,8 +1112,13 @@
           }
         }
       },
-      "head": {
-        "summary": "HEAD /api/v1/auth/mfa",
+      "post": {
+        "summary": "POST /api/v1/auth/mfa",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK"
@@ -1141,13 +1146,8 @@
           }
         }
       },
-      "post": {
-        "summary": "POST /api/v1/auth/mfa",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
+      "head": {
+        "summary": "HEAD /api/v1/auth/mfa",
         "responses": {
           "200": {
             "description": "OK"
