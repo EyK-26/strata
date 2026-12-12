@@ -837,6 +837,7 @@ test('rolled-back associations restore existing or absent foreign keys and loade
 			} else {
 				expect(parent.get('child_id')).toBe(1);
 			}
+
 			expect(Object.hasOwn(parent.toObject(), 'child_id')).toBe(!projected);
 			expect(parent.loaded('children')).toBe(children);
 			expect((await Parent.findOrFail(1)).get('child_id')).toBe(1);
