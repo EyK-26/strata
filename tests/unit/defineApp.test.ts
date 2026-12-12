@@ -2543,6 +2543,7 @@ test('exposing the managed queue itself never creates a second shutdown owner', 
 	if (!queue) {
 		throw new Error('Queue replacement was not installed.');
 	}
+
 	expect(boot.queue).toBe(queue);
 	expect((await boot.application.stop()).successful).toBe(true);
 	expect(closes).toBe(1);
