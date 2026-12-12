@@ -15,7 +15,8 @@ import {
 import { createApplication } from '@getstrata/core/runtime/application';
 import { RedisClient } from 'bun';
 
-import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
+import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
+import { createQueuePersistenceFixture, overrideQueueRecorder } from '../helpers/queuePersistence';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 
@@ -504,6 +505,88 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 
 			expect(failures).toHaveLength(1);
 			expect(failures[0]?.exception).toContain('Expected concurrent handler failure');
+		});
+	});
+
+	test('concurrent terminal failures are retained once and every attempt is joined', async () => {
+		await fixture(async ({ client, key, keys, registry, persistence, add }) => {
+			const entered = deferred();
+
+			const release = deferred();
+
+			const errors = [new Error('first terminal failure'), new Error('second terminal failure')];
+
+			let recording = 0;
+
+			let settled = 0;
+
+			let constructed = 0;
+
+			registry.register('bounded', () => {
+				constructed++;
+				throw new Error('Expired work constructed a handler');
+			});
+			const worker = createQueueWorker(
+				redisUrl,
+				overrideQueueRecorder(persistence, {
+					async recordFailure() {
+						const index = recording++;
+
+						if (recording === 2) {
+							entered.resolve();
+						}
+
+						await release.promise;
+						settled++;
+						throw errors[index];
+					},
+				}),
+				registry,
+				{
+					runtime: { queueKeys: keys, visibilityMs: 60000, concurrency: 2 },
+					retryPolicy: { maxAttempts: 1, backoffMs: 0 },
+				},
+			);
+
+			await add({}, { deadlineAtMs: 1 });
+			await add({}, { deadlineAtMs: 1 });
+			await add({}, { deadlineAtMs: 1 });
+			const outcome = worker.run().then(
+				() => ({ error: undefined }),
+				(error: unknown) => ({ error }),
+			);
+
+			try {
+				await bounded(entered.promise);
+				expect(worker.isRunning()).toBe(true);
+				expect(recording).toBe(2);
+				expect(settled).toBe(0);
+				release.resolve();
+				const result = await bounded(outcome);
+
+				expect(result.error).toBeInstanceOf(AggregateError);
+				if (!(result.error instanceof AggregateError)) {
+					throw new Error('Concurrent failures were not aggregated');
+				}
+
+				expect(result.error.errors).toHaveLength(2);
+				for (const error of errors) {
+					expect(result.error.errors).toContain(error);
+				}
+
+				expect(settled).toBe(2);
+				expect(constructed).toBe(0);
+				expect(worker.isRunning()).toBe(false);
+				expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(3);
+				const pending = await client.send('XPENDING', [streamQueueKey(key), STREAM_GROUP]);
+
+				expect(Number(pending[0])).toBe(2);
+				expect(await persistence.services.listRecent()).toEqual([]);
+			} finally {
+				release.resolve();
+				worker.close();
+				await outcome;
+			}
 		});
 	});
 

@@ -1,14 +1,20 @@
 import { expect, test } from 'bun:test';
 
-import { Job } from '@getstrata/core/queue';
+import { Job, type JobContext } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
 const jobRegistry = new JobRegistry();
 
-import { RedisStreamsWorker, streamQueueKey } from '@getstrata/core/queue/redisQueue';
+import {
+	RedisStreamsWorker,
+	STREAM_GROUP,
+	streamQueueKey,
+} from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
 
-import { withQueuePersistence } from '../helpers/queuePersistence';
+import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
+import { overrideQueueRecorder, withQueuePersistence } from '../helpers/queuePersistence';
+import { startScriptedRedis } from '../helpers/scriptedRedisServer';
 
 const url = process.env.REDIS_URL ?? 'redis://localhost:6379';
 
@@ -160,3 +166,325 @@ for (const error of [
 		});
 	});
 }
+
+function response(values: readonly string[]): string {
+	return `*${values.length}\r\n` + values.map((value) =>
+		`$${Buffer.byteLength(value)}\r\n${value}\r\n`,
+	).join('');
+}
+
+function reserved(name: string, id: string, extra: object = {}): string {
+	return response(['1', '1', id, JSON.stringify({
+		name, payload: {}, attempts: 0, ...extra,
+	}), '0-0']);
+}
+
+test('a reservation reply after stop admits no handler or mutation', async () => {
+	await withQueuePersistence(async ({ services }) => {
+		const poll = deferred<(reply: string) => void>();
+
+		const server = startScriptedRedis((command, respond) => {
+			if (command[0] === 'EVAL') {
+				poll.resolve(respond);
+
+				return undefined;
+			}
+
+			return '+OK\r\n';
+		});
+
+		const registry = new JobRegistry();
+
+		let constructed = 0;
+
+		registry.register('late', () => {
+			constructed++;
+			throw new Error('Stopped reservation constructed a handler');
+		});
+		const worker = new RedisStreamsWorker(server.url, services, registry, 0, ['late']);
+
+		const running = worker.run();
+
+		void running.catch(() => {});
+		try {
+			const respond = await bounded(poll.promise);
+
+			worker.requestStop();
+			respond(reserved('late', '1-0'));
+			await bounded(running);
+			expect(constructed).toBe(0);
+			expect(worker.isRunning()).toBe(false);
+			expect(server.commands.filter((command) => command[0] === 'EVAL')).toHaveLength(1);
+		} finally {
+			worker.close();
+			await running.catch(() => {});
+			server.stop();
+		}
+	});
+});
+
+for (const boundary of ['poll', 'deadline'] as const) {
+	test(`a sibling failure fences a delayed ${boundary} reply and joins admitted work`, async () => {
+		await withQueuePersistence(async (persistence) => {
+			const stalled = deferred<(reply: string) => void>();
+
+			const entered = deferred();
+
+			const aborted = deferred();
+
+			const recording = deferred();
+
+			const failure = deferred();
+
+			void failure.promise.catch(() => {});
+			const marker = new Error('Terminal persistence failed');
+
+			const seconds = Math.floor(Date.now() / 1000);
+
+			const timeReply = response([String(seconds), '0']);
+
+			let polls = 0;
+
+			let times = 0;
+
+			let constructed = 0;
+
+			let joined = false;
+
+			const server = startScriptedRedis((command, respond) => {
+				if (command[0] === 'TIME') {
+					if (++times === 2) {
+						stalled.resolve(respond);
+
+						return undefined;
+					}
+
+					return timeReply;
+				}
+
+				if (command[0] === 'EVAL' && command[2] === '2') {
+					polls++;
+					if (polls === 1) {
+						return reserved('sentinel', '1-0');
+					}
+
+					if (polls === 2) {
+						return reserved('expired', '2-0', { deadlineAtMs: 1 });
+					}
+
+					if (boundary === 'poll') {
+						stalled.resolve(respond);
+
+						return undefined;
+					}
+
+					return reserved('late', '3-0', { deadlineAtMs: seconds * 1000 + 60000 });
+				}
+
+				return '+OK\r\n';
+			});
+
+			const registry = new JobRegistry();
+
+			registry.register('sentinel', () => {
+				constructed++;
+
+				return new (class extends Job {
+					async handle(_payload: object, context?: JobContext) {
+						if (!context) {
+							throw new Error('Missing admitted context');
+						}
+
+						entered.resolve();
+						await new Promise<void>((resolve) => {
+							context.signal.addEventListener('abort', () => {
+								aborted.resolve();
+								resolve();
+							}, { once: true });
+						});
+						joined = true;
+					}
+				})();
+			});
+			registry.register('late', () => {
+				constructed++;
+				throw new Error('Fenced reservation constructed a handler');
+			});
+			const worker = new RedisStreamsWorker(
+				server.url,
+				overrideQueueRecorder(persistence, {
+					async recordFailure() {
+						recording.resolve();
+						await failure.promise;
+					},
+				}),
+				registry,
+				0,
+				['race'],
+				{ maxAttempts: 1, backoffMs: 0 },
+				60000,
+				3,
+			);
+
+			const outcome = worker.run().then(
+				() => ({ error: undefined }),
+				(error: unknown) => ({ error }),
+			);
+
+			try {
+				const [respond] = await bounded(Promise.all([
+					stalled.promise, entered.promise, recording.promise,
+				]));
+
+				failure.reject(marker);
+				await bounded(aborted.promise);
+				expect(worker.isRunning()).toBe(true);
+				respond(boundary === 'poll'
+					? reserved('late', '3-0', { attempts: -1 })
+					: timeReply);
+				expect((await bounded(outcome)).error).toBe(marker);
+				expect(joined).toBe(true);
+				expect(constructed).toBe(1);
+				expect(polls).toBe(3);
+				expect(worker.isRunning()).toBe(false);
+				expect(server.commands.filter((command) =>
+					command[0] === 'EVAL' && command[2] === '3',
+				)).toEqual([]);
+			} finally {
+				failure.reject(marker);
+				worker.close();
+				await outcome;
+				server.stop();
+			}
+		});
+	});
+}
+
+test('graceful join retains a terminal ack failure', async () => {
+	await withQueuePersistence(async ({ services }) => {
+		const secondPoll = deferred<(reply: string) => void>();
+
+		const entered = deferred();
+
+		const release = deferred();
+
+		let polls = 0;
+
+		let joined = false;
+
+		const server = startScriptedRedis((command, respond) => {
+			if (command[0] === 'PING') {
+				return '+PONG\r\n';
+			}
+
+			if (command[0] === 'EVAL') {
+				if (command[2] === '3') {
+					return '-ERR terminal ack failed\r\n';
+				}
+
+				if (++polls === 1) {
+					return reserved('join', '1-0');
+				}
+
+				secondPoll.resolve(respond);
+
+				return undefined;
+			}
+
+			return '+OK\r\n';
+		});
+
+		const registry = new JobRegistry();
+
+		registry.register('join', () => new (class extends Job {
+			async handle() {
+				entered.resolve();
+				await release.promise;
+				joined = true;
+			}
+		})());
+		const worker = new RedisStreamsWorker(
+			server.url, services, registry, 0, ['join'],
+			{ maxAttempts: 1, backoffMs: 0 }, 60000, 2,
+		);
+
+		const outcome = worker.run().then(
+			() => ({ error: undefined }),
+			(error: unknown) => ({ error }),
+		);
+
+		try {
+			const [respond] = await bounded(Promise.all([secondPoll.promise, entered.promise]));
+
+			worker.requestStop();
+			respond(response(['0', '0-0']));
+			// Two peer round trips let the earlier poll's promise chain reach its drain barrier.
+			await bounded(connection(worker).send('PING', []));
+			await bounded(connection(worker).send('PING', []));
+			expect(worker.isRunning()).toBe(true);
+			expect(joined).toBe(false);
+			release.resolve();
+			const result = await bounded(outcome);
+
+			expect(String(result.error)).toContain('terminal ack failed');
+			expect(joined).toBe(true);
+			expect(worker.isRunning()).toBe(false);
+			expect(polls).toBe(2);
+		} finally {
+			release.resolve();
+			worker.close();
+			await outcome;
+			server.stop();
+		}
+	});
+});
+
+test('stop retains pending work after native connection closure', async () => {
+	await withQueuePersistence(async ({ services }) => {
+		const key = `stopped-connection-${crypto.randomUUID()}`;
+
+		const oracle = new RedisClient(url);
+
+		const registry = new JobRegistry();
+
+		const worker = new RedisStreamsWorker(
+			url, services, registry, 0, [key],
+			{ maxAttempts: 1, backoffMs: 0 }, 60000, 1,
+		);
+
+		const original = connection(worker);
+
+		let effects = 0;
+
+		let running: Promise<void> | undefined;
+
+		registry.register('stop', () => new (class extends Job {
+			async handle() {
+				effects++;
+				worker.requestStop();
+				original.close();
+			}
+		})());
+		try {
+			await oracle.send('XADD', [
+				streamQueueKey(key), '*', 'payload',
+				JSON.stringify({ name: 'stop', payload: {}, attempts: 0 }),
+			]);
+			running = worker.run();
+			await bounded(running);
+			expect(effects).toBe(1);
+			expect(connection(worker)).toBe(original);
+			expect(worker.isRunning()).toBe(false);
+			expect(Number(await oracle.send('XLEN', [streamQueueKey(key)]))).toBe(1);
+			const pending = await oracle.send('XPENDING', [streamQueueKey(key), STREAM_GROUP]);
+
+			expect(Number(pending[0])).toBe(1);
+			expect(await services.listRecent()).toEqual([]);
+		} finally {
+			worker.close();
+			await running?.catch(() => {});
+			await oracle.del(streamQueueKey(key));
+			oracle.close();
+		}
+	});
+});
