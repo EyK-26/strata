@@ -572,6 +572,55 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		});
 	}
 
+	chunk(
+		count: number,
+		callback: (
+			rows: ModelQueryResult<TModel, TCounts>[],
+			// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing to continue.
+		) => boolean | void | Promise<boolean | void>,
+	): Promise<void> {
+		return this.terminal(async (plan) =>
+			plan.query.chunk(count, async (rows) => callback(await plan.hydrateRows(rows))),
+		);
+	}
+
+	chunkById(
+		count: number,
+		callback: (
+			rows: ModelQueryResult<TModel, TCounts>[],
+			// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing to continue.
+		) => boolean | void | Promise<boolean | void>,
+	): Promise<void> {
+		return this.terminal(async (plan) =>
+			plan.query.chunkById(count, async (rows) => callback(await plan.hydrateRows(rows))),
+		);
+	}
+
+	lazy(count = 1000): AsyncGenerator<ModelQueryResult<TModel, TCounts>> {
+		const plan = this.snapshot();
+
+		const rows = plan.query.lazy(count);
+
+		const binding = modelStatics(plan.modelClass).binding;
+
+		return (async function* () {
+			let batch: Record<string, unknown>[] = [];
+
+			for await (const row of rows) {
+				batch.push(row);
+
+				if (batch.length === count) {
+					yield* await binding.run(() => plan.hydrateRows(batch));
+					batch = [];
+				}
+			}
+
+			if (batch.length) {
+				yield* await binding.run(() => plan.hydrateRows(batch));
+			}
+		})();
+	}
+
 	keysetPaginate(options: KeysetOptions<ModelAttributes<TModel>>) {
 		return this.terminal(async (plan, captured) => {
 			const eager = [...plan.eager];

@@ -64,7 +64,7 @@ class CommentModelEntity extends Model<Comment, 'id'> {}
 const attributes = {
 	fillable: ['title', 'body', 'meta', 'published'] as const,
 	casts: {
-		meta: 'json',
+		meta: 'json-text',
 		published: 'bool',
 		created_at: 'datetime',
 		updated_at: 'datetime',
@@ -163,7 +163,7 @@ describe('Model mass assignment', () => {
 
 describe('Model casts', () => {
 	test('hydrates json and bool values', () => {
-		expect(hydrateValue('{"a":1}', 'json')).toEqual({ a: 1 });
+		expect(hydrateValue('{"a":1}', 'json-text')).toEqual({ a: 1 });
 		expect(hydrateValue('true', 'bool')).toBe(true);
 		expect(hydrateValue('2026-01-01T00:00:00.000Z', 'datetime')).toEqual(
 			new Date('2026-01-01T00:00:00.000Z'),

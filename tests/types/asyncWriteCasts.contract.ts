@@ -90,6 +90,12 @@ export async function asyncWriteCastContracts(database: DatabaseSession): Promis
 
 	const hydrated: Attributes = applyCasts(values, { password: 'hashed' }, 'hydrate');
 
+	const textJson: Attributes = applyCasts(
+		{ value: '"text JSON"' },
+		{ value: 'json-text' },
+		'hydrate',
+	);
+
 	const pending: Promise<Attributes> = applyCasts(values, { password: 'hashed' }, 'dehydrate');
 
 	const written: Attributes = await pending;
@@ -104,5 +110,5 @@ export async function asyncWriteCastContracts(database: DatabaseSession): Promis
 
 	await database.model(SyncModel).create({ name: 'sync' });
 	await database.model(AsyncModel).create({ name: 'async' });
-	void [hydrated, written, hash, early, earlyHash];
+	void [hydrated, textJson, written, hash, early, earlyHash];
 }

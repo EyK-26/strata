@@ -569,9 +569,17 @@ function defineModel<
 			Object.values(casts).some(
 				(value) =>
 					typeof value !== 'string' ||
-					!['date', 'datetime', 'json', 'bool', 'boolean', 'integer', 'int', 'hashed'].includes(
-						value,
-					),
+					![
+						'date',
+						'datetime',
+						'json',
+						'json-text',
+						'bool',
+						'boolean',
+						'integer',
+						'int',
+						'hashed',
+					].includes(value),
 			)
 		) {
 			throw new TypeError('Invalid model cast.');

@@ -16,6 +16,7 @@ import { Model } from './model.ts';
 import { getModelBinding, inspectModelState } from './modelAccess.ts';
 import {
 	applyCasts,
+	filterMassAssignable,
 	type LoadedAttributes,
 	type ModelCasts,
 	snapshotAttributes,
@@ -213,7 +214,10 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		);
 	}
 	newRecord(values: Partial<R>): M {
-		return this.hydrate(values, false);
+		getBindingPorts(this.binding).assertActive();
+		const attributes = filterMassAssignable(this.$fillable, this.$guarded, values);
+
+		return this.hydrate(attributes, false);
 	}
 	bind(source: NoInfer<M>): M {
 		const sourceBinding = getModelBinding(source);
@@ -266,6 +270,9 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	createOwned(values: Partial<R>, forced: Partial<R> = {}): Promise<M> {
 		return createOwnedModel(this, values, forced);
 	}
+	private createForRace(values: Partial<R>): Promise<M> {
+		return createOwnedModel(this, values, {}, true);
+	}
 	query<TModel extends object>(this: { prototype: TModel }): ModelQuery<TModel>;
 	query(this: object): ModelQuery {
 		const repository = modelStatics(this).repository();
@@ -286,7 +293,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		exists?: boolean,
 	): TModel;
 	newFromRecord(this: object, record: Record<string, unknown>, exists = true): AnyModel {
-		return modelStatics(this).hydrate(record, exists);
+		return exists ? modelStatics(this).hydrate(record) : modelStatics(this).newRecord(record);
 	}
 
 	/** Trusted SQL/driver/partial-record hydration. Callers own shape and completeness. */
@@ -591,7 +598,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 				}
 
 				try {
-					return await facade.create({ ...input.where, ...input.values });
+					return await facade.createForRace({ ...input.where, ...input.values });
 				} catch (error) {
 					if (!isUniqueConstraintError(error)) {
 						throw error;
@@ -622,13 +629,30 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	): Promise<Model<Record<string, unknown>, 'id'>> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				const existing = await snapshotModelQuery(capturedQuery).whereDynamic(input.where).first();
+				const findExisting = () =>
+					snapshotModelQuery(capturedQuery).whereDynamic(input.where).first();
+
+				const existing = await findExisting();
 
 				if (existing) {
 					return existing.update(input.values);
 				}
 
-				return facade.create({ ...input.where, ...input.values });
+				try {
+					return await facade.createForRace({ ...input.where, ...input.values });
+				} catch (error) {
+					if (!isUniqueConstraintError(error)) {
+						throw error;
+					}
+
+					const raced = await findExisting();
+
+					if (!raced) {
+						throw error;
+					}
+
+					return raced.update(input.values);
+				}
 			},
 			{ where, values },
 		);

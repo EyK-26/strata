@@ -350,4 +350,9 @@ function runOwnedSession<T>(
 	return ownedIdentity(owner, selected, false).run(work);
 }
 
+/** Bun infers these primitive bindings as SQL numbers or booleans, even in JSON columns. */
+export class JsonScalarParameter {
+	constructor(readonly value: number | boolean) {}
+}
+
 export { assertNoOwnedTransaction, runOwnedSession, runWithTransactionLineage };

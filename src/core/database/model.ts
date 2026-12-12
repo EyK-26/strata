@@ -118,6 +118,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 				appends: [...entity.#appended],
 			}),
 			accept: (entity, record) => entity.#acceptPersistedAttributes(record),
+			acceptRelation: (entity, record, key) => entity.#acceptAssociation(record, key),
 			saveRelated: (entity, forced) =>
 				entity.#mutateSnapshot(forced, (attributes, id, values) => {
 					getBindingPorts(entity.#binding).assertMutation(entity.#exists ? 'updated' : 'created');
@@ -127,6 +128,38 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 					return entity.#save(id);
 				}),
 		});
+	}
+
+	/** Accept only the written foreign key. Other attributes can contain unsaved edits. */
+	#acceptAssociation(record: TEntity, key: keyof TEntity & string): void {
+		const previous = this.#attributes[key];
+
+		const hadKey = Object.hasOwn(this.#attributes, key);
+
+		const original = this.#originalAttributes;
+
+		const loaded = this.#loadedRelations;
+
+		const value = modelFacade(this).hydrateAttributes(record)[key];
+
+		getBindingPorts(this.#binding).registerRestore(() => {
+			if (Object.is(this.#attributes[key], value)) {
+				if (hadKey) {
+					this.#attributes[key] = previous;
+				} else {
+					Reflect.deleteProperty(this.#attributes, key);
+				}
+			}
+
+			this.#originalAttributes = original;
+			this.#loadedRelations = loaded;
+
+			return undefined;
+		});
+		this.#attributes[key] = value;
+		this.#originalAttributes = { ...original, [key]: value };
+		// A column may back several independently named or constrained relations.
+		this.#loadedRelations = {};
 	}
 
 	#acceptPersistedAttributes(record: TEntity): void {

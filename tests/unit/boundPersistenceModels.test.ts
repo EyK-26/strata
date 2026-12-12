@@ -547,7 +547,7 @@ test('model factories cannot substitute another selected model binding or a plai
 			name: `FactoryFailure-${kind}`,
 			repository: notes,
 			dependencies: [],
-			attributes: { timestamps: false },
+			attributes: { fillable: ['title'], timestamps: false },
 			construct() {
 				constructors++;
 

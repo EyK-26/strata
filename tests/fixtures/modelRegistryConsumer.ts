@@ -149,7 +149,8 @@ try {
 		const database = scope.resolve(DATABASE_SESSION_TOKEN);
 		const first = database.model(First),
 			child = database.model(Child);
-		first.newRecord({ id: 1 });
+		assert.throws(() => first.newRecord({ id: 1 }), /Mass assignment is not configured/);
+		first.newRecord({});
 		assert.deepEqual(hooks, ['first-construct']);
 		assert.notEqual(first.repository(), child.repository());
 		assert.equal(child.repository(), database.model(Child).repository());
