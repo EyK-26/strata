@@ -72,13 +72,16 @@ export const DiscoveredChild=defineModel({name:"DiscoveredChild",aliases:["disco
 		await writeFile(
 			join(path, 'register.ts'),
 			`import { discoverModels } from ${JSON.stringify(pathToFileURL(join(import.meta.dir, '../../src/bootstrap/discoverModels.ts')).href)};
-export const models = await discoverModels(import.meta.dir);
+export const models = await discoverModels({directory:import.meta.dir});
 `,
 		);
 		await writeFile(join(path, 'types.d.ts'), 'throw new Error("declarations must not execute");');
 		await writeFile(join(path, 'types.d.mts'), 'throw new Error("declarations must not execute");');
 		await writeFile(join(path, 'index.ts'), 'throw new Error("barrel must not execute");');
 		await writeFile(join(path, 'ignored.txt'), 'throw new Error("not JavaScript");');
+		for (const suffix of ['test.ts', 'spec.js', 'test.mts', 'spec.mjs']) {
+			await writeFile(join(path, `ignored.${suffix}`), 'throw new Error("test imported");');
+		}
 		await symlink(join(path, 'register.ts'), join(path, 'linked.ts'));
 		const loaded = await import(pathToFileURL(join(path, 'register.ts')).href);
 
@@ -86,7 +89,11 @@ export const models = await discoverModels(import.meta.dir);
 		const parent = await import(pathToFileURL(join(path, 'Parent.ts')).href);
 
 		expect(parent.constructions).toBe(0);
-		await Promise.all([discoverModels(path), discoverModels(path)]);
+		expect(await discoverModels({
+			directory: path,
+			manifest: [parent.DiscoveredParent, parent.DiscoveredParent],
+		})).toEqual([parent.DiscoveredParent]);
+		await Promise.all([discoverModels({ directory: path }), discoverModels({ directory: path })]);
 		expect(parent.constructions).toBe(0);
 		expect(parent.DiscoveredParent.repository.table.name).toBe('discovered');
 		await withBoundDatabase(
@@ -123,13 +130,16 @@ export const models = await discoverModels(import.meta.dir);
 		}
 	});
 
-	test('supports explicit exclusions and propagates import and missing-directory errors', async () => {
+	test('supports exclusions, wraps import errors and accepts a missing root', async () => {
 		const path = await directory();
 
 		await writeFile(join(path, 'bad.ts'), 'throw new Error("model import failed");');
-		expect(await discoverModels(path, { exclude: ['bad.ts'] })).toEqual([]);
-		await expect(discoverModels(path)).rejects.toThrow('model import failed');
-		await expect(discoverModels(join(path, 'missing'))).rejects.toThrow();
+		expect(await discoverModels({ directory: path, exclude: ['bad.ts'] })).toEqual([]);
+		await expect(discoverModels({ directory: path })).rejects.toMatchObject({
+			message: expect.stringContaining(join(path, 'bad.ts')),
+			cause: expect.objectContaining({ message: 'model import failed' }),
+		});
+		expect(await discoverModels({ directory: join(path, 'missing') })).toEqual([]);
 	});
 
 	test('rejects ambiguous relationship names before constructing bound entities', async () => {
@@ -146,7 +156,7 @@ export const AmbiguousModel=defineModel({name:"AmbiguousModel",repository,depend
 			);
 		}
 
-		const discovered = await discoverModels(path);
+		const discovered = await discoverModels({ directory: path });
 
 		expect(() =>
 			createDatabaseBindings({
@@ -166,6 +176,29 @@ export const AmbiguousModel=defineModel({name:"AmbiguousModel",repository,depend
 			`${imports}
 export const UnconfiguredModel=defineModel({name:"UnconfiguredModel",repository:undefined,dependencies:[],attributes:{},construct:()=>{throw new Error("construct should not run");}});`,
 		);
-		await expect(discoverModels(path)).rejects.toThrow('Expected original database definition');
+		await expect(discoverModels({ directory: path })).rejects.toMatchObject({
+			message: expect.stringContaining('Legacy.ts'),
+			cause: expect.objectContaining({ message: 'Expected original database definition.' }),
+		});
 	});
+});
+
+test('model manifests bypass files and validate original definitions', async () => {
+	const path = await directory();
+
+	await writeFile(join(path, 'poison.ts'), 'throw new Error("must not scan");');
+	expect(await discoverModels({ directory: path, manifest: [] })).toEqual([]);
+	await expect(discoverModels({
+		directory: path,
+		manifest: [{ kind: 'model', name: 'forged' }] as never,
+	})).rejects.toThrow('Expected original database definition');
+});
+
+test('model exclusion paths apply before imports at any depth', async () => {
+	const path = await directory();
+
+	await mkdir(join(path, 'nested'));
+	await writeFile(join(path, 'nested/poison.ts'), 'throw new Error("must not import");');
+	expect(await discoverModels({ directory: path, exclude: ['nested/poison.ts'] })).toEqual([]);
+	expect(await discoverModels({ directory: path, exclude: ['nested'] })).toEqual([]);
 });

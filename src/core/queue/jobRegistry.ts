@@ -26,6 +26,28 @@ class JobRegistry {
 		return typeof name === 'string' && name && this.has(name) ? name : undefined;
 	}
 
+	/** Admission must identify an unknown job without constructing or serializing it. */
+	requireName(job: Job): string {
+		const name = this.resolveName(job);
+
+		if (name) {
+			return name;
+		}
+
+		const constructor = job.constructor;
+
+		const declared = 'jobName' in constructor ? constructor.jobName : undefined;
+
+		const label = typeof declared === 'string' && declared.trim()
+			? declared
+			: constructor.name || '<anonymous>';
+
+		throw new Error(
+			'Job is not registered with the queue worker registry. ' +
+				`Job: ${JSON.stringify(label)}. Register it with this application's job discovery or registry.`,
+		);
+	}
+
 	track(name: string, job: Job): Job {
 		this.instances.set(job, name);
 

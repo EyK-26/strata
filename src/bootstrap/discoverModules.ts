@@ -3,13 +3,14 @@ import { readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import type { AppModule } from './contracts';
-import { importInfrastructure, isSystemError } from './infrastructureDiscovery';
+import {
+	importInfrastructure,
+	infrastructureManifest,
+	type InfrastructureDiscoveryOptions,
+	isSystemError,
+} from './infrastructureDiscovery';
 
-interface DiscoverModulesOptions {
-	modulesDir?: string;
-	exclude?: readonly string[];
-	manifest?: readonly AppModule[];
-}
+type DiscoverModulesOptions = InfrastructureDiscoveryOptions<AppModule>;
 
 function validateModule(value: unknown, location: string): asserts value is AppModule {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -62,19 +63,19 @@ function validateModule(value: unknown, location: string): asserts value is AppM
 }
 
 async function load(options: DiscoverModulesOptions): Promise<readonly AppModule[]> {
-	const manifest = options.manifest;
+	const manifest = infrastructureManifest(options);
 
 	const entries: Array<{ value: unknown; location: string }> = [];
 
-	if (manifest) {
+	if (manifest !== undefined) {
 		for (const [index, value] of manifest.entries()) {
 			entries.push({ value, location: `module manifest[${index}]` });
 		}
 	} else {
-		const directory = options.modulesDir;
+		const directory = options.directory;
 
 		if (!directory) {
-			throw new Error('An explicit modulesDir or manifest is required to discover modules.');
+			throw new Error('An explicit directory or manifest is required to discover modules.');
 		}
 
 		let folders: Dirent[];
@@ -137,10 +138,12 @@ async function load(options: DiscoverModulesOptions): Promise<readonly AppModule
 
 /** A discovery owner captures its source and owns its pending result, including retries. */
 function createModuleDiscovery(options: DiscoverModulesOptions) {
+	const manifest = infrastructureManifest(options);
+
 	const source: DiscoverModulesOptions = Object.freeze({
 		...options,
-		modulesDir: options.modulesDir === undefined ? undefined : resolve(options.modulesDir),
-		manifest: options.manifest === undefined ? undefined : Object.freeze([...options.manifest]),
+		directory: options.directory === undefined ? undefined : resolve(options.directory),
+		manifest: manifest === undefined ? undefined : Object.freeze([...manifest]),
 		exclude: options.exclude === undefined ? undefined : Object.freeze([...options.exclude]),
 	});
 
@@ -168,7 +171,7 @@ function createModuleDiscovery(options: DiscoverModulesOptions) {
 }
 
 /** One-shot discovery; applications retain the returned immutable module list. */
-function ensureModulesLoaded(options: DiscoverModulesOptions): Promise<readonly AppModule[]> {
+async function ensureModulesLoaded(options: DiscoverModulesOptions): Promise<readonly AppModule[]> {
 	return createModuleDiscovery(options).load();
 }
 

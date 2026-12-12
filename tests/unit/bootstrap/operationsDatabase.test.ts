@@ -220,11 +220,14 @@ describe('operations database live role guard', () => {
 
 		const failure = {
 			message:
-				'Operations database validation failed. Configure a BYPASSRLS login role without administrative or role-management rights.',
+				'Operations database validation failed for OPERATIONS_DATABASE_URL login "operations". ' +
+				'Configure a BYPASSRLS login role without administrative or role-management rights.',
 		};
 
 		const cleanupFailure = {
-			message: 'Operations database validation could not close its connection.',
+			message:
+				'Operations database validation could not close its connection. ' +
+				'Configured login: "operations".',
 		};
 
 		await expect(

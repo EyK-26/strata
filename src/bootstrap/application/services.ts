@@ -275,7 +275,10 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 				container.set(FAILED_JOB_SERVICE_TOKEN, queueServices);
 				container.set(QUEUE_JOB_REGISTRY_TOKEN, registry);
 				registerDefaultJobs(registry);
-				await discoverJobs(registry, { directory: join(definition.root, 'src/jobs') });
+				await discoverJobs(registry, {
+					directory: join(definition.root, 'src/jobs'),
+					manifest: definition.discovery?.jobs,
+				});
 			},
 		},
 		{

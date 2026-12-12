@@ -1,9 +1,9 @@
 import type { Middleware } from '@getstrata/core/http/middleware';
-import { ROOT_CONTEXT, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 
 import { currentRequestMeta } from '../http/requestMetaContext';
 
 import type { TracingRuntime } from './otel';
+import { requireTelemetry } from './packages';
 import { runWithTraceContext } from './traceContext';
 
 const headerGetter = {
@@ -24,6 +24,9 @@ const methods = new Set([
 ]);
 
 function createTracingMiddleware(runtime: TracingRuntime): Middleware {
+	const { ROOT_CONTEXT, SpanKind, SpanStatusCode, trace }: typeof import('@opentelemetry/api') =
+		requireTelemetry('@opentelemetry/api');
+
 	return async (request, next) => {
 		const telemetry = runtime;
 
@@ -91,6 +94,7 @@ export type { TracingOptions, TracingRuntime } from './otel';
 export {
 	captureTracingOptions,
 	createTracingRuntime,
+	createTracingRuntimeIfEnabled,
 	resolveTracingEndpoint,
 	TRACES_SAMPLERS,
 	tracingEnvSchema,

@@ -7,7 +7,11 @@ import {
 	type ServiceProvider,
 } from '@getstrata/bootstrap/contracts';
 import { createDatabaseReadinessBindings } from '@getstrata/bootstrap/databaseReadiness';
-import { discoverListeners } from '@getstrata/bootstrap/discoverListeners';
+import {
+	discoverListeners,
+	type ListenerDeclarations,
+} from '@getstrata/bootstrap/discoverListeners';
+import type { JobManifestEntry } from '@getstrata/bootstrap/discoverJobs';
 import { ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
 import { createHealthRoutes } from '@getstrata/bootstrap/health';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
@@ -237,6 +241,12 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 		database: import('@getstrata/core/database/session').DatabaseSession,
 	) => Promise<boolean>;
 	readonly modulesDirectory?: string;
+	/** Explicit lists skip directory discovery, including when a list is empty. */
+	readonly discovery?: Readonly<{
+		modules?: readonly AppModule[];
+		jobs?: readonly JobManifestEntry[];
+		listeners?: readonly ListenerDeclarations[];
+	}>;
 	readonly defaults?: Readonly<Record<string, string | undefined>>;
 	readonly providers?: readonly ProviderDefinition[];
 	/** Application services made available in the bootstrap context. */
@@ -258,6 +268,14 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		auth: Object.freeze({ ...input.auth }),
 		publicTenancy: snapshotPublicTenancy(input.publicTenancy),
 		models: Object.freeze([...input.models]),
+		discovery: Object.freeze({
+			modules: input.discovery?.modules === undefined
+				? undefined : Object.freeze([...input.discovery.modules]),
+			jobs: input.discovery?.jobs === undefined
+				? undefined : Object.freeze([...input.discovery.jobs]),
+			listeners: input.discovery?.listeners === undefined
+				? undefined : Object.freeze([...input.discovery.listeners]),
+		}),
 		policies: definePolicies(input.policies ?? {}),
 		repositories: Object.freeze([...(input.repositories ?? [])]),
 		outbox: Object.freeze({
@@ -472,11 +490,13 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		}
 
 		const modules = await ensureModulesLoaded({
-			modulesDir: resolve(definition.root, definition.modulesDirectory ?? 'src/modules'),
+			directory: resolve(definition.root, definition.modulesDirectory ?? 'src/modules'),
+			manifest: definition.discovery.modules,
 		});
 
 		const listenerDeclarations = await discoverListeners({
 			directory: join(definition.root, 'src/listeners'),
+			manifest: definition.discovery.listeners,
 		});
 
 		const catalog =

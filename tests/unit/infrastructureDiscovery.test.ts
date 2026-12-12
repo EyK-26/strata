@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { discoverJobs } from '@getstrata/bootstrap/discoverJobs';
+import { discoverModels } from '@getstrata/bootstrap/discoverModels';
 import { discoverListeners } from '@getstrata/bootstrap/discoverListeners';
 import { createModuleDiscovery, ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
 import { resetDiscoverJobsForTests } from '@getstrata/bootstrap/testing';
@@ -208,7 +209,7 @@ test('module loading is stable, validated, supports JS/named re-export entrypoin
 		'excluded/index.ts': "throw new Error('excluded');",
 	});
 
-	const discovery = createModuleDiscovery({ modulesDir: directory, exclude: ['excluded'] });
+	const discovery = createModuleDiscovery({ directory: directory, exclude: ['excluded'] });
 
 	const pending = discovery.load();
 
@@ -217,8 +218,8 @@ test('module loading is stable, validated, supports JS/named re-export entrypoin
 	expect(await discovery.load()).toHaveLength(2);
 	const bad = await fixture({ 'bad/index.ts': "export default {name:'bad',routes:1};" });
 
-	await expect(ensureModulesLoaded({ modulesDir: bad })).rejects.toThrow('Invalid routes');
-	await expect(ensureModulesLoaded({ modulesDir: bad })).rejects.toThrow('Invalid routes');
+	await expect(ensureModulesLoaded({ directory: bad })).rejects.toThrow('Invalid routes');
+	await expect(ensureModulesLoaded({ directory: bad })).rejects.toThrow('Invalid routes');
 });
 
 test('module manifests validate identity and lifecycle hooks without running them during discovery', async () => {
@@ -254,7 +255,7 @@ test('module manifests validate identity and lifecycle hooks without running the
 		await expect(ensureModulesLoaded({ manifest: [value] as never })).rejects.toThrow('Invalid');
 	}
 
-	expect(await ensureModulesLoaded({ modulesDir: await fixture({}) })).toEqual([]);
+	expect(await ensureModulesLoaded({ directory: await fixture({}) })).toEqual([]);
 });
 
 test('interleaved discovery owners retain completed results and pending imports', async () => {
@@ -262,7 +263,7 @@ test('interleaved discovery owners retain completed results and pending imports'
 		'pending/index.ts': "await Bun.sleep(30); export default {name:'old'};",
 	});
 
-	const first = createModuleDiscovery({ modulesDir: directory });
+	const first = createModuleDiscovery({ directory: directory });
 
 	const second = createModuleDiscovery({ manifest: [{ name: 'new' }] });
 
@@ -292,9 +293,9 @@ test('missing roots are optional, invalid directories and ambiguous module entry
 	expect(await discoverJobs(jobRegistry, { directory: join(root, 'absent') })).toEqual([]);
 	expect(await discoverListeners({ directory: join(root, 'absent') })).toEqual([]);
 	await expect(discoverListeners({ directory: join(root, 'file') })).rejects.toThrow();
-	await expect(ensureModulesLoaded({ modulesDir: join(root, 'file') })).rejects.toThrow();
-	expect(await ensureModulesLoaded({ modulesDir: join(root, 'absent') })).toEqual([]);
-	await expect(ensureModulesLoaded({ modulesDir: root })).rejects.toThrow(
+	await expect(ensureModulesLoaded({ directory: join(root, 'file') })).rejects.toThrow();
+	expect(await ensureModulesLoaded({ directory: join(root, 'absent') })).toEqual([]);
+	await expect(ensureModulesLoaded({ directory: root })).rejects.toThrow(
 		'Expected one module entrypoint',
 	);
 });
@@ -348,14 +349,14 @@ test('job discovery surfaces a disappearing subdirectory instead of treating the
 test('a repaired module directory retries the same source after filesystem failure', async () => {
 	const root = await fixture({ modules: 'not a directory' });
 
-	const modulesDir = join(root, 'modules');
+	const directory = join(root, 'modules');
 
-	const discovery = createModuleDiscovery({ modulesDir });
+	const discovery = createModuleDiscovery({ directory });
 
 	await expect(discovery.load()).rejects.toThrow();
-	await rm(modulesDir);
-	await mkdir(join(modulesDir, 'valid'), { recursive: true });
-	await writeFile(join(modulesDir, 'valid/index.ts'), "export default {name:'repaired'};");
+	await rm(directory);
+	await mkdir(join(directory, 'valid'), { recursive: true });
+	await writeFile(join(directory, 'valid/index.ts'), "export default {name:'repaired'};");
 	expect((await discovery.load()).map((module) => module.name)).toEqual(['repaired']);
 });
 
@@ -441,4 +442,33 @@ console.log(JSON.stringify({same:modules===again,before,jobs,listeners,boots}));
 		listeners: 1,
 		boots: 1,
 	});
+});
+
+test('discovery honors empty lists and rejects malformed manifests before scans', async () => {
+	const directory = await fixture({
+		'poison.ts': 'throw new Error("must not import");',
+		'child/index.ts': 'throw new Error("must not import");',
+	});
+
+	expect(await discoverJobs(jobRegistry, { directory, manifest: [] })).toEqual([]);
+	expect(await discoverListeners({ directory, manifest: [] })).toEqual([]);
+	expect(await discoverModels({ directory, manifest: [] })).toEqual([]);
+	expect(await ensureModulesLoaded({ directory, manifest: [] })).toEqual([]);
+
+	for (const value of [null, {}, new Array(1)]) {
+		const manifest = value as never;
+
+		await expect(discoverJobs(jobRegistry, { directory, manifest })).rejects.toThrow(
+			'Discovery manifest',
+		);
+		await expect(discoverListeners({ directory, manifest })).rejects.toThrow(
+			'Discovery manifest',
+		);
+		await expect(discoverModels({ directory, manifest })).rejects.toThrow(
+			'Discovery manifest',
+		);
+		await expect(ensureModulesLoaded({ directory, manifest })).rejects.toThrow(
+			'Discovery manifest',
+		);
+	}
 });

@@ -7,15 +7,14 @@ import {
 	importInfrastructure,
 	type InfrastructureDiscoveryOptions,
 	infrastructureFiles,
+	infrastructureManifest,
 } from './infrastructureDiscovery';
 
 type DiscoveredJobClass = (new () => Job) & { jobName: string };
 
 type JobManifestEntry = DiscoveredJobClass | { name: string; create: () => Job };
 
-interface DiscoverJobsOptions extends InfrastructureDiscoveryOptions {
-	manifest?: readonly JobManifestEntry[];
-}
+type DiscoverJobsOptions = InfrastructureDiscoveryOptions<JobManifestEntry>;
 
 import { jobDiscoveryState as state } from '#strata-job-discovery';
 
@@ -40,6 +39,8 @@ async function load(
 ): Promise<string[]> {
 	const jobs = new Map<string, { identity: unknown; create: () => Job; location: string }>();
 
+	const manifest = infrastructureManifest(options);
+
 	const add = (name: string, identity: unknown, create: () => Job, location: string) => {
 		const previous = jobs.get(name);
 
@@ -54,8 +55,8 @@ async function load(
 		}
 	};
 
-	if (options.manifest) {
-		for (const [index, entry] of options.manifest.entries()) {
+	if (manifest !== undefined) {
+		for (const [index, entry] of manifest.entries()) {
 			const location = `job manifest[${index}]`;
 
 			if (typeof entry === 'function') {
