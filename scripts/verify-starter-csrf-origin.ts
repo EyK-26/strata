@@ -27,7 +27,11 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-metrics',
 		'--no-docker',
 	],
-	{ publishedVersion, parentDirectory: process.env.STARTER_JOURNEY_PARENT },
+	{
+		publishedVersion,
+		parentDirectory: process.env.STARTER_JOURNEY_PARENT,
+		runtimeRole: 'dedicated',
+	},
 );
 
 type ProbeOutcome = { code: number; stdout: string; stderr: string };

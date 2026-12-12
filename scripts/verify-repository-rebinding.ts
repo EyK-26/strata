@@ -145,6 +145,20 @@ export default migration;
 `,
 	);
 
+	if (redisProtocolContracts) {
+		await writeFile(
+			join(fixture.app, 'src/db/migrations/9998_queue_drain_effects.ts'),
+			`import type { Migration } from "@getstrata/core/database/migrations/types";
+const migration: Migration = {
+  name: "9998_queue_drain_effects",
+  async up(db) { await db.unsafe("CREATE TABLE queue_drain_effects (transport TEXT PRIMARY KEY)"); },
+  async down(db) { await db.unsafe("DROP TABLE queue_drain_effects"); },
+};
+export default migration;
+`,
+		);
+	}
+
 	if (relationQueryContracts) {
 		await writeFile(
 			join(fixture.app, 'src/db/migrations/9998_relation_queries.ts'),
