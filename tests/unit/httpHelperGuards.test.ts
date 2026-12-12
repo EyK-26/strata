@@ -12,7 +12,9 @@ describe('pageContentSecurityPolicy', () => {
 	test('serializes the page baseline without inline allowances', () => {
 		expect(pageContentSecurityPolicy()).toBe(
 			"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
-				"img-src 'self' data: https:; font-src 'self'; frame-ancestors 'none'; base-uri 'self'",
+				"img-src 'self' data: https:; font-src 'self'; media-src 'self' https:; " +
+				'frame-src https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com; ' +
+				"form-action 'self'; frame-ancestors 'none'; base-uri 'self'",
 		);
 	});
 
@@ -21,7 +23,8 @@ describe('pageContentSecurityPolicy', () => {
 
 		expect(policy).toContain("script-src 'self' 'nonce-abc123'");
 		expect(policy).toContain("style-src 'self' 'nonce-abc123'");
-		expect(policy).not.toContain('frame-src');
+		expect(policy).toContain("form-action 'self'");
+		expect(policy).not.toContain("'unsafe-inline'");
 	});
 });
 
