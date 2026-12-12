@@ -180,7 +180,10 @@ class HttpKernel {
 	}
 
 	scimThrottle(
-		options: Pick<ScimThrottleOptions, 'namespace' | 'resolveTenant' | 'maxAttempts' | 'decaySeconds'>,
+		options: Pick<
+			ScimThrottleOptions,
+			'namespace' | 'resolveTenant' | 'maxAttempts' | 'decaySeconds'
+		>,
 	) {
 		return this.ownThrottle(
 			createScimThrottleMiddleware({ ...options, store: this.throttleStore() }),
