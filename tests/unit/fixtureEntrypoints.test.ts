@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { FixtureDatabaseTarget } from '../../src/db/fixtureSchemaOwner';
+import { fixtureConnection } from '../helpers/fixtureDatabase';
 import { resetFixtureDatabase } from '../helpers/resetFixtureDatabase';
+import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const root = new URL('../../', import.meta.url).pathname;
 
@@ -77,6 +79,32 @@ describe('resetFixtureDatabase', () => {
 		expect(calls.targets).toEqual([
 			{ url: `${UNREACHABLE}/app_test?sslmode=disable`, database: 'app_test' },
 		]);
+	});
+});
+
+describe('the shared test connection', () => {
+	test('uses the checked target, so PGPORT cannot pick another server than the reset', async () => {
+		const previous = process.env.PGPORT;
+
+		process.env.PGPORT = '1';
+		try {
+			const connection = fixtureConnection({
+				APP_ENV: 'test',
+				DATABASE_URL: 'postgres://postgres@127.0.0.1/app%5Ftest',
+			});
+
+			expect(connection.options.port).toBe(5432);
+			expect(connection.options.database).toBe('app_test');
+			await connection.close();
+		} finally {
+			restoreEnvVar('PGPORT', previous);
+		}
+	});
+
+	test('is refused for a database the reset would refuse', () => {
+		expect(() =>
+			fixtureConnection({ APP_ENV: 'test', DATABASE_URL: 'postgres://h:5432/production' }),
+		).toThrow('Refusing fixture database "production"');
 	});
 });
 

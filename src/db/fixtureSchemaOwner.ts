@@ -139,9 +139,10 @@ export function fixtureDatabaseUrl(options: FixtureSchemaOptions = {}): string {
 
 /**
  * The connection's database, and the settings its client changed, as the server reports them.
- * Bun itself sends `client_encoding` and `DateStyle`; any other client setting came from elsewhere.
+ * Bun itself sends `client_encoding` and `DateStyle`, and `application_name` from `PGAPPNAME`
+ * only labels the session; any other client setting came from elsewhere.
  */
-export const FIXTURE_CONNECTION_CHECK = `SELECT current_database() AS name, (SELECT string_agg(name, ', ' ORDER BY name) FROM pg_settings WHERE source = 'client' AND name NOT IN ('client_encoding', 'DateStyle')) AS client_settings`;
+export const FIXTURE_CONNECTION_CHECK = `SELECT current_database() AS name, (SELECT string_agg(name, ', ' ORDER BY name) FROM pg_settings WHERE source = 'client' AND name NOT IN ('application_name', 'client_encoding', 'DateStyle')) AS client_settings`;
 
 /**
  * The server's own answer, before anything is changed: the check above judged a URL, not a

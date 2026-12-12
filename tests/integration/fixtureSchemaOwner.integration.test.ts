@@ -225,6 +225,10 @@ test('private PostgreSQL commands retain 39 migrations, 3 seeders, command rollb
 			),
 		).toEqual([{ n: 0 }]);
 		await db.unsafe('DROP SCHEMA fixture_decoy_schema');
+		// PGAPPNAME only labels the session, so it is accepted.
+		await command(url.href, 'await m.freshDatabase({seed:true})', true, {
+			PGAPPNAME: 'strata-fixture',
+		});
 		expect((await db.unsafe('SELECT count(*)::int AS n FROM users'))[0].n).toBe(2);
 		expect((await db.unsafe('SELECT count(*)::int AS n FROM organization'))[0].n).toBe(2);
 		expect((await db.unsafe('SELECT count(*)::int AS n FROM task'))[0].n).toBe(4);

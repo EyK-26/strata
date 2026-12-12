@@ -8,22 +8,26 @@ interface CreateBunSqlPoolOptions {
 	connectionTimeout?: number;
 }
 
+/** Only these spellings are parsed here; Bun reads every other form itself (`host:5432/app`). */
+const POSTGRES_URL = /^postgres(?:ql)?:\/\//i;
+
 /**
- * The database a `postgres:` or `postgresql:` URL names in its path, decoded; `undefined` when
- * it has no path or is in a form only Bun parses (such as `host:5432/app`, which Bun reads itself).
+ * The database a `postgres://` or `postgresql://` URL names in its path, decoded; `undefined`
+ * when it has no path or is any other form, which Bun parses itself: `postgres:5432/app` is the
+ * host `postgres` to Bun, but the scheme `postgres:` to `new URL`.
  * Bun lets `PGDATABASE`, `PG_DATABASE` and a `dbname` query parameter replace the path, so
  * pools pass this name explicitly: the configured URL's database is the one connected to.
  */
 function databaseNamedInUrl(url: string): string | undefined {
+	if (!POSTGRES_URL.test(url)) {
+		return undefined;
+	}
+
 	let parsed: URL;
 
 	try {
 		parsed = new URL(url);
 	} catch {
-		return undefined;
-	}
-
-	if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
 		return undefined;
 	}
 

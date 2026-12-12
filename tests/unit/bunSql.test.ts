@@ -82,6 +82,7 @@ describe('pools connect to the database the URL names', () => {
 		expect(databaseNamedInUrl('postgres://host/app%5Ftest')).toBe('app_test');
 		expect(databaseNamedInUrl('postgresql://host:5432/app')).toBe('app');
 		expect(databaseNamedInUrl('postgres:///app')).toBe('app');
+		expect(databaseNamedInUrl('POSTGRESQL://host/app')).toBe('app');
 		expect(databaseNamedInUrl('postgres://host/')).toBeUndefined();
 		expect(databaseNamedInUrl('postgres://host')).toBeUndefined();
 		expect(databaseNamedInUrl('not a url')).toBeUndefined();
@@ -90,12 +91,24 @@ describe('pools connect to the database the URL names', () => {
 		expect(databaseNamedInUrl('mysql://host/app')).toBeUndefined();
 	});
 
-	test('a scheme-less URL keeps the database Bun reads from it', async () => {
-		const sql = createBunSqlPool({ url: 'localhost:1/app_test', connectionTimeout: 1 });
+	// `new URL` reads `postgres:5432/app` as the scheme `postgres:`; Bun reads the host `postgres`,
+	// the name of the compose service.
+	for (const host of ['localhost', 'postgres', 'postgresql']) {
+		test(`databaseNamedInUrl leaves ${host}:5432/app to Bun`, () => {
+			expect(databaseNamedInUrl(`${host}:5432/app_test`)).toBeUndefined();
+		});
 
-		expect(sql.options.database).toBe('app_test');
-		await sql.close();
-	});
+		for (const [name, create] of Object.entries(pools)) {
+			test(`${name} keeps Bun's reading of ${host}:5432/app_test`, async () => {
+				const sql = create(`${host}:5432/app_test`);
+
+				expect(sql.options.hostname).toBe(host);
+				expect(sql.options.port).toBe(5432);
+				expect(sql.options.database).toBe('app_test');
+				await sql.close();
+			});
+		}
+	}
 
 	test('a path that is not valid percent-encoding is refused, not replaced from the environment', () => {
 		process.env.PGDATABASE = 'ambient_pgdatabase';

@@ -6,6 +6,7 @@ import {
 	createDatabaseConnection,
 	type DatabaseConnection,
 } from '../../src/db/connection/createConnection';
+import { fixtureDatabaseTarget } from '../../src/db/fixtureSchemaOwner';
 
 export class FixtureDatabase {
 	private current?: DatabaseConnection;
@@ -120,6 +121,15 @@ export class FixtureDatabase {
 	}
 }
 
-export const fixtureDatabase = new FixtureDatabase(() => createDatabaseConnection(databaseConfig));
+/**
+ * The suite's shared connection, to the same checked target as the reset and its probe
+ * (`fixtureDatabaseTarget`): a URL without a port names 5432, so `PGPORT` cannot send the tests
+ * to another server than the one that was reset.
+ */
+export function fixtureConnection(env: NodeJS.ProcessEnv = process.env): DatabaseConnection {
+	return createDatabaseConnection({ ...databaseConfig, url: fixtureDatabaseTarget({ env }).url });
+}
+
+export const fixtureDatabase = new FixtureDatabase(() => fixtureConnection());
 
 afterAll(() => fixtureDatabase.close());
