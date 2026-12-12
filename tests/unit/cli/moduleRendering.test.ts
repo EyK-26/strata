@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { makeModuleCommand } from '../../../packages/strata-cli/src/scaffold/makeModule';
 import { renderModuleScaffold } from '../../../packages/strata-cli/src/scaffold/renderModule';
+import { renderRlsModuleScaffold } from '../../../packages/strata-cli/src/scaffold/renderRlsModule';
 import baselines from '../../fixtures/scaffolds/module-rendering-canonical.sha256.json';
 import historical from '../../fixtures/scaffolds/module-rendering.sha256.json';
 
@@ -178,5 +179,30 @@ console.log("typed generated policy registered");
 		});
 	} finally {
 		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test('module collections share inflection while preserving explicit module tables', () => {
+	for (const [moduleSlug, moduleName, collection] of [
+		['person', 'Person', 'people'],
+		['company', 'Company', 'companies'],
+		['staff-person', 'StaffPerson', 'staff-people'],
+		['fish', 'Fish', 'fish'],
+	] as const) {
+		const options = { moduleSlug, moduleName, moduleIdentifier: 'fixture', withWeb: false };
+
+		const ordinary = renderModuleScaffold(options);
+
+		expect(ordinary.pluralSlug).toBe(collection);
+		expect(ordinary.files.get('routes.ts')).toContain(`"/${collection}"`);
+		expect(ordinary.files.get(`models/${moduleName}.ts`)).toContain(`table: "${moduleSlug}"`);
+		expect(ordinary.files.get('index.ts')).toContain(`cacheTags: ["${collection}"]`);
+
+		const rls = renderRlsModuleScaffold(options, '0001_fixture');
+
+		expect(rls.files.get('routes.ts')).toContain(`"/${collection}"`);
+		expect(rls.files.get(`models/${moduleName}.ts`)).toContain(
+			`table: "module_${moduleSlug.replaceAll('-', '_')}"`,
+		);
 	}
 });

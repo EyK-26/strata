@@ -397,7 +397,7 @@ describe('Generated application security', () => {
 	});
 	afterEach(async () => {
 		await sql.unsafe(
-			'UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_recovery_codes = NULL WHERE email = $1',
+			'UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_last_totp_step = NULL, mfa_recovery_codes = NULL WHERE email = $1',
 			['demo@example.com'],
 		);
 	});
@@ -730,7 +730,7 @@ describe('Generated application security', () => {
 		expect(cleanLogin.status).toBe(200);
 
 		await sql.unsafe(
-			'UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_recovery_codes = NULL, session_valid_after = NULL WHERE email = $1',
+			'UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_last_totp_step = NULL, mfa_recovery_codes = NULL, session_valid_after = NULL WHERE email = $1',
 			['demo@example.com'],
 		);
 	});
@@ -738,10 +738,10 @@ describe('Generated application security', () => {
 	test('API login requires CSRF and MFA when enabled', async () => {
 		const secret = generateTotpSecret();
 
-		await sql.unsafe('UPDATE users SET mfa_enabled = true, mfa_secret = $1 WHERE email = $2', [
-			protectMfaSecret(secret, createMfaSecretCodec(process.env)),
-			'demo@example.com',
-		]);
+		await sql.unsafe(
+			'UPDATE users SET mfa_enabled = true, mfa_secret = $1, mfa_last_totp_step = NULL WHERE email = $2',
+			[protectMfaSecret(secret, createMfaSecretCodec(process.env)), 'demo@example.com'],
+		);
 		try {
 			const unauthenticated = await fetch(`${origin}/api/v1/auth/login`, {
 				method: 'POST',
@@ -776,9 +776,10 @@ describe('Generated application security', () => {
 
 			expect(minted.token?.startsWith('strp_')).toBe(true);
 		} finally {
-			await sql.unsafe('UPDATE users SET mfa_enabled = false, mfa_secret = NULL WHERE email = $1', [
-				'demo@example.com',
-			]);
+			await sql.unsafe(
+				'UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_last_totp_step = NULL WHERE email = $1',
+				['demo@example.com'],
+			);
 		}
 	});
 
@@ -966,7 +967,7 @@ describe('Generated application security', () => {
 		expect(stored[0]?.mfa_secret?.startsWith('enc:v1:')).toBe(true);
 
 		await sql.unsafe(
-			'UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_recovery_codes = NULL, session_valid_after = NULL WHERE email = $1',
+			'UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_last_totp_step = NULL, mfa_recovery_codes = NULL, session_valid_after = NULL WHERE email = $1',
 			['demo@example.com'],
 		);
 	});
@@ -1509,7 +1510,7 @@ describe('Generated application security', () => {
 					const secret = generateTotpSecret();
 
 					await sql.unsafe(
-						'UPDATE users SET mfa_enabled = true, mfa_secret = $1 WHERE email = $2',
+						'UPDATE users SET mfa_enabled = true, mfa_secret = $1, mfa_last_totp_step = NULL WHERE email = $2',
 						[protectMfaSecret(secret, createMfaSecretCodec(process.env)), 'demo@example.com'],
 					);
 					const mfaStart = await fetch(`${origin}/auth/saml`, { redirect: 'manual' });
@@ -1545,7 +1546,7 @@ describe('Generated application security', () => {
 				}
 				try {
 					await sql.unsafe(
-						'UPDATE users SET mfa_enabled = false, mfa_secret = NULL WHERE email = $1',
+						'UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_last_totp_step = NULL WHERE email = $1',
 						['demo@example.com'],
 					);
 				} catch (error) {

@@ -8,6 +8,7 @@ import {
 	GuestGuard,
 	requireAuthCapability,
 } from '@getstrata/core/auth/guard';
+import type { VerifyJwtOptions } from '@getstrata/core/auth/jwt';
 import { JwtGuard } from '@getstrata/core/auth/jwtGuard';
 import type { readSession } from '@getstrata/core/auth/sessionCookie';
 import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
@@ -21,6 +22,7 @@ import type {
 	AuthUserRecord,
 } from '@getstrata/core/contracts/authUserDirectory';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
+import type { CredentialAdmission } from '@getstrata/core/http/throttleMiddleware';
 
 import { CORE_AUTH_TOKEN } from '../config';
 import type { ServiceProvider } from '../contracts';
@@ -31,7 +33,9 @@ export interface MetadataAuthOptions {
 	readonly production: boolean;
 	readonly allowDevHeaders: boolean;
 	readonly jwtSecret: string;
+	readonly jwt?: VerifyJwtOptions;
 	readonly mfaSecrets: MfaSecretCodec;
+	readonly credentialAdmission?: CredentialAdmission;
 	readonly hasSessionCredential?: (request: Request) => boolean;
 	readonly readSession: (request: Request) => ReturnType<typeof readSession>;
 	readonly abilities: { readonly admin: readonly string[]; readonly member: readonly string[] };
@@ -43,6 +47,7 @@ export function createMetadataAuthManager(
 	directory: Partial<AuthUserDirectory>,
 	options: MetadataAuthOptions,
 	persistRecovery: (record: AuthUserRecord, hash: string) => Promise<boolean>,
+	persistTotp?: (record: AuthUserRecord, step: number) => Promise<boolean>,
 ): AuthManager {
 	const enabled = new Set(options.mechanisms);
 
@@ -81,6 +86,7 @@ export function createMetadataAuthManager(
 			'jwt',
 			new JwtGuard({
 				directory: requireAuthCapability<AuthAccountLookup>(directory, ['findByIdOrThrow'], 'JWT'),
+				...options.jwt,
 				secret: options.jwtSecret,
 				abilities: options.roleAbilities,
 			}),
@@ -116,15 +122,25 @@ export function createMetadataAuthManager(
 				emailLookup,
 				credentials,
 				persistRecovery,
+				persistTotp,
 				mfaSecrets: options.mfaSecrets,
 			};
 		} else if (credentials) {
-			basic = { accounts, credentials, persistRecovery, mfaSecrets: options.mfaSecrets };
+			basic = {
+				accounts,
+				credentials,
+				persistRecovery,
+				persistTotp,
+				mfaSecrets: options.mfaSecrets,
+			};
 		} else {
 			throw new TypeError('Basic authentication requires an email lookup or credential verifier.');
 		}
 
-		add('basic', new BasicAuthGuard(basic));
+		add(
+			'basic',
+			new BasicAuthGuard({ ...basic, credentialAdmission: options.credentialAdmission }),
+		);
 	}
 
 	if (enabled.has('session')) {
@@ -163,7 +179,9 @@ export function createMetadataAuthManager(
 		guards.push(new GuestGuard({ ...options, abilities: options.abilities }));
 	}
 
-	const auth = new AuthManager(new CompositeGuard(guards));
+	const auth = new AuthManager(new CompositeGuard(guards), {
+		roleAbilities: options.roleAbilities,
+	});
 
 	for (const [name, guard] of named) {
 		auth.registerGuard(name, guard);

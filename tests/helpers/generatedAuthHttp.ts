@@ -65,7 +65,12 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 	assert.ok(body.token.startsWith('strp_'));
 	const cookie = mergeCookies(login, csrf.cookie);
 
-	async function me(headers: Record<string, string>, status: number) {
+	async function me(
+		headers: Record<string, string>,
+		status: number,
+		email = credentials.email,
+		role = 'member',
+	) {
 		const response = await request('/api/v1/auth/me', { headers });
 
 		assert.equal(response.status, status);
@@ -78,8 +83,8 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 		assertObject(data);
 
 		if (status === 200) {
-			assert.equal(data.email, credentials.email);
-			assert.equal(data.role, 'member');
+			assert.equal(data.email, email);
+			assert.equal(data.role, role);
 			assert.deepEqual(Object.keys(data).sort(), ['email', 'id', 'name', 'role']);
 		}
 
@@ -105,6 +110,111 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 	assert.equal(jwt.token.split('.').length, 3);
 	await me({ authorization: `Bearer ${jwt.token}` }, 200);
 	await me({ authorization: 'Bearer invalid', cookie }, 401);
+
+	async function issue(email: string) {
+		const response = await request('/api/v1/auth/login', {
+			method: 'POST',
+			headers: csrf.headers,
+			body: JSON.stringify({ ...credentials, email }),
+		});
+
+		assert.equal(response.status, 200);
+		const issued = await response.json();
+
+		assertObject(issued);
+		assert.ok(typeof issued.token === 'string' && issued.token.startsWith('strp_'));
+
+		return { token: issued.token, cookie: mergeCookies(response, csrf.cookie) };
+	}
+
+	const sibling = await issue(credentials.email);
+
+	const other = await issue('admin@example.test');
+
+	const limited = await request('/api/v1/auth/login', {
+		method: 'POST',
+		headers: csrf.headers,
+		body: JSON.stringify({ ...credentials, email: 'admin@example.test' }),
+	});
+
+	assert.equal(limited.status, 429, 'Credential forms must share the same client budget.');
+	await limited.text();
+
+	await me({ authorization: `Bearer ${sibling.token}` }, 200);
+	const otherUser = await me(
+		{ authorization: `Bearer ${other.token}` },
+		200,
+		'admin@example.test',
+		'admin',
+	);
+
+	for (const incidentalCookie of ['', other.cookie]) {
+		const browserLogout = await request('/logout', {
+			method: 'POST',
+			headers: {
+				accept: 'application/json',
+				authorization: `Bearer ${body.token}`,
+				...(incidentalCookie ? { cookie: incidentalCookie } : {}),
+			},
+		});
+
+		assert.equal(browserLogout.status, 401, 'Browser logout requires the selected session proof.');
+		await browserLogout.text();
+		await me({ authorization: `Bearer ${body.token}` }, 200);
+		await me({ cookie: other.cookie }, 200, 'admin@example.test', 'admin');
+	}
+
+	const mismatchedTenant = await request('/api/v1/auth/logout', {
+		method: 'POST',
+		headers: {
+			'content-type': 'application/json',
+			authorization: `Bearer ${body.token}`,
+			'x-tenant-id': '2',
+		},
+		body: '{}',
+	});
+
+	assert.equal(mismatchedTenant.status, 403, 'A foreign tenant cannot revoke this credential.');
+	await mismatchedTenant.text();
+	await me({ authorization: `Bearer ${body.token}` }, 200);
+
+	const bearerLogout = await request('/api/v1/auth/logout', {
+		method: 'POST',
+		headers: {
+			'content-type': 'application/json',
+			authorization: `Bearer ${body.token}`,
+			cookie: other.cookie,
+		},
+		body: JSON.stringify({ token: sibling.token, user_id: otherUser.id }),
+	});
+
+	assert.equal(bearerLogout.status, 200);
+	assert.deepEqual(await bearerLogout.json(), { ok: true });
+	assert.equal(
+		bearerLogout.headers.get('set-cookie'),
+		null,
+		'Bearer logout must not clear an incidental browser session.',
+	);
+	await me({ authorization: `Bearer ${body.token}` }, 401);
+	await me({ cookie }, 200);
+	await me({ cookie: other.cookie }, 200, 'admin@example.test', 'admin');
+	await me({ authorization: `Bearer ${sibling.token}` }, 200);
+	await me({ authorization: `Bearer ${other.token}` }, 200, 'admin@example.test', 'admin');
+	await me({ authorization: `Bearer ${jwt.token}` }, 200);
+
+	const replay = await request('/api/v1/auth/logout', {
+		method: 'POST',
+		headers: { ...csrf.headers, cookie, authorization: `Bearer ${body.token}` },
+		body: '{}',
+	});
+
+	assert.equal(
+		replay.status,
+		401,
+		'Revoked bearer proof must not fall through to a valid session.',
+	);
+	await replay.text();
+	await me({ cookie }, 200);
 	const logout = await request('/api/v1/auth/logout', {
 		method: 'POST',
 		headers: { ...csrf.headers, cookie },
@@ -115,9 +225,25 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 	assert.equal(logout.headers.get('cache-control'), 'private, no-store');
 	assert.deepEqual(await logout.json(), { ok: true });
 	await me({ cookie: mergeCookies(logout, cookie) }, 401);
+	await me({ cookie }, 401);
 	// Session logout is not account suspension: separately issued credentials retain their contract.
-	await me({ authorization: `Bearer ${body.token}` }, 200);
+	await me({ authorization: `Bearer ${body.token}` }, 401);
+	await me({ authorization: `Bearer ${sibling.token}` }, 200);
+	await me({ cookie: sibling.cookie }, 200);
+	await me({ authorization: `Bearer ${other.token}` }, 200, 'admin@example.test', 'admin');
 	await me({ authorization: `Bearer ${jwt.token}` }, 200);
+	const browserLogout = await request('/logout', {
+		method: 'POST',
+		headers: { ...csrf.headers, cookie: sibling.cookie },
+		body: '{}',
+	});
+
+	assert.equal(browserLogout.status, 302);
+	assert.equal(browserLogout.headers.get('location'), '/');
+	await browserLogout.text();
+	await me({ cookie: sibling.cookie }, 401);
+	await me({ authorization: `Bearer ${sibling.token}` }, 200);
+	await me({ cookie: other.cookie }, 200, 'admin@example.test', 'admin');
 	for (const path of ['/auth/github', '/auth/oidc', '/auth/saml']) {
 		const response = await request(path);
 

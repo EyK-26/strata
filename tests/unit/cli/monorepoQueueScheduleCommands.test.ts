@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
 import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 import { SQL } from 'bun';
 
@@ -12,8 +13,9 @@ import {
 	queueRetryCommand,
 } from '../../../src/cli/commands/queueFailed';
 import { queueWorkCommand } from '../../../src/cli/commands/queueWork';
-import { scheduleRunCommand } from '../../../src/cli/commands/scheduleRun';
+import { commands } from '../../../src/cli/register';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
+import { createOperationsRole } from '../../helpers/operationsRole';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 
 import { captureConsole } from './helpers';
@@ -40,12 +42,25 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 
 	await mkdir(join(directory, 'src/jobs'), { recursive: true });
 
+	const role =
+		overrides.TENANCY_DRIVER === 'rls'
+			? `schedule_main_${crypto.randomUUID().replaceAll('-', '').slice(0, 18)}`
+			: undefined;
+	const password = crypto.randomUUID().replaceAll('-', '');
+	const runtimeUrl = new URL(database.url);
+	if (role) {
+		runtimeUrl.username = role;
+		runtimeUrl.password = password;
+	}
+	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
+
 	const changes: Record<string, string | undefined> = {
 		APP_ENV: 'local',
 		NODE_ENV: 'test',
 		TENANCY_DRIVER: 'none',
-		DATABASE_URL: database.url,
-		APP_DATABASE_URL: database.url,
+		DATABASE_URL: runtimeUrl.href,
+		APP_DATABASE_URL: runtimeUrl.href,
+		OPERATIONS_DATABASE_URL: undefined,
 		DB_CONNECTION: 'pgsql',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
@@ -76,11 +91,44 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 
 	const native = new SQL({ url: database.url, max: 1 });
 
-	// Restores run last in, first out: the connection closes before the database is dropped.
+	// Restores run last in, first out: pools close, database drops, then owned roles drop.
+	restores.push(async () => {
+		if (role) {
+			const controlUrl = new URL(database.url);
+			controlUrl.pathname = '/postgres';
+			const control = new SQL(controlUrl.href, { max: 1 });
+			try {
+				await control.unsafe(`DROP ROLE IF EXISTS ${role}`);
+			} finally {
+				await control.close();
+			}
+		}
+	});
+	restores.push(async () => {
+		await operations?.drop();
+	});
 	restores.push(() => database.drop());
 	restores.push(() => native.close());
 
+	if (role) {
+		await ensurePostgresAppRole(native, { database: database.name, role, password });
+		operations = await createOperationsRole(database.url);
+		restoreEnvVar('OPERATIONS_DATABASE_URL', operations.url);
+	}
+	const runtime = role ? new SQL({ url: runtimeUrl.href, max: 1 }) : native;
+	if (runtime !== native) {
+		restores.push(() => runtime.close());
+		const [identity] = await runtime.unsafe(
+			'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
+		);
+		expect(identity).toEqual({ rolsuper: false, rolbypassrls: false });
+	}
+
 	return {
+		operationsRole: operations?.role,
+		runtimeAll(sql: string) {
+			return runtime.unsafe(sql);
+		},
 		async exec(sql: string) {
 			await native.unsafe(sql);
 		},
@@ -150,13 +198,32 @@ describe('monorepo schedule:run command', () => {
 		});
 
 		await db.exec(
-			"CREATE TABLE audit_log (id BIGSERIAL PRIMARY KEY, user_id BIGINT, action TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id BIGINT, payload JSONB NOT NULL DEFAULT '{}', tenant_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), exported_at TIMESTAMPTZ, ip_address TEXT, user_agent TEXT, checksum TEXT, trace_id TEXT)",
+			"CREATE TABLE audit_log (id BIGSERIAL PRIMARY KEY, user_id BIGINT, action TEXT NOT NULL, subject_type TEXT NOT NULL, subject_id BIGINT, payload JSONB NOT NULL DEFAULT '{}', tenant_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), exported_at TIMESTAMPTZ, exported_by TEXT, ip_address TEXT, user_agent TEXT, checksum TEXT, trace_id TEXT)",
 		);
 		await db.exec(
 			"INSERT INTO audit_log (user_id,action,subject_type,subject_id,payload,tenant_id,created_at) VALUES (1,'task.created','task',7,'{}',1,CURRENT_TIMESTAMP)",
 		);
+		if (tenancy === 'rls') {
+			await db.exec(`ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
+				ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
+				CREATE POLICY audit_tenant ON audit_log USING
+					(tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::bigint);
+				CREATE FUNCTION stamp_export_role() RETURNS trigger LANGUAGE plpgsql AS
+					$$ BEGIN NEW.exported_by=current_user; RETURN NEW; END $$;
+				CREATE TRIGGER stamp_export_role BEFORE UPDATE OF exported_at ON audit_log
+					FOR EACH ROW EXECUTE FUNCTION stamp_export_role()`);
+			expect(await db.runtimeAll('SELECT id FROM audit_log')).toEqual([]);
+		}
 		setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
-		const delivered = mock(() => Promise.resolve(new Response('accepted', { status: 200 })));
+		const delivered = mock(
+			async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+				expect(init?.method).toBe('POST');
+				expect(JSON.parse(String(init?.body))).toMatchObject({
+					events: [{ action: 'task.created', tenant_id: 1 }],
+				});
+				return new Response('accepted', { status: 200 });
+			},
+		);
 
 		globalThis.fetch = delivered as unknown as typeof fetch;
 
@@ -167,7 +234,11 @@ describe('monorepo schedule:run command', () => {
 		test(`runs due tasks inside the booted application and exports pending audit logs under ${tenancy} tenancy`, async () => {
 			const { db, delivered } = await auditWorkspace(tenancy);
 
-			const output = await captured(() => scheduleRunCommand());
+			const output = await captured(async () => {
+				const run = await commands['schedule:run']!();
+
+				await run();
+			});
 
 			expect(output.logs).toContain('Running scheduled task: heartbeat');
 			expect(output.logs).toContain('Running scheduled task: audit-export');
@@ -176,6 +247,12 @@ describe('monorepo schedule:run command', () => {
 			expect(await db.all('SELECT id::int AS id FROM audit_log WHERE exported_at IS NULL')).toEqual(
 				[],
 			);
+			if (tenancy === 'rls') {
+				expect(await db.all('SELECT exported_by FROM audit_log')).toEqual([
+					{ exported_by: db.operationsRole },
+				]);
+				expect(await db.runtimeAll('SELECT id FROM audit_log')).toEqual([]);
+			}
 		});
 	}
 });

@@ -186,6 +186,7 @@ describe('Basic request resolution', () => {
 		const auth = new AuthManager({ authenticate: () => authFixtureOutcome(null) });
 
 		auth.registerGuard('basic', {
+			schemes: ['basic'],
 			authenticate: () =>
 				authFixtureOutcome(
 					(async () => {
@@ -210,7 +211,10 @@ describe('Basic request resolution', () => {
 
 		const auth = new AuthManager({ authenticate: () => authFixtureOutcome(null) });
 
-		auth.registerGuard('basic', { authenticate: () => authFixtureOutcome({ id: ++calls }) });
+		auth.registerGuard('basic', {
+			schemes: ['basic'],
+			authenticate: () => authFixtureOutcome({ id: ++calls }),
+		});
 		const req = request();
 
 		expect((await auth.user(req))?.id).toBe(1);
@@ -222,7 +226,10 @@ describe('Basic request resolution', () => {
 		expect(await auth.user(req)).toBeNull();
 		req.headers.set('authorization', 'Basic another');
 		expect((await auth.user(req))?.id).toBe(4);
-		auth.registerGuard('basic', { authenticate: () => authFixtureOutcome({ id: 99 }) });
+		auth.registerGuard('basic', {
+			schemes: ['basic'],
+			authenticate: () => authFixtureOutcome({ id: 99 }),
+		});
 		expect((await auth.user(req))?.id).toBe(99);
 	});
 	test('retains denial only within that request and does not retain infrastructure errors', async () => {
@@ -231,6 +238,7 @@ describe('Basic request resolution', () => {
 		const auth = new AuthManager({ authenticate: () => authFixtureOutcome(null) });
 
 		auth.registerGuard('basic', {
+			schemes: ['basic'],
 			authenticate: () =>
 				authFixtureOutcome(
 					(async () => {
@@ -250,6 +258,7 @@ describe('Basic request resolution', () => {
 		let failed = true;
 
 		auth.registerGuard('basic', {
+			schemes: ['basic'],
 			authenticate: () =>
 				authFixtureOutcome(
 					(async () => {
@@ -277,6 +286,7 @@ describe('Basic request resolution', () => {
 		const auth = new AuthManager({ authenticate: () => authFixtureOutcome(null) });
 
 		auth.registerGuard('basic', {
+			schemes: ['basic'],
 			authenticate: () => authFixtureOutcome(++calls === 1 ? old : { id: 8 }),
 		});
 		const req = request();

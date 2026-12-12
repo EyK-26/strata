@@ -8,6 +8,7 @@ import { APP_API_PREFIX_CONFIG_KEY, CORE_CONFIG_TOKEN } from './config';
 import type { AppDependencies, AppModule, AppRouteMap } from './contracts';
 import { createHttpKernel } from './httpKernel';
 import { enterModuleRoutes } from './moduleRouteMiddleware';
+import { createModuleServices } from './moduleServices';
 import type { RouteSource } from './routeCompiler';
 import { compileRoutePlan } from './routeCompiler';
 import { publishRoutePlan } from './routeMetadata';
@@ -39,6 +40,8 @@ function buildModuleRoutes(
 
 	const cachedJson = createApplicationCachedJson(dependencies);
 
+	const services = createModuleServices(dependencies);
+
 	const sources: RouteSource[] = [];
 
 	for (const module of modules) {
@@ -48,7 +51,9 @@ function buildModuleRoutes(
 
 		sources.push({
 			name: module.name,
-			routes: module.routes?.({ dependencies, cachedJson, kernel, apiPrefix: modulePrefix }) ?? {},
+			routes:
+				module.routes?.({ dependencies, services, cachedJson, kernel, apiPrefix: modulePrefix }) ??
+				{},
 			metadata: module.openApi,
 			middleware: ['global', 'api'],
 		});

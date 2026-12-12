@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { createHash, createSign, generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,6 +15,7 @@ import type {
 } from '@getstrata/core/contracts/persistence';
 import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import type { Model } from '@getstrata/core/database/model';
+import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { generateTotp } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
 
@@ -137,6 +138,7 @@ async function withApp(
 			APP_ENV: 'local',
 			FRONTEND_MODE: 'react',
 			AUTH_DEV_HEADERS: 'false',
+			AUTH_BASIC_ENABLED: 'true',
 			TENANCY_DRIVER: tenancy,
 			FEATURE_SCIM: 'true',
 			SCIM_TENANT_TOKENS: '1:fixture-one,2:fixture-two',
@@ -361,6 +363,20 @@ for (const tenancy of ['column', 'rls'] as const) {
 				const password = 'Initial!Password123',
 					secret = 'JBSWY3DPEHPK3PXP';
 
+				const recoveryCodes = generateRecoveryCodes(32);
+
+				let recoveryIndex = 0;
+
+				const nextProof = () => {
+					const proof = recoveryCodes[recoveryIndex++];
+
+					if (!proof) {
+						throw new Error('Recovery code fixture exhausted.');
+					}
+
+					return proof;
+				};
+
 				let release = () => {};
 
 				let blocked: Promise<unknown> | undefined;
@@ -438,6 +454,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 							is_admin: false,
 							tenant_id: 2,
 							mfa_enabled: true,
+							mfa_recovery_codes: JSON.stringify(recoveryCodes.map(hashRecoveryCode)),
 							mfa_secret: protectMfaSecret(secret, createMfaSecretCodec(process.env)),
 						});
 
@@ -482,7 +499,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 									: basic
 										? {
 												authorization: `Basic ${Buffer.from(`target@example.test:${password}`).toString('base64')}`,
-												'x-mfa-code': generateTotp(secret),
+												'x-mfa-code': nextProof(),
 											}
 										: {}),
 							},
@@ -497,7 +514,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 						const response = await post('/api/v1/auth/login', {
 							email: 'target@example.test',
 							password,
-							mfa_code: generateTotp(secret),
+							mfa_code: nextProof(),
 						});
 
 						expect(response.status).toBe(200);
@@ -508,7 +525,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 						const jwtResponse = await post('/api/auth/token', {
 							email: 'target@example.test',
 							password,
-							mfa_code: generateTotp(secret),
+							mfa_code: nextProof(),
 						});
 
 						expect(jwtResponse.status).toBe(200);
@@ -832,6 +849,221 @@ for (const tenancy of ['column', 'rls'] as const) {
 					await Promise.allSettled(concurrent);
 					idp?.stop(true);
 					await command?.context.dispose();
+					await boot.context.dispose();
+				}
+			}),
+		60000,
+	);
+}
+
+for (const tenancy of ['column', 'rls'] as const) {
+	test(
+		`generated postgres ${tenancy} password verification releases reads and resets invalidate all sibling tokens atomically`,
+		async () =>
+			withApp(tenancy, async (app, admin) => {
+				process.env.FEATURE_OAUTH = 'false';
+				const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+
+				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
+
+				const workflows = await import(join(app, 'src/http/auth/account.ts'));
+
+				const boot = await bootstrapApp({
+					mode: 'command',
+					services: [fixtureObserverService({})],
+				});
+
+				const invoke = <T>(work: (ports: ExecutionPersistence) => T | Promise<T>): Promise<T> =>
+					boot.invoke(
+						{ kind: 'command', actor: { kind: 'system', policy: 'fixture.password-workflow' } },
+						work,
+					);
+
+				const setup = <T>(work: (database: SelectedSession) => T | Promise<T>): Promise<T> =>
+					(tenancy === 'rls' ? boot.operations : boot.invoke)(
+						{ kind: 'command', actor: { kind: 'system', policy: 'fixture.password-setup' } },
+						({ database }: ExecutionPersistence) => work(database),
+					);
+
+				const password = 'Workflow!Password123';
+
+				const hash = await hashPassword(password);
+
+				const mails: Array<{ body: string }> = [];
+
+				const services = {
+					mfaSecrets: createMfaSecretCodec(process.env),
+					config: {
+						appUrl: 'http://app.test',
+						signatureSecret: 'workflow-signature-secret-at-least-32-characters',
+					},
+					mail: { send: async (message: { body: string }) => void mails.push(message) },
+				};
+
+				try {
+					const [target, neighbor] = await setup(async (database) => {
+						await database.execute({
+							text: "INSERT INTO tenant (slug) VALUES ('one'), ('two')",
+							params: [],
+						});
+
+						return Promise.all(
+							[1, 2].map((tenant_id) =>
+								database.model(User).create({
+									name: 'Member',
+									email: `workflow${tenant_id}@example.test`,
+									password: hash,
+									tenant_id,
+									is_admin: false,
+								}),
+							),
+						);
+					});
+
+					if (!target || !neighbor) {
+						throw new Error('Missing workflow fixtures');
+					}
+
+					const id = Number(target.get('id'));
+
+					const neighborId = Number(neighbor.get('id'));
+
+					const email = String(target.get('email'));
+
+					const login = () =>
+						invoke((ports) =>
+							workflows.runWithLoginUser(
+								ports,
+								email,
+								password,
+								(record: unknown, child: unknown, verification: unknown) =>
+									workflows.authenticatePasswordUser(
+										child,
+										services,
+										record,
+										password,
+										undefined,
+										verification,
+									),
+							),
+						);
+
+					// The actual bcrypt boundary must hold neither the lookup transaction nor its row.
+					const verify = Bun.password.verify.bind(Bun.password);
+
+					for (const mutation of [
+						'UPDATE users SET is_active=false WHERE id=$1',
+						"UPDATE users SET is_active=true,password='changed-hash' WHERE id=$1",
+					]) {
+						let checked = false;
+
+						const spy = spyOn(Bun.password, 'verify').mockImplementation(async (plain, stored) => {
+							if (plain === password) {
+								checked = true;
+								const [open] = await admin.unsafe(
+									'SELECT count(*) AS count FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND xact_start IS NOT NULL',
+								);
+
+								expect(Number(open?.count)).toBe(0);
+								await admin.begin(async (transaction) => {
+									await transaction.unsafe("SET LOCAL lock_timeout='1s'");
+									await transaction.unsafe(mutation, [id]);
+								});
+							}
+
+							return verify(plain, stored);
+						});
+
+						try {
+							expect(await login()).toMatchObject({
+								ok: false,
+								error: mutation.includes('password=') ? 'invalid_credentials' : 'account_inactive',
+							});
+							expect(checked).toBe(true);
+						} finally {
+							spy.mockRestore();
+						}
+					}
+
+					await admin.unsafe('UPDATE users SET password=$1 WHERE id=$2', [hash, id]);
+					expect(await login()).toMatchObject({ ok: true });
+
+					const issue = (userId: number) =>
+						invoke((ports) =>
+							workflows.issueSignedAuthMail(
+								ports,
+								services,
+								'member@example.test',
+								'Reset',
+								'/reset-password',
+								'password_reset',
+								userId,
+							),
+						);
+
+					const reset = (request: Request) =>
+						invoke((ports) =>
+							workflows.completeSignedPasswordReset(ports, request, 'Replacement!Password123'),
+						);
+
+					const request = () => {
+						const link = mails.at(-1)?.body.trim().split('\n').at(-1);
+
+						if (!link) {
+							throw new Error('Missing reset mail link');
+						}
+
+						return new Request(link);
+					};
+
+					await issue(neighborId);
+					await Promise.all([issue(id), issue(id)]);
+					const [issued] = await admin.unsafe(
+						"SELECT count(*) AS count FROM auth_one_time_tokens WHERE user_id=$1 AND purpose='password_reset'",
+						[id],
+					);
+
+					expect(Number(issued?.count)).toBe(1);
+					await issue(id);
+					const first = request();
+
+					await issue(id);
+					const second = request();
+
+					expect(await reset(first)).toBe(false);
+					const count = async (userId: number) => {
+						const [row] = await admin.unsafe(
+							"SELECT count(*) AS count FROM auth_one_time_tokens WHERE user_id=$1 AND purpose='password_reset'",
+							[userId],
+						);
+
+						return Number(row?.count);
+					};
+
+					expect(await count(id)).toBe(1);
+					expect(await count(neighborId)).toBe(1);
+					await admin.unsafe(
+						"INSERT INTO auth_one_time_tokens (purpose,user_id,token_hash,expires_at) SELECT purpose,user_id,'sibling-hash',expires_at FROM auth_one_time_tokens WHERE user_id=$1 LIMIT 1",
+						[id],
+					);
+					await admin.unsafe(
+						"CREATE FUNCTION reject_password_workflow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture rollback'; END $$",
+					);
+					await admin.unsafe(
+						`CREATE TRIGGER reject_password_workflow BEFORE UPDATE OF password ON users FOR EACH ROW WHEN (OLD.id=${id}) EXECUTE FUNCTION reject_password_workflow()`,
+					);
+					try {
+						await expect(reset(second)).rejects.toBeDefined();
+					} finally {
+						await admin.unsafe('DROP TRIGGER reject_password_workflow ON users');
+						await admin.unsafe('DROP FUNCTION reject_password_workflow()');
+					}
+					expect(await count(id)).toBe(2);
+					expect(await reset(second)).toBe(true);
+					expect(await count(id)).toBe(0);
+					expect(await count(neighborId)).toBe(1);
+					expect(await reset(second)).toBe(false);
+				} finally {
 					await boot.context.dispose();
 				}
 			}),

@@ -514,7 +514,7 @@ describe('generated API docs', () => {
 
 			expect(source).toContain('kernel.wrapVerified(kernel.wrapPasswordConfirm(');
 			expect(source).toContain(
-				'const recoveryCodes = await enrollMfa(_ports, authServices, user, secret)',
+				'const recoveryCodes = await enrollMfa(_ports, authServices, user, secret, step)',
 			);
 			expect(readme).toContain('opening the URL with GET does not consume a token');
 		});
@@ -782,7 +782,9 @@ test('header apps register the complete published AuthManager and GuestGuard', a
 
 	const source = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
 
-	expect(source).toContain('new AuthManager(new GuestGuard(snapshot))');
+	expect(source).toContain(
+		'new AuthManager(new GuestGuard(snapshot), {roleAbilities: snapshot.roleAbilities})',
+	);
 	expect(source).toContain('authenticate: request => auth.authenticate(request)');
 	expect(source).toContain('const env = Object.freeze({...options.environment});');
 	expect(source).not.toContain('class StarterAuthManager');

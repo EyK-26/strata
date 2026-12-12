@@ -350,14 +350,14 @@ async function ready(owner: OwnedChild, path: string): Promise<void> {
 
 const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
 
-async function start(): Promise<void> {
+async function start(overrides: Readonly<Record<string, string>> = {}): Promise<void> {
 	checkInterrupted();
 	assert.equal(server, undefined, 'Join the previous immutable backend before reboot.');
 	server = observe(
 		Bun.spawn([process.execPath, cli, 'start'], {
 			cwd: fixture.app,
 			// Official LOCAL start owns schema setup; runtime database URLs remain restricted.
-			env: { ...env, MIGRATION_DATABASE_URL: fixture.migrationUrl },
+			env: { ...env, ...overrides, MIGRATION_DATABASE_URL: fixture.migrationUrl },
 			stdin: 'ignore',
 			stdout: 'pipe',
 			stderr: 'pipe',
@@ -803,7 +803,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		await browserPage.getByText('That code is not valid.', { exact: true }).waitFor();
 		await browserPage
 			.getByLabel('Authenticator or recovery code', { exact: true })
-			.fill(generateTotp(confirmedSecret));
+			.fill(generateTotp(confirmedSecret, Math.floor(Date.now() / 30_000) + 1));
 		await browserPage.getByRole('button', { name: 'Continue', exact: true }).click();
 		await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
 	} else {
@@ -831,6 +831,47 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	);
 	await browserPage.goto(`${origin}/login`);
 	await browserPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+	// Restart with a fresh, small budget after the complete account journey.
+	await stopChild(server);
+	server = undefined;
+	await start({
+		LOGIN_RATE_LIMIT_PER_WINDOW: '2',
+		LOGIN_RATE_LIMIT_WINDOW_SECONDS: '60',
+		AUTH_BASIC_ENABLED: 'true',
+	});
+	await browserPage.goto(`${origin}/forgot-password`);
+	const csrfField = await browserPage.locator('input[name="_token"]').inputValue();
+
+	const limitEmail = `credential-limit-${crypto.randomUUID()}@example.test`;
+
+	const browserReset = await browserPage.request.post(`${origin}/forgot-password`, {
+		form: { _token: csrfField, email: limitEmail },
+		headers: { origin },
+		maxRedirects: 0,
+	});
+
+	assert.equal(browserReset.status(), 302);
+
+	const jsonReset = await browserPage.request.post(`${origin}/api/v1/auth/forgot-password`, {
+		headers: { origin, 'x-csrf-token': csrfField },
+		data: { email: limitEmail.toUpperCase() },
+	});
+
+	assert.equal(jsonReset.status(), 200);
+
+	const refused =
+		auth === 'cookie'
+			? await browserPage.request.post(`${origin}/login`, {
+					form: { _token: csrfField, email: limitEmail, password: 'Invalid!Password123' },
+					headers: { origin },
+					maxRedirects: 0,
+				})
+			: await browserPage.request.get(`${origin}/api/v1/auth/me`, {
+					headers: { authorization: `Basic ${btoa(`${limitEmail}:Invalid!Password123`)}` },
+				});
+
+	assert.equal(refused.status(), 429, 'Credential admission shares the browser and API budget');
+	assert.equal(refused.headers()['retry-after'], '60');
 	assert.deepEqual(errors, [], 'React documents must work without client JavaScript');
 	checkInterrupted();
 } catch (error) {

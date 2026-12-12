@@ -202,7 +202,7 @@ describe('JWT tokens', () => {
 			});
 
 			const custom = new JwtGuard({
-				secret: 'a-different-jwt-secret-value',
+				secret: 'a-different-jwt-secret-value-at-least-32-bytes',
 				directory: jwtDirectory(),
 			});
 
@@ -722,7 +722,11 @@ test('signed JWTs still require finite issuance, a usable subject and a current 
 	const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 	const token = (payload: Record<string, unknown>) => {
-		const unsigned = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ exp: Math.floor(Date.now() / 1000) + 3600, ...payload })}`;
+		const header = encode({ alg: 'HS256', typ: 'JWT', kid: 'default' });
+
+		const claims = encode({ exp: Math.floor(Date.now() / 1000) + 3600, ...payload });
+
+		const unsigned = `${header}.${claims}`;
 
 		return `${unsigned}.${createHmac('sha256', secret).update(unsigned).digest('base64url')}`;
 	};

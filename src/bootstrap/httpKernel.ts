@@ -18,13 +18,19 @@ import { createRequirePasswordConfirmMiddleware } from '@getstrata/core/http/req
 import { createRequireVerifiedMiddleware } from '@getstrata/core/http/requireVerifiedMiddleware';
 import { createRequireWebAuthMiddleware } from '@getstrata/core/http/requireWebAuthMiddleware';
 import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
+import {
+	createScimThrottleMiddleware,
+	type ScimThrottleOptions,
+} from '@getstrata/core/http/scimThrottleMiddleware';
 import type { RouteModelBindingPorts } from '@getstrata/core/http/securedRouteModelBinding';
 import { createValidateSignatureMiddleware } from '@getstrata/core/http/signedUrl';
 import {
 	assertThrottlePolicy,
+	createCredentialAdmission,
 	createRedisThrottleStore,
 	createThrottleAdmission,
 	createThrottleMiddleware,
+	type CredentialAdmission,
 	type ThrottleAdmission,
 	type ThrottleStore,
 	throttleUnavailableResponse,
@@ -76,6 +82,7 @@ class HttpKernel {
 	private disposed = false;
 	private store: ThrottleStore | undefined;
 	private apiAdmission: ThrottleAdmission | undefined;
+	private credentialAdmission: CredentialAdmission | undefined;
 	private readonly emailVerificationRequired: boolean;
 	private readonly viewsEnabled: boolean;
 	private readonly publicReadsEnabled: boolean;
@@ -99,6 +106,7 @@ class HttpKernel {
 		this.etagEnabled = settings.etagEnabled;
 		this.responsePolicy = settings.responsePolicy;
 		this.configuredCsrfMiddleware = settings.configuredCsrfMiddleware;
+		assertThrottlePolicy(settings.responsePolicy.loginRateLimit);
 		this.responses = Object.freeze({
 			json: Object.freeze(createHttpResponseMiddleware(dependencies, settings, 'json')),
 			web: Object.freeze(createHttpResponseMiddleware(dependencies, settings, 'web')),
@@ -173,6 +181,17 @@ class HttpKernel {
 		if (errors.length) {
 			throw new AggregateError(errors, 'HTTP throttle cleanup failed.');
 		}
+	}
+
+	scimThrottle(
+		options: Pick<
+			ScimThrottleOptions,
+			'namespace' | 'resolveTenant' | 'maxAttempts' | 'decaySeconds'
+		>,
+	) {
+		return this.ownThrottle(
+			createScimThrottleMiddleware({ ...options, store: this.throttleStore() }),
+		);
 	}
 
 	/** Own custom disposable throttle middleware until this application closes. */
@@ -264,6 +283,25 @@ class HttpKernel {
 		}
 
 		return this.apiAdmission;
+	}
+
+	async admitCredential(request: Request, account?: string | null): Promise<Response | undefined> {
+		if (this.disposed) {
+			return throttleUnavailableResponse();
+		}
+
+		try {
+			this.credentialAdmission ??= createCredentialAdmission(this.throttleStore(), {
+				...(this.responsePolicy.loginRateLimit ?? resolveLoginRateLimit()),
+				namespace: this.responsePolicy.namespace,
+			});
+
+			const refusal = await this.credentialAdmission(request, account);
+
+			return this.disposed ? throttleUnavailableResponse() : refusal;
+		} catch {
+			return throttleUnavailableResponse();
+		}
 	}
 
 	private apiRateLimit(): number {

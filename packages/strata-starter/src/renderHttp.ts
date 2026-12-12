@@ -55,7 +55,7 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 				? [
 						'import { AuthWebController } from "../http/controllers/AuthWebController.ts";',
 						'import { STARTER_AUTH_SERVICES } from "../bootstrap/auth.ts";',
-						'import { wrapWebLogin, wrapWebRegister } from "@getstrata/bootstrap/web/routing";',
+						'import { wrapWebRegister } from "@getstrata/bootstrap/web/routing";',
 					]
 				: []),
 			...(plan.decisions.workTracker

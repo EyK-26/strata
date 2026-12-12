@@ -22,9 +22,9 @@ test('JWT signing rejects absent or whitespace owner secrets even when an ambien
 			);
 		}
 
-		const token = signJwt({ sub: 7 }, { secret: 'explicit-owner-secret' });
+		const token = signJwt({ sub: 7 }, { secret: 'explicit-owner-secret-at-least-32-bytes' });
 
-		expect(verifyJwt(token, 'explicit-owner-secret')?.sub).toBe(7);
+		expect(verifyJwt(token, 'explicit-owner-secret-at-least-32-bytes')?.sub).toBe(7);
 		expect(verifyJwt(token, process.env.JWT_SECRET)).toBeNull();
 	} finally {
 		restoreEnvVar('JWT_SECRET', previous);
@@ -136,11 +136,14 @@ test('OIDC discovery rejects malformed endpoints and exposes an immutable valida
 		expect(
 			Reflect.set(discovery, 'authorization_endpoint', 'https://attacker.test/authorize'),
 		).toBe(false);
-		expect(await client.loadDiscovery(`${issuer}/`)).toBe(discovery);
+		const withSlash = await client.loadDiscovery(`${issuer}/`);
+
+		expect(withSlash).not.toBe(discovery);
+		expect(await client.loadDiscovery(`${issuer}/`)).toBe(withSlash);
 		expect((await client.loadDiscovery(issuer)).authorization_endpoint).toBe(
 			valid.authorization_endpoint,
 		);
-		expect(requests).toBe(1);
+		expect(requests).toBe(2);
 	} finally {
 		globalThis.fetch = originalFetch;
 		resetDnsLookupForTests();

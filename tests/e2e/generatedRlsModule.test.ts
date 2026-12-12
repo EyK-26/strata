@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { configureGeneratedModuleAbilities } from '../helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 import { postgresAdminTest } from '../helpers/infrastructure';
 
@@ -147,12 +148,13 @@ postgresAdminTest(
 				(action) => `tickets:${action}`,
 			);
 
-			async function issue(tenant: number, permitted: string[]) {
+			async function issue(tenant: number, permitted: string[], isAdmin = false) {
 				const token = crypto.randomUUID();
 
 				const [user] = await admin<{ id: number }[]>`
-				INSERT INTO users (name, email, password, tenant_id)
-				VALUES ('Test user', ${`${token}@example.test`}, 'unused-password', ${tenant}) RETURNING id
+				INSERT INTO users (name, email, password, tenant_id, is_admin)
+				VALUES ('Test user', ${`${token}@example.test`}, 'unused-password', ${tenant}, ${isAdmin})
+				RETURNING id
 			`;
 
 				ok(user, 'Expected the fixture account to be created');
@@ -171,6 +173,10 @@ postgresAdminTest(
 			const secondToken = await issue(2, abilities);
 
 			const ungrantedToken = await issue(1, []);
+
+			const excessiveToken = await issue(1, abilities, true);
+
+			await configureGeneratedModuleAbilities(fixture.app, abilities);
 
 			const probe = join(fixture.app, 'src/rlsModuleProbe.ts');
 
@@ -194,6 +200,7 @@ postgresAdminTest(
 				secondToken,
 				ungrantedToken,
 				String(blocked.id),
+				excessiveToken,
 			]);
 			expect(await admin`SELECT name FROM module_ticket WHERE id = ${blocked.id}`).toEqual([
 				{ name: 'Protected' },
@@ -210,7 +217,15 @@ export class TicketPolicy extends Policy {
 }
 `,
 			);
-			await pass(['src/rlsModuleProbe.ts', 'authorized', firstToken, secondToken, ungrantedToken]);
+			await pass([
+				'src/rlsModuleProbe.ts',
+				'authorized',
+				firstToken,
+				secondToken,
+				ungrantedToken,
+				'',
+				excessiveToken,
+			]);
 			expect(await admin`SELECT tenant_id, name FROM module_ticket ORDER BY tenant_id`).toEqual([
 				{ tenant_id: 2, name: 'Second' },
 			]);

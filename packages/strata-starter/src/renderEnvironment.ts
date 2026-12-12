@@ -81,6 +81,12 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		`QUEUE_DRIVER=${layers.queue}`,
 		`MAIL_DRIVER=${layers.mail}`,
 		`AUTH_DEV_HEADERS=${envFlag(!plan.decisions.users)}`,
+		...(plan.decisions.bearerApi
+			? [
+					'# Opt in to HTTP Basic authentication on HTTPS deployments only.',
+					'AUTH_BASIC_ENABLED=false',
+				]
+			: []),
 	];
 
 	lines.push(
@@ -192,6 +198,10 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	if (plan.decisions.jwt) {
 		lines.push('JWT_SECRET=dev-jwt-secret-change-me-please-32chars');
 		lines.push('JWT_TTL_SECONDS=3600');
+		lines.push('JWT_KEY_ID=default');
+		lines.push('# JWT_VERIFY_KEYS={}');
+		lines.push('# JWT_ISSUER=');
+		lines.push('# JWT_AUDIENCE=');
 	} else {
 		lines.push('# JWT_SECRET=');
 	}
@@ -233,6 +243,7 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	if (layers.extras.scim) {
 		lines.push('FEATURE_SCIM=true');
 		lines.push('SCIM_BEARER_TOKEN=dev-scim-token-change-me');
+		lines.push('# For tenant-only access, remove SCIM_BEARER_TOKEN and set tenant credentials.');
 		lines.push('# SCIM_TENANT_TOKENS=1:token-a');
 	} else {
 		lines.push('# FEATURE_SCIM=false');

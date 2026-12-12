@@ -4,17 +4,12 @@ import type { MigrationDatabase } from '@getstrata/core/database/migrations/type
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import {
-	ensurePostgresDatabaseAndAppRole,
-	grantPostgresAppRolePrivileges,
 	openPostgresAdminConnection,
 	POSTGRES_APP_ROLE_PASSWORD,
-	postgresDatabaseNameFromUrl,
 } from '@getstrata/core/tenant/enableTenantRls';
 
-import {
-	ensureLocalPostgresOperationsRole,
-	resolveLocalOperationsRole,
-} from './postgresOperationsRole.ts';
+import { grantMigrationDatabaseRoles, provisionDatabaseRoles } from './databaseProvisioning';
+import { resolveLocalOperationsRole } from './postgresOperationsRole.ts';
 
 export { postgresOperationsRoleSql } from './postgresOperationsRole.ts';
 
@@ -186,24 +181,14 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 	const operations =
 		options.rls && !options.production ? resolveLocalOperationsRole(options) : undefined;
 
-	await ensurePostgresDatabaseAndAppRole({
-		runtimeUrl: options.runtimeUrl,
-		migrationUrl: options.migrationUrl,
-		password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
-	});
-
-	if (operations) {
-		const admin = await openPostgresAdminConnection({
+	await provisionDatabaseRoles(
+		{
 			runtimeUrl: options.runtimeUrl,
 			migrationUrl: options.migrationUrl,
-		});
-
-		try {
-			await ensureLocalPostgresOperationsRole(admin, operations, { APP_ENV: 'local' });
-		} finally {
-			await admin.close?.();
-		}
-	}
+			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
+		},
+		operations,
+	);
 
 	return options.runtimeUrl;
 }
@@ -225,23 +210,7 @@ export async function withMigrationDatabase<T>(
 		const result = await runWithSqlDialect(options.driver, () => operation(connection));
 
 		if (controls.grantRuntimePrivileges !== false) {
-			await grantPostgresAppRolePrivileges(connection, {
-				database: postgresDatabaseNameFromUrl(options.url),
-			});
-
-			if (
-				!isProductionEnv(environment) &&
-				environment.TENANCY_DRIVER === 'rls' &&
-				environment.OPERATIONS_DATABASE_URL?.trim()
-			) {
-				const operations = resolveLocalOperationsRole({
-					runtimeUrl: options.url,
-					migrationUrl: environment.MIGRATION_DATABASE_URL,
-					operationsUrl: environment.OPERATIONS_DATABASE_URL,
-				});
-
-				await ensureLocalPostgresOperationsRole(connection, operations, environment);
-			}
+			await grantMigrationDatabaseRoles(connection, options.url, environment);
 		}
 
 		return result;

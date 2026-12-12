@@ -22,7 +22,7 @@ test('auth runtime snapshots feature policy and resolves documented blank defaul
 	};
 
 	const config = createAuthRuntimeConfig(
-		{ environment, production: false, jwtSecret: 'secret' },
+		{ environment, production: false, jwtSecret: 'j'.repeat(40) },
 		features,
 	);
 
@@ -44,7 +44,7 @@ test.each(['12junk', '1.5', '1e3', '9007199254740992', '0'])(
 			() => resolveDefaultTokenExpiryDays(raw),
 			() =>
 				createAuthRuntimeConfig(
-					{ environment: { JWT_TTL_SECONDS: raw }, production: false, jwtSecret: 'secret' },
+					{ environment: { JWT_TTL_SECONDS: raw }, production: false, jwtSecret: 'j'.repeat(40) },
 					features,
 				),
 		];
@@ -62,7 +62,7 @@ test('auth configuration exposes numeric expiry contracts for every enabled tran
 				{
 					environment: { API_TOKEN_DEFAULT_EXPIRY_DAYS: '7', JWT_TTL_SECONDS: '120' },
 					production: false,
-					jwtSecret: 'secret',
+					jwtSecret: 'j'.repeat(40),
 				},
 				{ ...features, token, jwt },
 			);
@@ -96,7 +96,7 @@ test('enabled auth transports require explicit composition secrets', () => {
 	).toThrow('Set JWT_SECRET');
 	expect(() =>
 		createAuthRuntimeConfig(
-			{ environment: {}, production: false, jwtSecret: 'secret' },
+			{ environment: {}, production: false, jwtSecret: 'j'.repeat(40) },
 			{ ...features, cookie: true },
 		),
 	).toThrow('SESSION_SECRET');
@@ -132,7 +132,7 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 		{
 			environment,
 			production: true,
-			jwtSecret: 'jwt-secret',
+			jwtSecret: 'j'.repeat(40),
 			sessionSecret: 'session-secret-for-runtime-tests',
 		},
 		{ ...features, cookie: true, signedUrls: true },
@@ -163,7 +163,7 @@ test('explicit runtime security options are captured without sharing mutable con
 		{
 			environment: {},
 			production: false,
-			jwtSecret: 'jwt-secret',
+			jwtSecret: 'j'.repeat(40),
 			signatureSecret: 'signature-secret',
 			oauthStateSecret: 'oauth-secret',
 			passwordConfirmation,
@@ -181,13 +181,13 @@ test('explicit runtime security options are captured without sharing mutable con
 test('positive short JWT lifetimes remain supported for expiry-sensitive consumers', () => {
 	for (const ttl of ['1', '2']) {
 		const config = createAuthRuntimeConfig(
-			{ environment: { JWT_TTL_SECONDS: ttl }, production: false, jwtSecret: 'jwt-secret' },
+			{ environment: { JWT_TTL_SECONDS: ttl }, production: false, jwtSecret: 'j'.repeat(40) },
 			features,
 		);
 
 		expect(config.jwtTtlSeconds).toBe(Number(ttl));
 		expect(
-			jwtOptionsFromEnvironment({ JWT_TTL_SECONDS: ttl, JWT_SECRET: 'jwt-secret' }).ttlSeconds,
+			jwtOptionsFromEnvironment({ JWT_TTL_SECONDS: ttl, JWT_SECRET: 'j'.repeat(40) }).ttlSeconds,
 		).toBe(Number(ttl));
 	}
 });

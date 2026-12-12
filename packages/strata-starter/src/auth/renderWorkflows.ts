@@ -51,13 +51,20 @@ ${
 }
 `
 }
-function authenticatePasswordUser(ports: BusinessRequestPorts, services: StarterAuthServices, user: StarterAuthUserRecord | null, password: string, mfaCode: string | undefined) {
+function authenticatePasswordUser(ports: BusinessRequestPorts, services: StarterAuthServices, user: StarterAuthUserRecord | null, password: string, mfaCode: string | undefined, verification: (hash: string | null | undefined) => boolean) {
   return authenticatePasswordAccount(user, password, mfaCode, services.mfaSecrets,
-    (account, hash) => persistAuthRecovery(ports, account.id, account.mfa_recovery_codes, hash));
+    (account, hash) => persistAuthRecovery(ports, account.id, account.mfa_recovery_codes, hash),
+    { verification, persistTotp: (account, step) => persistAuthTotp(ports, account.id, account.mfa_secret, step) });
 }
 
-function runWithLoginUser<T>(ports: BusinessRequestPorts, email: string, operation: (record: StarterAuthUserRecord | null, child: BusinessRequestPorts) => Promise<T>): Promise<T> {
-  return withLoginAccount(ports, email, createStarterAuthDirectory, runWithLockedAccount, operation);
+function runWithLoginUser<T>(ports: BusinessRequestPorts, email: string, password: string, operation: (record: StarterAuthUserRecord | null, child: BusinessRequestPorts, verification: (hash: string | null | undefined) => boolean) => Promise<T>): Promise<T> {
+  return withLoginAccount(ports, email, createStarterAuthDirectory, runWithLockedAccount, (record, child, verification) => {
+    if (!verification) {
+      throw new Error("Missing password verification.");
+    }
+
+    return operation(record, child, verification);
+  }, password);
 }
 
 async function runAuthWrite<T>(ports: BusinessRequestPorts, identifier: string | number, callback: (ports: BusinessRequestPorts) => Promise<T>): Promise<T> {
@@ -68,7 +75,22 @@ async function prepareSignedAuthMail(ports: BusinessRequestPorts, services: Star
   return prepareAccountMail(ports, { to, subject, path, purpose, userId, extra }, {
     issue: generateOneTimeToken,
     store: (ports, token) => runAuthWrite(ports, token.userId, async (ports) => {
-      await ports.database.model(AuthOneTimeToken).create({ purpose: token.purpose, user_id: token.userId, token_hash: token.hash, expires_at: authTimestamp(ports, token.expiresAt) });
+      const persist = (ports: BusinessRequestPorts) => ports.database.model(AuthOneTimeToken).create({ purpose: token.purpose, user_id: token.userId, token_hash: token.hash, expires_at: authTimestamp(ports, token.expiresAt) });
+
+      if (token.purpose !== AUTH_ONE_TIME_PURPOSES.passwordReset) {
+        await persist(ports);
+
+        return;
+      }
+
+      await runWithLockedAccount(ports, token.userId, async (account, ports) => {
+        if (!account) {
+          throw new Error("Token account no longer exists.");
+        }
+
+        await ports.database.model(AuthOneTimeToken).repository().deleteWhere({ where: { user_id: token.userId, purpose: token.purpose } });
+        await persist(ports);
+      });
     }),
     sign: (path, ttl, parameters) => absoluteTemporarySignedUrl(path, ttl, parameters, services.config.appUrl, services.config.signatureSecret),
   });
@@ -105,7 +127,31 @@ async function consumeSignedAuthToken(ports: BusinessRequestPorts, request: Requ
     return null;
   }
 
-  return await runAuthWrite(ports, hashOneTimeToken(token), async (ports) => consumeOneTimeToken(ports.database, purpose, token));
+  return runAuthWrite(ports, hashOneTimeToken(token), async (ports) => {
+    if (purpose !== AUTH_ONE_TIME_PURPOSES.passwordReset) {
+      return consumeOneTimeToken(ports.database, purpose, token);
+    }
+
+    const candidate = await ports.database.model(AuthOneTimeToken).where({ purpose, token_hash: hashOneTimeToken(token) }).first();
+
+    if (!candidate) {
+      return null;
+    }
+
+    return runWithLockedAccount(ports, Number(candidate.get("user_id")), async (account, ports) => {
+      if (!account) {
+        return null;
+      }
+
+      const userId = await consumeOneTimeToken(ports.database, purpose, token);
+
+      if (userId !== null) {
+        await ports.database.model(AuthOneTimeToken).repository().deleteWhere({ where: { purpose, user_id: userId } });
+      }
+
+      return userId;
+    });
+  });
 }
 
 ${
@@ -156,6 +202,16 @@ async function completeSignedPasswordReset(ports: BusinessRequestPorts, request:
       await user.update({ password: await hashPassword(password) });
       await revokeStoredUserSessions(ports.database, userId, { incrementAuthVersion: true });
     }),
+  });
+}
+
+async function persistAuthTotp(ports: BusinessRequestPorts,
+  userId: number,
+  currentSecret: string | null | undefined,
+  consumedStep: number | undefined,
+) {
+  await runAuthWrite(ports, userId, async (ports) => {
+    await persistAcceptedTotpStep(ports.database, userId, currentSecret, consumedStep);
   });
 }
 
@@ -263,7 +319,7 @@ async function completeBrowserSsoLogin(
 export function renderMfaEnrollment(mfa: boolean): string {
 	return mfa
 		? `
-async function enrollMfa(ports: BusinessRequestPorts, services: StarterAuthServices, user: { id: string | number; authVersion?: number }, secret: string) {
+async function enrollMfa(ports: BusinessRequestPorts, services: StarterAuthServices, user: { id: string | number; authVersion?: number }, secret: string, step: number) {
   const recoveryCodes = generateRecoveryCodes();
 
   const stored = services.mfaSecrets.protectMfaSecret(secret);
@@ -279,6 +335,7 @@ async function enrollMfa(ports: BusinessRequestPorts, services: StarterAuthServi
       // Trusted, pre-protected security fields: atomically replace only the state we read.
       const changed = await ports.database.model(User).repository().updateWhere({
         mfa_secret: stored,
+        mfa_last_totp_step: String(step),
         mfa_enabled: true,
         mfa_recovery_codes: JSON.stringify(recoveryCodes.map((item) => hashRecoveryCode(item))),
       }, { where: {

@@ -10,6 +10,7 @@ import {
 	authenticateProof,
 	type AuthGuard,
 	AuthManager,
+	type AuthManagerOptions,
 	type AuthOutcome,
 	authUserFromOutcome,
 } from '@getstrata/core/auth/guard';
@@ -412,10 +413,11 @@ export class CookieSessionAuthManager extends AuthManager {
 	constructor(
 		readonly store: CookieSessionStore,
 		mapUser: MapSessionUser = defaultMapSessionUser,
+		options: AuthManagerOptions = {},
 	) {
 		const guard = new CookieSessionGuard(store, mapUser);
 
-		super(guard);
+		super(guard, options);
 		this.registerGuard('web', guard);
 		this.registerGuard('session', guard);
 	}
@@ -462,7 +464,7 @@ export class CookieSessionAuthManager extends AuthManager {
 	}
 }
 
-export interface CreateCookieSessionAuthManagerOptions {
+export interface CreateCookieSessionAuthManagerOptions extends AuthManagerOptions {
 	selected: Selected;
 	policy: ScopedPolicy;
 	secret: string;
@@ -491,7 +493,7 @@ export function createCookieSessionAuthManager(
 		options.loadSessionUser,
 	);
 
-	return new CookieSessionAuthManager(store, options.mapUser ?? defaultMapSessionUser);
+	return new CookieSessionAuthManager(store, options.mapUser ?? defaultMapSessionUser, options);
 }
 
 export { defaultMapSessionUser };
