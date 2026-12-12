@@ -2,8 +2,8 @@ import { getBindingPorts } from '#strata-orm-internal';
 
 import { getRepositoryBinding } from '../baseRepository.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
-import { assertDefinedWhere } from '../queryWhere.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
+import { assertDefinedWhere } from '../queryWhere.ts';
 import type { MorphManyRelation } from '../relationships.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';

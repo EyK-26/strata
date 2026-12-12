@@ -28,11 +28,17 @@ function postgresArrayText(values: readonly unknown[]): string {
 			return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 		}
 
-		if (typeof value === 'boolean' || typeof value === 'bigint' || (typeof value === 'number' && Number.isFinite(value))) {
+		if (
+			typeof value === 'boolean' ||
+			typeof value === 'bigint' ||
+			(typeof value === 'number' && Number.isFinite(value))
+		) {
 			return String(value);
 		}
 
-		throw new TypeError('Large IN filters require strings, finite numbers, bigints, booleans, dates or null.');
+		throw new TypeError(
+			'Large IN filters require strings, finite numbers, bigints, booleans, dates or null.',
+		);
 	});
 
 	return `{${elements.join(',')}}`;

@@ -70,12 +70,14 @@ test('omission, null comparisons and ordinary arrays keep their existing meaning
 			params: [],
 		});
 	}
+
 	for (const value of [{ ne: null }, { isNull: false }]) {
 		expect(buildWhereClause(dialect, table.name, { name: value })).toEqual({
 			clause: ' WHERE "where_safety_rows"."name" IS NOT NULL',
 			params: [],
 		});
 	}
+
 	expect(buildWhereClause(dialect, table.name, { id: [0, 1] }).params).toEqual([0, 1]);
 	expect(buildWhereClause(dialect, table.name, { id: [] }).clause).toBe(' WHERE 1 = 0');
 });

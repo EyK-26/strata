@@ -7,9 +7,9 @@ import {
 	type PaginatedResult,
 } from '../pagination/index.ts';
 
-import { normalizeOrderBy } from './queryClauses.ts';
 import { KEYSET_ALIAS_PREFIX, keysetBoundary, validateKeyset } from './keyset.ts';
 import { buildLimitedHasManyQuery, buildSelectQuery, EAGER_ROW_NUMBER } from './query.ts';
+import { normalizeOrderBy } from './queryClauses.ts';
 import {
 	type ErrorFactory,
 	type ExtendedQueryOptions,
@@ -308,11 +308,17 @@ export async function* iterateRowChunks<
 
 		const rows = await findAll({ ...ordered, limit, offset });
 
-		if (rows.length === 0) return;
+		if (rows.length === 0) {
+			return;
+		}
+
 		remaining -= rows.length;
 		offset += rows.length;
 		yield rows;
-		if (rows.length < limit) return;
+
+		if (rows.length < limit) {
+			return;
+		}
 	}
 }
 
@@ -341,7 +347,9 @@ export async function chunkRows<TEntity extends object, PrimaryKey extends keyof
 	}
 
 	for await (const rows of iterateRowChunks(ports.table, count, ordered, ports.findAll)) {
-		if ((await callback(rows)) === false) return;
+		if ((await callback(rows)) === false) {
+			return;
+		}
 	}
 }
 
@@ -358,9 +366,11 @@ export async function chunkRowsById<
 	const bounded: ExtendedQueryOptions<TEntity> = options;
 
 	validateChunkBounds(count, bounded);
+
 	if (options.groupBy || options.having) {
 		throw new TypeError('chunkById requires ungrouped rows with their primary key.');
 	}
+
 	if (
 		options.select?.length &&
 		!options.select.some(
@@ -390,10 +400,20 @@ export async function chunkRowsById<
 
 		const { data, meta } = await ports.cursorPaginate(pageOptions);
 
-		if (data.length === 0) return;
+		if (data.length === 0) {
+			return;
+		}
+
 		remaining -= data.length;
-		if ((await callback(data)) === false) return;
-		if (!meta.has_more || meta.next_cursor === null) return;
+
+		if ((await callback(data)) === false) {
+			return;
+		}
+
+		if (!meta.has_more || meta.next_cursor === null) {
+			return;
+		}
+
 		cursor = meta.next_cursor;
 	}
 }

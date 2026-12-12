@@ -158,17 +158,12 @@ for (const method of ['firstOrCreate', 'updateOrCreate'] as const) {
 					const run = async (session: DatabaseSession | TransactionSession) => {
 						const Item = session.model(definition);
 
-						const entry = await Item[method](
-							{ code: 'race' },
-							{ title: 'candidate', admin: 99 },
-						);
+						const entry = await Item[method]({ code: 'race' }, { title: 'candidate', admin: 99 });
 
 						expect(winnerId).toBeNumber();
-						expect(entry.id).toBe(winnerId);
+						expect(winnerId).toBe(entry.id);
 						expect(entry.get('admin')).toBe(0);
-						expect(entry.get('title')).toBe(
-							method === 'updateOrCreate' ? 'candidate' : 'winner',
-						);
+						expect(entry.get('title')).toBe(method === 'updateOrCreate' ? 'candidate' : 'winner');
 						// The returned model and session remain on the caller's live branch.
 						await entry.update({ title: 'after recovery' });
 						expect((await Item.findOrFail(entry.id)).get('title')).toBe('after recovery');
@@ -205,10 +200,10 @@ for (const method of ['firstOrCreate', 'updateOrCreate'] as const) {
 	for (const transactional of [false, true]) {
 		test(`${method} preserves unrelated insert errors ${transactional ? 'inside' : 'outside'} a transaction`, async () => {
 			await fixture(async (db, native) => {
-				await native.unsafe(
-					'INSERT INTO insert_entries(code, title) VALUES($1, $2)',
-					['occupied', 'unique title'],
-				);
+				await native.unsafe('INSERT INTO insert_entries(code, title) VALUES($1, $2)', [
+					'occupied',
+					'unique title',
+				]);
 				const run = async (session: DatabaseSession | TransactionSession) => {
 					const Item = session.model(definition);
 
@@ -229,6 +224,7 @@ for (const method of ['firstOrCreate', 'updateOrCreate'] as const) {
 				} else {
 					await run(db);
 				}
+
 				expect(await native.unsafe('SELECT code FROM insert_entries ORDER BY id')).toEqual([
 					{ code: 'occupied' },
 					{ code: 'next' },

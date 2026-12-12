@@ -65,7 +65,13 @@ export async function loadHasMany<
 	relation: HasManyRelation<TParent, TEntity, LocalKey, ForeignKey>,
 	options: Omit<QueryOptions<TEntity>, 'where'>,
 ): Promise<Map<TParent[LocalKey], TEntity[]>> {
-	const parentIds = [...new Set(parents.map((parent) => parent[relation.localKey]).filter((key) => key !== null && key !== undefined))];
+	const parentIds = [
+		...new Set(
+			parents
+				.map((parent) => parent[relation.localKey])
+				.filter((key) => key !== null && key !== undefined),
+		),
+	];
 
 	if (parentIds.length === 0) {
 		return indexHasManyRelation(parents, [], relation);
@@ -120,7 +126,13 @@ export async function loadHasManyThrough<
 	relation: HasManyThroughRelation<TParent, TEntity, LocalKey, FirstKey, SecondLocalKey, SecondKey>,
 	options: QueryOptions<TEntity>,
 ): Promise<Map<TParent[LocalKey], TEntity[]>> {
-	const parentIds = [...new Set(parents.map((parent) => parent[relation.localKey]).filter((key) => key !== null && key !== undefined))];
+	const parentIds = [
+		...new Set(
+			parents
+				.map((parent) => parent[relation.localKey])
+				.filter((key) => key !== null && key !== undefined),
+		),
+	];
 
 	if (parentIds.length === 0) {
 		return indexHasManyThroughRelation(parents, [], relation);
@@ -171,7 +183,13 @@ export async function loadBelongsTo<
 	parentRepository: BaseRepository<TParent, OwnerKey>,
 	options: Omit<QueryOptions<TParent>, 'where'>,
 ): Promise<Map<TChild[ForeignKey], TParent>> {
-	const ownerIds = [...new Set(children.map((child) => child[relation.foreignKey]).filter((key) => key !== null && key !== undefined))];
+	const ownerIds = [
+		...new Set(
+			children
+				.map((child) => child[relation.foreignKey])
+				.filter((key) => key !== null && key !== undefined),
+		),
+	];
 
 	if (ownerIds.length === 0) {
 		return new Map();
@@ -197,7 +215,13 @@ export async function loadMorphMany<
 	relation: MorphManyRelation<TParent, TEntity, LocalKey, MorphTypeKey, MorphIdKey>,
 	options: Omit<QueryOptions<TEntity>, 'where'>,
 ): Promise<Map<TParent[LocalKey], TEntity[]>> {
-	const parentIds = [...new Set(parents.map((parent) => parent[relation.localKey]).filter((key) => key !== null && key !== undefined))];
+	const parentIds = [
+		...new Set(
+			parents
+				.map((parent) => parent[relation.localKey])
+				.filter((key) => key !== null && key !== undefined),
+		),
+	];
 
 	if (parentIds.length === 0) {
 		return indexMorphManyRelation(parents, [], relation);
@@ -337,7 +361,13 @@ export async function loadBelongsToMany<
 	relatedRepository: BaseRepository<TRelated, RelatedKey>,
 	options: Omit<QueryOptions<TRelated>, 'where'>,
 ): Promise<Map<TParent[ParentKey], TRelated[]>> {
-	const parentIds = [...new Set(parents.map((parent) => parent[relation.parentKey]).filter((key) => key !== null && key !== undefined))];
+	const parentIds = [
+		...new Set(
+			parents
+				.map((parent) => parent[relation.parentKey])
+				.filter((key) => key !== null && key !== undefined),
+		),
+	];
 
 	if (parentIds.length === 0) {
 		return indexBelongsToManyRelation(parents, [], [], relation);
@@ -353,7 +383,13 @@ export async function loadBelongsToMany<
 		return indexBelongsToManyRelation(parents, [], [], relation);
 	}
 
-	const relatedIds = [...new Set(pivotRows.map((row) => row[relation.relatedPivotKey]).filter((key) => key !== null && key !== undefined))];
+	const relatedIds = [
+		...new Set(
+			pivotRows
+				.map((row) => row[relation.relatedPivotKey])
+				.filter((key) => key !== null && key !== undefined),
+		),
+	];
 
 	if (relatedIds.length === 0) {
 		return indexBelongsToManyRelation(parents, [], [], relation);

@@ -5,20 +5,19 @@ import { dehydrateValue } from '@getstrata/core/database/model';
 test('hashed casts preserve complete Bun bcrypt and Argon2 hashes without hashing or verification', async () => {
 	const bcrypt = await Bun.password.hash('existing password', { algorithm: 'bcrypt', cost: 4 });
 
-	const hashes = [
-		bcrypt,
-		bcrypt.replace('$2b$', '$2a$'),
-		bcrypt.replace('$2b$', '$2y$'),
-	];
+	const hashes = [bcrypt, bcrypt.replace('$2b$', '$2a$'), bcrypt.replace('$2b$', '$2y$')];
 
 	for (const algorithm of ['argon2d', 'argon2i', 'argon2id'] as const) {
 		hashes.push(
 			await Bun.password.hash('existing password', { algorithm, memoryCost: 8, timeCost: 1 }),
 		);
 	}
+
 	const hash = spyOn(Bun.password, 'hash').mockRejectedValue(new Error('unexpected hash'));
 
-	const verify = spyOn(Bun.password, 'verify').mockRejectedValue(new Error('unexpected verification'));
+	const verify = spyOn(Bun.password, 'verify').mockRejectedValue(
+		new Error('unexpected verification'),
+	);
 
 	const verifySync = spyOn(Bun.password, 'verifySync').mockImplementation(() => {
 		throw new Error('unexpected synchronous verification');
@@ -28,6 +27,7 @@ test('hashed casts preserve complete Bun bcrypt and Argon2 hashes without hashin
 		for (const value of hashes) {
 			expect(await dehydrateValue(value, 'hashed')).toBe(value);
 		}
+
 		expect(hash).not.toHaveBeenCalled();
 		expect(verify).not.toHaveBeenCalled();
 		expect(verifySync).not.toHaveBeenCalled();
@@ -76,6 +76,7 @@ test('incomplete and malformed hash-shaped passwords are hashed with the existin
 			expect(await dehydrateValue(value, 'hashed')).toBe(replacement);
 			expect(hash).toHaveBeenLastCalledWith(value, { algorithm: 'bcrypt', cost: 12 });
 		}
+
 		expect(hash).toHaveBeenCalledTimes(invalid.length);
 	} finally {
 		hash.mockRestore();

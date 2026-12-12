@@ -109,7 +109,12 @@ function buildPivotLookupQuery(
 ): { text: string; params: readonly unknown[] } {
 	const params: unknown[] = [];
 
-	const membership = buildInClause(dialect, quoteIdentifier(dialect, relation.foreignPivotKey), parentIds, params);
+	const membership = buildInClause(
+		dialect,
+		quoteIdentifier(dialect, relation.foreignPivotKey),
+		parentIds,
+		params,
+	);
 
 	return {
 		text: `SELECT * FROM ${quoteIdentifier(dialect, relation.pivotTable)} WHERE ${membership}`,

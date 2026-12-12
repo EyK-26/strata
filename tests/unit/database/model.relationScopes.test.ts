@@ -399,7 +399,9 @@ describe('related target model scopes', () => {
 		await withModels(async ({ Parent }) => {
 			const parent = await Parent.findOrFail(1);
 
-			expect((await parent.far().orderBy({ id: 'desc' }).limit(1).get()).map((r) => r.id)).toEqual([1]);
+			expect((await parent.far().orderBy({ id: 'desc' }).limit(1).get()).map((r) => r.id)).toEqual([
+				1,
+			]);
 			expect((await parent.far().get()).map((r) => r.id)).toEqual([1]);
 			expect(await (await Parent.findOrFail(3)).far().count()).toBe(0);
 			expect((await Parent.query().whereHas('far').get()).map((r) => r.id)).toEqual([1, 2]);

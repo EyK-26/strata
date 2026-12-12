@@ -237,15 +237,14 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		getBindingPorts(this.#binding).assertActive();
 		const captured = snapshotQueryPlan(options);
 
-		const batches = iterateRowChunks(
-			this.table,
-			count,
-			captured,
-			(options) => this.findAll(options),
+		const batches = iterateRowChunks(this.table, count, captured, (options) =>
+			this.findAll(options),
 		);
 
 		return (async function* () {
-			for await (const rows of batches) yield* rows;
+			for await (const rows of batches) {
+				yield* rows;
+			}
 		})();
 	}
 

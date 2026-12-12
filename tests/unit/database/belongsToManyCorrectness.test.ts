@@ -221,7 +221,10 @@ test('sync retains pivot values under database text collation', () =>
 				text: 'SELECT "To", note FROM "Select" ORDER BY "To"',
 				params: [],
 			}),
-		).toEqual([{ To: 'alpha', note: 'original' }, { To: 'beta', note: 'new' }]);
+		).toEqual([
+			{ To: 'alpha', note: 'original' },
+			{ To: 'beta', note: 'new' },
+		]);
 	}));
 
 test('sync removes unwanted null pivot links while retaining selected null rows', () =>
@@ -234,48 +237,54 @@ test('sync removes unwanted null pivot links while retaining selected null rows'
 
 		await owner.tags().withPivotValues({ note: 'original' }).attach([null, 1]);
 		await owner.tags().withPivotValues({ note: 'new' }).sync([null]);
-		expect(
-			await database.execute({ text: 'SELECT "To", note FROM "Select"', params: [] }),
-		).toEqual([{ To: null, note: 'original' }]);
+		expect(await database.execute({ text: 'SELECT "To", note FROM "Select"', params: [] })).toEqual(
+			[{ To: null, note: 'original' }],
+		);
 		await owner.tags().sync([2]);
-		expect(
-			await database.execute({ text: 'SELECT "To" FROM "Select"', params: [] }),
-		).toEqual([{ To: 2 }]);
+		expect(await database.execute({ text: 'SELECT "To" FROM "Select"', params: [] })).toEqual([
+			{ To: 2 },
+		]);
 		await owner.tags().attach(null);
 		await owner.tags().sync([]);
-		expect(
-			await database.execute({ text: 'SELECT * FROM "Select"', params: [] }),
-		).toEqual([]);
+		expect(await database.execute({ text: 'SELECT * FROM "Select"', params: [] })).toEqual([]);
 	}));
 
-test('one bounded-parameter read handles large pivots, duplicates, soft deletes and modifiers', () =>
-	fixture(async (database, trace) => {
-		await database.execute({
-			text: `INSERT INTO "Group" SELECT value, 'tag-' || value, CASE WHEN value = 2 THEN 'deleted' ELSE NULL END FROM generate_series(1, 65536) AS value`,
-			params: [],
-		});
-		await database.execute({
-			text: 'INSERT INTO "Select" ("From", "To") SELECT 1, value FROM generate_series(1, 65536) AS value UNION ALL SELECT 1, 1',
-			params: [],
-		});
-		const owner = database.model(ownerDefinition).hydrate({ id: 1 });
+test(
+	'one bounded-parameter read handles large pivots, duplicates, soft deletes and modifiers',
+	() =>
+		fixture(async (database, trace) => {
+			await database.execute({
+				text: `INSERT INTO "Group" SELECT value, 'tag-' || value, CASE WHEN value = 2 THEN 'deleted' ELSE NULL END FROM generate_series(1, 65536) AS value`,
+				params: [],
+			});
+			await database.execute({
+				text: 'INSERT INTO "Select" ("From", "To") SELECT 1, value FROM generate_series(1, 65536) AS value UNION ALL SELECT 1, 1',
+				params: [],
+			});
+			const owner = database.model(ownerDefinition).hydrate({ id: 1 });
 
-		trace.length = 0;
-		const rows = await owner.tags().orderBy({ id: 'DESC' }).get();
+			trace.length = 0;
+			const rows = await owner.tags().orderBy({ id: 'DESC' }).get();
 
-		expect(rows).toHaveLength(65535);
-		expect(rows[0]?.id).toBe(65536);
-		expect(trace).toHaveLength(1);
-		expect(trace[0]?.params).toEqual([1]);
-		expect(trace[0]?.text).toContain('EXISTS');
-		expect(trace[0]?.text).toContain('"Select"');
-		expect(await owner.tags().count()).toBe(65535);
-		expect(await owner.tags().where({ id: { lte: 3 } }).orderBy({ id: 'ASC' }).pluck('id')).toEqual(
-			[1, 3],
-		);
-		expect(await owner.tags().where({ id: 3 }).value('name')).toBe('tag-3');
-		expect((await owner.tags().where({ id: 3 }).first())?.id).toBe(3);
-	}), 20_000);
+			expect(rows).toHaveLength(65535);
+			expect(rows[0]?.id).toBe(65536);
+			expect(trace).toHaveLength(1);
+			expect(trace[0]?.params).toEqual([1]);
+			expect(trace[0]?.text).toContain('EXISTS');
+			expect(trace[0]?.text).toContain('"Select"');
+			expect(await owner.tags().count()).toBe(65535);
+			expect(
+				await owner
+					.tags()
+					.where({ id: { lte: 3 } })
+					.orderBy({ id: 'ASC' })
+					.pluck('id'),
+			).toEqual([1, 3]);
+			expect(await owner.tags().where({ id: 3 }).value('name')).toBe('tag-3');
+			expect((await owner.tags().where({ id: 3 }).first())?.id).toBe(3);
+		}),
+	20_000,
+);
 
 test('an unsaved parent returns empty reads without executing SQL', () =>
 	fixture(async (database, trace) => {

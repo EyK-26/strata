@@ -7,7 +7,6 @@ import {
 	applyTimestampsOnUpdate,
 	changedAttributes,
 	filterMassAssignable,
-	hydrateWrittenAttributes,
 	type LoadedAttributes,
 	snapshotAttributes,
 } from './modelAttributes.ts';
@@ -178,7 +177,7 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 			applyTimestampsOnCreate(table.columns, assignable, facade.$timestamps),
 		);
 
-		pending.mergeAttributes(hydrateWrittenAttributes(payload, facade.$casts) as Partial<R>);
+		pending.mergeAttributes(facade.hydrateAttributes(payload) as Partial<R>);
 		const beforeObservers = snapshotAttributes(pending.toObject());
 
 		if (

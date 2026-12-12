@@ -574,8 +574,10 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	chunk(
 		count: number,
+		callback: (
+			rows: ModelQueryResult<TModel, TCounts>[],
 		// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing to continue.
-		callback: (rows: ModelQueryResult<TModel, TCounts>[]) => boolean | void | Promise<boolean | void>,
+		) => boolean | void | Promise<boolean | void>,
 	): Promise<void> {
 		return this.terminal(async (plan) =>
 			plan.query.chunk(count, async (rows) => callback(await plan.hydrateRows(rows))),
@@ -584,8 +586,10 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	chunkById(
 		count: number,
+		callback: (
+			rows: ModelQueryResult<TModel, TCounts>[],
 		// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing to continue.
-		callback: (rows: ModelQueryResult<TModel, TCounts>[]) => boolean | void | Promise<boolean | void>,
+		) => boolean | void | Promise<boolean | void>,
 	): Promise<void> {
 		return this.terminal(async (plan) =>
 			plan.query.chunkById(count, async (rows) => callback(await plan.hydrateRows(rows))),
@@ -604,12 +608,16 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 			for await (const row of rows) {
 				batch.push(row);
+
 				if (batch.length === count) {
 					yield* await binding.run(() => plan.hydrateRows(batch));
 					batch = [];
 				}
 			}
-			if (batch.length) yield* await binding.run(() => plan.hydrateRows(batch));
+
+			if (batch.length) {
+				yield* await binding.run(() => plan.hydrateRows(batch));
+			}
 		})();
 	}
 

@@ -749,8 +749,7 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		return this.runTerminal([count, callback], async (plan, count, callback) => {
 			await plan.repository.chunkById(
 				count,
-				async (rows) =>
-					(await callback(await plan.attach(rows))) === false ? false : undefined,
+				async (rows) => ((await callback(await plan.attach(rows))) === false ? false : undefined),
 				plan.buildOptions(),
 			);
 		});

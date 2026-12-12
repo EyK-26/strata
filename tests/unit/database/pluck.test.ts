@@ -36,7 +36,6 @@ type Article = {
 
 type Tag = { id: number; name: string };
 
-type UserTag = { user_id: number; tag_id: number };
 
 type Application = { id: number; title: string; position_id: number };
 
@@ -746,7 +745,7 @@ describe('relation query pluck and value', () => {
 		});
 	});
 
-	test('belongsToMany pluck uses pivot ids and returns empty without a related query', async () => {
+	test('belongsToMany pluck selects through the pivot in one query', async () => {
 		const connection = new FakeConnection();
 
 		await withGraph(connection, async ({ MemberModel }) => {
@@ -759,10 +758,6 @@ describe('relation query pluck and value', () => {
 			connection.queue([]);
 			expect(await member.tags().value('name')).toBeNull();
 
-			connection.queue([
-				{ user_id: 1, tag_id: 10 } as UserTag,
-				{ user_id: 1, tag_id: 20 } as UserTag,
-			]);
 			connection.queue([{ name: 'bun' }, { name: 'strata' }]);
 			expect(await member.tags().where({}).orderBy({ name: 'ASC' }).pluck('name')).toEqual([
 				'bun',
@@ -770,13 +765,12 @@ describe('relation query pluck and value', () => {
 			]);
 			expect(connection.calls.at(-1)?.query).toContain('SELECT "tags"."name" AS "name"');
 
-			connection.queue([{ user_id: 1, tag_id: 10 } as UserTag]);
 			connection.queue([{ name: 'bun', id: 10 }]);
 			expect((await member.tags().pluck('name', 'id')).get(10)).toBe('bun');
 
-			connection.queue([{ user_id: 1, tag_id: 10 } as UserTag]);
 			connection.queue([{ name: 'bun' }]);
 			expect(await member.tags().value('name')).toBe('bun');
+			expect(connection.calls).toHaveLength(5);
 		});
 	});
 

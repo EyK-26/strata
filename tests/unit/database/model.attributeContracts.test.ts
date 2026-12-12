@@ -24,8 +24,8 @@ test('public model casts preserve nullish values, date identity and JSON values'
 	expect(hydrateValue(data, 'json')).toBe(data);
 	expect(hydrateValue(JSON.stringify(data), 'json')).toBe(JSON.stringify(data));
 	expect(hydrateValue(JSON.stringify(data), 'json-text')).toEqual(data);
-	expect(dehydrateValue(data, 'json')).toBe(JSON.stringify(data));
-	expect(dehydrateValue(JSON.stringify(data), 'json')).toBe(JSON.stringify(JSON.stringify(data)));
+	expect(dehydrateValue(data, 'json')).toBe(data);
+	expect(dehydrateValue(JSON.stringify(data), 'json')).toBe(JSON.stringify(data));
 	expect(hydrateValue('existing-password-value', 'hashed')).toBe('existing-password-value');
 });
 

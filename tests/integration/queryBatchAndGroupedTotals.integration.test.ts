@@ -94,16 +94,30 @@ test('chunk supplies a primary-key order and retains explicit orders, bounds and
 		expect(ids).toEqual([1, 2, 4, 5, 6, 7, 8]);
 		const bounded: number[] = [];
 
-		await repository.query().where({ id: { lt: 9 } })
-			.orderBy({ bucket: 'desc' }).offset(1).limit(4).chunk(2, async (batch) => {
+		await repository
+			.query()
+			.where({ id: { lt: 9 } })
+			.orderBy({ bucket: 'desc' })
+			.offset(1)
+			.limit(4)
+			.chunk(2, async (batch) => {
 				bounded.push(...batch.map((row) => row.id));
 			});
 		expect(bounded).toEqual([4, 1, 6, 2]);
 		let callbacks = 0;
 
-		await repository.query().limit(0).chunk(2, async () => { callbacks++; });
+		await repository
+			.query()
+			.limit(0)
+			.chunk(2, async () => {
+				callbacks++;
+			});
 		expect(callbacks).toBe(0);
-		await repository.query().chunk(2, async () => { callbacks++; return false; });
+		await repository.query().chunk(2, async () => {
+			callbacks++;
+
+			return false;
+		});
 		expect(callbacks).toBe(1);
 	}));
 
@@ -111,21 +125,30 @@ test('chunkById visits model rows once while callbacks delete prior batches', ()
 	fixture(async (database) => {
 		const ids: number[] = [];
 
-		await database.model(entries).query().where({ bucket: 'a' }).chunkById(1, async (batch) => {
-			for (const model of batch) {
-				expect(model).toBeInstanceOf(Entry);
-				expect(model.label()).toBeTruthy();
-				ids.push(model.id);
-				await model.delete();
-			}
-		});
+		await database
+			.model(entries)
+			.query()
+			.where({ bucket: 'a' })
+			.chunkById(1, async (batch) => {
+				for (const model of batch) {
+					expect(model).toBeInstanceOf(Entry);
+					expect(model.label()).toBeTruthy();
+					ids.push(model.id);
+					await model.delete();
+				}
+			});
 		expect(ids).toEqual([2, 5, 8]);
 		expect(await database.repository(rows).query().where({ bucket: 'a' }).count()).toBe(0);
 		const bounded: number[] = [];
 
-		await database.repository(rows).query().offset(1).limit(2).chunkById(1, (batch) => {
-			bounded.push(...batch.map((row) => row.id));
-		});
+		await database
+			.repository(rows)
+			.query()
+			.offset(1)
+			.limit(2)
+			.chunkById(1, (batch) => {
+				bounded.push(...batch.map((row) => row.id));
+			});
 		expect(bounded).toEqual([4, 6]);
 	}));
 
@@ -143,6 +166,7 @@ test('lazy is deferred, captures its query and stops fetching when the consumer 
 			ids.push(row.id);
 			break;
 		}
+
 		expect(ids).toEqual([1]);
 		expect(statements.filter((statement) => statement.text.startsWith('SELECT'))).toHaveLength(1);
 		const models: Entry[] = [];
@@ -151,6 +175,7 @@ test('lazy is deferred, captures its query and stops fetching when the consumer 
 			expect(model).toBeInstanceOf(Entry);
 			models.push(model);
 		}
+
 		expect(models.map((model) => model.id)).toEqual([1, 2, 4]);
 		expect(models.map((model) => model.label())).toEqual(['one', 'two', 'four']);
 		const direct: number[] = [];
@@ -158,6 +183,7 @@ test('lazy is deferred, captures its query and stops fetching when the consumer 
 		for await (const row of database.repository(rows).lazy(1, { limit: 2, offset: 1 })) {
 			direct.push(row.id);
 		}
+
 		expect(direct).toEqual([2, 4]);
 		await expect(database.repository(rows).query().lazy(0).next()).rejects.toThrow('Chunk size');
 	}));
@@ -166,25 +192,43 @@ test('grouped count and pagination count matching groups with WHERE, HAVING and 
 	fixture(async (database) => {
 		const repository = database.repository(rows);
 
-		expect(await repository.query().where({ id: { lt: 9 } }).groupBy('bucket').count()).toBe(4);
-		expect(await database.model(entries).query().groupBy('bucket')
-			.having({ bucket: { in: ['a', 'b'] } }).count()).toBe(2);
-		const grouped = repository.query({ id: { lt: 9 } }, {
-			select: [{ kind: 'column', table: table.name, column: 'bucket' }],
-			groupBy: 'bucket',
-			having: { bucket: { in: ['a', 'b'] } },
-			orderBy: { bucket: 'asc' },
-		});
+		expect(
+			await repository
+				.query()
+				.where({ id: { lt: 9 } })
+				.groupBy('bucket')
+				.count(),
+		).toBe(4);
+		expect(
+			await database
+				.model(entries)
+				.query()
+				.groupBy('bucket')
+				.having({ bucket: { in: ['a', 'b'] } })
+				.count(),
+		).toBe(2);
+		const fetchPage = (page: number) =>
+			repository.paginate({
+				page,
+				perPage: 1,
+				where: { id: { lt: 9 } },
+				select: [{ kind: 'column', table: table.name, column: 'bucket' }],
+				groupBy: 'bucket',
+				having: { bucket: { in: ['a', 'b'] } },
+				orderBy: { bucket: 'asc' },
+			});
 
-		const first = await grouped.paginate({ page: 1, perPage: 1 });
+		const first = await fetchPage(1);
 
-		const second = await grouped.paginate({ page: 2, perPage: 1 });
+		const second = await fetchPage(2);
 
 		expect(first.meta.total).toBe(2);
 		expect(second.meta.total).toBe(2);
 		expect(first.data.map((row) => row.bucket)).toEqual(['a']);
 		expect(second.data.map((row) => row.bucket)).toEqual(['b']);
-		expect(await repository.query().groupBy('bucket').having({ bucket: 'missing' }).count()).toBe(0);
+		expect(await repository.query().groupBy('bucket').having({ bucket: 'missing' }).count()).toBe(
+			0,
+		);
 		expect(await repository.query().onlyTrashed().groupBy('bucket').count()).toBe(1);
 		await database.execute({
 			text: 'CREATE TABLE batch_notes (row_id INTEGER)',
@@ -194,6 +238,11 @@ test('grouped count and pagination count matching groups with WHERE, HAVING and 
 			text: 'INSERT INTO batch_notes VALUES (2),(2),(2),(1)',
 			params: [],
 		});
-		expect(await repository.query()
-			.join('batch_contract_rows.id', 'batch_notes.row_id').groupBy('bucket').count()).toBe(2);
+		expect(
+			await repository
+				.query()
+				.join('batch_contract_rows.id', 'batch_notes.row_id')
+				.groupBy('bucket')
+				.count(),
+		).toBe(2);
 	}));

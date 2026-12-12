@@ -4,15 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { hashPassword } from '../auth/password.ts';
 
 type CastType =
-	| 'date'
-	| 'datetime'
-	| 'json'
-	| 'json-text'
-	| 'bool'
-	| 'boolean'
-	| 'integer'
-	| 'int'
-	| 'hashed';
+	'date' | 'datetime' | 'json' | 'json-text' | 'bool' | 'boolean' | 'integer' | 'int' | 'hashed';
 
 type LoadedAttributes = Record<string, unknown>;
 
@@ -142,6 +134,8 @@ function dehydrateValue(value: unknown, cast: CastType): unknown {
 		case 'datetime':
 			return value instanceof Date ? value : new Date(String(value));
 		case 'json':
+			// Bun SQL encodes native JSON/JSONB parameters, including scalar strings.
+			return value;
 		case 'json-text':
 			return JSON.stringify(value);
 		case 'bool':
@@ -254,19 +248,6 @@ function applyCasts(
 	})();
 }
 
-/** Decode the serialized write payload before model observers see pending attribute values. */
-function hydrateWrittenAttributes(values: LoadedAttributes, casts: ModelCasts): LoadedAttributes {
-	const writtenCasts: ModelCasts = { ...casts };
-
-	for (const [key, cast] of Object.entries(casts)) {
-		if (cast === 'json') {
-			writtenCasts[key] = 'json-text';
-		}
-	}
-
-	return applyCasts(values, writtenCasts, 'hydrate');
-}
-
 function applyTimestampsOnCreate(
 	columns: readonly string[],
 	values: LoadedAttributes,
@@ -318,6 +299,5 @@ export {
 	dehydrateValue,
 	filterMassAssignable,
 	hydrateValue,
-	hydrateWrittenAttributes,
 	snapshotAttributes,
 };

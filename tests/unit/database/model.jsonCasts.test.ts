@@ -11,7 +11,6 @@ import {
 import { applyCasts, dehydrateValue, hydrateValue, Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { hydrateWrittenAttributes } from '../../../src/core/database/modelAttributes';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 const values = [
@@ -30,15 +29,16 @@ const values = [
 test('JSON casts distinguish native values from explicitly encoded text', async () => {
 	for (const value of values) {
 		expect(hydrateValue(value, 'json')).toBe(value);
-		expect(dehydrateValue(value, 'json')).toBe(value === null ? null : JSON.stringify(value));
+		expect(dehydrateValue(value, 'json')).toBe(value);
 		const encoded = value === null ? null : JSON.stringify(value);
 
 		expect(hydrateValue(encoded, 'json-text')).toEqual(value);
 		expect(dehydrateValue(value, 'json-text')).toBe(encoded);
 		const written = await applyCasts({ value }, { value: 'json' }, 'dehydrate');
 
-		expect(hydrateWrittenAttributes(written, { value: 'json' })).toEqual({ value });
+		expect(applyCasts(written, { value: 'json' }, 'hydrate')).toEqual({ value });
 	}
+
 	expect(() => hydrateValue('not JSON', 'json-text')).toThrow();
 	expect(hydrateValue('not JSON', 'json')).toBe('not JSON');
 });
@@ -120,8 +120,10 @@ test('PostgreSQL JSON and JSONB preserve scalar strings and native values throug
 					expect(current.get('jsonb_value')).toEqual(value);
 					expect(current.get('text_value')).toEqual(value);
 				}
+
 				expect(await Entry.where({ id: entry.id }).value('jsonb_value')).toEqual(value);
 			}
+
 			expect(observed).toEqual(
 				values.flatMap((value) => [
 					{ json: value, jsonb: value, text: value },

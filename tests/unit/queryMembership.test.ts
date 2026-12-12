@@ -55,9 +55,9 @@ describe('PostgreSQL membership parameters', () => {
 		expect(() => buildInClause(dialect, '"id"', [1], params)).toThrow('65535');
 	});
 
-	test.each([undefined, {}, [], Number.NaN, Number.POSITIVE_INFINITY, new Date('invalid'), '\0'])(
+	test.each([undefined, {}, [], Number.NaN, Number.POSITIVE_INFINITY, new Date('invalid'), '\0'].map((value) => ({ value })))(
 		'rejects unsupported large-list values explicitly: %j',
-		(value) => {
+		({ value }) => {
 			const params: unknown[] = [];
 
 			expect(() =>

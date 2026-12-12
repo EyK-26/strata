@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineModel, defineRepository, type ModelDefinition } from '@getstrata/core/database/definitions';
+import {
+	defineModel,
+	defineRepository,
+	type ModelDefinition,
+} from '@getstrata/core/database/definitions';
 import { RecordNotFoundError } from '@getstrata/core/database/errors';
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
@@ -10,6 +14,7 @@ import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 type Parent = { id: number; name: string };
+
 type Child = {
 	id: number;
 	parent_id: number | null;
@@ -18,6 +23,7 @@ type Child = {
 	imageable_type: string | null;
 	imageable_id: number | null;
 };
+
 type Bridge = { id: number; parent_id: number };
 
 class ParentEntity extends Model<Parent, 'id'> {
@@ -57,6 +63,7 @@ const parentRepository = defineRepository({
 	dependencies: [],
 	create: (binding) => new BaseRepository(binding),
 });
+
 const childRepository = defineRepository({
 	name: 'MissingKeyChildren',
 	table: defineTable<Child, 'id'>({
@@ -67,6 +74,7 @@ const childRepository = defineRepository({
 	dependencies: [],
 	create: (binding) => new BaseRepository(binding),
 });
+
 const bridgeRepository = defineRepository({
 	name: 'MissingKeyBridges',
 	table: defineTable<Bridge, 'id'>({
@@ -77,6 +85,7 @@ const bridgeRepository = defineRepository({
 	dependencies: [],
 	create: (binding) => new BaseRepository(binding),
 });
+
 const parentDefinition: ModelDefinition<Parent, 'id', ParentEntity> = defineModel({
 	name: 'MissingKeyParent',
 	repository: parentRepository,
@@ -84,6 +93,7 @@ const parentDefinition: ModelDefinition<Parent, 'id', ParentEntity> = defineMode
 	attributes: { fillable: ['name'], timestamps: false },
 	construct: (state, binding) => new ParentEntity(state, binding),
 });
+
 const childDefinition: ModelDefinition<Child, 'id', ChildEntity> = defineModel({
 	name: 'MissingKeyChild',
 	repository: childRepository,
@@ -91,6 +101,7 @@ const childDefinition: ModelDefinition<Child, 'id', ChildEntity> = defineModel({
 	attributes: { fillable: ['name', 'parent_id'], timestamps: false },
 	construct: (state, binding) => new ChildEntity(state, binding),
 });
+
 const bridgeDefinition: ModelDefinition<Bridge, 'id', Model<Bridge, 'id'>> = defineModel({
 	name: 'MissingKeyBridge',
 	repository: bridgeRepository,
@@ -114,14 +125,18 @@ for (const missing of [undefined, null]) {
 				connection: {
 					async unsafe<T>(text: string): Promise<T[]> {
 						statements.push(text);
+
 						return [];
 					},
 				},
 			},
 			async (database) => {
 				const Parents = database.model(parentDefinition);
+
 				const Children = database.model(childDefinition);
+
 				const parent = Parents.newFromTrustedRecord({ id: missing, name: 'No key' });
+
 				const child = Children.newRecord({ name: 'Unrelated' });
 
 				for (const relation of [parent.children(), parent.images(), parent.through()]) {
@@ -132,6 +147,7 @@ for (const missing of [undefined, null]) {
 					expect(await relation.pluck('name', 'id')).toEqual(new Map());
 					expect(await relation.value('name')).toBeNull();
 				}
+
 				for (const relation of [parent.child(), parent.image()]) {
 					expect(await relation.get()).toBeNull();
 					expect(await relation.first()).toBeNull();
@@ -140,8 +156,11 @@ for (const missing of [undefined, null]) {
 					expect(await relation.pluck('name', 'id')).toEqual(new Map());
 					expect(await relation.value('name')).toBeNull();
 				}
+
 				await expect(parent.children().create({ name: 'No write' })).rejects.toThrow(TypeError);
-				await expect(parent.children().createMany([{ name: 'No write' }])).rejects.toThrow(TypeError);
+				await expect(parent.children().createMany([{ name: 'No write' }])).rejects.toThrow(
+					TypeError,
+				);
 				await expect(parent.children().save(child)).rejects.toThrow(TypeError);
 				await expect(parent.child().create({ name: 'No write' })).rejects.toThrow(TypeError);
 				await expect(parent.child().save(child)).rejects.toThrow(TypeError);
@@ -151,18 +170,24 @@ for (const missing of [undefined, null]) {
 				await expect(child.parent().dissociate()).rejects.toThrow(TypeError);
 
 				const orphan = Children.newFromTrustedRecord({
-					id: 5, parent_id: missing, imageable_type: 'parents', imageable_id: missing,
+					id: 5,
+					parent_id: missing,
+					imageable_type: 'parents',
+					imageable_id: missing,
 				});
+
 				for (const relation of [orphan.parent(), orphan.imageable()]) {
 					expect(await relation.get()).toBeNull();
 					expect(await relation.pluck('name')).toEqual([]);
 					expect(await relation.pluck('name', 'id')).toEqual(new Map());
 					expect(await relation.value('name')).toBeNull();
 				}
+
 				await expect(orphan.parent().associate(parent)).rejects.toThrow(TypeError);
 				expect(statements).toEqual([]);
 
 				const saved = Parents.hydrate({ id: 0, name: 'Zero is a key' });
+
 				expect(await saved.children().get()).toEqual([]);
 				expect(statements).toHaveLength(1);
 			},
@@ -172,15 +197,21 @@ for (const missing of [undefined, null]) {
 
 test('association writes accept the returned key, preserve edits and invalidate stale relations', async () => {
 	const original: Child = {
-		id: 5, parent_id: 1, bridge_id: 9, name: 'Persisted',
-		imageable_type: null, imageable_id: null,
+		id: 5,
+		parent_id: 1,
+		bridge_id: 9,
+		name: 'Persisted',
+		imageable_type: null,
+		imageable_id: null,
 	};
+
 	const responses: Child[][] = [
 		[{ ...original, parent_id: 2 }],
 		[],
 		[{ ...original, parent_id: null }],
 		[],
 	];
+
 	const statements: string[] = [];
 
 	await withBoundDatabase(
@@ -194,6 +225,7 @@ test('association writes accept the returned key, preserve edits and invalidate 
 			connection: {
 				async unsafe<T>(text: string): Promise<T[]> {
 					statements.push(text);
+
 					return (responses.shift() ?? []) as T[];
 				},
 			},
