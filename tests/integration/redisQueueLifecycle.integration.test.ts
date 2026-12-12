@@ -7,7 +7,6 @@ import type { QueueServices } from '@getstrata/core/queue/queueServices';
 import {
 	countPendingQueueJobs,
 	ensureStreamGroup,
-	pollStreamPriorities,
 	RedisStreamsQueue,
 	RedisStreamsWorker,
 	reserveStreamJob,
@@ -18,6 +17,7 @@ import {
 } from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
 
+import { pollStreamPriorities } from '../../src/core/queue/redisStreams';
 import { startScriptedRedis } from '../helpers/scriptedRedisServer';
 
 const redisUrl = process.env.REDIS_URL?.trim() || 'redis://127.0.0.1:6379';
