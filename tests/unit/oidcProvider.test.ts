@@ -236,16 +236,19 @@ describe('OidcProvider', () => {
 		mockPublicDns();
 		const handshake = createOidcHandshake();
 
-		mockOidcNetwork(signRs256IdToken({
-			sub: 'user-no-hash',
-			iss: options.issuer,
-			aud: options.clientId,
-			nonce: handshake.nonce,
-			email: 'no-hash@example.test',
-			at_hash: undefined,
-		}));
-		await expect(new OidcProvider(options).exchangeCode('code', options.redirectUri, handshake))
-			.resolves.toMatchObject({ email: 'no-hash@example.test' });
+		mockOidcNetwork(
+			signRs256IdToken({
+				sub: 'user-no-hash',
+				iss: options.issuer,
+				aud: options.clientId,
+				nonce: handshake.nonce,
+				email: 'no-hash@example.test',
+				at_hash: undefined,
+			}),
+		);
+		await expect(
+			new OidcProvider(options).exchangeCode('code', options.redirectUri, handshake),
+		).resolves.toMatchObject({ email: 'no-hash@example.test' });
 	});
 
 	test('falls back to sub when the ID token omits name', async () => {

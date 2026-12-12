@@ -84,9 +84,19 @@ test('SCIM token configuration preserves colon-containing credentials and needs 
 
 test('SCIM rejects lossy IDs, empty entries, duplicate tenants and ambiguous credentials', () => {
 	for (const raw of [
-		'1junk:secret', '1.5:secret', '1e2:secret', '+1:secret', '01:secret',
-		'9007199254740992:secret', '1:', ':secret', '1:secret,', '1:one,,2:two',
-		'1:one,1:two', '1:shared,2:shared', '1:inner whitespace',
+		'1junk:secret',
+		'1.5:secret',
+		'1e2:secret',
+		'+1:secret',
+		'01:secret',
+		'9007199254740992:secret',
+		'1:',
+		':secret',
+		'1:secret,',
+		'1:one,,2:two',
+		'1:one,1:two',
+		'1:shared,2:shared',
+		'1:inner whitespace',
 	]) {
 		try {
 			parseScimTenantTokens(raw);
@@ -97,8 +107,10 @@ test('SCIM rejects lossy IDs, empty entries, duplicate tenants and ambiguous cre
 		}
 	}
 
-	expect(() => createScimTokenResolver({
-		SCIM_TENANT_TOKENS: '2:shared',
-		SCIM_BEARER_TOKEN: 'shared',
-	})).toThrow('ambiguous');
+	expect(() =>
+		createScimTokenResolver({
+			SCIM_TENANT_TOKENS: '2:shared',
+			SCIM_BEARER_TOKEN: 'shared',
+		}),
+	).toThrow('ambiguous');
 });

@@ -65,8 +65,8 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 
 	const middleware: Middleware = async (request, next) => {
 		if (disposed) {
-return throttleUnavailableResponse();
-}
+			return throttleUnavailableResponse();
+		}
 
 		let key: string;
 
@@ -97,8 +97,8 @@ return throttleUnavailableResponse();
 		});
 
 		if (disposed || decision === 'unavailable') {
-return throttleUnavailableResponse();
-}
+			return throttleUnavailableResponse();
+		}
 
 		if (decision === 'limited') {
 			return Response.json(
@@ -113,14 +113,14 @@ return throttleUnavailableResponse();
 	return Object.assign(middleware, {
 		dispose: () => {
 			if (disposed) {
-return;
-}
+				return;
+			}
 
 			disposed = true;
 
 			if (!options.store) {
-store.dispose();
-}
+				store.dispose();
+			}
 		},
 		stats: () => memory?.stats(),
 	});

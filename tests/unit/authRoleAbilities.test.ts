@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test';
 
 import { resolveUserId } from '@getstrata/core/auth/accessControl';
-import { type AuthUser, runWithAuthContext, runWithAuthUser } from '@getstrata/core/auth/authContext';
+import {
+	type AuthUser,
+	runWithAuthContext,
+	runWithAuthUser,
+} from '@getstrata/core/auth/authContext';
 import {
 	absentAuth,
 	authenticatedAuth,
@@ -29,7 +33,10 @@ for (const source of ['session', 'basic', 'bearer'] as const) {
 
 		const auth = new AuthManager(guard, { roleAbilities });
 
-		if (source !== 'session') auth.registerGuard(source === 'bearer' ? 'api' : 'basic', guard);
+		if (source !== 'session') {
+			auth.registerGuard(source === 'bearer' ? 'api' : 'basic', guard);
+		}
+
 		const req = request(source === 'session' ? undefined : source === 'basic' ? 'Basic' : 'Bearer');
 
 		const result = await auth.resolveWithSource(req);
@@ -62,9 +69,11 @@ test('guests stay anonymous while dev-header principals receive role grants', as
 
 	expect(await auth.resolve(request())).toBeNull();
 	expect(resolutions).toBe(0);
-	const result = await auth.resolve(new Request('https://auth.test/', {
-		headers: { 'x-authenticated-user-id': '7', 'x-authenticated-user-role': 'member' },
-	}));
+	const result = await auth.resolve(
+		new Request('https://auth.test/', {
+			headers: { 'x-authenticated-user-id': '7', 'x-authenticated-user-role': 'member' },
+		}),
+	);
 
 	expect(result?.abilities).toEqual(['profile:read', 'documents:read']);
 	expect(resolutions).toBe(1);
@@ -118,13 +127,19 @@ test('named and shared guards retain the ability policy of each manager', async 
 
 	const guard = { authenticate: () => authenticatedAuth(principal, 'bearer') };
 
-	const first = new AuthManager({ authenticate: () => absentAuth }, {
-		roleAbilities: () => ['first:read'],
-	}).registerGuard('api', guard);
+	const first = new AuthManager(
+		{ authenticate: () => absentAuth },
+		{
+			roleAbilities: () => ['first:read'],
+		},
+	).registerGuard('api', guard);
 
-	const second = new AuthManager({ authenticate: () => absentAuth }, {
-		roleAbilities: () => ['second:read'],
-	}).registerGuard('api', guard);
+	const second = new AuthManager(
+		{ authenticate: () => absentAuth },
+		{
+			roleAbilities: () => ['second:read'],
+		},
+	).registerGuard('api', guard);
 
 	const [a, b] = await Promise.all([
 		first.use('api').authenticate(request('Bearer')),
@@ -149,6 +164,7 @@ test('ambient bearer principals retain their credential capability limits', asyn
 			expect((await auth.resolve())?.abilities).toEqual(['profile:read', 'documents:read']);
 		});
 	}
+
 	expect(principal.abilities).toEqual(['*']);
 	await runWithAuthUser(null, async () => expect(await auth.resolve()).toBeNull());
 });
@@ -166,9 +182,12 @@ test('role grants are refreshed outside the cached one-use Basic proof', async (
 		},
 	};
 
-	const auth = new AuthManager({ authenticate: () => absentAuth }, {
-		roleAbilities: () => grants,
-	}).registerGuard('basic', guard);
+	const auth = new AuthManager(
+		{ authenticate: () => absentAuth },
+		{
+			roleAbilities: () => grants,
+		},
+	).registerGuard('basic', guard);
 
 	const req = request('Basic');
 
@@ -209,13 +228,18 @@ test('resolver and capability errors cannot trigger authentication fallback', as
 
 	let proofs = 0;
 
-	const auth = new AuthManager({ authenticate: () => absentAuth }, {
-		roleAbilities: () => {
-			if (failing) throw failure;
+	const auth = new AuthManager(
+		{ authenticate: () => absentAuth },
+		{
+			roleAbilities: () => {
+				if (failing) {
+					throw failure;
+				}
 
-			return ['profile:read'];
+				return ['profile:read'];
+			},
 		},
-	}).registerGuard('basic', {
+	).registerGuard('basic', {
 		authenticate: () => {
 			proofs++;
 
@@ -231,21 +255,31 @@ test('resolver and capability errors cannot trigger authentication fallback', as
 	expect(proofs).toBe(1);
 
 	for (const abilities of ['*', null, ['*', 42]]) {
-		const malformed = new AuthManager({ authenticate: () => absentAuth }, {
-			roleAbilities,
-		}).registerGuard('api', {
-			authenticate: () => authenticatedAuth({
-				id: 7,
-				role: 'admin',
-				abilities: abilities as never,
-			}, 'bearer'),
+		const malformed = new AuthManager(
+			{ authenticate: () => absentAuth },
+			{
+				roleAbilities,
+			},
+		).registerGuard('api', {
+			authenticate: () =>
+				authenticatedAuth(
+					{
+						id: 7,
+						role: 'admin',
+						abilities: abilities as never,
+					},
+					'bearer',
+				),
 		});
 
 		const outcome = await malformed.authenticate(request('Bearer'));
 
 		expect(outcome.status).toBe('error');
 		expect(outcome.user).toBeNull();
-		if (outcome.status === 'error') expect(outcome.error).toBeInstanceOf(TypeError);
+
+		if (outcome.status === 'error') {
+			expect(outcome.error).toBeInstanceOf(TypeError);
+		}
 	}
 });
 
@@ -254,19 +288,22 @@ test('failed credentials bypass role resolution and session fallback', async () 
 
 	let fallback = 0;
 
-	const auth = new AuthManager({
-		authenticate: () => {
-			fallback++;
+	const auth = new AuthManager(
+		{
+			authenticate: () => {
+				fallback++;
 
-			return authenticatedAuth({ id: 99, role: 'admin' }, 'session');
+				return authenticatedAuth({ id: 99, role: 'admin' }, 'session');
+			},
 		},
-	}, {
-		roleAbilities: () => {
-			grants++;
+		{
+			roleAbilities: () => {
+				grants++;
 
-			return ['*'];
+				return ['*'];
+			},
 		},
-	}).registerGuard('api', { authenticate: () => invalidAuth('bearer') });
+	).registerGuard('api', { authenticate: () => invalidAuth('bearer') });
 
 	const outcome = await auth.authenticate(request('Bearer'));
 
@@ -276,9 +313,12 @@ test('failed credentials bypass role resolution and session fallback', async () 
 });
 
 test('non-numeric principals receive 403 from numeric authorization', async () => {
-	const auth = new AuthManager({
-		authenticate: () => authenticatedAuth({ id: 'external-actor', role: 'member' }, 'session'),
-	}, { roleAbilities });
+	const auth = new AuthManager(
+		{
+			authenticate: () => authenticatedAuth({ id: 'external-actor', role: 'member' }, 'session'),
+		},
+		{ roleAbilities },
+	);
 
 	const user = await auth.requireUser(request());
 
@@ -292,26 +332,38 @@ test('non-numeric principals receive 403 from numeric authorization', async () =
 });
 
 test('invalid resolver configuration fails closed and missing roles are explicit', async () => {
-	expect(() => new AuthManager({ authenticate: () => absentAuth }, {
-		roleAbilities: 42 as never,
-	})).toThrow(TypeError);
+	expect(
+		() =>
+			new AuthManager(
+				{ authenticate: () => absentAuth },
+				{
+					roleAbilities: 42 as never,
+				},
+			),
+	).toThrow(TypeError);
 
-	const invalid = new AuthManager({
-		authenticate: () => authenticatedAuth({ id: 7, role: 'member' }, 'session'),
-	}, { roleAbilities: () => '*' as never });
+	const invalid = new AuthManager(
+		{
+			authenticate: () => authenticatedAuth({ id: 7, role: 'member' }, 'session'),
+		},
+		{ roleAbilities: () => '*' as never },
+	);
 
 	expect((await invalid.authenticate(request())).status).toBe('error');
 	const seen: string[] = [];
 
-	const missing = new AuthManager({
-		authenticate: () => authenticatedAuth({ id: 7 }, 'session'),
-	}, {
-		roleAbilities: (role) => {
-			seen.push(role);
-
-			return [];
+	const missing = new AuthManager(
+		{
+			authenticate: () => authenticatedAuth({ id: 7 }, 'session'),
 		},
-	});
+		{
+			roleAbilities: (role) => {
+				seen.push(role);
+
+				return [];
+			},
+		},
+	);
 
 	expect((await missing.resolve(request()))?.abilities).toEqual([]);
 	expect(seen).toEqual(['']);

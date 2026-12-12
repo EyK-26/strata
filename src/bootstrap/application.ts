@@ -182,6 +182,7 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 	readonly auth: {
 		readonly create: (options: ApplicationAuthOptions) => A;
 		readonly token: ServiceToken<A>;
+		readonly roleAbilities?: MetadataAuthOptions['roleAbilities'];
 	};
 	readonly models: NonNullable<DatabaseDefinition['models']>;
 	/** Disable generated model-cache effects when the application owns cache invalidation. */
@@ -423,7 +424,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				env.SIGNED_URL_SECRET?.trim() || secret || env.OAUTH_STATE_SECRET?.trim() || '',
 			readSession: () => null,
 			abilities,
-			roleAbilities: (role) => [...(role === 'admin' ? abilities.admin : abilities.member)],
+			roleAbilities:
+				definition.auth.roleAbilities ??
+				((role) => [...(role === 'admin' ? abilities.admin : abilities.member)]),
 		});
 
 		await definition.ensureDatabase?.({ provision: !production && runMigrate, environment: env });

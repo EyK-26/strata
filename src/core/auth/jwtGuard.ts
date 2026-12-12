@@ -10,7 +10,7 @@ import { authorizationScheme, readBearerToken } from '../http/statelessAuth';
 import { isAccountActive, matchesAuthVersion } from './accountState';
 import type { AuthUser } from './authContext';
 import type { AuthGuard } from './guard';
-import { type JwtPayload, validateJwtOptions, type VerifyJwtOptions, verifyJwt } from './jwt';
+import { type JwtPayload, validateJwtOptions, verifyJwt, type VerifyJwtOptions } from './jwt';
 import { requireAuthCapability } from './requireAuthCapability';
 import { isSessionInvalidated } from './sessionCookie';
 import { type RoleAbilityResolver, scopeTokenAbilities } from './tokenAbilityScope';

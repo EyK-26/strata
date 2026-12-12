@@ -277,29 +277,42 @@ describe('oidcIdToken', () => {
 
 		const paths: string[] = [];
 
-		globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0]) => {
-			const path = requestPath(input);
+		globalThis.fetch = Object.assign(
+			async (input: Parameters<typeof fetch>[0]) => {
+				const path = requestPath(input);
 
-			paths.push(path);
+				paths.push(path);
 
-			return Response.json(path.includes('openid-configuration') ? {
-				issuer,
-				authorization_endpoint: 'https://issuer.example.com/authorize',
-				token_endpoint: 'https://issuer.example.com/token',
-				jwks_uri: options.jwksUri,
-			} : { keys: [{ ...rsaJwk, kid: 'test-key' }] });
-		}, { preconnect: originalFetch.preconnect });
+				return Response.json(
+					path.includes('openid-configuration')
+						? {
+								issuer,
+								authorization_endpoint: 'https://issuer.example.com/authorize',
+								token_endpoint: 'https://issuer.example.com/token',
+								jwks_uri: options.jwksUri,
+							}
+						: { keys: [{ ...rsaJwk, kid: 'test-key' }] },
+				);
+			},
+			{ preconnect: originalFetch.preconnect },
+		);
 
 		await loadOidcDiscovery(issuer);
 		expect(paths).toEqual(['/tenant/.well-known/openid-configuration']);
 		const claims = { sub: 'user', iss: issuer, aud: 'client-id', nonce: 'nonce-1' };
 
-		await expect(verifyOidcIdToken(signRs256IdToken(claims), {
-			...options, issuer,
-		})).resolves.toMatchObject({ iss: issuer });
-		await expect(verifyOidcIdToken(signRs256IdToken({ ...claims, iss: issuer.slice(0, -1) }), {
-			...options, issuer,
-		})).rejects.toThrow('issuer mismatch');
+		await expect(
+			verifyOidcIdToken(signRs256IdToken(claims), {
+				...options,
+				issuer,
+			}),
+		).resolves.toMatchObject({ iss: issuer });
+		await expect(
+			verifyOidcIdToken(signRs256IdToken({ ...claims, iss: issuer.slice(0, -1) }), {
+				...options,
+				issuer,
+			}),
+		).rejects.toThrow('issuer mismatch');
 	});
 
 	test('allows absent at_hash in a code-flow ID token but rejects malformed supplied hashes', async () => {
@@ -307,13 +320,19 @@ describe('oidcIdToken', () => {
 		mockOidcDocuments({ keys: [{ ...rsaJwk, kid: 'test-key' }] });
 		const claims = { sub: 'user', iss: options.issuer, aud: 'client-id', nonce: 'nonce-1' };
 
-		await expect(verifyOidcIdToken(signRs256IdToken(claims), {
-			...options, accessToken: 'access-token',
-		})).resolves.toMatchObject({ sub: 'user' });
+		await expect(
+			verifyOidcIdToken(signRs256IdToken(claims), {
+				...options,
+				accessToken: 'access-token',
+			}),
+		).resolves.toMatchObject({ sub: 'user' });
 		for (const at_hash of [null, 1, '', false]) {
-			await expect(verifyOidcIdToken(signRs256IdToken({ ...claims, at_hash }), {
-				...options, accessToken: 'access-token',
-			})).rejects.toThrow('access token hash mismatch');
+			await expect(
+				verifyOidcIdToken(signRs256IdToken({ ...claims, at_hash }), {
+					...options,
+					accessToken: 'access-token',
+				}),
+			).rejects.toThrow('access token hash mismatch');
 		}
 	});
 

@@ -273,9 +273,7 @@ class AuthManager {
 			}
 
 			const abilities =
-				scoped && claimed !== undefined
-					? scopeTokenAbilities(claimed, granted)
-					: [...granted];
+				scoped && claimed !== undefined ? scopeTokenAbilities(claimed, granted) : [...granted];
 
 			return authenticatedAuth(
 				{ ...user, id: user.id, abilities: Object.freeze(abilities) },

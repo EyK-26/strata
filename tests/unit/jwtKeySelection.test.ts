@@ -43,9 +43,7 @@ describe('JWT time and signing key selection', () => {
 				}
 
 				for (const value of [now + 60.001, '123', null, {}, []]) {
-					expect(
-						verifyJwt(token({ sub: 1, exp: now + 3600, [claim]: value }), options),
-					).toBeNull();
+					expect(verifyJwt(token({ sub: 1, exp: now + 3600, [claim]: value }), options)).toBeNull();
 				}
 			}
 
@@ -78,11 +76,19 @@ describe('JWT time and signing key selection', () => {
 			verifyJwt(token(claims, previous, { alg: 'HS256', kid: 'previous' }), options)?.sub,
 		).toBe('synthetic');
 		expect(verifyJwt(token(claims, previous), options)).toBeNull();
-		expect(
-			verifyJwt(token(claims, active, { alg: 'HS256', kid: 'previous' }), options),
-		).toBeNull();
+		expect(verifyJwt(token(claims, active, { alg: 'HS256', kid: 'previous' }), options)).toBeNull();
 
-		for (const kid of [undefined, '', 'unknown', '../active', 1, null, {}, '__proto__', 'constructor']) {
+		for (const kid of [
+			undefined,
+			'',
+			'unknown',
+			'../active',
+			1,
+			null,
+			{},
+			'__proto__',
+			'constructor',
+		]) {
 			expect(verifyJwt(token(claims, active, { alg: 'HS256', kid }), options)).toBeNull();
 		}
 
@@ -131,7 +137,11 @@ describe('JWT time and signing key selection', () => {
 
 		const keys = { previous };
 
-		const snapshot = validateJwtOptions({ secret: active, keyId: 'active', verificationKeys: keys });
+		const snapshot = validateJwtOptions({
+			secret: active,
+			keyId: 'active',
+			verificationKeys: keys,
+		});
 
 		keys.previous = active;
 		expect(snapshot.verificationKeys?.previous).toBe(previous);
@@ -233,11 +243,10 @@ describe('JWT time and signing key selection', () => {
 
 			expect(lookups).toBe(0);
 			keys.previous = active;
-			const rotated = token(
-				{ sub: 7, exp: now + 3600, iat: now },
-				previous,
-				{ alg: 'HS256', kid: 'previous' },
-			);
+			const rotated = token({ sub: 7, exp: now + 3600, iat: now }, previous, {
+				alg: 'HS256',
+				kid: 'previous',
+			});
 
 			expect(await guard.resolve(request(rotated))).toMatchObject({ id: 7, role: 'member' });
 			expect(lookups).toBe(1);

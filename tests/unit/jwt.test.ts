@@ -24,9 +24,9 @@ function signedToken(payload: unknown, alg = 'HS256'): string {
 
 describe('jwt helpers', () => {
 	test('honors ttl override and JWT_TTL_SECONDS', () => {
-		expect(jwtOptionsFromEnvironment({ JWT_SECRET: secret, JWT_TTL_SECONDS: '120' }).ttlSeconds).toBe(
-			120,
-		);
+		expect(
+			jwtOptionsFromEnvironment({ JWT_SECRET: secret, JWT_TTL_SECONDS: '120' }).ttlSeconds,
+		).toBe(120);
 		expect(jwtTtlSeconds(90)).toBe(90);
 		expect(jwtTtlSeconds()).toBe(3600);
 		expect(() =>
@@ -100,7 +100,10 @@ describe('jwt helpers', () => {
 			verifyJwt(token, jwtOptionsFromEnvironment({ ...env, APP_KEY_PREFIX: 'jwt-helper-other' })),
 		).toBeNull();
 
-		for (const production of [{ NODE_ENV: 'production' }, { NODE_ENV: 'test', APP_ENV: 'staging' }]) {
+		for (const production of [
+			{ NODE_ENV: 'production' },
+			{ NODE_ENV: 'test', APP_ENV: 'staging' },
+		]) {
 			expect(() => jwtOptionsFromEnvironment(production)).toThrow(
 				/JWT_SECRET must be set outside development/,
 			);

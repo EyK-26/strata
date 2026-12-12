@@ -4,8 +4,8 @@ function parseScimTenantTokens(raw: string | undefined): Map<number, string> {
 	const tokens = new Map<number, string>();
 
 	if (raw === undefined || raw.trim() === '') {
-return tokens;
-}
+		return tokens;
+	}
 
 	const credentials = new Set<string>();
 
@@ -57,13 +57,13 @@ function createScimTokenResolver(
 		const presented = token.trim();
 
 		if (!presented) {
-return null;
-}
+			return null;
+		}
 
 		for (const [tenantId, expectedToken] of tenantTokens) {
 			if (timingSafeCompareString(presented, expectedToken)) {
-return tenantId;
-}
+				return tenantId;
+			}
 		}
 
 		return fallbackToken && timingSafeCompareString(presented, fallbackToken) ? 1 : null;

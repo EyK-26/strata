@@ -180,7 +180,12 @@ function decodeJwtHeader(segment: string): { alg: unknown; kid: unknown } | null
 function decodeJwtClaims(segment: string): JwtPayload | null {
 	const claims = decodeJsonSegment(segment);
 
-	if (typeof claims !== 'object' || claims === null || Array.isArray(claims) || !('sub' in claims)) {
+	if (
+		typeof claims !== 'object' ||
+		claims === null ||
+		Array.isArray(claims) ||
+		!('sub' in claims)
+	) {
 		return null;
 	}
 
