@@ -14,7 +14,8 @@ import {
 import type { DatabaseSession } from '@getstrata/core/database/session';
 
 import { createClassModelDefinition } from '../../../src/core/database/modelAuthoring';
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 class Category extends defineModel({
 	table: 'authoring_categories',
@@ -65,7 +66,7 @@ const Created =
 
 const settings = {
 	default: 'main',
-	connections: { main: { driver: 'sqlite' as const, filename: ':memory:' } },
+	connections: { main: UNOPENED_POSTGRES },
 	models: [Note, Category, Keyed],
 };
 
@@ -90,11 +91,11 @@ test('registry assembly rejects a class whose static name is not a string', () =
 
 async function schema(database: DatabaseSession) {
 	await database.execute({
-		text: 'CREATE TABLE authoring_categories(id INTEGER PRIMARY KEY, name TEXT)',
+		text: 'CREATE TABLE authoring_categories(id SERIAL PRIMARY KEY, name TEXT)',
 		params: [],
 	});
 	await database.execute({
-		text: 'CREATE TABLE authoring_notes(id INTEGER PRIMARY KEY, category_id INTEGER, body TEXT, metadata TEXT, created_at TEXT)',
+		text: 'CREATE TABLE authoring_notes(id SERIAL PRIMARY KEY, category_id INTEGER, body TEXT, metadata TEXT, created_at TEXT)',
 		params: [],
 	});
 	await database.execute({
@@ -154,7 +155,8 @@ describe('class model authoring', () => {
 	test('infers an internal repository and hydrates subclass methods and class relationships', async () => {
 		const events: ModelAttributes<Note>[] = [];
 
-		await withBoundDatabase(
+		await withIsolatedBoundDatabase(
+			'b1_authoring',
 			{
 				definition: {
 					...settings,
@@ -206,7 +208,7 @@ describe('class model authoring', () => {
 	test('class models stay isolated across transaction branches and application snapshots', async () => {
 		let foreign: Note | undefined;
 
-		await withBoundDatabase({ definition: settings }, async (database) => {
+		await withIsolatedBoundDatabase('b1_authoring', { definition: settings }, async (database) => {
 			await schema(database);
 			const notes = database.model(Note);
 
@@ -226,7 +228,7 @@ describe('class model authoring', () => {
 			});
 			expect((await notes.findOrFail(source.id)).get('body')).toBe('original');
 		});
-		await withBoundDatabase({ definition: settings }, async (database) => {
+		await withIsolatedBoundDatabase('b1_authoring', { definition: settings }, async (database) => {
 			await schema(database);
 			expect(() => database.model(Note).bind(foreign as Note)).toThrow('authority mismatch');
 		});
@@ -261,11 +263,11 @@ describe('class model authoring', () => {
 		expect(() => createDatabaseBindings({ ...config, models: [Mutable, SameName] })).toThrow();
 		const captured = Mutable.$fillable;
 
-		await withBoundDatabase({ definition: config }, async (database) => {
+		await withIsolatedBoundDatabase('b1_authoring', { definition: config }, async (database) => {
 			Mutable.$fillable = [];
 			captured.push('unknown');
 			await database.execute({
-				text: 'CREATE TABLE authoring_mutable(id INTEGER PRIMARY KEY, body TEXT)',
+				text: 'CREATE TABLE authoring_mutable(id SERIAL PRIMARY KEY, body TEXT)',
 				params: [],
 			});
 			expect((await database.model(Mutable).create({ body: 'snapshot' })).get('body')).toBe(
@@ -355,11 +357,12 @@ describe('class model authoring', () => {
 			static $casts = { flag: 'boolean' };
 		}
 
-		await withBoundDatabase(
+		await withIsolatedBoundDatabase(
+			'b1_authoring',
 			{ definition: { ...settings, models: [Portable] } },
 			async (database) => {
 				await database.execute({
-					text: 'CREATE TABLE portable_fields(id INTEGER PRIMARY KEY, flag INTEGER, happened_at TEXT, payload BLOB)',
+					text: 'CREATE TABLE portable_fields(id SERIAL PRIMARY KEY, flag BOOLEAN, happened_at TIMESTAMPTZ, payload BYTEA)',
 					params: [],
 				});
 				const record = await database

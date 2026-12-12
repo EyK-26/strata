@@ -17,6 +17,7 @@ import {
 
 import { createConfigProvider } from '../../src/bootstrap/providers/config';
 import { authFixtureOutcome } from '../helpers/authOutcome';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -306,7 +307,7 @@ test('HttpKernel refuses an invalid explicit policy during construction', () => 
 });
 
 test('the root config provider binds only an explicitly supplied CSRF target', async () => {
-	process.env.DATABASE_URL = 'sqlite://:memory:';
+	process.env.DATABASE_URL = UNOPENED_POSTGRES.url;
 	const container = new ServiceContainer();
 
 	const config = new ConfigStore();

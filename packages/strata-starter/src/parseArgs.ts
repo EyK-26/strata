@@ -6,10 +6,7 @@ import {
 	type AuthStack,
 	CACHE_DRIVERS,
 	type CacheLayer,
-	type DatabaseLayer,
-	DATABASES,
 	DOCKER_SERVICE_NAMES,
-	dockerDatabaseService,
 	dockerLayerForNeeded,
 	type DockerServiceName,
 	enableDockerServices,
@@ -35,7 +32,6 @@ interface ParsedFlags {
 	extrasPrompt: boolean;
 	projectName?: string;
 	frontend?: FrontendMode;
-	database?: DatabaseLayer;
 	auth?: AuthStack;
 	tenancy?: TenancyLayer;
 	cache?: CacheLayer;
@@ -51,13 +47,12 @@ function usage(): string {
 	return `Usage: create-strata [project-name] [options]
 
 Scaffold a runnable Strata app. The wizard always asks each layer. For CI, pass --yes
-and the layer flags you want (defaults are SQLite, JSON API, header auth).
+and the layer flags you want (defaults are JSON API, header auth). PostgreSQL is the database.
 
 Options:
   --frontend          api | server-htmx | spa-react | hybrid
-  --database          sqlite | postgres | mysql (one database; not mixed)
   --auth              headers | cookie | token | jwt | cookie-token | cookie-token-jwt
-  --tenancy           none | column | rls (rls is Postgres SET LOCAL; sqlite/mysql coerce rls to column)
+  --tenancy           none | column | rls (rls is PostgreSQL row-level security)
   --cache             array | redis
   --queue             sync | redis
   --mail              log | smtp
@@ -73,7 +68,7 @@ Options:
   --extras            Interactive extras list (MFA, email verification, SCIM, metrics, GitHub OAuth, OIDC, billing, webhooks)
   --docker            Write Docker Compose for every selected tool that needs a service
   --no-docker         Skip docker-compose.yml; use installs already on this machine
-  --docker-services   Subset: postgres, mysql, redis, mailpit, adminer (comma-separated)
+  --docker-services   Subset: postgres, redis, mailpit, adminer (comma-separated)
   --force             Existing output paths are always rejected
   --yes, --no-interactive
   -h, --help
@@ -81,8 +76,8 @@ Options:
 Examples:
   bunx create-strata my-app
   bunx create-strata my-app --yes
-  bunx create-strata html --frontend server-htmx --database postgres --auth cookie --cache redis --queue redis --docker --yes
-  bunx create-strata html --frontend server-htmx --database postgres --no-docker --yes
+  bunx create-strata html --frontend server-htmx --auth cookie --cache redis --queue redis --docker --yes
+  bunx create-strata html --frontend server-htmx --no-docker --yes
 `;
 }
 
@@ -147,6 +142,12 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 		if (arg === '-h' || arg === '--help') {
 			flags.help = true;
 			continue;
+		}
+
+		if (arg === '--database' || arg.startsWith('--database=')) {
+			throw new Error(
+				'--database is no longer an option: PostgreSQL is the only database Strata supports.',
+			);
 		}
 
 		if (arg === '--yes' || arg === '-y') {
@@ -227,12 +228,6 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 				'--frontend',
 				(value) => {
 					flags.frontend = parseEnum(value, FRONTENDS, 'frontend');
-				},
-			],
-			[
-				'--database',
-				(value) => {
-					flags.database = parseEnum(value, DATABASES, 'database');
 				},
 			],
 			[
@@ -321,18 +316,12 @@ function applyDockerFlags(layers: StarterLayers, flags: ParsedFlags): StarterLay
 	}
 
 	if (flags.dockerServices) {
-		const databaseService = dockerDatabaseService(layers.database);
-
 		const selected = flags.dockerServices.filter((name) => {
 			if (needed.includes(name)) {
 				return true;
 			}
 
-			return (
-				name === 'adminer' &&
-				databaseService !== null &&
-				flags.dockerServices?.includes(databaseService) === true
-			);
+			return name === 'adminer' && flags.dockerServices?.includes('postgres') === true;
 		});
 
 		return {
@@ -393,7 +382,6 @@ function applyFlagOverrides(base: StarterLayers, flags: ParsedFlags): StarterLay
 	const next: StarterLayers = {
 		...base,
 		frontend: flags.frontend ?? base.frontend,
-		database: flags.database ?? base.database,
 		auth: flags.auth ?? base.auth,
 		tenancy: flags.tenancy ?? base.tenancy,
 		cache: flags.cache ?? base.cache,
@@ -402,13 +390,6 @@ function applyFlagOverrides(base: StarterLayers, flags: ParsedFlags): StarterLay
 		spaPrefix: flags.spaPrefix ?? base.spaPrefix,
 		extras: { ...base.extras, ...flags.extras },
 	};
-
-	if (next.database !== 'postgres' && next.tenancy === 'rls') {
-		console.warn(
-			`Using --tenancy column: rls is Postgres-only (SET LOCAL app.tenant_id) and ${next.database} has no equivalent.`,
-		);
-		next.tenancy = 'column';
-	}
 
 	next.spaPrefix = validateSpaPrefix(next.spaPrefix);
 	dropInapplicableExtras(next, flags);

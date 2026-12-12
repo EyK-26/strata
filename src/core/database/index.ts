@@ -81,12 +81,6 @@ export {
 	filterMassAssignable,
 	hydrateValue,
 } from './modelAttributes.ts';
-export type { MysqlConnection, MysqlExecutable, MysqlPool } from './mysqlConnection.ts';
-export {
-	createMysqlConnection,
-	createMysqlConnectionFromPool,
-	createMysqlPool,
-} from './mysqlConnection.ts';
 export { projectPluck, uniqueColumnSelect } from './pluck.ts';
 export {
 	buildAdvancedWhereClause,
@@ -157,14 +151,11 @@ export {
 	ForeignIdColumnDefinition,
 	grammarForDriver,
 	inferReferencedTable,
-	MySqlGrammar,
 	PostgresGrammar,
 	resolveDatabaseDriver,
 	Schema,
-	SqliteGrammar,
 	UnsupportedSchemaFeatureError,
 } from './schema/index.ts';
-export { createSqliteConnection } from './sqliteConnection.ts';
 export type { TableDefinition } from './table.ts';
 export { defineTable } from './table.ts';
 export type {

@@ -8,39 +8,36 @@ import {
 import { renderDockerCompose } from '../../../packages/strata-starter/src/renderEnv.ts';
 import { dockerComposeUpCommand } from '../../../packages/strata-starter/src/types.ts';
 
-for (const database of ['mysql', 'postgres'] as const) {
-	test(`generated ${database} and supporting services have real readiness probes`, () => {
-		const layers = layersFromFlags(
-			parseCreateStrataArgs([
-				`--database=${database}`,
-				'--cache=redis',
-				'--mail=smtp',
-				`--docker-services=${database},redis,mailpit,adminer`,
-			]),
-		);
+test(`generated postgres and supporting services have real readiness probes`, () => {
+	const layers = layersFromFlags(
+		parseCreateStrataArgs([
+			'--cache=redis',
+			'--mail=smtp',
+			`--docker-services=postgres,redis,mailpit,adminer`,
+		]),
+	);
 
-		const compose = renderDockerCompose('ready-app', compileStarterFeatures(layers));
+	const compose = renderDockerCompose('ready-app', compileStarterFeatures(layers));
 
-		if (!compose) {
-			throw new Error('Expected selected Compose services');
-		}
+	if (!compose) {
+		throw new Error('Expected selected Compose services');
+	}
 
-		expect(compose.match(/healthcheck:/g)).toHaveLength(4);
-		expect(compose).toContain('SELECT 1');
-		expect(compose).toContain(database === 'mysql' ? 'MYSQL_PWD' : 'PGPASSWORD');
-		expect(compose).toContain('127.0.0.1');
-		expect(compose).toContain('service_healthy');
-		expect(compose).toContain('redis-cli');
-		expect(compose).toContain('PONG');
-		expect(compose).toMatch(/"\/mailpit",\s*"readyz"/);
-		expect(dockerComposeUpCommand(layers)).toBe(
-			'docker compose --profile debug up -d --wait --wait-timeout 180',
-		);
-	});
-}
+	expect(compose.match(/healthcheck:/g)).toHaveLength(4);
+	expect(compose).toContain('SELECT 1');
+	expect(compose).toContain('PGPASSWORD');
+	expect(compose).toContain('127.0.0.1');
+	expect(compose).toContain('service_healthy');
+	expect(compose).toContain('redis-cli');
+	expect(compose).toContain('PONG');
+	expect(compose).toMatch(/"\/mailpit",\s*"readyz"/);
+	expect(dockerComposeUpCommand(layers)).toBe(
+		'docker compose --profile debug up -d --wait --wait-timeout 180',
+	);
+});
 
 test('required services without Adminer also wait and Local never adds services', () => {
-	const flags = ['--database=mysql', '--docker'];
+	const flags = ['--docker'];
 
 	const layers = layersFromFlags(parseCreateStrataArgs(flags));
 
@@ -51,9 +48,7 @@ test('required services without Adminer also wait and Local never adds services'
 	expect(
 		renderDockerCompose(
 			'ready-app',
-			compileStarterFeatures(
-				layersFromFlags(parseCreateStrataArgs(['--database=mysql', '--no-docker'])),
-			),
+			compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['--no-docker']))),
 		),
 	).toBeNull();
 });

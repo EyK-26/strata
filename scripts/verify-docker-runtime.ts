@@ -195,7 +195,7 @@ try {
 		networkName,
 		'--env-file',
 		postgresEnv,
-		'postgres:18.4',
+		'postgres:19.0',
 	]);
 	let ready = false;
 

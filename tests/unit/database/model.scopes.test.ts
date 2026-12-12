@@ -3,9 +3,10 @@ import { describe, expect, test } from 'bun:test';
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
+import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Row = { id: number; active: number; label: string };
 
@@ -57,21 +58,19 @@ const Subset = defineModel({
 	construct: (state, binding) => new Entity(state, binding),
 });
 
-async function fixture(
-	work: (database: Parameters<Parameters<typeof withBoundDatabase>[1]>[0]) => Promise<void>,
-) {
-	await withBoundDatabase(
+async function fixture(work: (database: DatabaseSession) => Promise<void>) {
+	await withIsolatedBoundDatabase(
+		'b1_scopes',
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
 				repositories: [repository],
 				models: [Visible, Selected, Subset],
 			},
 		},
 		async (database) => {
 			await database.execute({
-				text: 'CREATE TABLE scope_rows (id INTEGER PRIMARY KEY, active INTEGER, label TEXT)',
+				text: 'CREATE TABLE scope_rows (id SERIAL PRIMARY KEY, active INTEGER, label TEXT)',
 				params: [],
 			});
 			await database.execute({

@@ -5,7 +5,6 @@ import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { persistConsumedRecoveryHash } from '@getstrata/core/auth/passwordLogin';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { createMysqlConnection } from '@getstrata/core/database/mysqlConnection';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { SQL } from 'bun';
@@ -57,37 +56,19 @@ async function verify(database: DatabaseSession) {
 	).toEqual([{ mfa_recovery_codes: '[]' }]);
 }
 
-for (const driver of ['sqlite', 'pgsql', 'mysql'] as const) {
-	const source =
-		driver === 'pgsql'
-			? process.env.MIGRATION_DATABASE_URL
-			: process.env.MYSQL_OBSERVABILITY_ADMIN_URL;
+for (const driver of ['pgsql'] as const) {
+	const source = process.env.MIGRATION_DATABASE_URL;
 
-	test.skipIf(driver !== 'sqlite' && !source)(
+	test.skipIf(!source)(
 		`${driver} recovery-code claim rejects concurrent and stale snapshots without touching another user`,
 		async () => {
-			if (driver === 'sqlite') {
-				const owner = await createNativePersistenceApplication({
-					default: 'main',
-					connections: { main: { driver, filename: ':memory:' } },
-				});
-
-				try {
-					await owner.run(verify);
-				} finally {
-					await owner.close();
-				}
-
-				return;
-			}
-
 			if (!source) {
 				throw new Error('Dedicated fixture required');
 			}
 
 			const name = `mfa_claim_${crypto.randomUUID().replaceAll('-', '')}`;
 
-			const control = driver === 'pgsql' ? new SQL(source) : createMysqlConnection(source);
+			const control = new SQL(source);
 
 			let created = false;
 
@@ -111,7 +92,7 @@ for (const driver of ['sqlite', 'pgsql', 'mysql'] as const) {
 				await close();
 
 				if (created) {
-					await control.unsafe(`DROP DATABASE ${name}${driver === 'pgsql' ? ' WITH (FORCE)' : ''}`);
+					await control.unsafe(`DROP DATABASE ${name} WITH (FORCE)`);
 				}
 
 				await control.close();

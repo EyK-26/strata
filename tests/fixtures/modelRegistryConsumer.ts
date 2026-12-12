@@ -62,7 +62,10 @@ const Second = defineModel({
 });
 const config = {
 	default: 'main',
-	connections: { main: { driver: 'sqlite' as const, filename: ':memory:' } },
+	// A valid declaration that is never opened: no step reaches the database.
+	connections: {
+		main: { driver: 'pgsql' as const, url: 'postgres://strata@127.0.0.1:1/unopened_test' },
+	},
 };
 assert.throws(
 	() =>

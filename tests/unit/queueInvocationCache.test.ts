@@ -11,7 +11,7 @@ import { ResilientQueue } from '@getstrata/core/queue/resilientQueue';
 
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 
-test('two applications execute the same asynchronous cache job definition against their own cache', async () => {
+test('two applications execute the same cache job definition against their own cache', async () => {
 	const a = await createQueuePersistenceFixture(),
 		b = await createQueuePersistenceFixture();
 
@@ -26,12 +26,10 @@ test('two applications execute the same asynchronous cache job definition agains
 	const queueA = new ResilientQueue(
 			createSystemQueueServices(a.invoke, { jobContext: { cache: cacheA } }),
 			registryA,
-			true,
 		),
 		queueB = new ResilientQueue(
 			createSystemQueueServices(b.invoke, { jobContext: { cache: cacheB } }),
 			registryB,
-			true,
 		);
 
 	try {

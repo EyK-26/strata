@@ -17,7 +17,7 @@ Product code belongs in a generated app, not here (see `README.md`, "Contributin
 - `bun run test:related`: the unit, CLI and integration tests that import a file changed since
   `origin/main`, directly or not. Run it before opening a PR; integration tests are where a
   change to one entrypoint breaks another.
-- `bun run validate:host` (Docker: `docker compose up -d postgres mysql redis --wait`): the
+- `bun run validate:host` (Docker: `docker compose up -d postgres redis --wait`): the
   full suite. Locally, tests whose services are missing are skipped with a reason; CI runs all.
 - Coverage gate (`scripts/assert-core-coverage.ts`): 100% functions and lines for
   `src/core` and `src/bootstrap`.
@@ -57,9 +57,8 @@ change over.
    reads, `structuredClone`, `JSON.parse`, resolver output normalisation.
 3. **List the stored formats a change touches**: Redis queue messages and handoffs, cache
    keys and namespaces, `failed_job` and outbox rows, cookies, signed URLs and tokens,
-   encrypted fields. Prove data written by the previous release still works. For queue
-   storage, add a fixture with `scripts/capture-legacy-queue-messages.ts`; for a cache key
-   layout change, move the cache namespace version.
+   encrypted fields. From the first 7.0 release onward, prove that data written by the
+   previous release still works. For a cache key layout change, move the cache namespace version.
 4. **Keep namespaces disjoint by construction** (reserved prefixes), and extend
    `tests/unit/cacheNamespaceIsolation.test.ts` when adding one.
 5. **Pin invariants with tests before refactoring**: frozen or detached copies, ordering,

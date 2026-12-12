@@ -1,18 +1,16 @@
-import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 
 import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { Schema } from '@getstrata/core/database/schema';
 import { SQL } from 'bun';
-import { createPool } from 'mysql2/promise';
 
 import fixtureMigration from '../../src/db/migrations/0038_add_failed_job_identity';
 import migration from '../fixtures/migrations/failedJobIdentity';
 
-async function upgrade(db: MigrationDatabase, driver: 'pgsql' | 'mysql' | 'sqlite') {
-	return runWithSqlDialect(driver, async () => {
-		await Schema.run(db, driver, (schema) => {
+async function upgrade(db: MigrationDatabase) {
+	return runWithSqlDialect('pgsql', async () => {
+		await Schema.run(db, 'pgsql', (schema) => {
 			schema.create('failed_job', (table) => {
 				table.integer('id').primary();
 				table.text('payload');
@@ -43,22 +41,6 @@ async function upgrade(db: MigrationDatabase, driver: 'pgsql' | 'mysql' | 'sqlit
 	});
 }
 
-test('failed-job identity upgrade preserves populated SQLite recovery tables', async () => {
-	const sqlite = new Database(':memory:');
-
-	const db: MigrationDatabase = {
-		async unsafe<T>(query: string) {
-			return sqlite.query(query).all() as T[];
-		},
-	};
-
-	try {
-		await upgrade(db, 'sqlite');
-	} finally {
-		sqlite.close();
-	}
-});
-
 test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 	'failed-job identity upgrade preserves populated Postgres recovery tables',
 	async () => {
@@ -80,7 +62,7 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 
 			target.pathname = `/${name}`;
 			db = new SQL(target.href);
-			await upgrade(db, 'pgsql');
+			await upgrade(db);
 			await fixtureMigration.up(db);
 			expect(
 				Array.from(
@@ -102,37 +84,6 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 			await db?.close();
 			await control.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
 			await control.close();
-		}
-	},
-);
-
-test.skipIf(!process.env.MYSQL_URL)(
-	'failed-job identity upgrade preserves populated MySQL recovery tables',
-	async () => {
-		const url = process.env.MYSQL_URL;
-
-		if (!url) {
-			throw new Error('Missing test database URL');
-		}
-
-		const pool = createPool(url);
-
-		const name = `failed_identity_${crypto.randomUUID().replaceAll('-', '')}`;
-
-		const db: MigrationDatabase = {
-			async unsafe<T>(query: string) {
-				// Isolate the migration's fixed table in the dedicated shared MySQL fixture.
-				const [rows] = await pool.query(query.replaceAll('failed_job', name));
-
-				return rows as T[];
-			},
-		};
-
-		try {
-			await upgrade(db, 'mysql');
-		} finally {
-			await pool.query(`DROP TABLE IF EXISTS ${name}`);
-			await pool.end();
 		}
 	},
 );

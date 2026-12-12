@@ -416,7 +416,7 @@ ${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:Starte
               return scimError("userName and name are required.", 400);
             }
 
-            const user = await ports.database.model(User).where({ id, tenant_id: tenantId(ports) })${plan.decisions.rowLocks ? '.lockForUpdate()' : ''}.first();
+            const user = await ports.database.model(User).where({ id, tenant_id: tenantId(ports) }).lockForUpdate().first();
 
             if (!user) {
               return scimError("User not found.", 404);
@@ -440,7 +440,7 @@ ${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:Starte
               return id;
             }
 
-            const user = await ports.database.model(User).where({ id, tenant_id: tenantId(ports) })${plan.decisions.rowLocks ? '.lockForUpdate()' : ''}.first();
+            const user = await ports.database.model(User).where({ id, tenant_id: tenantId(ports) }).lockForUpdate().first();
 
             if (!user) {
               return scimError("User not found.", 404);
@@ -533,7 +533,7 @@ ${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:Starte
               return id;
             }
 
-            const user = await ports.database.model(User).where({ id, tenant_id: tenantId(ports) })${plan.decisions.rowLocks ? '.lockForUpdate()' : ''}.first();
+            const user = await ports.database.model(User).where({ id, tenant_id: tenantId(ports) }).lockForUpdate().first();
 
             if (user) {
               await user.delete();

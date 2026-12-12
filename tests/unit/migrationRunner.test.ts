@@ -238,8 +238,8 @@ describe('migration runner', () => {
 		});
 	});
 
-	test('records migrations with mysql placeholders', async () => {
-		return runWithSqlDialect('mysql', async () => {
+	test('records migrations with PostgreSQL placeholders', async () => {
+		return runWithSqlDialect('pgsql', async () => {
 			try {
 				const { db, applied } = createMemoryDb();
 
@@ -255,9 +255,8 @@ describe('migration runner', () => {
 
 				expect(await migrateDatabase(db, migrations.slice(0, 1))).toBe(1);
 				expect(applied).toHaveLength(1);
-				expect(queries.some((query) => query.includes('VARCHAR(255) PRIMARY KEY'))).toBe(true);
-				expect(queries.some((query) => query.includes('DATETIME'))).toBe(true);
-				expect(queries.some((query) => query.includes('VALUES (?, ?)'))).toBe(true);
+				expect(queries.some((query) => query.includes('name TEXT PRIMARY KEY'))).toBe(true);
+				expect(queries.some((query) => query.includes('VALUES ($1, $2)'))).toBe(true);
 			} finally {
 			}
 		});
@@ -431,7 +430,7 @@ describe('fresh reset progress', () => {
 		});
 	});
 	test('completed down records use dialect placeholders', async () => {
-		return runWithSqlDialect('mysql', async () => {
+		return runWithSqlDialect('pgsql', async () => {
 			try {
 				const { db } = createMemoryDb();
 
@@ -449,8 +448,8 @@ describe('fresh reset progress', () => {
 				await migrateDatabase(db, migrations);
 				await freshDatabase(db, migrations, { destructive: true });
 				expect(removals.map((row) => row.sql)).toEqual([
-					'DELETE FROM framework_migrations WHERE name = ?',
-					'DELETE FROM framework_migrations WHERE name = ?',
+					'DELETE FROM framework_migrations WHERE name = $1',
+					'DELETE FROM framework_migrations WHERE name = $1',
 				]);
 				expect(removals.map((row) => row.params[0])).toEqual([
 					migrations[1]?.name,
@@ -694,7 +693,7 @@ test('destructive reset follows its captured environment and retains the product
 
 		process.env.APP_ENV = 'production';
 		process.env.NODE_ENV = 'production';
-		await runWithSqlDialect('sqlite', async () => {
+		await runWithSqlDialect('pgsql', async () => {
 			const { db, tables } = createMemoryDb();
 
 			await migrateDatabase(db, migrations);

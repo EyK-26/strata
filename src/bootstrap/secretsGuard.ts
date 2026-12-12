@@ -220,7 +220,7 @@ function warnSingleProcessDrivers(env: Record<string, string | undefined>): void
 
 	const queue = env.QUEUE_DRIVER?.trim() || 'sync';
 
-	if (queue === 'sync' || queue === 'async') {
+	if (queue === 'sync') {
 		console.warn(
 			`[production] QUEUE_DRIVER is ${queue}: jobs run in the process that dispatches them and are lost when it stops. Use QUEUE_DRIVER=redis for background work.`,
 		);

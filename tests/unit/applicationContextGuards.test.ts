@@ -4,13 +4,15 @@ import { createAppContext, createApplicationContext } from '@getstrata/bootstrap
 import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+
 const contextOptions = () => ({
 	connection: 'main',
 	definition: {
 		providers: [],
 		services: createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+			connections: { main: UNOPENED_POSTGRES },
 		}),
 	},
 });

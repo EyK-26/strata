@@ -97,121 +97,66 @@ databaseTest(
 	},
 );
 
-// Exercise the same public compiler with real SQLite and MySQL parsers.
-import { Database } from 'bun:sqlite';
-
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
-import { createPool } from 'mysql2/promise';
+import type { DatabaseDriver } from '@getstrata/core/database/schema/driver';
 
-async function createBindings(db: MigrationDatabase, driver: 'mysql' | 'sqlite', prefix = '') {
+import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+
+async function createBindings(db: MigrationDatabase, driver: DatabaseDriver) {
 	await Schema.run(db, driver, (schema) => {
-		schema.create(`${prefix}parent`, (table) => {
+		schema.create('parent', (table) => {
 			table.integer('tenant_id');
 			table.integer('id');
-			table.unique(['tenant_id', 'id'], `${prefix}parent_identity`);
+			table.unique(['tenant_id', 'id'], 'parent_identity');
 		});
-		schema.create(`${prefix}child`, (table) => {
+		schema.create('child', (table) => {
 			table.integer('tenant_id');
 			table.integer('parent_id');
 			table.string('provider_key', 100);
-			table.unique('provider_key', `${prefix}child_identity`);
-			table.foreignKey(['tenant_id', 'parent_id'], `${prefix}parent`, ['tenant_id', 'id']);
-			table.check('tenant_id > 0', `${prefix}positive_tenant`);
-			table.index('parent_id', { name: `${prefix}child_lookup` });
+			table.unique('provider_key', 'child_identity');
+			table.foreignKey(['tenant_id', 'parent_id'], 'parent', ['tenant_id', 'id']);
+			table.check('tenant_id > 0', 'positive_tenant');
+			table.index('parent_id', { name: 'child_lookup' });
 		});
 	});
 }
 
-test('SQLite enforces generated composite bindings, uniqueness and checks', async () => {
-	const sqlite = new Database(':memory:');
-
-	const db: MigrationDatabase = {
-		async unsafe<T>(query: string, params: unknown[] = []) {
-			return sqlite.query(query).all(...(params as Array<string | number>)) as T[];
-		},
-	};
-
-	try {
-		sqlite.exec('PRAGMA foreign_keys=ON');
-		await createBindings(db, 'sqlite');
-		await db.unsafe('INSERT INTO parent VALUES (1,1),(2,2),(0,0)');
-		await db.unsafe("INSERT INTO child VALUES (1,1,'key')");
-		await assert.rejects(() => db.unsafe("INSERT INTO child VALUES (2,1,'other')"), /FOREIGN KEY/);
-		await assert.rejects(() => db.unsafe("INSERT INTO child VALUES (1,1,'key')"), /UNIQUE/);
-		await assert.rejects(() => db.unsafe("INSERT INTO child VALUES (0,0,'other')"), /CHECK/);
-		await assert.rejects(
-			() =>
-				Schema.run(db, 'sqlite', (schema) => {
-					schema.table('child', (table) => {
-						table.text('must_not_be_added');
-						table.check('parent_id > 0');
-					});
-				}),
-			/not supported/,
-		);
-		expect(sqlite.query('PRAGMA table_info(child)').all().length).toBe(3);
-	} finally {
-		sqlite.close();
-	}
-});
-
-const mysqlUrl = process.env.MYSQL_URL;
-
-(mysqlUrl ? test : test.skip)(
-	'MySQL executes builder create, indexes and populated constraints',
-	async () => {
-		if (!mysqlUrl) {
-			throw new Error('MYSQL_URL is required.');
-		}
-
-		const pool = createPool(mysqlUrl);
-
-		const connection = await pool.getConnection();
-
-		const prefix = `sc_${crypto.randomUUID().replaceAll('-', '')}_`;
-
-		const parent = `${prefix}parent`,
-			child = `${prefix}child`;
-
-		const db: MigrationDatabase = {
-			async unsafe<T>(query: string, params: unknown[] = []) {
-				const [rows] = await connection.query(query, params);
-
-				return rows as T[];
-			},
-		};
+test('PostgreSQL enforces generated composite bindings, uniqueness, checks and indexes', () =>
+	withIsolatedPostgres(async (database) => {
+		const db = new SQL(database.url, { max: 1 });
 
 		try {
-			await createBindings(db, 'mysql', prefix);
-			await db.unsafe(`INSERT INTO ${parent} VALUES (1,1),(2,2),(0,0)`);
-			await db.unsafe(`INSERT INTO ${child} VALUES (1,1,'key')`);
+			await createBindings(db, 'pgsql');
+			await db.unsafe('INSERT INTO parent VALUES (1,1),(2,2),(0,0)');
+			await db.unsafe("INSERT INTO child VALUES (1,1,'key')");
 			await assert.rejects(
-				() => db.unsafe(`INSERT INTO ${child} VALUES (2,1,'other')`),
-				/foreign key/i,
+				() => db.unsafe("INSERT INTO child VALUES (2,1,'other')"),
+				/foreign key constraint/,
 			);
 			await assert.rejects(
-				() => db.unsafe(`INSERT INTO ${child} VALUES (1,1,'key')`),
-				/Duplicate entry/,
+				() => db.unsafe("INSERT INTO child VALUES (1,1,'key')"),
+				/child_identity/,
 			);
 			await assert.rejects(
-				() => db.unsafe(`INSERT INTO ${child} VALUES (0,0,'other')`),
-				/check constraint/i,
+				() => db.unsafe("INSERT INTO child VALUES (0,0,'other')"),
+				/positive_tenant/,
 			);
-			await Schema.run(db, 'mysql', (schema) => {
-				schema.table(child, (table) => {
-					table.check('parent_id > 0', `${prefix}positive_parent`);
-					table.dropIndex(`${prefix}child_lookup`);
-				});
-			});
-			expect((await db.unsafe<{ n: number }>(`SELECT COUNT(*) AS n FROM ${child}`))[0]?.n).toBe(1);
+			expect(
+				Array.from(
+					await db.unsafe<{ indexname: string }[]>(
+						"SELECT indexname FROM pg_indexes WHERE tablename='child' ORDER BY indexname",
+					),
+				).map((row) => row.indexname),
+			).toContain('child_lookup');
+			expect(
+				(
+					await db.unsafe<{ n: number }[]>(
+						'SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name=$1',
+						['child'],
+					)
+				)[0]?.n,
+			).toBe(3);
 		} finally {
-			try {
-				await connection.query(`DROP TABLE IF EXISTS ${child}`);
-				await connection.query(`DROP TABLE IF EXISTS ${parent}`);
-			} finally {
-				connection.release();
-				await pool.end();
-			}
+			await db.close();
 		}
-	},
-);
+	}, 'b2_schema_contract'));

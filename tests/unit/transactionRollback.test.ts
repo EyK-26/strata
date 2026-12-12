@@ -18,6 +18,7 @@ import type {
 	Terminal,
 } from '../../src/core/database/driverPorts';
 import { dialectFor } from '../../src/core/database/sqlDialects';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 import { defaultTestTenant } from './testHelpers';
 
@@ -119,7 +120,7 @@ async function fixture(
 
 	const services = createDatabaseBindings({
 		default: 'main',
-		connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+		connections: { main: UNOPENED_POSTGRES },
 	});
 
 	const declaration = services.find((value) => value.kind === 'resource');

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-test('installed CLI models register explicitly and persist through selected repositories on all dialects', async () => {
+test('installed CLI models register explicitly and persist through selected repositories on PostgreSQL', async () => {
 	const proc = Bun.spawn(
 		[process.execPath, join(import.meta.dir, '../../scripts/verify-model-generator.ts')],
 		{
@@ -21,5 +21,5 @@ test('installed CLI models register explicitly and persist through selected repo
 	expect({ stdout, stderr, exit }).toMatchObject({ exit: 0 });
 	expect(stdout).toContain('"installedModelGenerator":true');
 	expect(stdout).toContain('"derivedRepositories":true');
-	expect(stdout).toContain('"dialects":["sqlite","postgres","mysql"]');
+	expect(stdout).toContain('"dialects":["postgres"]');
 }, 185000);

@@ -16,7 +16,7 @@ const invoiceTable = defineTable<Invoice, 'id'>({
 	columns: ['id', 'amount'],
 });
 
-const drivers: readonly SqlDriver[] = ['pgsql', 'mysql', 'sqlite'];
+const drivers: readonly SqlDriver[] = ['pgsql'];
 
 describe('projection expression safety', () => {
 	for (const driver of drivers) {
@@ -40,7 +40,7 @@ describe('projection expression safety', () => {
 		test(`${driver} rejects injected or foreign-quoted projections`, () => {
 			const dialect = dialectFor(driver);
 
-			const foreign = driver === 'mysql' ? '"invoices"."amount"' : '`invoices`.`amount`';
+			const foreign = '`invoices`.`amount`';
 
 			for (const expression of [
 				'AVG(amount); DROP TABLE invoices;',

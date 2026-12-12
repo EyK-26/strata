@@ -4,13 +4,12 @@ import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
 import { currentSqlDialect, runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { buildSelectQuery } from '@getstrata/core/database/query';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 import type { KeysetCursor } from '@getstrata/core/pagination';
 
 import { keysetBoundary } from '../../../src/core/database/keyset.ts';
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
 import { defined } from '../../helpers/defined';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 const table = defineTable<{ id: number; stamp: string; tenant_id: number }, 'id'>({
 	name: 'seek_rows',
@@ -38,7 +37,7 @@ test('Postgres same-direction bounds become qualified, parameterized row compari
 				currentSqlDialect(),
 				table,
 				{ where: { tenant_id: 7 } },
-				keysetBoundary(currentSqlDialect(), order, { ...cursor, order }),
+				keysetBoundary(order, { ...cursor, order }),
 			);
 
 			expect(result.text).toContain(
@@ -53,36 +52,25 @@ test('Postgres same-direction bounds become qualified, parameterized row compari
 			currentSqlDialect(),
 			table,
 			{},
-			keysetBoundary(currentSqlDialect(), cursor.order, { ...cursor, values: [hostile, '4'] }),
+			keysetBoundary(cursor.order, { ...cursor, values: [hostile, '4'] }),
 		);
 
 		expect(result.text).not.toContain(hostile);
 		expect(result.params).toEqual([hostile, '4']);
 	}));
-test('mixed directions, scalar bounds and other dialects retain their lexicographic path', () => {
-	for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
-		runWithSqlDialect(driver, () => {
-			const mixed = [defined(cursor.order[0]), { column: 'id', direction: 'asc' as const }];
+test('mixed directions and scalar bounds retain their lexicographic path', () =>
+	runWithSqlDialect('pgsql', () => {
+		const mixed = [defined(cursor.order[0]), { column: 'id', direction: 'asc' as const }];
 
-			expect(
-				JSON.stringify(keysetBoundary(currentSqlDialect(), mixed, { ...cursor, order: mixed })),
-			).toContain('"group"');
-			const scalar = [defined(cursor.order[1])];
+		const mixedBound = keysetBoundary(mixed, { ...cursor, order: mixed });
 
-			expect(
-				JSON.stringify(
-					keysetBoundary(currentSqlDialect(), scalar, { ...cursor, order: scalar, values: ['4'] }),
-				),
-			).toContain('"where"');
+		expect(JSON.stringify(mixedBound)).toContain('"group"');
+		const scalar = [defined(cursor.order[1])];
 
-			if (driver !== 'pgsql') {
-				expect(JSON.stringify(keysetBoundary(currentSqlDialect(), cursor.order, cursor))).toContain(
-					'"group"',
-				);
-			}
-		});
-	}
-});
+		const scalarBound = keysetBoundary(scalar, { ...cursor, order: scalar, values: ['4'] });
+
+		expect(JSON.stringify(scalarBound)).toContain('"where"');
+	}));
 test('malformed row comparisons fail before execution', () =>
 	runWithSqlDialect('pgsql', () => {
 		for (const compareRow of [
@@ -99,21 +87,9 @@ test('malformed row comparisons fail before execution', () =>
 		}
 	}));
 
-test('explicit dialects produce independent bounds in the same ambient scope', () => {
-	const postgres = dialectFor('pgsql');
-
-	const sqlite = dialectFor('sqlite');
-
-	runWithSqlDialect('mysql', () => {
-		expect(keysetBoundary(postgres, cursor.order, cursor)[0]).toHaveProperty('compareRow');
-		expect(keysetBoundary(sqlite, cursor.order, cursor)[0]).toHaveProperty('group');
-		expect(keysetBoundary(postgres, cursor.order, cursor)[0]).toHaveProperty('compareRow');
-	});
-});
-
-test('bound SQLite repository retains lexicographic continuation SQL under an ambient Postgres dialect', async () => {
+test('bound PostgreSQL repository continues a keyset page with a parameterized row comparison', async () => {
 	const definition = defineRepository({
-		name: 'seek.repository',
+		name: 'seek.pg.repository',
 		table,
 		dependencies: [] as const,
 		create: (binding) => new BaseRepository(binding),
@@ -121,11 +97,11 @@ test('bound SQLite repository retains lexicographic continuation SQL under an am
 
 	const statements: { text: string; params: readonly unknown[] }[] = [];
 
-	await withBoundDatabase(
+	await withIsolatedBoundDatabase(
+		'b1_keysetseek',
 		{
 			definition: {
 				default: 'test',
-				connections: { test: { driver: 'sqlite', filename: ':memory:' } },
 				repositories: [definition],
 			},
 			observe: (statement) => statements.push(statement),
@@ -169,14 +145,8 @@ test('bound SQLite repository retains lexicographic continuation SQL under an am
 				throw new Error('Expected observed repository continuation SQL');
 			}
 
-			// SQLite's compiler must retain the scalar disjunction, including equality on the
-			// timestamp tie, instead of borrowing Postgres's composite index-bound form.
-			expect(statement.text).toContain('"seek_rows"."stamp" < ?');
-			expect(statement.text).toContain('"seek_rows"."stamp" = ?');
-			expect(statement.text).toContain('"seek_rows"."id" < ?');
-			expect(statement.text).toContain(' OR ');
-			expect(statement.text).not.toContain('("seek_rows"."stamp", "seek_rows"."id")');
-			expect(statement.params.slice(0, 4)).toEqual([7, '2030-01-01', '2030-01-01', '4']);
+			expect(statement.text).toContain('("seek_rows"."stamp", "seek_rows"."id") < ($2, $3)');
+			expect(statement.params.slice(0, 3)).toEqual([7, '2030-01-01', '4']);
 		},
 	);
 });

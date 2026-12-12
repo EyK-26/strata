@@ -14,8 +14,7 @@
 		"#strata-orm-runtime": "./src/core/database/ormRuntime.ts",
 		"#strata-http-route": "./src/bootstrap/ownedHttpRoute.ts",
 		"#strata-job-discovery": "./src/bootstrap/jobDiscoveryState.ts",
-		"#strata-test-state": "./src/core/testingState.ts",
-		"#strata-mysql-native": "./src/core/database/mysqlNative.ts"
+		"#strata-test-state": "./src/core/testingState.ts"
 	},
 	"scripts": {
 		"check": "tsc --noEmit",
@@ -89,7 +88,6 @@
 		"@opentelemetry/sdk-trace-node": "2.12.0",
 		"@xmldom/xmldom": "^0.8.15",
 		"eta": "^4.6.0",
-		"mysql2": "^3.26.0",
 		"uqr": "^0.1.3"
 	},
 	"devDependencies": {

@@ -204,7 +204,6 @@ describe('newCommand', () => {
 			try {
 				await newCommand(
 					'kit-pg',
-					'--database=postgres',
 					'--cache=redis',
 					'--queue=redis',
 					'--docker-services',

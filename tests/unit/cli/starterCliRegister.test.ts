@@ -124,7 +124,7 @@ describe('generated src/cli/register.ts', () => {
 		);
 	});
 
-	test('a new Redis app selects Streams without changing the framework default', async () => {
+	test('a Redis app needs no transport configuration', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, ['cli-register-streams', '--queue', 'redis', '--yes']);
@@ -133,8 +133,10 @@ describe('generated src/cli/register.ts', () => {
 
 		const defaults = await readFile(join(app, 'src/config/app.ts'), 'utf8');
 
-		expect(env).toContain('QUEUE_REDIS_TRANSPORT=streams');
-		expect(defaults).toContain('"QUEUE_REDIS_TRANSPORT": "streams"');
+		expect(env).toContain('QUEUE_DRIVER=redis');
+		expect(env).not.toContain('QUEUE_REDIS_TRANSPORT');
+		expect(defaults).toContain('"QUEUE_DRIVER": "redis"');
+		expect(defaults).not.toContain('QUEUE_REDIS_TRANSPORT');
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
 		expect(readme).toContain('Redis jobs need `bun run queue:work` in another terminal');
@@ -211,7 +213,6 @@ describe('generated src/cli/register.ts', () => {
 
 		const app = generateFromArgs(root, [
 			'cli-register-redis',
-			'--database=sqlite',
 			'--auth=headers',
 			'--frontend=api',
 			'--yes',
@@ -253,8 +254,9 @@ console.log("missing-redis-before-application");
 			...process.env,
 			APP_ENV: 'local',
 			NODE_ENV: 'test',
-			DATABASE_URL: 'sqlite://:memory:',
-			APP_DATABASE_URL: 'sqlite://:memory:',
+			// Never opened: the probe must reject before the Application is constructed.
+			DATABASE_URL: 'postgres://strata@127.0.0.1:1/unopened_test',
+			APP_DATABASE_URL: 'postgres://strata@127.0.0.1:1/unopened_test',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
 			SESSION_SECRET: 'generator-contracts-fixed-fixture-secret',

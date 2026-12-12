@@ -463,21 +463,28 @@ test('make:model emits an executable class usable through session registration a
 
 		const { withBoundDatabase } = await import('../../helpers/boundRepositoryHarness');
 
-		await withBoundDatabase(
-			{
-				definition: {
-					default: 'main',
-					connections: { main: { driver: 'sqlite', filename: ':memory:' } },
-					models: [Contact],
-				},
-			},
-			async (db) => {
-				await db.execute({ text: 'CREATE TABLE contacts (id TEXT PRIMARY KEY)', params: [] });
-				const contact = await db.model(Contact).create({ id: 'generated' });
+		const { isolatedConnection, withIsolatedPostgres } =
+			await import('../../helpers/isolatedPostgres');
 
-				expect(contact.id).toBe('generated');
-				expect((await db.model(Contact).findOrFail('generated')).id).toBe('generated');
-			},
+		await withIsolatedPostgres(
+			(database) =>
+				withBoundDatabase(
+					{
+						definition: {
+							default: 'main',
+							connections: { main: isolatedConnection(database) },
+							models: [Contact],
+						},
+					},
+					async (db) => {
+						await db.execute({ text: 'CREATE TABLE contacts (id TEXT PRIMARY KEY)', params: [] });
+						const contact = await db.model(Contact).create({ id: 'generated' });
+
+						expect(contact.id).toBe('generated');
+						expect((await db.model(Contact).findOrFail('generated')).id).toBe('generated');
+					},
+				),
+			'b5_scaffold',
 		);
 	});
 });

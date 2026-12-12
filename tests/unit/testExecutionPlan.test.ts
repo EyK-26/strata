@@ -27,7 +27,6 @@ describe('test execution harness contracts', () => {
 		const files = [
 			'formMultiplicity',
 			'generatedGuestTenancy',
-			'generatedMysqlMigrationRole',
 			'generatedReactAuth',
 			'mailDriverExtension',
 			'modelGenerator',

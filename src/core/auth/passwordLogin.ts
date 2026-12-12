@@ -92,22 +92,12 @@ async function persistConsumedRecoveryHash(
 
 	const dialect = sql.dialect;
 
-	const returning = dialect.returningClause('id');
-
 	const rows = await sql.execute({
-		text: `UPDATE users SET mfa_recovery_codes = ${dialect.placeholder(1)} WHERE id = ${dialect.placeholder(2)} AND mfa_recovery_codes = ${dialect.placeholder(3)}${returning}`,
+		text: `UPDATE users SET mfa_recovery_codes = ${dialect.placeholder(1)} WHERE id = ${dialect.placeholder(2)} AND mfa_recovery_codes = ${dialect.placeholder(3)}${dialect.returningClause('id')}`,
 		params: [JSON.stringify(hashes.filter((hash) => hash !== consumedHash)), userId, currentRaw],
 	});
 
-	const header = rows[0];
-
-	const affected = returning
-		? rows.length
-		: typeof header === 'object' && header !== null && 'affectedRows' in header
-			? Number(header.affectedRows)
-			: 0;
-
-	if (affected !== 1) {
+	if (rows.length !== 1) {
 		throw new UnprocessableEntityError('mfa_invalid');
 	}
 }

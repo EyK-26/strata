@@ -1,8 +1,9 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import type { ResourceSpec } from '@getstrata/core/contracts/application';
+import { resourceService, valueService } from '@getstrata/core/contracts/services';
+import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
 import { BaseRepository, getRepositoryBinding } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
@@ -16,12 +17,19 @@ import {
 	type RepositoryRow,
 	type TransactionalRepositoryListener,
 } from '@getstrata/core/database/definitions';
+import type { RawPool } from '@getstrata/core/database/driverPorts';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { getBindingPorts } from '#strata-orm-internal';
+
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	UNOPENED_POSTGRES,
+} from '../helpers/isolatedPostgres';
 
 type Row = { id: number; title: string };
 
@@ -59,6 +67,8 @@ test('BP6 listeners share the write child and caught failure rolls back without 
 		},
 	});
 
+	const database = await createIsolatedPostgres('b3_effects');
+
 	const app = createApplication({
 		providers: [],
 		services: [
@@ -72,10 +82,12 @@ test('BP6 listeners share the write child and caught failure rolls back without 
 					"Publication owns the exact write child, not the caller's parent",
 				);
 				assert.deepEqual(
-					await publication.session.execute({
-						text: 'SELECT id, title FROM effect_notes WHERE id = ?',
-						params: [publication.row.id],
-					}),
+					await plain(
+						publication.session.execute({
+							text: 'SELECT id, title FROM effect_notes WHERE id = $1',
+							params: [publication.row.id],
+						}),
+					),
 					[publication.row],
 				);
 				await assert.rejects(async () =>
@@ -93,10 +105,12 @@ test('BP6 listeners share the write child and caught failure rolls back without 
 					'P receives a fresh root facade after release',
 				);
 				postCommit.push(
-					await database.execute({
-						text: 'SELECT id, title FROM effect_notes WHERE id = ?',
-						params: [row.id],
-					}),
+					await plain(
+						database.execute({
+							text: 'SELECT id, title FROM effect_notes WHERE id = $1',
+							params: [row.id],
+						}),
+					),
 				);
 			}),
 			...createDatabaseBindings({
@@ -107,13 +121,13 @@ test('BP6 listeners share the write child and caught failure rolls back without 
 						{ action: 'created', transactional: Transactional, afterCommit: AfterCommit },
 					]),
 				],
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: isolatedConnection(database) },
 			}),
 		],
 	});
 
-	await app.start();
 	try {
+		await app.start();
 		await app.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
@@ -128,7 +142,10 @@ test('BP6 listeners share the write child and caught failure rolls back without 
 			await db.transaction(async (tx) => {
 				outer = tx;
 				await assert.rejects(async () => tx.repository(notes).create({ id: 1, title: 'rollback' }));
-				assert.deepEqual(await tx.execute({ text: 'SELECT id FROM effect_notes', params: [] }), []);
+				assert.deepEqual(
+					await plain(tx.execute({ text: 'SELECT id FROM effect_notes', params: [] })),
+					[],
+				);
 				assert.deepEqual(postCommit, []);
 				rejectPublication = false;
 				const row = await tx.repository(notes).create({ id: 2, title: 'commit' });
@@ -150,8 +167,14 @@ test('BP6 listeners share the write child and caught failure rolls back without 
 		});
 	} finally {
 		await app.stop();
+		await database.drop();
 	}
 });
+
+/** PostgreSQL results are arrays with result metadata; compare only the rows. */
+function plain<T>(rows: Promise<readonly T[]>): Promise<T[]> {
+	return rows.then((result) => [...result]);
+}
 
 function present<T>(value: T | undefined | null): T {
 	assert.ok(value !== undefined && value !== null);
@@ -159,14 +182,10 @@ function present<T>(value: T | undefined | null): T {
 	return value;
 }
 
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 test('noncallable declared effect services reject before native pools or repository constructors', async () => {
-	const directory = mkdtempSync(join(tmpdir(), 'invalid-effect-service-'));
-
 	let constructors = 0;
+
+	let nativeOpens = 0;
 
 	const notes = defineRepository({
 		name: 'NoncallableEffectNotes',
@@ -183,55 +202,72 @@ test('noncallable declared effect services reject before native pools or reposit
 		},
 	});
 
-	try {
-		for (const kind of ['transactional', 'afterCommit'] as const) {
-			const token = createServiceToken<unknown>(`invalid.effect.${kind}`);
+	for (const kind of ['transactional', 'afterCommit'] as const) {
+		const token = createServiceToken<unknown>(`invalid.effect.${kind}`);
 
-			const filename = join(directory, `${kind}.sqlite`);
+		const bindings = createDatabaseBindings({
+			default: 'main',
+			connections: { main: UNOPENED_POSTGRES },
+			repositories: [notes],
+			repositoryEffects: [
+				repositoryEffects(notes, [{ action: 'created', [kind]: token } as never]),
+			],
+		});
 
-			const app = createApplication({
-				providers: [],
-				services: [
-					valueService(token, { notAFunction: true }),
-					...createDatabaseBindings({
-						default: 'main',
-						connections: { main: { driver: 'sqlite', filename } },
-						repositories: [notes],
-						repositoryEffects: [
-							repositoryEffects(notes, [{ action: 'created', [kind]: token } as never]),
-						],
-					}),
-				],
-			});
+		const app = createApplication({
+			providers: [],
+			services: [valueService(token, { notAFunction: true }), ...bindings],
+			overrides: bindings.flatMap((item) =>
+				item.kind === 'resource'
+					? [
+							resourceService(item.token as ServiceToken<RawPool>, {
+								lifetime: 'application',
+								dependencies: item.dependencies,
+								create: (...dependencies) => {
+									const descriptor = item.create(
+										...(dependencies as never[]),
+									) as ResourceSpec<RawPool>;
 
-			try {
-				await assert.rejects(app.start());
-				const result = await app.stop();
+									return {
+										...descriptor,
+										open(signal) {
+											nativeOpens++;
 
-				const expected =
-					kind === 'transactional'
-						? 'Transactional listener must be a function'
-						: 'After-commit listener must be a function';
+											return descriptor.open(signal);
+										},
+									};
+								},
+							}),
+						]
+					: [],
+			),
+		});
 
-				assert.ok(
-					result.snapshot.errors.some(
-						(entry) => entry.error instanceof Error && entry.error.message.includes(expected),
-					),
-				);
-				assert.equal(
-					result.successful,
-					true,
-					'Rejected non-resource preparation acquires no native ownership',
-				);
-				assert.deepEqual(result.snapshot.retainedResources, []);
-				assert.equal(existsSync(filename), false);
-				assert.equal(constructors, 0);
-			} finally {
-				await app.stop();
-			}
+		try {
+			await assert.rejects(app.start());
+			const result = await app.stop();
+
+			const expected =
+				kind === 'transactional'
+					? 'Transactional listener must be a function'
+					: 'After-commit listener must be a function';
+
+			assert.ok(
+				result.snapshot.errors.some(
+					(entry) => entry.error instanceof Error && entry.error.message.includes(expected),
+				),
+			);
+			assert.equal(
+				result.successful,
+				true,
+				'Rejected non-resource preparation acquires no native ownership',
+			);
+			assert.deepEqual(result.snapshot.retainedResources, []);
+			assert.equal(nativeOpens, 0, 'No native pool is opened');
+			assert.equal(constructors, 0);
+		} finally {
+			await app.stop();
 		}
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
 	}
 });
 
@@ -301,7 +337,7 @@ test('all five public row actions reject root transactional publication before n
 		assert.equal(publication.definition, definition);
 		assert.equal(Object.isFrozen(publication.row), true);
 		assert.deepEqual(
-			await publication.session.execute({ text: 'SELECT 71 AS value', params: [] }),
+			await plain(publication.session.execute({ text: 'SELECT 71 AS value', params: [] })),
 			[{ value: 71 }],
 		);
 		published.push(publication.action);
@@ -316,10 +352,12 @@ test('all five public row actions reject root transactional publication before n
 		committed.push(row.id);
 	};
 
+	const database = await createIsolatedPostgres('b3_effects');
+
 	const fixture = await createNativePersistenceApplication(
 		{
 			default: 'main',
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+			connections: { main: isolatedConnection(database) },
 			repositories: [definition],
 			repositoryEffects: [
 				repositoryEffects(
@@ -381,10 +419,12 @@ test('all five public row actions reject root transactional publication before n
 			assert.deepEqual(published, []);
 			assert.deepEqual(committed, []);
 			assert.deepEqual(
-				await database.execute({
-					text: 'SELECT * FROM five_effect_actions ORDER BY id',
-					params: [],
-				}),
+				await plain(
+					database.execute({
+						text: 'SELECT * FROM five_effect_actions ORDER BY id',
+						params: [],
+					}),
+				),
 				[
 					{ id: 1, title: 'live', deleted_at: null },
 					{ id: 2, title: 'trashed', deleted_at: '2026-01-01' },
@@ -418,6 +458,7 @@ test('all five public row actions reject root transactional publication before n
 		});
 	} finally {
 		await fixture.close();
+		await database.drop();
 	}
 });
 
@@ -443,10 +484,12 @@ test('declared after-commit listeners share one frozen publication context with 
 	const contexts: import('@getstrata/core/database/definitions').AfterCommitRepositoryContext[] =
 		[];
 
+	const database = await createIsolatedPostgres('b3_effects');
+
 	const fixture = await createNativePersistenceApplication(
 		{
 			default: 'main',
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+			connections: { main: isolatedConnection(database) },
 			repositories: [notes],
 			repositoryEffects: [
 				repositoryEffects(notes, [
@@ -465,10 +508,12 @@ test('declared after-commit listeners share one frozen publication context with 
 				assert.equal('ownership' in context, false);
 				assert.equal('requestRollback' in context.database, false);
 				assert.deepEqual(
-					await context.database.execute({
-						text: 'SELECT id,title FROM context_notes WHERE id=?',
-						params: [row.id],
-					}),
+					await plain(
+						context.database.execute({
+							text: 'SELECT id,title FROM context_notes WHERE id=$1',
+							params: [row.id],
+						}),
+					),
 					[row],
 				);
 				contexts.push(context);
@@ -532,6 +577,8 @@ test('declared after-commit listeners share one frozen publication context with 
 		} catch (error) {
 			failures.push(error);
 		}
+
+		await database.drop();
 	}
 
 	if (failures.length === 1) {

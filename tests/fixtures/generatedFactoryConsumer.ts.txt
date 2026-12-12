@@ -1,7 +1,5 @@
 /** Runs only after copying into a fresh generated, installed package consumer. */
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { join } from "node:path";
 import { defineFactory as defineRootFactory, Factory as RootFactory } from "@getstrata/core";
 import { BaseRepository } from "@getstrata/core/database/baseRepository";
 import { createDatabaseBindings } from "@getstrata/core/database/bindings";
@@ -69,19 +67,21 @@ const selected = (session: DatabaseSession | TransactionSession) => {
   // Actual emitted helper is used for every selected parent/child write.
   return createWidgetFactory(complete, async (values) => (await bound.create(values)).toObject());
 };
-const directory = await mkdtemp(join(process.cwd(), ".factory-proof-"));
-const application = (name: string) =>
+// Two empty PostgreSQL databases, one per application, so nothing written through A can reach B.
+const [urlA, urlB] = process.argv.slice(2);
+assert.ok(urlA && urlB, "pass one PostgreSQL URL per application");
+const application = (url: string) =>
   createApplication({
     providers: [],
     services: createDatabaseBindings({
       default: "main",
-      connections: { main: { driver: "sqlite", filename: join(directory, `${name}.sqlite`) } },
+      connections: { main: { driver: "pgsql", url } },
       repositories: [repository],
       models: [model],
     }),
   });
-const a = application("a"),
-  b = application("b");
+const a = application(urlA),
+  b = application(urlB);
 const applications = [a, b];
 const run = <T>(app: typeof a, work: (db: DatabaseSession) => T | Promise<T>) =>
   app.run((scope) => work(scope.resolve(DATABASE_SESSION_TOKEN)));
@@ -94,13 +94,12 @@ let oldScope!: Factory<WidgetRecord>,
   oldOwner!: Factory<WidgetRecord>;
 const scopeExpired = { code: "APPLICATION_SCOPE_EXPIRED" };
 const errors: unknown[] = [];
-let ownersClosed = true;
 try {
   for (const app of applications) {
     await app.start();
     await run(app, (db) =>
       db.execute({
-        text: "CREATE TABLE factory_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, parent_id INTEGER)",
+        text: "CREATE TABLE factory_rows (id SERIAL PRIMARY KEY, name TEXT NOT NULL, parent_id INTEGER)",
         params: [],
       }),
     );
@@ -165,7 +164,6 @@ try {
     try {
       const result = await app.stop();
       if (!result.successful) {
-        ownersClosed = false;
         errors.push(
           new AggregateError(
             result.snapshot.errors.map((diagnostic) => diagnostic.error),
@@ -174,20 +172,12 @@ try {
         );
       }
     } catch (error) {
-      ownersClosed = false;
       errors.push(error);
     }
   }
-  if (ownersClosed) {
-    try {
-      await rm(directory, { recursive: true, force: true });
-    } catch (error) {
-      errors.push(error);
-    }
-  } else console.error("Retained generated Factory resources", directory);
 }
 if (errors.length === 1) throw errors[0];
 if (errors.length) throw new AggregateError(errors, "Generated Factory proof and cleanup failed");
 console.log(
-  "PASS generated Factory scaffold, public identity and selected SQLite owner/transaction/expiry",
+  "PASS generated Factory scaffold, public identity and selected PostgreSQL owner/transaction/expiry",
 );

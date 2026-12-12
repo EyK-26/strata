@@ -19,7 +19,7 @@ docker build -t my-app .
 docker run --rm -p 3000:3000 --env-file .env.production my-app
 ```
 
-Mount persistent storage for SQLite and local uploads. Generated Compose files and `.env.example` are development starting points; replace credentials and review network exposure before deployment. Keep databases, Redis, and administrative tools off public ingress.
+Mount persistent storage for local uploads. Generated Compose files and `.env.example` are development starting points; replace credentials and review network exposure before deployment. Keep databases, Redis, and administrative tools off public ingress.
 
 ## Environment and secrets
 
@@ -41,7 +41,7 @@ invalid value, for example:
 
 ```text
 Invalid environment:
-  QUEUE_DRIVER="Redis": expected one of sync, async, redis
+  QUEUE_DRIVER="Redis": expected one of sync, redis
   AUTH_DEV_HEADERS="1": expected true or false
 ```
 
@@ -78,8 +78,6 @@ Explicit encryption keyrings are validated even when encryption features are dis
 HTTP and workers should use a restricted runtime identity. Keep `MIGRATION_DATABASE_URL` and provisioning credentials in the administrative deployment process, targeting the same application database.
 
 For PostgreSQL RLS, the runtime role must be non-owning, `NOSUPERUSER`, and `NOBYPASSRLS`. Runtime startup rejects `postgres`/`root` usernames and checks live role privileges, including outside production. Preserve `FORCE ROW LEVEL SECURITY`, generated policies, and transaction-local tenant context. Generated PostgreSQL runtime URLs use `strata_app`; replace its development password.
-
-Generated MySQL examples currently use a development root URL. Provision a restricted application user and replace that URL before deployment; give a separate migration identity only the DDL privileges its migrations require. For SQLite, restrict filesystem access and use a supported consistent backup procedure.
 
 Managed PostgreSQL services may allow schema migrations while restricting cluster-wide role provisioning. Qualify those operations separately; `CREATEROLE` alone does not authorize every provisioning operation. See [PostgreSQL provisioning](POSTGRES-PROVISIONING.md) and [tenancy](TENANCY.md).
 
@@ -126,7 +124,7 @@ bun run queue:work
 bun run outbox:work
 ```
 
-Run only workers the app needs. Outbox delivery requires migrations and registered listeners; Redis queue workers require matching transport configuration. Share application configuration, database, Redis namespace, and `APP_KEY_PREFIX` across the relevant processes. Idle polling is normal and is not evidence of dependency health.
+Run only workers the app needs. Outbox delivery requires migrations and registered listeners; Redis queue workers require `QUEUE_DRIVER=redis` and `REDIS_URL`. Share application configuration, database, Redis namespace, and `APP_KEY_PREFIX` across the relevant processes. Idle polling is normal and is not evidence of dependency health.
 
 Keep termination grace longer than `SHUTDOWN_TIMEOUT_MS` (generated default: 30 seconds). The CLI forwards SIGINT/SIGTERM; application lifecycle ownership stops admission, drains active work, flushes telemetry, and closes owned resources. Test SIGTERM with active requests and jobs on the deployed image. Coordinate code and schema rollback; restoring an older lockfile does not reverse database changes.
 

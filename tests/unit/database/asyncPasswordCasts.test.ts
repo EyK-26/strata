@@ -14,7 +14,7 @@ import { applyCasts, dehydrateValue, Model } from '@getstrata/core/database/mode
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 interface AccountRecord {
 	id: number;
@@ -102,11 +102,11 @@ async function fixture(
 ) {
 	const delivered: unknown[] = [];
 
-	await withBoundDatabase(
+	await withIsolatedBoundDatabase(
+		'b1_passwords',
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
 				repositories: [accounts, multiAccounts],
 				models: [AccountDefinition, MultiDefinition],
 			},
@@ -120,7 +120,7 @@ async function fixture(
 		},
 		async (db) => {
 			await db.execute({
-				text: 'CREATE TABLE async_password_accounts (id INTEGER PRIMARY KEY, name TEXT, password TEXT)',
+				text: 'CREATE TABLE async_password_accounts (id SERIAL PRIMARY KEY, name TEXT, password TEXT)',
 				params: [],
 			});
 			await work({
@@ -440,7 +440,7 @@ describe('awaited password write casts', () => {
 			async ({ db, query }) => {
 				const original = await Bun.password.hash('original', { algorithm: 'bcrypt', cost: 4 });
 
-				await query("INSERT INTO async_password_accounts VALUES (1, 'before', ?)", [original]);
+				await query("INSERT INTO async_password_accounts VALUES (1, 'before', $1)", [original]);
 				await (async () => {
 					await expect(
 						db.transaction(async (tx) => {

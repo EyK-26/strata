@@ -11,7 +11,6 @@
 		"tests/e2e/generatedDocker.test.ts": 22111,
 		"tests/e2e/generatedGuestTenancy.test.ts": 13586,
 		"tests/e2e/generatedModule.test.ts": 48811,
-		"tests/e2e/generatedMysqlMigrationRole.test.ts": 8760,
 		"tests/e2e/generatedOidc.test.ts": 7240,
 		"tests/e2e/generatedReactAuth.test.ts": 163187,
 		"tests/e2e/generatedReadiness.test.ts": 34023,

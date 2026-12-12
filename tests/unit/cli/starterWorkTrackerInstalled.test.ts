@@ -9,20 +9,18 @@ import {
 	testWithInfrastructure,
 } from '../../helpers/infrastructure.ts';
 
-for (const [database, transport, frontend] of [
-	['postgres', 'cookie', 'server-htmx'],
-	['sqlite', 'token', 'api'],
+for (const [tenancy, transport, frontend] of [
+	['rls', 'cookie', 'server-htmx'],
+	['column', 'token', 'api'],
 ] as const) {
 	testWithInfrastructure(
-		redisReachable && (database !== 'postgres' || postgresAdminReachable),
-		database === 'postgres'
-			? 'Redis or the Postgres administrator (MIGRATION_DATABASE_URL) is not reachable'
-			: 'Redis at REDIS_URL is not set or not reachable',
+		redisReachable && postgresAdminReachable,
+		'Redis or the Postgres administrator (MIGRATION_DATABASE_URL) is not reachable',
 	)(
-		`installed work tracker ${database}/${transport} shares tenant-safe audited transactional workflow`,
+		`installed work tracker ${tenancy}/${transport} shares tenant-safe audited transactional workflow`,
 		async () => {
 			const fixture = await createGeneratedSecurityApp(
-				database,
+				tenancy,
 				[
 					`--frontend=${frontend}`,
 					`--auth=${transport}`,
@@ -56,7 +54,7 @@ for (const [database, transport, frontend] of [
 						MIGRATION_DATABASE_URL: fixture.migrationUrl,
 						APP_ENV: 'local',
 						FRONTEND_MODE: frontend,
-						TENANCY_DRIVER: database === 'postgres' ? 'rls' : 'column',
+						TENANCY_DRIVER: tenancy,
 						AUTH_DEV_HEADERS: 'false',
 						TENANT_DEV_HEADERS: 'true',
 						SESSION_SECRET: 'reference-acceptance-session-secret-1234567890',
@@ -65,7 +63,7 @@ for (const [database, transport, frontend] of [
 						QUEUE_DRIVER: 'sync',
 						MAIL_DRIVER: 'log',
 						WORK_TRACKER_TRANSPORT: transport,
-						WORK_TRACKER_DATABASE: database,
+						WORK_TRACKER_TENANCY: tenancy,
 						FEATURE_EMAIL_VERIFICATION: 'false',
 						FEATURE_MFA: 'false',
 					},
@@ -80,9 +78,7 @@ for (const [database, transport, frontend] of [
 				expect(result.stdout.toString()).toContain('"workerDelivery":true');
 				expect(result.stdout.toString()).toContain('"idempotentRetry":true');
 
-				if (database === 'postgres') {
-					expect(result.stdout.toString()).toContain('"rls":true');
-				}
+				expect(result.stdout.toString()).toContain(`"rls":${tenancy === 'rls'}`);
 			} finally {
 				await fixture.close();
 			}

@@ -18,7 +18,6 @@ import {
 	createSystemQueueServices,
 	type QueueServices,
 } from './queueServices';
-import { QueueWorker, RedisQueue } from './redisQueue.ts';
 import { RedisStreamsQueue, RedisStreamsWorker } from './redisStreams';
 import { ResilientQueue } from './resilientQueue.ts';
 
@@ -31,7 +30,7 @@ function createTrackedJob<TPayload extends object>(
 }
 
 function createProductionQueue(
-	driver: 'sync' | 'async' | 'redis',
+	driver: 'sync' | 'redis',
 	options: {
 		redisUrl?: string;
 		failedJobs: QueueServices;
@@ -49,15 +48,16 @@ function createProductionQueue(
 
 		const runtime = snapshotQueueRuntimeConfig(options.runtime ?? resolveQueueRuntimeConfig());
 
-		return runtime.transport === 'streams'
-			? new RedisStreamsQueue(options.redisUrl, options.registry, runtime.queueKeys)
-			: new RedisQueue(options.redisUrl, options.registry, runtime.queueKeys);
+		return new RedisStreamsQueue(options.redisUrl, options.registry, runtime.queueKeys);
+	}
+
+	if (driver !== 'sync') {
+		throw new TypeError('QUEUE_DRIVER must be sync or redis.');
 	}
 
 	return new ResilientQueue(
 		failedJobs,
 		options.registry,
-		driver === 'async',
 		snapshotQueueRetryPolicy(options.retryPolicy ?? resolveQueueConfig()),
 	);
 }
@@ -67,30 +67,20 @@ function createQueueWorker(
 	failedJobs: Pick<QueueServices, 'recordFailure' | 'runAttempt'>,
 	registry: JobRegistry,
 	options: { readonly runtime?: QueueRuntimeConfig; readonly retryPolicy?: QueueRetryPolicy } = {},
-): QueueWorker | RedisStreamsWorker {
+): RedisStreamsWorker {
 	const runtime = snapshotQueueRuntimeConfig(options.runtime ?? resolveQueueRuntimeConfig());
 
 	const retry = snapshotQueueRetryPolicy(options.retryPolicy ?? resolveQueueConfig());
 
-	return runtime.transport === 'streams'
-		? new RedisStreamsWorker(
-				redisUrl,
-				failedJobs,
-				registry,
-				5,
-				runtime.queueKeys,
-				retry,
-				runtime.visibilityMs,
-			)
-		: new QueueWorker(
-				redisUrl,
-				failedJobs,
-				registry,
-				5,
-				runtime.queueKeys,
-				retry,
-				runtime.visibilityMs,
-			);
+	return new RedisStreamsWorker(
+		redisUrl,
+		failedJobs,
+		registry,
+		5,
+		runtime.queueKeys,
+		retry,
+		runtime.visibilityMs,
+	);
 }
 
 export type { QueueHandoff, QueueIdentity } from '@getstrata/core/queue/queueHandoff';
@@ -105,8 +95,8 @@ export {
 	createTrackedJob,
 	FailedJobRepository,
 	FailedJobService,
-	QueueWorker,
-	RedisQueue,
+	RedisStreamsQueue,
+	RedisStreamsWorker,
 	ResilientQueue,
 	runQueueJob,
 };

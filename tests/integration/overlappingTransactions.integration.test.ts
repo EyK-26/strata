@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
 
+import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { defineRepository } from '@getstrata/core/database/definitions';
+import { defineTable } from '@getstrata/core/database/table';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
@@ -29,20 +32,20 @@ function gate() {
 	return { promise, resolve };
 }
 
-const url = process.env.MYSQL_URL;
+const url = process.env.DATABASE_URL;
 
 test.skipIf(!url)(
-	'canonical MySQL overlapping roots have distinct sessions and hide uncommitted writes',
+	'PostgreSQL overlapping roots have distinct sessions and hide uncommitted writes',
 	async () => {
 		if (!url) {
-			throw Error('Dedicated MySQL test URL required');
+			throw Error('PostgreSQL test URL required');
 		}
 
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
 				default: 'main',
-				connections: { main: { driver: 'mysql', url, max: 2 } },
+				connections: { main: { driver: 'pgsql', url, max: 2 } },
 			}),
 		});
 
@@ -64,7 +67,7 @@ test.skipIf(!url)(
 			await app.start();
 			await app.run(async (scope) => {
 				await scope.resolve(DATABASE_SESSION_TOKEN).execute({
-					text: `CREATE TABLE ${table}(value INTEGER PRIMARY KEY) ENGINE=InnoDB`,
+					text: `CREATE TABLE ${table}(value INTEGER PRIMARY KEY)`,
 					params: [],
 				});
 				created = true;
@@ -74,20 +77,20 @@ test.skipIf(!url)(
 					firstSession = Number(
 						(
 							await selected.execute<{ id: number }>({
-								text: 'SELECT CONNECTION_ID() AS id',
+								text: 'SELECT pg_backend_pid() AS id',
 								params: [],
 							})
 						)[0]?.id,
 					);
 					expect(Number.isFinite(firstSession)).toBe(true);
-					await selected.execute({ text: `INSERT INTO ${table} VALUES (?)`, params: [4] });
+					await selected.execute({ text: `INSERT INTO ${table} VALUES ($1)`, params: [4] });
 					entered.resolve();
 					await release.promise;
 					expect(
 						Number(
 							(
 								await selected.execute<{ id: number }>({
-									text: 'SELECT CONNECTION_ID() AS id',
+									text: 'SELECT pg_backend_pid() AS id',
 									params: [],
 								})
 							)[0]?.id,
@@ -98,13 +101,13 @@ test.skipIf(!url)(
 
 			pending.push(first);
 			void first.catch(() => entered.resolve());
-			await bounded(entered.promise, 'first MySQL writer');
+			await bounded(entered.promise, 'first writer');
 			const secondRun = app.run((scope) =>
 				scope.resolve(DATABASE_SESSION_TOKEN).transaction(async (selected) => {
 					const second = Number(
 						(
 							await selected.execute<{ id: number }>({
-								text: 'SELECT CONNECTION_ID() AS id',
+								text: 'SELECT pg_backend_pid() AS id',
 								params: [],
 							})
 						)[0]?.id,
@@ -119,9 +122,9 @@ test.skipIf(!url)(
 			);
 
 			pending.push(secondRun);
-			await bounded(secondRun, 'overlapping MySQL transaction');
+			await bounded(secondRun, 'overlapping transaction');
 			release.resolve();
-			await bounded(first, 'first MySQL commit');
+			await bounded(first, 'first commit');
 			expect(
 				await app.run((scope) =>
 					scope
@@ -151,11 +154,11 @@ test.skipIf(!url)(
 					expect(
 						await app.run((scope) =>
 							scope.resolve(DATABASE_SESSION_TOKEN).execute({
-								text: 'SELECT TABLE_NAME FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?',
+								text: 'SELECT to_regclass($1) IS NOT NULL AS present',
 								params: [table],
 							}),
 						),
-					).toEqual([]);
+					).toEqual([{ present: false }]);
 				} catch (error) {
 					failures.push(error);
 				}
@@ -165,7 +168,7 @@ test.skipIf(!url)(
 				const stopped = await app.stop();
 
 				if (!stopped.successful) {
-					failures.push(new Error('MySQL overlap cleanup failed', { cause: stopped }));
+					failures.push(new Error('Overlap cleanup failed', { cause: stopped }));
 				}
 			} catch (error) {
 				failures.push(error);
@@ -177,7 +180,84 @@ test.skipIf(!url)(
 		}
 
 		if (failures.length) {
-			throw new AggregateError(failures, 'MySQL overlap and cleanup failed');
+			throw new AggregateError(failures, 'Overlap and cleanup failed');
+		}
+	},
+	30000,
+);
+
+test.skipIf(!url)(
+	'PostgreSQL explicit roots keep callback locks and reject switching to another pool',
+	async () => {
+		if (!url) {
+			throw Error('PostgreSQL test URL required');
+		}
+
+		const table = `owned_pool_${crypto.randomUUID().replaceAll('-', '')}`;
+
+		const definition = defineRepository({
+			name: 'owned.pool.records',
+			table: defineTable<{ id: number; slug: string; quantity: number }, 'id'>({
+				name: table,
+				primaryKey: 'id',
+				columns: ['id', 'slug', 'quantity'],
+			}),
+			dependencies: [] as const,
+			create: (binding) => new BaseRepository(binding),
+		});
+
+		const app = createApplication({
+			providers: [],
+			services: createDatabaseBindings({
+				default: 'main',
+				connections: {
+					main: { driver: 'pgsql', url, max: 2 },
+					unrelated: { driver: 'pgsql', url, max: 1 },
+				},
+				repositories: [definition],
+			}),
+		});
+
+		await app.start();
+		try {
+			await app.run(async (scope) => {
+				const database = scope.resolve(DATABASE_SESSION_TOKEN);
+
+				await database.execute({
+					text: `CREATE TABLE ${table}(id SERIAL PRIMARY KEY, slug TEXT NOT NULL UNIQUE, quantity INTEGER NOT NULL DEFAULT 7)`,
+					params: [],
+				});
+				try {
+					await database.transaction(async (transaction) => {
+						const scoped = transaction.repository(definition);
+
+						const row = await scoped.create({ slug: 'owned' });
+
+						expect(
+							await scoped.query().where({ id: row.id }).lockForUpdate().first(),
+						).toMatchObject({ slug: 'owned' });
+						expect(await scoped.updateById(row.id, { quantity: 12 })).toMatchObject({
+							quantity: 12,
+						});
+						await expect(
+							(async () =>
+								database
+									.connection('unrelated')
+									.repository(definition)
+									.create({ slug: 'wrong-pool' }))(),
+						).rejects.toThrow('transaction scope is not active');
+					});
+					expect(await database.repository(definition).findAll()).toMatchObject([
+						{ slug: 'owned', quantity: 12 },
+					]);
+				} finally {
+					await database.execute({ text: `DROP TABLE ${table}`, params: [] });
+				}
+			});
+		} finally {
+			const stopped = await app.stop();
+
+			expect(stopped.successful).toBe(true);
 		}
 	},
 	30000,

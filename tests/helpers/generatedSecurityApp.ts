@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { SQL } from 'bun';
-import { createConnection } from 'mysql2/promise';
 
 import {
 	generateProject,
@@ -21,11 +20,24 @@ import { GeneratedSecurityAppOwner } from './generatedSecurityAppOwner';
 
 const repoRoot = join(import.meta.dir, '../..');
 
-/** Owned acceptance infrastructure; no checked-in app or source-path runtime dependencies. */
+/**
+ * Owned acceptance infrastructure; no checked-in app or source-path runtime dependencies.
+ * Every fixture is a PostgreSQL app with its own database. A `--tenancy` entry in
+ * `extraFlags` comes later and overrides `tenancy` (for example `--tenancy=none`).
+ *
+ * `runtimeRole: 'dedicated'` gives the fixture its own login role with a random password, a
+ * member of the configured runtime role (so it inherits that role's grants and nothing
+ * else). Production profiles need it: they refuse the development placeholder password.
+ */
 export async function createGeneratedSecurityApp(
-	database: 'postgres' | 'sqlite' | 'mysql' = 'postgres',
+	tenancy: 'rls' | 'column' = 'rls',
 	extraFlags: readonly string[] = [],
-	options: { publishedVersion?: string; parentDirectory?: string; reference?: 'work-tracker' } = {},
+	options: {
+		publishedVersion?: string;
+		parentDirectory?: string;
+		reference?: 'work-tracker';
+		runtimeRole?: 'dedicated';
+	} = {},
 ) {
 	if (options.publishedVersion && options.reference) {
 		throw new Error(
@@ -37,20 +49,14 @@ export async function createGeneratedSecurityApp(
 
 	const runtimeUrl = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
-	if (database === 'postgres' && (!migrationUrl || !runtimeUrl)) {
+	if (!migrationUrl || !runtimeUrl) {
 		throw new Error(
 			'Generated security acceptance requires migration and restricted runtime Postgres URLs.',
 		);
 	}
 
-	const mysqlUrl = process.env.MYSQL_OBSERVABILITY_ADMIN_URL;
-
-	if (database === 'mysql' && !mysqlUrl?.trim()) {
-		throw new Error('Generated MySQL acceptance requires MYSQL_OBSERVABILITY_ADMIN_URL.');
-	}
-
-	if (!['postgres', 'sqlite', 'mysql'].includes(database)) {
-		throw new Error('Invalid generated fixture database.');
+	if (!['rls', 'column'].includes(tenancy)) {
+		throw new Error('Invalid generated fixture tenancy.');
 	}
 
 	if (options.publishedVersion !== undefined && !/^\d+\.\d+\.\d+$/.test(options.publishedVersion)) {
@@ -64,30 +70,21 @@ export async function createGeneratedSecurityApp(
 		throw new Error('Invalid generated fixture parent directory.');
 	}
 
-	const admin =
-		database === 'postgres'
-			? new URL(migrationUrl as string)
-			: database === 'mysql'
-				? new URL(mysqlUrl as string)
-				: undefined;
+	const admin = new URL(migrationUrl);
 
-	const runtime = database === 'postgres' ? new URL(runtimeUrl as string) : undefined;
+	const runtime = new URL(runtimeUrl);
 
-	if (
-		admin &&
-		!(database === 'postgres' ? ['postgres:', 'postgresql:'] : ['mysql:']).includes(admin.protocol)
-	) {
+	if (!['postgres:', 'postgresql:'].includes(admin.protocol)) {
 		throw new Error('Invalid generated fixture admin URL protocol.');
 	}
 
-	if (runtime && !['postgres:', 'postgresql:'].includes(runtime.protocol)) {
+	if (!['postgres:', 'postgresql:'].includes(runtime.protocol)) {
 		throw new Error('Invalid generated fixture runtime URL protocol.');
 	}
 
 	const flags = [
 		'--frontend=server-htmx',
-		`--database=${database}`,
-		database === 'postgres' ? '--tenancy=rls' : '--tenancy=column',
+		`--tenancy=${tenancy}`,
 		'--auth=cookie-token-jwt',
 		'--mfa',
 		'--email-verification',
@@ -101,9 +98,7 @@ export async function createGeneratedSecurityApp(
 
 	const databaseName = `generated_security_${crypto.randomUUID().replaceAll('-', '')}`;
 
-	const mysqlUser = `q01_${crypto.randomUUID().replaceAll('-', '').slice(0, 18)}`;
-
-	const owner = new GeneratedSecurityAppOwner(databaseName, mysqlUser);
+	const owner = new GeneratedSecurityAppOwner(databaseName);
 
 	const setup = (async () => {
 		owner.admit();
@@ -113,21 +108,33 @@ export async function createGeneratedSecurityApp(
 		owner.admit();
 		const app = join(root, 'app');
 
-		if (database === 'postgres') {
-			const controlUrl = new URL(admin as URL);
+		const controlUrl = new URL(admin);
 
-			controlUrl.pathname = '/postgres';
-			owner.connectionAttempted = true;
-			owner.postgres = new SQL(controlUrl.href);
-		}
+		controlUrl.pathname = '/postgres';
+		owner.connectionAttempted = true;
+		const control = new SQL(controlUrl.href);
+
+		owner.postgres = control;
 
 		if (options.publishedVersion) {
 			if (!/^\d+\.\d+\.\d+$/.test(options.publishedVersion)) {
 				throw new Error('Exact published version required.');
 			}
 
+			// Generators before 7.0 need PostgreSQL selected explicitly.
+			const published =
+				Number(options.publishedVersion.split('.')[0]) < 7 ? ['--database=postgres'] : [];
+
 			await owner.runChild(
-				['bun', 'x', '--bun', `create-strata@${options.publishedVersion}`, 'app', ...flags],
+				[
+					'bun',
+					'x',
+					'--bun',
+					`create-strata@${options.publishedVersion}`,
+					'app',
+					...published,
+					...flags,
+				],
 				root,
 				60000,
 			);
@@ -185,65 +192,40 @@ export async function createGeneratedSecurityApp(
 			await owner.runChild(['bun', 'install', '--prefer-offline'], app, 30000);
 		}
 
-		let adminUrl: string;
-
-		let appUrl: string;
-
 		owner.admit();
+		owner.database = 'attempted';
+		await control.unsafe(`CREATE DATABASE ${databaseName}`);
+		owner.database = 'acquired';
+		owner.admit();
+		admin.pathname = runtime.pathname = `/${databaseName}`;
 
-		if (database === 'postgres') {
-			const control = owner.postgres;
+		if (options.runtimeRole === 'dedicated') {
+			const member = decodeURIComponent(runtime.username);
 
-			if (!control || !admin || !runtime) {
-				throw new Error('Missing Postgres fixture credentials.');
+			if (!/^[a-z_][a-z0-9_]*$/.test(member)) {
+				throw new Error('Invalid generated fixture runtime role name.');
 			}
 
-			owner.database = 'attempted';
-			await control.unsafe(`CREATE DATABASE ${databaseName}`);
-			owner.database = 'acquired';
-			owner.admit();
-			admin.pathname = runtime.pathname = `/${databaseName}`;
-			adminUrl = admin.href;
-			appUrl = runtime.href;
-		} else if (database === 'mysql') {
-			if (!mysqlUrl || !admin) {
-				throw new Error('Missing MySQL fixture credentials.');
-			}
+			const role = `q01_${crypto.randomUUID().replaceAll('-', '').slice(0, 18)}`;
 
-			owner.connectionAttempted = true;
-			const mysqlControl = await createConnection(mysqlUrl);
-
-			owner.mysql = mysqlControl;
-			owner.admit();
-			owner.database = 'attempted';
-			await mysqlControl.query(`CREATE DATABASE ${databaseName}`);
-			owner.database = 'acquired';
-			owner.admit();
 			const password = crypto.randomUUID().replaceAll('-', '');
 
-			owner.user = 'attempted';
-			await mysqlControl.query(`CREATE USER '${mysqlUser}'@'%' IDENTIFIED BY '${password}'`);
-			owner.user = 'acquired';
+			owner.role = role;
 			owner.admit();
-			await mysqlControl.query(
-				`GRANT SELECT, INSERT, UPDATE, DELETE ON ${databaseName}.* TO '${mysqlUser}'@'%'`,
+			owner.roleState = 'attempted';
+			await control.unsafe(
+				`CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS`,
 			);
-			owner.admit();
-			admin.pathname = `/${databaseName}`;
-			const runtime = new URL(admin);
-
-			runtime.username = mysqlUser;
+			owner.roleState = 'acquired';
+			await control.unsafe(`GRANT ${member} TO ${role}`);
+			runtime.username = role;
 			runtime.password = password;
-			adminUrl = admin.href;
-			appUrl = runtime.href;
-		} else {
-			adminUrl = appUrl = `sqlite:${join(root, 'acceptance.sqlite')}`;
 		}
 
 		return {
 			app,
-			migrationUrl: adminUrl,
-			runtimeUrl: appUrl,
+			migrationUrl: admin.href,
+			runtimeUrl: runtime.href,
 			resolve: createRequire(join(app, 'package.json')).resolve,
 			close: owner.close,
 		};

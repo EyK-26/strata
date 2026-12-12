@@ -14,6 +14,7 @@ import { loadNested } from '@getstrata/core/database/modelQuery';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 type Ticket = {
 	id: number;
@@ -72,7 +73,7 @@ async function withTicket(
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 				repositories: [repository],
 				models: [definition],
 			},
@@ -206,7 +207,7 @@ test('a custom relation count refuses malformed SQL before touching the database
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 				repositories: [repository],
 				models: [definition],
 			},

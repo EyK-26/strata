@@ -6,7 +6,6 @@ test('installed Model query facade keeps subclass, projection and cursor contrac
 		[
 			process.execPath,
 			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
-			'--database=sqlite',
 			'--model-query-contracts',
 		],
 		{

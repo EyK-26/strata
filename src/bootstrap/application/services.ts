@@ -213,8 +213,7 @@ export function createApplicationServices(
 					ok: true,
 					value: createAppQueue(driver, redisUrl, services, registry, retryPolicy, runtime),
 				}),
-				drain: (queue) => (driver === 'async' ? queue.close?.() : undefined),
-				close: (queue) => (driver !== 'async' ? queue.close?.() : undefined),
+				close: (queue) => queue.close?.(),
 			}),
 		}),
 	]);

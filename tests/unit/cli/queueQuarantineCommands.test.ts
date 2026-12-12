@@ -79,7 +79,7 @@ describe('queue:quarantined', () => {
 		expect(fake.closed()).toBe(1);
 	});
 
-	test('lists each message with its reason, time and a preview, older ones included', async () => {
+	test('lists each message with its reason, time and a preview', async () => {
 		const long = 'x'.repeat(100);
 
 		const fake = fakeQuarantine([
@@ -89,7 +89,7 @@ describe('queue:quarantined', () => {
 
 		expect(await output(() => fake.commands.queueQuarantinedCommand('5'))).toEqual([
 			'default:abc QUEUE_ENVELOPE_INVALID at 2026-12-01T12:00:00.000Z: "{not json"',
-			`low:def reason unknown (quarantined before 7.0) at time unknown: "${'x'.repeat(80)}" (100 chars)`,
+			`low:def reason unknown at time unknown: "${'x'.repeat(80)}" (100 chars)`,
 		]);
 		expect(fake.calls).toEqual(['list:5']);
 	});
@@ -131,22 +131,15 @@ describe('queue:flush-quarantined', () => {
 });
 
 describe('environment quarantine', () => {
-	test('requires REDIS_URL and a valid transport', () => {
+	test('requires REDIS_URL', () => {
 		expect(() => openEnvironmentQuarantine({})).toThrow(
 			'Queue quarantine commands require REDIS_URL.',
 		);
-		expect(() =>
-			openEnvironmentQuarantine({
-				REDIS_URL: 'redis://localhost:6379',
-				QUEUE_REDIS_TRANSPORT: 'kafka',
-			}),
-		).toThrow('QUEUE_REDIS_TRANSPORT="kafka": expected one of lists, streams');
 	});
 
-	test('opens the configured transport without connecting until used', () => {
+	test('opens the Redis Streams quarantine without connecting until used', () => {
 		const quarantine = openEnvironmentQuarantine({
 			REDIS_URL: 'redis://localhost:6379',
-			QUEUE_REDIS_TRANSPORT: 'streams',
 		});
 
 		quarantine.close();

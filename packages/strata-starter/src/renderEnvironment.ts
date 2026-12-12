@@ -14,12 +14,6 @@ function envFlag(value: boolean): string {
 }
 
 function postgresAppRoleEnvNotes(plan: StarterFeaturePlan): string[] {
-	const layers = plan.layers;
-
-	if (layers.database !== 'postgres') {
-		return [];
-	}
-
 	return [
 		`# Runtime DATABASE_URL is ${GENERATED_POSTGRES_APP_ROLE} (NOSUPERUSER NOBYPASSRLS).`,
 		'# MIGRATION_DATABASE_URL belongs to the explicit migration/provisioning process, never HTTP/workers.',
@@ -32,16 +26,7 @@ function postgresAppRoleEnvNotes(plan: StarterFeaturePlan): string[] {
 	];
 }
 
-function renderPostgresAppRoleInitSql(
-	projectName: string,
-	plan: StarterFeaturePlan,
-): string | null {
-	const layers = plan.layers;
-
-	if (layers.database !== 'postgres') {
-		return null;
-	}
-
+function renderPostgresAppRoleInitSql(projectName: string): string {
 	return `BEGIN;
 ${postgresAppRoleSql({
 	database: appDatabaseName(projectName),
@@ -66,34 +51,16 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		'APP_URL=http://localhost:3000',
 		'# Opt-in for HTTPS termination with a preserved public Host; does not trust forwarding headers.',
 		'# CSRF_TARGET_ORIGIN=https://app.example.com',
-		`DATABASE_URL=${defaultDatabaseUrl(layers, projectName)}`,
+		`DATABASE_URL=${defaultDatabaseUrl(projectName)}`,
 		...postgresAppRoleEnvNotes(plan),
-		...(layers.database === 'postgres'
-			? [`MIGRATION_DATABASE_URL=${defaultMigrationDatabaseUrl(layers, projectName)}`]
-			: []),
-		...(layers.database === 'mysql'
-			? [
-					'# Optional schema-administration URL for the same database; runtime may lack DDL.',
-					'# MIGRATION_DATABASE_URL=',
-				]
-			: []),
-		...(layers.database === 'sqlite'
-			? []
-			: [
-					'# Optional. Point runtime at a different database than DATABASE_URL.',
-					'# APP_DATABASE_URL=',
-				]),
+		`MIGRATION_DATABASE_URL=${defaultMigrationDatabaseUrl(projectName)}`,
+		'# Optional. Point runtime at a different database than DATABASE_URL.',
+		'# APP_DATABASE_URL=',
 		`FRONTEND_MODE=${layers.frontend}`,
 		`SPA_PREFIX=${layers.spaPrefix}`,
 		`TENANCY_DRIVER=${layers.tenancy}`,
 		`CACHE_DRIVER=${layers.cache}`,
 		`QUEUE_DRIVER=${layers.queue}`,
-		...(plan.decisions.redisQueue
-			? [
-					'# New apps use Streams. Do not point this at Redis that still holds list jobs.',
-					'QUEUE_REDIS_TRANSPORT=streams',
-				]
-			: []),
 		`MAIL_DRIVER=${layers.mail}`,
 		`AUTH_DEV_HEADERS=${envFlag(!plan.decisions.users)}`,
 	];
@@ -252,10 +219,6 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	} else {
 		lines.push('# FEATURE_SCIM=false');
 		lines.push('# SCIM_BEARER_TOKEN=');
-	}
-
-	if (layers.database === 'mysql') {
-		lines.push(`MYSQL_URL=${defaultDatabaseUrl(layers, projectName)}`);
 	}
 
 	if (layers.mail === 'smtp') {

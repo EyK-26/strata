@@ -5,7 +5,7 @@ import type { SqlDialect } from './sqlDialects';
 
 type SqlStatement = Readonly<{ text: string; params: readonly unknown[] }>;
 
-type DatabaseDriver = 'sqlite' | 'pgsql' | 'mysql';
+type DatabaseDriver = 'pgsql';
 
 type DatabaseCapabilities = Readonly<{
 	driver: DatabaseDriver;
@@ -18,8 +18,6 @@ type DatabaseCapabilities = Readonly<{
 	isolatedDiscard: boolean;
 }>;
 
-type SqliteDatabaseOptions = Readonly<{ driver: 'sqlite'; filename: string }>;
-
 type PostgresDatabaseOptions = Readonly<{
 	driver: 'pgsql';
 	url: string;
@@ -29,10 +27,7 @@ type PostgresDatabaseOptions = Readonly<{
 	connectionTimeout?: number;
 }>;
 
-type MysqlDatabaseOptions = Readonly<{ driver: 'mysql'; url: string; max?: number }>;
-
-type DatabaseConnectionOptions =
-	SqliteDatabaseOptions | PostgresDatabaseOptions | MysqlDatabaseOptions;
+type DatabaseConnectionOptions = PostgresDatabaseOptions;
 
 type DatabaseDefinition = Readonly<{
 	default: string;
@@ -132,14 +127,12 @@ export type {
 	DecisionStage,
 	DisposeAck,
 	FailureTag,
-	MysqlDatabaseOptions,
 	NativeState,
 	PostgresDatabaseOptions,
 	RawPin,
 	RawPool,
 	RawTransaction,
 	SavepointTerminal,
-	SqliteDatabaseOptions,
 	SqlStatement,
 	Terminal,
 	TransactionOptions,

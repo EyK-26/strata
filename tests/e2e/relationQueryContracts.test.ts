@@ -6,7 +6,6 @@ test('installed relation loaders retain SQL scopes and custom repository dispatc
 		[
 			process.execPath,
 			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
-			'--database=sqlite',
 			'--relation-query-contracts',
 		],
 		{

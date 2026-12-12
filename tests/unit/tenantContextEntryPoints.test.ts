@@ -16,7 +16,7 @@ const fixture = await createQueuePersistenceFixture();
 const invoke = createPersistenceInvocation(fixture.application, 'test');
 
 afterAll(async () => {
-	await fixture.application.stop();
+	await fixture.close();
 });
 
 const tenant = { id: 7, slug: 'seven' };

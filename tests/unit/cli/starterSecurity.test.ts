@@ -17,15 +17,19 @@ import {
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
+import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { jsonCsrfHeaders } from '../../helpers/jsonCsrf';
 
 import { appTest, installGeneratedAppDependencies, repoRoot } from './helpers';
 
 const tempDirectories: string[] = [];
 
+const databases: IsolatedPostgres[] = [];
+
 const ENV_KEYS = [
 	'DATABASE_URL',
 	'APP_DATABASE_URL',
+	'MIGRATION_DATABASE_URL',
 	'APP_URL',
 	'APP_ENV',
 	'FRONTEND_MODE',
@@ -64,6 +68,10 @@ afterEach(async () => {
 		if (directory) {
 			await rm(directory, { recursive: true, force: true });
 		}
+	}
+
+	for (const database of databases.splice(0)) {
+		await database.drop();
 	}
 });
 
@@ -137,7 +145,6 @@ describe('starter security flows', () => {
 		const app = generateFromArgs(root, [
 			'sec-sql',
 			'--frontend=server-htmx',
-			'--database=sqlite',
 			'--auth=cookie-token',
 			'--tenancy=column',
 			'--scim',
@@ -184,7 +191,6 @@ describe('starter security flows', () => {
 		const app = generateFromArgs(root, [
 			'sec-boot',
 			'--frontend=server-htmx',
-			'--database=sqlite',
 			'--auth=cookie-token',
 			'--tenancy=column',
 			'--scim',
@@ -193,9 +199,13 @@ describe('starter security flows', () => {
 		]);
 
 		await installWorkspaceApp(app);
+		const database = await createIsolatedPostgres('starter_security');
+
+		databases.push(database);
 		process.chdir(app);
-		process.env.DATABASE_URL = 'sqlite:./storage/app.sqlite';
-		process.env.APP_DATABASE_URL = 'sqlite:./storage/app.sqlite';
+		process.env.DATABASE_URL = database.url;
+		process.env.APP_DATABASE_URL = database.url;
+		process.env.MIGRATION_DATABASE_URL = database.url;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'server-htmx';
 		process.env.TENANCY_DRIVER = 'column';
@@ -381,7 +391,7 @@ describe('starter security flows', () => {
 				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.enable-mfa' } },
 				({ database }: ExecutionPersistence) =>
 					database.execute({
-						text: 'UPDATE users SET mfa_enabled = 1, mfa_secret = ? WHERE email = ?',
+						text: 'UPDATE users SET mfa_enabled = TRUE, mfa_secret = $1 WHERE email = $2',
 						params: [secret, 'demo@example.com'],
 					}),
 			);

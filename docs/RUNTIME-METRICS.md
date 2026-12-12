@@ -4,7 +4,7 @@ HTTP observations remain bounded and available through `createMetricsRoutes()` w
 
 ### Published HTTP registry identity
 
-Core's root and `metrics/prometheus` subpath share one process-local registry and class/bucket exports. HTTP middleware imports that canonical registry, so generated/packaged HTTP requests appear in the official exporter. Earlier 2.2.38 bundles accidentally retained separate registries: a scrape could return 200 and runtime collector data while omitting HTTP counter/histogram samples. The correction requires the published core update; no app registry bridge, schema migration, collector replacement or new flag is required. Existing source-linked tests alone do not verify this package boundary. Installed generated CLI profiles assert actual request counts and histogram observations on Postgres, SQLite and MySQL, plus root/subpath/middleware identity. Each process still has independent HTTP counters; shared SQL/Redis gauges retain their documented aggregation semantics.
+Core's root and `metrics/prometheus` subpath share one process-local registry and class/bucket exports. HTTP middleware imports that canonical registry, so generated/packaged HTTP requests appear in the official exporter. Earlier 2.2.38 bundles accidentally retained separate registries: a scrape could return 200 and runtime collector data while omitting HTTP counter/histogram samples. The correction requires the published core update; no app registry bridge, schema migration, collector replacement or new flag is required. Existing source-linked tests alone do not verify this package boundary. Installed generated CLI profiles assert actual request counts and histogram observations on Postgres, plus root/subpath/middleware identity. Each process still has independent HTTP counters; shared SQL/Redis gauges retain their documented aggregation semantics.
 
 ## Generated collector ownership
 
@@ -15,8 +15,8 @@ const redisUrl = process.env.REDIS_URL;
 if (!redisUrl) throw new Error('REDIS_URL is required');
 const { routes, config, context } = await bootstrapApp({
 	runtimeMetrics: {
-		queue: { redisUrl, transport: 'streams', timeoutMs: 1000 },
-		// Postgres, file-backed SQLite or the URL-backed MySQL adapter, after explicitly deploying these schemas:
+		queue: { redisUrl, timeoutMs: 1000 },
+		// After explicitly deploying these schemas:
 		// outbox: { sampleLimit: 500, timeoutMs: 1000 },
 		// failedJobs: { sampleLimit: 500, timeoutMs: 1000 },
 	},
@@ -35,12 +35,12 @@ import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
 const redisUrl = process.env.REDIS_URL;
 if (!redisUrl) throw new Error('REDIS_URL is required');
 const metrics = createMetricsRoutes({
-	queue: { redisUrl, transport: 'streams', timeoutMs: 1000 },
+	queue: { redisUrl, timeoutMs: 1000 },
 });
 // Merge metrics into the existing server routes as usual.
 ```
 
-Match transport to the deployed queue. Omitting it uses `QUEUE_REDIS_TRANSPORT` (legacy default `lists`). No queue is converted, consumer group created, job acknowledged, payload logged or failed-job table queried by a scrape. Apps opt in explicitly; generated defaults stay HTTP-only and explicit options enable owned collectors.
+Queue metrics are opt-in. The collector reads Redis Streams without creating groups, acknowledging jobs, logging payloads or querying SQL. Generated apps expose HTTP metrics by default.
 
 `readRedisQueueSnapshot(redisUrl, options)` is also exported from `@getstrata/core/queue/queueMetrics`. Each snapshot reads the three namespaced priorities. One deadline (default 1 second, configurable 1–5,000 milliseconds) covers connection establishment and all reads; the dedicated Redis client closes on success, error or timeout and does not reconnect. Concurrent authorized scrapes of one route instance share the in-progress collection. The low-cardinality renderer never includes consumer, tenant or job identities, keys, payloads or URLs.
 
@@ -49,11 +49,11 @@ Each priority is read atomically through one Lua invocation; the three prioritie
 ## Metric semantics
 
 - `strata_queue_collector_success`: 1 on successful collection, 0 on dependency/configuration/timeout failure. On failure all queue observations are omitted, rather than reported as empty or stale. HTTP metrics remain available with status 200; alert on this gauge as well as Prometheus `up`. With the collector disabled this gauge is absent.
-- `strata_queue_unfinished_jobs{priority}`: exact retained stream/list entries plus scheduled retries, excluding quarantine and SQL failed-job records. For Streams, acknowledged entries are removed by the queue protocol; externally deleting or acknowledging entries outside that protocol invalidates interpretation.
-- `strata_queue_jobs{priority,state}`: `ready`, `inflight_sample`, `retry_due`, `retry_waiting`, `quarantined`. Retry states are available only for Streams. Due/waiting is measured with Redis server time. Quarantine is protocol-invalid/dead-letter Redis state, not all handler failures recorded in SQL.
-- `strata_queue_inflight_sample_capped{priority}`: Streams inflight reads return at most 500 entries. A value of 1 means `inflight_sample` is a lower bound and `ready` is unavailable/omitted. Lists use exact list cardinality and this flag is 0. Even when capped, unfinished/retry/quarantine counts remain exact. State values must not be summed into an exact total when capped.
-- `strata_queue_retry_actionable_lateness_seconds{priority}`: Redis-server time minus the earliest positive retry due score, clamped to 0 when none is due. This measures promotion/cleanup lateness, not job lifetime or handler duration. Lists omit it. A zero due score is the queue protocol’s immediate cancellation-cleanup sentinel: when it is first, lateness is unavailable and omitted, while the due count remains available. No retry payload is parsed or exposed.
-- `strata_queue_oldest_stream_entry_age_seconds{priority}`: Redis-server residence age of the oldest current stream ID; 0 when empty. It includes retained inflight entries. Retry promotion creates a new stream ID, so this is **not** original job lifetime or time since the initial dispatch. No age sample is exposed for lists. Scheduled retry wait time is not included in this residence age.
+- `strata_queue_unfinished_jobs{priority}`: exact retained stream entries plus scheduled retries, excluding quarantine and SQL failed-job records. For Streams, acknowledged entries are removed by the queue protocol; externally deleting or acknowledging entries outside that protocol invalidates interpretation.
+- `strata_queue_jobs{priority,state}`: `ready`, `inflight_sample`, `retry_due`, `retry_waiting`, `quarantined`. Due/waiting is measured with Redis server time. Quarantine is protocol-invalid/dead-letter Redis state, not all handler failures recorded in SQL.
+- `strata_queue_inflight_sample_capped{priority}`: Streams inflight reads return at most 500 entries. A value of 1 means `inflight_sample` is a lower bound and `ready` is unavailable/omitted. Even when capped, unfinished/retry/quarantine counts remain exact. State values must not be summed into an exact total when capped.
+- `strata_queue_retry_actionable_lateness_seconds{priority}`: Redis-server time minus the earliest positive retry due score, clamped to 0 when none is due. This measures promotion/cleanup lateness, not job lifetime or handler duration. A zero due score is the queue protocol’s immediate cancellation-cleanup sentinel: when it is first, lateness is unavailable and omitted, while the due count remains available. No retry payload is parsed or exposed.
+- `strata_queue_oldest_stream_entry_age_seconds{priority}`: Redis-server residence age of the oldest current stream ID; 0 when empty. It includes retained inflight entries. Retry promotion creates a new stream ID, so this is **not** original job lifetime or time since the initial dispatch. Scheduled retry wait time is not included in this residence age.
 
 Priorities are fixed `high`, `default`, `low`. These are shared application-namespace gauges: if multiple processes scrape the same Redis namespace, use `max` or one designated target, **not sum across replicas**. HTTP request counters remain per process and can be summed across replicas. Snapshot reads are observational and require only access to the relevant queue protocol keys/commands, not database privileges or a tenant bypass.
 
@@ -78,7 +78,7 @@ const metrics = createMetricsRoutes({ outbox: outboxMetrics });
 // Queue and outbox options may be enabled together; their failures are independent.
 ```
 
-This is an explicit **platform-wide** observation using the framework's existing transaction-local migration bypass. It must run outside business/tenant transactions and uses the bound runtime connection with SELECT access to the installed outbox schema; no administrative URL, superuser or BYPASSRLS role is needed. It never invokes a listener, writes a delivery, loads event payloads or enumerates tenants/listeners. Postgres keeps this scoped transaction. File-backed SQLite instead uses the adapter’s independent, interruptible read-only snapshot with no tenant bypass. The URL-backed MySQL adapter uses the same isolated process lifecycle with an independent read-only InnoDB transaction; delivery mechanisms are unchanged.
+This is an explicit **platform-wide** observation using the framework's existing transaction-local migration bypass. It must run outside business/tenant transactions and uses the bound runtime connection with SELECT access to the installed outbox schema; no administrative URL, superuser or BYPASSRLS role is needed. It never invokes a listener, writes a delivery, loads event payloads or enumerates tenants/listeners. It runs in this scoped transaction; delivery mechanisms are unchanged.
 
 `sampleLimit` is 1–1,000 (default 500). One SQL snapshot, using database wall-clock time, reads at most limit+1 records from each of six indexed state ranges. Completed history is excluded. Existing `(status,available_at,event_id,listener_name)` and `(status,lease_until,event_id,listener_name)` indexes are required; the standard outbox migration already creates them. No schema change is needed. Real restricted-role RLS `EXPLAIN ANALYZE` regressions with 20,000 completed and 1,000 pending deliveries verify index seeks and capped row reads. Keep database statistics current and measure the plan/scrape cost against your production distribution.
 
@@ -174,20 +174,4 @@ The collector and outbox observations share one internal read-only lifecycle: a 
 
 Regressions cover 20,000 private records with an actual restricted-role primary-index `EXPLAIN ANALYZE`, empty/capped/recovered state, unchanged private source data, RLS/key/persistence/missing-table rejection, twenty authenticated concurrent blocked scrapes, native pool cancellation, rollback/release draining, three independent processes, malformed observations and unchanged outbox lease/worker/crash behavior. Both new source files are coverage-enforced at 100%, with no added exemptions. Additional SQL dialects and sustained load/operational qualification remain #139 work; encryption rotation (#140) remains separate.
 
-### SQLite collector requirements and costs
-
-File-backed official SQLite adapters now support both collectors through the independent observation capability described in [DATABASE.md](DATABASE.md#independent-sqlite-observations). A disposable read-only Bun process per collection avoids blocking the request event loop or changing the business connection. It does not inherit application environment/config preloads. Deadlines include startup and IPC; close drains process exit before the business connection closes. In-memory databases and custom adapters lacking this capability fail explicitly. No SQL schema is created or migrated by observation.
-
-Failed-job validation requires a persistent ordinary main-schema table with one integer ID primary key. Data still uses the ORM ID-only projection. Outbox validation requires the ordinary delivery table and both standard four-column indexes; fixed index hints prohibit fallback scans/sorts. Database time and six capped indexed ranges are read in one snapshot. No SQLite tenant bypass, payload, error message, event/listener/tenant identity or file path enters metrics. SQLite query plans prove covering-index range reads and no temporary order sort against large retained histories; LIMIT bounds returned rows, not all filesystem/MVCC work. Keep vacuum/statistics/storage healthy and measure startup/scrape cost. Three processes reading one file report shared gauges: use a designated target or max, never sum. Different independent files represent different databases and must be identified by deployment target labels.
-
 Postgres cancellation, transaction-local statement timeout, RLS bypass scope and histogram acquisition semantics are unchanged. Sustained deployment qualification remains #139 work; encryption rotation remains #140.
-
-### MySQL collector requirements and costs
-
-The URL-backed official MySQL adapter supports both collectors with the installed `mysql2` optional peer and a tested Bun CLI on trusted PATH. Custom pool adapters without this capability fail explicitly. Each collection opens an independent connection in a disposable process; budget these additional connections across replicas and scrape frequency. Runtime SELECT privileges on the installed schema suffice; never give the application the qualification suite’s administrative credential. MySQL 8.4 is exercised by the integration suite; MariaDB is not qualified by it.
-
-An InnoDB read-only transaction retains a consistent snapshot. A zero-row read obtains a metadata lock before catalog validation, protecting against concurrent DDL until the observation ends. The failed-job table must have one integer ID primary key. Outbox sampling requires both standard visible ascending, non-prefix four-column indexes; fixed FORCE INDEX hints avoid an unbounded fallback. Missing, inaccessible, non-InnoDB and malformed schemas report unavailable rather than zero. Private payloads never enter snapshots. The data projection still uses the ORM. Real EXPLAIN ANALYZE checks cover retained completed history, and three SELECT-only processes report identical shared counts.
-
-Deadlines include startup, connection establishment and IPC. Cancellation terminates the local process and drains its exit before another collection. The child sets UTC, SELECT max_execution_time and a one-second metadata lock timeout. Server cleanup is a separate boundary: disconnecting a client is not proof that arbitrary server work stopped instantly (for example SLEEP is not representative indexed SELECT execution). Network/server supervision remains necessary. This profile does not measure native business-pool acquisition, create schemas, or change business transactions.
-
-The host qualification wrapper supplies a local development-only `MYSQL_OBSERVABILITY_ADMIN_URL` to create disposable databases and SELECT-only users. Override it explicitly for a dedicated test environment; never point qualification at production. These administrative credentials are not part of generated application configuration.

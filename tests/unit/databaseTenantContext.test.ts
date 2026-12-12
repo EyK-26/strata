@@ -23,33 +23,6 @@ function sqlFixture(
 }
 
 describe('explicit PostgreSQL policy helpers', () => {
-	// Non-RLS applications use their selected session directly. These explicit RLS
-	// capabilities refuse unsupported drivers instead of consulting process.env.
-	for (const driver of ['sqlite', 'mysql'] as const) {
-		test(`refuses ${driver} before policy SQL`, async () => {
-			const calls: Array<{ text: string; params: readonly unknown[] }> = [];
-
-			await withPolicyPersistence(
-				sqlFixture(calls),
-				async ({ database, policy }) => {
-					await expect(
-						runWithMigrationBypass(database, policy, async () => 'nope'),
-					).rejects.toThrow(/requires PostgreSQL/);
-					await expect(
-						runWithMigrationBypassForIdentifier(
-							database,
-							policy,
-							'user@example.test',
-							async () => 'nope',
-						),
-					).rejects.toThrow(/requires PostgreSQL/);
-				},
-				{ driver },
-			);
-			expect(calls).toEqual([]);
-		});
-	}
-
 	test('bypass sets a local flag and restores every prior setting before completion', async () => {
 		const calls: Array<{ text: string; params: readonly unknown[] }> = [];
 

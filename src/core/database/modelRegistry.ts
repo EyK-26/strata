@@ -613,7 +613,6 @@ function createBoundRegistryFactory(
 
 						return bindModel<R, K, M>(def);
 					},
-					reselect: (child: Session) => child.repository(definition),
 					assertMutation: (action) => {
 						authority.assertActive();
 

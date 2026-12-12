@@ -73,7 +73,6 @@ for (const [frontend, auth] of [
 					layers: layersFromFlags(
 						parseCreateStrataArgs([
 							'runtime',
-							'--database=postgres',
 							'--tenancy=rls',
 							`--frontend=${frontend}`,
 							`--auth=${auth}`,
@@ -126,7 +125,7 @@ for (const [frontend, auth] of [
 				const schema = (await import(join(app, 'src/db/migrations/0001_starter_schema.ts')))
 					.default;
 
-				const qualificationMigration = await installQualificationNotes(app, 'postgres', 'rls');
+				const qualificationMigration = await installQualificationNotes(app, 'rls');
 
 				const qualification = (await import(qualificationMigration)).default;
 

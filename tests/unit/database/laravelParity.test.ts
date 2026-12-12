@@ -14,7 +14,7 @@ const notes = defineTable<{ id: number; status: string | null }, 'id'>({
 });
 
 function whereSql(where: unknown): string {
-	return runWithSqlDialect('sqlite', () => {
+	return runWithSqlDialect('pgsql', () => {
 		const { text } = buildSelectQuery(currentSqlDialect(), notes, { where } as never);
 
 		return text.replace(/\s+/g, ' ').split(' WHERE ')[1] ?? '';
@@ -23,7 +23,7 @@ function whereSql(where: unknown): string {
 
 describe('not-equal and not-in operators', () => {
 	test('ne compiles to <> with a bound parameter', () => {
-		expect(whereSql({ status: { ne: 'draft' } })).toBe('"notes"."status" <> ?');
+		expect(whereSql({ status: { ne: 'draft' } })).toBe('"notes"."status" <> $1');
 	});
 
 	test('ne null compiles to IS NOT NULL, mirroring eq null', () => {
@@ -31,7 +31,7 @@ describe('not-equal and not-in operators', () => {
 	});
 
 	test('notIn compiles to NOT IN with one placeholder per value', () => {
-		expect(whereSql({ status: { notIn: ['a', 'b'] } })).toBe('"notes"."status" NOT IN (?, ?)');
+		expect(whereSql({ status: { notIn: ['a', 'b'] } })).toBe('"notes"."status" NOT IN ($1, $2)');
 	});
 
 	test('notIn with no values excludes nothing', () => {
@@ -44,7 +44,7 @@ describe('not-equal and not-in operators', () => {
 
 	test('ne and notIn combine with other operators on the same column', () => {
 		expect(whereSql({ status: { ne: 'draft', notIn: ['x'] } })).toBe(
-			'"notes"."status" <> ? AND "notes"."status" NOT IN (?)',
+			'"notes"."status" <> $1 AND "notes"."status" NOT IN ($2)',
 		);
 	});
 });

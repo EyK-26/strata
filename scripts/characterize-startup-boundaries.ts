@@ -14,6 +14,7 @@ import {
 	parseCreateStrataArgs,
 } from '../packages/strata-starter/src/parseArgs.ts';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
+import { createIsolatedPostgres } from '../tests/helpers/isolatedPostgres.ts';
 import { installStartupProbe, STARTUP_PROBE_OPTIONS } from '../tests/helpers/startupProbe.ts';
 
 import { type ProbeCase, STARTUP_PROBE_MODES } from './fixtures/m1-startup/types.ts';
@@ -156,12 +157,7 @@ try {
 			projectName: 'source-startup',
 			targetDir: app,
 			layers: layersFromFlags(
-				parseCreateStrataArgs([
-					'source-startup',
-					'--database=sqlite',
-					...STARTUP_PROBE_OPTIONS,
-					'--yes',
-				]),
+				parseCreateStrataArgs(['source-startup', ...STARTUP_PROBE_OPTIONS, '--yes']),
 			),
 			templateRoot: resolveTemplateRoot(),
 			overlayRoot: resolveOverlayRoot(),
@@ -184,16 +180,19 @@ try {
 		config.compilerOptions.lib = sourceConfig.compilerOptions.lib;
 		config.compilerOptions.paths = { ...config.compilerOptions.paths, ...paths };
 		await writeFile(join(app, 'tsconfig.json'), JSON.stringify(config, null, 2));
-		const url = `sqlite://${join(root, 'startup.sqlite')}`;
+		const database = await createIsolatedPostgres('startup_boundaries');
 
 		fixture = {
 			app,
-			runtimeUrl: url,
-			migrationUrl: url,
-			close: () => rm(root, { recursive: true, force: true }),
+			runtimeUrl: database.url,
+			migrationUrl: database.url,
+			close: async () => {
+				await database.drop();
+				await rm(root, { recursive: true, force: true });
+			},
 		};
 	} else {
-		fixture = await createGeneratedSecurityApp('sqlite', STARTUP_PROBE_OPTIONS, {
+		fixture = await createGeneratedSecurityApp('column', STARTUP_PROBE_OPTIONS, {
 			parentDirectory: scratch,
 		});
 	}
@@ -207,7 +206,7 @@ try {
 		DATABASE_URL: fixture.runtimeUrl,
 		APP_DATABASE_URL: fixture.runtimeUrl,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
-		DB_CONNECTION: 'sqlite',
+		DB_CONNECTION: 'pgsql',
 		TENANCY_DRIVER: 'none',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',

@@ -6,7 +6,7 @@ import { defineModel, Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 import type { KeysetCursor } from '@getstrata/core/pagination';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Row = {
 	id: number;
@@ -101,11 +101,11 @@ async function withFixture(
 		collisionRepository: BaseRepository<{ id: number; __STRATA_KEYSET_0: string }, 'id'>;
 	}) => unknown,
 ) {
-	return withBoundDatabase(
+	return withIsolatedBoundDatabase(
+		'b1_keysetpage',
 		{
 			definition: {
 				default: 'test',
-				connections: { test: { driver: 'sqlite', filename: ':memory:' } },
 				repositories: [repositoryDefinition, collisionDefinition],
 				models: [visibleDefinition, childDefinition, parentDefinition],
 			},
@@ -117,7 +117,7 @@ async function withFixture(
 			};
 
 			await db.unsafe(
-				'CREATE TABLE keyset_rows (id INTEGER PRIMARY KEY,stamp TEXT,active INTEGER,label TEXT,score REAL,deleted_at TEXT)',
+				'CREATE TABLE keyset_rows (id INTEGER PRIMARY KEY,stamp TEXT,active INTEGER,label TEXT,score DOUBLE PRECISION,deleted_at TEXT)',
 			);
 			await db.unsafe(
 				"INSERT INTO keyset_rows VALUES (10,'2030-01-01 00:00:00.000001',1,'a',1.0000000000000002,NULL),(2,'2030-01-01 00:00:00.000002',1,'b',1.0000000000000004,NULL),(8,'2030-01-01 00:00:00.000002',1,'c',2,NULL),(1,'2030-01-02',0,'hidden',3,NULL),(3,'2030-01-03',1,'deleted',4,'2030-01-04')",
@@ -163,7 +163,7 @@ test('timestamp ties and nonmonotonic IDs traverse without skipping or repeating
 	expect(empty.data).toEqual([]);
 });
 
-test('mixed directions and SQLite REAL cursor precision preserve adjacent doubles', async ({
+test('mixed directions and DOUBLE PRECISION cursor precision preserve adjacent doubles', async ({
 	repo,
 }) => {
 	const mixed = [
@@ -317,7 +317,7 @@ test('hostile cursor values are bound; null source keys and oversized keys fail 
 	expect(await repo.count()).toBe(4);
 	await db.unsafe('UPDATE keyset_rows SET stamp=NULL WHERE id=1');
 	await expect(repo.keysetPaginate({ perPage: 10, orderBy: order })).rejects.toThrow('non-null');
-	await db.unsafe('UPDATE keyset_rows SET stamp=? WHERE id=1', ['x'.repeat(4097)]);
+	await db.unsafe('UPDATE keyset_rows SET stamp=$1 WHERE id=1', ['x'.repeat(4097)]);
 	await expect(repo.keysetPaginate({ perPage: 1, orderBy: order })).rejects.toThrow('bounded');
 });
 

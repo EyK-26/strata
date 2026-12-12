@@ -8,6 +8,8 @@ import { dialectFor } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 const table = defineTable<{ id: number; stock: number }, 'id'>({
 	name: 'stock',
@@ -34,7 +36,6 @@ const stockDefinition = defineModel({
 
 const definition = {
 	default: 'test',
-	connections: { test: { driver: 'sqlite' as const, filename: ':memory:' } },
 	repositories: [repositoryDefinition],
 	models: [stockDefinition],
 };
@@ -82,26 +83,6 @@ describe('typed row locks', () => {
 				buildSelectQuery(dialect, table, { joins, lock: { mode: 'update', of: ['other'] } }),
 			).toThrow('targets');
 		})(dialectFor('pgsql')));
-	test('MySQL 8+ uses its supported lock modes without PG targets', () =>
-		((dialect) => {
-			expect(buildSelectQuery(dialect, table, { lock: { mode: 'update' } }).text).toEndWith(
-				' FOR UPDATE',
-			);
-			expect(
-				buildSelectQuery(dialect, table, {
-					lock: { mode: 'share', wait: 'skipLocked' },
-				}).text,
-			).toEndWith(' FOR SHARE SKIP LOCKED');
-			expect(() =>
-				buildSelectQuery(dialect, table, { lock: { mode: 'update', of: ['stock'] } }),
-			).toThrow('only on PostgreSQL');
-		})(dialectFor('mysql')));
-	test('SQLite never silently discards locking', () =>
-		((dialect) => {
-			expect(() => buildSelectQuery(dialect, table, { lock: { mode: 'update' } })).toThrow(
-				'not supported on SQLite',
-			);
-		})(dialectFor('sqlite')));
 	test('invalid targets, modes, waits and grouped locks fail', () =>
 		((dialect) => {
 			for (const of of [[], ['missing'], ['stock;DROP TABLE stock']]) {
@@ -123,7 +104,11 @@ describe('typed row locks', () => {
 			).toThrow('aggregate');
 		})(dialectFor('pgsql')));
 	test('models preserve concrete query results and snapshot lock options', async () =>
-		withBoundDatabase({ definition }, async (database) => {
+		withIsolatedBoundDatabase('b1_rowlocks', { definition }, async (database) => {
+			await database.execute({
+				text: 'CREATE TABLE stock (id SERIAL PRIMARY KEY, stock INTEGER NOT NULL)',
+				params: [],
+			});
 			const bound = database.model(stockDefinition);
 
 			const of = ['stock'];
@@ -134,13 +119,34 @@ describe('typed row locks', () => {
 			expect(query.query.getOptions().lock).toEqual({ mode: 'update', of: ['stock'] });
 			expect(bound.query().sharedLock().query.getOptions().lock?.mode).toBe('share');
 			await expect(query.count()).rejects.toThrow('row selection');
-			await expect(query.select('id').first()).rejects.toThrow();
+			await expect(query.select('id').first()).rejects.toThrow('explicit transaction');
+		}));
+	test('a transaction session executes a locking read against PostgreSQL', async () =>
+		withIsolatedBoundDatabase('b1_rowlocks', { definition }, async (database) => {
+			await database.execute({
+				text: 'CREATE TABLE stock (id SERIAL PRIMARY KEY, stock INTEGER NOT NULL)',
+				params: [],
+			});
+			await database.execute({ text: 'INSERT INTO stock VALUES (1, 5), (2, 6)', params: [] });
+			await database.transaction(async (transaction) => {
+				const rows = await transaction
+					.model(stockDefinition)
+					.query()
+					.lockForUpdate({ of: ['stock'] })
+					.orderBy({ column: 'id' })
+					.get();
+
+				expect(rows.map((row) => row.get('stock'))).toEqual([5, 6]);
+			});
 		}));
 	test('unlocked queries do not acquire a transaction or lock', () =>
-		withBoundDatabase({ definition }, (database) => {
-			expect(buildSelectQuery(database.dialect, table).text).not.toInclude(' FOR ');
-			const repository = database.repository(repositoryDefinition);
+		withBoundDatabase(
+			{ definition: { ...definition, connections: { test: UNOPENED_POSTGRES } } },
+			(database) => {
+				expect(buildSelectQuery(database.dialect, table).text).not.toInclude(' FOR ');
+				const repository = database.repository(repositoryDefinition);
 
-			expect(repository.query().lockForUpdate().getOptions().lock?.mode).toBe('update');
-		}));
+				expect(repository.query().lockForUpdate().getOptions().lock?.mode).toBe('update');
+			},
+		));
 });

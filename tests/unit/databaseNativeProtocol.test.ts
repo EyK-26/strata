@@ -1,6 +1,7 @@
-import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
+
+import { SQL } from 'bun';
 
 import type {
 	Decision,
@@ -8,9 +9,8 @@ import type {
 	RawTransaction,
 	SqlStatement,
 } from '../../src/core/database/driverPorts';
-import type { MysqlPoolConnection } from '../../src/core/database/mysqlNative';
 import { type NativeControl, nativeTransaction } from '../../src/core/database/nativeTransactions';
-import { createMysqlPin } from '../../src/core/database/rawMysql';
+import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 type Step = Readonly<{
 	sql: string;
@@ -400,166 +400,64 @@ test('raw branch and concurrent pin guards reject before executing native work',
 	}
 });
 
-test('actual SQLite deferred constraint exposes active proof before acknowledged rollback', async () => {
-	const database = new Database(':memory:');
+test('actual PostgreSQL deferred constraint failing COMMIT stays unproven and the acknowledged rollback recovers', async () => {
+	await withIsolatedPostgres(async (isolated) => {
+		const sql = new SQL({ url: isolated.url, max: 1 });
 
-	const calls: string[] = [];
+		const connection = await sql.reserve();
 
-	try {
-		database.exec('PRAGMA foreign_keys=ON');
-		database.exec('CREATE TABLE parent(id INTEGER PRIMARY KEY)');
-		database.exec(
-			'CREATE TABLE child(parent_id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)',
-		);
-		const protocol = nativeTransaction({
-			async execute<Row>(statement: SqlStatement): Promise<readonly Row[]> {
-				assert.equal(statement.params.length, 0);
-				database.exec(statement.text);
+		const calls: string[] = [];
 
-				return [];
-			},
-			async control(sql) {
-				calls.push(sql);
-				database.exec(sql);
+		try {
+			await connection.unsafe('CREATE TABLE parent(id INTEGER PRIMARY KEY)', []);
+			await connection.unsafe(
+				'CREATE TABLE child(parent_id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)',
+				[],
+			);
+			const protocol = nativeTransaction({
+				async execute<Row>(statement: SqlStatement): Promise<readonly Row[]> {
+					return [...(await connection.unsafe(statement.text, [...statement.params]))] as Row[];
+				},
+				async control(text) {
+					calls.push(text);
+					const reply = await connection.unsafe(text, []);
 
-				return {};
-			},
-			state: () => (database.inTransaction ? 'transaction-active' : 'idle'),
-		});
+					return { command: reply.command };
+				},
+			});
 
-		const result = await protocol.begin(async (tx) => {
-			await tx.execute({ text: 'INSERT INTO child VALUES(42)', params: [] });
+			const result = await protocol.begin(async (tx) => {
+				await tx.execute({ text: 'INSERT INTO child VALUES(42)', params: [] });
 
-			return commit('body-completed');
-		});
+				return commit('body-completed');
+			});
 
-		expect(result.data).toBe('rolled-back');
-		expect(result.nativeState).toBe('idle');
-		expect(result.stage).toEqual({
-			kind: 'decided',
-			decision: { finish: 'commit', result: 'body-completed' },
-		});
-		expect(result.phases[1]?.acknowledgement).toBe('proven-not-applied');
-		expect(result.failure).not.toBe(null);
-		expect(calls).toEqual(['BEGIN', 'COMMIT', 'ROLLBACK']);
-		expect(database.query('SELECT * FROM child').all()).toEqual([]);
-		const recovered = await protocol.begin(async (tx) => {
-			await tx.execute({ text: 'INSERT INTO parent VALUES(42)', params: [] });
-			await tx.execute({ text: 'INSERT INTO child VALUES(42)', params: [] });
+			// PostgreSQL ends the transaction itself when COMMIT fails, and a driver gives no
+			// synchronous proof of that, so the protocol cannot call the COMMIT unapplied.
+			expect(result.data).toBe('unknown');
+			expect(result.nativeState).toBe('idle');
+			expect(result.stage).toEqual({
+				kind: 'decided',
+				decision: { finish: 'commit', result: 'body-completed' },
+			});
+			expect(result.phases[1]?.acknowledgement).toBe('unknown');
+			expect(result.failure).not.toBe(null);
+			expect(calls).toEqual(['BEGIN', 'COMMIT', 'ROLLBACK']);
+			expect([...(await connection.unsafe('SELECT * FROM child', []))]).toEqual([]);
+			const recovered = await protocol.begin(async (tx) => {
+				await tx.execute({ text: 'INSERT INTO parent VALUES(42)', params: [] });
+				await tx.execute({ text: 'INSERT INTO child VALUES(42)', params: [] });
 
-			return commit(1);
-		});
+				return commit(1);
+			});
 
-		expect(recovered.data).toBe('committed');
-		expect(database.query('SELECT * FROM child').all()).toEqual([{ parent_id: 42 }]);
-	} finally {
-		database.close();
-	}
-});
-
-function mysqlPinPort(releaseError?: { error: unknown }) {
-	const calls: string[] = [];
-
-	const connection: MysqlPoolConnection = {
-		async execute() {
-			throw new Error('unexpected fake native SQL; protocol test only');
-		},
-		async beginTransaction() {
-			calls.push('BEGIN');
-		},
-		async commit() {
-			calls.push('COMMIT');
-		},
-		async rollback() {
-			calls.push('ROLLBACK');
-		},
-		release() {
-			calls.push('release');
-
-			if (releaseError) {
-				throw releaseError.error;
-			}
-		},
-		destroy() {
-			calls.push('destroy');
-		},
-	};
-
-	return { connection, calls };
-}
-
-test('MySQL pin release is once-only and closes future native admission', async () => {
-	const port = mysqlPinPort();
-
-	const pin = createMysqlPin(port.connection);
-
-	const terminal = await pin.begin(async () => commit(1));
-
-	expect(terminal.data).toBe('committed');
-	const actualRelease = pin.release();
-
-	expect(await actualRelease).toEqual({ ok: true });
-	expect(pin.release()).toBe(actualRelease);
-	expect(pin.discard()).toBe(actualRelease);
-	await assert.rejects(
-		pin.begin(async () => commit(2)),
-		/no longer available/,
-	);
-	expect(port.calls).toEqual(['BEGIN', 'COMMIT', 'release']);
-});
-
-test('MySQL failed release retains original disposal result and never retries discard', async () => {
-	const error = Object.freeze({ opaque: 'native release failed' });
-
-	const port = mysqlPinPort({ error });
-
-	const pin = createMysqlPin(port.connection);
-
-	const actual = pin.release();
-
-	const result = await actual;
-
-	expect(result).toEqual({ ok: false, error, ownership: 'unknown' });
-	expect(pin.release()).toBe(actual);
-	expect(pin.discard()).toBe(actual);
-	expect(port.calls).toEqual(['release']);
-});
-
-test('MySQL in-flight callback cannot acknowledge disposal or invoke physical release', async () => {
-	const port = mysqlPinPort();
-
-	const pin = createMysqlPin(port.connection);
-
-	const entered = gate();
-
-	const release = gate();
-
-	let actual: Promise<unknown> | undefined;
-
-	try {
-		actual = pin.begin(async () => {
-			entered.resolve();
-			await release.promise;
-
-			return commit(3);
-		});
-		void actual.catch(() => entered.resolve());
-		await entered.promise;
-		const disposal = pin.release();
-
-		const result = await disposal;
-
-		assert.equal(result.ok, false);
-		expect(result.ownership).toBe('retained');
-		expect(port.calls).toEqual(['BEGIN']);
-		expect(pin.discard()).toBe(disposal);
-		release.resolve();
-		expect(await actual).toMatchObject({ data: 'committed' });
-		// Disposal failure is not silently retried after the pending callback settles.
-		expect(pin.release()).toBe(disposal);
-		expect(port.calls).toEqual(['BEGIN', 'COMMIT']);
-	} finally {
-		release.resolve();
-		await Promise.allSettled([actual]);
-	}
+			expect(recovered.data).toBe('committed');
+			expect([...(await connection.unsafe('SELECT * FROM child', []))]).toEqual([
+				{ parent_id: 42 },
+			]);
+		} finally {
+			connection.release();
+			await sql.close();
+		}
+	}, 'b3_native');
 });

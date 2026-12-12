@@ -13,12 +13,19 @@ import {
 	type ModelObserver,
 	type ModelState,
 } from '@getstrata/core/database/definitions';
+import type { DatabaseConnectionOptions } from '@getstrata/core/database/driverPorts';
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+	UNOPENED_POSTGRES,
+} from '../helpers/isolatedPostgres';
 
 type Row = { id: number; title: string; stamp?: Date; payload?: Buffer };
 
@@ -63,16 +70,44 @@ function model(
 	});
 }
 
-function declarations(note: ReturnType<typeof model>, extra: ReturnType<typeof model>[] = []) {
+function declarations(
+	note: ReturnType<typeof model>,
+	extra: ReturnType<typeof model>[] = [],
+	connections: { main: DatabaseConnectionOptions; other: DatabaseConnectionOptions } = {
+		main: UNOPENED_POSTGRES,
+		other: UNOPENED_POSTGRES,
+	},
+) {
 	return createDatabaseBindings({
 		default: 'main',
 		repositories: [notes],
 		models: [note, ...extra],
-		connections: {
-			main: { driver: 'sqlite', filename: ':memory:' },
-			other: { driver: 'sqlite', filename: ':memory:' },
-		},
+		connections,
 	});
+}
+
+/** Declarations whose two connections are fresh databases that stopping the application drops. */
+async function isolatedDeclarations(note: ReturnType<typeof model>) {
+	const [main, other] = await Promise.all([
+		createIsolatedPostgres('b3_models'),
+		createIsolatedPostgres('b3_models'),
+	]);
+
+	return {
+		providers: [isolatedPostgresProvider(main), isolatedPostgresProvider(other)],
+		services: declarations(note, [], {
+			main: isolatedConnection(main),
+			other: isolatedConnection(other),
+		}),
+	};
+}
+
+const NOTES_TABLE =
+	'CREATE TABLE bound_notes (id SERIAL PRIMARY KEY, title TEXT, stamp TEXT, payload BYTEA)';
+
+/** PostgreSQL results are arrays with result metadata; compare only the rows. */
+function rowsOf<T>(rows: Promise<readonly T[]>): Promise<T[]> {
+	return rows.then((result) => [...result]);
 }
 
 test('BP2 private-state binding copies expired source snapshots and clears loaded relations', async () => {
@@ -161,8 +196,10 @@ test('BP3 entity latch admits owned observer edits and rejects recursive, siblin
 
 	const release = deferred();
 
+	const isolated = await isolatedDeclarations(note);
+
 	const app = createApplication({
-		providers: [],
+		providers: isolated.providers,
 		services: [
 			valueService(Observer, {
 				async saving(entity) {
@@ -172,7 +209,7 @@ test('BP3 entity latch admits owned observer edits and rejects recursive, siblin
 					await release.promise;
 				},
 			}),
-			...declarations(note),
+			...isolated.services,
 		],
 	});
 
@@ -182,7 +219,7 @@ test('BP3 entity latch admits owned observer edits and rejects recursive, siblin
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 			await db.execute({
-				text: 'CREATE TABLE bound_notes (id INTEGER PRIMARY KEY, title TEXT, stamp TEXT, payload BLOB)',
+				text: NOTES_TABLE,
 				params: [],
 			});
 			await db.execute({
@@ -219,7 +256,7 @@ test('BP3 entity latch admits owned observer edits and rejects recursive, siblin
 				params: [],
 			});
 
-			assert.deepEqual(rows, [{ title: 'owned observer edit' }]);
+			assert.deepEqual([...rows], [{ title: 'owned observer edit' }]);
 			assert.equal(entity.get('title'), 'editable after joined settlement');
 		});
 	} finally {
@@ -235,8 +272,10 @@ test('BP5 confirmed outer rollback restores released child creates without calli
 
 	const note = model([Observer]);
 
+	const isolated = await isolatedDeclarations(note);
+
 	const app = createApplication({
-		providers: [],
+		providers: isolated.providers,
 		services: [
 			valueService(Observer, {
 				creating() {
@@ -246,7 +285,7 @@ test('BP5 confirmed outer rollback restores released child creates without calli
 					hooks++;
 				},
 			}),
-			...declarations(note),
+			...isolated.services,
 		],
 	});
 
@@ -258,7 +297,7 @@ test('BP5 confirmed outer rollback restores released child creates without calli
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 			await db.execute({
-				text: 'CREATE TABLE bound_notes (id INTEGER PRIMARY KEY, title TEXT, stamp TEXT, payload BLOB)',
+				text: NOTES_TABLE,
 				params: [],
 			});
 			await db.transaction(async (outer) => {
@@ -292,7 +331,10 @@ test('BP5 confirmed outer rollback restores released child creates without calli
 					{ exists: false, id: undefined, title: 'second later intentional edit' },
 				],
 			);
-			assert.deepEqual(await db.execute({ text: 'SELECT id FROM bound_notes', params: [] }), []);
+			assert.deepEqual(
+				await rowsOf(db.execute({ text: 'SELECT id FROM bound_notes', params: [] })),
+				[],
+			);
 		});
 	} finally {
 		await app.stop();
@@ -398,7 +440,12 @@ test('a named relation rejects an unknown model before issuing SQL', async () =>
 test('BP5 rollback attempts every LIFO restore after a strict falsy failure and preserves native rollback', async () => {
 	const note = model();
 
-	const app = createApplication({ providers: [], services: declarations(note) });
+	const isolated = await isolatedDeclarations(note);
+
+	const app = createApplication({
+		providers: isolated.providers,
+		services: isolated.services,
+	});
 
 	const calls: string[] = [];
 
@@ -411,7 +458,7 @@ test('BP5 rollback attempts every LIFO restore after a strict falsy failure and 
 				const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 				await db.execute({
-					text: 'CREATE TABLE bound_notes (id INTEGER PRIMARY KEY, title TEXT, stamp TEXT, payload BLOB)',
+					text: NOTES_TABLE,
 					params: [],
 				});
 				await assert.rejects(async () =>
@@ -448,7 +495,10 @@ test('BP5 rollback attempts every LIFO restore after a strict falsy failure and 
 				assert.equal(entity.$exists, false);
 				assert.equal(entity.id, undefined);
 				assert.equal(entity.get('title'), 'later edit');
-				assert.deepEqual(await db.execute({ text: 'SELECT id FROM bound_notes', params: [] }), []);
+				assert.deepEqual(
+					await rowsOf(db.execute({ text: 'SELECT id FROM bound_notes', params: [] })),
+					[],
+				);
 			})
 			.then(
 				(value) => ({ ok: true as const, value }),
@@ -553,11 +603,13 @@ test('public root and transaction bindings always return rejected Promises after
 		},
 	});
 
+	const database = await createIsolatedPostgres('b3_models');
+
 	const app = createApplication({
-		providers: [],
+		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+			connections: { main: isolatedConnection(database) },
 			repositories: [definition],
 		}),
 	});
@@ -654,9 +706,11 @@ test('public root and transaction bindings always return rejected Promises after
 		assert.equal(work, 2);
 		await app.run(async (scope) =>
 			assert.deepEqual(
-				await scope
-					.resolve(DATABASE_SESSION_TOKEN)
-					.execute({ text: 'SELECT id FROM promise_admission', params: [] }),
+				await rowsOf(
+					scope
+						.resolve(DATABASE_SESSION_TOKEN)
+						.execute({ text: 'SELECT id FROM promise_admission', params: [] }),
+				),
 				[],
 			),
 		);
@@ -680,8 +734,10 @@ test('model mutation failure and a real deadline release the latch for same-enti
 
 	const deadlineEntered = deferred();
 
+	const isolated = await isolatedDeclarations(definition);
+
 	const app = createApplication({
-		providers: [],
+		providers: isolated.providers,
 		services: [
 			valueService(Observer, {
 				async saving() {
@@ -709,7 +765,7 @@ test('model mutation failure and a real deadline release the latch for same-enti
 					}
 				},
 			}),
-			...declarations(definition),
+			...isolated.services,
 		],
 	});
 
@@ -721,7 +777,7 @@ test('model mutation failure and a real deadline release the latch for same-enti
 			const database = scope.resolve(DATABASE_SESSION_TOKEN);
 
 			await database.execute({
-				text: 'CREATE TABLE bound_notes(id INTEGER PRIMARY KEY,title TEXT,stamp TEXT,payload BLOB)',
+				text: NOTES_TABLE,
 				params: [],
 			});
 			const selected = database.model(definition);
@@ -765,7 +821,9 @@ test('model mutation failure and a real deadline release the latch for same-enti
 			const database = scope.resolve(DATABASE_SESSION_TOKEN);
 
 			assert.deepEqual(
-				await database.execute({ text: 'SELECT title FROM bound_notes ORDER BY id', params: [] }),
+				await rowsOf(
+					database.execute({ text: 'SELECT title FROM bound_notes ORDER BY id', params: [] }),
+				),
 				[{ title: 'retry accepted' }],
 			);
 			const recovered = database.model(definition).bind(present(source));
@@ -774,7 +832,9 @@ test('model mutation failure and a real deadline release the latch for same-enti
 			assert.equal(recovered.get('title'), 'deadline intent');
 			await recovered.save();
 			assert.deepEqual(
-				await database.execute({ text: 'SELECT title FROM bound_notes ORDER BY id', params: [] }),
+				await rowsOf(
+					database.execute({ text: 'SELECT title FROM bound_notes ORDER BY id', params: [] }),
+				),
 				[{ title: 'retry accepted' }, { title: 'deadline intent' }],
 			);
 		});

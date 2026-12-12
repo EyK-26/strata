@@ -1,6 +1,5 @@
 import type { KeysetColumn, KeysetCursor, KeysetOptions } from '../pagination/index.ts';
 
-import type { SqlDialect } from './sqlDialects.ts';
 import type { TableDefinition } from './table.ts';
 import type { QueryFilterValue } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
@@ -66,7 +65,6 @@ function validateKeyset<TEntity extends object, PK extends keyof TEntity & strin
 }
 
 function keysetBoundary<TEntity extends object>(
-	dialect: SqlDialect,
 	order: KeysetCursor['order'],
 	cursor?: KeysetCursor,
 ): WhereNode<TEntity>[] {
@@ -74,11 +72,7 @@ function keysetBoundary<TEntity extends object>(
 		return [];
 	}
 
-	if (
-		dialect.driver === 'pgsql' &&
-		order.length > 1 &&
-		order.every((item) => item.direction === order[0]?.direction)
-	) {
+	if (order.length > 1 && order.every((item) => item.direction === order[0]?.direction)) {
 		// A native row bound lets PostgreSQL seek the compound index at the cursor.
 		return [
 			{

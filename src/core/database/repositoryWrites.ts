@@ -11,65 +11,15 @@ import {
 	buildUpsertQuery,
 	resolveSoftDeleteColumn,
 } from './query.ts';
-import { type ErrorFactory, keyWhere, type RepositoryPorts } from './repositoryPorts.ts';
+import type { ErrorFactory, RepositoryPorts } from './repositoryPorts.ts';
 import type { MutationValues, QueryOptions, UpdateValues } from './types.ts';
 
 /**
  * Row writes: upsert, increments, create, set-based and by-id updates, soft/force
- * deletes and restores. Postgres/SQLite read rows back via RETURNING; MySQL re-reads
- * them inside a write transaction on the reselected repository's ports.
+ * deletes and restores. Rows are read back via RETURNING.
  */
 
 type DeletedRow = { deleted_id: string | number };
-
-function mysqlRow<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	ports: RepositoryPorts<TEntity, PrimaryKey>,
-	id: unknown,
-	onlyTrashed = false,
-): Promise<TEntity | null> {
-	if (id === undefined || id === null) {
-		throw new Error(
-			`MySQL write to ${ports.table.name} did not identify its persisted primary key.`,
-		);
-	}
-
-	return ports.firstOrNull(keyWhere<TEntity>({ [ports.table.primaryKey]: id }), {
-		withTrashed: true,
-		...(onlyTrashed ? { onlyTrashed: true } : {}),
-	});
-}
-
-function mysqlAffected(row: { affectedRows?: number } | undefined): number {
-	const count = row?.affectedRows;
-
-	if (count === undefined || !Number.isSafeInteger(count) || count < 0) {
-		throw new Error('MySQL mutations require affectedRows metadata from the framework adapter.');
-	}
-
-	return count;
-}
-
-async function mysqlWriteById<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
-	ports: RepositoryPorts<TEntity, PrimaryKey>,
-	query: { text: string; params: unknown[] },
-	id: TEntity[PrimaryKey],
-	onlyTrashed = false,
-	allowUnchanged = false,
-): Promise<TEntity | null> {
-	const [row] = await ports.unsafe<{ affectedRows?: number }>(query.text, query.params);
-
-	if (!mysqlAffected(row)) {
-		if (!allowUnchanged) {
-			return null;
-		}
-
-		// mysql2 can report changed rows instead of matched rows. An unchanged
-		// update still returns its live row; default scopes exclude deleted rows.
-		return ports.findById(id);
-	}
-
-	return mysqlRow(ports, id, onlyTrashed);
-}
 
 export async function upsertRow<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
 	ports: RepositoryPorts<TEntity, PrimaryKey>,
@@ -79,78 +29,6 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 ): Promise<TEntity | null> {
 	values = await ports.transformWrite('created', values);
 	const dialect = ports.dialect;
-
-	if (dialect.driver === 'mysql') {
-		return ports.mysqlMutation((repository) =>
-			withDatabaseErrorHandling(async () => {
-				// MySQL uses every unique index, not a named ON CONFLICT target. Require
-				// actual conflict values for a deterministic readback when insertId is zero.
-				const where: Record<string, unknown> = {};
-
-				for (const column of conflictColumns) {
-					if (
-						!ports.table.columns.includes(column) ||
-						values[column] === undefined ||
-						values[column] === null
-					) {
-						throw new Error('MySQL upsert requires non-null supplied conflict-column values.');
-					}
-
-					where[column] = values[column];
-				}
-
-				const query = buildUpsertQuery(
-					dialect,
-					ports.table,
-					values,
-					conflictColumns,
-					updateColumns,
-				);
-
-				const supplied = ports.table.columns.filter((column) => values[column] !== undefined);
-
-				const updates =
-					updateColumns ?? supplied.filter((column) => !conflictColumns.includes(column));
-
-				const doNothing = !updates.some((column) => supplied.includes(column));
-
-				const existing = doNothing
-					? await repository.firstOrNull(keyWhere<TEntity>(where), {
-							withTrashed: true,
-							lock: { mode: 'update' },
-						})
-					: null;
-
-				const [result] = await repository.unsafe<{
-					insertId?: number | string;
-					affectedRows?: number;
-				}>(query.text, query.params);
-
-				mysqlAffected(result);
-
-				if (doNothing && existing) {
-					return null;
-				}
-
-				const generated = result?.insertId;
-
-				const row =
-					generated !== undefined && String(generated) !== '0'
-						? await mysqlRow(repository, generated)
-						: await repository.firstOrNull(keyWhere<TEntity>(where), {
-								withTrashed: true,
-							});
-
-				if (!row) {
-					throw new Error(
-						'MySQL upsert could not resolve the persisted row; transaction rolled back.',
-					);
-				}
-
-				return row;
-			}),
-		);
-	}
 
 	return await withDatabaseErrorHandling(async () => {
 		const { text, params } = buildUpsertQuery(
@@ -179,20 +57,6 @@ export async function incrementRowById<
 ): Promise<TEntity | null> {
 	const dialect = ports.dialect;
 
-	if (dialect.driver === 'mysql') {
-		return ports.mysqlMutation((repository) =>
-			withDatabaseErrorHandling(() =>
-				mysqlWriteById(
-					repository,
-					buildIncrementQuery(dialect, ports.table, id, column, amount, extra),
-					id,
-					false,
-					true,
-				),
-			),
-		);
-	}
-
 	return await withDatabaseErrorHandling(async () => {
 		const { text, params } = buildIncrementQuery(dialect, ports.table, id, column, amount, extra);
 
@@ -210,35 +74,6 @@ export async function createRow<TEntity extends object, PrimaryKey extends keyof
 
 	ports.assertMutation('created');
 	values = await ports.transformWrite('created', values);
-
-	if (dialect.driver === 'mysql') {
-		return ports.mysqlMutation((repository) =>
-			withDatabaseErrorHandling(async () => {
-				const query = buildInsertQuery(dialect, ports.table, values);
-
-				const [result] = await repository.unsafe<{
-					insertId?: number | string;
-					affectedRows?: number;
-				}>(query.text, query.params);
-
-				mysqlAffected(result);
-				const key =
-					String(result?.insertId ?? '0') !== '0'
-						? result?.insertId
-						: values[ports.table.primaryKey];
-
-				const row = await mysqlRow(repository, key);
-
-				if (!row) {
-					throw new Error(`Insert into ${ports.table.name} did not return a record.`);
-				}
-
-				await repository.publish('created', row);
-
-				return row;
-			}),
-		);
-	}
 
 	return await ports.mutation('created', (repository) =>
 		withDatabaseErrorHandling(async () => {
@@ -303,23 +138,7 @@ export function executeConditionalWrite<
 		options,
 	);
 
-	return withDatabaseErrorHandling(async () => {
-		const rows = await ports.unsafe<{ affectedRows?: number }>(text, params);
-
-		if (dialect.driver !== 'mysql') {
-			return rows.length;
-		}
-
-		const affected = rows[0]?.affectedRows;
-
-		if (!Number.isSafeInteger(affected) || affected === undefined || affected < 0) {
-			throw new Error(
-				'MySQL conditional writes require affectedRows metadata from the framework adapter.',
-			);
-		}
-
-		return affected;
-	});
+	return withDatabaseErrorHandling(async () => (await ports.unsafe(text, params)).length);
 }
 
 export async function updateRowById<
@@ -336,26 +155,6 @@ export async function updateRowById<
 	// Every key of UpdateValues is a key of TEntity, but TypeScript cannot relate the generic
 	// Partial<Omit<...>> to Partial<TEntity>.
 	changes = await ports.transformWrite('updated', changes as Partial<TEntity>);
-
-	if (dialect.driver === 'mysql') {
-		return ports.mysqlMutation((repository) =>
-			withDatabaseErrorHandling(async () => {
-				const row = await mysqlWriteById(
-					repository,
-					buildUpdateQuery(dialect, ports.table, id, changes),
-					id,
-					false,
-					true,
-				);
-
-				if (row) {
-					await repository.publish('updated', row);
-				}
-
-				return row;
-			}),
-		);
-	}
 
 	return await ports.mutation('updated', (repository) =>
 		withDatabaseErrorHandling(async () => {
@@ -411,27 +210,6 @@ export async function softDeleteRowById<
 
 	ports.assertMutation('deleted');
 
-	if (dialect.driver === 'mysql') {
-		return ports.mysqlMutation((repository) =>
-			withDatabaseErrorHandling(async () => {
-				const row = await mysqlWriteById(
-					repository,
-					buildSoftDeleteByIdQuery(dialect, ports.table, id, new Date()),
-					id,
-					true,
-				);
-
-				if (!row) {
-					return false;
-				}
-
-				await repository.publish('deleted', row);
-
-				return true;
-			}),
-		);
-	}
-
 	return await ports.mutation('deleted', (repository) =>
 		withDatabaseErrorHandling(async () => {
 			const { text, params } = buildSoftDeleteByIdQuery(dialect, ports.table, id, new Date());
@@ -457,26 +235,6 @@ export async function forceDeleteRowById<
 
 	ports.assertMutation('force-deleted');
 
-	if (dialect.driver === 'mysql') {
-		return ports.mysqlMutation((repository) =>
-			withDatabaseErrorHandling(async () => {
-				const query = buildDeleteByIdQuery(dialect, ports.table, id);
-
-				const [result] = await repository.unsafe<{
-					affectedRows?: number;
-				}>(query.text, query.params);
-
-				if (!mysqlAffected(result)) {
-					return false;
-				}
-
-				await repository.publishForceDeleted(id);
-
-				return true;
-			}),
-		);
-	}
-
 	return await ports.mutation('force-deleted', (repository) =>
 		withDatabaseErrorHandling(async () => {
 			const { text, params } = buildDeleteByIdQuery(dialect, ports.table, id);
@@ -501,24 +259,6 @@ export async function restoreRowById<
 	const dialect = ports.dialect;
 
 	ports.assertMutation('restored');
-
-	if (dialect.driver === 'mysql') {
-		return ports.mysqlMutation((repository) =>
-			withDatabaseErrorHandling(async () => {
-				const row = await mysqlWriteById(
-					repository,
-					buildRestoreByIdQuery(dialect, ports.table, id),
-					id,
-				);
-
-				if (row) {
-					await repository.publish('restored', row);
-				}
-
-				return row;
-			}),
-		);
-	}
 
 	return await ports.mutation('restored', (repository) =>
 		withDatabaseErrorHandling(async () => {

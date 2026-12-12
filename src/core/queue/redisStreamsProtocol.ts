@@ -4,7 +4,6 @@ import type { QueueJobEnvelope } from './jobRunner';
 import { DEFAULT_QUEUE_VISIBILITY_MS } from './queueConfig';
 import type { QueueReservationAction } from './queueQuarantine';
 import {
-	ASSERT_DRAINED,
 	CANCEL_STREAM,
 	CLAIM_STREAM,
 	POLL_STREAM_PRIORITIES,
@@ -275,24 +274,7 @@ async function readStreamQueueDepth(client: RedisClient, key: string): Promise<n
 
 type StreamReservation = { id: string; owner: string; payload: string };
 
-// Never mix old writers/workers with Streams. Maintenance conversion handles old state.
-async function assertLegacyDrained(client: RedisClient, key: string): Promise<void> {
-	await client.send('EVAL', [
-		ASSERT_DRAINED,
-		'3',
-		key,
-		`${key}:processing`,
-		`${key}:processing:leases`,
-	]);
-}
-
-// XPENDING owner+idle fencing prevents an expired owner from renewing or acknowledging.
-// Validate the quarantine destination before writing: Lua command errors do not roll back.
-
-// Capture only the bounded scan window so dead consumers can be cleaned without XINFO scans.
-
 async function ensureStreamGroup(client: RedisClient, key: string): Promise<void> {
-	await assertLegacyDrained(client, key);
 	try {
 		await client.send('XGROUP', ['CREATE', streamQueueKey(key), STREAM_GROUP, '0', 'MKSTREAM']);
 	} catch (error) {
@@ -418,7 +400,6 @@ async function reserveStreamJob(
 export {
 	MAX_TIMER_MS,
 	STREAM_GROUP,
-	assertLegacyDrained,
 	cancelStreamJob,
 	ensureStreamGroup,
 	pollStreamPriorities,

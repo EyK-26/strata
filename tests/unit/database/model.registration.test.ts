@@ -10,11 +10,18 @@ import {
 	type ModelObserver,
 } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
+import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+	UNOPENED_POSTGRES,
+} from '../../helpers/isolatedPostgres';
 
 type Row = { id: number; label: string };
 
@@ -35,13 +42,23 @@ class Entity extends Model<Row, 'id'> {}
 
 const config = {
 	default: 'main',
-	connections: { main: { driver: 'sqlite' as const, filename: ':memory:' } },
+	connections: { main: UNOPENED_POSTGRES },
 	repositories: [repository],
 };
 
-async function schema(db: Parameters<Parameters<typeof withBoundDatabase>[1]>[0]) {
+/** Settings and a provider for an application on its own database, dropped when it stops. */
+async function isolated() {
+	const database = await createIsolatedPostgres('b1_registration');
+
+	return {
+		providers: [isolatedPostgresProvider(database)],
+		settings: { ...config, connections: { main: isolatedConnection(database) } },
+	};
+}
+
+async function schema(db: DatabaseSession) {
 	await db.execute({
-		text: 'CREATE TABLE registration_rows (id INTEGER PRIMARY KEY, label TEXT)',
+		text: 'CREATE TABLE registration_rows (id SERIAL PRIMARY KEY, label TEXT)',
 		params: [],
 	});
 }
@@ -95,7 +112,9 @@ describe('model registration and observer contracts', () => {
 			construct: (state, binding) => new Entity(state, binding),
 		});
 
-		const declarations = () => [
+		const declarations = (
+			settings: typeof config | Awaited<ReturnType<typeof isolated>>['settings'],
+		) => [
 			valueService(Before, { creating: () => hooks.push('before-prepared') }),
 			service(Prepared, {
 				lifetime: 'application',
@@ -110,15 +129,21 @@ describe('model registration and observer contracts', () => {
 					return { creating: () => hooks.push(`prepared-${attempt}`) };
 				},
 			}),
-			...createDatabaseBindings({ ...config, models: [definition] }),
+			...createDatabaseBindings({ ...settings, models: [definition] }),
 		];
 
-		const failed = createApplication({ providers: [], services: declarations() });
+		// Preparation fails before any query, so this application never needs a database.
+		const failed = createApplication({ providers: [], services: declarations(config) });
 
 		await expect(failed.start()).rejects.toThrow('registration preparation failed');
 		await failed.stop();
 		expect(hooks).toEqual([]);
-		const app = createApplication({ providers: [], services: declarations() });
+		const running = await isolated();
+
+		const app = createApplication({
+			providers: running.providers,
+			services: declarations(running.settings),
+		});
 
 		await app.start();
 		try {
@@ -156,8 +181,10 @@ describe('model registration and observer contracts', () => {
 			construct: (state, binding) => new Entity(state, binding),
 		});
 
+		const owned = await isolated();
+
 		const app = createApplication({
-			providers: [],
+			providers: owned.providers,
 			services: [
 				valueService(First, {
 					saving: async () => {
@@ -178,7 +205,7 @@ describe('model registration and observer contracts', () => {
 					created: () => hooks.push('created'),
 					saved: () => hooks.push('saved'),
 				}),
-				...createDatabaseBindings({ ...config, models: [definition] }),
+				...createDatabaseBindings({ ...owned.settings, models: [definition] }),
 			],
 		});
 
@@ -232,7 +259,8 @@ describe('model registration and observer contracts', () => {
 			construct: (state, binding) => new Child(state, binding),
 		});
 
-		await withBoundDatabase(
+		await withIsolatedBoundDatabase(
+			'b1_registration',
 			{
 				definition: { ...config, models: [parent, child] },
 				services: [

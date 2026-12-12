@@ -61,10 +61,15 @@ describe('withErrorHandling', () => {
 	test('driver constraint errors map to 4xx without echoing SQL details', async () => {
 		process.env.FRONTEND_MODE = 'api';
 		const handler = withErrorHandling(async (_request: Request) => {
-			throw Object.assign(new Error('UNIQUE constraint failed: users.email'), {
-				code: 'SQLITE_CONSTRAINT_UNIQUE',
-				errno: 2067,
-			});
+			throw Object.assign(
+				new Error('duplicate key value violates unique constraint "users_email_key"'),
+				{
+					code: 'ERR_POSTGRES_SERVER_ERROR',
+					errno: '23505',
+					detail: 'Key (email)=(owner@example.test) already exists.',
+					constraint: 'users_email_key',
+				},
+			);
 		});
 
 		const response = await handler(new Request('http://app.test/api/things'));
@@ -73,7 +78,8 @@ describe('withErrorHandling', () => {
 		const body = (await response.json()) as { error: string };
 
 		expect(body.error).toBe('A record with these values already exists.');
-		expect(body.error).not.toContain('users.email');
+		expect(body.error).not.toContain('users_email_key');
+		expect(body.error).not.toContain('owner@example.test');
 	});
 });
 

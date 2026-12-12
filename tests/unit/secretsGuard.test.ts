@@ -666,7 +666,7 @@ describe('assertProductionSecrets', () => {
 				{
 					APP_ENV: 'production',
 					TENANCY_DRIVER: 'rls',
-					DATABASE_URL: 'sqlite:./storage/app.sqlite',
+					DATABASE_URL: 'mysql://app:secret@localhost/app',
 				},
 				async () => {
 					throw new Error('should not inspect');
@@ -775,7 +775,7 @@ describe('explicit live-role inspection boundary', () => {
 
 		await expect(untyped({ TENANCY_DRIVER: 'none' })).resolves.toBeUndefined();
 		await expect(
-			untyped({ TENANCY_DRIVER: 'rls', DATABASE_URL: 'sqlite:app.sqlite' }),
+			untyped({ TENANCY_DRIVER: 'rls', DATABASE_URL: 'mysql://app:secret@localhost/app' }),
 		).resolves.toBeUndefined();
 	});
 });
@@ -911,7 +911,7 @@ describe('production feature and token checks', () => {
 
 	test('rls tenancy accepts a non-PostgreSQL runtime URL without a role check', () => {
 		expect(() =>
-			assertProductionSecrets({ ...base, DATABASE_URL: 'sqlite:./storage/app.sqlite' }),
+			assertProductionSecrets({ ...base, DATABASE_URL: 'mysql://app:secret@localhost/app' }),
 		).not.toThrow();
 	});
 });
@@ -1058,12 +1058,10 @@ describe('production key strength, pepper and mail', () => {
 			expect(warn).toHaveBeenCalledTimes(1);
 			expect(String(warn.mock.calls[0]?.[0])).toContain('CACHE_DRIVER is array');
 			warn.mockClear();
-			for (const QUEUE_DRIVER of ['sync', 'async']) {
-				expect(() => assertProductionSecrets({ ...valid, QUEUE_DRIVER })).not.toThrow();
-				expect(warn).toHaveBeenCalledTimes(1);
-				expect(String(warn.mock.calls[0]?.[0])).toContain(`QUEUE_DRIVER is ${QUEUE_DRIVER}`);
-				warn.mockClear();
-			}
+			expect(() => assertProductionSecrets({ ...valid, QUEUE_DRIVER: 'sync' })).not.toThrow();
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(String(warn.mock.calls[0]?.[0])).toContain('QUEUE_DRIVER is sync');
+			warn.mockClear();
 
 			assertProductionSecrets({ ...valid, CACHE_DRIVER: 'redis', QUEUE_DRIVER: 'redis' });
 			expect(warn).not.toHaveBeenCalled();

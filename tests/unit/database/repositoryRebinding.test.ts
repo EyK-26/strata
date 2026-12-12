@@ -11,7 +11,8 @@ import {
 import { defineTable } from '@getstrata/core/database/table';
 
 import type { DatabaseConnection } from '../../../src/core/database/connectionContracts';
-import { withBoundDatabase, withRepositories } from '../../helpers/boundRepositoryHarness';
+import { withRepositories } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type RecordRow = { id: number; scope: string };
 
@@ -133,11 +134,11 @@ test('private-state repository construction preserves transaction rollback and a
 		effects: [{ action: 'created', afterCommit: listener }],
 	});
 
-	await withBoundDatabase(
+	await withIsolatedBoundDatabase(
+		'b1_rebinding',
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
 				repositories: [definition],
 			},
 			services: [
@@ -148,7 +149,7 @@ test('private-state repository construction preserves transaction rollback and a
 		},
 		async (database) => {
 			await database.execute({
-				text: 'CREATE TABLE rebinding_records(id INTEGER PRIMARY KEY, scope TEXT NOT NULL)',
+				text: 'CREATE TABLE rebinding_records(id SERIAL PRIMARY KEY, scope TEXT NOT NULL)',
 				params: [],
 			});
 			const original = database.repository(definition);

@@ -20,6 +20,11 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
 import type { CacheLike } from '../../src/types/services';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+} from '../helpers/isolatedPostgres';
 
 const FIXTURE_MODULES = join(import.meta.dir, '../fixtures/discover-modules');
 
@@ -90,15 +95,17 @@ describe('createModelCacheInvalidationEffects', () => {
 
 		const effects = createModelCacheInvalidationEffects([], modules, tokens, [Organization]);
 
+		const isolated = await createIsolatedPostgres('b4_invalidate');
+
 		const app = createApplication({
-			providers: [],
+			providers: [isolatedPostgresProvider(isolated)],
 			services: [
 				valueService(tokens.cache, cache),
 				valueService(tokens.queue, new SyncQueue()),
 				...effects.services,
 				...createDatabaseBindings({
 					default: 'main',
-					connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+					connections: { main: isolatedConnection(isolated) },
 					models: [Organization],
 					repositoryEffects: effects.repositoryEffects,
 				}),
@@ -159,8 +166,10 @@ describe('createModelCacheInvalidationEffects', () => {
 
 		const effects = createModelCacheInvalidationEffects([], modules, tokens, [Organization]);
 
+		const isolated = await createIsolatedPostgres('b4_invalidate');
+
 		const app = createApplication({
-			providers: [],
+			providers: [isolatedPostgresProvider(isolated)],
 			services: [
 				valueService(
 					tokens.cache,
@@ -170,7 +179,7 @@ describe('createModelCacheInvalidationEffects', () => {
 				...effects.services,
 				...createDatabaseBindings({
 					default: 'main',
-					connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+					connections: { main: isolatedConnection(isolated) },
 					models: [Organization],
 					repositoryEffects: effects.repositoryEffects,
 				}),

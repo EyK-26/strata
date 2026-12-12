@@ -94,7 +94,6 @@ const CORE_SUBPATHS = [
 	'database/connection',
 	'database/connectionContext',
 	'database/dialect',
-	'database/mysqlConnection',
 	'database/errors',
 	'database/factory',
 	'database/migrations',
@@ -106,7 +105,6 @@ const CORE_SUBPATHS = [
 	'database/seeders',
 	'database/seeders/types',
 	'database/schema',
-	'database/sqliteConnection',
 	'database/table',
 	'database/types',
 	'database/whereBuilder',
@@ -456,11 +454,11 @@ async function updatePackageJson(
 	).join('');
 
 	const privateExternal = packageDir.includes('strata-core')
-		? " --external '#strata-orm-internal' --external '#strata-orm-runtime' --external '#strata-test-state' --external '#strata-mysql-native'"
+		? " --external '#strata-orm-internal' --external '#strata-orm-runtime' --external '#strata-test-state'"
 		: " --external '#strata-http-route' --external '#strata-job-discovery'";
 
 	packageJson.scripts['build:bundle'] =
-		`bun build index.ts --outdir dist --target bun --external bun${telemetryExternals} --external eta --external mysql2${optionalPeerExternals}${standaloneExternal}${privateExternal}`;
+		`bun build index.ts --outdir dist --target bun --external bun${telemetryExternals} --external eta${optionalPeerExternals}${standaloneExternal}${privateExternal}`;
 	packageJson.scripts['build:shims'] = packageDir.includes('strata-core')
 		? 'bun ../../scripts/write-core-shared-shims.ts'
 		: 'bun ../../scripts/write-bootstrap-shared-shims.ts';
@@ -473,7 +471,7 @@ async function updatePackageJson(
 		: '';
 
 	packageJson.scripts['build:subpaths'] = relativeEntries
-		? `bun build ${relativeEntries} --outdir dist --root . --target bun --external bun${telemetryExternals} --external eta --external mysql2${packageDir.includes('strata-core') ? ' --external @node-saml/node-saml' : ''}${coreExternal}${bootstrapExternal}${privateExternal}`
+		? `bun build ${relativeEntries} --outdir dist --root . --target bun --external bun${telemetryExternals} --external eta${packageDir.includes('strata-core') ? ' --external @node-saml/node-saml' : ''}${coreExternal}${bootstrapExternal}${privateExternal}`
 		: 'true';
 	packageJson.scripts['build:types'] = packageDir.includes('bootstrap')
 		? 'tsc -p tsconfig.types.json && bun ../../scripts/prune-bootstrap-dist-types.ts'
@@ -487,10 +485,6 @@ async function updatePackageJson(
 				types: './dist/core/testingState.d.ts',
 				default: './dist/internal/testingState.js',
 			},
-			'#strata-mysql-native': {
-				types: './dist/core/database/mysqlNative.d.ts',
-				default: './dist/internal/mysqlNative.js',
-			},
 			'#strata-orm-internal': {
 				types: './dist/core/database/ormInternal.d.ts',
 				default: './dist/internal/ormInternal.js',
@@ -501,7 +495,7 @@ async function updatePackageJson(
 			},
 		};
 		packageJson.scripts['build:internal'] =
-			`bun build internal/testingState.ts internal/mysqlNative.ts internal/ormInternal.ts internal/ormRuntime.ts --outdir dist/internal --target bun --external mysql2${coreExternal}${privateExternal}`;
+			`bun build internal/testingState.ts internal/ormInternal.ts internal/ormRuntime.ts --outdir dist/internal --target bun${coreExternal}${privateExternal}`;
 		packageJson.scripts['build:verify-standalone'] =
 			'bun ../../scripts/verify-core-standalone-subpaths.ts';
 	} else {

@@ -6,7 +6,6 @@ test('installed native route values retain request admission and lifecycle contr
 		[
 			process.execPath,
 			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
-			'--database=sqlite',
 			'--native-route-contracts',
 		],
 		{

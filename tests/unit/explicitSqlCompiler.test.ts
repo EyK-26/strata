@@ -1,7 +1,6 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import {
 	buildInsertQuery,
 	buildLimitedRelationQuery,
@@ -25,7 +24,7 @@ const widgets = defineTable<Widget, 'id'>({
 	columns: ['id', 'label', 'owner_id'],
 });
 
-test('C1 explicit SQL compiler dialect overrides hostile ambient selection across interleaved calls', () => {
+test('explicit PostgreSQL descriptor determines exact SQL without ambient context', () => {
 	const options: QueryOptions<Widget> = {
 		select: [
 			{ kind: 'literalText', value: 'marker', as: 'kind' },
@@ -36,53 +35,27 @@ test('C1 explicit SQL compiler dialect overrides hostile ambient selection acros
 		limit: 2,
 	};
 
-	const postgres = {
-		driver: 'pgsql' as const,
-		ambient: 'mysql' as const,
-		select:
-			'SELECT $1::text AS "kind", "widgets"."id" FROM "widgets" WHERE "widgets"."label" ILIKE $2 ORDER BY "widgets"."label" ASC NULLS LAST LIMIT 2',
-		insert:
-			'INSERT INTO "widgets" ("label", "owner_id") VALUES ($1, $2) RETURNING "widgets"."id", "widgets"."label", "widgets"."owner_id"',
-	};
+	const dialect = dialectFor('pgsql');
 
-	const mysql = {
-		driver: 'mysql' as const,
-		ambient: 'sqlite' as const,
-		select:
-			'SELECT CAST(? AS CHAR) AS `kind`, `widgets`.`id` FROM `widgets` WHERE `widgets`.`label` LIKE ? ORDER BY (`widgets`.`label` IS NULL) ASC, `widgets`.`label` ASC LIMIT 2',
-		insert: 'INSERT INTO `widgets` (`label`, `owner_id`) VALUES (?, ?)',
-	};
-
-	const sqlite = {
-		driver: 'sqlite' as const,
-		ambient: 'pgsql' as const,
-		select:
-			'SELECT CAST(? AS TEXT) AS "kind", "widgets"."id" FROM "widgets" WHERE "widgets"."label" LIKE ? ORDER BY "widgets"."label" ASC NULLS LAST LIMIT 2',
-		insert:
-			'INSERT INTO "widgets" ("label", "owner_id") VALUES (?, ?) RETURNING "widgets"."id", "widgets"."label", "widgets"."owner_id"',
-	};
-
-	runWithSqlDialect('mysql', () => {
-		for (const expected of [postgres, mysql, sqlite, postgres]) {
-			runWithSqlDialect(expected.ambient, () => {
-				const dialect = dialectFor(expected.driver);
-
-				assert.deepEqual(
-					buildSelectQuery(dialect, widgets, options),
-					{ text: expected.select, params: ['marker', 'a%'] },
-					'C1 supplied descriptor must exclusively determine exact SELECT SQL and ordered parameters',
-				);
-				assert.deepEqual(
-					buildInsertQuery(dialect, widgets, { label: 'alpha', owner_id: 4 }),
-					{ text: expected.insert, params: ['alpha', 4] },
-					'C1 supplied descriptor must determine INSERT quoting, placeholders and RETURNING',
-				);
-			});
-		}
-	});
+	assert.deepEqual(
+		buildSelectQuery(dialect, widgets, options),
+		{
+			text: 'SELECT $1::text AS "kind", "widgets"."id" FROM "widgets" WHERE "widgets"."label" ILIKE $2 ORDER BY "widgets"."label" ASC NULLS LAST LIMIT 2',
+			params: ['marker', 'a%'],
+		},
+		'The descriptor determines the SELECT and ordered parameters',
+	);
+	assert.deepEqual(
+		buildInsertQuery(dialect, widgets, { label: 'alpha', owner_id: 4 }),
+		{
+			text: 'INSERT INTO "widgets" ("label", "owner_id") VALUES ($1, $2) RETURNING "widgets"."id", "widgets"."label", "widgets"."owner_id"',
+			params: ['alpha', 4],
+		},
+		'The descriptor determines INSERT quoting, placeholders and RETURNING',
+	);
 });
 
-test('C2 explicit SQL compiler threads limited callback, through and pivot dialects with nested parameters', () => {
+test('limited, through and pivot queries preserve nested parameters', () => {
 	const pg = dialectFor('pgsql');
 
 	const options: QueryOptions<Widget> = {
@@ -107,72 +80,68 @@ test('C2 explicit SQL compiler threads limited callback, through and pivot diale
 
 	let sourceCalls = 0;
 
-	runWithSqlDialect('sqlite', () => {
-		const limited = buildLimitedRelationQuery(
+	const limited = buildLimitedRelationQuery(
+		pg,
+		widgets,
+		options,
+		{ table: 'widgets', column: 'owner_id' },
+		(columns, rank, params) => {
+			sourceCalls++;
+
+			const where = buildQueryWhereClause(pg, widgets, options, options.whereNodes, params);
+
+			return `SELECT ${columns}, ${rank} FROM ${quoteIdentifier(pg, 'widgets')}${where.clause}`;
+		},
+	);
+
+	assert.equal(sourceCalls, 1);
+	assert.deepEqual(
+		limited,
+		{
+			text: 'SELECT * FROM (SELECT $1::text AS "kind", "widgets"."id", ROW_NUMBER() OVER (PARTITION BY "widgets"."owner_id" ORDER BY "widgets"."id" ASC) AS "__strata_eager_row_number" FROM "widgets" WHERE "widgets"."owner_id" IN ($2, $3) AND ("widgets"."label" ILIKE $4 OR "widgets"."id" > $5)) AS "__strata_eager" WHERE "__strata_eager_row_number" > 1 AND "__strata_eager_row_number" <= 3 ORDER BY "__strata_eager_row_number"',
+			params: ['entry', 7, 8, '%needle%', 10],
+		},
+		'The outer query and nested WHERE use the supplied PostgreSQL descriptor',
+	);
+	assert.deepEqual(
+		buildHasManyThroughQuery(
 			pg,
 			widgets,
-			options,
-			{ table: 'widgets', column: 'owner_id' },
-			(columns, rank, params) => {
-				sourceCalls++;
-
-				return runWithSqlDialect('mysql', () => {
-					const where = buildQueryWhereClause(pg, widgets, options, options.whereNodes, params);
-
-					return `SELECT ${columns}, ${rank} FROM ${quoteIdentifier(pg, 'widgets')}${where.clause}`;
-				});
-			},
-		);
-
-		assert.equal(sourceCalls, 1);
-		assert.deepEqual(
-			limited,
 			{
-				text: 'SELECT * FROM (SELECT $1::text AS "kind", "widgets"."id", ROW_NUMBER() OVER (PARTITION BY "widgets"."owner_id" ORDER BY "widgets"."id" ASC) AS "__strata_eager_row_number" FROM "widgets" WHERE "widgets"."owner_id" IN ($2, $3) AND ("widgets"."label" ILIKE $4 OR "widgets"."id" > $5)) AS "__strata_eager" WHERE "__strata_eager_row_number" > 1 AND "__strata_eager_row_number" <= 3 ORDER BY "__strata_eager_row_number"',
-				params: ['entry', 7, 8, '%needle%', 10],
+				throughTable: 'owners',
+				firstKey: 'group_id',
+				secondLocalKey: 'id',
+				secondKey: 'owner_id',
 			},
-			'C2 outer formatting and nested WHERE must retain the supplied PostgreSQL descriptor through a callback with a conflicting owned dialect',
-		);
-		assert.deepEqual(
-			buildHasManyThroughQuery(
-				dialectFor('mysql'),
-				widgets,
-				{
-					throughTable: 'owners',
-					firstKey: 'group_id',
-					secondLocalKey: 'id',
-					secondKey: 'owner_id',
-				},
-				[31, 32],
-				{
-					where: { label: 'ready' },
-					whereNodes: [
-						{
-							kind: 'and',
-							group: [
-								{ kind: 'and', where: { owner_id: { gt: 0 } } },
-								{ kind: 'or', where: { id: { gt: 9 } } },
-							],
-						},
-					],
-					orderBy: { column: 'id', direction: 'ASC' },
-					limit: 2,
-					offset: 1,
-				},
-			),
+			[31, 32],
 			{
-				text: 'SELECT * FROM (SELECT `widgets`.`id`, `widgets`.`label`, `widgets`.`owner_id`, `owners`.`group_id` AS `__through_parent_id`, ROW_NUMBER() OVER (PARTITION BY `owners`.`group_id` ORDER BY `widgets`.`id` ASC) AS `__strata_eager_row_number` FROM `widgets` INNER JOIN `owners` ON `owners`.`id` = `widgets`.`owner_id` WHERE `owners`.`group_id` IN (?, ?) AND (`widgets`.`label` = ? AND (`widgets`.`owner_id` > ? OR `widgets`.`id` > ?))) AS `__strata_eager` WHERE `__strata_eager_row_number` > 1 AND `__strata_eager_row_number` <= 3 ORDER BY `__strata_eager_row_number`',
-				params: [31, 32, 'ready', 0, 9],
+				where: { label: 'ready' },
+				whereNodes: [
+					{
+						kind: 'and',
+						group: [
+							{ kind: 'and', where: { owner_id: { gt: 0 } } },
+							{ kind: 'or', where: { id: { gt: 9 } } },
+						],
+					},
+				],
+				orderBy: { column: 'id', direction: 'ASC' },
+				limit: 2,
+				offset: 1,
 			},
-			'C2 limited through callback must forward MySQL dialect and accumulate parent/filter values in order',
-		);
-		assert.deepEqual(
-			buildPivotLookupQuery(
-				pg,
-				{ pivotTable: 'group_widget', foreignPivotKey: 'group_id' },
-				[31, 32],
-			),
-			{ text: 'SELECT * FROM group_widget WHERE group_id IN ($1, $2)', params: [31, 32] },
-		);
-	});
+		),
+		{
+			text: 'SELECT * FROM (SELECT "widgets"."id", "widgets"."label", "widgets"."owner_id", "owners"."group_id" AS "__through_parent_id", ROW_NUMBER() OVER (PARTITION BY "owners"."group_id" ORDER BY "widgets"."id" ASC) AS "__strata_eager_row_number" FROM "widgets" INNER JOIN "owners" ON "owners"."id" = "widgets"."owner_id" WHERE "owners"."group_id" IN ($1, $2) AND ("widgets"."label" = $3 AND ("widgets"."owner_id" > $4 OR "widgets"."id" > $5))) AS "__strata_eager" WHERE "__strata_eager_row_number" > 1 AND "__strata_eager_row_number" <= 3 ORDER BY "__strata_eager_row_number"',
+			params: [31, 32, 'ready', 0, 9],
+		},
+		'The through callback accumulates parent and filter values in order',
+	);
+	assert.deepEqual(
+		buildPivotLookupQuery(
+			pg,
+			{ pivotTable: 'group_widget', foreignPivotKey: 'group_id' },
+			[31, 32],
+		),
+		{ text: 'SELECT * FROM group_widget WHERE group_id IN ($1, $2)', params: [31, 32] },
+	);
 });

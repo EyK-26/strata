@@ -6,8 +6,10 @@ import { join } from 'node:path';
 for (const [name, flags] of [
 	['OpenAPI preserves API-only scope and the runtime inventory', ['--openapi']],
 	['HTTP boot, readiness, metrics and shutdown', ['--http']],
-	['SQLite column-tenancy packaged CLI, OpenAPI and HTTP', ['--sqlite', '--openapi', '--http']],
-	['MySQL column-tenancy packaged CLI, OpenAPI and HTTP', ['--mysql', '--openapi', '--http']],
+	[
+		'PostgreSQL column-tenancy production packaged CLI, OpenAPI and HTTP',
+		['--column', '--openapi', '--http'],
+	],
 ] as const) {
 	test(`generated-runtime: ${name}`, async () => {
 		const repoRoot = join(import.meta.dir, '../..');

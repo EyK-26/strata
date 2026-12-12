@@ -18,7 +18,6 @@ import {
 } from './selectPrompt.ts';
 import {
 	DOCKER_SERVICE_LABELS,
-	dockerDatabaseService,
 	dockerLayerForNeeded,
 	emptyDockerServices,
 	extraApplies,
@@ -236,15 +235,6 @@ async function promptLayers(flags: ParsedFlags, prompter: Prompter): Promise<Sta
 		],
 		layers.frontend,
 	);
-	layers.database = await prompter.select(
-		'Database (one engine)',
-		[
-			{ value: 'sqlite', label: 'sqlite: file database' },
-			{ value: 'postgres', label: 'postgres' },
-			{ value: 'mysql', label: 'mysql' },
-		],
-		layers.database,
-	);
 	layers.auth = await prompter.select(
 		'Auth',
 		[
@@ -259,27 +249,15 @@ async function promptLayers(flags: ParsedFlags, prompter: Prompter): Promise<Sta
 	);
 	layers.tenancy = await prompter.select(
 		'Tenancy',
-		layers.database === 'postgres'
-			? [
-					{ value: 'none', label: 'none: no tenant table' },
-					{
-						value: 'column',
-						label: 'column: tenant table + users.tenant_id (no Postgres SET LOCAL)',
-					},
-					{ value: 'rls', label: 'rls: Postgres row-level security plus a tenant table' },
-				]
-			: [
-					{ value: 'none', label: 'none: no tenant table' },
-					{
-						value: 'column',
-						label: 'column: tenant table + users.tenant_id (SQLite/MySQL cannot run Postgres RLS)',
-					},
-				],
-		layers.database === 'postgres'
-			? layers.tenancy
-			: layers.tenancy === 'rls'
-				? 'column'
-				: layers.tenancy,
+		[
+			{ value: 'none', label: 'none: no tenant table' },
+			{
+				value: 'column',
+				label: 'column: tenant table + users.tenant_id (no Postgres SET LOCAL)',
+			},
+			{ value: 'rls', label: 'rls: Postgres row-level security plus a tenant table' },
+		],
+		layers.tenancy,
 	);
 	layers.cache = await prompter.select(
 		'Cache',
@@ -360,9 +338,7 @@ async function promptDockerLayer(
 		}
 	}
 
-	const databaseService = dockerDatabaseService(layers.database);
-
-	if (databaseService && services[databaseService]) {
+	if (services.postgres) {
 		services.adminer = await prompter.confirm(
 			`Docker Compose for ${DOCKER_SERVICE_LABELS.adminer}?`,
 			true,

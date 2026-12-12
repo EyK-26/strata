@@ -6,7 +6,6 @@ test('installed Postgres audit exporter releases only its own SQL scope before H
 		[
 			process.execPath,
 			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
-			'--database=postgres',
 			'--audit-export-contracts',
 		],
 		{

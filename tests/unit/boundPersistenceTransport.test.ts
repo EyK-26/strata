@@ -22,6 +22,12 @@ import type { HttpPersistenceOptions } from '../../src/bootstrap/persistenceCont
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { webServerResource } from '../../src/bootstrap/web/server';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+	UNOPENED_POSTGRES,
+} from '../helpers/isolatedPostgres';
 
 test('BP7 actual native HTTP drain owns the metadata-business gap before pool close', async () => {
 	const metadataSettled = deferred();
@@ -81,9 +87,11 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 		storage: new StorageManager(createStorageDriver({ driver: 'local', rootDirectory: 'storage' })),
 	});
 
+	const database = await createIsolatedPostgres('b3_transport');
+
 	const bindings = createDatabaseBindings({
 		default: 'main',
-		connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+		connections: { main: isolatedConnection(database) },
 	});
 
 	const pool = bindings.find((declaration) => declaration.kind === 'resource');
@@ -94,6 +102,7 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 	app = createApplication({
 		services: bindings,
 		providers: [
+			isolatedPostgresProvider(database),
 			{
 				name: 'owned.gap.transport',
 				setup: async (scope) => {
@@ -226,7 +235,7 @@ test('BP7 native public documents and synthesized preflights skip auth metadata 
 
 	const bindings = createDatabaseBindings({
 		default: 'main',
-		connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+		connections: { main: UNOPENED_POSTGRES },
 	});
 
 	const pool = bindings.find((declaration) => declaration.kind === 'resource');

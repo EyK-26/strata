@@ -18,7 +18,8 @@ import {
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 type GraphRow = Record<string, unknown>;
 
@@ -91,11 +92,12 @@ async function fixture(
 	work: (db: DatabaseSession) => Promise<void>,
 	observer: ModelObserver<EntryEntity> = {},
 ) {
-	await withBoundDatabase(
+	await withIsolatedBoundDatabase(
+		'b1_querycontr',
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 				repositories: [entries, nodes],
 				models: [EntryDefinition, VisibleDefinition, NodeDefinition],
 			},
@@ -103,7 +105,7 @@ async function fixture(
 		},
 		async (db) => {
 			await db.execute({
-				text: 'CREATE TABLE query_contract_rows (id INTEGER PRIMARY KEY, scope TEXT, label TEXT)',
+				text: 'CREATE TABLE query_contract_rows (id SERIAL PRIMARY KEY, scope TEXT, label TEXT)',
 				params: [],
 			});
 			await db.execute({
@@ -256,11 +258,11 @@ describe('public Model query and projection contracts', () => {
 	test('explicit relation maps attach native SQL results and retain soft-delete selection', async () => {
 		await fixture(async (db) => {
 			await db.execute({
-				text: 'CREATE TABLE query_graph_nodes (id INTEGER PRIMARY KEY, parent_id INTEGER, owner_type TEXT, owner_id INTEGER, deleted_at TEXT)',
+				text: 'CREATE TABLE query_graph_nodes (id SERIAL PRIMARY KEY, parent_id INTEGER, owner_type TEXT, owner_id INTEGER, deleted_at TEXT)',
 				params: [],
 			});
 			await db.execute({
-				text: 'CREATE TABLE query_graph_edges (id INTEGER PRIMARY KEY, parent_id INTEGER)',
+				text: 'CREATE TABLE query_graph_edges (id SERIAL PRIMARY KEY, parent_id INTEGER)',
 				params: [],
 			});
 			await db.execute({

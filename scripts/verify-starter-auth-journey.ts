@@ -31,7 +31,7 @@ const publishedVersion = process.argv.find((arg) => arg.startsWith('--published=
 const resetRace = process.argv.includes('--reset-race');
 
 const fixture = await createGeneratedSecurityApp(
-	profile.database,
+	profile.tenancy === 'rls' ? 'rls' : 'column',
 	[
 		`--frontend=${profile.frontend}`,
 		`--auth=${profile.auth}`,
@@ -232,7 +232,7 @@ try {
 		DATABASE_URL: fixture.runtimeUrl,
 		APP_DATABASE_URL: fixture.runtimeUrl,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
-		DB_CONNECTION: profile.database === 'postgres' ? 'pgsql' : profile.database,
+		DB_CONNECTION: 'pgsql',
 		APP_ENV: 'local',
 		APP_DEBUG: 'false',
 		APP_URL: origin,
@@ -308,8 +308,6 @@ try {
 	assert.equal(code, 0, `${out}${err}`);
 	for (const key of [
 		'MIGRATION_DATABASE_URL',
-		'MYSQL_OBSERVABILITY_ADMIN_URL',
-		'MYSQL_URL',
 		'RLS_TEST_DATABASE_URL',
 		'POSTGRES_PASSWORD',
 		'STRATA_APP_PASSWORD',

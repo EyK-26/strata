@@ -2,13 +2,13 @@
 
 `TENANCY_DRIVER` chooses how tenant context is stored:
 
-| Driver   | Database | What it does                                                                                                                                                                                                          |
-| -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `none`   | any      | No `tenant` table. Middleware still sets an async-local default tenant (`id` 1). It does not query `tenant` or run `SET LOCAL`.                                                                                       |
-| `column` | any      | Creates a `tenant` table and `users.tenant_id`. Requests resolve the tenant in application code (ALS). No Postgres `SET LOCAL` / `set_config`. Use this on SQLite and MySQL, or on Postgres when you do not want RLS. |
-| `rls`    | Postgres | Same tenant table plus `SET LOCAL` / `set_config('app.tenant_id')` on the connection that runs queries. SQLite and MySQL cannot do this. The feature compiler rejects RLS on those engines before generation.         |
+| Driver   | What it does                                                                                                                          |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`   | No `tenant` table. Middleware still sets an async-local default tenant (`id` 1). It does not query `tenant` or run `SET LOCAL`.       |
+| `column` | Creates a `tenant` table and `users.tenant_id`. Requests resolve the tenant in application code (ALS). No `SET LOCAL` / `set_config`. |
+| `rls`    | Same tenant table plus `SET LOCAL` / `set_config('app.tenant_id')` on the connection that runs queries.                               |
 
-The default in core (unset env) is `rls`. Generated apps write the driver you picked into `.env.example`. Hobby SQLite defaults to `none`.
+The default in core (unset env) is `rls`. Generated apps write the driver you picked into `.env.example`. The starter's `--yes` default is `none`.
 
 HTTP and jobs establish an owned execution with an explicit tenant, then run its
 selected `DatabaseSession` through `ScopedPolicy.run(database, { kind: "tenant",
@@ -22,7 +22,7 @@ application constraint, while PostgreSQL RLS provides database enforcement.
 
 The Postgres RLS acceptance profile sets `TENANCY_DRIVER=rls`. The generated schema creates a `tenant` table, seeds slug `default` (id `1`), stores `users.tenant_id`, and keeps application data tables for you to define with their tenant columns and policies. Postgres RLS apps emit `app_current_tenant_id` / `app_bypass_rls` / `app_bypass_identifier` helpers and `ENABLE` + `FORCE ROW LEVEL SECURITY` on `users` via `generatedRlsBootstrapSql`. Cookie `sessions`, `api_tokens`, and `auth_one_time_tokens` get a join policy (`users.tenant_id = app_current_tenant_id()`) plus the identifier pin on the real key columns. Auth directory lookups, cookie session reads and writes, token mint, password reset, email verify, and one-time token consume/insert use their owned session's identifier-limited scoped policy, which sets `app.bypass_identifier` and does not set unbounded `app.bypass_rls`. Session and token loads select the auth row first, then the user by id, because a JOIN cannot match both policies at once. One-time consume passes `hashOneTimeToken(token)` so the policy can match `token_hash`. Those policies apply to non-superuser, non-`BYPASSRLS` roles. Generated Compose still creates a `postgres` superuser for volume init, GRANT, migrate, and `migrate:fresh` DROP. Runtime `DATABASE_URL` uses `strata_app` (`NOSUPERUSER` `NOBYPASSRLS`), including `--no-docker`. `db/ensure-postgres-app-role.sql` is repeatable on an existing volume; docker-entrypoint-initdb.d still runs only on first empty volume. Live `pg_roles` inspection runs on each owned RLS runtime connection after it opens. Username `postgres` or `root` is the URL denylist fast path. Named superuser (`deploy`) is the live inspect. The generated security E2E denylist test is the postgres URL fast path. The live inspect e2e is `assertRlsLiveDatabaseRole()` on the `strata_app` pool. It inspects `APP_DATABASE_URL` if set, else `DATABASE_URL`, and never `MIGRATION_DATABASE_URL`. `hiroapp-team` is `TENANCY_DRIVER=none`, so FORCE RLS and the live rls role check are not the control there. SCIM isolation is tenant GUC plus `WHERE tenant_id`. `currentTenantId()` throws if ALS is missing. `createHealthRoutes` without `pingOnHealth` is always 200 JSON and does not inspect application tables. Generated `/health` checks infrastructure/schema outside tenant admission without returning rows or bypassing RLS (recorded starter migration 200, missing migration or unreadable history 503). Docker HEALTHCHECK fetches `/health`.
 
-The retained example layer presets `hiroapp-hobby` and `hiroapp-team` set `TENANCY_DRIVER=none`. A SQLite or MySQL app that wants tenant rows should pass `--tenancy=column`.
+The retained example layer presets `hiroapp-hobby` and `hiroapp-team` set `TENANCY_DRIVER=none`. An app that wants tenant rows without RLS should pass `--tenancy=column`.
 
 ## Auth lookups before tenant GUC
 
@@ -68,7 +68,7 @@ class RebuildReport extends Job<{ reportId: number }> {
 
 - Each attempt runs inside `runWithTenantDatabase` for the job's verified tenant, and the job receives that transaction as `context.tenantDatabase`. The unscoped `context.database` is not provided, so a tenant query cannot run unscoped by mistake.
 - The attempt is one transaction: its writes commit together or roll back together, and a retried attempt starts clean. Keep such jobs short, and avoid slow external calls inside them, since the transaction holds a connection for the whole attempt.
-- A scoped job dispatched without a tenant fails (and is recorded as a failed job) instead of running unscoped. Bare `SyncQueue` and `AsyncQueue`, which have no database or tenant, refuse to dispatch it.
+- A scoped job dispatched without a tenant fails and is recorded as a failed job. A bare `SyncQueue` has no database or tenant and refuses to dispatch scoped jobs.
 - Like `runWithTenantDatabase`, it needs PostgreSQL row-level security (`tenancy: 'rls'`).
 
 Webhook dispatch jobs require `tenantId` and scope lookup and delivery to that tenant. Blocked outbound URLs (`assertSafeOutboundUrl`) are recorded and do not fail the originating model write.
@@ -214,7 +214,7 @@ Without an explicit resolver, generated apps keep the production/staging default
 
 Set `defineApp({ resolveTenant })` to supply the same application-owned tenant lookup to SCIM and durable outbox delivery. Use the supplied database session and tenant ID. A missing tenant or an identity mismatch denies the operation. Ordinary HTTP authentication uses its existing metadata adapter. Reuse the application lookup there when it needs the same metadata.
 
-Core tenant resolution and authenticated user-to-tenant lookup use typed repositories with bound identifiers. They support generated SQLite column-tenancy apps after SCIM releases a temporary bound connection, as well as Postgres/MySQL; they do not depend on a callable tagged-SQL pool. The disabled-tenancy synthetic context, missing-tenant result, identified-user RLS bypass and request scope policies are unchanged. A native generated SQLite HTTP regression repeatedly alternates two SCIM tokens, cross-tenant reads/writes, an unknown tenant token and ordinary Basic-authenticated requests. This does not change arbitrary raw tagged-SQL support in application adapters or add database-enforced isolation to SQLite.
+Core tenant resolution and authenticated user-to-tenant lookup use typed repositories with bound identifiers. They support generated column-tenancy apps after SCIM releases a temporary bound connection, as well as RLS apps; they do not depend on a callable tagged-SQL pool. The disabled-tenancy synthetic context, missing-tenant result, identified-user RLS bypass and request scope policies are unchanged. A generated column-tenancy HTTP regression repeatedly alternates two SCIM tokens, cross-tenant reads/writes, an unknown tenant token and ordinary Basic-authenticated requests. This does not change arbitrary raw tagged-SQL support in application adapters or add database-enforced isolation to column tenancy.
 
 ### Development identities without account tables
 
@@ -224,6 +224,6 @@ Session, bearer, Basic and legacy persisted identities still resolve membership 
 
 Column tenancy supplies application context rather than database-enforced isolation. Application resource queries must constrain their tenant column through the ORM, for example `Note.query().where({ tenant_id: currentTenantId() }).get()`. Postgres RLS also enforces the selected scope on its transaction connection. Choosing a column predicate and authorization policy for a business resource remains part of that resource's implementation.
 
-The generated header-tenancy acceptance creates two actual tenants through the published repository/model APIs on SQLite, MySQL and Postgres column mode plus restricted-role Postgres RLS. It proves account tables are absent, default/header selection follows the explicit dev flag, scoped ORM responses isolate the two datasets, and disabling header auth refuses the request. Policy regressions also retain production/staging host refusal and persisted membership lookup failures.
+The generated header-tenancy acceptance creates two actual tenants through the published repository/model APIs in Postgres column mode and with restricted-role Postgres RLS. It proves account tables are absent, default/header selection follows the explicit dev flag, scoped ORM responses isolate the two datasets, and disabling header auth refuses the request. Policy regressions also retain production/staging host refusal and persisted membership lookup failures.
 
 The complete auth manager must preserve that `guest` source even when `GuestGuard` is registered under a named/default guard. Treating it as a session would incorrectly restore the persisted-account lookup. Account-free generated apps also exercise real protected writes through the published `requireUser` contract; the explicit local non-cookie proof follows the development-only CSRF policy in [AUTH.md](AUTH.md), without weakening production, anonymous or cookie checks.

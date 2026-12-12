@@ -11,7 +11,7 @@ import {
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Row = { id: number; reference: string; status: string };
 
@@ -60,11 +60,11 @@ for (const asynchronous of [false, true]) {
 				construct: (state, binding) => new Entity(state, binding),
 			});
 
-			await withBoundDatabase(
+			await withIsolatedBoundDatabase(
+				'b1_observerown',
 				{
 					definition: {
 						default: 'main',
-						connections: { main: { driver: 'sqlite', filename: ':memory:' } },
 						repositories: [repository],
 						models: [definition],
 					},
@@ -78,7 +78,7 @@ for (const asynchronous of [false, true]) {
 				},
 				async (db) => {
 					await db.execute({
-						text: 'CREATE TABLE immutable_writes(id INTEGER PRIMARY KEY,reference TEXT,status TEXT)',
+						text: 'CREATE TABLE immutable_writes(id SERIAL PRIMARY KEY,reference TEXT,status TEXT)',
 						params: [],
 					});
 					const item = await db

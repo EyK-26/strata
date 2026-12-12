@@ -32,15 +32,14 @@ import type {
 } from '../../src/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { createMetadataAuthManager } from '../../src/bootstrap/providers/auth';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+} from '../helpers/isolatedPostgres';
 
 test('BP7 actual API and web wrappers roll back writes before error conversion and Basic recovery authenticates once', async () => {
-	const app = createApplication({
-		providers: [],
-		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
-		}),
-	});
+	const app = await isolatedApplication();
 
 	await app.start();
 	const canonical = createPersistenceInvocation(app, 'main');
@@ -123,7 +122,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 					);
 
 					const rows = await ports.database.execute({
-						text: 'UPDATE identity_rows SET mfa_recovery_codes=? WHERE id=? AND mfa_recovery_codes=? RETURNING id',
+						text: 'UPDATE identity_rows SET mfa_recovery_codes=$1 WHERE id=$2 AND mfa_recovery_codes=$3 RETURNING id',
 						params: [next, record.id, previous],
 					});
 
@@ -170,7 +169,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 				params: [],
 			});
 			await db.execute({
-				text: "INSERT INTO identity_rows VALUES (1,'test@example.test','admin',?,1,?)",
+				text: "INSERT INTO identity_rows VALUES (1,'test@example.test','admin',$1,1,$2)",
 				params: [password, JSON.stringify([hashRecoveryCode(recovery)])],
 			});
 			await db.execute({ text: 'CREATE TABLE business_rows (id INTEGER PRIMARY KEY)', params: [] });
@@ -206,7 +205,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 				'A foreign Request cannot borrow established identity',
 			);
 			await ports.database.execute({
-				text: 'INSERT INTO business_rows VALUES (?)',
+				text: 'INSERT INTO business_rows VALUES ($1)',
 				params: [handlers],
 			});
 			throw new ForbiddenError('after-write failure');
@@ -270,9 +269,11 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 		assert.equal(sessionReads, 1);
 		await app.run(async (scope) => {
 			assert.deepEqual(
-				await scope
-					.resolve(DATABASE_SESSION_TOKEN)
-					.execute({ text: 'SELECT id FROM business_rows', params: [] }),
+				await rowsOf(
+					scope
+						.resolve(DATABASE_SESSION_TOKEN)
+						.execute({ text: 'SELECT id FROM business_rows', params: [] }),
+				),
 				[],
 				'Actual wrapApi/wrapWeb error formatters cannot commit failed writes',
 			);
@@ -393,6 +394,25 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 	}
 });
 
+/** An application whose only connection is a fresh PostgreSQL database that its stop drops. */
+async function isolatedApplication() {
+	const database = await createIsolatedPostgres('b3_http');
+
+	return createApplication({
+		providers: [isolatedPostgresProvider(database)],
+		// Nested routes hold a second connection while their enclosing transaction is open.
+		services: createDatabaseBindings({
+			default: 'main',
+			connections: { main: isolatedConnection(database, 6) },
+		}),
+	});
+}
+
+/** PostgreSQL results are arrays with result metadata; compare only the rows. */
+function rowsOf<T>(rows: Promise<readonly T[]>): Promise<T[]> {
+	return rows.then((result) => [...result]);
+}
+
 function present<T>(value: T | undefined | null): T {
 	assert.ok(value !== undefined && value !== null);
 
@@ -400,13 +420,7 @@ function present<T>(value: T | undefined | null): T {
 }
 
 test('HTTP identity snapshot preserves profile and security fields without retaining mutable directory records', async () => {
-	const app = createApplication({
-		providers: [],
-		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
-		}),
-	});
+	const app = await isolatedApplication();
 
 	await app.start();
 	const verifiedAt = new Date('2026-01-02T03:04:05Z');
@@ -507,13 +521,7 @@ test('HTTP identity snapshot preserves profile and security fields without retai
 });
 
 async function compositionFixture(options: HttpPersistenceOptions, afterMetadata?: () => void) {
-	const app = createApplication({
-		providers: [],
-		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
-		}),
-	});
+	const app = await isolatedApplication();
 
 	await app.start();
 	const envelopes: ExecutionEnvelope[] = [];
@@ -558,9 +566,11 @@ async function compositionFixture(options: HttpPersistenceOptions, afterMetadata
 		envelopes,
 		rows: () =>
 			app.run((scope) =>
-				scope
-					.resolve(DATABASE_SESSION_TOKEN)
-					.execute<{ id: number }>({ text: 'SELECT id FROM composition_rows', params: [] }),
+				rowsOf(
+					scope
+						.resolve(DATABASE_SESSION_TOKEN)
+						.execute<{ id: number }>({ text: 'SELECT id FROM composition_rows', params: [] }),
+				),
 			),
 		close: async () => {
 			kernel.dispose();
@@ -887,7 +897,10 @@ test('established auth user and membership snapshots restore through nested and 
 			await assertOwned();
 		}
 
-		await ports.database.execute({ text: 'INSERT INTO composition_rows VALUES (?)', params: [id] });
+		await ports.database.execute({
+			text: 'INSERT INTO composition_rows VALUES ($1)',
+			params: [id],
+		});
 
 		return new Response(`identity-${id}`);
 	});
@@ -918,13 +931,7 @@ test('established auth user and membership snapshots restore through nested and 
 });
 
 test('owned HTTP business admission carries detached principal claims and never elevates a guest', async () => {
-	const app = createApplication({
-		providers: [],
-		services: createDatabaseBindings({
-			default: 'main',
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
-		}),
-	});
+	const app = await isolatedApplication();
 
 	await app.start();
 	const envelopes: ExecutionEnvelope[] = [];
@@ -1016,9 +1023,10 @@ test('owned HTTP business admission carries detached principal claims and never 
 			);
 		}
 
-		assert.deepEqual(await ports.database.execute({ text: 'SELECT 83 AS value', params: [] }), [
-			{ value: 83 },
-		]);
+		assert.deepEqual(
+			await rowsOf(ports.database.execute({ text: 'SELECT 83 AS value', params: [] })),
+			[{ value: 83 }],
+		);
 
 		return new Response(user ? 'principal' : 'guest');
 	}, 'json');

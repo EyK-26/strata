@@ -42,25 +42,65 @@ describe('schema dialect ownership', () => {
 		expect(effects).toBe(0);
 	});
 
-	test('explicit builders work without a context and retain their driver after context exits', () => {
-		const mysql = runWithSqlDialect('pgsql', () => Schema.builder('mysql'));
+	test('driver resolution uses only explicit options, including URL and normalized aliases', () => {
+		const previousConnection = process.env.DB_CONNECTION;
 
-		mysql.create('owned', (table) => {
+		const previousUrl = process.env.DATABASE_URL;
+
+		process.env.DB_CONNECTION = 'sqlite';
+		process.env.DATABASE_URL = 'sqlite::memory:';
+		try {
+			expect(() => resolveDatabaseDriver({})).toThrow('explicit database connection');
+			expect(resolveDatabaseDriver({ connection: ' PostgreSQL ' })).toBe('pgsql');
+			expect(() =>
+				resolveDatabaseDriver({ connection: ' SQLite ', url: 'postgres://ignored' }),
+			).toThrow('Strata requires PostgreSQL');
+			expect(() => resolveDatabaseDriver({ connection: 'mysql' })).toThrow(
+				'Unsupported DB_CONNECTION',
+			);
+			for (const url of [
+				'postgres://host/database',
+				'postgresql://host/database',
+				'postgres:database',
+			]) {
+				expect(resolveDatabaseDriver({ url })).toBe('pgsql');
+			}
+
+			expect(() => resolveDatabaseDriver({ url: 'mysql://host/database' })).toThrow(
+				'explicit database connection',
+			);
+			expect(() => resolveDatabaseDriver({ url: 'sqlite::memory:' })).toThrow(
+				'Strata requires PostgreSQL',
+			);
+			expect(() => resolveDatabaseDriver({ connection: 'unknown' })).toThrow(
+				'Unsupported DB_CONNECTION',
+			);
+			expect(() => resolveDatabaseDriver({ url: 'https://host/database' })).toThrow(
+				'explicit database connection',
+			);
+		} finally {
+			restoreEnvVar('DB_CONNECTION', previousConnection);
+			restoreEnvVar('DATABASE_URL', previousUrl);
+		}
+	});
+
+	test('explicit PostgreSQL builders work without a context and retain their driver after it exits', () => {
+		const explicit = runWithSqlDialect('pgsql', () => Schema.builder('pgsql'));
+
+		explicit.create('owned', (table) => {
 			table.id();
 		});
-		expect(mysql.toSql()[0]).toContain('`owned`');
-		const postgres = runWithSqlDialect('pgsql', () => Schema.builder());
+		expect(explicit.toSql()[0]).toContain('"id" SERIAL PRIMARY KEY');
+		const implicit = runWithSqlDialect('pgsql', () => Schema.builder());
 
-		runWithSqlDialect('mysql', () =>
-			postgres.create('owned', (table) => {
-				table.id();
-			}),
-		);
-		expect(postgres.toSql()[0]).toContain('"id" SERIAL');
+		implicit.create('owned', (table) => {
+			table.id();
+		});
+		expect(implicit.toSql()[0]).toContain('"id" SERIAL PRIMARY KEY');
 		expect(() => currentSqlDialect()).toThrow('SQL dialect context is required');
 	});
 
-	test('concurrent schema builders and commits use their own driver across awaits', async () => {
+	test('concurrent PostgreSQL schema builders and commits stay owned across awaits', async () => {
 		let release!: () => void;
 
 		const ready = new Promise<void>((resolve) => {
@@ -73,7 +113,7 @@ describe('schema dialect ownership', () => {
 
 				return build().toSql();
 			}),
-			runWithSqlDialect('mysql', async () => {
+			runWithSqlDialect('pgsql', async () => {
 				const statements: string[] = [];
 
 				const db: MigrationDatabase = {
@@ -98,21 +138,24 @@ describe('schema dialect ownership', () => {
 		]);
 
 		expect(results[0]?.[0]).toContain('"id" SERIAL PRIMARY KEY');
-		expect(results[1]?.[0]).toContain('`id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY');
+		expect(results[1]?.[0]).toContain('"id" SERIAL PRIMARY KEY');
 		expect(() => Schema.builder()).toThrow('SQL dialect context is required');
 	});
 
-	test('driver resolution uses only explicit options, including URL and normalized aliases', () => {
+	test('PostgreSQL driver resolution ignores the ambient environment and normalizes aliases', () => {
 		const previousConnection = process.env.DB_CONNECTION;
 
 		const previousUrl = process.env.DATABASE_URL;
 
-		process.env.DB_CONNECTION = 'mysql';
-		process.env.DATABASE_URL = 'mysql://ambient/database';
+		process.env.DB_CONNECTION = 'pgsql';
+		process.env.DATABASE_URL = 'postgres://ambient/ignored';
 		try {
 			expect(() => resolveDatabaseDriver({})).toThrow('explicit database connection');
 			expect(resolveDatabaseDriver({ connection: ' PostgreSQL ' })).toBe('pgsql');
-			expect(resolveDatabaseDriver({ connection: 'mariadb', url: 'sqlite:ignored' })).toBe('mysql');
+			expect(resolveDatabaseDriver({ connection: 'pgsql', url: 'mysql://ignored' })).toBe('pgsql');
+			expect(() => resolveDatabaseDriver({ connection: 'mysql' })).toThrow(
+				'Unsupported DB_CONNECTION',
+			);
 			for (const url of [
 				'postgres://host/database',
 				'postgresql://host/database',
@@ -121,8 +164,9 @@ describe('schema dialect ownership', () => {
 				expect(resolveDatabaseDriver({ url })).toBe('pgsql');
 			}
 
-			expect(resolveDatabaseDriver({ url: 'mysql://host/database' })).toBe('mysql');
-			expect(resolveDatabaseDriver({ url: 'sqlite::memory:' })).toBe('sqlite');
+			expect(() => resolveDatabaseDriver({ url: 'mysql://host/database' })).toThrow(
+				'explicit database connection',
+			);
 			expect(() => resolveDatabaseDriver({ connection: 'unknown' })).toThrow(
 				'Unsupported DB_CONNECTION',
 			);

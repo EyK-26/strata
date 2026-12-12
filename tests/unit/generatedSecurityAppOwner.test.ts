@@ -10,8 +10,6 @@ import { GeneratedSecurityAppOwner } from '../helpers/generatedSecurityAppOwner'
 
 const databaseName = `generated_security_${'a'.repeat(32)}`;
 
-const mysqlUser = `q01_${'b'.repeat(18)}`;
-
 function deferred<T>() {
 	let resolve!: (value: T) => void;
 
@@ -38,7 +36,7 @@ test('injected failure before acquisition preserves every falsy primary and remo
 	for (const primary of [false, null, undefined]) {
 		const before = process.listenerCount('SIGTERM');
 
-		const owner = new GeneratedSecurityAppOwner(databaseName, mysqlUser);
+		const owner = new GeneratedSecurityAppOwner(databaseName);
 
 		expect(process.listenerCount('SIGTERM')).toBe(before + 1);
 		expect(await rejection(owner.failSetup(primary))).toBe(primary);
@@ -46,7 +44,7 @@ test('injected failure before acquisition preserves every falsy primary and remo
 	}
 });
 test('injected setup failure after root acquisition removes its actual directory', async () => {
-	const owner = new GeneratedSecurityAppOwner(databaseName, mysqlUser);
+	const owner = new GeneratedSecurityAppOwner(databaseName);
 
 	const root = await mkdtemp(join(tmpdir(), 'strata-owner-unit-'));
 
@@ -61,16 +59,16 @@ test('injected setup failure after root acquisition removes its actual directory
 	}
 });
 test('actual memoized close joins a late connection after cancellation and refuses the next admission', async () => {
-	const owner = new GeneratedSecurityAppOwner(databaseName, mysqlUser);
+	const owner = new GeneratedSecurityAppOwner(databaseName);
 
-	const late = deferred<NonNullable<typeof owner.mysql>>();
+	const late = deferred<NonNullable<typeof owner.postgres>>();
 
 	const seen: string[] = [];
 
 	owner.connectionAttempted = true;
 	const setup = owner.observeSetup(
 		(async () => {
-			owner.mysql = await late.promise;
+			owner.postgres = await late.promise;
 			seen.push('acquired');
 			owner.admit();
 			seen.push('must-not-admit-grant');
@@ -89,8 +87,8 @@ test('actual memoized close joins a late connection after cancellation and refus
 	await Promise.resolve();
 	expect(closed).toBe(false);
 	late.resolve({
-		query: async () => [[], []],
-		end: async () => {
+		unsafe: async () => [],
+		close: () => {
 			seen.push('closed');
 		},
 	});
@@ -104,33 +102,28 @@ test('actual memoized close joins a late connection after cancellation and refus
 	expect(() => owner.handoff()).toThrow('interrupted');
 });
 test('injected rejected CREATE acknowledgement reconciles exact identifiers, preserving primary and ALL falsy cleanup failures', async () => {
-	const owner = new GeneratedSecurityAppOwner(databaseName, mysqlUser);
+	const owner = new GeneratedSecurityAppOwner(databaseName);
 
 	const root = await mkdtemp(join(tmpdir(), 'strata-owner-unit-'));
 
 	owner.root = root;
 	owner.database = 'attempted';
-	owner.user = 'attempted';
 	const seen: string[] = [];
 
-	owner.mysql = {
-		query: async (sql, values) => {
+	owner.postgres = {
+		unsafe: async (sql, values) => {
 			seen.push(sql);
 
-			if (sql.startsWith('DROP USER')) {
+			if (sql.startsWith('DROP DATABASE')) {
 				throw false;
 			}
 
-			if (sql.startsWith('DROP DATABASE')) {
-				throw undefined;
-			}
+			expect(values).toEqual([databaseName]);
 
-			expect(values).toEqual([sql.includes('mysql.user') ? mysqlUser : databaseName]);
-
-			return [[], []];
+			return [];
 		},
-		end: async () => {
-			seen.push('end');
+		close: () => {
+			seen.push('close');
 			throw null;
 		},
 	};
@@ -145,15 +138,12 @@ test('injected rejected CREATE acknowledgement reconciles exact identifiers, pre
 			throw new Error('Missing ordered aggregate');
 		}
 
-		expect(error.errors).toEqual([primary, false, undefined, null]);
+		expect(error.errors).toEqual([primary, false, null]);
 		expect(String(owner.database)).toBe('absent');
-		expect(String(owner.user)).toBe('absent');
 		expect(seen).toEqual([
-			`DROP USER IF EXISTS '${mysqlUser}'@'%'`,
-			"SELECT User FROM mysql.user WHERE User = ? AND Host = '%'",
-			`DROP DATABASE IF EXISTS ${databaseName}`,
-			'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?',
-			'end',
+			`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`,
+			'SELECT datname FROM pg_database WHERE datname = $1',
+			'close',
 		]);
 		expect(existsSync(root)).toBe(false);
 		const close = owner.close();
@@ -164,7 +154,7 @@ test('injected rejected CREATE acknowledgement reconciles exact identifiers, pre
 		expect(cleanup).toBeInstanceOf(AggregateError);
 
 		if (cleanup instanceof AggregateError) {
-			expect(cleanup.errors).toEqual([false, undefined, null]);
+			expect(cleanup.errors).toEqual([false, null]);
 		}
 
 		expect(await rejection(owner.close())).toBe(cleanup);
@@ -172,8 +162,8 @@ test('injected rejected CREATE acknowledgement reconciles exact identifiers, pre
 		await rm(root, { recursive: true, force: true });
 	}
 });
-test('injected unresolved native absence remains explicit and both connection closes are attempted', async () => {
-	const owner = new GeneratedSecurityAppOwner(databaseName, mysqlUser);
+test('injected unresolved native absence remains explicit and the connection close is attempted', async () => {
+	const owner = new GeneratedSecurityAppOwner(databaseName);
 
 	owner.database = 'acquired';
 	const drop = new Error('injected drop failure');
@@ -195,34 +185,22 @@ test('injected unresolved native absence remains explicit and both connection cl
 			throw false;
 		},
 	};
-	owner.mysql = {
-		query: async (sql) => {
-			if (sql.startsWith('DROP')) {
-				throw undefined;
-			}
-
-			throw null;
-		},
-		end: async () => {
-			seen.push('mysql-close');
-		},
-	};
 	const error = await rejection(owner.close());
 
 	expect(error).toBeInstanceOf(AggregateError);
 
 	if (error instanceof AggregateError) {
-		expect(error.errors.slice(0, 4)).toEqual([drop, probe, undefined, null]);
-		expect(error.errors[4]).toBeInstanceOf(Error);
-		expect((error.errors[4] as Error).message).toContain('Unresolved generated fixture database');
-		expect(error.errors[5]).toBe(false);
+		expect(error.errors.slice(0, 2)).toEqual([drop, probe]);
+		expect(error.errors[2]).toBeInstanceOf(Error);
+		expect((error.errors[2] as Error).message).toContain('Unresolved generated fixture database');
+		expect(error.errors[3]).toBe(false);
 	}
 
 	expect(owner.database).toBe('acquired');
-	expect(seen).toEqual(['pg-close', 'mysql-close']);
+	expect(seen).toEqual(['pg-close']);
 });
 test('injected rejected connection without a returned handle is unresolved, and successful handoff removes only its listener', async () => {
-	const owner = new GeneratedSecurityAppOwner(databaseName, mysqlUser);
+	const owner = new GeneratedSecurityAppOwner(databaseName);
 
 	owner.connectionAttempted = true;
 	const primary = undefined;
@@ -238,7 +216,7 @@ test('injected rejected connection without a returned handle is unresolved, and 
 
 	const before = process.listenerCount('SIGTERM');
 
-	const handed = new GeneratedSecurityAppOwner(databaseName, mysqlUser);
+	const handed = new GeneratedSecurityAppOwner(databaseName);
 
 	handed.handoff();
 	expect(process.listenerCount('SIGTERM')).toBe(before);
@@ -271,7 +249,7 @@ test('injected default pack observer failures join exit AND streams through canc
 		stderr: errorOutput,
 	} as unknown as ReturnType<typeof Bun.spawn>);
 
-	const owner = new GeneratedSecurityAppOwner(databaseName, mysqlUser);
+	const owner = new GeneratedSecurityAppOwner(databaseName);
 
 	let setupDone = false,
 		closeDone = false,
@@ -370,11 +348,10 @@ test('injected owner rejected exit retains root/native ownership, joins delayed 
 		},
 	} as unknown as ReturnType<typeof Bun.spawn>);
 
-	const owner = new GeneratedSecurityAppOwner(databaseName, mysqlUser);
+	const owner = new GeneratedSecurityAppOwner(databaseName);
 
 	owner.root = root;
 	owner.database = 'acquired';
-	owner.user = 'attempted';
 	owner.postgres = {
 		unsafe: async () => {
 			seen.push('must-not-drop-pg');
@@ -384,17 +361,6 @@ test('injected owner rejected exit retains root/native ownership, joins delayed 
 		close: () => {
 			seen.push('pg-close');
 			throw undefined;
-		},
-	};
-	owner.mysql = {
-		query: async () => {
-			seen.push('must-not-drop-mysql');
-
-			return [[], []];
-		},
-		end: async () => {
-			seen.push('mysql-close');
-			throw null;
 		},
 	};
 	const setup = owner.observeSetup(owner.runChild(['injected-not-executed'], root, 1000));
@@ -439,18 +405,17 @@ test('injected owner rejected exit retains root/native ownership, joins delayed 
 
 		if (failure instanceof AggregateError) {
 			expect(failure.errors[0]).toBe(primary);
-			expect(failure.errors.slice(-2)).toEqual([undefined, null]);
+			expect(failure.errors.at(-1)).toBeUndefined();
 		}
 
 		expect(owner.close()).toBe(close);
 		expect(await rejection(owner.close())).toBe(failure);
 		expect(() => owner.admit()).toThrow('unconfirmed');
 		expect(() => owner.handoff()).toThrow('unconfirmed');
-		expect(seen).toEqual(['pg-close', 'mysql-close']);
+		expect(seen).toEqual(['pg-close']);
 		expect(stops).toBe(2);
 		expect(existsSync(root)).toBe(true);
 		expect(String(owner.database)).toBe('acquired');
-		expect(String(owner.user)).toBe('attempted');
 	} finally {
 		stream.error(null);
 		terminal.reject(false);
@@ -495,7 +460,7 @@ test('injected actual candidate fallback rejected exit conveys exact ownership u
 		},
 	} as unknown as ReturnType<typeof Bun.spawn>);
 
-	const owner = new GeneratedSecurityAppOwner(databaseName, mysqlUser);
+	const owner = new GeneratedSecurityAppOwner(databaseName);
 
 	owner.root = root;
 	owner.database = 'acquired';
@@ -605,19 +570,19 @@ test('injected fulfilled owner exit plus rejected stream permits exact native/ro
 		},
 	} as unknown as ReturnType<typeof Bun.spawn>);
 
-	const owner = new GeneratedSecurityAppOwner(databaseName, mysqlUser);
+	const owner = new GeneratedSecurityAppOwner(databaseName);
 
 	owner.root = root;
 	owner.database = 'acquired';
 	const seen: string[] = [];
 
-	owner.mysql = {
-		query: async (sql) => {
+	owner.postgres = {
+		unsafe: async (sql) => {
 			seen.push(sql);
 
-			return [[], []];
+			return [];
 		},
-		end: async () => {
+		close: () => {
 			seen.push('end');
 		},
 	};
@@ -646,8 +611,8 @@ test('injected fulfilled owner exit plus rejected stream permits exact native/ro
 		expect(existsSync(root)).toBe(false);
 		expect(String(owner.database)).toBe('absent');
 		expect(seen).toEqual([
-			`DROP DATABASE IF EXISTS ${databaseName}`,
-			'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?',
+			`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`,
+			'SELECT datname FROM pg_database WHERE datname = $1',
 			'end',
 		]);
 	} finally {
@@ -657,4 +622,57 @@ test('injected fulfilled owner exit plus rejected stream permits exact native/ro
 		spawn.mockRestore();
 		await rm(root, { recursive: true, force: true });
 	}
+});
+
+test('a dedicated runtime role is dropped after the database and its absence is confirmed', async () => {
+	const owner = new GeneratedSecurityAppOwner(databaseName);
+
+	const role = `q01_${'b'.repeat(18)}`;
+
+	owner.database = 'acquired';
+	owner.role = role;
+	owner.roleState = 'acquired';
+	const seen: Array<[string, unknown]> = [];
+
+	owner.postgres = {
+		unsafe: async (sql, values) => {
+			seen.push([sql, values]);
+
+			return [];
+		},
+		close: () => undefined,
+	};
+	await owner.close();
+	expect(seen).toEqual([
+		[`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`, undefined],
+		['SELECT datname FROM pg_database WHERE datname = $1', [databaseName]],
+		[`DROP ROLE IF EXISTS ${role}`, undefined],
+		['SELECT rolname FROM pg_roles WHERE rolname = $1', [role]],
+	]);
+	expect(String(owner.roleState)).toBe('absent');
+});
+
+test('a dedicated runtime role that remains present is reported as unresolved', async () => {
+	const owner = new GeneratedSecurityAppOwner(databaseName);
+
+	const role = `q01_${'c'.repeat(18)}`;
+
+	owner.role = role;
+	owner.roleState = 'attempted';
+	owner.postgres = {
+		unsafe: async (sql) => (sql.startsWith('SELECT rolname') ? [{ rolname: role }] : []),
+		close: () => undefined,
+	};
+	const error = await rejection(owner.close());
+
+	expect(error).toBeInstanceOf(AggregateError);
+
+	if (error instanceof AggregateError) {
+		expect((error.errors[0] as Error).message).toContain('Owned PostgreSQL role remains present');
+		expect((error.errors[1] as Error).message).toContain(
+			`Unresolved generated fixture role: ${role}`,
+		);
+	}
+
+	expect(owner.roleState).toBe('attempted');
 });

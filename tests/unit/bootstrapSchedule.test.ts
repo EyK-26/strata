@@ -7,6 +7,11 @@ import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+} from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 // These tests exercise callbacks directly, not scheduler admission/ownership.
@@ -66,7 +71,7 @@ async function insertPendingAuditLogs(count: number): Promise<void> {
 	await runSql(async (database) => {
 		for (let index = 0; index < count; index++) {
 			await database.execute({
-				text: "INSERT INTO audit_log (user_id,action,subject_type,subject_id,payload,tenant_id,created_at) VALUES (1,'task.created','task',?,?,1,CURRENT_TIMESTAMP)",
+				text: "INSERT INTO audit_log (user_id,action,subject_type,subject_id,payload,tenant_id,created_at) VALUES (1,'task.created','task',$1,$2,1,CURRENT_TIMESTAMP)",
 				params: [10 + index, JSON.stringify({ title: `Schedule export ${index}` })],
 			});
 		}
@@ -94,17 +99,19 @@ describe('bootstrap schedule', () => {
 		const output = captureConsole();
 
 		try {
+			const isolated = await createIsolatedPostgres('b4_schedule');
+
 			app = createApplication({
-				providers: [],
+				providers: [isolatedPostgresProvider(isolated)],
 				services: createDatabaseBindings({
 					default: 'main',
-					connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+					connections: { main: isolatedConnection(isolated) },
 				}),
 			});
 			await app.start();
 			await runSql((database) =>
 				database.execute({
-					text: 'CREATE TABLE audit_log (id INTEGER PRIMARY KEY, user_id INTEGER, action TEXT, subject_type TEXT, subject_id INTEGER, payload TEXT, tenant_id INTEGER, created_at TEXT, exported_at TEXT, ip_address TEXT, user_agent TEXT, checksum TEXT, trace_id TEXT)',
+					text: 'CREATE TABLE audit_log (id BIGSERIAL PRIMARY KEY, user_id INTEGER, action TEXT, subject_type TEXT, subject_id INTEGER, payload TEXT, tenant_id INTEGER, created_at TIMESTAMPTZ, exported_at TIMESTAMPTZ, ip_address TEXT, user_agent TEXT, checksum TEXT, trace_id TEXT)',
 					params: [],
 				}),
 			);

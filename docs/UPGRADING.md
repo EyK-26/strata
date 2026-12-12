@@ -5,6 +5,11 @@ Read every section between your current version and the target before deploying.
 
 ## 6.x → 7.0
 
+Use PostgreSQL and start fresh queue namespaces for 7.0. Set `QUEUE_DRIVER=redis`
+with `REDIS_URL` for background work, or `sync` for inline execution. Remove
+`QUEUE_REDIS_TRANSPORT`. Redis Lists, list conversion and the `async` driver have
+been removed. Drain outstanding work with the old application before switching.
+
 7.0 changes how a tenant travels with an execution. Envelopes now name the tenant by id
 only, and every entry point resolves the full tenant itself. Applications that pass a
 whole tenant object into `app.run`, `invoke` or a queue handoff, or that read custom
@@ -71,21 +76,16 @@ fields straight off `TenantContext`, need the changes below.
 - `runWithTenantDatabase(database, policy, tenant, work)` now takes a `TenantContext`.
   Pass `context.tenant` from a job, or a tenant you resolved yourself.
 
-### Jobs queued before 7.0 keep running
+### Drain signed jobs before switching to 7.0
 
-Handoffs sealed by earlier versions carried the whole tenant (`{ id, slug, ... }`). After
-the signature is verified, 7.0 keeps only the tenant id and resolves the rest like any
-other job. Delayed jobs, scheduled retries and failed-job replays sealed by 6.x (or 3.x)
-need no migration, provided the signing key and audience are unchanged.
+Producers sign version 2 handoffs. Workers accept tenant references containing only an
+integer `id` and resolve current tenant data before execution. Version 1 handoffs are
+rejected, including delayed jobs, scheduled retries and failed-job replays. Finish those
+jobs on the prior release or dispatch them again from their source.
 
-A pre-7.0 handoff whose tenant id is not a positive integer (for example a string id) is
-still invalid. The worker quarantines it as `QUEUE_HANDOFF_INVALID` instead of running it.
-If you ever signed such ids, drain those jobs on 6.x before upgrading.
+### Redis Streams quarantine
 
-### Both Redis workers set aside the same messages, with a reason
-
-The list worker and the Streams worker used to disagree about messages they could not run.
-Both now make the same decision, in this order:
+Workers handle queued messages in this order.
 
 - **A message that is not a queue envelope is quarantined as `QUEUE_ENVELOPE_INVALID`**:
   malformed JSON, unknown fields or wrong field types.
@@ -107,16 +107,11 @@ Quarantine never writes a failed job, so an untrusted message can never be retri
 - **Quarantine has commands.** `strata queue:quarantined [limit]` lists the newest messages
   of each priority with their id, reason, time and a preview.
   `strata queue:forget-quarantined <id>` deletes one, and `strata queue:flush-quarantined`
-  deletes them all. They read `REDIS_URL` and `QUEUE_REDIS_TRANSPORT`. In code, use
-  `createRedisQueueQuarantine({ redisUrl, transport })` from `@getstrata/core` or
+  deletes them all. They read `REDIS_URL`. In code, use
+  `createRedisQueueQuarantine({ redisUrl })` from `@getstrata/core` or
   `@getstrata/core/queue/queueQuarantine`. There is deliberately no replay: dispatch the
   work again from its source.
-- **The stored quarantine formats change.** A list quarantine element (`<queue>:invalid`)
-  is now `{"reason","quarantinedAt","payload"}`, where `payload` is the message as received.
-  It used to be the raw message itself. A stream quarantine entry (`<queue>:stream:invalid`)
-  gains a `reason` field next to `sourceId` and `payload`. Entries written before 7.0, or by
-  6.x workers during a rolling deploy, are still listed, with no reason (and, on lists, no
-  time). Update anything that reads these keys directly, or switch it to the reader.
+- Each `<queue>:stream:invalid` entry includes `sourceId`, `payload` and `reason`.
 - **Remove old `queue.invalid-envelope` failed jobs.** The Streams worker no longer writes
   them, and they never could be retried. Review them with `queue:failed`, then delete them
   with `FailedJobService.delete(id)` or `queue:flush-failed`.
@@ -448,6 +443,88 @@ that escape every middleware are logged and answered with a plain 500 instead of
 Bun. A hole in a sparse middleware list is skipped; it used to end the chain and call the
 handler without the middleware after it.
 
+### MySQL and MariaDB are no longer supported
+
+Strata 7 supports PostgreSQL only. MySQL and MariaDB support is removed without a
+compatibility layer:
+
+- **Drivers.** `driver: 'mysql'` in a connection definition, `DB_CONNECTION=mysql` or
+  `mariadb`, and a `mysql://` or `mariadb://` database URL are rejected by the existing
+  configuration checks, like any other unknown driver or scheme. `DatabaseDriver` and
+  `SqlDriver` are `'pgsql'`.
+- **Removed exports.** `@getstrata/core/database/mysqlConnection` (`createMysqlConnection`,
+  `createMysqlPool`, `createMysqlConnectionFromPool` and their types), `resetMysqlLoaderForTests`
+  from `@getstrata/core/testing`, and `MySqlGrammar` from the schema exports.
+- **Schema.** The MySQL grammar is gone, and with it `AUTO_INCREMENT`, `CHAR(36)` UUIDs and
+  `FULLTEXT` indexes. `fullText()` now throws `UnsupportedSchemaFeatureError` on every driver;
+  on PostgreSQL use `ginIndex()` with a `tsvector` column. Index DDL always uses
+  `IF NOT EXISTS` / `IF EXISTS`.
+- **Persistence error codes.** `DATABASE_FOREIGN_KEY_CONSTRAINT` and
+  `DATABASE_REFERENCED_RECORD` were produced only for MySQL errors and are removed from
+  `PersistenceErrorCode`. PostgreSQL foreign-key failures keep reporting
+  `DATABASE_RELATED_RECORD_CONSTRAINT`.
+- **Starter.** `create-strata` has no `--database` option (see the next section), and a
+  `mysql` entry in `--docker-services` is rejected. Generated apps no longer write
+  `MYSQL_URL` or a MySQL Compose service, and never depend on `mysql2`.
+- **Environment.** The framework and its test tooling no longer read `MYSQL_URL` or
+  `MYSQL_OBSERVABILITY_ADMIN_URL`.
+- **Peer dependency.** `mysql2` is no longer an optional peer of `@getstrata/core`.
+
+**Action:** move the application's data to PostgreSQL before upgrading, then point
+`DATABASE_URL` at it with a `postgres://` or `postgresql://` URL and remove `mysql2`,
+`MYSQL_URL` and any MySQL Compose service. Review raw SQL for `?` placeholders, backtick
+quoting and MySQL-only functions; PostgreSQL uses `$1` placeholders and double quotes.
+
+### SQLite is no longer supported
+
+SQLite support is removed as well, without a compatibility layer. Configuration that an
+older application still carries is refused at the first point that reads it, with a message
+that names PostgreSQL:
+
+- **Drivers.** `driver: 'sqlite'` in a connection definition fails with a `PersistenceError`
+  (`DATABASE_CONFIG_INVALID`). `DB_CONNECTION=sqlite`, a `sqlite:` `DATABASE_URL` or
+  `APP_DATABASE_URL`, and the same settings for the queue commands fail at boot. A migration
+  declared for a driver other than `pgsql` fails when it is declared.
+  `DatabaseConnectionOptions` is the PostgreSQL options type; `SqliteDatabaseOptions` is
+  removed.
+- **Removed exports.** `@getstrata/core/database/sqliteConnection` and
+  `createSqliteConnection` (also from the root and `@getstrata/core/database`), `SqliteGrammar`,
+  and the optional `DatabaseConnection.observeReadOnly`. That independent read-only observation
+  existed only for file-backed SQLite; the outbox and failed-job metrics collectors observe
+  PostgreSQL through their scoped read-only transaction, as before.
+- **Signatures.** `resolveDatabaseOptions` from `@getstrata/bootstrap/databaseCommands` no
+  longer takes `root`, which only resolved SQLite file paths.
+- **Errors.** `SQLITE_*` driver codes are no longer classified: `mapDatabaseError` reports
+  `DATABASE_OPERATION_FAILED` for them and `mapDatabaseHttpError` a 500. The outbox worker's
+  RLS check now reads `RLS outbox workers require at least two configured connections.`
+- **Testing.** `createTestApp()` no longer defaults to an in-memory SQLite database. Pass
+  `databaseUrl` (a PostgreSQL URL) for its default application, or `application` for your
+  own. With neither it throws a `TypeError` that names both options. It never reads
+  `process.env`, so pass the URL your test environment provides.
+- **Starter.** `create-strata` no longer has a `--database` option and the wizard no longer
+  asks for one. An explicit `--database`, whatever its value, fails with a message that names
+  PostgreSQL. `strata.layers.json` still records `"database": "postgres"`; a layers file that
+  records any other database is refused. Every generated app now gets the restricted
+  `strata_app` runtime role, its provisioning in `src/bootstrap/ensureDatabase.ts` and
+  `db/ensure-postgres-app-role.sql`, and `--docker` always includes the `postgres` service.
+  `--tenancy=column` and `--tenancy=none` work as before, and `--yes` still selects no tenancy.
+  Generated Dockerfiles no longer declare a storage volume for a database file.
+- **PostgreSQL 19 images.** The repository's Compose files and the generated
+  `docker-compose.yml` pin `postgres:19.0` (generated apps used `postgres:16-alpine`, the
+  repository `postgres:18.4`). The generated data volume now mounts at `/var/lib/postgresql`,
+  as images from PostgreSQL 18 on require. The new image does not start on a data volume
+  written by an older major version: dump the old database (`pg_dumpall`) and restore it into
+  the new container, or keep the previous image tag until you do.
+
+**Action:** move the application's data to PostgreSQL before upgrading, then point
+`DATABASE_URL` and `MIGRATION_DATABASE_URL` at it with `postgres://` or `postgresql://`
+URLs and remove `DB_CONNECTION=sqlite`. Replace `createSqliteConnection` and
+`{ driver: 'sqlite', filename }` with `{ driver: 'pgsql', url }`, give `createTestApp` a
+`databaseUrl`, and drop `--database` from scripts that run `create-strata`. Review raw SQL for
+`?` placeholders and SQLite functions such as `strftime`, `julianday` and `typeof`;
+PostgreSQL uses `$1` placeholders, and `timestamptz` columns read back as `Date`, not ISO
+text.
+
 ### One validated environment
 
 Boot now checks every typed variable the framework reads before anything else: before the
@@ -509,14 +586,9 @@ for a `pattern`). A rule whose `default` breaks the rule itself, or that is both
 defaulted, now throws a `TypeError` when it is checked; `configEnum` rejects an empty choice.
 `composeEnvSchemas` joins subsystem schemas and throws if two declare the same variable.
 
-A `DATABASE_URL` or `APP_DATABASE_URL` whose scheme does not match the application's driver is
-rejected: a SQLite application given `postgres://…` used to create a file named after the URL.
-Schemes are read case-insensitively (`SQLITE::memory:` is an in-memory database, as
-`sqlite::memory:` is), and MySQL applications accept `mysql://` and `mariadb://`; any other
-scheme, `mysql2://` included, is rejected. A server URL must also be complete: `postgres:`,
-`postgres://`, `postgres:local` or `mysql:` fails at boot rather than at connect time. Where no
-driver is declared (the core configuration provider), a bare `sqlite:` is rejected too; an
-application with the SQLite driver still reads it as its default file.
+A `DATABASE_URL` or `APP_DATABASE_URL` that is not a `postgres://` or `postgresql://` URL is
+rejected at boot; schemes are read case-insensitively. A server URL must also be complete:
+`postgres:`, `postgres://` or `postgres:local` fails at boot rather than at connect time.
 
 Removed: `appEnvSchema` (it declared defaults the runtime ignored), the bootstrap constants
 `DEFAULT_CACHE_TTL_MS`, `DEFAULT_CACHE_MAX_ENTRIES`, `DEFAULT_CACHE_DRIVER`, `DEFAULT_QUEUE_DRIVER`

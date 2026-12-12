@@ -15,7 +15,7 @@ const app = createApplication({
 	services: createDatabaseBindings({
 		default: 'primary',
 		connections: {
-			primary: { driver: 'sqlite', filename: './application.sqlite' },
+			primary: { driver: 'pgsql', url: 'postgresql://app@localhost:5432/app' },
 		},
 	}),
 });
@@ -29,7 +29,7 @@ try {
 			params: [],
 		});
 		await db.transaction(async (tx) => {
-			await tx.execute({ text: 'INSERT INTO purchases (id) VALUES (?)', params: [1] });
+			await tx.execute({ text: 'INSERT INTO purchases (id) VALUES ($1)', params: [1] });
 			tx.afterCommit(async () => {
 				await db.execute({ text: 'SELECT id FROM purchases', params: [] });
 			});
@@ -40,9 +40,8 @@ try {
 }
 ```
 
-PostgreSQL uses `{ driver: "pgsql", url }`; MySQL uses
-`{ driver: "mysql", url }`. Both accept a positive integer `max` pool size.
-PostgreSQL also accepts nonnegative finite `idleTimeout`, `maxLifetime` and
+PostgreSQL uses `{ driver: "pgsql", url }` and accepts a positive integer `max`
+pool size and nonnegative finite `idleTimeout`, `maxLifetime` and
 `connectionTimeout` durations in seconds. Defaults follow the native adapters.
 Select another configured connection with `db.connection(name)` before entering a
 transaction. A transaction cannot switch pools.
@@ -77,7 +76,7 @@ a connection or confer execution authority.
 
 ## Transaction work and outcomes
 
-Each transaction owns one physical connection, or one serialized SQLite slot.
+Each transaction owns one physical connection.
 Nested `tx.transaction` calls use savepoints on that same connection. Parent and
 sibling transaction methods reject while a child savepoint is active. A child
 that rolls back completely can be caught while the healthy parent continues.
@@ -90,8 +89,7 @@ the callback's result, including `undefined`, `false`, zero and an empty string.
 Returning an error-shaped value does not request rollback.
 
 Only SQL that preserves the framework-managed transaction belongs inside these
-callbacks. Explicit transaction-control SQL and MySQL statements that implicitly
-commit, such as DDL, are unsupported there. Run schema work through an execution
+callbacks. Explicit transaction-control SQL is unsupported there. Run schema work through an execution
 session outside a transaction. The session API is not a SQL parser or sandbox;
 its disposition reports describe the framework's control protocol under this
 statement contract.
@@ -105,8 +103,9 @@ the underlying query or allow shutdown to close its connection early.
 Cancellation stops new admission. It does not pretend that an already admitted
 native query stopped, or automatically roll back successful work merely because
 its caller's signal changed. Explicit acquisition cancellation and metrics are
-available only when the selected driver advertises those capabilities; SQLite
-and MySQL reject unsupported acquisition options before checkout.
+available only when the selected driver advertises those capabilities; the
+PostgreSQL driver advertises both. A custom driver without them rejects those
+acquisition options before checkout.
 
 ## After commit and failures
 

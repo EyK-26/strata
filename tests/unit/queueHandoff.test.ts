@@ -132,7 +132,7 @@ describe('authenticated queue identity handoff', () => {
 			registry.register('work', () => new Work());
 			const job = registry.track('work', new Work());
 
-			const queue = new ResilientQueue(services, registry, true, policy);
+			const queue = new ResilientQueue(services, registry, policy);
 
 			const mutable = structuredClone(identity);
 
@@ -202,11 +202,11 @@ describe('authenticated queue identity handoff', () => {
 				'null',
 				'[]',
 				'"handoff"',
-				JSON.stringify({ ...body, version: 2 }),
+				JSON.stringify({ ...body, version: 1 }),
+				JSON.stringify({ ...body, version: 3 }),
 				JSON.stringify({ ...body, extra: true }),
 				JSON.stringify({ ...body, identity: { actor: { kind: 'principal', claims: [] } } }),
 				JSON.stringify({ ...body, identity: { ...identity, tenant: [] } }),
-				// Pre-7.0 tenants keep only their id; one without a positive integer id is still refused.
 				JSON.stringify({ ...body, identity: { ...identity, tenant: { id: '11', slug: 'x' } } }),
 				JSON.stringify({ ...body, identity: { ...identity, tenant: { slug: 'x' } } }),
 				JSON.stringify({ ...body, identity: { ...identity, kind: 'request' } }),
@@ -252,8 +252,8 @@ describe('authenticated queue identity handoff', () => {
 				).rejects.toThrow();
 			}
 
-			// A handoff sealed before 7.0 carried the whole tenant; it still verifies, as its id.
-			const legacy = {
+			// A valid signature cannot make an expanded tenant a valid tenant reference.
+			const expanded = {
 				...good,
 				handoff: signedRaw(
 					JSON.stringify({
@@ -266,7 +266,7 @@ describe('authenticated queue identity handoff', () => {
 				),
 			};
 
-			expect(handoff.verify(legacy)).toEqual({ actor: identity.actor, tenant: { id: 11 } });
+			expect(() => handoff.verify(expanded)).toThrow('handoff is invalid');
 			expect(handoff.verify(good)).toEqual(identity);
 
 			await expect(
@@ -328,7 +328,7 @@ describe('authenticated queue identity handoff', () => {
 			registry.register('work', () => new Work());
 			const job = registry.track('work', new Work());
 
-			const queue = new ResilientQueue(services, registry, false, policy);
+			const queue = new ResilientQueue(services, registry, policy);
 
 			await expect(
 				createIdentityQueue(queue, registry, handoff, identity).dispatch(job, {}),
@@ -447,12 +447,16 @@ describe('authenticated queue identity handoff', () => {
 			expect(wrongFactories).toBe(0);
 			const job = registry.track('work', new Work());
 
-			const queue = new ResilientQueue(services, registry, true, policy);
+			const queue = new ResilientQueue(services, registry, policy);
 
 			const payload = { amount: 3 };
 
-			await queue.dispatch(job, payload, { handoff: handoff.seal('work', payload, identity) });
+			const dispatched = queue.dispatch(job, payload, {
+				handoff: handoff.seal('work', payload, identity),
+			});
+
 			payload.amount = 999;
+			await dispatched;
 			await queue.close();
 			expect(observed.at(-1)).toEqual({ amount: 3 });
 		});

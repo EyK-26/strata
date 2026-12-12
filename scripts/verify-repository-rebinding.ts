@@ -1,13 +1,14 @@
-/** Native three-engine consumer proof; no runtime SQL, adapter replacement or package patch. */
+/** Native consumer proof; no runtime SQL, adapter replacement or package patch. */
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-const database = process.argv.find((arg) => arg.startsWith('--database='))?.slice(11);
-
-assert.ok(database === 'sqlite' || database === 'mysql' || database === 'postgres');
+assert.ok(
+	!process.argv.some((arg) => arg.startsWith('--database')),
+	'PostgreSQL is the only database; drop the --database argument.',
+);
 const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
 const phaseAdmission = process.argv.includes('--provider-phase-admission');
@@ -30,12 +31,9 @@ const routeCollisionContracts = process.argv.includes('--route-collision-contrac
 
 const redisProtocolContracts = process.argv.includes('--redis-protocol-contracts');
 
-if (auditExportContracts) {
-	assert.equal(database, 'postgres', 'Audit RLS qualification requires Postgres.');
-}
-
+// The tenancy flag below selects the profile; audit export qualification needs RLS.
 const fixture = await createGeneratedSecurityApp(
-	database,
+	auditExportContracts ? 'rls' : 'column',
 	[
 		'--frontend=api',
 		'--auth=headers',
@@ -60,7 +58,7 @@ const env = {
 	),
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
-	DB_CONNECTION: database === 'postgres' ? 'pgsql' : database,
+	DB_CONNECTION: 'pgsql',
 	APP_ENV: 'local',
 	APP_URL: 'http://127.0.0.1:3000',
 	AUTH_DEV_HEADERS: 'true',
@@ -146,6 +144,20 @@ const migration: Migration = {
 export default migration;
 `,
 	);
+
+	if (redisProtocolContracts) {
+		await writeFile(
+			join(fixture.app, 'src/db/migrations/9998_queue_drain_effects.ts'),
+			`import type { Migration } from "@getstrata/core/database/migrations/types";
+const migration: Migration = {
+  name: "9998_queue_drain_effects",
+  async up(db) { await db.unsafe("CREATE TABLE queue_drain_effects (transport TEXT PRIMARY KEY)"); },
+  async down(db) { await db.unsafe("DROP TABLE queue_drain_effects"); },
+};
+export default migration;
+`,
+		);
+	}
 
 	if (relationQueryContracts) {
 		await writeFile(

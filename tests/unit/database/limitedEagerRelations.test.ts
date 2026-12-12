@@ -5,7 +5,7 @@ import { defineRepository, type RepositoryBinding } from '@getstrata/core/databa
 import { defineTable } from '@getstrata/core/database/table';
 import type { QueryOptions } from '@getstrata/core/database/types';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Child = {
 	id: number;
@@ -84,11 +84,11 @@ async function fixture(
 		return binding.session.repository(visible).applyScope(plan);
 	}
 
-	await withBoundDatabase(
+	await withIsolatedBoundDatabase(
+		'b1_limitedeager',
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
 				repositories: [plain, pivots, visible],
 			},
 			observe: (statement) => queries.push(statement.text),

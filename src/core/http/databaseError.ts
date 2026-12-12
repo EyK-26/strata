@@ -46,8 +46,6 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 			if (
 				[
 					'DATABASE_UNIQUE_CONSTRAINT',
-					'DATABASE_FOREIGN_KEY_CONSTRAINT',
-					'DATABASE_REFERENCED_RECORD',
 					'DATABASE_RELATED_RECORD_CONSTRAINT',
 					'DATABASE_NOT_NULL_CONSTRAINT',
 					'DATABASE_CHECK_CONSTRAINT',
@@ -62,8 +60,6 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 		case 'DATABASE_UNIQUE_CONSTRAINT':
 		case 'DATABASE_TRANSACTION_ROLLBACK_ONLY':
 			return new ConflictError(failure.message);
-		case 'DATABASE_FOREIGN_KEY_CONSTRAINT':
-		case 'DATABASE_REFERENCED_RECORD':
 		case 'DATABASE_RELATED_RECORD_CONSTRAINT':
 			return new UnprocessableEntityError(failure.message);
 		case 'DATABASE_NOT_NULL_CONSTRAINT':

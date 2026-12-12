@@ -9,9 +9,10 @@ If Bun reuses an older cached generator, try `bunx create-strata@latest my-app` 
 ## Quick start
 
 ```sh
-bunx create-strata my-app --frontend server-htmx --database sqlite --auth cookie --no-docker --yes
+bunx create-strata my-app --frontend server-htmx --auth cookie --docker --yes
 cd my-app
 cp .env.example .env
+docker compose up -d --wait --wait-timeout 180
 bun install
 bun run db:migrate
 bun run dev
@@ -21,21 +22,23 @@ Bun runs the application; generated projects use TypeScript for checking. Use th
 app's scripts or `bun strata <command>` from its directory. The CLI is local to
 the application, not a required global installation.
 
-With only `--yes`, defaults are JSON API, SQLite and development header auth. Select
-an appropriate real authentication mode for applications with user accounts.
+With only `--yes`, defaults are JSON API, development header auth and no tenancy.
+Select an appropriate real authentication mode for applications with user accounts.
+
+Every application uses PostgreSQL; there is no database option. With `--no-docker`,
+set `DATABASE_URL` and `MIGRATION_DATABASE_URL` to a PostgreSQL server you run.
 
 ## Layers
 
-| Flag           | Values                                                                          |
-| -------------- | ------------------------------------------------------------------------------- |
-| `--frontend`   | `api`, `server-htmx`, `spa-react`, `hybrid`                                     |
-| `--database`   | `sqlite`, `postgres`, `mysql`; one primary database                             |
-| `--auth`       | `headers`, `cookie`, `token`, `jwt`, `cookie-token`, `cookie-token-jwt`         |
-| `--tenancy`    | `none`, `column`, `rls`; RLS requires PostgreSQL, other engines use column mode |
-| `--cache`      | `array`, `redis`                                                                |
-| `--queue`      | `sync`, `redis`                                                                 |
-| `--mail`       | `log`, `smtp`                                                                   |
-| `--spa-prefix` | SPA mount path, default `/app`                                                  |
+| Flag           | Values                                                                  |
+| -------------- | ----------------------------------------------------------------------- |
+| `--frontend`   | `api`, `server-htmx`, `spa-react`, `hybrid`                             |
+| `--auth`       | `headers`, `cookie`, `token`, `jwt`, `cookie-token`, `cookie-token-jwt` |
+| `--tenancy`    | `none`, `column`, `rls`                                                 |
+| `--cache`      | `array`, `redis`                                                        |
+| `--queue`      | `sync`, `redis`                                                         |
+| `--mail`       | `log`, `smtp`                                                           |
+| `--spa-prefix` | SPA mount path, default `/app`                                          |
 
 Extras: `--mfa`, `--email-verification`, `--scim`, `--metrics`, `--oauth-github`,
 `--oidc`, `--billing`, `--webhooks`; use the corresponding `--no-*` flag to disable
@@ -57,7 +60,7 @@ changes. Installing newer framework packages does not regenerate app-owned files
 | `--docker-services=postgres,redis` | Generate only the selected compatible services  |
 
 `--yes` does not imply Docker. Add `adminer` explicitly to `--docker-services` for
-a PostgreSQL/MySQL UI; the interactive wizard also offers it. Start the debug
+a PostgreSQL UI; the interactive wizard also offers it. Start the debug
 profile with `docker compose --profile debug up -d --wait`. Adminer binds to
 `127.0.0.1:8080`. The generated README contains the selected service names and
 local credentials. They are for development, not production.
@@ -69,7 +72,7 @@ and [production configuration](PRODUCTION.md).
 ## AI coding agents
 
 Every generated application includes `AGENTS.md` with its selected frontend,
-database, auth, tenancy and service choices. It explains where product features
+auth, tenancy and service choices. It explains where product features
 belong, how to use public model/controller APIs, preserve access controls and run
 the app's actual commands. React and worker guidance appears only where applicable.
 The generated README links to it. Update the guide as your application evolves;

@@ -23,9 +23,7 @@ const integrationsRoot = await mkdtemp(join(tmpdir(), 'strata-rls-fence-'));
 
 const integrations = join(integrationsRoot, 'app');
 
-const integrationProfile = profiles.find(
-	(profile) => profile.name === 'postgres-hybrid-combined-rls',
-);
+const integrationProfile = profiles.find((profile) => profile.name === 'hybrid-combined-rls');
 
 if (!integrationProfile) {
 	throw new Error('Missing existing integration source profile');

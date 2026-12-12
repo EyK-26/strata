@@ -10,6 +10,7 @@ import { ConflictError } from '@getstrata/core/errors/http';
 
 import type { SqlFixture as DatabaseConnection } from '../../helpers/boundRepositoryHarness';
 import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 type Squad = { id: number; label: string };
 
@@ -100,7 +101,7 @@ async function withGraph<T>(
 		{
 			definition: {
 				default: 'test',
-				connections: { test: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { test: UNOPENED_POSTGRES },
 				repositories: [members, squads],
 				models: [memberDefinition, squadDefinition],
 			},

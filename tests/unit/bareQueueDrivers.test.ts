@@ -1,6 +1,6 @@
-import { expect, spyOn, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 
-import { AsyncQueue, createQueue, Job, SyncQueue } from '@getstrata/core/queue';
+import { createQueue, Job, SyncQueue } from '@getstrata/core/queue';
 
 class RecordingJob extends Job<{ value: string }> {
 	readonly seen: string[] = [];
@@ -10,12 +10,14 @@ class RecordingJob extends Job<{ value: string }> {
 	}
 }
 
-test('createQueue selects the async driver only when asked for it', () => {
-	expect(createQueue('async')).toBeInstanceOf(AsyncQueue);
+test('createQueue selects sync and rejects unsupported drivers for JavaScript callers', () => {
 	expect(createQueue('sync')).toBeInstanceOf(SyncQueue);
+	for (const driver of ['async', 'redis', '', undefined, null]) {
+		expect(() => createQueue(driver as never)).toThrow('expected sync');
+	}
 });
 
-for (const driver of ['sync', 'async'] as const) {
+for (const driver of ['sync'] as const) {
 	test(`${driver} queue refuses identity handoff without running the job`, async () => {
 		const queue = createQueue(driver);
 
@@ -29,29 +31,20 @@ for (const driver of ['sync', 'async'] as const) {
 	});
 }
 
-test('async queue logs a failed job without failing the dispatcher or later jobs', async () => {
-	const errors = spyOn(console, 'error').mockImplementation(() => {});
+test('sync queue propagates a failed job and permits later jobs', async () => {
+	const queue = new SyncQueue();
 
-	try {
-		const queue = new AsyncQueue();
+	const failure = new Error('boom');
 
-		const failure = new Error('boom');
-
-		class FailingJob extends Job {
-			override async handle(): Promise<void> {
-				throw failure;
-			}
+	class FailingJob extends Job {
+		override async handle(): Promise<void> {
+			throw failure;
 		}
-
-		const after = new RecordingJob();
-
-		await queue.dispatch(new FailingJob(), {});
-		await queue.dispatch(after, { value: 'after' });
-		await queue.close();
-
-		expect(errors).toHaveBeenCalledWith('[AsyncQueue] Job failed:', failure);
-		expect(after.seen).toEqual(['after']);
-	} finally {
-		errors.mockRestore();
 	}
+
+	const after = new RecordingJob();
+
+	await expect(queue.dispatch(new FailingJob(), {})).rejects.toBe(failure);
+	await queue.dispatch(after, { value: 'after' });
+	expect(after.seen).toEqual(['after']);
 });

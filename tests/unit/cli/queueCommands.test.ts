@@ -1,4 +1,3 @@
-import { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
@@ -18,7 +17,9 @@ const jobRegistry = new JobRegistry();
 
 import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
 import { createApplication } from '@getstrata/core/runtime/application';
+import { SQL } from 'bun';
 
+import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createQueuePersistenceFixture } from '../../helpers/queuePersistence';
 
 import { captureConsole } from './helpers';
@@ -238,7 +239,7 @@ describe('queueFailedCommand', () => {
 			expect(output.logs).toEqual(['No failed jobs.']);
 		} finally {
 			output.restore();
-			await fixture.application.stop();
+			await fixture.close();
 		}
 	});
 	test('lists recent failed jobs', async () => {
@@ -255,7 +256,7 @@ describe('queueFailedCommand', () => {
 			]);
 		} finally {
 			output.restore();
-			await fixture.application.stop();
+			await fixture.close();
 		}
 	});
 });
@@ -337,7 +338,7 @@ describe('queueRetryCommand', () => {
 			expect(fixture.application.state.phase).toBe('stopped');
 		} finally {
 			output.restore();
-			await fixture.application.stop();
+			await fixture.close();
 		}
 	});
 	test('a job recorded because the worker did not know it runs once that job is deployed', async () => {
@@ -387,7 +388,7 @@ describe('queueRetryCommand', () => {
 			expect(output.logs).toEqual([`Enqueued failed job #${row?.id}.`]);
 		} finally {
 			output.restore();
-			await fixture.application.stop();
+			await fixture.close();
 		}
 	});
 	test('rejects invalid IDs before booting infrastructure', async () => {
@@ -449,7 +450,7 @@ describe('queueRetryCommand', () => {
 			expect(fixture.application.state.phase).toBe('stopped');
 		} finally {
 			output.restore();
-			await fixture.application.stop();
+			await fixture.close();
 		}
 	});
 	test('rejects unknown job names and retains the record before stopping', async () => {
@@ -486,7 +487,7 @@ test('reports how many failed jobs were removed', async () => {
 		expect(output.logs).toEqual(['Removed 2 failed job(s).']);
 	} finally {
 		output.restore();
-		await fixture.application.stop();
+		await fixture.close();
 	}
 });
 
@@ -550,7 +551,14 @@ test('queue worker factory failure retains unknown acquisition and never fabrica
 
 	const failure = new Error('native worker factory failed after acquiring a handle');
 
-	let native: Database | undefined;
+	const nativeDatabase = await createIsolatedPostgres('b5_factory');
+
+	const seed = new SQL({ url: nativeDatabase.url, max: 1 });
+
+	await seed.unsafe('CREATE TABLE factory_owned (id INTEGER PRIMARY KEY)');
+	await seed.unsafe('INSERT INTO factory_owned VALUES (19)');
+	await seed.close();
+	let native: SQL | undefined;
 
 	let factories = 0;
 
@@ -562,10 +570,7 @@ test('queue worker factory failure retains unknown acquisition and never fabrica
 		queueServices: persistence.services,
 		createWorker: () => {
 			factories++;
-			native = new Database(':memory:');
-			native.exec(
-				'CREATE TABLE factory_owned (id INTEGER PRIMARY KEY); INSERT INTO factory_owned VALUES (19)',
-			);
+			native = new SQL({ url: nativeDatabase.url, max: 1 });
 			throw failure;
 		},
 	});
@@ -583,18 +588,19 @@ test('queue worker factory failure retains unknown acquisition and never fabrica
 		expect(stopped.snapshot.retainedResources).toEqual(['queue.worker']);
 		expect(stopped.snapshot.errors.some((entry) => entry.error === failure)).toBe(true);
 		await expect(worker.processNext()).rejects.toThrow('bounded admission');
-		expect(native?.query('SELECT id FROM factory_owned').all()).toEqual([{ id: 19 }]);
+		expect(await native?.unsafe('SELECT id::int AS id FROM factory_owned')).toEqual([{ id: 19 }]);
 		expect(await application.stop()).toBe(stopped);
 	} finally {
 		await application.stop();
 
 		// Explicit operator recovery does not turn the original unknown acquisition into clean shutdown.
 		if (native) {
-			native.close();
+			await native.close();
 			operatorCloses++;
 		}
 
 		expect((await persistence.application.stop()).successful).toBe(true);
+		await nativeDatabase.drop();
 	}
 	expect(operatorCloses).toBe(1);
 });
@@ -691,7 +697,7 @@ test('queue transport captures its registry source before application setup', as
 		expect(selected).toBe(first);
 	} finally {
 		expect((await application.stop()).successful).toBe(true);
-		expect((await fixture.application.stop()).successful).toBe(true);
+		expect((await fixture.close()).successful).toBe(true);
 	}
 });
 
@@ -735,6 +741,6 @@ test('owned queue transport settles failed polls and runs before closing its one
 		expect(closes).toBe(1);
 	} finally {
 		await application.stop();
-		expect((await fixture.application.stop()).successful).toBe(true);
+		expect((await fixture.close()).successful).toBe(true);
 	}
 });

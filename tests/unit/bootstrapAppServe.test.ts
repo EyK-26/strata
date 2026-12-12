@@ -7,6 +7,8 @@ import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { Schedule } from '@getstrata/core/scheduler/schedule';
 
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+
 async function unusedPort(): Promise<number> {
 	const reservation = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
 
@@ -27,7 +29,7 @@ function appOptions(port: number, overrides: Partial<AppOptions> = {}): AppOptio
 			providers: [],
 			services: createDatabaseBindings({
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 			}),
 		},
 		...overrides,

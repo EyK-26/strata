@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { runOutboxWorkerCommand } from '@getstrata/cli/outboxWorker';
@@ -12,10 +12,22 @@ import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { bounded, deferred, pending } from '../../fixtures/applicationOwnershipSupport';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	type IsolatedPostgres,
+} from '../../helpers/isolatedPostgres';
 
 import { captureConsole } from './helpers';
 
-function ownedWorker(
+/** Each owned worker gets its own database; dropped after the test, whether or not it booted. */
+const databases: IsolatedPostgres[] = [];
+
+afterEach(async () => {
+	await Promise.all(databases.splice(0).map((database) => database.drop()));
+});
+
+async function ownedWorker(
 	options: {
 		phases?: string[];
 		runtimeFailure?: Error;
@@ -24,6 +36,9 @@ function ownedWorker(
 		closeFailure?: Error;
 	} = {},
 ) {
+	const database = await createIsolatedPostgres('b2_outbox_cli');
+
+	databases.push(database);
 	let application!: ReturnType<typeof createApplication>;
 
 	const claimed = deferred();
@@ -90,7 +105,7 @@ function ownedWorker(
 			...bindings.services,
 			...createDatabaseBindings({
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: isolatedConnection(database) },
 				preparation: [bindings.token],
 			}),
 		],
@@ -106,7 +121,7 @@ function ownedWorker(
 			await createPersistenceInvocation(application, 'main')(
 				{ kind: 'command' },
 				async ({ database }) => {
-					await createOutboxMigration('cli', 'sqlite').up({
+					await createOutboxMigration('cli', 'pgsql').up({
 						unsafe: async <T>(text: string, params: readonly unknown[] = []) =>
 							Array.from(await database.execute<T>({ text, params })),
 					});
@@ -132,7 +147,7 @@ describe('outbox worker', () => {
 
 		const phases: string[] = [];
 
-		const fixture = ownedWorker({ phases });
+		const fixture = await ownedWorker({ phases });
 
 		const signals = process.listenerCount('SIGTERM');
 
@@ -179,7 +194,7 @@ describe('outbox worker', () => {
 
 			const phases: string[] = [];
 
-			const fixture = ownedWorker({
+			const fixture = await ownedWorker({
 				phases,
 				...(phase === 'work' ? { runtimeFailure: failure } : {}),
 				...(phase === 'close' ? { closeFailure: failure } : {}),
@@ -238,7 +253,7 @@ describe('outbox worker', () => {
 
 		const cleanup = new Error('independent cleanup failure');
 
-		const fixture = ownedWorker({ runtimeFailure: runtime, drainFailure: cleanup });
+		const fixture = await ownedWorker({ runtimeFailure: runtime, drainFailure: cleanup });
 
 		try {
 			const rejected = await runOutboxWorkerCommand({ boot: fixture.boot }).catch((error) => error);
@@ -263,7 +278,7 @@ describe('outbox worker', () => {
 		const boot = async () => {
 			boots++;
 
-			return ownedWorker().boot();
+			return (await ownedWorker()).boot();
 		};
 
 		// @ts-expect-error Raw listener construction is no longer supported.
@@ -341,7 +356,7 @@ describe('outbox worker', () => {
 
 		const phases: string[] = [];
 
-		const fixture = ownedWorker({ phases, startupFailure: failure });
+		const fixture = await ownedWorker({ phases, startupFailure: failure });
 
 		try {
 			const rejected = await runOutboxWorkerCommand({ boot: fixture.boot }).catch((error) => error);
@@ -376,7 +391,7 @@ describe('outbox worker', () => {
 	test('shutdown during boot waits for returned owner, never starts polling, and closes once', async () => {
 		const output = captureConsole();
 
-		const fixture = ownedWorker({ phases: [] });
+		const fixture = await ownedWorker({ phases: [] });
 
 		const lifecycle = new LifecycleCoordinator();
 
@@ -554,7 +569,7 @@ describe('outbox worker', () => {
 				boot: async () => {
 					boots++;
 
-					return ownedWorker().boot();
+					return (await ownedWorker()).boot();
 				},
 			}),
 		).rejects.toThrow('during shutdown');

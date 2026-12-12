@@ -31,17 +31,50 @@ import {
 	snapshotRegistry,
 } from '../../src/core/database/modelRegistry';
 import { bounded, deferred, pending, rejected } from '../fixtures/applicationOwnershipSupport';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+	UNOPENED_POSTGRES,
+} from '../helpers/isolatedPostgres';
 
 const sql = (text: string, params: readonly unknown[] = []) => ({ text, params });
 
-const sqlite = () =>
+/** Declarations for pools that a test replaces or never opens. */
+const declared = () =>
 	createDatabaseBindings({
 		default: 'main',
-		connections: {
-			main: { driver: 'sqlite', filename: ':memory:' },
-			other: { driver: 'sqlite', filename: ':memory:' },
-		},
+		connections: { main: UNOPENED_POSTGRES, other: UNOPENED_POSTGRES },
 	});
+
+/**
+ * Two fresh databases, one per named connection ("main" and "other"), that stopping the
+ * application drops. Transactions hold a pooled connection while root SQL still runs, so the
+ * pools are wider than a single connection.
+ */
+async function isolatedBindings() {
+	const [main, other] = await Promise.all([
+		createIsolatedPostgres('b3_sessions'),
+		createIsolatedPostgres('b3_sessions'),
+	]);
+
+	return {
+		providers: [isolatedPostgresProvider(main), isolatedPostgresProvider(other)],
+		services: createDatabaseBindings({
+			default: 'main',
+			connections: { main: isolatedConnection(main, 4), other: isolatedConnection(other, 4) },
+		}),
+	};
+}
+
+/** PostgreSQL results are arrays with result metadata; compare only the rows. */
+const rowsOf = async <T>(rows: Promise<readonly T[]>): Promise<T[]> => [...(await rows)];
+
+function present<T>(value: T | undefined | null): T {
+	assert.ok(value !== undefined && value !== null);
+
+	return value;
+}
 
 const attempt = async <T>(work: () => T) => {
 	try {
@@ -51,13 +84,18 @@ const attempt = async <T>(work: () => T) => {
 	}
 };
 
-// These cases use real in-memory SQLite; synthetic protocol faults are labeled below.
+// These cases use real PostgreSQL databases; synthetic protocol faults are labeled below.
 test('database named bindings copy explicit config and isolate pools between applications', async () => {
+	const databases = await Promise.all([
+		createIsolatedPostgres('b3_sessions'),
+		createIsolatedPostgres('b3_sessions'),
+	]);
+
 	const config = {
 		default: 'main',
 		connections: {
-			main: { driver: 'sqlite' as const, filename: ':memory:' },
-			other: { driver: 'sqlite' as const, filename: ':memory:' },
+			main: isolatedConnection(present(databases[0])),
+			other: isolatedConnection(present(databases[1])),
 		},
 	};
 
@@ -70,27 +108,32 @@ test('database named bindings copy explicit config and isolate pools between app
 	assert.ok(pools.every((item) => item.lifetime === 'application'));
 	assert.notEqual(pools[0]?.token, pools[1]?.token);
 	config.default = 'missing';
-	config.connections.main.filename = '/must-not-open-this-mutated-path/database.sqlite';
-	const first = createApplication({ providers: [], services: bindings });
+	config.connections.main.url = 'postgres://unused.invalid/must-not-open-this-mutated-database';
+	const first = createApplication({
+		providers: databases.map(isolatedPostgresProvider),
+		services: bindings,
+	});
 
-	const second = createApplication({ providers: [], services: sqlite() });
+	const isolated = await isolatedBindings();
 
-	await first.start();
-	await second.start();
+	const second = createApplication({ providers: isolated.providers, services: isolated.services });
+
 	try {
+		await first.start();
+		await second.start();
 		const one = await first.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 			const other = db.connection('other');
 
 			await db.execute(sql('CREATE TABLE isolated (value INTEGER)'));
-			await db.execute(sql('INSERT INTO isolated VALUES (?)', [7]));
+			await db.execute(sql('INSERT INTO isolated VALUES ($1)', [7]));
 			await other.execute(sql('CREATE TABLE isolated (value INTEGER)'));
-			await other.execute(sql('INSERT INTO isolated VALUES (?)', [9]));
+			await other.execute(sql('INSERT INTO isolated VALUES ($1)', [9]));
 
 			return {
-				rows: await db.execute(sql('SELECT value FROM isolated')),
-				other: await other.execute(sql('SELECT value FROM isolated')),
+				rows: await rowsOf(db.execute(sql('SELECT value FROM isolated'))),
+				other: await rowsOf(other.execute(sql('SELECT value FROM isolated'))),
 				dialect: db.dialect,
 				capabilities: db.capabilities,
 				invalid: await attempt(() => db.connection('absent')),
@@ -102,14 +145,14 @@ test('database named bindings copy explicit config and isolate pools between app
 
 			await db.execute(sql('CREATE TABLE isolated (value INTEGER)'));
 
-			return db.execute(sql('SELECT value FROM isolated'));
+			return rowsOf(db.execute(sql('SELECT value FROM isolated')));
 		});
 
 		assert.deepEqual(one.rows, [{ value: 7 }]);
 		assert.deepEqual(one.other, [{ value: 9 }]);
 		assert.deepEqual(two, []);
 		assert.equal(one.invalid.ok, false);
-		assert.equal(one.capabilities.driver, 'sqlite');
+		assert.equal(one.capabilities.driver, 'pgsql');
 		assert.equal(Object.isFrozen(one.dialect), true);
 		assert.equal(Object.isFrozen(one.capabilities), true);
 	} finally {
@@ -120,17 +163,19 @@ test('database named bindings copy explicit config and isolate pools between app
 
 test('database config rejects unsupported drivers fields names and inherited defaults before effects', () => {
 	const invalid: unknown[] = [
-		{ default: '', connections: { main: { driver: 'sqlite', filename: ':memory:' } } },
-		{ default: 'missing', connections: { main: { driver: 'sqlite', filename: ':memory:' } } },
+		{ default: '', connections: { main: UNOPENED_POSTGRES } },
+		{ default: 'missing', connections: { main: UNOPENED_POSTGRES } },
 		{ default: 'main', connections: { main: { driver: 'other', filename: ':memory:' } } },
-		{ default: 'main', connections: { main: { driver: 'sqlite', filename: ':memory:', max: 1 } } },
+		{ default: 'main', connections: { main: { ...UNOPENED_POSTGRES, filename: ':memory:' } } },
 		{ default: 'main', connections: { main: { driver: 'pgsql', url: '', max: 1 } } },
 		{
 			default: 'main',
-			connections: { main: { driver: 'mysql', url: 'mysql://secret@example.invalid/db', max: 0 } },
+			connections: {
+				main: { driver: 'pgsql', url: 'postgres://secret@example.invalid/db', max: 0 },
+			},
 		},
 		Object.assign(Object.create({ default: 'main' }), {
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+			connections: { main: UNOPENED_POSTGRES },
 		}),
 	];
 
@@ -141,8 +186,10 @@ test('database config rejects unsupported drivers fields names and inherited def
 	}
 });
 
-test('SQLite explicit rollback preserves undefined and falsy results and SQL failure is rollback-only', async () => {
-	const app = createApplication({ providers: [], services: sqlite() });
+test('explicit rollback preserves undefined and falsy results and SQL failure is rollback-only', async () => {
+	const isolated = await isolatedBindings();
+
+	const app = createApplication({ providers: isolated.providers, services: isolated.services });
 
 	await app.start();
 	try {
@@ -191,7 +238,7 @@ test('SQLite explicit rollback preserves undefined and falsy results and SQL fai
 				ordinary,
 				marker,
 				poisoned,
-				rows: await db.execute(sql('SELECT id FROM items')),
+				rows: await rowsOf(db.execute(sql('SELECT id FROM items'))),
 			};
 		});
 
@@ -217,8 +264,10 @@ test('SQLite explicit rollback preserves undefined and falsy results and SQL fai
 	}
 });
 
-test('SQLite savepoint rollback recovers parent and exact branch guards all parent methods', async () => {
-	const app = createApplication({ providers: [], services: sqlite() });
+test('savepoint rollback recovers parent and exact branch guards all parent methods', async () => {
+	const isolated = await isolatedBindings();
+
+	const app = createApplication({ providers: isolated.providers, services: isolated.services });
 
 	await app.start();
 	let stale!: TransactionSession;
@@ -271,7 +320,7 @@ test('SQLite savepoint rollback recovers parent and exact branch guards all pare
 				return {
 					guards,
 					callbacks,
-					rows: await db.execute(sql('SELECT id FROM items ORDER BY id')),
+					rows: await rowsOf(db.execute(sql('SELECT id FROM items ORDER BY id'))),
 				};
 			}),
 		);
@@ -291,8 +340,10 @@ test('SQLite savepoint rollback recovers parent and exact branch guards all pare
 	}
 });
 
-test('SQLite joins actual transaction descendants before COMMIT and observer descendants before next observer', async () => {
-	const app = createApplication({ providers: [], services: sqlite() });
+test('joins actual transaction descendants before COMMIT and observer descendants before next observer', async () => {
+	const isolated = await isolatedBindings();
+
+	const app = createApplication({ providers: isolated.providers, services: isolated.services });
 
 	const entered = deferred();
 
@@ -339,7 +390,7 @@ test('SQLite joins actual transaction descendants before COMMIT and observer des
 		});
 		const value = await transaction;
 
-		return { value, rows: await db.execute(sql('SELECT id FROM items ORDER BY id')) };
+		return { value, rows: await rowsOf(db.execute(sql('SELECT id FROM items ORDER BY id'))) };
 	});
 
 	try {
@@ -421,9 +472,9 @@ function syntheticPool(overrides: Partial<RawPool> = {}, pinOverrides: Partial<R
 	};
 
 	const pool: RawPool = {
-		dialect: dialectFor('sqlite'),
+		dialect: dialectFor('pgsql'),
 		capabilities: Object.freeze({
-			driver: 'sqlite',
+			driver: 'pgsql',
 			transactions: true,
 			savepoints: true,
 			rowLocks: false,
@@ -450,7 +501,7 @@ function syntheticPool(overrides: Partial<RawPool> = {}, pinOverrides: Partial<R
 
 	const bindings = createDatabaseBindings({
 		default: 'test',
-		connections: { test: { driver: 'sqlite', filename: ':memory:' } },
+		connections: { test: UNOPENED_POSTGRES },
 	});
 
 	const resource = bindings.find((item) => item.kind === 'resource');
@@ -788,8 +839,10 @@ for (const disposal of ['discard-ack', 'release-failure'] as const) {
 	});
 }
 
-test('SQLite captured outer spawn is not transaction J and live legitimate descendants retain branch authority', async () => {
-	const app = createApplication({ providers: [], services: sqlite() });
+test('captured outer spawn is not transaction J and live legitimate descendants retain branch authority', async () => {
+	const isolated = await isolatedBindings();
+
+	const app = createApplication({ providers: isolated.providers, services: isolated.services });
 
 	await app.start();
 	try {
@@ -810,7 +863,7 @@ test('SQLite captured outer spawn is not transaction J and live legitimate desce
 				});
 			});
 
-			return { outcomes, rows: await db.execute(sql('SELECT id FROM items')) };
+			return { outcomes, rows: await rowsOf(db.execute(sql('SELECT id FROM items'))) };
 		});
 
 		assert.deepEqual(result.outcomes, [false, true]);
@@ -988,7 +1041,7 @@ test('synthetic partial named-pool startup failure closes each actually acquired
 
 	const marker = Symbol('second pool not acquired');
 
-	const bindings = sqlite();
+	const bindings = declared();
 
 	const resources = bindings.filter((item) => item.kind === 'resource');
 
@@ -1257,7 +1310,7 @@ test('invalid statements and transaction settings reject before effects without 
 test('configuration rejects malformed native options without native effects and accepts explicit finite settings', () => {
 	const invalidConnections: unknown[] = [
 		{ driver: 'pgsql', url: 'https://secret.invalid/db' },
-		{ driver: 'mysql', url: 'postgres://secret.invalid/db' },
+		{ driver: 'mysql', url: 'mysql://secret.invalid/db' },
 		{ driver: 'pgsql', url: 'malformed' },
 		{ driver: 'pgsql', url: 'postgres://secret.invalid/db', max: 1.5 },
 		{ driver: 'pgsql', url: 'postgres://secret.invalid/db', idleTimeout: -1 },
@@ -1282,7 +1335,7 @@ test('configuration rejects malformed native options without native effects and 
 				maxLifetime: 1.5,
 				connectionTimeout: 2,
 			},
-			mysql: { driver: 'mysql', url: 'mysql://explicit.invalid/db', max: 1 },
+			secondary: UNOPENED_POSTGRES,
 		},
 	});
 
@@ -1328,7 +1381,7 @@ test('synthetic checkout options require genuine signals and advertised signal/m
 
 	const enabled = syntheticPool({
 		capabilities: Object.freeze({
-			driver: 'sqlite',
+			driver: 'pgsql',
 			transactions: true,
 			savepoints: true,
 			rowLocks: false,
@@ -1396,7 +1449,7 @@ test('synthetic acquisition cancellation after checkout but before callback admi
 	const fixture = syntheticPool(
 		{
 			capabilities: Object.freeze({
-				driver: 'sqlite',
+				driver: 'pgsql',
 				transactions: true,
 				savepoints: true,
 				rowLocks: false,
@@ -1645,8 +1698,10 @@ test('synthetic duplicate native callback during live C cannot admit a second bu
 	}
 });
 
-test('SQLite nested explicit rollback preserves value and successful savepoints promote observers in order', async () => {
-	const app = createApplication({ providers: [], services: sqlite() });
+test('nested explicit rollback preserves value and successful savepoints promote observers in order', async () => {
+	const isolated = await isolatedBindings();
+
+	const app = createApplication({ providers: isolated.providers, services: isolated.services });
 
 	const observers: number[] = [];
 
@@ -1686,7 +1741,7 @@ test('SQLite nested explicit rollback preserves value and successful savepoints 
 				return { rollbackValue, childValue };
 			});
 
-			return { value, rows: await db.execute(sql('SELECT id FROM promoted')) };
+			return { value, rows: await rowsOf(db.execute(sql('SELECT id FROM promoted'))) };
 		});
 
 		assert.deepEqual(result.value, { rollbackValue: false, childValue: 11 });
@@ -1698,8 +1753,12 @@ test('SQLite nested explicit rollback preserves value and successful savepoints 
 });
 
 for (const failureMode of ['sync throw', 'promise reject'] as const) {
-	test(`synthetic root SQL ${failureMode} classifies actual error and remains recoverable`, async () => {
-		const marker = { code: 'SQLITE_CONSTRAINT_UNIQUE', message: 'private raw SQL detail' };
+	test(`PostgreSQL root SQL ${failureMode} classifies the error and remains recoverable`, async () => {
+		const marker = {
+			errno: '23505',
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			message: 'private raw SQL detail',
+		};
 
 		const fixture = syntheticPool({
 			execute<Row>(): Promise<readonly Row[]> {
@@ -1946,7 +2005,7 @@ for (const nativeEvidence of [
 test('synthetic unsupported savepoints and invalid callbacks reject before native effects while parent can commit', async () => {
 	const fixture = syntheticPool({
 		capabilities: Object.freeze({
-			driver: 'sqlite',
+			driver: 'pgsql',
 			transactions: true,
 			savepoints: false,
 			rowLocks: false,

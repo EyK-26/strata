@@ -11,6 +11,7 @@ import { createAppContext } from '@getstrata/bootstrap/dependencies';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 describe('service container', () => {
@@ -62,7 +63,7 @@ describe('app providers', () => {
 					providers: [],
 					services: createDatabaseBindings({
 						default: 'main',
-						connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+						connections: { main: UNOPENED_POSTGRES },
 					}),
 				},
 			});
@@ -92,7 +93,7 @@ describe('app providers', () => {
 					providers: [],
 					services: createDatabaseBindings({
 						default: 'main',
-						connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+						connections: { main: UNOPENED_POSTGRES },
 					}),
 				},
 			});

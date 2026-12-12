@@ -15,7 +15,7 @@ const repoRoot = join(import.meta.dir, '..');
 const args = process.argv.slice(2);
 
 assert.ok(
-	args.every((arg) => ['--http', '--openapi', '--sqlite', '--mysql'].includes(arg)),
+	args.every((arg) => ['--http', '--openapi', '--column'].includes(arg)),
 	'Unknown generated-runtime verification option.',
 );
 const selectedChecks = args.includes('--openapi') || args.includes('--http');
@@ -31,14 +31,15 @@ if (checkHttp) {
 	);
 }
 
-const sqlite = args.includes('--sqlite');
+// --column is the production profile: column tenancy, an https APP_URL with host-header tenant
+// routing, migrations through the migration URL and a restricted, DML-only runtime role.
+const column = args.includes('--column');
 
-const mysql = args.includes('--mysql');
+const fixture = await createGeneratedSecurityApp(column ? 'column' : 'rls', [], {
+	runtimeRole: column ? 'dedicated' : undefined,
+});
 
-assert.ok(!(sqlite && mysql), 'Select only one generated database engine.');
-const columnTenancy = sqlite || mysql;
-
-const fixture = await createGeneratedSecurityApp(sqlite ? 'sqlite' : mysql ? 'mysql' : 'postgres');
+const runtimeRole = decodeURIComponent(new URL(fixture.runtimeUrl).username);
 
 const failures: unknown[] = [];
 
@@ -66,20 +67,20 @@ try {
 		DATABASE_URL: fixture.runtimeUrl,
 		APP_DATABASE_URL: fixture.runtimeUrl,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
-		APP_ENV: mysql ? 'production' : 'local',
+		APP_ENV: column ? 'production' : 'local',
 		APP_DEBUG: 'false',
 		APP_NAME: 'HiroApp',
 		APP_KEY_PREFIX: `runtime_${crypto.randomUUID()}`,
-		APP_URL: mysql ? 'https://q01.example.test' : 'http://localhost:3000',
+		APP_URL: column ? 'https://q01.example.test' : 'http://localhost:3000',
 		API_PREFIX: '/api',
 		FRONTEND_MODE: 'server-htmx',
-		TENANCY_DRIVER: columnTenancy ? 'column' : 'rls',
+		TENANCY_DRIVER: column ? 'column' : 'rls',
 		AUTH_DEV_HEADERS: 'false',
 		FEATURE_API_TOKENS: 'true',
 		FEATURE_MFA: 'true',
 		FEATURE_EMAIL_VERIFICATION: 'true',
 		FEATURE_SCIM: 'true',
-		SCIM_BEARER_TOKEN: mysql ? 'q01-scim-tenant-1' : '',
+		SCIM_BEARER_TOKEN: column ? 'q01-scim-tenant-1' : '',
 		SCIM_TENANT_TOKENS: '1:q01-scim-tenant-1,2:q01-scim-tenant-2',
 		FEATURE_SAML: 'false',
 		FEATURE_OAUTH: 'false',
@@ -103,11 +104,10 @@ try {
 	delete env.HIROAPP_TEST;
 	delete env.STRATA_SCHEMA;
 
-	if (mysql) {
+	if (column) {
+		// The production runtime sees only its own restricted URL; migrations get theirs below.
 		for (const name of [
 			'MIGRATION_DATABASE_URL',
-			'MYSQL_OBSERVABILITY_ADMIN_URL',
-			'MYSQL_URL',
 			'RLS_TEST_DATABASE_URL',
 			'POSTGRES_PASSWORD',
 			'STRATA_APP_PASSWORD',
@@ -434,15 +434,8 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 	await run([admissionProbe]);
 	await run(
 		[cli, 'migrate', '--seed'],
-		mysql
-			? {
-					env: {
-						...env,
-						APP_ENV: 'local',
-						DATABASE_URL: fixture.migrationUrl,
-						APP_DATABASE_URL: fixture.migrationUrl,
-					},
-				}
+		column
+			? { env: { ...env, APP_ENV: 'local', MIGRATION_DATABASE_URL: fixture.migrationUrl } }
 			: {},
 	);
 	// Independent runtime inventory from the owned executable route map.
@@ -466,7 +459,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 	);
 	await run([probe]);
 
-	if (columnTenancy) {
+	if (column) {
 		const data = join(fixture.app, 'acceptance-tenants.ts');
 
 		await Bun.write(
@@ -479,21 +472,18 @@ import {defineTable} from '@getstrata/core/database/table';
 import {PersistenceError} from '@getstrata/core/database/errors';
 const tenants=defineRepository({name:'RuntimeAcceptanceTenant',table:defineTable<{id:number;slug:string},'id'>({name:'tenant',primaryKey:'id',columns:['id','slug']}),dependencies:[],create:binding=>new DefaultRepository(binding)});
 let app:Awaited<ReturnType<typeof bootstrapApp>>|undefined;const failures:unknown[]=[];
+// 42501 is PostgreSQL's insufficient_privilege SQLSTATE.
 function nativeDdlDenial(error:unknown):boolean{
   if(error instanceof PersistenceError)return error.code==='DATABASE_OPERATION_FAILED'&&nativeDdlDenial(error.cause);
   if(error instanceof AggregateError)return error.errors.length>0&&error.errors.every(nativeDdlDenial);
-  return error!==null&&typeof error==='object'&&'code' in error&&error.code==='ER_TABLEACCESS_DENIED_ERROR';
+  return error!==null&&typeof error==='object'&&(('errno' in error&&error.errno==='42501')||('code' in error&&error.code==='42501'));
 }
 try{
   app=await bootstrapApp({migrate:false,mode:'command',persistence:{repositories:[tenants]}});
   assert.equal(DefaultRepository,BaseRepository);
   const invoke=app.invoke;const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.runtime-data'}};
-${
-	mysql
-		? `await invoke(envelope,async({database})=>{const [identity]=await database.execute<{account:string}>({text:'SELECT CURRENT_USER() AS account',params:[]});assert.match(identity.account,/^q01_[a-f0-9]+@/);});
-await assert.rejects(()=>invoke(envelope,({database})=>database.execute({text:'CREATE TABLE q01_forbidden_ddl (id INTEGER)',params:[]})),nativeDdlDenial);`
-		: ''
-}
+  await invoke(envelope,async({database})=>{const [identity]=await database.execute<{account:string}>({text:'SELECT current_user AS account',params:[]});assert.equal(identity?.account,${JSON.stringify(runtimeRole)});});
+  await assert.rejects(()=>invoke(envelope,({database})=>database.execute({text:'CREATE TABLE q01_forbidden_ddl (id INTEGER)',params:[]})),nativeDdlDenial);
   await invoke(envelope,async({database})=>{
     const repository=database.repository(tenants);const row=await repository.create({slug:'q01-other'});assert.equal(row.id,2);
     const durable=await repository.findById(row.id);assert.equal(durable?.id,2);assert.equal(durable?.slug,'q01-other');
@@ -526,7 +516,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		// only the independently asserted server origins in the expected fixture.
 		const expected = JSON.parse(snapshot);
 
-		if (mysql) {
+		if (column) {
 			const servers = [
 				{ url: `${env.APP_URL}/api`, description: 'HiroApp API' },
 				{ url: env.APP_URL, description: 'Root (health, metrics, SCIM)' },
@@ -538,12 +528,12 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 		assert.equal(
 			actual,
-			mysql ? `${JSON.stringify(expected, null, 2)}\n` : snapshot,
+			column ? `${JSON.stringify(expected, null, 2)}\n` : snapshot,
 			'Generated API-only OpenAPI differs from the committed snapshot.',
 		);
 		await run([cli, 'openapi:check']);
 
-		if (mysql) {
+		if (column) {
 			const listed = await run([cli, 'queue:failed']);
 
 			assert.match(listed.output, /No failed jobs/);
@@ -578,13 +568,13 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 		const defaultOrigin = 'private readonly baseUrl = "http://localhost:3000/api"';
 
-		if (mysql) {
+		if (column) {
 			assert.equal(sdkSnapshot.split(defaultOrigin).length, 2);
 		}
 
 		assert.equal(
 			renderTypeScriptSdk(spec, '/api', sdkConfig.sdkClassName),
-			mysql
+			column
 				? sdkSnapshot.replace(
 						defaultOrigin,
 						`private readonly baseUrl = ${JSON.stringify(`${env.APP_URL}/api`)}`,
@@ -656,9 +646,9 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		);
 		// Owned loopback transport sends the configured public virtual host. This
 		// exercises production host selection; it does not qualify deployed TLS.
-		const requestHost = mysql ? new URL(env.APP_URL ?? '').host : undefined;
+		const requestHost = column ? new URL(env.APP_URL ?? '').host : undefined;
 
-		if (mysql) {
+		if (column) {
 			const unknownHost = await fetch(`${origin}/api/v1/auth/csrf`);
 
 			assert.equal(unknownHost.status, 403);
@@ -707,7 +697,7 @@ assert.equal(prometheusRegistry.getHttpRequestSummary().totalRequests,1);
 		]);
 		await verifyGeneratedAuthHttp(origin, requestHost);
 
-		if (columnTenancy) {
+		if (column) {
 			await verifyGeneratedScimHttp(origin, requestHost);
 		}
 
@@ -715,13 +705,9 @@ assert.equal(prometheusRegistry.getHttpRequestSummary().totalRequests,1);
 			'Generated HTTP cookie/token/JWT admission, CSRF, provider gates and credential-specific logout passed.',
 		);
 
-		if (sqlite) {
-			console.log('SQLite SCIM repeated cross-tenant CRUD/read isolation passed.');
-		}
-
-		if (mysql) {
+		if (column) {
 			console.log(
-				'MySQL SCIM repeated cross-tenant CRUD/read isolation passed (DML-only production runtime).',
+				'PostgreSQL column-tenancy SCIM repeated cross-tenant CRUD/read isolation passed (DML-only production runtime).',
 			);
 		}
 

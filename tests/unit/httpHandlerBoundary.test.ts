@@ -30,17 +30,24 @@ import type {
 	HttpPersistenceOptions,
 } from '../../src/bootstrap/persistenceContracts';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+} from '../helpers/isolatedPostgres';
 
 const message = 'HTTP route handler must be a function.';
 
 const isHandlerError = (error: unknown) => error instanceof TypeError && error.message === message;
 
 async function fixture() {
+	const database = await createIsolatedPostgres('b4_handler');
+
 	const app = createApplication({
-		providers: [],
+		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+			connections: { main: isolatedConnection(database) },
 		}),
 	});
 
@@ -264,9 +271,11 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 	const handle = async (original: NarrowRequest, ports: BusinessRequestPorts) => {
 		assert.equal(original, request);
 		assert.equal(original.boundaryTag, 'narrow');
-		assert.deepEqual(await ports.database.execute({ text: 'SELECT 23 AS value', params: [] }), [
-			{ value: 23 },
-		]);
+		// PostgreSQL results carry command metadata; compare the rows themselves.
+		assert.deepEqual(
+			Array.from(await ports.database.execute({ text: 'SELECT 23 AS value', params: [] })),
+			[{ value: 23 }],
+		);
 		const inner = kernel.composed<NarrowRequest>((sameRequest, samePorts) => {
 			nested++;
 			assert.equal(sameRequest, original);

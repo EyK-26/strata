@@ -30,6 +30,7 @@ import {
 } from '../../../packages/strata-starter/src/renderEnv.ts';
 import { renderStarterSchemaMigration } from '../../../packages/strata-starter/src/renderMigrations.ts';
 import { renderModelsRegister } from '../../../packages/strata-starter/src/renderModels.ts';
+import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 
 const owned: string[] = [];
 
@@ -81,6 +82,8 @@ describe('starter feature compilation', () => {
 
 	test.each([
 		{ tenancy: 'rls', database: 'sqlite' },
+		{ database: 'mysql' },
+		{ tenancy: 'invalid' },
 		{ auth: 'invalid' },
 		{ spaPrefix: '/api' },
 		{ extras: { ...defaultLayers().extras, mfa: true } },
@@ -168,7 +171,8 @@ describe('starter feature compilation', () => {
 				readFileSync(join(options.targetDir, 'strata.layers.json'), 'utf8'),
 			);
 
-			expect(recorded.layers).toEqual(plan.layers);
+			// The manifest also records the database, which is always PostgreSQL.
+			expect(recorded.layers).toEqual({ ...plan.layers, database: 'postgres' });
 			expect(plan.decisions.users).toBe(profile !== 'hiroapp-hobby');
 		},
 	);
@@ -334,6 +338,8 @@ try { assert.ok(app.routes["/api/owned"]);assert.equal(Boolean(app.routes["/owne
 finally {await app.context.dispose();}
 console.log("owned-route-assembly-pass");`,
 		);
+		const database = await createIsolatedPostgres('route_assembly');
+
 		const child = Bun.spawn(
 			[
 				process.execPath,
@@ -347,8 +353,8 @@ console.log("owned-route-assembly-pass");`,
 					...process.env,
 					APP_ENV: 'local',
 					FRONTEND_MODE: views ? 'server-htmx' : 'api',
-					DATABASE_URL: 'sqlite::memory:',
-					APP_DATABASE_URL: 'sqlite::memory:',
+					DATABASE_URL: database.url,
+					APP_DATABASE_URL: database.url,
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
 				},
@@ -361,7 +367,7 @@ console.log("owned-route-assembly-pass");`,
 			child.exited,
 			new Response(child.stdout).text(),
 			new Response(child.stderr).text(),
-		]);
+		]).finally(() => database.drop());
 
 		expect({ exit, stderr }).toEqual({ exit: 0, stderr: '' });
 		expect(stdout).toContain('owned-route-assembly-pass');

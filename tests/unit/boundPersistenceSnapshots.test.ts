@@ -13,6 +13,12 @@ import { createApplication } from '@getstrata/core/runtime/application';
 
 import { snapshotQueryPlan } from '../../src/core/database/queryPlanSnapshot';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+	UNOPENED_POSTGRES,
+} from '../helpers/isolatedPostgres';
 
 test('query plans detach binary parameters and do not touch hidden metadata', () => {
 	const bytes = Buffer.from([1, 2]);
@@ -73,20 +79,22 @@ test('BP4 pagination snapshots nested filters, projection, joins and ordering be
 		create: (binding, dependency) => new GatedNotes(binding, dependency),
 	});
 
+	const database = await createIsolatedPostgres('b3_snapshots');
+
 	const app = createApplication({
-		providers: [],
+		providers: [isolatedPostgresProvider(database)],
 		services: [
 			valueService(GateToken, gate),
 			...createDatabaseBindings({
 				default: 'main',
 				repositories: [notes],
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: isolatedConnection(database) },
 			}),
 		],
 	});
 
-	await app.start();
 	try {
+		await app.start();
 		await app.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
@@ -170,6 +178,11 @@ test('BP4 pagination snapshots nested filters, projection, joins and ordering be
 	}
 });
 
+/** PostgreSQL results are arrays with result metadata; compare only the rows. */
+function rowsOf<T>(rows: Promise<readonly T[]>): Promise<T[]> {
+	return rows.then((result) => [...result]);
+}
+
 function present<T>(value: T | undefined | null): T {
 	assert.ok(value !== undefined && value !== null);
 
@@ -207,12 +220,14 @@ test('malformed repository and model query snapshots are owned rejections withou
 
 	let getters = 0;
 
+	const database = await createIsolatedPostgres('b3_snapshots');
+
 	const app = await createNativePersistenceApplication(
 		{
 			default: 'main',
 			repositories: [notes],
 			models: [note],
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+			connections: { main: isolatedConnection(database) },
 		},
 		() => {
 			sql++;
@@ -264,13 +279,14 @@ test('malformed repository and model query snapshots are owned rejections withou
 			assert.equal(getters, 0);
 			assert.equal(sql, before, `${kind} snapshot rejection cannot admit native SQL`);
 			await app.run(async (db) => {
-				assert.deepEqual(await db.execute({ text: 'SELECT 41 AS value', params: [] }), [
+				assert.deepEqual(await rowsOf(db.execute({ text: 'SELECT 41 AS value', params: [] })), [
 					{ value: 41 },
 				]);
 			});
 		}
 	} finally {
 		await app.close();
+		await database.drop();
 	}
 });
 
@@ -301,16 +317,18 @@ test('unbranded definition-looking write data is detached ordinary data before a
 		},
 	});
 
+	const database = await createIsolatedPostgres('b3_snapshots');
+
 	const app = await createNativePersistenceApplication({
 		default: 'main',
 		repositories: [notes],
-		connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+		connections: { main: isolatedConnection(database) },
 	});
 
 	try {
 		await app.run(async (db) => {
 			await db.execute({
-				text: 'CREATE TABLE ordinary_snapshot_notes (id INTEGER PRIMARY KEY, title TEXT)',
+				text: 'CREATE TABLE ordinary_snapshot_notes (id SERIAL PRIMARY KEY, title TEXT)',
 				params: [],
 			});
 			for (const kind of ['model', 'repository']) {
@@ -333,16 +351,19 @@ test('unbranded definition-looking write data is detached ordinary data before a
 			}
 
 			assert.deepEqual(
-				await db.execute({
-					text: 'SELECT title FROM ordinary_snapshot_notes ORDER BY id',
-					params: [],
-				}),
+				await rowsOf(
+					db.execute({
+						text: 'SELECT title FROM ordinary_snapshot_notes ORDER BY id',
+						params: [],
+					}),
+				),
 				[{ title: 'original' }, { title: 'original' }],
 			);
 		});
 	} finally {
 		gate.release.resolve();
 		await app.close();
+		await database.drop();
 	}
 });
 
@@ -364,14 +385,13 @@ test('genuine RepositoryQuery exposes detached options and owns malformed snapsh
 
 	let expired: ReturnType<BaseRepository<Row, 'id'>['query']> | undefined;
 
+	const database = await createIsolatedPostgres('b3_snapshots');
+
 	const app = await createNativePersistenceApplication(
 		{
 			default: 'main',
 			repositories: [notes],
-			connections: {
-				main: { driver: 'sqlite', filename: ':memory:' },
-				other: { driver: 'sqlite', filename: ':memory:' },
-			},
+			connections: { main: isolatedConnection(database), other: UNOPENED_POSTGRES },
 		},
 		() => {
 			sql++;
@@ -427,7 +447,7 @@ test('genuine RepositoryQuery exposes detached options and owns malformed snapsh
 			assert.equal(
 				sql,
 				beforeEager,
-				'Foreign eager query selection denies before either real SQLite adapter executes',
+				'Foreign eager query selection denies before either real native adapter executes',
 			);
 			assert.deepEqual(
 				await db
@@ -527,5 +547,6 @@ test('genuine RepositoryQuery exposes detached options and owns malformed snapsh
 		});
 	} finally {
 		await app.close();
+		await database.drop();
 	}
 });

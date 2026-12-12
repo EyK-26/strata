@@ -88,8 +88,8 @@ afterEach(() => {
 });
 
 async function withApp(
-	driver: 'sqlite' | 'postgres',
-	verify: (app: string, admin?: SQL) => Promise<void>,
+	tenancy: 'column' | 'rls',
+	verify: (app: string, admin: SQL) => Promise<void>,
 ) {
 	const root = await mkdtemp(join(tmpdir(), 'strata-account-state-'));
 
@@ -103,8 +103,7 @@ async function withApp(
 		const flags = parseCreateStrataArgs([
 			'app',
 			'--frontend=hybrid',
-			`--database=${driver}`,
-			`--tenancy=${driver === 'postgres' ? 'rls' : 'column'}`,
+			`--tenancy=${tenancy}`,
 			'--scim',
 			'--oidc',
 			'--auth=cookie-token-jwt',
@@ -136,7 +135,7 @@ async function withApp(
 			APP_ENV: 'local',
 			FRONTEND_MODE: 'hybrid',
 			AUTH_DEV_HEADERS: 'false',
-			TENANCY_DRIVER: driver === 'postgres' ? 'rls' : 'column',
+			TENANCY_DRIVER: tenancy,
 			FEATURE_SCIM: 'true',
 			SCIM_TENANT_TOKENS: '1:fixture-one,2:fixture-two',
 			SCIM_BEARER_TOKEN: '',
@@ -154,27 +153,21 @@ async function withApp(
 		delete process.env.KMS_ENCRYPTION_KEYRING;
 		delete process.env.KMS_ENCRYPTION_ACTIVE_KEY;
 
-		if (driver === 'postgres') {
-			if (!adminSource || !runtimeSource) {
-				throw new Error('Dedicated Postgres roles required');
-			}
-
-			control = new SQL(adminSource);
-			await control.unsafe(`CREATE DATABASE ${name}`);
-			created = true;
-			const a = new URL(adminSource),
-				r = new URL(runtimeSource);
-
-			a.pathname = r.pathname = `/${name}`;
-			process.env.DATABASE_URL = r.href;
-			process.env.APP_DATABASE_URL = r.href;
-			process.env.MIGRATION_DATABASE_URL = a.href;
-			admin = new SQL(a.href);
-		} else {
-			process.env.DATABASE_URL = 'sqlite:./storage/app.sqlite';
-			delete process.env.APP_DATABASE_URL;
-			delete process.env.MIGRATION_DATABASE_URL;
+		if (!adminSource || !runtimeSource) {
+			throw new Error('Dedicated Postgres roles required');
 		}
+
+		control = new SQL(adminSource);
+		await control.unsafe(`CREATE DATABASE ${name}`);
+		created = true;
+		const a = new URL(adminSource),
+			r = new URL(runtimeSource);
+
+		a.pathname = r.pathname = `/${name}`;
+		process.env.DATABASE_URL = r.href;
+		process.env.APP_DATABASE_URL = r.href;
+		process.env.MIGRATION_DATABASE_URL = a.href;
+		admin = new SQL(a.href);
 
 		await verify(app, admin);
 	} finally {
@@ -210,11 +203,11 @@ async function responseToken(response: Response): Promise<string> {
 	return token;
 }
 
-for (const driver of ['sqlite', 'postgres'] as const) {
+for (const tenancy of ['column', 'rls'] as const) {
 	test(
-		`generated ${driver} suspension fences every credential, replay and concurrent issuance without losing tenant isolation`,
+		`generated postgres ${tenancy} suspension fences every credential, replay and concurrent issuance without losing tenant isolation`,
 		async () =>
-			withApp(driver, async (app, admin) => {
+			withApp(tenancy, async (app, admin) => {
 				const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
@@ -347,7 +340,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
 					boot.invoke(
 						{ kind: 'command', actor: { kind: 'system', policy: 'fixture.account-state' } },
 						({ database, policy }: ExecutionPersistence) =>
-							driver === 'postgres'
+							tenancy === 'rls'
 								? policy.run(database, { kind: 'bypass' }, (child) => work(child, policy))
 								: work(database, policy),
 					);
@@ -362,24 +355,25 @@ for (const driver of ['sqlite', 'postgres'] as const) {
 				const concurrent: Promise<unknown>[] = [];
 
 				try {
-					if (driver === 'postgres') {
-						const [role] = await run((database) =>
-							database.execute<{
-								rolsuper: boolean;
-								rolbypassrls: boolean;
-								relforcerowsecurity: boolean;
-							}>({
-								text: 'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
-								params: [],
-							}),
-						);
+					const [role] = await run((database) =>
+						database.execute<{
+							rolsuper: boolean;
+							rolbypassrls: boolean;
+							relforcerowsecurity: boolean;
+						}>({
+							text: 'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
+							params: [],
+						}),
+					);
 
-						if (!role) {
-							throw new Error('Missing restricted fixture role');
-						}
+					if (!role) {
+						throw new Error('Missing restricted fixture role');
+					}
 
-						expect(role.rolsuper).toBe(false);
-						expect(role.rolbypassrls).toBe(false);
+					expect(role.rolsuper).toBe(false);
+					expect(role.rolbypassrls).toBe(false);
+
+					if (tenancy === 'rls') {
 						const [table] = await run((database) =>
 							database.execute<{
 								rolsuper: boolean;
@@ -582,41 +576,18 @@ for (const driver of ['sqlite', 'postgres'] as const) {
 					expect(await statuses(initial)).toEqual([200, 200, 200]);
 
 					// Fail credential deletion after the status/epoch writes: every effect must roll back.
-					if (admin) {
-						await admin.unsafe(
-							"CREATE FUNCTION reject_account_session_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected credential delete failure'; END $$",
-						);
-						await admin.unsafe(
-							`CREATE TRIGGER reject_account_session_delete BEFORE DELETE ON sessions FOR EACH ROW WHEN (OLD.user_id=${id}) EXECUTE FUNCTION reject_account_session_delete()`,
-						);
-					} else {
-						await run((database) =>
-							database.execute<{
-								rolsuper: boolean;
-								rolbypassrls: boolean;
-								relforcerowsecurity: boolean;
-							}>({
-								text: `CREATE TRIGGER reject_account_session_delete BEFORE DELETE ON sessions WHEN OLD.user_id=${id} BEGIN SELECT RAISE(ABORT,'injected credential delete failure'); END`,
-								params: [],
-							}),
-						);
-					}
+					await admin.unsafe(
+						"CREATE FUNCTION reject_account_session_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected credential delete failure'; END $$",
+					);
+					await admin.unsafe(
+						`CREATE TRIGGER reject_account_session_delete BEFORE DELETE ON sessions FOR EACH ROW WHEN (OLD.user_id=${id}) EXECUTE FUNCTION reject_account_session_delete()`,
+					);
 
 					try {
-						expect((await scim(false)).status).toBe(driver === 'sqlite' ? 400 : 500);
+						expect((await scim(false)).status).toBe(500);
 					} finally {
-						if (admin) {
-							await admin.unsafe('DROP TRIGGER reject_account_session_delete ON sessions');
-							await admin.unsafe('DROP FUNCTION reject_account_session_delete()');
-						} else {
-							await run((database) =>
-								database.execute<{
-									rolsuper: boolean;
-									rolbypassrls: boolean;
-									relforcerowsecurity: boolean;
-								}>({ text: 'DROP TRIGGER reject_account_session_delete', params: [] }),
-							);
-						}
+						await admin.unsafe('DROP TRIGGER reject_account_session_delete ON sessions');
+						await admin.unsafe('DROP FUNCTION reject_account_session_delete()');
 					}
 					expect((await read()).get('auth_version')).toBe(0);
 					expect(await statuses(initial)).toEqual([200, 200, 200]);
@@ -727,29 +698,25 @@ for (const driver of ['sqlite', 'postgres'] as const) {
 
 					concurrent.push(disable);
 
-					if (admin) {
-						const deadline = Date.now() + 5000;
+					const deadline = Date.now() + 5000;
 
-						let waiting = false;
+					let waiting = false;
 
-						while (Date.now() < deadline) {
-							const [row] = await admin.unsafe(
-								"SELECT COUNT(*) AS waiting FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR UPDATE%'",
-							);
+					while (Date.now() < deadline) {
+						const [row] = await admin.unsafe(
+							"SELECT COUNT(*) AS waiting FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%FOR UPDATE%'",
+						);
 
-							waiting = Number(row?.waiting) > 0;
+						waiting = Number(row?.waiting) > 0;
 
-							if (waiting || completed) {
-								break;
-							}
-
-							await new Promise<void>((resolve) => setTimeout(resolve, 10));
+						if (waiting || completed) {
+							break;
 						}
 
-						expect(waiting).toBe(true);
-					} else {
-						await new Promise<void>((resolve) => setTimeout(resolve, 30));
+						await new Promise<void>((resolve) => setTimeout(resolve, 10));
 					}
+
+					expect(waiting).toBe(true);
 
 					expect(completed).toBe(false);
 					const racingLogin = post('/api/v1/auth/login', {

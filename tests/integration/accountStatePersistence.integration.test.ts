@@ -1,8 +1,4 @@
-import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMigration';
 import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
@@ -10,8 +6,8 @@ import type { MigrationDatabase } from '@getstrata/core/database/migrations/type
 import { Schema } from '@getstrata/core/database/schema';
 import type { DatabaseDriver } from '@getstrata/core/database/schema/driver';
 import { SQL } from 'bun';
-import { createConnection } from 'mysql2/promise';
 
+import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 async function qualify(
@@ -129,33 +125,6 @@ async function qualify(
 	expect(Object.hasOwn(rows[0] ?? {}, 'auth_version')).toBe(false);
 }
 
-test('account-state additive migration and transactional revocation on SQLite', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'account-state-native-'));
-
-	const filename = join(directory, 'app.sqlite');
-
-	const sqlite = new Database(filename);
-
-	const owner = await createNativePersistenceApplication({
-		default: 'main',
-		connections: { main: { driver: 'sqlite', filename } },
-	});
-
-	const db: MigrationDatabase = {
-		async unsafe<T>(query: string, params: readonly unknown[] = []) {
-			return sqlite.query(query).all(...(params as (string | number | null)[])) as T[];
-		},
-	};
-
-	try {
-		await qualify(db, 'sqlite', owner);
-	} finally {
-		await owner.close();
-		sqlite.close();
-		await rm(directory, { recursive: true, force: true });
-	}
-});
-
 test('account-state additive migration and transactional revocation on Postgres', async () => {
 	const url = process.env.MIGRATION_DATABASE_URL;
 
@@ -192,67 +161,21 @@ test('account-state additive migration and transactional revocation on Postgres'
 	}
 });
 
-test('account-state additive migration and transactional revocation on MySQL', async () => {
-	const url = process.env.MYSQL_OBSERVABILITY_ADMIN_URL;
+test('account-state migration defaults do not require cookie storage', () =>
+	withIsolatedPostgres(async (database) => {
+		const connection = new SQL(database.url, { max: 1 });
 
-	if (!url) {
-		throw new Error('MYSQL_OBSERVABILITY_ADMIN_URL required; run with scripts/with-host-env.sh');
-	}
+		try {
+			await connection.unsafe('CREATE TABLE users (id INTEGER PRIMARY KEY)');
+			const migration = createAccountStateMigration('users_only', 'pgsql');
 
-	const connection = await createConnection(url);
-
-	const name = `account_state_${crypto.randomUUID().replaceAll('-', '')}`;
-
-	let close = async () => {};
-
-	const db: MigrationDatabase = {
-		async unsafe<T>(query: string, params: readonly unknown[] = []) {
-			const [rows] = await connection.query(query, [...params]);
-
-			return rows as T[];
-		},
-	};
-
-	try {
-		await connection.query(`CREATE DATABASE ${name}`);
-		await connection.query(`USE ${name}`);
-		const target = new URL(url);
-
-		target.pathname = `/${name}`;
-		const owner = await createNativePersistenceApplication({
-			default: 'main',
-			connections: { main: { driver: 'mysql', url: target.href, max: 1 } },
-		});
-
-		close = owner.close;
-		await qualify(db, 'mysql', owner);
-	} finally {
-		await close();
-		await connection.query(`DROP DATABASE IF EXISTS ${name}`);
-		await connection.end();
-	}
-});
-
-test('account-state migration defaults do not require cookie storage', async () => {
-	const sqlite = new Database(':memory:');
-
-	const db: MigrationDatabase = {
-		async unsafe<T>(query: string) {
-			return sqlite.query(query).all() as T[];
-		},
-	};
-
-	try {
-		await db.unsafe('CREATE TABLE users (id INTEGER PRIMARY KEY)');
-		const migration = createAccountStateMigration('users_only', 'sqlite');
-
-		await migration.up(db);
-		await db.unsafe('INSERT INTO users (id) VALUES (1)');
-		expect(await db.unsafe('SELECT is_active,auth_version FROM users')).toEqual([
-			{ is_active: 1, auth_version: 0 },
-		]);
-		await migration.down(db, { operation: 'fresh' });
-	} finally {
-		sqlite.close();
-	}
-});
+			await migration.up(connection);
+			await connection.unsafe('INSERT INTO users (id) VALUES (1)');
+			expect(await connection.unsafe('SELECT is_active,auth_version FROM users')).toEqual([
+				{ is_active: true, auth_version: 0 },
+			]);
+			await migration.down(connection, { operation: 'fresh' });
+		} finally {
+			await connection.close();
+		}
+	}, 'b2_account_state'));
