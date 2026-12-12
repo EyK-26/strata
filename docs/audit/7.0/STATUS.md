@@ -7,8 +7,8 @@
   **BACKLOG.md** reclassifies every outstanding finding (fix now, fix during refactoring,
   resolved by removal, verify after replacement) and replaces the W3-W22 order below. Its
   assumptions await confirmation.
-- #470 (W1b) at 1614aa51 and #471 (harness) at 8cb1a3ec: third external review applied; CI
-  running.
+- W1b merged as EyK-26/strata#470 (f3843004); the harness PR merged as EyK-26/strata#471
+  (096ee805) after a rebase, with both `test:tooling` additions and the ambient limit at 82.
 
 - Plan: CONSOLIDATED.md (approved 2026-12-11 with all six decisions). Evidence: this folder.
 - W0: merged as EyK-26/strata#465 (e67bf692).
