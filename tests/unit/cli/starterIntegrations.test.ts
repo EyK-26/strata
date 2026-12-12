@@ -154,6 +154,7 @@ describe('create-strata integration extras', () => {
 
 		const app = generateFromArgs(root, [
 			'bill-app',
+			'--frontend=api',
 			'--auth=headers',
 			'--tenancy=column',
 			'--billing',

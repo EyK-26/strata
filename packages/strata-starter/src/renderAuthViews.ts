@@ -171,15 +171,24 @@ export function pageRecord(value: unknown): Record<string, unknown> {
 }
 
 export function pageText(value: unknown): string {
-  if (typeof value === "string" || typeof value === "number") return String(value);
-  if (Array.isArray(value)) return value.filter(item => typeof item === "string").join(" ");
+  if (typeof value === "string" || typeof value === "number") {
+    return String(value);
+  }
+
+  if (Array.isArray(value)) {
+    return value.filter(item => typeof item === "string").join(" ");
+  }
+
   return "";
 }
 
 export default function App({ data, children }: PageProps & { children: ReactNode }) {
   const layout = pageRecord(data.layout);
+
   const flash = pageRecord(data.flash);
-${auth ? '  const currentUser = pageRecord(data.currentUser);\n' : ''}  const title = pageText(layout.title) || "Welcome";
+
+${auth ? '  const currentUser = pageRecord(data.currentUser);\n\n' : ''}  const title = pageText(layout.title) || "Welcome";
+
   const description = pageText(layout.description);
 
   return (
@@ -270,6 +279,7 @@ export function Field({
   minLength?: number;
 }) {
   const error = pageText(pageRecord(data.errors)[name]);
+
   const errorId = name + "-error";
 
   return (
@@ -485,6 +495,7 @@ import App, { type PageProps } from "./Layouts/App";
 
 // Load each page once. Controllers use names like "orders/show" for Pages/Orders/Show.tsx.
 const pages = new Map<string, ComponentType<PageProps>>();
+
 const files = new Bun.Glob("Pages/**/*.tsx").scanSync({ cwd: import.meta.dir, onlyFiles: true });
 
 for (const path of files) {
@@ -493,15 +504,21 @@ for (const path of files) {
     .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
     .toLowerCase();
 
-  if (pages.has(name)) throw new Error("Duplicate page: " + name);
+  if (pages.has(name)) {
+    throw new Error("Duplicate page: " + name);
+  }
 
   const page = await import("./" + path);
+
   pages.set(name, page.default);
 }
 
 export function renderPage(name: string, data: Record<string, unknown>): string {
   const Page = pages.get(name);
-  if (!Page) throw new Error("Unknown page: " + name);
+
+  if (!Page) {
+    throw new Error("Unknown page: " + name);
+  }
 
   return "<!DOCTYPE html>" + renderToString(
     <App data={data}><Page data={data} /></App>,

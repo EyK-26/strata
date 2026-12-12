@@ -160,7 +160,7 @@ describe('generated src/cli/register.ts', () => {
 	test('loadAppCommands sees product CLI commands and help lists them', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['cli-register-help', '--yes']);
+		const app = generateFromArgs(root, ['cli-register-help', '--frontend=api', '--yes']);
 
 		const resolved = await resolveApp(app);
 

@@ -505,7 +505,7 @@ describe('generated API docs', () => {
 				expect(source).toContain(`"/api/v1/auth/${path}":`);
 			}
 
-			expect(readme.includes('HTML auth kit')).toBe(frontend === 'react');
+			expect(readme.includes('resources/js/Pages/Auth')).toBe(frontend === 'react');
 			expect(readme).toContain('JSON cookie account flows');
 
 			for (const path of ['/login', '/register', '/account/mfa']) {
@@ -765,7 +765,7 @@ test('React cookie apps retain HTML and JSON account contracts', async () => {
 
 		const docs = await readFile(join(app, 'README.md'), 'utf8');
 
-		expect(docs).toContain('HTML auth kit');
+		expect(docs).toContain('resources/js/Pages/Auth');
 		expect(docs).toContain('JSON cookie account flows');
 	}
 });

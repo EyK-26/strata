@@ -7,11 +7,7 @@
 	},
 	"files": {
 		"ignoreUnknown": false,
-		"includes": [
-			"**",
-			"!!**/docs/openapi.json",
-			"!!**/sdk/typescript/client.ts"
-		]
+		"includes": ["**", "!!**/docs/openapi.json", "!!**/sdk/typescript/client.ts"]
 	},
 	"formatter": {
 		"enabled": false

@@ -62,7 +62,7 @@ describe('frontend toolchain', () => {
 						'resources/js/Pages/Home.tsx',
 						'resources/js/Pages/Auth/Login.tsx',
 					]) {
-						await expect(access(join(directory, path))).resolves.toBeUndefined();
+						await access(join(directory, path));
 						expect(
 							tsconfig.include.some((pattern: string) => new Bun.Glob(pattern).match(path)),
 						).toBe(true);
