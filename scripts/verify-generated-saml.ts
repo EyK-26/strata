@@ -380,8 +380,17 @@ try {
 
 	assert.equal(pending.status, 401);
 	await pending.text();
-	for (const flag of ['false', '1', 'TRUE']) {
+	// A flag is exactly true or false: any other spelling stops boot instead of reading as off.
+	for (const flag of ['1', 'TRUE']) {
 		process.env.FEATURE_SAML = flag;
+		await assert.rejects(
+			bootstrapApp({ migrate: false, mode: 'http', server: { port: await availablePort() } }),
+			{ message: `Invalid environment:\n  FEATURE_SAML="${flag}": expected true or false` },
+		);
+	}
+
+	{
+		process.env.FEATURE_SAML = 'false';
 		// An admitted app retains its captured true flag; alternate boots capture the disabled value.
 		assert.equal((await fetch(`${origin}/auth/saml`, { redirect: 'manual' })).status, 302);
 		const alternatePort = await availablePort();
