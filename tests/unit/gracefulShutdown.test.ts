@@ -133,6 +133,8 @@ describe('gracefulShutdown', () => {
 		try {
 			const shutdown = lifecycle.shutdown();
 
+			// Shutdown installs the deadline in its first microtask.
+			await Promise.resolve();
 			const first = timers.mock.calls.findIndex((call) => call[1] === 2_147_483_647);
 
 			const callback = timers.mock.calls[first]?.[0];
