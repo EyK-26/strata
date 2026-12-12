@@ -108,6 +108,7 @@ import type { MetadataAuthOptions } from './providers/auth';
 export interface BootstrapOptions {
 	/** Complete environment input for this boot. Defaults to process.env. */
 	environment?: Readonly<Record<string, string | undefined>>;
+	/** Schema changes are explicit in every environment. Defaults to false. */
 	migrate?: boolean;
 	transports?: readonly import('@getstrata/core/contracts/application').TransportDefinition[];
 	providers?: readonly ProviderDefinition[];
@@ -336,7 +337,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		resolveTracingEndpoint(env);
 		resolveAuditExportConfig(env);
 
-		const runMigrate = options.migrate ?? !production;
+		const runMigrate = options.migrate === true;
 
 		if (production) {
 			assertProductionSecrets(env);

@@ -158,7 +158,7 @@ test('provisioning rejects malformed and missing database names before native co
 		'postgresql://root@localhost/unsafe-name',
 	]) {
 		await expect(
-			ensureDatabase({ driver: 'pgsql', runtimeUrl, production: false }),
+			ensureDatabase({ driver: 'pgsql', runtimeUrl, production: false, provision: true }),
 		).rejects.toThrow();
 	}
 

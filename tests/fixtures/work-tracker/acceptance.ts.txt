@@ -16,7 +16,7 @@ async function bootOnFreePort(){
     const origin=`http://127.0.0.1:${port}`;
     process.env.APP_URL=origin;
     process.env.PORT=String(port);
-    try{return {origin,app:await bootstrapApp({mode:"http",server:{port,native:{hostname:"127.0.0.1"}}})};}
+    try{return {origin,app:await bootstrapApp({migrate:true,mode:"http",server:{port,native:{hostname:"127.0.0.1"}}})};}
     catch(error){const e=error as {code?:unknown;syscall?:unknown};if(attempt>=5||e.code!=="EADDRINUSE"||e.syscall!=="listen")throw error;}
   }
 }

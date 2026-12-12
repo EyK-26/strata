@@ -40,17 +40,16 @@ export async function installStartupProbe(app: string) {
 
 	const original = await readFile(entrypoint, 'utf8');
 
-	if (!original.includes('await serveApplication(createAppServer);')) {
+	const boot = 'createAppServer({ migrate: false })';
+
+	if (!original.includes(`await serveApplication(() => ${boot});`)) {
 		throw new Error('Startup probe expected the canonical generated server entrypoint');
 	}
 
 	await writeFile(
 		entrypoint,
 		'import { captureOwner } from "../qualification/state.ts";\n' +
-			original.replace(
-				'await serveApplication(createAppServer);',
-				'await serveApplication(() => createAppServer({ onConstructed: captureOwner }));',
-			),
+			original.replace(boot, 'createAppServer({ migrate: false, onConstructed: captureOwner })'),
 	);
 
 	return target;

@@ -683,7 +683,8 @@ describe('create-strata generate', () => {
 		expect(env).toContain('NOSUPERUSER NOBYPASSRLS');
 		expect(env).toContain('MAIL_TIMEOUT_MS=10000');
 		expect(env).toContain('MAIL_SECURE=false');
-		expect(env).toContain('STARTTLS is not negotiated');
+		expect(env).toContain('SMTP uses STARTTLS by default');
+		expect(env).toContain('MAIL_ALLOW_INSECURE_LOCAL=true');
 		const init = await readFile(join(app, 'docker/postgres-init/01-strata-app-role.sql'), 'utf8');
 
 		expect(init).toContain('CREATE ROLE strata_app LOGIN');
@@ -1633,6 +1634,7 @@ export default probeModule;
 
 		try {
 			const boot = await bootstrapOnFreePort(bootstrapApp, {
+				migrate: true,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
 				runtimeMetrics: { outbox: {}, failedJobs: {} },
@@ -1741,6 +1743,7 @@ export default probeModule;
 			}
 
 			const boot = await bootstrapOnFreePort(bootstrapApp, {
+				migrate: true,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
 			});
@@ -1866,6 +1869,7 @@ export default probeModule;
 			const { hashPassword } = await import('@getstrata/core/auth/password');
 
 			const boot = await bootstrapOnFreePort(bootstrapApp, {
+				migrate: true,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
 			});
@@ -2054,6 +2058,7 @@ export default probeModule;
 				let observedTargetId: number | undefined;
 
 				const boot = await bootstrapOnFreePort(bootstrapApp, {
+					migrate: true,
 					services: [
 						fixtureObserverService({
 							updated(model: { get(key: string): unknown }) {
@@ -2428,6 +2433,7 @@ export default probeModule;
 			let observerFailureId: number | undefined;
 
 			const boot = await bootstrapOnFreePort(bootstrapApp, {
+				migrate: true,
 				services: [
 					fixtureObserverService({
 						updated(model: { get(key: string): unknown }) {
@@ -2753,6 +2759,7 @@ export default probeModule;
 			const { hashPassword, verifyPassword } = await import('@getstrata/core/auth/password');
 
 			const boot = await bootstrapOnFreePort(bootstrapApp, {
+				migrate: true,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
 			});
@@ -3046,6 +3053,7 @@ export default probeModule;
 			const { bootstrapApp } = await import(`${join(app, 'src/bootstrap/createApp.ts')}`);
 
 			const boot = await bootstrapOnFreePort(bootstrapApp, {
+				migrate: true,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
 			});
@@ -3284,6 +3292,7 @@ export default probeModule;
 			const { bootstrapApp } = await import(`${join(app, 'src/bootstrap/createApp.ts')}`);
 
 			const boot = await bootstrapOnFreePort(bootstrapApp, {
+				migrate: true,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
 			});
