@@ -33,17 +33,45 @@ function databaseName(parsed: URL): string {
 		throw invalidUrl();
 	}
 
-	if (parsed.searchParams.has('database') || parsed.searchParams.has('dbname')) {
-		throw new Error('Fixture DATABASE_URL must name its database in the path only.');
+	return name;
+}
+
+/** One TCP host: a name, an IPv4 address or a bracketed IPv6 address. No lists, no sockets. */
+const PLAIN_HOST = /^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])$/;
+
+/**
+ * The URL the driver receives, rebuilt from the parts that were checked. The driver reads more
+ * than the path (`?dbname=` in any case replaces the database, `?user=` the role, a host list
+ * or socket path the server), so nothing it could read differently is passed on. Only
+ * `sslmode` survives from the query.
+ */
+function canonicalUrl(parsed: URL, name: string): string {
+	if (!PLAIN_HOST.test(parsed.hostname)) {
+		throw new Error('Fixture DATABASE_URL must name one host.');
 	}
 
-	return name;
+	const parameters = [...parsed.searchParams];
+
+	const [sslmode, ...others] = parameters;
+
+	if (others.length > 0 || (sslmode !== undefined && sslmode[0].toLowerCase() !== 'sslmode')) {
+		throw new Error('Fixture DATABASE_URL accepts no query parameters other than sslmode.');
+	}
+
+	const canonical = new URL(parsed.href);
+
+	canonical.pathname = `/${encodeURIComponent(name)}`;
+	canonical.search = sslmode ? `?sslmode=${encodeURIComponent(sslmode[1])}` : '';
+	canonical.hash = '';
+
+	return canonical.href;
 }
 
 /**
  * The fixture database every fixture command (fresh, migrate, rollback, seed) writes to, checked
  * before any connection: never in production, and only a database whose own name marks it as a
  * test database. `STRATA_ALLOW_TEST_DB_RESET=1` lifts the name rule, not the production one.
+ * Returns the canonical URL to connect with, never the input string.
  */
 export function fixtureDatabaseUrl(options: FixtureSchemaOptions = {}): string {
 	const env = options.env ?? process.env;
@@ -80,7 +108,7 @@ export function fixtureDatabaseUrl(options: FixtureSchemaOptions = {}): string {
 		);
 	}
 
-	return value;
+	return canonicalUrl(parsed, name);
 }
 
 /** One canonical pinned PostgreSQL transaction owns schema, history and optional seed rows. */

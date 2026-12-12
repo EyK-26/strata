@@ -106,9 +106,10 @@ describe('fixture entrypoints run with a hostile environment', () => {
 		]);
 
 		for (const [name, command] of fixture) {
-			expect({ name, replaces: /(?:^|\s)APP_ENV=(?!\$\{APP_ENV:-test\}\s)/.test(command) }).toEqual(
-				{ name, replaces: false },
-			);
+			expect({
+				name,
+				replaces: /(?:^|[\s'"])APP_ENV=(?!\$\{APP_ENV:-test\}\s)/.test(command),
+			}).toEqual({ name, replaces: false });
 		}
 	});
 
@@ -125,6 +126,16 @@ describe('fixture entrypoints run with a hostile environment', () => {
 		},
 		60_000,
 	);
+
+	test('`bun run fixture:fresh` refuses a database whose name is not a test name', async () => {
+		const { exitCode, output } = await run([process.execPath, 'run', 'fixture:fresh'], {
+			APP_ENV: 'test',
+			DATABASE_URL: `${UNREACHABLE}/production`,
+		});
+
+		expect(output).toContain('Refusing fixture database "production"');
+		expect(exitCode).not.toBe(0);
+	}, 60_000);
 
 	test('the reset script judges the database name, not a test segment elsewhere in the URL', async () => {
 		const { exitCode, output } = await run([process.execPath, 'scripts/reset-test-fixture.ts'], {

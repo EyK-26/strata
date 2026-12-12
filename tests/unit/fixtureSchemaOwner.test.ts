@@ -339,9 +339,19 @@ describe('the fixture target is judged by its own database name', () => {
 		'postgres://fixture/app_test',
 		'postgres://fixture/test',
 		'postgres://fixture/TESTING',
-		'postgres://fixture/app%5Ftest',
-	])('accepts %s', (databaseUrl) => {
+		'postgres://[::1]:5432/app_test',
+		'postgres://fixture/app_test?sslmode=require',
+	])('accepts %s as written', (databaseUrl) => {
 		expect(fixtureDatabaseUrl({ databaseUrl, env })).toBe(databaseUrl);
+	});
+
+	test('returns the URL rebuilt from what it checked, not the input', () => {
+		expect(fixtureDatabaseUrl({ databaseUrl: 'postgres://fixture/app%5Ftest#x', env })).toBe(
+			'postgres://fixture/app_test',
+		);
+		expect(
+			fixtureDatabaseUrl({ databaseUrl: 'postgres://fixture/app_test?SSLMODE=disable', env }),
+		).toBe('postgres://fixture/app_test?sslmode=disable');
 	});
 
 	test.each([
@@ -354,12 +364,25 @@ describe('the fixture target is judged by its own database name', () => {
 		expect(() => fixtureDatabaseUrl({ databaseUrl, env })).toThrow('Refusing fixture database "');
 	});
 
-	test('refuses a database named in the query, which could replace the checked one', () => {
-		for (const parameter of ['database', 'dbname']) {
-			expect(() =>
-				fixtureDatabaseUrl({ databaseUrl: `postgres://fixture/app_test?${parameter}=prod`, env }),
-			).toThrow('must name its database in the path only');
-		}
+	test.each([
+		['dbname', 'postgres://fixture/app_test?dbname=prod'],
+		['DBNAME', 'postgres://fixture/app_test?DBNAME=prod'],
+		['DbName', 'postgres://fixture/app_test?DbName=prod'],
+		['database', 'postgres://fixture/app_test?database=prod'],
+		['user', 'postgres://fixture/app_test?user=owner'],
+		['host', 'postgres://fixture/app_test?host=prod.internal'],
+		['a second sslmode', 'postgres://fixture/app_test?sslmode=require&sslmode=disable'],
+	])('refuses a %s query parameter, which the driver could read', (_label, databaseUrl) => {
+		expect(() => fixtureDatabaseUrl({ databaseUrl, env })).toThrow(
+			'accepts no query parameters other than sslmode',
+		);
+	});
+
+	test.each([
+		['a host list', 'postgres://a,b/app_test'],
+		['an encoded socket path', 'postgres://%2Fvar%2Frun%2Fpostgresql/app_test'],
+	])('refuses %s', (_label, databaseUrl) => {
+		expect(() => fixtureDatabaseUrl({ databaseUrl, env })).toThrow('must name one host');
 	});
 
 	test('refuses a nested or undecodable path', () => {
