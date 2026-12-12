@@ -9,6 +9,7 @@ import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 import type { QueueCommandApplication } from '@getstrata/cli/queueFailed';
 import type { ServiceContainerLike } from '@getstrata/core/contracts/container';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { resolveShutdownTimeoutMs } from '@getstrata/core/lifecycle/gracefulShutdown';
 import type { Queue } from '@getstrata/core/queue';
 import { FAILED_JOB_SERVICE_TOKEN, type QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
@@ -26,6 +27,8 @@ async function bootQueueApplication(
 	const runtime = resolveQueueRuntimeConfig(environment);
 
 	const retryPolicy = resolveQueueConfig(environment);
+
+	const shutdownTimeoutMs = resolveShutdownTimeoutMs(environment);
 
 	assertProductionSecrets();
 	const url = environment.DATABASE_URL;
@@ -93,6 +96,7 @@ async function bootQueueApplication(
 			connection,
 			definition: {
 				providers: [],
+				shutdownTimeoutMs,
 				transports: worker ? [worker.transport] : [],
 				services: createDatabaseBindings({
 					default: connection,
@@ -105,6 +109,7 @@ async function bootQueueApplication(
 
 	return {
 		context,
+		config: { shutdownTimeoutMs },
 		registry: context.container.get(QUEUE_JOB_REGISTRY_TOKEN),
 		application: context.application,
 		...(worker ? { worker } : {}),

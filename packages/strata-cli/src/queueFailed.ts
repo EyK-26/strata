@@ -8,6 +8,7 @@ import type { StrataCommand } from './types.ts';
 
 interface QueueCommandApplication {
 	readonly application: Application;
+	readonly config?: { readonly shutdownTimeoutMs: number };
 	readonly invoke: QueueInvocation;
 	readonly queueServices: QueueServices;
 	readonly queue: Queue;

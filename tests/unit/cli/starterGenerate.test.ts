@@ -3393,3 +3393,90 @@ test('removed frontend options cannot erase an existing forced target', async ()
 		layersFromFlags(parseCreateStrataArgs(['app', '--spa-prefix=/api', '--yes'])),
 	).toThrow('Unknown option --spa-prefix=/api');
 });
+
+appTest(
+	'generated application policy registry authorizes installed routes without a module policy map',
+	async () => {
+		const root = await tempDir();
+
+		const app = generateFromArgs(root, ['policy-registry', '--frontend=api', '--yes']);
+
+		const registry = join(app, 'src/policies/register.ts');
+
+		expect(await readFile(registry, 'utf8')).toContain('definePolicies({})');
+		expect(await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8')).toContain(
+			'import { policies } from "../policies/register.ts"',
+		);
+		await writeFile(
+			registry,
+			`import {definePolicies,Policy} from "@getstrata/core/auth/policy";
+class InventoryPolicy extends Policy {override view(){return true;}}
+export const policies=definePolicies({inventory:new InventoryPolicy()});
+`,
+		);
+		const moduleDirectory = join(app, 'src/modules/policy-fixture');
+
+		await mkdir(moduleDirectory, { recursive: true });
+		await writeFile(
+			join(moduleDirectory, 'index.ts'),
+			`import type {AppModule} from "@getstrata/bootstrap/contracts";
+import {policyResource} from "@getstrata/core/auth/policy";
+import {policies} from "../../policies/register.ts";
+const module:AppModule={name:"policy-fixture",routes(context){
+  const resource=policyResource(policies,"inventory");
+  return {
+    "/policy-fixture":context.kernel.wrapPolicy(resource,"view",async()=>new Response("allowed")),
+    "/policy-denied":context.kernel.wrapPolicy(resource,"create",async()=>new Response("unreachable")),
+  };
+}};
+export default module;
+`,
+		);
+		await installPackedGeneratedApp(app);
+		const checked = Bun.spawnSync([process.execPath, 'run', 'check'], {
+			cwd: app,
+			stdout: 'pipe',
+			stderr: 'pipe',
+			timeout: 30000,
+		});
+
+		expect(checked.exitCode, checked.stdout.toString() + checked.stderr.toString()).toBe(0);
+		const databaseUrl = await isolatedDatabaseUrl();
+
+		process.chdir(app);
+		Object.assign(process.env, {
+			DATABASE_URL: databaseUrl,
+			APP_DATABASE_URL: databaseUrl,
+			MIGRATION_DATABASE_URL: databaseUrl,
+			APP_ENV: 'local',
+			FRONTEND_MODE: 'api',
+			TENANCY_DRIVER: 'none',
+			MAIL_DRIVER: 'log',
+			CACHE_DRIVER: 'array',
+			QUEUE_DRIVER: 'sync',
+		});
+		const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+
+		const boot = await bootstrapOnFreePort(bootstrapApp, {
+			migrate: false,
+			mode: 'http',
+			server: { native: { hostname: '127.0.0.1' } },
+		});
+
+		try {
+			const server = requiredServer(boot.server);
+
+			for (const [path, status] of [
+				['/policy-fixture', 200],
+				['/policy-denied', 403],
+			] as const) {
+				const response = await fetch(`http://127.0.0.1:${server.port}${path}`);
+
+				expect(response.status).toBe(status);
+				await response.text();
+			}
+		} finally {
+			await boot.context.dispose();
+		}
+	},
+);
