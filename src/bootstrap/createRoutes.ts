@@ -1,5 +1,5 @@
 import { jsonResponse } from '@getstrata/core/http/response';
-import { isSpaEnabled, isViewsEnabled } from '@getstrata/core/runtime/frontendMode';
+import { isViewsEnabled } from '@getstrata/core/runtime/frontendMode';
 import { notFoundHtmlResponse } from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
@@ -7,7 +7,6 @@ import index from '../../index.html';
 
 import { buildModuleRoutes } from './buildModuleRoutes';
 import type { AppDependencies, AppRouteMap } from './contracts';
-import { mergeSpaRoutes } from './createSpaRoutes';
 import { mergeWebRoutes } from './createWebRoutes';
 import { createHealthRoutes } from './health';
 import { createMetricsRoutes } from './metricsRoutes';
@@ -19,8 +18,6 @@ function createRoutes(dependencies: AppDependencies): AppRouteMap {
 	const apiPrefix = '';
 
 	const viewsEnabled = isViewsEnabled();
-
-	const spaEnabled = isSpaEnabled();
 
 	const renderError = dependencies.container.has(CORE_WEB_ERROR_VIEW_TOKEN)
 		? dependencies.container.resolve(CORE_WEB_ERROR_VIEW_TOKEN)
@@ -46,10 +43,6 @@ function createRoutes(dependencies: AppDependencies): AppRouteMap {
 				return notFoundHtmlResponse(undefined, renderError);
 			}
 
-			if (spaEnabled) {
-				return jsonResponse({ error: 'Not Found' }, { status: 404 });
-			}
-
 			return jsonResponse({ error: 'Not Found' }, { status: 404 });
 		},
 	};
@@ -57,12 +50,12 @@ function createRoutes(dependencies: AppDependencies): AppRouteMap {
 	const basePlan = compileRoutePlan([
 		{ name: 'health', routes: healthRoutes },
 		{ name: 'metrics', routes: metricsRoutes },
-		{ name: 'index', routes: viewsEnabled || spaEnabled ? {} : { '/': index } },
+		{ name: 'index', routes: viewsEnabled ? {} : { '/': index } },
 		{ name: 'API modules', routes: wrappedModuleRoutes },
 		{ name: 'fallbacks', routes: fallbackRoutes },
 	]);
 
-	const merged = mergeSpaRoutes(dependencies, mergeWebRoutes(dependencies, basePlan.routes));
+	const merged = mergeWebRoutes(dependencies, basePlan.routes);
 
 	const plan = compileRoutePlan([{ name: 'application', routes: merged }]);
 

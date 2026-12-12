@@ -32,6 +32,14 @@ async function withTempProject(run: (workspace: string) => Promise<void>): Promi
 	await run(workspace);
 }
 
+async function addPageRenderer(workspace: string): Promise<void> {
+	await mkdir(join(workspace, 'resources/js'), { recursive: true });
+	await writeFile(
+		join(workspace, 'resources/js/render.tsx'),
+		'export function renderPage() { return "<html></html>"; }\n',
+	);
+}
+
 describe('newCommand', () => {
 	test('writes FRONTEND_MODE to the selected env file', async () => {
 		await withTempProject(async (workspace) => {
@@ -40,18 +48,17 @@ describe('newCommand', () => {
 			const output = captureConsole();
 
 			try {
-				await newCommand('--frontend=server-htmx', '--env=.env.test');
+				await addPageRenderer(workspace);
+				await newCommand('--frontend=react', '--env=.env.test');
 			} finally {
 				output.restore();
 			}
 
 			const envContents = await readFile(join(workspace, '.env.test'), 'utf8');
 
-			expect(envContents).toContain('FRONTEND_MODE=server-htmx');
-			expect(output.logs.some((line) => line.includes('Frontend mode set to "server-htmx"'))).toBe(
-				true,
-			);
-			expect(output.logs.some((line) => line.includes('Server pages enabled:'))).toBe(true);
+			expect(envContents).toContain('FRONTEND_MODE=react');
+			expect(output.logs.some((line) => line.includes('Frontend mode set to "react"'))).toBe(true);
+			expect(output.logs.some((line) => line.includes('Server React pages enabled:'))).toBe(true);
 		});
 	});
 
@@ -79,54 +86,44 @@ describe('newCommand', () => {
 			await writeFile(join(workspace, '.env.test'), 'FRONTEND_MODE=api\nOTHER=value\n', 'utf8');
 			const { newCommand } = await import('../../../src/cli/commands/new');
 
-			await newCommand('--frontend=spa-react', '--env=.env.test');
+			await addPageRenderer(workspace);
+			await newCommand('--frontend=react', '--env=.env.test');
 
 			const envContents = await readFile(join(workspace, '.env.test'), 'utf8');
 
-			expect(envContents).toContain('FRONTEND_MODE=spa-react');
+			expect(envContents).toContain('FRONTEND_MODE=react');
 			expect(envContents).toContain('OTHER=value');
 		});
 	});
 
-	test('logs spa-react setup instructions', async () => {
-		await withTempProject(async () => {
+	test('refuses in-place React setup before touching an app without its page renderer', async () => {
+		await withTempProject(async (workspace) => {
 			const { newCommand } = await import('../../../src/cli/commands/new');
 
-			const output = captureConsole();
-
-			try {
-				await newCommand('--frontend=spa-react', '--env=.env.test');
-			} finally {
-				output.restore();
-			}
-
-			expect(output.logs.some((line) => line.includes('Frontend mode set to "spa-react"'))).toBe(
-				true,
+			await expect(newCommand('--frontend=react', '--env=.env.test')).rejects.toThrow(
+				'bunx create-strata',
 			);
-			expect(output.logs.some((line) => line.includes('SPA mode enabled:'))).toBe(true);
-			expect(output.logs.some((line) => line.includes('Bun + React'))).toBe(true);
-			expect(existsSync(join(process.cwd(), 'frontend/build.ts'))).toBe(true);
-			expect(existsSync(join(process.cwd(), 'frontend/dev-server.ts'))).toBe(true);
-			expect(existsSync(join(process.cwd(), 'frontend/vite.config.ts'))).toBe(false);
+			expect(existsSync(join(workspace, '.env.test'))).toBe(false);
+			expect(existsSync(join(workspace, 'resources'))).toBe(false);
+			expect(existsSync(join(workspace, 'frontend'))).toBe(false);
 		});
 	});
 
 	test('parseFrontendMode accepts supported values', async () => {
 		const { parseFrontendMode } = await import('../../../src/cli/commands/new');
 
-		expect(parseFrontendMode('server-htmx')).toBe('server-htmx');
-		expect(parseFrontendMode('spa-react')).toBe('spa-react');
-		expect(parseFrontendMode('hybrid')).toBe('hybrid');
+		expect(parseFrontendMode('react')).toBe('react');
+		expect(parseFrontendMode('api')).toBe('api');
 		expect(parseFrontendMode(undefined)).toBe('api');
 		expect(() => parseFrontendMode('unknown')).toThrow(
-			'FRONTEND_MODE="unknown": expected one of api, server-htmx, spa-react, hybrid',
+			'FRONTEND_MODE="unknown": expected one of api, react',
 		);
 	});
 
 	test('parseTemplateMode mirrors frontend modes', async () => {
 		const { parseTemplateMode } = await import('../../../src/cli/commands/new');
 
-		expect(parseTemplateMode('server-htmx')).toBe('server-htmx');
+		expect(parseTemplateMode('react')).toBe('react');
 		expect(parseTemplateMode('api')).toBe('api');
 	});
 
@@ -134,14 +131,13 @@ describe('newCommand', () => {
 		await withTempProject(async (workspace) => {
 			const { newCommand } = await import('../../../src/cli/commands/new');
 
-			await newCommand('--template=server-htmx', '--env=.env.test');
+			await addPageRenderer(workspace);
+			await newCommand('--template=react', '--env=.env.test');
 
 			const envContents = await readFile(join(workspace, '.env.test'), 'utf8');
 
-			expect(envContents).toContain('FRONTEND_MODE=server-htmx');
-			expect(await Bun.file(join(workspace, 'resources/views/layouts/app.eta')).exists()).toBe(
-				true,
-			);
+			expect(envContents).toContain('FRONTEND_MODE=react');
+			expect(await Bun.file(join(workspace, 'resources/js/render.tsx')).exists()).toBe(true);
 		});
 	});
 
@@ -155,26 +151,19 @@ describe('newCommand', () => {
 		});
 	});
 
-	test('hybrid copies staff HTML and SPA scaffolds without claiming / for the SPA', async () => {
+	test('rejects removed frontend modes and options', async () => {
 		await withTempProject(async (workspace) => {
 			const { newCommand } = await import('../../../src/cli/commands/new');
 
-			const output = captureConsole();
-
-			try {
-				await newCommand('--frontend=hybrid', '--env=.env.test');
-			} finally {
-				output.restore();
+			for (const mode of ['server-htmx', 'spa-react', 'hybrid']) {
+				await expect(newCommand(`--frontend=${mode}`, '--env=.env.test')).rejects.toThrow(
+					'expected one of api, react',
+				);
 			}
 
-			const envContents = await readFile(join(workspace, '.env.test'), 'utf8');
-
-			expect(envContents).toContain('FRONTEND_MODE=hybrid');
-			expect(await Bun.file(join(workspace, 'resources/views/layouts/app.eta')).exists()).toBe(
-				true,
-			);
-			expect(existsSync(join(workspace, 'frontend/build.ts'))).toBe(true);
-			expect(output.logs.some((line) => line.includes('Hybrid mode enabled:'))).toBe(true);
+			await expect(newCommand('--env')).rejects.toThrow('Missing value for --env.');
+			await expect(newCommand('--spa-prefix=/app')).rejects.toThrow('Unsupported new option');
+			expect(existsSync(join(workspace, '.env.test'))).toBe(false);
 		});
 	});
 

@@ -17,7 +17,6 @@ import { SQL } from 'bun';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import {
@@ -73,7 +72,7 @@ async function withApp(
 	try {
 		const flags = parseCreateStrataArgs([
 			'app',
-			'--frontend=hybrid',
+			'--frontend=react',
 			`--tenancy=${tenancy}`,
 			'--auth=cookie-token-jwt',
 			'--mfa',
@@ -88,7 +87,6 @@ async function withApp(
 			targetDir: app,
 			layers: layersFromFlags(flags),
 			templateRoot: resolveTemplateRoot(),
-			overlayRoot: resolveOverlayRoot(),
 		});
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
@@ -101,7 +99,7 @@ async function withApp(
 		process.chdir(app);
 		Object.assign(process.env, {
 			APP_ENV: 'local',
-			FRONTEND_MODE: 'hybrid',
+			FRONTEND_MODE: 'react',
 			AUTH_DEV_HEADERS: 'false',
 			TENANCY_DRIVER: tenancy,
 			SESSION_SECRET: 'dev-mfa-enrollment-secret-at-least-32-characters',

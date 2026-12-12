@@ -1,5 +1,3 @@
-import { validateSpaPrefix } from '@getstrata/core/runtime/frontendMode';
-
 import { defaultLayers } from './presets.ts';
 import {
 	AUTH_STACKS,
@@ -37,7 +35,6 @@ interface ParsedFlags {
 	cache?: CacheLayer;
 	queue?: QueueLayer;
 	mail?: MailLayer;
-	spaPrefix?: string;
 	extras: Partial<StarterLayers['extras']>;
 	docker?: boolean;
 	dockerServices?: DockerServiceName[];
@@ -47,16 +44,16 @@ function usage(): string {
 	return `Usage: create-strata [project-name] [options]
 
 Scaffold a runnable Strata app. The wizard always asks each layer. For CI, pass --yes
-and the layer flags you want (defaults are JSON API, header auth). PostgreSQL is the database.
+and the layer flags you want (defaults are server-rendered React, cookie auth).
+PostgreSQL is the database.
 
 Options:
-  --frontend          api | server-htmx | spa-react | hybrid
+  --frontend          react | api
   --auth              headers | cookie | token | jwt | cookie-token | cookie-token-jwt
   --tenancy           none | column | rls (rls is PostgreSQL row-level security)
   --cache             array | redis
   --queue             sync | redis
   --mail              log | smtp
-  --spa-prefix        SPA URL prefix (default /app)
   --mfa / --no-mfa
   --email-verification / --no-email-verification
   --scim / --no-scim
@@ -76,8 +73,8 @@ Options:
 Examples:
   bunx create-strata my-app
   bunx create-strata my-app --yes
-  bunx create-strata html --frontend server-htmx --auth cookie --cache redis --queue redis --docker --yes
-  bunx create-strata html --frontend server-htmx --no-docker --yes
+  bunx create-strata html --frontend react --auth cookie --cache redis --queue redis --docker --yes
+  bunx create-strata html --frontend react --no-docker --yes
 `;
 }
 
@@ -260,12 +257,6 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 					flags.mail = parseEnum(value, MAIL_DRIVERS, 'mail');
 				},
 			],
-			[
-				'--spa-prefix',
-				(value) => {
-					flags.spaPrefix = value.startsWith('/') ? value : `/${value}`;
-				},
-			],
 		];
 
 		let matched = false;
@@ -366,12 +357,14 @@ function extraFlagName(extra: keyof StarterLayers['extras']): string {
 
 function dropInapplicableExtras(layers: StarterLayers, flags: ParsedFlags): void {
 	for (const key of Object.keys(layers.extras) as Array<keyof StarterLayers['extras']>) {
-		if (extraApplies(key, layers.auth)) {
+		if (extraApplies(key, layers.auth, layers.frontend)) {
 			continue;
 		}
 
 		if (flags.extras[key] === true) {
-			console.warn(`Ignoring --${extraFlagName(key)}: not available with --auth ${layers.auth}.`);
+			console.warn(
+				`Ignoring --${extraFlagName(key)}: unavailable with ${layers.frontend}/${layers.auth}.`,
+			);
 		}
 
 		layers.extras[key] = false;
@@ -382,16 +375,20 @@ function applyFlagOverrides(base: StarterLayers, flags: ParsedFlags): StarterLay
 	const next: StarterLayers = {
 		...base,
 		frontend: flags.frontend ?? base.frontend,
-		auth: flags.auth ?? base.auth,
+		auth:
+			flags.auth ??
+			(flags.frontend !== undefined && flags.frontend !== base.frontend
+				? flags.frontend === 'api'
+					? 'headers'
+					: 'cookie'
+				: base.auth),
 		tenancy: flags.tenancy ?? base.tenancy,
 		cache: flags.cache ?? base.cache,
 		queue: flags.queue ?? base.queue,
 		mail: flags.mail ?? base.mail,
-		spaPrefix: flags.spaPrefix ?? base.spaPrefix,
 		extras: { ...base.extras, ...flags.extras },
 	};
 
-	next.spaPrefix = validateSpaPrefix(next.spaPrefix);
 	dropInapplicableExtras(next, flags);
 
 	return reconcileDocker(applyDockerFlags(next, flags));

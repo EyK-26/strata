@@ -9,7 +9,7 @@ If Bun reuses an older cached generator, try `bunx create-strata@latest my-app` 
 ## Quick start
 
 ```sh
-bunx create-strata my-app --frontend server-htmx --auth cookie --docker --yes
+bunx create-strata my-app --frontend react --auth cookie --docker --yes
 cd my-app
 cp .env.example .env
 docker compose up -d --wait --wait-timeout 180
@@ -22,7 +22,7 @@ Bun runs the application; generated projects use TypeScript for checking. Use th
 app's scripts or `bun strata <command>` from its directory. The CLI is local to
 the application, not a required global installation.
 
-With only `--yes`, defaults are JSON API, development header auth and no tenancy.
+With only `--yes`, defaults are server-rendered React, cookie authentication and no tenancy.
 Select an appropriate real authentication mode for applications with user accounts.
 
 Every application uses PostgreSQL; there is no database option. With `--no-docker`,
@@ -30,15 +30,14 @@ set `DATABASE_URL` and `MIGRATION_DATABASE_URL` to a PostgreSQL server you run.
 
 ## Layers
 
-| Flag           | Values                                                                  |
-| -------------- | ----------------------------------------------------------------------- |
-| `--frontend`   | `api`, `server-htmx`, `spa-react`, `hybrid`                             |
-| `--auth`       | `headers`, `cookie`, `token`, `jwt`, `cookie-token`, `cookie-token-jwt` |
-| `--tenancy`    | `none`, `column`, `rls`                                                 |
-| `--cache`      | `array`, `redis`                                                        |
-| `--queue`      | `sync`, `redis`                                                         |
-| `--mail`       | `log`, `smtp`                                                           |
-| `--spa-prefix` | SPA mount path, default `/app`                                          |
+| Flag         | Values                                                                  |
+| ------------ | ----------------------------------------------------------------------- |
+| `--frontend` | `react` (default), `api`                                                |
+| `--auth`     | `headers`, `cookie`, `token`, `jwt`, `cookie-token`, `cookie-token-jwt` |
+| `--tenancy`  | `none`, `column`, `rls`                                                 |
+| `--cache`    | `array`, `redis`                                                        |
+| `--queue`    | `sync`, `redis`                                                         |
+| `--mail`     | `log`, `smtp`                                                           |
 
 Extras: `--mfa`, `--email-verification`, `--scim`, `--metrics`, `--oauth-github`,
 `--oidc`, `--billing`, `--webhooks`; use the corresponding `--no-*` flag to disable
@@ -114,9 +113,8 @@ no repository declaration or forwarding service. Larger features can use
 
 ## Accounts, migrations and workers
 
-- Every app has a Note model/schema; scaffolding does not grant arbitrary CRUD access.
-- User-auth layers add the relevant models and account routes. API/SPA account flows
-  use JSON; HTMX/hybrid cookie modes also provide editable HTML views and CSS.
+- User authentication adds models and account routes. Cookie authentication adds
+  JSON account endpoints and, in React apps, editable HTML forms and CSS.
 - Login forms are empty by default. `bun run db:seed:demo` is explicit and permitted
   only in development/test. Migrations and resets do not implicitly seed accounts.
 - Use `auth:provision-admin` for the generated one-time administrator setup instead
@@ -133,23 +131,18 @@ Keep authentication, resource permissions and tenant filters explicit. Developme
 header auth is not a production login method. See [auth](AUTH.md) and
 [tenancy](TENANCY.md).
 
-## React and hybrid applications
+## React pages and JSON APIs
 
-`SPA_PREFIX` controls the backend mount, router basename and built asset paths.
-Changing it requires rebuilding the frontend; Docker build and runtime values must
-agree. Only public configuration reaches the browser bundle.
+The default starter renders React on Bun. Run `bun install` in the app root and
+start the app with `bun run dev`. Edit `resources/js/Pages/Home.tsx` to change
+the home page and `resources/js/Layouts/App.tsx` to change the shared layout.
 
-```sh
-bun run frontend:install
-bun run frontend:build
-bun run frontend:dev
-```
+Use `bun strata make:view orders/index` to add a page. A controller can return
+`this.views.render('orders/index', { orders }, { request })`. The app's
+`resources/js/render.tsx` renders the page to HTML on the server. Forms work
+with JavaScript disabled. Cookie authentication uses HttpOnly sessions and CSRF
+tokens for writes.
 
-Use the generated README for backend/frontend startup and preview commands. Bun's
-native frontend development server supplies HMR and proxies API calls to the backend.
-The SPA lives under its configured prefix; API misses remain API misses.
-
-Cookie modes use HttpOnly sessions. Pure token/JWT modes keep bearer credentials in
-memory, not localStorage/sessionStorage, and require sign-in after a reload. Account
-writes keep the CSRF handshake; header-auth demos expose development identity
-controls rather than pretending to offer password registration.
+Choose `--frontend=api` for JSON endpoints without React dependencies. With
+`--frontend=api --yes`, development header authentication is the default.
+Choose a production authentication method before deploying.

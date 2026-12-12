@@ -7,7 +7,6 @@ import { createScanner, SyntaxKind } from 'typescript/unstable/ast';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
 import {
@@ -23,7 +22,7 @@ const integrationsRoot = await mkdtemp(join(tmpdir(), 'strata-rls-fence-'));
 
 const integrations = join(integrationsRoot, 'app');
 
-const integrationProfile = profiles.find((profile) => profile.name === 'hybrid-combined-rls');
+const integrationProfile = profiles.find((profile) => profile.name === 'react-combined-rls');
 
 if (!integrationProfile) {
 	throw new Error('Missing existing integration source profile');
@@ -34,7 +33,6 @@ generateProject({
 	targetDir: integrations,
 	layers: layersFromFlags(parseCreateStrataArgs(integrationProfile.args)),
 	templateRoot: resolveTemplateRoot(),
-	overlayRoot: resolveOverlayRoot(),
 });
 afterAll(async () => {
 	generated.close();

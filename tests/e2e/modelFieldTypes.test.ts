@@ -16,7 +16,7 @@ test('installed model field exports retain strict authoring and repository types
 
 		const dependencies: Record<string, string> = { '@getstrata/core': `file:${archive}` };
 
-		for (const name of ['eta', '@node-saml/node-saml', 'typescript', '@types/bun']) {
+		for (const name of ['@node-saml/node-saml', 'typescript', '@types/bun']) {
 			const manifest = JSON.parse(
 				await readFile(join(root, 'node_modules', name, 'package.json'), 'utf8'),
 			);

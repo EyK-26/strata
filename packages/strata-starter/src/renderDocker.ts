@@ -86,9 +86,7 @@ ${services.join('\n\n')}
 ${volumes.length > 0 ? `\nvolumes:\n${volumes.join('\n')}\n` : ''}`;
 }
 
-function renderDockerfile(plan: StarterFeaturePlan): string {
-	const frontend = plan.decisions.frontendBuild;
-
+function renderDockerfile(): string {
 	const lines = [
 		'# Production image. Build once, run with env from your platform; see README "Deploy".',
 		'FROM oven/bun:1.4.4 AS deps',
@@ -97,21 +95,6 @@ function renderDockerfile(plan: StarterFeaturePlan): string {
 		'RUN --mount=type=secret,id=proxy_ca \\\n    if [ -f /run/secrets/proxy_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi; \\\n    bun install --frozen-lockfile --production',
 		'',
 	];
-
-	if (frontend) {
-		lines.push(
-			'FROM oven/bun:1.4.4 AS frontend',
-			'WORKDIR /app/frontend',
-			'COPY --from=deps /app/node_modules /app/node_modules',
-			'ARG SPA_PREFIX',
-			'ENV SPA_PREFIX=$SPA_PREFIX',
-			'COPY frontend/package.json frontend/bun.lock ./',
-			'RUN --mount=type=secret,id=proxy_ca \\\n    if [ -f /run/secrets/proxy_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi; \\\n    bun install --frozen-lockfile',
-			'COPY frontend/ ./',
-			'RUN bun run build',
-			'',
-		);
-	}
 
 	lines.push(
 		'FROM oven/bun:1.4.4-slim AS runtime',
@@ -122,10 +105,6 @@ function renderDockerfile(plan: StarterFeaturePlan): string {
 		'COPY --from=deps /app/node_modules ./node_modules',
 		'COPY . .',
 	);
-
-	if (frontend) {
-		lines.push('COPY --from=frontend /app/frontend/dist ./frontend/dist');
-	}
 
 	lines.push('RUN mkdir -p storage && chown -R bun:bun /app', 'USER bun', 'EXPOSE 3000');
 
@@ -138,7 +117,7 @@ function renderDockerfile(plan: StarterFeaturePlan): string {
 	return `${lines.join('\n')}\n`;
 }
 
-function renderDockerignore(plan: StarterFeaturePlan): string {
+function renderDockerignore(): string {
 	const lines = [
 		'.git',
 		'node_modules',
@@ -148,10 +127,6 @@ function renderDockerignore(plan: StarterFeaturePlan): string {
 		'coverage',
 		'docker-compose.yml',
 	];
-
-	if (plan.decisions.frontendBuild) {
-		lines.push('frontend/node_modules', 'frontend/dist');
-	}
 
 	return `${lines.join('\n')}\n`;
 }

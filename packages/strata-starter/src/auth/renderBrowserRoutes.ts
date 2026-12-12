@@ -16,7 +16,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
               return redirectTo("/login");
             }
 
-            return views.render("mfa-challenge.eta", { layout: { title: "MFA" }, errors: {}, code: "" }, { request });
+            return views.render("mfa-challenge", { layout: { title: "MFA" }, errors: {}, code: "" }, { request });
           }`,
 					)})),
           POST: wrapWebLogin(
@@ -47,7 +47,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
             const mfaResult = completePasswordLogin(record, { mfaCode: submitted }, authServices.mfaSecrets);
 
             if (!mfaResult.ok) {
-              return views.render("mfa-challenge.eta", { layout: { title: "MFA" }, errors: { code: "That code is not valid." }, code: "" }, { request });
+              return views.render("mfa-challenge", { layout: { title: "MFA" }, errors: { code: "That code is not valid." }, code: "" }, { request });
             }
 
             await persistAuthRecovery(_ports, pending.userId, record.mfa_recovery_codes, mfaResult.consumedRecoveryHash);
@@ -63,7 +63,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
 							actions,
 							'mfaChallengeThrottled',
 							`async (request) =>
-              views.render("mfa-challenge.eta", { layout: { title: "MFA" }, errors: { code: "Too many login attempts. Try again shortly." }, code: "" }, { request, status: 429 })`,
+              views.render("mfa-challenge", { layout: { title: "MFA" }, errors: { code: "Too many login attempts. Try again shortly." }, code: "" }, { request, status: 429 })`,
 						)},
           ),
         },
@@ -71,7 +71,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
 }
 
 export function renderBrowserAuthRoutes(
-	{ cookie, mfa, verify }: Pick<AuthRenderingContext, 'cookie' | 'mfa' | 'verify'>,
+	{ htmlAuth, mfa, verify }: Pick<AuthRenderingContext, 'htmlAuth' | 'mfa' | 'verify'>,
 	actions?: ControllerActions,
 ) {
 	const mfaLoginBranch = `if (!mfaResult.ok) {
@@ -87,7 +87,7 @@ export function renderBrowserAuthRoutes(
 										: ''
 								}
 
-                return views.render("login.eta", { layout: { title: "Sign in" }, errors: { email: "These credentials do not match our records." }, email, password: "" }, { request });
+                return views.render("login", { layout: { title: "Sign in" }, errors: { email: "These credentials do not match our records." }, email, password: "" }, { request });
               }`;
 
 	const registerSuccessExisting = `return flashResponse(
@@ -100,7 +100,7 @@ export function renderBrowserAuthRoutes(
                 { level: "success", message: "If that email is available, continue from the sign-in page." }, authServices.flash,
               );`;
 
-	const cookieRoutes = cookie
+	const cookieRoutes = htmlAuth
 		? `
 ${
 	actions
@@ -124,7 +124,7 @@ ${
 						actions,
 						'showLogin',
 						`async (request) =>
-            views.render("login.eta", { layout: { title: "Sign in" }, errors: {}, email: "", password: "" }, { request })`,
+            views.render("login", { layout: { title: "Sign in" }, errors: {}, email: "", password: "" }, { request })`,
 					)},
           ),
           POST: wrapWebLogin(
@@ -152,7 +152,7 @@ ${
 							actions,
 							'loginThrottled',
 							`async (request) =>
-              views.render("login.eta", { layout: { title: "Sign in" }, errors: { email: "Too many login attempts. Try again shortly." }, email: "", password: "" }, { request, status: 429 })`,
+              views.render("login", { layout: { title: "Sign in" }, errors: { email: "Too many login attempts. Try again shortly." }, email: "", password: "" }, { request, status: 429 })`,
 						)},
           ),
         },
@@ -165,7 +165,7 @@ ${
               return new Response("Not found", { status: 404 });
             }
 
-            return views.render("register.eta", { layout: { title: "Create account" }, errors: {}, name: "", email: "", password: "" }, { request });
+            return views.render("register", { layout: { title: "Create account" }, errors: {}, name: "", email: "", password: "" }, { request });
           }`,
 					)}),
           POST: wrapWebRegister(
@@ -210,7 +210,7 @@ ${
 							actions,
 							'registrationThrottled',
 							`async (request) =>
-              views.render("register.eta", { layout: { title: "Create account" }, errors: { form: "Too many registration attempts. Try again shortly." }, name: "", email: "", password: "" }, { request, status: 429 })`,
+              views.render("register", { layout: { title: "Create account" }, errors: { form: "Too many registration attempts. Try again shortly." }, name: "", email: "", password: "" }, { request, status: 429 })`,
 						)},
           ),
         },
@@ -219,7 +219,7 @@ ${
 						actions,
 						'showForgotPassword',
 						`async (request) =>
-            views.render("forgot-password.eta", { layout: { title: "Forgot password" }, errors: {}, email: "" }, { request })`,
+            views.render("forgot-password", { layout: { title: "Forgot password" }, errors: {}, email: "" }, { request })`,
 					)},
           ),
           POST: kernel.wrapWeb(kernel.wrapIdentity(${renderAction(
@@ -250,7 +250,7 @@ ${
 						`async (request, _ports) => {
             const email = new URL(request.url).searchParams.get("email") ?? "";
 
-            return views.render("reset-password.eta", { layout: { title: "Reset password" }, errors: {}, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request });
+            return views.render("reset-password", { layout: { title: "Reset password" }, errors: {}, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request });
           }`,
 					)})),
           POST: kernel.wrapWeb(kernel.wrapSigned(kernel.wrapIdentity(${renderAction(
@@ -264,7 +264,7 @@ ${
             const password = fields.password ?? "";
 
             if (!email || !(await completeSignedPasswordReset(_ports, request, password))) {
-              return views.render("reset-password.eta", { layout: { title: "Reset password" }, errors: { password: "Invalid or expired reset link." }, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request });
+              return views.render("reset-password", { layout: { title: "Reset password" }, errors: { password: "Invalid or expired reset link." }, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request });
             }
 
             return flashResponse(redirectTo("/login"), { level: "success", message: "Password updated. Sign in." }, authServices.flash);
@@ -299,7 +299,7 @@ ${
               );
             }
 
-            return views.render("verify-email.eta", { layout: { title: "Verify email" } }, { request });
+            return views.render("verify-email", { layout: { title: "Verify email" } }, { request });
           }`,
 					)})),
         },
@@ -329,7 +329,7 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
 						actions,
 						'showPasswordConfirmation',
 						`async (request) =>
-            views.render("confirm-password.eta", { layout: { title: "Confirm password" }, errors: {}, password: "" }, { request })`,
+            views.render("confirm-password", { layout: { title: "Confirm password" }, errors: {}, password: "" }, { request })`,
 					)},
           ),
           POST: kernel.wrapWebAuthenticated(kernel.wrapIdentity(${renderAction(
@@ -352,7 +352,7 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
             }
 
             if (!record.password || !(await verifyPassword(password, record.password))) {
-              return views.render("confirm-password.eta", { layout: { title: "Confirm password" }, errors: { password: "That password is not correct." }, password: "" }, { request });
+              return views.render("confirm-password", { layout: { title: "Confirm password" }, errors: { password: "That password is not correct." }, password: "" }, { request });
             }
 
             const next = sanitizeInternalPath(new URL(request.url).searchParams.get("redirect") ?? "/account/mfa");
@@ -383,7 +383,7 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
               issuer: authServices.config.appName,
             });
 
-            return views.render("mfa-setup.eta", { layout: { title: "MFA" }, errors: {}, code: "", secret, otpauth }, { request });
+            return views.render("mfa-setup", { layout: { title: "MFA" }, errors: {}, code: "", secret, otpauth }, { request });
           }`,
 					)})),
           POST: kernel.wrapWebPasswordConfirm(kernel.wrapIdentity(${renderAction(
@@ -403,7 +403,7 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
             const submitted = (fields.code ?? "").trim();
 
             if (!secret || !verifyTotp(secret, submitted)) {
-              return views.render("mfa-setup.eta", {
+              return views.render("mfa-setup", {
                   layout: { title: "MFA" },
                   errors: { code: "Could not confirm that code." },
                   code: "",
@@ -414,7 +414,7 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
 
             const recoveryCodes = await enrollMfa(_ports, authServices, user, secret);
 
-            return views.render("mfa-setup.eta", {
+            return views.render("mfa-setup", {
                 layout: { title: "MFA" },
                 errors: {},
                 code: "",

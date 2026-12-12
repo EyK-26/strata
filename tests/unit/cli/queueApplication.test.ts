@@ -437,6 +437,34 @@ redisTest(
 				expect(await nativeEffects(database)).toEqual([{ id: 1 }, { id: 2 }]);
 				expect(contexts).toHaveLength(3);
 				expect(contexts[2]?.jobId).toBe(failed.job_id);
+
+				const stream = `${prefix}:queue:default:stream`;
+
+				const expiredId = `${stream}/${crypto.randomUUID()}`;
+
+				await client.send('XADD', [
+					stream,
+					'*',
+					'payload',
+					JSON.stringify({
+						name: CompositionJob.jobName,
+						payload: { id: 3 },
+						jobId: expiredId,
+						deadlineAtMs: 1,
+					}),
+				]);
+				expect(await bounded(worker.processNext(), 'expired CLI worker job')).toBe(true);
+				expect(contexts).toHaveLength(3);
+				expect(await nativeEffects(database)).toEqual([{ id: 1 }, { id: 2 }]);
+				expect(await app.queueServices.listRecent()).toEqual([
+					expect.objectContaining({
+						job_id: expiredId,
+						exception: 'Streams job deadline exceeded',
+						payload: { id: 3 },
+					}),
+				]);
+				expect(await client.send('XLEN', [stream])).toBe(0);
+
 				expect(await client.send('XLEN', [foreign])).toBe(1);
 				const stopped = await app.application.stop();
 

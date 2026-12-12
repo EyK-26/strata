@@ -8,7 +8,6 @@ import { validateEnv } from '@getstrata/core/config/envSchema';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import {
@@ -46,7 +45,7 @@ test('all 1152 supported starter core/infrastructure shapes generate consistent,
 	}
 
 	try {
-		for (const frontend of ['api', 'server-htmx', 'spa-react', 'hybrid']) {
+		for (const frontend of ['react', 'api']) {
 			for (const auth of [
 				'headers',
 				'cookie',
@@ -110,7 +109,6 @@ test('all 1152 supported starter core/infrastructure shapes generate consistent,
 											targetDir: app,
 											layers,
 											templateRoot: resolveTemplateRoot(),
-											overlayRoot: resolveOverlayRoot(),
 										});
 										const env = await readFile(join(app, '.env.example'), 'utf8');
 
@@ -126,8 +124,12 @@ test('all 1152 supported starter core/infrastructure shapes generate consistent,
 										expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(
 											auth.includes('token'),
 										);
-										expect(existsSync(join(app, 'frontend'))).toBe(
-											frontend === 'spa-react' || frontend === 'hybrid',
+										expect(existsSync(join(app, 'frontend'))).toBe(false);
+										expect(existsSync(join(app, 'resources/js/Pages/Home.tsx'))).toBe(
+											frontend === 'react',
+										);
+										expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(
+											frontend === 'react' && cookie,
 										);
 										expect(env).toContain(`FEATURE_MFA=${extras && cookie}`);
 										expect(env).toContain(`FEATURE_EMAIL_VERIFICATION=${extras && users}`);
@@ -193,7 +195,7 @@ test('all 1152 supported starter core/infrastructure shapes generate consistent,
 		}
 
 		expect(failures).toEqual([]);
-		expect(cases).toBe(1152);
+		expect(cases).toBe(576);
 		expect(parsed).toBeGreaterThan(0);
 	} finally {
 		await rm(root, { recursive: true, force: true });

@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
 import {
-	HTMX_2_0_4_INDICATOR_STYLE_HASH,
+	pageContentSecurityPolicy,
 	resolveContentSecurityPolicy,
 	resolveHtmlContentSecurityPolicy,
-	serverHtmxContentSecurityPolicy,
 	strictApiContentSecurityPolicy,
 } from '@getstrata/core/http/contentSecurityPolicy';
 import { createSecurityHeadersMiddleware } from '@getstrata/core/http/securityHeadersMiddleware';
@@ -23,7 +22,7 @@ describe('resolveContentSecurityPolicy', () => {
 	});
 
 	test('keeps strict CSP for JSON API responses', () => {
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 
 		const policy = resolveContentSecurityPolicy(
 			Response.json({ ok: true }, { headers: { 'content-type': 'application/json' } }),
@@ -33,17 +32,19 @@ describe('resolveContentSecurityPolicy', () => {
 		expect(policy).toBe("default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
 	});
 
-	test('relaxes CSP for HTML when server-htmx is enabled', () => {
-		process.env.FRONTEND_MODE = 'server-htmx';
+	test('uses page CSP for React HTML', () => {
+		process.env.FRONTEND_MODE = 'react';
 
 		const policy = resolveContentSecurityPolicy(
 			new Response('<html></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }),
-			{ frontendMode: process.env.FRONTEND_MODE as 'server-htmx' | 'hybrid' },
+			{ frontendMode: 'react' },
 		);
 
-		expect(policy).toBe(serverHtmxContentSecurityPolicy());
+		expect(policy).toBe(pageContentSecurityPolicy());
 		expect(policy).toContain("style-src 'self'");
-		expect(policy).toContain(HTMX_2_0_4_INDICATOR_STYLE_HASH);
+		expect(policy.split('; ').find((directive) => directive.startsWith('style-src '))).toBe(
+			"style-src 'self'",
+		);
 		expect(policy).not.toContain('https://unpkg.com');
 		expect(policy).toContain(
 			'frame-src https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com',
@@ -53,10 +54,10 @@ describe('resolveContentSecurityPolicy', () => {
 		expect(policy).not.toContain("'unsafe-inline'");
 	});
 
-	test('apps can extend the HTMX baseline with one extra script host', () => {
-		process.env.FRONTEND_MODE = 'server-htmx';
+	test('apps can extend the page baseline with one extra script host', () => {
+		process.env.FRONTEND_MODE = 'react';
 		const policy = resolveHtmlContentSecurityPolicy({
-			frontendMode: 'server-htmx',
+			frontendMode: 'react',
 			directives: { 'script-src': 'https://cdn.jsdelivr.net' },
 		});
 
@@ -65,9 +66,9 @@ describe('resolveContentSecurityPolicy', () => {
 	});
 
 	test('createSecurityHeadersMiddleware accepts a directives override', async () => {
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 		const middleware = createSecurityHeadersMiddleware({
-			frontendMode: 'server-htmx',
+			frontendMode: 'react',
 			directives: { 'script-src': ['https://cdn.example.com'] },
 		});
 
@@ -95,15 +96,18 @@ describe('resolveContentSecurityPolicy', () => {
 		expect(policy).toBe(strictApiContentSecurityPolicy());
 	});
 
-	test('uses the HTMX CSP baseline in hybrid mode', () => {
-		process.env.FRONTEND_MODE = 'hybrid';
+	test('page CSP supports explicit request nonces', () => {
+		process.env.FRONTEND_MODE = 'react';
 
 		const policy = resolveContentSecurityPolicy(
 			new Response('<html></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } }),
-			{ frontendMode: process.env.FRONTEND_MODE as 'server-htmx' | 'hybrid' },
+			{ frontendMode: 'react', nonce: 'owned-nonce' },
 		);
 
-		expect(policy).toBe(serverHtmxContentSecurityPolicy());
+		expect(policy).toBe(pageContentSecurityPolicy('owned-nonce'));
+		expect(policy).toContain("script-src 'self' 'nonce-owned-nonce'");
+		expect(policy).toContain("style-src 'self' 'nonce-owned-nonce'");
+		expect(policy).not.toContain('sha256-');
 		expect(policy).not.toContain('https://unpkg.com');
 	});
 });
@@ -111,12 +115,12 @@ describe('resolveContentSecurityPolicy', () => {
 test("security headers retain the owner's CSP and production policy across caller and environment mutation", async () => {
 	const directives = { 'script-src': ['https://a-cdn.test'] };
 
-	const options = { frontendMode: 'server-htmx' as const, production: true, directives };
+	const options = { frontendMode: 'react' as const, production: true, directives };
 
 	const a = createSecurityHeadersMiddleware(options);
 
 	const b = createSecurityHeadersMiddleware({
-		frontendMode: 'spa-react',
+		frontendMode: 'react',
 		production: false,
 		csp: 'default-src https://b.test',
 	});
@@ -146,7 +150,8 @@ test("security headers retain the owner's CSP and production policy across calle
 		expect(second.headers.get('strict-transport-security')).toBeNull();
 		expect(first.headers.get('content-security-policy')).toContain('https://a-cdn.test');
 		expect(first.headers.get('content-security-policy')).not.toContain('mutated.test');
-		expect(first.headers.get('content-security-policy')).toContain(HTMX_2_0_4_INDICATOR_STYLE_HASH);
+		expect(first.headers.get('content-security-policy')).toContain("style-src 'self' 'nonce-");
+		expect(first.headers.get('content-security-policy')).not.toContain('sha256-');
 		expect(second.headers.get('content-security-policy')).toBe('default-src https://b.test');
 	} finally {
 		for (const [key, value] of Object.entries(saved)) {
@@ -163,7 +168,7 @@ test('explicit CSP directives preserve removal, nonce, alias and non-HTML restri
 	const html = new Response('ok', { headers: { 'content-type': 'text/html' } });
 
 	const custom = resolveContentSecurityPolicy(html, {
-		frontendMode: 'spa-react',
+		frontendMode: 'react',
 		directives: {
 			'script-src': ['https://a.test https://b.test', 'https://a.test'],
 			'frame-ancestors': false,

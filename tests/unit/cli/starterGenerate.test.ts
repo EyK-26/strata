@@ -83,7 +83,6 @@ import { join } from 'node:path';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import {
@@ -126,7 +125,6 @@ const ENV_KEYS = [
 	'AUTH_DEV_HEADERS',
 	'TENANCY_DRIVER',
 	'SESSION_SECRET',
-	'SPA_PREFIX',
 	'CACHE_DRIVER',
 	'QUEUE_DRIVER',
 	'MAIL_DRIVER',
@@ -244,7 +242,6 @@ function generateFromArgs(directory: string, argv: string[]): string {
 		targetDir: join(directory, name),
 		layers: layersFromFlags(flags),
 		templateRoot: resolveTemplateRoot(),
-		overlayRoot: resolveOverlayRoot(),
 	});
 
 	return join(directory, name);
@@ -324,22 +321,38 @@ function scriptedPrompter(script: {
 }
 
 describe('create-strata args', () => {
-	test('defaults to a JSON API without docker', () => {
+	test('defaults to server-rendered React with cookie auth without docker', () => {
 		const flags = parseCreateStrataArgs(['acme', '--yes']);
 
 		expect(flags.projectName).toBe('acme');
 		const layers = layersFromFlags(flags);
 
-		expect(layers.frontend).toBe('api');
+		expect(layers.frontend).toBe('react');
 		expect('database' in layers).toBe(false);
-		expect(layers.auth).toBe('headers');
+		expect(layers.auth).toBe('cookie');
 		expect(layers.docker.enabled).toBe(false);
+	});
+
+	test('API defaults to headers and preserves explicitly selected cookie auth', () => {
+		expect(layersFromFlags(parseCreateStrataArgs(['api', '--frontend=api', '--yes'])).auth).toBe(
+			'headers',
+		);
+		expect(
+			layersFromFlags(parseCreateStrataArgs(['api', '--frontend=api', '--auth=cookie', '--yes']))
+				.auth,
+		).toBe('cookie');
+	});
+
+	test.each(['server-htmx', 'spa-react', 'hybrid'])('rejects removed frontend %s', (frontend) => {
+		expect(() => parseCreateStrataArgs(['demo', `--frontend=${frontend}`])).toThrow(
+			'Expected react, api',
+		);
 	});
 
 	test('parses layer overrides and docker flags', () => {
 		const flags = parseCreateStrataArgs([
 			'acme',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie-token',
 			'--cache=redis',
 			'--queue=redis',
@@ -349,7 +362,7 @@ describe('create-strata args', () => {
 
 		const layers = layersFromFlags(flags);
 
-		expect(layers.frontend).toBe('server-htmx');
+		expect(layers.frontend).toBe('react');
 		expect(layers.auth).toBe('cookie-token');
 		expect(layers.cache).toBe('redis');
 		expect(layers.docker.enabled).toBe(true);
@@ -429,13 +442,56 @@ describe('create-strata generate', () => {
 			expect(existsSync(join(app, 'src/models/User.ts'))).toBe(auth !== 'headers');
 			expect(schema.includes('CREATE TABLE IF NOT EXISTS sessions')).toBe(auth.includes('cookie'));
 			expect(existsSync(join(app, 'src/models/ApiToken.ts'))).toBe(auth.includes('token'));
+			expect(existsSync(join(app, 'resources/js/Pages/Home.tsx'))).toBe(true);
+			expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(
+				auth.includes('cookie'),
+			);
+			const environment = await readFile(join(app, '.env.example'), 'utf8');
+
+			expect(environment.includes('\nSESSION_SECRET=')).toBe(auth.includes('cookie'));
 		}
 	});
 
-	test('default app is a headers API without docker compose', async () => {
+	test('default React app serves HTML and JSON cookie accounts', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['hobby-app', '--yes']);
+		const app = generateFromArgs(root, ['default-react', '--yes']);
+
+		const env = await readFile(join(app, '.env.example'), 'utf8');
+
+		expect(env).toContain('FRONTEND_MODE=react');
+		expect(env).toContain('SESSION_SECRET=');
+		const auth = await generatedAuthSource(app);
+
+		for (const path of ['/login', '/register', '/api/v1/auth/register', '/api/v1/auth/login']) {
+			expect(auth).toContain(`"${path}":`);
+		}
+
+		for (const path of [
+			'resources/js/Pages/Home.tsx',
+			'resources/js/Pages/Auth/Login.tsx',
+			'resources/js/Layouts/App.tsx',
+			'resources/js/render.tsx',
+			'src/models/User.ts',
+		]) {
+			expect(existsSync(join(app, path))).toBe(true);
+		}
+
+		expect(existsSync(join(app, 'frontend'))).toBe(false);
+		expect(existsSync(join(app, 'views'))).toBe(false);
+		expect(existsSync(join(app, 'docker-compose.yml'))).toBe(false);
+		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
+
+		expect(manifest.dependencies.react).toBeDefined();
+		expect(manifest.dependencies['react-dom']).toBeDefined();
+		expect(manifest.dependencies.eta).toBeUndefined();
+		expect(manifest.scripts['frontend:build']).toBeUndefined();
+	});
+
+	test('explicit API defaults to headers without docker compose', async () => {
+		const root = await tempDir();
+
+		const app = generateFromArgs(root, ['hobby-app', '--frontend=api', '--yes']);
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
@@ -553,7 +609,6 @@ describe('create-strata generate', () => {
 			targetDir: join(root, name),
 			layers: exampleAppLayers('hiroapp-hobby'),
 			templateRoot: resolveTemplateRoot(),
-			overlayRoot: resolveOverlayRoot(),
 			inRepoExample: true,
 		});
 		const readme = await readFile(join(root, name, 'README.md'), 'utf8');
@@ -578,7 +633,6 @@ describe('create-strata generate', () => {
 			targetDir: join(root, name),
 			layers: exampleAppLayers('hiroapp'),
 			templateRoot: resolveTemplateRoot(),
-			overlayRoot: resolveOverlayRoot(),
 			inRepoExample: true,
 			dogfood: true,
 		});
@@ -599,7 +653,7 @@ describe('create-strata generate', () => {
 
 		const app = generateFromArgs(root, [
 			'ent-app',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie-token-jwt',
 			'--cache=redis',
 			'--queue=redis',
@@ -645,9 +699,9 @@ describe('create-strata generate', () => {
 			'postgresql://strata_app:dev-strata-app-change-me@localhost:5432/ent_app',
 		);
 
-		expect(existsSync(join(app, 'views/auth/login.eta'))).toBe(true);
-		expect(existsSync(join(app, 'views/auth/register.eta'))).toBe(true);
-		expect(existsSync(join(app, 'views/auth/forgot-password.eta'))).toBe(true);
+		expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(true);
+		expect(existsSync(join(app, 'resources/js/Pages/Auth/Register.tsx'))).toBe(true);
+		expect(existsSync(join(app, 'resources/js/Pages/Auth/ForgotPassword.tsx'))).toBe(true);
 		const css = await readFile(join(app, 'public/assets/site.css'), 'utf8');
 
 		expect(css).toContain('--accent');
@@ -666,7 +720,7 @@ describe('create-strata generate', () => {
 
 		const app = generateFromArgs(root, [
 			'team-local',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie',
 			'--cache=redis',
 			'--queue=redis',
@@ -742,10 +796,10 @@ describe('create-strata generate', () => {
 		expect(readme).toContain('skips FORCE RLS');
 	});
 
-	test('example app maps are an API, HTML, and HTMX enterprise with RLS', () => {
-		expect(exampleAppLayers('hiroapp-hobby').frontend).toBe('api');
-		expect(exampleAppLayers('hiroapp-team').frontend).toBe('server-htmx');
-		expect(exampleAppLayers('hiroapp').frontend).toBe('server-htmx');
+	test('example app maps retain distinct React hobby, team and enterprise capabilities', () => {
+		expect(exampleAppLayers('hiroapp-hobby').frontend).toBe('react');
+		expect(exampleAppLayers('hiroapp-team').frontend).toBe('react');
+		expect(exampleAppLayers('hiroapp').frontend).toBe('react');
 		expect(exampleAppLayers('hiroapp').tenancy).toBe('rls');
 		expect(exampleAppLayers('hiroapp-hobby').docker.services.adminer).toBe(false);
 		expect(exampleAppLayers('hiroapp-team').docker.services.adminer).toBe(false);
@@ -782,7 +836,7 @@ describe('create-strata generate', () => {
 
 		const app = generateFromArgs(root, [
 			'acme',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie-token-jwt',
 			'--tenancy=rls',
 			'--yes',
@@ -869,7 +923,7 @@ describe('create-strata generate', () => {
 
 		const app = generateFromArgs(root, [
 			'acme-docker',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie',
 			'--tenancy=rls',
 			'--docker',
@@ -905,7 +959,7 @@ describe('create-strata generate', () => {
 
 		const app = generateFromArgs(root, [
 			'extras-app',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie',
 			'--mfa',
 			'--email-verification',
@@ -917,8 +971,8 @@ describe('create-strata generate', () => {
 
 		expect(schema).toContain('mfa_secret');
 		expect(schema).toContain('mfa_enabled');
-		expect(existsSync(join(app, 'views/auth/mfa-challenge.eta'))).toBe(true);
-		expect(existsSync(join(app, 'views/auth/verify-email.eta'))).toBe(true);
+		expect(existsSync(join(app, 'resources/js/Pages/Auth/MfaChallenge.tsx'))).toBe(true);
+		expect(existsSync(join(app, 'resources/js/Pages/Auth/VerifyEmail.tsx'))).toBe(true);
 		expect(existsSync(join(app, 'src/bootstrap/pendingMfa.ts'))).toBe(true);
 		const scim = await generatedScimSource(app);
 
@@ -945,7 +999,7 @@ describe('create-strata generate', () => {
 
 		const app = generateFromArgs(root, [
 			'model-app',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie-token',
 			'--tenancy=column',
 			'--scim',
@@ -1071,7 +1125,7 @@ describe('create-strata generate', () => {
 	test('token API apps write JSON register and password reset', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['token-app', '--auth=token', '--yes']);
+		const app = generateFromArgs(root, ['token-app', '--frontend=api', '--auth=token', '--yes']);
 
 		const auth = await generatedAuthSource(app);
 
@@ -1080,7 +1134,7 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('parseJsonBody(request, parseRegisterCredentials)');
 		expect(auth).toContain('parseJsonBody(request, parseLoginCredentials)');
 		expect(auth).toMatch(/"\/api\/v1\/auth\/reset-password":[\s\S]*?wrapSigned\(/);
-		expect(existsSync(join(app, 'views/auth/login.eta'))).toBe(false);
+		expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(false);
 	});
 
 	test('refuses an existing directory without --force', async () => {
@@ -1140,7 +1194,7 @@ describe('create-strata CLI', () => {
 				join(repoRoot, 'packages/strata-starter/cli.ts'),
 				'cli-team-local',
 				'--frontend',
-				'server-htmx',
+				'react',
 				'--auth',
 				'cookie',
 				'--cache',
@@ -1194,7 +1248,7 @@ describe('create-strata CLI', () => {
 				const layers = await promptLayers(
 					parseCreateStrataArgs(['adminer-choice']),
 					scriptedPrompter({
-						select: ['server-htmx', 'cookie', 'none', 'array', 'sync', 'smtp', mode],
+						select: ['react', 'cookie', 'none', 'array', 'sync', 'smtp', mode],
 						multiSelect: [['mfa', 'emailVerification']],
 						confirm: mode === 'docker' ? [adminer] : [true, false, adminer],
 						onConfirm: (message) => confirmations.push(message),
@@ -1216,7 +1270,7 @@ describe('create-strata CLI', () => {
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['adminer-local']),
 			scriptedPrompter({
-				select: ['server-htmx', 'cookie', 'none', 'array', 'sync', 'smtp', 'mix'],
+				select: ['react', 'cookie', 'none', 'array', 'sync', 'smtp', 'mix'],
 				multiSelect: [[]],
 				confirm: [false, true],
 				onConfirm: (message) => confirmations.push(message),
@@ -1257,7 +1311,7 @@ describe('create-strata CLI', () => {
 		const local = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['server-htmx', 'cookie', 'none', 'redis', 'redis', 'log', 'local'],
+				select: ['react', 'cookie', 'none', 'redis', 'redis', 'log', 'local'],
 				multiSelect: [[]],
 			}),
 		);
@@ -1267,7 +1321,7 @@ describe('create-strata CLI', () => {
 		const mix = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['server-htmx', 'cookie', 'none', 'redis', 'redis', 'log', 'mix'],
+				select: ['react', 'cookie', 'none', 'redis', 'redis', 'log', 'mix'],
 				multiSelect: [[]],
 				confirm: [true, false, true],
 			}),
@@ -1280,7 +1334,7 @@ describe('create-strata CLI', () => {
 		const dbLocal = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['server-htmx', 'cookie', 'none', 'redis', 'redis', 'log', 'mix'],
+				select: ['react', 'cookie', 'none', 'redis', 'redis', 'log', 'mix'],
 				multiSelect: [[]],
 				confirm: [false, true],
 			}),
@@ -1358,6 +1412,19 @@ describe('create-strata CLI', () => {
 			}),
 		);
 
+		expect(extraValues).toEqual(['mfa', 'emailVerification', 'scim', 'billing', 'webhooks']);
+		expect(cookie.extras.metrics).toBe(false);
+
+		await promptLayers(
+			parseCreateStrataArgs(['demo', '--no-metrics']),
+			scriptedPrompter({
+				select: ['react', 'cookie', 'none', 'array', 'sync', 'log', 'local'],
+				multiSelect: [[]],
+				onMultiSelect: (_message, values) => {
+					extraValues = values;
+				},
+			}),
+		);
 		expect(extraValues).toEqual([
 			'mfa',
 			'emailVerification',
@@ -1367,7 +1434,6 @@ describe('create-strata CLI', () => {
 			'billing',
 			'webhooks',
 		]);
-		expect(cookie.extras.metrics).toBe(false);
 
 		const allFlagged = await promptLayers(
 			parseCreateStrataArgs(['demo', '--mfa', '--email-verification', '--scim', '--metrics']),
@@ -1408,7 +1474,7 @@ describe('create-strata CLI', () => {
 	appTest('generated bootstrap awaits module registration before starter boot', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['probe-providers', '--yes']);
+		const app = generateFromArgs(root, ['probe-providers', '--frontend=api', '--yes']);
 
 		const repo = repoRoot;
 
@@ -1528,7 +1594,12 @@ export default probeModule;
 	appTest('generated metrics read the migrated outbox instead of creating one', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['metrics-runtime-boot', '--metrics', '--yes']);
+		const app = generateFromArgs(root, [
+			'metrics-runtime-boot',
+			'--frontend=api',
+			'--metrics',
+			'--yes',
+		]);
 
 		const packagePath = join(app, 'package.json');
 
@@ -1610,7 +1681,7 @@ export default probeModule;
 	appTest('API app boots and answers GET /health', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['boot-hobby', '--yes']);
+		const app = generateFromArgs(root, ['boot-hobby', '--frontend=api', '--yes']);
 
 		const repo = repoRoot;
 
@@ -1695,13 +1766,13 @@ export default probeModule;
 		}
 	});
 
-	test('HTML generators use the scoped provider and opt into fragments only on the welcome route', async () => {
+	test('React generators use scoped renderers and serve complete pages', async () => {
 		const root = await tempDir();
 
 		for (const auth of ['cookie', 'headers', 'token', 'jwt']) {
 			const app = generateFromArgs(root, [
 				`views-${auth}`,
-				'--frontend=server-htmx',
+				'--frontend=react',
 				`--auth=${auth}`,
 				...(auth === 'headers' ? [] : ['--oidc']),
 				'--yes',
@@ -1722,7 +1793,8 @@ export default probeModule;
 			const webRoutes = await readFile(join(app, 'src/routes/web.ts'), 'utf8');
 
 			expect(webRoutes).toContain('resolve(CORE_VIEW_RENDERER_TOKEN)');
-			expect(site).toContain('views.renderHtmx(');
+			expect(site).toContain('views.render(');
+			expect(site).not.toContain('renderHtmx');
 
 			if (auth === 'cookie') {
 				const authModule = await generatedAuthSource(app);
@@ -2306,7 +2378,7 @@ export default probeModule;
 
 			const app = generateFromArgs(root, [
 				'verify-runtime',
-				'--frontend=hybrid',
+				'--frontend=react',
 				'--auth=cookie-token-jwt',
 				'--email-verification',
 				'--yes',
@@ -2331,7 +2403,7 @@ export default probeModule;
 				APP_DATABASE_URL: databaseUrl,
 				MIGRATION_DATABASE_URL: databaseUrl,
 				APP_ENV: 'local',
-				FRONTEND_MODE: 'hybrid',
+				FRONTEND_MODE: 'react',
 				TENANCY_DRIVER: 'none',
 				AUTH_DEV_HEADERS: 'false',
 				SESSION_SECRET: 'dev-verification-secret-at-least-32-characters',
@@ -2637,7 +2709,7 @@ export default probeModule;
 
 			const app = generateFromArgs(root, [
 				'reset-runtime',
-				'--frontend=hybrid',
+				'--frontend=react',
 				'--auth=cookie-token-jwt',
 				'--yes',
 			]);
@@ -2660,7 +2732,7 @@ export default probeModule;
 			process.env.APP_DATABASE_URL = databaseUrl;
 			process.env.MIGRATION_DATABASE_URL = databaseUrl;
 			process.env.APP_ENV = 'local';
-			process.env.FRONTEND_MODE = 'hybrid';
+			process.env.FRONTEND_MODE = 'react';
 			process.env.TENANCY_DRIVER = 'none';
 			process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
 			process.env.AUTH_DEV_HEADERS = 'false';
@@ -2911,7 +2983,7 @@ export default probeModule;
 		const app = generateFromArgs(root, [
 			'cookie-app',
 			'--oidc',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie',
 			'--yes',
 		]);
@@ -2935,7 +3007,7 @@ export default probeModule;
 		process.env.APP_DATABASE_URL = databaseUrl;
 		process.env.MIGRATION_DATABASE_URL = databaseUrl;
 		process.env.APP_ENV = 'local';
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 		process.env.TENANCY_DRIVER = 'none';
 		process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
 		process.env.AUTH_DEV_HEADERS = 'false';
@@ -3025,9 +3097,10 @@ export default probeModule;
 				expect(home.status).toBe(200);
 				const homeHtml = await home.text();
 
-				expect(homeHtml).toContain('Welcome to cookie-app');
+				expect(homeHtml.replaceAll('<!-- -->', '')).toContain('Welcome to cookie-app');
 				expect(homeHtml).toContain('<div id="page-content">');
-				expect(homeHtml).toContain('hx-target="#page-content"');
+				expect(homeHtml).toContain('<html');
+				expect(homeHtml).not.toContain('hx-target=');
 				const representations: Record<string, string>[] = [
 					{ 'HX-Request': 'true' },
 					{ 'HX-Request': 'true', 'HX-Boosted': 'true' },
@@ -3040,16 +3113,18 @@ export default probeModule;
 					const html = await response.text();
 
 					expect(response.status).toBe(200);
-					expect(html).toContain('Welcome to cookie-app');
-					expect(html.includes('<div id="page-content">')).toBe(Object.keys(headers).length > 1);
-					expect(response.headers.get('vary')?.toLowerCase()).toContain(
-						'hx-history-restore-request',
-					);
+					expect(html.replaceAll('<!-- -->', '')).toContain('Welcome to cookie-app');
+					expect(html).toContain('<div id="page-content">');
+					expect(html).toContain('<html');
+					expect(html).not.toContain('hx-target=');
+					expect(response.headers.get('vary')?.toLowerCase() ?? '').not.toContain('hx-');
 				}
 
-				const htmxLogin = await fetch(`${origin}/login`, { headers: { 'HX-Request': 'true' } });
+				const requestedLogin = await fetch(`${origin}/login`, {
+					headers: { 'HX-Request': 'true' },
+				});
 
-				expect(await htmxLogin.text()).toContain('<div id="page-content">');
+				expect(await requestedLogin.text()).toContain('<div id="page-content">');
 				expect(login.status).toBe(200);
 				expect(loginHtml).toContain('Sign in');
 				expect(loginHtml).toContain('name="_token"');
@@ -3285,7 +3360,7 @@ export default probeModule;
 	});
 });
 
-test('invalid SPA prefix cannot erase an existing forced target', async () => {
+test('removed frontend options cannot erase an existing forced target', async () => {
 	const root = await tempDir();
 
 	const target = join(root, 'protected-app');
@@ -3297,13 +3372,12 @@ test('invalid SPA prefix cannot erase an existing forced target', async () => {
 			projectName: 'protected-app',
 			targetDir: target,
 			force: true,
-			layers: { ...defaultLayers(), frontend: 'spa-react', spaPrefix: '/api/v1' },
+			layers: { ...defaultLayers(), frontend: 'spa-react' as never },
 			templateRoot: resolveTemplateRoot(),
-			overlayRoot: resolveOverlayRoot(),
 		}),
-	).toThrow('SPA_PREFIX');
+	).toThrow('Invalid starter frontend.');
 	expect(await readFile(join(target, 'keep.txt'), 'utf8')).toBe('preserved');
 	expect(() =>
 		layersFromFlags(parseCreateStrataArgs(['app', '--spa-prefix=/api', '--yes'])),
-	).toThrow('SPA_PREFIX');
+	).toThrow('Unknown option --spa-prefix=/api');
 });

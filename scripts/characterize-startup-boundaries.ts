@@ -4,11 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, open, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 
-import {
-	generateProject,
-	resolveOverlayRoot,
-	resolveTemplateRoot,
-} from '../packages/strata-starter/src/generate.ts';
+import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate.ts';
 import {
 	layersFromFlags,
 	parseCreateStrataArgs,
@@ -160,7 +156,6 @@ try {
 				parseCreateStrataArgs(['source-startup', ...STARTUP_PROBE_OPTIONS, '--yes']),
 			),
 			templateRoot: resolveTemplateRoot(),
-			overlayRoot: resolveOverlayRoot(),
 		});
 		// Explicit source-only resolution. No archive installation or package build.
 		await symlink(join(repo, 'node_modules'), join(app, 'node_modules'), 'dir');

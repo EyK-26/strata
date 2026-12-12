@@ -22,14 +22,20 @@ function fakePool(calls: string[], uniqueOn = '') {
 			const assertionId = String(params?.[0] ?? '');
 
 			if (query.includes('INSERT INTO auth_saml_assertions') && seen.has(assertionId)) {
-				throw Object.assign(new Error('duplicate'), { code: '23505' });
+				throw Object.assign(new Error('duplicate'), {
+					code: 'ERR_POSTGRES_SERVER_ERROR',
+					errno: '23505',
+				});
 			}
 
 			if (query.includes('INSERT INTO auth_saml_assertions')) {
 				seen.add(assertionId);
 
 				if (uniqueOn && assertionId === uniqueOn) {
-					throw Object.assign(new Error('duplicate'), { code: '23505' });
+					throw Object.assign(new Error('duplicate'), {
+						code: 'ERR_POSTGRES_SERVER_ERROR',
+						errno: '23505',
+					});
 				}
 			}
 

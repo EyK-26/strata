@@ -92,7 +92,7 @@ beforeEach(() => {
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 		TENANCY_DRIVER: 'column',
-		FRONTEND_MODE: 'server-htmx',
+		FRONTEND_MODE: 'react',
 	});
 	delete process.env.CSRF_COOKIE_NAME;
 });

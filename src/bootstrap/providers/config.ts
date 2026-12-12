@@ -103,7 +103,7 @@ function createConfigProvider(
 		'http.responsePolicy': resolveHttpResponsePolicy({ ...source, APP_URL: app.appUrl }),
 		'http.features': Object.freeze({
 			emailVerificationRequired: source.FEATURE_EMAIL_VERIFICATION === 'true',
-			viewsEnabled: ['server-htmx', 'hybrid'].includes(source.FRONTEND_MODE ?? 'api'),
+			viewsEnabled: source.FRONTEND_MODE === 'react',
 			publicReadsEnabled: source.FEATURE_PUBLIC_READS === 'true',
 			etagEnabled: source.FEATURE_ETAG !== 'false',
 		}),

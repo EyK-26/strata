@@ -1,7 +1,4 @@
 import { afterAll, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { createApplicationContext, type InitializedAppContext } from '@getstrata/bootstrap/context';
 import { createCacheProvider } from '@getstrata/bootstrap/providers/cacheProvider';
@@ -14,46 +11,26 @@ import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
 import * as providers from '../../src/bootstrap/providers/view';
 
-const roots: string[] = [];
-
 const applications: InitializedAppContext[] = [];
 
 afterAll(async () => {
 	await Promise.all(applications.map((app) => app.dispose()));
-	await Promise.all(roots.map((root) => rm(root, { recursive: true, force: true })));
 });
 
 async function owner(name: string) {
-	const root = await mkdtemp(join(tmpdir(), 'strata-view-owner-'));
-
-	roots.push(root);
-	await mkdir(join(root, 'templates/errors'), { recursive: true });
-	await mkdir(join(root, 'templates/layouts'));
-	await writeFile(
-		join(root, 'templates/layouts/custom.eta'),
-		`<main>${name}:<%= it.app %>:<%~ it.body %></main>`,
-	);
-	for (const template of ['error', 'not-found', 'forbidden']) {
-		await writeFile(
-			join(root, `templates/errors/${template}.eta`),
-			`<h1>${name}:${template}:<%= it.message %></h1>`,
-		);
-	}
-
 	const data = { extra: { app: name } };
 
 	const options = {
 		enabled: true,
-		rootDir: root,
-		directory: 'templates',
-		layout: 'layouts/custom',
+		renderPage: (page: string, props: Record<string, unknown>) =>
+			`<main>${name}:${props.app}:<h1>${name}:${page.split('/').at(-1)}:${props.message}</h1></main>`,
 		data,
 	};
 
 	const provider = providers.createViewProvider(options);
 
 	// Neither caller mutation nor later environment changes can retarget this owner.
-	options.directory = 'missing';
+	options.renderPage = () => 'retargeted';
 	options.enabled = false;
 	data.extra.app = 'mutated';
 	const app = await createApplicationContext(
@@ -74,16 +51,16 @@ async function owner(name: string) {
 	return app.container.resolve(CORE_WEB_ERROR_VIEW_TOKEN);
 }
 
-test('custom error templates, layouts, and owner data remain isolated across interleaved requests', async () => {
+test('custom error pages, chrome, and owner data remain isolated across interleaved requests', async () => {
 	const first = await owner('first');
 
 	const second = await owner('second');
 
-	const previousDirectory = process.env.VIEW_DIRECTORY;
+	const previousAppName = process.env.APP_NAME;
 
 	const previousMode = process.env.FRONTEND_MODE;
 
-	process.env.VIEW_DIRECTORY = '/definitely/missing';
+	process.env.APP_NAME = 'retargeted';
 	process.env.FRONTEND_MODE = 'api';
 	try {
 		const responses = await Promise.all(
@@ -134,10 +111,10 @@ test('custom error templates, layouts, and owner data remain isolated across int
 			'<main>first:first:<h1>first:not-found:The page you requested was not found.</h1></main>',
 		);
 	} finally {
-		if (previousDirectory === undefined) {
-			delete process.env.VIEW_DIRECTORY;
+		if (previousAppName === undefined) {
+			delete process.env.APP_NAME;
 		} else {
-			process.env.VIEW_DIRECTORY = previousDirectory;
+			process.env.APP_NAME = previousAppName;
 		}
 
 		if (previousMode === undefined) {

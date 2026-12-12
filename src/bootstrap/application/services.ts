@@ -282,7 +282,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 					enabled:
 						definition.views === true ||
 						isViewsMode(parseFrontendMode(env.FRONTEND_MODE ?? definition.frontend)),
-					directory: join(definition.root, 'views'),
+					renderPage: definition.renderPage,
 					data: {
 						userKey: 'currentUser',
 						loadUser: async (_container, request) => {

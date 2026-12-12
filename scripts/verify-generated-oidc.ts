@@ -277,7 +277,7 @@ try {
 		APP_KEY_PREFIX: prefix,
 		APP_URL: origin,
 		OIDC_REDIRECT_URI: `${origin}/auth/oidc/callback`,
-		FRONTEND_MODE: 'server-htmx',
+		FRONTEND_MODE: 'react',
 		TENANCY_DRIVER: tenancy,
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: 'q01-oidc-fixture-session-secret-at-least-32',

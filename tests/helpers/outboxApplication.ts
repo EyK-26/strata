@@ -51,7 +51,7 @@ interface OutboxFaults {
 		policy: string,
 		statement: SqlStatement,
 		rows: readonly unknown[],
-	) => readonly unknown[] | undefined;
+	) => readonly unknown[] | undefined | Promise<readonly unknown[] | undefined>;
 	unknownBegin?: (policy: string) => unknown;
 }
 
@@ -214,10 +214,9 @@ async function withOutboxes<T>(
 													async execute<Row>(statement: SqlStatement) {
 														const rows = await transaction.execute<Row>(statement);
 
-														return (
-															(observe(actor, statement, rows) as readonly Row[] | undefined) ??
-															rows
-														);
+														const observed = await observe(actor, statement, rows);
+
+														return (observed as readonly Row[] | undefined) ?? rows;
 													},
 												}),
 											)

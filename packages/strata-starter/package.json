@@ -20,7 +20,7 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "bun build cli.ts --outdir dist --target bun && rm -rf dist/templates && mkdir -p dist/templates/overlays && cp -r templates/. dist/templates && cp -r ../../templates/scaffold/. dist/templates/overlays",
+		"build": "bun build cli.ts --outdir dist --target bun && rm -rf dist/templates && mkdir -p dist/templates && cp -r templates/. dist/templates",
 		"prepublishOnly": "bun run build"
 	},
 	"engines": {

@@ -1,0 +1,356 @@
+import { expect, test } from 'bun:test';
+
+import { createInProcessCronResource } from '@getstrata/bootstrap/inProcessCron';
+import { createApplication } from '@getstrata/core/runtime/application';
+import {
+	runDueScheduledTasks,
+	Schedule,
+	SchedulerLeaseLostError,
+	type SchedulerLeaseStore,
+} from '@getstrata/core/scheduler/schedule';
+
+import { SingleRunnerLeaseStore } from '../../src/core/scheduler/leases';
+import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+
+const now = new Date('2026-06-15T12:30:00Z');
+
+test('a tick runs every due task in order and reports all original handler failures', async () => {
+	const first = new Error('first task failed');
+
+	const second = { reason: 'async rejection' };
+
+	const order: string[] = [];
+
+	const store = new SingleRunnerLeaseStore();
+
+	let attempts = 0;
+
+	const schedule = new Schedule()
+		.command('* * * * *', 'first', () => {
+			order.push('first');
+
+			if (++attempts === 1) {
+				throw first;
+			}
+		})
+		.command('* * * * *', 'second', async () => {
+			order.push('second');
+
+			throw second;
+		})
+		.command('* * * * *', 'later', () => {
+			order.push('later');
+		})
+		.command('0 0 1 1 *', 'not-due', () => {
+			throw new Error('not due');
+		});
+
+	const options = { coordination: 'single-runner' as const, leaseStore: store };
+
+	const failure = await runDueScheduledTasks(schedule, now, options).catch(
+		(error: unknown) => error,
+	);
+
+	expect(order).toEqual(['first', 'second', 'later']);
+	expect(failure).toBeInstanceOf(AggregateError);
+	expect((failure as AggregateError).errors).toEqual([first, second]);
+	expect((failure as AggregateError).errors[0]).toBe(first);
+	expect((failure as AggregateError).errors[1]).toBe(second);
+
+	order.length = 0;
+	const retry = await runDueScheduledTasks(schedule, now, options).catch((error: unknown) => error);
+
+	// Failed leases were released; completed later tasks keep their completion marker.
+	expect(order).toEqual(['first', 'second']);
+	expect(retry).toBeInstanceOf(AggregateError);
+	expect((retry as AggregateError).errors).toEqual([second]);
+});
+
+test('claim and cleanup errors do not starve later due tasks', async () => {
+	const claimFailure = new Error('claim failed');
+
+	const handlerFailure = new AggregateError([new Error('inner')], 'application aggregate');
+
+	const releaseFailure = new Error('release failed');
+
+	const completionFailure = new Error('completion failed');
+
+	const order: string[] = [];
+
+	const completed: string[] = [];
+
+	const released: string[] = [];
+
+	const store: SchedulerLeaseStore = {
+		async acquire(lease) {
+			if (lease.taskId === 'blocked') {
+				return false;
+			}
+
+			if (lease.taskId === 'claim') {
+				throw claimFailure;
+			}
+
+			return true;
+		},
+		renew: async () => true,
+		async complete(lease) {
+			if (lease.taskId === 'completion') {
+				throw completionFailure;
+			}
+
+			completed.push(lease.taskId);
+
+			return true;
+		},
+		async release(lease) {
+			released.push(lease.taskId);
+
+			if (lease.taskId === 'handler') {
+				throw releaseFailure;
+			}
+		},
+	};
+
+	const schedule = new Schedule();
+
+	for (const name of ['blocked', 'claim', 'handler', 'completion', 'later']) {
+		schedule.command('* * * * *', name, () => {
+			order.push(name);
+
+			if (name === 'handler') {
+				throw handlerFailure;
+			}
+		});
+	}
+
+	const failure = await runDueScheduledTasks(schedule, now, {
+		coordination: 'single-runner',
+		leaseStore: store,
+	}).catch((error: unknown) => error);
+
+	expect(order).toEqual(['handler', 'completion', 'later']);
+	expect(completed).toEqual(['later']);
+	expect(released).toEqual(['handler', 'completion']);
+	expect(failure).toBeInstanceOf(AggregateError);
+	const causes = (failure as AggregateError).errors;
+
+	expect(causes).toHaveLength(4);
+	expect(causes[0]).toBe(claimFailure);
+	expect(causes[1]).toBe(handlerFailure);
+	expect(causes[2]).toBe(releaseFailure);
+	expect(causes[3]).toBe(completionFailure);
+});
+
+test('lease loss preserves its cause and lets later tasks run', async () => {
+	const cause = new Error('renewal unavailable');
+
+	const order: string[] = [];
+
+	const store: SchedulerLeaseStore = {
+		acquire: async () => true,
+		async renew(lease) {
+			if (lease.taskId === 'lost') {
+				throw cause;
+			}
+
+			return true;
+		},
+		complete: async () => true,
+		async release(lease) {
+			order.push(`release:${lease.taskId}`);
+		},
+	};
+
+	let signal: AbortSignal | undefined;
+
+	const schedule = new Schedule()
+		.command('* * * * *', 'lost', async (context) => {
+			signal = context.signal;
+			await context.assertOwnership();
+		})
+		.command('* * * * *', 'later', (context) => {
+			expect(context.signal.aborted).toBe(false);
+			order.push('later');
+		});
+
+	const failure = await runDueScheduledTasks(schedule, now, {
+		coordination: 'single-runner',
+		leaseStore: store,
+	}).catch((error: unknown) => error);
+
+	expect(order).toEqual(['release:lost', 'later']);
+	expect(signal?.aborted).toBe(true);
+	expect(failure).toBeInstanceOf(AggregateError);
+	expect((failure as AggregateError).errors).toHaveLength(1);
+	const lost = (failure as AggregateError).errors[0];
+
+	expect(lost).toBeInstanceOf(SchedulerLeaseLostError);
+	expect(lost.cause).toBe(cause);
+	expect(signal?.reason).toBe(lost);
+});
+
+test('cancellation awaits cleanup and stops further admission', async () => {
+	const admission = new AbortController();
+
+	const failure = new Error('failed before stop');
+
+	const releasing = deferred(),
+		release = deferred();
+
+	const order: string[] = [];
+
+	const store: SchedulerLeaseStore = {
+		acquire: async () => true,
+		renew: async () => true,
+		complete: async () => true,
+		async release() {
+			releasing.resolve();
+			await release.promise;
+			order.push('released');
+		},
+	};
+
+	const schedule = new Schedule()
+		.command('* * * * *', 'first', () => {
+			order.push('first');
+			admission.abort();
+
+			throw failure;
+		})
+		.command('* * * * *', 'not-admitted', () => {
+			order.push('not-admitted');
+		});
+
+	const running = runDueScheduledTasks(schedule, now, {
+		coordination: 'single-runner',
+		leaseStore: store,
+		signal: admission.signal,
+	}).catch((error: unknown) => error);
+
+	try {
+		await bounded(releasing.promise, 'lease cleanup');
+		await pending(running);
+		expect(order).toEqual(['first']);
+		release.resolve();
+		const result = await bounded(running, 'cancelled tick');
+
+		expect(result).toBeInstanceOf(AggregateError);
+		expect((result as AggregateError).errors).toEqual([failure]);
+		expect(order).toEqual(['first', 'released']);
+	} finally {
+		release.resolve();
+		await running;
+	}
+});
+
+test('in-process cron propagates failures after later work and drains on stop', async () => {
+	type CronHandler = () => void | Promise<void>;
+
+	const originalCron = Bun.cron;
+
+	const runtime = Bun as { cron: typeof Bun.cron };
+
+	let tick: CronHandler | undefined;
+
+	let stops = 0;
+
+	const register = (expression: string, handler: CronHandler) => {
+		tick = handler;
+		const job = {
+			cron: expression,
+			stop() {
+				stops++;
+
+				return job;
+			},
+			ref: () => job,
+			unref: () => job,
+		};
+
+		return job;
+	};
+
+	runtime.cron = Object.assign(register, {
+		parse: originalCron.parse,
+		remove: originalCron.remove,
+	}) as unknown as typeof Bun.cron;
+	const entered = deferred(),
+		release = deferred();
+
+	const failure = new Error('cron task failed');
+
+	const order: string[] = [];
+
+	let activeSignal: AbortSignal | undefined;
+
+	const schedule = new Schedule()
+		.command('* * * * *', 'first', () => {
+			order.push('first');
+
+			throw failure;
+		})
+		.command('* * * * *', 'later', async (context) => {
+			activeSignal = context.signal;
+			order.push('later');
+			entered.resolve();
+			await release.promise;
+			order.push('finished');
+		})
+		.command('* * * * *', 'not-admitted', () => {
+			order.push('not-admitted');
+		});
+
+	const app = createApplication({
+		providers: [
+			{
+				name: 'cron',
+				async setup(scope) {
+					await scope.acquire(
+						createInProcessCronResource(schedule, {
+							coordination: 'single-runner',
+							redisUrl: '',
+							namespace: 'test:scheduler-failure-isolation',
+						}),
+					);
+				},
+			},
+		],
+	});
+
+	let running: Promise<unknown> | undefined;
+
+	try {
+		await app.start();
+
+		if (!tick) {
+			throw new Error('Native cron callback was not registered');
+		}
+
+		const callback = tick;
+
+		running = Promise.resolve(callback()).catch((error: unknown) => error);
+		await bounded(entered.promise, 'later cron task');
+		await pending(running);
+		const stopping = app.stop();
+
+		await pending(stopping);
+		expect(stops).toBe(1);
+		expect(activeSignal?.aborted).toBe(false);
+		expect(order).toEqual(['first', 'later']);
+		release.resolve();
+		const result = await bounded(running, 'cron tick');
+
+		expect(result).toBeInstanceOf(AggregateError);
+		expect((result as AggregateError).errors[0]).toBe(failure);
+		expect((result as AggregateError).errors).toHaveLength(1);
+		expect((await bounded(stopping, 'cron drain')).successful).toBe(true);
+		await callback();
+		expect(order).toEqual(['first', 'later', 'finished']);
+	} finally {
+		release.resolve();
+		await running;
+		await app.stop();
+		runtime.cron = originalCron;
+	}
+});

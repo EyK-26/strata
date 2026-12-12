@@ -160,9 +160,15 @@ test('lease loss aborts the handler and cannot count its side effect as complete
 		},
 	);
 
-	await expect(
-		runDueScheduledTasks(schedule, new Date(), { leaseStore: store, leaseMs: 100, renewalMs: 10 }),
-	).rejects.toBeInstanceOf(SchedulerLeaseLostError);
+	const failure = await runDueScheduledTasks(schedule, new Date(), {
+		leaseStore: store,
+		leaseMs: 100,
+		renewalMs: 10,
+	}).catch((error: unknown) => error);
+
+	expect(failure).toBeInstanceOf(AggregateError);
+	expect((failure as AggregateError).errors).toHaveLength(1);
+	expect((failure as AggregateError).errors[0]).toBeInstanceOf(SchedulerLeaseLostError);
 	expect(acknowledged).toBe(false);
 	expect(released).toBe(true);
 });
@@ -335,7 +341,7 @@ test('a failed task whose lease release also fails reports both errors', async (
 	);
 
 	expect(failure).toBeInstanceOf(AggregateError);
-	expect((failure as AggregateError).message).toBe('Scheduled task and lease release failed.');
+	expect((failure as AggregateError).message).toBe('Scheduled tasks failed.');
 	expect((failure as AggregateError).errors).toEqual([taskError, releaseError]);
 });
 

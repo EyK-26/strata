@@ -1,11 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import {
-	generateProject,
-	resolveOverlayRoot,
-	resolveTemplateRoot,
-} from '../packages/strata-starter/src/generate.ts';
+import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate.ts';
 import { exampleAppLayers } from '../packages/strata-starter/src/presets.ts';
 
 // Build input for the framework's acceptance image, never a deployable product demo.
@@ -19,7 +15,6 @@ generateProject({
 	targetDir: app,
 	layers: exampleAppLayers('hiroapp'),
 	templateRoot: resolveTemplateRoot(),
-	overlayRoot: resolveOverlayRoot(),
 });
 const manifestPath = join(app, 'package.json');
 

@@ -90,7 +90,7 @@ const neutralEdges: Readonly<
 	},
 	[PATH('view/tokens')]: {
 		values: ['contracts/token'],
-		types: ['view/viewRenderer', 'view/etaViewEngine', 'view/webErrorView'],
+		types: ['view/viewRenderer', 'view/viewEngine', 'view/webErrorView'],
 	},
 	[PATH('cache/tokens')]: {
 		values: ['contracts/token'],

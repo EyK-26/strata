@@ -28,12 +28,6 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 						'import { STARTER_AUTH_SERVICES } from "../bootstrap/auth.ts";',
 					]
 				: []),
-			...(plan.decisions.mfaViews
-				? [
-						'import { wrapWebLogin } from "@getstrata/bootstrap/web/routing";',
-						'import { CORE_VIEW_RENDERER_TOKEN } from "@getstrata/core/view";',
-					]
-				: []),
 			...(plan.decisions.workTracker
 				? [
 						'import { WorkTrackerController } from "../http/controllers/WorkTrackerController.ts";',
@@ -51,13 +45,13 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 				: []),
 		],
 		web: [
-			...(plan.decisions.serverViews || plan.decisions.cookie
+			...(plan.decisions.serverViews
 				? ['import { CORE_VIEW_RENDERER_TOKEN } from "@getstrata/core/view";']
 				: []),
 			...(plan.decisions.serverViews
 				? ['import { HomeController } from "../http/controllers/HomeController.ts";']
 				: []),
-			...(plan.decisions.cookie
+			...(plan.decisions.htmlAuth
 				? [
 						'import { AuthWebController } from "../http/controllers/AuthWebController.ts";',
 						'import { STARTER_AUTH_SERVICES } from "../bootstrap/auth.ts";',

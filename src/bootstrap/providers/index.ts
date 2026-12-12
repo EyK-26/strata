@@ -1,4 +1,5 @@
 import { createStorageDriver, resolveStorageConfig } from '@getstrata/core/storage/storage';
+import type { PageRenderer } from '@getstrata/core/view';
 
 import type { ServiceProvider } from '../contracts';
 
@@ -13,6 +14,7 @@ import { createViewProvider } from './view';
 
 function createCoreProviders(
 	env: Readonly<Record<string, string | undefined>> = process.env,
+	renderPage?: PageRenderer,
 ): ServiceProvider[] {
 	env = Object.freeze({ ...env });
 	const configProvider = createConfigProvider(env);
@@ -29,7 +31,7 @@ function createCoreProviders(
 		authProvider,
 		policyProvider,
 		createQueueProvider(env),
-		createViewProvider({ env }),
+		createViewProvider({ env, renderPage }),
 	];
 }
 
