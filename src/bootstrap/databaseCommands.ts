@@ -156,9 +156,9 @@ interface ProvisionDatabaseOptions {
 	readonly provision?: boolean;
 }
 
-/** Provision only when explicitly selected, with production defaulting to resolution only. */
+/** Resolve without provisioning unless the caller explicitly requests it. */
 export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise<string> {
-	if (!(options.provision ?? !options.production)) {
+	if (options.provision !== true) {
 		return options.runtimeUrl;
 	}
 

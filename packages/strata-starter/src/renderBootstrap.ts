@@ -59,7 +59,7 @@ function renderServerTs(): string {
 	return `import { serveApplication } from "@getstrata/bootstrap/application";
 import { createAppServer } from "./createApp.ts";
 
-await serveApplication(createAppServer);
+await serveApplication(() => createAppServer({ migrate: false }));
 `;
 }
 

@@ -235,6 +235,7 @@ test('application captures configuration before asynchronous provisioning and ho
 	});
 
 	const boot = await bootstrapApp({
+		migrate: true,
 		onConstructed: (owner) => {
 			owners.push(owner);
 		},

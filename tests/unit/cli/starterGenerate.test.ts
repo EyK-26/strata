@@ -683,7 +683,8 @@ describe('create-strata generate', () => {
 		expect(env).toContain('NOSUPERUSER NOBYPASSRLS');
 		expect(env).toContain('MAIL_TIMEOUT_MS=10000');
 		expect(env).toContain('MAIL_SECURE=false');
-		expect(env).toContain('STARTTLS is not negotiated');
+		expect(env).toContain('SMTP uses STARTTLS by default');
+		expect(env).toContain('MAIL_ALLOW_INSECURE_LOCAL=true');
 		const init = await readFile(join(app, 'docker/postgres-init/01-strata-app-role.sql'), 'utf8');
 
 		expect(init).toContain('CREATE ROLE strata_app LOGIN');

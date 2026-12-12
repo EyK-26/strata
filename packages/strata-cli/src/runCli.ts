@@ -13,12 +13,16 @@ const HELP_FLAGS = new Set(['--help', '-h', 'help']);
 
 function builtinCommands(app: StrataAppConfig): StrataCommandMap {
 	const commands: StrataCommandMap = {
-		dev: async () => async () => {
-			await devCommand(app);
-		},
-		start: async () => async () => {
-			await startCommand(app);
-		},
+		dev:
+			async () =>
+			async (...args: string[]) => {
+				await devCommand(app, args);
+			},
+		start:
+			async () =>
+			async (...args: string[]) => {
+				await startCommand(app, args);
+			},
 		run:
 			async () =>
 			async (...args: string[]) => {

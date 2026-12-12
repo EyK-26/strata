@@ -131,7 +131,8 @@ process.env.DATABASE_URL=url.replace("existing","changed_after_capture");
 assert.equal(await ensureAppDatabase({provision:false,environment:captured}),url);
 assert.equal(process.env.DATABASE_URL,url.replace("existing","changed_after_capture"));
 process.env.APP_ENV="local"; delete process.env.APP_DATABASE_URL; process.env.DATABASE_URL=url;
-await ensureAppDatabase(); assert.ok(calls.length>0);`,
+await ensureAppDatabase(); assert.equal(calls.length,0);
+await ensureAppDatabase({provision:true}); assert.ok(calls.length>0);`,
 	);
 	const child = Bun.spawn(['bun', join(dir, 'probe.ts')], {
 		cwd: dir,
