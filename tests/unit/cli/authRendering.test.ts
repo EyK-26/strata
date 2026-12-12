@@ -34,7 +34,6 @@ for (const { name, args, hashes } of baselines) {
 			]),
 		);
 
-		console.log('Inventory-auth', name, JSON.stringify(actual));
 		expect(actual).toEqual(hashes);
 	});
 }
