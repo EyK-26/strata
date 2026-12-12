@@ -1,0 +1,105 @@
+import { describe, expect, test } from 'bun:test';
+
+import { SQL } from 'bun';
+
+import {
+	assertOperationsDatabase,
+	resolveOperationsDatabase,
+} from '../../src/bootstrap/operationsDatabase.ts';
+import { quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole.ts';
+import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture.ts';
+
+const adminUrl = process.env.MIGRATION_DATABASE_URL;
+const loopback = adminUrl && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(adminUrl).hostname);
+
+describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () => {
+	test('accepts a restricted BYPASSRLS role and rejects reachable administrative rights', async () => {
+		await withPostgresProvisioningFixture(async (fixture) => {
+			const role = fixture.ownerRole.replace('strata_perm_owner_', 'strata_operations_');
+
+			await fixture.admin.unsafe(`CREATE ROLE ${role} LOGIN PASSWORD ${quoteSqlLiteral(fixture.password)}
+				NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS`);
+			fixture.ownRole(role);
+
+			const runtime = new URL(adminUrl ?? '');
+			runtime.pathname = `/${fixture.databases[0]}`;
+			runtime.username = fixture.runtimeRole;
+			runtime.password = fixture.password;
+			const operations = new URL(runtime);
+			operations.username = role;
+			const options = resolveOperationsDatabase({
+				OPERATIONS_DATABASE_URL: operations.href,
+			}, { driver: 'pgsql', url: runtime.href, connectionTimeout: 5 });
+
+			if (!options) {
+				throw new Error('Missing fixture operations connection.');
+			}
+
+			await expect(assertOperationsDatabase(options)).resolves.toBeUndefined();
+
+			await fixture.admin.unsafe(`CREATE TABLE operations_visible (id integer PRIMARY KEY);
+				INSERT INTO operations_visible VALUES (1);
+				ALTER TABLE operations_visible ENABLE ROW LEVEL SECURITY;
+				ALTER TABLE operations_visible FORCE ROW LEVEL SECURITY;
+				GRANT SELECT ON operations_visible TO ${role}, ${fixture.runtimeRole}`);
+
+			const connected = new SQL({ url: operations.href, max: 1 });
+			try {
+				expect(await fixture.runtime.unsafe('SELECT id FROM operations_visible')).toHaveLength(0);
+				expect(await connected.unsafe('SELECT id FROM operations_visible')).toHaveLength(1);
+			} finally {
+				await connected.close();
+			}
+
+			for (const [attribute, reset] of [
+				['NOBYPASSRLS', 'BYPASSRLS'],
+				['SUPERUSER', 'NOSUPERUSER'],
+				['CREATEDB', 'NOCREATEDB'],
+				['CREATEROLE', 'NOCREATEROLE'],
+				['REPLICATION', 'NOREPLICATION'],
+			]) {
+				await fixture.admin.unsafe(`ALTER ROLE ${role} ${attribute}`);
+				await expect(assertOperationsDatabase(options)).rejects.toThrow('validation failed');
+				await fixture.admin.unsafe(`ALTER ROLE ${role} ${reset}`);
+			}
+
+			// NOINHERIT does not prevent SET ROLE into a privileged membership.
+			await fixture.admin.unsafe(`GRANT ${fixture.creatorRole} TO ${role}`);
+			await expect(assertOperationsDatabase(options)).rejects.toThrow('validation failed');
+			await fixture.admin.unsafe(`REVOKE ${fixture.creatorRole} FROM ${role}`);
+
+			await fixture.admin.unsafe(`GRANT ${fixture.runtimeRole} TO ${role} WITH ADMIN OPTION`);
+			await expect(assertOperationsDatabase(options)).rejects.toThrow('validation failed');
+			await fixture.admin.unsafe(`REVOKE ADMIN OPTION FOR ${fixture.runtimeRole} FROM ${role}`);
+			await expect(assertOperationsDatabase(options)).resolves.toBeUndefined();
+			await fixture.admin.unsafe(`REVOKE ${fixture.runtimeRole} FROM ${role}`);
+
+			await fixture.admin.unsafe(`GRANT pg_read_server_files TO ${role}`);
+			await expect(assertOperationsDatabase(options)).rejects.toThrow('validation failed');
+			await fixture.admin.unsafe(`REVOKE pg_read_server_files FROM ${role}`);
+
+			await fixture.admin.unsafe(`ALTER DATABASE ${fixture.databases[0]} OWNER TO ${role}`);
+			await expect(assertOperationsDatabase(options)).rejects.toThrow('validation failed');
+			await fixture.admin.unsafe(`ALTER DATABASE ${fixture.databases[0]} OWNER TO ${fixture.ownerRole}`);
+
+			// The default native connection timeout is also exercised.
+			await expect(assertOperationsDatabase({
+				driver: 'pgsql', url: operations.href,
+			})).resolves.toBeUndefined();
+
+			const deadline = Date.now() + 5_000;
+			let remaining = -1;
+			do {
+				const sessions = await fixture.admin.unsafe<{ count: number }[]>(
+					'SELECT count(*)::int AS count FROM pg_stat_activity WHERE usename=$1',
+					[role],
+				);
+				remaining = sessions[0]?.count ?? -1;
+				if (remaining !== 0) {
+					await Bun.sleep(10);
+				}
+			} while (remaining !== 0 && Date.now() < deadline);
+			expect(remaining).toBe(0);
+		});
+	}, 30_000);
+});

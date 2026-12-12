@@ -31,7 +31,7 @@ export function createScopedPolicy(
 			policy: EstablishedDatabasePolicy,
 			work: (child: TransactionSession) => T | Promise<T>,
 		): Promise<T> => {
-			assertSameSessionSelection(selectedRoot, selected);
+			const nested = assertSameSessionSelection(selectedRoot, selected);
 
 			if (
 				!policy ||
@@ -70,16 +70,18 @@ export function createScopedPolicy(
 			);
 
 			return selected.transaction(async (child) => {
-				const [previous] = await child.execute<{
-					tenant_id: string | null;
-					bypass_rls: string | null;
-					bypass_identifier: string | null;
-				}>({
-					text: `SELECT current_setting('app.tenant_id', true) AS tenant_id,
+				const [previous] = nested
+					? await child.execute<{
+							tenant_id: string | null;
+							bypass_rls: string | null;
+							bypass_identifier: string | null;
+						}>({
+							text: `SELECT current_setting('app.tenant_id', true) AS tenant_id,
           current_setting('app.bypass_rls', true) AS bypass_rls,
           current_setting('app.bypass_identifier', true) AS bypass_identifier`,
-					params: [],
-				});
+							params: [],
+						})
+					: [];
 
 				if (applied.kind === 'tenant') {
 					await child.execute({
@@ -107,6 +109,13 @@ export function createScopedPolicy(
 				// Strict descendant failures already belong to the controller's tree. Returning
 				// the body value does not authorize commit; never reinsert its error summary.
 				if (observation.strictFailed || observation.retained) {
+					return observation.body.value;
+				}
+
+				if (!nested) {
+					// SET LOCAL expires at transaction end; retain the former restore admission check.
+					assertSameSessionSelection(selectedRoot, child, true);
+
 					return observation.body.value;
 				}
 

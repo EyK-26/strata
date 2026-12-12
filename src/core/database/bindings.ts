@@ -6,7 +6,11 @@ import {
 	service,
 	type ServiceDeclaration,
 } from '@getstrata/core/contracts/services';
-import { assertServiceToken, createServiceToken } from '@getstrata/core/contracts/token';
+import {
+	assertServiceToken,
+	createServiceToken,
+	serviceTokenKey,
+} from '@getstrata/core/contracts/token';
 import { PersistenceError } from '@getstrata/core/database/errors';
 import { DATABASE_MANAGER_TOKEN, DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 
@@ -155,6 +159,7 @@ function snapshotDatabaseDefinition(input: DatabaseDefinition): DatabaseDefiniti
 	const definition = record(input, [
 		'default',
 		'connections',
+		'isolated',
 		'repositories',
 		'models',
 		'repositoryEffects',
@@ -181,7 +186,41 @@ function snapshotDatabaseDefinition(input: DatabaseDefinition): DatabaseDefiniti
 		invalid();
 	}
 
-	return Object.freeze({ default: definition.default, connections: Object.freeze(copied) });
+	let isolated: DatabaseDefinition['isolated'];
+
+	const isolatedInput = input.isolated;
+
+	if (isolatedInput !== undefined) {
+		const value = record(isolatedInput, ['connection', 'token']);
+
+		nonempty(value.connection);
+		assertServiceToken(value.token);
+
+		const tokenKey = serviceTokenKey(value.token);
+
+		if (
+			value.connection === definition.default ||
+			!Object.hasOwn(copied, value.connection) ||
+			[
+				DATABASE_SESSION_TOKEN,
+				DATABASE_MANAGER_TOKEN,
+				DATABASE_OWNERSHIP_TOKEN,
+				CORE_EXECUTION_CONTEXT_TOKEN,
+				CORE_EXECUTION_OPERATIONS_TOKEN,
+				CORE_EXECUTION_OWNERSHIP_TOKEN,
+			].some((token) => serviceTokenKey(token) === tokenKey)
+		) {
+			invalid();
+		}
+
+		isolated = Object.freeze({ connection: value.connection, token: isolatedInput.token });
+	}
+
+	return Object.freeze({
+		default: definition.default,
+		connections: Object.freeze(copied),
+		...(isolated === undefined ? {} : { isolated }),
+	});
 }
 
 async function openPool(options: DatabaseConnectionOptions): Promise<OpenOutcome<RawPool>> {
@@ -263,13 +302,21 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 		service(DATABASE_MANAGER_TOKEN, {
 			lifetime: 'application',
 			dependencies: [DATABASE_OWNERSHIP_TOKEN, ...poolTokens] as const,
-			create: (ownership, ...pools) =>
-				new DatabaseManager(
+			create: (ownership, ...pools) => {
+				// Check the complete resource set before splitting access into disjoint managers.
+				if (snapshot.isolated && new Set(pools).size !== pools.length) {
+					invalid();
+				}
+
+				return new DatabaseManager(
 					snapshot.default,
 					// `pools` holds exactly one resolved pool per entry, in `poolTokens` order.
-					entries.map(({ name }, index) => [name, pools[index] as RawPool] as const),
+					entries
+						.map(({ name }, index) => [name, pools[index] as RawPool] as const)
+						.filter(([name]) => name !== snapshot.isolated?.connection),
 					ownership,
-				),
+				);
+			},
 		}),
 	);
 	declarations.push(
@@ -286,6 +333,37 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 				createDatabaseSession(manager, context, operations, ownership, prepared),
 		}),
 	);
+
+	const isolated = snapshot.isolated;
+
+	const entry = entries.find(({ name }) => name === isolated?.connection);
+
+	if (isolated && entry) {
+
+		const managerToken = createServiceToken<DatabaseManager>('core.database.isolated.manager');
+
+		declarations.push(
+			service(managerToken, {
+				lifetime: 'application',
+				// The ordinary manager validates that no public/private resources alias.
+				dependencies: [DATABASE_MANAGER_TOKEN, DATABASE_OWNERSHIP_TOKEN, entry.token] as const,
+				create: (_ordinary, ownership, pool) =>
+					new DatabaseManager(isolated.connection, [[isolated.connection, pool]], ownership),
+			}),
+			service(isolated.token, {
+				lifetime: 'execution',
+				dependencies: [
+					managerToken,
+					preparedToken,
+					CORE_EXECUTION_CONTEXT_TOKEN,
+					CORE_EXECUTION_OPERATIONS_TOKEN,
+					CORE_EXECUTION_OWNERSHIP_TOKEN,
+				] as const,
+				create: (manager, prepared, context, operations, ownership) =>
+					createDatabaseSession(manager, context, operations, ownership, prepared),
+			}),
+		);
+	}
 
 	return Object.freeze(declarations);
 }

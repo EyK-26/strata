@@ -127,6 +127,7 @@ export function createApplicationServices(
 	options: Readonly<{
 		tenantScopedCache?: boolean;
 		resolveTenant?: DatabaseTenantResolver;
+		operations?: import('@getstrata/core/contracts/persistence').PersistenceInvocation;
 		/** Settings already resolved from the same environment; resolved here when absent. */
 		config?: ApplicationServiceConfig;
 	}> = {},
@@ -164,10 +165,10 @@ export function createApplicationServices(
 				createAuditExporter({
 					environment: env,
 					runSql: (work) =>
-						invoke(
+						(options.operations ?? invoke)(
 							{ kind: 'command', actor: { kind: 'system', policy: 'audit.export' } },
 							({ database, policy }) =>
-								env.TENANCY_DRIVER === 'rls'
+								!options.operations && env.TENANCY_DRIVER === 'rls'
 									? policy.run(database, { kind: 'bypass' }, work)
 									: database.transaction(work),
 						),
@@ -180,8 +181,8 @@ export function createApplicationServices(
 				createSystemQueueServices(invoke, {
 					jobContext: { cache, auditExport },
 					resolveTenant: createPrivilegedTenantResolver(
-						invoke,
-						env.TENANCY_DRIVER,
+						options.operations ?? invoke,
+						options.operations ? undefined : env.TENANCY_DRIVER,
 						options.resolveTenant ?? resolveTenant,
 					),
 				}),

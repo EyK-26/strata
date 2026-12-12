@@ -1,13 +1,15 @@
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 
-import { assertNoOwnedTransaction, DATABASE_OWNERSHIP_TOKEN } from '#strata-orm-internal';
+import { assertNoOwnedTransaction, assertOwnedSession, DATABASE_OWNERSHIP_TOKEN } from '#strata-orm-internal';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
 import type { Application } from '../contracts/application';
+import type { ServiceToken } from '../contracts/token';
 import { createScopedPolicy } from '../tenant/scopedDatabasePolicy';
 
 import type { DatabaseConnectionOptions, SqlStatement } from './driverPorts';
+import type { DatabaseSession } from './session';
 import { dialectFor, type SqlDialect } from './sqlDialects';
 
 interface ReadOnlyObservationExecutor {
@@ -23,6 +25,7 @@ type ReadOnlyObservation = <T>(
 interface ReadOnlyObservationOptions {
 	/** Trusted platform collector admission; never derived from request input. */
 	readonly postgresPolicy?: 'bypass';
+	readonly session?: ServiceToken<DatabaseSession>;
 }
 
 /** Compose from the same immutable connection selection as the application's bindings. */
@@ -39,7 +42,7 @@ function createOwnedReadOnlyObservation(
 	// Rejects a driver this release cannot run before any observation starts.
 	dialectFor(copyApplicationConfig(options).driver);
 
-	const postgresPolicy = observationOptions.postgresPolicy;
+	const { postgresPolicy, session } = observationOptions;
 
 	if (postgresPolicy !== undefined && postgresPolicy !== 'bypass') {
 		throw new TypeError('Unsupported PostgreSQL observation policy.');
@@ -95,7 +98,11 @@ function createOwnedReadOnlyObservation(
 					{ app: owner.app, configuredPool },
 					'SQL observations require an independent transaction.',
 				);
-				const database = scope.resolve(DATABASE_SESSION_TOKEN).connection(connection);
+				const database = session
+					? scope.resolve(session)
+					: scope.resolve(DATABASE_SESSION_TOKEN).connection(connection);
+
+				assertOwnedSession({ app: owner.app, configuredPool }, database);
 
 				const ownership = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
 

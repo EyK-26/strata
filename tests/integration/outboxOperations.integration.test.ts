@@ -1,0 +1,464 @@
+import { expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
+
+import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
+import type { Application } from '@getstrata/core/contracts/application';
+import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
+import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import {
+	createOutboxMigration,
+	createOutboxWorkerTransport,
+	createSqlOutboxBindings,
+	type DurableListener,
+} from '@getstrata/core/events/outbox';
+import { createApplication } from '@getstrata/core/runtime/application';
+import { currentTenant } from '@getstrata/core/tenant/tenantContext';
+import { SQL } from 'bun';
+
+import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
+import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+
+function contains(error: unknown, target: unknown): boolean {
+	return (
+		error === target ||
+		(error instanceof AggregateError && error.errors.some((child) => contains(child, target))) ||
+		(error instanceof Error && error.cause !== undefined && contains(error.cause, target))
+	);
+}
+
+async function withOperations(
+	work: (fixture: Awaited<ReturnType<typeof operationsFixture>>) => Promise<void>,
+) {
+	await withIsolatedPostgres(async (database) => {
+		const fixture = await operationsFixture(database.url);
+
+		try {
+			await work(fixture);
+		} finally {
+			await fixture.close();
+		}
+	}, 'outbox_ops');
+}
+
+async function operationsFixture(url: string) {
+	const admin = new SQL({ url, max: 2 });
+
+	const suffix = crypto.randomUUID().replaceAll('-', '');
+
+	const appRole = `outbox_app_${suffix}`;
+
+	const operationsRole = `outbox_ops_${suffix}`;
+
+	const password = crypto.randomUUID();
+
+	let application: Application | undefined;
+
+	let foreign: Application | undefined;
+
+	try {
+		await admin.unsafe(`CREATE ROLE ${appRole} LOGIN PASSWORD '${password}' NOBYPASSRLS`);
+		await admin.unsafe(`CREATE ROLE ${operationsRole} LOGIN PASSWORD '${password}' BYPASSRLS`);
+		await createOutboxMigration('operations', 'pgsql', { rls: true }).up(admin);
+		await admin.unsafe(`CREATE TABLE tenants (id INTEGER PRIMARY KEY, slug TEXT NOT NULL);
+			INSERT INTO tenants VALUES (1, 'first'), (2, 'second');
+			CREATE TABLE effects (event_id TEXT PRIMARY KEY, tenant_id INTEGER);
+			ALTER TABLE effects ENABLE ROW LEVEL SECURITY;
+			ALTER TABLE effects FORCE ROW LEVEL SECURITY;
+			CREATE POLICY tenant_effect ON effects USING (
+				tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::integer OR
+				(tenant_id IS NULL AND NULLIF(current_setting('app.tenant_id', true), '') IS NULL));
+			CREATE FUNCTION reject_outbox_bypass() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				IF current_setting('app.bypass_rls', true) = 'true' THEN
+					RAISE EXCEPTION 'Outbox operations must not set the bypass GUC';
+				END IF;
+				RETURN NEW;
+			END $$;
+			CREATE TRIGGER no_outbox_bypass BEFORE INSERT OR UPDATE ON strata_outbox_delivery
+				FOR EACH ROW EXECUTE FUNCTION reject_outbox_bypass();
+			GRANT USAGE ON SCHEMA public TO ${appRole}, ${operationsRole};
+			GRANT SELECT, INSERT, UPDATE ON strata_outbox_event, strata_outbox_delivery,
+				effects, tenants TO ${appRole}, ${operationsRole};`);
+		const appUrl = new URL(url);
+
+		appUrl.username = appRole;
+		appUrl.password = password;
+		const operationsUrl = new URL(url);
+
+		operationsUrl.username = operationsRole;
+		operationsUrl.password = password;
+		const connections = {
+			main: { driver: 'pgsql' as const, url: appUrl.href, max: 1 },
+			operations: { driver: 'pgsql' as const, url: operationsUrl.href, max: 2 },
+			other: { driver: 'pgsql' as const, url: operationsUrl.href, max: 2 },
+		};
+
+		const route: {
+			operations: 'operations' | 'main' | 'other' | 'foreign';
+			listener: 'main' | 'operations';
+		} = { operations: 'operations', listener: 'main' };
+
+		const phases: string[] = [];
+
+		const handling = {
+			run: (async (event, { database }) => {
+				await database.execute({
+					text: 'INSERT INTO effects VALUES ($1, $2)',
+					params: [event.id, event.tenantId],
+				});
+			}) satisfies DurableListener['handle'],
+		};
+
+		const originalInvoke: PersistenceInvocation = (envelope, work, options) => {
+			assert.ok(application);
+
+			return createPersistenceInvocation(application, route.listener)(envelope, work, options);
+		};
+
+		const operationsInvoke: PersistenceInvocation = (envelope, work, options) => {
+			const owner = route.operations === 'foreign' ? foreign : application;
+
+			assert.ok(owner);
+			if (envelope.actor?.kind === 'system') {
+				phases.push(envelope.actor.policy);
+			}
+
+			return createPersistenceInvocation(
+				owner,
+				route.operations === 'foreign' ? 'operations' : route.operations,
+			)(envelope, work, options);
+		};
+
+		const selectedOperations = { connection: 'operations', invoke: operationsInvoke };
+
+		const bindings = createSqlOutboxBindings({
+			connection: 'main',
+			invoke: originalInvoke,
+			operations: selectedOperations,
+			tenancy: 'rls',
+			leaseMs: 300,
+			retryDelayMs: 5,
+			maxAttempts: 2,
+			resolveTenant: async (database, id) => {
+				const [row] = await database.execute<{ id: number; slug: string; role: string }>({
+					text: 'SELECT id, slug, current_user AS role FROM tenants WHERE id = $1',
+					params: [id],
+				});
+
+				assert.equal(row?.role, operationsRole);
+
+				return row ? { id: row.id, slug: row.slug } : null;
+			},
+			listeners: [
+				{
+					name: 'effect',
+					event: 'created',
+					async handle(event, context) {
+						const [identity] = await context.database.execute<{
+							role: string;
+							tenant: string | null;
+							bypass: string | null;
+						}>({
+							text: `SELECT current_user AS role,
+								current_setting('app.tenant_id', true) AS tenant,
+								current_setting('app.bypass_rls', true) AS bypass`,
+							params: [],
+						});
+
+						assert.equal(identity?.role, event.tenantId === null ? operationsRole : appRole);
+						assert.equal(identity?.tenant || null, event.tenantId?.toString() ?? null);
+						assert.notEqual(identity?.bypass, 'true');
+						assert.equal(currentTenant()?.id ?? null, event.tenantId);
+						await handling.run(event, context);
+					},
+				},
+			],
+		});
+
+		// Nested configuration is captured at binding time, not consulted again by workers.
+		selectedOperations.connection = 'other';
+		const worker = createOutboxWorkerTransport(bindings.token, { pollMs: 5 });
+
+		application = createApplication({
+			providers: [],
+			services: [
+				...bindings.services,
+				...createDatabaseBindings({
+					default: 'main',
+					connections,
+					preparation: [bindings.token],
+				}),
+			],
+			transports: [worker.transport],
+		});
+		await application.start();
+		const owner = application;
+
+		const invoke = createPersistenceInvocation(owner, 'main');
+
+		const operations = createPersistenceInvocation(owner, 'operations');
+
+		const other = createPersistenceInvocation(owner, 'other');
+
+		const outbox = await owner.run((scope) => scope.resolve(bindings.token));
+
+		const publish = (id: string, tenantId: number | null) =>
+			invoke(
+				{ kind: 'command', ...(tenantId === null ? {} : { tenant: { id: tenantId } }) },
+				({ database, policy }) => {
+					const persist = (transaction: Parameters<typeof outbox.publish>[0]) =>
+						outbox.publish(transaction, 'created', {}, { id, tenantId });
+
+					return tenantId === null
+						? database.transaction(persist)
+						: policy.run(database, { kind: 'tenant', tenantId }, persist);
+				},
+			);
+
+		const delivery = (id: string) =>
+			operations({ kind: 'command' }, ({ database }) =>
+				outbox.getDelivery(database, id, 'effect'),
+			);
+
+		return {
+			admin,
+			owner,
+			invoke,
+			operations,
+			other,
+			outbox,
+			worker,
+			route,
+			phases,
+			handling,
+			publish,
+			delivery,
+			async openForeign() {
+				foreign = createApplication({
+					providers: [],
+					services: createDatabaseBindings({ default: 'main', connections }),
+				});
+				await foreign.start();
+
+				return createPersistenceInvocation(foreign, 'operations');
+			},
+			async close() {
+				try {
+					assert.equal((await owner.stop()).successful, true);
+					if (foreign) {
+						assert.equal((await foreign.stop()).successful, true);
+					}
+				} finally {
+					await admin.unsafe(`DROP OWNED BY ${appRole}, ${operationsRole}`);
+					await admin.unsafe(`DROP ROLE ${appRole}, ${operationsRole}`);
+					await admin.close();
+				}
+			},
+		};
+	} catch (error) {
+		await application?.stop();
+		await foreign?.stop();
+		await admin.unsafe(`DROP OWNED BY ${appRole}, ${operationsRole}`).catch(() => {});
+		await admin.unsafe(`DROP ROLE IF EXISTS ${appRole}, ${operationsRole}`).catch(() => {});
+		await admin.close();
+		throw error;
+	}
+}
+
+test('two-pool RLS outbox retains publication, observation and listener scopes', () =>
+	withOperations(async (fixture) => {
+		const { admin, invoke, operations, outbox, publish, delivery } = fixture;
+
+		await publish('tenant-first', 1);
+		await publish('tenant-second', 2);
+		await publish('global', null);
+		expect(await delivery('tenant-first')).toMatchObject({ status: 'pending', attempts: 0 });
+		await invoke({ kind: 'command' }, async ({ database }) => {
+			expect(await outbox.getDelivery(database, 'tenant-first', 'effect')).toBeNull();
+			expect(await outbox.getDelivery(database, 'global', 'effect')).not.toBeNull();
+		});
+		await invoke({ kind: 'command', tenant: { id: 1 } }, ({ database, policy }) =>
+			policy.run(database, { kind: 'tenant', tenantId: 1 }, async (selected) => {
+				expect(await outbox.getDelivery(selected, 'tenant-first', 'effect')).not.toBeNull();
+				expect(await outbox.getDelivery(selected, 'tenant-second', 'effect')).toBeNull();
+			}),
+		);
+
+		const abort = new Error('Abort the original publication transaction');
+
+		await assert.rejects(
+			invoke({ kind: 'command', tenant: { id: 1 } }, ({ database, policy }) =>
+				policy.run(database, { kind: 'tenant', tenantId: 1 }, async (selected) => {
+					await outbox.publish(selected, 'created', {}, { id: 'aborted', tenantId: 1 });
+					await selected.execute({
+						text: 'INSERT INTO effects VALUES ($1, $2)',
+						params: ['aborted-effect', 1],
+					});
+					throw abort;
+				}),
+			),
+			(error) => contains(error, abort),
+		);
+		expect(await delivery('aborted')).toBeNull();
+		expect(await admin`SELECT id FROM strata_outbox_event WHERE id = 'aborted'`).toEqual([]);
+		expect(await admin`SELECT event_id FROM effects`).toEqual([]);
+
+		for (const selectedInvoke of [invoke, operations]) {
+			await selectedInvoke({ kind: 'command' }, ({ database }) =>
+				database.transaction(async () => {
+					await expect(outbox.processNext()).rejects.toThrow('outside business transactions');
+					await expect(outbox.replay('global', 'effect')).rejects.toThrow(
+						'outside business transactions',
+					);
+					await expect(
+						outbox.work({ signal: new AbortController().signal }),
+					).rejects.toThrow('outside business transactions');
+				}),
+			);
+		}
+
+		await operations({ kind: 'command' }, ({ database }) =>
+			database.transaction(async (selected) => {
+				await expect(
+					outbox.publish(selected, 'created', {}, { id: 'wrong-pool', tenantId: null }),
+				).rejects.toThrow('scope');
+			}),
+		);
+		for (let index = 0; index < 3; index++) {
+			expect(await outbox.processNext()).toBe(true);
+		}
+
+		expect(await outbox.processNext()).toBe(false);
+		expect(await admin`SELECT event_id, tenant_id FROM effects ORDER BY event_id`).toEqual([
+			{ event_id: 'global', tenant_id: null },
+			{ event_id: 'tenant-first', tenant_id: 1 },
+			{ event_id: 'tenant-second', tenant_id: 2 },
+		]);
+		expect(await delivery('global')).toMatchObject({ status: 'completed' });
+	}));
+
+test('operations workers retry, replay and renew global listener leases without a bypass GUC', () =>
+	withOperations(async (fixture) => {
+		const { admin, outbox, publish, delivery, handling, worker } = fixture;
+
+		handling.run = async (event, { database }) => {
+			await database.execute({
+				text: 'INSERT INTO effects VALUES ($1, $2)',
+				params: [event.id, event.tenantId],
+			});
+			throw new Error('Temporary listener failure');
+		};
+		await publish('retry-global', null);
+		expect(await outbox.processNext()).toBe(true);
+		expect(await delivery('retry-global')).toMatchObject({ status: 'pending', attempts: 1 });
+		await admin`UPDATE strata_outbox_delivery SET available_at = 0`;
+		expect(await outbox.processNext()).toBe(true);
+		expect(await delivery('retry-global')).toMatchObject({ status: 'failed', attempts: 2 });
+		expect(await admin`SELECT event_id FROM effects`).toEqual([]);
+		expect(await outbox.replay('retry-global', 'effect')).toBe(true);
+		expect(await outbox.replay('retry-global', 'effect')).toBe(false);
+		const entered = deferred();
+
+		const release = deferred();
+
+		handling.run = async (event, { database, signal }) => {
+			entered.resolve();
+			await release.promise;
+			signal.throwIfAborted();
+			await database.execute({
+				text: 'INSERT INTO effects VALUES ($1, $2)',
+				params: [event.id, event.tenantId],
+			});
+		};
+		const running = worker.start();
+
+		try {
+			await bounded(entered.promise);
+			const [initial] = await admin<{ lease_until: string }[]>
+				`SELECT lease_until FROM strata_outbox_delivery WHERE event_id = 'retry-global'`;
+
+			let renewed = false;
+
+			for (let index = 0; index < 100; index++) {
+				const [current] = await admin<{ lease_until: string }[]>
+					`SELECT lease_until FROM strata_outbox_delivery WHERE event_id = 'retry-global'`;
+
+				renewed = Number(current?.lease_until) > Number(initial?.lease_until);
+				if (renewed) {
+					break;
+				}
+
+				await Bun.sleep(5);
+			}
+
+			expect(renewed).toBe(true);
+			expect(fixture.phases).toContain('outbox.renew');
+			release.resolve();
+			for (let index = 0; index < 100; index++) {
+				if ((await delivery('retry-global'))?.status === 'completed') {
+					break;
+				}
+
+				await Bun.sleep(5);
+			}
+
+			expect(await delivery('retry-global')).toMatchObject({
+				status: 'completed',
+				attempts: 1,
+			});
+			expect(await admin`SELECT event_id FROM effects`).toEqual([{ event_id: 'retry-global' }]);
+		} finally {
+			release.resolve();
+			await bounded(worker.stop());
+			await bounded(running);
+			await bounded(worker.completion);
+		}
+	}));
+
+test('operations reject foreign apps and pools, retaining tenant listener ownership', () =>
+	withOperations(async (fixture) => {
+		const { outbox, operations, other, publish, delivery, route, admin } = fixture;
+
+		await publish('owned', 1);
+		const foreign = await fixture.openForeign();
+
+		for (const selection of ['main', 'other', 'foreign'] as const) {
+			route.operations = selection;
+			await expect(outbox.processNext()).rejects.toThrow('scope');
+			await expect(outbox.replay('owned', 'effect')).rejects.toThrow('scope');
+			await expect(outbox.work({ signal: new AbortController().signal })).rejects.toThrow(
+				'scope',
+			);
+			expect(await delivery('owned')).toMatchObject({ status: 'pending', attempts: 0 });
+		}
+
+		route.operations = 'operations';
+		for (const selectedInvoke of [other, foreign]) {
+			await selectedInvoke({ kind: 'command' }, async ({ database }) => {
+				await expect(outbox.getDelivery(database, 'owned', 'effect')).rejects.toThrow('scope');
+				await database.transaction(async (selected) => {
+					await expect(
+						outbox.publish(selected, 'created', {}, { tenantId: null }),
+					).rejects.toThrow('scope');
+				});
+			});
+		}
+
+		let expired: SelectedSession | undefined;
+
+		await operations({ kind: 'command' }, async ({ database }) => {
+			expired = database;
+		});
+		assert.ok(expired);
+		await expect(outbox.getDelivery(expired, 'owned', 'effect')).rejects.toThrow('scope');
+
+		route.listener = 'operations';
+		expect(await outbox.processNext()).toBe(true);
+		expect(await delivery('owned')).toMatchObject({ status: 'pending', attempts: 1 });
+		expect(await admin`SELECT event_id FROM effects`).toEqual([]);
+		route.listener = 'main';
+		await admin`UPDATE strata_outbox_delivery SET available_at = 0`;
+		expect(await outbox.processNext()).toBe(true);
+		expect(await delivery('owned')).toMatchObject({ status: 'completed', attempts: 2 });
+		expect(await admin`SELECT event_id FROM effects`).toEqual([{ event_id: 'owned' }]);
+	}));

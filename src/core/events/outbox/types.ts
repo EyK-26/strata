@@ -44,6 +44,8 @@ interface SqlOutboxOwner extends SessionOwnerIdentity {
 interface SqlOutboxBindingOptions {
 	readonly invoke: PersistenceInvocation;
 	readonly connection: string;
+	/** Separately configured operator pool in the same application's canonical graph. */
+	readonly operations?: Readonly<{ connection: string; invoke: PersistenceInvocation }>;
 	readonly tenancy: 'none' | 'column' | 'rls';
 	readonly listeners: readonly DurableListener[];
 	readonly leaseMs?: number;
@@ -56,8 +58,10 @@ interface SqlOutboxBindingOptions {
 	) => Promise<TenantContext | null>;
 }
 
-interface SqlOutboxOptions extends Omit<SqlOutboxBindingOptions, 'invoke' | 'connection'> {
+interface SqlOutboxOptions
+	extends Omit<SqlOutboxBindingOptions, 'invoke' | 'connection' | 'operations'> {
 	readonly owner: SqlOutboxOwner;
+	readonly operationsOwner?: SqlOutboxOwner;
 }
 
 interface SqlOutboxBindings {

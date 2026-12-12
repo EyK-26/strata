@@ -23,7 +23,7 @@ function sqlFixture(
 }
 
 describe('explicit PostgreSQL policy helpers', () => {
-	test('bypass sets a local flag and restores every prior setting before completion', async () => {
+	test('root bypass sets a transaction-local flag without reading or restoring prior settings', async () => {
 		const calls: Array<{ text: string; params: readonly unknown[] }> = [];
 
 		await withPolicyPersistence(sqlFixture(calls), async ({ database, policy }) => {
@@ -36,13 +36,12 @@ describe('explicit PostgreSQL policy helpers', () => {
 				}),
 			).toBe('ok');
 		});
-		expect(calls[0]?.text).toContain('current_setting');
-		expect(calls[1]).toEqual({
+		expect(calls[0]).toEqual({
 			text: "SELECT set_config('app.bypass_rls', $1, true)",
 			params: ['true'],
 		});
-		expect(calls[2]?.text).toBe('SELECT 1');
-		expect(calls.at(-1)?.params).toEqual(['7', 'false', 'old']);
+		expect(calls[1]?.text).toBe('SELECT 1');
+		expect(calls).toHaveLength(2);
 	});
 	test('nested identifier scope uses the selected child and restores the outer domain', async () => {
 		const calls: Array<{ text: string; params: readonly unknown[] }> = [];
@@ -87,7 +86,7 @@ describe('explicit PostgreSQL policy helpers', () => {
 			expect(await runWithMigrationBypassForIdentifier(database, policy, 1, async () => 'ok')).toBe(
 				'ok',
 			);
-			expect(calls[1]?.params).toEqual(['1']);
+			expect(calls[0]?.params).toEqual(['1']);
 		});
 	});
 	test('callback failure remains a rollback failure instead of a successful restoration', async () => {
@@ -100,7 +99,7 @@ describe('explicit PostgreSQL policy helpers', () => {
 				}),
 			).rejects.toThrow('operation failed');
 		});
-		expect(calls).toHaveLength(2);
+		expect(calls).toHaveLength(1);
 	});
 	test('a missing policy rejects the returned promise instead of throwing', async () => {
 		await withPolicyPersistence(sqlFixture([]), async ({ database }) => {

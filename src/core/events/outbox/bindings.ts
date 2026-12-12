@@ -3,10 +3,29 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 
 import { DATABASE_OWNERSHIP_TOKEN } from '#strata-orm-internal';
 
+import type { PersistenceInvocation } from '../../contracts/persistence';
+
 import { SqlOutbox } from './sqlOutbox';
 import { listenerSnapshot, positiveInteger } from './support';
 import { ownerBrand } from './types';
 import type { SqlOutboxBindingOptions, SqlOutboxBindings, SqlOutboxOwner } from './types';
+
+function outboxOwner(
+	app: object,
+	configuredPool: object,
+	invoke: PersistenceInvocation,
+): SqlOutboxOwner {
+	const owner: SqlOutboxOwner = { app, configuredPool, invoke, [ownerBrand]: {} };
+
+	Object.defineProperty(owner, ownerBrand, {
+		value: owner,
+		enumerable: false,
+		writable: false,
+		configurable: false,
+	});
+
+	return Object.freeze(owner);
+}
 
 function createSqlOutboxBindings(options: SqlOutboxBindingOptions): SqlOutboxBindings {
 	const captured = { ...options };
@@ -21,7 +40,23 @@ function createSqlOutboxBindings(options: SqlOutboxBindingOptions): SqlOutboxBin
 		throw new TypeError('Explicit outbox owner, connection and tenancy are required.');
 	}
 
-	const snapshot = Object.freeze({ ...captured, listeners: listenerSnapshot(captured.listeners) });
+	const operations = captured.operations === undefined ? undefined : { ...captured.operations };
+
+	if (
+		operations &&
+		(typeof operations.invoke !== 'function' ||
+			typeof operations.connection !== 'string' ||
+			!operations.connection.trim() ||
+			operations.connection === captured.connection)
+	) {
+		throw new TypeError('Outbox operations require an invoker and a distinct connection.');
+	}
+
+	const snapshot = Object.freeze({
+		...captured,
+		operations: operations ? Object.freeze(operations) : undefined,
+		listeners: listenerSnapshot(captured.listeners),
+	});
 
 	const leaseMs = positiveInteger(snapshot.leaseMs ?? 60_000, 'leaseMs');
 
@@ -44,30 +79,32 @@ function createSqlOutboxBindings(options: SqlOutboxBindingOptions): SqlOutboxBin
 				throw new Error('Outbox connection is not configured.');
 			}
 
+			const operationsPool = snapshot.operations
+				? ownership.connections[snapshot.operations.connection]
+				: undefined;
+
+			if (snapshot.operations && !operationsPool) {
+				throw new Error('Outbox operations connection is not configured.');
+			}
+
+			const coordinationPool = operationsPool ?? configuredPool;
+
 			if (
 				snapshot.tenancy === 'rls' &&
-				configuredPool.max !== undefined &&
-				configuredPool.max < 2
+				coordinationPool.max !== undefined &&
+				coordinationPool.max < 2
 			) {
 				throw new Error('RLS outbox workers require at least two configured connections.');
 			}
 
-			// The placeholder brand is replaced below by a non-enumerable, read-only self-reference.
-			const owner: SqlOutboxOwner = {
-				app: ownership.app,
-				configuredPool,
-				invoke: snapshot.invoke,
-				[ownerBrand]: {},
-			};
+			const owner = outboxOwner(ownership.app, configuredPool, snapshot.invoke);
 
-			Object.defineProperty(owner, ownerBrand, {
-				value: owner,
-				enumerable: false,
-				writable: false,
-				configurable: false,
-			});
+			const operationsOwner =
+				snapshot.operations && operationsPool
+					? outboxOwner(ownership.app, operationsPool, snapshot.operations.invoke)
+					: undefined;
 
-			return new SqlOutbox({ ...snapshot, owner: Object.freeze(owner) });
+			return new SqlOutbox({ ...snapshot, owner, operationsOwner });
 		},
 	});
 
