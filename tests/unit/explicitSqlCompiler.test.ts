@@ -142,6 +142,6 @@ test('limited, through and pivot queries preserve nested parameters', () => {
 			{ pivotTable: 'group_widget', foreignPivotKey: 'group_id' },
 			[31, 32],
 		),
-		{ text: 'SELECT * FROM group_widget WHERE group_id IN ($1, $2)', params: [31, 32] },
+		{ text: 'SELECT * FROM "group_widget" WHERE "group_id" IN ($1, $2)', params: [31, 32] },
 	);
 });

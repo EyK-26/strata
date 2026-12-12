@@ -14,7 +14,7 @@ Strata apps use PostgreSQL. This HTML starter runs PostgreSQL in a Docker Compos
 container:
 
 ```sh
-bunx create-strata my-app --frontend server-htmx --auth cookie --docker --yes
+bunx create-strata my-app --frontend react --auth cookie --docker --yes
 cd my-app
 cp .env.example .env
 docker compose up -d --wait --wait-timeout 180
@@ -27,10 +27,11 @@ Read the generated README for your selected configuration. Demo data is opt-in v
 `bun run db:seed:demo` and is restricted to development/test environments. Replace
 development secrets before deployment.
 
-Run `bunx create-strata my-app` for the interactive wizard. Choose an API, HTMX,
-React SPA or hybrid frontend; authentication, tenancy, cache, queue, mail and
-optional integrations. Docker infrastructure is optional: without it, point
-`DATABASE_URL` at a PostgreSQL server you run.
+Run `bunx create-strata my-app` for the interactive wizard. The default starter
+renders React pages on the server and includes cookie authentication. Choose
+`--frontend=api` for a JSON API. Both options support tenancy, cache, queue, mail
+and optional integrations. To run without Docker, point `DATABASE_URL` at your
+PostgreSQL server.
 See [starter options](docs/STARTER.md).
 
 ## Familiar application code

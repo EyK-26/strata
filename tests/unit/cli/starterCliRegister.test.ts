@@ -8,7 +8,6 @@ import { loadAppCommands, resolveApp, runCli } from '@getstrata/cli';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import {
@@ -51,7 +50,6 @@ function generateFromArgs(directory: string, argv: string[]): string {
 		targetDir: join(directory, name),
 		layers: layersFromFlags(flags),
 		templateRoot: resolveTemplateRoot(),
-		overlayRoot: resolveOverlayRoot(),
 	});
 
 	return join(directory, name);
@@ -162,7 +160,7 @@ describe('generated src/cli/register.ts', () => {
 	test('loadAppCommands sees product CLI commands and help lists them', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['cli-register-help', '--yes']);
+		const app = generateFromArgs(root, ['cli-register-help', '--frontend=api', '--yes']);
 
 		const resolved = await resolveApp(app);
 

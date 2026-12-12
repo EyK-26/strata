@@ -3,175 +3,121 @@
 		"name": "api-headers-bare",
 		"args": ["--frontend=api", "--auth=headers", "--tenancy=none"],
 		"hashes": {
-			"module": null,
 			"directory": null,
-			"provider": "81d264e6b23b89d231eddcc49787472acfb54f2cccf4737775d3ca5fc9022eb6",
+			"module": null,
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "81d264e6b23b89d231eddcc49787472acfb54f2cccf4737775d3ca5fc9022eb6",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
 		"name": "api-headers-all",
-		"args": [
-			"--frontend=api",
-			"--auth=headers",
-			"--tenancy=none",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
+		"args": ["--frontend=api", "--auth=headers", "--tenancy=none", "--mfa", "--email-verification"],
 		"hashes": {
-			"module": null,
 			"directory": null,
-			"provider": "81d264e6b23b89d231eddcc49787472acfb54f2cccf4737775d3ca5fc9022eb6",
+			"module": null,
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "81d264e6b23b89d231eddcc49787472acfb54f2cccf4737775d3ca5fc9022eb6",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
 		"name": "api-cookie-bare",
 		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none"],
 		"hashes": {
-			"module": "dd911c8653802c5e9dd17d592b4b396e28d84320d193a3b7ea0bd6afea314d93",
 			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "34b1126eefb97330e25787532186cb5e30ab4af0ffbab73edf0a8134ceb4737e",
+			"module": "fb36b88e667e45d8de6d5511f81b2fd460bed411d20bd5e4486f9ca9fbfa313a",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "34b1126eefb97330e25787532186cb5e30ab4af0ffbab73edf0a8134ceb4737e",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
 		"name": "api-cookie-all",
-		"args": [
-			"--frontend=api",
-			"--auth=cookie",
-			"--tenancy=none",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
+		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--mfa", "--email-verification"],
 		"hashes": {
-			"module": "6ab748dbbbeae026648a83028459d55ce9bf55a9aef7663d524e2e090a2c6cdd",
 			"directory": "e92b2b4507874e272ae2b1e1401e165bd54a88d41d1ccb84319f4132b295a0ed",
-			"provider": "b77a2368e8950f3c55064682baeb4bc74cbd6607e8ed56442aa5720d8b813ce8",
+			"module": "6e7363a4d9b76409103b2cd54f69a7b754b3e67967e3171ea301f3e190025ed2",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "b77a2368e8950f3c55064682baeb4bc74cbd6607e8ed56442aa5720d8b813ce8",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
 		"name": "api-cookie-mfa",
 		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--mfa"],
 		"hashes": {
-			"module": "cfbd147b590d23ab11be5399e250c5a369453137bd8ea97cc75340d8fc786b57",
 			"directory": "e92b2b4507874e272ae2b1e1401e165bd54a88d41d1ccb84319f4132b295a0ed",
-			"provider": "b77a2368e8950f3c55064682baeb4bc74cbd6607e8ed56442aa5720d8b813ce8",
+			"module": "063b5c61858fd3bfac68774d963c1d24f8f2135830272c19ae9756392553d8ba",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "b77a2368e8950f3c55064682baeb4bc74cbd6607e8ed56442aa5720d8b813ce8",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
 		"name": "api-cookie-verification",
 		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--email-verification"],
 		"hashes": {
-			"module": "93f704b0ffd3162f2968145e22ccffc8fcea227481bfea4cdbbed25ffec27b69",
 			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "34b1126eefb97330e25787532186cb5e30ab4af0ffbab73edf0a8134ceb4737e",
+			"module": "db7fa871afbbc8e446d7fa00b78d03e105a8be12e4b76aec78150fee6b181557",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "api-cookie-github",
-		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--oauth-github"],
-		"hashes": {
-			"module": "b6fe67f28232b8e5c6062614b25037ab7fd3923ccda20d48893000ab4aa0ca0b",
-			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
 			"provider": "34b1126eefb97330e25787532186cb5e30ab4af0ffbab73edf0a8134ceb4737e",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "api-cookie-oidc",
-		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--oidc"],
-		"hashes": {
-			"module": "f42513de31db2805d6b9fc07b5e73200e0d816882a792811b96b44d1255333b1",
-			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "34b1126eefb97330e25787532186cb5e30ab4af0ffbab73edf0a8134ceb4737e",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
 		"name": "api-token-bare",
 		"args": ["--frontend=api", "--auth=token", "--tenancy=none"],
 		"hashes": {
-			"module": "ff612e9b1b4d113c5b996cd09c90d0c8d9c00d2aa3d453412b4530dfce369aab",
 			"directory": "96af5c119353e5cb9e5ed3d3d17c4667218a230e99083c39f094793a9f9fb9a7",
-			"provider": "4f5f0b3e82b315f5b7290624e0235ad4fd3bf4db3223ab5856d1b820b18c60f6",
+			"module": "cef58f5abf1bd99de0c6065adced0b7f622d8d9f75924fc94b8f07667b020b5e",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "4f5f0b3e82b315f5b7290624e0235ad4fd3bf4db3223ab5856d1b820b18c60f6",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
 		"name": "api-token-all",
-		"args": [
-			"--frontend=api",
-			"--auth=token",
-			"--tenancy=none",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
+		"args": ["--frontend=api", "--auth=token", "--tenancy=none", "--mfa", "--email-verification"],
 		"hashes": {
-			"module": "d48d800b7df80eb7f743ecfce149223656336dc78c5661c3864ed57aa7fd898e",
 			"directory": "96af5c119353e5cb9e5ed3d3d17c4667218a230e99083c39f094793a9f9fb9a7",
-			"provider": "4f5f0b3e82b315f5b7290624e0235ad4fd3bf4db3223ab5856d1b820b18c60f6",
+			"module": "95e17c497de93d25e458d1fcb98b24cb926b358cc6ad99d126f8e10a4f44c634",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "4f5f0b3e82b315f5b7290624e0235ad4fd3bf4db3223ab5856d1b820b18c60f6",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
 		"name": "api-jwt-bare",
 		"args": ["--frontend=api", "--auth=jwt", "--tenancy=none"],
 		"hashes": {
-			"module": "8e44dd4f5be4d22bedf341d31e974b9f1b00c9af0fdbbd3eacfca70e8008583e",
 			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "05fad4b946d52e86dffd464b9186ac251efad906d412b0b139a6dbb1dabdb557",
+			"module": "a1dfa6f966ede63e5b6bf87d9ff24be58afaffc8f257a3caeb04a20535be29e5",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "05fad4b946d52e86dffd464b9186ac251efad906d412b0b139a6dbb1dabdb557",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
 		"name": "api-jwt-all",
-		"args": [
-			"--frontend=api",
-			"--auth=jwt",
-			"--tenancy=none",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
+		"args": ["--frontend=api", "--auth=jwt", "--tenancy=none", "--mfa", "--email-verification"],
 		"hashes": {
-			"module": "2b4562e2ea69c7a7639c113fb9bfd8351676d85d9a50e9a44a43ea905396a3ac",
 			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "05fad4b946d52e86dffd464b9186ac251efad906d412b0b139a6dbb1dabdb557",
+			"module": "b2ac678f408fc352bfd79339b61692f364c5191cdaeb80f30bd1d624800422cb",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "05fad4b946d52e86dffd464b9186ac251efad906d412b0b139a6dbb1dabdb557",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
 		"name": "api-cookie-token-bare",
 		"args": ["--frontend=api", "--auth=cookie-token", "--tenancy=none"],
 		"hashes": {
-			"module": "1a84fa6531bfee9dda48281da0b3bb78c1c54447761d68415f115dd9898dfaa7",
 			"directory": "96af5c119353e5cb9e5ed3d3d17c4667218a230e99083c39f094793a9f9fb9a7",
-			"provider": "2c36ffc51fbb1f39ac045a80568eb25c17933ee7d8cee742362fdaa902d18bbe",
+			"module": "79b29fa64ba2796ac656b6a28f0e8c84ef3443d044ff4e0c71a61601d830b491",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "2c36ffc51fbb1f39ac045a80568eb25c17933ee7d8cee742362fdaa902d18bbe",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
@@ -181,27 +127,25 @@
 			"--auth=cookie-token",
 			"--tenancy=none",
 			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
+			"--email-verification"
 		],
 		"hashes": {
-			"module": "3f73de4d3e188cbd7f98a4250e19704f3ff26aafed2cd5002c89480236ac2021",
 			"directory": "a79118610009dedde4c298e01094758a6c9aa6bc8a9f70ba513deb89b52a3016",
-			"provider": "53b8a9b9412491fd04d1eb30d987dd6a1abd0e2175b5704ccd34556c6c6852b3",
+			"module": "b705af77ca55bd6d8f5065c275178abb73563ded78b8ac88b7e866b487c48295",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "53b8a9b9412491fd04d1eb30d987dd6a1abd0e2175b5704ccd34556c6c6852b3",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
 		"name": "api-cookie-token-jwt-bare",
 		"args": ["--frontend=api", "--auth=cookie-token-jwt", "--tenancy=none"],
 		"hashes": {
-			"module": "54d241dad1cae014ca4470684b540bc91129d066f8324efc6f5da22ab0303a02",
 			"directory": "96af5c119353e5cb9e5ed3d3d17c4667218a230e99083c39f094793a9f9fb9a7",
-			"provider": "f93625fbae7c1ad449f98dd6f7b3fdffe5b32a7a92f2657cef5b660c62dd8428",
+			"module": "406fba4ccf55fd3ba449f006ceee21c4c3ace5d4f67ef886a28770c6b98ac0e2",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "f93625fbae7c1ad449f98dd6f7b3fdffe5b32a7a92f2657cef5b660c62dd8428",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
@@ -211,33 +155,31 @@
 			"--auth=cookie-token-jwt",
 			"--tenancy=none",
 			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
+			"--email-verification"
 		],
 		"hashes": {
-			"module": "fdc89bafa837824b00a8ca60ee7fa1272e46ab48ea6c64ff8449fe2d49a7c20f",
 			"directory": "a79118610009dedde4c298e01094758a6c9aa6bc8a9f70ba513deb89b52a3016",
+			"module": "f7b2f15d0c94efbdcdcaddaa6e781bba1c6ab97fbe148f3735f04d2df9dee58a",
+			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
 			"provider": "e9b0661f525a50eadbceb9af62f9da435ffae209aabfcc8648a96a02fd67a091",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-headers-bare",
-		"args": ["--frontend=server-htmx", "--auth=headers", "--tenancy=column"],
+		"name": "react-headers-bare",
+		"args": ["--frontend=react", "--auth=headers", "--tenancy=column"],
 		"hashes": {
-			"module": null,
 			"directory": null,
-			"provider": "e3fea64207291a9f4fedd8ed458670c292aa38b9af329a1d9918902cba765067",
+			"module": null,
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "e3fea64207291a9f4fedd8ed458670c292aa38b9af329a1d9918902cba765067",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-headers-all",
+		"name": "react-headers-all",
 		"args": [
-			"--frontend=server-htmx",
+			"--frontend=react",
 			"--auth=headers",
 			"--tenancy=column",
 			"--mfa",
@@ -246,28 +188,28 @@
 			"--oidc"
 		],
 		"hashes": {
-			"module": null,
 			"directory": null,
+			"module": null,
+			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
 			"provider": "e3fea64207291a9f4fedd8ed458670c292aa38b9af329a1d9918902cba765067",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-cookie-bare",
-		"args": ["--frontend=server-htmx", "--auth=cookie", "--tenancy=column"],
+		"name": "react-cookie-bare",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column"],
 		"hashes": {
-			"module": "b5d63403908aa47318d0c54aab765e6f0d29e6d36084e97af6267a19fc417c4e",
 			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "337af11c00535cc26326d685628752c394bef3ecb949069c3eb38b32ff001287",
+			"module": "eb495951fa00ab97487927ec1261e9726595c0f4a581e7ebbb19522254c685c3",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "337af11c00535cc26326d685628752c394bef3ecb949069c3eb38b32ff001287",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-cookie-all",
+		"name": "react-cookie-all",
 		"args": [
-			"--frontend=server-htmx",
+			"--frontend=react",
 			"--auth=cookie",
 			"--tenancy=column",
 			"--mfa",
@@ -276,72 +218,72 @@
 			"--oidc"
 		],
 		"hashes": {
-			"module": "cd87f07f5c56d73f837f5dbd49184f963c81d7fd85f607f0673b018edea71125",
 			"directory": "e92b2b4507874e272ae2b1e1401e165bd54a88d41d1ccb84319f4132b295a0ed",
-			"provider": "796cb654b6f6ba57067f32cff082b9004d90f5994eb3a94a4714a2141c93f3c7",
+			"module": "e4d560b1f734f9eb073991db1bc1f1d4cfabbe8ef64b0657701079ed07dca99f",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "796cb654b6f6ba57067f32cff082b9004d90f5994eb3a94a4714a2141c93f3c7",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-cookie-mfa",
-		"args": ["--frontend=server-htmx", "--auth=cookie", "--tenancy=column", "--mfa"],
+		"name": "react-cookie-mfa",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column", "--mfa"],
 		"hashes": {
-			"module": "87697c2e4f9ee7dc72df34bf691f71a3873075088b6f84013d14440b41931880",
 			"directory": "e92b2b4507874e272ae2b1e1401e165bd54a88d41d1ccb84319f4132b295a0ed",
+			"module": "3bc66b8e462ea4788716c2aaac3699418a6c488b4b2aa062eac01d1992d9340f",
+			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
 			"provider": "796cb654b6f6ba57067f32cff082b9004d90f5994eb3a94a4714a2141c93f3c7",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-cookie-verification",
-		"args": ["--frontend=server-htmx", "--auth=cookie", "--tenancy=column", "--email-verification"],
+		"name": "react-cookie-verification",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column", "--email-verification"],
 		"hashes": {
-			"module": "317249743cf59b99b4f2c6f2165ed240b58359c126882d37a83aa1004af4ec84",
 			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "337af11c00535cc26326d685628752c394bef3ecb949069c3eb38b32ff001287",
+			"module": "8dd245e3ee213039c5534116a9ca071af59807f001f9558943b97d52683429c9",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "337af11c00535cc26326d685628752c394bef3ecb949069c3eb38b32ff001287",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-cookie-github",
-		"args": ["--frontend=server-htmx", "--auth=cookie", "--tenancy=column", "--oauth-github"],
+		"name": "react-cookie-github",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column", "--oauth-github"],
 		"hashes": {
-			"module": "459b212f794ebf18b5889a10a8817f54771e87c5ef8dc96a12a82f7c0d9ec990",
 			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "337af11c00535cc26326d685628752c394bef3ecb949069c3eb38b32ff001287",
+			"module": "625705fc22de7e809aec6dbb2afca5fa448846f89c9d6d7fcf01f90c10faee51",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "337af11c00535cc26326d685628752c394bef3ecb949069c3eb38b32ff001287",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-cookie-oidc",
-		"args": ["--frontend=server-htmx", "--auth=cookie", "--tenancy=column", "--oidc"],
+		"name": "react-cookie-oidc",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column", "--oidc"],
 		"hashes": {
-			"module": "d08877ddd5cecd62b35760dcaec2cb1c31f2229df0cf239bb7f6ca877c6b2cd0",
 			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "337af11c00535cc26326d685628752c394bef3ecb949069c3eb38b32ff001287",
+			"module": "5292913b60b3aad07d6404fac7fdae6cb8fbc96424f67ac746bbb921ebdc9a73",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "337af11c00535cc26326d685628752c394bef3ecb949069c3eb38b32ff001287",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-token-bare",
-		"args": ["--frontend=server-htmx", "--auth=token", "--tenancy=column"],
+		"name": "react-token-bare",
+		"args": ["--frontend=react", "--auth=token", "--tenancy=column"],
 		"hashes": {
-			"module": "5ccf5021889e9c9941b9e26c539220d1e43a44621fdefbe6b4278b88b67a9baf",
 			"directory": "96af5c119353e5cb9e5ed3d3d17c4667218a230e99083c39f094793a9f9fb9a7",
-			"provider": "1380fad1b15523b89149f4c34b9dcc3fe107297c10a2d7bbf86cb1029849ec29",
+			"module": "0a382a28a6ebb5ce25129f3426e1146c63ddf4db3d596df0a0774233bb9a5cdb",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "1380fad1b15523b89149f4c34b9dcc3fe107297c10a2d7bbf86cb1029849ec29",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-token-all",
+		"name": "react-token-all",
 		"args": [
-			"--frontend=server-htmx",
+			"--frontend=react",
 			"--auth=token",
 			"--tenancy=column",
 			"--mfa",
@@ -350,28 +292,28 @@
 			"--oidc"
 		],
 		"hashes": {
-			"module": "6640f695e61301c396b0fa23a8c77e8215036d5204c71ee591f768b47bff59e3",
 			"directory": "96af5c119353e5cb9e5ed3d3d17c4667218a230e99083c39f094793a9f9fb9a7",
+			"module": "981703197bfda9ebb83790dda3cc57d25cd72d4d2a66b5d8d8c3ebd0c8fc9343",
+			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
 			"provider": "1380fad1b15523b89149f4c34b9dcc3fe107297c10a2d7bbf86cb1029849ec29",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-jwt-bare",
-		"args": ["--frontend=server-htmx", "--auth=jwt", "--tenancy=column"],
+		"name": "react-jwt-bare",
+		"args": ["--frontend=react", "--auth=jwt", "--tenancy=column"],
 		"hashes": {
-			"module": "a74a2ce9284b630bb8159cc015b7aa56881bb8df735c3d741fdcce0be0313635",
 			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "f81d5efa8c3987244a878b2389fe2ccc75f1bab615a3f36ea342a012933e6c3a",
+			"module": "e8bfc997fa2ed7266f6e42d3baac857667af0224eb015310032e36564a824462",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "f81d5efa8c3987244a878b2389fe2ccc75f1bab615a3f36ea342a012933e6c3a",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-jwt-all",
+		"name": "react-jwt-all",
 		"args": [
-			"--frontend=server-htmx",
+			"--frontend=react",
 			"--auth=jwt",
 			"--tenancy=column",
 			"--mfa",
@@ -380,28 +322,28 @@
 			"--oidc"
 		],
 		"hashes": {
-			"module": "bf601ed65d44eddd054ddd3892faf9db9784b57ee99883d32c3440090b74dc3e",
 			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "f81d5efa8c3987244a878b2389fe2ccc75f1bab615a3f36ea342a012933e6c3a",
+			"module": "0a0495c5f63e84ef5b5e65aceec553dcacf31e5340e846ecc58e817bc997f0af",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "f81d5efa8c3987244a878b2389fe2ccc75f1bab615a3f36ea342a012933e6c3a",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-cookie-token-bare",
-		"args": ["--frontend=server-htmx", "--auth=cookie-token", "--tenancy=column"],
+		"name": "react-cookie-token-bare",
+		"args": ["--frontend=react", "--auth=cookie-token", "--tenancy=column"],
 		"hashes": {
-			"module": "05e3271918f258485ac626175868d7f5ddfd8b425988dc646d14aa9ad5e437bb",
 			"directory": "96af5c119353e5cb9e5ed3d3d17c4667218a230e99083c39f094793a9f9fb9a7",
+			"module": "00fb00b9564e918c9f44de33a62d05db4bf9f1f59116fd271a9b44460a9b2bd7",
+			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
 			"provider": "c5ad038651f32786c71ca28036c5b21dc6a46263bbc12423456b4a3c31ce31c3",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-cookie-token-all",
+		"name": "react-cookie-token-all",
 		"args": [
-			"--frontend=server-htmx",
+			"--frontend=react",
 			"--auth=cookie-token",
 			"--tenancy=column",
 			"--mfa",
@@ -410,28 +352,28 @@
 			"--oidc"
 		],
 		"hashes": {
-			"module": "7f835a918c47728cc033580fc3a26c8d5502d0158f44ca5010f0f41ad178da11",
 			"directory": "a79118610009dedde4c298e01094758a6c9aa6bc8a9f70ba513deb89b52a3016",
+			"module": "370cc05f7726e514438c5052a66a0e1957a9e5a33f216816c84d065db8534840",
+			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
 			"provider": "9ce3fcbecb9cb58b35192290e815c290330bc6d33ae5fea7d72841b6223fd7ce",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-cookie-token-jwt-bare",
-		"args": ["--frontend=server-htmx", "--auth=cookie-token-jwt", "--tenancy=column"],
+		"name": "react-cookie-token-jwt-bare",
+		"args": ["--frontend=react", "--auth=cookie-token-jwt", "--tenancy=column"],
 		"hashes": {
-			"module": "7cfb16d85f112d575921a33aa7516bdc99317cf4a6ba12de594ed93ea0c6b93d",
 			"directory": "96af5c119353e5cb9e5ed3d3d17c4667218a230e99083c39f094793a9f9fb9a7",
-			"provider": "0e8023d7bc184e147c0156c46595f6601ee13eb0c91f3b5209bb403bcf8f05b2",
+			"module": "205dd5b405ba116c3cc274e1117aec55ceea9ddcd90c37a73a2337ae484cbe89",
 			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"provider": "0e8023d7bc184e147c0156c46595f6601ee13eb0c91f3b5209bb403bcf8f05b2",
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	},
 	{
-		"name": "server-htmx-cookie-token-jwt-all",
+		"name": "react-cookie-token-jwt-all",
 		"args": [
-			"--frontend=server-htmx",
+			"--frontend=react",
 			"--auth=cookie-token-jwt",
 			"--tenancy=column",
 			"--mfa",
@@ -440,459 +382,11 @@
 			"--oidc"
 		],
 		"hashes": {
-			"module": "d7852a7c598f6b341fc0c290d078659f3c50bd45ca8f5683d5aa3f8384251e06",
 			"directory": "a79118610009dedde4c298e01094758a6c9aa6bc8a9f70ba513deb89b52a3016",
+			"module": "70b1e30e6581b5a3a09129602e626dbd4ffa430831e45e6e72af99be3bf0d2f7",
+			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
 			"provider": "43be060cd65e3e3a46bdb757dd0a9c6fcd1346d26559a3af1305334fbc4234d0",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-headers-bare",
-		"args": ["--frontend=spa-react", "--auth=headers", "--tenancy=rls"],
-		"hashes": {
-			"module": null,
-			"directory": null,
-			"provider": "e3fea64207291a9f4fedd8ed458670c292aa38b9af329a1d9918902cba765067",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-headers-all",
-		"args": [
-			"--frontend=spa-react",
-			"--auth=headers",
-			"--tenancy=rls",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
-		"hashes": {
-			"module": null,
-			"directory": null,
-			"provider": "e3fea64207291a9f4fedd8ed458670c292aa38b9af329a1d9918902cba765067",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-cookie-bare",
-		"args": ["--frontend=spa-react", "--auth=cookie", "--tenancy=rls"],
-		"hashes": {
-			"module": "152a90e3dfa2104e09ce2b32d4cd1eaef5857314e335bad5fb78776bc91813c0",
-			"directory": "13eb4de7c17e7ee9901fe7b4792ca61a3d529eb7ec132ba2348606259710673d",
-			"provider": "06622c805c0d8e2d24e357fb4d855496aaf91f1b9205e6ad613bbe26e35586f3",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-cookie-all",
-		"args": [
-			"--frontend=spa-react",
-			"--auth=cookie",
-			"--tenancy=rls",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
-		"hashes": {
-			"module": "73313d1b64846b3844c672a87d3f0cef584d63e8d334716c280204f627ee350e",
-			"directory": "102466e5e50f32f2b400eb17c45077db6edb0b4e50812e631be381f3b0653faa",
-			"provider": "dce720b20aa5a474a304e4d87c9be49a63ac5ceda1e58948467a8e7a1bc3f457",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-cookie-mfa",
-		"args": ["--frontend=spa-react", "--auth=cookie", "--tenancy=rls", "--mfa"],
-		"hashes": {
-			"module": "29c63f45eaf1305184ac6b49753452152481e60e10eecdd3cdb87a0f5a0c5194",
-			"directory": "102466e5e50f32f2b400eb17c45077db6edb0b4e50812e631be381f3b0653faa",
-			"provider": "dce720b20aa5a474a304e4d87c9be49a63ac5ceda1e58948467a8e7a1bc3f457",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-cookie-verification",
-		"args": ["--frontend=spa-react", "--auth=cookie", "--tenancy=rls", "--email-verification"],
-		"hashes": {
-			"module": "138d453030f2e325b0bfd6040bcdf6707d556f3614edd1a9c87b52fb61468867",
-			"directory": "13eb4de7c17e7ee9901fe7b4792ca61a3d529eb7ec132ba2348606259710673d",
-			"provider": "06622c805c0d8e2d24e357fb4d855496aaf91f1b9205e6ad613bbe26e35586f3",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-cookie-github",
-		"args": ["--frontend=spa-react", "--auth=cookie", "--tenancy=rls", "--oauth-github"],
-		"hashes": {
-			"module": "99ee91e648155e01ccffa5815587106a8c90be2794beeed0c5cb0c2e9793bafe",
-			"directory": "13eb4de7c17e7ee9901fe7b4792ca61a3d529eb7ec132ba2348606259710673d",
-			"provider": "06622c805c0d8e2d24e357fb4d855496aaf91f1b9205e6ad613bbe26e35586f3",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-cookie-oidc",
-		"args": ["--frontend=spa-react", "--auth=cookie", "--tenancy=rls", "--oidc"],
-		"hashes": {
-			"module": "1a12a18befded9e1e0e6ff7f5bfb732f4aec07e8715b1d06541b6cb0de022620",
-			"directory": "13eb4de7c17e7ee9901fe7b4792ca61a3d529eb7ec132ba2348606259710673d",
-			"provider": "06622c805c0d8e2d24e357fb4d855496aaf91f1b9205e6ad613bbe26e35586f3",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-token-bare",
-		"args": ["--frontend=spa-react", "--auth=token", "--tenancy=rls"],
-		"hashes": {
-			"module": "5ccf5021889e9c9941b9e26c539220d1e43a44621fdefbe6b4278b88b67a9baf",
-			"directory": "ca0b5f2c7e1aa56e5578d30164c37ea2c2c0946d25dfc562bbbed8af40022c30",
-			"provider": "1380fad1b15523b89149f4c34b9dcc3fe107297c10a2d7bbf86cb1029849ec29",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-token-all",
-		"args": [
-			"--frontend=spa-react",
-			"--auth=token",
-			"--tenancy=rls",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
-		"hashes": {
-			"module": "6640f695e61301c396b0fa23a8c77e8215036d5204c71ee591f768b47bff59e3",
-			"directory": "ca0b5f2c7e1aa56e5578d30164c37ea2c2c0946d25dfc562bbbed8af40022c30",
-			"provider": "1380fad1b15523b89149f4c34b9dcc3fe107297c10a2d7bbf86cb1029849ec29",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-jwt-bare",
-		"args": ["--frontend=spa-react", "--auth=jwt", "--tenancy=rls"],
-		"hashes": {
-			"module": "a74a2ce9284b630bb8159cc015b7aa56881bb8df735c3d741fdcce0be0313635",
-			"directory": "13eb4de7c17e7ee9901fe7b4792ca61a3d529eb7ec132ba2348606259710673d",
-			"provider": "f81d5efa8c3987244a878b2389fe2ccc75f1bab615a3f36ea342a012933e6c3a",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-jwt-all",
-		"args": [
-			"--frontend=spa-react",
-			"--auth=jwt",
-			"--tenancy=rls",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
-		"hashes": {
-			"module": "bf601ed65d44eddd054ddd3892faf9db9784b57ee99883d32c3440090b74dc3e",
-			"directory": "13eb4de7c17e7ee9901fe7b4792ca61a3d529eb7ec132ba2348606259710673d",
-			"provider": "f81d5efa8c3987244a878b2389fe2ccc75f1bab615a3f36ea342a012933e6c3a",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-cookie-token-bare",
-		"args": ["--frontend=spa-react", "--auth=cookie-token", "--tenancy=rls"],
-		"hashes": {
-			"module": "1bb5302074b364fbff94f5b9c34576d7d14ba75a01a67062f9e41ed97de73ab7",
-			"directory": "ca0b5f2c7e1aa56e5578d30164c37ea2c2c0946d25dfc562bbbed8af40022c30",
-			"provider": "a101fff3c773d5ea83703b4283abc00bca360f4eff40431e20094b4fb8a759a0",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-cookie-token-all",
-		"args": [
-			"--frontend=spa-react",
-			"--auth=cookie-token",
-			"--tenancy=rls",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
-		"hashes": {
-			"module": "c5b85b83f8173c11ce7f4501d7468381d70096d3db566b52f000473ed0d1585e",
-			"directory": "84684757c06e659c6c5a1e61836662ccc112cbc1158f5715d77519f0c6fbd92e",
-			"provider": "60307014263e923cecf4195dc508eefb42aaf6373c8f3454f0354d0d9d504253",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-cookie-token-jwt-bare",
-		"args": ["--frontend=spa-react", "--auth=cookie-token-jwt", "--tenancy=rls"],
-		"hashes": {
-			"module": "35d59e9cf6da202a28c4f717903c266f39135a9b7e316b5a2e5aafe4d0cdc1fa",
-			"directory": "ca0b5f2c7e1aa56e5578d30164c37ea2c2c0946d25dfc562bbbed8af40022c30",
-			"provider": "1f07a23f9ac5e64dba67f702fdc0a17980b60c9479059f72407d6b15c374ea57",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "spa-react-cookie-token-jwt-all",
-		"args": [
-			"--frontend=spa-react",
-			"--auth=cookie-token-jwt",
-			"--tenancy=rls",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
-		"hashes": {
-			"module": "940bd561787f8859838cce88700d23442c39fc6e1d750a9c16e022fc7cfbc376",
-			"directory": "84684757c06e659c6c5a1e61836662ccc112cbc1158f5715d77519f0c6fbd92e",
-			"provider": "7ecb2d1dc1b6e5badbc9e45a59ed6e465334ddcd0e97b6182e4bdb0eb74e0a65",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-headers-bare",
-		"args": ["--frontend=hybrid", "--auth=headers", "--tenancy=none"],
-		"hashes": {
-			"module": null,
-			"directory": null,
-			"provider": "81d264e6b23b89d231eddcc49787472acfb54f2cccf4737775d3ca5fc9022eb6",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-headers-all",
-		"args": [
-			"--frontend=hybrid",
-			"--auth=headers",
-			"--tenancy=none",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
-		"hashes": {
-			"module": null,
-			"directory": null,
-			"provider": "81d264e6b23b89d231eddcc49787472acfb54f2cccf4737775d3ca5fc9022eb6",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-cookie-bare",
-		"args": ["--frontend=hybrid", "--auth=cookie", "--tenancy=none"],
-		"hashes": {
-			"module": "dd911c8653802c5e9dd17d592b4b396e28d84320d193a3b7ea0bd6afea314d93",
-			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "34b1126eefb97330e25787532186cb5e30ab4af0ffbab73edf0a8134ceb4737e",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-cookie-all",
-		"args": [
-			"--frontend=hybrid",
-			"--auth=cookie",
-			"--tenancy=none",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
-		"hashes": {
-			"module": "04754310687b6819dbb8a0ec776dd0f7fa08696154f26993d9110f0afd33cda6",
-			"directory": "e92b2b4507874e272ae2b1e1401e165bd54a88d41d1ccb84319f4132b295a0ed",
-			"provider": "b77a2368e8950f3c55064682baeb4bc74cbd6607e8ed56442aa5720d8b813ce8",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-cookie-mfa",
-		"args": ["--frontend=hybrid", "--auth=cookie", "--tenancy=none", "--mfa"],
-		"hashes": {
-			"module": "9217fd345c6495fdf1e519308d6abb91eb8baba990d70638e96136798385306a",
-			"directory": "e92b2b4507874e272ae2b1e1401e165bd54a88d41d1ccb84319f4132b295a0ed",
-			"provider": "b77a2368e8950f3c55064682baeb4bc74cbd6607e8ed56442aa5720d8b813ce8",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-cookie-verification",
-		"args": ["--frontend=hybrid", "--auth=cookie", "--tenancy=none", "--email-verification"],
-		"hashes": {
-			"module": "93f704b0ffd3162f2968145e22ccffc8fcea227481bfea4cdbbed25ffec27b69",
-			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "34b1126eefb97330e25787532186cb5e30ab4af0ffbab73edf0a8134ceb4737e",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-cookie-github",
-		"args": ["--frontend=hybrid", "--auth=cookie", "--tenancy=none", "--oauth-github"],
-		"hashes": {
-			"module": "b6fe67f28232b8e5c6062614b25037ab7fd3923ccda20d48893000ab4aa0ca0b",
-			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "34b1126eefb97330e25787532186cb5e30ab4af0ffbab73edf0a8134ceb4737e",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-cookie-oidc",
-		"args": ["--frontend=hybrid", "--auth=cookie", "--tenancy=none", "--oidc"],
-		"hashes": {
-			"module": "f42513de31db2805d6b9fc07b5e73200e0d816882a792811b96b44d1255333b1",
-			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "34b1126eefb97330e25787532186cb5e30ab4af0ffbab73edf0a8134ceb4737e",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-token-bare",
-		"args": ["--frontend=hybrid", "--auth=token", "--tenancy=none"],
-		"hashes": {
-			"module": "ff612e9b1b4d113c5b996cd09c90d0c8d9c00d2aa3d453412b4530dfce369aab",
-			"directory": "96af5c119353e5cb9e5ed3d3d17c4667218a230e99083c39f094793a9f9fb9a7",
-			"provider": "4f5f0b3e82b315f5b7290624e0235ad4fd3bf4db3223ab5856d1b820b18c60f6",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-token-all",
-		"args": [
-			"--frontend=hybrid",
-			"--auth=token",
-			"--tenancy=none",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
-		"hashes": {
-			"module": "d48d800b7df80eb7f743ecfce149223656336dc78c5661c3864ed57aa7fd898e",
-			"directory": "96af5c119353e5cb9e5ed3d3d17c4667218a230e99083c39f094793a9f9fb9a7",
-			"provider": "4f5f0b3e82b315f5b7290624e0235ad4fd3bf4db3223ab5856d1b820b18c60f6",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-jwt-bare",
-		"args": ["--frontend=hybrid", "--auth=jwt", "--tenancy=none"],
-		"hashes": {
-			"module": "8e44dd4f5be4d22bedf341d31e974b9f1b00c9af0fdbbd3eacfca70e8008583e",
-			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "05fad4b946d52e86dffd464b9186ac251efad906d412b0b139a6dbb1dabdb557",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-jwt-all",
-		"args": [
-			"--frontend=hybrid",
-			"--auth=jwt",
-			"--tenancy=none",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
-		"hashes": {
-			"module": "2b4562e2ea69c7a7639c113fb9bfd8351676d85d9a50e9a44a43ea905396a3ac",
-			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
-			"provider": "05fad4b946d52e86dffd464b9186ac251efad906d412b0b139a6dbb1dabdb557",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-cookie-token-bare",
-		"args": ["--frontend=hybrid", "--auth=cookie-token", "--tenancy=none"],
-		"hashes": {
-			"module": "1a84fa6531bfee9dda48281da0b3bb78c1c54447761d68415f115dd9898dfaa7",
-			"directory": "96af5c119353e5cb9e5ed3d3d17c4667218a230e99083c39f094793a9f9fb9a7",
-			"provider": "2c36ffc51fbb1f39ac045a80568eb25c17933ee7d8cee742362fdaa902d18bbe",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-cookie-token-all",
-		"args": [
-			"--frontend=hybrid",
-			"--auth=cookie-token",
-			"--tenancy=none",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
-		"hashes": {
-			"module": "d31afde28459f58528f8ee913ef085b8b14fc163fe2eb4387d51afe2a9d7feb0",
-			"directory": "a79118610009dedde4c298e01094758a6c9aa6bc8a9f70ba513deb89b52a3016",
-			"provider": "53b8a9b9412491fd04d1eb30d987dd6a1abd0e2175b5704ccd34556c6c6852b3",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-cookie-token-jwt-bare",
-		"args": ["--frontend=hybrid", "--auth=cookie-token-jwt", "--tenancy=none"],
-		"hashes": {
-			"module": "54d241dad1cae014ca4470684b540bc91129d066f8324efc6f5da22ab0303a02",
-			"directory": "96af5c119353e5cb9e5ed3d3d17c4667218a230e99083c39f094793a9f9fb9a7",
-			"provider": "f93625fbae7c1ad449f98dd6f7b3fdffe5b32a7a92f2657cef5b660c62dd8428",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
-		}
-	},
-	{
-		"name": "hybrid-cookie-token-jwt-all",
-		"args": [
-			"--frontend=hybrid",
-			"--auth=cookie-token-jwt",
-			"--tenancy=none",
-			"--mfa",
-			"--email-verification",
-			"--oauth-github",
-			"--oidc"
-		],
-		"hashes": {
-			"module": "8b36d658e391727fd96e830ef8291ba932d95947eb9736ff2437f9ece5fc6b4c",
-			"directory": "a79118610009dedde4c298e01094758a6c9aa6bc8a9f70ba513deb89b52a3016",
-			"provider": "e9b0661f525a50eadbceb9af62f9da435ffae209aabfcc8648a96a02fd67a091",
-			"pendingMfa": "46d8f1de18ac531247cad4ee1c657ac952bafefcb3739375eedcdc41db217f89",
-			"site": "c8f152ca5d3f3af4b60b6c7497ee09f51e2703d5f1351b7a9dab30c2edeb8ec1"
+			"site": "667e547d590c00853d22a478da1bd063708ba3daee4c2ea8842aa7a847a7431f"
 		}
 	}
 ]

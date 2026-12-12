@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import * as BootstrapRoot from '@getstrata/bootstrap';
@@ -106,60 +106,46 @@ for (const [name, entries] of opaqueConstants) {
 		assert.equal(entry.value, entries[0]?.value, `${name} differs on ${entry.path}`);
 }
 
-const viewsDirectory = await mkdtemp(join(process.cwd(), 'owned-view-identity-'));
 let viewProvidersResolved = 0;
-try {
-	await writeFile(join(viewsDirectory, 'identity.eta'), '<p><%= it.label %></p>');
-	for (const create of [granularViewProvider]) {
-		const container = new Container.ServiceContainer();
-		const config = new Container.ConfigStore();
-		const provider = create({
-			enabled: true,
-			directory: viewsDirectory,
-			layout: false,
-			data: { loadUser: async () => null },
-		});
-		await provider.register?.({
-			container,
-			config,
-			dependencies: { container },
-			invoke: () => {
-				throw new Error('This structural provider test must not invoke persistence.');
-			},
-			onCleanup() {},
-		});
-		const renderer = container.resolve(Root.CORE_VIEW_RENDERER_TOKEN);
-		assert.equal(container.resolve(Views.CORE_VIEW_RENDERER_TOKEN), renderer);
-		assert.equal(
-			await (await renderer.render('identity', { label: 'provider-token-identity' })).text(),
-			'<p>provider-token-identity</p>',
-		);
-		viewProvidersResolved++;
-	}
-	// New canonical paths are compared when advertised; old archives do not invent APIs.
-	const manifest = await Bun.file(
-		join(process.cwd(), 'node_modules/@getstrata/core/package.json'),
-	).json();
-	if (manifest.exports?.['./view/tokens']) {
-		const entry = '@getstrata/core/view/tokens';
-		const canonical = await import(entry);
-		assert.equal(canonical.CORE_VIEW_RENDERER_TOKEN, Root.CORE_VIEW_RENDERER_TOKEN);
-	}
-} finally {
-	await rm(viewsDirectory, { recursive: true, force: true });
+for (const create of [granularViewProvider]) {
+	const container = new Container.ServiceContainer();
+	const config = new Container.ConfigStore();
+	const provider = create({
+		enabled: true,
+		renderPage: (_name, props) => `<p>${props.label}</p>`,
+		data: { loadUser: async () => null },
+	});
+	await provider.register?.({
+		container,
+		config,
+		dependencies: { container },
+		invoke: () => {
+			throw new Error('This structural provider test must not invoke persistence.');
+		},
+		onCleanup() {},
+	});
+	const renderer = container.resolve(Root.CORE_VIEW_RENDERER_TOKEN);
+	assert.equal(container.resolve(Views.CORE_VIEW_RENDERER_TOKEN), renderer);
+	assert.equal(
+		await (await renderer.render('identity', { label: 'provider-token-identity' })).text(),
+		'<p>provider-token-identity</p>',
+	);
+	viewProvidersResolved++;
+}
+// New canonical paths are compared when advertised; old archives do not invent APIs.
+const manifest = await Bun.file(
+	join(process.cwd(), 'node_modules/@getstrata/core/package.json'),
+).json();
+if (manifest.exports?.['./view/tokens']) {
+	const entry = '@getstrata/core/view/tokens';
+	const canonical = await import(entry);
+	assert.equal(canonical.CORE_VIEW_RENDERER_TOKEN, Root.CORE_VIEW_RENDERER_TOKEN);
 }
 
-// Real Application owners with physical custom templates, through fresh packed exports.
-const errorViewDirectory = await mkdtemp(join(process.cwd(), 'owned-error-view-'));
+// Independent application renderers through fresh packed exports.
 const viewApplications: Awaited<ReturnType<typeof BootstrapRoot.createAppContext>>[] = [];
 try {
 	for (const label of ['packed-first', 'packed-second']) {
-		const directory = join(errorViewDirectory, label);
-		await mkdir(join(directory, 'errors'), { recursive: true });
-		await writeFile(
-			join(directory, 'errors/error.eta'),
-			'<p><%= it.label %>:<%= it.message %></p>',
-		);
 		const app = await BootstrapRoot.createAppContext(
 			[
 				{
@@ -175,9 +161,7 @@ try {
 				},
 				granularViewProvider({
 					enabled: true,
-					rootDir: errorViewDirectory,
-					directory: label,
-					layout: false,
+					renderPage: (_name, props) => `<p>${props.label}:${props.message}</p>`,
 					data: { extra: { label } },
 				}),
 			],
@@ -211,7 +195,6 @@ try {
 	assert.equal('viewProvider' in ProviderView, false);
 } finally {
 	await Promise.all(viewApplications.map((app) => app.dispose()));
-	await rm(errorViewDirectory, { recursive: true, force: true });
 }
 
 const paths = [];

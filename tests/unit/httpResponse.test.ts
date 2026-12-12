@@ -101,7 +101,7 @@ describe('createJsonErrorMiddleware', () => {
 });
 
 test('API error context overrides HTML negotiation in nested legacy wrappers', async () => {
-	process.env.FRONTEND_MODE = 'hybrid';
+	process.env.FRONTEND_MODE = 'react';
 	const handler = withErrorHandling(
 		async (_request: Request) => {
 			throw new ForbiddenError('Signature rejected.');

@@ -37,7 +37,6 @@ sortPackageJson = true
 ignorePatterns = [
 	"**/docs/openapi.json",
 	"**/sdk/typescript/client.ts",
-	"**/htmx.min.js",
 	"templates/scaffold/",
 	"packages/strata-starter/templates/",
 ]

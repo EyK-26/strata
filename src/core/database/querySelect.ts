@@ -216,7 +216,10 @@ function buildCountQuery<TEntity extends object>(
 	dialect: SqlDialect,
 	table: TableDefinition<TEntity>,
 	where: QueryWhere<TEntity> = {},
-	options: Pick<QueryOptions<TEntity>, 'withTrashed' | 'onlyTrashed' | 'joins' | 'groupBy'> = {},
+	options: Pick<
+		QueryOptions<TEntity>,
+		'withTrashed' | 'onlyTrashed' | 'joins' | 'groupBy' | 'having'
+	> = {},
 	whereNodes: readonly WhereNode<TEntity>[] = [],
 ): { text: string; params: unknown[] } {
 	const params: unknown[] = [];
@@ -237,8 +240,15 @@ function buildCountQuery<TEntity extends object>(
 
 	const groupBy = buildGroupByClause(dialect, table.name, options.groupBy);
 
+	const having = buildHavingClause(dialect, table.name, options.having, params);
+
+	const source = `FROM ${quoteIdentifier(dialect, table.name)}${joins}${clause}`;
+
 	return {
-		text: `SELECT COUNT(*) AS count FROM ${quoteIdentifier(dialect, table.name)}${joins}${clause}${groupBy}`,
+		text:
+			groupBy || having
+				? `SELECT COUNT(*) AS count FROM (SELECT 1 ${source}${groupBy}${having}) AS ${quoteIdentifier(dialect, '__strata_count')}`
+				: `SELECT COUNT(*) AS count ${source}`,
 		params,
 	};
 }

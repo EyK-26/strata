@@ -1,3 +1,5 @@
+import { JsonScalarParameter } from '#strata-orm-internal';
+
 import type { SqlDialect } from './sqlDialects.ts';
 
 function quoteIdentifier(dialect: SqlDialect, identifier: string): string {
@@ -45,6 +47,16 @@ function normalizeDirection(direction: 'ASC' | 'DESC' | 'asc' | 'desc' = 'ASC'):
 }
 
 function pushParam(dialect: SqlDialect, values: unknown[], value: unknown): string {
+	if (values.length >= 65535) {
+		throw new RangeError('PostgreSQL queries cannot exceed 65535 bound parameters.');
+	}
+
+	if (value instanceof JsonScalarParameter) {
+		values.push(JSON.stringify(value.value));
+
+		return `${dialect.placeholder(values.length)}::text::json`;
+	}
+
 	values.push(value);
 
 	return dialect.placeholder(values.length);

@@ -105,10 +105,113 @@ function postgresPin(connection: PostgresNativeReserved): RawPin {
 	});
 }
 
-function createRawPostgresPoolFromNative(pool: PostgresNativePool): RawPool {
+function poolTimeoutMilliseconds(seconds = 10): number {
+	if (
+		typeof seconds !== 'number' ||
+		!Number.isFinite(seconds) ||
+		seconds < 0.001 ||
+		seconds * 1000 > 2_147_483_647
+	) {
+		throw new RangeError('PostgreSQL poolTimeout must be between 0.001 and 2147483.647 seconds.');
+	}
+
+	return Math.ceil(seconds * 1000);
+}
+
+function createRawPostgresPoolFromNative(
+	pool: PostgresNativePool,
+	options: { poolTimeout?: number } = {},
+): RawPool {
+	const timeoutMs = poolTimeoutMilliseconds(options.poolTimeout);
+
 	let closed = false;
 
 	let closing: Promise<void> | undefined;
+
+	const waiting = new Set<(error: unknown) => void>();
+
+	const pending = new Set<Promise<void>>();
+
+	const cleanupErrors: unknown[] = [];
+
+	function reserve(signal?: AbortSignal): Promise<PostgresNativeReserved> {
+		if (closed || signal?.aborted) {
+			return Promise.reject(closed ? new Error('PostgreSQL pool is closed.') : signal?.reason);
+		}
+
+		return new Promise((resolve, reject) => {
+			const controller = new AbortController();
+
+			let settled = false;
+
+			let timer: ReturnType<typeof setTimeout> | undefined;
+
+			const cleanup = () => {
+				clearTimeout(timer);
+				signal?.removeEventListener('abort', abort);
+				waiting.delete(abandon);
+			};
+
+			const abandon = (error: unknown) => {
+				// Cleanup detaches every cancellation source before invoking native listeners.
+				settled = true;
+				cleanup();
+				reject(error);
+				controller.abort(error);
+			};
+
+			const abort = () => abandon(signal?.reason);
+
+			waiting.add(abandon);
+			signal?.addEventListener('abort', abort, { once: true });
+			timer = setTimeout(() => {
+				const error = new Error(`PostgreSQL pool acquisition timed out after ${timeoutMs}ms.`);
+
+				error.name = 'DatabasePoolTimeoutError';
+				abandon(error);
+			}, timeoutMs);
+
+			// A native checkout may ignore cancellation. Keep ownership of its eventual
+			// reservation until it is handed to the caller or physically disposed.
+			const actual = Promise.resolve().then(() => {
+				controller.signal.throwIfAborted();
+
+				return pool.reserve({ signal: controller.signal });
+			});
+
+			const settlement = actual
+				.then(
+					async (connection) => {
+						if (settled || closed) {
+							if (closed) {
+								await connection.close({ timeout: 0 });
+							} else {
+								await connection.release();
+							}
+
+							return;
+						}
+
+						settled = true;
+						cleanup();
+						resolve(connection);
+					},
+					(error: unknown) => {
+						if (!settled) {
+							settled = true;
+							cleanup();
+							reject(error);
+						}
+					},
+				)
+				.catch((error: unknown) => {
+					cleanupErrors.push(error);
+				});
+
+			pending.add(settlement);
+			void settlement.then(() => pending.delete(settlement));
+		});
+	}
 
 	return Object.freeze({
 		dialect: dialectFor('pgsql'),
@@ -127,7 +230,25 @@ function createRawPostgresPoolFromNative(pool: PostgresNativePool): RawPool {
 				throw new Error('PostgreSQL pool is closed.');
 			}
 
-			return driverRows<Row>(await pool.unsafe(statement.text, [...statement.params]));
+			const connection = await reserve();
+
+			let rows: readonly Row[];
+
+			try {
+				rows = driverRows<Row>(await connection.unsafe(statement.text, [...statement.params]));
+			} catch (error) {
+				try {
+					await connection.release();
+				} catch (releaseError) {
+					throw new AggregateError([error, releaseError], 'Query and connection release failed.');
+				}
+
+				throw error;
+			}
+
+			await connection.release();
+
+			return rows;
 		},
 		async checkout(checkout: CheckoutOptions = {}): Promise<OpenOutcome<RawPin>> {
 			if (closed) {
@@ -139,8 +260,7 @@ function createRawPostgresPoolFromNative(pool: PostgresNativePool): RawPool {
 			}
 
 			try {
-				const acquire = () =>
-					pool.reserve(checkout.signal === undefined ? undefined : { signal: checkout.signal });
+				const acquire = () => reserve(checkout.signal);
 
 				const connection = await (checkout.metrics
 					? observeTransactionAcquisition(checkout.metrics, acquire, checkout.signal)
@@ -157,7 +277,27 @@ function createRawPostgresPoolFromNative(pool: PostgresNativePool): RawPool {
 			}
 
 			closed = true;
-			closing = Promise.resolve().then(() => pool.close());
+			closing = Promise.resolve().then(async () => {
+				const errors: unknown[] = [];
+
+				try {
+					await pool.close();
+				} catch (error) {
+					errors.push(error);
+				}
+
+				await Promise.all([...pending]);
+				errors.push(...cleanupErrors);
+
+				if (errors.length > 0) {
+					throw errors.length === 1
+						? errors[0]
+						: new AggregateError(errors, 'PostgreSQL pool cleanup failed.');
+				}
+			});
+			for (const abandon of waiting) {
+				abandon(new Error('PostgreSQL pool is closed.'));
+			}
 
 			return closing;
 		},
@@ -165,7 +305,11 @@ function createRawPostgresPoolFromNative(pool: PostgresNativePool): RawPool {
 }
 
 function createRawPostgresPool(options: PostgresDatabaseOptions): RawPool {
-	return createRawPostgresPoolFromNative(createNativePostgresPool(options));
+	const poolTimeout = options.poolTimeout;
+
+	poolTimeoutMilliseconds(poolTimeout);
+
+	return createRawPostgresPoolFromNative(createNativePostgresPool(options), { poolTimeout });
 }
 
 export type { PostgresNativePool, PostgresNativeReserved, PostgresNativeRows };

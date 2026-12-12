@@ -31,7 +31,7 @@ export declare function defineApplicationRoutes<Data = unknown>(): <
 // Reuse concrete existing owners. Renderer availability does not authorize routes.
 type SharedHttpContext = Pick<ModuleRouteContext, 'dependencies' | 'cachedJson' | 'kernel'>;
 
-export type DocumentRenderer = Pick<ViewRenderer, 'render' | 'renderHtmx'>;
+export type DocumentRenderer = Pick<ViewRenderer, 'render'>;
 
 export type ApiRouteContext = SharedHttpContext & { readonly documents?: DocumentRenderer };
 

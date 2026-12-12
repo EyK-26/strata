@@ -122,8 +122,8 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 
 \`FRONTEND_MODE=${layers.frontend}\`. ${
 		plan.decisions.apiDocs
-			? 'API-only: no server-rendered welcome/login pages or SPA assets. The root path is not a generated endpoint.'
-			: `HTML is served alongside this API. The SPA is mounted at \`${layers.spaPrefix}\`.`
+			? 'This API serves JSON. The root path is available for your application.'
+			: 'Bun serves React pages alongside the API.'
 	}
 
 ## Routes this app serves today
@@ -258,10 +258,6 @@ function renderReadme(
 
 	next.push('bun install');
 
-	if (plan.decisions.frontendBuild) {
-		next.push('bun run frontend:install', 'bun run frontend:build');
-	}
-
 	next.push('bun run db:migrate', 'bun run dev');
 
 	const extras = Object.entries(layers.extras)
@@ -294,7 +290,6 @@ selected stack, feature workflow and validation commands. Keep it current as the
 | Cache | \`${layers.cache}\` |
 | Queue | \`${layers.queue}\` |
 | Mail | \`${layers.mail}\` |
-| SPA prefix | \`${layers.spaPrefix}\` |
 | Docker Compose | ${dockerLabel} |
 ${extras.length > 0 ? `| Extras | ${extras.join(', ')} |\n` : ''}
 This file is the map for this app. Framework guides: [Building apps](https://github.com/EyK-26/strata/blob/main/docs/BUILDING-APPS.md), [Auth](https://github.com/EyK-26/strata/blob/main/docs/AUTH.md), [Starter](https://github.com/EyK-26/strata/blob/main/docs/STARTER.md), [Integrations](https://github.com/EyK-26/strata/blob/main/docs/INTEGRATIONS.md).
@@ -338,7 +333,7 @@ Header auth is on for local use. Send \`x-authenticated-user-id\` (and optional 
 	}${
 		plan.decisions.htmlCookieAccounts
 			? `
-HTML auth kit (restyle \`views/\` and \`public/assets/site.css\`):
+Edit the account pages in \`resources/js/Pages/Auth\` and the stylesheet in \`public/assets/site.css\`.
 
 - Welcome: \`/\`
 - Sign in: \`/login\`
@@ -395,22 +390,14 @@ The generated provider drains owned SQL collectors through \`context.drain()\` b
 `
 			: ''
 	}${
-		plan.decisions.frontendBuild
+		plan.decisions.serverViews
 			? `
 ## Frontend
 
-The React app lives in \`frontend/\` with its own \`package.json\`. It is not built by \`bun install\` at the root.
-
-\`\`\`bash
-bun run frontend:install
-bun run frontend:build
-\`\`\`
-
-Until \`frontend/dist\` exists, \`${layers.spaPrefix}\` answers 503. Use \`bun run frontend:dev\` for the Vite-style dev server with hot reload.${
-					layers.frontend === 'hybrid'
-						? ` HTML stays at \`/\` and the SPA is served under \`${layers.spaPrefix}/*\`.`
-						: ''
-				}
+Bun renders React on the server. Edit \`resources/js/Pages/Home.tsx\` for the home page
+and \`resources/js/Layouts/App.tsx\` for the shared layout. Pass data from a controller
+with \`this.views.render("home", { title: "Welcome" }, { request })\`.
+The server loads the page registry at startup. Restart it after adding a new page.
 `
 			: ''
 	}
@@ -429,11 +416,9 @@ Run \`bun run src/db/status.ts\` to inspect existing migration history. Status d
 
 ## Deploy
 
-Bun >=1.4.4 is required. \`.bun-version\` and Docker stages pin the tested 1.4.4 runtime; upgrade pins deliberately and rerun checks before deployment. Runtime and TypeScript requirements use >=1.4.4, accepting future 1.4.x patches; the bun-types override keeps transitive shims above the same minimum. Refresh and commit root/frontend lockfiles when upgrading. Updating framework packages does not rewrite an existing app Dockerfile, runtime pin or manifest.
+Bun >=1.4.4 is required. \`.bun-version\` and Docker stages pin the tested 1.4.4 runtime; upgrade pins deliberately and rerun checks before deployment. Runtime and TypeScript requirements use >=1.4.4, accepting future 1.4.x patches; the bun-types override keeps transitive shims above the same minimum. Refresh and commit the project lockfile when upgrading. Updating framework packages does not rewrite an existing app Dockerfile, runtime pin or manifest.
 
-\`Dockerfile\` builds a production image from the committed \`bun.lock\` (run \`bun install\` once and commit the lockfile).${
-		plan.decisions.frontendBuild ? ' The React frontend is built inside the image.' : ''
-	}
+\`Dockerfile\` builds a production image from the committed \`bun.lock\` (run \`bun install\` once and commit the lockfile).
 
 \`\`\`bash
 docker build -t ${projectName} .

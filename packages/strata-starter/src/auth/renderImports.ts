@@ -2,19 +2,19 @@ import type { AuthRenderingContext } from './renderingContext.ts';
 
 export function renderAuthImports({
 	plan,
-	cookie,
+	htmlAuth,
 	github,
 	oidc,
 	mfa,
 }: Pick<
 	AuthRenderingContext,
-	'plan' | 'cookie' | 'github' | 'oidc' | 'mfa' | 'verify' | 'bearerApi' | 'jsonCookieAccounts'
+	'plan' | 'htmlAuth' | 'github' | 'oidc' | 'mfa' | 'verify' | 'bearerApi' | 'jsonCookieAccounts'
 >) {
 	const imports: string[] = [
 		`import { prepareAccountMail, registerAccount, completeAccountToken, authenticatePasswordAccount, withLoginAccount, parseLoginCredentials, parseRegisterCredentials, parseForgotPasswordEmail } from "@getstrata/bootstrap/auth/accountWorkflows";`,
 	];
 
-	if (plan.decisions.token || cookie) {
+	if (plan.decisions.token || htmlAuth) {
 		imports.push(`import { randomBytes } from "node:crypto";`);
 	}
 
@@ -27,7 +27,7 @@ export function renderAuthImports({
 	);
 	imports.push(`import type { AppModule } from "@getstrata/bootstrap/contracts";`);
 
-	if (cookie) {
+	if (htmlAuth) {
 		imports.push(`import { parseFormBody } from "@getstrata/bootstrap/web/forms";`);
 		imports.push(
 			`import { wrapWebLogin, wrapWebRegister } from "@getstrata/bootstrap/web/routing";`,
@@ -72,10 +72,7 @@ export function renderAuthImports({
 		imports.push(`import { hashApiToken } from "@getstrata/core/auth/tokenHash";`);
 	}
 
-	if (mfa) {
-	}
-
-	if (cookie) {
+	if (htmlAuth) {
 		imports.push(`import { flashResponse } from "@getstrata/core/http/flashSession";`);
 
 		if (mfa) {
@@ -133,7 +130,7 @@ export function renderAuthImports({
 		imports.push(`import { ApiToken } from "../../models/ApiToken.ts";`);
 	}
 
-	if (cookie) {
+	if (htmlAuth) {
 		imports.push(`import { CORE_VIEW_RENDERER_TOKEN } from "@getstrata/core/view";`);
 	}
 

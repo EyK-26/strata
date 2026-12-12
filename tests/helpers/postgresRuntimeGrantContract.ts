@@ -80,7 +80,14 @@ export async function observePostgresRuntimeGrants(
 		const migration = new SQL({ url: target.href, max: 1 });
 
 		clients.push(migration);
-		const migrationDb: Pick<MigrationDatabase, 'unsafe'> = {
+		const migrationDb: MigrationDatabase = {
+			begin: (work) =>
+				migration.begin(async (transaction) =>
+					work({
+						unsafe: async <T>(query: string, params: readonly unknown[] = []) =>
+							transaction.unsafe<T[]>(query, [...params]),
+					}),
+				),
 			async unsafe<T>(query: string, params: readonly unknown[] = []) {
 				return migration.unsafe<T[]>(query, [...params]);
 			},

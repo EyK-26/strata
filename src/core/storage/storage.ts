@@ -99,10 +99,7 @@ function signalStream(
 			start(controller) {
 				abort = () => {
 					controller.error(signal.reason);
-					void reader
-						.cancel(signal.reason)
-						.catch(() => {})
-						.finally(release);
+					void reader.cancel(signal.reason).then(release, release);
 				};
 				signal.addEventListener('abort', abort, { once: true });
 			},

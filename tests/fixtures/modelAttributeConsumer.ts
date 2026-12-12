@@ -23,8 +23,10 @@ for (const cast of ['date', 'datetime'] as const) {
 }
 const data = { count: 2 };
 assert.equal(hydrateValue(data, 'json'), data);
-assert.deepEqual(hydrateValue(JSON.stringify(data), 'json'), data);
-assert.equal(dehydrateValue(data, 'json'), JSON.stringify(data));
+assert.equal(hydrateValue(JSON.stringify(data), 'json'), JSON.stringify(data));
+assert.equal(dehydrateValue(data, 'json'), data);
+assert.deepEqual(hydrateValue(JSON.stringify(data), 'json-text'), data);
+assert.equal(dehydrateValue(data, 'json-text'), JSON.stringify(data));
 assert.equal(dehydrateValue(JSON.stringify(data), 'json'), JSON.stringify(data));
 assert.equal(hydrateValue('existing-password-value', 'hashed'), 'existing-password-value');
 for (const cast of ['int', 'integer'] as const) {

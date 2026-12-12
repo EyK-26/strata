@@ -318,17 +318,5 @@ export function createStarterAuthServices(options: StarterAuthServicesOptions): 
 }
 
 export { renderAuthModule, renderPendingMfaTs, renderSiteModule } from './renderAuthFlows.ts';
-export {
-	renderConfirmPasswordView,
-	renderForgotPasswordView,
-	renderHomeView,
-	renderLayout,
-	renderLoginView,
-	renderMfaChallengeView,
-	renderMfaSetupView,
-	renderRegisterView,
-	renderResetPasswordView,
-	renderSiteCss,
-	renderVerifyEmailView,
-} from './renderAuthViews.ts';
+export { renderReactPages, renderSiteCss } from './renderAuthViews.ts';
 export { renderAuthDirectory, renderAuthProvider };

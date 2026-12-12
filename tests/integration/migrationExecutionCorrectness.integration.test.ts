@@ -1,0 +1,418 @@
+import { expect, test } from 'bun:test';
+
+import { runWithSqlDialect } from '@getstrata/core/database/dialect';
+import { MIGRATION_LOCK_KEY } from '@getstrata/core/database/migrations/advisoryLock';
+import { defineMigration } from '@getstrata/core/database/migrations/declaration';
+import {
+	ensureMigrationsTable,
+	freshDatabase,
+	getMigrationStatus,
+	migrateDatabase,
+	rollbackDatabase,
+} from '@getstrata/core/database/migrations/runner';
+import type { Migration, MigrationDatabase } from '@getstrata/core/database/migrations/types';
+import { SQL } from 'bun';
+
+import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
+import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+
+function postgres(work: (db: SQL, url: string) => Promise<void>) {
+	return withIsolatedPostgres(async (database) => {
+		const db = new SQL({ url: database.url, max: 1 });
+
+		try {
+			await work(db, database.url);
+		} finally {
+			await db.close();
+		}
+	}, 'migration_execution');
+}
+
+test('migration failure rolls back only its own schema, writes and history and retains a safe named cause', () =>
+	postgres(async (db) => {
+		const cause = new Error('private database detail sentinel');
+
+		const base: Migration = {
+			name: '001_base',
+			async up(selected) {
+				await selected.unsafe('CREATE TABLE base_rows(value INTEGER)');
+			},
+			async down(selected) {
+				await selected.unsafe('DROP TABLE base_rows');
+			},
+		};
+
+		const failing: Migration = {
+			name: '002_failure',
+			async up(selected) {
+				await selected.unsafe('CREATE TABLE partial_schema(id INTEGER)');
+				await selected.unsafe('INSERT INTO base_rows VALUES(1)');
+				throw cause;
+			},
+			async down() {},
+		};
+
+		// Supplying the old ambient dialect lets the baseline reach the atomicity regression.
+		const error = await runWithSqlDialect('pgsql', () =>
+			migrateDatabase(db, [base, failing]),
+		).catch((failure: unknown) => failure);
+
+		expect(error).toBeInstanceOf(Error);
+
+		if (!(error instanceof Error)) {
+			throw new Error('Expected migration failure.');
+		}
+
+		expect(error.message).toBe('Migration 002_failure failed during up.');
+		expect(error.message).not.toContain('private database detail');
+		expect(error.cause).toBe(cause);
+		expect(await db.unsafe("SELECT to_regclass('partial_schema') AS name")).toEqual([
+			{ name: null },
+		]);
+		expect(await db.unsafe('SELECT value FROM base_rows')).toEqual([]);
+		expect(await db.unsafe('SELECT name FROM framework_migrations')).toEqual([{ name: base.name }]);
+	}));
+
+test('a failed history admission rolls back a successful migration body', () =>
+	postgres(async (db) => {
+		await runWithSqlDialect('pgsql', () => ensureMigrationsTable(db));
+		const migration: Migration = {
+			name: 'history_collision',
+			async up(selected) {
+				await selected.unsafe('CREATE TABLE admission_effect(id INTEGER)');
+				await selected.unsafe('INSERT INTO framework_migrations(name, batch) VALUES($1, 1)', [
+					'history_collision',
+				]);
+			},
+			async down() {},
+		};
+
+		await expect(
+			runWithSqlDialect('pgsql', () => migrateDatabase(db, [migration])),
+		).rejects.toMatchObject({
+			message: 'Migration history_collision failed during up.',
+			cause: { message: 'Migration history_collision was applied but not recorded.' },
+		});
+		expect(await db.unsafe("SELECT to_regclass('admission_effect') AS name")).toEqual([
+			{ name: null },
+		]);
+		expect(await db.unsafe('SELECT name FROM framework_migrations')).toEqual([]);
+	}));
+
+for (const operation of ['rollback', 'fresh'] as const) {
+	test(`${operation} rolls back a failed down together with its history deletion`, () =>
+		postgres(async (db) => {
+			const cause = new Error('down refused');
+
+			const migration: Migration = {
+				name: 'protected_down',
+				async up(selected) {
+					await selected.unsafe('CREATE TABLE retained_rows(value INTEGER)');
+					await selected.unsafe('INSERT INTO retained_rows VALUES(7)');
+				},
+				async down(selected) {
+					await selected.unsafe('DROP TABLE retained_rows');
+					throw cause;
+				},
+			};
+
+			await runWithSqlDialect('pgsql', () => migrateDatabase(db, [migration]));
+			const error = await runWithSqlDialect('pgsql', () =>
+				operation === 'rollback'
+					? rollbackDatabase(db, [migration])
+					: freshDatabase(db, [migration]),
+			).catch((failure: unknown) => failure);
+
+			expect(error).toMatchObject({
+				message: 'Migration protected_down failed during down.',
+				cause,
+			});
+			expect(await db.unsafe('SELECT value FROM retained_rows')).toEqual([{ value: 7 }]);
+			expect(await db.unsafe('SELECT name FROM framework_migrations')).toEqual([
+				{ name: migration.name },
+			]);
+		}));
+}
+
+for (const transactional of [true, false]) {
+	for (const direction of ['up', 'down'] as const) {
+		test(`concurrent ${transactional ? 'transactional' : 'nontransactional'} ${direction} runners recheck history after the lock`, () =>
+			postgres(async (first, url) => {
+				const second = new SQL({ url, max: 1 });
+
+				const oracle = new SQL({ url, max: 1 });
+
+				const entered = deferred();
+
+				const release = deferred();
+
+				let calls = 0;
+
+				const migration: Migration = {
+					name: 'concurrent_once',
+					transactional,
+					async up(selected) {
+						if (direction === 'up') {
+							calls++;
+							entered.resolve();
+							await release.promise;
+						}
+
+						await selected.unsafe('CREATE TABLE once_only(id INTEGER)');
+					},
+					async down(selected) {
+						if (direction === 'down') {
+							calls++;
+							entered.resolve();
+							await release.promise;
+						}
+
+						await selected.unsafe('DROP TABLE once_only');
+					},
+				};
+
+				const [backend] = await second.unsafe('SELECT pg_backend_pid() AS pid');
+
+				if (direction === 'down') {
+					await runWithSqlDialect('pgsql', () => migrateDatabase(first, [migration]));
+				}
+
+				const run = (db: SQL) =>
+					runWithSqlDialect('pgsql', () =>
+						direction === 'up'
+							? migrateDatabase(db, [migration])
+							: rollbackDatabase(db, [migration]),
+					);
+
+				const a = run(first);
+
+				void a.catch(() => {});
+				let b: Promise<number> | undefined;
+
+				try {
+					await bounded(entered.promise);
+					b = run(second);
+					void b.catch(() => {});
+					const waiting = async () => {
+						while (calls < 2) {
+							const [row] = await oracle.unsafe(
+								"SELECT EXISTS(SELECT FROM pg_locks WHERE locktype='advisory' AND pid=$1 AND objid=$2 AND NOT granted) AS waiting",
+								[backend?.pid, MIGRATION_LOCK_KEY],
+							);
+
+							if (row?.waiting) {
+								return true;
+							}
+
+							await Bun.sleep(5);
+						}
+
+						return false;
+					};
+
+					expect(await bounded(waiting(), 'second migration lock')).toBe(true);
+					expect(calls).toBe(1);
+					release.resolve();
+					expect(await Promise.all([a, b])).toEqual([1, 0]);
+					expect(calls).toBe(1);
+					expect(await oracle.unsafe('SELECT name FROM framework_migrations')).toEqual(
+						direction === 'up' ? [{ name: migration.name }] : [],
+					);
+				} finally {
+					release.resolve();
+					await Promise.allSettled([a, ...(b ? [b] : [])]);
+					await second.close();
+					await oracle.close();
+				}
+			}));
+	}
+}
+
+test('nontransactional declarations permit concurrent index creation and removal in both directions', () =>
+	postgres(async (db) => {
+		await db.unsafe('CREATE TABLE indexed_rows(id INTEGER)');
+		const migration = defineMigration({
+			name: 'concurrent_index',
+			transactional: false,
+			async up(_schema, selected) {
+				await selected.unsafe('CREATE INDEX CONCURRENTLY indexed_rows_id ON indexed_rows(id)');
+			},
+			async down(_schema, selected) {
+				await selected.unsafe('DROP INDEX CONCURRENTLY indexed_rows_id');
+			},
+		});
+
+		expect(Object.isFrozen(migration)).toBe(true);
+		expect(await runWithSqlDialect('pgsql', () => migrateDatabase(db, [migration]))).toBe(1);
+		expect(await runWithSqlDialect('pgsql', () => rollbackDatabase(db, [migration]))).toBe(1);
+		expect(await db.unsafe("SELECT to_regclass('indexed_rows_id') AS name")).toEqual([
+			{ name: null },
+		]);
+	}));
+
+test('concurrent index DDL without the opt-out is rejected and leaves history pending', () =>
+	postgres(async (db) => {
+		await runWithSqlDialect('pgsql', () => ensureMigrationsTable(db));
+		await db.unsafe('CREATE TABLE indexed_rows(id INTEGER)');
+		const migration: Migration = {
+			name: 'needs_opt_out',
+			async up(selected) {
+				await selected.unsafe('CREATE INDEX CONCURRENTLY indexed_rows_id ON indexed_rows(id)');
+			},
+			async down() {},
+		};
+
+		await expect(
+			runWithSqlDialect('pgsql', () => migrateDatabase(db, [migration])),
+		).rejects.toMatchObject({
+			message: 'Migration needs_opt_out failed during up.',
+			cause: { errno: '25001' },
+		});
+		expect(await getMigrationStatus(db, [migration])).toEqual([
+			{ name: migration.name, status: 'pending', batch: null },
+		]);
+	}));
+
+test('runner and declaration obtain PostgreSQL behavior without ambient SQL dialect state', () =>
+	postgres(async (db) => {
+		const migration = defineMigration({
+			name: 'owned_dialect',
+			up(schema) {
+				schema.create('owned_dialect', (table) => {
+					table.id();
+				});
+			},
+			down(schema) {
+				schema.drop('owned_dialect');
+			},
+		});
+
+		expect(await migrateDatabase(db, [migration])).toBe(1);
+		expect(await rollbackDatabase(db, [migration])).toBe(1);
+		await migration.up(db);
+		await migration.down(db);
+	}));
+
+test('read-only status includes applied migrations whose definitions are missing', () =>
+	postgres(async (db) => {
+		await runWithSqlDialect('pgsql', () => ensureMigrationsTable(db));
+		await db.unsafe('INSERT INTO framework_migrations(name, batch) VALUES($1, 2), ($2, 1)', [
+			'missing',
+			'known',
+		]);
+		await db.unsafe('SET default_transaction_read_only = on');
+		const known: Migration = { name: 'known', async up() {}, async down() {} };
+
+		const pending: Migration = { name: 'pending', async up() {}, async down() {} };
+
+		expect(await getMigrationStatus(db, [known, pending])).toEqual([
+			{ name: 'known', status: 'up', batch: 1 },
+			{ name: 'pending', status: 'pending', batch: null },
+			{ name: 'missing', status: 'missing', batch: 2 },
+		]);
+	}));
+
+test('interleaved migration runs keep later dependencies in later batches', () =>
+	postgres(async (first, url) => {
+		const second = new SQL({ url, max: 1 });
+
+		const firstCommitted = deferred();
+
+		const secondCommitted = deferred();
+
+		const resumeFirst = deferred();
+
+		const resumeSecond = deferred();
+
+		function pauseAfterCommit(
+			sql: SQL,
+			at: number,
+			entered: ReturnType<typeof deferred<void>>,
+			resume: ReturnType<typeof deferred<void>>,
+		): MigrationDatabase {
+			let commits = 0;
+
+			return {
+				unsafe: async <T>(text: string, params: readonly unknown[] = []) =>
+					[...(await sql.unsafe(text, [...params]))] as T[],
+				async begin(work) {
+					await sql.begin(async (selected) => {
+						await work(selected);
+					});
+
+					if (++commits === at) {
+						entered.resolve();
+						await resume.promise;
+					}
+				},
+			};
+		}
+
+		const migrations: Migration[] = [
+			{
+				name: '001_parent',
+				async up(db) {
+					await db.unsafe('CREATE TABLE chain_one(id INTEGER PRIMARY KEY)');
+				},
+				async down(db) {
+					await db.unsafe('DROP TABLE chain_one');
+				},
+			},
+			{
+				name: '002_child',
+				async up(db) {
+					await db.unsafe(
+						'CREATE TABLE chain_two(id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES chain_one)',
+					);
+				},
+				async down(db) {
+					await db.unsafe('DROP TABLE chain_two');
+				},
+			},
+			{
+				name: '003_grandchild',
+				async up(db) {
+					await db.unsafe('CREATE TABLE chain_three(parent_id INTEGER REFERENCES chain_two)');
+				},
+				async down(db) {
+					await db.unsafe('DROP TABLE chain_three');
+				},
+			},
+		];
+
+		const a = runWithSqlDialect('pgsql', () =>
+			migrateDatabase(pauseAfterCommit(first, 1, firstCommitted, resumeFirst), migrations),
+		);
+
+		void a.catch(() => {});
+		let b: Promise<number> | undefined;
+
+		try {
+			await bounded(firstCommitted.promise);
+			b = runWithSqlDialect('pgsql', () =>
+				migrateDatabase(pauseAfterCommit(second, 2, secondCommitted, resumeSecond), migrations),
+			);
+			void b.catch(() => {});
+			await bounded(secondCommitted.promise);
+			resumeFirst.resolve();
+			expect(await bounded(a)).toBe(2);
+			resumeSecond.resolve();
+			expect(await bounded(b)).toBe(1);
+			expect(
+				await first.unsafe('SELECT name, batch FROM framework_migrations ORDER BY name'),
+			).toEqual([
+				{ name: '001_parent', batch: 1 },
+				{ name: '002_child', batch: 2 },
+				{ name: '003_grandchild', batch: 3 },
+			]);
+			expect(await runWithSqlDialect('pgsql', () => rollbackDatabase(first, migrations))).toBe(1);
+			expect(await first.unsafe("SELECT to_regclass('chain_two')::text AS name")).toEqual([
+				{ name: 'chain_two' },
+			]);
+		} finally {
+			resumeFirst.resolve();
+			resumeSecond.resolve();
+			await Promise.allSettled([a, ...(b ? [b] : [])]);
+			await second.close();
+		}
+	}));

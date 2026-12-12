@@ -8,7 +8,6 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 		DATABASE_URL: defaultDatabaseUrl(projectName),
 		MIGRATION_DATABASE_URL: defaultMigrationDatabaseUrl(projectName),
 		FRONTEND_MODE: layers.frontend,
-		SPA_PREFIX: layers.spaPrefix,
 		CACHE_DRIVER: layers.cache,
 		QUEUE_DRIVER: layers.queue,
 		MAIL_DRIVER: layers.mail,
@@ -16,7 +15,7 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 	};
 
 	return `/** Application choices; secrets and deployment values belong in the environment. */
-export default ${JSON.stringify({ frontend: layers.frontend, tenancy: layers.tenancy, views: decisions.serverViews || decisions.mfaViews, scim: layers.extras.scim, metrics: layers.extras.metrics, defaults }, null, 2)} as const;
+export default ${JSON.stringify({ frontend: layers.frontend, tenancy: layers.tenancy, views: decisions.serverViews, scim: layers.extras.scim, metrics: layers.extras.metrics, defaults }, null, 2)} as const;
 `;
 }
 
@@ -32,11 +31,11 @@ import { applicationRoutes } from "../routes/index.ts";
 import { migrate } from "../db/migrate.ts";
 import { listeners } from "../outbox/registry.ts";
 import { ensureAppDatabase } from "./ensureDatabase.ts";
-${plan.decisions.workTracker ? 'import { WORK_TRACKER_OUTBOX } from "../domain/workTracker.ts";\n' : ''}
+${plan.decisions.workTracker ? 'import { WORK_TRACKER_OUTBOX } from "../domain/workTracker.ts";\n' : ''}${plan.decisions.serverViews ? 'import { renderPage } from "../../resources/js/render.tsx";\n' : ''}
 const { bootstrapApp, createApp, createAppServer } = defineApp({
   ...config,
   root: resolve(import.meta.dir, "../.."),
-  modulesDirectory: paths.modulesDirectory,
+  modulesDirectory: paths.modulesDirectory,${plan.decisions.serverViews ? '\n  renderPage,' : ''}
   database: databaseOptions,
   auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES },
   models: modelDefinitions,

@@ -59,13 +59,13 @@ describe('validateEnv', () => {
 		expect(resolved.CACHE_TTL_MS).toBe('3600000');
 	});
 
-	test('accepts hybrid FRONTEND_MODE from the framework pattern', () => {
+	test('accepts react FRONTEND_MODE from the framework pattern', () => {
 		expect(() =>
 			validateEnv(
 				defineEnvSchema({
 					FRONTEND_MODE: { default: 'api', pattern: FRONTEND_MODE_PATTERN },
 				}),
-				{ FRONTEND_MODE: 'hybrid' },
+				{ FRONTEND_MODE: 'react' },
 			),
 		).not.toThrow();
 		expect(() =>
@@ -75,7 +75,7 @@ describe('validateEnv', () => {
 				}),
 				{ FRONTEND_MODE: 'htmx' },
 			),
-		).toThrow('FRONTEND_MODE: expected a value matching /^(api|server-htmx|spa-react|hybrid)$/');
+		).toThrow('FRONTEND_MODE: expected a value matching /^(api|react)$/');
 	});
 });
 

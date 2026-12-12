@@ -5,7 +5,6 @@ function renderGitignore(): string {
 .env
 .env.local
 dist
-frontend/dist
 coverage
 *.tsbuildinfo
 `;
@@ -27,8 +26,16 @@ function renderPackageJson(
 				'@getstrata/core': '^6.0.0',
 			};
 
-	if (!options.plan || options.plan.decisions.serverViews || options.plan.decisions.mfaViews) {
-		coreDeps.eta = '^4.6.0';
+	const devDependencies: Record<string, string> = {
+		'@types/bun': '>=1.4.4',
+		typescript: '^7.0.2',
+	};
+
+	if (options.plan?.decisions.serverViews) {
+		coreDeps.react = '^19.1.1';
+		coreDeps['react-dom'] = '^19.1.1';
+		devDependencies['@types/react'] = '^19.1.10';
+		devDependencies['@types/react-dom'] = '^19.1.7';
 	}
 
 	const scripts: Record<string, string> = {
@@ -42,12 +49,6 @@ function renderPackageJson(
 		check: 'tsc --noEmit',
 	};
 
-	if (options.plan?.decisions.frontendBuild) {
-		scripts['frontend:install'] = 'cd frontend && bun install';
-		scripts['frontend:build'] = 'cd frontend && bun run build';
-		scripts['frontend:dev'] = 'cd frontend && bun run dev';
-	}
-
 	return `${JSON.stringify(
 		{
 			name: projectName,
@@ -58,10 +59,7 @@ function renderPackageJson(
 			engines: { bun: '>=1.4.4' },
 			overrides: { 'bun-types': '>=1.4.4' },
 			dependencies: coreDeps,
-			devDependencies: {
-				'@types/bun': '>=1.4.4',
-				typescript: '^7.0.2',
-			},
+			devDependencies,
 		},
 		null,
 		2,
@@ -83,7 +81,6 @@ function renderLayersManifest(projectName: string, plan: StarterFeaturePlan): st
 				cache: layers.cache,
 				queue: layers.queue,
 				mail: layers.mail,
-				spaPrefix: layers.spaPrefix,
 				extras: layers.extras,
 				docker: layers.docker,
 			},

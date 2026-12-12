@@ -24,7 +24,7 @@ function createOutboxMigration(
         listener_name VARCHAR(128) NOT NULL, status VARCHAR(16) NOT NULL CHECK (status IN ('pending', 'processing', 'failed', 'completed')),
         attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0), max_attempts INTEGER NOT NULL CHECK (max_attempts > 0),
         available_at BIGINT NOT NULL, lease_token VARCHAR(64), lease_until BIGINT,
-        completed_at BIGINT, error_code VARCHAR(64), PRIMARY KEY (event_id, listener_name),
+        completed_at BIGINT, error_code VARCHAR(64), error_message VARCHAR(256), PRIMARY KEY (event_id, listener_name),
         FOREIGN KEY (event_id) REFERENCES strata_outbox_event(id) ON DELETE CASCADE)`);
 
 			await db.unsafe(

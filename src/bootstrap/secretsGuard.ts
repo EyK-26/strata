@@ -126,7 +126,7 @@ function assertAuthDevHeadersDisabled(env: Record<string, string | undefined>): 
 function assertSessionSecret(env: Record<string, string | undefined>): void {
 	if (!env.SESSION_SECRET?.trim()) {
 		throw new Error(
-			`Production startup blocked: set SESSION_SECRET when FRONTEND_MODE=server-htmx or hybrid (${MIN_SECRET_LENGTH}+ characters).`,
+			`Production startup blocked: set SESSION_SECRET when FRONTEND_MODE=react (${MIN_SECRET_LENGTH}+ characters).`,
 		);
 	}
 }

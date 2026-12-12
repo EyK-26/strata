@@ -12,10 +12,9 @@ import {
 } from '../../../packages/strata-starter/src/parseArgs.ts';
 import * as auth from '../../../packages/strata-starter/src/renderAuth.ts';
 import baselines from '../../fixtures/scaffolds/auth-rendering-canonical.sha256.json';
-import historical from '../../fixtures/scaffolds/auth-rendering.sha256.json';
+import profiles from '../../fixtures/scaffolds/auth-rendering-profiles.json';
 
-// Hash the complete emitted artifact, without rewrites or normalization. Historical
-// snapshots remain as an inventory and migration record, not an old-API requirement.
+// Hash the complete emitted artifact without normalization.
 for (const { name, args, hashes } of baselines) {
 	test(`auth rendering matches canonical full artifacts: ${name}`, () => {
 		const layers = layersFromFlags(parseCreateStrataArgs(args));
@@ -39,11 +38,9 @@ for (const { name, args, hashes } of baselines) {
 	});
 }
 
-test('canonical auth artifact inventory retains the 64 existing profiles', () => {
-	expect(baselines).toHaveLength(64);
-	expect(baselines.map(({ name, args }) => ({ name, args }))).toEqual(
-		historical.map(({ name, args }) => ({ name, args })),
-	);
+test('canonical auth artifact inventory covers the 30 supported profiles', () => {
+	expect(baselines).toHaveLength(30);
+	expect(baselines.map(({ name, args }) => ({ name, args }))).toEqual(profiles);
 });
 
 function renderedSignup() {

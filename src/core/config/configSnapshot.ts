@@ -41,6 +41,11 @@ function copyPlainData(value: unknown, ancestors: Set<object>): ApplicationConfi
 		throw new TypeError('Application config must contain acyclic plain data.');
 	}
 
+	// Bound recursion independently of the VM's current stack and instrumentation.
+	if (ancestors.size >= 128) {
+		throw new RangeError('Plain data exceeds 128 levels of nesting.');
+	}
+
 	return Array.isArray(value)
 		? copyPlainArray(value, ancestors)
 		: copyPlainRecord(value, ancestors);

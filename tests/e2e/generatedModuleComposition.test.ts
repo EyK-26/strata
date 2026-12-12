@@ -10,7 +10,7 @@ import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 
 test('installed generated modules enforce create policy and use their boot API prefix', async () => {
 	const fixture = await createGeneratedSecurityApp('column', [
-		'--frontend=server-htmx',
+		'--frontend=react',
 		'--auth=cookie-token',
 		'--tenancy=none',
 		'--cache=array',

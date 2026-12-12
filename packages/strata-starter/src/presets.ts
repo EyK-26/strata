@@ -40,13 +40,12 @@ function withDocker(
 function defaultLayers(): StarterLayers {
 	return withDocker(
 		{
-			frontend: 'api',
-			auth: 'headers',
+			frontend: 'react',
+			auth: 'cookie',
 			tenancy: 'none',
 			cache: 'array',
 			queue: 'sync',
 			mail: 'log',
-			spaPrefix: '/app',
 			extras: { ...noneExtras },
 		},
 		false,
@@ -57,26 +56,24 @@ const EXAMPLE_APPS: Record<ExampleAppId, StarterLayers> = {
 	'hiroapp-hobby': defaultLayers(),
 	'hiroapp-team': withDocker(
 		{
-			frontend: 'server-htmx',
+			frontend: 'react',
 			auth: 'cookie',
 			tenancy: 'none',
 			cache: 'redis',
 			queue: 'redis',
 			mail: 'log',
-			spaPrefix: '/app',
 			extras: { ...noneExtras, metrics: true },
 		},
 		true,
 	),
 	hiroapp: withDocker(
 		{
-			frontend: 'server-htmx',
+			frontend: 'react',
 			auth: 'cookie-token-jwt',
 			tenancy: 'rls',
 			cache: 'redis',
 			queue: 'redis',
 			mail: 'smtp',
-			spaPrefix: '/app',
 			extras: { ...enterpriseExtras },
 		},
 		true,

@@ -19,7 +19,7 @@ type C = { id: number; parent_id: number; active: number; deleted_at: string | n
 
 type T = { id: number; active: number; deleted_at: string | null };
 
-type B = { id: number; parent_id: number };
+type B = { id: number; parent_id: number; archived_at: string | null };
 
 type F = { id: number; bridge_id: number; active: number; deleted_at: string | null };
 
@@ -54,7 +54,8 @@ const tags = defineTable<T, 'id'>({
 const bridges = defineTable<B, 'id'>({
 	name: 'scope_bridges',
 	primaryKey: 'id',
-	columns: ['id', 'parent_id'],
+	columns: ['id', 'parent_id', 'archived_at'],
+	softDeletes: { column: 'archived_at' },
 });
 
 const far = defineTable<F, 'id'>({
@@ -86,6 +87,12 @@ class ImageEntity extends Model<I, 'id'> {
 }
 
 class ParentEntity extends Model<P, 'id'> {
+	unrelated() {
+		return { kind: 'hasMany', get: () => [] };
+	}
+	get computedLabel(): string {
+		throw new Error('Relation resolution invoked an accessor.');
+	}
 	children() {
 		return this.hasMany(ChildDefinition, 'parent_id');
 	}
@@ -350,15 +357,15 @@ async function withModels(work: (models: ReturnType<typeof graph>) => Promise<vo
 				'CREATE TABLE scope_children(id INTEGER PRIMARY KEY, parent_id INTEGER, active INTEGER, deleted_at TEXT)',
 				'CREATE TABLE scope_tags(id INTEGER PRIMARY KEY, active INTEGER, deleted_at TEXT)',
 				'CREATE TABLE scope_pivot(parent_id INTEGER, tag_id INTEGER)',
-				'CREATE TABLE scope_bridges(id INTEGER PRIMARY KEY, parent_id INTEGER)',
+				'CREATE TABLE scope_bridges(id INTEGER PRIMARY KEY, parent_id INTEGER, archived_at TEXT)',
 				'CREATE TABLE scope_far(id INTEGER PRIMARY KEY, bridge_id INTEGER, active INTEGER, deleted_at TEXT)',
 				'CREATE TABLE scope_images(id INTEGER PRIMARY KEY, imageable_type TEXT, imageable_id INTEGER, active INTEGER, deleted_at TEXT)',
 				'INSERT INTO scope_parents VALUES(1,1),(2,3),(3,2),(4,5)',
 				"INSERT INTO scope_children VALUES(1,1,1,NULL),(2,1,0,NULL),(3,2,1,NULL),(4,3,0,NULL),(5,4,1,'deleted'),(9,99,1,NULL)",
 				"INSERT INTO scope_tags VALUES(1,1,NULL),(2,0,NULL),(3,1,'deleted'),(4,1,NULL)",
 				'INSERT INTO scope_pivot VALUES(1,1),(1,2),(1,3),(2,4)',
-				'INSERT INTO scope_bridges VALUES(11,1),(12,2),(13,3)',
-				"INSERT INTO scope_far VALUES(1,11,1,NULL),(2,11,0,NULL),(3,12,1,NULL),(4,13,0,NULL),(5,11,1,'deleted')",
+				"INSERT INTO scope_bridges VALUES(11,1,NULL),(12,2,NULL),(13,3,NULL),(14,3,'deleted'),(15,1,'deleted')",
+				"INSERT INTO scope_far VALUES(1,11,1,NULL),(2,11,0,NULL),(3,12,1,NULL),(4,13,0,NULL),(5,11,1,'deleted'),(6,14,1,NULL),(7,15,1,NULL)",
 				"INSERT INTO scope_images VALUES(1,'parents',1,1,NULL),(2,'parents',1,0,NULL),(3,'parents',2,1,NULL),(4,'other',1,1,NULL),(5,'parents',1,1,'deleted'),(6,'children',2,1,NULL),(7,'children',1,1,NULL)",
 			]) {
 				await database.execute({ text: sql, params: [] });
@@ -372,6 +379,34 @@ async function withModels(work: (models: ReturnType<typeof graph>) => Promise<vo
 }
 
 describe('related target model scopes', () => {
+	test('resolving relations rejects persistence methods, accessors and lookalikes before SQL', async () => {
+		await withModels(async ({ Parent, trace }) => {
+			const parent = await Parent.findOrFail(1);
+
+			trace.calls = 0;
+			for (const name of ['save', 'delete', 'constructor', 'toString']) {
+				expect(() => Parent.query().with(name)).toThrow('reserved');
+				expect(() => Parent.query().whereHas(name)).toThrow('reserved');
+				await expect(parent.load(name)).rejects.toThrow('reserved');
+			}
+
+			expect(() => Parent.query().with('computedLabel')).toThrow('has no relation method');
+			expect(() => Parent.query().with('unrelated')).toThrow('did not return a relation query');
+			expect(trace.calls).toBe(0);
+		});
+	});
+	test('through reads exclude archived bridge rows before ranking and counting', async () => {
+		await withModels(async ({ Parent }) => {
+			const parent = await Parent.findOrFail(1);
+
+			expect((await parent.far().orderBy({ id: 'desc' }).limit(1).get()).map((r) => r.id)).toEqual([
+				1,
+			]);
+			expect((await parent.far().get()).map((r) => r.id)).toEqual([1]);
+			expect(await (await Parent.findOrFail(3)).far().count()).toBe(0);
+			expect((await Parent.query().whereHas('far').get()).map((r) => r.id)).toEqual([1, 2]);
+		});
+	});
 	test('lazy collections, singulars, aggregates and bindings retain visibility', async () => {
 		await withModels(async ({ Parent }) => {
 			const parent = await Parent.findOrFail(1);
@@ -497,6 +532,33 @@ describe('related target model scopes', () => {
 					(r) => r.toObject().visible,
 				),
 			).toEqual(['1', '1', '0', '0', '1']);
+		});
+	});
+
+	test('eager morphs skip null ids and all-null pivots never fetch unrelated targets', async () => {
+		await withModels(async ({ database, Parent, Image, trace }) => {
+			await database.execute({
+				text: "INSERT INTO scope_images VALUES(8,'parents',NULL,1,NULL)",
+				params: [],
+			});
+			await database.execute({ text: 'DELETE FROM scope_pivot WHERE parent_id = 1', params: [] });
+			await database.execute({
+				text: 'INSERT INTO scope_pivot VALUES(1,NULL)',
+				params: [],
+			});
+			trace.calls = 0;
+			const images = await Image.query().where({ id: 8 }).with('imageable').get();
+
+			expect(images).toHaveLength(1);
+			expect(images[0]?.loaded('imageable')).toBeUndefined();
+			expect(trace.calls).toBe(1);
+
+			trace.calls = 0;
+			const parents = await Parent.query().where({ id: 1 }).with('tags').get();
+
+			expect(parents).toHaveLength(1);
+			expect(parents[0]?.loaded('tags')).toEqual([]);
+			expect(trace.calls).toBe(2); // Parents + pivot; no target query for a null tag id.
 		});
 	});
 	test('PostgreSQL placeholders preserve through and polymorphic parameter order', async () => {
@@ -745,5 +807,67 @@ describe('relation query terminals', () => {
 				'Related repository requires the exact active session.',
 			);
 		});
+	});
+});
+
+test('rolled-back associations restore existing or absent foreign keys and loaded relations', async () => {
+	await withModels(async ({ database, Parent, trace }) => {
+		for (const projected of [false, true]) {
+			let parent!: ParentEntity;
+
+			let children: unknown;
+
+			await database.transaction(async (transaction) => {
+				const BoundParent = transaction.model(ParentDefinition);
+
+				parent = projected
+					? BoundParent.newFromTrustedRecord({ id: 1 })
+					: await BoundParent.findOrFail(1);
+				await parent.load('children');
+				children = parent.loaded('children');
+				expect(children).toHaveLength(1);
+				await parent.child().associate({ id: 3 });
+				expect(parent.get('child_id')).toBe(3);
+				expect(parent.loaded('children')).toBeUndefined();
+				transaction.requestRollback();
+			});
+
+			if (projected) {
+				expect(parent.get('child_id')).toBeUndefined();
+			} else {
+				expect(parent.get('child_id')).toBe(1);
+			}
+
+			expect(Object.hasOwn(parent.toObject(), 'child_id')).toBe(!projected);
+			expect(parent.loaded('children')).toBe(children);
+			expect((await Parent.findOrFail(1)).get('child_id')).toBe(1);
+			const beforeSave = trace.sqlLog.filter((sql) => sql.startsWith('UPDATE')).length;
+
+			await Parent.bind(parent).save();
+			expect(trace.sqlLog.filter((sql) => sql.startsWith('UPDATE'))).toHaveLength(beforeSave);
+		}
+	});
+});
+
+test('association rollback preserves a later unsaved foreign-key edit for a rebound retry', async () => {
+	await withModels(async ({ database, Parent }) => {
+		let parent!: ParentEntity;
+
+		let children: unknown;
+
+		await database.transaction(async (transaction) => {
+			parent = await transaction.model(ParentDefinition).findOrFail(1);
+			await parent.load('children');
+			children = parent.loaded('children');
+			await parent.child().associate({ id: 3 });
+			parent.set('child_id', 4);
+			transaction.requestRollback();
+		});
+
+		expect(parent.get('child_id')).toBe(4);
+		expect(parent.loaded('children')).toBe(children);
+		expect((await Parent.findOrFail(1)).get('child_id')).toBe(1);
+		await Parent.bind(parent).save();
+		expect((await Parent.findOrFail(1)).get('child_id')).toBe(4);
 	});
 });

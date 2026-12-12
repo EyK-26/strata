@@ -152,7 +152,7 @@ for (const driver of ['pgsql'] as const) {
 					const column = (owner: string, name: string) =>
 						`${quote}${owner}${quote}.${quote}${name}${quote}`;
 
-					expect(call?.text).toContain(`${column('bridges', 'parent_id')} AS source_parent`);
+					expect(call?.text).toContain(`${column('bridges', 'parent_id')} AS "source_parent"`);
 					expect(call?.text).toContain(`INNER JOIN ${quote}bridges${quote}`);
 					expect(call?.text).toContain(`LEFT JOIN ${quote}labels${quote}`);
 					expect(call?.text).toContain(`${column('far_rows', 'deleted_at')} IS NULL`);
@@ -215,7 +215,7 @@ for (const driver of ['pgsql'] as const) {
 					expect(grouped.get(2)).toEqual([child]);
 					expect(grouped.get(5)).toEqual([child]);
 					expect(connection.calls[0]).toEqual({
-						text: `SELECT * FROM parent_far WHERE parent_id IN ($1, $2)`,
+						text: 'SELECT * FROM "parent_far" WHERE "parent_id" IN ($1, $2)',
 						params: [2, 5],
 					});
 					expect(connection.calls[1]?.params).toEqual([20, 7]);

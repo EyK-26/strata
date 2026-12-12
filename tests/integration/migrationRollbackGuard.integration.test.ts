@@ -56,12 +56,16 @@ test('guarded application history survives rollback and legacy reset; explicit r
 					await db.unsafe('INSERT INTO application_history (note) VALUES ($1)', [
 						'Retained effect',
 					]);
-					await expect(rollbackDatabase(db, [migration])).rejects.toThrow(
-						'Retain application audit history',
-					);
-					await expect(freshDatabase(db, [migration])).rejects.toThrow(
-						'Retain application audit history',
-					);
+					await expect(rollbackDatabase(db, [migration])).rejects.toMatchObject({
+						message:
+							'Migration application_history failed during down. Retain application audit history',
+						cause: { message: 'Retain application audit history' },
+					});
+					await expect(freshDatabase(db, [migration])).rejects.toMatchObject({
+						message:
+							'Migration application_history failed during down. Retain application audit history',
+						cause: { message: 'Retain application audit history' },
+					});
 					expect(Array.from(await db.unsafe('SELECT note FROM application_history'))).toEqual([
 						{ note: 'Retained effect' },
 					]);

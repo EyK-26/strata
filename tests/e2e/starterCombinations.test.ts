@@ -4,8 +4,8 @@ import { join } from 'node:path';
 for (const engine of ['postgres']) {
 	const cases: string[][] = [
 		['orm', 'api', 'sync'],
-		...['api', 'spa-react', 'hybrid'].map((frontend) => ['sso', frontend, 'sync']),
-		...['spa-react', 'hybrid'].map((frontend) => ['http', frontend, 'sync']),
+		['sso', 'react', 'sync'],
+		...['api', 'react'].map((frontend) => ['http', frontend, 'sync']),
 		...['sync', 'redis'].map((queue) => ['webhook', 'api', queue]),
 	];
 

@@ -6,7 +6,6 @@ const manifests = [
 	'package.json',
 	...['core', 'bootstrap', 'cli', 'starter'].map((name) => `packages/strata-${name}/package.json`),
 	'packages/create-strata/package.json',
-	'templates/scaffold/spa-react/frontend/package.json',
 ];
 
 test('all active package requirements reject Bun 1.4.3 and allow 1.4.4 plus future 1.4 patches', async () => {

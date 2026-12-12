@@ -3,7 +3,6 @@ import { join } from 'node:path';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
 import { exampleAppLayers } from '../../packages/strata-starter/src/presets.ts';
@@ -35,7 +34,6 @@ export function createGeneratedSourceApps() {
 				targetDir,
 				layers: exampleAppLayers(preset),
 				templateRoot: resolveTemplateRoot(),
-				overlayRoot: resolveOverlayRoot(),
 			});
 		}
 

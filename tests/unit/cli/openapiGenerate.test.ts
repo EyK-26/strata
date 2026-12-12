@@ -11,7 +11,6 @@ import {
 	createOpenApiGenerateCommand,
 	registerAppOpenApiRoutes,
 } from '../../../packages/strata-cli/src/openapi';
-import { restoreEnvVar } from '../../helpers/restoreEnv';
 
 import { captureConsole, repoRoot } from './helpers';
 
@@ -93,40 +92,32 @@ describe('createOpenApiGenerateCommand', () => {
 });
 
 describe('registerAppOpenApiRoutes', () => {
-	test('returns explicit immutable metadata excluding HTML and hybrid SPA routes', async () => {
-		const previousPrefix = process.env.SPA_PREFIX;
-
-		process.env.SPA_PREFIX = '/app';
-		try {
-			const inventory = await registerAppOpenApiRoutes(async () => ({
-				routes: composeRouteMaps(
-					compileRouteMap(
-						{ '/api/v1/products': () => new Response('ok') },
-						{ middleware: ['global', 'api'] },
-					),
-					compileRouteMap(
-						{ '/admin/notes': () => new Response('html') },
-						{ middleware: ['global', 'web'] },
-					),
-					{
-						'/app': () => new Response(),
-						'/app/': () => new Response(),
-						'/app/*': () => new Response(),
-						'/*': () => new Response(),
-						'/health': () => new Response(),
-					},
+	test('excludes only HTML and catch-all routes from immutable metadata', async () => {
+		const inventory = await registerAppOpenApiRoutes(async () => ({
+			routes: composeRouteMaps(
+				compileRouteMap(
+					{ '/api/v1/products': () => new Response('ok') },
+					{ middleware: ['global', 'api'] },
 				),
-			}));
+				compileRouteMap(
+					{ '/admin/notes': () => new Response('html') },
+					{ middleware: ['global', 'web'] },
+				),
+				{
+					'/app': () => new Response(),
+					'/*': () => new Response(),
+					'/health': () => new Response(),
+				},
+			),
+		}));
 
-			expect(Object.keys(generateOpenApiSpec(inventory).paths).sort()).toEqual([
-				'/api/v1/products',
-				'/health',
-			]);
-			expect(Object.isFrozen(inventory)).toBe(true);
-			expect(Object.isFrozen(inventory[0]?.middleware)).toBe(true);
-		} finally {
-			restoreEnvVar('SPA_PREFIX', previousPrefix);
-		}
+		expect(Object.keys(generateOpenApiSpec(inventory).paths).sort()).toEqual([
+			'/api/v1/products',
+			'/app',
+			'/health',
+		]);
+		expect(Object.isFrozen(inventory)).toBe(true);
+		expect(Object.isFrozen(inventory[0]?.middleware)).toBe(true);
 	});
 
 	test('keeps a path shared by explicit web and api operations', async () => {
@@ -150,43 +141,34 @@ describe('registerAppOpenApiRoutes', () => {
 		expect(spec.paths['/notes']?.post).toBeDefined();
 	});
 
-	test('drops a custom SPA_PREFIX and isolates concurrent CLI bootstraps', async () => {
-		const previousPrefix = process.env.SPA_PREFIX;
+	test('keeps application paths isolated across concurrent CLI bootstraps', async () => {
+		const [first, second] = await Promise.all([
+			registerAppOpenApiRoutes(async () => ({
+				routes: {
+					'/api/v1/products': () => new Response(),
+					'/portal': () => new Response(),
+					'/portal/dashboard': () => new Response(),
+					'/app/legacy': () => new Response(),
+				},
+			})),
+			registerAppOpenApiRoutes(async () => ({
+				routes: { '/other': { POST: () => new Response() } },
+			})),
+		]);
 
-		process.env.SPA_PREFIX = '/portal';
-		try {
-			const [first, second] = await Promise.all([
-				registerAppOpenApiRoutes(
-					async () => ({
-						routes: {
-							'/api/v1/products': () => new Response(),
-							'/portal': () => new Response(),
-							'/portal/dashboard': () => new Response(),
-							'/app/legacy': () => new Response(),
-						},
-					}),
-					'/portal',
-				),
-				registerAppOpenApiRoutes(
-					async () => ({
-						routes: { '/other': { POST: () => new Response() } },
-					}),
-					'/portal',
-				),
-			]);
-
-			expect(Object.keys(generateOpenApiSpec(first).paths).sort()).toEqual([
-				'/api/v1/products',
-				'/app/legacy',
-			]);
-			expect(Object.keys(generateOpenApiSpec(second).paths)).toEqual(['/other']);
-			expect(Object.keys(generateOpenApiSpec(first).paths).sort()).toEqual([
-				'/api/v1/products',
-				'/app/legacy',
-			]);
-		} finally {
-			restoreEnvVar('SPA_PREFIX', previousPrefix);
-		}
+		expect(Object.keys(generateOpenApiSpec(first).paths).sort()).toEqual([
+			'/api/v1/products',
+			'/app/legacy',
+			'/portal',
+			'/portal/dashboard',
+		]);
+		expect(Object.keys(generateOpenApiSpec(second).paths)).toEqual(['/other']);
+		expect(Object.keys(generateOpenApiSpec(first).paths).sort()).toEqual([
+			'/api/v1/products',
+			'/app/legacy',
+			'/portal',
+			'/portal/dashboard',
+		]);
 	});
 });
 
@@ -224,22 +206,4 @@ test('OpenAPI closes after bootstrap or output failure and propagates cleanup fa
 			)(),
 		).rejects.toBe(failure);
 	});
-});
-
-test('OpenAPI SPA filtering keeps the selected owner across asynchronous bootstrap', async () => {
-	const previous = process.env.SPA_PREFIX;
-
-	try {
-		process.env.SPA_PREFIX = '/other';
-		const routes = await registerAppOpenApiRoutes(async () => {
-			await Promise.resolve();
-			process.env.SPA_PREFIX = '/api';
-
-			return { routes: { '/portal': () => new Response(), '/api': () => new Response() } };
-		}, '/portal');
-
-		expect(routes.map((route) => route.path)).toEqual(['/api']);
-	} finally {
-		restoreEnvVar('SPA_PREFIX', previous);
-	}
 });

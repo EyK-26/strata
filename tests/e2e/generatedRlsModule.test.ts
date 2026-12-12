@@ -98,7 +98,8 @@ postgresAdminTest(
 			const collision = await run([cli, 'migrate'], migrateEnv);
 
 			expect(collision.code, collision.output).not.toBe(0);
-			expect(collision.output).toContain('already exists');
+			expect(collision.output).toMatch(/Migration \d+_create_ticket failed during up\./);
+			expect(collision.output).not.toContain('already exists');
 			expect(await admin`SELECT marker FROM module_ticket`).toEqual([{ marker: 'existing table' }]);
 			expect(
 				await admin`
@@ -112,7 +113,8 @@ postgresAdminTest(
 				const failedMigration = await run([cli, 'migrate'], migrateEnv);
 
 				expect(failedMigration.code, failedMigration.output).not.toBe(0);
-				expect(failedMigration.output).toContain('app_current_tenant_id');
+				expect(failedMigration.output).toMatch(/Migration \d+_create_ticket failed during up\./);
+				expect(failedMigration.output).not.toContain('app_current_tenant_id');
 				expect(await admin`SELECT to_regclass('module_ticket') AS table_name`).toEqual([
 					{ table_name: null },
 				]);
@@ -220,7 +222,8 @@ export class TicketPolicy extends Policy {
 			const populatedRollback = await run([cli, 'migrate:rollback'], migrateEnv);
 
 			expect(populatedRollback.code, populatedRollback.output).not.toBe(0);
-			expect(populatedRollback.output).toContain('contains data');
+			expect(populatedRollback.output).toMatch(/Migration \d+_create_ticket failed during down\./);
+			expect(populatedRollback.output).not.toContain('contains data');
 			expect(await admin`SELECT tenant_id, name FROM module_ticket`).toEqual([
 				{ tenant_id: 2, name: 'Second' },
 			]);

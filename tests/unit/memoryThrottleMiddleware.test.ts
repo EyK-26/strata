@@ -129,7 +129,7 @@ describe('createMemoryThrottleMiddleware', () => {
 	test('returns an HTML 429 when the request prefers HTML views', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 
 		try {
 			const middleware = createMemoryThrottleMiddleware({

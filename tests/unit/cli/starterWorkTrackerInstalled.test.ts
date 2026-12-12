@@ -10,7 +10,7 @@ import {
 } from '../../helpers/infrastructure.ts';
 
 for (const [tenancy, transport, frontend] of [
-	['rls', 'cookie', 'server-htmx'],
+	['rls', 'cookie', 'react'],
 	['column', 'token', 'api'],
 ] as const) {
 	testWithInfrastructure(

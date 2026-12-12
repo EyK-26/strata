@@ -42,6 +42,8 @@ export interface WebServerOptions<T = unknown> {
 	/** Environment adapter input captured before transport acquisition. */
 	env?: Readonly<Record<string, string | undefined>>;
 	enter?: (request: Request, handler: BusinessRouteHandler) => Promise<Response>;
+	/** Response policy for public assets and unmatched routes. */
+	respond?: (request: Request, handler: () => Response | Promise<Response>) => Promise<Response>;
 	handle?: (
 		request: Request,
 		server: Server<T>,
@@ -376,6 +378,9 @@ function openWebServer<T>(
 
 	const publicDir = resolve(options.publicDir ?? './public');
 
+	const respond = (request: Request, handler: () => Response | Promise<Response>) =>
+		options.respond ? options.respond(request, handler) : handler();
+
 	const bunRoutes = options.routes
 		? convertAppRoutesToBunRoutes(options.routes, cors, onRequest, track, options.enter, transport)
 		: undefined;
@@ -415,7 +420,7 @@ function openWebServer<T>(
 								const intercepted = await onRequest?.(request, server);
 
 								if (intercepted instanceof Response) {
-									return intercepted;
+									return respond(request, () => intercepted);
 								}
 
 								assetAdmission = true;
@@ -425,10 +430,10 @@ function openWebServer<T>(
 									const file = Bun.file(filePath);
 
 									if (await file.exists()) {
-										return new Response(file);
+										return respond(request, () => new Response(file));
 									}
 								} catch {
-									return await missingHtmlResponse();
+									return respond(request, missingHtmlResponse);
 								}
 							}
 
@@ -475,7 +480,7 @@ function openWebServer<T>(
 								return await work(request);
 							}
 
-							return await missingHtmlResponse();
+							return respond(request, missingHtmlResponse);
 						},
 					),
 			);

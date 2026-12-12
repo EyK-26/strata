@@ -36,7 +36,7 @@ assert.ok(
 const fixture = await createGeneratedSecurityApp(
 	'column',
 	[
-		'--frontend=server-htmx',
+		'--frontend=react',
 		`--auth=${auth}`,
 		'--tenancy=none',
 		`--cache=${redisServices ? 'redis' : 'array'}`,
@@ -74,7 +74,7 @@ const env = {
 	PORT: '0',
 	HOST: '127.0.0.1',
 	API_PREFIX: apiPrefix,
-	FRONTEND_MODE: 'server-htmx',
+	FRONTEND_MODE: 'react',
 	TENANCY_DRIVER: 'none',
 	APP_KEY_PREFIX: `module_${crypto.randomUUID()}`,
 	AUTH_DEV_HEADERS: auth === 'headers' ? 'true' : 'false',
@@ -674,26 +674,10 @@ export default migration;
 
 		assert.match(fullPage, /<h1>Targets<\/h1>/);
 		assert.match(fullPage, /<title>Targets/);
-		for (const [extra, fragment] of [
-			[{ 'HX-Request': 'true' }, true],
-			[{ 'HX-Request': 'true', 'HX-Boosted': 'true' }, false],
-			[{ 'HX-Request': 'true', 'HX-History-Restore-Request': 'true' }, false],
-		] as const) {
-			const response = await request(`${origin}/targets`, {
-				headers: { ...identity, accept: 'text/html', ...extra },
-				redirect: 'manual',
-				signal: AbortSignal.timeout(5000),
-			});
-
-			assert.equal(response.status, 200, await response.clone().text());
-			const body = await response.text();
-
-			assert.match(body, /<h1>Targets<\/h1>/);
-			assert.equal(/<!doctype html>/i.test(body), !fragment);
-			for (const header of ['HX-Request', 'HX-Boosted', 'HX-History-Restore-Request']) {
-				assert.ok(response.headers.get('vary')?.toLowerCase().includes(header.toLowerCase()));
-			}
-		}
+		assert.match(fullPage, /<!doctype html>/i);
+		assert.match(fullPage, /<main>/);
+		assert.match(fullPage, /<\/html>$/);
+		assert.doesNotMatch(html.headers.get('vary') ?? '', /hx-/i);
 	}
 
 	if (crud) {

@@ -5,10 +5,35 @@ Read every section between your current version and the target before deploying.
 
 ## 6.x → 7.0
 
+Set `FRONTEND_MODE=react` for server-rendered pages or `FRONTEND_MODE=api` for a JSON API.
+Remove `SPA_PREFIX` and the separate frontend build. For an HTML app, copy the React
+dependencies, layout and `resources/js/render.tsx` from a new starter. Pass `renderPage`
+to `defineApp`, convert templates to TSX pages under `resources/js/Pages` and use
+`views.render()` in controllers. Review cookie routes in your app before enabling them.
+
 Use PostgreSQL and start fresh queue namespaces for 7.0. Set `QUEUE_DRIVER=redis`
 with `REDIS_URL` for background work, or `sync` for inline execution. Remove
 `QUEUE_REDIS_TRANSPORT`. Redis Lists, list conversion and the `async` driver have
 been removed. Drain outstanding work with the old application before switching.
+
+PostgreSQL migrations now run one transaction per migration and take an advisory
+lock before checking the applied history. A failed migration rolls back its own
+schema and history changes. Earlier successful migrations stay applied.
+`schema.create` reports an existing table as a conflict. Check the schema before
+retrying. `migrate:status` also lists applied migrations with missing files.
+
+For a large table, use `table.index(['account_id'], { concurrently: true })`
+inside a migration declared with `transactional: false`. This applies to both
+directions. Run it on a standalone connection with `reserve()`. A session lock
+still serializes the operation, but PostgreSQL cannot undo completed statements
+if a later statement fails. Check for invalid or partial indexes before retrying.
+
+Size the PostgreSQL pool for concurrent transactions. Each active tenant
+transaction holds a connection until the request finishes. `DB_POOL_MAX` defaults
+to 5. All timeouts use seconds. `DATABASE_POOL_TIMEOUT` limits the wait for a
+pooled connection (10) and leaves running statements alone. `DB_CONNECTION_TIMEOUT`
+controls new connections (10), `DB_POOL_IDLE_TIMEOUT` idle connections (30), and
+`DB_POOL_MAX_LIFETIME` the maximum age of a connection (3600).
 
 7.0 changes how a tenant travels with an execution. Envelopes now name the tenant by id
 only, and every entry point resolves the full tenant itself. Applications that pass a
@@ -545,7 +570,7 @@ startup instead of being ignored. Driver limits that the shared rules cannot exp
 Redis cache's 10000-entry ceiling, are checked at the same point, before provisioning. So are the
 settings the services and HTTP transport are built from: `QUEUE_DRIVER=redis` without
 `REDIS_URL`, `STORAGE_DRIVER=s3` without its credentials and bucket, the removed
-`TRUST_FORWARDED_FOR`, an `SPA_PREFIX` inside `/api`, an invalid tracing collector endpoint
+`TRUST_FORWARDED_FOR`, an invalid tracing collector endpoint
 (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT`, checked with the exported
 `resolveTracingEndpoint`) and an unsafe `SIEM_EXPORT_URL`. These used to fail only after
 migrations had run. The services are built from the values resolved at that point
@@ -566,11 +591,9 @@ Values that used to fall back silently now stop startup:
 - Integers are whole decimal numbers everywhere: `1e3` and `1.0` are rejected for
   `QUEUE_MAX_ATTEMPTS`, `QUEUE_BACKOFF_MS`, `MAIL_PORT` and the others. `OTEL_TRACES_SAMPLER_ARG`
   is a decimal from `0` to `1`; exponent forms such as `1e-3` are rejected.
-- `parseFrontendMode` applies the framework schema's rule (`frontendModeEnvSchema`): it throws
-  an `EnvValidationError` for an unknown or padded mode (`" hybrid "`) instead of returning `api`
-  or trimming, so `strata new --frontend=htmx` fails instead of scaffolding an API app. The same
-  holds for a `FRONTEND_MODE` in `defineApp`'s `defaults`: only a blank default falls back to
-  `frontend`.
+- `parseFrontendMode` accepts `react` and `api`. An unknown or padded value throws
+  an `EnvValidationError`. A blank `FRONTEND_MODE` in `defineApp` defaults to the
+  configured frontend.
 - A blank value means unset everywhere: `QUEUE_DRIVER=` selects `sync` instead of failing.
 
 The messages changed: `Unknown queue driver.`, `Unknown cache driver.`, `Unknown storage

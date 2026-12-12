@@ -223,7 +223,9 @@ test('PostgreSQL native adapter forwards signal, records actual checkout metrics
 		const opened = await fixture.pool.checkout({ signal, metrics });
 
 		assert.equal(opened.ok, true);
-		expect(fixture.reserves).toEqual([{ signal }]);
+		expect(fixture.reserves).toHaveLength(2);
+		expect(fixture.reserves.every((value) => value?.signal instanceof AbortSignal)).toBe(true);
+		expect(fixture.reserves[1]?.signal?.aborted).toBe(false);
 		const terminal = await opened.value.begin(async (tx) => {
 			const child = await tx.savepoint(async (nested) => {
 				expect(await nested.execute({ text: 'SELECT child_parameter', params: [8] })).toEqual(
@@ -255,10 +257,8 @@ test('PostgreSQL native adapter forwards signal, records actual checkout metrics
 	}
 });
 
-test('PostgreSQL failed reserve preserves opaque cause, records aborted checkout and closes admission', async () => {
-	const error = Object.freeze({ reserve: 'opaque' });
-
-	const fixture = scriptedPostgres([], { reserveFailure: { error } });
+test('PostgreSQL pre-aborted checkout never reserves and records aborted admission', async () => {
+	const fixture = scriptedPostgres([]);
 
 	const controller = new AbortController();
 
@@ -268,7 +268,7 @@ test('PostgreSQL failed reserve preserves opaque cause, records aborted checkout
 	const outcome = await fixture.pool.checkout({ signal: controller.signal, metrics });
 
 	assert.equal(outcome.ok, false);
-	expect(outcome.error).toBe(error);
+	expect(outcome.error).toBe(controller.signal.reason);
 	expect(outcome.disposition).toBe('not-acquired');
 	expect(metrics.snapshot().inflight).toBe(0);
 	expect(metrics.snapshot().outcomes.find((value) => value.outcome === 'aborted')?.count).toBe(1);
@@ -281,7 +281,7 @@ test('PostgreSQL failed reserve preserves opaque cause, records aborted checkout
 		fixture.pool.execute({ text: 'SELECT forbidden', params: [] }),
 		/pool is closed/,
 	);
-	expect(fixture.calls).toEqual(['reserve', 'pool.close']);
+	expect(fixture.calls).toEqual(['pool.close']);
 	fixture.done();
 });
 

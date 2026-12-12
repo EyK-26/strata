@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import type { InitializedAppContext } from '@getstrata/bootstrap/context';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
-import { createSpaRoutes } from '@getstrata/bootstrap/createSpaRoutes';
 import { mergeWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
 import { composeRouteMaps, getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
@@ -44,16 +43,20 @@ try {
 	});
 	const apiInventory = getRouteInventory(apiRoutes);
 	const previousMode = process.env.FRONTEND_MODE;
-	process.env.FRONTEND_MODE = 'server-htmx';
+	process.env.FRONTEND_MODE = 'react';
 	let routes: typeof apiRoutes;
 	try {
-		const spa = createSpaRoutes(app.context.dependencies, {
-			prefix: '/owned-spa',
-			distDirectory: '/missing-owned-spa',
-		});
+		const pages = {
+			'/owned-page': {
+				GET: () =>
+					new Response('<!doctype html><p>Owned page</p>', {
+						headers: { 'content-type': 'text/html; charset=utf-8' },
+					}),
+			},
+		};
 		routes = mergeWebRoutes(
 			app.context.dependencies,
-			composeRouteMaps(apiRoutes, spa) as typeof apiRoutes,
+			composeRouteMaps(apiRoutes, pages) as typeof apiRoutes,
 			{
 				modules: [
 					{
@@ -79,7 +82,7 @@ try {
 		inventory.find((route) => route.path === '/owned-web' && route.method === 'GET')?.middleware,
 		['global', 'web'],
 	);
-	assert.ok(inventory.some((route) => route.path === '/owned-spa/*'));
+	assert.ok(inventory.some((route) => route.path === '/owned-page' && route.method === 'GET'));
 	server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
 	let csrfCookie = '';
 	for (const [method, body] of [
@@ -117,7 +120,10 @@ try {
 		{ method: 'HEAD', path: '/contracts/shared', middleware: ['global', 'api'] },
 	]);
 	assert.equal(await (await fetch(new URL('/owned-web', server.url))).text(), 'web');
-	assert.equal((await fetch(new URL('/owned-spa/anything', server.url))).status, 503);
+	const page = await fetch(new URL('/owned-page', server.url));
+	assert.equal(page.status, 200);
+	assert.equal(page.headers.get('content-type'), 'text/html; charset=utf-8');
+	assert.equal(await page.text(), '<!doctype html><p>Owned page</p>');
 	const before = getRouteInventory(routes);
 	assert.throws(
 		() =>
@@ -141,7 +147,7 @@ try {
 	await server.stop(true);
 	server = undefined;
 	console.log(
-		'PASS mixed installed API/SPA/web entry composition preserves owned inventory and native HTTP methods',
+		'PASS mixed installed API/page/web entry composition preserves owned inventory and native HTTP methods',
 	);
 } catch (error) {
 	failures.push(error);

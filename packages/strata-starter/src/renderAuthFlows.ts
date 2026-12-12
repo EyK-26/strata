@@ -33,7 +33,7 @@ const siteModule: AppModule = {
     const views = dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN);
     return {
       "/": kernel.wrapWeb(async (request) =>
-        views.renderHtmx("home.eta", { layout: { title: "Welcome", description: "Welcome to your Strata app. Restyle views/home.eta and public/assets/site.css." } }, { request }),
+        views.render("home", { layout: { title: "Welcome", description: "Welcome to your Strata app. Edit resources/js/Pages/Home.tsx to make it your own." } }, { request }),
       ),
     };
   },
@@ -96,7 +96,8 @@ export function renderAuthHttp(plan: StarterFeaturePlan): RenderedHttpFeature | 
 		'completeSignedPasswordReset',
 		'persistAuthRecovery',
 		...(context.verify ? ['completeSignedEmailVerification'] : []),
-		...(context.cookie ? ['redirectTo', 'sessionUser', 'completeBrowserSsoLogin'] : []),
+		...(context.cookie ? ['sessionUser'] : []),
+		...(context.htmlAuth ? ['redirectTo', 'completeBrowserSsoLogin'] : []),
 		...(context.mfa ? ['enrollMfa'] : []),
 	];
 
@@ -110,7 +111,7 @@ export { ${helperNames.join(', ')} };
 
 	const api = renderApiAuthRoutes(context, apiActions);
 
-	const apiScope = ['authServices', ...(plan.decisions.mfaViews ? ['views'] : [])];
+	const apiScope = ['authServices'];
 
 	const construction = (views: boolean) =>
 		`  constructor(private readonly authServices: StarterAuthServices${views ? ', private readonly views: NamespacedViewRenderer' : ''}) {}`;
@@ -119,7 +120,7 @@ export { ${helperNames.join(', ')} };
 		'http/auth/account.ts': helpers,
 		'http/controllers/AuthController.ts':
 			`${renderAuthHttpImports(context, 'api')}\n` +
-			apiActions.render(construction(plan.decisions.mfaViews), apiScope),
+			apiActions.render(construction(false), apiScope),
 	};
 
 	const webActions = new ControllerActions('AuthWebController');
@@ -149,7 +150,7 @@ export class HomeController {
   constructor(private readonly views: ViewRenderer) {}
 
   index: BusinessRouteHandler = async (request) =>
-    this.views.renderHtmx("home.eta", { layout: { title: "Welcome", description: "Welcome to your Strata app. Restyle views/home.eta and public/assets/site.css." } }, { request });
+    this.views.render("home", { layout: { title: "Welcome", description: "Welcome to your Strata app. Edit resources/js/Pages/Home.tsx to make it your own." } }, { request });
 }
 `,
 		},

@@ -5,7 +5,6 @@ import { join } from 'node:path';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import {
@@ -44,7 +43,6 @@ test('postgres runtime resolution never provisions production/staging', async ()
 		targetDir: dir,
 		layers: layersFromFlags(parseCreateStrataArgs(['runtime', '--yes'])),
 		templateRoot: resolveTemplateRoot(),
-		overlayRoot: resolveOverlayRoot(),
 	});
 	const createApp = await readFile(join(dir, 'src/bootstrap/createApp.ts'), 'utf8');
 

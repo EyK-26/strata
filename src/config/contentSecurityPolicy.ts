@@ -4,10 +4,8 @@ export type {
 } from '../core/http/contentSecurityPolicy';
 export {
 	generateCspNonce,
-	HTMX_2_0_4_INDICATOR_STYLE_HASH,
 	resolveContentSecurityPolicy,
 	resolveHtmlContentSecurityPolicy,
-	serverHtmxContentSecurityPolicy,
-	spaContentSecurityPolicy,
+	pageContentSecurityPolicy,
 	strictApiContentSecurityPolicy,
 } from '../core/http/contentSecurityPolicy';

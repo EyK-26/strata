@@ -17,7 +17,7 @@ bunx @getstrata/starter my-app
 The wizard selects a frontend, authentication, tenancy, cache, queue, mail, and optional integrations. For unattended generation:
 
 ```bash
-bunx @getstrata/starter my-app --yes --frontend=server-htmx --auth=cookie --docker
+bunx @getstrata/starter my-app --yes --frontend=react --auth=cookie --docker
 ```
 
 Use `--help` for supported flags. A target can be a project name or directory path. Existing output paths are refused, including with `--force`.

@@ -95,7 +95,7 @@ async function schema(database: DatabaseSession) {
 		params: [],
 	});
 	await database.execute({
-		text: 'CREATE TABLE authoring_notes(id SERIAL PRIMARY KEY, category_id INTEGER, body TEXT, metadata TEXT, created_at TEXT)',
+		text: 'CREATE TABLE authoring_notes(id SERIAL PRIMARY KEY, category_id INTEGER, body TEXT, metadata JSONB, created_at TEXT)',
 		params: [],
 	});
 	await database.execute({

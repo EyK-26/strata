@@ -67,10 +67,9 @@ export type StarterPairwiseInventory = Readonly<{
 	coveredPairs: number;
 	unsupportedPairs: readonly UnsupportedPair[];
 	totalPairs: number;
-	spaPrefixBoundaryRepresentatives: readonly string[];
 }>;
 
-function layers(selection: Selection, spaPrefix = '/app'): StarterLayers {
+function layers(selection: Selection): StarterLayers {
 	return {
 		frontend: selection.frontend as StarterLayers['frontend'],
 		auth: selection.auth as StarterLayers['auth'],
@@ -78,7 +77,6 @@ function layers(selection: Selection, spaPrefix = '/app'): StarterLayers {
 		cache: selection.cache as StarterLayers['cache'],
 		queue: selection.queue as StarterLayers['queue'],
 		mail: selection.mail as StarterLayers['mail'],
-		spaPrefix,
 		extras: Object.fromEntries(
 			extras.map((key) => [key, selection[`extras.${key}`]]),
 		) as unknown as StarterLayers['extras'],
@@ -152,10 +150,10 @@ export const starterHighRiskSeeds = Object.freeze([
 		overrides: { tenancy: 'rls', frontend: 'api', auth: 'token' },
 	},
 	{
-		name: 'column-hybrid-combined-redis-smtp',
+		name: 'column-react-combined-redis-smtp',
 		overrides: {
 			tenancy: 'column',
-			frontend: 'hybrid',
+			frontend: 'react',
 			auth: 'cookie-token-jwt',
 			cache: 'redis',
 			queue: 'redis',
@@ -174,7 +172,7 @@ export const starterHighRiskSeeds = Object.freeze([
 		name: 'cookie-column-no-docker',
 		overrides: {
 			tenancy: 'column',
-			frontend: 'server-htmx',
+			frontend: 'react',
 			auth: 'cookie',
 			'extras.mfa': true,
 			'extras.oauthGithub': true,
@@ -184,8 +182,8 @@ export const starterHighRiskSeeds = Object.freeze([
 ] as const);
 
 /**
- * Current compiler constraints are controlled by the auth selector. For each fixed
- * pair, enumerate at most 6 selector completions with other toggles off.
+ * Compiler constraints depend on authentication and frontend. For each fixed pair,
+ * enumerate at most 12 selector completions with other toggles off.
  * Compiler rejection is authoritative; no full Cartesian profile set is built.
  */
 function completions(fixed: Selection): { candidates: Record<string, Value>[]; reasons: string[] } {
@@ -193,14 +191,16 @@ function completions(fixed: Selection): { candidates: Record<string, Value>[]; r
 
 	const reasons = new Set<string>();
 
-	for (const auth of fixed.auth === undefined ? AUTH_STACKS : [fixed.auth]) {
-		const candidate = { ...defaults, ...fixed, auth };
+	for (const frontend of fixed.frontend === undefined ? FRONTENDS : [fixed.frontend]) {
+		for (const auth of fixed.auth === undefined ? AUTH_STACKS : [fixed.auth]) {
+			const candidate = { ...defaults, ...fixed, frontend, auth };
 
-		try {
-			compileStarterFeatures(layers(candidate));
-			candidates.push(candidate);
-		} catch (error) {
-			reasons.add(error instanceof Error ? error.message : String(error));
+			try {
+				compileStarterFeatures(layers(candidate));
+				candidates.push(candidate);
+			} catch (error) {
+				reasons.add(error instanceof Error ? error.message : String(error));
+			}
 		}
 	}
 
@@ -330,12 +330,6 @@ export function createStarterPairwiseInventory(): StarterPairwiseInventory {
 		);
 	}
 
-	const prefixes = ['/app', '/console', '/workspace/app'];
-
-	for (const spaPrefix of prefixes) {
-		compileStarterFeatures(layers(defaults, spaPrefix));
-	}
-
 	return {
 		kind: 'compiler-valid-planning-inventory',
 		profiles,
@@ -344,6 +338,5 @@ export function createStarterPairwiseInventory(): StarterPairwiseInventory {
 		coveredPairs: feasible.size - uncovered.size,
 		unsupportedPairs: unsupported,
 		totalPairs,
-		spaPrefixBoundaryRepresentatives: prefixes,
 	};
 }

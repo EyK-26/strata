@@ -25,7 +25,6 @@ export default [
 	globalIgnores([
 		'**/docs/openapi.json',
 		'**/sdk/typescript/client.ts',
-		'**/htmx.min.js',
 		'packages/*/templates/',
 		'templates/',
 		'tests/fixtures/',
