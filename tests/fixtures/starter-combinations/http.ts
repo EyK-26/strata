@@ -48,7 +48,7 @@ try {
 			'permissions-policy',
 			'cross-origin-opener-policy',
 		])
-			assert.ok(response.headers.get(header), header);
+			assert.ok(response.headers.get(header), `${path} (${response.status}) missing ${header}`);
 		const id = response.headers.get('x-request-id');
 		assert.ok(id);
 		if (supplied) assert.equal(id, supplied);
@@ -67,6 +67,7 @@ try {
 		assert.match(home, /Welcome to /);
 		assert.match(await probe('/login', 200), /<form[^>]+action="\/login"/);
 		assert.ok((await probe('/assets/site.css', 200)).length > 0);
+		await probe('/assets/not-a-route.css', 404);
 	} else {
 		await probe('/', 404);
 		await probe('/login', 404);

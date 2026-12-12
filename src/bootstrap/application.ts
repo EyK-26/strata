@@ -781,6 +781,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 												errorView,
 												publicDir: join(definition.root, 'public'),
 												enter: (request, handler) => kernel.run(request, handler),
+												respond: (request, handler) => kernel.runPublic(request, handler),
 											}),
 										);
 									},

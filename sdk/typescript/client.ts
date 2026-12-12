@@ -113,6 +113,10 @@ export class HiroAppClient {
     return await this.request("/user", { ...init, method: "HEAD" });
   }
 
+  async postV1AuthConfirmPassword(init: RequestInit = {}): Promise<Response> {
+    return await this.request("/v1/auth/confirm-password", { ...init, method: "POST" });
+  }
+
   async getV1AuthCsrf(init: RequestInit = {}): Promise<Response> {
     return await this.request("/v1/auth/csrf", { ...init, method: "GET" });
   }
@@ -141,12 +145,28 @@ export class HiroAppClient {
     return await this.request("/v1/auth/me", { ...init, method: "HEAD" });
   }
 
+  async getV1AuthMfa(init: RequestInit = {}): Promise<Response> {
+    return await this.request("/v1/auth/mfa", { ...init, method: "GET" });
+  }
+
+  async headV1AuthMfa(init: RequestInit = {}): Promise<Response> {
+    return await this.request("/v1/auth/mfa", { ...init, method: "HEAD" });
+  }
+
+  async postV1AuthMfa(init: RequestInit = {}): Promise<Response> {
+    return await this.request("/v1/auth/mfa", { ...init, method: "POST" });
+  }
+
   async postV1AuthRegister(init: RequestInit = {}): Promise<Response> {
     return await this.request("/v1/auth/register", { ...init, method: "POST" });
   }
 
   async postV1AuthResetPassword(init: RequestInit = {}): Promise<Response> {
     return await this.request("/v1/auth/reset-password", { ...init, method: "POST" });
+  }
+
+  async postV1AuthVerificationNotification(init: RequestInit = {}): Promise<Response> {
+    return await this.request("/v1/auth/verification-notification", { ...init, method: "POST" });
   }
 
   async postV1AuthVerifyEmail(init: RequestInit = {}): Promise<Response> {

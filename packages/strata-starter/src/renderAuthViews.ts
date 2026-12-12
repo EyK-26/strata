@@ -84,11 +84,12 @@ main {
   margin-top: 1.25rem;
 }
 
-label {
-  display: block;
+.auth-field {
   margin: 0.85rem 0;
   font-size: 0.95rem;
 }
+
+.auth-field label { display: block; }
 
 input[type="email"],
 input[type="password"],
@@ -283,8 +284,8 @@ export function Field({
   const errorId = name + "-error";
 
   return (
-    <label htmlFor={name}>
-      {label}
+    <div className="auth-field">
+      <label htmlFor={name}>{label}</label>
       {error && <span id={errorId} className="error" role="alert">{error}</span>}
       <input
         id={name}
@@ -297,7 +298,7 @@ export function Field({
         aria-describedby={error ? errorId : undefined}
         {...(type === "password" ? {} : { defaultValue: pageText(data[name]) })}
       />
-    </label>
+    </div>
   );
 }
 `
