@@ -763,12 +763,15 @@ export type {
 	Storage,
 	StorageConfig,
 	StorageDriver,
+	StorageOperationOptions,
 	StreamingStorage,
+	TemporaryUrlOptions,
 } from '../core/storage/storage.ts';
 export {
 	createS3Client,
 	createStorageDriver,
 	LocalStorageDriver,
+	normalizeStorageKey,
 	requireStreamingStorage,
 	resolveS3Config,
 	resolveStorageConfig,
