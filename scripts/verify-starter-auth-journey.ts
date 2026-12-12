@@ -249,6 +249,7 @@ try {
 		MAIL_HOST: '127.0.0.1',
 		MAIL_PORT: mailPort,
 		MAIL_SECURE: 'false',
+		MAIL_ALLOW_INSECURE_LOCAL: 'true',
 		MAIL_FROM: 'qualification@example.test',
 		MAIL_USERNAME: '',
 		MAIL_PASSWORD: '',

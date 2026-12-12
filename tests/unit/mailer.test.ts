@@ -15,6 +15,8 @@ import {
 	snapshotSmtpConfig,
 } from '@getstrata/core/mail/mailer';
 
+import { assertProductionSecrets } from '../../src/bootstrap/secretsGuard';
+
 describe('Mailer', () => {
 	test('log driver records outgoing messages', async () => {
 		const messages: string[] = [];
@@ -128,6 +130,7 @@ describe('Mailer', () => {
 				username: 'smtp-user',
 				password: 'smtp-pass',
 				secure: true,
+				allowInsecureLocal: false,
 			});
 		} finally {
 			for (const [key, value] of Object.entries(previous)) {
@@ -223,6 +226,63 @@ describe('Mailer', () => {
 		);
 
 		expect(() => snapshotSmtpConfig(config)).toThrow('SMTP secure must be a boolean.');
+	});
+
+	test('SMTP requires TLS by default and restricts the explicit loopback exception', () => {
+		const base = {
+			host: '127.0.0.1',
+			port: 1025,
+			from: 'sender@example.test',
+			secure: false,
+		};
+
+		expect(snapshotSmtpConfig(base).allowInsecureLocal).toBe(false);
+		expect(snapshotSmtpConfig({ ...base, allowInsecureLocal: true }).allowInsecureLocal).toBe(true);
+		for (const host of ['smtp.example.test', 'localhost.example.test', '192.168.1.1']) {
+			expect(() => snapshotSmtpConfig({ ...base, host, allowInsecureLocal: true })).toThrow(
+				'unauthenticated loopback',
+			);
+		}
+
+		expect(() => snapshotSmtpConfig({
+			...base, allowInsecureLocal: true, username: 'synthetic', password: 'synthetic',
+		})).toThrow('unauthenticated loopback');
+		expect(() => snapshotSmtpConfig({
+			...base, secure: true, allowInsecureLocal: true,
+		})).toThrow('unauthenticated loopback');
+		expect(() => snapshotSmtpConfig({
+			...base, allowInsecureLocal: 'true' as never,
+		})).toThrow('allowInsecureLocal must be a boolean');
+	});
+
+	test('the environment exception is explicit, strictly boolean and forbidden in production', () => {
+		const environment = {
+			APP_ENV: 'local',
+			MAIL_HOST: 'localhost',
+			MAIL_FROM: 'sender@example.test',
+			MAIL_ALLOW_INSECURE_LOCAL: 'true',
+		};
+
+		expect(resolveSmtpConfig(environment).allowInsecureLocal).toBe(true);
+		expect(() => resolveSmtpConfig({
+			...environment, MAIL_ALLOW_INSECURE_LOCAL: 'yes',
+		})).toThrow('MAIL_ALLOW_INSECURE_LOCAL="yes": expected true or false');
+		for (const APP_ENV of ['production', 'staging', 'prod']) {
+			expect(() => resolveSmtpConfig({ ...environment, APP_ENV })).toThrow(
+				'MAIL_ALLOW_INSECURE_LOCAL is not allowed in production',
+			);
+		}
+
+		expect(() => resolveSmtpConfig({
+			...environment, NODE_ENV: 'production',
+		})).toThrow('MAIL_ALLOW_INSECURE_LOCAL is not allowed in production');
+
+		expect(() => assertProductionSecrets({
+			APP_ENV: 'production',
+			TOKEN_HASH_PEPPER: 'production-pepper-' + 'x'.repeat(40),
+			MAIL_DRIVER: 'smtp',
+			MAIL_ALLOW_INSECURE_LOCAL: 'true',
+		})).toThrow('MAIL_ALLOW_INSECURE_LOCAL must be false');
 	});
 
 	test('buildSmtpPayload emits multipart alternative when html is present', async () => {

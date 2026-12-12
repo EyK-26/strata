@@ -44,6 +44,7 @@ function rawPeer(replies: { greeting: string; ehlo?: string }) {
 		host: '127.0.0.1',
 		port: server.port,
 		secure: false,
+		allowInsecureLocal: true,
 		from: 'sender@example.test',
 		timeoutMs: 2000,
 	};
