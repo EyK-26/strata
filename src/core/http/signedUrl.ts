@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 
 import { ForbiddenError } from '@getstrata/core/errors/http';
+import { requireSigningKey } from '@getstrata/core/runtime/appKeyPrefix';
 import { timingSafeCompareString } from '@getstrata/core/security/timingSafeCompare';
 
 import type { Middleware } from './middleware';
@@ -11,14 +12,6 @@ interface TemporarySignedUrlOptions {
 }
 
 /** An empty key would sign with a value anyone can reproduce. */
-function signingKey(secret: string | undefined): string {
-	if (typeof secret !== 'string' || secret.trim() === '') {
-		throw new TypeError('Explicit signed URL secret is required.');
-	}
-
-	return secret;
-}
-
 function normalizeSignedPath(path: string): string {
 	const trimmed = path.trim();
 
@@ -42,7 +35,9 @@ function sortedQueryString(params: URLSearchParams): string {
 }
 
 function signCanonicalPayload(path: string, query: string, secret?: string): string {
-	return createHmac('sha256', signingKey(secret)).update(`${path}\n${query}`).digest('hex');
+	return createHmac('sha256', requireSigningKey(secret, 'signed URL'))
+		.update(`${path}\n${query}`)
+		.digest('hex');
 }
 
 function buildSignedSearchParams(
@@ -156,7 +151,7 @@ function assertValidSignature(input: Request | URL | string, secret: string): vo
 }
 
 function createValidateSignatureMiddleware(options: { readonly secret: string }): Middleware {
-	const secret = signingKey(options?.secret);
+	const secret = requireSigningKey(options?.secret, 'signed URL');
 
 	return async (request, next) => {
 		assertValidSignature(request, secret);

@@ -92,8 +92,8 @@ async function missingHtmlResponse(): Promise<Response> {
  * tracing step) is logged and answered with a bare 500, never Bun's development error page.
  */
 function unhandledErrorResponse(error: unknown): Response {
+	// Bun calls this outside the request's async context, so no request metadata is available.
 	appLogger.error('Unhandled error escaped the request pipeline', {
-		requestId: currentRequestMeta().requestId,
 		error: error instanceof Error ? error.message : String(error),
 		stack: error instanceof Error ? error.stack : undefined,
 	});

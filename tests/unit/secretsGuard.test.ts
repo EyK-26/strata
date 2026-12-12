@@ -819,14 +819,17 @@ describe('production feature and token checks', () => {
 		).toThrow(/rotate SCIM_BEARER_TOKEN/);
 	});
 
-	test('FEATURE_API_TOKENS alone enables the token checks, including TOKEN_HASH_PEPPER', () => {
+	test('FEATURE_API_TOKENS alone enables the token checks', () => {
 		expect(() =>
 			assertProductionSecrets({
 				...base,
 				FEATURE_API_TOKENS: 'true',
-				TOKEN_HASH_PEPPER: undefined,
+				API_TOKEN_DEFAULT_EXPIRY_DAYS: undefined,
 			}),
-		).toThrow(/set TOKEN_HASH_PEPPER/);
+		).toThrow(/API_TOKEN_DEFAULT_EXPIRY_DAYS/);
+		expect(() =>
+			assertProductionSecrets({ ...base, API_TOKEN_DEFAULT_EXPIRY_DAYS: undefined }),
+		).not.toThrow();
 		expect(() => assertProductionSecrets({ ...tokenAuth, TOKEN_HASH_PEPPER: '   ' })).toThrow(
 			/set TOKEN_HASH_PEPPER/,
 		);
@@ -969,13 +972,75 @@ describe('production key strength, pepper and mail', () => {
 		}
 	});
 
-	test('rejects an unset or log MAIL_DRIVER unless the log driver is explicitly allowed', () => {
-		expect(() => assertProductionSecrets({ ...valid, MAIL_DRIVER: undefined })).toThrow(
-			/set MAIL_DRIVER=smtp/,
+	test('rejects the published key as the active keyring key and warns when it is the lookup key', () => {
+		const published = '0123456789abcdef'.repeat(4);
+
+		const generated = 'a'.repeat(64);
+
+		const keyring = (active: string, lookup: string) =>
+			JSON.stringify({
+				activeKeyId: 'k1',
+				writeVersion: 2,
+				encryptionKeys: { k1: active },
+				lookupKey: lookup,
+			});
+
+		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		try {
+			expect(() =>
+				assertProductionSecrets({
+					...valid,
+					KMS_ENCRYPTION_KEY: undefined,
+					KMS_ENCRYPTION_KEYRING: keyring(published, generated),
+				}),
+			).toThrow(/active KMS_ENCRYPTION_KEYRING key is the published example key/);
+			expect(() =>
+				assertProductionSecrets({
+					...valid,
+					KMS_ENCRYPTION_KEY: undefined,
+					KMS_ENCRYPTION_KEYRING: keyring(generated, published),
+				}),
+			).not.toThrow();
+			expect(warn.mock.calls.map(([message]) => String(message))).toContainEqual(
+				expect.stringContaining('keeps the published example key as its lookup key'),
+			);
+			warn.mockClear();
+			expect(() =>
+				assertProductionSecrets({
+					...valid,
+					KMS_ENCRYPTION_KEY: undefined,
+					KMS_ENCRYPTION_KEYRING: keyring(generated, generated),
+				}),
+			).not.toThrow();
+			// The keyring resolver rejects a malformed keyring before the published-key check runs.
+			for (const KMS_ENCRYPTION_KEYRING of ['not json', 'null']) {
+				expect(() =>
+					assertProductionSecrets({
+						...valid,
+						KMS_ENCRYPTION_KEY: undefined,
+						KMS_ENCRYPTION_KEYRING,
+					}),
+				).toThrow('Invalid KMS_ENCRYPTION_KEYRING configuration.');
+			}
+
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('accepts only smtp, or log with the explicit opt-in', () => {
+		for (const MAIL_DRIVER of [undefined, '  ', 'log', 'smpt', 'ses']) {
+			expect(() => assertProductionSecrets({ ...valid, MAIL_DRIVER })).toThrow(
+				/Set MAIL_DRIVER=smtp/,
+			);
+		}
+
+		expect(() => assertProductionSecrets({ ...valid, MAIL_DRIVER: 'smpt' })).toThrow(
+			/MAIL_DRIVER is "smpt"/,
 		);
-		expect(() => assertProductionSecrets({ ...valid, MAIL_DRIVER: 'log' })).toThrow(
-			/set MAIL_DRIVER=smtp/,
-		);
+		expect(() => assertProductionSecrets({ ...valid, MAIL_DRIVER: 'smtp' })).not.toThrow();
 		expect(() =>
 			assertProductionSecrets({
 				...valid,
@@ -993,10 +1058,13 @@ describe('production key strength, pepper and mail', () => {
 			expect(warn).toHaveBeenCalledTimes(1);
 			expect(String(warn.mock.calls[0]?.[0])).toContain('CACHE_DRIVER is array');
 			warn.mockClear();
-			expect(() => assertProductionSecrets({ ...valid, QUEUE_DRIVER: 'sync' })).not.toThrow();
-			expect(warn).toHaveBeenCalledTimes(1);
-			expect(String(warn.mock.calls[0]?.[0])).toContain('QUEUE_DRIVER is sync');
-			warn.mockClear();
+			for (const QUEUE_DRIVER of ['sync', 'async']) {
+				expect(() => assertProductionSecrets({ ...valid, QUEUE_DRIVER })).not.toThrow();
+				expect(warn).toHaveBeenCalledTimes(1);
+				expect(String(warn.mock.calls[0]?.[0])).toContain(`QUEUE_DRIVER is ${QUEUE_DRIVER}`);
+				warn.mockClear();
+			}
+
 			assertProductionSecrets({ ...valid, CACHE_DRIVER: 'redis', QUEUE_DRIVER: 'redis' });
 			expect(warn).not.toHaveBeenCalled();
 		} finally {

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import { type EnvRecord, isProductionEnv } from './appEnv';
+import { effectiveAppEnv, type EnvRecord, isProductionEnv } from './appEnv';
 
 function appKeyPrefix(env: EnvRecord = process.env): string {
 	return env.APP_KEY_PREFIX?.trim() || 'strata';
@@ -31,15 +31,20 @@ function developmentSecrets(): Map<string, string> {
 	return created;
 }
 
-/** A random secret per kind, fixed for this process: nothing outside it can guess it. */
-function developmentSecret(kind: string): string {
+/**
+ * A random secret per app prefix and kind, fixed for this process: nothing outside it can
+ * guess it, and two apps in one process never share one.
+ */
+function developmentSecret(kind: string, env: EnvRecord): string {
 	const secrets = developmentSecrets();
 
-	let secret = secrets.get(kind);
+	const id = JSON.stringify([appKeyPrefix(env), kind]);
+
+	let secret = secrets.get(id);
 
 	if (secret === undefined) {
 		secret = randomBytes(32).toString('base64url');
-		secrets.set(kind, secret);
+		secrets.set(id, secret);
 	}
 
 	return secret;
@@ -69,7 +74,7 @@ function requireConfiguredSecret(
 		);
 	}
 
-	return developmentSecret(devKind);
+	return developmentSecret(devKind, env);
 }
 
 function namespacedRedisKey(kind: string): string {
@@ -105,7 +110,7 @@ function appDisplayName(): string {
 }
 
 function appEnv(): string {
-	return process.env.APP_ENV?.trim() || 'local';
+	return effectiveAppEnv(process.env);
 }
 
 function appUrl(): string {
@@ -134,6 +139,15 @@ function sdkClientClassName(): string {
 	return fromName ? `${fromName}Client` : 'AppClient';
 }
 
+/** An HMAC key a signer may use; a blank key would let anyone compute the signature. */
+function requireSigningKey(secret: unknown, purpose: string): string {
+	if (typeof secret !== 'string' || secret.trim() === '') {
+		throw new TypeError(`Explicit ${purpose} secret is required.`);
+	}
+
+	return secret;
+}
+
 export {
 	apiPrefix,
 	appCookieName,
@@ -145,6 +159,7 @@ export {
 	namespacedRedisKey,
 	otelServiceName,
 	requireConfiguredSecret,
+	requireSigningKey,
 	sdkClientClassName,
 	siemEventType,
 	smtpEhloHost,

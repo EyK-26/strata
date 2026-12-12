@@ -5,6 +5,7 @@ import {
 } from '@getstrata/core/auth/passwordConfirmCookie';
 import { readSamlEnvOptions } from '@getstrata/core/auth/saml/samlServiceProvider';
 import { resolveEnv } from '@getstrata/core/config/envSchema';
+import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { resolveScimTenantFromToken } from '@getstrata/core/security/scimTenantTokens';
 
@@ -45,14 +46,14 @@ export function createAuthRuntimeConfig(
 	);
 
 	if (features.jwt && !options.jwtSecret.trim()) {
-		throw new TypeError('An explicit JWT secret is required.');
+		throw new TypeError('Set JWT_SECRET (32+ characters) for JWT authentication.');
 	}
 
 	if (features.cookie && !options.sessionSecret?.trim()) {
 		throw new TypeError('SESSION_SECRET is required for cookie authentication.');
 	}
 
-	const secretsEnv = Object.freeze({
+	const secretsEnv: Readonly<Record<string, string | undefined>> = Object.freeze({
 		...env,
 		...(options.sessionSecret ? { SESSION_SECRET: options.sessionSecret } : {}),
 	});
@@ -62,6 +63,16 @@ export function createAuthRuntimeConfig(
 	const appUrl = configuredAppUrl.endsWith('/') ? configuredAppUrl.slice(0, -1) : configuredAppUrl;
 
 	const production = options.production;
+
+	// A key no enabled feature requires is still resolved from its own variables. Production
+	// leaves an unconfigured one blank rather than borrowing another key: every signer refuses
+	// a blank key, so a route that needs it fails instead of signing with a guessable one.
+	const productionKeys = production || isProductionEnv(secretsEnv);
+
+	const secretFor = (required: boolean, keys: readonly string[], developmentKind: string) =>
+		required || !productionKeys || keys.some((key) => secretsEnv[key]?.trim())
+			? requireConfiguredSecret([...keys], developmentKind, secretsEnv)
+			: '';
 
 	return Object.freeze({
 		sessionCookie: Object.freeze({
@@ -102,36 +113,26 @@ export function createAuthRuntimeConfig(
 		jwtSecret: options.jwtSecret,
 		signatureSecret:
 			options.signatureSecret ??
-			(features.signedUrls
-				? requireConfiguredSecret(
-						['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
-						'signed-url-secret',
-						secretsEnv,
-					)
-				: options.jwtSecret),
+			secretFor(
+				features.signedUrls,
+				['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
+				'signed-url-secret',
+			),
 		oauth: Object.freeze({
 			secret:
 				options.oauthStateSecret ??
-				(features.cookie
-					? requireConfiguredSecret(
-							['OAUTH_STATE_SECRET', 'SESSION_SECRET'],
-							'oauth-state-secret',
-							secretsEnv,
-						)
-					: options.jwtSecret),
+				secretFor(features.cookie, ['OAUTH_STATE_SECRET', 'SESSION_SECRET'], 'oauth-state-secret'),
 			production,
 		}),
 		passwordConfirmation: Object.freeze(
 			options.passwordConfirmation
 				? { ...options.passwordConfirmation }
 				: {
-						secret: features.cookie
-							? requireConfiguredSecret(
-									['SESSION_SECRET', 'OAUTH_STATE_SECRET'],
-									'session-secret',
-									secretsEnv,
-								)
-							: options.jwtSecret,
+						secret: secretFor(
+							features.cookie,
+							['SESSION_SECRET', 'OAUTH_STATE_SECRET'],
+							'session-secret',
+						),
 						cookieName: features.cookie
 							? passwordConfirmCookieName(env)
 							: 'strata_password_confirmed',

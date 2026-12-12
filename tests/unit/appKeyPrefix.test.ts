@@ -173,7 +173,8 @@ describe('appKeyPrefix', () => {
 		delete process.env.APP_SDK_CLASS;
 
 		try {
-			expect(appEnv()).toBe('local');
+			// An unset APP_ENV reports the name the production rule chose; `bun test` sets NODE_ENV=test.
+			expect(appEnv()).toBe('test');
 			expect(appUrl()).toBe('http://localhost:3000');
 			expect(apiPrefix()).toBe('/api/v1');
 			expect(sdkClientClassName()).toBe('StrataClient');
@@ -211,12 +212,14 @@ describe('appKeyPrefix', () => {
 		// Random per process: never derived from the app name, stable within the process.
 		expect(local).toMatch(/^[\w-]{43}$/);
 		expect(local).not.toContain('jwt');
+		expect(requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', { APP_ENV: 'local' })).toBe(local);
+		// Two apps in one process never share a development key.
 		expect(
 			requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', {
 				APP_ENV: 'local',
 				APP_KEY_PREFIX: 'forum',
 			}),
-		).toBe(local);
+		).not.toBe(local);
 		expect(requireConfiguredSecret(['CSRF_SECRET'], 'csrf-secret', { APP_ENV: 'local' })).not.toBe(
 			local,
 		);
@@ -225,7 +228,7 @@ describe('appKeyPrefix', () => {
 		// through one package entry verifies through another.
 		const store: unknown = Reflect.get(globalThis, Symbol.for('strata.developmentSecrets'));
 
-		expect(store instanceof Map && store.get('jwt-secret')).toBe(local);
+		expect(store instanceof Map && store.get(JSON.stringify(['strata', 'jwt-secret']))).toBe(local);
 		expect(
 			requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', {
 				APP_ENV: 'local',

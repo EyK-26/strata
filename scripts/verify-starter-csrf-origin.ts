@@ -294,6 +294,8 @@ if(signalled){
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',
+		MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
+		TOKEN_HASH_PEPPER: crypto.randomUUID() + crypto.randomUUID(),
 		REDIS_URL: '',
 		FEATURE_API_TOKENS: 'false',
 		FEATURE_MFA: 'false',

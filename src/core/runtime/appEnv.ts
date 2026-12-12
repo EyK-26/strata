@@ -44,5 +44,20 @@ function envFlagEnabled(value: string | undefined): boolean {
 	return value === 'true';
 }
 
+/**
+ * The environment name the application reports: `APP_ENV` when set, otherwise the name the
+ * production rule chose (`production`, or the `development`/`test` `NODE_ENV`). Never an
+ * implied `local` for a process that runs as production.
+ */
+function effectiveAppEnv(env: EnvRecord = process.env): string {
+	const appEnv = env.APP_ENV?.trim();
+
+	if (appEnv) {
+		return appEnv;
+	}
+
+	return isProductionEnv(env) ? 'production' : normalizeEnvValue(env.NODE_ENV);
+}
+
 export type { EnvRecord };
-export { envFlagEnabled, isProductionEnv, NON_PRODUCTION_APP_ENVS };
+export { effectiveAppEnv, envFlagEnabled, isProductionEnv, NON_PRODUCTION_APP_ENVS };

@@ -727,6 +727,7 @@ export {
 	namespacedRedisKey,
 	otelServiceName,
 	requireConfiguredSecret,
+	requireSigningKey,
 	sdkClientClassName,
 	siemEventType,
 	smtpEhloHost,

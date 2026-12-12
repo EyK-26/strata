@@ -1,3 +1,5 @@
+import { effectiveAppEnv } from '@getstrata/core/runtime/appEnv';
+
 interface AppConfig {
 	name: string;
 	env: string;
@@ -8,7 +10,7 @@ interface AppConfig {
 
 const appConfig: AppConfig = {
 	name: process.env.APP_NAME?.trim() || 'Strata',
-	env: process.env.APP_ENV ?? 'local',
+	env: effectiveAppEnv(process.env),
 	debug: (process.env.APP_DEBUG ?? 'false') === 'true',
 	url: process.env.APP_URL ?? 'http://localhost:3000',
 	apiPrefix: process.env.API_PREFIX ?? '/api/v1',

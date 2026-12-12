@@ -453,10 +453,10 @@ The image sets \`APP_ENV=production\` and \`AUTH_DEV_HEADERS=false\`; everything
 
 ## Production
 
-\`createApp\` calls \`assertProductionSecrets()\` unless \`APP_ENV\` is \`local\`, \`development\` or \`test\`; an unset \`APP_ENV\` counts as production. That check fails closed, so read this before your first production boot.
+\`createApp\` calls \`assertProductionSecrets()\` unless \`APP_ENV\` is \`local\`, \`development\`, \`dev\`, \`test\`, \`testing\` or \`ci\`. An unset \`APP_ENV\` counts as production unless \`NODE_ENV\` is \`development\` or \`test\`, and \`NODE_ENV=production\` always does. That check fails closed, so read this before your first production boot.
 
 - Give production its own secrets, for example from \`openssl rand -base64 48\` (\`openssl rand -hex 32\` for \`KMS_ENCRYPTION_KEY\`). The guard rejects the \`change-me\` placeholders in \`.env.example\`, the example encryption key, and any key shorter than 32 characters.
-- Set \`MAIL_DRIVER=smtp\` and the SMTP settings. Production boot rejects an unset or \`log\` driver, which would only print password-reset mail.
+- Set \`MAIL_DRIVER=smtp\` and the SMTP settings. Production boot rejects any other driver; \`log\` would only print password-reset mail. Keep \`MAIL_DRIVER=log\` with \`MAIL_ALLOW_LOG_IN_PRODUCTION=true\` only when the app sends no mail or sends it through an injected Mailer.
 - Set \`APP_URL\` to the public origin (for example \`https://app.example.com\`). Signed links and redirects are built from it; localhost is rejected.
 - Set \`AUTH_DEV_HEADERS=false\`.
 - Generated \`FEATURE_PUBLIC_READS=false\` makes \`wrapWebPublicRead\` / \`wrapPublicRead\` require login by default. Opt in per route with \`{ allowAnonymous: true }\`, or set \`FEATURE_PUBLIC_READS=true\` as their default policy. With tenancy enabled, production guests require an application-approved host resolver bound to \`CORE_PUBLIC_TENANCY_TOKEN\`; unknown hosts fail closed. Keep \`TENANT_DEV_HEADERS=false\` in production. See the framework TENANCY guide for proxy trust and rollout.

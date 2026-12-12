@@ -2,7 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { readRequestCookie } from '../http/cookies';
 import { isProductionEnv } from '../runtime/appEnv';
-import { requireConfiguredSecret } from '../runtime/appKeyPrefix';
+import { requireConfiguredSecret, requireSigningKey } from '../runtime/appKeyPrefix';
 
 const OAUTH_STATE_COOKIE = 'oauth_state';
 
@@ -23,16 +23,17 @@ interface OidcPkceSeal {
 	codeVerifier: string;
 }
 
-function resolveOAuthStateSecret(): string {
-	return requireConfiguredSecret(['OAUTH_STATE_SECRET', 'SESSION_SECRET'], 'oauth-state-secret');
+/** Explicit options must carry a real key; only an omitted one falls back to the environment. */
+function oauthStateKey(options?: OAuthStateOptions): string {
+	return options
+		? requireSigningKey(options.secret, 'OAuth state')
+		: requireConfiguredSecret(['OAUTH_STATE_SECRET', 'SESSION_SECRET'], 'oauth-state-secret');
 }
 
 function signOAuthState(state: string, issuedAt: number, options?: OAuthStateOptions): string {
 	const payload = `${state}.${issuedAt}`;
 
-	const signature = createHmac('sha256', options?.secret ?? resolveOAuthStateSecret())
-		.update(payload)
-		.digest('hex');
+	const signature = createHmac('sha256', oauthStateKey(options)).update(payload).digest('hex');
 
 	return `${payload}.${signature}`;
 }
@@ -169,9 +170,7 @@ function sealOidcPkceCookie(payload: OidcPkceSeal, options?: OAuthStateOptions):
 		}),
 	).toString('base64url');
 
-	const signature = createHmac('sha256', options?.secret ?? resolveOAuthStateSecret())
-		.update(body)
-		.digest('base64url');
+	const signature = createHmac('sha256', oauthStateKey(options)).update(body).digest('base64url');
 
 	const value = encodeURIComponent(`${body}.${signature}`);
 
@@ -231,9 +230,7 @@ function unsealOidcPkceValue(
 
 	const signature = decoded.slice(splitAt + 1);
 
-	const expected = createHmac('sha256', options?.secret ?? resolveOAuthStateSecret())
-		.update(body)
-		.digest('base64url');
+	const expected = createHmac('sha256', oauthStateKey(options)).update(body).digest('base64url');
 
 	const expectedBuffer = Buffer.from(expected);
 

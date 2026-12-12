@@ -54,7 +54,7 @@ describe('src/config/app', () => {
 		});
 	});
 
-	test('falls back to local defaults when unset or blank', async () => {
+	test('falls back to defaults when unset or blank; env follows NODE_ENV', async () => {
 		for (const key of APP_KEYS) {
 			delete process.env[key];
 		}
@@ -66,7 +66,9 @@ describe('src/config/app', () => {
 
 		expect(appConfig).toEqual({
 			name: 'Strata',
-			env: 'local',
+			// Without APP_ENV the reported env is the one the production rule used: bun test runs
+			// with NODE_ENV=test. It never claims `local` for a process that may be production.
+			env: 'test',
 			debug: false,
 			url: 'http://localhost:3000',
 			apiPrefix: '/api/v1',

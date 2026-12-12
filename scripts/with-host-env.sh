@@ -30,5 +30,6 @@ export APP_KEY_PREFIX="${APP_KEY_PREFIX:-strata}"
 export APP_NAME="${APP_NAME:-Strata}"
 # Local fixture-only cookie secret; generated acceptance owns its runtime configuration.
 export SESSION_SECRET="${SESSION_SECRET:-dev-session-secret-change-me-please-32ch}"
+export TOKEN_HASH_PEPPER="${TOKEN_HASH_PEPPER:-dev-token-pepper-change-me-please-32ch}"
 
 exec "$@"

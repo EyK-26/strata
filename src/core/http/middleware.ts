@@ -52,11 +52,8 @@ function composeMiddleware(...middleware: Middleware[]) {
 
 				index += 1;
 
-				if (!current) {
-					return await handler(request, ...arguments_);
-				}
-
-				return await current(request, dispatch);
+				// A hole in a sparse list is skipped; it must never end the chain early.
+				return current ? await current(request, dispatch) : await dispatch();
 			};
 
 			return await dispatch();

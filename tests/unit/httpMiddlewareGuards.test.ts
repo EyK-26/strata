@@ -152,6 +152,25 @@ describe('composeMiddleware holes', () => {
 			composeMiddleware()(async () => null as never)(new Request('http://example.test/')),
 		).rejects.toThrow('The handler for unknown route returned null instead of a Response.');
 	});
+
+	test('a hole in a sparse middleware list is skipped, never ending the chain early', async () => {
+		const order: string[] = [];
+
+		const sparse: Middleware[] = [];
+
+		sparse[1] = async (_request, next) => {
+			order.push('after-hole');
+
+			return await next();
+		};
+
+		const response = await composeMiddleware(...sparse)(async () => new Response('ok'))(
+			new Request('http://example.test/'),
+		);
+
+		expect(await response.text()).toBe('ok');
+		expect(order).toEqual(['after-hole']);
+	});
 });
 
 describe('requireAbilityMiddleware error paths', () => {

@@ -131,7 +131,8 @@ function assertSessionSecret(env: Record<string, string | undefined>): void {
 	}
 }
 
-function assertSecretStrength(env: Record<string, string | undefined>): void {
+/** Each HMAC key that is set must be long enough to resist offline guessing. */
+function assertSecretLengths(env: Record<string, string | undefined>): void {
 	const weak = HMAC_SECRETS.filter((name) => {
 		const value = env[name]?.trim() ?? '';
 
@@ -143,16 +144,55 @@ function assertSecretStrength(env: Record<string, string | undefined>): void {
 			`Production startup blocked: ${weak.join(', ')} must be at least ${MIN_SECRET_LENGTH} characters. Generate one with \`openssl rand -base64 48\`.`,
 		);
 	}
+}
 
+/** Every app hashes reset and verification tokens and recovery codes with the pepper. */
+function assertTokenPepper(env: Record<string, string | undefined>): void {
 	if (!env.TOKEN_HASH_PEPPER?.trim()) {
 		throw new Error(
 			'Production startup blocked: set TOKEN_HASH_PEPPER. It keys API tokens, password reset and email verification tokens, and MFA recovery codes.',
 		);
 	}
+}
 
-	if (isPublishedEncryptionKey(env.KMS_ENCRYPTION_KEY?.trim() ?? '')) {
+/** The raw key values of a keyring that `resolveFieldEncryptionKeyring` has already accepted. */
+function keyringKeys(raw: string | undefined): { active: unknown; lookup: unknown[] } {
+	if (raw === undefined) {
+		return { active: undefined, lookup: [] };
+	}
+
+	const config = new Map<string, unknown>(Object.entries(JSON.parse(raw)));
+
+	const keys = new Map<string, unknown>(Object.entries(config.get('encryptionKeys') ?? {}));
+
+	return {
+		active: keys.get(String(config.get('activeKeyId'))),
+		lookup: [config.get('lookupKey'), config.get('legacyV1Key')],
+	};
+}
+
+/** The published example key decrypts anything it encrypted; never encrypt new data with it. */
+function assertEncryptionKeys(env: Record<string, string | undefined>): void {
+	const published = (value: unknown) =>
+		typeof value === 'string' && isPublishedEncryptionKey(value.trim());
+
+	if (published(env.KMS_ENCRYPTION_KEY)) {
 		throw new Error(
 			'Production startup blocked: KMS_ENCRYPTION_KEY uses the published example key. Generate one with `openssl rand -hex 32`.',
+		);
+	}
+
+	const { active, lookup } = keyringKeys(env.KMS_ENCRYPTION_KEYRING);
+
+	if (published(active)) {
+		throw new Error(
+			'Production startup blocked: the active KMS_ENCRYPTION_KEYRING key is the published example key. Add a generated key and make it active.',
+		);
+	}
+
+	if (lookup.some(published)) {
+		console.warn(
+			'[production] KMS_ENCRYPTION_KEYRING keeps the published example key as its lookup key. Lookup hashes made with it can be recomputed by anyone; plan a re-hash.',
 		);
 	}
 }
@@ -161,24 +201,28 @@ function assertSecretStrength(env: Record<string, string | undefined>): void {
 function assertMailDelivers(env: Record<string, string | undefined>): void {
 	const driver = env.MAIL_DRIVER?.trim() ?? '';
 
-	if (driver === '' || (driver === 'log' && !envFlagEnabled(env.MAIL_ALLOW_LOG_IN_PRODUCTION))) {
-		throw new Error(
-			'Production startup blocked: set MAIL_DRIVER=smtp. The log driver writes mail to stdout; set MAIL_DRIVER=log and MAIL_ALLOW_LOG_IN_PRODUCTION=true only if the app sends no mail.',
-		);
+	if (driver === 'smtp' || (driver === 'log' && envFlagEnabled(env.MAIL_ALLOW_LOG_IN_PRODUCTION))) {
+		return;
 	}
+
+	throw new Error(
+		`Production startup blocked: MAIL_DRIVER is ${driver ? `"${driver}"` : 'not set'}. Set MAIL_DRIVER=smtp. The log driver writes mail to stdout: keep MAIL_DRIVER=log with MAIL_ALLOW_LOG_IN_PRODUCTION=true only when the app sends no mail or sends it through an injected Mailer.`,
+	);
 }
 
 /** Defaults that work in production on one replica but lose work or go stale on several. */
 function warnSingleProcessDrivers(env: Record<string, string | undefined>): void {
 	if ((env.CACHE_DRIVER?.trim() || 'array') === 'array') {
 		console.warn(
-			'[secrets] CACHE_DRIVER is array: each replica keeps its own cache, so invalidation on one leaves the others stale. Use CACHE_DRIVER=redis with more than one replica.',
+			'[production] CACHE_DRIVER is array: each replica keeps its own cache, so invalidation on one leaves the others stale. Use CACHE_DRIVER=redis with more than one replica.',
 		);
 	}
 
-	if ((env.QUEUE_DRIVER?.trim() || 'sync') === 'sync') {
+	const queue = env.QUEUE_DRIVER?.trim() || 'sync';
+
+	if (queue === 'sync' || queue === 'async') {
 		console.warn(
-			'[secrets] QUEUE_DRIVER is sync: jobs run inside the request that dispatches them. Use QUEUE_DRIVER=redis for background work.',
+			`[production] QUEUE_DRIVER is ${queue}: jobs run in the process that dispatches them and are lost when it stops. Use QUEUE_DRIVER=redis for background work.`,
 		);
 	}
 }
@@ -448,7 +492,9 @@ function assertProductionSecrets(env: Record<string, string | undefined> = proce
 	}
 
 	assertNoPlaceholderSecrets(env);
-	assertSecretStrength(env);
+	assertSecretLengths(env);
+	assertTokenPepper(env);
+	assertEncryptionKeys(env);
 	assertMailDelivers(env);
 	assertAuthDevHeadersDisabled(env);
 	assertPublicAppUrl(env);

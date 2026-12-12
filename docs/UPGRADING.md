@@ -286,9 +286,17 @@ and signed tokens with keys derived from the app name.
   (`bun test` sets `test`). Set `APP_ENV=local` for local work; generated `.env.example`
   files already do.
 - Secrets that are not configured outside production fall back to a random value per
-  process instead of `<APP_KEY_PREFIX>-dev-<kind>`. Every copy of the framework loaded in
-  one process shares it, but values signed by one process (a queue worker, a second
-  server) verify in another only when `.env` sets the secret. `appDevSecret` is removed.
+  process and `APP_KEY_PREFIX` instead of `<APP_KEY_PREFIX>-dev-<kind>`. Every copy of the
+  framework loaded in one process shares it, but values signed by one process (a queue
+  worker, a second server) verify in another only when `.env` sets the secret.
+  `appDevSecret` is removed.
+- Set `TOKEN_HASH_PEPPER` in your development `.env` too. Without it, API tokens, reset and
+  verification tokens and MFA recovery codes stored by one process (a seeder, the server
+  before a `bun --watch` restart) no longer match. Generated and framework `.env.example`
+  files set `TOKEN_HASH_PEPPER=dev-token-pepper-change-me-please-32ch`.
+- `appEnv()`, the `app.env` config value and `appConfig.env` report `APP_ENV` when it is set,
+  otherwise `production` or the `development`/`test` `NODE_ENV`. They no longer report
+  `local` for a process that runs as production.
 - Bun's `development` server option follows the same rule, so production never serves
   Bun's development error page. Pass `server.native.development` to override it.
 
@@ -301,23 +309,36 @@ and signed tokens with keys derived from the app name.
 - `TOKEN_HASH_PEPPER` is unset, whatever the auth mode. It keys password reset and
   verification tokens and MFA recovery codes as well as API tokens; cookie apps without it
   failed every reset and MFA request with a 500;
-- `KMS_ENCRYPTION_KEY` is the example key from generated `.env.example` files;
-- `MAIL_DRIVER` is unset or `log`. Set `MAIL_DRIVER=smtp`, or `MAIL_DRIVER=log` with
-  `MAIL_ALLOW_LOG_IN_PRODUCTION=true` for an app that sends no mail.
+- `KMS_ENCRYPTION_KEY`, or the active key of `KMS_ENCRYPTION_KEYRING`, is the example key
+  from generated `.env.example` files (a keyring that keeps it as its lookup key only warns);
+- `MAIL_DRIVER` is anything but `smtp`. Keep `MAIL_DRIVER=log` with
+  `MAIL_ALLOW_LOG_IN_PRODUCTION=true` only for an app that sends no mail or sends it
+  through an injected `Mailer`. `docker-compose.prod.yml` now requires `MAIL_DRIVER` and
+  passes the SMTP settings through.
 
-It warns, without failing, when `CACHE_DRIVER` is `array` or `QUEUE_DRIVER` is `sync`.
+It warns, without failing, when `CACHE_DRIVER` is `array` or `QUEUE_DRIVER` is `sync` or
+`async`.
 
 ### `JWT_SECRET` no longer falls back to `SESSION_SECRET`
 
-A JWT app in production without `JWT_SECRET` fails boot with "An explicit JWT secret is
-required." `jwtOptionsFromEnvironment` reads only `JWT_SECRET`. Set it to its own 32+
-character value: one leaked `SESSION_SECRET` used to forge JWTs too.
+A JWT app in production without `JWT_SECRET` fails boot with "Set JWT_SECRET (32+
+characters) for JWT authentication." `jwtOptionsFromEnvironment` reads only `JWT_SECRET`.
+Set it to its own 32+ character value: one leaked `SESSION_SECRET` used to forge JWTs too.
+
+### Password confirmation, OAuth state and signed URLs never borrow the JWT key
+
+Apps without cookie auth signed password-confirmation cookies, OAuth state and signed URLs
+with the JWT key. These keys now come from their own variables (`SESSION_SECRET`,
+`OAUTH_STATE_SECRET`, `SIGNED_URL_SECRET`). In production an app that sets none of them gets
+a blank key, and every signer refuses a blank key: a token app that uses password
+confirmation (for example before MFA enrollment) must set `SESSION_SECRET`.
 
 ### Signed URL helpers reject an empty key
 
 `temporarySignedUrl`, `hasValidSignature` and `createValidateSignatureMiddleware` throw
 `Explicit signed URL secret is required.` for an empty or blank key, as they already did for
-a missing one.
+a missing one. Password-confirmation cookies and explicit OAuth state options refuse a blank
+key the same way.
 
 ### Login and registration limits follow the production rule
 
@@ -331,7 +352,8 @@ whenever `isProductionEnv` is true. The `*_RATE_LIMIT_*` variables still overrid
 A handler that returns anything else (possible from plain JavaScript or an `any` cast) used
 to produce an empty 200. It now fails with a 500 whose logged error names the route. Errors
 that escape every middleware are logged and answered with a plain 500 instead of reaching
-Bun.
+Bun. A hole in a sparse middleware list is skipped; it used to end the chain and call the
+handler without the middleware after it.
 
 ## 6.0 → 6.1
 

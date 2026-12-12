@@ -60,9 +60,6 @@ const appEnvSchema: EnvSchema = defineEnvSchema({
 		minimum: 1,
 		default: '3600',
 	},
-	APP_ENV: {
-		default: 'local',
-	},
 	APP_DEBUG: {
 		default: 'true',
 	},

@@ -105,6 +105,8 @@ try {
 		TOKEN_HASH_PEPPER: pepper,
 		JWT_SECRET: pepper,
 		METRICS_TOKEN: metrics,
+		MAIL_DRIVER: 'log',
+		MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 	};
 
 	for (const overlay of [false, true]) {
@@ -231,6 +233,7 @@ try {
 		CACHE_DRIVER: 'redis',
 		QUEUE_DRIVER: 'redis',
 		MAIL_DRIVER: 'log',
+		MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 		REDIS_URL: `redis://:${redisPassword}@${redis}:6379`,
 		SESSION_SECRET: session,
 		TOKEN_HASH_PEPPER: pepper,
