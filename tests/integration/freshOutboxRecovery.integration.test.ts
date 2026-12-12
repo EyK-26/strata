@@ -53,11 +53,13 @@ for (const driver of ['pgsql'] as const) {
 
 					if (state !== 'completed') {
 						await expect(rollbackDatabase(db, [outbox])).rejects.toMatchObject({
-							message: 'Migration outbox failed during down.',
+							message:
+								'Migration outbox failed during down. Cannot drop outbox tables while undelivered events remain.',
 							cause: { message: expect.stringContaining('undelivered') },
 						});
 						await expect(freshDatabase(db, [outbox])).rejects.toMatchObject({
-							message: 'Migration outbox failed during down.',
+							message:
+								'Migration outbox failed during down. Cannot drop outbox tables while undelivered events remain.',
 							cause: { message: expect.stringContaining('undelivered') },
 						});
 						expect((await db.unsafe('SELECT id FROM strata_outbox_event')).length).toBe(1);

@@ -67,6 +67,41 @@ test('migration execution never emulates a transaction on an unpinned unsafe-onl
 	expect(callbacks).toBe(0);
 });
 
+test('nontransactional work requires a reservation and preserves single failures', async () => {
+	const cause = new Error('Migration body failed.');
+
+	const migration = defineMigration({
+		name: 'standalone',
+		transactional: false,
+		up() {
+			throw cause;
+		},
+		down() {},
+	});
+
+	const adapter: MigrationDatabase = {
+		async unsafe() {
+			return [];
+		},
+	};
+
+	await expect(migrateDatabase(adapter, [migration])).rejects.toMatchObject({
+		cause: { message: expect.stringContaining('reserve()') },
+	});
+
+	let releases = 0;
+
+	adapter.reserve = async () => ({
+		...adapter,
+		release() {
+			releases++;
+		},
+	});
+
+	await expect(migrateDatabase(adapter, [migration])).rejects.toMatchObject({ cause });
+	expect(releases).toBe(1);
+});
+
 test('nontransactional work preserves callback, unlock and connection release failures', async () => {
 	const body = Symbol('body');
 

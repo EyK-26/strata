@@ -153,10 +153,7 @@ function createRawPostgresPoolFromNative(
 			};
 
 			const abandon = (error: unknown) => {
-				if (settled) {
-					return;
-				}
-
+				// Cleanup detaches every cancellation source before invoking native listeners.
 				settled = true;
 				cleanup();
 				reject(error);
@@ -177,9 +174,7 @@ function createRawPostgresPoolFromNative(
 			// A native checkout may ignore cancellation. Keep ownership of its eventual
 			// reservation until it is handed to the caller or physically disposed.
 			const actual = Promise.resolve().then(() => {
-				if (controller.signal.aborted) {
-					throw controller.signal.reason;
-				}
+				controller.signal.throwIfAborted();
 
 				return pool.reserve({ signal: controller.signal });
 			});

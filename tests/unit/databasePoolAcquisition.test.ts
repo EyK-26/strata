@@ -441,6 +441,32 @@ test('cancellation after checkout does not abort its admitted native connection'
 	}
 });
 
+test('cancellation before the native task prevents admission altogether', async () => {
+	const controller = new AbortController();
+
+	let attempts = 0;
+
+	const pool = createRawPostgresPoolFromNative(
+		native(async () => {
+			attempts++;
+
+			return idleConnection();
+		}),
+	);
+
+	try {
+		const opening = pool.checkout({ signal: controller.signal });
+
+		const reason = new Error('cancel before reserve');
+
+		controller.abort(reason);
+		expect(await opening).toMatchObject({ ok: false, error: reason });
+		expect(attempts).toBe(0);
+	} finally {
+		await pool.close();
+	}
+});
+
 test('native reservation rejection retains its exact opaque cause', async () => {
 	const reason = Object.freeze({ native: 'connection refused' });
 
