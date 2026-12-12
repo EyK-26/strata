@@ -240,9 +240,7 @@ describe('compiled decision consumption', () => {
 			expect(auth.includes('"/api/v1/auth/register"')).toBe(plan.decisions.jsonAccounts);
 			expect(auth.includes('"/login"')).toBe(plan.decisions.htmlAuth);
 			expect(env.includes('\nSESSION_SECRET=')).toBe(plan.decisions.sessionSecret);
-			expect(env.includes('\nCSRF_SECRET=')).toBe(
-				plan.decisions.users && !plan.decisions.cookie,
-			);
+			expect(env.includes('\nCSRF_SECRET=')).toBe(plan.decisions.users && !plan.decisions.cookie);
 			expect(manifest.scripts['frontend:build']).toBeUndefined();
 			expect(plan.decisions.pendingMfa).toBe(true);
 			expect(plan.decisions.htmlAuth).toBe(frontend === 'react');

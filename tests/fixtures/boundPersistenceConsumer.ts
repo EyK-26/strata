@@ -165,7 +165,7 @@ try {
 					],
 				},
 				http: {
-					tenancy: 'column',
+					tenancy: 'rls',
 					signatureSecret: `installed-${label}-signing-secret`,
 					csrf: {
 						token: {

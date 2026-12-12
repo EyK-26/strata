@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-
 import {
 	authenticatePasswordAccount,
 	completeAccountToken,
@@ -13,6 +11,7 @@ import {
 	withLoginAccount,
 } from '@getstrata/bootstrap/auth/accountWorkflows';
 import { hashPassword } from '@getstrata/core/auth/password';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 
@@ -192,9 +191,15 @@ test('password account checks deny bad credentials and inactive accounts before 
 	};
 
 	expect(
-		await authenticatePasswordAccount(null, 'long-password', undefined, secrets, persist, { tokenPepper: resolveTokenPepper(process.env) }),
+		await authenticatePasswordAccount(null, 'long-password', undefined, secrets, persist, {
+			tokenPepper: resolveTokenPepper(process.env),
+		}),
 	).toEqual({ ok: false, error: 'invalid_credentials' });
-	expect(await authenticatePasswordAccount(user, 'wrong', undefined, secrets, persist, { tokenPepper: resolveTokenPepper(process.env) })).toEqual({
+	expect(
+		await authenticatePasswordAccount(user, 'wrong', undefined, secrets, persist, {
+			tokenPepper: resolveTokenPepper(process.env),
+		}),
+	).toEqual({
 		ok: false,
 		error: 'invalid_credentials',
 	});
@@ -451,8 +456,7 @@ test('prepared login verification rejects changed passwords and uses fresh accou
 			throw new Error('Missing accounts do not acquire a lock');
 		},
 		(record, _ports, verification) =>
-			authenticatePasswordAccount(record, 'prepared-password', undefined, secrets, async () => {},
-			{
+			authenticatePasswordAccount(record, 'prepared-password', undefined, secrets, async () => {}, {
 				verification,
 				tokenPepper: resolveTokenPepper(process.env),
 			}),

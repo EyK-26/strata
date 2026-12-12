@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import type { BootstrappedApp } from '@getstrata/bootstrap/application';
 import { hashPassword } from '@getstrata/core/auth/password';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import type {
 	ExecutionPersistence,
 	ScopedPolicy,
@@ -12,7 +13,6 @@ import type {
 } from '@getstrata/core/contracts/persistence';
 import { createMfaSecretCodec, revealMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import type { Model } from '@getstrata/core/database/model';
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { generateTotp } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';

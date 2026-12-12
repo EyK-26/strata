@@ -12,7 +12,9 @@ const features = { users: true, cookie: false, token: true, jwt: false, signedUr
 
 test('auth owners capture independent peppers and ignore later environment mutations', () => {
 	const environment = { APP_ENV: 'production', TOKEN_HASH_PEPPER: 'owner-a-pepper' };
+
 	const first = createAuthRuntimeConfig({ environment, production: true, jwtSecret: '' }, features);
+
 	const second = createAuthRuntimeConfig(
 		{
 			environment: { ...environment, TOKEN_HASH_PEPPER: 'owner-b-pepper' },
@@ -24,7 +26,9 @@ test('auth owners capture independent peppers and ignore later environment mutat
 
 	environment.TOKEN_HASH_PEPPER = 'changed-after-composition';
 	const codes = JSON.stringify([hashRecoveryCode('recovery-code', first.tokenPepper)]);
+
 	const account = { mfa_enabled: true, mfa_recovery_codes: codes };
+
 	const secrets = createMfaSecretCodec({ APP_ENV: 'local' });
 
 	expect(
@@ -51,6 +55,7 @@ test('auth owners capture independent peppers and ignore later environment mutat
 
 test('THROTTLE_MAX_BUCKETS configures the owned memory store and rejects invalid bounds', async () => {
 	const policy = resolveHttpResponsePolicy({ THROTTLE_MAX_BUCKETS: '1' });
+
 	const store = createMemoryThrottleStore(policy.memoryThrottle);
 
 	try {

@@ -210,6 +210,7 @@ describe('starter security flows', () => {
 		const database = await createIsolatedPostgres('starter_security');
 
 		databases.push(database);
+
 		if (!runtimeDatabaseSource) {
 			throw new Error('RLS fixture requires a restricted runtime PostgreSQL URL.');
 		}
@@ -259,6 +260,7 @@ describe('starter security flows', () => {
 		const boot = await startHttp();
 
 		let command: Awaited<ReturnType<typeof bootstrapApp>> | undefined;
+
 		const server = boot.server;
 
 		if (!server) {
@@ -271,11 +273,13 @@ describe('starter security flows', () => {
 			expect(boot.operations).toBeUndefined();
 			await (await import(join(app, 'src/db/migrate.ts'))).seed();
 			command = await bootstrapApp({ mode: 'command', migrate: false });
+
 			if (!command.operations) {
 				throw new Error('Missing fixture operations invocation.');
 			}
 
 			const invokeFixture = command.operations;
+
 			const { createUserFactory } = await import(join(app, 'src/db/factories/UserFactory.ts'));
 
 			const { User } = await import(join(app, 'src/models/User.ts'));

@@ -1,11 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-
 import {
 	completePasswordLogin,
 	persistConsumedRecoveryHash,
 } from '@getstrata/core/auth/passwordLogin';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
@@ -35,7 +34,12 @@ async function withSql<T>(
 describe('completePasswordLogin', () => {
 	test('allows users without MFA', () => {
 		expect(
-			completePasswordLogin({ mfa_enabled: false }, {}, createMfaSecretCodec(process.env), resolveTokenPepper(process.env)),
+			completePasswordLogin(
+				{ mfa_enabled: false },
+				{},
+				createMfaSecretCodec(process.env),
+				resolveTokenPepper(process.env),
+			),
 		).toEqual({ ok: true });
 	});
 

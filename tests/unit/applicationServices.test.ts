@@ -640,6 +640,7 @@ test('config publishes the settings used to build services without resolving the
 		{ CACHE_DRIVER: 'array', CACHE_TTL_MS: '321', CACHE_MAX_ENTRIES: '17', QUEUE_DRIVER: 'sync' },
 		'/tmp',
 	);
+
 	const provider = createConfigProvider(
 		{
 			port: 8080,
@@ -651,6 +652,7 @@ test('config publishes the settings used to build services without resolving the
 		undefined,
 		settings,
 	);
+
 	const context = providerContext();
 
 	await provider.register?.(context);

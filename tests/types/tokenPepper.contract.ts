@@ -1,8 +1,5 @@
 /** Compiled against source and packed package exports; not executed. */
-import {
-	generateOneTimeToken,
-	hashOneTimeToken,
-} from '@getstrata/core/auth/oneTimeToken';
+import { generateOneTimeToken, hashOneTimeToken } from '@getstrata/core/auth/oneTimeToken';
 import { hashApiToken, resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 

@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { hashPassword } from '@getstrata/core/auth/password';
@@ -9,6 +7,7 @@ import {
 	persistAcceptedTotpStep,
 	persistConsumedRecoveryHash,
 } from '@getstrata/core/auth/passwordLogin';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';

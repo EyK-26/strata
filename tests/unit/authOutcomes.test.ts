@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-
 import {
 	absentAuth,
 	ApiTokenGuard,
@@ -16,6 +14,7 @@ import {
 import { signJwt } from '@getstrata/core/auth/jwt';
 import { JwtGuard } from '@getstrata/core/auth/jwtGuard';
 import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { AuthAccountNotFoundError } from '@getstrata/core/contracts/authUserDirectory';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { ForbiddenError } from '@getstrata/core/errors/http';
@@ -277,7 +276,9 @@ test('session and recovery adapters must return exact true before authentication
 				role: 'member',
 				mfa_enabled: true,
 				mfa_secret: 'unused',
-				mfa_recovery_codes: JSON.stringify([hashRecoveryCode(code, resolveTokenPepper(process.env))]),
+				mfa_recovery_codes: JSON.stringify([
+					hashRecoveryCode(code, resolveTokenPepper(process.env)),
+				]),
 			}),
 		},
 		credentials: { verifyCredentials: async () => ({ id: 1 }) },

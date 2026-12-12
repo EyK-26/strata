@@ -18,7 +18,7 @@ A target can be a project name or directory path. Existing output paths are refu
 | -------------- | ----------------------------------------------------------------------- |
 | Frontend       | `react` (default), `api`                                                |
 | Authentication | `headers`, `cookie`, `token`, `jwt`, `cookie-token`, `cookie-token-jwt` |
-| Tenancy        | `none`, `rls`                                                 |
+| Tenancy        | `none`, `rls`                                                           |
 | Cache          | `array`, `redis`                                                        |
 | Queue          | `sync`, `redis`                                                         |
 | Mail           | `log`, `smtp`                                                           |

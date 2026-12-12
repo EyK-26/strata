@@ -133,6 +133,7 @@ async function isolatedRlsEnvironment(databaseUrl: string): Promise<Record<strin
 
 	operationsUrl.username = new URL(operations.url).username;
 	operationsUrl.password = new URL(operations.url).password;
+
 	return {
 		DATABASE_URL: runtime.href,
 		APP_DATABASE_URL: runtime.href,
@@ -847,12 +848,7 @@ describe('create-strata generate', () => {
 	test('--tenancy=rls writes a tenant table', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, [
-			'tenant-rls',
-			'--auth=cookie',
-			'--tenancy=rls',
-			'--yes',
-		]);
+		const app = generateFromArgs(root, ['tenant-rls', '--auth=cookie', '--tenancy=rls', '--yes']);
 
 		const schema = await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8');
 
@@ -1858,199 +1854,191 @@ export default probeModule;
 		}
 	});
 
-	appTest(
-		'generated RLS tenancy resolves repeated SCIM and authenticated requests',
-		async () => {
-			const root = await tempDir();
+	appTest('generated RLS tenancy resolves repeated SCIM and authenticated requests', async () => {
+		const root = await tempDir();
 
-			const app = generateFromArgs(root, [
-				'tenant-runtime',
-				'--frontend=api',
-				'--auth=cookie-token-jwt',
-				'--tenancy=rls',
-				'--scim',
-				'--yes',
-			]);
+		const app = generateFromArgs(root, [
+			'tenant-runtime',
+			'--frontend=api',
+			'--auth=cookie-token-jwt',
+			'--tenancy=rls',
+			'--scim',
+			'--yes',
+		]);
 
-			const packagePath = join(app, 'package.json');
+		const packagePath = join(app, 'package.json');
 
-			const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
+		const pkg = JSON.parse(await readFile(packagePath, 'utf8'));
 
-			for (const name of ['core', 'bootstrap', 'cli']) {
-				pkg.dependencies[`@getstrata/${name}`] =
-					`file:${join(repoRoot, `packages/strata-${name}`)}`;
+		for (const name of ['core', 'bootstrap', 'cli']) {
+			pkg.dependencies[`@getstrata/${name}`] = `file:${join(repoRoot, `packages/strata-${name}`)}`;
+		}
+
+		await writeFile(packagePath, JSON.stringify(pkg));
+		await installPackedGeneratedApp(app);
+		process.chdir(app);
+		const databaseUrl = await isolatedDatabaseUrl();
+
+		const databaseEnvironment = await isolatedRlsEnvironment(databaseUrl);
+
+		Object.assign(process.env, {
+			...databaseEnvironment,
+			APP_ENV: 'local',
+			FRONTEND_MODE: 'api',
+			TENANCY_DRIVER: 'rls',
+			AUTH_DEV_HEADERS: 'false',
+			AUTH_BASIC_ENABLED: 'true',
+			SESSION_SECRET: 'dev-tenant-secret-at-least-32-characters',
+			MAIL_DRIVER: 'log',
+			CACHE_DRIVER: 'array',
+			QUEUE_DRIVER: 'sync',
+			FEATURE_SCIM: 'true',
+			SCIM_BEARER_TOKEN: '',
+			SCIM_TENANT_TOKENS: '1:fixture-first,2:fixture-second,999:fixture-missing',
+			REDIS_URL: '',
+		});
+		const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+
+		const { User } = await import(join(app, 'src/models/User.ts'));
+
+		const { hashPassword } = await import('@getstrata/core/auth/password');
+
+		const boot = await bootstrapOnFreePort(bootstrapApp, {
+			migrate: true,
+			mode: 'http',
+			server: { native: { hostname: '127.0.0.1' } },
+		});
+
+		let command: Awaited<ReturnType<typeof bootstrapApp>> | undefined;
+
+		let run = fixtureRun(boot);
+
+		const server = requiredServer(boot.server),
+			origin = `http://127.0.0.1:${server.port}`;
+
+		process.env.APP_URL = origin;
+		try {
+			expect(boot.operations).toBeUndefined();
+			command = await bootstrapApp({ mode: 'command', migrate: false });
+
+			if (!command.operations) {
+				throw new Error('Missing fixture operations invocation.');
 			}
 
-			await writeFile(packagePath, JSON.stringify(pkg));
-			await installPackedGeneratedApp(app);
-			process.chdir(app);
-			const databaseUrl = await isolatedDatabaseUrl();
+			run = fixtureRun({ invoke: command.operations });
+			await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['first']);
+			await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['second']);
+			const password = await hashPassword('Initial!Password123');
 
-			const databaseEnvironment = await isolatedRlsEnvironment(databaseUrl);
+			const first = await run(async (database) =>
+				database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
+					name: 'First',
+					email: 'tenant-first@example.test',
+					password,
+					is_admin: false,
+					tenant_id: 1,
+				}),
+			);
 
-			Object.assign(process.env, {
-				...databaseEnvironment,
-				APP_ENV: 'local',
-				FRONTEND_MODE: 'api',
-				TENANCY_DRIVER: 'rls',
-				AUTH_DEV_HEADERS: 'false',
-				AUTH_BASIC_ENABLED: 'true',
-				SESSION_SECRET: 'dev-tenant-secret-at-least-32-characters',
-				MAIL_DRIVER: 'log',
-				CACHE_DRIVER: 'array',
-				QUEUE_DRIVER: 'sync',
-				FEATURE_SCIM: 'true',
-				SCIM_BEARER_TOKEN: '',
-				SCIM_TENANT_TOKENS: '1:fixture-first,2:fixture-second,999:fixture-missing',
-				REDIS_URL: '',
-			});
-			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+			const second = await run(async (database) =>
+				database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
+					name: 'Second',
+					email: 'tenant-second@example.test',
+					password,
+					is_admin: false,
+					tenant_id: 2,
+				}),
+			);
 
-			const { User } = await import(join(app, 'src/models/User.ts'));
-
-			const { hashPassword } = await import('@getstrata/core/auth/password');
-
-			const boot = await bootstrapOnFreePort(bootstrapApp, {
-				migrate: true,
-				mode: 'http',
-				server: { native: { hostname: '127.0.0.1' } },
-			});
-
-			let command: Awaited<ReturnType<typeof bootstrapApp>> | undefined;
-
-			let run = fixtureRun(boot);
-
-			const server = requiredServer(boot.server),
-				origin = `http://127.0.0.1:${server.port}`;
-
-			process.env.APP_URL = origin;
-			try {
-				expect(boot.operations).toBeUndefined();
-				command = await bootstrapApp({ mode: 'command', migrate: false });
-				if (!command.operations) {
-					throw new Error('Missing fixture operations invocation.');
-				}
-
-				run = fixtureRun({ invoke: command.operations });
-				await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['first']);
-				await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['second']);
-				const password = await hashPassword('Initial!Password123');
-
-				const first = await run(async (database) =>
-					database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
-						name: 'First',
-						email: 'tenant-first@example.test',
-						password,
-						is_admin: false,
-						tenant_id: 1,
-					}),
-				);
-
-				const second = await run(async (database) =>
-					database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User).create({
-						name: 'Second',
-						email: 'tenant-second@example.test',
-						password,
-						is_admin: false,
-						tenant_id: 2,
-					}),
-				);
-
-				async function scim(token: string, path = 'Users', method = 'GET', payload?: object) {
-					const response = await fetch(`${origin}/scim/v2/${path}`, {
-						method,
-						headers: { authorization: `Bearer ${token}`, 'content-type': 'application/scim+json' },
-						body: payload ? JSON.stringify(payload) : undefined,
-					});
-
-					const body: unknown = await response.json();
-
-					if (!body || typeof body !== 'object' || Array.isArray(body)) {
-						throw new Error('Expected SCIM object.');
-					}
-
-					return { status: response.status, body: body as Record<string, unknown> };
-				}
-
-				function resourceIds(value: unknown) {
-					if (!Array.isArray(value)) {
-						throw new Error('Expected SCIM Resources array.');
-					}
-
-					return value.map((item: unknown) => {
-						if (
-							!item ||
-							typeof item !== 'object' ||
-							!('id' in item) ||
-							typeof item.id !== 'string'
-						) {
-							throw new Error('Expected SCIM resource identifier.');
-						}
-
-						return item.id;
-					});
-				}
-
-				// SCIM cleans up its bound connection; later calls must use the registered pool safely.
-				for (let round = 0; round < 3; round++) {
-					const own = await scim('fixture-second');
-
-					expect(own.status).toBe(200);
-					expect(resourceIds(own.body.Resources)).toEqual([String(second.get('id'))]);
-					expect((await scim('fixture-first', `Users/${second.get('id')}`)).status).toBe(404);
-					const other = await scim('fixture-first');
-
-					expect(other.status).toBe(200);
-					expect(resourceIds(other.body.Resources)).toEqual([String(first.get('id'))]);
-					expect((await scim('fixture-missing')).status).toBe(401);
-					const protectedResponse = await fetch(`${origin}/api/user`, {
-						headers: {
-							authorization: `Basic ${btoa('tenant-second@example.test:Initial!Password123')}`,
-						},
-					});
-
-					expect(protectedResponse.status).toBe(200);
-					expect(await protectedResponse.json()).toMatchObject({ id: second.get('id') });
-				}
-
-				const created = await scim('fixture-second', 'Users', 'POST', {
-					userName: 'tenant-created@example.test',
-					displayName: 'Created',
+			async function scim(token: string, path = 'Users', method = 'GET', payload?: object) {
+				const response = await fetch(`${origin}/scim/v2/${path}`, {
+					method,
+					headers: { authorization: `Bearer ${token}`, 'content-type': 'application/scim+json' },
+					body: payload ? JSON.stringify(payload) : undefined,
 				});
 
-				expect(created.status).toBe(201);
-				expect(
-					(
-						await run(async (database) =>
-							database
-								.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-								.findOrFail(Number(created.body.id)),
-						)
-					).get('tenant_id'),
-				).toBe(2);
-				expect(
-					(
-						await scim('fixture-first', `Users/${created.body.id}`, 'PUT', {
-							userName: 'wrong@example.test',
-							displayName: 'Wrong',
-						})
-					).status,
-				).toBe(404);
-				expect(
-					(
-						await run(async (database) =>
-							database
-								.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
-								.findOrFail(Number(created.body.id)),
-						)
-					).get('email'),
-				).toBe('tenant-created@example.test');
-			} finally {
-				await command?.context.dispose();
-				await boot.context.dispose();
+				const body: unknown = await response.json();
+
+				if (!body || typeof body !== 'object' || Array.isArray(body)) {
+					throw new Error('Expected SCIM object.');
+				}
+
+				return { status: response.status, body: body as Record<string, unknown> };
 			}
-		},
-	);
+
+			function resourceIds(value: unknown) {
+				if (!Array.isArray(value)) {
+					throw new Error('Expected SCIM Resources array.');
+				}
+
+				return value.map((item: unknown) => {
+					if (!item || typeof item !== 'object' || !('id' in item) || typeof item.id !== 'string') {
+						throw new Error('Expected SCIM resource identifier.');
+					}
+
+					return item.id;
+				});
+			}
+
+			// SCIM cleans up its bound connection; later calls must use the registered pool safely.
+			for (let round = 0; round < 3; round++) {
+				const own = await scim('fixture-second');
+
+				expect(own.status).toBe(200);
+				expect(resourceIds(own.body.Resources)).toEqual([String(second.get('id'))]);
+				expect((await scim('fixture-first', `Users/${second.get('id')}`)).status).toBe(404);
+				const other = await scim('fixture-first');
+
+				expect(other.status).toBe(200);
+				expect(resourceIds(other.body.Resources)).toEqual([String(first.get('id'))]);
+				expect((await scim('fixture-missing')).status).toBe(401);
+				const protectedResponse = await fetch(`${origin}/api/user`, {
+					headers: {
+						authorization: `Basic ${btoa('tenant-second@example.test:Initial!Password123')}`,
+					},
+				});
+
+				expect(protectedResponse.status).toBe(200);
+				expect(await protectedResponse.json()).toMatchObject({ id: second.get('id') });
+			}
+
+			const created = await scim('fixture-second', 'Users', 'POST', {
+				userName: 'tenant-created@example.test',
+				displayName: 'Created',
+			});
+
+			expect(created.status).toBe(201);
+			expect(
+				(
+					await run(async (database) =>
+						database
+							.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
+							.findOrFail(Number(created.body.id)),
+					)
+				).get('tenant_id'),
+			).toBe(2);
+			expect(
+				(
+					await scim('fixture-first', `Users/${created.body.id}`, 'PUT', {
+						userName: 'wrong@example.test',
+						displayName: 'Wrong',
+					})
+				).status,
+			).toBe(404);
+			expect(
+				(
+					await run(async (database) =>
+						database
+							.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(User)
+							.findOrFail(Number(created.body.id)),
+					)
+				).get('email'),
+			).toBe('tenant-created@example.test');
+		} finally {
+			await command?.context.dispose();
+			await boot.context.dispose();
+		}
+	});
 
 	appTest(
 		'generated SCIM mutations reject unsupported changes without partial writes',
@@ -2085,11 +2073,11 @@ export default probeModule;
 					tenancy === 'rls'
 						? await isolatedRlsEnvironment(databaseUrl)
 						: {
-							DATABASE_URL: databaseUrl,
-							APP_DATABASE_URL: databaseUrl,
-							MIGRATION_DATABASE_URL: databaseUrl,
-							OPERATIONS_DATABASE_URL: '',
-						};
+								DATABASE_URL: databaseUrl,
+								APP_DATABASE_URL: databaseUrl,
+								MIGRATION_DATABASE_URL: databaseUrl,
+								OPERATIONS_DATABASE_URL: '',
+							};
 
 				Object.assign(process.env, {
 					...databaseEnvironment,
@@ -2161,6 +2149,7 @@ export default probeModule;
 							migrate: false,
 							services: [fixtureObserverService({})],
 						});
+
 						if (!command.operations) {
 							throw new Error('Missing fixture operations invocation.');
 						}

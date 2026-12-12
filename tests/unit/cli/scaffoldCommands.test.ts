@@ -195,10 +195,7 @@ export const repositoryDefinitions = [NoteRepository];
 
 			await expect(makeModuleCommand('Ticket', '--rls')).rejects.toThrow('PostgreSQL RLS');
 			await ensureDirectory(join(workspace, 'src/config'));
-			await writeFile(
-				join(workspace, 'src/config/app.ts'),
-				'export default { tenancy: "none" };',
-			);
+			await writeFile(join(workspace, 'src/config/app.ts'), 'export default { tenancy: "none" };');
 			await expect(makeModuleCommand('Ticket', '--rls')).rejects.toThrow('PostgreSQL RLS');
 			expect(await Bun.file(join(workspace, 'src/modules/ticket/index.ts')).exists()).toBe(false);
 		});

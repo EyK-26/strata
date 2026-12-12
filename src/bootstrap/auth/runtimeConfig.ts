@@ -4,8 +4,8 @@ import {
 	passwordConfirmTtlSeconds,
 	type PasswordConfirmWriteOptions,
 } from '@getstrata/core/auth/passwordConfirmCookie';
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { readSamlEnvOptions } from '@getstrata/core/auth/saml/samlServiceProvider';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { resolveEnv } from '@getstrata/core/config/envSchema';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';

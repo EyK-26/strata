@@ -35,8 +35,8 @@ import {
 	StorageManager,
 } from '@getstrata/core/storage/storage';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
-import { readTenancyDriver } from '@getstrata/core/tenant/tenancyConfig';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
+import { readTenancyDriver } from '@getstrata/core/tenant/tenancyConfig';
 
 import type { AppDefinition, ApplicationAuthServices } from '../application';
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';

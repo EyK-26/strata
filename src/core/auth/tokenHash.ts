@@ -7,7 +7,9 @@ function resolveTokenPepper(env: Readonly<Record<string, string | undefined>>): 
 }
 
 function hashApiToken(token: string, pepper: string): string {
-	return createHmac('sha256', requireSigningKey(pepper, 'token pepper')).update(token).digest('hex');
+	return createHmac('sha256', requireSigningKey(pepper, 'token pepper'))
+		.update(token)
+		.digest('hex');
 }
 
 export { hashApiToken, resolveTokenPepper };

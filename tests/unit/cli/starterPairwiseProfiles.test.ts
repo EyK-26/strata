@@ -191,11 +191,10 @@ describe('starter constrained pairwise planning inventory', () => {
 			'rls-react-combined-redis-smtp',
 			'cookie-rls-no-docker',
 		]);
-		console.log('Pairwise inventory', inventory.profiles.length, new Bun.CryptoHasher('sha256').update(JSON.stringify(inventory.profiles)).digest('hex'));
 		expect(inventory.profiles).toHaveLength(19);
 		expect(
 			new Bun.CryptoHasher('sha256').update(JSON.stringify(inventory.profiles)).digest('hex'),
-		).toBe('9882864e6b221b6240dc0b395ba8cba0a5810befe77279dd012b266023dc7cc3');
+		).toBe('133465e4048c223e535636b3e1896524434c42412e7221b93318bac37e88cd17');
 		expect(createStarterPairwiseInventory()).toEqual(inventory);
 		expect(inventory.kind).toBe('compiler-valid-planning-inventory');
 	});

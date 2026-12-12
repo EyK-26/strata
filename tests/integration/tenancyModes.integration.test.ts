@@ -16,7 +16,7 @@ import {
 import { currentTenantId } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
-import { defineApp, type ApplicationAuthServices } from '../../src/bootstrap/application';
+import { type ApplicationAuthServices, defineApp } from '../../src/bootstrap/application';
 import { createApplicationServices } from '../../src/bootstrap/application/services';
 import { cacheStoreOptionsFromEnvironment } from '../../src/bootstrap/cacheStoreOptions';
 import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
@@ -38,9 +38,9 @@ test('obsolete tenancy is rejected at environment and programmatic entry points'
 	}
 
 	expect(() => defineApp({ tenancy: 'column' } as never)).toThrow('tenancy must be none or rls');
-	expect(() =>
-		createHttpPersistence(unavailable, { tenancy: 'column' } as never),
-	).toThrow('tenancy must be none or rls');
+	expect(() => createHttpPersistence(unavailable, { tenancy: 'column' } as never)).toThrow(
+		'tenancy must be none or rls',
+	);
 	expect(() =>
 		resolveOperationsDatabase(
 			{},
@@ -59,9 +59,9 @@ test('obsolete tenancy is rejected at environment and programmatic entry points'
 	expect(() => new SqlOutbox({ tenancy: 'column' } as never)).toThrow(
 		'tenancy must be none or rls',
 	);
-	expect(() =>
-		cacheStoreOptionsFromEnvironment(environment, { tenantScoped: false }),
-	).toThrow('TENANCY_DRIVER');
+	expect(() => cacheStoreOptionsFromEnvironment(environment, { tenantScoped: false })).toThrow(
+		'TENANCY_DRIVER',
+	);
 	expect(() =>
 		createApplicationServices(environment, unavailable, '.', { config: {} as never }),
 	).toThrow('TENANCY_DRIVER');
@@ -155,7 +155,9 @@ test('HTTP none retains its default tenant while RLS selects and isolates the tr
 						allowTenantDevHeaders: true,
 						metadata: () => ({
 							authenticate: async () => ({
-								status: 'absent' as const, user: null, credentialSource: null,
+								status: 'absent' as const,
+								user: null,
+								credentialSource: null,
 							}),
 							memberships: async () => [],
 							userTenantId: async () => 1,
@@ -167,9 +169,10 @@ test('HTTP none retains its default tenant while RLS selects and isolates the tr
 						new Request('http://localhost/notes', { headers: { 'x-tenant-id': '2' } }),
 						async (_request, ports) => {
 							const notes = await ports.database.execute({
-								text: tenancy === 'rls'
-									? 'SELECT id, tenant_id FROM private_notes ORDER BY id'
-									: 'SELECT id, tenant_id FROM plain_notes ORDER BY id',
+								text:
+									tenancy === 'rls'
+										? 'SELECT id, tenant_id FROM private_notes ORDER BY id'
+										: 'SELECT id, tenant_id FROM plain_notes ORDER BY id',
 								params: [],
 							});
 
@@ -182,23 +185,31 @@ test('HTTP none retains its default tenant while RLS selects and isolates the tr
 						},
 					);
 
-					expect(await response.json()).toEqual(tenancy === 'rls'
-						? {
-								tenant: 2,
-								notes: [{ id: 2, tenant_id: 2 }],
-								setting: { tenant: '2' },
-							}
-						: {
-								tenant: 1,
-								notes: [{ id: 1, tenant_id: 1 }, { id: 2, tenant_id: 2 }],
-								setting: { tenant: null },
-							});
+					expect(await response.json()).toEqual(
+						tenancy === 'rls'
+							? {
+									tenant: 2,
+									notes: [{ id: 2, tenant_id: 2 }],
+									setting: { tenant: '2' },
+								}
+							: {
+									tenant: 1,
+									notes: [
+										{ id: 1, tenant_id: 1 },
+										{ id: 2, tenant_id: 2 },
+									],
+									setting: { tenant: null },
+								},
+					);
 				}
 
 				await fixture.run(async (selected) => {
-					expect(await selected.execute({
-						text: 'SELECT id FROM private_notes', params: [],
-					})).toEqual([]);
+					expect(
+						await selected.execute({
+							text: 'SELECT id FROM private_notes',
+							params: [],
+						}),
+					).toEqual([]);
 				});
 			} finally {
 				await fixture.close();

@@ -11,7 +11,9 @@ describe('hashApiToken', () => {
 			createHmac('sha256', pepper).update('token-value').digest('hex'),
 		);
 		expect(hashApiToken('token-value', pepper)).toMatch(/^[a-f0-9]{64}$/);
-		expect(hashApiToken('token-value', 'other-owner')).not.toBe(hashApiToken('token-value', pepper));
+		expect(hashApiToken('token-value', 'other-owner')).not.toBe(
+			hashApiToken('token-value', pepper),
+		);
 		expect(() => hashApiToken('token-value', '')).toThrow('Explicit token pepper secret');
 	});
 

@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
 
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { AuthManager } from '@getstrata/core/auth/guard';
@@ -10,6 +8,7 @@ import {
 	persistAcceptedTotpStep,
 	persistConsumedRecoveryHash,
 } from '@getstrata/core/auth/passwordLogin';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import { createAuthMiddleware } from '@getstrata/core/http/authMiddleware';
 import { composeMiddleware } from '@getstrata/core/http/middleware';
@@ -54,7 +53,10 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 				await database.execute({
 					text: 'INSERT INTO users VALUES(1,$1,$2,TRUE,NULL)',
 					params: [
-						JSON.stringify([hashRecoveryCode(String(used), resolveTokenPepper(process.env)), hashRecoveryCode(String(keep), resolveTokenPepper(process.env))]),
+						JSON.stringify([
+							hashRecoveryCode(String(used), resolveTokenPepper(process.env)),
+							hashRecoveryCode(String(keep), resolveTokenPepper(process.env)),
+						]),
 						storedSecret,
 					],
 				});

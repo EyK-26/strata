@@ -446,6 +446,7 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 			? { env: { ...env, APP_ENV: 'local', MIGRATION_DATABASE_URL: fixture.migrationUrl } }
 			: {},
 	);
+
 	if (productionRls) {
 		// A second database grants the shared fixture login access. Neither this app's
 		// dedicated runtime nor its operations login may acquire those inherited rights.
@@ -533,6 +534,7 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 			throwFailures(errors, 'Cross-database role isolation and cleanup failed.');
 		}, 'runtime_role_isolation');
 	}
+
 	// Independent runtime inventory from the owned executable route map.
 	// Keep the route baseline assertion separate from OpenAPI rendering below.
 	const probe = join(fixture.app, 'acceptance-routes.ts');

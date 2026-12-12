@@ -2,10 +2,10 @@
 
 `TENANCY_DRIVER` chooses how tenant context is stored:
 
-| Driver   | What it does                                                                                                                          |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `none`   | No `tenant` table. Middleware still sets an async-local default tenant (`id` 1). It does not query `tenant` or run `SET LOCAL`.       |
-| `rls`    | Same tenant table plus `SET LOCAL` / `set_config('app.tenant_id')` on the connection that runs queries.                               |
+| Driver | What it does                                                                                                                    |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `none` | No `tenant` table. Middleware still sets an async-local default tenant (`id` 1). It does not query `tenant` or run `SET LOCAL`. |
+| `rls`  | Same tenant table plus `SET LOCAL` / `set_config('app.tenant_id')` on the connection that runs queries.                         |
 
 The default in core (unset env) is `rls`. Generated apps write the driver you picked into `.env.example`. The starter's `--yes` default is `none`.
 

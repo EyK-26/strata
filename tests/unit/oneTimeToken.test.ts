@@ -1,7 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
-
 import {
 	AUTH_ONE_TIME_PURPOSES,
 	consumeOneTimeToken,
@@ -9,6 +7,7 @@ import {
 	hashOneTimeToken,
 	revokeUserSessions,
 } from '@getstrata/core/auth/oneTimeToken';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 
 import { type SqlFixture, withRepositories } from '../helpers/boundRepositoryHarness';
@@ -35,7 +34,9 @@ describe('oneTimeToken', () => {
 		expect(token.plain).toMatch(/^[a-f0-9]{64}$/u);
 		expect(token.hash).toBe(hashOneTimeToken(token.plain, resolveTokenPepper(process.env)));
 		expect(token.hash).not.toBe(token.plain);
-		expect(hashOneTimeToken(`  ${token.plain}  `, resolveTokenPepper(process.env))).toBe(token.hash);
+		expect(hashOneTimeToken(`  ${token.plain}  `, resolveTokenPepper(process.env))).toBe(
+			token.hash,
+		);
 	});
 
 	test('exposes reset and verify purposes', () => {
@@ -61,7 +62,15 @@ describe('oneTimeToken', () => {
 		};
 
 		await withSql(sql, async (selected) => {
-			expect(await consumeOneTimeToken(selected, 'email_verify', 'test', resolveTokenPepper(process.env), now)).toBe(7);
+			expect(
+				await consumeOneTimeToken(
+					selected,
+					'email_verify',
+					'test',
+					resolveTokenPepper(process.env),
+					now,
+				),
+			).toBe(7);
 			await revokeUserSessions(selected, 7, { incrementAuthVersion: true });
 		});
 		const expected = now.toISOString();
@@ -84,7 +93,12 @@ describe('oneTimeToken', () => {
 
 		await withSql(sql, async (selected) => {
 			expect(
-				await consumeOneTimeToken(selected, AUTH_ONE_TIME_PURPOSES.passwordReset, '   ', resolveTokenPepper(process.env)),
+				await consumeOneTimeToken(
+					selected,
+					AUTH_ONE_TIME_PURPOSES.passwordReset,
+					'   ',
+					resolveTokenPepper(process.env),
+				),
 			).toBeNull();
 		});
 	});
@@ -105,7 +119,12 @@ describe('oneTimeToken', () => {
 
 		await withSql(sql, async (selected) => {
 			expect(
-				await consumeOneTimeToken(selected, AUTH_ONE_TIME_PURPOSES.passwordReset, issued.plain, resolveTokenPepper(process.env)),
+				await consumeOneTimeToken(
+					selected,
+					AUTH_ONE_TIME_PURPOSES.passwordReset,
+					issued.plain,
+					resolveTokenPepper(process.env),
+				),
 			).toBe(9);
 		});
 		expect(queries[0]).toContain('consumed_at IS NULL');
@@ -123,7 +142,12 @@ describe('oneTimeToken', () => {
 
 		await withSql(sql, async (selected) => {
 			expect(
-				await consumeOneTimeToken(selected, AUTH_ONE_TIME_PURPOSES.emailVerify, issued.plain, resolveTokenPepper(process.env)),
+				await consumeOneTimeToken(
+					selected,
+					AUTH_ONE_TIME_PURPOSES.emailVerify,
+					issued.plain,
+					resolveTokenPepper(process.env),
+				),
 			).toBeNull();
 		});
 	});

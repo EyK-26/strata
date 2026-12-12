@@ -143,9 +143,7 @@ async function withOutboxes<T>(
 			invoke,
 			connection: 'main',
 			tenancy,
-			...(operations
-				? { operations: { connection: 'operations', invoke: invokeOperations } }
-				: {}),
+			...(operations ? { operations: { connection: 'operations', invoke: invokeOperations } } : {}),
 		}),
 	);
 
@@ -158,9 +156,7 @@ async function withOutboxes<T>(
 			...configuration.additionalConnections,
 			...(operations ? { operations } : {}),
 		},
-		...(operations
-			? { isolated: { connection: 'operations', token: operationsSession } }
-			: {}),
+		...(operations ? { isolated: { connection: 'operations', token: operationsSession } } : {}),
 		preparation: bindings.map((binding) => binding.token),
 		...(prepared?.repositories ? { repositories: prepared.repositories } : {}),
 		...(prepared?.repositoryEffects ? { repositoryEffects: prepared.repositoryEffects } : {}),
@@ -171,8 +167,7 @@ async function withOutboxes<T>(
 		.filter(
 			(declaration) =>
 				declaration.token.name === 'core.database.pool.main' ||
-				(operations !== undefined &&
-					declaration.token.name === 'core.database.pool.operations'),
+				(operations !== undefined && declaration.token.name === 'core.database.pool.operations'),
 		);
 
 	if (resources.length === 0) {

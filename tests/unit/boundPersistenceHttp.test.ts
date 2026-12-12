@@ -1,8 +1,7 @@
 import { test } from 'bun:test';
-
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import assert from 'node:assert/strict';
 
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
@@ -178,7 +177,10 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 			});
 			await db.execute({
 				text: "INSERT INTO identity_rows VALUES (1,'test@example.test','admin',$1,1,$2)",
-				params: [password, JSON.stringify([hashRecoveryCode(recovery, resolveTokenPepper(process.env))])],
+				params: [
+					password,
+					JSON.stringify([hashRecoveryCode(recovery, resolveTokenPepper(process.env))]),
+				],
 			});
 			await db.execute({ text: 'CREATE TABLE business_rows (id INTEGER PRIMARY KEY)', params: [] });
 		});

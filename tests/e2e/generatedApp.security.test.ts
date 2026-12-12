@@ -1,9 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { get as httpGet } from 'node:http';
 
 import { generateOneTimeToken } from '@getstrata/core/auth/oneTimeToken';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import type { Application } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/mfaSecret';

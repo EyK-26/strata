@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import {
 	mkdtempSync,
-	readFileSync,
 	readdirSync,
+	readFileSync,
 	rmSync,
 	statSync,
 	symlinkSync,
@@ -15,9 +15,7 @@ import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 import { resolveEncryptionKey } from '@getstrata/core/crypto/fieldEncryption';
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 
-import {
-	createProjectEnvironment,
-} from '../../../packages/strata-starter/src/createEnvironment.ts';
+import { createProjectEnvironment } from '../../../packages/strata-starter/src/createEnvironment.ts';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import {
 	generateProject,
@@ -38,6 +36,7 @@ function temporaryDirectory(): string {
 	const directory = mkdtempSync(join(tmpdir(), 'starter-private-env-'));
 
 	directories.push(directory);
+
 	return directory;
 }
 
@@ -104,9 +103,13 @@ describe('starter tenancy and private environment contract', () => {
 
 	test('CLI creates private API keys and preserves reproducible artifacts', async () => {
 		const firstParent = temporaryDirectory();
+
 		const secondParent = temporaryDirectory();
+
 		const parents = [firstParent, secondParent];
+
 		const log = spyOn(console, 'log').mockImplementation(() => {});
+
 		const error = spyOn(console, 'error').mockImplementation(() => {});
 
 		try {
@@ -120,12 +123,19 @@ describe('starter tenancy and private environment contract', () => {
 			}
 
 			const first = join(firstParent, 'app');
+
 			const second = join(secondParent, 'app');
+
 			const env = readEnvironment(first);
+
 			const other = readEnvironment(second);
+
 			const keys = ['CSRF_SECRET', 'SIGNED_URL_SECRET', 'TOKEN_HASH_PEPPER'];
+
 			const output = JSON.stringify([...log.mock.calls, ...error.mock.calls]);
+
 			const sources = sourceFiles(first);
+
 			const source = JSON.stringify(sources);
 
 			for (const key of keys) {
@@ -165,11 +175,14 @@ describe('starter tenancy and private environment contract', () => {
 		layers.extras.oauthGithub = true;
 		layers.extras.billing = true;
 		const plan = compileStarterFeatures(layers);
+
 		const directory = temporaryDirectory();
+
 		const example = renderEnvExample('app', plan);
 
 		createProjectEnvironment(directory, 'app', plan);
 		const env = readEnvironment(directory);
+
 		const keys = [
 			'SESSION_SECRET',
 			'JWT_SECRET',
@@ -183,6 +196,7 @@ describe('starter tenancy and private environment contract', () => {
 		for (const key of keys) {
 			expect(/^[0-9a-f]{64}$/.test(env[key] ?? '')).toBe(true);
 		}
+
 		expect(new Set(keys.map((key) => env[key])).size).toBe(keys.length);
 		expect(resolveEncryptionKey(env)?.byteLength).toBe(32);
 		expect(env.CSRF_SECRET).toBeUndefined();
@@ -202,6 +216,7 @@ describe('starter tenancy and private environment contract', () => {
 
 	test('exclusive creation preserves an existing environment and symlink target', () => {
 		const plan = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['app', '--yes'])));
+
 		const directory = temporaryDirectory();
 
 		writeFileSync(join(directory, '.env'), 'EXISTING=keep\n', { mode: 0o640 });
@@ -210,6 +225,7 @@ describe('starter tenancy and private environment contract', () => {
 		expect(statSync(join(directory, '.env')).mode & 0o777).toBe(0o640);
 
 		const linked = temporaryDirectory();
+
 		const target = join(directory, 'private.env');
 
 		writeFileSync(target, 'PRIVATE=keep\n');

@@ -182,6 +182,7 @@ test('quarantine rejects invalid queue settings and URLs before opening Redis', 
 
 test('quarantine commands capture their owning environment before invocation', async () => {
 	const environment = { REDIS_URL: 'redis://localhost:6379', QUEUE_DRIVER: 'wrong-owner' };
+
 	const commands = createQueueQuarantineCommands(environment);
 
 	environment.QUEUE_DRIVER = 'sync';

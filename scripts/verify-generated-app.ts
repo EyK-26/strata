@@ -66,13 +66,7 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 	},
 	{
 		name: 'react-rls-cookie-security-extras',
-		flags: [
-			'--frontend=react',
-			'--auth=cookie',
-			'--tenancy=rls',
-			'--mfa',
-			'--email-verification',
-		],
+		flags: ['--frontend=react', '--auth=cookie', '--tenancy=rls', '--mfa', '--email-verification'],
 	},
 	{ name: 'defaults', flags: [] },
 	{
@@ -482,8 +476,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 					const manifest = await Bun.file(join(appDir, 'strata.layers.json')).json();
 
 					const tenantModule =
-						command === 'make:module' &&
-						(manifest.layers?.tenancy ?? manifest.tenancy) === 'rls';
+						command === 'make:module' && (manifest.layers?.tenancy ?? manifest.tenancy) === 'rls';
 
 					const frontend = manifest.layers?.frontend ?? manifest.frontend;
 

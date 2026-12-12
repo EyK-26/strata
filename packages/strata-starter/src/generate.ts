@@ -321,7 +321,9 @@ function printNextSteps(
 	);
 	console.log('\nNext steps:');
 	console.log(`  cd ${cdTarget}`);
-	console.log('  Review .env for local services and provider credentials (private keys are ready).');
+	console.log(
+		'  Review .env for local services and provider credentials (private keys are ready).',
+	);
 
 	if (compose) {
 		console.log(`  ${plan.decisions.composeUpCommand}`);

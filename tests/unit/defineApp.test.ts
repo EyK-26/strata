@@ -60,7 +60,6 @@ import type { ApplicationAuthOptions } from '../../src/bootstrap/application';
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { defined } from '../helpers/defined';
-import { createOperationsRole } from '../helpers/operationsRole';
 import { redisTest } from '../helpers/infrastructure';
 import {
 	createIsolatedPostgres,
@@ -68,6 +67,7 @@ import {
 	type IsolatedPostgres,
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
+import { createOperationsRole } from '../helpers/operationsRole';
 
 const roots: string[] = [];
 

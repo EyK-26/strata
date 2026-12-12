@@ -1,6 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-
-import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { createHmac } from 'node:crypto';
 
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
@@ -9,6 +7,7 @@ import { jwtOptionsFromEnvironment, signJwt, verifyJwt } from '@getstrata/core/a
 import { JwtGuard } from '@getstrata/core/auth/jwtGuard';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { persistConsumedRecoveryHash } from '@getstrata/core/auth/passwordLogin';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import type {
 	AuthCredentialVerifier,
 	AuthEmailLookup,
