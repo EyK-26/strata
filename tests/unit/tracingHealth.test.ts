@@ -7,7 +7,7 @@ import {
 } from '@getstrata/core/tracing/tracingMiddleware';
 import { createNoopMeter } from '@opentelemetry/api';
 import { ExportResultCode } from '@opentelemetry/core';
-import { InMemorySpanExporter, type SpanExporter } from '@opentelemetry/sdk-trace-base';
+import { InMemorySpanExporter, type SpanExporter } from '@opentelemetry/sdk-trace';
 
 import { createTracingHealth } from '../../src/core/tracing/health';
 
