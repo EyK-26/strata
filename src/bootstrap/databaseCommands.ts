@@ -26,7 +26,7 @@ const DRIVER_SCHEMES: Readonly<Record<Driver, readonly string[]>> = Object.freez
  * credentials in the URL never reach the message.
  */
 function assertUrlMatchesDriver(driver: Driver, url: string, variable: string): void {
-	const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url.trim())?.[1]?.toLowerCase();
+	const scheme = urlScheme(url);
 
 	// A sqlite file path has no scheme; a single letter is a Windows drive, not a scheme.
 	const isPath = scheme === undefined || (driver === 'sqlite' && scheme.length === 1);
@@ -40,8 +40,35 @@ function assertUrlMatchesDriver(driver: Driver, url: string, variable: string): 
 	);
 
 	throw new TypeError(
-		`This application uses the ${driver} driver, but ${variable} ${scheme === undefined ? 'has no URL scheme' : `starts with "${scheme}:"`}. Expected a ${expected.join(' or ')} URL${driver === 'sqlite' ? ' or a file path' : ''}.`,
+		`This application uses the ${driver} driver, but ${variable} ${describeScheme(scheme)}. Expected a ${expected.join(' or ')} URL${driver === 'sqlite' ? ' or a file path' : ''}.`,
 	);
+}
+
+/**
+ * An assembly that declares no driver takes it from the URL, so the URL must name one. As
+ * above, only the scheme is reported.
+ */
+export function assertDatabaseUrlNamesDriver(url: string, variable: string): void {
+	const scheme = urlScheme(url);
+
+	if (
+		scheme !== undefined &&
+		Object.values(DRIVER_SCHEMES).some((names) => names.includes(scheme))
+	) {
+		return;
+	}
+
+	throw new TypeError(
+		`${variable} ${describeScheme(scheme)}. Expected a postgres://, postgresql://, mysql:// or sqlite: URL.`,
+	);
+}
+
+function urlScheme(url: string): string | undefined {
+	return /^([a-z][a-z0-9+.-]*):/i.exec(url.trim())?.[1]?.toLowerCase();
+}
+
+function describeScheme(scheme: string | undefined): string {
+	return scheme === undefined ? 'has no URL scheme' : `starts with "${scheme}:"`;
 }
 
 /** Resolve a configuration snapshot without opening a connection or mutating the environment. */

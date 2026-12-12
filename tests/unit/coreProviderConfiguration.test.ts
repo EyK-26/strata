@@ -46,6 +46,20 @@ test('core settings and response policy are captured before application startup'
 
 test('core config and cache declarations reject invalid settings synchronously', () => {
 	expect(() => createConfigProvider({})).toThrow('DATABASE_URL: expected a value (required)');
+	// Without a declared driver the URL picks one, so it must name a supported driver.
+	expect(() => createConfigProvider({ DATABASE_URL: 'malformed' })).toThrow(
+		'DATABASE_URL has no URL scheme. Expected a postgres://, postgresql://, mysql:// or sqlite: URL.',
+	);
+	expect(() =>
+		createConfigProvider({
+			DATABASE_URL: 'sqlite://:memory:',
+			APP_DATABASE_URL: 'redis://user:secret@host/0',
+		}),
+	).toThrow(/^APP_DATABASE_URL starts with "redis:"\. Expected/);
+	for (const url of ['postgres://h/db', 'POSTGRESQL://h/db', 'mysql://h/db', 'sqlite::memory:']) {
+		expect(() => createConfigProvider({ DATABASE_URL: url })).not.toThrow();
+	}
+
 	expect(() =>
 		createConfigProvider({
 			DATABASE_URL: 'sqlite://:memory:',

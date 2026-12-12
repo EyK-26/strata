@@ -24,6 +24,7 @@ import {
 	REDIS_URL_CONFIG_KEY,
 } from '../config';
 import type { ServiceProvider } from '../contracts';
+import { assertDatabaseUrlNamesDriver } from '../databaseCommands';
 import { appConfigKeys, frameworkEnvSchema } from '../env';
 import type { HttpPersistenceOptions } from '../persistenceContracts';
 import {
@@ -82,6 +83,11 @@ function createConfigProvider(
 	validateEnv(frameworkEnvSchema, source);
 
 	const app = loadApplicationConfig(source);
+
+	assertDatabaseUrlNamesDriver(
+		app.databaseUrl,
+		source.APP_DATABASE_URL?.trim() ? 'APP_DATABASE_URL' : 'DATABASE_URL',
+	);
 
 	const cache = resolveEnv(cacheEnvSchema, source);
 

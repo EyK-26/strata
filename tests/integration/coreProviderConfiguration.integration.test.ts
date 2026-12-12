@@ -6,7 +6,9 @@ import { createConfigProvider } from '../../src/bootstrap/providers/config';
 import { configured } from '../helpers/coreProviderConfiguration';
 
 test('core config rejects malformed declarations before startup effects', () => {
-	expect(() => createConfigProvider({ DATABASE_URL: 'malformed' })).toThrow();
+	expect(() => createConfigProvider({ DATABASE_URL: 'malformed' })).toThrow(
+		'DATABASE_URL has no URL scheme',
+	);
 	expect(() =>
 		createConfigProvider({ DATABASE_URL: 'sqlite://:memory:', QUEUE_MAX_ATTEMPTS: '1.5' }),
 	).toThrow();
