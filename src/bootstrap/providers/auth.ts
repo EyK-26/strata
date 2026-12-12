@@ -22,6 +22,7 @@ import type {
 	AuthUserRecord,
 } from '@getstrata/core/contracts/authUserDirectory';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
+import type { CredentialAdmission } from '@getstrata/core/http/throttleMiddleware';
 
 import { CORE_AUTH_TOKEN } from '../config';
 import type { ServiceProvider } from '../contracts';
@@ -34,6 +35,7 @@ export interface MetadataAuthOptions {
 	readonly jwtSecret: string;
 	readonly jwt?: VerifyJwtOptions;
 	readonly mfaSecrets: MfaSecretCodec;
+	readonly credentialAdmission?: CredentialAdmission;
 	readonly hasSessionCredential?: (request: Request) => boolean;
 	readonly readSession: (request: Request) => ReturnType<typeof readSession>;
 	readonly abilities: { readonly admin: readonly string[]; readonly member: readonly string[] };
@@ -45,6 +47,7 @@ export function createMetadataAuthManager(
 	directory: Partial<AuthUserDirectory>,
 	options: MetadataAuthOptions,
 	persistRecovery: (record: AuthUserRecord, hash: string) => Promise<boolean>,
+	persistTotp?: (record: AuthUserRecord, step: number) => Promise<boolean>,
 ): AuthManager {
 	const enabled = new Set(options.mechanisms);
 
@@ -119,15 +122,25 @@ export function createMetadataAuthManager(
 				emailLookup,
 				credentials,
 				persistRecovery,
+				persistTotp,
 				mfaSecrets: options.mfaSecrets,
 			};
 		} else if (credentials) {
-			basic = { accounts, credentials, persistRecovery, mfaSecrets: options.mfaSecrets };
+			basic = {
+				accounts,
+				credentials,
+				persistRecovery,
+				persistTotp,
+				mfaSecrets: options.mfaSecrets,
+			};
 		} else {
 			throw new TypeError('Basic authentication requires an email lookup or credential verifier.');
 		}
 
-		add('basic', new BasicAuthGuard(basic));
+		add(
+			'basic',
+			new BasicAuthGuard({ ...basic, credentialAdmission: options.credentialAdmission }),
+		);
 	}
 
 	if (enabled.has('session')) {

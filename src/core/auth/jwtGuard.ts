@@ -48,6 +48,8 @@ function jwtSubjectId(payload: JwtPayload): number | null {
 }
 
 class JwtGuard implements AuthGuard {
+	readonly schemes = Object.freeze(['bearer']);
+
 	private readonly options: JwtGuardOptions;
 
 	constructor(options: JwtGuardOptions) {

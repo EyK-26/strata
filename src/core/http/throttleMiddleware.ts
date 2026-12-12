@@ -83,6 +83,12 @@ type ThrottleOptions = ThrottlePolicy & ({ store: ThrottleStore } | RedisThrottl
 /** Refuses a request with a response, or admits it with undefined. */
 type ThrottleAdmission = (request: Request) => Promise<Response | undefined>;
 
+/** Admits credential work for a submitted account identifier, or just the client when unknown. */
+type CredentialAdmission = (
+	request: Request,
+	account?: string | null,
+) => Promise<Response | undefined>;
+
 function resolveThrottleIdentity(): string {
 	const user = currentAuthUser();
 
@@ -423,6 +429,57 @@ function createThrottleAdmission(
 	};
 }
 
+/** One application budget for credential checks across transports, methods, and tenants. */
+function createCredentialAdmission(
+	store: ThrottleStore,
+	policy: Pick<ThrottlePolicy, 'maxAttempts' | 'decaySeconds' | 'namespace'>,
+): CredentialAdmission {
+	const { maxAttempts, decaySeconds, namespace = 'strata' } = policy;
+
+	assertThrottlePolicy({ maxAttempts, decaySeconds });
+
+	const attempt = (scope: string, identity: string) => {
+		const hash = createHash('sha256').update(identity).digest('hex');
+
+		return attemptOrUnavailable(store, `${namespace}:${scope}:${hash}`, {
+			scope,
+			maxAttempts,
+			decaySeconds,
+		});
+	};
+
+	return async (request, account) => {
+		const address = readClientIp();
+
+		const ipDecision = await attempt(
+			'credential-ip',
+			address === undefined ? 'unknown' : throttleAddressIdentity(address),
+		);
+
+		// Exhausted clients cannot spend another account's budget.
+		const normalized = account?.trim().toLowerCase();
+
+		const decision =
+			ipDecision === 'allowed' && normalized
+				? await attempt('credential-account', normalized)
+				: ipDecision;
+
+		if (decision === 'limited') {
+			return await tooManyRequestsResponse(
+				request,
+				'Too many credential attempts. Try again later.',
+				decaySeconds,
+			);
+		}
+
+		if (decision !== 'allowed') {
+			return throttleUnavailableResponse();
+		}
+
+		return undefined;
+	};
+}
+
 /** Middleware form of an admission; `release` frees what the middleware owns. */
 function admissionMiddleware(admit: ThrottleAdmission, release: () => void): DisposableThrottle {
 	let disposed = false;
@@ -464,6 +521,7 @@ function createThrottleMiddleware(options: ThrottleOptions): DisposableThrottle 
 }
 
 export type {
+	CredentialAdmission,
 	DisposableThrottle,
 	RedisThrottleClient,
 	RedisThrottleStoreOptions,
@@ -482,6 +540,7 @@ export {
 	assertThrottlePolicy,
 	attemptOrUnavailable,
 	consumeRedisThrottle,
+	createCredentialAdmission,
 	createRedisThrottleConsumer,
 	createRedisThrottleStore,
 	createThrottleAdmission,

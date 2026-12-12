@@ -53,7 +53,9 @@ describe('completePasswordLogin', () => {
 	test('accepts a valid TOTP code', () => {
 		const secret = generateTotpSecret();
 
-		const code = generateTotp(secret, Math.floor(Date.now() / 30_000));
+		const step = Math.floor(Date.now() / 30_000);
+
+		const code = generateTotp(secret, step);
 
 		expect(
 			completePasswordLogin(
@@ -61,7 +63,7 @@ describe('completePasswordLogin', () => {
 				{ mfaCode: code },
 				createMfaSecretCodec(process.env),
 			),
-		).toEqual({ ok: true });
+		).toEqual({ ok: true, consumedTotpStep: step });
 	});
 
 	test('accepts a recovery code and reports the consumed hash', () => {

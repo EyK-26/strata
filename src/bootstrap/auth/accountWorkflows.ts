@@ -2,6 +2,7 @@ import { verifyAccountPassword } from '@getstrata/core/auth/password';
 import {
 	completePasswordLogin,
 	type PasswordLoginResult,
+	preparePasswordVerification,
 } from '@getstrata/core/auth/passwordLogin';
 import type { AuthUserRecord } from '@getstrata/core/contracts/authUserDirectory';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
@@ -50,7 +51,7 @@ export function parseForgotPasswordEmail(payload: unknown) {
 /** Directory and locking callbacks retain the application's established tenant and cancellation scope. */
 export async function withLoginAccount<
 	Ports,
-	Record extends { id: number; email?: string | null },
+	Record extends { id: number; email?: string | null; password?: string | null },
 	Result,
 >(
 	ports: Ports,
@@ -61,16 +62,26 @@ export async function withLoginAccount<
 		id: number,
 		work: (record: Record | null, child: Ports) => Promise<Result>,
 	) => Promise<Result>,
-	operation: (record: Record | null, child: Ports) => Promise<Result>,
+	operation: (
+		record: Record | null,
+		child: Ports,
+		verified?: (currentHash: string | null | undefined) => boolean,
+	) => Promise<Result>,
+	password?: string,
 ): Promise<Result> {
 	const candidate = await directory(ports).findByEmail(email);
 
+	const verified =
+		password === undefined
+			? undefined
+			: await preparePasswordVerification(password, candidate?.password);
+
 	if (!candidate) {
-		return operation(null, ports);
+		return operation(null, ports, verified);
 	}
 
 	return lock(ports, candidate.id, (record, child) =>
-		operation(record?.email === email.trim().toLowerCase() ? record : null, child),
+		operation(record?.email === email.trim().toLowerCase() ? record : null, child, verified),
 	);
 }
 
@@ -88,8 +99,17 @@ export async function authenticatePasswordAccount<
 	mfaCode: string | undefined,
 	secrets: MfaSecretCodec,
 	persistRecovery: (user: User, consumedHash: string | undefined) => Promise<void>,
+	{
+		verification,
+		persistTotp,
+	}: {
+		verification?: (currentHash: string | null | undefined) => boolean;
+		persistTotp?: (user: User, step: number) => Promise<void>;
+	} = {},
 ): Promise<PasswordAccountResult<User>> {
-	const verified = await verifyAccountPassword(password, user?.password);
+	const verified = verification
+		? verification(user?.password)
+		: await verifyAccountPassword(password, user?.password);
 
 	if (!user || !verified) {
 		return { ok: false, error: 'invalid_credentials' };
@@ -99,6 +119,14 @@ export async function authenticatePasswordAccount<
 
 	if (!result.ok) {
 		return { ...result, user };
+	}
+
+	if (result.consumedTotpStep !== undefined) {
+		if (!persistTotp) {
+			throw new TypeError('TOTP authentication requires atomic step persistence.');
+		}
+
+		await persistTotp(user, result.consumedTotpStep);
 	}
 
 	await persistRecovery(user, result.consumedRecoveryHash);

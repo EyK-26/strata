@@ -13,6 +13,8 @@ import { requireAuthCapability } from './requireAuthCapability';
 import { isSessionInvalidated, type readSession } from './sessionCookie';
 
 class SessionGuard implements AuthGuard {
+	readonly schemes = Object.freeze(['']);
+
 	constructor(
 		private readonly directory: AuthAccountLookup,
 		private readonly session: {

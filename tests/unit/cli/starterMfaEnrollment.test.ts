@@ -157,7 +157,9 @@ function recoveryCodes(html: string): string[] {
 	return codes;
 }
 
-async function client(origin: string, email: string, password: string, secret?: string) {
+async function client(origin: string, email: string, password: string, proofs?: readonly string[]) {
+	let proofIndex = 0;
+
 	const csrf = await jsonCsrfHeaders(origin);
 
 	let cookie = csrf.cookie;
@@ -191,7 +193,7 @@ async function client(origin: string, email: string, password: string, secret?: 
 	const response = await request('/api/v1/auth/login', {
 		email,
 		password,
-		...(secret ? { mfa_code: generateTotp(secret) } : {}),
+		...(proofs ? { mfa_code: proofs[proofIndex++] } : {}),
 	});
 
 	expect(response.status).toBe(200);
@@ -209,7 +211,7 @@ async function client(origin: string, email: string, password: string, secret?: 
 	const jwtResponse = await request('/api/auth/token', {
 		email,
 		password,
-		...(secret ? { mfa_code: generateTotp(secret) } : {}),
+		...(proofs ? { mfa_code: proofs[proofIndex++] } : {}),
 	});
 
 	expect(jwtResponse.status).toBe(200);
@@ -362,6 +364,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 						'mfa_enabled',
 						'mfa_secret',
 						'mfa_recovery_codes',
+						'mfa_last_totp_step',
 						'session_valid_after',
 					]) {
 						expect(row.get(key)).toEqual(before.get(key));
@@ -380,6 +383,8 @@ test.skipIf(!adminSource || !runtimeSource)(
 					status = 0,
 					hasCodes = false;
 
+				let undeliveredCodes: string[] = [];
+
 				proxy = Bun.serve({
 					hostname: '127.0.0.1',
 					port: 0,
@@ -395,7 +400,10 @@ test.skipIf(!adminSource || !runtimeSource)(
 						const response = await fetch(forwarded, { redirect: 'manual' });
 
 						status = response.status;
-						hasCodes = (await response.text()).includes('<h2>Recovery codes</h2>');
+						const body = await response.text();
+
+						hasCodes = body.includes('<h2>Recovery codes</h2>');
+						undeliveredCodes = recoveryCodes(body);
 						ready();
 						await gate;
 
@@ -451,7 +459,10 @@ test.skipIf(!adminSource || !runtimeSource)(
 						'mfa_recovery_codes',
 					),
 				).toBe(committed.get('mfa_recovery_codes'));
-				const fresh = await client(origin, user.get('email'), password, secret);
+				const fresh = await client(origin, user.get('email'), password, [
+					generateTotp(secret, Math.floor(Date.now() / 30_000) + 1),
+					String(undeliveredCodes[0]),
+				]);
 
 				expect((await fresh.confirm()).status).toBe(302);
 				const replacementSecret = await fresh.setup();
@@ -470,7 +481,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect(final.get('mfa_recovery_codes')).not.toBe(committed.get('mfa_recovery_codes'));
 				expect(await fresh.statuses()).toEqual([401, 401, 401]);
 				expect(await other.statuses()).toEqual([200, 200, 200]);
-				const renewed = await client(origin, user.get('email'), password, replacementSecret);
+				const renewed = await client(origin, user.get('email'), password, codes);
 
 				expect((await renewed.request('/account/mfa')).status).toBe(200);
 				expect(await renewed.statuses()).toEqual([200, 200, 200]);
@@ -595,19 +606,23 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 					const id = Number(user.get('id'));
 
-					let previousSecret: string | undefined;
+					let previousCodes: string[] | undefined;
 
 					if (replacement) {
 						const initial = await client(origin, email, password);
 
 						expect((await initial.confirm()).status).toBe(302);
-						previousSecret = await initial.setup();
-						expect((await initial.submit(previousSecret)).status).toBe(200);
+						const previousSecret = await initial.setup();
+
+						const enrolled = await initial.submit(previousSecret);
+
+						expect(enrolled.status).toBe(200);
+						previousCodes = recoveryCodes(await enrolled.text());
 					}
 
 					const actors = await Promise.all([
-						client(origin, email, password, previousSecret),
-						client(origin, email, password, previousSecret),
+						client(origin, email, password, previousCodes?.slice(0, 2)),
+						client(origin, email, password, previousCodes?.slice(2, 4)),
 					]);
 
 					for (const actor of actors) {
@@ -695,7 +710,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					}
 
 					expect(await other.statuses()).toEqual([200, 200, 200]);
-					const login = await client(origin, email, password, winningSecret);
+					const login = await client(origin, email, password, codes);
 
 					expect(await login.statuses()).toEqual([200, 200, 200]);
 				}

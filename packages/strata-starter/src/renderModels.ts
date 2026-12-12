@@ -53,6 +53,7 @@ function renderUserModel(plan: StarterFeaturePlan): string {
 						mfa_secret: 'field.nullable(field.string())',
 						mfa_enabled: 'field.boolean()',
 						mfa_recovery_codes: 'field.nullable(field.string())',
+						mfa_last_totp_step: 'field.nullable(field.string())',
 					}
 				: {}),
 			session_valid_after: 'field.nullable(field.timestamp())',
@@ -70,7 +71,7 @@ function renderUserModel(plan: StarterFeaturePlan): string {
 			'session_valid_after',
 			'email_verified_at',
 		],
-		['password', ...(mfa ? ['mfa_secret', 'mfa_recovery_codes'] : [])],
+		['password', ...(mfa ? ['mfa_secret', 'mfa_recovery_codes', 'mfa_last_totp_step'] : [])],
 	);
 }
 
@@ -92,7 +93,7 @@ export async function createUserFactory(password: string, ${plan.decisions.schem
       is_admin: false,
       is_active: true,
       auth_version: 0,
-${plan.decisions.schemaTenants ? '      tenant_id: tenantId,\n' : ''}${plan.decisions.mfa ? '      mfa_secret: null,\n      mfa_enabled: false,\n      mfa_recovery_codes: null,\n' : ''}      session_valid_after: null,
+${plan.decisions.schemaTenants ? '      tenant_id: tenantId,\n' : ''}${plan.decisions.mfa ? '      mfa_secret: null,\n      mfa_enabled: false,\n      mfa_recovery_codes: null,\n      mfa_last_totp_step: null,\n' : ''}      session_valid_after: null,
       email_verified_at: null,
       created_at: new Date().toISOString(),
     }),

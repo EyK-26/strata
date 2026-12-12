@@ -261,6 +261,7 @@ const neutralEdges: Readonly<
 		values: ['auth/authOutcome', 'runtime/asyncContextStore', 'auth/authContext'],
 		types: [],
 	},
+	[PATH('auth/guardResolution')]: { values: ['auth/authOutcome'], types: [] },
 	[PATH('auth/guard')]: {
 		values: [
 			'auth/authOutcome',
@@ -268,8 +269,7 @@ const neutralEdges: Readonly<
 			'security/timingSafeCompare',
 			'auth/accountState',
 			'auth/authContext',
-			'auth/basicAuthGuard',
-			'auth/jwtGuard',
+			'auth/guardResolution',
 			'auth/requireAuthCapability',
 			'auth/tokenAbilityScope',
 		],

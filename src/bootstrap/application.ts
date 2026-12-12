@@ -58,6 +58,7 @@ import {
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { throttleUnavailableResponse } from '@getstrata/core/http/throttleMiddleware';
 import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
@@ -408,8 +409,14 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			resolveForRole: resolveAbilitiesForRole,
 		});
 
+		let kernel!: ReturnType<typeof createHttpKernel>;
+
 		const auth = definition.auth.create({
 			environment: env,
+			credentialAdmission: (request, account) =>
+				kernel
+					? kernel.admitCredential(request, account)
+					: Promise.resolve(throttleUnavailableResponse()),
 			production,
 			allowDevHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
 			// Never the session secret: one leaked key must not also forge JWTs. Production JWT
@@ -504,8 +511,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		let routes!: AppRouteMap;
 
 		let errorView: WebErrorView | undefined;
-
-		let kernel!: ReturnType<typeof createHttpKernel>;
 
 		let metrics: MetricsRuntime | undefined;
 

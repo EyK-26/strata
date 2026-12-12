@@ -16,17 +16,21 @@ import { timingSafeCompareString } from '../security/timingSafeCompare';
 import { isAuthUserActive } from './accountState';
 import type { AuthUser, CredentialSource } from './authContext';
 import { currentAuthUser, currentCredentialSource } from './authContext';
-import { BasicAuthGuard } from './basicAuthGuard';
-import { JwtGuard } from './jwtGuard';
+import {
+	authenticateGuard,
+	authenticateGuards,
+	type AuthGuard,
+	type CompositeDelegate,
+	registerAuthGuard,
+	type RegisteredAuthGuard,
+	registerGuardDelegate,
+} from './guardResolution';
 import { requireAuthCapability } from './requireAuthCapability';
 import { type RoleAbilityResolver, scopeTokenAbilities } from './tokenAbilityScope';
 
-/** Security composition consumes outcomes; concrete resolve methods are user-only conveniences. */
-interface AuthGuard {
-	authenticate(request: Request): AuthOutcome | Promise<AuthOutcome>;
-}
-
 class GuestGuard implements AuthGuard {
+	readonly schemes = Object.freeze(['']);
+
 	constructor(
 		private readonly options: {
 			production: boolean;
@@ -72,6 +76,8 @@ class GuestGuard implements AuthGuard {
 }
 
 class ApiTokenGuard implements AuthGuard {
+	readonly schemes = Object.freeze(['bearer']);
+
 	constructor(
 		private readonly options: {
 			token: string;
@@ -103,6 +109,8 @@ class ApiTokenGuard implements AuthGuard {
 }
 
 class DatabaseTokenGuard implements AuthGuard {
+	readonly schemes = Object.freeze(['bearer']);
+
 	constructor(private readonly tokens: AuthBearerResolver) {
 		requireAuthCapability<AuthBearerResolver>(tokens, ['resolveUserFromToken'], 'API token');
 	}
@@ -133,34 +141,25 @@ class DatabaseTokenGuard implements AuthGuard {
 }
 
 class CompositeGuard implements AuthGuard {
-	constructor(private readonly guards: AuthGuard[]) {}
-	async authenticate(request: Request): Promise<AuthOutcome> {
-		for (const guard of this.guards) {
-			let outcome: AuthOutcome;
+	readonly schemes: readonly string[];
+	private readonly guards: readonly RegisteredAuthGuard[];
 
-			try {
-				outcome = validatedAuthOutcome(await guard.authenticate(request));
-			} catch (error) {
-				return { status: 'error', user: null, credentialSource: null, error };
-			}
-
-			if (outcome.status !== 'absent') {
-				return outcome;
-			}
-		}
-
-		return absentAuth;
+	constructor(guards: readonly AuthGuard[]) {
+		this.guards = guards.map(registerAuthGuard);
+		this.schemes = Object.freeze([...new Set(this.guards.flatMap((guard) => guard.schemes))]);
+		registerGuardDelegate(this, CompositeGuard.prototype.authenticate, (request, attempt) =>
+			authenticateGuards(this.guards, request, authorizationScheme(request), attempt),
+		);
 	}
+
+	authenticate(request: Request): Promise<AuthOutcome> {
+		return authenticateGuards(this.guards, request, authorizationScheme(request));
+	}
+
 	async resolve(request: Request): Promise<AuthUser | null> {
 		return authUserFromOutcome(await this.authenticate(request));
 	}
 }
-
-const BEARER_GUARD_NAMES = ['api', 'access_token', 'token', 'jwt'] as const;
-
-const BASIC_GUARD_NAMES = ['basic'] as const;
-
-const SESSION_GUARD_NAMES = ['web', 'session', 'default'] as const;
 
 interface AuthManagerOptions {
 	/** Current trusted role grants, captured once. Missing roles are passed as an empty string. */
@@ -172,23 +171,21 @@ class AuthManager {
 		Request,
 		{ authorization: string | null; mfaCode: string | null; result: Promise<AuthOutcome> }
 	>();
-	private readonly namedGuards = new Map<string, AuthGuard>();
+	private readonly namedGuards = new Map<string, RegisteredAuthGuard>();
+	private dispatchGuards: readonly RegisteredAuthGuard[];
 	private readonly scopedGuards = new WeakMap<AuthGuard, AuthGuard>();
 	private readonly roleAbilities: RoleAbilityResolver | undefined;
-	constructor(
-		private readonly guard: AuthGuard,
-		options: AuthManagerOptions = {},
-	) {
-		if (typeof guard?.authenticate !== 'function') {
-			throw new TypeError('Auth guards require authenticate().');
-		}
+	constructor(guard: AuthGuard, options: AuthManagerOptions = {}) {
+		const registered = registerAuthGuard(guard);
 
 		if (options.roleAbilities !== undefined && typeof options.roleAbilities !== 'function') {
 			throw new TypeError('Role abilities must be resolved by a function.');
 		}
 
 		this.roleAbilities = options.roleAbilities;
-		this.namedGuards.set('default', guard);
+
+		this.namedGuards.set('default', registered);
+		this.dispatchGuards = [registered];
 	}
 	registerGuard(name: string, next: AuthGuard): this {
 		const trimmed = name.trim();
@@ -197,21 +194,23 @@ class AuthManager {
 			throw new Error('Auth guard name must not be empty.');
 		}
 
-		if (typeof next.authenticate !== 'function') {
-			throw new TypeError('Auth guards require authenticate().');
-		}
+		this.namedGuards.set(trimmed, registerAuthGuard(next));
+		const registered = [...this.namedGuards.values()];
 
-		this.namedGuards.set(trimmed, next);
+		// Explicit registrations retain insertion order; the constructor guard is the fallback.
+		this.dispatchGuards = [...registered.slice(1), ...registered.slice(0, 1)];
 		this.basicResolutions = new WeakMap();
 
 		return this;
 	}
 	use(name = 'default'): AuthGuard {
-		const found = this.namedGuards.get(name);
+		const registered = this.namedGuards.get(name);
 
-		if (!found) {
+		if (!registered) {
 			throw new Error(`Unknown auth guard "${name}".`);
 		}
+
+		const found = registered.guard;
 
 		if (!this.roleAbilities) {
 			return found;
@@ -220,10 +219,14 @@ class AuthManager {
 		let scoped = this.scopedGuards.get(found);
 
 		if (!scoped) {
+			const resolve: CompositeDelegate = async (request, attempt) =>
+				this.withRoleAbilities(await authenticateGuard(found, request, attempt));
+
 			scoped = {
-				authenticate: async (request) =>
-					this.withRoleAbilities(await this.resolveGuard(found, request)),
+				schemes: registered.schemes,
+				authenticate: (request) => resolve(request),
 			};
+			registerGuardDelegate(scoped, scoped.authenticate, resolve);
 			this.scopedGuards.set(found, scoped);
 		}
 
@@ -344,77 +347,17 @@ class AuthManager {
 
 		return user;
 	}
-	private async resolveGuard(guard: AuthGuard, request: Request): Promise<AuthOutcome> {
-		try {
-			const outcome = validatedAuthOutcome(await guard.authenticate(request));
-
-			return outcome.status === 'authenticated'
-				? authenticatedAuth(outcome.user, outcome.credentialSource)
-				: outcome;
-		} catch (error) {
-			return { status: 'error', user: null, credentialSource: null, error };
-		}
-	}
 	private async authenticateRequest(request: Request): Promise<AuthOutcome> {
 		const scheme = authorizationScheme(request);
 
-		if (scheme === 'bearer' || scheme === 'basic') {
-			const names = scheme === 'bearer' ? BEARER_GUARD_NAMES : BASIC_GUARD_NAMES;
+		const outcome = await authenticateGuards(this.dispatchGuards, request, scheme);
 
-			const named = await this.tryNamedGuards(request, names);
-
-			if (named.status !== 'absent') {
-				return named;
-			}
-
-			if (
-				(scheme === 'bearer' && isBearerCapableGuard(this.guard)) ||
-				(scheme === 'basic' && this.guard instanceof BasicAuthGuard)
-			) {
-				const outcome = await this.resolveGuard(this.guard, request);
-
-				if (outcome.status !== 'absent') {
-					return outcome;
-				}
-			}
-
-			return invalidAuth(scheme);
+		if (outcome.status !== 'absent' || !request.headers.has('authorization')) {
+			return outcome;
 		}
 
-		if (scheme || request.headers.has('authorization')) {
-			return invalidAuth(null);
-		}
-
-		return this.tryNamedGuards(request, SESSION_GUARD_NAMES);
+		return invalidAuth(scheme === 'bearer' || scheme === 'basic' ? scheme : null);
 	}
-	private async tryNamedGuards(request: Request, names: readonly string[]): Promise<AuthOutcome> {
-		const seen = new Set<AuthGuard>();
-
-		for (const name of names) {
-			const guard = this.namedGuards.get(name);
-
-			if (!guard || seen.has(guard)) {
-				continue;
-			}
-
-			seen.add(guard);
-			const outcome = await this.resolveGuard(guard, request);
-
-			if (outcome.status !== 'absent') {
-				return outcome;
-			}
-		}
-
-		return absentAuth;
-	}
-}
-
-function isBearerCapableGuard(guard: AuthGuard): boolean {
-	return (
-		guard instanceof ApiTokenGuard ||
-		guard instanceof DatabaseTokenGuard ||
-		guard instanceof JwtGuard
-	);
 }
 
 export type { AuthGuard, AuthManagerOptions, AuthOutcome, AuthUser };
