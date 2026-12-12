@@ -1,5 +1,16 @@
 {
 	"rls": [
+		"resources/js/Layouts/App.tsx",
+		"resources/js/Pages/Auth/ConfirmPassword.tsx",
+		"resources/js/Pages/Auth/ForgotPassword.tsx",
+		"resources/js/Pages/Auth/Login.tsx",
+		"resources/js/Pages/Auth/MfaChallenge.tsx",
+		"resources/js/Pages/Auth/MfaSetup.tsx",
+		"resources/js/Pages/Auth/Register.tsx",
+		"resources/js/Pages/Auth/ResetPassword.tsx",
+		"resources/js/Pages/Auth/VerifyEmail.tsx",
+		"resources/js/Pages/Home.tsx",
+		"resources/js/render.tsx",
 		"src/bootstrap/auth.ts",
 		"src/bootstrap/authDirectory.ts",
 		"src/bootstrap/createApp.ts",
@@ -17,19 +28,16 @@
 		"src/http/controllers/ScimController.ts",
 		"src/routes/api.ts",
 		"src/routes/index.ts",
-		"src/routes/web.ts",
-		"views/auth/confirm-password.eta",
-		"views/auth/forgot-password.eta",
-		"views/auth/login.eta",
-		"views/auth/mfa-challenge.eta",
-		"views/auth/mfa-setup.eta",
-		"views/auth/register.eta",
-		"views/auth/reset-password.eta",
-		"views/auth/verify-email.eta",
-		"views/home.eta",
-		"views/layouts/app.eta"
+		"src/routes/web.ts"
 	],
 	"team": [
+		"resources/js/Layouts/App.tsx",
+		"resources/js/Pages/Auth/ForgotPassword.tsx",
+		"resources/js/Pages/Auth/Login.tsx",
+		"resources/js/Pages/Auth/Register.tsx",
+		"resources/js/Pages/Auth/ResetPassword.tsx",
+		"resources/js/Pages/Home.tsx",
+		"resources/js/render.tsx",
 		"src/bootstrap/auth.ts",
 		"src/bootstrap/authDirectory.ts",
 		"src/bootstrap/createApp.ts",
@@ -45,12 +53,6 @@
 		"src/http/controllers/HomeController.ts",
 		"src/routes/api.ts",
 		"src/routes/index.ts",
-		"src/routes/web.ts",
-		"views/auth/forgot-password.eta",
-		"views/auth/login.eta",
-		"views/auth/register.eta",
-		"views/auth/reset-password.eta",
-		"views/home.eta",
-		"views/layouts/app.eta"
+		"src/routes/web.ts"
 	]
 }

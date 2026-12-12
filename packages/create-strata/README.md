@@ -9,14 +9,14 @@ bunx create-strata my-app
 The wizard asks for each layer. Use `--yes` with flags for unattended generation:
 
 ```bash
-bunx create-strata my-app --yes --frontend=server-htmx --auth=cookie --docker
+bunx create-strata my-app --yes --frontend=react --auth=cookie --docker
 ```
 
 A target can be a project name or directory path. Existing output paths are refused.
 
 | Layer          | Choices                                                                 |
 | -------------- | ----------------------------------------------------------------------- |
-| Frontend       | `api`, `server-htmx`, `spa-react`, `hybrid`                             |
+| Frontend       | `react` (default), `api`                                                |
 | Authentication | `headers`, `cookie`, `token`, `jwt`, `cookie-token`, `cookie-token-jwt` |
 | Tenancy        | `none`, `column`, `rls`                                                 |
 | Cache          | `array`, `redis`                                                        |

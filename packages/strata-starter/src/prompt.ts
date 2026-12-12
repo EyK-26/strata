@@ -41,7 +41,7 @@ interface Prompter {
 }
 
 const EXTRA_CHOICES = [
-	{ value: 'mfa', label: 'mfa: authenticator challenge + setup pages' },
+	{ value: 'mfa', label: 'mfa: authenticator challenge + setup' },
 	{ value: 'emailVerification', label: 'email-verification: signed links + /email/verify' },
 	{ value: 'scim', label: 'scim: /Users adapter' },
 	{ value: 'metrics', label: 'metrics: Prometheus token' },
@@ -180,7 +180,7 @@ function extrasStillToAsk(
 			return false;
 		}
 
-		return extraApplies(choice.value, layers.auth);
+		return extraApplies(choice.value, layers.auth, layers.frontend);
 	});
 }
 
@@ -214,7 +214,10 @@ async function promptExtras(
 	}
 
 	for (const choice of EXTRA_CHOICES) {
-		if (!extraApplies(choice.value, layers.auth) && flags.extras[choice.value] === undefined) {
+		if (
+			!extraApplies(choice.value, layers.auth, layers.frontend) &&
+			flags.extras[choice.value] === undefined
+		) {
 			next[choice.value] = false;
 		}
 	}
@@ -225,16 +228,21 @@ async function promptExtras(
 async function promptLayers(flags: ParsedFlags, prompter: Prompter): Promise<StarterLayers> {
 	const layers: StarterLayers = applyFlagOverrides(defaultLayers(), flags);
 
+	const previousFrontend = layers.frontend;
+
 	layers.frontend = await prompter.select(
 		'Frontend',
 		[
+			{ value: 'react', label: 'react: server-rendered React' },
 			{ value: 'api', label: 'api: JSON only' },
-			{ value: 'server-htmx', label: 'server-htmx: Eta HTML + HTMX' },
-			{ value: 'spa-react', label: 'spa-react: JSON + React under SPA_PREFIX' },
-			{ value: 'hybrid', label: 'hybrid: HTML at / plus SPA prefix' },
 		],
 		layers.frontend,
 	);
+
+	if (flags.auth === undefined && layers.frontend !== previousFrontend) {
+		layers.auth = layers.frontend === 'api' ? 'headers' : 'cookie';
+	}
+
 	layers.auth = await prompter.select(
 		'Auth',
 		[
@@ -283,13 +291,6 @@ async function promptLayers(flags: ParsedFlags, prompter: Prompter): Promise<Sta
 		],
 		layers.mail,
 	);
-
-	if (
-		flags.spaPrefix === undefined &&
-		(layers.frontend === 'spa-react' || layers.frontend === 'hybrid')
-	) {
-		layers.spaPrefix = await prompter.question('SPA prefix', layers.spaPrefix);
-	}
 
 	layers.extras = await promptExtras(prompter, layers.extras, layers, flags);
 

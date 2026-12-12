@@ -1,4 +1,4 @@
-const FRONTENDS = ['api', 'server-htmx', 'spa-react', 'hybrid'] as const;
+const FRONTENDS = ['react', 'api'] as const;
 
 const AUTH_STACKS = [
 	'headers',
@@ -73,7 +73,6 @@ interface StarterLayers {
 	cache: CacheLayer;
 	queue: QueueLayer;
 	mail: MailLayer;
-	spaPrefix: string;
 	extras: CorporateExtras;
 	docker: DockerLayer;
 }
@@ -83,7 +82,6 @@ interface GenerateOptions {
 	targetDir: string;
 	layers: StarterLayers;
 	templateRoot: string;
-	overlayRoot: string;
 	force?: boolean;
 	/** Optional reference commercial domain, shared by browser and API examples. */
 	reference?: 'work-tracker';
@@ -114,22 +112,25 @@ function usesTenantTable(tenancy: TenancyLayer): boolean {
 	return tenancy === 'rls' || tenancy === 'column';
 }
 
-function htmlAuthKit(auth: AuthStack): boolean {
-	return authUsesCookie(auth);
+function htmlAuthKit(auth: AuthStack, frontend: FrontendMode = 'react'): boolean {
+	return frontend === 'react' && authUsesCookie(auth);
 }
 
-/** Frontends that ship a `frontend/` package the app must build before SPA_PREFIX serves. */
-function needsFrontendBuild(frontend: FrontendMode): boolean {
-	return frontend === 'spa-react' || frontend === 'hybrid';
-}
-
-function extraApplies(extra: keyof CorporateExtras, auth: AuthStack): boolean {
+function extraApplies(
+	extra: keyof CorporateExtras,
+	auth: AuthStack,
+	frontend: FrontendMode = 'react',
+): boolean {
 	if (extra === 'metrics' || extra === 'billing' || extra === 'webhooks') {
 		return true;
 	}
 
-	if (extra === 'mfa' || extra === 'oauthGithub' || extra === 'oidc') {
-		return htmlAuthKit(auth);
+	if (extra === 'oauthGithub' || extra === 'oidc') {
+		return htmlAuthKit(auth, frontend);
+	}
+
+	if (extra === 'mfa') {
+		return authUsesCookie(auth);
 	}
 
 	return authNeedsUsers(auth);
@@ -246,7 +247,6 @@ export {
 	htmlAuthKit,
 	MAIL_DRIVERS,
 	neededDockerServices,
-	needsFrontendBuild,
 	needsRedis,
 	QUEUE_DRIVERS,
 	reconcileDocker,

@@ -390,12 +390,26 @@ export type { ${moduleName}Record } from "./models/${moduleName}";
 
 	if (withWeb) {
 		viewFiles.set(
-			'index.eta',
-			`<section class="page-header">
-  <h1>${moduleName}s</h1>
-</section>
+			'Index.tsx',
+			`export default function Index({ data }: { data: Record<string, unknown> }) {
+  const records: unknown[] = Array.isArray(data.records) ? data.records : [];
 
-<p class="hint">Generated web view for ${pluralSlug}. Wire up ${moduleName}WebController next.</p>
+  return (
+    <section className="section">
+      <h1>${moduleName}s</h1>
+      <ul>
+        {records.map((record, index) => {
+          const name = record !== null && typeof record === "object" && "name" in record
+            ? String(record.name ?? "")
+            : "";
+
+          return <li key={index}>{name}</li>;
+        })}
+      </ul>
+      {records.length === 0 && <p>No ${pluralSlug} yet.</p>}
+    </section>
+  );
+}
 `,
 		);
 
@@ -418,9 +432,9 @@ class ${moduleName}WebController {
 
     const result = await this.records.query().paginate(query);
 
-    return this.views.renderHtmx("index.eta", {
+    return this.views.render("index", {
         layout: { title: "${moduleName}s" },
-        records: result.data,
+        records: result.data.map(record => record.toObject()),
         meta: result.meta,
       }, { request },
     );

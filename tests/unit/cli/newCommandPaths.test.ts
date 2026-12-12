@@ -67,7 +67,7 @@ describe('runNewCommand', () => {
 
 			try {
 				await runNewCommand({ ...shippedPaths, templateRoot: emptyTemplates }, [
-					'--frontend=server-htmx',
+					'--frontend=api',
 					'--env=.env.test',
 				]);
 			} finally {
@@ -75,10 +75,36 @@ describe('runNewCommand', () => {
 			}
 
 			expect(existsSync(join(workspace, 'resources'))).toBe(false);
-			expect(await readFile(join(workspace, '.env.test'), 'utf8')).toBe(
-				'FRONTEND_MODE=server-htmx\n',
-			);
-			expect(output.logs.some((line) => line.includes('Server pages enabled:'))).toBe(true);
+			expect(await readFile(join(workspace, '.env.test'), 'utf8')).toBe('FRONTEND_MODE=api\n');
+			expect(output.logs.some((line) => line.includes('API-only mode enabled.'))).toBe(true);
+		});
+	});
+
+	test('in-place React requires an existing renderer and leaves app files unchanged', async () => {
+		await withTempProject(async (workspace) => {
+			await expect(
+				runNewCommand(shippedPaths, ['--frontend=react', '--env=.env.test']),
+			).rejects.toThrow('bunx create-strata');
+			expect(existsSync(join(workspace, '.env.test'))).toBe(false);
+			expect(existsSync(join(workspace, 'docs'))).toBe(false);
+
+			await mkdir(join(workspace, 'resources/js'), { recursive: true });
+			const renderer = join(workspace, 'resources/js/render.tsx');
+
+			await writeFile(renderer, '// Existing application renderer\n');
+			const output = captureConsole();
+
+			try {
+				await runNewCommand(shippedPaths, ['--frontend', 'react', '--env=.env.test']);
+			} finally {
+				output.restore();
+			}
+
+			expect(await readFile(renderer, 'utf8')).toBe('// Existing application renderer\n');
+			expect(await readFile(join(workspace, '.env.test'), 'utf8')).toBe('FRONTEND_MODE=react\n');
+			expect(existsSync(join(workspace, 'frontend'))).toBe(false);
+			expect(existsSync(join(workspace, 'views'))).toBe(false);
+			expect(existsSync(join(workspace, 'docs'))).toBe(false);
 		});
 	});
 

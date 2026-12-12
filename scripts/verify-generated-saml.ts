@@ -79,7 +79,7 @@ try {
 		APP_KEY_PREFIX: prefix,
 		APP_URL: origin,
 		SAML_ACS_URL: destination,
-		FRONTEND_MODE: 'server-htmx',
+		FRONTEND_MODE: 'react',
 		TENANCY_DRIVER: tenancy,
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: 'q01-saml-fixture-session-secret-at-least-32',

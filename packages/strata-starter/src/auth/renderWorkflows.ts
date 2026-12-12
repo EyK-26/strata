@@ -3,13 +3,14 @@ import type { AuthRenderingContext } from './renderingContext.ts';
 export function renderAuthHelpers({
 	plan,
 	cookie,
+	htmlAuth,
 	mfa,
 	verify,
 	tenantCreateField,
 	samlTenantCreateField,
 }: Pick<
 	AuthRenderingContext,
-	'plan' | 'cookie' | 'mfa' | 'verify' | 'tenantCreateField' | 'samlTenantCreateField'
+	'plan' | 'cookie' | 'htmlAuth' | 'mfa' | 'verify' | 'tenantCreateField' | 'samlTenantCreateField'
 >) {
 	const helpers = `
 function withAuthDatabase(ports: BusinessRequestPorts, database: SelectedSession): BusinessRequestPorts {
@@ -170,10 +171,6 @@ async function persistAuthRecovery(ports: BusinessRequestPorts,
 ${
 	cookie
 		? `
-function redirectTo(path: string, status = 302): Response {
-  return new Response(null, { status, headers: { location: path } });
-}
-
 function sessionUser(user: StarterAuthUserRecord) {
   return {
     id: user.id,
@@ -183,6 +180,16 @@ function sessionUser(user: StarterAuthUserRecord) {
     is_active: user.is_active,
     auth_version: user.auth_version,
   };
+}
+
+`
+		: ''
+}
+${
+	htmlAuth
+		? `
+function redirectTo(path: string, status = 302): Response {
+  return new Response(null, { status, headers: { location: path } });
 }
 
 async function completeBrowserSsoLogin(

@@ -64,7 +64,7 @@ describe('HttpKernel explicit configuration guards', () => {
 	beforeEach(() => {
 		previousHeaders = enableDevAuthHeaders();
 		previousMode = process.env.FRONTEND_MODE;
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 	});
 	afterEach(() => {
 		restoreEnvVar('FRONTEND_MODE', previousMode);
@@ -155,7 +155,7 @@ describe('HttpKernel authenticated web wrappers', () => {
 		previousHeaders = enableDevAuthHeaders();
 		previousMode = process.env.FRONTEND_MODE;
 		previousVerify = process.env.FEATURE_EMAIL_VERIFICATION;
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 		process.env.FEATURE_EMAIL_VERIFICATION = 'true';
 	});
 	afterEach(() => {

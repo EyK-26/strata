@@ -6,7 +6,7 @@ import { createStarterPairwiseInventory } from '../../helpers/starterPairwisePro
 
 // Deliberately independent of the generator's dimension list and completion logic.
 const axes: Record<string, readonly (string | boolean)[]> = {
-	frontend: ['api', 'server-htmx', 'spa-react', 'hybrid'],
+	frontend: ['react', 'api'],
 	auth: ['headers', 'cookie', 'token', 'jwt', 'cookie-token', 'cookie-token-jwt'],
 	tenancy: ['none', 'column', 'rls'],
 	cache: ['array', 'redis'],
@@ -53,6 +53,13 @@ function valueAt(layers: StarterLayers, path: string): Value {
 
 function unsupportedPair(a: string, av: Value, b: string, bv: Value): boolean {
 	const chosen: Record<string, Value> = { [a]: av, [b]: bv };
+
+	if (
+		chosen.frontend === 'api' &&
+		['extras.oauthGithub', 'extras.oidc'].some((extra) => chosen[extra] === true)
+	) {
+		return true;
+	}
 
 	const auth = chosen.auth;
 
@@ -128,7 +135,7 @@ describe('starter constrained pairwise planning inventory', () => {
 			feasible: inventory.feasiblePairs,
 			covered: inventory.coveredPairs,
 			impossible: impossible.size,
-		}).toEqual({ total: 950, feasible: 939, covered: 939, impossible: 11 });
+		}).toEqual({ total: 868, feasible: 855, covered: 855, impossible: 13 });
 		for (const [axis, values] of entries) {
 			expect(new Set(inventory.profiles.map(({ layers }) => valueAt(layers, axis)))).toEqual(
 				new Set(values),
@@ -181,19 +188,14 @@ describe('starter constrained pairwise planning inventory', () => {
 		).toEqual([
 			'rls-cookie-all-extras',
 			'rls-api-token-local',
-			'column-hybrid-combined-redis-smtp',
+			'column-react-combined-redis-smtp',
 			'cookie-column-no-docker',
 		]);
-		expect(inventory.profiles).toHaveLength(24);
+		expect(inventory.profiles).toHaveLength(19);
 		expect(
 			new Bun.CryptoHasher('sha256').update(JSON.stringify(inventory.profiles)).digest('hex'),
-		).toBe('4df2b7cbe9a06c806fc96dfde70518ff491b5e40e1841587836f573b84430b12');
+		).toBe('9882864e6b221b6240dc0b395ba8cba0a5810befe77279dd012b266023dc7cc3');
 		expect(createStarterPairwiseInventory()).toEqual(inventory);
-		expect(inventory.spaPrefixBoundaryRepresentatives).toEqual([
-			'/app',
-			'/console',
-			'/workspace/app',
-		]);
 		expect(inventory.kind).toBe('compiler-valid-planning-inventory');
 	});
 });

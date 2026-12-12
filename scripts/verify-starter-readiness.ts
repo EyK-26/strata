@@ -170,7 +170,7 @@ try {
 				: [join(repo, 'packages/strata-starter/cli.ts')]),
 			name,
 			'--yes',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			// Generators before 7.0 need PostgreSQL selected explicitly.
 			...(published && Number(published.split('.')[0]) < 7 ? ['--database=postgres'] : []),
 			'--auth=cookie',

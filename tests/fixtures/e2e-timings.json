@@ -17,7 +17,6 @@
 		"tests/e2e/generatedResetContention.test.ts": 50287,
 		"tests/e2e/generatedRuntime.test.ts": 15733,
 		"tests/e2e/generatedSaml.test.ts": 7353,
-		"tests/e2e/generatedSpaPrefix.test.ts": 161796,
 		"tests/e2e/generatedStartupCleanup.test.ts": 2193,
 		"tests/e2e/mailDriverExtension.test.ts": 2981,
 		"tests/e2e/modelAttributeContracts.test.ts": 3969,

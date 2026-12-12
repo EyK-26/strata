@@ -14,10 +14,6 @@ function htmlResponse(html: string, init: { status?: number; statusText?: string
 	});
 }
 
-function isHtmxRequest(request: Request): boolean {
-	return request.headers.get('HX-Request') === 'true';
-}
-
 function redirectResponse(location: string, status = 302): Response {
 	if (!location.startsWith('/') || location.startsWith('//')) {
 		throw new Error('Redirect location must be an internal path.');
@@ -53,4 +49,4 @@ function rssResponse(body: string, init: { status?: number } = {}): Response {
 	return xmlResponse(body, { ...init, contentType: 'application/rss+xml' });
 }
 
-export { htmlResponse, isHtmxRequest, redirectResponse, rssResponse, textResponse, xmlResponse };
+export { htmlResponse, redirectResponse, rssResponse, textResponse, xmlResponse };

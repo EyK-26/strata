@@ -5,7 +5,6 @@ import { join, resolve } from 'node:path';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate';
 import {
@@ -49,7 +48,6 @@ test.each(['headers', 'token'] as const)(
 				parseCreateStrataArgs(['snapshot', `--auth=${auth}`, '--tenancy=none', '--yes']),
 			),
 			templateRoot: resolveTemplateRoot(),
-			overlayRoot: resolveOverlayRoot(),
 		});
 		const config = JSON.parse(await readFile(join(root, 'tsconfig.json'), 'utf8'));
 
