@@ -397,7 +397,7 @@ describe('ModelQuery pluck, value, and count', () => {
 				timestamps: false,
 				fillable: ['title', 'meta', 'published', 'views', 'secret'],
 				casts: {
-					meta: 'json',
+					meta: 'json-text',
 					published: 'bool',
 					views: 'integer',
 					created_at: 'datetime',

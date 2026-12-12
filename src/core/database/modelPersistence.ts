@@ -7,6 +7,7 @@ import {
 	applyTimestampsOnUpdate,
 	changedAttributes,
 	filterMassAssignable,
+	hydrateWrittenAttributes,
 	type LoadedAttributes,
 	snapshotAttributes,
 } from './modelAttributes.ts';
@@ -78,7 +79,9 @@ async function saveModel<
 		return entity;
 	}
 
-	const withTimestamps = applyTimestampsOnCreate(table.columns, port.attributes(), timestamps);
+	const attributes: Partial<TEntity> = port.attributes();
+
+	const withTimestamps = applyTimestampsOnCreate(table.columns, attributes, timestamps);
 
 	const payload = writePayload<TEntity>(await ModelClass.dehydrateAttributes(withTimestamps));
 
@@ -175,7 +178,7 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 			applyTimestampsOnCreate(table.columns, assignable, facade.$timestamps),
 		);
 
-		pending.mergeAttributes(facade.hydrateAttributes(payload) as Partial<R>);
+		pending.mergeAttributes(hydrateWrittenAttributes(payload, facade.$casts) as Partial<R>);
 		const beforeObservers = snapshotAttributes(pending.toObject());
 
 		if (

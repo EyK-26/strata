@@ -50,7 +50,7 @@ const definition = defineModel({
 	name: 'Item',
 	repository,
 	dependencies: [],
-	attributes: { guarded: [], timestamps: false, casts: { meta: 'json', password: 'hashed' } },
+	attributes: { guarded: [], timestamps: false, casts: { meta: 'json-text', password: 'hashed' } },
 	observers: [Observer],
 	construct: (state, binding) => new Entity(state, binding),
 });

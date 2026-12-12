@@ -3,7 +3,16 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { hashPassword } from '../auth/password.ts';
 
-type CastType = 'date' | 'datetime' | 'json' | 'bool' | 'boolean' | 'integer' | 'int' | 'hashed';
+type CastType =
+	| 'date'
+	| 'datetime'
+	| 'json'
+	| 'json-text'
+	| 'bool'
+	| 'boolean'
+	| 'integer'
+	| 'int'
+	| 'hashed';
 
 type LoadedAttributes = Record<string, unknown>;
 
@@ -30,10 +39,50 @@ function changedAttributes(values: object, original: object): LoadedAttributes {
 	);
 }
 
-const PASSWORD_HASH_PATTERN = /^\$(?:2[aby]?|argon2(?:i|d|id)?)\$/;
+const BCRYPT_HASH_PATTERN =
+	/^\$2[aby]\$(?:0[4-9]|[12]\d|3[01])\$[./A-Za-z0-9]{21}[.Oeu][./A-Za-z0-9]{30}[.CGKOSWaeimquy26]$/;
+
+const ARGON_HASH_PATTERN =
+	/^\$argon2(?:id|i|d)\$(?:v=(16|19)\$)?m=([1-9]\d*),t=([1-9]\d*),p=([1-9]\d*)\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)$/;
+
+function isEncodedHashPart(value: string | undefined, minimumBytes: number): boolean {
+	if (!value) {
+		return false;
+	}
+
+	const decoded = Buffer.from(value, 'base64');
+
+	return decoded.length >= minimumBytes && decoded.toString('base64').replace(/=+$/, '') === value;
+}
 
 function isAlreadyHashed(value: string): boolean {
-	return PASSWORD_HASH_PATTERN.test(value);
+	if (BCRYPT_HASH_PATTERN.test(value)) {
+		return true;
+	}
+
+	const match = ARGON_HASH_PATTERN.exec(value);
+
+	if (!match) {
+		return false;
+	}
+
+	const memory = Number(match[2]);
+
+	const time = Number(match[3]);
+
+	const parallelism = Number(match[4]);
+
+	return (
+		Number.isSafeInteger(memory) &&
+		memory <= 0xffff_ffff &&
+		Number.isSafeInteger(time) &&
+		time <= 0xffff_ffff &&
+		Number.isSafeInteger(parallelism) &&
+		parallelism <= 0xff_ffff &&
+		memory >= 8 * parallelism &&
+		isEncodedHashPart(match[5], 8) &&
+		isEncodedHashPart(match[6], 4)
+	);
 }
 
 async function hashCastValue(value: unknown): Promise<unknown> {
@@ -60,6 +109,8 @@ function hydrateValue(value: unknown, cast: CastType): unknown {
 		case 'datetime':
 			return value instanceof Date ? value : new Date(String(value));
 		case 'json':
+			return value;
+		case 'json-text':
 			return typeof value === 'string' ? JSON.parse(value) : value;
 		case 'bool':
 		case 'boolean':
@@ -91,7 +142,8 @@ function dehydrateValue(value: unknown, cast: CastType): unknown {
 		case 'datetime':
 			return value instanceof Date ? value : new Date(String(value));
 		case 'json':
-			return typeof value === 'string' ? value : JSON.stringify(value);
+		case 'json-text':
+			return JSON.stringify(value);
 		case 'bool':
 		case 'boolean':
 			return Boolean(value);
@@ -202,6 +254,19 @@ function applyCasts(
 	})();
 }
 
+/** Decode the serialized write payload before model observers see pending attribute values. */
+function hydrateWrittenAttributes(values: LoadedAttributes, casts: ModelCasts): LoadedAttributes {
+	const writtenCasts: ModelCasts = { ...casts };
+
+	for (const [key, cast] of Object.entries(casts)) {
+		if (cast === 'json') {
+			writtenCasts[key] = 'json-text';
+		}
+	}
+
+	return applyCasts(values, writtenCasts, 'hydrate');
+}
+
 function applyTimestampsOnCreate(
 	columns: readonly string[],
 	values: LoadedAttributes,
@@ -253,5 +318,6 @@ export {
 	dehydrateValue,
 	filterMassAssignable,
 	hydrateValue,
+	hydrateWrittenAttributes,
 	snapshotAttributes,
 };

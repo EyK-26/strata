@@ -6,6 +6,8 @@ test('public model casts preserve nullish values, date identity and JSON values'
 	for (const value of [null, undefined]) {
 		expect(hydrateValue(value, 'json')).toBe(value);
 		expect(dehydrateValue(value, 'json')).toBe(value);
+		expect(hydrateValue(value, 'json-text')).toBe(value);
+		expect(dehydrateValue(value, 'json-text')).toBe(value);
 	}
 
 	const date = new Date('2026-01-02T03:04:05Z');
@@ -20,9 +22,10 @@ test('public model casts preserve nullish values, date identity and JSON values'
 	const data = { count: 2 };
 
 	expect(hydrateValue(data, 'json')).toBe(data);
-	expect(hydrateValue(JSON.stringify(data), 'json')).toEqual(data);
+	expect(hydrateValue(JSON.stringify(data), 'json')).toBe(JSON.stringify(data));
+	expect(hydrateValue(JSON.stringify(data), 'json-text')).toEqual(data);
 	expect(dehydrateValue(data, 'json')).toBe(JSON.stringify(data));
-	expect(dehydrateValue(JSON.stringify(data), 'json')).toBe(JSON.stringify(data));
+	expect(dehydrateValue(JSON.stringify(data), 'json')).toBe(JSON.stringify(JSON.stringify(data)));
 	expect(hydrateValue('existing-password-value', 'hashed')).toBe('existing-password-value');
 });
 
