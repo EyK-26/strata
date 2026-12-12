@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { SQL } from 'bun';
 
 function identifier(value: string): string {
-	return '"' + value.replaceAll('"', '""') + '"';
+	return `"${value.replaceAll('"', '""')}"`;
 }
 
 /** A fixture-only operations login. Drop it after dropping its target database. */
@@ -74,11 +74,15 @@ export async function createOperationsRole(
 		} catch (error) {
 			errors.push(error);
 		}
+
 		if (!attempted) {
-			if (errors.length === 1) throw primary;
+			if (errors.length === 1) {
+				throw primary;
+			}
 
 			throw new AggregateError(errors, 'Operations role setup and cleanup failed');
 		}
+
 		// Transactions roll setup back. Reconcile an uncertain commit before losing its receipt.
 		const reconcile = new SQL(migrationUrl, { max: 1 });
 
@@ -104,7 +108,10 @@ export async function createOperationsRole(
 		} catch (error) {
 			errors.push(error);
 		}
-		if (errors.length === 1) throw primary;
+
+		if (errors.length === 1) {
+			throw primary;
+		}
 
 		throw new AggregateError(errors, 'Operations role setup and cleanup failed');
 	}

@@ -44,7 +44,10 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 		try {
 			const urls = new Map<string, string>();
 
-			for (const [role, bypass] of [[mainRole, false], [operationsRole, true]] as const) {
+			for (const [role, bypass] of [
+				[mainRole, false],
+				[operationsRole, true],
+			] as const) {
 				const password = crypto.randomUUID();
 
 				await admin.unsafe(
@@ -133,8 +136,9 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 			expect(await app.queueServices.listRecent()).toEqual([]);
 			await app.queue.dispatch(new ExportAuditLogsJob(), {});
 			await scheduleRunCommand(environment);
-			const reads = await admin<{ role: string; bypass: string | null }[]>
-				`SELECT role,bypass FROM audit_reads`;
+			const reads = await admin<
+				{ role: string; bypass: string | null }[]
+			>`SELECT role,bypass FROM audit_reads`;
 
 			expect(reads).toHaveLength(2);
 			expect(reads.every((row) => row.role === operationsRole && row.bypass !== 'true')).toBe(true);
@@ -150,8 +154,8 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 			const context: ProviderContext = {
 				container,
 				config: new ConfigStore(),
-				dependencies: { container, invoke: app.invoke },
-				invoke: app.invoke,
+				dependencies: { container, invoke: app.context.invoke },
+				invoke: app.context.invoke,
 				onCleanup: (close) => cleanups.push(close),
 			};
 
@@ -172,7 +176,7 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 			const services = container.resolve(FAILED_JOB_SERVICE_TOKEN);
 
 			for (const actor of [
-				{ kind: 'user', id: 1 } as const,
+				{ kind: 'principal', claims: { id: 1 } } as const,
 				{ kind: 'system', policy: 'fixture.tenant' } as const,
 			]) {
 				const name = 'legacy.tenant';
@@ -205,9 +209,9 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 			}
 
 			expect((await app.application.stop()).successful).toBe(true);
-			await expect(
-				operations({ kind: 'command' }, async () => {}),
-			).rejects.toThrow('APPLICATION_NOT_READY');
+			await expect(operations({ kind: 'command' }, async () => {})).rejects.toThrow(
+				'APPLICATION_NOT_READY',
+			);
 		} finally {
 			for (const close of cleanups.reverse()) {
 				await close();
@@ -235,9 +239,9 @@ test('legacy queue operations configuration fails before constructing an applica
 		TENANCY_DRIVER: 'rls',
 	};
 
-	await expect(
-		bootQueueApplication(false, { environment }),
-	).rejects.toThrow('RLS queue commands require OPERATIONS_DATABASE_URL.');
+	await expect(bootQueueApplication(false, { environment })).rejects.toThrow(
+		'RLS applications require an explicit OPERATIONS_DATABASE_URL.',
+	);
 	await expect(
 		bootQueueApplication(false, {
 			environment: { ...environment, TENANCY_DRIVER: 'none', OPERATIONS_DATABASE_URL: 'unused' },

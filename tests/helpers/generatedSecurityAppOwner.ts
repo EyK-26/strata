@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
 
-
 import { CandidatePackageOwnershipError } from '../../scripts/candidate-packages';
 
 import { createOperationsRole } from './operationsRole';
@@ -312,6 +311,7 @@ export class GeneratedSecurityAppOwner {
 
 								assert.ok(Array.isArray(rows), 'Malformed PostgreSQL role absence result.');
 								assert.equal(rows.length, 0, 'Owned PostgreSQL role remains present.');
+
 								if (kind === 'runtime') {
 									this.roleState = 'absent';
 								} else {

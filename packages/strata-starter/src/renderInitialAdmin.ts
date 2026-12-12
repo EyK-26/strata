@@ -65,7 +65,9 @@ export async function initialAdminCommand(...args: string[]): Promise<void> {
       const app = await bootstrapApp({ migrate: false, mode: "command" });
 
       try {
-${rls ? `        await app.invoke({ kind: "command", actor: { kind: "system", policy: "cli.initial-admin-role" } }, async ports => {
+${
+	rls
+		? `        await app.invoke({ kind: "command", actor: { kind: "system", policy: "cli.initial-admin-role" } }, async ports => {
           await assertRlsLiveDatabaseRole({ ...process.env }, async () => {
             const rows = await ports.database.execute<{rolname:string;rolsuper:boolean;rolbypassrls:boolean}>({text:"SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user",params:[]});
 
@@ -79,7 +81,9 @@ ${rls ? `        await app.invoke({ kind: "command", actor: { kind: "system", po
           throw new Error("RLS initial-admin provisioning requires OPERATIONS_DATABASE_URL with a separately validated operations role.");
         }
 
-` : ''}        await ${rls ? 'invoke' : 'app.invoke'}({ kind: "command", actor: { kind: "system", policy: "cli.initial-admin" } }, async ports => {
+`
+		: ''
+}        await ${rls ? 'invoke' : 'app.invoke'}({ kind: "command", actor: { kind: "system", policy: "cli.initial-admin" } }, async ports => {
           const provision = async (db: TransactionSession) => {
           // The singleton primary key serializes bootstrap commands across all tenants/processes.
           await db.execute({text:"INSERT INTO initial_admin_provisioning (id, email) VALUES (1, ${placeholder})",params:[input.email]});

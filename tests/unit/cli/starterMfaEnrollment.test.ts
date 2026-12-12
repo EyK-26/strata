@@ -70,6 +70,7 @@ async function withApp(
 	let control: SQL | undefined, admin: SQL | undefined;
 
 	let created = false;
+
 	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 	try {
@@ -131,10 +132,12 @@ async function withApp(
 		process.env.DATABASE_URL = r.href;
 		process.env.APP_DATABASE_URL = r.href;
 		process.env.MIGRATION_DATABASE_URL = a.href;
+
 		if (tenancy === 'rls') {
 			operations = await createOperationsRole(a.href);
 			process.env.OPERATIONS_DATABASE_URL = operations.url;
 		}
+
 		admin = new SQL(a.href);
 
 		await verify(app, admin);
@@ -507,6 +510,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 			);
 
 			let command: BootstrappedApp | undefined;
+
 			let invokeFixture = boot.invoke;
 
 			const selectedUsers = (database: SelectedSession) =>
@@ -537,9 +541,11 @@ test.skipIf(!adminSource || !runtimeSource)(
 			try {
 				expect(boot.operations).toBeUndefined();
 				command = await bootstrapApp({ migrate: false, mode: 'command' });
+
 				if (!command?.operations) {
 					throw new Error('Missing fixture operations invocation.');
 				}
+
 				invokeFixture = command.operations;
 				const [role] = await boot.invoke(
 					{ kind: 'command', actor: { kind: 'system', policy: 'fixture.mfa-main-role' } },

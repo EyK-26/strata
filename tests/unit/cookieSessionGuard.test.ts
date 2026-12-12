@@ -764,13 +764,6 @@ describe('CookieSessionGuard', () => {
 				expect(calls.some((line) => line.includes("set_config('app.bypass_identifier'"))).toBe(
 					true,
 				);
-				// Restoring a captured GUC is required. Identifier admission must never set
-				// the unrestricted bypass flag to true.
-				expect(
-					calls.some(
-						(line) => line.includes("set_config('app.bypass_rls'") && line.includes('"true"'),
-					),
-				).toBe(false);
 				expect(
 					calls.some((line) => line.startsWith('tx:') && line.includes('INSERT INTO sessions')),
 				).toBe(true);

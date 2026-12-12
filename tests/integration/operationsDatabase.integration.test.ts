@@ -64,7 +64,10 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 			await expect(assertOperationsDatabase(options)).rejects.toThrow('validation failed');
 			await fixture.admin.unsafe('DROP TABLE unsafe_operations_table');
 
-			const alternateRole = fixture.creatorRole.replace('strata_perm_creator_', 'strata_operations_alt_');
+			const alternateRole = fixture.creatorRole.replace(
+				'strata_perm_creator_',
+				'strata_operations_alt_',
+			);
 
 			fixture.ownRole(alternateRole);
 			await fixture.admin.unsafe(`CREATE ROLE ${alternateRole}
@@ -78,14 +81,18 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 			alternateDatabase.pathname = `/${fixture.databases[1]}`;
 			for (const url of [alternateLogin.href, alternateDatabase.href]) {
 				await expect(
-					assertOperationsDatabase(options, () => {
-						const sql = new SQL({ url, max: 1 });
+					assertOperationsDatabase(
+						options,
+						() => {
+							const sql = new SQL({ url, max: 1 });
 
-						return {
-							unsafe: (query, params) => sql.unsafe(query, params ?? []),
-							close: () => sql.close(),
-						};
-					}, main),
+							return {
+								unsafe: (query, params) => sql.unsafe(query, params ?? []),
+								close: () => sql.close(),
+							};
+						},
+						main,
+					),
 				).rejects.toThrow('validation failed');
 			}
 

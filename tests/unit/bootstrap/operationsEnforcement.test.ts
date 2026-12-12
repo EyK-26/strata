@@ -5,8 +5,8 @@ import type { ApplicationAuthServices } from '@getstrata/bootstrap/application';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
 import { defineApp } from '../../../src/bootstrap/application.ts';
-import { assertRlsLiveDatabaseRole } from '../../../src/bootstrap/secretsGuard.ts';
 import { createApplicationServices } from '../../../src/bootstrap/application/services.ts';
+import { assertRlsLiveDatabaseRole } from '../../../src/bootstrap/secretsGuard.ts';
 import type { PersistenceInvocation } from '../../../src/core/contracts/persistence.ts';
 
 const runtimeUrl =
@@ -29,8 +29,12 @@ function fixture(
 		models: [],
 		repositories: [],
 		database: (env) => ({ driver: 'pgsql', url: env.APP_DATABASE_URL ?? runtimeUrl }),
-		ensureDatabase: async () => { effects.provision++; },
-		migrate: async () => { effects.migration++; },
+		ensureDatabase: async () => {
+			effects.provision++;
+		},
+		migrate: async () => {
+			effects.migration++;
+		},
 		outbox: { listeners: [] },
 		auth: {
 			token: createServiceToken<ApplicationAuthServices>('operations.enforcement'),
@@ -76,7 +80,9 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 						// Administrative credentials never substitute operations credentials.
 						MIGRATION_DATABASE_URL: operationsUrl,
 					},
-					onConstructed() { effects.construction++; },
+					onConstructed() {
+						effects.construction++;
+					},
 				}),
 			).rejects.toThrow('require an explicit OPERATIONS_DATABASE_URL');
 			expect(effects).toEqual({ auth: 0, provision: 0, migration: 0, construction: 0 });
@@ -90,9 +96,9 @@ test('overriding runtime credentials never retains an inherited operations login
 		OPERATIONS_DATABASE_URL: operationsUrl,
 	});
 
-	await expect(
-		app.bootstrapApp({ environment: environment('test') }),
-	).rejects.toThrow('require an explicit OPERATIONS_DATABASE_URL');
+	await expect(app.bootstrapApp({ environment: environment('test') })).rejects.toThrow(
+		'require an explicit OPERATIONS_DATABASE_URL',
+	);
 	expect(effects).toEqual({ auth: 0, provision: 0, migration: 0, construction: 0 });
 });
 
@@ -122,6 +128,7 @@ test('application services cannot fall back to main or accept privileged authori
 			createApplicationServices({ TENANCY_DRIVER: 'rls' }, invoke, tmpdir(), options),
 		).toThrow('require an isolated operations invocation');
 	}
+
 	for (const TENANCY_DRIVER of ['none', 'column']) {
 		expect(() =>
 			createApplicationServices({ TENANCY_DRIVER }, invoke, tmpdir(), { operations }),

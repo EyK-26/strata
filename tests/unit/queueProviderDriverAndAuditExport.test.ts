@@ -152,9 +152,9 @@ describe('core.queue provider', () => {
 test('queue provider refuses missing or misplaced operations', async () => {
 	const context = {} as ProviderContext;
 
-	await expect(
-		createQueueProvider({ TENANCY_DRIVER: 'rls' }).register?.(context),
-	).rejects.toThrow('RLS queue providers require an operations invocation.');
+	await expect(createQueueProvider({ TENANCY_DRIVER: 'rls' }).register?.(context)).rejects.toThrow(
+		'RLS queue providers require an operations invocation.',
+	);
 	await expect(
 		createQueueProvider({}, { operations: recordingInvoke().invoke }).register?.(context),
 	).rejects.toThrow('Queue operations require RLS tenancy.');

@@ -69,6 +69,7 @@ export async function createStarterPairwiseDatabase(
 			admin.pathname = runtime.pathname = `/${databaseName}`;
 			migrationUrl = admin.href;
 			runtimeUrl = runtime.href;
+
 			if (tenancy === 'rls') {
 				operationsUrl = await owner.provisionOperationsRole(admin.href, runtime.href);
 			}

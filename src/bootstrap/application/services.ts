@@ -133,6 +133,7 @@ export function createApplicationServices(
 	}> = {},
 ): readonly ServiceDeclaration[] {
 	env = Object.freeze({ ...env });
+
 	if (env.TENANCY_DRIVER === 'rls' && (!options.operations || options.operations === invoke)) {
 		throw new TypeError('RLS application services require an isolated operations invocation.');
 	}

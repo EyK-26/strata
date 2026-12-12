@@ -17,7 +17,6 @@ export type PersistenceInvocation = <T>(
 
 export type EstablishedDatabasePolicy =
 	| Readonly<{ kind: 'tenant'; tenantId: number }>
-	| Readonly<{ kind: 'bypass' }>
 	| Readonly<{ kind: 'identifier'; identifier: string | number }>;
 
 export interface ScopedPolicy {

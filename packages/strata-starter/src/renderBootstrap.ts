@@ -11,7 +11,9 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 	const defaults = {
 		DATABASE_URL: defaultDatabaseUrl(projectName),
 		MIGRATION_DATABASE_URL: defaultMigrationDatabaseUrl(projectName),
-		...(decisions.rls ? { OPERATIONS_DATABASE_URL: defaultOperationsDatabaseUrl(projectName) } : {}),
+		...(decisions.rls
+			? { OPERATIONS_DATABASE_URL: defaultOperationsDatabaseUrl(projectName) }
+			: {}),
 		FRONTEND_MODE: layers.frontend,
 		CACHE_DRIVER: layers.cache,
 		QUEUE_DRIVER: layers.queue,

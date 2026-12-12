@@ -74,9 +74,6 @@ async function bootQueueApplication(
 
 	const privileged = rls ? resolveOperationsDatabase(environment, options) : undefined;
 
-	if (rls && !privileged) {
-		throw new Error('RLS queue commands require OPERATIONS_DATABASE_URL.');
-	}
 
 	const redisUrl = environment.REDIS_URL;
 
@@ -152,12 +149,12 @@ async function bootQueueApplication(
 							})
 						: []),
 					...createDatabaseBindings({
-					default: connection,
-					connections: privileged
-						? { [connection]: options, operations: privileged }
-						: { [connection]: options },
-					isolated,
-					repositories: [failedJobRepository],
+						default: connection,
+						connections: privileged
+							? { [connection]: options, operations: privileged }
+							: { [connection]: options },
+						isolated,
+						repositories: [failedJobRepository],
 					}),
 				],
 			},

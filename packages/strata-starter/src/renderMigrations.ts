@@ -264,7 +264,7 @@ export async function seed(input: Readonly<Record<string, string | undefined>> =
     throw new Error("Demo seeding is disabled in production and staging.");
   }
 
-${ensureCall()}${openApplication}
+${ensureCall()}${openApplication}${rlsOn ? '\n' : ''}
   try {
 ${invocation}
 

@@ -108,9 +108,12 @@ async function exercise(
 		`GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${runtimeRole}`,
 	);
 	await db.unsafe(`GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${runtimeRole}`);
+
 	if (operations) {
 		await db.unsafe(`GRANT USAGE ON SCHEMA public TO ${operations.role}`);
-		await db.unsafe(`GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${operations.role}`);
+		await db.unsafe(
+			`GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${operations.role}`,
+		);
 		await db.unsafe(`GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${operations.role}`);
 	}
 
@@ -162,7 +165,8 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
         current=current.cause;
       }
       const message=messages.join("\\n");
-      const code=message.includes("account already exists")?"duplicate-account":
+      const code=message.includes("OPERATIONS_DATABASE_URL")?"operations-configuration":
+        message.includes("account already exists")?"duplicate-account":
         message.includes("admin already exists")?"existing-admin":
         message.includes("tenant does not exist")?"missing-tenant":
         message.includes("fixture failure")||message.includes("constraint 'fail'")||message.includes("_fail")?"injected-sql":
@@ -252,9 +256,16 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 	const ph = '$1';
 
 	if (rls) {
-		const missingOperations = await command('missing-operations@example.test', secret, '1', true, null);
+		const missingOperations = await command(
+			'missing-operations@example.test',
+			secret,
+			'1',
+			true,
+			null,
+		);
+
 		expect(missingOperations.code).not.toBe(0);
-		expect(missingOperations.stderr).toContain('requires OPERATIONS_DATABASE_URL');
+		expect(missingOperations.stderr).toContain('fixture.cause:operations-configuration');
 		expect(missingOperations.stderr).not.toContain('fixture.stage:claim');
 		expect(await db.unsafe(`SELECT id FROM ${claims}`)).toEqual([]);
 	}
@@ -360,7 +371,13 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 
 /** A fresh database owned by an administrator, plus a login role with no privileged attributes. */
 async function withRestrictedPostgres(
-	work: (database: SQL, runtimeUrl: string, role: string, directory: string, operations: { role: string; url: string }) => Promise<void>,
+	work: (
+		database: SQL,
+		runtimeUrl: string,
+		role: string,
+		directory: string,
+		operations: { role: string; url: string },
+	) => Promise<void>,
 ) {
 	const control = new SQL(process.env.MIGRATION_DATABASE_URL ?? '');
 
@@ -373,6 +390,7 @@ async function withRestrictedPostgres(
 	const password = crypto.randomUUID();
 
 	const operationsRole = `admin_operations_${crypto.randomUUID().replaceAll('-', '')}`;
+
 	const roles: string[] = [];
 
 	let database: SQL | undefined;
@@ -404,8 +422,12 @@ async function withRestrictedPostgres(
 			await runtime.close();
 		}
 		const operationsUrl = new URL(runtimeUrl);
+
 		operationsUrl.username = operationsRole;
-		await work(database, runtimeUrl.href, role, directory, { role: operationsRole, url: operationsUrl.href });
+		await work(database, runtimeUrl.href, role, directory, {
+			role: operationsRole,
+			url: operationsUrl.href,
+		});
 	} finally {
 		await database?.close();
 		await isolated.drop();

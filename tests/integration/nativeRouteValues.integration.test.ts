@@ -494,7 +494,7 @@ test('public module route composition wraps actual native callbacks and static R
 			policyAttempts++;
 			await expect(
 				(async () =>
-					ports.policy.run(ports.database, { kind: 'bypass' }, async (child) => {
+					ports.policy.run(ports.database, { kind: 'identifier', identifier: 'forbidden@example.test' }, async (child) => {
 						privilegedSQL++;
 						await child.execute({
 							text: 'INSERT INTO static_privilege_rows VALUES (1)',

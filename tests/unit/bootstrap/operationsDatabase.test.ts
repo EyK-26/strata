@@ -150,21 +150,25 @@ describe('operations database live role guard', () => {
 
 		let parameters: readonly unknown[] | undefined;
 
-		await assertOperationsDatabase(options, (received) => {
-			expect(received).toBe(options);
+		await assertOperationsDatabase(
+			options,
+			(received) => {
+				expect(received).toBe(options);
 
-			return {
-				async unsafe(sql, params) {
-					query = sql;
-					parameters = params;
+				return {
+					async unsafe(sql, params) {
+						query = sql;
+						parameters = params;
 
-					return [allowed];
-				},
-				async close() {
-					closed++;
-				},
-			};
-		}, main);
+						return [allowed];
+					},
+					async close() {
+						closed++;
+					},
+				};
+			},
+			main,
+		);
 		expect(parameters).toEqual(['runtime']);
 		expect(query).toContain('session_user');
 		expect(query).toContain('pg_auth_members');
@@ -186,14 +190,18 @@ describe('operations database live role guard', () => {
 			let closed = 0;
 
 			await expect(
-				assertOperationsDatabase(options, () => ({
-					async unsafe() {
-						return rows;
-					},
-					close() {
-						closed++;
-					},
-				}), main),
+				assertOperationsDatabase(
+					options,
+					() => ({
+						async unsafe() {
+							return rows;
+						},
+						close() {
+							closed++;
+						},
+					}),
+					main,
+				),
 			).rejects.toThrow('validation failed');
 			expect(closed).toBe(1);
 		}

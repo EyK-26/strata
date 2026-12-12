@@ -468,7 +468,6 @@ async function assertRlsLiveDatabaseRole(
 			`TENANCY_DRIVER=rls startup blocked: the live Postgres role for ${source} does not match its configured login.`,
 		);
 	}
-
 }
 
 /** Signed links (password reset, email verification) and redirects are built from APP_URL. */

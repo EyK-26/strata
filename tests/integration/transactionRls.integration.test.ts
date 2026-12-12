@@ -83,10 +83,9 @@ function tenantRun<T>(
 async function settings(selected: DatabaseSession | TransactionSession) {
 	const [row] = await selected.execute<{
 		tenant: string | null;
-		bypass: string | null;
 		identifier: string | null;
 	}>({
-		text: `SELECT NULLIF(current_setting('app.tenant_id', true), '') AS tenant,NULLIF(current_setting('app.bypass_rls', true), '') AS bypass,NULLIF(current_setting('app.bypass_identifier', true), '') AS identifier`,
+		text: `SELECT NULLIF(current_setting('app.tenant_id', true), '') AS tenant,NULLIF(current_setting('app.bypass_identifier', true), '') AS identifier`,
 		params: [],
 	});
 
@@ -111,7 +110,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 			});
 		});
 	});
-	test.each(['transaction', 'reserved', 'tenant', 'bypass', 'identifier'])(
+	test.each(['transaction', 'reserved', 'tenant', 'identifier'])(
 		'cold and queued %s callbacks retain complete caller context',
 		async (mode) =>
 			withRls(
@@ -169,9 +168,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 																			database,
 																			mode === 'tenant'
 																				? { kind: 'tenant', tenantId: id }
-																				: mode === 'bypass'
-																					? { kind: 'bypass' }
-																					: { kind: 'identifier', identifier: id },
+																				: { kind: 'identifier', identifier: id },
 																			work,
 																		);
 
@@ -387,35 +384,33 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 				expect((await settings(selected)).tenant).toBe('1');
 			});
 		}));
-	test('same-tenant nested scopes restore bypass and identifier on success and failure', async () =>
+	test('same-tenant nested scopes restore tenant and identifier on success and failure', async () =>
 		withRls(async (invoke) => {
 			await invoke(
 				(database, policy) =>
 					runWithTenant(defaultTestTenant, () =>
-						policy.run(database, { kind: 'bypass' }, (bypass) =>
-							policy.run(bypass, { kind: 'identifier', identifier: 'pinned' }, async (selected) => {
-								const before = await settings(selected);
+						policy.run(database, { kind: 'identifier', identifier: 'pinned' }, async (selected) => {
+							const before = await settings(selected);
 
-								await policy.run(selected, { kind: 'tenant', tenantId: 1 }, async (tenant) => {
-									expect((await settings(tenant)).bypass).toBe('false');
-									await policy.run(tenant, { kind: 'tenant', tenantId: 1 }, async () => {
-										expect(currentTenantId()).toBe(1);
-									});
+							await policy.run(selected, { kind: 'tenant', tenantId: 1 }, async (tenant) => {
+								expect((await settings(tenant)).tenant).toBe('1');
+								await policy.run(tenant, { kind: 'tenant', tenantId: 1 }, async () => {
+									expect(currentTenantId()).toBe(1);
 								});
-								expect(await settings(selected)).toEqual(before);
-								await expect(
-									policy.run(selected, { kind: 'tenant', tenantId: 1 }, async () => {
-										throw new Error('scope failed');
-									}),
-								).rejects.toThrow('scope failed');
-								expect(await settings(selected)).toEqual(before);
-							}),
-						),
+							});
+							expect(await settings(selected)).toEqual(before);
+							await expect(
+								policy.run(selected, { kind: 'tenant', tenantId: 1 }, async () => {
+									throw new Error('scope failed');
+								}),
+							).rejects.toThrow('scope failed');
+							expect(await settings(selected)).toEqual(before);
+						}),
 					),
 				{
 					kind: 'command',
 					tenant: { id: 1 },
-					actor: { kind: 'system', policy: 'integration.explicit-bypass' },
+					actor: { kind: 'system', policy: 'integration.explicit-identifier' },
 				},
 			);
 		}));

@@ -36,7 +36,11 @@ const commands: StrataCommandMap = {
 		(await import('./commands/openapiValidate.ts')).openapiValidateCommand,
 	'openapi:check': async () => (await import('./commands/openapiCheck.ts')).openapiCheckCommand,
 	'sdk:generate': async () => (await import('./commands/sdkGenerate.ts')).sdkGenerateCommand,
-	'schedule:run': async () => (await import('./commands/scheduleRun.ts')).scheduleRunCommand,
+	'schedule:run': async () => {
+		const { scheduleRunCommand } = await import('./commands/scheduleRun.ts');
+
+		return () => scheduleRunCommand();
+	},
 	'schedule:install': async () =>
 		(await import('./commands/scheduleInstall.ts')).scheduleInstallCommand,
 	'schedule:uninstall': async () =>

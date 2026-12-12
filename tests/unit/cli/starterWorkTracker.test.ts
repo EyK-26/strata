@@ -117,6 +117,7 @@ for (const [frontend, auth] of [
 
 test('the RLS work tracker checks tenant ownership without a session bypass', () => {
 	const layers = layersFromFlags(parseCreateStrataArgs(['--yes', '--auth=token', '--tenancy=rls']));
+
 	const sql = renderWorkTrackerMigration(compileStarterFeatures(layers, 'work-tracker'));
 
 	expect(sql).toContain(

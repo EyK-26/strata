@@ -37,7 +37,7 @@ async function fixture(
 
 			return (
 				statement.text.includes('current_setting') && options.sessionRow !== false
-					? [{ tenant_id: '1', bypass_rls: 'false', bypass_identifier: '' }]
+					? [{ tenant_id: '1', bypass_identifier: '' }]
 					: []
 			) as T[];
 		},
@@ -298,9 +298,9 @@ describe('transaction rollback boundaries', () => {
 			},
 			{ savepoints: false },
 		));
-	test('requestRollback rolls back an explicit migration bypass transaction', async () =>
+	test('requestRollback rolls back an explicit identifier transaction', async () =>
 		fixture(async ({ database, policy }, calls) => {
-			const result = await policy.run(database, { kind: 'bypass' }, async (child) => {
+			const result = await policy.run(database, { kind: 'identifier', identifier: 1 }, async (child) => {
 				child.requestRollback();
 
 				return 'rolled';

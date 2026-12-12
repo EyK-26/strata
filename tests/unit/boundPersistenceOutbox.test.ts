@@ -602,8 +602,7 @@ for (const mode of ['missing-connection', 'postgres-single'] as const) {
 				mode === 'postgres-single'
 					? {
 							connection: 'operations',
-							invoke: (input, work) =>
-								createPersistenceInvocation(app, 'operations')(input, work),
+							invoke: (input, work) => createPersistenceInvocation(app, 'operations')(input, work),
 						}
 					: undefined,
 			listeners: [],
@@ -616,9 +615,7 @@ for (const mode of ['missing-connection', 'postgres-single'] as const) {
 			// descriptor must never open, and no native PostgreSQL behavior is claimed.
 			connections: {
 				main: UNOPENED_POSTGRES,
-				...(mode === 'postgres-single'
-					? { operations: { ...UNOPENED_POSTGRES, max: 1 } }
-					: {}),
+				...(mode === 'postgres-single' ? { operations: { ...UNOPENED_POSTGRES, max: 1 } } : {}),
 			},
 		});
 

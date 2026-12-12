@@ -58,11 +58,14 @@ for (const tenancy of ['rls', 'column', 'none'] as const) {
 
 		const database = await readFile(join(app, 'src/bootstrap/database.ts'), 'utf8');
 
-		expect(await readFile(join(app, 'docker/postgres-init/01-strata-app-role.sql'), 'utf8')).toBe(sql);
+		expect(await readFile(join(app, 'docker/postgres-init/01-strata-app-role.sql'), 'utf8')).toBe(
+			sql,
+		);
 		expect(await readFile(join(app, 'docker-compose.yml'), 'utf8')).toContain(
 			'./docker/postgres-init:/docker-entrypoint-initdb.d:ro',
 		);
 		expect(sql).toContain('NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS');
+
 		if (tenancy === 'rls') {
 			const url = defaultOperationsDatabaseUrl('local-ops');
 
@@ -152,9 +155,10 @@ test('local operations URLs require separate credentials on the same loopback da
 		expect(failure).toBeInstanceOf(TypeError);
 		expect(String(failure)).not.toContain('private');
 	}
+
 	expect(operationsRoleName('long-project-name-'.repeat(8)).length).toBeLessThanOrEqual(63);
 	expect(operationsRoleName('long-project-name-'.repeat(8))).not.toBe(
-		operationsRoleName('long-project-name-'.repeat(8) + 'other'),
+		operationsRoleName(`${'long-project-name-'.repeat(8)}other`),
 	);
 });
 
@@ -180,6 +184,7 @@ test('operations provisioning never accesses PostgreSQL in production or staging
 			'must be provisioned externally',
 		);
 	}
+
 	expect(calls).toBe(0);
 });
 

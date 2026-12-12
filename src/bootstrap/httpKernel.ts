@@ -349,7 +349,7 @@ class HttpKernel {
 			throw new TypeError('SCIM and identity operation declarations cannot be combined.');
 		}
 
-		if (!Array.isArray(modes) || modes.some((mode) => mode !== 'identifier' && mode !== 'bypass')) {
+		if (!Array.isArray(modes) || modes.some((mode) => mode !== 'identifier')) {
 			throw new TypeError('Invalid identity route policy modes.');
 		}
 

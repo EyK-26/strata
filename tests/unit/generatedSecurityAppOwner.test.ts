@@ -719,10 +719,12 @@ test('operations role absence failures remain explicit and do not claim cleanup 
 	const error = await rejection(owner.close());
 
 	expect(error).toBeInstanceOf(AggregateError);
+
 	if (error instanceof AggregateError) {
 		expect(error.errors.map(String).join('\n')).toContain(
 			`Unresolved generated fixture role: ${role}`,
 		);
 	}
+
 	expect(owner.operationsRoleState).toBe('acquired');
 });

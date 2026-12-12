@@ -99,6 +99,7 @@ async function withApp(
 	let control: SQL | undefined, admin: SQL | undefined;
 
 	let created = false;
+
 	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 	try {
@@ -168,10 +169,12 @@ async function withApp(
 		process.env.DATABASE_URL = r.href;
 		process.env.APP_DATABASE_URL = r.href;
 		process.env.MIGRATION_DATABASE_URL = a.href;
+
 		if (tenancy === 'rls') {
 			operations = await createOperationsRole(a.href);
 			process.env.OPERATIONS_DATABASE_URL = operations.url;
 		}
+
 		admin = new SQL(a.href);
 		const { migrate } = await import(join(app, 'src/db/migrate.ts'));
 
@@ -321,6 +324,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 						}
 					},
 				});
+
 				const { value: boot, origin } = await bootOnFreePort(async (port, origin) => {
 					process.env.OIDC_REDIRECT_URI = `${origin}/auth/oidc/callback`;
 
@@ -340,7 +344,9 @@ for (const tenancy of ['column', 'rls'] as const) {
 
 				expect(`http://127.0.0.1:${server.port}`).toBe(origin);
 				let command: BootstrappedApp | undefined;
+
 				let invokeFixture = boot.invoke;
+
 				const selectedUsers = (database: SelectedSession) =>
 					database.model<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>>(User);
 
@@ -363,15 +369,22 @@ for (const tenancy of ['column', 'rls'] as const) {
 
 				try {
 					expect(boot.operations).toBeUndefined();
+
 					if (tenancy === 'rls') {
 						command = await bootstrapApp({ migrate: false, mode: 'command', services: [observer] });
+
 						if (!command?.operations) {
 							throw new Error('Missing fixture operations invocation.');
 						}
+
 						invokeFixture = command.operations;
 					}
+
 					const [role] = await boot.invoke(
-						{ kind: 'command', actor: { kind: 'system', policy: 'fixture.account-state-main-role' } },
+						{
+							kind: 'command',
+							actor: { kind: 'system', policy: 'fixture.account-state-main-role' },
+						},
 						({ database }: ExecutionPersistence) =>
 							database.execute<{
 								rolsuper: boolean;

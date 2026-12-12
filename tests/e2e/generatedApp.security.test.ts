@@ -1697,7 +1697,11 @@ describe('Generated application security', () => {
 	test('a transaction-local legacy flag grants no access and resets on checkout', async () => {
 		const inside = await mainApp.invoke(commandEnvelope, ({ database }) =>
 			database.transaction(async (child) => {
-				await child.execute({ text: "SELECT set_config('app.bypass_rls','true',true)", params: [] });
+				await child.execute({
+					text: "SELECT set_config('app.bypass_rls','true',true)",
+					params: [],
+				});
+
 				return child.execute<{ bypass: string | null; visible: number }>({
 					text: "SELECT current_setting('app.bypass_rls',true) AS bypass, count(*)::int AS visible FROM users",
 					params: [],

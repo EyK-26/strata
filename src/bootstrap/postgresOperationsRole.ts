@@ -51,7 +51,8 @@ function resolveLocalOperationsRole(options: {
 	const local = (url: URL) =>
 		['postgres:', 'postgresql:'].includes(url.protocol) &&
 		['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
-		url.search === '' && url.hash === '';
+		url.search === '' &&
+		url.hash === '';
 
 	const sameServer = (url: URL) =>
 		url.hostname === runtime.hostname && (url.port || '5432') === (runtime.port || '5432');
@@ -171,7 +172,9 @@ async function ensureLocalPostgresOperationsRole(
 		);
 
 		if (role?.name !== options.role || role.safe !== true) {
-			throw new Error('OPERATIONS_DATABASE_URL did not authenticate the dedicated operations role.');
+			throw new Error(
+				'OPERATIONS_DATABASE_URL did not authenticate the dedicated operations role.',
+			);
 		}
 	} finally {
 		await probe.close();

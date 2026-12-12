@@ -63,11 +63,13 @@ export function resolveOperationsDatabase(
 	main: DatabaseConnectionOptions,
 	tenancy?: 'rls',
 ): DatabaseConnectionOptions;
+
 export function resolveOperationsDatabase(
 	env: Environment,
 	main: DatabaseConnectionOptions,
 	tenancy: 'none' | 'column' | 'rls',
 ): DatabaseConnectionOptions | undefined;
+
 export function resolveOperationsDatabase(
 	env: Environment,
 	main: DatabaseConnectionOptions,

@@ -43,9 +43,7 @@ test('a restricted request role cannot expand tenant visibility with the blanket
 				await request.unsafe("SELECT set_config('app.tenant_id', '10', true)");
 
 				expect(await request.unsafe('SELECT id FROM notes')).toEqual([{ id: 1 }]);
-				expect(await request.unsafe('SELECT id FROM strata_outbox_event')).toEqual([
-					{ id: 'own' },
-				]);
+				expect(await request.unsafe('SELECT id FROM strata_outbox_event')).toEqual([{ id: 'own' }]);
 				expect(await request.unsafe('SELECT event_id FROM strata_outbox_delivery')).toEqual([
 					{ event_id: 'own' },
 				]);

@@ -53,6 +53,7 @@ for (const [frontend, auth] of [
 			let created = false;
 
 			let roleCreated = false;
+
 			let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 			try {

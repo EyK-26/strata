@@ -151,12 +151,8 @@ function unboundedPolicies(source: string): number[] {
 	return positions;
 }
 
-// Exact positive inventory, including the policy implementation/type contract.
-// A new occurrence even in an allowed file fails; these are specific trusted owners.
+// No production source or generated application may declare an unbounded policy.
 const allowed: Readonly<Record<string, number>> = {
-	'src/core/contracts/persistence.ts': 1,
-	'src/core/tenant/scopedDatabasePolicy.ts': 1,
-	'src/core/tenant/databaseTenantContext.ts': 1,
 };
 
 function unexpected(inventory: Readonly<Record<string, number>>) {

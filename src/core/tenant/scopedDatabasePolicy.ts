@@ -36,7 +36,7 @@ export function createScopedPolicy(
 			if (
 				!policy ||
 				typeof policy !== 'object' ||
-				!['tenant', 'identifier', 'bypass'].includes(policy.kind)
+				!['tenant', 'identifier'].includes(policy.kind)
 			) {
 				throw new TypeError('Invalid established database policy.');
 			}
@@ -64,20 +64,16 @@ export function createScopedPolicy(
 			const applied: EstablishedDatabasePolicy = Object.freeze(
 				policy.kind === 'tenant'
 					? { kind: 'tenant', tenantId: policy.tenantId }
-					: policy.kind === 'identifier'
-						? { kind: 'identifier', identifier: String(policy.identifier).trim() }
-						: { kind: 'bypass' },
+					: { kind: 'identifier', identifier: String(policy.identifier).trim() },
 			);
 
 			return selected.transaction(async (child) => {
 				const [previous] = nested
 					? await child.execute<{
 							tenant_id: string | null;
-							bypass_rls: string | null;
 							bypass_identifier: string | null;
 						}>({
 							text: `SELECT current_setting('app.tenant_id', true) AS tenant_id,
-          current_setting('app.bypass_rls', true) AS bypass_rls,
           current_setting('app.bypass_identifier', true) AS bypass_identifier`,
 							params: [],
 						})
@@ -85,13 +81,8 @@ export function createScopedPolicy(
 
 				if (applied.kind === 'tenant') {
 					await child.execute({
-						text: `SELECT set_config('app.tenant_id', $1, true), set_config('app.bypass_rls', $2, true)`,
-						params: [String(applied.tenantId), 'false'],
-					});
-				} else if (applied.kind === 'bypass') {
-					await child.execute({
-						text: `SELECT set_config('app.bypass_rls', $1, true)`,
-						params: ['true'],
+						text: `SELECT set_config('app.tenant_id', $1, true)`,
+						params: [String(applied.tenantId)],
 					});
 				} else {
 					await child.execute({
@@ -121,12 +112,8 @@ export function createScopedPolicy(
 
 				await child.execute({
 					text: `SELECT set_config('app.tenant_id', $1, true),
-          set_config('app.bypass_rls', $2, true), set_config('app.bypass_identifier', $3, true)`,
-					params: [
-						previous?.tenant_id ?? '',
-						previous?.bypass_rls ?? '',
-						previous?.bypass_identifier ?? '',
-					],
+          set_config('app.bypass_identifier', $2, true)`,
+					params: [previous?.tenant_id ?? '', previous?.bypass_identifier ?? ''],
 				});
 
 				return observation.body.value;

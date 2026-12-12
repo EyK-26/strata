@@ -751,11 +751,7 @@ class SqlOutbox {
 					}
 
 					return tenant
-						? ports.policy.run(
-								ports.database,
-								{ kind: 'tenant', tenantId: tenant.id },
-								handle,
-							)
+						? ports.policy.run(ports.database, { kind: 'tenant', tenantId: tenant.id }, handle)
 						: ports.database.transaction(handle);
 				},
 			);

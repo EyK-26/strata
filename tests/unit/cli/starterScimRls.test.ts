@@ -93,6 +93,7 @@ postgresAdminTest(
 		const control = new SQL(adminSource);
 
 		let created = false;
+
 		let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 		let closeApp = async () => {};
@@ -166,6 +167,7 @@ postgresAdminTest(
 					}
 				},
 			});
+
 			const { value: boot } = await bootOnFreePort(async (port) =>
 				bootstrapApp({
 					migrate: true,
@@ -176,7 +178,9 @@ postgresAdminTest(
 			);
 
 			let command: BootstrappedApp | undefined;
+
 			let invokeFixture = boot.invoke;
+
 			closeApp = async () => {
 				await command?.context.dispose();
 				await boot.context.dispose();
@@ -203,9 +207,11 @@ postgresAdminTest(
 			try {
 				expect(boot.operations).toBeUndefined();
 				command = await bootstrapApp({ migrate: false, mode: 'command', services: [observer] });
+
 				if (!command?.operations) {
 					throw new Error('Missing fixture operations invocation.');
 				}
+
 				invokeFixture = command.operations;
 				const [role] = await boot.invoke(
 					{ kind: 'command', actor: { kind: 'system', policy: 'fixture.scim-main-role' } },

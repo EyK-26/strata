@@ -10,15 +10,17 @@ const application: {
 	bootstrapApp(options: {
 		migrate: false;
 		mode: 'command';
-	}): Promise<{ application: Application; invoke: PersistenceInvocation }>;
+	}): Promise<{ application: Application; invoke: PersistenceInvocation; operations?: PersistenceInvocation }>;
 } = await import(new URL('../bootstrap/createApp.ts', import.meta.url).href);
 const app = await application.bootstrapApp({ migrate: false, mode: 'command' });
 let activeSql = 0;
-const runSql: AuditExportSql = (work) =>
-	app.invoke(
+const runSql: AuditExportSql = (work) => {
+	const invoke = app.operations;
+	assert.ok(invoke, 'RLS audit export requires a separately validated operations invocation.');
+	return invoke(
 		{ kind: 'command', actor: { kind: 'system', policy: 'audit.export' } },
-		({ database, policy }) =>
-			policy.run(database, { kind: 'bypass' }, async (selected) => {
+		({ database }) =>
+			database.transaction(async (selected) => {
 				activeSql++;
 				try {
 					return await work(selected);
@@ -27,6 +29,7 @@ const runSql: AuditExportSql = (work) =>
 				}
 			}),
 	);
+};
 async function createPending(action: string) {
 	return runSql(async (selected) => {
 		const [row] = await selected.execute<{ id: number }>({

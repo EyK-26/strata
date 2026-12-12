@@ -17,7 +17,6 @@ type NativeApplication = Awaited<ReturnType<typeof createNativePersistenceApplic
 
 type Settings = {
 	tenant: string | null;
-	bypass: string | null;
 	identifier: string | null;
 	pid: number;
 };
@@ -25,7 +24,6 @@ type Settings = {
 async function settings(database: DatabaseSession | TransactionSession): Promise<Settings> {
 	const [row] = await database.execute<Settings>({
 		text: `SELECT NULLIF(current_setting('app.tenant_id', true), '') AS tenant,
-      NULLIF(current_setting('app.bypass_rls', true), '') AS bypass,
       NULLIF(current_setting('app.bypass_identifier', true), '') AS identifier,
       pg_backend_pid() AS pid`,
 		params: [],
@@ -66,7 +64,6 @@ async function native(
 			const before = await app.run(async (selected) => {
 				await selected.execute({
 					text: `SELECT set_config('app.tenant_id', '17', false),
-            set_config('app.bypass_rls', 'false', false),
             set_config('app.bypass_identifier', 'session-identifier', false)`,
 					params: [],
 				});
@@ -88,7 +85,6 @@ test('root and nested policies retain settings while using only the necessary na
 
 		const policies: EstablishedDatabasePolicy[] = [
 			{ kind: 'tenant', tenantId: 1 },
-			{ kind: 'bypass' },
 			{ kind: 'identifier', identifier: ' pinned ' },
 		];
 
@@ -109,10 +105,8 @@ test('root and nested policies retain settings while using only the necessary na
 								expect(active).toEqual({
 									...prior,
 									...(policy.kind === 'tenant'
-										? { tenant: '1', bypass: 'false' }
-										: policy.kind === 'bypass'
-											? { bypass: 'true' }
-											: { identifier: 'pinned' }),
+										? { tenant: '1' }
+										: { identifier: 'pinned' }),
 								});
 
 								if (fail) {
@@ -221,7 +215,7 @@ test('a root facade cannot start a second policy transaction inside an active tr
 				let callbacks = 0;
 
 				await expect(
-					policy.run(database, { kind: 'bypass' }, () => {
+					policy.run(database, { kind: 'identifier', identifier: 'pinned' }, () => {
 						callbacks++;
 					}),
 				).rejects.toMatchObject({ code: 'DATABASE_TRANSACTION_SCOPE' });
@@ -246,7 +240,7 @@ test('a failed SQL descendant rolls back its nested policy settings and leaves t
 			);
 
 			await database.transaction(async (outer) => {
-				const running = policy.run(outer, { kind: 'bypass' }, (child) => {
+				const running = policy.run(outer, { kind: 'identifier', identifier: 'pinned' }, (child) => {
 					void operations
 						.operation(() =>
 							child.execute({
