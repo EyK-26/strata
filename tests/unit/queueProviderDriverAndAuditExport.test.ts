@@ -93,7 +93,8 @@ async function registerQueue(env: Record<string, string | undefined>) {
 	};
 }
 
-const siem = { SIEM_EXPORT_URL: 'http://siem.example.test/ingest' };
+// Plain-http export is a development-only allowance.
+const siem = { APP_ENV: 'test', SIEM_EXPORT_URL: 'http://siem.example.test/ingest' };
 
 describe('core.queue provider', () => {
 	test('an unrecognised QUEUE_DRIVER is rejected when the provider is declared', () => {

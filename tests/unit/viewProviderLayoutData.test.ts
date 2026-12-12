@@ -61,7 +61,7 @@ describe('view provider layout data', () => {
 
 		const options: ViewProviderOptions = {
 			enabled: true,
-			env: { APP_NAME: 'Ledger' },
+			env: { APP_ENV: 'test', APP_NAME: 'Ledger' },
 			directory,
 			layout: false,
 			data: {
@@ -101,7 +101,7 @@ describe('view provider layout data', () => {
 		const html = await renderShell(
 			createViewProvider({
 				enabled: true,
-				env: { APP_NAME: 'Ledger' },
+				env: { APP_ENV: 'test', APP_NAME: 'Ledger' },
 				directory,
 				layout: false,
 				data: {

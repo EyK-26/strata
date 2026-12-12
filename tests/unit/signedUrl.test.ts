@@ -191,4 +191,18 @@ describe('signed URLs', () => {
 
 		expect(response.status).toBe(200);
 	});
+
+	test('an empty or blank key is refused, not used to sign', async () => {
+		for (const key of ['', '   ']) {
+			expect(() => temporarySignedUrl('/download', 60, {}, key)).toThrow(
+				'Explicit signed URL secret is required.',
+			);
+			expect(() =>
+				hasValidSignature('http://example.test/download?expires=9999999999&signature=x', key),
+			).toThrow('Explicit signed URL secret is required.');
+			expect(() => createValidateSignatureMiddleware({ secret: key })).toThrow(
+				'Explicit signed URL secret is required.',
+			);
+		}
+	});
 });

@@ -10,15 +10,36 @@ function appCookieName(kind: string, env: EnvRecord = process.env): string {
 	return `${appKeyPrefix(env)}_${kind}`;
 }
 
-const developmentSecrets = new Map<string, string>();
+const DEVELOPMENT_SECRETS = Symbol.for('strata.developmentSecrets');
+
+/**
+ * One store per process on `globalThis`: every bundled copy of this module (each package
+ * entry inlines its own) must hand out the same secret, or a token hashed through one entry
+ * would not verify through another.
+ */
+function developmentSecrets(): Map<string, string> {
+	const existing: unknown = Reflect.get(globalThis, DEVELOPMENT_SECRETS);
+
+	if (existing instanceof Map) {
+		return existing;
+	}
+
+	const created = new Map<string, string>();
+
+	Object.defineProperty(globalThis, DEVELOPMENT_SECRETS, { value: created });
+
+	return created;
+}
 
 /** A random secret per kind, fixed for this process: nothing outside it can guess it. */
 function developmentSecret(kind: string): string {
-	let secret = developmentSecrets.get(kind);
+	const secrets = developmentSecrets();
+
+	let secret = secrets.get(kind);
 
 	if (secret === undefined) {
 		secret = randomBytes(32).toString('base64url');
-		developmentSecrets.set(kind, secret);
+		secrets.set(kind, secret);
 	}
 
 	return secret;

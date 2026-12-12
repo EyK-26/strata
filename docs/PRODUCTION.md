@@ -34,13 +34,13 @@ TENANT_DEV_HEADERS=false
 FEATURE_PUBLIC_READS=false
 ```
 
-Production checks also apply to staging, `NODE_ENV=production`, and unrecognized nonempty `APP_ENV` values. Generated application startup runs `assertProductionSecrets()`; check configuration before promotion from inside the app:
+Production checks also apply to staging, `NODE_ENV=production`, unrecognized `APP_ENV` values, and an unset `APP_ENV` unless `NODE_ENV` is `development` or `test`. Generated application startup runs `assertProductionSecrets()`; check configuration before promotion from inside the app:
 
 ```bash
 APP_ENV=production bun strata secrets:check
 ```
 
-The checks reject generated `change-me` placeholders, development header authentication, published test tokens, and unsafe enabled-feature settings. They are configuration checks, not a substitute for testing the deployed service.
+The checks reject generated `change-me` placeholders, the example encryption key, HMAC keys shorter than 32 characters, a missing `TOKEN_HASH_PEPPER`, an unset or `log` `MAIL_DRIVER`, development header authentication, published test tokens, and unsafe enabled-feature settings. They warn about the `array` cache and `sync` queue drivers, which do not share state between replicas. They are configuration checks, not a substitute for testing the deployed service.
 
 | Configuration                                        | Required use                                                                                                                  |
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |

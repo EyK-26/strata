@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
@@ -59,5 +59,61 @@ describe('createWebServer', () => {
 		expect(await viaFetch.text()).toBe('127.0.0.1');
 
 		server.stop(true);
+	});
+
+	test('an error escaping every middleware is logged and answered with a bare 500', async () => {
+		const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+
+		const server = createWebServer({
+			port: 0,
+			env: { APP_ENV: 'production' },
+			native: { hostname: '127.0.0.1' },
+			onRequest: (request) => {
+				if (new URL(request.url).pathname === '/boom') {
+					throw new Error('hook exploded at /srv/app/secret.ts');
+				}
+			},
+			handle: () => {
+				throw new Error('fallback exploded');
+			},
+			routes: { '/boom': async () => new Response('unreachable') },
+		});
+
+		try {
+			expect(server.development).toBe(false);
+
+			// A declared route and the fallback handler both end at the same boundary.
+			for (const path of ['/boom', '/not-a-route']) {
+				const response = await fetch(`http://127.0.0.1:${server.port}${path}`);
+
+				expect(response.status).toBe(500);
+				expect(response.headers.get('content-type')).toBe('text/plain;charset=utf-8');
+				expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+				expect(await response.text()).toBe('Internal Server Error');
+			}
+
+			expect(logged).toHaveBeenCalledTimes(2);
+			expect(String(logged.mock.calls[0]?.[0])).toContain('hook exploded');
+			expect(String(logged.mock.calls[1]?.[0])).toContain('fallback exploded');
+		} finally {
+			server.stop(true);
+			logged.mockRestore();
+		}
+	});
+
+	test('runs Bun in development mode only outside production', () => {
+		for (const [env, development] of [
+			[{}, false],
+			[{ NODE_ENV: 'production' }, false],
+			[{ APP_ENV: 'local' }, true],
+		] as const) {
+			const server = createWebServer({ port: 0, env, native: { hostname: '127.0.0.1' } });
+
+			try {
+				expect(server.development).toBe(development);
+			} finally {
+				server.stop(true);
+			}
+		}
 	});
 });

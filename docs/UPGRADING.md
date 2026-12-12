@@ -275,6 +275,64 @@ Documentation, generated READMEs and `AGENTS.md` now say `bun strata <command>` 
 runs only the application's own CLI. Replace `bunx strata` in your scripts, CI steps and
 agent instructions.
 
+### An unset `APP_ENV` means production
+
+`isProductionEnv` decided that an empty `APP_ENV` meant development unless `NODE_ENV` was
+`production`, and Bun does not set `NODE_ENV`. A deployment that left out `APP_ENV` (systemd,
+a buildpack, `bun run start`) skipped the production guard, sent cookies without `Secure`,
+and signed tokens with keys derived from the app name.
+
+- `APP_ENV` unset now means production, unless `NODE_ENV` is `development` or `test`
+  (`bun test` sets `test`). Set `APP_ENV=local` for local work; generated `.env.example`
+  files already do.
+- Secrets that are not configured outside production fall back to a random value per
+  process instead of `<APP_KEY_PREFIX>-dev-<kind>`. Every copy of the framework loaded in
+  one process shares it, but values signed by one process (a queue worker, a second
+  server) verify in another only when `.env` sets the secret. `appDevSecret` is removed.
+- Bun's `development` server option follows the same rule, so production never serves
+  Bun's development error page. Pass `server.native.development` to override it.
+
+### Production boot rejects weak keys, a missing pepper and log mail
+
+`assertProductionSecrets` now also fails boot when:
+
+- `SESSION_SECRET`, `JWT_SECRET`, `TOKEN_HASH_PEPPER`, `SIGNED_URL_SECRET`,
+  `OAUTH_STATE_SECRET` or `CSRF_SECRET` is set but shorter than 32 characters;
+- `TOKEN_HASH_PEPPER` is unset, whatever the auth mode. It keys password reset and
+  verification tokens and MFA recovery codes as well as API tokens; cookie apps without it
+  failed every reset and MFA request with a 500;
+- `KMS_ENCRYPTION_KEY` is the example key from generated `.env.example` files;
+- `MAIL_DRIVER` is unset or `log`. Set `MAIL_DRIVER=smtp`, or `MAIL_DRIVER=log` with
+  `MAIL_ALLOW_LOG_IN_PRODUCTION=true` for an app that sends no mail.
+
+It warns, without failing, when `CACHE_DRIVER` is `array` or `QUEUE_DRIVER` is `sync`.
+
+### `JWT_SECRET` no longer falls back to `SESSION_SECRET`
+
+A JWT app in production without `JWT_SECRET` fails boot with "An explicit JWT secret is
+required." `jwtOptionsFromEnvironment` reads only `JWT_SECRET`. Set it to its own 32+
+character value: one leaked `SESSION_SECRET` used to forge JWTs too.
+
+### Signed URL helpers reject an empty key
+
+`temporarySignedUrl`, `hasValidSignature` and `createValidateSignatureMiddleware` throw
+`Explicit signed URL secret is required.` for an empty or blank key, as they already did for
+a missing one.
+
+### Login and registration limits follow the production rule
+
+Login and registration throttles picked local limits (100 a minute) unless `APP_ENV` was set
+to something other than `local`, so `NODE_ENV=production` deployments got local limits. They
+now use production limits (5 per 15 minutes for login, 10 a minute for registration)
+whenever `isProductionEnv` is true. The `*_RATE_LIMIT_*` variables still override them.
+
+### A route handler must return a `Response`
+
+A handler that returns anything else (possible from plain JavaScript or an `any` cast) used
+to produce an empty 200. It now fails with a 500 whose logged error names the route. Errors
+that escape every middleware are logged and answered with a plain 500 instead of reaching
+Bun.
+
 ## 6.0 → 6.1
 
 6.1 needs no code changes for applications that work today. Malformed input from token
