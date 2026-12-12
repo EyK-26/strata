@@ -430,6 +430,7 @@ export { modelEventName } from '../core/events/index.ts';
 export type {
 	DurableEvent,
 	DurableListener,
+	FailedOutboxDelivery,
 	OutboxDeliverySnapshot,
 	OutboxDeliveryStatus,
 	OutboxMetricState,
@@ -446,6 +447,7 @@ export {
 	createOutboxMigration,
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
+	MAX_FAILED_OUTBOX_DELIVERIES,
 	renderOutboxMetrics,
 	SqlOutbox,
 } from '../core/events/outbox/index.ts';
@@ -818,8 +820,11 @@ export { renderTracingMetrics } from '../core/tracing/health.ts';
 export type { TraceContext } from '../core/tracing/traceContext.ts';
 export {
 	currentTraceId,
+	currentTraceparent,
 	runWithTraceContext,
+	runWithTraceparent,
 	traceContextStorage,
+	validTraceparent,
 } from '../core/tracing/traceContext.ts';
 export type { TracingOptions, TracingRuntime } from '../core/tracing/tracingMiddleware.ts';
 export {
