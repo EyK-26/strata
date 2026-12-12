@@ -1,7 +1,7 @@
+import { RecordNotFoundError } from '@getstrata/core/database/errors';
 import { getBindingPorts } from '#strata-orm-internal';
 
 import { getRepositoryBinding } from '../baseRepository.ts';
-import { RecordNotFoundError } from '../errors.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import { assertDefinedWhere } from '../queryWhere.ts';
