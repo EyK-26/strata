@@ -657,6 +657,52 @@ export default migration;
 		}
 	}
 
+	const grantFile = join(fixture.app, 'qualification-grant.ts');
+
+	if (crud) {
+		assert.ok(issuedToken);
+		await writeFile(
+			grantFile,
+			`import assert from "node:assert/strict";
+import { bootstrapApp } from "./src/bootstrap/createApp.ts";
+import type {Application} from '@getstrata/core/contracts/application';
+import { ApiToken } from "./src/models/ApiToken.ts";
+import { User } from "./src/models/User.ts";
+import { hashApiToken } from "@getstrata/core/auth/tokenHash";
+let owner:Application|undefined;const errors:unknown[]=[];
+try {
+ const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
+ const plain=process.env.MODULE_QUALIFICATION_TOKEN;assert.ok(plain);
+ assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
+ await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.module-issued-token-grant'}},async({database})=>{
+  const tokens=database.model(ApiToken);const hash=hashApiToken(plain);
+  const token=await tokens.where({token_hash:hash}).first();assert.ok(token,'Grant only the token issued through actual login.');
+  assert.equal(token.get('token_hash'),hash);
+  const targets=['targets:create','targets:update','targets:delete'];
+  if(process.env.MODULE_QUALIFICATION_ROLE==='unscoped'){
+   const granted=JSON.parse(String(token.get('abilities')));
+   for(const ability of targets)assert.ok(granted.includes(ability),'Login must issue current role grants.');
+   await token.update({abilities:'[]'});
+   return;
+  }
+  await token.update({abilities:JSON.stringify(targets)});
+  const user=await database.model(User).where({id:Number(token.get('user_id'))}).first();assert.ok(user);
+  assert.equal(user.get('email'),'demo@example.com');
+  await user.update({is_admin:process.env.MODULE_QUALIFICATION_ROLE==='admin'});
+ });
+}catch(error){errors.push(error);}
+if(owner)try{const stopped=await owner.stop({reason:'Issued module token grant complete'});if(!stopped.successful)throw new Error('Module token grant owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
+if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'Module token grant and cleanup failed.');
+`,
+		);
+		// The login now carries the application's current member grants. Narrow the
+		// token explicitly before testing that the role alone cannot authorize a write.
+		await run([grantFile], {
+			MODULE_QUALIFICATION_TOKEN: issuedToken,
+			MODULE_QUALIFICATION_ROLE: 'unscoped',
+		});
+	}
+
 	await mutate(identity, 403);
 
 	if (withWeb) {
@@ -691,35 +737,6 @@ export default migration;
 
 	if (crud) {
 		assert.ok(issuedToken);
-		const grantFile = join(fixture.app, 'qualification-grant.ts');
-
-		await writeFile(
-			grantFile,
-			`import assert from "node:assert/strict";
-import { bootstrapApp } from "./src/bootstrap/createApp.ts";
-import type {Application} from '@getstrata/core/contracts/application';
-import { ApiToken } from "./src/models/ApiToken.ts";
-import { User } from "./src/models/User.ts";
-import { hashApiToken } from "@getstrata/core/auth/tokenHash";
-let owner:Application|undefined;const errors:unknown[]=[];
-try {
- const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
- const plain=process.env.MODULE_QUALIFICATION_TOKEN;assert.ok(plain);
- assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
- await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.module-issued-token-grant'}},async({database})=>{
-  const tokens=database.model(ApiToken);const hash=hashApiToken(plain);
-  const token=await tokens.where({token_hash:hash}).first();assert.ok(token,'Grant only the token issued through actual login.');
-  assert.equal(token.get('token_hash'),hash);
-  await token.update({abilities:JSON.stringify(['targets:create','targets:update','targets:delete'])});
-  const user=await database.model(User).where({id:Number(token.get('user_id'))}).first();assert.ok(user);
-  assert.equal(user.get('email'),'demo@example.com');
-  await user.update({is_admin:process.env.MODULE_QUALIFICATION_ROLE==='admin'});
- });
-}catch(error){errors.push(error);}
-if(owner)try{const stopped=await owner.stop({reason:'Issued module token grant complete'});if(!stopped.successful)throw new Error('Module token grant owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
-if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'Module token grant and cleanup failed.');
-`,
-		);
 		// The same claims must fail while the current account role lacks module grants.
 		await run([grantFile], {
 			MODULE_QUALIFICATION_TOKEN: issuedToken,

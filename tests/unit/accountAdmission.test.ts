@@ -296,6 +296,7 @@ test('opaque and static guards reject explicitly inactive principals and AuthMan
 
 	expect(await manager.user(new Request('http://localhost'))).toBeNull();
 	manager.registerGuard('api', {
+		schemes: ['bearer'],
 		authenticate: () => authFixtureOutcome({ id: 1, isActive: false }),
 	});
 	expect(await manager.user(bearer('opaque-fixture'))).toBeNull();

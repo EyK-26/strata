@@ -131,6 +131,15 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 
 	const other = await issue('admin@example.test');
 
+	const limited = await request('/api/v1/auth/login', {
+		method: 'POST',
+		headers: csrf.headers,
+		body: JSON.stringify({ ...credentials, email: 'admin@example.test' }),
+	});
+
+	assert.equal(limited.status, 429, 'Credential forms must share the same client budget.');
+	await limited.text();
+
 	await me({ authorization: `Bearer ${sibling.token}` }, 200);
 	const otherUser = await me(
 		{ authorization: `Bearer ${other.token}` },

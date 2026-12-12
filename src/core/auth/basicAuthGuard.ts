@@ -40,6 +40,8 @@ class CredentialAdmissionError extends Error {
 }
 
 class BasicAuthGuard implements AuthGuard {
+	readonly schemes = Object.freeze(['basic']);
+
 	constructor(private readonly options: BasicAuthGuardOptions) {
 		requireAuthCapability<AuthAccountLookup>(
 			options.accounts,

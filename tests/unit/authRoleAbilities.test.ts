@@ -29,7 +29,10 @@ for (const source of ['session', 'basic', 'bearer'] as const) {
 	test(`${source}: manager supplies a copied principal with current role grants`, async () => {
 		const principal: AuthUser = { id: 7, role: 'member' };
 
-		const guard = { authenticate: () => authenticatedAuth(principal, source) };
+		const guard = {
+			schemes: [source === 'session' ? '' : source],
+			authenticate: () => authenticatedAuth(principal, source),
+		};
 
 		const auth = new AuthManager(guard, { roleAbilities });
 
@@ -125,7 +128,10 @@ test('an opaque token without capabilities is not upgraded to full role privileg
 test('named and shared guards retain the ability policy of each manager', async () => {
 	const principal: AuthUser = { id: 7, role: 'member', tokenId: 3, abilities: ['*'] };
 
-	const guard = { authenticate: () => authenticatedAuth(principal, 'bearer') };
+	const guard = {
+		schemes: ['bearer'],
+		authenticate: () => authenticatedAuth(principal, 'bearer'),
+	};
 
 	const first = new AuthManager(
 		{ authenticate: () => absentAuth },
@@ -175,6 +181,7 @@ test('role grants are refreshed outside the cached one-use Basic proof', async (
 	let grants: readonly string[] = ['first:read'];
 
 	const guard = {
+		schemes: ['basic'],
 		authenticate: () => {
 			proofs++;
 
@@ -240,6 +247,7 @@ test('resolver and capability errors cannot trigger authentication fallback', as
 			},
 		},
 	).registerGuard('basic', {
+		schemes: ['basic'],
 		authenticate: () => {
 			proofs++;
 
@@ -261,6 +269,7 @@ test('resolver and capability errors cannot trigger authentication fallback', as
 				roleAbilities,
 			},
 		).registerGuard('api', {
+			schemes: ['bearer'],
 			authenticate: () =>
 				authenticatedAuth(
 					{
@@ -303,7 +312,10 @@ test('failed credentials bypass role resolution and session fallback', async () 
 				return ['*'];
 			},
 		},
-	).registerGuard('api', { authenticate: () => invalidAuth('bearer') });
+	).registerGuard('api', {
+		schemes: ['bearer'],
+		authenticate: () => invalidAuth('bearer'),
+	});
 
 	const outcome = await auth.authenticate(request('Bearer'));
 
