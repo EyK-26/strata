@@ -81,13 +81,18 @@ test('a checkout deadline does not become an active PostgreSQL statement timeout
 		const pool = createRawPostgresPoolFromNative(native, { poolTimeout: 0.02 });
 
 		try {
-			expect(
-				await bounded(
-					pool.execute({ text: 'SELECT 7 AS value FROM pg_sleep(0.12)', params: [] }),
-					'slow admitted query',
-				),
-			).toMatchObject([{ value: 7 }]);
-			expect(await pool.execute({ text: 'SELECT 9 AS value', params: [] })).toEqual([{ value: 9 }]);
+			const rows = await bounded(
+				pool.execute({ text: 'SELECT 7 AS value FROM pg_sleep(0.12)', params: [] }),
+				'slow admitted query',
+			);
+
+			expect(rows).toHaveLength(1);
+			expect(rows[0]).toEqual({ value: 7 });
+
+			const next = await pool.execute({ text: 'SELECT 9 AS value', params: [] });
+
+			expect(next).toHaveLength(1);
+			expect(next[0]).toEqual({ value: 9 });
 		} finally {
 			await pool.close();
 		}

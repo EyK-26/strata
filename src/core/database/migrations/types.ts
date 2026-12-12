@@ -2,7 +2,9 @@ interface MigrationDatabase {
 	/** A connection-owned PostgreSQL transaction, or a savepoint in an existing owner. */
 	begin?(work: (transaction: MigrationDatabase) => Promise<void>): Promise<unknown>;
 	/** Required for nontransactional migrations: all work and the session lock share one connection. */
-	reserve?(options: { signal?: AbortSignal }): Promise<MigrationDatabase & { release(): void | Promise<void> }>;
+	reserve?(options: {
+		signal?: AbortSignal;
+	}): Promise<MigrationDatabase & { release(): void | Promise<void> }>;
 	readonly dialect?: import('../sqlDialects.ts').SqlDialect;
 	unsafe<T = unknown>(query: string, params?: readonly unknown[]): Promise<T[]>;
 	schema?: import('../schema/schema.ts').SchemaBuilder;
