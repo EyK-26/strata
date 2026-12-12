@@ -1,3 +1,4 @@
+import { resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
 import {
 	createRedisQueueQuarantine,
 	type QuarantinedQueueMessage,
@@ -20,6 +21,7 @@ function openEnvironmentQuarantine(
 
 	return createRedisQueueQuarantine({
 		redisUrl,
+		keys: resolveQueueRuntimeConfig(environment).queueKeys,
 	});
 }
 

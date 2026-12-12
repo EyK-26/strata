@@ -67,31 +67,6 @@ function snapshotIdentity(identity: unknown): QueueIdentity {
 }
 
 /**
- * Handoffs sealed before 7.0 carried the whole tenant (`{ id, slug, metadata, ... }`). Their
- * signature has already been checked, so keep only the tenant id, which is all an execution
- * envelope carries now; the worker resolves the rest. Anything that is not such a record is
- * left for snapshotIdentity to reject.
- */
-function withTenantRef(identity: unknown): unknown {
-	if (
-		!identity ||
-		typeof identity !== 'object' ||
-		Array.isArray(identity) ||
-		!('tenant' in identity)
-	) {
-		return identity;
-	}
-
-	const { tenant } = identity;
-
-	if (!tenant || typeof tenant !== 'object' || Array.isArray(tenant) || !('id' in tenant)) {
-		return identity;
-	}
-
-	return { ...identity, tenant: { id: tenant.id } };
-}
-
-/**
  * Keys and audience are supplied by application assembly, never read from job data or ambient state.
  * A handoff is an authenticated identity snapshot, replayable for at-least-once retry/recovery.
  * It does not provide revocation freshness or a single-delivery guarantee. Rotate keys to invalidate it.
@@ -126,7 +101,7 @@ function createQueueHandoff(options: {
 
 			const body = Buffer.from(
 				JSON.stringify({
-					version: 1,
+					version: 2,
 					audience,
 					name,
 					payloadHash: payloadHash(payload),
@@ -179,7 +154,7 @@ function createQueueHandoff(options: {
 
 				if (
 					Object.keys(decoded).sort().join(',') !== 'audience,identity,name,payloadHash,version' ||
-					decoded.version !== 1 ||
+					decoded.version !== 2 ||
 					decoded.audience !== audience ||
 					decoded.name !== job.name ||
 					decoded.payloadHash !== payloadHash(job.payload)
@@ -187,7 +162,7 @@ function createQueueHandoff(options: {
 					throw new TypeError('Queue handoff does not match this job/application.');
 				}
 
-				return snapshotIdentity(withTenantRef(decoded.identity));
+				return snapshotIdentity(decoded.identity);
 			} catch {
 				throw new QueueHandoffError();
 			}

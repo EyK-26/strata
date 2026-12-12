@@ -153,6 +153,8 @@ describe('RedisStreamsWorker lifecycle', () => {
 
 		try {
 			class FailingJob extends Job<Record<string, never>> {
+				override readonly maxAttempts = 1;
+
 				override async handle(): Promise<void> {
 					throw new Error('boom');
 				}

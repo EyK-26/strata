@@ -76,21 +76,16 @@ fields straight off `TenantContext`, need the changes below.
 - `runWithTenantDatabase(database, policy, tenant, work)` now takes a `TenantContext`.
   Pass `context.tenant` from a job, or a tenant you resolved yourself.
 
-### Jobs queued before 7.0 keep running
+### Drain signed jobs before switching to 7.0
 
-Handoffs sealed by earlier versions carried the whole tenant (`{ id, slug, ... }`). After
-the signature is verified, 7.0 keeps only the tenant id and resolves the rest like any
-other job. Delayed jobs, scheduled retries and failed-job replays sealed by 6.x (or 3.x)
-need no migration, provided the signing key and audience are unchanged.
+Producers sign version 2 handoffs. Workers accept tenant references containing only an
+integer `id` and resolve current tenant data before execution. Version 1 handoffs are
+rejected, including delayed jobs, scheduled retries and failed-job replays. Finish those
+jobs on the prior release or dispatch them again from their source.
 
-A pre-7.0 handoff whose tenant id is not a positive integer (for example a string id) is
-still invalid. The worker quarantines it as `QUEUE_HANDOFF_INVALID` instead of running it.
-If you ever signed such ids, drain those jobs on 6.x before upgrading.
+### Redis Streams quarantine
 
-### Both Redis workers set aside the same messages, with a reason
-
-The list worker and the Streams worker used to disagree about messages they could not run.
-Both now make the same decision, in this order:
+Workers handle queued messages in this order.
 
 - **A message that is not a queue envelope is quarantined as `QUEUE_ENVELOPE_INVALID`**:
   malformed JSON, unknown fields or wrong field types.

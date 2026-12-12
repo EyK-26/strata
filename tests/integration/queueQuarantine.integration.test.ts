@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { openEnvironmentQuarantine } from '@getstrata/cli/queueQuarantine';
 import {
 	createRedisQueueQuarantine,
 	type QueueQuarantine,
@@ -40,6 +41,27 @@ describe('queue quarantine options', () => {
 });
 
 describe.skipIf(!redisUrl)('stream queue quarantine', () => {
+	test('the CLI reads only the prefix supplied with its Redis URL', async () => {
+		const prefix = `strata:test:quarantine:${crypto.randomUUID()}`;
+
+		const key = streamDeadLetterKey(`${prefix}:queue:default`);
+
+		const redis = new RedisClient(redisUrl);
+
+		const quarantine = openEnvironmentQuarantine({ REDIS_URL: redisUrl, APP_KEY_PREFIX: prefix });
+
+		try {
+			await redis.send('XADD', [key, '*', 'payload', prefix, 'reason', 'QUEUE_CONTROL_INVALID']);
+			const messages = await quarantine.list();
+
+			expect(messages.map((message) => message.payload)).toEqual([prefix]);
+		} finally {
+			quarantine.close();
+			await redis.del(key);
+			redis.close();
+		}
+	});
+
 	test('reads the payload, reason and time of a quarantined entry', async () => {
 		await withQuarantine(async (redis, keys, quarantine) => {
 			await redis.send('XADD', [
