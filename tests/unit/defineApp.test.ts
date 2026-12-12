@@ -2596,12 +2596,17 @@ export default {name:"module-policy",policies:{module:new class extends Policy {
 	});
 
 	ok(boot.server);
-	for (const [path, status] of [['/notes', 200], ['/denied', 403], ['/module', 200]] as const) {
+	for (const [path, status] of [
+		['/notes', 200],
+		['/denied', 403],
+		['/module', 200],
+	] as const) {
 		const response = await fetch(new URL(path, boot.server.url));
 
 		expect(response.status).toBe(status);
 		await response.text();
 	}
+
 	expect((await boot.application.stop()).successful).toBe(true);
 });
 
@@ -2609,7 +2614,8 @@ test.each(['application-module', 'module-module'] as const)(
 	'policy registration rejects a duplicate %s resource before transport startup',
 	async (collision) => {
 		const { root, app } = await fixture({
-			policies: collision === 'application-module' ? { notes: new (class extends Policy {})() } : {},
+			policies:
+				collision === 'application-module' ? { notes: new (class extends Policy {})() } : {},
 		});
 
 		for (const name of collision === 'module-module' ? ['first', 'second'] : ['first']) {
@@ -2620,6 +2626,7 @@ test.each(['application-module', 'module-module'] as const)(
 export default {name:"${name}",policies:{notes:new class extends Policy {}()}};`,
 			);
 		}
+
 		let transported = false;
 
 		await expect(

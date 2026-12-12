@@ -53,10 +53,7 @@ function definePolicies<const Policies extends Record<string, Policy>>(
 function policyResource<
 	Policies extends Record<string, Policy>,
 	Resource extends keyof Policies & string,
->(
-	policies: Policies,
-	resource: Resource,
-): Resource {
+>(policies: Policies, resource: Resource): Resource {
 	if (!Object.hasOwn(policies, resource)) {
 		throw new TypeError(`Unknown policy resource ${JSON.stringify(resource)}.`);
 	}
@@ -68,6 +65,8 @@ function policyResource<
 class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<string, Policy>> {
 	private readonly policies = new Map<string, Policy>();
 
+	constructor(policies?: undefined, options?: PolicyGateOptions);
+	constructor(policies?: Policies, options?: PolicyGateOptions);
 	constructor(
 		policies?: Policies,
 		private readonly options: PolicyGateOptions = {},
@@ -105,11 +104,7 @@ class PolicyGate<Policies extends { [K in keyof Policies]: Policy } = Record<str
 			return false;
 		}
 
-		if (
-			typeof action !== 'string' ||
-			BLOCKED_POLICY_ACTIONS.has(action) ||
-			!(action in policy)
-		) {
+		if (typeof action !== 'string' || BLOCKED_POLICY_ACTIONS.has(action) || !(action in policy)) {
 			return false;
 		}
 

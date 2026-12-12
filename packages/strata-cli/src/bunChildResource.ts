@@ -272,9 +272,7 @@ function createBunChildSupervisor(
 		// The native child has its own signal coordinator around its application owner.
 		shutdownTimeoutMs:
 			host.shutdownTimeoutMs ??
-			shutdownTimeoutWithMargin(
-				shutdownTimeoutWithMargin(resolveShutdownTimeoutMs(options.env)),
-			),
+			shutdownTimeoutWithMargin(shutdownTimeoutWithMargin(resolveShutdownTimeoutMs(options.env))),
 	});
 
 	const execute = async (): Promise<number> => {

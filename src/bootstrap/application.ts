@@ -29,8 +29,8 @@ import {
 	MEMBER_ABILITIES,
 	resolveAbilitiesForRole,
 } from '@getstrata/core/auth/abilityCatalog';
-import { definePolicies, type Policy } from '@getstrata/core/auth/policy';
 import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
+import { definePolicies, type Policy } from '@getstrata/core/auth/policy';
 import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
 import { clearSessionCookie } from '@getstrata/core/auth/sessionCookie';
 import { displayableValue, validateEnv } from '@getstrata/core/config/envSchema';

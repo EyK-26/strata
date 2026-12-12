@@ -1,10 +1,11 @@
 import { expect, spyOn, test } from 'bun:test';
 
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { CORE_POLICY_GATE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { definePolicies, Policy, PolicyGate, policyResource } from '@getstrata/core/auth/policy';
+import { CORE_POLICY_GATE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 
 import policyProvider, { createPolicyProvider } from '../../src/bootstrap/providers/policy';
+
 import { createMockDependencies } from './testHelpers';
 
 class ViewPolicy extends Policy {
@@ -64,6 +65,7 @@ test('bootstrap captures development diagnostics and keeps production and stagin
 				false,
 			);
 			expect(warn).toHaveBeenCalledTimes(APP_ENV === 'development' ? 1 : 0);
+
 			if (APP_ENV === 'development') {
 				expect(warn.mock.calls[0]?.[0]).toContain('defineApp({ policies })');
 			}

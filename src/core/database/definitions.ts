@@ -451,8 +451,7 @@ function defineRepository<
 		hooks &&
 		Object.entries(hooks).some(
 			([key, value]) =>
-				!['transformWrite', 'hydrateRow'].includes(key) ||
-				typeof value !== 'function',
+				!['transformWrite', 'hydrateRow'].includes(key) || typeof value !== 'function',
 		)
 	) {
 		throw new TypeError('Invalid repository hook.');

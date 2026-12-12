@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
+	type ChildSignal,
 	ChildSupervisorError,
 	createBunChildSupervisor,
 	type NativeChild,
-	type ChildSignal,
 	type NativeSpawnOptions,
 	type ParentSignal,
 	type SignalHost,
@@ -175,6 +175,7 @@ test('the first signal drains and a repeat force-terminates the owned child once
 
 	signals.callbacks.SIGTERM.add(sentinel);
 	const exits: number[] = [];
+
 	child.onKill = (signal) => {
 		if (signal === 'SIGKILL') {
 			signals.emit('SIGTERM');
@@ -626,7 +627,7 @@ test('two same-process supervisors retain separate native PIDs and exact signal 
 
 	const children: Bun.Subprocess<'inherit', 'inherit', 'inherit'>[] = [];
 
-	const signalTargets: Array<{ pid: number; signal: ParentSignal }> = [];
+	const signalTargets: Array<{ pid: number; signal: ChildSignal }> = [];
 
 	const firstSignalSent = deferred();
 

@@ -239,10 +239,15 @@ setInterval(() => {}, 30_000);
 		timeout: 4000,
 		killSignal: 'SIGKILL',
 	});
+
 	const reader = child.stdout.getReader();
+
 	const stderr = new Response(child.stderr).text();
+
 	const decoder = new TextDecoder();
+
 	let output = '';
+
 	const waitFor = async (marker: string) => {
 		while (!output.includes(marker)) {
 			const next = await reader.read();

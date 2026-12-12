@@ -368,9 +368,9 @@ describe('makePolicyCommand', () => {
 				output.restore();
 			}
 			expect(output.logs.some((line) => line.includes('src/policies/register.ts'))).toBe(true);
-			expect(output.logs.some((line) => line.includes('policyResource(policies, "inventory")'))).toBe(
-				true,
-			);
+			expect(
+				output.logs.some((line) => line.includes('policyResource(policies, "inventory")')),
+			).toBe(true);
 			const path = join(workspace, 'src/policies/InventoryPolicy.ts');
 
 			const source = await Bun.file(path).text();

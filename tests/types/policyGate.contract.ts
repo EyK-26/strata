@@ -1,5 +1,11 @@
 /** Compiled contracts; not executed. */
-import { definePolicies, Policy, type PolicyDecision, PolicyGate, policyResource } from '@getstrata/core/auth/policy';
+import {
+	definePolicies,
+	Policy,
+	type PolicyDecision,
+	PolicyGate,
+	policyResource,
+} from '@getstrata/core/auth/policy';
 
 class DocumentPolicy extends Policy {
 	readonly label = 'documents';

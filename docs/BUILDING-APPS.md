@@ -187,7 +187,8 @@ For a registered repository whose rows include `tenant_id`, select that predicat
 explicitly for both reads and conditional writes.
 
 ```ts
-const selected = database.repository(taskRepository)
+const selected = database
+	.repository(taskRepository)
 	.query({ tenant_id: tenantId })
 	.protectWhere()
 	.where({ id: taskId });

@@ -92,7 +92,9 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 
 			if (APP_ENV === 'test') {
 				const shutdownEnvironment = { ...environment, SHUTDOWN_TIMEOUT_MS: '25' };
+
 				const release = Promise.withResolvers<void>();
+
 				const boot = await app.bootstrapApp({
 					environment: shutdownEnvironment,
 					providers: [
@@ -103,15 +105,19 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 									name: 'shutdown-budget.witness',
 									open: () => ({ ok: true, value: true }),
 									drain: () => release.promise,
+									close: () => undefined,
 								});
 							},
 						},
 					],
 				});
+
 				shutdownEnvironment.SHUTDOWN_TIMEOUT_MS = '30000';
 
 				const stop = boot.application.stop();
+
 				let timer: ReturnType<typeof setTimeout> | undefined;
+
 				const deadline = new Promise<never>((_, reject) => {
 					timer = setTimeout(
 						() => reject(new Error('Configured shutdown timeout was ignored.')),
