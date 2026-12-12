@@ -2,27 +2,26 @@
 
 - Plan: CONSOLIDATED.md (approved 2026-12-11 with all six decisions). Evidence: this folder.
 - W0: merged as EyK-26/strata#465 (e67bf692).
-- W1 split. W1a (SEC-01, HTTP-03/V01, DX-23, HTTP-08/V02, SEC-02, SEC-06, OPS-09): PR
-  EyK-26/strata#466 from claude/w1-production-safety, ready for review at 1422685e (CI green).
-  Review applied in 83dca82f (both blockers fixed; 8 revert proofs). Not done from the review:
-  AnyRouteFunction type tightening (design nit). Deferred: generator-written random .env (Bun auto-loads
-  .env in e2e/verify runs) and pepper injection into the auth composition (-> W1b).
-  W1b (OPS-14 config validation, DX-16, DX-06): not started; overlaps W1a files, start after
-  W1a merges.
+- W1a (SEC-01, HTTP-03/V01, DX-23, HTTP-08/V02, SEC-02, SEC-06, OPS-09): merged as
+  EyK-26/strata#466 (630b6400). Not done from the review: AnyRouteFunction type tightening
+  (design nit). Deferred: generator-written random .env (Bun auto-loads .env in e2e/verify runs).
+- W2a + W2b: the user merged #468 into #467's branch with a merge commit (dba15363), then
+  squash-merged #467 into main as bbbec61f. Verified: same tree as the reviewed stack apart from
+  starter hashes; the two replay conflicts (renderDocumentation, providers/config) are resolved
+  with both sides kept. Left from W2: optional pre-auth IP limiter; THROTTLE_MAX_BUCKETS env;
+  SCIM throttle on the shared store and Redis failure isolation (-> W3).
+- W1b (OPS-14, DX-06): draft PR EyK-26/strata#470 from claude/w1b-config (29b487b3). One schema
+  per subsystem next to its reader; frameworkEnvSchema validated first in bootstrapApp; one
+  EnvValidationError with every issue; values shown only for closed, non-secret shapes; no
+  silent fallbacks; DB URL scheme must match the driver; starter drops DB_CONNECTION. 13 revert
+  proofs + API-limit proof. Found: five sqlite starter tests ran on a file named after CI's
+  Postgres APP_DATABASE_URL (fixed in the tests). Independent review running.
+  Split out: W1c = DX-16 messages (unregistered model/job, migration name, route path, DB role)
+  and pepper injection into the auth composition (deferred from W1a). Not in W1: removing
+  process.env default parameters (W19); DX-07 pool settings (stays in its workstream).
 - Cycle (approved 2026-12-12): targeted tests + revert proofs + fast checks locally; open a
   draft PR and subscribe to CI; review in parallel; ready for review when CI is green and the
   review is applied. No local full-suite runs unless stored formats change.
-- W2a (HTTP-01, HTTP-04, OPS-08/HTTP-10/PERF-05): PR EyK-26/strata#467 from
-  claude/w2-request-throttling, ready for review at 30e17be8 (CI green); review applied (scratchpad
-  w2/review-W2a.md; SCIM store and Redis isolation moved to W3). 18 revert proofs. Not done: optional
-  pre-auth IP limiter; a THROTTLE_MAX_BUCKETS env (memoryThrottle is a response-policy
-  option only).
-- W2b (HTTP-11): draft PR EyK-26/strata#468 from claude/w2b-proxy-trust, stacked on #467
-  (base claude/w2-request-throttling). f90b3a62 + review fixes 1c2321c7 (scratchpad
-  w2/review-W2b.md: no blockers; host trust is a separate TRUST_FORWARDED_HOST opt-in, /0
-  rejected, UPGRADING completed). 14 revert proofs; fast checks green. Next: ready for review
-  once CI is green. Left: proxyTrust kept in config policy (boot validation); internal App
-  class opens the server without env (unpublished).
 - Then W3..W22 in the order of CONSOLIDATED.md.
 
 ## Working agreements (approved 2026-12-12)
