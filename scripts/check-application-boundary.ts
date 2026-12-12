@@ -264,8 +264,13 @@ const neutralEdges: Readonly<
 			'auth/basicAuthGuard',
 			'auth/jwtGuard',
 			'auth/requireAuthCapability',
+			'auth/tokenAbilityScope',
 		],
 		types: ['contracts/authUserDirectory'],
+	},
+	[PATH('auth/tokenAbilityScope')]: {
+		values: [],
+		types: [],
 	},
 	[PATH('contracts/authUserDirectory')]: { values: [], types: ['auth/authContext'] },
 	[PATH('errors/http')]: {
