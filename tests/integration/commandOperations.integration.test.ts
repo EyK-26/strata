@@ -148,7 +148,7 @@ test('only an isolated command boot exposes operations while invoke keeps its or
 		ok(operations);
 		expect(operations).not.toBe(command.invoke);
 		const checkMain = () =>
-			command.invoke(envelope, async ({ database, policy }) => {
+			command.invoke({ ...envelope, tenant: { id: 1 } }, async ({ database, policy }) => {
 				const [identity] = await database.execute<{ role: string; unrestricted: boolean }>({
 					text: 'SELECT current_user AS role, rolbypassrls AS unrestricted FROM pg_roles WHERE rolname=current_user',
 					params: [],

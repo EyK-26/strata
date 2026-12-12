@@ -300,11 +300,15 @@ describe('transaction rollback boundaries', () => {
 		));
 	test('requestRollback rolls back an explicit identifier transaction', async () =>
 		fixture(async ({ database, policy }, calls) => {
-			const result = await policy.run(database, { kind: 'identifier', identifier: 1 }, async (child) => {
-				child.requestRollback();
+			const result = await policy.run(
+				database,
+				{ kind: 'identifier', identifier: 1 },
+				async (child) => {
+					child.requestRollback();
 
-				return 'rolled';
-			});
+					return 'rolled';
+				},
+			);
 
 			expect(result).toBe('rolled');
 			expect(calls).toContain('rollback');

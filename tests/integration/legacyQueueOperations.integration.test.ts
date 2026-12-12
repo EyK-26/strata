@@ -143,6 +143,20 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 			expect(reads).toHaveLength(2);
 			expect(reads.every((row) => row.role === operationsRole && row.bypass !== 'true')).toBe(true);
 
+			await app.queueServices.runAttempt(
+				{ name: 'legacy.ordinary', payload: {} },
+				{ jobId: 'legacy-unscoped', signal: new AbortController().signal },
+				async ({ database: selected }) => {
+					ok(selected);
+					const [row] = await selected.execute<{ role: string }>({
+						text: 'SELECT current_user AS role',
+						params: [],
+					});
+
+					expect(row?.role).toBe(mainRole);
+				},
+			);
+
 			const handoff = createQueueHandoff({
 				key: new Uint8Array(32).fill(7),
 				audience: 'legacy-operations',

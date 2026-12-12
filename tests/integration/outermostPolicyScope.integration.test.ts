@@ -104,9 +104,7 @@ test('root and nested policies retain settings while using only the necessary na
 
 								expect(active).toEqual({
 									...prior,
-									...(policy.kind === 'tenant'
-										? { tenant: '1' }
-										: { identifier: 'pinned' }),
+									...(policy.kind === 'tenant' ? { tenant: '1' } : { identifier: 'pinned' }),
 								});
 
 								if (fail) {

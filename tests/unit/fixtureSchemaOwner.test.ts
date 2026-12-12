@@ -44,6 +44,7 @@ const root = {
 	async transaction(body: (database: typeof selected) => Promise<unknown>) {
 		expect(this).toBe(root);
 		state.transactions++;
+
 		return body(selected);
 	},
 };

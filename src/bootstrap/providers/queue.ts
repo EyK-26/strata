@@ -47,16 +47,12 @@ function createQueueProvider(
 
 			const systemInvoke = operations ?? invoke;
 
-			const invokeJob: PersistenceInvocation = (envelope, work, execution) =>
-				(envelope.actor?.kind === 'system' && envelope.tenant === undefined
-					? systemInvoke
-					: invoke)(envelope, work, execution);
-
 			// resolveQueueConfig already rejected unknown drivers and applied the sync default.
 			const driver = retryPolicy.driver;
 
 			config.set('queue.driver', driver);
-			const failedJobs = createSystemQueueServices(invokeJob, {
+			const failedJobs = createSystemQueueServices(invoke, {
+				invokeRecovery: systemInvoke,
 				jobContext: {
 					cache: container.resolve(CORE_CACHE_TOKEN),
 					auditExport: createAuditExporter({

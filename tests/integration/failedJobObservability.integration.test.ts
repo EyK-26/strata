@@ -7,9 +7,9 @@ import {
 	createOwnedReadOnlyObservation,
 	type ReadOnlyObservation,
 } from '@getstrata/core/database/ownedReadOnlyObservation';
-import type { DatabaseSession } from '@getstrata/core/database/session';
 import { buildSelectQuery } from '@getstrata/core/database/query';
 import { Schema } from '@getstrata/core/database/schema';
+import type { DatabaseSession } from '@getstrata/core/database/session';
 import { dialectFor } from '@getstrata/core/database/sqlDialects';
 import { createOutboxMetricsCollector, createOutboxMigration } from '@getstrata/core/events/outbox';
 import {
@@ -40,7 +40,9 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 
 	let operations: Awaited<ReturnType<typeof createOperationsRole>>;
 
-	const operationsSession = createServiceToken<DatabaseSession>('fixture.failed-metrics.operations');
+	const operationsSession = createServiceToken<DatabaseSession>(
+		'fixture.failed-metrics.operations',
+	);
 
 	let native: Awaited<ReturnType<typeof createNativePersistenceApplication>>;
 

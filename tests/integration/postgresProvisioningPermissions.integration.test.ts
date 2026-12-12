@@ -251,7 +251,12 @@ postgresAdminTest(
 										.repository(entries)
 										.create({ tenant_id: 1, value: 'through-http' });
 
-									await outbox.publish(selected, 'entry.saved', { id: created.id }, { tenantId: 1 });
+									await outbox.publish(
+										selected,
+										'entry.saved',
+										{ id: created.id },
+										{ tenantId: 1 },
+									);
 
 									return Response.json(created);
 								}, 1),
@@ -306,7 +311,9 @@ postgresAdminTest(
 								expect((await failures.findAll())[0]?.payload).toEqual({ value: 'record' });
 							});
 							await fixture.transaction(async (selected) => {
-								expect(await selected.repository(entries).deleteById(Number(created.id))).toBe(true);
+								expect(await selected.repository(entries).deleteById(Number(created.id))).toBe(
+									true,
+								);
 							}, 1);
 						} finally {
 							await server.stop(true);

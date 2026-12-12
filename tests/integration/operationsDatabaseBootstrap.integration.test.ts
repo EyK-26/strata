@@ -171,8 +171,8 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 					resolveTenantId: (hostname) =>
 						invoke(
 							{ kind: 'command', actor: { kind: 'system', policy: 'fixture.hostname' } },
-							({ database, policy }) =>
-								policy.run(database, { kind: 'bypass' }, async (selected) => {
+							({ database }) =>
+								database.transaction(async (selected) => {
 									observations.push(await identity(selected));
 									await selected.transaction(async (nested) => {
 										expect((await identity(nested)).role).toBe(operationsRole);

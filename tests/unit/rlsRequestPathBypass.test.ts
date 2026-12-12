@@ -152,8 +152,7 @@ function unboundedPolicies(source: string): number[] {
 }
 
 // No production source or generated application may declare an unbounded policy.
-const allowed: Readonly<Record<string, number>> = {
-};
+const allowed: Readonly<Record<string, number>> = {};
 
 function unexpected(inventory: Readonly<Record<string, number>>) {
 	return Object.entries(inventory).filter(([file, count]) => count !== (allowed[file] ?? 0));

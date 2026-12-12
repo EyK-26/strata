@@ -117,9 +117,8 @@ async function withOutboxes<T>(
 
 	let application!: ReturnType<typeof createApplication>;
 
-	const selectedInvoke = (
-		selection: string | ServiceToken<DatabaseSession>,
-	): PersistenceInvocation =>
+	const selectedInvoke =
+		(selection: string | ServiceToken<DatabaseSession>): PersistenceInvocation =>
 		async (envelope, callback, executionOptions) => {
 			await faults.beforeInvoke?.(envelope);
 			const actorPolicy =
@@ -165,10 +164,11 @@ async function withOutboxes<T>(
 
 	const resources = database
 		.filter((declaration) => declaration.kind === 'resource')
-		.filter((declaration) =>
-			declaration.token.name === 'core.database.pool.main' ||
-			(configuration.operations !== undefined &&
-				declaration.token.name === 'core.database.pool.operations'),
+		.filter(
+			(declaration) =>
+				declaration.token.name === 'core.database.pool.main' ||
+				(configuration.operations !== undefined &&
+					declaration.token.name === 'core.database.pool.operations'),
 		);
 
 	if (resources.length === 0) {

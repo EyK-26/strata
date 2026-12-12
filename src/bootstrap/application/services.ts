@@ -187,6 +187,7 @@ export function createApplicationServices(
 			dependencies: [APPLICATION_CACHE, APPLICATION_AUDIT_EXPORT] as const,
 			create: (cache, auditExport) =>
 				createSystemQueueServices(invoke, {
+					invokeRecovery: operations,
 					jobContext: { cache, auditExport },
 					resolveTenant: createPrivilegedTenantResolver(
 						operations,

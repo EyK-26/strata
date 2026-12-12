@@ -606,7 +606,12 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 					/Invalid established database policy/,
 				);
 				await assert.rejects(
-					runWithScopedTenantTransaction(database, policy, { kind: 'identifier', identifier: 1 }, null as never),
+					runWithScopedTenantTransaction(
+						database,
+						policy,
+						{ kind: 'identifier', identifier: 1 },
+						null as never,
+					),
 					/Policy callback must be a function/,
 				);
 				assert.equal(callbacks, 0);

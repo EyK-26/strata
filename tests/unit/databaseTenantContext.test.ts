@@ -27,12 +27,17 @@ describe('explicit PostgreSQL policy helpers', () => {
 
 		await withPolicyPersistence(sqlFixture(calls), async ({ database, policy }) => {
 			expect(
-				await runWithMigrationBypassForIdentifier(database, policy, ' user@example.test ', async (child) => {
-					expect(child).not.toBe(database);
-					await child.execute({ text: 'SELECT 1', params: [] });
+				await runWithMigrationBypassForIdentifier(
+					database,
+					policy,
+					' user@example.test ',
+					async (child) => {
+						expect(child).not.toBe(database);
+						await child.execute({ text: 'SELECT 1', params: [] });
 
-					return 'ok';
-				}),
+						return 'ok';
+					},
+				),
 			).toBe('ok');
 		});
 		expect(calls[0]).toEqual({
@@ -102,11 +107,15 @@ describe('explicit PostgreSQL policy helpers', () => {
 	});
 	test('retired unbounded policies reject JavaScript callers before SQL or callback admission', async () => {
 		const calls: Array<{ text: string; params: readonly unknown[] }> = [];
+
 		await withPolicyPersistence(sqlFixture(calls), async ({ database, policy }) => {
 			let callbacks = 0;
-			await expect(policy.run(database, { kind: 'bypass' } as never, () => {
-				callbacks++;
-			})).rejects.toThrow('Invalid established database policy.');
+
+			await expect(
+				policy.run(database, { kind: 'bypass' } as never, () => {
+					callbacks++;
+				}),
+			).rejects.toThrow('Invalid established database policy.');
 			expect(callbacks).toBe(0);
 			expect(calls).toEqual([]);
 		});
@@ -116,7 +125,12 @@ describe('explicit PostgreSQL policy helpers', () => {
 			const none = undefined as never;
 
 			const pending = [
-				runWithScopedTenantTransaction(database, none, { kind: 'identifier', identifier: 1 }, () => 1),
+				runWithScopedTenantTransaction(
+					database,
+					none,
+					{ kind: 'identifier', identifier: 1 },
+					() => 1,
+				),
 				runWithMigrationBypassForIdentifier(database, none, 'user@example.test', () => 1),
 			];
 

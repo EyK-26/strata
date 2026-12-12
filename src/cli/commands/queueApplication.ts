@@ -74,7 +74,6 @@ async function bootQueueApplication(
 
 	const privileged = rls ? resolveOperationsDatabase(environment, options) : undefined;
 
-
 	const redisUrl = environment.REDIS_URL;
 
 	if (withWorker && !redisUrl) {

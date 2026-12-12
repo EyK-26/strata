@@ -229,12 +229,16 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 					name: 'effect',
 					event: 'order',
 					async handle(event, context) {
-						const [identity] = await context.database.execute<{ role: string; rolbypassrls: boolean }>({
+						const [identity] = await context.database.execute<{
+							role: string;
+							rolbypassrls: boolean;
+						}>({
 							text: 'SELECT current_user AS role,rolbypassrls FROM pg_roles WHERE rolname=current_user',
 							params: [],
 						});
 
 						expect(identity).toEqual({ role: role.role, rolbypassrls: false });
+
 						return handler(event, context);
 					},
 				},
@@ -328,7 +332,12 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		invoke = createPersistenceInvocation(application, 'main');
 		operationsInvoke = createPersistenceInvocation(application, operationsSession);
 		const [operator] = await operationsInvoke({ kind: 'command' }, ({ database }) =>
-			database.execute<{ role: string; rolsuper: boolean; rolbypassrls: boolean; bypass: string | null }>({
+			database.execute<{
+				role: string;
+				rolsuper: boolean;
+				rolbypassrls: boolean;
+				bypass: string | null;
+			}>({
 				text: "SELECT current_user AS role,rolsuper,rolbypassrls,current_setting('app.bypass_rls',true) AS bypass FROM pg_roles WHERE rolname=current_user",
 				params: [],
 			}),
@@ -737,7 +746,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 							);
 
 							expect(settings?.tenant).toBe('101');
-			expect(settings?.bypass).not.toBe('true');
+							expect(settings?.bypass).not.toBe('true');
 							await scoped.transaction((child) => sessionSql(child).unsafe('SELECT 1'));
 							await Bun.sleep(20);
 						});
@@ -820,7 +829,8 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		});
 
 		const pool = services.find(
-			(service) => service.kind === 'resource' && service.token.name === 'core.database.pool.operations',
+			(service) =>
+				service.kind === 'resource' && service.token.name === 'core.database.pool.operations',
 		);
 
 		if (pool?.kind !== 'resource') {
@@ -828,12 +838,14 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		}
 
 		const managed = createApplication({
-			providers: [{
-				name: 'capture.ordinary.pool',
-				setup(scope) {
-					ordinaryPool = scope.resolve(DATABASE_MANAGER_TOKEN).connection('main');
+			providers: [
+				{
+					name: 'capture.ordinary.pool',
+					setup(scope) {
+						ordinaryPool = scope.resolve(DATABASE_MANAGER_TOKEN).connection('main');
+					},
 				},
-			}],
+			],
 			services: [...services, ...bindings.services],
 			transports: [worker.transport],
 			overrides: [
@@ -1327,6 +1339,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 				admin = new SQL(ownerUrl.toString());
 				operations = await createOperationsRole(ownerUrl.href);
 				const operationsRole = operations.role;
+
 				const bindings = createSqlOutboxBindings({
 					connection: 'main',
 					tenancy: 'rls',
@@ -1376,7 +1389,8 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 				});
 
 				const pool = database.find(
-					(declaration) => declaration.kind === 'resource' &&
+					(declaration) =>
+						declaration.kind === 'resource' &&
 						declaration.token.name === 'core.database.pool.operations',
 				);
 
@@ -1385,12 +1399,14 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 				}
 
 				application = createApplication({
-					providers: [{
-						name: 'capture.ordinary.pool',
-						setup(scope) {
-							ordinaryPool = scope.resolve(DATABASE_MANAGER_TOKEN).connection('main');
+					providers: [
+						{
+							name: 'capture.ordinary.pool',
+							setup(scope) {
+								ordinaryPool = scope.resolve(DATABASE_MANAGER_TOKEN).connection('main');
+							},
 						},
-					}],
+					],
 					shutdownTimeoutMs: timesOut ? 1_000 : undefined,
 					services: [...database, ...bindings.services],
 					transports: [worker.transport],

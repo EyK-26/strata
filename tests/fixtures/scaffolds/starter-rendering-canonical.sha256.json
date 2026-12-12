@@ -175,7 +175,7 @@
 			"src/config/app.ts": "d49b40e62041bd5b2d6fbf185cbb082ef3fb6a8dd56c2355b5d3e4db8bf6b5eb",
 			"src/db/factories/UserFactory.ts": "4ced461c19d7ef22ee0891eedb05aac77fe43d31bb4056901b120cc81b6f12bd",
 			"src/db/fresh.ts": "532e24e93c9008a17fc91e3854dcd319f1f9e27c14afc09f163a0ea12afcec98",
-			"src/db/migrate.ts": "86f739f4c9c7e4601776e23abb701689c4422024607ceb55fc9b5807317090ae",
+			"src/db/migrate.ts": "7f7ab2033593c1720831cd3efc38fc090f1fa464708d7769b0e6eaf595463c74",
 			"src/db/migrationRuntime.ts": "361a92d8204559c3116a203e382f551fec4a9594a917634b32c13ddf4bfd82a8",
 			"src/db/migrations/0001_starter_schema.ts": "6720945288578a06a0101b5862576b83c97491d8b78ab034e9fb253e0b627a04",
 			"src/db/migrations/0002_webhooks_schema.ts": "1e577c4c7175db0342afa4020285ddd41601eb20d4a89da31f7b20b217adba89",

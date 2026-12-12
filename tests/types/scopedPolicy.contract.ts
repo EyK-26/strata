@@ -8,7 +8,9 @@ export type TenantPolicyRemainsAvailable = Assert<
 >;
 
 export type IdentifierPolicyRemainsAvailable = Assert<
-	{ kind: 'identifier'; identifier: string | number } extends EstablishedDatabasePolicy ? true : false
+	{ kind: 'identifier'; identifier: string | number } extends EstablishedDatabasePolicy
+		? true
+		: false
 >;
 
 export type UnboundedPolicyIsNotAvailable = Assert<

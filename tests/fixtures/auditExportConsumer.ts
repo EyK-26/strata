@@ -7,10 +7,11 @@ import type { PersistenceInvocation } from '@getstrata/core/contracts/persistenc
 import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 
 const application: {
-	bootstrapApp(options: {
-		migrate: false;
-		mode: 'command';
-	}): Promise<{ application: Application; invoke: PersistenceInvocation; operations?: PersistenceInvocation }>;
+	bootstrapApp(options: { migrate: false; mode: 'command' }): Promise<{
+		application: Application;
+		invoke: PersistenceInvocation;
+		operations?: PersistenceInvocation;
+	}>;
 } = await import(new URL('../bootstrap/createApp.ts', import.meta.url).href);
 const app = await application.bootstrapApp({ migrate: false, mode: 'command' });
 let activeSql = 0;

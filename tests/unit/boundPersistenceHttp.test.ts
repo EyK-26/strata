@@ -151,7 +151,11 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 	});
 
 	const plain = async () => Response.json({ plain: true });
-	assert.throws(() => kernel.wrapIdentity(plain, ['bypass' as never]), /Invalid identity route policy modes/);
+
+	assert.throws(
+		() => kernel.wrapIdentity(plain, ['bypass' as never]),
+		/Invalid identity route policy modes/,
+	);
 
 	assert.throws(
 		() => kernel.wrapScim(kernel.wrapIdentity(plain, ['identifier'])),
@@ -194,9 +198,13 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 			assert.equal((await nested(request, ports)).status, 200);
 			assert.equal(nestedCalls, 1);
 			await assert.rejects(async () =>
-				ports.policy.run(ports.database, { kind: 'identifier', identifier: 'forbidden@example.test' }, () => {
-					forbiddenPolicyEffects++;
-				}),
+				ports.policy.run(
+					ports.database,
+					{ kind: 'identifier', identifier: 'forbidden@example.test' },
+					() => {
+						forbiddenPolicyEffects++;
+					},
+				),
 			);
 			assert.equal((await ports.auth.requireUser(request)).id, 1);
 			assert.equal((await ports.auth.requireUser()).id, 1);
@@ -1017,9 +1025,13 @@ test('owned HTTP business admission carries detached principal claims and never 
 			assert.equal(ports.established.auth.user, null);
 			await assert.rejects(ports.auth.requireUser(request));
 			await assert.rejects(
-				ports.policy.run(ports.database, { kind: 'identifier', identifier: 'forbidden@example.test' }, () => {
-					throw new Error('Guest identifier policy must never be admitted');
-				}),
+				ports.policy.run(
+					ports.database,
+					{ kind: 'identifier', identifier: 'forbidden@example.test' },
+					() => {
+						throw new Error('Guest identifier policy must never be admitted');
+					},
+				),
 				/not allowed by this route declaration/,
 			);
 		}
