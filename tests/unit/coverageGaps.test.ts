@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import { membershipContext } from '@getstrata/core/auth/membershipContext';
-import { assertOrganizationReadable } from '@getstrata/core/auth/membershipScope';
 import { hashPassword, verifyPassword } from '@getstrata/core/auth/password';
 import { Policy, PolicyGate } from '@getstrata/core/auth/policy';
 import {
@@ -189,7 +186,8 @@ describe('coverage gap helpers', () => {
 		expect(isBlockedHostname('8.8.8.8')).toBe(false);
 		expect(() => assertSafeOutboundUrl('https://0.0.0.0/hook')).toThrow(/blocked host/);
 
-		expect(parseScimTenantTokens('1:token-a,:bad,0:empty')).toEqual(new Map([[1, 'token-a']]));
+		expect(() => parseScimTenantTokens('1:token-a,:bad,0:empty')).toThrow('Invalid');
+		expect(parseScimTenantTokens('1:token-a')).toEqual(new Map([[1, 'token-a']]));
 		expect(parseScimTenantTokens('   ')).toEqual(new Map());
 		expect(normalizeEmail('  A@B.COM ')).toBe('a@b.com');
 		expect(hashApiToken('token')).toMatch(/^[a-f0-9]{64}$/);
@@ -286,20 +284,6 @@ describe('coverage gap helpers', () => {
 		await expect(service.retry(404, async () => undefined)).rejects.toThrow(
 			'Failed job 404 not found.',
 		);
-	});
-
-	test('covers membership scope organization readable early return for admins', () => {
-		runWithAuthUser({ id: 1, role: 'admin' }, () => {
-			membershipContext.run(
-				{
-					organizationIds: [1],
-					rolesByOrganizationId: new Map([[1, 'member']]),
-				},
-				() => {
-					expect(() => assertOrganizationReadable(999)).not.toThrow();
-				},
-			);
-		});
 	});
 
 	test('covers remaining security, queue, and policy branches', async () => {

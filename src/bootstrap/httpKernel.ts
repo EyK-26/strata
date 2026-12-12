@@ -18,6 +18,10 @@ import { createRequirePasswordConfirmMiddleware } from '@getstrata/core/http/req
 import { createRequireVerifiedMiddleware } from '@getstrata/core/http/requireVerifiedMiddleware';
 import { createRequireWebAuthMiddleware } from '@getstrata/core/http/requireWebAuthMiddleware';
 import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
+import {
+	createScimThrottleMiddleware,
+	type ScimThrottleOptions,
+} from '@getstrata/core/http/scimThrottleMiddleware';
 import type { RouteModelBindingPorts } from '@getstrata/core/http/securedRouteModelBinding';
 import { createValidateSignatureMiddleware } from '@getstrata/core/http/signedUrl';
 import {
@@ -173,6 +177,14 @@ class HttpKernel {
 		if (errors.length) {
 			throw new AggregateError(errors, 'HTTP throttle cleanup failed.');
 		}
+	}
+
+	scimThrottle(
+		options: Pick<ScimThrottleOptions, 'namespace' | 'resolveTenant' | 'maxAttempts' | 'decaySeconds'>,
+	) {
+		return this.ownThrottle(
+			createScimThrottleMiddleware({ ...options, store: this.throttleStore() }),
+		);
 	}
 
 	/** Own custom disposable throttle middleware until this application closes. */

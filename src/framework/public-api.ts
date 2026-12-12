@@ -215,15 +215,6 @@ export {
 } from '../core/auth/membershipContext.ts';
 export { createMembershipMiddleware } from '../core/auth/membershipMiddleware.ts';
 export {
-	appendOrganizationScope,
-	appendProjectScope,
-	assertOrganizationReadable,
-	assertResourceInCurrentTenant,
-	emptyPaginateResult,
-	resolveOrganizationScope,
-	scopedOrganizationIds,
-} from '../core/auth/membershipScope.ts';
-export {
 	default as MembershipService,
 	resolveMembershipService,
 } from '../core/auth/membershipService.ts';

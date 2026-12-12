@@ -110,6 +110,7 @@ describe('selected authentication capabilities', () => {
 
 		expect(await custom.resolve(new Request('http://example.test/'))).toEqual({
 			id: 'custom-session',
+			abilities: [],
 		});
 		const jwt = createMetadataAuthManager(accounts, options(['jwt']), recover);
 
@@ -138,7 +139,7 @@ describe('selected authentication capabilities', () => {
 		});
 
 		expect(await auth.resolveWithSource(request)).toEqual({
-			user: { id: 'token-actor', isActive: true },
+			user: { id: 'token-actor', isActive: true, abilities: [] },
 			credentialSource: 'bearer',
 		});
 	});

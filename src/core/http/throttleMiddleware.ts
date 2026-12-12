@@ -229,10 +229,6 @@ function createRedisThrottleConsumer(
 		if (current === connection) {
 			current = undefined;
 		}
-
-		if (connection.active === 0) {
-			close(connection);
-		}
 	};
 
 	const ownClient = (): OwnedConnection => {
@@ -254,16 +250,14 @@ function createRedisThrottleConsumer(
 			throw new Error('Throttle consumer is disposed.');
 		}
 
-		const connection = options.redisClient ? undefined : ownClient();
+		let client = options.redisClient;
 
-		const client = options.redisClient ?? connection?.client;
+		let connection: OwnedConnection | undefined;
 
 		if (!client) {
-			throw new Error('Throttle connection is unavailable.');
-		}
-
-		if (connection) {
+			connection = ownClient();
 			connection.active++;
+			client = connection.client;
 		}
 
 		try {

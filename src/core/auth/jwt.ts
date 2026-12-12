@@ -7,6 +7,10 @@ import { requireConfiguredSecret } from '../runtime/appKeyPrefix';
 /** The typed JWT variables the framework reads, with the defaults it applies. */
 const jwtEnvSchema = defineEnvSchema({
 	JWT_TTL_SECONDS: { integer: true, minimum: 1, default: '3600' },
+});
+
+const jwtSigningSchema = defineEnvSchema({
+	...jwtEnvSchema,
 	JWT_KEY_ID: { default: 'default', pattern: /^[A-Za-z0-9._-]{1,128}$/ },
 	JWT_VERIFY_KEYS: { secret: true, default: '{}' },
 	JWT_ISSUER: {},
@@ -44,7 +48,7 @@ interface SignJwtOptions extends VerifyJwtOptions {
 export function jwtOptionsFromEnvironment(
 	env: Readonly<Record<string, string | undefined>>,
 ): SignJwtOptions {
-	const resolved = resolveEnv(jwtEnvSchema, env);
+	const resolved = resolveEnv(jwtSigningSchema, env);
 
 	let verificationKeys: unknown;
 

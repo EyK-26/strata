@@ -156,6 +156,33 @@ describe('HttpKernel', () => {
 		).toBe(200);
 	});
 
+	test('SCIM routes share a per-app quota and stop accepting work on disposal', async () => {
+		const config = new ConfigStore();
+
+		config.set(REDIS_URL_CONFIG_KEY, '');
+		const kernel = createHttpKernel(createKernelDependencies(config));
+
+		const options = { maxAttempts: 1, decaySeconds: 60 };
+
+		const users = kernel.scimThrottle(options);
+
+		const groups = kernel.scimThrottle(options);
+
+		const request = new Request('http://example.test/scim', {
+			headers: { authorization: 'Bearer scim-credential' },
+		});
+
+		const next = async () => new Response('ok');
+
+		try {
+			expect((await users(request, next)).status).toBe(200);
+			expect((await groups(request, next)).status).toBe(429);
+		} finally {
+			kernel.dispose();
+		}
+		expect((await users(request, next)).status).toBe(503);
+	});
+
 	test('kernel cleanup completes even if a custom throttle cleanup fails', () => {
 		const kernel = createHttpKernel(createKernelDependencies());
 

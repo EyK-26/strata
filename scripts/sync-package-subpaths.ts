@@ -35,7 +35,6 @@ const CORE_SUBPATHS = [
 	'auth/tokenAbilityChecker',
 	'auth/membershipContext',
 	'auth/membershipMiddleware',
-	'auth/membershipScope',
 	'auth/membershipService',
 	'auth/oauth/oidcProvider',
 	'auth/oauth/providers',

@@ -14,7 +14,6 @@ const MUST_EXTERNALIZE_ERRORS = [
 	'auth/authReader',
 	'auth/basicAuthGuard',
 	'auth/passwordLogin',
-	'auth/membershipScope',
 	'auth/membershipService',
 	'auth/policy',
 	'database/errors',
