@@ -22,9 +22,9 @@ test('JWT signing rejects absent or whitespace owner secrets even when an ambien
 			);
 		}
 
-		const token = signJwt({ sub: 7 }, { secret: 'explicit-owner-secret' });
+		const token = signJwt({ sub: 7 }, { secret: 'explicit-owner-secret-at-least-32-bytes' });
 
-		expect(verifyJwt(token, 'explicit-owner-secret')?.sub).toBe(7);
+		expect(verifyJwt(token, 'explicit-owner-secret-at-least-32-bytes')?.sub).toBe(7);
 		expect(verifyJwt(token, process.env.JWT_SECRET)).toBeNull();
 	} finally {
 		restoreEnvVar('JWT_SECRET', previous);

@@ -74,7 +74,7 @@ import {
 	parseFrontendMode,
 	validateSpaPrefix,
 } from '@getstrata/core/runtime/frontendMode';
-import { resolveScimTenantFromToken } from '@getstrata/core/security/scimTenantTokens';
+import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
@@ -152,6 +152,7 @@ export interface ApplicationAuthServices {
 	readonly config: {
 		readonly signatureSecret: string;
 		readonly sessionCookie: { readonly cookieName: string; readonly production: boolean };
+		readonly scimTenantForToken?: (token: string) => number | null;
 		readonly passwordConfirmation: NonNullable<HttpPersistenceOptions['passwordConfirmation']>;
 	};
 }
@@ -632,7 +633,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				publicTenancy: tenantHosts,
 				scim: definition.scim
 					? createScimAuthenticator({
-							resolveToken: (token) => resolveScimTenantFromToken(token, env),
+							resolveToken: auth.config.scimTenantForToken ?? createScimTokenResolver(env),
 							resolveTenant: tenantResolver,
 						})
 					: undefined,

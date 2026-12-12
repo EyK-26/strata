@@ -1,21 +1,25 @@
 import { createHash } from 'node:crypto';
 
-import {
-	BoundedThrottleStore,
-	type MemoryThrottleStorageOptions,
-} from '../runtime/boundedThrottleStore';
-
 import { readClientIp } from './clientIp';
+import {
+	createMemoryThrottleStore,
+	type MemoryThrottleStoreOptions,
+} from './memoryThrottleMiddleware';
 import type { Middleware } from './middleware';
 import {
-	createRedisThrottleConsumer,
+	assertThrottlePolicy,
+	attemptOrUnavailable,
+	createRedisThrottleStore,
 	type RedisThrottleClient,
 	redisThrottleKey,
 	type ThrottleIdentityPolicy,
+	type ThrottleStore,
 	throttleUnavailableResponse,
 } from './throttleMiddleware';
 
-interface ScimThrottleOptions extends MemoryThrottleStorageOptions, ThrottleIdentityPolicy {
+interface ScimThrottleOptions extends MemoryThrottleStoreOptions, ThrottleIdentityPolicy {
+	/** A shared application store; disposing this middleware never disposes the store. */
+	store?: ThrottleStore;
 	resolveTenant?: (token: string) => number | null;
 	redisUrl?: string;
 	maxAttempts: number;
@@ -45,53 +49,52 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 	if (!Number.isSafeInteger(options.maxAttempts) || options.maxAttempts < 0) {
 		throw new Error('Invalid SCIM throttle limit.');
 	}
-
+	assertThrottlePolicy(options);
 	const redisUrl = options.redisUrl?.trim() ?? '';
 
 	const distributed = Boolean(redisUrl || options.redisClient);
 
-	const store = distributed ? null : new BoundedThrottleStore(options.decaySeconds * 1000, options);
+	const memory = !options.store && !distributed ? createMemoryThrottleStore(options) : undefined;
 
-	const consume = distributed ? createRedisThrottleConsumer({ ...options, redisUrl }) : null;
+	const store = options.store ?? memory ?? createRedisThrottleStore({ ...options, redisUrl });
+
+	const prefix = options.keyPrefix ?? 'scim-throttle';
 
 	let disposed = false;
 
 	const middleware: Middleware = async (request, next) => {
-		if (disposed) {
-			return throttleUnavailableResponse();
-		}
+		if (disposed) return throttleUnavailableResponse();
 
-		const identity = resolveScimIdentity(request);
-
-		const token = request.headers.get('authorization')?.startsWith('Bearer ')
-			? (request.headers.get('authorization')?.slice('Bearer '.length).trim() ?? '')
-			: '';
-
-		const key = redisThrottleKey(
-			request,
-			options.keyPrefix ?? 'scim-throttle:v2',
-			identity,
-			options.resolveTenant?.(token) ?? null,
-			options.namespace,
-		);
-
-		let attempts: number | null | undefined;
+		let key: string;
 
 		try {
-			attempts = consume ? await consume(key, options.decaySeconds) : store?.consume(key);
+			const identity = resolveScimIdentity(request);
+
+			const authorization = request.headers.get('authorization') ?? '';
+
+			const token = authorization.startsWith('Bearer ')
+				? authorization.slice('Bearer '.length).trim()
+				: '';
+
+			key = redisThrottleKey(
+				request,
+				prefix,
+				identity,
+				options.resolveTenant?.(token) ?? null,
+				options.namespace,
+			);
 		} catch {
 			return throttleUnavailableResponse();
 		}
 
-		if (disposed) {
-			return throttleUnavailableResponse();
-		}
+		const decision = await attemptOrUnavailable(store, key, {
+			scope: prefix,
+			maxAttempts: options.maxAttempts,
+			decaySeconds: options.decaySeconds,
+		});
 
-		if (attempts === null || attempts === undefined) {
-			return throttleUnavailableResponse();
-		}
-
-		if (attempts > options.maxAttempts) {
+		if (disposed || decision === 'unavailable') return throttleUnavailableResponse();
+		if (decision === 'limited') {
 			return Response.json(
 				{ error: 'Too many SCIM requests.' },
 				{ status: 429, headers: { 'retry-after': String(options.decaySeconds) } },
@@ -103,15 +106,11 @@ function createScimThrottleMiddleware(options: ScimThrottleOptions) {
 
 	return Object.assign(middleware, {
 		dispose: () => {
-			if (disposed) {
-				return;
-			}
-
+			if (disposed) return;
 			disposed = true;
-			store?.dispose();
-			consume?.dispose();
+			if (!options.store) store.dispose();
 		},
-		stats: () => store?.stats(),
+		stats: () => memory?.stats(),
 	});
 }
 

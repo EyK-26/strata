@@ -3,58 +3,71 @@ import { timingSafeCompareString } from './timingSafeCompare';
 function parseScimTenantTokens(raw: string | undefined): Map<number, string> {
 	const tokens = new Map<number, string>();
 
-	if (!raw?.trim()) {
-		return tokens;
-	}
+	if (raw === undefined || raw.trim() === '') return tokens;
+
+	const credentials = new Set<string>();
 
 	for (const entry of raw.split(',')) {
-		const [tenantPart, tokenPart] = entry.split(':');
+		const separator = entry.indexOf(':');
 
-		if (!tenantPart || !tokenPart) {
-			continue;
+		const tenantPart = entry.slice(0, separator).trim();
+
+		const token = entry.slice(separator + 1).trim();
+
+		const tenantId = Number(tenantPart);
+
+		if (
+			separator < 1 ||
+			!/^[1-9]\d*$/.test(tenantPart) ||
+			!Number.isSafeInteger(tenantId) ||
+			!token ||
+			/\s/.test(token) ||
+			tokens.has(tenantId) ||
+			credentials.has(token)
+		) {
+			throw new TypeError('Invalid or ambiguous SCIM tenant token configuration.');
 		}
 
-		const tenantId = Number.parseInt(tenantPart.trim(), 10);
-
-		const token = tokenPart.trim();
-
-		if (Number.isInteger(tenantId) && tenantId > 0 && token.length > 0) {
-			tokens.set(tenantId, token);
-		}
+		tokens.set(tenantId, token);
+		credentials.add(token);
 	}
 
 	return tokens;
+}
+
+/** Validate once during application assembly; credentials never follow later environment changes. */
+function createScimTokenResolver(
+	env: Readonly<Record<string, string | undefined>>,
+): (token: string) => number | null {
+	const tenantTokens = parseScimTenantTokens(env.SCIM_TENANT_TOKENS);
+
+	const fallbackToken = env.SCIM_BEARER_TOKEN?.trim() ?? '';
+
+	if (
+		fallbackToken &&
+		([...tenantTokens].some(([tenantId, token]) => tenantId !== 1 && token === fallbackToken) ||
+			/\s/.test(fallbackToken))
+	) {
+		throw new TypeError('Invalid or ambiguous SCIM bearer token configuration.');
+	}
+
+	return (token) => {
+		const presented = token.trim();
+
+		if (!presented) return null;
+		for (const [tenantId, expectedToken] of tenantTokens) {
+			if (timingSafeCompareString(presented, expectedToken)) return tenantId;
+		}
+
+		return fallbackToken && timingSafeCompareString(presented, fallbackToken) ? 1 : null;
+	};
 }
 
 function resolveScimTenantFromToken(
 	token: string,
 	env: Readonly<Record<string, string | undefined>>,
 ): number | null {
-	const presented = token.trim();
-
-	if (presented.length === 0) {
-		return null;
-	}
-
-	const tenantTokens = parseScimTenantTokens(env.SCIM_TENANT_TOKENS);
-
-	for (const [tenantId, expectedToken] of tenantTokens) {
-		if (timingSafeCompareString(presented, expectedToken)) {
-			return tenantId;
-		}
-	}
-
-	const fallbackToken = env.SCIM_BEARER_TOKEN?.trim() ?? '';
-
-	if (fallbackToken.length === 0) {
-		return null;
-	}
-
-	if (timingSafeCompareString(presented, fallbackToken)) {
-		return 1;
-	}
-
-	return null;
+	return createScimTokenResolver(env)(token);
 }
 
-export { parseScimTenantTokens, resolveScimTenantFromToken };
+export { createScimTokenResolver, parseScimTenantTokens, resolveScimTenantFromToken };

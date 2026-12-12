@@ -1,6 +1,7 @@
 import { resolveFieldEncryptionKeyring } from '@getstrata/core/crypto/fieldEncryption';
 import { envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
+import { parseScimTenantTokens } from '@getstrata/core/security/scimTenantTokens';
 import {
 	assertPostgresRoleCannotBypassRls,
 	isPostgresUrl,
@@ -259,9 +260,15 @@ function assertTokenAuthProductionSecrets(env: Record<string, string | undefined
 
 function assertFeatureProductionSecrets(env: Record<string, string | undefined>): void {
 	if (envFlagEnabled(env.FEATURE_SCIM)) {
-		const scimToken = env.SCIM_BEARER_TOKEN ?? PUBLISHED_TEST_SCIM_BEARER_TOKEN;
+		const scimToken = env.SCIM_BEARER_TOKEN?.trim();
 
-		if (PUBLISHED_TEST_SCIM_TOKENS.has(scimToken) || !env.SCIM_BEARER_TOKEN?.trim()) {
+		const tokens = parseScimTenantTokens(env.SCIM_TENANT_TOKENS);
+
+		if (
+			(!scimToken && tokens.size === 0) ||
+			(scimToken && PUBLISHED_TEST_SCIM_TOKENS.has(scimToken)) ||
+			[...tokens.values()].some((value) => PUBLISHED_TEST_SCIM_TOKENS.has(value))
+		) {
 			throw new Error(
 				'Production startup blocked: rotate SCIM_BEARER_TOKEN away from published test defaults.',
 			);

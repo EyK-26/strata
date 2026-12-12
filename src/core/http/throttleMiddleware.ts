@@ -162,9 +162,14 @@ async function consumeRedisThrottle(
 			signal?.addEventListener('abort', onAbort, { once: true });
 		});
 
+		const command = Promise.resolve().then(() => {
+			if (signal?.aborted) throw new Error('Throttle consumer is disposed.');
+			return client.send('EVAL', [CONSUME_THROTTLE, '1', key, String(expiryMs)]);
+		});
+
 		const result = await Promise.race([
 			cancelled,
-			client.send('EVAL', [CONSUME_THROTTLE, '1', key, String(expiryMs)]),
+			command,
 			new Promise<never>((_resolve, reject) => {
 				timer = setTimeout(() => reject(new Error('Throttle store deadline exceeded.')), timeoutMs);
 			}),
@@ -186,16 +191,45 @@ async function consumeRedisThrottle(
 	}
 }
 
-/** Reuse a healthy connection; failed owned connections are recreated on the next request. */
+/** Reuse healthy connections; retiring one never cancels another admitted request. */
 function createRedisThrottleConsumer(options: RedisThrottleStoreOptions) {
-	let ownedClient: RedisClient | undefined;
+	type OwnedConnection = {
+		client: RedisClient;
+		active: number;
+		retired: boolean;
+		closed: boolean;
+	};
+
+	let current: OwnedConnection | undefined;
+
+	const owned = new Set<OwnedConnection>();
 
 	const controller = new AbortController();
 
-	const ownClient = (): RedisClient => {
-		ownedClient ??= new RedisClient(options.redisUrl, { autoReconnect: false, maxRetries: 0 });
+	const close = (connection: OwnedConnection) => {
+		if (connection.closed) return;
+		connection.closed = true;
+		owned.delete(connection);
+		connection.client.close();
+	};
 
-		return ownedClient;
+	const retire = (connection: OwnedConnection) => {
+		connection.retired = true;
+		if (current === connection) current = undefined;
+		if (connection.active === 0) close(connection);
+	};
+
+	const ownClient = (): OwnedConnection => {
+		if (!current) {
+			current = {
+				client: new RedisClient(options.redisUrl, { autoReconnect: false, maxRetries: 0 }),
+				active: 0,
+				retired: false,
+				closed: false,
+			};
+			owned.add(current);
+		}
+		return current;
 	};
 
 	const consume = async (key: string, decaySeconds: number): Promise<number> => {
@@ -203,7 +237,12 @@ function createRedisThrottleConsumer(options: RedisThrottleStoreOptions) {
 			throw new Error('Throttle consumer is disposed.');
 		}
 
-		const client = options.redisClient ?? ownClient();
+		const connection = options.redisClient ? undefined : ownClient();
+
+		const client = options.redisClient ?? connection?.client;
+
+		if (!client) throw new Error('Throttle connection is unavailable.');
+		if (connection) connection.active++;
 
 		try {
 			const attempts = await consumeRedisThrottle(
@@ -220,27 +259,23 @@ function createRedisThrottleConsumer(options: RedisThrottleStoreOptions) {
 
 			return attempts;
 		} catch (error) {
-			if (client === ownedClient) {
-				ownedClient.close();
-				ownedClient = undefined;
-			}
-
+			if (connection) retire(connection);
 			throw error;
+		} finally {
+			if (connection) {
+				connection.active--;
+				if (connection.retired && connection.active === 0) close(connection);
+			}
 		}
 	};
 
 	return Object.assign(consume, {
 		isDisposed: () => controller.signal.aborted,
 		dispose() {
-			if (controller.signal.aborted) {
-				return;
-			}
-
+			if (controller.signal.aborted) return;
 			controller.abort();
-			const client = ownedClient;
-
-			ownedClient = undefined;
-			client?.close();
+			current = undefined;
+			for (const connection of [...owned]) close(connection);
 		},
 	});
 }

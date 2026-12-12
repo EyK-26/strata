@@ -19,6 +19,7 @@ import { currentAuthUser, currentCredentialSource } from './authContext';
 import { BasicAuthGuard } from './basicAuthGuard';
 import { JwtGuard } from './jwtGuard';
 import { requireAuthCapability } from './requireAuthCapability';
+import { type RoleAbilityResolver, scopeTokenAbilities } from './tokenAbilityScope';
 
 /** Security composition consumes outcomes; concrete resolve methods are user-only conveniences. */
 interface AuthGuard {
@@ -161,17 +162,32 @@ const BASIC_GUARD_NAMES = ['basic'] as const;
 
 const SESSION_GUARD_NAMES = ['web', 'session', 'default'] as const;
 
+interface AuthManagerOptions {
+	/** Current trusted role grants, captured once. Missing roles are passed as an empty string. */
+	roleAbilities?: RoleAbilityResolver;
+}
+
 class AuthManager {
 	private basicResolutions = new WeakMap<
 		Request,
 		{ authorization: string | null; mfaCode: string | null; result: Promise<AuthOutcome> }
 	>();
 	private readonly namedGuards = new Map<string, AuthGuard>();
-	constructor(private readonly guard: AuthGuard) {
+	private readonly scopedGuards = new WeakMap<AuthGuard, AuthGuard>();
+	private readonly roleAbilities: RoleAbilityResolver | undefined;
+	constructor(
+		private readonly guard: AuthGuard,
+		options: AuthManagerOptions = {},
+	) {
 		if (typeof guard?.authenticate !== 'function') {
 			throw new TypeError('Auth guards require authenticate().');
 		}
 
+		if (options.roleAbilities !== undefined && typeof options.roleAbilities !== 'function') {
+			throw new TypeError('Role abilities must be resolved by a function.');
+		}
+
+		this.roleAbilities = options.roleAbilities;
 		this.namedGuards.set('default', guard);
 	}
 	registerGuard(name: string, next: AuthGuard): this {
@@ -197,12 +213,79 @@ class AuthManager {
 			throw new Error(`Unknown auth guard "${name}".`);
 		}
 
-		return found;
+		if (!this.roleAbilities) {
+			return found;
+		}
+
+		let scoped = this.scopedGuards.get(found);
+
+		if (!scoped) {
+			scoped = {
+				authenticate: async (request) =>
+					this.withRoleAbilities(await this.resolveGuard(found, request)),
+			};
+			this.scopedGuards.set(found, scoped);
+		}
+
+		return scoped;
 	}
 	guardNames(): string[] {
 		return [...this.namedGuards.keys()];
 	}
 	async authenticate(request?: Request): Promise<AuthOutcome> {
+		return this.withRoleAbilities(await this.authenticateIdentity(request));
+	}
+	private withRoleAbilities(outcome: AuthOutcome): AuthOutcome {
+		const roleAbilities = this.roleAbilities;
+
+		if (!roleAbilities || outcome.status !== 'authenticated') {
+			return outcome;
+		}
+
+		try {
+			const { user, credentialSource } = outcome;
+
+			if (user.role !== undefined && typeof user.role !== 'string') {
+				throw new TypeError('Invalid principal role.');
+			}
+
+			const granted = roleAbilities(user.role ?? '');
+
+			if (
+				!Array.isArray(granted) ||
+				granted.some((ability) => typeof ability !== 'string' || !ability)
+			) {
+				throw new TypeError('Invalid role abilities.');
+			}
+
+			const scoped = credentialSource === 'bearer' || user.tokenId !== undefined;
+
+			const claimed =
+				user.abilities === undefined && user.tokenId !== undefined ? [] : user.abilities;
+
+			if (
+				scoped &&
+				claimed !== undefined &&
+				(!Array.isArray(claimed) ||
+					claimed.some((ability) => typeof ability !== 'string' || !ability))
+			) {
+				throw new TypeError('Invalid credential abilities.');
+			}
+
+			const abilities =
+				scoped && claimed !== undefined
+					? scopeTokenAbilities(claimed, granted)
+					: [...granted];
+
+			return authenticatedAuth(
+				{ ...user, id: user.id, abilities: Object.freeze(abilities) },
+				credentialSource,
+			);
+		} catch (error) {
+			return { status: 'error', user: null, credentialSource: outcome.credentialSource, error };
+		}
+	}
+	private async authenticateIdentity(request?: Request): Promise<AuthOutcome> {
 		if (!request) {
 			const user = currentAuthUser();
 
@@ -336,7 +419,7 @@ function isBearerCapableGuard(guard: AuthGuard): boolean {
 	);
 }
 
-export type { AuthGuard, AuthOutcome, AuthUser };
+export type { AuthGuard, AuthManagerOptions, AuthOutcome, AuthUser };
 export {
 	ApiTokenGuard,
 	AuthManager,

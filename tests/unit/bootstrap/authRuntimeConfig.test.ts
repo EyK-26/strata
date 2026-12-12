@@ -132,7 +132,7 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 		{
 			environment,
 			production: true,
-			jwtSecret: 'jwt-secret',
+			jwtSecret: 'j'.repeat(40),
 			sessionSecret: 'session-secret-for-runtime-tests',
 		},
 		{ ...features, cookie: true, signedUrls: true },
@@ -163,7 +163,7 @@ test('explicit runtime security options are captured without sharing mutable con
 		{
 			environment: {},
 			production: false,
-			jwtSecret: 'jwt-secret',
+			jwtSecret: 'j'.repeat(40),
 			signatureSecret: 'signature-secret',
 			oauthStateSecret: 'oauth-secret',
 			passwordConfirmation,
@@ -181,13 +181,13 @@ test('explicit runtime security options are captured without sharing mutable con
 test('positive short JWT lifetimes remain supported for expiry-sensitive consumers', () => {
 	for (const ttl of ['1', '2']) {
 		const config = createAuthRuntimeConfig(
-			{ environment: { JWT_TTL_SECONDS: ttl }, production: false, jwtSecret: 'jwt-secret' },
+			{ environment: { JWT_TTL_SECONDS: ttl }, production: false, jwtSecret: 'j'.repeat(40) },
 			features,
 		);
 
 		expect(config.jwtTtlSeconds).toBe(Number(ttl));
 		expect(
-			jwtOptionsFromEnvironment({ JWT_TTL_SECONDS: ttl, JWT_SECRET: 'jwt-secret' }).ttlSeconds,
+			jwtOptionsFromEnvironment({ JWT_TTL_SECONDS: ttl, JWT_SECRET: 'j'.repeat(40) }).ttlSeconds,
 		).toBe(Number(ttl));
 	}
 });
