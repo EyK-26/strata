@@ -289,7 +289,12 @@ export {
 	runWithSqlDialect,
 	sqlTimestamp,
 } from '../core/database/dialect.ts';
-export { foreignKeyFromTable, pivotTableName, singularize } from '../core/database/inflection.ts';
+export {
+	foreignKeyFromTable,
+	pivotTableName,
+	pluralize,
+	singularize,
+} from '../core/database/inflection.ts';
 export { withMigrationLock } from '../core/database/migrations/advisoryLock.ts';
 export {
 	freshDatabase,

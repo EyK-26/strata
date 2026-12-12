@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
+import type { AppModule, ModuleServices } from '@getstrata/bootstrap/contracts';
 import { defineModelListener } from '@getstrata/bootstrap/discoverListeners';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
@@ -46,6 +47,7 @@ import {
 	type AppDefinition,
 	type ApplicationAuthServices,
 	type BootstrapOptions,
+	buildApplicationRoutes,
 	defineApp,
 	type PublicTenancyFactory,
 } from '../../src/bootstrap/application';
@@ -2330,4 +2332,214 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 
 		client.close();
 	}
+});
+
+test.each(['default', 'replacement'] as const)(
+	'module controllers dispatch through typed API and web services using the %s queue',
+	async (selection) => {
+		const handled: number[] = [];
+
+		let defaultCloses = 0;
+
+		let replacementCloses = 0;
+
+		let replacementDispatches = 0;
+
+		class ControllerJob extends Job<{ id: number }> {
+			static override readonly jobName = 'controller.queue-services';
+
+			async handle(payload: { id: number }) {
+				handled.push(payload.id);
+			}
+		}
+
+		const replacement: Queue = {
+			async dispatch(job, payload) {
+				expect(this).toBe(replacement);
+				replacementDispatches++;
+				await job.handle(payload);
+			},
+			async close() {
+				expect(this).toBe(replacement);
+				replacementCloses++;
+			},
+		};
+
+		// Controllers need only their public services; no token or container reaches the action.
+		class DispatchController {
+			constructor(private readonly services: ModuleServices) {}
+
+			submit = async (): Promise<Response> => {
+				await this.services.queue.dispatch(new ControllerJob(), { id: 7 });
+
+				return Response.json({ queued: true });
+			};
+		}
+
+		const module: AppModule = {
+			name: 'controller.services',
+			routes(context) {
+				const controller = new DispatchController(context.services);
+
+				return {
+					'/queued': context.kernel.wrapPublicRead(controller.submit, { allowAnonymous: true }),
+				};
+			},
+			webRoutes(context) {
+				const controller = new DispatchController(context.services);
+
+				return { '/queued-web': context.kernel.wrapWeb(controller.submit) };
+			},
+		};
+
+		const { app } = await fixture({
+			frontend: 'react',
+			renderPage: () => '<main>fixture</main>',
+			routes: (dependencies) =>
+				buildApplicationRoutes(dependencies, [module], { frontend: 'react' }),
+			providers: [
+				defineProvider({
+					name: 'fixture.queue-owner',
+					setup(scope) {
+						const owner = scope.resolve(APPLICATION_QUEUE);
+
+						const close = owner.close?.bind(owner);
+
+						owner.close = () => {
+							defaultCloses++;
+
+							return close?.();
+						};
+					},
+				}),
+			],
+			createContextProviders: () => [
+				{
+					name: 'fixture.controller-queue',
+					register({ container }) {
+						container
+							.resolve(QUEUE_JOB_REGISTRY_TOKEN)
+							.register(ControllerJob.jobName, () => new ControllerJob());
+
+						if (selection === 'replacement') {
+							container.set(CORE_QUEUE_TOKEN, replacement);
+						}
+					},
+				},
+			],
+		});
+
+		const boot = await app.createAppServer({
+			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			onConstructed(owner) {
+				owners.push(owner);
+			},
+		});
+
+		try {
+			ok(boot.server);
+			for (const path of ['/queued', '/queued-web']) {
+				const response = await fetch(new URL(path, boot.server.url));
+
+				expect(response.status).toBe(200);
+				expect(await response.json()).toEqual({ queued: true });
+			}
+			expect(handled).toEqual([7, 7]);
+			expect(replacementDispatches).toBe(selection === 'replacement' ? 2 : 0);
+
+			const result = await boot.application.stop();
+
+			expect(result.successful).toBe(true);
+			expect(defaultCloses).toBe(1);
+			expect(replacementCloses).toBe(0);
+			expect(await boot.application.stop()).toBe(result);
+			await boot.context.dispose();
+			expect(defaultCloses).toBe(1);
+			expect(replacementCloses).toBe(0);
+		} finally {
+			if (selection === 'replacement') {
+				await replacement.close?.();
+				expect(replacementCloses).toBe(1);
+			}
+		}
+	},
+);
+
+test('an externally owned queue replacement stays caller-managed after provider failure', async () => {
+	let closes = 0;
+
+	const replacement: Queue = {
+		async dispatch() {},
+		close() {
+			closes++;
+		},
+	};
+
+	const failure = new Error('later provider failed');
+
+	const { app } = await fixture({
+		createContextProviders: () => [
+			{
+				name: 'fixture.queue-replacement-failure',
+				register({ container }) {
+					container.set(CORE_QUEUE_TOKEN, replacement);
+					throw failure;
+				},
+			},
+		],
+	});
+
+	await expect(
+		app.createApp({
+			onConstructed(owner) {
+				owners.push(owner);
+			},
+		}),
+	).rejects.toThrow(failure.message);
+	expect(closes).toBe(0);
+	await replacement.close?.();
+	expect(closes).toBe(1);
+});
+
+test('exposing the managed queue itself never creates a second shutdown owner', async () => {
+	let closes = 0;
+
+	let queue: Queue | undefined;
+
+	const { app } = await fixture({
+		providers: [
+			defineProvider({
+				name: 'fixture.managed-queue',
+				setup(scope) {
+					queue = scope.resolve(APPLICATION_QUEUE);
+					const close = queue.close?.bind(queue);
+
+					queue.close = () => {
+						closes++;
+
+						return close?.();
+					};
+				},
+			}),
+		],
+		createContextProviders: () => [
+			{
+				name: 'fixture.select-managed-queue',
+				register({ container }) {
+					ok(queue);
+					container.set(CORE_QUEUE_TOKEN, queue);
+				},
+			},
+		],
+	});
+
+	const boot = await app.createApp({
+		onConstructed(owner) {
+			owners.push(owner);
+		},
+	});
+
+	expect(boot.queue).toBe(queue);
+	expect((await boot.application.stop()).successful).toBe(true);
+	expect(closes).toBe(1);
 });

@@ -1,3 +1,5 @@
+import { pluralize } from '@getstrata/core/database/inflection';
+
 type ModuleRenderOptions = {
 	moduleSlug: string;
 	moduleName: string;
@@ -14,7 +16,7 @@ function renderModuleScaffold({
 }: ModuleRenderOptions) {
 	const moduleVariable = `${moduleIdentifier}Module`;
 
-	const pluralSlug = `${moduleSlug}s`;
+	const pluralSlug = pluralize(moduleSlug);
 
 	const files = new Map<string, string>([
 		[

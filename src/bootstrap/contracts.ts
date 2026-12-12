@@ -29,9 +29,17 @@ import type {
 	ServiceProvider,
 } from '@getstrata/core/contracts/di';
 
+import type { QueueDispatcher } from '@getstrata/core/queue';
+
 import type { HttpKernel } from './httpKernel.ts';
 
+/** Application capabilities supplied directly to module controllers. */
+interface ModuleServices {
+	readonly queue: QueueDispatcher;
+}
+
 interface ModuleRouteContext {
+	readonly services: ModuleServices;
 	/** Supplied to API route factories. Empty when the composer prefixes every route. */
 	readonly apiPrefix?: string;
 	dependencies: AppDependencies;
@@ -65,4 +73,4 @@ export type {
 	BusinessRouteHandler,
 	HttpPersistenceOptions,
 } from './persistenceContracts';
-export type { AppModule, ModuleRouteContext };
+export type { AppModule, ModuleRouteContext, ModuleServices };

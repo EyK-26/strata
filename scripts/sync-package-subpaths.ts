@@ -96,6 +96,7 @@ const CORE_SUBPATHS = [
 	'database/dialect',
 	'database/errors',
 	'database/factory',
+	'database/inflection',
 	'database/migrations',
 	'database/migrations/types',
 	'database/model',
