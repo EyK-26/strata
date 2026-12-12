@@ -200,9 +200,13 @@ test('namespace isolation and task failure allow deliberate retry without premat
 		}
 	});
 
-	await expect(runDueScheduledTasks(task, now, { ...timing, namespace })).rejects.toThrow(
-		'business failed',
+	const failure = await runDueScheduledTasks(task, now, { ...timing, namespace }).catch(
+		(error: unknown) => error,
 	);
+
+	expect(failure).toBeInstanceOf(AggregateError);
+	expect((failure as AggregateError).errors).toHaveLength(1);
+	expect((failure as AggregateError).errors[0]?.message).toBe('business failed');
 	expect(await runDueScheduledTasks(task, now, { ...timing, namespace })).toBe(1);
 	expect(await runDueScheduledTasks(task, now, { ...timing, namespace })).toBe(0);
 	expect(

@@ -198,103 +198,110 @@ async function runDueScheduledTasks(
 
 	let completed = 0;
 
+	const errors: unknown[] = [];
+
 	try {
 		for (const task of due) {
 			if (options.signal?.aborted) {
 				break;
 			}
 
-			const lease = { taskId: task.name, occurrenceId, token: crypto.randomUUID() };
-
-			if (!(await store.acquire(lease, leaseMs))) {
-				continue;
-			}
-
-			if (options.signal?.aborted) {
-				await store.release(lease);
-				break;
-			}
-
-			const controller = new AbortController();
-
-			let lost: SchedulerLeaseLostError | undefined;
-
-			const lose = (cause?: unknown) => {
-				lost ??= new SchedulerLeaseLostError(task.name, { cause });
-				controller.abort(lost);
-
-				return lost;
-			};
-
-			let timer: ReturnType<typeof setTimeout> | undefined;
-
-			let renewal: Promise<void> | undefined;
-
-			let stopped = false;
-
-			const renew = async () => {
-				try {
-					if (!(await store.renew(lease, leaseMs))) {
-						throw lose();
-					}
-				} catch (error) {
-					throw lose(error);
-				}
-			};
-
-			const tick = () => {
-				renewal = renew()
-					.catch(() => {})
-					.finally(() => {
-						if (!stopped && !lost) {
-							timer = setTimeout(tick, renewalMs);
-						}
-					});
-			};
-
-			timer = setTimeout(tick, renewalMs);
 			try {
-				await task.run({
-					taskName: task.name,
-					occurrenceId: createHash('sha256')
-						.update(JSON.stringify([namespace, task.name, occurrenceId]))
-						.digest('hex'),
-					scheduledAt: new Date(Number(occurrenceId)),
-					signal: controller.signal,
-					async assertOwnership() {
-						if (lost) {
-							throw lost;
-						}
+				const lease = { taskId: task.name, occurrenceId, token: crypto.randomUUID() };
 
-						await renew();
-					},
-				});
-				stopped = true;
-				clearTimeout(timer);
-				await renewal;
-
-				if (lost || !(await store.complete(lease, retention))) {
-					throw lost ?? lose();
+				if (!(await store.acquire(lease, leaseMs))) {
+					continue;
 				}
 
-				completed++;
-			} catch (error) {
-				stopped = true;
-				clearTimeout(timer);
-				await renewal;
-				try {
+				if (options.signal?.aborted) {
 					await store.release(lease);
-				} catch (releaseError) {
-					throw new AggregateError(
-						[error, releaseError],
-						'Scheduled task and lease release failed.',
-					);
+					break;
 				}
-				throw error;
-			} finally {
-				stopped = true;
-				clearTimeout(timer);
+
+				const controller = new AbortController();
+
+				let lost: SchedulerLeaseLostError | undefined;
+
+				const lose = (cause?: unknown) => {
+					lost ??= new SchedulerLeaseLostError(task.name, { cause });
+					controller.abort(lost);
+
+					return lost;
+				};
+
+				let timer: ReturnType<typeof setTimeout> | undefined;
+
+				let renewal: Promise<void> | undefined;
+
+				let stopped = false;
+
+				const renew = async () => {
+					try {
+						if (!(await store.renew(lease, leaseMs))) {
+							throw lose();
+						}
+					} catch (error) {
+						throw lose(error);
+					}
+				};
+
+				const tick = () => {
+					renewal = renew()
+						.catch(() => {})
+						.finally(() => {
+							if (!stopped && !lost) {
+								timer = setTimeout(tick, renewalMs);
+							}
+						});
+				};
+
+				timer = setTimeout(tick, renewalMs);
+				try {
+					await task.run({
+						taskName: task.name,
+						occurrenceId: createHash('sha256')
+							.update(JSON.stringify([namespace, task.name, occurrenceId]))
+							.digest('hex'),
+						scheduledAt: new Date(Number(occurrenceId)),
+						signal: controller.signal,
+						async assertOwnership() {
+							if (lost) {
+								throw lost;
+							}
+
+							await renew();
+						},
+					});
+					stopped = true;
+					clearTimeout(timer);
+					await renewal;
+
+					if (lost || !(await store.complete(lease, retention))) {
+						throw lost ?? lose();
+					}
+
+					completed++;
+				} catch (error) {
+					stopped = true;
+					clearTimeout(timer);
+					await renewal;
+					errors.push(error);
+					try {
+						await store.release(lease);
+					} catch (releaseError) {
+						errors.push(releaseError);
+					}
+				} finally {
+					stopped = true;
+					clearTimeout(timer);
+				}
+			} catch (error) {
+				errors.push(error);
 			}
+		}
+
+		if (errors.length > 0) {
+			throw new AggregateError(errors, 'Scheduled tasks failed.');
 		}
 
 		return completed;

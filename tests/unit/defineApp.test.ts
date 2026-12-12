@@ -2289,6 +2289,36 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 		expect(failures).toHaveLength(1);
 		expect(failures[0]?.job_name).toBe(WorkerJob.jobName);
 		expect(failures[0]?.exception).toContain('worker job failure sentinel');
+
+		const stream = `${prefix}:queue:default:stream`;
+
+		const expiredId = `${stream}/${crypto.randomUUID()}`;
+
+		await client.send('XADD', [
+			stream,
+			'*',
+			'payload',
+			JSON.stringify({
+				name: WorkerJob.jobName,
+				payload: { id: 2 },
+				jobId: expiredId,
+				deadlineAtMs: 1,
+			}),
+		]);
+		expect(await bounded(worker.processNext(), 'expired owned worker job')).toBe(true);
+		expect(handled).toEqual([{ id: 1 }]);
+		const terminalFailures = await boot.queueServices.listRecent();
+
+		expect(terminalFailures).toHaveLength(2);
+		expect(terminalFailures).toContainEqual(
+			expect.objectContaining({
+				job_id: expiredId,
+				exception: 'Streams job deadline exceeded',
+				payload: { id: 2 },
+			}),
+		);
+		expect(await client.send('XLEN', [stream])).toBe(0);
+
 		expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 	} finally {
 		const keys = (await client.send('KEYS', [`${prefix}*`])) as string[];

@@ -30,13 +30,13 @@ interface QueueWorkerTransport {
 function createQueueWorkerTransport(options: {
 	readonly redisUrl: string;
 	readonly registry: JobRegistry | (() => JobRegistry);
-	readonly queueServices: Pick<QueueServices, 'recordFailure' | 'runAttempt'>;
+	readonly queueServices: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'>;
 	readonly name?: string;
 	readonly runtime?: QueueRuntimeConfig;
 	readonly retryPolicy?: QueueRetryPolicy;
 	readonly createWorker?: (
 		redisUrl: string,
-		services: Pick<QueueServices, 'recordFailure' | 'runAttempt'>,
+		services: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'>,
 		registry: JobRegistry,
 	) => QueueWorkerAdapter;
 }): QueueWorkerTransport {

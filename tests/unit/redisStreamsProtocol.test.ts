@@ -51,7 +51,7 @@ test('stopping a Streams worker during group initialization prevents the first p
 
 	const worker = new RedisStreamsWorker(
 		'redis://127.0.0.1:1',
-		{ recordFailure: unexpected, runAttempt: unexpected },
+		{ admit: unexpected, recordFailure: unexpected, runAttempt: unexpected },
 		new JobRegistry(),
 		1,
 		['fixture'],
@@ -95,7 +95,7 @@ test('a hit on an empty priority key is rejected before job admission', async ()
 
 	const worker = new RedisStreamsWorker(
 		'redis://127.0.0.1:1',
-		{ recordFailure: unexpected, runAttempt: unexpected },
+		{ admit: unexpected, recordFailure: unexpected, runAttempt: unexpected },
 		new JobRegistry(),
 		0,
 		[''],

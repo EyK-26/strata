@@ -458,7 +458,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		let readyRegistry!: JobRegistry;
 
-		const queueServices: Pick<QueueServices, 'recordFailure' | 'runAttempt'> = {
+		const queueServices: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'> = {
+			admit: (...args) => readyQueueServices.admit(...args),
 			recordFailure: (...args) => readyQueueServices.recordFailure(...args),
 			runAttempt: (...args) => readyQueueServices.runAttempt(...args),
 		};

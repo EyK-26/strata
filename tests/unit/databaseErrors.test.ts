@@ -14,8 +14,10 @@ import { ForbiddenError, HttpError } from '@getstrata/core/errors/http';
 
 describe('isUniqueConstraintError', () => {
 	test('detects postgres unique failures', () => {
-		expect(isUniqueConstraintError({ code: '23505' })).toBe(true);
-		expect(isUniqueConstraintError({ errno: '23505' })).toBe(true);
+		expect(isUniqueConstraintError({ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23505' })).toBe(
+			true,
+		);
+		expect(isUniqueConstraintError({ code: 'ERR_POSTGRES_SERVER_ERROR', errno: 23505 })).toBe(true);
 		// Driver codes that are not a SQLSTATE (the removed SQLite driver's, for one) are not classified.
 		expect(isUniqueConstraintError({ code: 'SQLITE_CONSTRAINT_UNIQUE' })).toBe(false);
 		expect(isUniqueConstraintError(new Error('nope'))).toBe(false);
@@ -25,9 +27,9 @@ describe('isUniqueConstraintError', () => {
 });
 
 describe('isPostgresError', () => {
-	test('detects postgres-like error objects', () => {
-		expect(isPostgresError({ errno: '23505' })).toBe(true);
-		expect(isPostgresError({ code: '23503' })).toBe(true);
+	test('detects native PostgreSQL error markers', () => {
+		expect(isPostgresError({ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23505' })).toBe(true);
+		expect(isPostgresError({ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23503' })).toBe(true);
 		expect(isPostgresError(new Error('nope'))).toBe(false);
 	});
 });
@@ -36,11 +38,11 @@ test('database boundary classifications are neutral codes with original opaque c
 	const cases: Array<[unknown, PersistenceErrorCode]> = [
 		[{ code: 'SQLITE_CONSTRAINT_UNIQUE', errno: 2067 }, 'DATABASE_OPERATION_FAILED'],
 		[{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23505' }, 'DATABASE_UNIQUE_CONSTRAINT'],
-		[{ errno: 23505 }, 'DATABASE_UNIQUE_CONSTRAINT'],
-		[{ code: '23503' }, 'DATABASE_RELATED_RECORD_CONSTRAINT'],
-		[{ errno: '23502' }, 'DATABASE_NOT_NULL_CONSTRAINT'],
-		[{ errno: '23514' }, 'DATABASE_CHECK_CONSTRAINT'],
-		[{ errno: 99999 }, 'DATABASE_OPERATION_FAILED'],
+		[{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: 23505 }, 'DATABASE_UNIQUE_CONSTRAINT'],
+		[{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23503' }, 'DATABASE_RELATED_RECORD_CONSTRAINT'],
+		[{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23502' }, 'DATABASE_NOT_NULL_CONSTRAINT'],
+		[{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23514' }, 'DATABASE_CHECK_CONSTRAINT'],
+		[{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: 99999 }, 'DATABASE_OPERATION_FAILED'],
 		[undefined, 'DATABASE_OPERATION_FAILED'],
 	];
 
@@ -105,7 +107,8 @@ test('neutral error serialization hides opaque cause and result without freezing
 	assert.equal(error.message, 'Database transaction outcome is unknown.');
 	assert.equal(error.data, 'unknown');
 	const mapped = mapDatabaseError({
-		code: '23505',
+		code: 'ERR_POSTGRES_SERVER_ERROR',
+		errno: '23505',
 		detail: secret,
 		constraint: secret,
 		message: secret,
@@ -333,7 +336,12 @@ test('database classification and generic wrappers never print raw driver errors
 	let calls = -1;
 
 	try {
-		const cause = { code: '23505', detail: 'private email and SQL', message: 'secret' };
+		const cause = {
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			errno: '23505',
+			detail: 'private email and SQL',
+			message: 'secret',
+		};
 
 		mapDatabaseError(cause);
 		await withDatabaseErrorHandling(async () => {
@@ -354,7 +362,7 @@ describe('withDatabaseErrorHandling', () => {
 	});
 
 	test('maps thrown native database errors while preserving an existing neutral error', async () => {
-		const native = { errno: '23505', detail: 'duplicate' };
+		const native = { code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23505', detail: 'duplicate' };
 
 		const seen = await withDatabaseErrorHandling(async () => {
 			throw native;
