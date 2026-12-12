@@ -23,6 +23,23 @@ function createMemoryDb() {
 	const tables = new Set<string>();
 
 	const db: MigrationDatabase = {
+		async begin(work) {
+			const before = applied.map((row) => ({ ...row }));
+
+			const beforeTables = new Set(tables);
+
+			try {
+				await work(db);
+			} catch (error) {
+				applied.splice(0, applied.length, ...before);
+				tables.clear();
+				for (const table of beforeTables) {
+					tables.add(table);
+				}
+
+				throw error;
+			}
+		},
 		async unsafe<T = unknown>(query: string, params: readonly unknown[] = []): Promise<T[]> {
 			if (query.includes('CREATE TABLE IF NOT EXISTS framework_migrations')) {
 				return [];
@@ -200,6 +217,7 @@ describe('migration runner', () => {
 			const applied: { name: string; batch: number }[] = [];
 
 			const db: MigrationDatabase = {
+				begin: async (work) => work(db),
 				async unsafe<T>(query: string, _params: readonly unknown[] = []): Promise<T[]> {
 					if (query.includes('CREATE TABLE IF NOT EXISTS framework_migrations')) {
 						return [];
@@ -221,9 +239,10 @@ describe('migration runner', () => {
 				},
 			};
 
-			await expect(migrateDatabase(db, migrations)).rejects.toThrow(
-				'Migration 0001_create_widgets was applied but not recorded.',
-			);
+			await expect(migrateDatabase(db, migrations)).rejects.toMatchObject({
+				message: 'Migration 0001_create_widgets failed during up.',
+				cause: { message: 'Migration 0001_create_widgets was applied but not recorded.' },
+			});
 		});
 	});
 
@@ -280,8 +299,12 @@ describe('explicit fresh migration context', () => {
 			};
 
 			await migrateDatabase(db, [migration]);
-			await expect(freshDatabase(db, [migration])).rejects.toThrow('Protected history');
-			await expect(rollbackDatabase(db, [migration])).rejects.toThrow('Protected history');
+			await expect(freshDatabase(db, [migration])).rejects.toMatchObject({
+				cause: { message: 'Protected history' },
+			});
+			await expect(rollbackDatabase(db, [migration])).rejects.toMatchObject({
+				cause: { message: 'Protected history' },
+			});
 			await freshDatabase(db, [migration], { destructive: true });
 			expect(await getMigrationStatus(db, [migration])).toEqual([
 				{ name: 'protected', status: 'up', batch: 1 },
@@ -371,10 +394,12 @@ describe('explicit fresh migration context', () => {
 					expect(await migrateDatabase(db, [protectedMigration])).toBe(1);
 					expect(await migrateDatabase(db, [ordinary])).toBe(1);
 					expect(await rollbackDatabase(db, [ordinary])).toBe(1);
-					await expect(rollbackDatabase(db, [protectedMigration])).rejects.toThrow(
-						'Retain history',
-					);
-					await expect(freshDatabase(db, [protectedMigration])).rejects.toThrow('Retain history');
+					await expect(rollbackDatabase(db, [protectedMigration])).rejects.toMatchObject({
+						cause: { message: 'Retain history' },
+					});
+					await expect(freshDatabase(db, [protectedMigration])).rejects.toMatchObject({
+						cause: { message: 'Retain history' },
+					});
 					expect(historyChecks).toBe(2);
 					expect(applied.map((row) => row.name)).toEqual(['protected']);
 				}
@@ -417,9 +442,9 @@ describe('fresh reset progress', () => {
 				];
 
 				await migrateDatabase(db, definitions);
-				await expect(freshDatabase(db, definitions, { destructive })).rejects.toThrow(
-					'Injected refusal',
-				);
+				await expect(freshDatabase(db, definitions, { destructive })).rejects.toMatchObject({
+					cause: { message: 'Injected refusal' },
+				});
 				expect(applied.map((row) => row.name)).toEqual(['base']);
 				expect(await migrateDatabase(db, definitions)).toBe(1);
 				expect(applied.map((row) => row.name)).toEqual(['base', 'later']);
@@ -484,9 +509,9 @@ describe('fresh reset progress', () => {
 
 				return original<T>(sql, params);
 			};
-			await expect(freshDatabase(db, definitions, { destructive: true })).rejects.toThrow(
-				'History write unavailable',
-			);
+			await expect(freshDatabase(db, definitions, { destructive: true })).rejects.toMatchObject({
+				cause: { message: 'History write unavailable' },
+			});
 			expect(applied.map((row) => row.name)).toEqual(['base', 'later']);
 		});
 	});
@@ -511,9 +536,9 @@ describe('fresh reset progress', () => {
 
 			await migrateDatabase(db, definitions);
 			refuseUp = true;
-			await expect(freshDatabase(db, definitions, { destructive: true })).rejects.toThrow(
-				'Injected up refusal',
-			);
+			await expect(freshDatabase(db, definitions, { destructive: true })).rejects.toMatchObject({
+				cause: { message: 'Injected up refusal' },
+			});
 			expect(applied.map((row) => row.name)).toEqual(['base']);
 			refuseUp = false;
 			expect(await migrateDatabase(db, definitions)).toBe(1);
@@ -536,6 +561,7 @@ describe('migration preflight', () => {
 				{ name: 'bad', up: true, down() {} },
 				{ name: 'bad', up() {} },
 				{ name: 'bad', up() {}, down: 1 },
+				{ name: 'bad', transactional: 'false', up() {}, down() {} },
 				[],
 			];
 
@@ -645,6 +671,8 @@ describe('migration preflight', () => {
 					'migration.d.ts',
 					'migrationDatabase.ts',
 					'migrationDatabase.js',
+					'execution.ts',
+					'execution.js',
 				]) {
 					await Bun.write(
 						join(dir, name),

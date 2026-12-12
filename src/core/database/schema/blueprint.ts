@@ -8,6 +8,7 @@ interface IndexDefinition {
 	kind: IndexKind;
 	where?: string;
 	order?: 'asc' | 'desc';
+	concurrently?: boolean;
 }
 
 interface TableForeignKeyDefinition {
@@ -212,12 +213,17 @@ class Blueprint {
 		this.checks.push({ expression, name });
 	}
 
-	index(columns: string | string[], options: { name?: string; order?: 'asc' | 'desc' } = {}): void {
+	/** Set transactional: false on a migration that builds an index concurrently. */
+	index(
+		columns: string | string[],
+		options: { name?: string; order?: 'asc' | 'desc'; concurrently?: boolean } = {},
+	): void {
 		this.indexes.push({
 			name: options.name,
 			columns: Array.isArray(columns) ? columns : [columns],
 			kind: 'index',
 			order: options.order,
+			...(options.concurrently ? { concurrently: true } : {}),
 		});
 	}
 

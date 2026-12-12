@@ -17,7 +17,7 @@ const build = () =>
 	});
 
 describe('schema dialect ownership', () => {
-	test('implicit builders and migrations reject missing context before database effects', async () => {
+	test('implicit builders require a dialect and migration writers require native transactions', async () => {
 		let effects = 0;
 
 		const db: MigrationDatabase = {
@@ -32,10 +32,10 @@ describe('schema dialect ownership', () => {
 		expect(() => createSchemaBuilder(db)).toThrow('SQL dialect context is required');
 		for (const advisoryLock of [false, true]) {
 			await expect(migrateDatabase(db, [], { advisoryLock })).rejects.toThrow(
-				'SQL dialect context is required',
+				'transaction-capable connection',
 			);
 			await expect(freshDatabase(db, [], { advisoryLock })).rejects.toThrow(
-				'SQL dialect context is required',
+				'transaction-capable connection',
 			);
 		}
 

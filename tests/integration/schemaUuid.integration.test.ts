@@ -99,7 +99,7 @@ for (const driver of ['pgsql'] as const) {
 							}),
 					};
 
-					expect(await migrateDatabase(connection, [initial])).toBe(1);
+					expect(await migrateDatabase(pool, [initial])).toBe(1);
 					interface Row {
 						id: string;
 						external_id: string;
@@ -198,11 +198,11 @@ for (const driver of ['pgsql'] as const) {
 								}),
 							).rejects.toThrow();
 
-							expect(await migrateDatabase(connection, [initial, addition])).toBe(1);
-							expect(await rollbackDatabase(connection, [initial, addition])).toBe(1);
+							expect(await migrateDatabase(pool, [initial, addition])).toBe(1);
+							expect(await rollbackDatabase(pool, [initial, addition])).toBe(1);
 							expect((await Document.find(id))?.toObject().id).toBe(id);
 							expect((await Document.find(id))?.toObject().title).toBe('Updated UUID record');
-							expect(await rollbackDatabase(connection, [initial, addition])).toBe(1);
+							expect(await rollbackDatabase(pool, [initial, addition])).toBe(1);
 							await expect(Document.find(id)).rejects.toThrow();
 						},
 					);

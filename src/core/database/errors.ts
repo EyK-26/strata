@@ -6,6 +6,9 @@ class RecordNotFoundError extends Error {
 	}
 }
 
+/** A migration author's explicit instructions for a blocked rollback. */
+export class MigrationRollbackError extends Error {}
+
 /** A schema builder feature the selected driver cannot express. */
 class UnsupportedSchemaFeatureError extends Error {
 	constructor(feature: string, driver: string) {
