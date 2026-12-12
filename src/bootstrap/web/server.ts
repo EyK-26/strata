@@ -297,8 +297,6 @@ function openWebServer<T>(
 		throw new Error('Cannot start HTTP during shutdown.');
 	}
 
-	let abortedDuringShutdown = 0;
-
 	const validate = (request: Request, _server: Server<T>): Response | undefined => {
 		if (options.lifecycle?.isShuttingDown) {
 			return new Response('Service Unavailable', { status: 503 });
@@ -311,24 +309,6 @@ function openWebServer<T>(
 				status: 400,
 				headers: { 'Cache-Control': 'no-store' },
 			});
-		}
-
-		if (options.lifecycle && !options.native?.websocket) {
-			// A handler returning a Response does not mean its body reached the transport.
-			// Bun's stop(false) also resolves when a busy connection aborts. Observe the
-			// admitted request's native signal without retaining completed requests here.
-			// With WebSockets enabled, the SDK also aborts upgraded request signals on
-			// normal close and exposes no per-request upgrade/completion marker. Keep
-			// the existing mixed-server behavior rather than misreporting normal closes.
-			request.signal.addEventListener(
-				'abort',
-				() => {
-					if (options.lifecycle?.isShuttingDown) {
-						abortedDuringShutdown++;
-					}
-				},
-				{ once: true },
-			);
 		}
 	};
 
@@ -556,13 +536,8 @@ function openWebServer<T>(
 			async () => {
 				await draining;
 				// A disconnected socket does not imply its async business handler finished.
+				// Once admitted work settles, per-connection aborts must not block telemetry flush.
 				await Promise.allSettled([...active]);
-
-				if (abortedDuringShutdown > 0) {
-					throw new Error(
-						`${abortedDuringShutdown} admitted HTTP request(s) aborted during shutdown; response completion is unconfirmed.`,
-					);
-				}
 			},
 			'drain',
 		);

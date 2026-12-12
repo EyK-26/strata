@@ -79,6 +79,14 @@ export class ResourceJournal {
 	/** Dynamic groups by key; pruned together with their definitions. */
 	private readonly taskKeys = new Map<symbol, ResourceGroup>();
 	private readonly staticKeys: readonly symbol[];
+	/** Live resources by owning group key; the global map keeps insertion order for sweeps. */
+	private readonly byGroup = new Map<symbol, Map<symbol, Resource>>();
+	/** Registered groups that require each key (the reverse of `requires`). */
+	private readonly dependents = new Map<symbol, Set<symbol>>();
+	/** Dependencies still owned by an execution whose attempted release failed. */
+	private readonly failedDependencies = new Set<symbol>();
+	/** Keep unresolved names visible without storing failed executions or their handles. */
+	private readonly unresolvedNames = new Set<string>();
 	private nextResource = 0;
 	private nextGroup = 0;
 	private nextHook = 0;
@@ -91,6 +99,7 @@ export class ResourceJournal {
 		this.staticKeys = Object.freeze(groups.map((group) => group.key));
 		for (const group of groups) {
 			this.definitions.set(group.key, group);
+			this.link(group);
 			this.providerOrder.set(group.key, this.nextGroup++);
 		}
 	}
@@ -151,7 +160,7 @@ export class ResourceJournal {
 				]);
 			},
 			finalize: (context: CleanupContext) => {
-				finalization ??= this.finalizeGroups([...groups.values()], context);
+				finalization ??= this.finalizeGroups([...groups.values()], context, 'execution');
 
 				return finalization;
 			},
@@ -170,6 +179,7 @@ export class ResourceJournal {
 		});
 
 		this.definitions.set(group.key, group);
+		this.link(group);
 		this.providerOrder.set(group.key, this.nextGroup++);
 		this.taskGroups.set(group, { sealed: false });
 		this.taskKeys.set(group.key, group);
@@ -194,7 +204,7 @@ export class ResourceJournal {
 	finalizeGroup(group: ResourceGroup, context: CleanupContext): Promise<TaskResourceResult> {
 		const state = this.taskState(group);
 
-		state.finalization ??= this.finalizeGroups([group], context);
+		state.finalization ??= this.finalizeGroups([group], context, 'task');
 
 		return state.finalization;
 	}
@@ -202,6 +212,7 @@ export class ResourceJournal {
 	private finalizeGroups(
 		groups: readonly ResourceGroup[],
 		context: CleanupContext,
+		scope: 'execution' | 'task',
 	): Promise<TaskResourceResult> {
 		const selected = new Set(groups.map((group) => group.key));
 
@@ -210,8 +221,8 @@ export class ResourceJournal {
 		}
 
 		return Promise.resolve().then(async () => {
-			const resources = [...this.resources.values()].filter((resource) =>
-				selected.has(resource.group.key),
+			const resources = this.selectedResources(selected).sort(
+				(left, right) => left.order - right.order,
 			);
 
 			const acquisitions = await Promise.all(resources.map((resource) => resource.acquisition));
@@ -260,17 +271,34 @@ export class ResourceJournal {
 				retained,
 			});
 
-			// The copied ledger outlives clean records; failed cleanup diagnostics live with the app.
-			for (const [key, resource] of this.resources) {
-				if (
-					selected.has(resource.group.key) &&
-					(resource.status === 'released' || resource.status === 'discharged')
-				) {
-					this.resources.delete(key);
+			// Results and diagnostics preserve failed releases without retaining their handle closures.
+			for (const groupKey of selected) {
+				const owned = this.byGroup.get(groupKey);
+
+				for (const [key, resource] of owned ?? []) {
+					const unresolved =
+						resource.attempts.get('close')?.result?.ok === false ||
+						(scope === 'execution' && resource.status === 'unknown');
+
+					if (unresolved) {
+						this.unresolvedNames.add(resource.name);
+						for (const dependency of resource.group.requires) {
+							this.blockDependencies(dependency, this.failedDependencies);
+						}
+					}
+
+					if (unresolved || resource.status === 'released' || resource.status === 'discharged') {
+						this.resources.delete(key);
+						owned?.delete(key);
+					}
+				}
+
+				if (owned?.size === 0) {
+					this.byGroup.delete(groupKey);
 				}
 			}
 
-			this.pruneGroups();
+			this.pruneGroups(selected);
 			this.observer.changed();
 
 			return result;
@@ -327,11 +355,7 @@ export class ResourceJournal {
 				throw new Error('Resource owner is not admitting acquisitions.');
 			}
 
-			if (
-				[...this.resources.values()].some(
-					(item) => item.group.key === group.key && item.name === name,
-				)
-			) {
+			if ([...(this.byGroup.get(group.key)?.values() ?? [])].some((item) => item.name === name)) {
 				throw new Error(`Duplicate resource name: ${name}.`);
 			}
 
@@ -411,7 +435,17 @@ export class ResourceJournal {
 				),
 				internalCleanupErrors: [],
 			};
-			this.resources.set(Symbol(), resource);
+			const id = Symbol();
+
+			let owned = this.byGroup.get(group.key);
+
+			if (!owned) {
+				owned = new Map();
+				this.byGroup.set(group.key, owned);
+			}
+
+			this.resources.set(id, resource);
+			owned.set(id, resource);
 			result = opened;
 		} catch (error) {
 			return observed(Promise.reject(error));
@@ -482,7 +516,8 @@ export class ResourceJournal {
 			retainedResources: Object.freeze(
 				resources
 					.filter((item) => item.status === 'acquired' || item.status === 'unknown')
-					.map((item) => item.name),
+					.map((item) => item.name)
+					.concat([...this.unresolvedNames]),
 			),
 			unstopped: resources.some(
 				(resource) =>
@@ -497,14 +532,65 @@ export class ResourceJournal {
 		});
 	}
 
-	private groupResources(group: ResourceGroup): Resource[] {
-		return [...this.resources.values()].filter((resource) => resource.group === group);
+	private link(group: ResourceGroup): void {
+		for (const key of group.requires) {
+			let set = this.dependents.get(key);
+
+			if (!set) {
+				set = new Set();
+				this.dependents.set(key, set);
+			}
+
+			set.add(group.key);
+		}
+	}
+
+	private unlink(group: ResourceGroup): void {
+		for (const key of group.requires) {
+			const set = this.dependents.get(key);
+
+			set?.delete(group.key);
+
+			if (set?.size === 0) {
+				this.dependents.delete(key);
+			}
+		}
+	}
+
+	private selectedResources(selected: ReadonlySet<symbol>): Resource[] {
+		const result: Resource[] = [];
+
+		for (const key of selected) {
+			for (const resource of this.byGroup.get(key)?.values() ?? []) {
+				result.push(resource);
+			}
+		}
+
+		return result;
 	}
 
 	private blockedGroups(selected?: ReadonlySet<symbol>): Set<symbol> {
-		const blocked = new Set<symbol>();
+		const blocked = new Set(this.failedDependencies);
 
-		for (const resource of this.resources.values()) {
+		let candidates: Iterable<Resource> = this.resources.values();
+
+		if (selected) {
+			// Only the selected groups and the groups that (transitively) require them can block them.
+			const scope = new Set<symbol>();
+
+			const stack = [...selected];
+
+			for (let key = stack.pop(); key !== undefined; key = stack.pop()) {
+				if (!scope.has(key)) {
+					scope.add(key);
+					stack.push(...(this.dependents.get(key) ?? []));
+				}
+			}
+
+			candidates = this.selectedResources(scope);
+		}
+
+		for (const resource of candidates) {
 			if (
 				resource.status === 'unknown' ||
 				[...resource.attempts.entries()].some(
@@ -538,13 +624,11 @@ export class ResourceJournal {
 	}
 
 	private reverseResources(selected?: ReadonlySet<symbol>): Resource[] {
-		return [...this.resources.values()]
-			.filter((resource) => !selected || selected.has(resource.group.key))
-			.sort(
-				(left, right) =>
-					(this.providerOrder.get(right.group.key) ?? 0) -
-						(this.providerOrder.get(left.group.key) ?? 0) || right.order - left.order,
-			);
+		return (selected ? this.selectedResources(selected) : [...this.resources.values()]).sort(
+			(left, right) =>
+				(this.providerOrder.get(right.group.key) ?? 0) -
+					(this.providerOrder.get(left.group.key) ?? 0) || right.order - left.order,
+		);
 	}
 
 	private hook(
@@ -600,27 +684,28 @@ export class ResourceJournal {
 		return attempt.promise;
 	}
 
-	private pruneGroups(): void {
-		let changed = true;
+	/** Retire finalized groups and, transitively, the providers they were the last to require. */
+	private pruneGroups(selected: ReadonlySet<symbol>): void {
+		const work = [...selected];
 
-		while (changed) {
-			changed = false;
-			for (const [key, group] of this.taskKeys) {
-				const state = this.taskState(group);
+		for (let key = work.pop(); key !== undefined; key = work.pop()) {
+			const group = this.taskKeys.get(key);
 
-				if (
-					!state.sealed ||
-					this.groupResources(group).length > 0 ||
-					[...this.definitions.values()].some((item) => item.requires.includes(key))
-				) {
-					continue;
-				}
-
-				this.taskKeys.delete(key);
-				this.definitions.delete(key);
-				this.providerOrder.delete(key);
-				changed = true;
+			if (
+				!group ||
+				!this.taskState(group).sealed ||
+				this.byGroup.has(key) ||
+				this.dependents.has(key)
+			) {
+				continue;
 			}
+
+			this.taskKeys.delete(key);
+			this.definitions.delete(key);
+			this.providerOrder.delete(key);
+			this.unlink(group);
+			this.failedDependencies.delete(key);
+			work.push(...group.requires);
 		}
 	}
 

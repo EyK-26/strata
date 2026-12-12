@@ -1,8 +1,9 @@
-import { test } from 'bun:test';
+import { spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import type { CleanupContext, ResourceSpec } from '@getstrata/core/runtime/application';
 
+import { createApplication } from '../../src/core/runtime/application';
 import { ResourceJournal } from '../../src/core/runtime/resourceJournal';
 import {
 	bounded,
@@ -611,4 +612,304 @@ test('journal rejects owners it never registered with the same TypeError a missi
 		),
 		new TypeError('Unknown execution resource template.'),
 	);
+});
+
+test('selected journal work does not iterate unrelated resource and group histories', async () => {
+	const { journal, signal, task } = fixture();
+
+	const owners = [];
+
+	for (let index = 0; index < 96; index++) {
+		const owner = journal.createTaskGroup();
+
+		await journal.acquire(owner, resource('unrelated', []), signal);
+		owners.push(owner);
+	}
+
+	let visits = 0;
+
+	const restore: Array<() => void> = [];
+
+	for (const name of ['resources', 'definitions', 'taskKeys']) {
+		const map = Object.getOwnPropertyDescriptor(journal, name)?.value;
+
+		assert.ok(map instanceof Map);
+		for (const method of ['values', 'entries', 'keys', Symbol.iterator]) {
+			const original = Reflect.get(map, method);
+
+			Object.defineProperty(map, method, {
+				configurable: true,
+				value: function* () {
+					for (const item of original.call(map)) {
+						visits++;
+						yield item;
+					}
+				},
+			});
+			restore.push(() => {
+				Reflect.deleteProperty(map, method);
+			});
+		}
+	}
+
+	const events: string[] = [];
+
+	try {
+		const parent = journal.createTaskGroup();
+
+		const child = journal.createTaskGroup(parent);
+
+		await journal.acquire(child, resource('selected', events), signal);
+		journal.sealGroup(parent);
+		await journal.finalizeGroup(parent, task);
+		journal.sealGroup(child);
+		const result = await journal.finalizeGroup(child, task);
+
+		assert.equal(result.retained, false);
+		assert.deepEqual(result.cleanupFailures, []);
+		assert.ok(
+			visits <= 20,
+			`selected acquisition and finalization visited ${visits} unrelated ledger entries`,
+		);
+		assert.deepEqual(events, [
+			'selected.open',
+			'selected.stop',
+			'selected.drain',
+			'selected.flush',
+			'selected.close',
+		]);
+	} finally {
+		for (const reset of restore) {
+			reset();
+		}
+	}
+
+	assert.equal(journal.view().resourceCount, owners.length);
+	assert.equal(journal.view().taskGroupCount, owners.length);
+	for (const owner of owners) {
+		await journal.finalizeGroup(owner, task);
+	}
+
+	assert.equal(journal.view().resourceCount, 0);
+	assert.equal(journal.view().taskGroupCount, 0);
+});
+
+test('execution close failures retire handle records while keeping their errors and finalization', async () => {
+	const { journal, diagnostics, signal, task } = fixture();
+
+	const template = { key: Symbol('template'), name: 'client', requires: [] };
+
+	const baseline = journal.view();
+
+	const failures: unknown[] = [];
+
+	let closes = 0;
+
+	for (let index = 0; index < 24; index++) {
+		const execution = journal.createExecutionResources([template]);
+
+		const marker = Symbol(`release ${index}`);
+
+		failures.push(marker);
+		await execution.acquire(
+			template,
+			{
+				name: 'client',
+				open: () => ({ ok: true, value: {} }),
+				close() {
+					closes++;
+					throw marker;
+				},
+			},
+			signal,
+		);
+		const finalization = execution.finalize(task);
+
+		const result = await finalization;
+
+		assert.deepEqual(result.acquisitionFailures, []);
+		assert.deepEqual(result.cleanupFailures, [marker]);
+		assert.equal(result.retained, true, 'failed release remains observable to its execution');
+		assert.equal(execution.finalize(task), finalization);
+		assert.equal(await execution.finalize(task), result);
+		assert.equal(journal.view().resourceCount, baseline.resourceCount);
+		assert.equal(journal.view().groupCount, baseline.groupCount);
+		assert.equal(journal.view().taskGroupCount, baseline.taskGroupCount);
+	}
+
+	await journal.scanStop(task);
+	await journal.drain(task);
+	await journal.flushAndClose(task);
+	assert.deepEqual(journal.view().retainedResources, ['client']);
+	assert.equal(closes, failures.length, 'shutdown cannot retry retired execution releases');
+	assert.deepEqual(diagnostics, failures, 'release failures remain observable in invocation order');
+});
+
+test('retiring a failed execution release preserves dependency blocking across a global sweep', async () => {
+	const dependency = { key: Symbol('dependency'), name: 'dependency', requires: [] };
+
+	const diagnostics: unknown[] = [];
+
+	const journal = new ResourceJournal([dependency], {
+		record(diagnostic) {
+			diagnostics.push(diagnostic.error);
+		},
+		changed() {},
+	});
+
+	const signal = new AbortController().signal;
+
+	const context = Object.freeze({ signal, reason: 'execution-complete' });
+
+	const events: string[] = [];
+
+	await journal.acquire(dependency, resource('dependency', events), signal);
+	const baseline = journal.view();
+
+	const template = { key: Symbol('template'), name: 'client', requires: [] };
+
+	const marker = Symbol('release');
+
+	const entered = deferred();
+
+	const release = deferred();
+
+	let closes = 0;
+
+	const execution = journal.createExecutionResources([template]);
+
+	await execution.acquire(
+		template,
+		{
+			name: 'client',
+			open: () => ({ ok: true, value: {} }),
+			async close() {
+				closes++;
+				entered.resolve();
+				await release.promise;
+				throw marker;
+			},
+		},
+		signal,
+	);
+	const selected = execution.finalize(context);
+
+	await bounded(entered.promise);
+	const sweep = journal.flushAndClose(context);
+
+	await pending(sweep);
+	release.resolve();
+	const result = await bounded(selected);
+
+	await bounded(sweep);
+	assert.deepEqual(result.cleanupFailures, [marker]);
+	assert.equal(result.retained, true);
+	assert.equal(closes, 1);
+	assert.equal(journal.view().resourceCount, baseline.resourceCount);
+	assert.equal(journal.view().groupCount, baseline.groupCount);
+	assert.equal(journal.view().taskGroupCount, baseline.taskGroupCount);
+	assert.deepEqual(journal.view().retainedResources, ['dependency', 'client']);
+	assert.deepEqual(diagnostics, [marker]);
+	assert.deepEqual(events, ['dependency.open', 'dependency.flush']);
+
+	for (let index = 0; index < 16; index++) {
+		const failed = journal.createExecutionResources([template]);
+
+		await failed.acquire(
+			template,
+			{
+				name: 'client',
+				open: () => ({ ok: true, value: {} }),
+				close() {
+					throw marker;
+				},
+			},
+			signal,
+		);
+		await failed.finalize(context);
+		assert.equal(journal.view().resourceCount, baseline.resourceCount);
+		assert.equal(journal.view().groupCount, baseline.groupCount);
+	}
+
+	await journal.flushAndClose(context);
+	assert.deepEqual(
+		events,
+		['dependency.open', 'dependency.flush'],
+		'failed borrowers keep their provider owned',
+	);
+	assert.equal(diagnostics.length, 17);
+});
+
+test('application resource snapshots are built once per observed state', async () => {
+	const app = createApplication({ providers: [] });
+
+	const views = spyOn(ResourceJournal.prototype, 'view');
+
+	try {
+		const initial = app.state;
+
+		assert.equal(app.state, initial);
+		assert.equal(initial.phase, 'constructed');
+		await app.start();
+		const before = views.mock.calls.length;
+
+		await app.run(() => {});
+		assert.equal(views.mock.calls.length, before);
+		const ready = app.state;
+
+		assert.equal(ready.phase, 'ready');
+		assert.equal(initial.phase, 'constructed');
+		assert.equal(app.state, ready);
+		assert.equal(views.mock.calls.length, before + 1);
+		const stopped = await app.stop();
+
+		assert.equal(stopped.snapshot, app.state);
+		assert.equal(stopped.snapshot.phase, 'stopped');
+		assert.equal(ready.phase, 'ready');
+	} finally {
+		views.mockRestore();
+		await app.stop();
+	}
+});
+
+test('a failed execution open retains its obligation without accumulating handle records', async () => {
+	const { journal, diagnostics, signal, task } = fixture();
+
+	const template = { key: Symbol('template'), name: 'session', requires: [] };
+
+	const baseline = journal.view();
+
+	const failures: unknown[] = [];
+
+	for (let index = 0; index < 24; index++) {
+		const execution = journal.createExecutionResources([template]);
+
+		const failure = Symbol('open');
+
+		failures.push(failure);
+		await rejected(
+			execution.acquire(
+				template,
+				{
+					name: 'session',
+					open() {
+						throw failure;
+					},
+					close() {
+						assert.fail('no handle was acquired');
+					},
+				},
+				signal,
+			),
+		);
+		const result = await execution.finalize(task);
+
+		assert.equal(result.retained, true);
+		assert.deepEqual(result.acquisitionFailures, [failure]);
+		assert.equal(journal.view().resourceCount, baseline.resourceCount);
+		assert.equal(journal.view().groupCount, baseline.groupCount);
+	}
+
+	assert.deepEqual(journal.view().retainedResources, ['session']);
+	assert.deepEqual(diagnostics, failures);
 });

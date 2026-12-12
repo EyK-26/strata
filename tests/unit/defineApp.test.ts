@@ -243,9 +243,8 @@ test('application captures configuration before asynchronous provisioning and ho
 	expect(selected).toBe(snapshot);
 	expect(Object.isFrozen(snapshot)).toBe(true);
 	expect(boot.config.databaseUrl).toBe(database.url);
-	expect(Object.keys(boot.routes)).toEqual(
-		expect.arrayContaining(['/assets/*', '/document', '/probe']),
-	);
+	// The native HTTP transport owns /assets independently of application routes.
+	expect(Object.keys(boot.routes).sort()).toEqual(['/document', '/health', '/probe', '/ready']);
 	expect(Object.keys(boot.queue)).toEqual(['dispatch']);
 	expect(
 		(

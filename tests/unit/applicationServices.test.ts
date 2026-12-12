@@ -239,7 +239,15 @@ test('application providers use captured frontend, config and dispatch capabilit
 		const rendered = context.container.resolve(CORE_VIEW_TOKEN);
 
 		expect(rendered).toBeDefined();
-		expect(JSON.parse(await rendered.render('probe')).app).toBe('Captured');
+		const request = new Request('https://fixture.example/probe');
+
+		const html = await runWithEstablishedAuth(
+			request,
+			{ user: null, credentialSource: 'guest' },
+			() => rendered.render('probe', {}, { request }),
+		);
+
+		expect(JSON.parse(html).app).toBe('Captured');
 	} finally {
 		expect((await handle.application.stop()).successful).toBe(true);
 		await rm(root, { recursive: true, force: true });

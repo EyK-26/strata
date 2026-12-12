@@ -30,14 +30,14 @@ set `DATABASE_URL` and `MIGRATION_DATABASE_URL` to a PostgreSQL server you run.
 
 ## Layers
 
-| Flag           | Values                                                                  |
-| -------------- | ----------------------------------------------------------------------- |
-| `--frontend`   | `react` (default), `api`                                                |
-| `--auth`       | `headers`, `cookie`, `token`, `jwt`, `cookie-token`, `cookie-token-jwt` |
-| `--tenancy`    | `none`, `column`, `rls`                                                 |
-| `--cache`      | `array`, `redis`                                                        |
-| `--queue`      | `sync`, `redis`                                                         |
-| `--mail`       | `log`, `smtp`                                                           |
+| Flag         | Values                                                                  |
+| ------------ | ----------------------------------------------------------------------- |
+| `--frontend` | `react` (default), `api`                                                |
+| `--auth`     | `headers`, `cookie`, `token`, `jwt`, `cookie-token`, `cookie-token-jwt` |
+| `--tenancy`  | `none`, `column`, `rls`                                                 |
+| `--cache`    | `array`, `redis`                                                        |
+| `--queue`    | `sync`, `redis`                                                         |
+| `--mail`     | `log`, `smtp`                                                           |
 
 Extras: `--mfa`, `--email-verification`, `--scim`, `--metrics`, `--oauth-github`,
 `--oidc`, `--billing`, `--webhooks`; use the corresponding `--no-*` flag to disable
