@@ -17,7 +17,6 @@ export function snapshotPublicTenancy(
 	return options
 		? Object.freeze({
 				resolveTenantId: options.resolveTenantId.bind(options),
-				trustedProxyAddresses: Object.freeze([...(options.trustedProxyAddresses ?? [])]),
 			})
 		: undefined;
 }

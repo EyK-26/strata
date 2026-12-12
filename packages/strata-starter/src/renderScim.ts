@@ -205,7 +205,6 @@ ${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:Starte
   const throttle = kernel.ownThrottle(createScimThrottleMiddleware({
     redisUrl: services.config.redisUrl,
     namespace: services.config.throttleNamespace,
-    trustForwardedFor: services.config.trustForwardedFor,
     resolveTenant: services.config.scimTenantForToken,
     maxAttempts: 120,
     decaySeconds: 60,

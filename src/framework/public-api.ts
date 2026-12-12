@@ -460,7 +460,14 @@ export {
 	SqlOutbox,
 } from '../core/events/outbox/index.ts';
 export { createBodySizeLimitMiddleware } from '../core/http/bodySizeLimitMiddleware.ts';
-export { readClientIp, trustForwardedFor } from '../core/http/clientIp.ts';
+export { readClientIp } from '../core/http/clientIp.ts';
+export {
+	createProxyTrust,
+	NO_PROXY_TRUST,
+	type ProxyTrust,
+	type ProxyTrustOptions,
+	proxyTrustFromEnvironment,
+} from '../core/http/proxyTrust.ts';
 export {
 	conditionalJsonResponse,
 	type JsonResponsePolicy,

@@ -45,41 +45,28 @@ describe('createMemoryThrottleMiddleware', () => {
 		expect((await middleware(request, next)).status).toBe(200);
 	});
 
-	test('keys trusted forwarded IP or authenticated identity; forged bearer values share the guest bucket', async () => {
-		const previous = process.env.TRUST_FORWARDED_FOR;
+	test('keys the resolved client address; forged bearer values share the guest bucket', async () => {
+		const middleware = createMemoryThrottleMiddleware({
+			maxAttempts: 1,
+			decaySeconds: 60,
+			keyPrefix: 'test-throttle-c:',
+		});
 
-		process.env.TRUST_FORWARDED_FOR = 'true';
+		const next = async () => Response.json({ ok: true });
 
-		try {
-			const middleware = createMemoryThrottleMiddleware({
-				maxAttempts: 1,
-				decaySeconds: 60,
-				keyPrefix: 'test-throttle-c:',
-				trustForwardedFor: true,
-			});
+		const from = (ipAddress: string | null, request: Request) =>
+			runWithRequestMeta({ ipAddress, userAgent: null }, () => middleware(request, next));
 
-			const next = async () => Response.json({ ok: true });
+		const plain = new Request('https://example.test/api/v1/ip');
 
-			const forwardedRequest = new Request('https://example.test/api/v1/ip', {
-				headers: { 'x-forwarded-for': '203.0.113.10, 10.0.0.1' },
-			});
+		const forged = new Request('https://example.test/api/v1/ip', {
+			headers: { authorization: 'Bearer secret-token-value' },
+		});
 
-			const authRequest = new Request('https://example.test/api/v1/ip', {
-				headers: { authorization: 'Bearer secret-token-value' },
-			});
-
-			const unknownRequest = new Request('https://example.test/api/v1/ip');
-
-			expect((await middleware(forwardedRequest, next)).status).toBe(200);
-			expect((await middleware(authRequest, next)).status).toBe(200);
-			expect((await middleware(unknownRequest, next)).status).toBe(429);
-
-			expect((await middleware(forwardedRequest, next)).status).toBe(429);
-			expect((await middleware(authRequest, next)).status).toBe(429);
-			expect((await middleware(unknownRequest, next)).status).toBe(429);
-		} finally {
-			restoreEnvVar('TRUST_FORWARDED_FOR', previous);
-		}
+		expect((await from('203.0.113.10', plain)).status).toBe(200);
+		expect((await from('198.51.100.7', forged)).status).toBe(200);
+		expect((await from('198.51.100.7', plain)).status).toBe(429);
+		expect((await from('203.0.113.10', forged)).status).toBe(429);
 	});
 
 	test('uses the default key prefix when none is provided', async () => {

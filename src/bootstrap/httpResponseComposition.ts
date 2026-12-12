@@ -60,7 +60,6 @@ function resolveHttpResponseSettings(
 		rateLimitPerMinute: policy?.rateLimitPerMinute ?? 120,
 		memoryThrottle: Object.freeze({ ...policy?.memoryThrottle }),
 		namespace: policy?.namespace ?? 'strata',
-		trustForwardedFor: policy?.trustForwardedFor ?? false,
 		loginRateLimit: Object.freeze({ ...(policy?.loginRateLimit ?? resolveLoginRateLimit()) }),
 		registerRateLimit: Object.freeze({
 			...(policy?.registerRateLimit ?? resolveRegisterRateLimit()),
@@ -96,7 +95,7 @@ function createHttpResponseMiddleware(
 			? [createTracingMiddleware(dependencies.container.resolve(CORE_TRACING_RUNTIME_TOKEN))]
 			: []),
 		createMetricsMiddleware(),
-		createRequestLoggingMiddleware(settings.responsePolicy.trustForwardedFor),
+		createRequestLoggingMiddleware(),
 		requestIdMiddleware,
 		// Commit and deferred listeners finish inside this boundary, before telemetry records the result.
 		errorFormat === 'json'

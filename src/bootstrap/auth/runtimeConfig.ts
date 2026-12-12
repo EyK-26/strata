@@ -106,7 +106,6 @@ export function createAuthRuntimeConfig(
 			networkPolicy: Object.freeze({ production, allowPrivate: env.OIDC_ALLOW_PRIVATE === 'true' }),
 		}),
 		throttleNamespace: env.APP_KEY_PREFIX?.trim() || 'strata',
-		trustForwardedFor: env.TRUST_FORWARDED_FOR === 'true',
 		scimTenantForToken: (token: string) => resolveScimTenantFromToken(token, env),
 		tokenExpiryDays: features.token ? (numeric.API_TOKEN_DEFAULT_EXPIRY_DAYS ?? null) : null,
 		jwtTtlSeconds: numeric.JWT_TTL_SECONDS ?? 3600,

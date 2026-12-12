@@ -2,9 +2,12 @@ import { createAsyncContextStore } from '../runtime/asyncContextStore';
 import type { WebErrorView } from '../view/webErrorView';
 
 type RequestMeta = {
+	/** Client address resolved once at entry from the socket peer and the trusted proxies. */
 	ipAddress: string | null;
 	/** Immediate socket peer recorded by the transport; never a forwarded client header. */
 	peerAddress?: string | null;
+	/** The socket peer is a listed trusted proxy, so its X-Forwarded-Host may be believed. */
+	forwardedHostTrusted?: boolean;
 	userAgent: string | null;
 	request?: Request;
 	/** Canonical correlation identity shared by response policies and logging. */
