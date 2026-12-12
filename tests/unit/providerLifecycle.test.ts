@@ -32,6 +32,23 @@ const base = () =>
 	);
 
 describe('awaited provider lifecycle', () => {
+	test('module providers follow core providers in order without changing the boot defaults', () => {
+		const first = { name: 'first', register: () => undefined };
+
+		const second = { name: 'second', register: () => undefined };
+
+		const defaults = collectProviders().map((provider) => provider.name);
+
+		const providers = collectProviders([
+			{ name: 'billing', providers: [first] },
+			{ name: 'pages' },
+			{ name: 'reports', providers: [second] },
+		]);
+
+		expect(providers.map((provider) => provider.name)).toEqual([...defaults, 'first', 'second']);
+		expect(collectProviders().map((provider) => provider.name)).toEqual(defaults);
+	});
+
 	test('HTTP cleanup registration is scoped to each application context', async () => {
 		const first = await createAppContext(base());
 
