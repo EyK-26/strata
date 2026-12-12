@@ -93,11 +93,17 @@ function isProcessEnv(node: unknown): boolean {
 	return isProcess(object) || named(object, 'Bun') || isImportMeta(object);
 }
 
-/** An argument that leaves a default in place: `undefined` or `void …`. */
+/**
+ * An argument that leaves a default in place: the identifier `undefined` or `void …`, cast or
+ * not. The string `'undefined'` is a value, so it does not count.
+ */
 function isUndefinedArgument(node: unknown): boolean {
+	const argument = unwrapped(node);
+
 	return (
-		named(node, 'undefined') ||
-		(isAstNode(node) && node.type === 'UnaryExpression' && node.operator === 'void')
+		isAstNode(argument) &&
+		((argument.type === 'Identifier' && argument.name === 'undefined') ||
+			(argument.type === 'UnaryExpression' && argument.operator === 'void'))
 	);
 }
 
@@ -168,7 +174,9 @@ export function ambientDefaultHelpers(source: string, filePath = 'source.ts'): M
 		const position =
 			fn?.params.findIndex(
 				(param) =>
-					isAstNode(param) && param.type === 'AssignmentPattern' && isProcessEnv(param.right),
+					isAstNode(param) &&
+					param.type === 'AssignmentPattern' &&
+					isProcessEnv(unwrapped(param.right)),
 			) ?? -1;
 
 		if (fn !== undefined && position >= 0) {

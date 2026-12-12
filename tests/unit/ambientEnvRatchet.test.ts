@@ -86,6 +86,27 @@ describe('ambient environment ratchet', () => {
 		).toBe(4);
 	});
 
+	test('sees through casts in defaults and arguments, and counts the cast default once', () => {
+		const source = [
+			'type Env = Record<string, string | undefined>;',
+			'function readSettings(env = process.env as Env) {}',
+			'const readOther = (env = (process.env satisfies Env)!) => env;',
+			'readSettings();',
+			'readSettings(undefined as undefined);',
+			'readSettings((undefined)!);',
+			"readSettings('undefined');",
+			'readSettings("undefined" as never);',
+			'readOther(void 0 as undefined);',
+		].join('\n');
+
+		expect([...ambientDefaultHelpers(source)]).toEqual([
+			['readSettings', 0],
+			['readOther', 0],
+		]);
+		// Two defaults, then three calls that leave readSettings' default in place and one for readOther.
+		expect(countAmbientEnvReads(source)).toBe(6);
+	});
+
 	test('counts a helper declared in one file and called in another, also when renamed', () => {
 		expect(
 			countSources(
