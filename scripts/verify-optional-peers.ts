@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-/** eta and @node-saml/node-saml are optional peers, loaded only through dynamic import(). */
+/** Keep SAML optional and UI dependencies in applications. */
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -16,25 +16,21 @@ const packageJson = JSON.parse(
 	peerDependenciesMeta?: Record<string, { optional?: boolean }>;
 };
 
-for (const name of ['eta', '@node-saml/node-saml'] as const) {
-	if (packageJson.dependencies?.[name]) {
-		errors.push(`@getstrata/core must not list ${name} in dependencies`);
-	}
+const name = '@node-saml/node-saml';
 
-	if (!packageJson.peerDependencies?.[name]) {
-		errors.push(`@getstrata/core is missing optional peer ${name}`);
-	}
+if (packageJson.dependencies?.[name]) {
+	errors.push(`@getstrata/core must not list ${name} in dependencies`);
+}
 
-	if (!packageJson.peerDependenciesMeta?.[name]?.optional) {
-		errors.push(`@getstrata/core peer ${name} must be optional`);
-	}
+if (!packageJson.peerDependencies?.[name]) {
+	errors.push(`@getstrata/core is missing optional peer ${name}`);
+}
+
+if (!packageJson.peerDependenciesMeta?.[name]?.optional) {
+	errors.push(`@getstrata/core peer ${name} must be optional`);
 }
 
 const indexJs = await readFile(join(ROOT, 'packages/strata-core/dist/index.js'), 'utf8');
-
-if (/from\s+["']eta["']/.test(indexJs)) {
-	errors.push('dist/index.js has a static eta import; EtaViewEngine must lazy-import eta');
-}
 
 if (/from\s+["']@node-saml\/node-saml["']/.test(indexJs)) {
 	errors.push('dist/index.js has a static @node-saml/node-saml import; SAML must lazy-import');
@@ -42,19 +38,9 @@ if (/from\s+["']@node-saml\/node-saml["']/.test(indexJs)) {
 
 const viewEntry = await readFile(join(ROOT, 'packages/strata-core/dist/entries/view.js'), 'utf8');
 
-const viewIsSharedShim = /export \* from ["'][./]*index\.js["']/.test(viewEntry);
-
-if (viewIsSharedShim) {
-	if (!indexJs.includes('import("eta")')) {
-		errors.push('shared view shim re-exports the barrel, which must lazy-import eta');
-	}
-} else {
-	if (!viewEntry.includes('import("eta")')) {
-		errors.push('view entry must lazy-import eta');
-	}
-
-	if (/from\s+["']eta["']/.test(viewEntry)) {
-		errors.push('view entry has a static eta import');
+for (const source of [viewEntry, indexJs]) {
+	if (/(?:from\s+|import\s*\()(["'])(?:eta|react|react-dom)(?:\/[^"']*)?\1/.test(source)) {
+		errors.push('Application page rendering must stay outside the framework bundle.');
 	}
 }
 
@@ -63,6 +49,4 @@ if (errors.length > 0) {
 	process.exit(1);
 }
 
-console.log(
-	'Optional peers OK: eta and @node-saml/node-saml are optional, loaded through import().',
-);
+console.log('Optional peers verified.');

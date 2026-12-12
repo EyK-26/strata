@@ -44,6 +44,7 @@ import {
 	findRowByIdOrThrow,
 	findRowsByIds,
 	firstRowOrNull,
+	iterateRowChunks,
 	keysetPaginateRows,
 	paginateRows,
 } from './repositoryReads.ts';
@@ -232,6 +233,21 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		);
 	}
 
+	lazy(count = 1000, options: ExtendedQueryOptions<TEntity> = {}): AsyncGenerator<TEntity> {
+		getBindingPorts(this.#binding).assertActive();
+		const captured = snapshotQueryPlan(options);
+
+		const batches = iterateRowChunks(this.table, count, captured, (options) =>
+			this.findAll(options),
+		);
+
+		return (async function* () {
+			for await (const rows of batches) {
+				yield* rows;
+			}
+		})();
+	}
+
 	cursorPaginate(
 		options: {
 			perPage: number;
@@ -396,7 +412,10 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 
 	protected countWhere(
 		where: QueryWhere<TEntity> = {},
-		options: Pick<QueryOptions<TEntity>, 'withTrashed' | 'onlyTrashed' | 'joins' | 'groupBy'> = {},
+		options: Pick<
+			QueryOptions<TEntity>,
+			'withTrashed' | 'onlyTrashed' | 'joins' | 'groupBy' | 'having'
+		> = {},
 		whereNodes: readonly WhereNode<TEntity>[] = [],
 	): Promise<number> {
 		return this.runTerminal([where, options, whereNodes], (where, options, whereNodes) =>

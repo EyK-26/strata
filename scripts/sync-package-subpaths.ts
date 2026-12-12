@@ -244,7 +244,6 @@ const BOOTSTRAP_SUBPATHS = [
 	'contracts',
 	'createWebRoutes',
 	// createRoutes is in-repo fixture HTTP (imports the repo-root index.html); never publish it.
-	'createSpaRoutes',
 	'dependencies',
 	'discoverModules',
 	'discoverListeners',
@@ -457,7 +456,7 @@ async function updatePackageJson(
 		: " --external '#strata-http-route' --external '#strata-job-discovery'";
 
 	packageJson.scripts['build:bundle'] =
-		`bun build index.ts --outdir dist --target bun --external bun${telemetryExternals} --external eta${optionalPeerExternals}${standaloneExternal}${privateExternal}`;
+		`bun build index.ts --outdir dist --target bun --external bun${telemetryExternals}${optionalPeerExternals}${standaloneExternal}${privateExternal}`;
 	packageJson.scripts['build:shims'] = packageDir.includes('strata-core')
 		? 'bun ../../scripts/write-core-shared-shims.ts'
 		: 'bun ../../scripts/write-bootstrap-shared-shims.ts';
@@ -470,7 +469,7 @@ async function updatePackageJson(
 		: '';
 
 	packageJson.scripts['build:subpaths'] = relativeEntries
-		? `bun build ${relativeEntries} --outdir dist --root . --target bun --external bun${telemetryExternals} --external eta${packageDir.includes('strata-core') ? ' --external @node-saml/node-saml' : ''}${coreExternal}${bootstrapExternal}${privateExternal}`
+		? `bun build ${relativeEntries} --outdir dist --root . --target bun --external bun${telemetryExternals}${packageDir.includes('strata-core') ? ' --external @node-saml/node-saml' : ''}${coreExternal}${bootstrapExternal}${privateExternal}`
 		: 'true';
 	packageJson.scripts['build:types'] = packageDir.includes('bootstrap')
 		? 'tsc -p tsconfig.types.json && bun ../../scripts/prune-bootstrap-dist-types.ts'

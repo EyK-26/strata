@@ -12,17 +12,15 @@ const invoices = defineTable<Invoice, 'id'>({
 	columns: ['id', 'status', 'total'],
 });
 
-test('undefined where filters are omitted rather than bound', () => {
+test('undefined where filters are rejected instead of broadening the query', () => {
 	const dialect = dialectFor('pgsql');
 
-	expect(buildWhereClause<Invoice>(dialect, 'invoices', { status: undefined, total: 5 })).toEqual({
-		clause: ' WHERE "invoices"."total" = $1',
-		params: [5],
-	});
-	expect(buildWhereClause<Invoice>(dialect, 'invoices', { status: undefined })).toEqual({
-		clause: '',
-		params: [],
-	});
+	expect(() =>
+		buildWhereClause<Invoice>(dialect, 'invoices', { status: undefined, total: 5 }),
+	).toThrow(TypeError);
+	expect(() => buildWhereClause<Invoice>(dialect, 'invoices', { status: undefined })).toThrow(
+		TypeError,
+	);
 });
 
 test('PostgreSQL text column selections use the dialect text cast', () => {
@@ -31,7 +29,6 @@ test('PostgreSQL text column selections use the dialect text cast', () => {
 			{ kind: 'column', table: 'invoices', column: 'id' },
 			{ kind: 'textColumn', table: 'invoices', column: 'total', as: 'total_text' },
 		],
-		where: { status: undefined },
 	});
 
 	expect(query.text).toBe(

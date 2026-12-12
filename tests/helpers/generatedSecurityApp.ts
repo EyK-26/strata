@@ -7,7 +7,6 @@ import { SQL } from 'bun';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
 import {
@@ -83,7 +82,7 @@ export async function createGeneratedSecurityApp(
 	}
 
 	const flags = [
-		'--frontend=server-htmx',
+		'--frontend=react',
 		`--tenancy=${tenancy}`,
 		'--auth=cookie-token-jwt',
 		'--mfa',
@@ -169,7 +168,6 @@ export async function createGeneratedSecurityApp(
 				targetDir: app,
 				layers,
 				templateRoot: resolveTemplateRoot(),
-				overlayRoot: resolveOverlayRoot(),
 			});
 			owner.admit();
 			const manifestPath = join(app, 'package.json');

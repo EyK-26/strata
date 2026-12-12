@@ -415,15 +415,21 @@ class HttpKernel {
 		return this.composed(handler, 'json', undefined, Object.freeze([...before]));
 	}
 
+	/** Public responses can use the full response policy without opening persistence. */
+	runPublic<TRequest extends Request>(
+		request: TRequest,
+		handler: RouteHandler<TRequest>,
+	): Promise<Response> {
+		return Promise.resolve(withMiddleware(...this.responses.web)(handler)(request));
+	}
+
 	/** Public application documents still own response policy and observation. */
 	wrapPublicDocument<TRequest extends Request = Request>(
 		handler: RouteHandler<TRequest>,
 	): RouteHandler<TRequest> {
 		assertHttpHandler(handler);
 
-		return ownedPublicHttpRoute(handler, (request, work) =>
-			Promise.resolve(withMiddleware(...this.responses.web)(work)(request)),
-		);
+		return ownedPublicHttpRoute(handler, (request, work) => this.runPublic(request, work));
 	}
 
 	group(name: MiddlewareGroupName): Middleware[] {

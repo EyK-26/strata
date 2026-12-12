@@ -1,6 +1,6 @@
-/** Mounted React acceptance against real generated account endpoints, never mocked auth. */
+/** Server-rendered React acceptance against real generated account endpoints. */
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { Browser, Page, Response as BrowserResponse } from 'playwright';
@@ -11,21 +11,14 @@ import {
 	qualificationNotesModule,
 } from '../tests/helpers/qualificationNotes';
 
-import { installerEnvironment } from './installer-environment';
-
 const auth = process.argv.find((a) => a.startsWith('--auth='))?.slice(7);
 
 const frontend = process.argv.find((a) => a.startsWith('--frontend='))?.slice(11);
 
-assert.ok(
-	auth && ['headers', 'cookie', 'token', 'jwt', 'cookie-token', 'cookie-token-jwt'].includes(auth),
-);
-assert.ok(frontend === 'spa-react' || frontend === 'hybrid');
-const dev = process.argv.includes('--dev');
+assert.ok(auth && ['cookie', 'cookie-token', 'cookie-token-jwt'].includes(auth));
+assert.equal(frontend, 'react');
 
 const mfa = process.argv.includes('--mfa');
-
-const expiry = process.argv.includes('--expiry');
 
 const tenancy = process.argv.find((a) => a.startsWith('--tenancy='))?.slice(10) ?? 'none';
 
@@ -56,10 +49,7 @@ const fixture = await createGeneratedSecurityApp(
 
 let reserve: ReturnType<typeof Bun.serve> | undefined;
 
-let frontendReserve: ReturnType<typeof Bun.serve> | undefined;
-
-let origin = '',
-	browserOrigin = '';
+let origin = '';
 
 const env = {
 	...Object.fromEntries(
@@ -78,12 +68,10 @@ const env = {
 	JWT_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 	TOKEN_HASH_PEPPER: crypto.randomUUID(),
 	AUTH_DEV_HEADERS: 'true',
-	JWT_TTL_SECONDS: expiry ? '2' : '3600',
+	JWT_TTL_SECONDS: '3600',
 	TENANCY_DRIVER: tenancy,
 	OTEL_SDK_DISABLED: 'true',
 };
-
-const installerEnv = installerEnvironment();
 
 const failures: unknown[] = [];
 
@@ -103,7 +91,7 @@ interface OwnedChild {
 
 const activeCommands = new Set<PipedChild>();
 
-let server: OwnedChild | undefined, devServer: OwnedChild | undefined;
+let server: OwnedChild | undefined;
 
 let browser: Browser | undefined;
 
@@ -112,7 +100,7 @@ let page: Page | undefined;
 let interrupted = false,
 	fixtureSafe = true;
 
-const interruption = new Error('Mounted React verification interrupted by SIGTERM.');
+const interruption = new Error('Server-rendered React verification interrupted by SIGTERM.');
 
 const cancellation = new AbortController();
 
@@ -164,7 +152,7 @@ const terminate = () => {
 	interrupted = true;
 	process.exitCode = 143;
 	cancellation.abort(interruption);
-	for (const owner of [server, devServer]) {
+	for (const owner of [server]) {
 		if (owner) {
 			try {
 				signalChild(owner, 'SIGTERM');
@@ -185,7 +173,7 @@ const terminate = () => {
 	}
 
 	terminationTimer ??= setTimeout(() => {
-		for (const owner of [server, devServer]) {
+		for (const owner of [server]) {
 			if (owner) {
 				try {
 					signalChild(owner, 'SIGKILL');
@@ -525,7 +513,7 @@ async function stopChild(owner: OwnedChild | undefined): Promise<void> {
 	try {
 		await assert.rejects(
 			() =>
-				fetch(owner.listener + (owner.group ? '/app/' : '/health'), {
+				fetch(`${owner.listener}/health`, {
 					signal: AbortSignal.timeout(2000),
 				}),
 			`${owner.label} listener must stop before fixture removal or reboot.`,
@@ -564,7 +552,7 @@ import type {Application} from '@getstrata/core/contracts/application';
 import type {SelectedSession} from '@getstrata/core/contracts/persistence';
 import {bootstrapApp} from './src/bootstrap/createApp.ts';
 import {User} from './src/models/User.ts';
-${auth === 'token' ? "import {ApiToken} from './src/models/ApiToken.ts';\nimport {hashApiToken} from '@getstrata/core/auth/tokenHash';\n" : ''}assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
+assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.react-account-state'}${tenancy !== 'none' ? ',tenant:{id:1}' : ''}};
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
@@ -572,16 +560,7 @@ try{
  await app.invoke(envelope,async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
   const mutate=async(selected:SelectedSession)=>{
    const user=await selected.model(User).where({email:'demo@example.com'${tenancy !== 'none' ? ',tenant_id:1' : ''}}).first();assert.ok(user,'Missing fixture user');
-   ${
-			auth === 'token'
-				? `if(process.argv.includes('--expire-token')){
-    const plain=process.env.REACT_ACCEPTANCE_TOKEN;assert.ok(plain);
-    const tokens=selected.model(ApiToken);const token=await tokens.where({user_id:user.get('id'),token_hash:hashApiToken(plain)}).first();
-    assert.ok(token,'Only the actual browser fixture credential may be expired.');
-    await token.update({expires_at:'2000-01-01 00:00:00'});
-   }else `
-				: ''
-		}{await user.update({is_active:process.argv.includes('--active')});}
+   {await user.update({is_active:process.argv.includes('--active')});}
   };
   await ${tenancy === 'rls' ? "policy.run(database,{kind:'tenant',tenantId:1},mutate)" : 'mutate(database)'};
  });
@@ -599,7 +578,6 @@ try {
 	await reserve.stop(true);
 	reserve = undefined;
 	origin = `http://127.0.0.1:${port}`;
-	browserOrigin = origin;
 	env.APP_URL = origin;
 	env.PORT = String(port);
 	await writeFile(
@@ -608,11 +586,6 @@ try {
 			/^MIGRATION_DATABASE_URL=.*$/gm,
 			'MIGRATION_DATABASE_URL=',
 		),
-	);
-	// Test bridge invokes the shipped client in the same browser module graph as AuthContext.
-	await appendFile(
-		join(fixture.app, 'frontend/src/main.tsx'),
-		'\nimport {apiFetch as acceptanceFetch,fetchResourceEtag as acceptanceEtag} from "./api/client";\nObject.assign(window,{acceptanceFetch,acceptanceEtag});\n',
 	);
 	await mkdir(join(fixture.app, 'src/modules/acceptance'), { recursive: true });
 	await writeFile(
@@ -627,9 +600,8 @@ export default {name:'acceptance',routes({kernel}){return {
 };}} satisfies AppModule;`,
 	);
 	await installQualificationNotes(fixture.app, tenancy);
-	const { TENANCY_ENABLED } = await import(join(fixture.app, 'frontend/src/config.ts'));
+	const TENANCY_ENABLED = tenancy !== 'none';
 
-	assert.equal(TENANCY_ENABLED, tenancy !== 'none');
 	const qualificationModule = qualificationNotesModule(TENANCY_ENABLED);
 
 	await mkdir(join(fixture.app, 'src/modules/notes'));
@@ -695,398 +667,176 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		await command(['other-tenant.ts']);
 	}
 
-	await command(['run', 'frontend:install'], installerEnv);
-	await command(['run', 'frontend:build']);
-	await command([
-		join(fixture.app, 'node_modules/typescript/bin/tsc'),
-		'--noEmit',
-		'-p',
-		'frontend/tsconfig.json',
-	]);
 	await start();
-
-	if (dev) {
-		checkInterrupted();
-		frontendReserve = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
-		const frontendPort = frontendReserve.port;
-
-		assert.ok(frontendPort);
-		await frontendReserve.stop(true);
-		frontendReserve = undefined;
-		browserOrigin = `http://127.0.0.1:${frontendPort}`;
-		devServer = observe(
-			Bun.spawn([process.execPath, 'run', 'frontend:dev'], {
-				cwd: fixture.app,
-				env: { ...env, API_ORIGIN: origin, FRONTEND_PORT: String(frontendPort) },
-				detached: true,
-				stdin: 'ignore',
-				stdout: 'pipe',
-				stderr: 'pipe',
-			}),
-			'Official frontend dev process group',
-			browserOrigin,
-			true,
-		);
-		await ready(devServer, '/app/');
-	}
-
-	checkInterrupted();
 	const { chromium } = await import('playwright');
 
-	checkInterrupted();
 	browser = await chromium.launch();
-	checkInterrupted();
-	page = await browser.newPage();
-	const mountedPage = page;
+	page = await browser.newPage({ javaScriptEnabled: false });
+	const browserPage = page;
 
-	mountedPage.setDefaultTimeout(7000);
+	browserPage.setDefaultTimeout(7000);
 	const errors: string[] = [];
 
-	mountedPage.on('pageerror', (e) => errors.push(e.message));
-	mountedPage.on('response', responseLog);
-	let issuedToken: string | undefined;
+	browserPage.on('pageerror', (error) => errors.push(error.message));
+	browserPage.on('response', responseLog);
+	const home = await browserPage.goto(`${origin}/`);
 
-	const calls: string[] = [];
+	assert.ok(home);
+	assert.equal(home.status(), 200);
+	assert.match(await home.text(), /<!DOCTYPE html>/i);
+	await browserPage.getByRole('heading', { name: /^Welcome to / }).waitFor();
+	await browserPage.goto(`${origin}/login`);
+	await browserPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+	assert.equal(await browserPage.locator('form[action="/login"]').getAttribute('method'), 'post');
+	assert.ok(await browserPage.locator('input[name="_token"]').inputValue());
 
-	mountedPage.on('request', (r) => {
-		const path = new URL(r.url()).pathname;
+	const csrfResponse = await browserPage.request.get(`${origin}/api/v1/auth/csrf`);
 
-		if (path.startsWith('/api')) {
-			calls.push(path);
-		}
+	const { token: csrfToken } = (await csrfResponse.json()) as { token: string };
 
-		if (auth === 'token' && path === '/api/v1/acceptance-identity') {
-			const task = (async () => {
-				const authorization = await r.headerValue('authorization');
-
-				assert.ok(
-					typeof authorization === 'string' && authorization.startsWith('Bearer '),
-					'The actual opaque browser request must carry its credential.',
-				);
-				issuedToken = authorization.slice(7);
-			})().catch((error) => {
-				responseFailures.push(error);
-			});
-
-			responseTasks.add(task);
-			void task.then(() => responseTasks.delete(task));
-		}
-	});
-	await mountedPage.goto(`${browserOrigin}/app/`);
-
-	if (auth !== 'headers') {
-		const csrf = await mountedPage.request.get(`${browserOrigin}/api/v1/auth/csrf`);
-
-		assert.equal(csrf.status(), 200);
-		const { token } = (await csrf.json()) as { token: string };
-
-		const crossSite = await mountedPage.request.post(
-			`${browserOrigin}${auth === 'jwt' ? '/api/auth/token' : '/api/v1/auth/login'}`,
-			{
-				headers: { origin: 'https://untrusted.example.test', 'x-csrf-token': token },
+	assert.equal(csrfResponse.status(), 200);
+	assert.equal(
+		(
+			await browserPage.request.post(`${origin}/api/v1/auth/login`, {
+				headers: { origin: 'https://untrusted.example.test', 'x-csrf-token': csrfToken },
 				data: { email: 'demo@example.com', password: 'StrataDemo!ChangeMe' },
-			},
-		);
-
-		assert.equal(
-			crossSite.status(),
-			403,
-			'Proxy and built runtime must retain cross-site CSRF refusal',
-		);
+			})
+		).status(),
+		403,
+		'Cross-site JSON login must retain CSRF refusal',
+	);
+	async function login(password = 'StrataDemo!ChangeMe') {
+		await browserPage.getByLabel('Email', { exact: true }).fill('demo@example.com');
+		await browserPage.getByLabel('Password', { exact: true }).fill(password);
+		await browserPage.getByRole('button', { name: 'Sign in', exact: true }).click();
 	}
 
-	if (auth === 'headers') {
-		await mountedPage.getByRole('heading', { name: 'Development identity', exact: true }).waitFor();
-		assert.equal(await mountedPage.locator('input[type=password]').count(), 0);
-		await mountedPage.getByLabel('User ID', { exact: true }).fill('42');
-		await mountedPage.getByRole('button', { name: 'Use development identity' }).click();
-	} else {
-		await mountedPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
-		await mountedPage.getByLabel('Email', { exact: true }).fill('demo@example.com');
-		await mountedPage.getByLabel('Password', { exact: true }).fill('Wrong!Password123');
-		await mountedPage.getByRole('button', { name: 'Sign in', exact: true }).click();
-		await mountedPage.getByText('Invalid credentials', { exact: true }).waitFor();
-		await mountedPage.getByLabel('Password', { exact: true }).fill('StrataDemo!ChangeMe');
-		await mountedPage.getByRole('button', { name: 'Sign in', exact: true }).click();
-	}
+	await login('Wrong!Password123');
+	await browserPage
+		.getByText('These credentials do not match our records.', { exact: true })
+		.waitFor();
+	assert.equal(await browserPage.getByLabel('Password', { exact: true }).inputValue(), '');
+	assert.equal(
+		await browserPage.getByLabel('Email', { exact: true }).getAttribute('aria-invalid'),
+		'true',
+	);
+	await login();
+	await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+	await browserPage.getByText('demo@example.com', { exact: true }).first().waitFor();
+	const session = (await browserPage.context().cookies()).find((cookie) =>
+		cookie.name.includes('session'),
+	);
 
-	await mountedPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
-	const identity = await mountedPage.evaluate(async () => {
-		const w = globalThis as unknown as {
-			acceptanceFetch: (p: string) => Promise<{ id: number | string; role: string }>;
-		};
+	assert.ok(session?.httpOnly, 'The authenticated cookie must be HttpOnly');
+	assert.equal(session.sameSite, 'Lax');
+	const identityResponse = await browserPage.request.get(`${origin}/api/v1/acceptance-identity`);
 
-		return w.acceptanceFetch('/acceptance-identity');
-	});
+	assert.equal(identityResponse.status(), 200);
+	const identity = (await identityResponse.json()) as { id: number; role: string };
 
 	assert.ok(identity.id);
-	await mountedPage
-		.getByRole('heading', {
-			name: auth === 'headers' ? 'Development identity selected' : 'Signed in',
-			exact: true,
-		})
-		.waitFor();
-	const profileValue = (label: string) =>
-		mountedPage
-			.getByRole('row')
-			.filter({ has: mountedPage.locator('th', { hasText: new RegExp(`^${label}$`) }) })
-			.getByRole('cell')
-			.innerText();
+	assert.equal(identityResponse.headers().etag, 'identity-v1');
+	const csrf = await browserPage.request.get(`${origin}/api/v1/auth/csrf`);
 
-	assert.equal(
-		await profileValue('ID'),
-		String(identity.id),
-		'The dashboard must display the authenticated identity',
-	);
-	assert.equal(
-		await profileValue('Role'),
-		identity.role,
-		'The dashboard must display the authenticated role',
-	);
+	const { token } = (await csrf.json()) as { token: string };
 
-	if (auth === 'jwt') {
-		assert.equal(await profileValue('Name'), '—');
-		assert.equal(await profileValue('Email'), '—');
-	} else if (auth !== 'headers') {
-		assert.equal(await profileValue('Name'), 'Demo User');
-		assert.equal(await profileValue('Email'), 'demo@example.com');
-	}
+	const createdResponse = await browserPage.request.post(`${origin}/api/v1/acceptance-notes`, {
+		headers: { origin, 'x-csrf-token': token },
+		data: { body: 'browser-authenticated-write' },
+	});
 
-	assert.equal(
-		await mountedPage.getByRole('heading', { name: 'Starter-only example', exact: true }).count(),
-		0,
-	);
-	const etag = await mountedPage.evaluate(async () =>
-		(globalThis as unknown as { acceptanceEtag: (p: string) => Promise<string> }).acceptanceEtag(
-			'/acceptance-identity',
-		),
-	);
-
-	assert.equal(etag, 'identity-v1', 'ETag fetch must use the selected authenticated transport');
-	const created = await mountedPage.evaluate(async () =>
-		(
-			globalThis as unknown as {
-				acceptanceFetch: (
-					path: string,
-					options: RequestInit,
-				) => Promise<{ id: number; body: string }>;
-			}
-		).acceptanceFetch('/acceptance-notes', {
-			method: 'POST',
-			body: JSON.stringify({ body: 'browser-authenticated-write' }),
-		}),
-	);
+	assert.equal(createdResponse.status(), 201);
+	const created = (await createdResponse.json()) as { id: number; body: string };
 
 	assert.ok(created.id);
 	assert.equal(created.body, 'browser-authenticated-write');
-	const notes = await mountedPage.evaluate(async () =>
-		(
-			globalThis as unknown as { acceptanceFetch: (p: string) => Promise<{ data: unknown[] }> }
-		).acceptanceFetch('/notes'),
-	);
+	const notesResponse = await browserPage.request.get(`${origin}/api/v1/notes`);
 
-	assert.ok(Array.isArray(notes.data), 'The qualification module must serve its ORM resource');
-	assert.ok(
-		notes.data.some((note) => (note as { id: number }).id === created.id),
-		'Authenticated client writes must be visible through the qualification ORM resource',
-	);
+	const notes = (await notesResponse.json()) as { data: { id: number; tenant_id?: number }[] };
+
+	assert.equal(notesResponse.status(), 200);
+	assert.ok(notes.data.some((note) => note.id === created.id));
 
 	if (tenancy !== 'none') {
-		assert.ok(
-			notes.data.every((note) => (note as { tenant_id: number }).tenant_id === 1),
-			"The qualification tenant resource must not expose another tenant's rows",
-		);
+		assert.ok(notes.data.every((note) => note.tenant_id === 1));
 	}
 
-	if (auth === 'headers') {
-		assert.equal(String(identity.id), '42');
-		assert.ok(
-			!calls.some((p) => p.includes('/auth/')),
-			'Header UI must not call absent account/CSRF endpoints',
-		);
-	}
-
-	assert.deepEqual(
-		await mountedPage.evaluate(() => ({
-			local: Object.keys(localStorage),
-			session: Object.keys(sessionStorage),
-		})),
-		{ local: [], session: [] },
-		'Credentials remain memory only',
-	);
-	async function loginAgain(code?: string) {
-		await mountedPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
-		await mountedPage.getByLabel('Email', { exact: true }).fill('demo@example.com');
-		await mountedPage.getByLabel('Password', { exact: true }).fill('StrataDemo!ChangeMe');
-
-		if (code) {
-			await mountedPage.getByLabel('Authenticator or recovery code', { exact: true }).fill(code);
-		}
-
-		await mountedPage.getByRole('button', { name: 'Sign in', exact: true }).click();
-	}
-
-	if (auth !== 'headers' && !mfa) {
-		if (auth === 'token' || expiry) {
-			if (auth === 'token') {
-				await Promise.allSettled([...responseTasks]);
-				assert.ok(
-					issuedToken,
-					'Expiry must select the opaque credential sent by this real browser.',
-				);
-				await writeFile(join(fixture.app, 'account-state.ts'), accountProbe);
-				await command(['account-state.ts', '--expire-token'], {
-					...env,
-					REACT_ACCEPTANCE_TOKEN: issuedToken,
-				});
-			} else {
-				await Bun.sleep(2200);
-			}
-
-			const expired = await mountedPage.evaluate(async () => {
-				try {
-					await (
-						globalThis as unknown as { acceptanceFetch: (p: string) => Promise<unknown> }
-					).acceptanceFetch('/acceptance-identity');
-
-					return 200;
-				} catch (error) {
-					return (error as { status: number }).status;
-				}
-			});
-
-			assert.equal(expired, 401, 'Expired real credentials must be rejected');
-			await loginAgain();
-			await mountedPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
-		}
-
-		// Administrative account state changes select only the fixture account and its trusted tenant.
-		await writeFile(join(fixture.app, 'account-state.ts'), accountProbe);
-		await command(['account-state.ts']);
-		const revoked = await mountedPage.evaluate(async () => {
-			try {
-				await (
-					globalThis as unknown as { acceptanceFetch: (p: string) => Promise<unknown> }
-				).acceptanceFetch('/acceptance-identity');
-
-				return 200;
-			} catch (error) {
-				return (error as { status: number }).status;
-			}
-		});
-
-		assert.equal(revoked, 401, 'Disabled accounts must invalidate UI on a real guard rejection');
-		await mountedPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
-		await command(['account-state.ts', '--active']);
-		await loginAgain();
-		await mountedPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
-	}
+	await browserPage.reload();
+	await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
 
 	if (mfa) {
-		const setup = await mountedPage.evaluate(async () => {
-			const api = (
-				globalThis as unknown as {
-					acceptanceFetch: (p: string, o?: RequestInit) => Promise<{ secret: string }>;
-				}
-			).acceptanceFetch;
+		await browserPage.goto(`${origin}/account/mfa`);
+		await browserPage.getByRole('heading', { name: 'Authenticator app', exact: true }).waitFor();
+		const secret = await browserPage.locator('input[name="secret"]').inputValue();
 
-			await api('/auth/confirm-password', {
-				method: 'POST',
-				body: JSON.stringify({ password: 'StrataDemo!ChangeMe' }),
-			});
-
-			return api('/auth/mfa');
-		});
-
+		assert.ok(secret);
+		await browserPage.goto(`${origin}/confirm-password`);
+		await browserPage.getByLabel('Current password', { exact: true }).fill('StrataDemo!ChangeMe');
+		await browserPage.getByRole('button', { name: 'Confirm', exact: true }).click();
 		const { generateTotp } = await import(fixture.resolve('@getstrata/core/security/totp'));
 
-		const enrolled = await mountedPage.evaluate(
-			async ({ secret, code }) =>
-				(
-					globalThis as unknown as {
-						acceptanceFetch: (p: string, o?: RequestInit) => Promise<{ recoveryCodes: string[] }>;
-					}
-				).acceptanceFetch('/auth/mfa', { method: 'POST', body: JSON.stringify({ secret, code }) }),
-			{ secret: setup.secret, code: generateTotp(setup.secret) },
-		);
+		// Confirmation redirects back to setup, which issues a new secret.
+		const confirmedSecret = await browserPage.locator('input[name="secret"]').inputValue();
 
-		const recovery = enrolled.recoveryCodes[0];
+		await browserPage
+			.getByLabel('Confirmation code', { exact: true })
+			.fill(generateTotp(confirmedSecret));
+		await browserPage.getByRole('button', { name: 'Enable MFA', exact: true }).click();
+		await browserPage.getByRole('heading', { name: 'Recovery codes', exact: true }).waitFor();
+		const recovery = await browserPage.locator('li code').first().innerText();
 
 		assert.ok(recovery);
-		await mountedPage.getByRole('button', { name: 'Sign out', exact: true }).click();
-		await loginAgain();
-		await mountedPage.getByText('mfa_required', { exact: true }).waitFor();
-		await mountedPage.getByLabel('Authenticator or recovery code', { exact: true }).fill(recovery);
-		await mountedPage.getByRole('button', { name: 'Sign in', exact: true }).click();
-		await mountedPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
-		await mountedPage.getByRole('button', { name: 'Sign out', exact: true }).click();
-		await loginAgain(recovery);
-		await mountedPage.getByText('mfa_invalid', { exact: true }).waitFor();
-		await mountedPage
-			.getByLabel('Authenticator or recovery code', { exact: true })
-			.fill(generateTotp(setup.secret));
-		await mountedPage.getByRole('button', { name: 'Sign in', exact: true }).click();
-		await mountedPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
-	}
-
-	await mountedPage.reload();
-
-	if (auth === 'token' || auth === 'jwt' || auth === 'headers') {
-		await mountedPage
-			.getByRole('heading', {
-				name: auth === 'headers' ? 'Development identity' : 'Sign in',
-				exact: true,
-			})
-			.waitFor();
-	} else {
-		await mountedPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
-		await mountedPage.getByRole('button', { name: 'Sign out', exact: true }).click();
-		await mountedPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
-	}
-
-	if (auth === 'token' || auth === 'jwt') {
-		await loginAgain();
-		await mountedPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
-		await mountedPage.getByRole('button', { name: 'Sign out', exact: true }).click();
-		await mountedPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
-	}
-
-	if (auth === 'headers') {
-		await mountedPage.getByLabel('User ID', { exact: true }).fill('42');
-		await mountedPage.getByRole('button', { name: 'Use development identity' }).click();
-		await mountedPage.getByRole('button', { name: 'Sign out', exact: true }).click();
-		await mountedPage.getByRole('heading', { name: 'Development identity', exact: true }).waitFor();
-		await mountedPage.getByLabel('User ID', { exact: true }).fill('42');
-		await mountedPage.getByRole('button', { name: 'Use development identity' }).click();
-		await stopChild(server);
-		server = undefined;
-		env.AUTH_DEV_HEADERS = 'false';
-		await start();
-		const denied = await mountedPage.evaluate(async () => {
-			try {
-				await (
-					globalThis as unknown as { acceptanceFetch: (p: string) => Promise<unknown> }
-				).acceptanceFetch('/acceptance-identity');
-
-				return 200;
-			} catch (error) {
-				return (error as { status: number }).status;
-			}
-		});
-
 		assert.equal(
-			denied,
+			(await browserPage.request.get(`${origin}/api/v1/acceptance-identity`)).status(),
 			401,
-			'A client-side identity must never bypass disabled server header auth',
+			'Enrollment must revoke the previous authenticated session',
 		);
-		await mountedPage.getByRole('heading', { name: 'Development identity', exact: true }).waitFor();
+		await browserPage.goto(`${origin}/login`);
+		await login();
+		await browserPage.getByRole('heading', { name: 'Two-factor code', exact: true }).waitFor();
+		await browserPage.getByLabel('Authenticator or recovery code', { exact: true }).fill(recovery);
+		await browserPage.getByRole('button', { name: 'Continue', exact: true }).click();
+		await browserPage.getByRole('button', { name: 'Sign out', exact: true }).click();
+		await browserPage.goto(`${origin}/login`);
+		await login();
+		await browserPage.getByLabel('Authenticator or recovery code', { exact: true }).fill(recovery);
+		await browserPage.getByRole('button', { name: 'Continue', exact: true }).click();
+		await browserPage.getByText('That code is not valid.', { exact: true }).waitFor();
+		await browserPage
+			.getByLabel('Authenticator or recovery code', { exact: true })
+			.fill(generateTotp(confirmedSecret));
+		await browserPage.getByRole('button', { name: 'Continue', exact: true }).click();
+		await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+	} else {
+		await writeFile(join(fixture.app, 'account-state.ts'), accountProbe);
+		await command(['account-state.ts']);
+		assert.equal(
+			(await browserPage.request.get(`${origin}/api/v1/acceptance-identity`)).status(),
+			401,
+			'Disabled accounts must invalidate the real session guard',
+		);
+		await command(['account-state.ts', '--active']);
+		await browserPage.request.post(`${origin}/api/v1/auth/logout`, {
+			headers: { origin, 'x-csrf-token': token },
+			data: {},
+		});
+		await browserPage.goto(`${origin}/login`);
+		await login();
+		await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
 	}
 
-	assert.deepEqual(errors, [], 'Mounted React must have no runtime errors');
+	await browserPage.getByRole('button', { name: 'Sign out', exact: true }).click();
+	assert.equal(
+		(await browserPage.request.get(`${origin}/api/v1/acceptance-identity`)).status(),
+		401,
+	);
+	await browserPage.goto(`${origin}/login`);
+	await browserPage.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+	assert.deepEqual(errors, [], 'React documents must work without client JavaScript');
 	checkInterrupted();
 } catch (error) {
 	failures.push(error);
-	for (const owner of [server, devServer]) {
+	for (const owner of [server]) {
 		if (owner) {
 			console.error(`${owner.label}:\n${owner.output}\n${owner.error}`);
 		}
@@ -1156,16 +906,11 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	}
 	failures.push(...responseFailures);
 	try {
-		await stopChild(devServer);
-	} catch (error) {
-		failures.push(error);
-	}
-	try {
 		await stopChild(server);
 	} catch (error) {
 		failures.push(error);
 	}
-	for (const reservation of [reserve, frontendReserve]) {
+	for (const reservation of [reserve]) {
 		if (reservation) {
 			try {
 				await reservation.stop(true);
@@ -1200,7 +945,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 	process.removeListener('SIGTERM', terminate);
 }
-throwFailures(failures, 'Mounted React verification and cleanup failed.');
+throwFailures(failures, 'Server-rendered React verification and cleanup failed.');
 console.log(
-	`PASS mounted postgres/${tenancy}/${frontend}/${auth}${dev ? '/dev' : ''}${mfa ? '/mfa' : ''}${expiry ? '/expiry' : ''}: local official CLI, login, wrong password where applicable, real guard identity, reload lifetime, logout, no credential persistence and confirmed cleanup`,
+	`PASS server-rendered postgres/${tenancy}/${frontend}/${auth}${mfa ? '/mfa' : ''}: native forms, CSRF, session guard, reload, logout, account state and confirmed cleanup`,
 );

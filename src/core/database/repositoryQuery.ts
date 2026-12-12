@@ -20,6 +20,7 @@ import type {
 } from './relationships.ts';
 import { getByRelationKey } from './relationships.ts';
 import { keyWhere } from './repositoryPorts.ts';
+import { iterateRowChunks } from './repositoryReads.ts';
 import type {
 	QueryFilterValue,
 	QueryJoin,
@@ -738,6 +739,40 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 				plan.buildOptions(),
 			);
 		});
+	}
+
+	chunkById(
+		count: number,
+		// biome-ignore lint/suspicious/noConfusingVoidType: callbacks may return nothing to continue.
+		callback: (rows: Array<TEntity & LoadedRow>) => boolean | void | Promise<boolean | void>,
+	): Promise<void> {
+		return this.runTerminal([count, callback], async (plan, count, callback) => {
+			await plan.repository.chunkById(
+				count,
+				async (rows) => ((await callback(await plan.attach(rows))) === false ? false : undefined),
+				plan.buildOptions(),
+			);
+		});
+	}
+
+	lazy(count = 1000): AsyncGenerator<TEntity & LoadedRow> {
+		const binding = getRepositoryBinding(this.repository);
+
+		getBindingPorts(binding).assertActive();
+		const plan = this.snapshot();
+
+		const batches = iterateRowChunks(
+			plan.repository.getTable(),
+			count,
+			plan.buildOptions(),
+			(options) => plan.repository.findAll(options),
+		);
+
+		return (async function* () {
+			for await (const rows of batches) {
+				yield* await binding.run(() => plan.attach(rows));
+			}
+		})();
 	}
 
 	cursorPaginate(options: { perPage: number; cursor?: TEntity[PrimaryKey] }) {

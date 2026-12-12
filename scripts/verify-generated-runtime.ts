@@ -35,7 +35,7 @@ if (checkHttp) {
 // routing, migrations through the migration URL and a restricted, DML-only runtime role.
 const column = args.includes('--column');
 
-const fixture = await createGeneratedSecurityApp(column ? 'column' : 'rls', [], {
+const fixture = await createGeneratedSecurityApp(column ? 'column' : 'rls', ['--frontend=react'], {
 	runtimeRole: column ? 'dedicated' : undefined,
 });
 
@@ -73,7 +73,7 @@ try {
 		APP_KEY_PREFIX: `runtime_${crypto.randomUUID()}`,
 		APP_URL: column ? 'https://q01.example.test' : 'http://localhost:3000',
 		API_PREFIX: '/api',
-		FRONTEND_MODE: 'server-htmx',
+		FRONTEND_MODE: 'react',
 		TENANCY_DRIVER: column ? 'column' : 'rls',
 		AUTH_DEV_HEADERS: 'false',
 		FEATURE_API_TOKENS: 'true',
@@ -355,9 +355,8 @@ const defaults=new Headers({'Cache-Control':'private, no-store',Vary:'Accept'});
 defaults.append('Set-Cookie','first=1');defaults.append('Set-Cookie','second=2');
 const views=renderer.namespace('auth',{headers:defaults});defaults.set('Cache-Control','public');
 const overrides=new Headers({'Cache-Control':'no-store'});overrides.append('Set-Cookie','override=1');overrides.append('Set-Cookie','another=2');
-const [normal,custom,fragment,publicResponse]=await Promise.all([
+const [normal,custom,publicResponse]=await Promise.all([
 views.render('login'),views.render('login',{}, {headers:overrides,status:202,statusText:'Accepted'}),
-views.renderHtmx('login',{}, {fragment:'form',request:new Request('https://example.test/login',{headers:{'HX-Request':'true'}})}),
 renderer.namespace('catalog').render('index')]);
 assert.equal(normal.headers.get('cache-control'),'private, no-store');
 assert.deepEqual(normal.headers.getSetCookie(),['first=1','second=2']);
@@ -365,11 +364,8 @@ assert.equal(await normal.text(),'auth/login:layouts/app');
 assert.equal(custom.status,202);assert.equal(custom.statusText,'Accepted');
 assert.equal(custom.headers.get('cache-control'),'no-store');
 assert.deepEqual(custom.headers.getSetCookie(),overrides.getSetCookie());
-assert.equal(fragment.headers.get('cache-control'),'private, no-store');
-assert.equal(fragment.headers.get('vary'),'Accept, HX-Request, HX-Boosted, HX-History-Restore-Request');
-assert.equal(await fragment.text(),'auth/form:false');
 assert.equal(publicResponse.headers.get('cache-control'),null);
-console.log('Packed explicit private JSON and namespaced HTML defaults preserve response and HTMX contracts.');
+console.log('Packed explicit private JSON and namespaced HTML defaults preserve response contracts.');
 `,
 	);
 	await run([privateResponseProbe]);
@@ -585,10 +581,10 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 		for (const path of Object.keys(spec.paths)) {
 			assert.ok(
-				!/^(?:\/$|\/login(?:\/|$)|\/register$|\/logout$|\/account\/|\/confirm-password$|\/forgot-password$|\/reset-password$|\/email\/|\/app(?:\/|$)|\/assets\/)/.test(
+				!/^(?:\/$|\/login(?:\/|$)|\/register$|\/logout$|\/account\/|\/confirm-password$|\/forgot-password$|\/reset-password$|\/email\/|\/assets\/)/.test(
 					path,
 				),
-				`HTML/SPA path leaked into OpenAPI: ${path}`,
+				`HTML path leaked into OpenAPI: ${path}`,
 			);
 		}
 

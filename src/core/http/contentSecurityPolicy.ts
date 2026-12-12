@@ -9,7 +9,7 @@ interface ContentSecurityPolicyDirectives {
 interface ContentSecurityPolicyOptions {
 	readonly frontendMode?: FrontendMode;
 	readonly production?: boolean;
-	/** Full HTML Content-Security-Policy. Replaces the HTMX/SPA baseline. */
+	/** Full HTML Content-Security-Policy. Replaces the default policy for pages. */
 	csp?: string;
 	/** Alias for `csp`. */
 	htmlCsp?: string;
@@ -21,19 +21,16 @@ interface ResolveContentSecurityPolicyOptions extends ContentSecurityPolicyOptio
 	nonce?: string;
 }
 
-/** HTMX 2.0.4 default indicator CSS (line-continued string inside insertIndicatorStyles). */
-const HTMX_2_0_4_INDICATOR_STYLE_HASH = "'sha256-bsV5JivYxvGywDAZ22EZJKBFip65Ng9xoJVLbBg7bdo='";
-
 const API_DIRECTIVES: Record<string, string[]> = {
 	'default-src': ["'none'"],
 	'frame-ancestors': ["'none'"],
 	'base-uri': ["'none'"],
 };
 
-const HTMX_HTML_DIRECTIVES: Record<string, string[]> = {
+const PAGE_DIRECTIVES: Record<string, string[]> = {
 	'default-src': ["'self'"],
 	'script-src': ["'self'"],
-	'style-src': ["'self'", HTMX_2_0_4_INDICATOR_STYLE_HASH],
+	'style-src': ["'self'"],
 	'connect-src': ["'self'"],
 	'img-src': ["'self'", 'data:', 'https:'],
 	'font-src': ["'self'"],
@@ -44,17 +41,6 @@ const HTMX_HTML_DIRECTIVES: Record<string, string[]> = {
 		'https://player.vimeo.com',
 	],
 	'form-action': ["'self'"],
-	'frame-ancestors': ["'none'"],
-	'base-uri': ["'self'"],
-};
-
-const SPA_HTML_DIRECTIVES: Record<string, string[]> = {
-	'default-src': ["'self'"],
-	'script-src': ["'self'"],
-	'style-src': ["'self'"],
-	'connect-src': ["'self'"],
-	'img-src': ["'self'", 'data:', 'https:'],
-	'font-src': ["'self'"],
 	'frame-ancestors': ["'none'"],
 	'base-uri': ["'self'"],
 };
@@ -139,27 +125,15 @@ function applyNonce(
 }
 
 function htmlBaselineDirectives(mode: FrontendMode = 'api'): Record<string, string[]> {
-	if (mode === 'server-htmx' || mode === 'hybrid') {
-		return cloneDirectives(HTMX_HTML_DIRECTIVES);
-	}
-
-	if (mode === 'spa-react') {
-		return cloneDirectives(SPA_HTML_DIRECTIVES);
-	}
-
-	return cloneDirectives(API_DIRECTIVES);
+	return cloneDirectives(mode === 'react' ? PAGE_DIRECTIVES : API_DIRECTIVES);
 }
 
 function strictApiContentSecurityPolicy(): string {
 	return serializeDirectives(API_DIRECTIVES);
 }
 
-function serverHtmxContentSecurityPolicy(nonce?: string): string {
-	return serializeDirectives(applyNonce(cloneDirectives(HTMX_HTML_DIRECTIVES), nonce));
-}
-
-function spaContentSecurityPolicy(nonce?: string): string {
-	return serializeDirectives(applyNonce(cloneDirectives(SPA_HTML_DIRECTIVES), nonce));
+function pageContentSecurityPolicy(nonce?: string): string {
+	return serializeDirectives(applyNonce(cloneDirectives(PAGE_DIRECTIVES), nonce));
 }
 
 function resolveHtmlContentSecurityPolicy(
@@ -195,10 +169,8 @@ function resolveContentSecurityPolicy(
 export type { ContentSecurityPolicyDirectives, ContentSecurityPolicyOptions };
 export {
 	generateCspNonce,
-	HTMX_2_0_4_INDICATOR_STYLE_HASH,
 	resolveContentSecurityPolicy,
 	resolveHtmlContentSecurityPolicy,
-	serverHtmxContentSecurityPolicy,
-	spaContentSecurityPolicy,
+	pageContentSecurityPolicy,
 	strictApiContentSecurityPolicy,
 };

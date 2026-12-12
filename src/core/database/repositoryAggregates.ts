@@ -24,7 +24,10 @@ export async function countRowsWhere<
 >(
 	ports: RepositoryPorts<TEntity, PrimaryKey>,
 	where: QueryWhere<TEntity>,
-	options: Pick<QueryOptions<TEntity>, 'withTrashed' | 'onlyTrashed' | 'joins' | 'groupBy'>,
+	options: Pick<
+		QueryOptions<TEntity>,
+		'withTrashed' | 'onlyTrashed' | 'joins' | 'groupBy' | 'having'
+	>,
 	whereNodes: readonly WhereNode<TEntity>[],
 ): Promise<number> {
 	const dialect = ports.dialect;

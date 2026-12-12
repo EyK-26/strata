@@ -1,3 +1,4 @@
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
@@ -81,6 +82,15 @@ export function assertDatabaseUrlNamesDriver(url: string, variable: string): voi
 	assertCompleteServerUrl(url, scheme, variable);
 }
 
+/** Native timer settings and framework pool wait are seconds, not query deadlines. */
+const databasePoolEnvSchema = defineEnvSchema({
+	DB_POOL_MAX: { integer: true, minimum: 1, maximum: 2_147_483_647, default: '5' },
+	DB_POOL_IDLE_TIMEOUT: { integer: true, minimum: 0, maximum: 2_147_483, default: '30' },
+	DB_POOL_MAX_LIFETIME: { integer: true, minimum: 0, maximum: 2_147_483, default: '3600' },
+	DB_CONNECTION_TIMEOUT: { integer: true, minimum: 0, maximum: 2_147_483, default: '10' },
+	DATABASE_POOL_TIMEOUT: { integer: true, minimum: 1, maximum: 2_147_483, default: '10' },
+});
+
 /** Resolve a configuration snapshot without opening a connection or mutating the environment. */
 export function resolveDatabaseOptions(
 	environment: Environment,
@@ -124,7 +134,17 @@ export function resolveDatabaseOptions(
 
 	assertCompleteServerUrl(url, scheme, source);
 
-	return Object.freeze({ driver: 'pgsql', url, max: 5 });
+	const pool = resolveEnv(databasePoolEnvSchema, environment);
+
+	return Object.freeze({
+		driver: 'pgsql',
+		url,
+		max: pool.DB_POOL_MAX,
+		idleTimeout: pool.DB_POOL_IDLE_TIMEOUT,
+		maxLifetime: pool.DB_POOL_MAX_LIFETIME,
+		connectionTimeout: pool.DB_CONNECTION_TIMEOUT,
+		poolTimeout: pool.DATABASE_POOL_TIMEOUT,
+	});
 }
 
 interface ProvisionDatabaseOptions {
@@ -136,9 +156,9 @@ interface ProvisionDatabaseOptions {
 	readonly provision?: boolean;
 }
 
-/** Provision only when explicitly selected, with production defaulting to resolution only. */
+/** Resolve without provisioning unless the caller explicitly requests it. */
 export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise<string> {
-	if (!(options.provision ?? !options.production)) {
+	if (options.provision !== true) {
 		return options.runtimeUrl;
 	}
 

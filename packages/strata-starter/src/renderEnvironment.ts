@@ -57,7 +57,6 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		'# Optional. Point runtime at a different database than DATABASE_URL.',
 		'# APP_DATABASE_URL=',
 		`FRONTEND_MODE=${layers.frontend}`,
-		`SPA_PREFIX=${layers.spaPrefix}`,
 		`TENANCY_DRIVER=${layers.tenancy}`,
 		`CACHE_DRIVER=${layers.cache}`,
 		`QUEUE_DRIVER=${layers.queue}`,
@@ -225,10 +224,10 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		lines.push('MAIL_HOST=localhost');
 		lines.push('MAIL_PORT=1025');
 		lines.push(`MAIL_FROM=noreply@${projectName}.local`);
-		lines.push(
-			'# true selects verified implicit TLS; false is plaintext (local Mailpit). STARTTLS is not negotiated.',
-		);
+		lines.push('# SMTP uses STARTTLS by default. Set MAIL_SECURE=true for implicit TLS.');
 		lines.push('MAIL_SECURE=false');
+		lines.push('# Only for unauthenticated Mailpit on loopback. Remove for deployment.');
+		lines.push('MAIL_ALLOW_INSECURE_LOCAL=true');
 		lines.push('MAIL_TIMEOUT_MS=10000');
 	} else {
 		lines.push('# MAIL_HOST=');

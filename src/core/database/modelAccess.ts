@@ -11,6 +11,11 @@ interface ModelAccess {
 	): ModelBinding<R, K, BaseRepository<R, K>>;
 	state<R extends object, K extends keyof R & string>(entity: Model<R, K>): ModelState<R>;
 	accept<R extends object, K extends keyof R & string>(entity: Model<R, K>, record: R): void;
+	acceptRelation<R extends object, K extends keyof R & string>(
+		entity: Model<R, K>,
+		record: R,
+		foreignKey: keyof R & string,
+	): void;
 	saveRelated<R extends object, K extends keyof R & string>(
 		entity: Model<R, K>,
 		forced: LoadedAttributes,
@@ -61,6 +66,14 @@ function acceptModelRecord<R extends object, K extends keyof R & string>(
 	access.accept(entity, record);
 }
 
+function acceptRelationRecord<R extends object, K extends keyof R & string>(
+	entity: Model<R, K>,
+	record: R,
+	foreignKey: keyof R & string,
+): void {
+	access.acceptRelation(entity, record, foreignKey);
+}
+
 function saveRelatedModel<R extends object, K extends keyof R & string>(
 	entity: Model<R, K>,
 	forced: LoadedAttributes,
@@ -71,6 +84,7 @@ function saveRelatedModel<R extends object, K extends keyof R & string>(
 export type { ModelPort };
 export {
 	acceptModelRecord,
+	acceptRelationRecord,
 	getModelBinding,
 	inspectModelState,
 	installModelAccess,

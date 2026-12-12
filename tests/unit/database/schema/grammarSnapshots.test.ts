@@ -23,7 +23,7 @@ describe('PostgresGrammar', () => {
 		const sql = compileBlueprint('pgsql', buildSampleBlueprint());
 
 		expect(sql).toEqual([
-			`CREATE TABLE IF NOT EXISTS "posts" (
+			`CREATE TABLE "posts" (
   "id" SERIAL PRIMARY KEY,
   "title" TEXT NOT NULL,
   "body" TEXT NULL,
@@ -46,7 +46,7 @@ describe('PostgresGrammar', () => {
 		blueprint.ginIndex('search_vector', 'idx_notification_search');
 
 		expect(compileBlueprint('pgsql', blueprint)).toEqual([
-			`CREATE TABLE IF NOT EXISTS "notification" (
+			`CREATE TABLE "notification" (
   "id" SERIAL PRIMARY KEY
 )`,
 			`CREATE INDEX IF NOT EXISTS "idx_notification_user_unread" ON "notification"("user_id") WHERE read_at IS NULL`,

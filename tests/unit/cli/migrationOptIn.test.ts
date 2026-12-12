@@ -1,0 +1,85 @@
+import { expect, test } from 'bun:test';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
+
+for (const command of ['dev', 'start']) {
+	for (const migrate of [false, true]) {
+		test(`${command}${migrate ? ' --migrate' : ''} migrates only on request`, async () => {
+			const root = await mkdtemp(join(tmpdir(), 'cli-migration-opt-in-'));
+
+			let child: Bun.Subprocess<'ignore', 'pipe', 'pipe'> | undefined;
+
+			let observation: Promise<[number, string, string]> | undefined;
+
+			try {
+				await writeFile(
+					join(root, 'strata.config.ts'),
+					'export default { server: "server.ts", migrate: "migrate.ts" };',
+				);
+				await writeFile(
+					join(root, 'migrate.ts'),
+					`
+import {appendFile} from 'node:fs/promises';
+await appendFile('events', 'import\\n');
+export async function migrate(){await appendFile('events','migrate\\n');}
+export async function close(){await appendFile('events','close\\n');}
+`,
+				);
+				await writeFile(
+					join(root, 'server.ts'),
+					`
+import {appendFile} from 'node:fs/promises';
+const timer=setInterval(()=>{},1000);
+process.on('SIGTERM',()=>{clearInterval(timer);process.exit(0);});
+await appendFile('events','server\\n');
+await Bun.write('ready','ready');
+`,
+				);
+				child = Bun.spawn(
+					[process.execPath, '--no-env-file', cli, command, ...(migrate ? ['--migrate'] : [])],
+					{
+						cwd: root,
+						stdin: 'ignore',
+						stdout: 'pipe',
+						stderr: 'pipe',
+						timeout: 8000,
+						killSignal: 'SIGKILL',
+					},
+				);
+				observation = Promise.all([
+					child.exited,
+					new Response(child.stdout).text(),
+					new Response(child.stderr).text(),
+				]);
+				const deadline = Date.now() + 5000;
+
+				while (!(await Bun.file(join(root, 'ready')).exists()) && Date.now() < deadline) {
+					if (child.exitCode !== null) {
+						break;
+					}
+
+					await Bun.sleep(10);
+				}
+
+				expect(await Bun.file(join(root, 'ready')).exists()).toBe(true);
+				expect((await readFile(join(root, 'events'), 'utf8')).trim().split('\n')).toEqual(
+					migrate ? ['import', 'migrate', 'close', 'server'] : ['server'],
+				);
+				child.kill('SIGTERM');
+				const [exit] = await observation;
+
+				expect(exit).toBe(0);
+			} finally {
+				if (child?.exitCode === null && child.signalCode === null) {
+					child.kill('SIGKILL');
+				}
+
+				await observation;
+				await rm(root, { recursive: true, force: true });
+			}
+		}, 10000);
+	}
+}

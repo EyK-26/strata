@@ -22,7 +22,8 @@ import { startScriptedRedis } from '../helpers/scriptedRedisServer';
 
 const redisUrl = process.env.REDIS_URL?.trim() || 'redis://127.0.0.1:6379';
 
-const passthroughFailures: Pick<QueueServices, 'recordFailure' | 'runAttempt'> = {
+const passthroughFailures: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'> = {
+	admit: () => ({ accepted: true }),
 	runAttempt: (_envelope, context, work) => work(context),
 	recordFailure: async () => {
 		throw new Error('Unexpected failure record.');

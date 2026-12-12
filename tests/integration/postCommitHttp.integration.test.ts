@@ -91,7 +91,7 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
       CREATE POLICY scope ON ${table} USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::integer);
       GRANT SELECT, INSERT ON ${table} TO "${role.role}";`);
 		process.env.TENANCY_DRIVER = 'rls';
-		process.env.FRONTEND_MODE = 'hybrid';
+		process.env.FRONTEND_MODE = 'react';
 		await pool.close();
 	});
 

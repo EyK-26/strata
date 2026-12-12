@@ -46,7 +46,7 @@ async function ownedWorker(
 	const bindings = createSqlOutboxBindings({
 		connection: 'main',
 		tenancy: 'none',
-		listeners: [],
+		listeners: [{ name: 'probe', event: 'idle', async handle() {} }],
 		invoke: async (input, work) => {
 			if (
 				input.actor?.kind === 'system' &&

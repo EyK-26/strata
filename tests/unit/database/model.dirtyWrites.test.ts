@@ -50,7 +50,7 @@ const definition = defineModel({
 	name: 'Item',
 	repository,
 	dependencies: [],
-	attributes: { guarded: [], timestamps: false, casts: { meta: 'json', password: 'hashed' } },
+	attributes: { guarded: [], timestamps: false, casts: { meta: 'json-text', password: 'hashed' } },
 	observers: [Observer],
 	construct: (state, binding) => new Entity(state, binding),
 });
@@ -219,11 +219,13 @@ describe('changed-field model writes', () => {
 			} finally {
 				hash.mockRestore();
 			}
-			item.mergeAttributes({ password: '$2b$12$replacement' });
+			const replacement = await Bun.password.hash('replacement', { algorithm: 'bcrypt', cost: 4 });
+
+			item.mergeAttributes({ password: replacement });
 			await item.save();
 			expect((await Item.findOrFail(1)).toObject()).toMatchObject({
 				qty: 20,
-				password: '$2b$12$replacement',
+				password: replacement,
 			});
 		}, {});
 	});

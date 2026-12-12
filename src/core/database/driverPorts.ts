@@ -25,6 +25,8 @@ type PostgresDatabaseOptions = Readonly<{
 	idleTimeout?: number;
 	maxLifetime?: number;
 	connectionTimeout?: number;
+	/** Maximum time waiting for a framework-owned connection, in seconds; not a query timeout. */
+	poolTimeout?: number;
 }>;
 
 type DatabaseConnectionOptions = PostgresDatabaseOptions;

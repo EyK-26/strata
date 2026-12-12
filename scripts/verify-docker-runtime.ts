@@ -227,7 +227,7 @@ try {
 		APP_URL: 'https://docker-acceptance.example.test',
 		API_PREFIX: '/api',
 		PORT: '3000',
-		FRONTEND_MODE: 'server-htmx',
+		FRONTEND_MODE: 'react',
 		TENANCY_DRIVER: 'rls',
 		AUTH_DEV_HEADERS: 'false',
 		CACHE_DRIVER: 'redis',

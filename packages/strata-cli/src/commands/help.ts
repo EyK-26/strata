@@ -7,8 +7,8 @@ function printHelp(commandNames: string[]): void {
 		'make:request': 'FormRequest class in src/http/requests',
 		'make:policy': 'Policy class in src/policies',
 		'make:module': 'Optional domain grouping with model, controller and routes',
-		dev: 'HTTP development server; workers run separately',
-		start: 'HTTP server; workers run separately',
+		dev: 'HTTP development server; --migrate applies migrations first; workers run separately',
+		start: 'HTTP server; --migrate applies migrations first; workers run separately',
 		'queue:work': 'Poll Redis for queued jobs; requires REDIS_URL',
 		'outbox:work':
 			'Poll SQL for durable listener deliveries; requires migrations and registered listeners',

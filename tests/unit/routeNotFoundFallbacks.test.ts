@@ -26,8 +26,6 @@ import { createMockDependencies } from './testHelpers';
 
 const previousFrontendMode = process.env.FRONTEND_MODE;
 
-const previousSpaPrefix = process.env.SPA_PREFIX;
-
 function createTestDependencies(errorView?: (input: WebErrorViewInput) => string): AppDependencies {
 	const dependencies = createMockDependencies(
 		new ServiceContainer(),
@@ -57,12 +55,11 @@ const customNotFound = (input: WebErrorViewInput) =>
 
 afterEach(() => {
 	restoreEnvVar('FRONTEND_MODE', previousFrontendMode);
-	restoreEnvVar('SPA_PREFIX', previousSpaPrefix);
 });
 
 describe('createRoutes not-found fallback', () => {
 	test("views mode renders unknown pages through the application's registered error view", async () => {
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 
 		const routes = createRoutes(createTestDependencies(customNotFound));
 
@@ -74,13 +71,10 @@ describe('createRoutes not-found fallback', () => {
 		expect(await response.text()).toBe('<!doctype html><h1>custom 404: Not Found</h1>');
 	});
 
-	test('SPA mode answers unknown non-SPA paths with a JSON 404 instead of HTML', async () => {
-		process.env.FRONTEND_MODE = 'spa-react';
-		delete process.env.SPA_PREFIX;
+	test('API mode answers unknown pages with a JSON 404', async () => {
+		process.env.FRONTEND_MODE = 'api';
 
 		const routes = createRoutes(createTestDependencies());
-
-		expect(routes['/app/*']).toBeDefined();
 
 		const response = await routes['/*'](new Request('http://localhost/no-such-page'));
 

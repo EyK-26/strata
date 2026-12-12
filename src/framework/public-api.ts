@@ -456,11 +456,9 @@ export type {
 } from '../core/http/contentSecurityPolicy.ts';
 export {
 	generateCspNonce,
-	HTMX_2_0_4_INDICATOR_STYLE_HASH,
 	resolveContentSecurityPolicy,
 	resolveHtmlContentSecurityPolicy,
-	serverHtmxContentSecurityPolicy,
-	spaContentSecurityPolicy,
+	pageContentSecurityPolicy,
 	strictApiContentSecurityPolicy,
 } from '../core/http/contentSecurityPolicy.ts';
 export { readBunRequestCookie, readRequestCookie } from '../core/http/cookies.ts';
@@ -754,12 +752,15 @@ export type {
 	Storage,
 	StorageConfig,
 	StorageDriver,
+	StorageOperationOptions,
 	StreamingStorage,
+	TemporaryUrlOptions,
 } from '../core/storage/storage.ts';
 export {
 	createS3Client,
 	createStorageDriver,
 	LocalStorageDriver,
+	normalizeStorageKey,
 	requireStreamingStorage,
 	resolveS3Config,
 	resolveStorageConfig,
@@ -823,12 +824,9 @@ export {
 export {
 	createWebErrorView,
 	createWebLayoutDataResolver,
-	DEFAULT_VIEWS_DIRECTORY,
-	EtaViewEngine,
 	errorTemplateName,
 	htmlErrorResponse,
 	htmlResponse,
-	isHtmxRequest,
 	notFoundHtmlResponse,
 	redirectResponse,
 	renderKernelErrorChrome,
@@ -839,9 +837,8 @@ export {
 	ViewRenderer,
 	xmlResponse,
 } from '../core/view/index.ts';
-export type { ViewEngine } from '../core/view/viewEngine.ts';
+export type { PageRenderer, ViewEngine } from '../core/view/viewEngine.ts';
 export type {
-	HtmxViewResponseOptions,
 	NamespacedViewRenderer,
 	ViewNamespaceOptions,
 	ViewResponseOptions,

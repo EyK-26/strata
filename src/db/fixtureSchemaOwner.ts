@@ -208,13 +208,14 @@ export async function withFixtureSchema<T>(
 							params: [FIXTURE_SCHEMA_LOCK_KEY],
 						});
 						await assertConnectedTo(selected, target.database);
-						const executor: MigrationDatabase = {
+						const executor = (current: typeof selected): MigrationDatabase => ({
 							unsafe: async <Row>(text: string, params: readonly unknown[] = []) => [
-								...(await selected.execute<Row>({ text, params })),
+								...(await current.execute<Row>({ text, params })),
 							],
-						};
+							begin: (body) => current.transaction((child) => body(executor(child))),
+						});
 
-						return work(executor);
+						return work(executor(selected));
 					}),
 			),
 		);

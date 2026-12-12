@@ -127,7 +127,7 @@ function assertAuthDevHeadersDisabled(env: Record<string, string | undefined>): 
 function assertSessionSecret(env: Record<string, string | undefined>): void {
 	if (!env.SESSION_SECRET?.trim()) {
 		throw new Error(
-			`Production startup blocked: set SESSION_SECRET when FRONTEND_MODE=server-htmx or hybrid (${MIN_SECRET_LENGTH}+ characters).`,
+			`Production startup blocked: set SESSION_SECRET when FRONTEND_MODE=react (${MIN_SECRET_LENGTH}+ characters).`,
 		);
 	}
 }
@@ -198,9 +198,13 @@ function assertEncryptionKeys(env: Record<string, string | undefined>): void {
 	}
 }
 
-/** Mail that only reaches stdout would report password resets as sent. */
+/** Production mail must use a real driver and protect SMTP delivery. */
 function assertMailDelivers(env: Record<string, string | undefined>): void {
 	const driver = env.MAIL_DRIVER?.trim() ?? '';
+
+	if (driver === 'smtp' && envFlagEnabled(env.MAIL_ALLOW_INSECURE_LOCAL)) {
+		throw new Error('Production startup blocked: MAIL_ALLOW_INSECURE_LOCAL must be false.');
+	}
 
 	if (driver === 'smtp' || (driver === 'log' && envFlagEnabled(env.MAIL_ALLOW_LOG_IN_PRODUCTION))) {
 		return;

@@ -55,7 +55,7 @@ describe('model discovery', () => {
 export class ParentEntity extends Model<Row,"id"> { children(){return this.hasMany("discovered-child");} }
 export let constructions=0;
 export const repository=defineRepository({name:"ParentRepository",table,dependencies:[],create:binding=>new BaseRepository(binding)});
-export const DiscoveredParent=defineModel({name:"DiscoveredParent",repository,dependencies:[],attributes:{timestamps:false},construct:(state,binding)=>{constructions++;return new ParentEntity(state,binding);}});
+export const DiscoveredParent=defineModel({name:"DiscoveredParent",repository,dependencies:[],attributes:{fillable:["id"],timestamps:false},construct:(state,binding)=>{constructions++;return new ParentEntity(state,binding);}});
 export default DiscoveredParent;
 export const notAModel = () => {};
 `,

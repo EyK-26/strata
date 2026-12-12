@@ -97,7 +97,15 @@ function connectionOptions(input: unknown): DatabaseConnectionOptions {
 		return invalid();
 	}
 
-	const allowed = ['driver', 'url', 'max', 'idleTimeout', 'maxLifetime', 'connectionTimeout'];
+	const allowed = [
+		'driver',
+		'url',
+		'max',
+		'idleTimeout',
+		'maxLifetime',
+		'connectionTimeout',
+		'poolTimeout',
+	];
 
 	if (Object.keys(all).some((key) => !allowed.includes(key))) {
 		invalid();
@@ -127,12 +135,19 @@ function connectionOptions(input: unknown): DatabaseConnectionOptions {
 
 	const connectionTimeout = duration(all.connectionTimeout);
 
+	const poolTimeout = duration(all.poolTimeout);
+
+	if (poolTimeout !== undefined && (poolTimeout < 0.001 || poolTimeout * 1000 > 2_147_483_647)) {
+		return invalid();
+	}
+
 	return {
 		driver: 'pgsql',
 		...pool,
 		...(idleTimeout === undefined ? {} : { idleTimeout }),
 		...(maxLifetime === undefined ? {} : { maxLifetime }),
 		...(connectionTimeout === undefined ? {} : { connectionTimeout }),
+		...(poolTimeout === undefined ? {} : { poolTimeout }),
 	};
 }
 

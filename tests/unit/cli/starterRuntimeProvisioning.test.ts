@@ -5,7 +5,6 @@ import { join } from 'node:path';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import {
@@ -44,7 +43,6 @@ test('postgres runtime resolution never provisions production/staging', async ()
 		targetDir: dir,
 		layers: layersFromFlags(parseCreateStrataArgs(['runtime', '--yes'])),
 		templateRoot: resolveTemplateRoot(),
-		overlayRoot: resolveOverlayRoot(),
 	});
 	const createApp = await readFile(join(dir, 'src/bootstrap/createApp.ts'), 'utf8');
 
@@ -133,7 +131,8 @@ process.env.DATABASE_URL=url.replace("existing","changed_after_capture");
 assert.equal(await ensureAppDatabase({provision:false,environment:captured}),url);
 assert.equal(process.env.DATABASE_URL,url.replace("existing","changed_after_capture"));
 process.env.APP_ENV="local"; delete process.env.APP_DATABASE_URL; process.env.DATABASE_URL=url;
-await ensureAppDatabase(); assert.ok(calls.length>0);`,
+await ensureAppDatabase(); assert.equal(calls.length,0);
+await ensureAppDatabase({provision:true}); assert.ok(calls.length>0);`,
 	);
 	const child = Bun.spawn(['bun', join(dir, 'probe.ts')], {
 		cwd: dir,

@@ -16,7 +16,7 @@ bun run dev
 ```
 
 Configure database settings and secrets in `.env` before migrating. The generated
-README covers Docker services and React frontend installation/build steps.
+README covers Docker services and how to run your app.
 Migrations do not create demo accounts; `bun run db:seed:demo` is an explicit local
 option. For a production administrator, use [initial-admin provisioning](INITIAL-ADMIN.md).
 The CLI is installed in the app: run package scripts or `bun strata <command>`.
@@ -101,8 +101,8 @@ src/
   db/migrations/          File-based schema changes
   jobs/                   Queue jobs
   listeners/              Event listeners
-views/                    Eta templates, when selected
-frontend/                 React application, when selected
+resources/js/Pages/       Server-rendered React pages
+resources/js/Layouts/     Shared React layouts
 ```
 
 Use optional domain modules when a larger application benefits from grouping.
@@ -259,18 +259,25 @@ Use transactions for multi-write workflows; see [databases](DATABASE.md).
 
 ## Views and errors
 
-HTML apps use Eta templates in `views/`. `bun strata make:view tasks/index` creates
-a template; add its controller and route separately. Inject the configured view
-renderer in route composition and call `views.render()` or `views.renderHtmx()`
-with the request. Ordinary HTMX targets receive fragments; boosted/history requests
-retain the layout. Escape user values with `<%= value %>`.
+In a React app, run `bun strata make:view tasks/index` to create
+`resources/js/Pages/Tasks/Index.tsx`. Add a web route and inject the view renderer
+into its controller. Return the response from your controller method.
+
+```ts
+return this.views.render('tasks/index', { tasks }, { request });
+```
+
+Your page receives the controller data in its `data` prop. The shared layout also
+receives the current user, flash messages and CSRF token. Use JSX expressions for
+user-supplied values. The renderer discovers pages once when the app loads.
+Restart the server after adding a new page.
 
 To supply the app's view provider directly, set `defineApp({ createViewProvider })`.
 The factory receives the frozen environment for each boot and returns a
 `ServiceProvider`, such as the result of `createViewProvider` from
 `@getstrata/bootstrap/providers/view`. It fills the default view provider's
 registration slot, before module and context providers. When omitted, Strata
-selects the default provider using the frontend mode and the `views` option.
+selects the default provider using the frontend mode and the `renderPage` option.
 
 Keep browser endpoints in `web.ts` behind the appropriate web/auth middleware.
 Cookie forms need CSRF protection. JSON boundaries retain JSON error responses;

@@ -4,6 +4,7 @@ import { getRepositoryBinding } from '../baseRepository.ts';
 import { projectPluck } from '../pluck.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
+import { assertDefinedWhere } from '../queryWhere.ts';
 import type { HasManyThroughRelation } from '../relationships.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
@@ -84,6 +85,7 @@ class HasManyThroughRelationQuery<
 	}
 
 	where(where: QueryWhere<TFar>): this {
+		assertDefinedWhere(where);
 		this.extraWhere.push({ ...where });
 
 		return this;
@@ -133,7 +135,11 @@ class HasManyThroughRelationQuery<
 			[parentTable, this.relation.throughTable],
 		);
 
-		const sql = `SELECT 1 FROM ${quoteIdentifier(dialect, farTable)} INNER JOIN ${quoteIdentifier(dialect, this.relation.throughTable)} ON ${qualifyColumn(dialect, this.relation.throughTable, this.relation.secondLocalKey)} = ${qualifyColumn(dialect, farTable, this.relation.secondKey)}${extra.joins} WHERE ${qualifyColumn(dialect, this.relation.throughTable, this.relation.firstKey)} = ${qualifyColumn(dialect, parentTable, this.relation.localKey)}${extra.sql}`;
+		const liveThrough = this.relation.throughDeletedAt
+			? ` AND ${qualifyColumn(dialect, this.relation.throughTable, this.relation.throughDeletedAt)} IS NULL`
+			: '';
+
+		const sql = `SELECT 1 FROM ${quoteIdentifier(dialect, farTable)} INNER JOIN ${quoteIdentifier(dialect, this.relation.throughTable)} ON ${qualifyColumn(dialect, this.relation.throughTable, this.relation.secondLocalKey)} = ${qualifyColumn(dialect, farTable, this.relation.secondKey)}${liveThrough}${extra.joins} WHERE ${qualifyColumn(dialect, this.relation.throughTable, this.relation.firstKey)} = ${qualifyColumn(dialect, parentTable, this.relation.localKey)}${extra.sql}`;
 
 		return { sql, params: extra.params };
 	}
@@ -191,10 +197,16 @@ class HasManyThroughRelationQuery<
 	}
 
 	private async farRows(): Promise<TFar[]> {
+		const key = this.parent.get(this.relation.localKey);
+
+		if (key === undefined || key === null) {
+			return [];
+		}
+
 		return this.related
 			.repository()
 
-			.findHasManyThrough(this.parent.get(this.relation.localKey), this.relation, {
+			.findHasManyThrough(key, this.relation, {
 				...relatedOptions(this.related, this.extraWhere, this.extraOptions),
 			});
 	}

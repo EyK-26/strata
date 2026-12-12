@@ -25,17 +25,33 @@ test('database configuration copies explicit URLs and limits network defaults to
 		driver: 'pgsql',
 		url: 'postgresql://runtime:secret@localhost/selected',
 		max: 5,
+		idleTimeout: 30,
+		maxLifetime: 3600,
+		connectionTimeout: 10,
+		poolTimeout: 10,
 	});
 	expect(
 		resolveDatabaseOptions(
 			{ APP_DATABASE_URL: 'postgres://app@localhost/override', DATABASE_URL: 'ignored' },
 			{ driver: 'pgsql' },
 		),
-	).toEqual({ driver: 'pgsql', url: 'postgres://app@localhost/override', max: 5 });
+	).toEqual({
+		driver: 'pgsql',
+		url: 'postgres://app@localhost/override',
+		max: 5,
+		idleTimeout: 30,
+		maxLifetime: 3600,
+		connectionTimeout: 10,
+		poolTimeout: 10,
+	});
 	expect(resolveDatabaseOptions({ APP_ENV: 'local' }, defaults)).toEqual({
 		driver: 'pgsql',
 		url: defaults.defaultUrl,
 		max: 5,
+		idleTimeout: 30,
+		maxLifetime: 3600,
+		connectionTimeout: 10,
+		poolTimeout: 10,
 	});
 	for (const APP_ENV of ['production', 'staging']) {
 		expect(() => resolveDatabaseOptions({ APP_ENV }, defaults)).toThrow('required');
@@ -142,7 +158,7 @@ test('provisioning rejects malformed and missing database names before native co
 		'postgresql://root@localhost/unsafe-name',
 	]) {
 		await expect(
-			ensureDatabase({ driver: 'pgsql', runtimeUrl, production: false }),
+			ensureDatabase({ driver: 'pgsql', runtimeUrl, production: false, provision: true }),
 		).rejects.toThrow();
 	}
 

@@ -15,7 +15,7 @@ const publishedVersion = process.argv.find((value) => value.startsWith('--publis
 const fixture = await createGeneratedSecurityApp(
 	'column',
 	[
-		'--frontend=server-htmx',
+		'--frontend=react',
 		'--auth=headers',
 		'--tenancy=none',
 		'--cache=array',
@@ -295,7 +295,7 @@ if(signalled){
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',
 		TENANCY_DRIVER: 'none',
-		FRONTEND_MODE: 'server-htmx',
+		FRONTEND_MODE: 'react',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',

@@ -2,7 +2,11 @@ import type { StarterFeaturePlan } from '../featurePlan.ts';
 
 // The compiler owns capability policy; this context adds only rendered SQL fragments.
 export function createAuthRenderingContext(plan: StarterFeaturePlan) {
-	const { cookie, github, oidc, mfa, bearerApi, jsonCookieAccounts, jsonAccounts } = plan.decisions;
+	const { cookie, htmlAuth, github, oidc, mfa, bearerApi } = plan.decisions;
+
+	const jsonCookieAccounts = cookie;
+
+	const jsonAccounts = cookie || bearerApi;
 
 	const verify = plan.decisions.emailVerification;
 
@@ -21,6 +25,7 @@ export function createAuthRenderingContext(plan: StarterFeaturePlan) {
 	return {
 		plan,
 		cookie,
+		htmlAuth,
 		github,
 		oidc,
 		mfa,

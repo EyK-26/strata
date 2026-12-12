@@ -177,7 +177,7 @@ function createMockDependencies(
 			responsePolicy: resolveHttpResponsePolicy(environment),
 			features: {
 				emailVerificationRequired: environment.FEATURE_EMAIL_VERIFICATION === 'true',
-				viewsEnabled: ['server-htmx', 'hybrid'].includes(environment.FRONTEND_MODE ?? 'api'),
+				viewsEnabled: environment.FRONTEND_MODE === 'react',
 				publicReadsEnabled: environment.FEATURE_PUBLIC_READS === 'true',
 				etagEnabled: environment.FEATURE_ETAG !== 'false',
 			},

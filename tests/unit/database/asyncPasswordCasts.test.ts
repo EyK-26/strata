@@ -297,7 +297,7 @@ describe('awaited password write casts', () => {
 		const result = await pending;
 
 		expect(await Bun.password.verify('original', result.password as string)).toBe(true);
-		expect(result.meta).toBe('{"value":1}');
+		expect(result.meta).toEqual({ value: 1 });
 		expect(result.count).toBe(2);
 		const hydrated = applyCasts(
 			{ password: 'plain', count: '2' },
@@ -389,6 +389,8 @@ describe('awaited password write casts', () => {
 
 	test('hash failure rolls back earlier writes and their deferred events', async () => {
 		await fixture(async ({ db, query, delivered }) => {
+			const existing = await Bun.password.hash('existing', { algorithm: 'bcrypt', cost: 4 });
+
 			const hash = spyOn(Bun.password, 'hash').mockRejectedValue(new Error('hash failed'));
 
 			try {
@@ -397,7 +399,7 @@ describe('awaited password write casts', () => {
 						db.transaction(async (tx) => {
 							const Account = tx.model(AccountDefinition);
 
-							await Account.create({ name: 'before', password: '$2b$12$existing' });
+							await Account.create({ name: 'before', password: existing });
 							await Account.create({ name: 'failed', password: 'plain' });
 						}),
 					).rejects.toThrow('hash failed');

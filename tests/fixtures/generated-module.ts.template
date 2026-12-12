@@ -101,7 +101,12 @@ try {
 		const web = await request('/badges');
 
 		assert.equal(web.status, 200);
-		assert.match(await web.text(), /Generated web view for badges/);
+		const page = await web.text();
+
+		assert.match(page, /<!doctype html>/i);
+		assert.match(page, /<h1>Badges<\/h1>/);
+		assert.match(page, /No badges yet\./);
+
 		const inventory = getRouteInventory(app.routes);
 
 		assert.ok(inventory.some((route) => route.method === 'GET' && route.path === path));

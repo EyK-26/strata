@@ -420,7 +420,7 @@ describe('HttpKernel', () => {
 	test('wrapWeb applies the web middleware group when views are enabled', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
@@ -519,10 +519,10 @@ describe('HttpKernel', () => {
 		}
 	});
 
-	test('wrapApi stays JSON in hybrid even without an Accept header', async () => {
+	test('wrapApi stays JSON in react even without an Accept header', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
-		process.env.FRONTEND_MODE = 'hybrid';
+		process.env.FRONTEND_MODE = 'react';
 
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
@@ -551,7 +551,7 @@ describe('HttpKernel', () => {
 	test('wrapWebLogin applies the web group so CSRF failures become HTML 403', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
@@ -576,7 +576,7 @@ describe('HttpKernel', () => {
 	test('wrapWebLogin replaces JSON 429 with the HTML throttle handler', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
@@ -599,7 +599,7 @@ describe('HttpKernel', () => {
 	test('wrapWebLogin keeps JSON 429 for JSON login clients', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
@@ -628,7 +628,7 @@ describe('HttpKernel', () => {
 
 		const previousSecret = process.env.SIGNED_URL_SECRET;
 
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 		process.env.SIGNED_URL_SECRET = 'test-signed-url-secret';
 
 		try {
@@ -657,7 +657,7 @@ describe('HttpKernel', () => {
 	test('wrapWebGuest redirects signed-in users and lets guests through', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
@@ -685,7 +685,7 @@ describe('HttpKernel', () => {
 	test('wrapWebGuest accepts an async home resolver', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
@@ -715,7 +715,7 @@ describe('HttpKernel', () => {
 
 		const previousVerify = process.env.FEATURE_EMAIL_VERIFICATION;
 
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 		process.env.FEATURE_EMAIL_VERIFICATION = 'true';
 
 		try {
@@ -746,7 +746,7 @@ describe('HttpKernel', () => {
 
 		const previousVerify = process.env.FEATURE_EMAIL_VERIFICATION;
 
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 		process.env.FEATURE_EMAIL_VERIFICATION = 'true';
 
 		try {
@@ -790,7 +790,7 @@ describe('HttpKernel', () => {
 	test('wrapWebPasswordConfirm redirects HTML and returns JSON 423 until confirmed', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());

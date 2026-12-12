@@ -1,0 +1,299 @@
+import { expect, test } from 'bun:test';
+
+import { BaseRepository } from '@getstrata/core/database/baseRepository';
+import { defineModel, defineRepository } from '@getstrata/core/database/definitions';
+import { Model } from '@getstrata/core/database/model';
+import type { DatabaseSession } from '@getstrata/core/database/session';
+import { defineTable } from '@getstrata/core/database/table';
+
+import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
+
+type Row = { id: number; bucket: string; label: string; deleted_at: Date | null };
+
+const table = defineTable<Row, 'id'>({
+	name: 'batch_contract_rows',
+	primaryKey: 'id',
+	columns: ['id', 'bucket', 'label', 'deleted_at'],
+	softDeletes: true,
+});
+
+class BatchRepository extends BaseRepository<Row, 'id'> {
+	countVisible(): Promise<number> {
+		return this.countWhere();
+	}
+}
+
+const rows = defineRepository({
+	name: 'batch.contract.rows',
+	table,
+	dependencies: [],
+	create: (binding) => new BatchRepository(binding),
+});
+
+class Entry extends Model<Row, 'id'> {
+	label() {
+		return this.get('label');
+	}
+}
+
+const entries = defineModel({
+	name: 'BatchContractEntry',
+	repository: rows,
+	dependencies: [],
+	attributes: { timestamps: false },
+	construct: (state, binding) => new Entry(state, binding),
+});
+
+async function fixture(
+	work: (database: DatabaseSession, statements: Array<{ text: string }>) => Promise<void>,
+) {
+	await withIsolatedPostgres(async (database) => {
+		const statements: Array<{ text: string }> = [];
+
+		const native = await createNativePersistenceApplication(
+			{
+				default: 'main',
+				connections: { main: isolatedConnection(database) },
+				repositories: [rows],
+				models: [entries],
+			},
+			(statement) => statements.push(statement),
+		);
+
+		try {
+			await native.run(async (selected) => {
+				await selected.execute({
+					text: 'CREATE TABLE batch_contract_rows (id INTEGER PRIMARY KEY, bucket TEXT, label TEXT, deleted_at TIMESTAMPTZ)',
+					params: [],
+				});
+				await selected.execute({
+					text: `INSERT INTO batch_contract_rows VALUES
+						(8,'a','eight',NULL),(2,'a','two',NULL),(5,'a','five',NULL),
+						(6,'b','six',NULL),(1,'b','one',NULL),(4,'c','four',NULL),
+						(7,'d','seven',NULL),(9,'z','deleted',NOW()),(10,'z','ten',NULL)`,
+					params: [],
+				});
+				statements.length = 0;
+				await work(selected, statements);
+			});
+		} finally {
+			await native.close();
+		}
+	}, 'batch_contracts');
+}
+
+test('chunk supplies a primary-key order and retains explicit orders, bounds and early stop', () =>
+	fixture(async (database) => {
+		const repository = database.repository(rows);
+
+		const ids: number[] = [];
+
+		const query = repository.query().where({ id: { lt: 9 } });
+
+		const chunked = query.chunk(2, async (batch) => {
+			ids.push(...batch.map((row) => row.id));
+		});
+
+		query.where({ id: { gt: 99 } });
+		await chunked;
+		expect(ids).toEqual([1, 2, 4, 5, 6, 7, 8]);
+		const bounded: number[] = [];
+
+		await repository
+			.query()
+			.where({ id: { lt: 9 } })
+			.orderBy({ bucket: 'desc' })
+			.offset(1)
+			.limit(4)
+			.chunk(2, async (batch) => {
+				bounded.push(...batch.map((row) => row.id));
+			});
+		expect(bounded).toEqual([4, 1, 6, 2]);
+		let callbacks = 0;
+
+		await repository
+			.query()
+			.limit(0)
+			.chunk(2, async () => {
+				callbacks++;
+			});
+		expect(callbacks).toBe(0);
+		await repository.query().chunk(2, async () => {
+			callbacks++;
+
+			return false;
+		});
+		expect(callbacks).toBe(1);
+	}));
+
+test('chunkById visits model rows once while callbacks delete prior batches', () =>
+	fixture(async (database) => {
+		const ids: number[] = [];
+
+		await database
+			.model(entries)
+			.query()
+			.where({ bucket: 'a' })
+			.chunkById(1, async (batch) => {
+				for (const model of batch) {
+					expect(model).toBeInstanceOf(Entry);
+					expect(model.label()).toBeTruthy();
+					ids.push(model.id);
+					await model.delete();
+				}
+			});
+		expect(ids).toEqual([2, 5, 8]);
+		expect(await database.repository(rows).query().where({ bucket: 'a' }).count()).toBe(0);
+		const bounded: number[] = [];
+
+		await database
+			.repository(rows)
+			.query()
+			.offset(1)
+			.limit(2)
+			.chunkById(1, (batch) => {
+				bounded.push(...batch.map((row) => row.id));
+			});
+		expect(bounded).toEqual([4, 6]);
+	}));
+
+test('lazy is deferred, captures its query and stops fetching when the consumer breaks', () =>
+	fixture(async (database, statements) => {
+		const query = database.repository(rows).query().limit(5);
+
+		const lazy = query.lazy(2);
+
+		query.where({ id: 99 });
+		expect(statements).toHaveLength(0);
+		const ids: number[] = [];
+
+		for await (const row of lazy) {
+			ids.push(row.id);
+			break;
+		}
+
+		expect(ids).toEqual([1]);
+		expect(statements.filter((statement) => statement.text.startsWith('SELECT'))).toHaveLength(1);
+		const models: Entry[] = [];
+
+		for await (const model of database.model(entries).query().limit(3).lazy(2)) {
+			expect(model).toBeInstanceOf(Entry);
+			models.push(model);
+		}
+
+		expect(models.map((model) => model.id)).toEqual([1, 2, 4]);
+		expect(models.map((model) => model.label())).toEqual(['one', 'two', 'four']);
+		const direct: number[] = [];
+
+		for await (const row of database.repository(rows).lazy(1, { limit: 2, offset: 1 })) {
+			direct.push(row.id);
+		}
+
+		expect(direct).toEqual([2, 4]);
+		await expect(database.repository(rows).query().lazy(0).next()).rejects.toThrow('Chunk size');
+	}));
+
+test('grouped iteration handles short pages and validates cursor projections before SQL', () =>
+	fixture(async (database, statements) => {
+		const repository = database.repository(rows);
+
+		expect(await repository.countVisible()).toBe(8);
+		const start = statements.length;
+
+		await expect(repository.lazy(2, { offset: -1 }).next()).rejects.toThrow('non-negative');
+		await expect(
+			repository.chunkById(2, async () => undefined, { groupBy: 'bucket' }),
+		).rejects.toThrow('ungrouped');
+		await expect(
+			repository.chunkById(2, async () => undefined, {
+				select: [{ kind: 'column', table: table.name, column: 'bucket' }],
+			}),
+		).rejects.toThrow('selected primary key');
+		expect(statements).toHaveLength(start);
+
+		for (const groupBy of ['bucket', ['bucket']] as const) {
+			const seen: string[] = [];
+
+			for await (const row of repository.lazy(8, {
+				groupBy: typeof groupBy === 'string' ? groupBy : [...groupBy],
+				select: [{ kind: 'column', table: table.name, column: 'bucket' }],
+			})) {
+				seen.push(row.bucket);
+			}
+
+			expect(seen).toEqual(['a', 'b', 'c', 'd', 'z']);
+		}
+
+		const ids: number[] = [];
+
+		await repository.chunkById(
+			3,
+			async (batch) => {
+				ids.push(...batch.map((row) => row.id));
+
+				return undefined;
+			},
+			{ select: [{ kind: 'column', table: table.name, column: 'id' }] },
+		);
+		expect(ids).toEqual([1, 2, 4, 5, 6, 7, 8, 10]);
+	}));
+
+test('grouped count and pagination count matching groups with WHERE, HAVING and soft deletes', () =>
+	fixture(async (database) => {
+		const repository = database.repository(rows);
+
+		expect(
+			await repository
+				.query()
+				.where({ id: { lt: 9 } })
+				.groupBy('bucket')
+				.count(),
+		).toBe(4);
+		expect(
+			await database
+				.model(entries)
+				.query()
+				.groupBy('bucket')
+				.having({ bucket: { in: ['a', 'b'] } })
+				.count(),
+		).toBe(2);
+		const fetchPage = (page: number) =>
+			repository.paginate({
+				page,
+				perPage: 1,
+				where: { id: { lt: 9 } },
+				select: [{ kind: 'column', table: table.name, column: 'bucket' }],
+				groupBy: 'bucket',
+				having: { bucket: { in: ['a', 'b'] } },
+				orderBy: { bucket: 'asc' },
+			});
+
+		const first = await fetchPage(1);
+
+		const second = await fetchPage(2);
+
+		expect(first.meta.total).toBe(2);
+		expect(second.meta.total).toBe(2);
+		expect(first.data.map((row) => row.bucket)).toEqual(['a']);
+		expect(second.data.map((row) => row.bucket)).toEqual(['b']);
+		expect(await repository.query().groupBy('bucket').having({ bucket: 'missing' }).count()).toBe(
+			0,
+		);
+		expect(await repository.query().onlyTrashed().groupBy('bucket').count()).toBe(1);
+		await database.execute({
+			text: 'CREATE TABLE batch_notes (row_id INTEGER)',
+			params: [],
+		});
+		await database.execute({
+			text: 'INSERT INTO batch_notes VALUES (2),(2),(2),(1)',
+			params: [],
+		});
+		expect(
+			await repository
+				.query()
+				.join('batch_contract_rows.id', 'batch_notes.row_id')
+				.groupBy('bucket')
+				.count(),
+		).toBe(2);
+	}));

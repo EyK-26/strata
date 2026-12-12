@@ -720,7 +720,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 		const bindings = createSqlOutboxBindings({
 			connection: 'main',
 			tenancy: 'rls',
-			listeners: [],
+			listeners: [{ name: 'probe', event: 'idle', async handle() {} }],
 			invoke: (input, work, options) => {
 				if (input.actor?.kind === 'system' && input.actor.policy === 'outbox.claim') {
 					polls++;

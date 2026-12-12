@@ -1,5 +1,3 @@
-import { validateSpaPrefix } from '@getstrata/core/runtime/frontendMode';
-
 import {
 	AUTH_STACKS,
 	authNeedsUsers,
@@ -14,7 +12,6 @@ import {
 	FRONTENDS,
 	MAIL_DRIVERS,
 	neededDockerServices,
-	needsFrontendBuild,
 	QUEUE_DRIVERS,
 	selectedDockerServices,
 	type StarterLayers,
@@ -28,7 +25,12 @@ export interface FeatureRequirement {
 	readonly feature:
 		keyof CorporateExtras | 'tenancy:rls' | 'reference:work-tracker' | 'auth:accounts';
 	readonly capability:
-		'database:postgres' | 'auth:cookie' | 'auth:users' | 'tenancy:enabled' | 'config:signed-urls';
+		| 'database:postgres'
+		| 'auth:cookie'
+		| 'auth:users'
+		| 'tenancy:enabled'
+		| 'config:signed-urls'
+		| 'frontend:react';
 }
 
 /** Known starter capabilities, compiled once before generation acquires an output directory. */
@@ -49,7 +51,6 @@ export interface StarterFeaturePlan {
 		bearerApi: boolean;
 		jsonCookieAccounts: boolean;
 		jsonAccounts: boolean;
-		mfaViews: boolean;
 		serverViews: boolean;
 		apiDocs: boolean;
 		redisQueue: boolean;
@@ -70,7 +71,6 @@ export interface StarterFeaturePlan {
 		token: boolean;
 		jwt: boolean;
 		htmlAuth: boolean;
-		frontendBuild: boolean;
 		tenantTable: boolean;
 		pendingMfa: boolean;
 		browserTransport: 'cookie' | 'token' | 'jwt' | 'headers';
@@ -170,8 +170,16 @@ export function compileStarterFeatures(
 			});
 		}
 
-		if (!extraApplies(key, input.auth)) {
-			conflicts.push(`${key} is unsupported with ${input.auth} authentication.`);
+		if (key === 'oauthGithub' || key === 'oidc') {
+			requirements.push({ feature: key, capability: 'frontend:react' });
+		}
+
+		if (!extraApplies(key, input.auth, input.frontend)) {
+			conflicts.push(
+				key === 'oauthGithub' || key === 'oidc'
+					? `${key} requires React with cookie authentication.`
+					: `${key} is unsupported with ${input.auth} authentication.`,
+			);
 		}
 	}
 
@@ -197,7 +205,6 @@ export function compileStarterFeatures(
 		cache: input.cache,
 		queue: input.queue,
 		mail: input.mail,
-		spaPrefix: validateSpaPrefix(input.spaPrefix),
 		extras: Object.freeze(
 			Object.fromEntries(
 				EXTRA_KEYS.map((key) => [key, input.extras[key]]),
@@ -223,11 +230,11 @@ export function compileStarterFeatures(
 
 	const tenantTable = usesTenantTable(layers.tenancy);
 
-	const serverViews = layers.frontend === 'server-htmx' || layers.frontend === 'hybrid';
+	const serverViews = layers.frontend === 'react';
 
 	const bearerApi = token || jwt;
 
-	const jsonCookieAccounts = cookie && layers.frontend !== 'server-htmx';
+	const jsonCookieAccounts = cookie;
 
 	if (users) {
 		requirements.push({ feature: 'auth:accounts', capability: 'config:signed-urls' });
@@ -244,25 +251,24 @@ export function compileStarterFeatures(
 			...(jwt ? ['jwt', ...(token ? [] : ['basic'])] : []),
 			...(cookie ? ['session'] : []),
 		]),
-		sessionSecret: cookie || serverViews,
+		sessionSecret: cookie,
 		tenantUsers: tenantTable && users,
 		cookieVerification: cookie && layers.extras.emailVerification,
 		jsonVerification: (bearerApi || jsonCookieAccounts) && layers.extras.emailVerification,
 		cookieJsonLogin: cookie && !bearerApi,
 		htmlCookieAccounts: cookie && serverViews,
 		signedUrls: users,
-		dedicatedSigningSecret: users && !cookie && !serverViews,
+		dedicatedSigningSecret: users && !cookie,
 		rls: layers.tenancy === 'rls',
 		schemaTenants: tenantTable || layers.extras.scim,
 		mfa: layers.extras.mfa && users,
 		emailVerification: layers.extras.emailVerification && users,
 		scim: layers.extras.scim && users,
-		github: layers.extras.oauthGithub && cookie,
-		oidc: layers.extras.oidc && cookie,
+		github: layers.extras.oauthGithub && cookie && serverViews,
+		oidc: layers.extras.oidc && cookie && serverViews,
 		bearerApi,
 		jsonCookieAccounts,
 		jsonAccounts: bearerApi || jsonCookieAccounts,
-		mfaViews: layers.extras.mfa && cookie && !serverViews,
 		serverViews,
 		apiDocs: layers.frontend === 'api',
 		redisQueue: layers.queue === 'redis',
@@ -274,8 +280,7 @@ export function compileStarterFeatures(
 		cookie,
 		token,
 		jwt,
-		htmlAuth: cookie,
-		frontendBuild: needsFrontendBuild(layers.frontend),
+		htmlAuth: cookie && serverViews,
 		tenantTable,
 		pendingMfa: layers.extras.mfa && cookie,
 		browserTransport: cookie ? ('cookie' as const) : (layers.auth as 'token' | 'jwt' | 'headers'),
@@ -303,42 +308,47 @@ export function compileStarterFeatures(
 		);
 	}
 
-	if (decisions.cookie) {
+	if (decisions.htmlAuth) {
 		artifacts.push('src/http/controllers/AuthWebController.ts');
 	}
 
 	if (decisions.serverViews) {
-		artifacts.push('src/http/controllers/HomeController.ts');
+		artifacts.push(
+			'src/http/controllers/HomeController.ts',
+			'resources/js/Pages/Home.tsx',
+			'resources/js/Layouts/App.tsx',
+			'resources/js/render.tsx',
+			'public/assets/site.css',
+		);
 	}
 
 	if (decisions.token) {
 		artifacts.push('src/models/ApiToken.ts');
 	}
 
-	if (decisions.frontendBuild) {
-		artifacts.push('frontend/src/auth/config.ts', 'frontend/src/config.ts');
-	}
-
 	if (decisions.htmlAuth) {
 		artifacts.push(
-			'views/auth/login.eta',
-			'views/auth/register.eta',
-			'views/auth/forgot-password.eta',
-			'views/auth/reset-password.eta',
+			'resources/js/Pages/Auth/Login.tsx',
+			'resources/js/Pages/Auth/Register.tsx',
+			'resources/js/Pages/Auth/ForgotPassword.tsx',
+			'resources/js/Pages/Auth/ResetPassword.tsx',
 		);
 	}
 
 	if (decisions.pendingMfa) {
+		artifacts.push('src/bootstrap/pendingMfa.ts');
+	}
+
+	if (decisions.pendingMfa && decisions.htmlAuth) {
 		artifacts.push(
-			'src/bootstrap/pendingMfa.ts',
-			'views/auth/mfa-challenge.eta',
-			'views/auth/mfa-setup.eta',
-			'views/auth/confirm-password.eta',
+			'resources/js/Pages/Auth/MfaChallenge.tsx',
+			'resources/js/Pages/Auth/MfaSetup.tsx',
+			'resources/js/Pages/Auth/ConfirmPassword.tsx',
 		);
 	}
 
 	if (decisions.htmlAuth && layers.extras.emailVerification) {
-		artifacts.push('views/auth/verify-email.eta');
+		artifacts.push('resources/js/Pages/Auth/VerifyEmail.tsx');
 	}
 
 	if (layers.extras.scim) {

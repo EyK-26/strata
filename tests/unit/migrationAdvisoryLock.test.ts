@@ -21,16 +21,23 @@ test('advisory-locked migrate and fresh run every migration while holding the Po
 
 	const schema = `migration_lock_${crypto.randomUUID().replaceAll('-', '')}`;
 
-	// One pooled connection: the session-level lock and search_path belong to it.
+	// One pooled connection keeps this fixture's search_path fixed.
 	const sql = new SQL({ url: databaseUrl, max: 1 });
 
 	const db: MigrationDatabase = {
+		begin: (work) =>
+			sql.begin(async (transaction) =>
+				work({
+					unsafe: async <T>(query: string, params: readonly unknown[] = []) =>
+						[...(await transaction.unsafe(query, [...params]))] as T[],
+				}),
+			),
 		unsafe: <T>(query: string, params: readonly unknown[] = []) =>
 			sql.unsafe(query, [...params]) as Promise<T[]>,
 	};
 
-	const holdsLock = async () => {
-		const [row] = await db.unsafe<{ held: number }>(
+	const holdsLock = async (target: MigrationDatabase = db) => {
+		const [row] = await target.unsafe<{ held: number }>(
 			"SELECT count(*)::int AS held FROM pg_locks WHERE locktype = 'advisory' AND objid = $1 AND pid = pg_backend_pid() AND granted",
 			[MIGRATION_LOCK_KEY],
 		);
@@ -44,11 +51,11 @@ test('advisory-locked migrate and fresh run every migration while holding the Po
 		{
 			name: '0001_create_ledger',
 			async up(target) {
-				observed.push(`up:${await holdsLock()}`);
+				observed.push(`up:${await holdsLock(target)}`);
 				await target.unsafe('CREATE TABLE ledger (id integer PRIMARY KEY)');
 			},
 			async down(target) {
-				observed.push(`down:${await holdsLock()}`);
+				observed.push(`down:${await holdsLock(target)}`);
 				await target.unsafe('DROP TABLE ledger');
 			},
 		},

@@ -1,17 +1,13 @@
 export { CORE_VIEW_RENDERER_TOKEN, CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
-export type { LayoutDataResolver, RenderOptions } from './etaViewEngine';
-export { DEFAULT_VIEWS_DIRECTORY, EtaViewEngine } from './etaViewEngine';
 export {
 	htmlResponse,
-	isHtmxRequest,
 	redirectResponse,
 	rssResponse,
 	textResponse,
 	xmlResponse,
 } from './htmlResponse';
-export type { ViewEngine } from './viewEngine';
+export type { PageRenderer, ViewEngine } from './viewEngine';
 export type {
-	HtmxViewResponseOptions,
 	NamespacedViewRenderer,
 	ViewNamespaceOptions,
 	ViewResponseOptions,

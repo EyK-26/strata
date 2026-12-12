@@ -58,7 +58,7 @@ try {
 	const cli = join(root, 'node_modules/.bin/create-strata');
 
 	assert.match(await run([process.execPath, cli, '--help']), /create-strata/);
-	for (const frontend of ['api', 'hybrid']) {
+	for (const frontend of ['api', 'react']) {
 		await run([
 			process.execPath,
 			cli,
@@ -81,17 +81,13 @@ try {
 		assert.ok(agents.includes('src/models/register.ts'));
 		assert.ok(agents.includes('database.model(Product)'));
 		assert.ok(!agents.includes('validate:host'));
-		assert.equal(agents.includes('bun run frontend:build'), frontend === 'hybrid');
+		assert.ok(!agents.includes('bun run frontend:build'));
 
-		if (frontend === 'hybrid') {
-			assert.ok((await readFile(join(app, 'public/assets/htmx.min.js'))).length > 1000);
-			assert.ok(existsSync(join(app, 'views/auth/login.eta')), 'Auth views must be generated');
-		}
+		assert.equal(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx')), frontend === 'react');
+		assert.equal(Boolean(generated.dependencies.react), frontend === 'react');
 	}
 
-	console.log(
-		`PASS ${manifest.name}@${manifest.version}: packed CLI generates API and hybrid apps`,
-	);
+	console.log(`PASS ${manifest.name}@${manifest.version}: packed CLI generates API and react apps`);
 } finally {
 	await rm(root, { recursive: true, force: true });
 }

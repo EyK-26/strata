@@ -258,12 +258,9 @@ try {
 	const destination = required(mfa.response.headers.get('location'));
 	const challenge = await request('with-mfa-follow-redirect', destination);
 	assert.equal(challenge.response.status, 200, 'SSO must lead to a reachable MFA challenge');
-	if (layers.frontend === 'api' || layers.frontend === 'spa-react') {
-		assert.equal(
-			(await request('general-web-login-stays-disabled', '/login')).response.status,
-			404,
-		);
-	}
+	assert.equal(layers.frontend, 'react');
+	assert.equal((await request('general-web-login', '/login')).response.status, 200);
+	assert.match(challenge.text, /Two-factor code/);
 	if (challenge.response.status === 200) {
 		csrf = challenge.text.match(/name="_token" value="([^"]+)"/)?.[1] ?? csrf;
 		const noCsrf = await fetch(new URL(destination, origin), {

@@ -1,3 +1,5 @@
+import { MigrationRollbackError } from '@getstrata/core/database/errors';
+
 import type { MigrationDownContext } from './types.ts';
 
 interface MigrationRollbackGuard {
@@ -16,7 +18,7 @@ async function guardMigrationRollback(
 	}
 
 	if (await guard.hasHistory()) {
-		throw new Error(guard.message);
+		throw new MigrationRollbackError(guard.message);
 	}
 }
 

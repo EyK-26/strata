@@ -43,7 +43,7 @@ function compileCreateTable(driver: DatabaseDriver, blueprint: Blueprint): strin
 
 	parts.push(...compileTableConstraints(driver, blueprint));
 
-	const statements = [`CREATE TABLE IF NOT EXISTS ${table} (\n  ${parts.join(',\n  ')}\n)`];
+	const statements = [`CREATE TABLE ${table} (\n  ${parts.join(',\n  ')}\n)`];
 
 	for (const index of blueprint.indexes) {
 		if (index.kind === 'unique' && index.columns.length === 1) {
@@ -176,7 +176,10 @@ function compileIndex(driver: DatabaseDriver, tableName: string, index: IndexDef
 
 	const unique = index.kind === 'unique' ? 'UNIQUE ' : '';
 
-	return `CREATE ${unique}INDEX IF NOT EXISTS ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)}(${columns})`;
+	// A failed concurrent build can leave an invalid index. Never mark it applied on retry.
+	const mode = index.concurrently ? 'CONCURRENTLY' : 'IF NOT EXISTS';
+
+	return `CREATE ${unique}INDEX ${mode} ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)}(${columns})`;
 }
 
 function compileSpecialIndex(

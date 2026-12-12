@@ -31,10 +31,7 @@ function normalizeOrderBy<TEntity extends object>(
 	// Object.entries widens the shorthand's declared column keys to string.
 	return (
 		Object.entries(orderBy) as Array<[keyof TEntity & string, QueryOrder<TEntity>['direction']]>
-	).map(([column, direction]) => ({
-		column,
-		direction,
-	}));
+	).flatMap(([column, direction]) => (direction === undefined ? [] : [{ column, direction }]));
 }
 
 function buildOrderByClause<TEntity extends object>(

@@ -1,3 +1,4 @@
+import { assertDefinedWhere } from './queryWhere.ts';
 import type { QueryWhere } from './types.ts';
 
 type ExistsClause = {
@@ -26,12 +27,14 @@ class WhereBuilder<
 	readonly nodes: WhereNode<TEntity>[] = [];
 
 	where(where: TWhere): this {
+		assertDefinedWhere(where);
 		this.nodes.push({ kind: 'and', where });
 
 		return this;
 	}
 
 	orWhere(where: TWhere): this {
+		assertDefinedWhere(where);
 		this.nodes.push({ kind: 'or', where });
 
 		return this;
