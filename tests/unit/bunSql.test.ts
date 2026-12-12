@@ -89,6 +89,9 @@ describe('pools connect to the database the URL names', () => {
 		// Bun reads these forms itself; `new URL` would see `localhost:` as the scheme.
 		expect(databaseNamedInUrl('localhost:5432/app')).toBeUndefined();
 		expect(databaseNamedInUrl('mysql://host/app')).toBeUndefined();
+		// A postgres URL that `new URL` cannot parse is left to Bun, which reports it.
+		expect(databaseNamedInUrl('postgres://host:abc/app')).toBeUndefined();
+		expect(databaseNamedInUrl('postgresql://[host/app')).toBeUndefined();
 	});
 
 	// `new URL` reads `postgres:5432/app` as the scheme `postgres:`; Bun reads the host `postgres`,
