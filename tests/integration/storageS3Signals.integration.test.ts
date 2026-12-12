@@ -142,13 +142,13 @@ test('native S3 signal-aware transfers preserve bytes, missing/error distinction
 			'signal-bytes',
 		);
 		await storage.writeStream('signal-blob', new Blob(['blob bytes']), options);
-		expect(new TextDecoder().decode((await storage.get('signal-string', options)) ?? undefined)).toBe(
-			'žluťoučký',
-		);
+		const stringBytes = await storage.get('signal-string', options);
+
+		expect(new TextDecoder().decode(stringBytes ?? undefined)).toBe('žluťoučký');
 		expect(await storage.get('signal-bytes', options)).toEqual(new Uint8Array([0, 1, 254, 255]));
-		expect(new TextDecoder().decode((await storage.get('signal-blob', options)) ?? undefined)).toBe(
-			'blob bytes',
-		);
+		const blobBytes = await storage.get('signal-blob', options);
+
+		expect(new TextDecoder().decode(blobBytes ?? undefined)).toBe('blob bytes');
 		expect(await storage.get('missing', options)).toBeNull();
 		await expect(storage.get('denied', options)).rejects.toMatchObject({ code: 'AccessDenied' });
 
