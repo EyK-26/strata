@@ -1,23 +1,23 @@
 import { describe, expect, test } from 'bun:test';
 
 import { BadRequestError } from '@getstrata/core/errors/http';
-import { spaContentSecurityPolicy } from '@getstrata/core/http/contentSecurityPolicy';
+import { pageContentSecurityPolicy } from '@getstrata/core/http/contentSecurityPolicy';
 import { applyConditionalGet } from '@getstrata/core/http/etag';
 import { validateUploadFile } from '@getstrata/core/http/parseMultipartUpload';
 import { sanitizeInternalPath } from '@getstrata/core/http/safeInternalPath';
 import { securedBindRouteModel } from '@getstrata/core/http/securedRouteModelBinding';
 import { redirectResponse } from '@getstrata/core/view/htmlResponse';
 
-describe('spaContentSecurityPolicy', () => {
-	test('serializes the SPA baseline without inline allowances', () => {
-		expect(spaContentSecurityPolicy()).toBe(
+describe('pageContentSecurityPolicy', () => {
+	test('serializes the page baseline without inline allowances', () => {
+		expect(pageContentSecurityPolicy()).toBe(
 			"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
 				"img-src 'self' data: https:; font-src 'self'; frame-ancestors 'none'; base-uri 'self'",
 		);
 	});
 
 	test('adds the request nonce to script and style sources', () => {
-		const policy = spaContentSecurityPolicy('abc123');
+		const policy = pageContentSecurityPolicy('abc123');
 
 		expect(policy).toContain("script-src 'self' 'nonce-abc123'");
 		expect(policy).toContain("style-src 'self' 'nonce-abc123'");

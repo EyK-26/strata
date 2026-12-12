@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -60,13 +59,7 @@ function migrationDirectory(): string {
 }
 
 function webViewsDirectory(pluralSlug: string): string {
-	const productViews = join(process.cwd(), 'views');
-
-	if (existsSync(productViews)) {
-		return join(productViews, pluralSlug);
-	}
-
-	return join(process.cwd(), 'resources', 'views', pluralSlug);
+	return join(process.cwd(), 'resources', 'js', 'Pages', toPascalCase(pluralSlug));
 }
 
 export {

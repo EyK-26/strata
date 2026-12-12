@@ -215,13 +215,13 @@ test('application captures configuration before asynchronous provisioning and ho
 
 	const { bootstrapApp } = defineApp({
 		...definition,
-		frontend: 'hybrid',
+		frontend: 'react',
 		modulesDirectory: 'domain',
-		defaults: { ...definition.defaults, FRONTEND_MODE: 'hybrid', SPA_PREFIX: '/portal' },
+		defaults: { ...definition.defaults, FRONTEND_MODE: 'react' },
+		renderPage: (page) => `<main>${page}</main>`,
 		ensureDatabase: async (options) => {
 			snapshot = options.environment;
 			process.env.FRONTEND_MODE = 'api';
-			process.env.SPA_PREFIX = '/changed';
 			process.env.DATABASE_URL = 'wrong';
 		},
 		migrate: async (env) => {
@@ -244,9 +244,8 @@ test('application captures configuration before asynchronous provisioning and ho
 	expect(Object.isFrozen(snapshot)).toBe(true);
 	expect(boot.config.databaseUrl).toBe(database.url);
 	expect(Object.keys(boot.routes)).toEqual(
-		expect.arrayContaining(['/portal', '/document', '/probe']),
+		expect.arrayContaining(['/assets/*', '/document', '/probe']),
 	);
-	expect(boot.routes['/changed']).toBeUndefined();
 	expect(Object.keys(boot.queue)).toEqual(['dispatch']);
 	expect(
 		(
@@ -645,7 +644,7 @@ test('every invalid variable is reported together before secrets, provisioning o
 		'QUEUE_DRIVER',
 		'RATE_LIMIT_PER_MINUTE',
 	]);
-	expect(String(failure)).toContain('FRONTEND_MODE="htmx": expected one of api, server-htmx');
+	expect(String(failure)).toContain('FRONTEND_MODE="htmx": expected one of api, react');
 	expect(reached).toEqual([]);
 	expect(owners).toEqual([]);
 });
@@ -654,7 +653,7 @@ test('a padded application default is validated as written, not trimmed into a v
 	const {
 		app: { bootstrapApp },
 	} = await fixture({
-		defaults: { DATABASE_URL: UNOPENED_POSTGRES.url, FRONTEND_MODE: ' hybrid ' },
+		defaults: { DATABASE_URL: UNOPENED_POSTGRES.url, FRONTEND_MODE: ' react ' },
 	});
 
 	const failure = await bootstrapApp({
@@ -665,7 +664,7 @@ test('a padded application default is validated as written, not trimmed into a v
 		},
 	}).catch((error: unknown) => error);
 
-	expect(String(failure)).toContain('FRONTEND_MODE=" hybrid ": expected one of api');
+	expect(String(failure)).toContain('FRONTEND_MODE=" react ": expected one of api');
 	expect(owners).toEqual([]);
 });
 
@@ -743,13 +742,6 @@ test.each([
 		'an unsafe SIEM export URL',
 		{ SIEM_EXPORT_URL: 'ftp://siem.example.test/events' },
 		new BadRequestError('Webhook URL must use HTTPS.'),
-	],
-	[
-		'an SPA prefix inside the API',
-		{ SPA_PREFIX: '/api' },
-		new Error(
-			'SPA_PREFIX must be a dedicated URL path outside API, assets and health/metrics routes.',
-		),
 	],
 ] as const)('%s fails before provisioning or migrations', async (_case, settings, expected) => {
 	const reached: string[] = [];
@@ -861,16 +853,7 @@ test('canonical provider boot completes before application route factories', asy
 });
 
 test('defineApp registers one custom view provider per boot and renders its pages and errors', async () => {
-	const { definition, root } = await fixture();
-
-	const directory = join(root, 'custom-views');
-
-	await mkdir(join(directory, 'errors'), { recursive: true });
-	await writeFile(join(directory, 'home.eta'), '<main>Welcome to <%= it.appName %></main>');
-	await writeFile(
-		join(directory, 'errors/not-found.eta'),
-		'<main><%= it.appName %>: <%= it.message %></main>',
-	);
+	const { definition } = await fixture();
 
 	const configured: (string | undefined)[] = [];
 
@@ -878,12 +861,26 @@ test('defineApp registers one custom view provider per boot and renders its page
 
 	const app = defineApp({
 		...definition,
-		frontend: 'hybrid',
+		frontend: 'react',
 		createViewProvider(environment) {
 			expect(Object.isFrozen(environment)).toBe(true);
 			configured.push(environment.APP_NAME);
 
-			const provider = createViewProvider({ env: environment, directory, layout: false });
+			const provider = createViewProvider({
+				env: environment,
+				layout: false,
+				renderPage(page, data) {
+					if (page === 'home') {
+						return `<main>Welcome to ${data.appName}</main>`;
+					}
+
+					if (page === 'errors/not-found') {
+						return `<main>${data.appName}: ${data.message}</main>`;
+					}
+
+					throw new Error(`Unexpected page: ${page}`);
+				},
+			});
 
 			return {
 				...provider,

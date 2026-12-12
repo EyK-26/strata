@@ -50,7 +50,7 @@ describe('createWebRoutes', () => {
 	const previousFrontendMode = process.env.FRONTEND_MODE;
 
 	beforeEach(async () => {
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 		await mkdir(PUBLIC_ASSETS_DIR, { recursive: true });
 	});
 
@@ -132,7 +132,7 @@ describe('mergeWebRoutes', () => {
 	});
 
 	test('merges web asset routes ahead of api routes when views are enabled', () => {
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 		const apiRoutes: AppRouteMap = {
 			'/health': {
 				GET: async () => Response.json({ ok: true }),
@@ -144,8 +144,17 @@ describe('mergeWebRoutes', () => {
 		expect(merged['/assets/*']).toBeDefined();
 		expect(merged['/health']).toBeDefined();
 	});
+	test('rejects an application handler colliding with the public asset route', () => {
+		process.env.FRONTEND_MODE = 'react';
+		const existing = { '/assets/*': async () => new Response('module') };
+
+		expect(() =>
+			mergeWebRoutes(createTestDependencies(), existing, { modules: [] }),
+		).toThrow('Duplicate route');
+	});
+
 	test('API and module web methods compose without losing operations', () => {
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 		const apiRoute = { GET: () => new Response('api') };
 
 		const merged = mergeWebRoutes(

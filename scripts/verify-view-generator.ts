@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
 const fixture = await createGeneratedSecurityApp('column', [
-	'--frontend=server-htmx',
+	'--frontend=react',
 	'--auth=headers',
 	'--tenancy=none',
 	'--cache=array',
@@ -95,13 +95,13 @@ try {
 
 	assert.match(await run([cli, 'help']), /make:view/);
 	await run([cli, 'make:view', 'reports/Summary']);
-	await run([cli, 'make:view', 'partials/_card.eta']);
+	await run([cli, 'make:view', 'partials/_card.tsx']);
 	await run([cli, 'make:view', 'errors/404']);
-	const template = join(fixture.app, 'views/reports/summary.eta');
+	const template = join(fixture.app, 'resources/js/Pages/Reports/Summary.tsx');
 
 	const source = await readFile(template, 'utf8');
 
-	assert.match(await run([cli, 'make:view', 'reports/summary.eta'], 1), /already exists/);
+	assert.match(await run([cli, 'make:view', 'reports/summary.tsx'], 1), /already exists/);
 	assert.match(await run([cli, 'make:view', '../escape'], 1), /relative name/);
 	assert.match(await run([cli, 'make:view', 'safe', '--force'], 1), /option/);
 	assert.equal(await readFile(template, 'utf8'), source);
@@ -112,29 +112,31 @@ try {
 	);
 	assert.deepEqual(await readdir(join(fixture.app, 'src/db/migrations')), migrations);
 	await writeFile(
-		join(fixture.app, 'view-contract.ts'),
+		join(fixture.app, 'view-contract.tsx'),
 		`import assert from "node:assert/strict";
-import { join } from "node:path";
-import { EtaViewEngine } from "@getstrata/core/view";
-const engine = new EtaViewEngine(join(process.cwd(), "views"));
-const html = await engine.render("reports/summary", { title: "Příliš žluťoučký", message: "<script>alert(1)</script>" }, { layout: false });
+import { renderToString } from "react-dom/server";
+import Summary from "./resources/js/Pages/Reports/Summary.tsx";
+import Card from "./resources/js/Pages/Partials/Card.tsx";
+import NotFound from "./resources/js/Pages/Errors/404.tsx";
+
+const html = renderToString(<Summary data={{ title: "Příliš žluťoučký", message: "<script>alert(1)</script>" }} />);
 assert.ok(html.includes("Příliš žluťoučký"));
 assert.ok(html.includes("&lt;script&gt;"));
 assert.ok(!html.includes("<script>"));
-for (const template of ["partials/_card", "errors/404"]) assert.ok((await engine.render(template, {}, { layout: false })).includes("<section>"));
+for (const Page of [Card, NotFound]) assert.ok(renderToString(<Page data={{}} />).includes("<section>"));
 console.log(JSON.stringify({ installedView: true, escaped: true, accented: true }));
 `,
 	);
-	assert.match(await run(['view-contract.ts']), /"installedView":true/);
+	assert.match(await run(['view-contract.tsx']), /"installedView":true/);
 	await run(['run', 'check']);
-	const views = join(fixture.app, 'views'),
-		kept = join(fixture.app, 'views-kept');
+	const views = join(fixture.app, 'resources/js/Pages'),
+		kept = join(fixture.app, 'resources/js/Pages-kept');
 
 	await rename(views, kept);
 	try {
 		await symlink(kept, views);
 		assert.match(await run([cli, 'make:view', 'refused'], 1), /symbolic link/);
-		assert.equal(await Bun.file(join(kept, 'refused.eta')).exists(), false);
+		assert.equal(await Bun.file(join(kept, 'Refused.tsx')).exists(), false);
 	} finally {
 		await rm(views);
 		await rename(kept, views);
@@ -142,7 +144,7 @@ console.log(JSON.stringify({ installedView: true, escaped: true, accented: true 
 	console.log(
 		JSON.stringify({
 			installedViewGenerator: true,
-			etaRendered: true,
+			reactRendered: true,
 			escaped: true,
 			noImplicitRoutesOrMigrations: true,
 		}),

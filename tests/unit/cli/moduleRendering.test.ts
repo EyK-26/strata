@@ -56,6 +56,14 @@ for (const { profile } of baselines) {
 
 			expect(routes).toContain('kernel.wrapAbility(');
 			expect(routes).toContain('ports.database');
+			if (profile.withWeb) {
+				const page = await readFile(
+					join(directory, 'resources/js/Pages', `${className}s`, 'Index.tsx'),
+					'utf8',
+				);
+
+				expect(() => new Bun.Transpiler({ loader: 'tsx' }).transformSync(page)).not.toThrow();
+			}
 			expect(await readFile(join(directory, 'src/models/register.ts'), 'utf8')).toBe(
 				'// Existing model registry\n',
 			);
@@ -84,7 +92,7 @@ test('rendering produces independent in-memory manifests without writing to disk
 
 	expect(next.files.get('http/controllers/ItemController.ts')).toBe(originalController);
 	expect(next.webFiles.has('http/controllers/ItemWebController.ts')).toBe(true);
-	expect(next.viewFiles.has('index.eta')).toBe(true);
+	expect(next.viewFiles.has('Index.tsx')).toBe(true);
 });
 
 test('canonical module inventory retains the three existing profiles', () => {

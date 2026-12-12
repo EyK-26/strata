@@ -19,7 +19,7 @@ describe('starter template CLI', () => {
 		expect(packageJson.dependencies['@getstrata/cli']).toBe('^6.0.0');
 		expect(packageJson.dependencies['@getstrata/core']).toBe('^6.0.0');
 		expect(packageJson.dependencies['@getstrata/bootstrap']).toBe('^6.0.0');
-		expect(packageJson.dependencies.eta).toBe('^4.6.0');
+		expect(packageJson.dependencies.eta).toBeUndefined();
 		expect(packageJson.scripts.dev).toBe('strata dev');
 		expect(packageJson.scripts.start).toBe('strata start');
 		expect(packageJson.scripts['db:migrate']).toBe('strata migrate');

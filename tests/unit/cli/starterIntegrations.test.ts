@@ -6,7 +6,6 @@ import { join } from 'node:path';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import {
@@ -45,7 +44,6 @@ function generateFromArgs(directory: string, argv: string[]): string {
 		targetDir: join(directory, name),
 		layers: layersFromFlags(flags),
 		templateRoot: resolveTemplateRoot(),
-		overlayRoot: resolveOverlayRoot(),
 	});
 
 	return join(directory, name);
@@ -83,7 +81,7 @@ describe('create-strata integration extras', () => {
 
 		const app = generateFromArgs(root, [
 			'gh-app',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie',
 			'--oauth-github',
 			'--yes',
@@ -100,7 +98,7 @@ describe('create-strata integration extras', () => {
 		expect(auth).toContain('"/auth/github/callback"');
 		expect(auth).toContain('GitHubOAuthProvider');
 		expect(auth).toContain('completeBrowserSsoLogin');
-		const login = await readFile(join(app, 'views/auth/login.eta'), 'utf8');
+		const login = await readFile(join(app, 'resources/js/Pages/Auth/Login.tsx'), 'utf8');
 
 		expect(login).toContain('/auth/github');
 	});
@@ -110,7 +108,7 @@ describe('create-strata integration extras', () => {
 
 		const app = generateFromArgs(root, [
 			'oidc-app',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie',
 			'--oidc',
 			'--yes',
@@ -130,9 +128,9 @@ describe('create-strata integration extras', () => {
 		expect(auth).toContain('sealOidcPkceCookie');
 		expect(auth).toContain('readOidcPkceCookie');
 		expect(auth).not.toContain('getAuthorizationUrl');
-		const login = await readFile(join(app, 'views/auth/login.eta'), 'utf8');
+		const login = await readFile(join(app, 'resources/js/Pages/Auth/Login.tsx'), 'utf8');
 
-		expect(login).toContain('it.oidcLogin');
+		expect(login).toContain('data.oidcLogin');
 		expect(login).toContain('href="/auth/oidc"');
 		const composition = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 

@@ -138,7 +138,7 @@ describe('web routing helpers', () => {
 	test('wrapWebRegister swaps a throttled HTML response for the throttle page but keeps JSON 429', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 
 		try {
 			const handler = routing.wrapWebRegister(
@@ -166,7 +166,7 @@ describe('web routing helpers', () => {
 	test('wrapWebRegister applies the web group so a POST without CSRF is an HTML 403', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 
 		try {
 			const handler = routing.wrapWebRegister(

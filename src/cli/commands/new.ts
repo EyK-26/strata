@@ -1,11 +1,11 @@
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { type FrontendMode, parseFrontendMode } from '../../config/frontend';
 
 interface NewCommandPaths {
-	/** Root holding the `api`, `server-htmx` and `spa-react` scaffold trees. */
+	/** Root holding the in-place API scaffold tree. */
 	templateRoot: string;
 	/** create-strata generator used when a project name is given. */
 	starterGenerate: string;
@@ -27,7 +27,28 @@ function parseArgs(args: string[]): { template: ScaffoldTemplate; envPath: strin
 
 	let envPath = join(process.cwd(), '.env');
 
-	for (const arg of args) {
+	for (let index = 0; index < args.length; index += 1) {
+		const arg = args[index];
+
+		if (!arg) {
+			continue;
+		}
+
+		if (arg === '--frontend' || arg === '--template' || arg === '--env') {
+			const value = args[++index];
+
+			if (!value || value.startsWith('-')) {
+				throw new Error(`Missing value for ${arg}.`);
+			}
+
+			if (arg === '--env') {
+				envPath = join(process.cwd(), value);
+			} else {
+				template = parseTemplateMode(value);
+			}
+			continue;
+		}
+
 		if (arg.startsWith('--frontend=')) {
 			template = parseFrontendMode(arg.slice('--frontend='.length));
 			continue;
@@ -40,7 +61,10 @@ function parseArgs(args: string[]): { template: ScaffoldTemplate; envPath: strin
 
 		if (arg.startsWith('--env=')) {
 			envPath = join(process.cwd(), arg.slice('--env='.length));
+			continue;
 		}
+
+		throw new Error(`Unsupported new option: ${arg}.`);
 	}
 
 	return { template, envPath };
@@ -102,7 +126,6 @@ function firstPositional(args: string[]): string | undefined {
 		'--cache',
 		'--queue',
 		'--mail',
-		'--spa-prefix',
 		'--docker-services',
 		'--template',
 		'--env',
@@ -160,13 +183,14 @@ async function runNewCommand(paths: NewCommandPaths, args: string[]): Promise<vo
 
 	const { template, envPath } = parseArgs(args);
 
-	if (template === 'hybrid') {
-		await copyTemplateTree(join(templateRoot, 'server-htmx'), process.cwd());
-		await copyTemplateTree(join(templateRoot, 'spa-react'), process.cwd());
-	} else if (template === 'server-htmx') {
-		await copyTemplateTree(join(templateRoot, 'server-htmx'), process.cwd());
-	} else if (template === 'spa-react') {
-		await copyTemplateTree(join(templateRoot, 'spa-react'), process.cwd());
+	if (template === 'react') {
+		const renderer = join(process.cwd(), 'resources/js/render.tsx');
+
+		if (!existsSync(renderer) || !statSync(renderer).isFile()) {
+			throw new Error(
+				'React pages require resources/js/render.tsx. Create a React app with: bunx create-strata <name> --frontend=react',
+			);
+		}
 	} else {
 		await copyTemplateTree(join(templateRoot, 'api'), process.cwd());
 	}
@@ -175,32 +199,11 @@ async function runNewCommand(paths: NewCommandPaths, args: string[]): Promise<vo
 
 	console.log(`Frontend mode set to "${template}" in ${envPath}.`);
 
-	if (template === 'hybrid') {
-		console.log('Hybrid mode enabled:');
-		console.log('- Staff HTML: resources/views/ (Eta templates with CSRF + flash)');
-		console.log('- SPA: frontend/ served under /app/* (keep HTML at /)');
+	if (template === 'react') {
+		console.log('Server React pages enabled:');
+		console.log('- resources/js/Pages/ (server-rendered React pages)');
+		console.log('- resources/js/render.tsx (application-owned page renderer)');
 		console.log('\nRestart the app after changing FRONTEND_MODE.');
-
-		return;
-	}
-
-	if (template === 'server-htmx') {
-		console.log('Server pages enabled:');
-		console.log('- resources/views/ (Eta templates with CSRF + flash)');
-		console.log('- public/assets/ (static CSS)');
-		console.log('- Sample organization CRUD views under resources/views/organizations/');
-		console.log('- Web routes via module webRoutes()');
-		console.log('\nRestart the app after changing FRONTEND_MODE.');
-
-		return;
-	}
-
-	if (template === 'spa-react') {
-		console.log('SPA mode enabled:');
-		console.log('- frontend/ (Bun + React scaffold with sample CRUD pages)');
-		console.log('- Dev: cd frontend && bun install && bun run dev');
-		console.log('- Prod: cd frontend && bun run build, then serve /app/* from dist');
-		console.log('\nRestart the API app after changing FRONTEND_MODE.');
 
 		return;
 	}

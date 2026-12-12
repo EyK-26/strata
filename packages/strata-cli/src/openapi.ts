@@ -13,7 +13,6 @@ import {
 	resolveOpenApiConfig,
 } from '@getstrata/core/openapi/generator';
 import { validateOpenApiSpec } from '@getstrata/core/openapi/validate';
-import { readSpaPrefix } from '@getstrata/core/runtime/frontendMode';
 
 import { withCommandCleanup } from './commandCleanup.ts';
 
@@ -21,41 +20,29 @@ type AppCleanup = () => void | Promise<void>;
 
 type AppBootstrap = () => Promise<{ routes: Record<string, unknown> }>;
 
-function isSpaDocumentedPath(path: string, spaPrefix: string): boolean {
-	return path === '/*' || path === spaPrefix || path.startsWith(`${spaPrefix}/`);
-}
-
-function isWebOnlyPath(metadata: readonly RegisteredRoute[]): boolean {
-	return (
-		metadata.some((route) => route.middleware.includes('web')) &&
-		!metadata.some((route) => route.middleware.includes('api'))
-	);
-}
-
-function shouldKeepOpenApiPath(
-	path: string,
-	registered: readonly RegisteredRoute[],
-	spaPrefix: string,
-): boolean {
-	if (isSpaDocumentedPath(path, spaPrefix)) {
-		return false;
-	}
-
-	const metadata = registered.filter((route) => route.path === path);
-
-	return !isWebOnlyPath(metadata);
-}
-
 async function registerAppOpenApiRoutes(
 	bootstrap: AppBootstrap,
-	spaPrefix = '/app',
 ): Promise<readonly RegisteredRoute[]> {
 	const { routes } = await bootstrap();
 
 	const registered = getRouteInventory(compileRouteMap(routes));
 
+	const web = new Set<string>();
+
+	const api = new Set<string>();
+
+	for (const route of registered) {
+		if (route.middleware.includes('web')) {
+			web.add(route.path);
+		}
+
+		if (route.middleware.includes('api')) {
+			api.add(route.path);
+		}
+	}
+
 	return Object.freeze(
-		registered.filter((route) => shouldKeepOpenApiPath(route.path, registered, spaPrefix)),
+		registered.filter(({ path }) => path !== '/*' && (!web.has(path) || api.has(path))),
 	);
 }
 
@@ -63,11 +50,11 @@ function createOpenApiCommand(
 	bootstrap: AppBootstrap,
 	operation: (routes: readonly RegisteredRoute[]) => Promise<number | undefined>,
 	close: AppCleanup | undefined,
-	spaPrefix: string,
+
 ) {
 	return async (): Promise<void> => {
 		const exitCode = await withCommandCleanup(async () => {
-			const routes = await registerAppOpenApiRoutes(bootstrap, spaPrefix);
+			const routes = await registerAppOpenApiRoutes(bootstrap);
 
 			return operation(routes);
 		}, close);
@@ -82,7 +69,7 @@ function createOpenApiGenerateCommand(
 	bootstrap: AppBootstrap,
 	close?: AppCleanup,
 	config: OpenApiConfig = resolveOpenApiConfig(process.env),
-	spaPrefix = readSpaPrefix(),
+
 ) {
 	config = Object.freeze({ ...config });
 
@@ -101,7 +88,7 @@ function createOpenApiGenerateCommand(
 			return undefined;
 		},
 		close,
-		spaPrefix,
+
 	);
 }
 
@@ -109,7 +96,7 @@ function createOpenApiValidateCommand(
 	bootstrap: AppBootstrap,
 	close?: AppCleanup,
 	config: OpenApiConfig = resolveOpenApiConfig(process.env),
-	spaPrefix = readSpaPrefix(),
+
 ) {
 	config = Object.freeze({ ...config });
 
@@ -134,7 +121,7 @@ function createOpenApiValidateCommand(
 			return undefined;
 		},
 		close,
-		spaPrefix,
+
 	);
 }
 
@@ -142,7 +129,7 @@ function createOpenApiCheckCommand(
 	bootstrap: AppBootstrap,
 	close?: AppCleanup,
 	config: OpenApiConfig = resolveOpenApiConfig(process.env),
-	spaPrefix = readSpaPrefix(),
+
 ) {
 	config = Object.freeze({ ...config });
 
@@ -183,7 +170,7 @@ function createOpenApiCheckCommand(
 			return undefined;
 		},
 		close,
-		spaPrefix,
+
 	);
 }
 

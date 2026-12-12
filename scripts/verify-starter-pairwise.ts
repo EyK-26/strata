@@ -7,7 +7,6 @@ import { join } from 'node:path';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../packages/strata-starter/src/generate';
 import { starterInstallIdentity } from '../tests/helpers/starterInstallIdentity';
@@ -51,7 +50,6 @@ const receipt = {
 	limits: {
 		concurrency: 2,
 		compiler: 'installed TypeScript 7',
-		frontendBuild: false,
 		externalProviders: false,
 		mailDelivery: false,
 		dockerStartup: false,
@@ -191,7 +189,6 @@ try {
 			targetDir: app,
 			layers: profile.layers,
 			templateRoot: resolveTemplateRoot(),
-			overlayRoot: resolveOverlayRoot(),
 		});
 		record.stages.generation = 'pass';
 		const file = join(app, 'package.json');

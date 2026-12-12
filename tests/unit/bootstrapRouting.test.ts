@@ -81,7 +81,7 @@ describe('bootstrap web routing', () => {
 	});
 
 	test('wrapSecuredRouteModelByKey returns a styled HTML 404 for a missing slug', async () => {
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 		const gate = new PolicyGate();
 
 		gate.register('forum', new PublicForumPolicy());

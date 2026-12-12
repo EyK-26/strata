@@ -1,7 +1,10 @@
 [
 	{
 		"name": "api-headers-local",
-		"args": ["--yes"],
+		"args": [
+			"--frontend=api",
+			"--yes"
+		],
 		"files": {
 			".dockerignore": "24b5e39e7ba518a13b812c5ef45880b58acc5a2d64d41469aa51de899553d554",
 			"src/config/app.ts": "fb9a1555e7d28ae40176bd9ec2d8a88f5030b0ba03123f6cdf79cff702374dfd",
@@ -42,9 +45,9 @@
 		}
 	},
 	{
-		"name": "htmx-cookie-tools",
+		"name": "react-cookie-tools",
 		"args": [
-			"--frontend=server-htmx",
+			"--frontend=react",
 			"--auth=cookie",
 			"--mfa",
 			"--email-verification",
@@ -119,9 +122,9 @@
 		}
 	},
 	{
-		"name": "hybrid-combined-rls",
+		"name": "react-combined-rls",
 		"args": [
-			"--frontend=hybrid",
+			"--frontend=react",
 			"--auth=cookie-token-jwt",
 			"--tenancy=rls",
 			"--mfa",
@@ -135,7 +138,6 @@
 			"--cache=redis",
 			"--queue=redis",
 			"--mail=smtp",
-			"--spa-prefix=/workspace",
 			"--docker"
 		],
 		"files": {
@@ -230,9 +232,9 @@
 		}
 	},
 	{
-		"name": "spa-jwt-local",
+		"name": "react-jwt-local",
 		"args": [
-			"--frontend=spa-react",
+			"--frontend=react",
 			"--auth=jwt",
 			"--email-verification",
 			"--mail=smtp",
@@ -368,6 +370,7 @@
 	{
 		"name": "api-cookie-token-column-local",
 		"args": [
+			"--frontend=api",
 			"--auth=cookie-token",
 			"--tenancy=column",
 			"--mfa",
@@ -441,8 +444,12 @@
 		}
 	},
 	{
-		"name": "htmx-cookie-local",
-		"args": ["--frontend=server-htmx", "--auth=cookie", "--no-docker"],
+		"name": "react-cookie-local",
+		"args": [
+			"--frontend=react",
+			"--auth=cookie",
+			"--no-docker"
+		],
 		"files": {
 			".strata/generator.json": "566b2f289b960429f97fc3f60c55699a941866ea6f3bf73fe4db387401d02a7f",
 			"storage/.gitkeep": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
@@ -502,9 +509,9 @@
 		}
 	},
 	{
-		"name": "hybrid-headers-redis-tools",
+		"name": "react-headers-redis-tools",
 		"args": [
-			"--frontend=hybrid",
+			"--frontend=react",
 			"--auth=headers",
 			"--tenancy=column",
 			"--cache=redis",

@@ -1,5 +1,4 @@
 import {
-	copyFileSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -9,29 +8,15 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { copyOverlayTree, copyTree, removeIfExists, writeText } from './copy.ts';
+import { copyTree, removeIfExists, writeText } from './copy.ts';
 import { usesComposePostgres } from './databaseDefaults.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
 import type { ParsedFlags } from './parseArgs.ts';
 import { parseCreateStrataArgs, usage } from './parseArgs.ts';
 import { resolveStarterPlan } from './prompt.ts';
 import { renderAgentInstructions } from './renderAgentInstructions.ts';
-import {
-	renderAuthDirectory,
-	renderAuthProvider,
-	renderConfirmPasswordView,
-	renderForgotPasswordView,
-	renderHomeView,
-	renderLayout,
-	renderLoginView,
-	renderMfaChallengeView,
-	renderMfaSetupView,
-	renderPendingMfaTs,
-	renderRegisterView,
-	renderResetPasswordView,
-	renderSiteCss,
-	renderVerifyEmailView,
-} from './renderAuth.ts';
+import { renderAuthDirectory, renderAuthProvider, renderPendingMfaTs } from './renderAuth.ts';
+import { renderReactPages, renderSiteCss } from './renderAuthViews.ts';
 import {
 	renderConfigTs,
 	renderCreateAppTs,
@@ -111,26 +96,6 @@ function resolveTemplateRoot(root = starterPackageRoot()): string {
 	return fromDist;
 }
 
-function resolveOverlayRoot(root = starterPackageRoot()): string {
-	const candidates = [
-		join(root, 'templates/overlays'),
-		join(root, 'dist/templates/overlays'),
-		join(root, '../../templates/scaffold'),
-	];
-
-	for (const candidate of candidates) {
-		if (
-			existsSync(join(candidate, 'server-htmx')) ||
-			existsSync(join(candidate, 'spa-react')) ||
-			existsSync(join(candidate, 'api'))
-		) {
-			return candidate;
-		}
-	}
-
-	return candidates[0] ?? join(root, 'templates/overlays');
-}
-
 function assertProjectName(projectName: string): void {
 	if (!PROJECT_NAME_PATTERN.test(projectName)) {
 		throw new Error('Project name must contain only letters, numbers, hyphens, and underscores.');
@@ -154,16 +119,6 @@ function resolveProjectTarget(
 	return { projectName, targetDir };
 }
 
-function applyFrontendOverlays(
-	overlayRoot: string,
-	targetDir: string,
-	plan: StarterFeaturePlan,
-): void {
-	if (plan.decisions.frontendBuild) {
-		copyOverlayTree(join(overlayRoot, 'spa-react'), targetDir);
-	}
-}
-
 function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan): void {
 	const { decisions } = plan;
 
@@ -172,41 +127,6 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	const { layers } = plan;
 
 	const src = join(targetDir, 'src');
-
-	if (decisions.frontendBuild) {
-		const transport = decisions.browserTransport;
-
-		const mfa = decisions.pendingMfa;
-
-		writeText(
-			join(targetDir, 'frontend/src/auth/config.ts'),
-			`export type AuthTransport = "cookie" | "token" | "jwt" | "headers";\n\nexport const AUTH_CONFIG: { transport: AuthTransport; mfa: boolean } = ${JSON.stringify({ transport, mfa })};\n`,
-		);
-
-		writeText(
-			join(targetDir, 'frontend/src/config.ts'),
-			`import { validateSpaPrefix } from "@getstrata/core/runtime/frontendMode";
-
-// Generated scripts supply only this public value before Bun starts.
-export const SPA_PREFIX = validateSpaPrefix(process.env.BUN_PUBLIC_SPA_PREFIX);
-
-export const TENANCY_ENABLED = ${decisions.tenantTable};
-`,
-		);
-		const manifestPath = join(targetDir, 'frontend/package.json');
-
-		const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
-			scripts: Record<string, string>;
-		};
-
-		// Bun's HTML/HMR bundler reads its scoped environment at process startup.
-		const publicEnv = `BUN_PUBLIC_SPA_PREFIX="\${SPA_PREFIX:-${layers.spaPrefix}}"`;
-
-		manifest.scripts.dev = `${publicEnv} bun --hot dev-server.ts`;
-		manifest.scripts.build = `${publicEnv} bun run build.ts`;
-		manifest.scripts.preview = `bun run build && ${publicEnv} bun dev-server.ts --preview`;
-		writeText(manifestPath, JSON.stringify(manifest, null, 2));
-	}
 
 	writeText(join(targetDir, '.bun-version'), '1.4.4\n');
 	writeText(join(targetDir, 'AGENTS.md'), renderAgentInstructions(projectName, plan));
@@ -229,8 +149,8 @@ export const TENANCY_ENABLED = ${decisions.tenantTable};
 
 	writeText(join(targetDir, 'strata.layers.json'), renderLayersManifest(projectName, plan));
 
-	writeText(join(targetDir, 'Dockerfile'), renderDockerfile(plan));
-	writeText(join(targetDir, '.dockerignore'), renderDockerignore(plan));
+	writeText(join(targetDir, 'Dockerfile'), renderDockerfile());
+	writeText(join(targetDir, '.dockerignore'), renderDockerignore());
 
 	const compose = renderDockerCompose(projectName, plan);
 
@@ -356,49 +276,10 @@ export const TENANCY_ENABLED = ${decisions.tenantTable};
 		removeIfExists(join(src, 'bootstrap/pendingMfa.ts'));
 	}
 
-	if (decisions.serverViews || decisions.mfaViews) {
+	if (decisions.serverViews) {
 		writeText(join(targetDir, 'public/assets/site.css'), renderSiteCss());
-		// HTMX 2.0.4 from unpkg. See templates/public/assets/htmx.min.js.version.
-		const htmxSource = join(
-			options.templateRoot ?? starterPackageRoot(),
-			'public/assets/htmx.min.js',
-		);
-
-		const htmxFallback = join(starterPackageRoot(), 'templates/public/assets/htmx.min.js');
-
-		const htmxPath = existsSync(htmxSource) ? htmxSource : htmxFallback;
-
-		if (existsSync(htmxPath)) {
-			mkdirSync(join(targetDir, 'public/assets'), { recursive: true });
-			copyFileSync(htmxPath, join(targetDir, 'public/assets/htmx.min.js'));
-			const versionSidecar = `${htmxPath}.version`;
-
-			if (existsSync(versionSidecar)) {
-				copyFileSync(versionSidecar, join(targetDir, 'public/assets/htmx.min.js.version'));
-			}
-		}
-
-		if (decisions.serverViews) {
-			writeText(join(targetDir, 'views/home.eta'), renderHomeView(projectName, plan));
-		}
-
-		writeText(join(targetDir, 'views/layouts/app.eta'), renderLayout(plan, projectName));
-	}
-
-	if (decisions.htmlAuth) {
-		writeText(join(targetDir, 'views/auth/login.eta'), renderLoginView(plan));
-		writeText(join(targetDir, 'views/auth/register.eta'), renderRegisterView());
-		writeText(join(targetDir, 'views/auth/forgot-password.eta'), renderForgotPasswordView());
-		writeText(join(targetDir, 'views/auth/reset-password.eta'), renderResetPasswordView());
-
-		if (layers.extras.emailVerification) {
-			writeText(join(targetDir, 'views/auth/verify-email.eta'), renderVerifyEmailView());
-		}
-
-		if (layers.extras.mfa) {
-			writeText(join(targetDir, 'views/auth/mfa-challenge.eta'), renderMfaChallengeView());
-			writeText(join(targetDir, 'views/auth/mfa-setup.eta'), renderMfaSetupView());
-			writeText(join(targetDir, 'views/auth/confirm-password.eta'), renderConfirmPasswordView());
+		for (const [path, source] of Object.entries(renderReactPages(plan, projectName))) {
+			writeText(join(targetDir, path), source);
 		}
 	}
 
@@ -460,11 +341,6 @@ function printNextSteps(
 
 	console.log('  bun install');
 
-	if (plan.decisions.frontendBuild) {
-		console.log('  bun run frontend:install');
-		console.log('  bun run frontend:build');
-	}
-
 	console.log('  bun run db:migrate');
 	console.log('  bun run dev\n');
 	console.log('The strata binary is local to the app, so use the bun run scripts above.');
@@ -498,7 +374,6 @@ function generateProject(options: GenerateOptions): StarterFeaturePlan {
 			options.projectName,
 			new Set(['overlays', 'public', 'views']),
 		);
-		applyFrontendOverlays(options.overlayRoot, options.targetDir, plan);
 		writeGeneratedFiles({ ...options, layers: plan.layers }, plan);
 		for (const artifact of plan.artifacts) {
 			if (!lstatSync(join(options.targetDir, artifact)).isFile()) {
@@ -575,7 +450,6 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 			targetDir,
 			layers: plan.layers,
 			templateRoot: resolveTemplateRoot(),
-			overlayRoot: resolveOverlayRoot(),
 			force: flags.force,
 		});
 
@@ -592,7 +466,6 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 export {
 	generateProject,
 	printNextSteps,
-	resolveOverlayRoot,
 	resolveProjectTarget,
 	resolveTemplateRoot,
 	runCreateStrata,

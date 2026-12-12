@@ -193,7 +193,7 @@ beforeAll(async () => {
 	process.chdir(appRoot);
 	process.env.APP_ENV = 'local';
 	process.env.APP_DEBUG = 'false';
-	process.env.FRONTEND_MODE = 'server-htmx';
+	process.env.FRONTEND_MODE = 'react';
 	process.env.TENANCY_DRIVER = 'rls';
 	process.env.AUTH_DEV_HEADERS = 'false';
 	process.env.SESSION_SECRET =

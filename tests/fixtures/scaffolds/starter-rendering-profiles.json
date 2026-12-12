@@ -1,0 +1,97 @@
+[
+	{
+		"name": "api-headers-local",
+		"args": [
+			"--frontend=api",
+			"--yes"
+		]
+	},
+	{
+		"name": "react-cookie-tools",
+		"args": [
+			"--frontend=react",
+			"--auth=cookie",
+			"--mfa",
+			"--email-verification",
+			"--cache=redis",
+			"--queue=redis",
+			"--mail=smtp",
+			"--docker"
+		]
+	},
+	{
+		"name": "react-combined-rls",
+		"args": [
+			"--frontend=react",
+			"--auth=cookie-token-jwt",
+			"--tenancy=rls",
+			"--mfa",
+			"--email-verification",
+			"--scim",
+			"--metrics",
+			"--oauth-github",
+			"--oidc",
+			"--billing",
+			"--webhooks",
+			"--cache=redis",
+			"--queue=redis",
+			"--mail=smtp",
+			"--docker"
+		]
+	},
+	{
+		"name": "react-jwt-local",
+		"args": [
+			"--frontend=react",
+			"--auth=jwt",
+			"--email-verification",
+			"--mail=smtp",
+			"--no-docker"
+		]
+	},
+	{
+		"name": "api-token-column-partial-tools",
+		"args": [
+			"--frontend=api",
+			"--auth=token",
+			"--tenancy=column",
+			"--cache=redis",
+			"--queue=redis",
+			"--mail=smtp",
+			"--docker-services=postgres,adminer"
+		]
+	},
+	{
+		"name": "api-cookie-token-column-local",
+		"args": [
+			"--frontend=api",
+			"--auth=cookie-token",
+			"--tenancy=column",
+			"--mfa",
+			"--email-verification",
+			"--scim",
+			"--metrics",
+			"--no-docker"
+		]
+	},
+	{
+		"name": "react-cookie-local",
+		"args": [
+			"--frontend=react",
+			"--auth=cookie",
+			"--no-docker"
+		]
+	},
+	{
+		"name": "react-headers-redis-tools",
+		"args": [
+			"--frontend=react",
+			"--auth=headers",
+			"--tenancy=column",
+			"--cache=redis",
+			"--queue=sync",
+			"--mail=log",
+			"--docker"
+		]
+	}
+]

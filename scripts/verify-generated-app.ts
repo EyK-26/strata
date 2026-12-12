@@ -17,7 +17,6 @@
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,9 +46,9 @@ const PACKAGE_DIRS = [
 /** One case per code path the generator can emit. Keep every auth kit covered. */
 const CASES: Array<{ name: string; flags: string[] }> = [
 	{
-		name: 'htmx-cookie-token-redis-smtp',
+		name: 'react-cookie-token-redis-smtp',
 		flags: [
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie-token',
 			'--tenancy=none',
 			'--cache=redis',
@@ -66,9 +65,9 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 		flags: ['--frontend=api', '--auth=cookie', '--tenancy=none', '--mfa', '--email-verification'],
 	},
 	{
-		name: 'spa-column-cookie-security-extras',
+		name: 'react-column-cookie-security-extras',
 		flags: [
-			'--frontend=spa-react',
+			'--frontend=react',
 			'--auth=cookie',
 			'--tenancy=column',
 			'--mfa',
@@ -77,18 +76,18 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 	},
 	{ name: 'defaults', flags: [] },
 	{
-		name: 'spa-react-column-token',
-		flags: ['--frontend', 'spa-react', '--tenancy', 'column', '--auth', 'token'],
+		name: 'react-column-token',
+		flags: ['--frontend', 'react', '--tenancy', 'column', '--auth', 'token'],
 	},
 	{
-		name: 'htmx-column-cookie',
-		flags: ['--frontend', 'server-htmx', '--tenancy', 'column', '--auth', 'cookie'],
+		name: 'react-column-cookie',
+		flags: ['--frontend', 'react', '--tenancy', 'column', '--auth', 'cookie'],
 	},
 	{
-		name: 'htmx-rls-cookie-all-extras',
+		name: 'react-rls-cookie-all-extras',
 		flags: [
 			'--frontend',
-			'server-htmx',
+			'react',
 			'--auth',
 			'cookie-token-jwt',
 			'--tenancy',
@@ -108,9 +107,9 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 		flags: ['--frontend', 'api', '--auth', 'token'],
 	},
 	{
-		name: 'htmx-cookie-security-extras',
+		name: 'react-cookie-security-extras',
 		flags: [
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie',
 			'--tenancy=none',
 			'--mfa',
@@ -122,8 +121,8 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 		flags: ['--frontend=api', '--auth=jwt', '--tenancy=none', '--email-verification'],
 	},
 	{
-		name: 'hybrid-column-cookie-token',
-		flags: ['--frontend', 'hybrid', '--tenancy', 'column', '--auth', 'cookie-token'],
+		name: 'react-column-cookie-token',
+		flags: ['--frontend', 'react', '--tenancy', 'column', '--auth', 'cookie-token'],
 	},
 ];
 
@@ -646,22 +645,6 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 			failures.push(`${testCase.name}: packed model startup failed\n${modelRuntime.output}`);
 		}
 
-		const frontendDir = join(appDir, 'frontend');
-
-		if (existsSync(join(frontendDir, 'package.json'))) {
-			for (const command of [
-				['bun', 'install'],
-				['bun', 'x', '--no-install', 'tsc', '--noEmit', '--noUnusedLocals', '--noUnusedParameters'],
-				['bun', 'run', 'build'],
-			]) {
-				const result = await run(command, frontendDir);
-
-				if (result.exitCode !== 0) {
-					failures.push(`${testCase.name}: frontend ${command.join(' ')} failed\n${result.output}`);
-					break;
-				}
-			}
-		}
 	}
 } finally {
 	if (evidenceDirectory) {

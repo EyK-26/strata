@@ -6,7 +6,6 @@ import {
 	assertAppDependenciesComplete,
 	type ServiceProvider,
 } from '@getstrata/bootstrap/contracts';
-import { mergeSpaRoutes } from '@getstrata/bootstrap/createSpaRoutes';
 import { createDatabaseReadinessBindings } from '@getstrata/bootstrap/databaseReadiness';
 import { discoverListeners } from '@getstrata/bootstrap/discoverListeners';
 import { ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
@@ -69,17 +68,15 @@ import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { defineProvider } from '@getstrata/core/runtime/application';
 import {
 	type FrontendMode,
-	isSpaMode,
 	isViewsMode,
 	parseFrontendMode,
-	validateSpaPrefix,
 } from '@getstrata/core/runtime/frontendMode';
 import { resolveScimTenantFromToken } from '@getstrata/core/security/scimTenantTokens';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
 import { resolveTracingEndpoint } from '@getstrata/core/tracing/tracingMiddleware';
-import type { WebErrorView } from '@getstrata/core/view';
+import type { PageRenderer, WebErrorView } from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 import type { Server } from 'bun';
 
@@ -214,7 +211,9 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 	readonly createPublicTenancy?: PublicTenancyFactory;
 	/** Resolve application tenant metadata for SCIM and durable delivery. */
 	readonly resolveTenant?: (database: SelectedSession, id: number) => Promise<TenantContext | null>;
-	readonly frontend: 'api' | 'spa-react' | 'server-htmx' | 'hybrid';
+	readonly frontend: FrontendMode;
+	/** Render a page using the application's server-side component registry. */
+	readonly renderPage?: PageRenderer;
 	readonly views?: boolean;
 	/** Replace the default view provider using the frozen environment for this boot. */
 	readonly createViewProvider?: (
@@ -328,8 +327,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const retryPolicy = serviceConfig.retryPolicy;
 
 		const responsePolicy = resolveHttpResponsePolicy(env);
-
-		const spaPrefix = validateSpaPrefix(env.SPA_PREFIX);
 
 		const intendedUrl = intendedUrlCookieOptionsFromEnvironment(env);
 
@@ -553,49 +550,39 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					onCleanup(() => runtimeMetrics.close(), 'drain');
 				}
 
-				routes = mergeSpaRoutes(
-					dependencies,
-					composeRouteMaps(
-						Object.fromEntries(
-							Object.entries(
-								createHealthRoutes(dependencies, {
-									pingOnHealth: true,
-									healthFormat: 'text',
-									schemaCheck: () =>
-										dependencies.invoke(
-											{ kind: 'request', actor: { kind: 'system', policy: 'http.schema-health' } },
-											async ({ database }) => {
-												try {
-													return definition.health ? await definition.health(database) : true;
-												} catch {
-													return false;
-												}
-											},
-										),
-								}),
-							).map(([path, handler]) => [path, kernel.wrapPublicDocument(handler)]),
-						),
-						buildRoutes(dependencies, modules, { frontend: frontendMode }),
-						...(definition.metrics
-							? [
-									Object.fromEntries(
-										Object.entries(
-											createMetricsRoutes({
-												...metrics?.options,
-												authorization: { token: env.METRICS_TOKEN, production },
-											}),
-										).map(([path, handler]) => [path, kernel.wrapPublicDocument(handler)]),
+				routes = composeRouteMaps(
+					Object.fromEntries(
+						Object.entries(
+							createHealthRoutes(dependencies, {
+								pingOnHealth: true,
+								healthFormat: 'text',
+								schemaCheck: () =>
+									dependencies.invoke(
+										{ kind: 'request', actor: { kind: 'system', policy: 'http.schema-health' } },
+										async ({ database }) => {
+											try {
+												return definition.health ? await definition.health(database) : true;
+											} catch {
+												return false;
+											}
+										},
 									),
-								]
-							: []),
+							}),
+						).map(([path, handler]) => [path, kernel.wrapPublicDocument(handler)]),
 					),
-					{
-						enabled: isSpaMode(frontendMode),
-						viewsEnabled: isViewsMode(frontendMode),
-						prefix: spaPrefix,
-						distDirectory: join(definition.root, 'frontend/dist'),
-						wrap: (handler) => kernel.wrapPublicDocument(handler),
-					},
+					buildRoutes(dependencies, modules, { frontend: frontendMode }),
+					...(definition.metrics
+						? [
+								Object.fromEntries(
+									Object.entries(
+										createMetricsRoutes({
+											...metrics?.options,
+											authorization: { token: env.METRICS_TOKEN, production },
+										}),
+									).map(([path, handler]) => [path, kernel.wrapPublicDocument(handler)]),
+								),
+							]
+						: []),
 				);
 			},
 		};
@@ -613,9 +600,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				flash,
 				features: {
 					emailVerificationRequired: env.FEATURE_EMAIL_VERIFICATION === 'true',
-					viewsEnabled: ['server-htmx', 'hybrid'].includes(
-						env.FRONTEND_MODE ?? definition.frontend,
-					),
+					viewsEnabled: isViewsMode(frontendMode),
 					publicReadsEnabled: env.FEATURE_PUBLIC_READS === 'true',
 					etagEnabled: env.FEATURE_ETAG !== 'false',
 				},

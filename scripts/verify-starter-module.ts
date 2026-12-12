@@ -36,7 +36,7 @@ assert.ok(
 const fixture = await createGeneratedSecurityApp(
 	'column',
 	[
-		'--frontend=server-htmx',
+		'--frontend=react',
 		`--auth=${auth}`,
 		'--tenancy=none',
 		`--cache=${redisServices ? 'redis' : 'array'}`,
@@ -74,7 +74,7 @@ const env = {
 	PORT: '0',
 	HOST: '127.0.0.1',
 	API_PREFIX: apiPrefix,
-	FRONTEND_MODE: 'server-htmx',
+	FRONTEND_MODE: 'react',
 	TENANCY_DRIVER: 'none',
 	APP_KEY_PREFIX: `module_${crypto.randomUUID()}`,
 	AUTH_DEV_HEADERS: auth === 'headers' ? 'true' : 'false',

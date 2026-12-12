@@ -1,4 +1,4 @@
-/** Real installed consumers for the nine reported starter/framework compositions. */
+/** Real installed consumers for the supported starter/framework compositions. */
 import assert from 'node:assert/strict';
 import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,7 +11,7 @@ const mode = process.argv[2] ?? 'sso';
 // The engine argument stays positional so callers keep their argument order.
 const engine = process.argv[3] ?? 'postgres';
 
-const frontend = process.argv[4] ?? 'api';
+const frontend = process.argv[4] ?? (mode === 'sso' ? 'react' : 'api');
 
 const queue = process.argv[5] ?? 'sync';
 
@@ -26,7 +26,8 @@ if (engine !== 'postgres') {
 	throw new Error(`Unknown SQL engine "${engine}": PostgreSQL is the only database.`);
 }
 
-assert.ok(['api', 'spa-react', 'hybrid'].includes(frontend));
+assert.ok(['api', 'react'].includes(frontend));
+assert.ok(mode !== 'sso' || frontend === 'react', 'Browser SSO requires React server views.');
 const fixture = await createGeneratedSecurityApp(
 	'rls',
 	[
@@ -39,7 +40,6 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-email-verification',
 		'--no-scim',
 		'--no-metrics',
-		'--spa-prefix=/console',
 		...(mode === 'sso' ? [] : ['--no-mfa']),
 		...(mode === 'sso' ? ['--oidc', '--mfa'] : []),
 		...(mode === 'webhook' ? ['--webhooks'] : []),
@@ -127,7 +127,6 @@ try {
 		APP_KEY_PREFIX: `combination-${crypto.randomUUID()}`,
 		APP_URL: 'http://localhost:3000',
 		FRONTEND_MODE: frontend,
-		SPA_PREFIX: '/console',
 		TENANCY_DRIVER: 'none',
 		AUTH_DEV_HEADERS: 'false',
 		CACHE_DRIVER: 'array',
@@ -166,12 +165,6 @@ try {
 		'STRATA_SCHEMA',
 	]) {
 		delete env[name];
-	}
-
-	if (mode === 'http') {
-		assert.ok(frontend === 'spa-react' || frontend === 'hybrid');
-		await run([process.execPath, 'run', 'frontend:install'], env);
-		await run([process.execPath, 'run', 'frontend:build'], env);
 	}
 
 	const probe = join(fixture.app, 'combination-probe.ts');

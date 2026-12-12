@@ -38,7 +38,7 @@ Selected extras: ${extras.join(', ') || 'none'}.
 - src/db/migrations/: explicit schema changes, separate from model declarations.
 ${decisions.users ? '- src/db/factories/UserFactory.ts: user test data with explicit credentials and invocation-owned persistence.\n' : ''}- src/db/seed.ts: explicit development-only seed entrypoint.
 - src/config/app.ts and src/bootstrap/: configuration and dependency composition.
-${decisions.serverViews || decisions.mfaViews ? '- views/: Eta templates; use the existing view rendering and escaping helpers.\n' : ''}${decisions.frontendBuild ? `- frontend/: React UI built by Bun; preserve the configured SPA prefix (${layers.spaPrefix}).\n` : ''}
+${decisions.serverViews ? '- resources/js/Pages/ contains the React pages rendered by Bun. Use the existing layout and pass props from a controller.\n' : ''}
 Optional folders need not exist until their first feature is added. Larger domains
 may use modules; ordinary CRUD needs no module, forwarding service or repository layer.
 
@@ -90,7 +90,7 @@ bun install
 bun run check
 bun run db:migrate
 bun run dev
-${decisions.frontendBuild ? 'bun run frontend:install\nbun run frontend:build\n' : ''}\`\`\`
+\`\`\`
 
 Run migrations against the intended development database after reviewing the changes.
 db:fresh is destructive; never use it on shared or production data. Demo seeds are

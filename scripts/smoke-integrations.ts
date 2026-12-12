@@ -9,7 +9,6 @@ import { join } from 'node:path';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../packages/strata-starter/src/generate.ts';
 import {
@@ -99,7 +98,7 @@ async function main(): Promise<void> {
 	try {
 		const flags = parseCreateStrataArgs([
 			'integrations-smoke',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--tenancy=none',
 			'--auth=cookie',
 			'--oauth-github',
@@ -116,7 +115,6 @@ async function main(): Promise<void> {
 			targetDir: app,
 			layers: layersFromFlags(flags),
 			templateRoot: resolveTemplateRoot(),
-			overlayRoot: resolveOverlayRoot(),
 		});
 
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
@@ -140,7 +138,7 @@ async function main(): Promise<void> {
 		process.env.MIGRATION_DATABASE_URL = databaseUrl;
 		process.env.DB_CONNECTION = 'pgsql';
 		process.env.APP_ENV = 'local';
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 		process.env.TENANCY_DRIVER = 'none';
 		process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
 		process.env.MAIL_DRIVER = 'log';

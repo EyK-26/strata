@@ -1,3 +1,9 @@
+/** Controller props plus the layout data resolved for this request. */
+type PageRenderer = (
+	name: string,
+	data: Record<string, unknown>,
+) => string | Promise<string>;
+
 interface ViewEngine {
 	render(
 		name: string,
@@ -6,4 +12,4 @@ interface ViewEngine {
 	): Promise<string>;
 }
 
-export type { ViewEngine };
+export type { PageRenderer, ViewEngine };

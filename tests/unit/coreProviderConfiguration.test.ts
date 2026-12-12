@@ -111,7 +111,7 @@ test('HTTP, upload and token policies belong to the configuration declaration be
 		DATABASE_URL: UNOPENED_POSTGRES.url,
 		CACHE_DRIVER: 'array',
 		APP_URL: 'https://a.test/',
-		FRONTEND_MODE: 'hybrid',
+		FRONTEND_MODE: 'react',
 		FEATURE_PUBLIC_READS: 'true',
 		FEATURE_EMAIL_VERIFICATION: 'true',
 		MAX_UPLOAD_BYTES: '4',

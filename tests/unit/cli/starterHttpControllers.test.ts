@@ -53,7 +53,7 @@ test('optional integration and work controllers retain their admission and trans
 	const plan = compileStarterFeatures(
 		layersFromFlags(
 			parseCreateStrataArgs([
-				'--frontend=server-htmx',
+				'--frontend=react',
 				'--auth=cookie-token-jwt',
 				'--tenancy=rls',
 				'--scim',
@@ -87,7 +87,7 @@ test('optional integration and work controllers retain their admission and trans
 });
 
 test('controllers accept concrete capabilities and keep service resolution in route composition', () => {
-	for (const frontend of ['api', 'server-htmx'] as const) {
+	for (const frontend of ['api', 'react'] as const) {
 		const plan = compileStarterFeatures(
 			layersFromFlags(
 				parseCreateStrataArgs([
@@ -120,9 +120,13 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 		expect(files['http/controllers/AuthController.ts']).toContain(
 			'private readonly authServices: StarterAuthServices',
 		);
-		expect(files['http/controllers/AuthWebController.ts']).toContain(
-			'private readonly views: NamespacedViewRenderer',
-		);
+		if (frontend === 'react') {
+			expect(files['http/controllers/AuthWebController.ts']).toContain(
+				'private readonly views: NamespacedViewRenderer',
+			);
+		} else {
+			expect(files['http/controllers/AuthWebController.ts']).toBeUndefined();
+		}
 		expect(files['http/controllers/BillingController.ts']).toContain(
 			'private readonly billingEnabled: boolean',
 		);
@@ -130,6 +134,8 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 			'private readonly publisher: WorkPublisher',
 		);
 		expect(files['routes/api.ts']).toContain('new BillingController(enabled, stripeSecret)');
-		expect(files['routes/web.ts']).toContain('new AuthWebController(authServices, views)');
+		expect(files['routes/web.ts'].includes('new AuthWebController(authServices, views)')).toBe(
+			frontend === 'react',
+		);
 	}
 });

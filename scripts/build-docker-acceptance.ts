@@ -3,7 +3,6 @@ import { join, resolve } from 'node:path';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../packages/strata-starter/src/generate.ts';
 import { exampleAppLayers } from '../packages/strata-starter/src/presets.ts';
@@ -19,7 +18,6 @@ generateProject({
 	targetDir: app,
 	layers: exampleAppLayers('hiroapp'),
 	templateRoot: resolveTemplateRoot(),
-	overlayRoot: resolveOverlayRoot(),
 });
 const manifestPath = join(app, 'package.json');
 

@@ -26,13 +26,13 @@ async function writeModuleFiles(directory: string, files: ReadonlyMap<string, st
 }
 
 async function makeModuleCommand(...args: string[]): Promise<void> {
-	const parsed = scaffoldArguments('make:module', args, ['--with-web', '--rls']);
+	const parsed = scaffoldArguments('make:module', args, ['--web', '--with-web', '--rls']);
 
 	if (!parsed) {
 		return;
 	}
 
-	const withWeb = args.includes('--with-web');
+	const withWeb = args.includes('--web') || args.includes('--with-web');
 
 	const withRls = args.includes('--rls');
 

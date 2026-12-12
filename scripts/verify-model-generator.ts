@@ -15,7 +15,7 @@ const passed: string[] = [];
 
 for (const database of databases) {
 	const fixture = await createGeneratedSecurityApp('column', [
-		'--frontend=server-htmx',
+		'--frontend=react',
 		'--auth=headers',
 		'--tenancy=none',
 		'--cache=array',

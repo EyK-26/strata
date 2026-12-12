@@ -6,7 +6,6 @@ import { join } from 'node:path';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveProjectTarget,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
@@ -45,7 +44,6 @@ function generateFromArgs(directory: string, argv: string[]): string {
 		targetDir: join(directory, name),
 		layers: layersFromFlags(flags),
 		templateRoot: resolveTemplateRoot(),
-		overlayRoot: resolveOverlayRoot(),
 	});
 
 	return join(directory, name);
@@ -86,7 +84,7 @@ describe('database portability', () => {
 
 		const app = generateFromArgs(root, [
 			'pg-text',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie-token',
 			'--yes',
 		]);
@@ -243,11 +241,33 @@ describe('extras flags match the wizard', () => {
 		expect(layers.extras.scim).toBe(true);
 	});
 
+	test('API cookies keep JSON extras and omit browser SSO', () => {
+		const layers = layersFromFlags(
+			parseCreateStrataArgs([
+				'api-cookie',
+				'--frontend=api',
+				'--auth=cookie',
+				'--mfa',
+				'--email-verification',
+				'--scim',
+				'--oauth-github',
+				'--oidc',
+				'--yes',
+			]),
+		);
+
+		expect(layers.extras.mfa).toBe(true);
+		expect(layers.extras.emailVerification).toBe(true);
+		expect(layers.extras.scim).toBe(true);
+		expect(layers.extras.oauthGithub).toBe(false);
+		expect(layers.extras.oidc).toBe(false);
+	});
+
 	test('cookie auth keeps every extra', () => {
 		const layers = layersFromFlags(
 			parseCreateStrataArgs([
 				'app',
-				'--frontend=server-htmx',
+				'--frontend=react',
 				'--auth=cookie',
 				'--mfa',
 				'--scim',
@@ -262,57 +282,61 @@ describe('extras flags match the wizard', () => {
 	});
 });
 
-describe('frontend build wiring', () => {
-	test('spa-react and hybrid get the frontend:build script the 503 names', async () => {
+describe('server-rendered React wiring', () => {
+	test('React renders inside the app without a client package or build step', async () => {
 		const root = await tempDir();
 
-		for (const frontend of ['spa-react', 'hybrid']) {
-			const app = generateFromArgs(root, [`fe-${frontend}`, `--frontend=${frontend}`, '--yes']);
+		const app = generateFromArgs(root, ['react-app', '--frontend=react', '--yes']);
 
-			const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
-				scripts: Record<string, string>;
-			};
+		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
-			expect(manifest.scripts['frontend:build']).toBe('cd frontend && bun run build');
-			expect(manifest.scripts['frontend:install']).toBe('cd frontend && bun install');
-			expect(await readFile(join(app, 'README.md'), 'utf8')).toContain('bun run frontend:build');
-		}
+		expect(manifest.dependencies.react).toBeDefined();
+		expect(manifest.dependencies['react-dom']).toBeDefined();
+		expect(manifest.scripts['frontend:build']).toBeUndefined();
+		expect(manifest.scripts['frontend:install']).toBeUndefined();
+		expect(existsSync(join(app, 'frontend'))).toBe(false);
+		expect(existsSync(join(app, 'views'))).toBe(false);
+		const renderer = await readFile(join(app, 'resources/js/render.tsx'), 'utf8');
+
+		expect(renderer).toContain('from "react-dom/server"');
+		expect(renderer).toContain('renderToString(');
+		expect(await readFile(join(app, 'README.md'), 'utf8')).not.toContain('bun run frontend:build');
 	});
 
-	test('api and server-htmx apps have no frontend scripts', async () => {
+	test('API apps have no React pages or frontend scripts', async () => {
 		const root = await tempDir();
 
-		for (const frontend of ['api', 'server-htmx']) {
-			const app = generateFromArgs(root, [`fe2-${frontend}`, `--frontend=${frontend}`, '--yes']);
+		const app = generateFromArgs(root, ['api-app', '--frontend=api', '--yes']);
 
-			const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
-				scripts: Record<string, string>;
-			};
+		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
-			expect(manifest.scripts['frontend:build']).toBeUndefined();
-		}
+		expect(manifest.scripts['frontend:build']).toBeUndefined();
+		expect(manifest.scripts['frontend:install']).toBeUndefined();
+		expect(existsSync(join(app, 'frontend'))).toBe(false);
+		expect(existsSync(join(app, 'resources/js/render.tsx'))).toBe(false);
 	});
 
-	test('the SPA overlay only calls endpoints the generated backend serves', async () => {
+	test('React pages only link to routes the generated backend serves', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['spa', '--frontend=spa-react', '--auth=token', '--yes']);
+		const app = generateFromArgs(root, ['react-token', '--frontend=react', '--auth=token', '--yes']);
 
-		const pages = join(app, 'frontend/src');
+		const pages = join(app, 'resources/js/Pages');
 
-		for (const stale of ['OrganizationsPage.tsx', 'ProjectsPage.tsx', 'TasksPage.tsx']) {
-			expect(existsSync(join(pages, 'pages', stale))).toBe(false);
+		for (const stale of ['Organizations.tsx', 'Projects.tsx', 'Tasks.tsx']) {
+			expect(existsSync(join(pages, stale))).toBe(false);
 		}
 
-		const shell = await readFile(join(pages, 'App.tsx'), 'utf8');
+		const shell = await readFile(join(app, 'resources/js/Layouts/App.tsx'), 'utf8');
 
 		expect(shell).not.toContain('organizations');
 		expect(shell).not.toContain('projects');
 		expect(shell).not.toContain('tasks');
+		const home = await readFile(join(pages, 'Home.tsx'), 'utf8');
 
-		const home = await readFile(join(pages, 'pages/HomePage.tsx'), 'utf8');
-
-		expect(home).toContain('auth/me');
+		expect(home).toContain('/api/v1/auth/login');
+		expect(home).not.toContain('href="/login"');
+		expect(existsSync(join(pages, 'Auth/Login.tsx'))).toBe(false);
 	});
 });
 
@@ -321,10 +345,10 @@ describe('generated login defaults', () => {
 		const root = await tempDir();
 
 		for (const [frontend, auth] of [
-			['spa-react', 'token'],
-			['spa-react', 'cookie'],
-			['hybrid', 'cookie-token-jwt'],
-			['server-htmx', 'cookie'],
+			['react', 'token'],
+			['react', 'cookie'],
+			['react', 'cookie-token-jwt'],
+			['react', 'cookie-token'],
 		] as const) {
 			const app = generateFromArgs(root, [
 				`login-${frontend}-${auth}`,
@@ -333,24 +357,20 @@ describe('generated login defaults', () => {
 				'--yes',
 			]);
 
-			const publicPages: string[] = [];
+			const publicPages = [
+				await readFile(join(app, 'resources/js/Pages/Home.tsx'), 'utf8'),
+				await readFile(join(app, 'resources/js/Layouts/App.tsx'), 'utf8'),
+			];
 
-			if (existsSync(join(app, 'views/home.eta'))) {
-				publicPages.push(await readFile(join(app, 'views/home.eta'), 'utf8'));
-			}
+			if (auth.includes('cookie')) {
+				const login = await readFile(join(app, 'resources/js/Pages/Auth/Login.tsx'), 'utf8');
 
-			if (existsSync(join(app, 'views/auth/login.eta'))) {
-				publicPages.push(await readFile(join(app, 'views/auth/login.eta'), 'utf8'));
-			}
-
-			if (frontend !== 'server-htmx') {
-				const spaLogin = await readFile(join(app, 'frontend/src/pages/LoginPage.tsx'), 'utf8');
-
-				publicPages.push(spaLogin);
-				expect(spaLogin).toContain('const [email, setEmail] = useState("")');
-				expect(spaLogin).toContain('const [password, setPassword] = useState("")');
-				expect(spaLogin).toContain('autoComplete="username"');
-				expect(spaLogin).toContain('autoComplete="current-password"');
+				publicPages.push(login);
+				expect(login).toContain('autoComplete="username"');
+				expect(login).toContain('autoComplete="current-password"');
+				expect(login).not.toContain('defaultValue=');
+			} else {
+				expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(false);
 			}
 
 			for (const page of publicPages) {
@@ -451,7 +471,7 @@ describe('generated API docs', () => {
 		});
 	}
 
-	for (const frontend of ['api', 'spa-react', 'server-htmx'] as const) {
+	for (const frontend of ['react', 'api'] as const) {
 		test(`${frontend} cookie account routes and documentation match the selected transport`, async () => {
 			const root = await tempDir();
 
@@ -468,8 +488,6 @@ describe('generated API docs', () => {
 
 			const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-			const json = frontend !== 'server-htmx';
-
 			for (const path of [
 				'register',
 				'forgot-password',
@@ -479,19 +497,21 @@ describe('generated API docs', () => {
 				'confirm-password',
 				'mfa',
 			]) {
-				expect(source.includes(`"/api/v1/auth/${path}":`)).toBe(json);
+				expect(source).toContain(`"/api/v1/auth/${path}":`);
 			}
 
-			expect(readme.includes('HTML auth kit')).toBe(!json);
-			expect(readme.includes('JSON cookie account flows')).toBe(json);
+			expect(readme.includes('HTML auth kit')).toBe(frontend === 'react');
+			expect(readme).toContain('JSON cookie account flows');
 
-			if (json) {
-				expect(source).toContain('kernel.wrapVerified(kernel.wrapPasswordConfirm(');
-				expect(source).toContain(
-					'const recoveryCodes = await enrollMfa(_ports, authServices, user, secret)',
-				);
-				expect(readme).toContain('opening the URL with GET does not consume a token');
+			for (const path of ['/login', '/register', '/account/mfa']) {
+				expect(source.includes(`"${path}":`)).toBe(frontend === 'react');
 			}
+
+			expect(source).toContain('kernel.wrapVerified(kernel.wrapPasswordConfirm(');
+			expect(source).toContain(
+				'const recoveryCodes = await enrollMfa(_ports, authServices, user, secret)',
+			);
+			expect(readme).toContain('opening the URL with GET does not consume a token');
 		});
 	}
 
@@ -521,7 +541,7 @@ describe('generated API docs', () => {
 	test('non-api frontends do not ship an API-only doc', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['docs-html', '--frontend=server-htmx', '--yes']);
+		const app = generateFromArgs(root, ['docs-html', '--frontend=react', '--yes']);
 
 		expect(existsSync(join(app, 'docs/API.md'))).toBe(false);
 	});
@@ -545,7 +565,7 @@ describe('production defaults', () => {
 
 		const html = generateFromArgs(root, [
 			'pr-html',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie',
 			'--yes',
 		]);
@@ -585,7 +605,7 @@ describe('production defaults', () => {
 
 		const app = generateFromArgs(root, [
 			'ph',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie-token-jwt',
 			'--scim',
 			'--metrics',
@@ -620,7 +640,7 @@ describe('generated deploy files', () => {
 
 		const app = generateFromArgs(root, [
 			'deploy-lite',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie',
 			'--yes',
 		]);
@@ -656,42 +676,43 @@ describe('generated deploy files', () => {
 		expect(readme).not.toContain('mount a volume');
 	});
 
-	test('hybrid app builds the frontend inside the image and has no volume', async () => {
+	test('combined React app ships server pages without a client build or volume', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
-			'deploy-hybrid',
-			'--frontend=hybrid',
+			'deploy-react',
+			'--frontend=react',
 			'--auth=cookie-token',
 			'--yes',
 		]);
 
 		const dockerfile = await readFile(join(app, 'Dockerfile'), 'utf8');
 
-		expect(dockerfile).toContain('FROM oven/bun:1.4.4 AS frontend');
-		expect(dockerfile).toContain('COPY --from=frontend /app/frontend/dist ./frontend/dist');
+		expect(dockerfile).not.toContain('AS frontend');
+		expect(dockerfile).not.toContain('frontend/dist');
 		expect(dockerfile).not.toContain('VOLUME');
+		expect(dockerfile).toContain('COPY . .');
+		expect(await readFile(join(app, '.dockerignore'), 'utf8')).not.toContain('resources');
 
-		const frontend = JSON.parse(await readFile(join(app, 'frontend/package.json'), 'utf8'));
+		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
-		expect(frontend.engines.bun).toBe('>=1.4.4');
-		expect(frontend.devDependencies['@types/bun']).toBe('>=1.4.4');
-		expect(frontend.overrides['bun-types']).toBe('>=1.4.4');
-		const lock = await readFile(join(app, 'frontend/bun.lock'), 'utf8');
+		expect(manifest.engines.bun).toBe('>=1.4.4');
+		expect(manifest.devDependencies['@types/bun']).toBe('>=1.4.4');
+		expect(manifest.overrides['bun-types']).toBe('>=1.4.4');
+		expect(manifest.dependencies.react).toBeDefined();
+		expect(manifest.dependencies['react-dom']).toBeDefined();
+		expect(existsSync(join(app, 'frontend'))).toBe(false);
+		const renderer = await readFile(join(app, 'resources/js/render.tsx'), 'utf8');
 
-		const lockedTypes = lock.match(/"bun-types@([^"]+)"/);
-
-		expect(lockedTypes).not.toBeNull();
-		expect(Bun.semver.satisfies(lockedTypes?.[1] ?? '0.0.0', '>=1.4.4')).toBe(true);
-
+		expect(renderer).toContain('from "react-dom/server"');
 		const ignore = await readFile(join(app, '.dockerignore'), 'utf8');
 
-		expect(ignore).toContain('frontend/node_modules');
-		expect(ignore).toContain('frontend/dist');
+		expect(ignore).toContain('node_modules');
+		expect(ignore).not.toContain('frontend/dist');
 
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
-		expect(readme).toContain('built inside the image');
+		expect(readme).toContain('resources/js/Pages/Home.tsx');
 		expect(readme).not.toContain('mount a volume');
 	});
 
@@ -715,13 +736,13 @@ describe('generated deploy files', () => {
 	});
 });
 
-test('hybrid cookie apps retain HTML and add the React JSON account contract', async () => {
+test('React cookie apps retain HTML and JSON account contracts', async () => {
 	const root = await tempDir();
 
 	for (const auth of ['cookie', 'cookie-token', 'cookie-token-jwt']) {
 		const app = generateFromArgs(root, [
 			auth,
-			'--frontend=hybrid',
+			'--frontend=react',
 			`--auth=${auth}`,
 			'--mfa',
 			'--email-verification',
@@ -754,7 +775,7 @@ test('header apps register the complete published AuthManager and GuestGuard', a
 
 	const app = generateFromArgs(root, [
 		'header-contract',
-		'--frontend=spa-react',
+		'--frontend=react',
 		'--auth=headers',
 		'--yes',
 	]);

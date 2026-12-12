@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -179,17 +179,18 @@ function definition(root: string): AppDefinition<ApplicationAuthServices> {
 		outbox: { listeners: [] },
 		tenancy: 'none',
 		frontend: 'api',
-		views: false,
+		renderPage: (_page, data) =>
+			JSON.stringify({ user: data.currentUser, app: data.appName, oidc: data.oidcLogin }),
 	};
 }
 
-test('application providers use captured frontend, config, root and dispatch capabilities', async () => {
+test('application providers use captured frontend, config and dispatch capabilities', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-provider-services-'));
 
 	const env: Record<string, string | undefined> = {
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
-		FRONTEND_MODE: 'server-htmx',
+		FRONTEND_MODE: 'react',
 		APP_NAME: 'Captured',
 		SESSION_SECRET: 'fixture-secret-012345678901234567890123456789',
 	};
@@ -233,12 +234,12 @@ test('application providers use captured frontend, config, root and dispatch cap
 
 		expect(context.config.get('app.port')).toBe(1234);
 		expect(context.config.get('app.url')).toBe('https://fixture.example');
-		expect(context.config.get('view.directory')).toBe(join(root, 'views'));
 		expect(context.container.has(CORE_VIEW_TOKEN)).toBe(true);
 		expect(Object.keys(context.container.resolve(CORE_QUEUE_TOKEN))).toEqual(['dispatch']);
 		const rendered = context.container.resolve(CORE_VIEW_TOKEN);
 
 		expect(rendered).toBeDefined();
+		expect(JSON.parse(await rendered.render('probe')).app).toBe('Captured');
 	} finally {
 		expect((await handle.application.stop()).successful).toBe(true);
 		await rm(root, { recursive: true, force: true });
@@ -484,16 +485,11 @@ for (const tenancy of ['none', 'rls'] as const) {
 test('application view data renders established users, guest state and captured OIDC availability', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-user-view-'));
 
-	await mkdir(join(root, 'views'));
-	await writeFile(
-		join(root, 'views/user.eta'),
-		'<%~ JSON.stringify({user:it.currentUser,app:it.appName,oidc:it.oidcLogin}) %>',
-	);
 	const env: Record<string, string | undefined> = {
 		DATABASE_URL: 'postgres://fixture/app',
 		QUEUE_DRIVER: 'sync',
 		CACHE_DRIVER: 'array',
-		FRONTEND_MODE: 'server-htmx',
+		FRONTEND_MODE: 'react',
 		APP_NAME: 'Captured app',
 		FEATURE_OAUTH: 'true',
 		OIDC_CLIENT_ID: 'fixture-client',

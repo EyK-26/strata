@@ -1,12 +1,12 @@
 import { type ControllerActions, renderAction } from '../controllerActions.ts';
 
-import { renderMfaChallengeRoutes } from './renderBrowserRoutes.ts';
 import type { AuthRenderingContext } from './renderingContext.ts';
 
 export function renderApiAuthRoutes(
 	{
 		plan,
 		cookie,
+		htmlAuth,
 		github,
 		oidc,
 		mfa,
@@ -18,6 +18,7 @@ export function renderApiAuthRoutes(
 		AuthRenderingContext,
 		| 'plan'
 		| 'cookie'
+		| 'htmlAuth'
 		| 'github'
 		| 'oidc'
 		| 'mfa'
@@ -28,15 +29,6 @@ export function renderApiAuthRoutes(
 	>,
 	actions?: ControllerActions,
 ) {
-	const browserMfa = plan.decisions.mfaViews;
-
-	const mfaContinuation = browserMfa
-		? `
-        ...kernel.wrapRouteMap({
-${renderMfaChallengeRoutes(actions)}
-        }, kernel.group("api")),`
-		: '';
-
 	const tokenLogin = plan.decisions.token
 		? `
         "/api/v1/auth/login": {
@@ -139,7 +131,7 @@ ${renderMfaChallengeRoutes(actions)}
 
             const hashed = await hashPassword(password);
 
-            ${verify ? 'const verificationMail = ' : ''}await createRegistration(_ports, authServices, { name, email, password: hashed }${verify ? ', "/api/v1/auth/verify-email"' : ''});
+            ${verify ? 'const verificationMail = ' : ''}await createRegistration(_ports, authServices, { name, email, password: hashed }${verify ? (htmlAuth ? ', "/email/verify"' : ', "/api/v1/auth/verify-email"') : ''});
 
             ${
 							verify
@@ -248,7 +240,7 @@ ${renderMfaChallengeRoutes(actions)}
             const user = await authServices.directory(_ports).findByEmail?.(email);
 
             if (user) {
-              await issueSignedAuthMail(_ports, authServices, email, "Reset your password", "/api/v1/auth/reset-password", AUTH_ONE_TIME_PURPOSES.passwordReset, user.id, { email });
+              await issueSignedAuthMail(_ports, authServices, email, "Reset your password", "${htmlAuth ? '/reset-password' : '/api/v1/auth/reset-password'}", AUTH_ONE_TIME_PURPOSES.passwordReset, user.id, { email });
             }
 
             return privateJsonResponse({ ok: true });
@@ -308,7 +300,7 @@ ${renderMfaChallengeRoutes(actions)}
               }
 
               if (!record.email_verified_at) {
-                await issueSignedAuthMail(_ports, authServices, record.email ?? "", "Verify your email", "/api/v1/auth/verify-email", AUTH_ONE_TIME_PURPOSES.emailVerify, record.id, { id: String(record.id) });
+                await issueSignedAuthMail(_ports, authServices, record.email ?? "", "Verify your email", "${htmlAuth ? '/email/verify' : '/api/v1/auth/verify-email'}", AUTH_ONE_TIME_PURPOSES.emailVerify, record.id, { id: String(record.id) });
               }
             });
 
@@ -468,7 +460,7 @@ ${renderMfaChallengeRoutes(actions)}
         },`
 		: '';
 
-	const samlRoutes = cookie
+	const samlRoutes = htmlAuth
 		? `
         "/auth/saml": {
           GET: kernel.wrap("api", ${renderAction(
@@ -532,7 +524,7 @@ ${renderMfaChallengeRoutes(actions)}
         },`
 		: '';
 
-	const githubRoutes = github
+	const githubRoutes = htmlAuth && github
 		? `
         "/auth/github": {
           GET: kernel.wrap("api", ${renderAction(
@@ -616,7 +608,7 @@ ${renderMfaChallengeRoutes(actions)}
         },`
 		: '';
 
-	const oidcRoutes = oidc
+	const oidcRoutes = htmlAuth && oidc
 		? `
         "/auth/oidc": {
           GET: kernel.wrap("api", ${renderAction(
@@ -722,20 +714,14 @@ ${
 		? `export function authApiRoutes(context: ModuleRouteContext): AppRouteMap {
       const { kernel, dependencies } = context;
 
-      const authServices = dependencies.container.resolve(STARTER_AUTH_SERVICES);${browserMfa ? '\n\n      const views = dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN).namespace("auth", { headers: { "Cache-Control": "private, no-store" } });' : ''}
+      const authServices = dependencies.container.resolve(STARTER_AUTH_SERVICES);
 
-      const controller = new AuthController(authServices${browserMfa ? ', views' : ''});`
+      const controller = new AuthController(authServices);`
 		: `    routes({ kernel, dependencies }) {
       const authServices = dependencies.container.resolve(STARTER_AUTH_SERVICES);`
-}${
-				browserMfa && !actions
-					? `
-      // Browser SSO requires only its continuation view, not general web routes.
-      const views = dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN).namespace("auth", { headers: { "Cache-Control": "private, no-store" } });`
-					: ''
-			}
+}
 
-      return {${mfaContinuation}${csrfRoute}${samlRoutes}${githubRoutes}${oidcRoutes}${cookieJsonAuth}${tokenLogin}${jsonRegister}${jwtLogin}${apiUser}${jsonPassword}${jsonVerify}${jsonAccountManagement}
+      return {${csrfRoute}${samlRoutes}${githubRoutes}${oidcRoutes}${cookieJsonAuth}${tokenLogin}${jsonRegister}${jwtLogin}${apiUser}${jsonPassword}${jsonVerify}${jsonAccountManagement}
       };
     }${actions ? '' : ','}`
 		: '';

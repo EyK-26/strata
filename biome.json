@@ -10,8 +10,7 @@
 		"includes": [
 			"**",
 			"!!**/docs/openapi.json",
-			"!!**/sdk/typescript/client.ts",
-			"!!**/htmx.min.js"
+			"!!**/sdk/typescript/client.ts"
 		]
 	},
 	"formatter": {

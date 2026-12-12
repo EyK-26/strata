@@ -9,7 +9,6 @@ import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp'
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import {
@@ -93,7 +92,6 @@ function generateFromArgs(directory: string, argv: string[]): string {
 		targetDir: join(directory, name),
 		layers: layersFromFlags(flags),
 		templateRoot: resolveTemplateRoot(),
-		overlayRoot: resolveOverlayRoot(),
 	});
 
 	return join(directory, name);
@@ -144,7 +142,7 @@ describe('starter security flows', () => {
 
 		const app = generateFromArgs(root, [
 			'sec-sql',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie-token',
 			'--tenancy=column',
 			'--scim',
@@ -190,7 +188,7 @@ describe('starter security flows', () => {
 
 		const app = generateFromArgs(root, [
 			'sec-boot',
-			'--frontend=server-htmx',
+			'--frontend=react',
 			'--auth=cookie-token',
 			'--tenancy=column',
 			'--scim',
@@ -207,7 +205,7 @@ describe('starter security flows', () => {
 		process.env.APP_DATABASE_URL = database.url;
 		process.env.MIGRATION_DATABASE_URL = database.url;
 		process.env.APP_ENV = 'local';
-		process.env.FRONTEND_MODE = 'server-htmx';
+		process.env.FRONTEND_MODE = 'react';
 		process.env.TENANCY_DRIVER = 'column';
 		process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
 		process.env.AUTH_DEV_HEADERS = 'false';

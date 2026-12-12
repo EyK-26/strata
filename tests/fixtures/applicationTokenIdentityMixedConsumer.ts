@@ -1,7 +1,5 @@
 /** Intentionally MIXED WORKSPACE source/built regression, not clean packed evidence. */
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -92,32 +90,25 @@ if (process.argv[2] === 'execution') {
 		);
 	});
 } else {
-	const directory = await mkdtemp(join(tmpdir(), 'strata-mixed-view-token-'));
-	try {
-		await writeFile(join(directory, 'identity.eta'), '<p>mixed-view-token</p>');
-		const container = new ServiceContainer();
-		const config = new ConfigStore();
-		const provider = bootstrap.createViewProvider({
-			enabled: true,
-			directory,
-			layout: false,
-			data: { loadUser: async () => null },
-		});
-		await provider.register({ container, config, dependencies: { container }, onCleanup() {} });
-		// Source registration and built consumption must address the same app-owned value.
-		const renderer = container.resolve(sourceRenderer);
-		assert.equal(container.resolve(sourceBarrel), renderer);
-		assert.equal(container.resolve(core.CORE_VIEW_RENDERER_TOKEN), renderer);
-		assert.equal(core.CORE_VIEW_RENDERER_TOKEN, sourceRenderer);
-		assert.equal(await (await renderer.render('identity')).text(), '<p>mixed-view-token</p>');
-		console.log(
-			JSON.stringify({
-				evidence: 'mixed-workspace-source-built',
-				providerResolved: true,
-				rendered: true,
-			}),
-		);
-	} finally {
-		await rm(directory, { recursive: true, force: true });
-	}
+	const container = new ServiceContainer();
+	const config = new ConfigStore();
+	const provider = bootstrap.createViewProvider({
+		enabled: true,
+		renderPage: () => '<p>mixed-view-token</p>',
+		data: { loadUser: async () => null },
+	});
+	await provider.register({ container, config, dependencies: { container }, onCleanup() {} });
+	// Source registration and built consumption must address the same app-owned value.
+	const renderer = container.resolve(sourceRenderer);
+	assert.equal(container.resolve(sourceBarrel), renderer);
+	assert.equal(container.resolve(core.CORE_VIEW_RENDERER_TOKEN), renderer);
+	assert.equal(core.CORE_VIEW_RENDERER_TOKEN, sourceRenderer);
+	assert.equal(await (await renderer.render('identity')).text(), '<p>mixed-view-token</p>');
+	console.log(
+		JSON.stringify({
+			evidence: 'mixed-workspace-source-built',
+			providerResolved: true,
+			rendered: true,
+		}),
+	);
 }

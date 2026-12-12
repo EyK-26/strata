@@ -1,14 +1,10 @@
-/**
- * Hybrid SPA smoke. Builds frontend/dist for a generated app and fetches /app.
- * A separate generated server-HTMX fixture covers the ordinary HTTP runtime.
- */
+/** React server-rendered smoke: Bun serves the generated document without a frontend build. */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../packages/strata-starter/src/generate.ts';
 import {
@@ -65,7 +61,7 @@ async function runChild(cmd: string[], cwd: string, children: Set<ChildOwner>): 
 }
 
 async function main(): Promise<void> {
-	const root = await mkdtemp(join(tmpdir(), 'strata-spa-smoke-'));
+	const root = await mkdtemp(join(tmpdir(), 'strata-react-smoke-'));
 
 	const children = new Set<ChildOwner>();
 
@@ -83,21 +79,20 @@ async function main(): Promise<void> {
 
 	try {
 		const flags = parseCreateStrataArgs([
-			'spa-smoke',
-			'--frontend=hybrid',
+			'react-smoke',
+			'--frontend=react',
 			'--tenancy=none',
 			'--auth=headers',
 			'--yes',
 		]);
 
-		const app = join(root, 'spa-smoke');
+		const app = join(root, 'react-smoke');
 
 		generateProject({
-			projectName: 'spa-smoke',
+			projectName: 'react-smoke',
 			targetDir: app,
 			layers: layersFromFlags(flags),
 			templateRoot: resolveTemplateRoot(),
-			overlayRoot: resolveOverlayRoot(),
 		});
 
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8')) as {
@@ -111,11 +106,10 @@ async function main(): Promise<void> {
 		await writeFile(join(app, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 
 		await runChild(['bun', 'install'], app, children);
-		await runChild(['bun', 'run', 'frontend:install'], app, children);
-		await runChild(['bun', 'run', 'frontend:build'], app, children);
+		await runChild(['bun', 'run', 'check'], app, children);
 
 		// A throwaway PostgreSQL database; the smoke migrates and serves through one URL.
-		database = await createIsolatedPostgres('spa_smoke');
+		database = await createIsolatedPostgres('react_smoke');
 		const databaseUrl = database.url;
 
 		process.env.DATABASE_URL = databaseUrl;
@@ -124,8 +118,7 @@ async function main(): Promise<void> {
 		process.env.DB_CONNECTION = 'pgsql';
 		process.env.APP_ENV = 'local';
 		process.env.APP_URL = 'http://127.0.0.1:3000';
-		process.env.FRONTEND_MODE = 'hybrid';
-		process.env.SPA_PREFIX = '/app';
+		process.env.FRONTEND_MODE = 'react';
 		process.env.AUTH_DEV_HEADERS = 'true';
 		process.env.TENANCY_DRIVER = 'none';
 		process.env.MAIL_DRIVER = 'log';
@@ -150,16 +143,20 @@ async function main(): Promise<void> {
 		assert(server, 'HTTP bootstrap did not return its acquired server');
 		const origin = server.url.origin;
 
-		const spa = await fetch(`${origin}/app`);
+		const response = await fetch(origin + '/');
 
-		const html = await spa.text();
+		const html = await response.text();
 
-		assert(spa.status === 200, `GET /app status ${spa.status}: ${html.slice(0, 180)}`);
+		assert(response.status === 200, `GET / status ${response.status}: ${html.slice(0, 180)}`);
+		assert(/^<!DOCTYPE html>/i.test(html), 'GET / must serve the rendered React document');
 		assert(
-			!html.includes('SPA build not found'),
-			'GET /app still reports a missing frontend build',
+			/Welcome to (?:<!-- -->)?react-smoke/.test(html),
+			'The home page must be rendered on the server',
 		);
-		assert(html.includes('id="root"'), 'GET /app did not serve the SPA document');
+		assert(!html.includes('id="root"'), 'The document must not require a client mount');
+		const missing = await fetch(origin + '/not-a-route');
+
+		assert(missing.status === 404, 'Unknown paths must not use a SPA history fallback');
 	} catch (error) {
 		failed = true;
 		primary = error;
@@ -225,7 +222,7 @@ async function main(): Promise<void> {
 		throw primary;
 	}
 
-	console.log('Hybrid SPA smoke passed (frontend:build then GET /app).');
+	console.log('React server-rendered smoke passed (Bun serves GET / directly).');
 }
 
 await main();

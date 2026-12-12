@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import {
@@ -35,13 +34,12 @@ test('reference requirements fail before output is acquired', () => {
 			layers: defaultLayers(),
 			reference: 'work-tracker',
 			templateRoot: resolveTemplateRoot(),
-			overlayRoot: resolveOverlayRoot(),
 		}),
 	).toThrow('Work tracker requires user authentication and tenant isolation');
 	expect(existsSync(targetDir)).toBe(false);
 });
 for (const [frontend, auth] of [
-	['server-htmx', 'cookie'],
+	['react', 'cookie'],
 	['api', 'token'],
 ] as const) {
 	test(`reference ${frontend}/${auth} emits one shared domain and complete wiring`, () => {
@@ -76,15 +74,14 @@ for (const [frontend, auth] of [
 			layers,
 			reference: 'work-tracker',
 			templateRoot: resolveTemplateRoot(),
-			overlayRoot: resolveOverlayRoot(),
 		});
 		for (const artifact of plan.artifacts) {
 			expect(existsSync(join(targetDir, artifact))).toBe(true);
 		}
 
-		for (const artifact of plan.artifacts.filter((path) => path.endsWith('.ts'))) {
+		for (const artifact of plan.artifacts.filter((path) => /\.tsx?$/.test(path))) {
 			expect(() =>
-				new Bun.Transpiler({ loader: 'ts' }).transformSync(
+				new Bun.Transpiler({ loader: artifact.endsWith('.tsx') ? 'tsx' : 'ts' }).transformSync(
 					readFileSync(join(targetDir, artifact), 'utf8'),
 				),
 			).not.toThrow();

@@ -15,8 +15,7 @@ import {
 
 const frontend = [
 	{ value: 'api', label: 'api: JSON only' },
-	{ value: 'server-htmx', label: 'server-htmx: Eta HTML + HTMX' },
-	{ value: 'spa-react', label: 'spa-react: JSON + React under SPA_PREFIX' },
+	{ value: 'react', label: 'react: server-rendered React' },
 ] as const;
 
 async function withKeys<T>(
@@ -72,16 +71,16 @@ describe('arrow prompts', () => {
 				(input, output) => promptSelect('Frontend', [...frontend], 'api', { input, output }),
 				['\x1b[B', '\r'],
 			),
-		).resolves.toBe('server-htmx');
+		).resolves.toBe('react');
 	});
 
 	test('select uses a number key', async () => {
 		await expect(
 			withKeys(
 				(input, output) => promptSelect('Frontend', [...frontend], 'api', { input, output }),
-				['3'],
+				['2'],
 			),
-		).resolves.toBe('spa-react');
+		).resolves.toBe('react');
 	});
 
 	test('confirm uses y and n', async () => {
@@ -158,7 +157,7 @@ describe('createReadlinePrompter', () => {
 
 		await Promise.resolve();
 		input.write('\x1b[B\r');
-		await expect(pending).resolves.toBe('server-htmx');
+		await expect(pending).resolves.toBe('react');
 		expect(text).toContain('↑/↓ and Enter');
 		expect(text).not.toContain('Choose [');
 	});
@@ -180,7 +179,7 @@ describe('createReadlinePrompter', () => {
 		await Promise.resolve();
 		await Promise.resolve();
 		input.write('2\n');
-		await expect(pending).resolves.toBe('server-htmx');
+		await expect(pending).resolves.toBe('react');
 		expect(text).toContain('Choose [1]:');
 		expect(text).not.toContain('↑/↓ and Enter');
 	});

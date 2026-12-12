@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { scaffoldCommands } from '@getstrata/cli/scaffold';
-import { EtaViewEngine } from '@getstrata/core/view';
 
+import { renderModuleScaffold } from '../../../packages/strata-cli/src/scaffold/renderModule';
 import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli';
 
 async function workspace(
@@ -37,57 +37,62 @@ async function workspace(
 	}
 }
 
-test('make:view uses resources/views by default and renders escaped Eta with accents', () =>
+test('make:view creates a real React page under resources/js/Pages', () =>
 	workspace(async (root, command) => {
 		await command('reports/Summary');
-		const engine = new EtaViewEngine(join(root, 'resources/views'));
+		const source = await readFile(join(root, 'resources/js/Pages/Reports/Summary.tsx'), 'utf8');
 
-		const html = await engine.render(
-			'reports/summary',
-			{ title: 'Příliš žluťoučký', message: '<script>alert(1)</script>' },
-			{ layout: false },
-		);
-
-		expect(html).toContain('Příliš žluťoučký');
-		expect(html).toContain('&lt;script&gt;');
-		expect(html).not.toContain('<script>');
+		expect(source).toContain('export default function Page');
+		expect(source).toContain('data: Record<string, unknown>');
+		expect(source).toContain('<h1>{title}</h1>');
+		expect(source).toContain('<p>{message}</p>');
+		expect(() => new Bun.Transpiler({ loader: 'tsx' }).transformSync(source)).not.toThrow();
+		expect(source).not.toContain('dangerouslySetInnerHTML');
 		expect(existsSync(join(root, 'src'))).toBe(false);
 	}));
 
-test('make:view follows existing app views preference, supports .eta, partials and numeric errors', () =>
+test('make:view accepts .tsx, normalizes path segments and ignores legacy view roots', () =>
 	workspace(async (root, command) => {
 		await mkdir(join(root, 'views'));
 		await mkdir(join(root, 'resources/views'), { recursive: true });
-		await command('emails/welcome.eta');
+		await command('emails/welcome.tsx');
 		await command('partials/_card');
 		await command('errors/404');
-		for (const name of ['emails/welcome', 'partials/_card', 'errors/404']) {
-			expect(existsSync(join(root, 'views', `${name}.eta`))).toBe(true);
+		await command('invoices/monthly-summary');
+		for (const name of ['Emails/Welcome', 'Partials/Card', 'Errors/404', 'Invoices/MonthlySummary']) {
+			expect(existsSync(join(root, 'resources/js/Pages', `${name}.tsx`))).toBe(true);
 		}
 
-		expect(existsSync(join(root, 'resources/views/emails/welcome.eta'))).toBe(false);
+		expect(existsSync(join(root, 'views/Emails'))).toBe(false);
+		expect(existsSync(join(root, 'resources/views/Emails'))).toBe(false);
 	}));
 
 test('make:view refuses duplicate output and keeps existing bytes', () =>
 	workspace(async (root, command) => {
 		await command('welcome');
-		const path = join(root, 'resources/views/welcome.eta');
+		const path = join(root, 'resources/js/Pages/Welcome.tsx');
 
 		await writeFile(path, '<p>Handwritten</p>');
-		await expect(command('welcome.eta')).rejects.toThrow(/already exists/i);
+		await expect(command('welcome.tsx')).rejects.toThrow(/already exists/i);
 		expect(await readFile(path, 'utf8')).toBe('<p>Handwritten</p>');
 	}));
 
-test('make:view refuses live and dangling view-root symlinks', () =>
-	workspace(async (root, command) => {
-		await mkdir(join(root, 'outside'));
-		await symlink(join(root, 'outside'), join(root, 'views'));
-		await expect(command('welcome')).rejects.toThrow(/symbolic link/i);
-		expect(existsSync(join(root, 'outside/welcome.eta'))).toBe(false);
-		await rm(join(root, 'outside'), { recursive: true });
-		await expect(command('welcome')).rejects.toThrow(/symbolic link/i);
-		expect(existsSync(join(root, 'resources/views/welcome.eta'))).toBe(false);
-	}));
+for (const parent of ['resources', 'resources/js', 'resources/js/Pages', 'resources/js/Pages/Reports']) {
+	test(`make:view refuses live and dangling output symlinks at ${parent}`, () =>
+		workspace(async (root, command) => {
+			await mkdir(join(root, 'outside'));
+			const segments = parent.split('/');
+			if (segments.length > 1) {
+				await mkdir(join(root, ...segments.slice(0, -1)), { recursive: true });
+			}
+			await symlink(join(root, 'outside'), join(root, parent));
+			await expect(command('reports/welcome')).rejects.toThrow(/symbolic link/i);
+			expect(await readdir(join(root, 'outside'))).toEqual([]);
+			await rm(join(root, 'outside'), { recursive: true });
+			await expect(command('reports/welcome')).rejects.toThrow(/symbolic link/i);
+			expect(existsSync(join(root, 'outside'))).toBe(false);
+		}));
+}
 
 for (const name of [
 	'../welcome',
@@ -97,8 +102,9 @@ for (const name of [
 	'a\\b',
 	'<script>',
 	'foo.txt',
-	'foo.eta.ts',
-	'.eta',
+	'foo.tsx.ts',
+	'foo.eta',
+	'.tsx',
 ]) {
 	test(`make:view rejects unsafe name ${JSON.stringify(name)}`, () =>
 		workspace(async (_root, command) => {
@@ -120,7 +126,7 @@ test('make:view refuses unknown options and documents its limited scope', () =>
 		} finally {
 			console.log = previous;
 		}
-		expect(logs.join('\n')).toContain('resources/views');
+		expect(logs.join('\n')).toContain('resources/js/Pages');
 		expect(logs.join('\n')).toContain('routes');
 		expect(existsSync(join(root, 'views'))).toBe(false);
 		expect(existsSync(join(root, 'resources'))).toBe(false);
@@ -128,4 +134,23 @@ test('make:view refuses unknown options and documents its limited scope', () =>
 
 test('generated registries delegate built-in view command registration to the package', () => {
 	expect(renderCliRegisterTs()).not.toContain('"make:view"');
+});
+
+test('web modules render an extensionless namespaced React index page', () => {
+	const { viewFiles, webFiles } = renderModuleScaffold({
+		moduleSlug: 'invoice',
+		moduleName: 'Invoice',
+		moduleIdentifier: 'invoice',
+		withWeb: true,
+	});
+	const source = viewFiles.get('Index.tsx');
+
+	expect(source).toBeDefined();
+	expect(() => new Bun.Transpiler({ loader: 'tsx' }).transformSync(source ?? '')).not.toThrow();
+	expect(source).toContain('<li key={index}>{name}</li>');
+	expect(source).not.toContain('dangerouslySetInnerHTML');
+	expect(webFiles.get('http/controllers/InvoiceWebController.ts')).toContain(
+		'this.views.render("index"',
+	);
+	expect(webFiles.get('webRoutes.ts')).toContain('.namespace("invoices")');
 });

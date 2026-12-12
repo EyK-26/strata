@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readdir, rename } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import type { Application } from '@getstrata/core/contracts/application';
@@ -61,22 +60,19 @@ try {
 	}
 	await probe('/api/v1/auth/me', 401);
 	await probe('/api/v1/auth/me', 401, 'owned-http-correlation');
-	if (process.env.FRONTEND_MODE === 'hybrid') await probe('/login', 200);
-	assert.match(await probe('/console/', 200), /<html/);
-	assert.match(await probe('/console/orders', 200), /<html/);
-	const asset = (await readdir(resolve(appDir, 'frontend/dist'))).find((name) =>
-		name.endsWith('.js'),
-	);
-	assert.ok(asset, 'Real build must produce a JavaScript asset');
-	assert.ok((await probe(`/console/${asset}`, 200)).length > 0);
-	const index = resolve(appDir, 'frontend/dist/index.html'),
-		hidden = `${index}.owned-probe-hidden`;
-	await rename(index, hidden);
-	try {
-		await probe('/console/', 503);
-	} finally {
-		await rename(hidden, index);
+	if (process.env.FRONTEND_MODE === 'react') {
+		const home = await probe('/', 200);
+
+		assert.match(home, /<!DOCTYPE html>/i);
+		assert.match(home, /Welcome to /);
+		assert.match(await probe('/login', 200), /<form[^>]+action="\/login"/);
+		assert.ok((await probe('/assets/site.css', 200)).length > 0);
+	} else {
+		await probe('/', 404);
+		await probe('/login', 404);
 	}
+	await probe('/orders/not-a-route', 404);
+	await probe('/api/v1/not-a-route', 404);
 	const start = completions.length;
 	const concurrent = await Promise.all(
 		Array.from({ length: 4 }, (_, i) => fetch(new URL(`/api/v1/auth/me?case=${i}`, server.url))),
