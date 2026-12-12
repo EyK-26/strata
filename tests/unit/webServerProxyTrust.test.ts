@@ -4,9 +4,9 @@ import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
 function observedMeta() {
-	const { ipAddress, peerAddress, trustedProxyPeer } = currentRequestMeta();
+	const { ipAddress, peerAddress, forwardedHostTrusted } = currentRequestMeta();
 
-	return Response.json({ ipAddress, peerAddress, trustedProxyPeer });
+	return Response.json({ ipAddress, peerAddress, forwardedHostTrusted });
 }
 
 async function observe(env: Record<string, string>, path: '/route' | '/fallback') {
@@ -35,15 +35,26 @@ describe('web server proxy trust', () => {
 			expect(await observe({}, path)).toEqual({
 				ipAddress: '127.0.0.1',
 				peerAddress: '127.0.0.1',
-				trustedProxyPeer: false,
+				forwardedHostTrusted: false,
 			});
 		});
 
 		test(`${path}: a listed peer's X-Forwarded-For names the client`, async () => {
+			// Client addresses alone: the proxy's X-Forwarded-Host is not believed.
 			expect(await observe({ TRUSTED_PROXIES: '127.0.0.0/8' }, path)).toEqual({
 				ipAddress: '203.0.113.9',
 				peerAddress: '127.0.0.1',
-				trustedProxyPeer: true,
+				forwardedHostTrusted: false,
+			});
+		});
+
+		test(`${path}: TRUST_FORWARDED_HOST lets a listed peer name the host`, async () => {
+			expect(
+				await observe({ TRUSTED_PROXIES: '127.0.0.0/8', TRUST_FORWARDED_HOST: 'true' }, path),
+			).toEqual({
+				ipAddress: '203.0.113.9',
+				peerAddress: '127.0.0.1',
+				forwardedHostTrusted: true,
 			});
 		});
 
@@ -51,7 +62,7 @@ describe('web server proxy trust', () => {
 			expect(await observe({ TRUSTED_PROXY_HOPS: '2' }, path)).toEqual({
 				ipAddress: '6.6.6.6',
 				peerAddress: '127.0.0.1',
-				trustedProxyPeer: false,
+				forwardedHostTrusted: false,
 			});
 		});
 	}

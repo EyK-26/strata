@@ -105,7 +105,7 @@ function transportMeta<T>(
 	return {
 		peerAddress: peer,
 		ipAddress: proxyTrust.clientAddress(request.headers.get('x-forwarded-for'), peer),
-		trustedProxyPeer: proxyTrust.trustsPeer(peer),
+		forwardedHostTrusted: proxyTrust.trustsForwardedHost(peer),
 	};
 }
 

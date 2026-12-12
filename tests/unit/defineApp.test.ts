@@ -1437,7 +1437,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				FIXTURE_NAME: name,
-				...(trustProxy ? { TRUSTED_PROXIES: '127.0.0.1' } : {}),
+				...(trustProxy ? { TRUSTED_PROXIES: '127.0.0.1', TRUST_FORWARDED_HOST: 'true' } : {}),
 				TENANT_DEV_HEADERS: String(devHeaders),
 			},
 			server: { port: 0, native: { hostname: '127.0.0.1' } },
@@ -1650,6 +1650,7 @@ for (const trusted of [false, true]) {
 
 		if (trusted) {
 			process.env.TRUSTED_PROXIES = '127.0.0.1';
+			process.env.TRUST_FORWARDED_HOST = 'true';
 		}
 
 		const { request, tenancy } = await startPublicTenantServer({

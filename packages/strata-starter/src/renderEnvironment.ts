@@ -278,7 +278,7 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	);
 	lines.push('# TRUSTED_PROXIES=10.0.0.0/8');
 	lines.push(
-		'# Or, when the proxies have no stable addresses, the number of proxies in front of the app:',
+		'# Or (not both), when the proxies have no stable addresses, the number in front of the app:',
 	);
 	lines.push('# TRUSTED_PROXY_HOPS=1');
 

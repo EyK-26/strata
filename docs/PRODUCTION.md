@@ -91,7 +91,8 @@ Keep backend access restricted and approve ingress hosts. A direct client with t
 Configure each trust mechanism separately:
 
 - `CORS_ALLOWED_ORIGINS`: explicit browser origins; production rejects `*`. `CORS_ADDITIONAL_ALLOWED_HEADERS` extends allowed request-header names and does not grant CSRF exemptions.
-- `TRUSTED_PROXIES` (addresses or CIDR ranges) or `TRUSTED_PROXY_HOPS` (a count): which proxies' `X-Forwarded-For` names the client for throttles, logs, sessions and security events. `X-Forwarded-For` is read from the right and stops at the first address that is not a trusted proxy. Only a peer listed in `TRUSTED_PROXIES` can supply `X-Forwarded-Host` for tenant selection; see [tenancy](TENANCY.md). Neither setting authorizes origins.
+- `TRUSTED_PROXIES` (addresses or CIDR ranges) or `TRUSTED_PROXY_HOPS` (a count): which proxies' `X-Forwarded-For` names the client for throttles, logs, sessions and security events. `X-Forwarded-For` is read from the right and stops at the first address that is not a trusted proxy. Use hop mode only when the app is reachable through those proxies alone. Neither setting authorizes origins.
+- `TRUST_FORWARDED_HOST=true`: lets a proxy listed in `TRUSTED_PROXIES` supply `X-Forwarded-Host` for tenant selection. Enable it only when that proxy overwrites or strips the header; see [tenancy](TENANCY.md).
 - `HOST`: TCP listen address only.
 
 Public reads require deliberate admission. Generated apps default to authenticated reads; tenant-enabled public routes need trusted tenant resolution. The generated production mapping recognizes the configured `APP_URL` hostname as starter tenant 1; replace that mapping for the application's actual public tenants. See [native HTTP](NATIVE-HTTP.md) for request and response contracts.

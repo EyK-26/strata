@@ -7,6 +7,11 @@ interface ProxyTrustOptions {
 	readonly proxies?: readonly string[];
 	/** Or: the number of proxies in front of the app, for proxies without stable addresses. */
 	readonly hops?: number;
+	/**
+	 * Believe X-Forwarded-Host from a listed proxy. Only for proxies that overwrite or strip
+	 * the header: many load balancers pass a client's X-Forwarded-Host through unchanged.
+	 */
+	readonly forwardedHost?: boolean;
 }
 
 /**
@@ -17,8 +22,9 @@ interface ProxyTrustOptions {
 interface ProxyTrust {
 	readonly proxies: readonly string[];
 	readonly hops: number;
-	/** Whether the socket peer is a listed proxy, so its X-Forwarded-Host may be used. */
-	trustsPeer(peer: string | null | undefined): boolean;
+	readonly forwardedHost: boolean;
+	/** Whether X-Forwarded-Host from this socket peer names the requested host. */
+	trustsForwardedHost(peer: string | null | undefined): boolean;
 	clientAddress(forwardedFor: string | null, peer: string | null | undefined): string | null;
 }
 
@@ -61,10 +67,12 @@ function proxyList(entries: readonly string[]): BlockList {
 
 		const bits = prefix === undefined ? (version === 6 ? 128 : 32) : Number(prefix);
 
+		// A /0 range trusts every address, which would let any client name itself.
 		if (
 			!version ||
 			rest.length > 0 ||
 			(prefix !== undefined && !/^\d{1,3}$/.test(prefix)) ||
+			bits < 1 ||
 			bits > (version === 6 ? 128 : 32)
 		) {
 			throw new Error(`Invalid trusted proxy "${entry}": use an IP address or CIDR range.`);
@@ -89,6 +97,13 @@ function createProxyTrust(options: ProxyTrustOptions = {}): ProxyTrust {
 		throw new Error('Configure trusted proxies by address or by hop count, not both.');
 	}
 
+	const forwardedHost = options.forwardedHost === true;
+
+	// A hop count does not prove the peer is a proxy, so it can never vouch for a host.
+	if (forwardedHost && proxies.length === 0) {
+		throw new Error('Trusting X-Forwarded-Host requires trusted proxy addresses.');
+	}
+
 	const list = proxyList(proxies);
 
 	const listed = (address: string) => list.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4');
@@ -96,8 +111,9 @@ function createProxyTrust(options: ProxyTrustOptions = {}): ProxyTrust {
 	return Object.freeze({
 		proxies,
 		hops,
-		trustsPeer(peer: string | null | undefined): boolean {
-			const address = peer ? normalizeAddress(peer) : undefined;
+		forwardedHost,
+		trustsForwardedHost(peer: string | null | undefined): boolean {
+			const address = forwardedHost && peer ? normalizeAddress(peer) : undefined;
 
 			return address !== undefined && listed(address);
 		},
@@ -136,9 +152,10 @@ function createProxyTrust(options: ProxyTrustOptions = {}): ProxyTrust {
 const NO_PROXY_TRUST = createProxyTrust();
 
 /**
- * `TRUSTED_PROXIES` (comma-separated addresses or CIDR ranges) or `TRUSTED_PROXY_HOPS`.
- * The removed `TRUST_FORWARDED_FOR=true` believed any X-Forwarded-For; it now stops startup
- * until one of the two says which proxies to believe.
+ * `TRUSTED_PROXIES` (comma-separated addresses or CIDR ranges) or `TRUSTED_PROXY_HOPS`, and
+ * `TRUST_FORWARDED_HOST=true` to also believe a listed proxy's X-Forwarded-Host. The removed
+ * `TRUST_FORWARDED_FOR=true` believed any X-Forwarded-For; it now stops startup until one of
+ * the two says which proxies to believe.
  */
 function proxyTrustFromEnvironment(env: EnvRecord): ProxyTrust {
 	const proxies = (env.TRUSTED_PROXIES ?? '')
@@ -160,7 +177,11 @@ function proxyTrustFromEnvironment(env: EnvRecord): ProxyTrust {
 		);
 	}
 
-	return createProxyTrust({ proxies, hops });
+	return createProxyTrust({
+		proxies,
+		hops,
+		forwardedHost: env.TRUST_FORWARDED_HOST?.trim() === 'true',
+	});
 }
 
 export type { ProxyTrust, ProxyTrustOptions };

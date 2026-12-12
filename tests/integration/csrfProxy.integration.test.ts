@@ -248,7 +248,9 @@ async function fixture(
 		port: 0,
 		env: {
 			...process.env,
-			...(options.trustedTenantProxy ? { TRUSTED_PROXIES: '127.0.0.1' } : {}),
+			...(options.trustedTenantProxy
+				? { TRUSTED_PROXIES: '127.0.0.1', TRUST_FORWARDED_HOST: 'true' }
+				: {}),
 		},
 		native: {
 			hostname: '127.0.0.1',

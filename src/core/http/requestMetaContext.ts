@@ -7,7 +7,7 @@ type RequestMeta = {
 	/** Immediate socket peer recorded by the transport; never a forwarded client header. */
 	peerAddress?: string | null;
 	/** The socket peer is a listed trusted proxy, so its X-Forwarded-Host may be believed. */
-	trustedProxyPeer?: boolean;
+	forwardedHostTrusted?: boolean;
 	userAgent: string | null;
 	request?: Request;
 	/** Canonical correlation identity shared by response policies and logging. */

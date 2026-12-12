@@ -30,7 +30,7 @@ describe('published subpath surface', () => {
 	test('http/clientIp and http/proxyTrust export the client address helpers', () => {
 		expect(readClientIp()).toBeUndefined();
 		expect(proxyTrustFromEnvironment({}).proxies).toEqual([]);
-		expect(NO_PROXY_TRUST.trustsPeer('127.0.0.1')).toBe(false);
+		expect(NO_PROXY_TRUST.trustsForwardedHost('127.0.0.1')).toBe(false);
 	});
 
 	test('tenant/tenancyConfig exports rls, column, and none', () => {

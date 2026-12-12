@@ -51,7 +51,7 @@ function normalizeTenantHostname(authority: string): string {
 function createPublicTenantSelector(options: PublicTenancyOptions) {
 	return async (request: Request): Promise<number> => {
 		const forwarded =
-			currentRequestMeta().trustedProxyPeer === true
+			currentRequestMeta().forwardedHostTrusted === true
 				? request.headers.get('x-forwarded-host')
 				: null;
 

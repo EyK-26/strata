@@ -15,7 +15,7 @@ import {
 	CORE_TENANT_RESOLVER_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
 import { HttpError } from '@getstrata/core/errors/http';
-import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { currentRequestMeta, runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { errorResponse } from '@getstrata/core/http/response';
 import { withMiddleware } from '@getstrata/core/http/routeMiddleware';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
@@ -94,10 +94,10 @@ describe('trusted public tenancy', () => {
 		return new Request('https://internal.example/catalog', { headers: { host, ...headers } });
 	}
 
-	/** `trustedProxyPeer` is what the web server records for a peer listed in TRUSTED_PROXIES. */
-	async function run(req: Request, trustedProxyPeer?: boolean) {
+	/** `forwardedHostTrusted` is what the web server records for a listed proxy under TRUST_FORWARDED_HOST. */
+	async function run(req: Request, forwardedHostTrusted?: boolean) {
 		return runWithRequestMeta(
-			{ ipAddress: '203.0.113.99', trustedProxyPeer, userAgent: null },
+			{ ipAddress: '203.0.113.99', forwardedHostTrusted, userAgent: null },
 			() => middleware()(req, async () => Response.json({ tenant: currentTenant()?.id })),
 		);
 	}
@@ -202,7 +202,11 @@ describe('trusted public tenancy', () => {
 
 			const server = createWebServer({
 				port: 0,
-				env: { ...process.env, TRUSTED_PROXIES: trusted ? '127.0.0.1,::1' : '' },
+				env: {
+					...process.env,
+					TRUSTED_PROXIES: '127.0.0.1,::1',
+					TRUST_FORWARDED_HOST: String(trusted),
+				},
 				native: { hostname: '127.0.0.1' },
 				routes: {
 					'/catalog': {
@@ -218,6 +222,14 @@ describe('trusted public tenancy', () => {
 					'/private': {
 						GET: withMiddleware(...kernel.globalMiddleware())(
 							kernel.wrapPublicRead(handler, { allowAnonymous: false }),
+						),
+					},
+					'/client': {
+						GET: withMiddleware(...kernel.globalMiddleware())(
+							kernel.wrapPublicRead(
+								async () => Response.json({ ipAddress: currentRequestMeta().ipAddress }),
+								{ allowAnonymous: true },
+							),
 						),
 					},
 				},
@@ -244,6 +256,12 @@ describe('trusted public tenancy', () => {
 						})
 					).status,
 				).toBe(403);
+				// The address resolved at entry survives the kernel's middleware chain unchanged.
+				const client = await fetch(`http://127.0.0.1:${server.port}/client`, {
+					headers: { host: 'catalog.example', 'x-forwarded-for': '6.6.6.6, 203.0.113.9' },
+				});
+
+				expect(await client.json()).toEqual({ ipAddress: '203.0.113.9' });
 				expect(
 					(
 						await fetch(`http://127.0.0.1:${server.port}/private`, {

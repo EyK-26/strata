@@ -12,7 +12,7 @@ describe('proxy trust', () => {
 		expect(NO_PROXY_TRUST.clientAddress('203.0.113.9', '::ffff:198.51.100.1')).toBe('198.51.100.1');
 		expect(NO_PROXY_TRUST.clientAddress('203.0.113.9', null)).toBeNull();
 		expect(NO_PROXY_TRUST.clientAddress('203.0.113.9', undefined)).toBeNull();
-		expect(NO_PROXY_TRUST.trustsPeer('127.0.0.1')).toBe(false);
+		expect(NO_PROXY_TRUST.trustsForwardedHost('127.0.0.1')).toBe(false);
 	});
 
 	test('walks X-Forwarded-For from the peer to the first untrusted address', () => {
@@ -55,7 +55,11 @@ describe('proxy trust', () => {
 		expect(trust.clientAddress('[2001:db8::9]', '10.0.0.1')).toBe('2001:db8::9');
 		expect(trust.clientAddress('::FFFF:203.0.113.9', '10.0.0.1')).toBe('203.0.113.9');
 		expect(trust.clientAddress(' 203.0.113.9 ', '10.0.0.1')).toBe('203.0.113.9');
-		expect(trust.trustsPeer('::ffff:10.0.0.1')).toBe(true);
+		expect(
+			createProxyTrust({ proxies: ['10.0.0.0/8'], forwardedHost: true }).trustsForwardedHost(
+				'::ffff:10.0.0.1',
+			),
+		).toBe(true);
 	});
 
 	test('hop mode trusts a fixed number of proxies, whatever their addresses', () => {
@@ -71,24 +75,37 @@ describe('proxy trust', () => {
 		expect(one.clientAddress(null, '198.51.100.1')).toBe('198.51.100.1');
 		expect(one.clientAddress('not-an-ip', '198.51.100.1')).toBe('198.51.100.1');
 		// Without addresses there is no proof the peer is a proxy: X-Forwarded-Host stays unbelieved.
-		expect(one.trustsPeer('198.51.100.1')).toBe(false);
+		expect(one.trustsForwardedHost('198.51.100.1')).toBe(false);
+	});
+
+	test('forwarded hosts need their own opt-in', () => {
+		const addresses = createProxyTrust({ proxies: ['127.0.0.1'] });
+
+		expect(addresses.forwardedHost).toBe(false);
+		expect(addresses.trustsForwardedHost('127.0.0.1')).toBe(false);
+		expect(() => createProxyTrust({ forwardedHost: true })).toThrow(
+			'requires trusted proxy addresses',
+		);
+		expect(() => createProxyTrust({ hops: 1, forwardedHost: true })).toThrow(
+			'requires trusted proxy addresses',
+		);
 	});
 
 	test('only a listed peer is trusted for forwarded hosts', () => {
-		const trust = createProxyTrust({ proxies: ['127.0.0.1', '::1'] });
+		const trust = createProxyTrust({ proxies: ['127.0.0.1', '::1'], forwardedHost: true });
 
-		expect(trust.trustsPeer('127.0.0.1')).toBe(true);
-		expect(trust.trustsPeer('::1')).toBe(true);
-		expect(trust.trustsPeer('127.0.0.2')).toBe(false);
-		expect(trust.trustsPeer('localhost')).toBe(false);
-		expect(trust.trustsPeer(null)).toBe(false);
-		expect(trust.trustsPeer(undefined)).toBe(false);
+		expect(trust.trustsForwardedHost('127.0.0.1')).toBe(true);
+		expect(trust.trustsForwardedHost('::1')).toBe(true);
+		expect(trust.trustsForwardedHost('127.0.0.2')).toBe(false);
+		expect(trust.trustsForwardedHost('localhost')).toBe(false);
+		expect(trust.trustsForwardedHost(null)).toBe(false);
+		expect(trust.trustsForwardedHost(undefined)).toBe(false);
 	});
 
 	test('the policy is frozen and detached from its input', () => {
 		const proxies = ['10.0.0.1'];
 
-		const trust = createProxyTrust({ proxies });
+		const trust = createProxyTrust({ proxies, forwardedHost: true });
 
 		proxies.push('203.0.113.9');
 
@@ -96,11 +113,19 @@ describe('proxy trust', () => {
 		expect(trust.hops).toBe(0);
 		expect(Object.isFrozen(trust)).toBe(true);
 		expect(Object.isFrozen(trust.proxies)).toBe(true);
-		expect(trust.trustsPeer('203.0.113.9')).toBe(false);
+		expect(trust.trustsForwardedHost('203.0.113.9')).toBe(false);
 	});
 
 	test('rejects invalid configurations', () => {
-		for (const entry of ['proxy.internal', '10.0.0.0/33', '::/129', '10.0.0.0/8/1', '10.0.0.0/x']) {
+		for (const entry of [
+			'proxy.internal',
+			'10.0.0.0/33',
+			'::/129',
+			'10.0.0.0/8/1',
+			'10.0.0.0/x',
+			'0.0.0.0/0',
+			'::/0',
+		]) {
 			expect(() => createProxyTrust({ proxies: [entry] })).toThrow(
 				`Invalid trusted proxy "${entry}"`,
 			);
@@ -123,7 +148,24 @@ describe('proxy trust from the environment', () => {
 		const trust = proxyTrustFromEnvironment({ TRUSTED_PROXIES: ' 10.0.0.0/8, ,::1 ' });
 
 		expect(trust.proxies).toEqual(['10.0.0.0/8', '::1']);
-		expect(trust.trustsPeer('10.1.2.3')).toBe(true);
+		expect(trust.clientAddress('203.0.113.9', '10.1.2.3')).toBe('203.0.113.9');
+		expect(trust.trustsForwardedHost('10.1.2.3')).toBe(false);
+	});
+
+	test('reads TRUST_FORWARDED_HOST as an opt-in for the listed proxies', () => {
+		const trust = proxyTrustFromEnvironment({
+			TRUSTED_PROXIES: '10.0.0.0/8',
+			TRUST_FORWARDED_HOST: ' true ',
+		});
+
+		expect(trust.trustsForwardedHost('10.1.2.3')).toBe(true);
+		expect(
+			proxyTrustFromEnvironment({ TRUSTED_PROXIES: '10.0.0.0/8', TRUST_FORWARDED_HOST: 'yes' })
+				.forwardedHost,
+		).toBe(false);
+		expect(() => proxyTrustFromEnvironment({ TRUST_FORWARDED_HOST: 'true' })).toThrow(
+			'requires trusted proxy addresses',
+		);
 	});
 
 	test('reads TRUSTED_PROXY_HOPS as a count', () => {
