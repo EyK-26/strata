@@ -63,7 +63,6 @@ export interface RepositoryPorts<
 	/** Whether the bound session is an explicit transaction (row locks need one). */
 	inTransaction(): boolean;
 	unsafe<R>(text: string, params?: readonly unknown[]): Promise<R[]>;
-	transformQuery(options: ExtendedQueryOptions<TEntity>): ExtendedQueryOptions<TEntity>;
 	transformWrite(action: RepositoryAction, values: Partial<TEntity>): Promise<Partial<TEntity>>;
 	hydrateRow(row: TEntity): TEntity;
 	publish(action: RepositoryAction, row: Readonly<TEntity>): Promise<void>;
@@ -106,7 +105,6 @@ type BindingPortName =
 	| 'dialect'
 	| 'inTransaction'
 	| 'unsafe'
-	| 'transformQuery'
 	| 'transformWrite'
 	| 'hydrateRow'
 	| 'publish'
@@ -130,11 +128,6 @@ export function createRepositoryPorts<
 		inTransaction: () => 'requestRollback' in binding.session,
 		unsafe: <R>(text: string, params: readonly unknown[] = []): Promise<R[]> =>
 			binding.session.execute<R>({ text, params }).then((rows) => [...rows]),
-		transformQuery: (options) => {
-			const hook = getBindingPorts(binding).hooks?.transformQuery;
-
-			return snapshotQueryPlan(hook ? hook(options, binding) : options);
-		},
 		transformWrite: (action, values) => {
 			const hook = getBindingPorts(binding).hooks?.transformWrite;
 

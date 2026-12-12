@@ -10,7 +10,7 @@ if (process.env.STRATA_TINKER !== '1') {
 	const context = await createTinkerContext();
 
 	assignTinkerGlobals(context);
-	const lifecycle = new LifecycleCoordinator();
+	const lifecycle = new LifecycleCoordinator({ ownerTimeoutMs: context.shutdownTimeoutMs });
 
 	lifecycle.register('tinker.application', context.stop, 'stop');
 	const uninstall = installGracefulShutdownSignals(undefined, lifecycle);

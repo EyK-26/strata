@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
-import { defineRepository, type RepositoryBinding } from '@getstrata/core/database/definitions';
+import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineTable } from '@getstrata/core/database/table';
 import type { QueryOptions } from '@getstrata/core/database/types';
 
@@ -35,6 +35,7 @@ async function fixture(
 		children: BaseRepository<Child, 'id'>;
 		queries: string[];
 		reads: { count: number };
+		visible: (options: QueryOptions<Child>) => QueryOptions<Child>;
 	}) => Promise<void>,
 ) {
 	const queries: string[] = [],
@@ -43,8 +44,6 @@ async function fixture(
 	class VisibleChildren extends BaseRepository<Child, 'id'> {
 		#visible = 'keep';
 		applyScope(options: QueryOptions<Child>): QueryOptions<Child> {
-			reads.count++;
-
 			return {
 				...options,
 				whereNodes: [
@@ -52,6 +51,12 @@ async function fixture(
 					{ kind: 'and', where: { kind: this.#visible } },
 				],
 			};
+		}
+
+		override findAll(options: QueryOptions<Child> = {}): Promise<Child[]> {
+			reads.count++;
+
+			return super.findAll(options);
 		}
 	}
 
@@ -74,15 +79,7 @@ async function fixture(
 		table: childTable,
 		dependencies: [],
 		create: (binding) => new VisibleChildren(binding),
-		hooks: { transformQuery: visiblePlan },
 	});
-
-	function visiblePlan(
-		plan: QueryOptions<Child>,
-		binding: RepositoryBinding<Child, 'id'>,
-	): QueryOptions<Child> {
-		return binding.session.repository(visible).applyScope(plan);
-	}
 
 	await withIsolatedBoundDatabase(
 		'b1_limitedeager',
@@ -120,7 +117,14 @@ async function fixture(
 			}
 
 			queries.length = 0;
-			await check({ children: database.repository(visible), queries, reads });
+			const selected = database.repository(visible);
+
+			await check({
+				children: selected,
+				queries,
+				reads,
+				visible: (options) => selected.applyScope(options),
+			});
 		},
 	);
 }
@@ -129,13 +133,13 @@ const parents = [{ id: 1 }, { id: 2 }, { id: 3 }];
 
 for (const relation of ['many', 'morph', 'through', 'pivot'] as const) {
 	test(`${relation} eager bounds are per owner, scoped, stable and database-bounded`, async () => {
-		await fixture(async ({ children, queries, reads }) => {
-			const options: QueryOptions<Child> = {
+		await fixture(async ({ children, queries, reads, visible }) => {
+			const options = visible({
 				limit: 1,
 				offset: 1,
 				orderBy: { score: 'DESC' },
 				whereNodes: [{ kind: 'and', where: { kind: 'keep' } }],
-			};
+			});
 
 			const result =
 				relation === 'many'
@@ -219,12 +223,12 @@ for (const relation of ['many', 'morph', 'through', 'pivot'] as const) {
 	});
 }
 
-test('limited relation keeps a subclass filter even without an explicit caller filter', async () => {
-	await fixture(async ({ children, reads }) => {
+test('limited relation applies an explicitly selected qualified predicate', async () => {
+	await fixture(async ({ children, reads, visible }) => {
 		const result = await children.loadHasManyForParents(
 			parents,
 			{ type: 'hasMany', name: 'items', localKey: 'id', foreignKey: 'owner_id' },
-			{ limit: 2, orderBy: { score: 'DESC' } },
+			visible({ limit: 2, orderBy: { score: 'DESC' } }),
 		);
 
 		expect([...result.values()].map((rows) => rows.map((row) => row.kind))).toEqual([
@@ -255,11 +259,11 @@ for (const options of [
 	},
 ]) {
 	test(`limited relation rejects invalid or unsupported bounds ${JSON.stringify(options)}`, async () => {
-		await fixture(async ({ children }) => {
+		await fixture(async ({ children, visible }) => {
 			const read = children.loadHasManyForParents(
 				parents,
 				{ type: 'hasMany', name: 'items', localKey: 'id', foreignKey: 'owner_id' },
-				options,
+				visible(options),
 			);
 
 			await expect(read).rejects.toThrow();
@@ -268,11 +272,11 @@ for (const options of [
 }
 
 test('offset-only eager bounds and default tie ordering preserve the caller options', async () => {
-	await fixture(async ({ children, queries }) => {
-		const options: QueryOptions<Child> = {
+	await fixture(async ({ children, queries, visible }) => {
+		const options = visible({
 			offset: 1,
 			orderBy: [{ column: 'score', direction: 'DESC' }],
-		};
+		});
 
 		const snapshot = structuredClone(options);
 

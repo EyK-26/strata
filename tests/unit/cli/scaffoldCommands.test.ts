@@ -360,13 +360,24 @@ describe('makePolicyCommand', () => {
 		await withTempWorkspace(async (workspace) => {
 			const { makePolicyCommand } = await import('../../../src/cli/commands/makePolicy');
 
-			await makePolicyCommand('InventoryPolicy');
+			const output = captureConsole();
+
+			try {
+				await makePolicyCommand('InventoryPolicy');
+			} finally {
+				output.restore();
+			}
+			expect(output.logs.some((line) => line.includes('src/policies/register.ts'))).toBe(true);
+			expect(
+				output.logs.some((line) => line.includes('policyResource(policies, "inventory")')),
+			).toBe(true);
 			const path = join(workspace, 'src/policies/InventoryPolicy.ts');
 
 			const source = await Bun.file(path).text();
 
 			expect(source).toContain('from "@getstrata/core/auth/policy"');
 			expect(source).toContain('class InventoryPolicy extends Policy');
+			expect(source).not.toContain('return true;');
 			expect(source).toContain('return false;');
 			await expect(makePolicyCommand('InventoryPolicy')).rejects.toThrow('already exists');
 			expect(await Bun.file(path).text()).toBe(source);

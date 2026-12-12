@@ -318,10 +318,23 @@ class SamlServiceProvider {
 
 		const client = await this.getClient();
 
-		const { profile, loggedOut } = await client.validatePostResponseAsync({
-			SAMLResponse: samlResponse,
-			...(relayState ? { RelayState: relayState } : {}),
-		});
+		let result: Awaited<ReturnType<NodeSamlClient['validatePostResponseAsync']>>;
+
+		try {
+			result = await client.validatePostResponseAsync({
+				SAMLResponse: samlResponse,
+				...(relayState ? { RelayState: relayState } : {}),
+			});
+		} catch (error) {
+			// Newer node-saml versions check the issuer before returning the profile.
+			if (error instanceof Error && error.message.startsWith('Unknown SAML issuer.')) {
+				throw new Error('SAML assertion issuer is invalid.');
+			}
+
+			throw error;
+		}
+
+		const { profile, loggedOut } = result;
 
 		if (loggedOut || !profile) {
 			throw new Error('SAML assertion did not contain a signed user profile.');

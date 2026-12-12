@@ -53,30 +53,32 @@ test('installed CLI start, run and dev supervise real children through candidate
 	const reports: unknown[] = [];
 
 	try {
-		await writeFile(
-			join(directory, 'package.json'),
-			JSON.stringify({ private: true, type: 'module' }),
-		);
-		for (const part of ['core', 'cli'] as const) {
+		const dependencies: Record<string, string> = {};
+
+		for (const part of ['core', 'bootstrap', 'cli'] as const) {
 			const archive = await candidatePackage(part, directory);
 
 			archives[part] = createHash('sha256')
 				.update(await readFile(archive))
 				.digest('hex');
-			const destination = join(directory, `node_modules/@getstrata/${part}`);
+			dependencies[`@getstrata/${part}`] = `file:${archive}`;
+		}
 
-			await mkdir(destination, { recursive: true });
-			const unpack = Bun.spawn(
-				['tar', '-xzf', archive, '--strip-components=1', '-C', destination],
-				{ stdout: 'pipe', stderr: 'pipe' },
-			);
+		await writeFile(
+			join(directory, 'package.json'),
+			JSON.stringify({ private: true, type: 'module', dependencies }),
+		);
+		const install = Bun.spawnSync([process.execPath, 'install', '--ignore-scripts'], {
+			cwd: directory,
+			stdout: 'pipe',
+			stderr: 'pipe',
+			timeout: 20000,
+		});
 
-			const [status, errors] = await Promise.all([
-				unpack.exited,
-				new Response(unpack.stderr).text(),
-			]);
+		assert.equal(install.exitCode, 0, install.stderr.toString());
+		for (const name of Object.keys(dependencies)) {
+			const destination = join(directory, 'node_modules', name);
 
-			assert.equal(status, 0, errors);
 			assert.equal(
 				await realpath(destination),
 				destination,
@@ -184,4 +186,4 @@ test('installed CLI start, run and dev supervise real children through candidate
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
-}, 35000);
+}, 55000);
