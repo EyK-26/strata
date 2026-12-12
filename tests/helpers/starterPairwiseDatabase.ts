@@ -24,7 +24,10 @@ export function starterLocalFixtureUrl(
 	return url;
 }
 
-export async function createStarterPairwiseDatabase(engine: 'sqlite' | 'postgres') {
+export async function createStarterPairwiseDatabase(
+	engine: 'sqlite' | 'postgres',
+	tenancy: 'none' | 'column' | 'rls' = 'none',
+) {
 	const databaseName = `generated_security_${crypto.randomUUID().replaceAll('-', '')}`;
 
 	const owner = new GeneratedSecurityAppOwner(databaseName);
@@ -38,6 +41,8 @@ export async function createStarterPairwiseDatabase(engine: 'sqlite' | 'postgres
 		let migrationUrl: string;
 
 		let runtimeUrl: string;
+
+		let operationsUrl: string | undefined;
 
 		if (engine === 'sqlite') {
 			migrationUrl = runtimeUrl = `sqlite:${join(root, 'app.sqlite')}`;
@@ -64,9 +69,12 @@ export async function createStarterPairwiseDatabase(engine: 'sqlite' | 'postgres
 			admin.pathname = runtime.pathname = `/${databaseName}`;
 			migrationUrl = admin.href;
 			runtimeUrl = runtime.href;
+			if (tenancy === 'rls') {
+				operationsUrl = await owner.provisionOperationsRole(admin.href, runtime.href);
+			}
 		}
 
-		return { migrationUrl, runtimeUrl, close: owner.close };
+		return { migrationUrl, runtimeUrl, operationsUrl, close: owner.close };
 	})();
 
 	try {

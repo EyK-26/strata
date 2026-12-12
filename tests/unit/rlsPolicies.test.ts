@@ -10,11 +10,16 @@ import { fixtureDatabase } from '../helpers/fixtureDatabase';
 describe('tenant RLS inventory', () => {
 	test('forces tenant_isolation on tenant-owned tables including later domain tables', async () => {
 		const rows = (await fixtureDatabase.connection()`
-      SELECT tablename
+      SELECT tablename, qual, with_check
       FROM pg_policies
       WHERE policyname = 'tenant_isolation'
       ORDER BY tablename
-    `) as Array<{ tablename: string }>;
+    `) as Array<{ tablename: string; qual: string; with_check: string }>;
+
+		for (const { qual, with_check } of rows) {
+			expect(qual).not.toContain('app_bypass_rls');
+			expect(with_check).not.toContain('app_bypass_rls');
+		}
 
 		const tables = rows.map((row) => row.tablename);
 

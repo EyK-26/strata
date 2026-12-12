@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
 
+
 import { CandidatePackageOwnershipError } from '../../scripts/candidate-packages';
+
+import { createOperationsRole } from './operationsRole';
 
 type Acquisition = 'not-attempted' | 'attempted' | 'acquired' | 'absent';
 
@@ -31,6 +34,9 @@ export class GeneratedSecurityAppOwner {
 	/** A dedicated runtime login role, dropped after the database. */
 	role?: string;
 	roleState: Acquisition = 'not-attempted';
+	/** A distinct, directly granted operations login; never a member of the runtime role. */
+	operationsRole?: string;
+	operationsRoleState: Acquisition = 'not-attempted';
 	private readonly cancellation = new AbortController();
 	private readonly interruption = new Error('Generated security setup interrupted by SIGTERM.');
 	private readonly errors: unknown[] = [];
@@ -186,6 +192,29 @@ export class GeneratedSecurityAppOwner {
 		}
 	}
 
+	/** Prepare this database's operations grants before migrations create their tables. */
+	async provisionOperationsRole(migrationUrl: string, runtimeUrl = migrationUrl): Promise<string> {
+		this.admit();
+		assert.ok(this.postgres, 'Operations provisioning requires the owned control connection');
+		assert.equal(new URL(migrationUrl).pathname, `/${this.databaseName}`);
+		const fixture = await createOperationsRole(migrationUrl, (role) => {
+			this.operationsRole = role;
+			this.operationsRoleState = 'attempted';
+		});
+
+		this.operationsRoleState = 'acquired';
+		this.admit();
+
+		const url = new URL(runtimeUrl);
+
+		const credentials = new URL(fixture.url);
+
+		url.username = credentials.username;
+		url.password = credentials.password;
+
+		return url.href;
+	}
+
 	// Non-async: repeated callers receive the exact same promise, including rejection.
 	close = (): Promise<void> => (this.closed ??= this.cleanup());
 	async failSetup(primary: unknown): Promise<never> {
@@ -265,27 +294,37 @@ export class GeneratedSecurityAppOwner {
 					}
 				}
 
-				const role = this.role;
+				for (const kind of ['runtime', 'operations'] as const) {
+					const role = kind === 'runtime' ? this.role : this.operationsRole;
 
-				if (role && this.roleState !== 'not-attempted' && this.roleState !== 'absent') {
-					assert.match(role, /^q01_[a-f0-9]{18}$/);
+					const state = kind === 'runtime' ? this.roleState : this.operationsRoleState;
 
-					if (postgres) {
-						await attempt(() => postgres.unsafe(`DROP ROLE IF EXISTS ${role}`));
-						await attempt(async () => {
-							const rows = await postgres.unsafe(
-								'SELECT rolname FROM pg_roles WHERE rolname = $1',
-								[role],
-							);
+					if (role && state !== 'not-attempted' && state !== 'absent') {
+						assert.match(role, kind === 'runtime' ? /^q01_[a-f0-9]{18}$/ : /^qops_[a-f0-9]{18}$/);
 
-							assert.ok(Array.isArray(rows), 'Malformed PostgreSQL role absence result.');
-							assert.equal(rows.length, 0, 'Owned PostgreSQL role remains present.');
-							this.roleState = 'absent';
-						});
-					}
+						if (postgres) {
+							await attempt(() => postgres.unsafe(`DROP ROLE IF EXISTS ${role}`));
+							await attempt(async () => {
+								const rows = await postgres.unsafe(
+									'SELECT rolname FROM pg_roles WHERE rolname = $1',
+									[role],
+								);
 
-					if ((this.roleState as Acquisition) !== 'absent') {
-						this.errors.push(new Error(`Unresolved generated fixture role: ${role}`));
+								assert.ok(Array.isArray(rows), 'Malformed PostgreSQL role absence result.');
+								assert.equal(rows.length, 0, 'Owned PostgreSQL role remains present.');
+								if (kind === 'runtime') {
+									this.roleState = 'absent';
+								} else {
+									this.operationsRoleState = 'absent';
+								}
+							});
+						}
+
+						const after = kind === 'runtime' ? this.roleState : this.operationsRoleState;
+
+						if (after !== 'absent') {
+							this.errors.push(new Error(`Unresolved generated fixture role: ${role}`));
+						}
 					}
 				}
 			}

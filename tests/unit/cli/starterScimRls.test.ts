@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { BootstrappedApp } from '@getstrata/bootstrap/application';
 import { hashPassword } from '@getstrata/core/auth/password';
 import type {
 	ExecutionPersistence,
@@ -22,6 +23,7 @@ import {
 } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { postgresAdminTest } from '../../helpers/infrastructure';
+import { createOperationsRole } from '../../helpers/operationsRole';
 
 import { installGeneratedAppDependencies, repoRoot } from './helpers';
 
@@ -91,6 +93,7 @@ postgresAdminTest(
 		const control = new SQL(adminSource);
 
 		let created = false;
+		let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 		let closeApp = async () => {};
 
@@ -128,11 +131,13 @@ postgresAdminTest(
 				runtimeUrl = new URL(runtimeSource);
 
 			adminUrl.pathname = runtimeUrl.pathname = `/${name}`;
+			operations = await createOperationsRole(adminUrl.href);
 			process.chdir(app);
 			Object.assign(process.env, {
 				DATABASE_URL: runtimeUrl.href,
 				APP_DATABASE_URL: runtimeUrl.href,
 				MIGRATION_DATABASE_URL: adminUrl.href,
+				OPERATIONS_DATABASE_URL: operations.url,
 				APP_ENV: 'local',
 				FRONTEND_MODE: 'api',
 				TENANCY_DRIVER: 'rls',
@@ -154,34 +159,37 @@ postgresAdminTest(
 
 			let observedUserId: number | undefined;
 
+			const observer = fixtureObserverService({
+				updated(model: { get(key: string): unknown }) {
+					if (rejectUpdate && model.get('id') === observedUserId) {
+						throw new Error('injected SCIM observer failure');
+					}
+				},
+			});
 			const { value: boot } = await bootOnFreePort(async (port) =>
 				bootstrapApp({
 					migrate: true,
 					mode: 'http',
 					server: { port, native: { hostname: '127.0.0.1' } },
-					services: [
-						fixtureObserverService({
-							updated(model: { get(key: string): unknown }) {
-								if (rejectUpdate && model.get('id') === observedUserId) {
-									throw new Error('injected SCIM observer failure');
-								}
-							},
-						}),
-					],
+					services: [observer],
 				}),
 			);
 
-			closeApp = () => boot.context.dispose();
+			let command: BootstrappedApp | undefined;
+			let invokeFixture = boot.invoke;
+			closeApp = async () => {
+				await command?.context.dispose();
+				await boot.context.dispose();
+			};
 			const selectedUsers = (database: SelectedSession) =>
 				database.model<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>>(User);
 
 			const run = <T>(
 				work: (database: SelectedSession, policy: ScopedPolicy) => T | Promise<T>,
 			): Promise<T> =>
-				boot.invoke(
+				invokeFixture(
 					{ kind: 'command', actor: { kind: 'system', policy: 'fixture.scim-admin' } },
-					({ database, policy }: ExecutionPersistence) =>
-						policy.run(database, { kind: 'bypass' }, (child) => work(child, policy)),
+					({ database, policy }: ExecutionPersistence) => work(database, policy),
 				);
 
 			const server = boot.server;
@@ -193,11 +201,19 @@ postgresAdminTest(
 			const origin = `http://127.0.0.1:${server.port}`;
 
 			try {
-				const [role] = await run((database) =>
-					database.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
-						text: 'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
-						params: [],
-					}),
+				expect(boot.operations).toBeUndefined();
+				command = await bootstrapApp({ migrate: false, mode: 'command', services: [observer] });
+				if (!command?.operations) {
+					throw new Error('Missing fixture operations invocation.');
+				}
+				invokeFixture = command.operations;
+				const [role] = await boot.invoke(
+					{ kind: 'command', actor: { kind: 'system', policy: 'fixture.scim-main-role' } },
+					({ database }: ExecutionPersistence) =>
+						database.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
+							text: 'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
+							params: [],
+						}),
 				);
 
 				if (!role) {
@@ -331,7 +347,7 @@ postgresAdminTest(
 					expect((await selectedUsers(database).findOrFail(id)).get('password')).toBe(password);
 				});
 			} finally {
-				await boot.context.dispose();
+				await closeApp();
 			}
 		} finally {
 			await closeApp();
@@ -341,6 +357,7 @@ postgresAdminTest(
 				await control.unsafe(`DROP DATABASE ${name} WITH (FORCE)`);
 			}
 
+			await operations?.drop();
 			await control.close();
 			await rm(root, { recursive: true, force: true });
 		}

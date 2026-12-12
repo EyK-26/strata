@@ -239,21 +239,35 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 			),
 		);
 
+		const environment = {
+			APP_ENV: 'test',
+			APP_URL: 'http://operations.example.test',
+			DATABASE_URL: mainUrl,
+			APP_DATABASE_URL: mainUrl,
+			OPERATIONS_DATABASE_URL: operationsUrl,
+			CACHE_DRIVER: 'array',
+			QUEUE_DRIVER: 'sync',
+			MAIL_DRIVER: 'log',
+			OTEL_SDK_DISABLED: 'true',
+			SESSION_SECRET: 'operations-fixture-session-secret-of-sufficient-length',
+			SIGNED_URL_SECRET: 'operations-fixture-signing-secret-of-sufficient-length',
+			SIEM_EXPORT_URL: 'https://operations.example.test/ingest',
+		};
+
+		let rejectedConstructed = false;
+
+		await expect(
+			application.createApp({
+				environment: { ...environment, OPERATIONS_DATABASE_URL: database.url },
+				onConstructed() {
+					rejectedConstructed = true;
+				},
+			}),
+		).rejects.toThrow('validation failed');
+		expect(rejectedConstructed).toBe(false);
+
 		const boot = await application.createApp({
-			environment: {
-				APP_ENV: 'test',
-				APP_URL: 'http://operations.example.test',
-				DATABASE_URL: mainUrl,
-				APP_DATABASE_URL: mainUrl,
-				OPERATIONS_DATABASE_URL: operationsUrl,
-				CACHE_DRIVER: 'array',
-				QUEUE_DRIVER: 'sync',
-				MAIL_DRIVER: 'log',
-				OTEL_SDK_DISABLED: 'true',
-				SESSION_SECRET: 'operations-fixture-session-secret-of-sufficient-length',
-				SIGNED_URL_SECRET: 'operations-fixture-signing-secret-of-sufficient-length',
-				SIEM_EXPORT_URL: 'https://operations.example.test/ingest',
-			},
+			environment,
 			runtimeMetrics: { failedJobs: {} },
 			onConstructed(application) {
 				owner = application;

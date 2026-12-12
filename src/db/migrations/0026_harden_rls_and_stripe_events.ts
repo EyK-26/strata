@@ -1,23 +1,10 @@
+import { enableTenantRlsSql } from '../../core/tenant/enableTenantRls';
+
 import type { Migration } from './types';
 
 const migration: Migration = {
 	name: '0026_harden_rls_and_stripe_events',
 	async up(db) {
-		await db.unsafe(
-			`
-      CREATE OR REPLACE FUNCTION app_bypass_rls()
-      RETURNS BOOLEAN AS $$
-      BEGIN
-        RETURN COALESCE(current_setting('app.bypass_rls', true), 'false') = 'true';
-      EXCEPTION
-        WHEN others THEN
-          RETURN FALSE;
-      END;
-      $$ LANGUAGE plpgsql STABLE
-    `,
-			[],
-		);
-
 		await db.unsafe(
 			`
       CREATE OR REPLACE FUNCTION app_current_tenant_id()
@@ -36,20 +23,7 @@ const migration: Migration = {
 		const tables = ['organization', 'users', 'audit_log', 'project', 'task', 'comment', 'webhook'];
 
 		for (const tableName of tables) {
-			await db.unsafe(`ALTER TABLE ${tableName} ENABLE ROW LEVEL SECURITY`);
-			await db.unsafe(`ALTER TABLE ${tableName} FORCE ROW LEVEL SECURITY`);
-			await db.unsafe(`DROP POLICY IF EXISTS tenant_isolation ON ${tableName}`);
-			await db.unsafe(`
-        CREATE POLICY tenant_isolation ON ${tableName}
-        USING (
-          app_bypass_rls()
-          OR tenant_id = app_current_tenant_id()
-        )
-        WITH CHECK (
-          app_bypass_rls()
-          OR tenant_id = app_current_tenant_id()
-        )
-      `);
+			await db.unsafe(enableTenantRlsSql(tableName));
 		}
 
 		await db.unsafe(
@@ -90,8 +64,6 @@ const migration: Migration = {
 		for (const tableName of tables) {
 			await db.unsafe(`DROP POLICY IF EXISTS tenant_isolation ON ${tableName}`);
 		}
-
-		await db.unsafe(`DROP FUNCTION IF EXISTS app_bypass_rls()`, []);
 	},
 };
 

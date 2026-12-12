@@ -65,16 +65,22 @@ export async function initialAdminCommand(...args: string[]): Promise<void> {
       const app = await bootstrapApp({ migrate: false, mode: "command" });
 
       try {
-        await app.invoke({ kind: "command", actor: { kind: "system", policy: "cli.initial-admin" } }, async ports => {
-${
-	rls
-		? `          await assertRlsLiveDatabaseRole({ ...process.env }, async () => {
+${rls ? `        await app.invoke({ kind: "command", actor: { kind: "system", policy: "cli.initial-admin-role" } }, async ports => {
+          await assertRlsLiveDatabaseRole({ ...process.env }, async () => {
             const rows = await ports.database.execute<{rolname:string;rolsuper:boolean;rolbypassrls:boolean}>({text:"SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user",params:[]});
 
             return rows[0] ?? null;
-          });\n`
-		: ''
-}        const provision = async (db: TransactionSession) => {
+          });
+        });
+
+        const invoke = app.operations;
+
+        if (!invoke) {
+          throw new Error("RLS initial-admin provisioning requires OPERATIONS_DATABASE_URL with a separately validated operations role.");
+        }
+
+` : ''}        await ${rls ? 'invoke' : 'app.invoke'}({ kind: "command", actor: { kind: "system", policy: "cli.initial-admin" } }, async ports => {
+          const provision = async (db: TransactionSession) => {
           // The singleton primary key serializes bootstrap commands across all tenants/processes.
           await db.execute({text:"INSERT INTO initial_admin_provisioning (id, email) VALUES (1, ${placeholder})",params:[input.email]});
 
@@ -98,7 +104,7 @@ ${
           // Verification and MFA stay unenrolled; normal application flows remain authoritative.
         };
 
-        await ${rls ? 'ports.policy.run(ports.database, {kind:"bypass"}, provision)' : 'ports.database.transaction(provision)'};
+        await ports.database.transaction(provision);
         });
       } finally {
         await app.context.dispose();

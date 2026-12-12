@@ -1,14 +1,22 @@
 import { CORE_QUEUE_TOKEN } from '@getstrata/bootstrap/config';
-import {
-	collectProviders,
-	createAppContext,
-	type InitializedAppContext,
-} from '@getstrata/bootstrap/context';
+import { createAppContext, type InitializedAppContext } from '@getstrata/bootstrap/context';
 import type { AppModule } from '@getstrata/bootstrap/contracts';
+import { createDatabaseReadinessBindings } from '@getstrata/bootstrap/databaseReadiness';
+import {
+	assertOperationsDatabase,
+	resolveOperationsDatabase,
+} from '@getstrata/bootstrap/operationsDatabase';
+import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
+import { createCoreProviders } from '@getstrata/bootstrap/providers';
+import { createQueueProvider } from '@getstrata/bootstrap/providers/queue';
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 import type { QueueCommandApplication } from '@getstrata/cli/queueFailed';
+import type { Application } from '@getstrata/core/contracts/application';
 import type { ServiceContainerLike } from '@getstrata/core/contracts/container';
+import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
+import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import type { DatabaseSession } from '@getstrata/core/database/session';
 import type { Queue } from '@getstrata/core/queue';
 import { FAILED_JOB_SERVICE_TOKEN, type QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
@@ -19,15 +27,23 @@ import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTra
 /** Process entrypoint snapshot; pool ownership belongs to this one application. */
 async function bootQueueApplication(
 	withWorker = false,
-	bootOptions: { readonly modules?: readonly AppModule[] } = {},
-): Promise<QueueCommandApplication & { context: InitializedAppContext }> {
-	const environment = Object.freeze({ ...process.env });
+	bootOptions: {
+		readonly modules?: readonly AppModule[];
+		readonly environment?: Readonly<Record<string, string | undefined>>;
+	} = {},
+): Promise<
+	QueueCommandApplication & {
+		context: InitializedAppContext;
+		operations?: PersistenceInvocation;
+	}
+> {
+	const environment = Object.freeze({ ...(bootOptions.environment ?? process.env) });
 
 	const runtime = resolveQueueRuntimeConfig(environment);
 
 	const retryPolicy = resolveQueueConfig(environment);
 
-	assertProductionSecrets();
+	assertProductionSecrets(environment);
 	const url = environment.DATABASE_URL;
 
 	if (!url) {
@@ -50,11 +66,37 @@ async function bootQueueApplication(
 
 	const options = { driver: 'pgsql' as const, url };
 
+	const rls = environment.TENANCY_DRIVER === 'rls';
+
+	if (!rls && environment.OPERATIONS_DATABASE_URL?.trim()) {
+		throw new Error('Queue operations require RLS tenancy.');
+	}
+
+	const privileged = rls ? resolveOperationsDatabase(environment, options) : undefined;
+
+	if (rls && !privileged) {
+		throw new Error('RLS queue commands require OPERATIONS_DATABASE_URL.');
+	}
+
 	const redisUrl = environment.REDIS_URL;
 
 	if (withWorker && !redisUrl) {
 		throw new Error('queue:work requires REDIS_URL to be set.');
 	}
+
+	if (privileged) {
+		await assertOperationsDatabase(privileged, undefined, options);
+	}
+
+	const isolated = privileged
+		? { connection: 'operations', token: createServiceToken<DatabaseSession>('queue.operations') }
+		: undefined;
+
+	let owner: Application;
+
+	const operations: PersistenceInvocation | undefined = isolated
+		? (...args) => createPersistenceInvocation(owner, isolated.token)(...args)
+		: undefined;
 
 	let queueContainer: ServiceContainerLike;
 
@@ -81,7 +123,10 @@ async function bootQueueApplication(
 
 	const context = await createAppContext(
 		[
-			...collectProviders([...modules]),
+			...createCoreProviders(environment, undefined, {
+				queue: createQueueProvider(environment, { operations }),
+			}),
+			...modules.flatMap((module) => module.providers ?? []),
 			{
 				name: 'queue.command-bindings',
 				register({ container }) {
@@ -91,20 +136,37 @@ async function bootQueueApplication(
 		],
 		{
 			connection,
+			onConstructed: ({ application }) => {
+				owner = application;
+
+				return undefined;
+			},
 			definition: {
 				providers: [],
 				transports: worker ? [worker.transport] : [],
-				services: createDatabaseBindings({
+				services: [
+					...(rls
+						? createDatabaseReadinessBindings(connection, {
+								...environment,
+								APP_DATABASE_URL: url,
+							})
+						: []),
+					...createDatabaseBindings({
 					default: connection,
-					connections: { [connection]: options },
+					connections: privileged
+						? { [connection]: options, operations: privileged }
+						: { [connection]: options },
+					isolated,
 					repositories: [failedJobRepository],
-				}),
+					}),
+				],
 			},
 		},
 	);
 
 	return {
 		context,
+		...(operations ? { operations } : {}),
 		registry: context.container.get(QUEUE_JOB_REGISTRY_TOKEN),
 		application: context.application,
 		...(worker ? { worker } : {}),

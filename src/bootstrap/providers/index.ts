@@ -15,6 +15,7 @@ import { createViewProvider } from './view';
 function createCoreProviders(
 	env: Readonly<Record<string, string | undefined>> = process.env,
 	renderPage?: PageRenderer,
+	options: Readonly<{ queue?: ServiceProvider }> = {},
 ): ServiceProvider[] {
 	env = Object.freeze({ ...env });
 	const configProvider = createConfigProvider(env);
@@ -30,7 +31,7 @@ function createCoreProviders(
 		storageProvider,
 		authProvider,
 		policyProvider,
-		createQueueProvider(env),
+		options.queue ?? createQueueProvider(env),
 		createViewProvider({ env, renderPage }),
 	];
 }

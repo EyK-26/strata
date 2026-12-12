@@ -17,6 +17,7 @@ import {
 	parseCreateStrataArgs,
 } from '../../packages/strata-starter/src/parseArgs.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
+import { createOperationsRole } from '../helpers/operationsRole';
 import { installQualificationNotes } from '../helpers/qualificationNotes';
 import { installGeneratedAppDependencies } from '../unit/cli/helpers';
 
@@ -52,6 +53,7 @@ for (const [frontend, auth] of [
 			let created = false;
 
 			let roleCreated = false;
+			let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 			try {
 				await control.unsafe(
@@ -64,6 +66,7 @@ for (const [frontend, auth] of [
 
 				url.pathname = `/${name}`;
 				owner = new SQL(url.href);
+				operations = await createOperationsRole(url.href);
 				const app = join(dir, 'app');
 
 				generateProject({
@@ -159,7 +162,7 @@ for (const [frontend, auth] of [
 import {bootstrapApp} from "./src/bootstrap/createApp.ts";
 assert.equal(process.env.MIGRATION_DATABASE_URL,undefined,"No admin credential defaults");
 assert.equal(process.env.STRATA_APP_PASSWORD,undefined);
-const app=await bootstrapApp({mode:"http",server:{port:0,native:{hostname:"127.0.0.1"}}}); const server=app.server; assert.ok(server);
+const app=await bootstrapApp({mode:"http",server:{port:0,native:{hostname:"127.0.0.1"}}}); const server=app.server; assert.ok(server); assert.equal(app.operations,undefined);
 const query=(text)=>app.invoke({kind:"command",actor:{kind:"system",policy:"fixture.restricted-runtime-observation"}},({database})=>database.execute({text,params:[]}));
 try {
  const response=await fetch("http://127.0.0.1:"+server.port+"/ready"); assert.equal(response.status,200);
@@ -188,6 +191,7 @@ try {
 						APP_ENV: mode,
 						NODE_ENV: mode,
 						DATABASE_URL: url.href,
+						OPERATIONS_DATABASE_URL: operations.url,
 						APP_URL: 'https://runtime.example.test',
 						AUTH_DEV_HEADERS: 'false',
 						TENANT_DEV_HEADERS: 'false',
@@ -278,6 +282,7 @@ try {
 					await control.unsafe(`DROP ROLE ${role}`);
 				}
 
+				await operations?.drop();
 				await control.close();
 				await rm(dir, { recursive: true, force: true });
 			}

@@ -6,6 +6,7 @@ type Environment = Readonly<Record<string, string | undefined>>;
 type ConnectionIdentity = Readonly<{
 	target: string;
 	role: string;
+	database: string;
 }>;
 
 function connectionIdentity(raw: string): ConnectionIdentity {
@@ -44,7 +45,11 @@ function connectionIdentity(raw: string): ConnectionIdentity {
 			throw new TypeError('Invalid connection identity.');
 		}
 
-		return { target: JSON.stringify([url.hostname.toLowerCase(), Number(port), database]), role };
+		return {
+			target: JSON.stringify([url.hostname.toLowerCase(), Number(port), database]),
+			role,
+			database,
+		};
 	} catch {
 		throw new TypeError(
 			'Operations database configuration requires explicit PostgreSQL URLs with a host, database and login role, without connection identity overrides.',
@@ -52,15 +57,34 @@ function connectionIdentity(raw: string): ConnectionIdentity {
 	}
 }
 
-/** Operations credentials are explicit and target the application's existing database. */
+/** RLS always requires an isolated login; other tenancy modes cannot select one. */
 export function resolveOperationsDatabase(
 	env: Environment,
 	main: DatabaseConnectionOptions,
+	tenancy?: 'rls',
+): DatabaseConnectionOptions;
+export function resolveOperationsDatabase(
+	env: Environment,
+	main: DatabaseConnectionOptions,
+	tenancy: 'none' | 'column' | 'rls',
+): DatabaseConnectionOptions | undefined;
+export function resolveOperationsDatabase(
+	env: Environment,
+	main: DatabaseConnectionOptions,
+	tenancy: 'none' | 'column' | 'rls' = 'rls',
 ): DatabaseConnectionOptions | undefined {
 	const url = env.OPERATIONS_DATABASE_URL?.trim();
 
-	if (!url) {
+	if (tenancy !== 'rls') {
+		if (url) {
+			throw new TypeError('OPERATIONS_DATABASE_URL is only supported by RLS applications.');
+		}
+
 		return undefined;
+	}
+
+	if (!url) {
+		throw new TypeError('RLS applications require an explicit OPERATIONS_DATABASE_URL.');
 	}
 
 	if (main.driver !== 'pgsql') {
@@ -85,6 +109,9 @@ export function resolveOperationsDatabase(
 }
 
 type OperationsRole = Readonly<{
+	login_role: string;
+	database_name: string;
+	runtime_isolated: boolean;
 	bypass_rls: boolean;
 	administrative: boolean;
 	role_admin: boolean;
@@ -92,7 +119,7 @@ type OperationsRole = Readonly<{
 }>;
 
 type OperationsSql = {
-	unsafe(query: string): Promise<readonly OperationsRole[]>;
+	unsafe(query: string, params?: readonly unknown[]): Promise<readonly OperationsRole[]>;
 	close(): Promise<void> | void;
 };
 
@@ -110,8 +137,13 @@ const OPERATIONS_ROLE_SQL = `WITH RECURSIVE memberships(oid) AS (
 	SELECT oid FROM pg_roles WHERE rolname = session_user
 	UNION
 	SELECT m.roleid FROM pg_auth_members m JOIN memberships r ON r.oid = m.member
+), runtime_memberships(oid) AS (
+	SELECT oid FROM pg_roles WHERE rolname::text = $1::text
+	UNION
+	SELECT m.roleid FROM pg_auth_members m JOIN runtime_memberships r ON r.oid = m.member
 )
-SELECT r.rolbypassrls AS bypass_rls, current_user = session_user AS session_role,
+SELECT session_user AS login_role, current_database() AS database_name,
+	r.rolbypassrls AS bypass_rls, current_user = session_user AS session_role,
 	EXISTS (
 		SELECT 1 FROM memberships m JOIN pg_roles p ON p.oid = m.oid
 		WHERE p.rolsuper OR p.rolcreatedb OR p.rolcreaterole OR p.rolreplication
@@ -119,23 +151,40 @@ SELECT r.rolbypassrls AS bypass_rls, current_user = session_user AS session_role
 				'pg_write_server_files', 'pg_signal_backend', 'pg_checkpoint',
 				'pg_create_subscription', 'pg_use_reserved_connections', 'pg_maintain')
 			OR p.oid = (SELECT datdba FROM pg_database WHERE datname = current_database())
+			OR EXISTS (SELECT 1 FROM pg_namespace n WHERE n.nspowner = p.oid)
+			OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relowner = p.oid)
 	) AS administrative,
 	EXISTS (
 		SELECT 1 FROM pg_auth_members m JOIN memberships r ON r.oid = m.member
 		WHERE m.admin_option
-	) AS role_admin
+	) AS role_admin,
+	($1::text IS NULL OR (
+		EXISTS (SELECT 1 FROM runtime_memberships)
+		AND NOT EXISTS (
+			SELECT 1 FROM runtime_memberships m JOIN pg_roles p ON p.oid = m.oid
+			WHERE p.rolname::text <> $1::text
+				AND (p.rolsuper OR p.rolbypassrls OR p.rolcreaterole)
+		)
+	)) AS runtime_isolated
 FROM pg_roles r WHERE r.rolname = session_user`;
 
 /** Check the connected role, including privileges reachable through SET ROLE. */
 export async function assertOperationsDatabase(
 	options: DatabaseConnectionOptions,
 	connect: ConnectOperationsDatabase = connectOperationsDatabase,
+	main?: DatabaseConnectionOptions,
 ): Promise<void> {
 	if (options.driver !== 'pgsql') {
 		throw new TypeError('Operations database configuration requires the pgsql driver.');
 	}
 
-	connectionIdentity(options.url);
+	const expected = connectionIdentity(options.url);
+
+	if (main) {
+		resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: options.url }, main);
+	}
+
+	const runtime = main ? connectionIdentity(main.url) : undefined;
 
 	let sql: OperationsSql | undefined;
 
@@ -144,10 +193,13 @@ export async function assertOperationsDatabase(
 	try {
 		sql = connect(options);
 
-		const [role] = await sql.unsafe(OPERATIONS_ROLE_SQL);
+		const [role] = await sql.unsafe(OPERATIONS_ROLE_SQL, [runtime?.role ?? null]);
 
 		if (
-			role?.bypass_rls !== true ||
+			role?.login_role !== expected.role ||
+			role.database_name !== expected.database ||
+			(runtime !== undefined && role.runtime_isolated !== true) ||
+			role.bypass_rls !== true ||
 			role.administrative !== false ||
 			role.role_admin !== false ||
 			role.session_role !== true

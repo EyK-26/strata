@@ -216,17 +216,44 @@ import { User } from "../models/User.ts";
     }`
 		: '';
 
-	const run = rlsOn
-		? `policy.run(database, {kind:"bypass"}, writeSeed)`
-		: `database.transaction(writeSeed)`;
-
-	return `${imports}${ENSURE_IMPORT}import { createApplication } from "@getstrata/core/runtime/application";
+	const applicationImports = rlsOn
+		? `import { bootstrapApp } from "../bootstrap/createApp.ts";
+import { assertRlsLiveDatabaseRole } from "@getstrata/bootstrap/secretsGuard";
+`
+		: `import { createApplication } from "@getstrata/core/runtime/application";
 import { createDatabaseBindings } from "@getstrata/core/database/bindings";
-import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
 import { createPersistenceInvocation } from "@getstrata/bootstrap/persistenceInvocation";
+`;
+
+	const openApplication = rlsOn
+		? `  const app = await bootstrapApp({ migrate: false, mode: "command", environment });`
+		: `  const connection = databaseOptions(environment);
+
+  const application = createApplication({providers:[],services:createDatabaseBindings({default:"main",connections:{main:connection},models:[${usersOn ? 'User' : ''}]})});
+
+  await application.start();`;
+
+	const invocation = rlsOn
+		? `    await app.invoke({kind:"command",actor:{kind:"system",policy:"starter-demo-seed-role"}}, async ({database}) => {
+      await assertRlsLiveDatabaseRole(environment, async () => {
+        const rows = await database.execute<{rolname:string;rolsuper:boolean;rolbypassrls:boolean}>({text:"SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user",params:[]});
+
+        return rows[0] ?? null;
+      });
+    });
+
+    const invoke = app.operations;
+
+    if (!invoke) {
+      throw new Error("RLS demo seeding requires OPERATIONS_DATABASE_URL with a separately validated operations role.");
+    }`
+		: `    const invoke = createPersistenceInvocation(application, "main");`;
+
+	return `${imports}${ENSURE_IMPORT}${applicationImports}
+import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
 import { migrateDatabase } from "@getstrata/core/database/migrations";
 import { isProductionEnv } from "@getstrata/core/runtime/appEnv";
-import { databaseOptions, databaseEnvironment } from "../bootstrap/database.ts";
+import { ${rlsOn ? '' : 'databaseOptions, '}databaseEnvironment } from "../bootstrap/database.ts";
 import { loadStarterMigrations, withMigrationDatabase } from "./migrationRuntime.ts";
 
 /** An explicit development-only command owns its own canonical Application. */
@@ -237,22 +264,18 @@ export async function seed(input: Readonly<Record<string, string | undefined>> =
     throw new Error("Demo seeding is disabled in production and staging.");
   }
 
-${ensureCall()}  const connection = databaseOptions(environment);
-
-  const application = createApplication({providers:[],services:createDatabaseBindings({default:"main",connections:{main:connection},models:[${usersOn ? 'User' : ''}]})});
-
-  await application.start();
+${ensureCall()}${openApplication}
   try {
-    const invoke = createPersistenceInvocation(application, "main");
+${invocation}
 
-    await invoke({kind:"command",actor:{kind:"system",policy:"starter-demo-seed"}}, ({database${rlsOn ? ',policy' : ''}}) => {
+    await invoke({kind:"command",actor:{kind:"system",policy:"starter-demo-seed"}}, ({database}) => {
       const writeSeed = async (${usersOn || plan.decisions.schemaTenants ? 'selected' : '_selected'}: DatabaseSession | TransactionSession) => {${tenant}${users}
       };
 
-      return ${run};
+      return database.transaction(writeSeed);
     });
   } finally {
-    await application.stop();
+    await ${rlsOn ? 'app.application' : 'application'}.stop();
   }
 }
 

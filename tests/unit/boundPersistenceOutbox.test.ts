@@ -598,6 +598,14 @@ for (const mode of ['missing-connection', 'postgres-single'] as const) {
 			invoke: (input, work) => createPersistenceInvocation(app, 'main')(input, work),
 			connection: mode === 'missing-connection' ? 'missing' : 'main',
 			tenancy: mode === 'missing-connection' ? 'none' : 'rls',
+			operations:
+				mode === 'postgres-single'
+					? {
+							connection: 'operations',
+							invoke: (input, work) =>
+								createPersistenceInvocation(app, 'operations')(input, work),
+						}
+					: undefined,
 			listeners: [],
 		});
 
@@ -607,16 +615,16 @@ for (const mode of ['missing-connection', 'postgres-single'] as const) {
 			// Static PostgreSQL capability admission only: the original resource
 			// descriptor must never open, and no native PostgreSQL behavior is claimed.
 			connections: {
-				main:
-					mode === 'postgres-single'
-						? { driver: 'pgsql', url: 'postgresql://unused.invalid/outbox-admission', max: 1 }
-						: UNOPENED_POSTGRES,
+				main: UNOPENED_POSTGRES,
+				...(mode === 'postgres-single'
+					? { operations: { ...UNOPENED_POSTGRES, max: 1 } }
+					: {}),
 			},
 		});
 
-		const resource = declarations.find((entry) => entry.kind === 'resource');
+		const resources = declarations.filter((entry) => entry.kind === 'resource');
 
-		assert.ok(resource?.kind === 'resource');
+		assert.equal(resources.length, mode === 'postgres-single' ? 2 : 1);
 		let opens = 0;
 
 		let closes = 0;
@@ -634,7 +642,7 @@ for (const mode of ['missing-connection', 'postgres-single'] as const) {
 					},
 				},
 			],
-			overrides: [
+			overrides: resources.map((resource) =>
 				resourceService(resource.token as ServiceToken<RawPool>, {
 					lifetime: 'application',
 					dependencies: resource.dependencies,
@@ -655,7 +663,7 @@ for (const mode of ['missing-connection', 'postgres-single'] as const) {
 						};
 					},
 				}),
-			],
+			),
 		});
 		try {
 			await assert.rejects(

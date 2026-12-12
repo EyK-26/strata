@@ -1,4 +1,3 @@
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 
 import {
@@ -10,7 +9,6 @@ import {
 import { copyApplicationConfig } from '../config/configSnapshot';
 import type { Application } from '../contracts/application';
 import type { ServiceToken } from '../contracts/token';
-import { createScopedPolicy } from '../tenant/scopedDatabasePolicy';
 
 import type { DatabaseConnectionOptions, SqlStatement } from './driverPorts';
 import type { DatabaseSession } from './session';
@@ -27,8 +25,6 @@ type ReadOnlyObservation = <T>(
 ) => Promise<T>;
 
 interface ReadOnlyObservationOptions {
-	/** Trusted platform collector admission; never derived from request input. */
-	readonly postgresPolicy?: 'bypass';
 	readonly session?: ServiceToken<DatabaseSession>;
 }
 
@@ -46,11 +42,7 @@ function createOwnedReadOnlyObservation(
 	// Rejects a driver this release cannot run before any observation starts.
 	dialectFor(copyApplicationConfig(options).driver);
 
-	const { postgresPolicy, session } = observationOptions;
-
-	if (postgresPolicy !== undefined && postgresPolicy !== 'bypass') {
-		throw new TypeError('Unsupported PostgreSQL observation policy.');
-	}
+	const { session } = observationOptions;
 
 	return <T>(
 		timeoutMs: number,
@@ -108,8 +100,6 @@ function createOwnedReadOnlyObservation(
 
 				assertOwnedSession({ app: owner.app, configuredPool }, database);
 
-				const ownership = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
-
 				return database.transaction(
 					async (child) => {
 						await child.execute({
@@ -117,20 +107,10 @@ function createOwnedReadOnlyObservation(
 							params: [`${remaining()}ms`],
 						});
 						await child.execute({ text: 'SET TRANSACTION READ ONLY', params: [] });
-						const observe = (selected: typeof child) =>
-							work(
-								Object.freeze({ dialect: selected.dialect, execute: selected.execute }),
-								remaining,
-							);
-
-						const result =
-							postgresPolicy === 'bypass'
-								? await createScopedPolicy(ownership, scope.context, database).run(
-										child,
-										{ kind: 'bypass' },
-										observe,
-									)
-								: await observe(child);
+						const result = await work(
+							Object.freeze({ dialect: child.dialect, execute: child.execute }),
+							remaining,
+						);
 
 						remaining();
 

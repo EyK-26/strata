@@ -255,7 +255,7 @@ try {
 					let fixture: Awaited<ReturnType<typeof createStarterPairwiseDatabase>> | undefined;
 
 					try {
-						fixture = await createStarterPairwiseDatabase('postgres');
+						fixture = await createStarterPairwiseDatabase('postgres', item.profile.layers.tenancy);
 						const env: Record<string, string | undefined> = { ...runtimeEnv };
 
 						for (const line of (await readFile(join(app, '.env.example'), 'utf8')).split('\n')) {
@@ -269,6 +269,7 @@ try {
 						Object.assign(env, {
 							DATABASE_URL: fixture.runtimeUrl,
 							APP_DATABASE_URL: fixture.runtimeUrl,
+							OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 							REDIS_URL: process.env.REDIS_URL,
 							APP_KEY_PREFIX: `pairwise-${crypto.randomUUID()}`,
 							JWT_SECRET: 'pairwise-owned-jwt-secret-at-least-32',

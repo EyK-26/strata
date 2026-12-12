@@ -1,18 +1,27 @@
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
+import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import type { DatabaseSession } from '@getstrata/core/database/session';
 import { createSqlOutboxBindings } from '@getstrata/core/events/outbox';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
 
 const workerUrl = process.env.OUTBOX_TEST_DATABASE_URL;
 if (!workerUrl) throw new Error('Dedicated restricted-role database URL required.');
+const operationsUrl = process.env.OUTBOX_TEST_OPERATIONS_DATABASE_URL;
+if (!operationsUrl) throw new Error('Dedicated outbox operations database URL required.');
 let application!: ReturnType<typeof createApplication>;
 const adminUrl = process.env.OUTBOX_TEST_ADMIN_URL;
 if (!adminUrl) throw new Error('Dedicated test admin URL required.');
 const admin = new SQL(adminUrl);
+const operationsToken = createServiceToken<DatabaseSession>('test.outbox-crash.operations');
 const bindings = createSqlOutboxBindings({
 	invoke: (input, work) => createPersistenceInvocation(application, 'main')(input, work),
 	connection: 'main',
+	operations: {
+		connection: 'operations',
+		invoke: (input, work) => createPersistenceInvocation(application, operationsToken)(input, work),
+	},
 	tenancy: 'rls',
 	leaseMs: 300,
 	resolveTenant: async () => ({ id: 101, slug: 'outbox', plan: 'free', region: 'eu' as const }),
@@ -36,7 +45,11 @@ application = createApplication({
 	services: [
 		...createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'pgsql', url: workerUrl, max: 5 } },
+			connections: {
+				main: { driver: 'pgsql', url: workerUrl, max: 5 },
+				operations: { driver: 'pgsql', url: operationsUrl, max: 2 },
+			},
+			isolated: { connection: 'operations', token: operationsToken },
 			preparation: [bindings.token],
 		}),
 		...bindings.services,

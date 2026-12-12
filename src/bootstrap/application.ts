@@ -133,6 +133,8 @@ export interface BootstrappedApp {
 	application: Application;
 	auditExport: () => Promise<number>;
 	invoke: PersistenceInvocation;
+	/** Separately validated operations authority, available only in command boots. */
+	readonly operations?: PersistenceInvocation;
 	readonly outbox: Readonly<Pick<SqlOutbox, 'publish'>>;
 	context: InitializedAppContext;
 	routes: AppRouteMap;
@@ -287,12 +289,14 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		if (supplied.APP_DATABASE_URL || supplied.DATABASE_URL) {
 			delete defaults.MIGRATION_DATABASE_URL;
+			delete defaults.OPERATIONS_DATABASE_URL;
 		}
 
 		if (production) {
 			delete defaults.APP_DATABASE_URL;
 			delete defaults.DATABASE_URL;
 			delete defaults.MIGRATION_DATABASE_URL;
+			delete defaults.OPERATIONS_DATABASE_URL;
 		}
 
 		// Trimming only decides whether the default is blank; a padded one is validated as written.
@@ -358,7 +362,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			return invoke(...args);
 		};
 
-		// Only the platform services below receive the dedicated connection.
+		// Platform services and explicit command boots receive the dedicated connection.
 		let invokeOperations: PersistenceInvocation = run;
 
 		const operations: PersistenceInvocation = (...args) => invokeOperations(...args);
@@ -394,8 +398,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const dbOptions = databaseOptions(env);
 
-		const privileged =
-			definition.tenancy === 'rls' ? resolveOperationsDatabase(env, dbOptions) : undefined;
+		const privileged = resolveOperationsDatabase(env, dbOptions, definition.tenancy);
 
 		const isolated = privileged
 			? { connection: 'operations', token: createServiceToken<DatabaseSession>('app.operations') }
@@ -446,7 +449,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		}
 
 		if (privileged) {
-			await assertOperationsDatabase(privileged);
+			await assertOperationsDatabase(privileged, undefined, dbOptions);
 		}
 
 		const modules = await ensureModulesLoaded({
@@ -559,7 +562,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 											handle.application,
 											isolated?.connection ?? 'main',
 											privileged ?? dbOptions,
-											isolated ? { session: isolated.token } : { postgresPolicy: 'bypass' },
+											isolated ? { session: isolated.token } : undefined,
 										),
 									},
 								}
@@ -764,7 +767,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 								resolveTenant: tenantResolver,
 								config: serviceConfig,
 							}),
-							...createDatabaseReadinessBindings('main', env),
+							...createDatabaseReadinessBindings('main', {
+								...env,
+								APP_DATABASE_URL: dbOptions.url,
+							}),
 							...catalog.flatMap((declaration) => declaration.services),
 							...createDatabaseBindings({
 								default: 'main',
@@ -842,6 +848,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				application: handle.application,
 				auditExport,
 				invoke: handle.invoke,
+				...(isolated && mode === 'command' ? { operations } : {}),
 				outbox: publisher,
 				context,
 				routes,

@@ -40,6 +40,7 @@ postgresAdminTest(
 			APP_URL: 'http://127.0.0.1:3000',
 			DATABASE_URL: fixture.runtimeUrl,
 			APP_DATABASE_URL: fixture.runtimeUrl,
+			OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 			MIGRATION_DATABASE_URL: '',
 			TOKEN_HASH_PEPPER: pepper,
 			SESSION_SECRET: 'owned-module-session-secret-at-least-32-characters',

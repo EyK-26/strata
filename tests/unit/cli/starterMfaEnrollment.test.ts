@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { BootstrappedApp } from '@getstrata/bootstrap/application';
 import { hashPassword } from '@getstrata/core/auth/password';
 import type {
 	ExecutionPersistence,
@@ -25,6 +26,7 @@ import {
 } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
+import { createOperationsRole } from '../../helpers/operationsRole';
 
 import { installGeneratedAppDependencies, repoRoot } from './helpers';
 
@@ -68,6 +70,7 @@ async function withApp(
 	let control: SQL | undefined, admin: SQL | undefined;
 
 	let created = false;
+	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 	try {
 		const flags = parseCreateStrataArgs([
@@ -128,6 +131,10 @@ async function withApp(
 		process.env.DATABASE_URL = r.href;
 		process.env.APP_DATABASE_URL = r.href;
 		process.env.MIGRATION_DATABASE_URL = a.href;
+		if (tenancy === 'rls') {
+			operations = await createOperationsRole(a.href);
+			process.env.OPERATIONS_DATABASE_URL = operations.url;
+		}
 		admin = new SQL(a.href);
 
 		await verify(app, admin);
@@ -139,6 +146,7 @@ async function withApp(
 			await control?.unsafe(`DROP DATABASE ${name} WITH (FORCE)`);
 		}
 
+		await operations?.drop();
 		await control?.close();
 		await rm(root, { recursive: true, force: true });
 	}
@@ -281,10 +289,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 			): Promise<T> =>
 				boot.invoke(
 					{ kind: 'command', actor: { kind: 'system', policy: 'fixture.mfa-enrollment' } },
-					({ database, policy }: ExecutionPersistence) =>
-						process.env.TENANCY_DRIVER === 'rls'
-							? policy.run(database, { kind: 'bypass' }, (child) => work(child, policy))
-							: work(database, policy),
+					({ database, policy }: ExecutionPersistence) => work(database, policy),
 				);
 
 			const server = boot.server;
@@ -501,18 +506,18 @@ test.skipIf(!adminSource || !runtimeSource)(
 				}),
 			);
 
+			let command: BootstrappedApp | undefined;
+			let invokeFixture = boot.invoke;
+
 			const selectedUsers = (database: SelectedSession) =>
 				database.model<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>>(User);
 
 			const run = <T>(
 				work: (database: SelectedSession, policy: ScopedPolicy) => T | Promise<T>,
 			): Promise<T> =>
-				boot.invoke(
+				invokeFixture(
 					{ kind: 'command', actor: { kind: 'system', policy: 'fixture.mfa-enrollment' } },
-					({ database, policy }: ExecutionPersistence) =>
-						process.env.TENANCY_DRIVER === 'rls'
-							? policy.run(database, { kind: 'bypass' }, (child) => work(child, policy))
-							: work(database, policy),
+					({ database, policy }: ExecutionPersistence) => work(database, policy),
 				);
 
 			const server = boot.server;
@@ -530,11 +535,19 @@ test.skipIf(!adminSource || !runtimeSource)(
 			let attempts: Promise<Response[]> | undefined;
 
 			try {
-				const [role] = await run(async (database) =>
-					database.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
-						text: 'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
-						params: [],
-					}),
+				expect(boot.operations).toBeUndefined();
+				command = await bootstrapApp({ migrate: false, mode: 'command' });
+				if (!command?.operations) {
+					throw new Error('Missing fixture operations invocation.');
+				}
+				invokeFixture = command.operations;
+				const [role] = await boot.invoke(
+					{ kind: 'command', actor: { kind: 'system', policy: 'fixture.mfa-main-role' } },
+					({ database }: ExecutionPersistence) =>
+						database.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
+							text: 'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
+							params: [],
+						}),
 				);
 
 				if (!role) {
@@ -703,6 +716,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				release();
 				await held?.catch(() => {});
 				await attempts?.catch(() => {});
+				await command?.context.dispose();
 				await boot.context.dispose();
 			}
 		}),

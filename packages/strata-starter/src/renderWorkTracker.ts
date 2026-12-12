@@ -219,7 +219,7 @@ export function renderWorkTrackerMigration(plan: StarterFeaturePlan): string {
 			statements.push(
 				`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
 				`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
-				`CREATE POLICY work_tenant_scope ON ${table} USING (current_setting('app.bypass_rls',true)='true' OR tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer)`,
+				`CREATE POLICY work_tenant_scope ON ${table} USING (tenant_id = app_current_tenant_id()) WITH CHECK (tenant_id = app_current_tenant_id())`,
 			);
 		}
 	}

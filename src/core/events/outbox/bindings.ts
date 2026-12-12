@@ -52,6 +52,10 @@ function createSqlOutboxBindings(options: SqlOutboxBindingOptions): SqlOutboxBin
 		throw new TypeError('Outbox operations require an invoker and a distinct connection.');
 	}
 
+	if (captured.tenancy === 'rls' && !operations) {
+		throw new TypeError('RLS outbox requires a distinct operations connection.');
+	}
+
 	const snapshot = Object.freeze({
 		...captured,
 		operations: operations ? Object.freeze(operations) : undefined,

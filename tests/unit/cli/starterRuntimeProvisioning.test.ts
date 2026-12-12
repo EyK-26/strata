@@ -81,10 +81,17 @@ test('postgres runtime resolution never provisions production/staging', async ()
 				'../../../src/core/database/dialect.ts',
 			),
 			'@getstrata/core/tenant/enableTenantRls': './fake.ts',
+			'./postgresOperationsRole.ts': './operations.ts',
 		},
 	);
 
 	await Bun.write(join(dir, 'databaseCommands.ts'), packaged);
+	await Bun.write(
+		join(dir, 'operations.ts'),
+		`export const resolveLocalOperationsRole=()=>undefined;
+export const ensureLocalPostgresOperationsRole=()=>{throw new Error("Unexpected operations provisioning");};
+export const postgresOperationsRoleSql=()=>"";`,
+	);
 	const databaseSource = useFixtureImports(
 		await readFile(join(dir, 'src/bootstrap/database.ts'), 'utf8'),
 		generatedImports,

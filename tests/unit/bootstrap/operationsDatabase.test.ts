@@ -21,7 +21,7 @@ const url = 'postgresql://operations:operations-secret@localhost:5432/app?sslmod
 describe('operations database configuration', () => {
 	test('requires explicit operations credentials and snapshots the runtime pool options', () => {
 		for (const value of [undefined, '', '  ']) {
-			expect(
+			expect(() =>
 				resolveOperationsDatabase(
 					{
 						OPERATIONS_DATABASE_URL: value,
@@ -29,7 +29,7 @@ describe('operations database configuration', () => {
 					},
 					main,
 				),
-			).toBeUndefined();
+			).toThrow('require an explicit OPERATIONS_DATABASE_URL');
 		}
 
 		const env = { OPERATIONS_DATABASE_URL: `  ${url}  ` };
@@ -41,6 +41,15 @@ describe('operations database configuration', () => {
 		env.OPERATIONS_DATABASE_URL = 'changed';
 		expect(result?.url).toBe(url);
 		expect(main.url).toBe('postgres://runtime:runtime-secret@localhost/app');
+	});
+
+	test('non-RLS configuration cannot select an operations login', () => {
+		for (const tenancy of ['none', 'column'] as const) {
+			expect(resolveOperationsDatabase({}, main, tenancy)).toBeUndefined();
+			expect(() =>
+				resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: url }, main, tenancy),
+			).toThrow('only supported by RLS');
+		}
 	});
 
 	test('normalizes scheme, host, default port and escaped role/database identity', () => {
@@ -125,6 +134,9 @@ describe('operations database live role guard', () => {
 	const options: DatabaseConnectionOptions = { ...main, url };
 
 	const allowed = {
+		login_role: 'operations',
+		database_name: 'app',
+		runtime_isolated: true,
 		bypass_rls: true,
 		administrative: false,
 		role_admin: false,
@@ -136,12 +148,15 @@ describe('operations database live role guard', () => {
 
 		let query = '';
 
+		let parameters: readonly unknown[] | undefined;
+
 		await assertOperationsDatabase(options, (received) => {
 			expect(received).toBe(options);
 
 			return {
-				async unsafe(sql) {
+				async unsafe(sql, params) {
 					query = sql;
+					parameters = params;
 
 					return [allowed];
 				},
@@ -149,7 +164,8 @@ describe('operations database live role guard', () => {
 					closed++;
 				},
 			};
-		});
+		}, main);
+		expect(parameters).toEqual(['runtime']);
 		expect(query).toContain('session_user');
 		expect(query).toContain('pg_auth_members');
 		expect(query).toContain('admin_option');
@@ -159,6 +175,9 @@ describe('operations database live role guard', () => {
 	test('fails closed for missing, unsafe or malformed live roles and always closes', async () => {
 		for (const rows of [
 			[],
+			[{ ...allowed, login_role: 'other' }],
+			[{ ...allowed, database_name: 'other' }],
+			[{ ...allowed, runtime_isolated: false }],
 			[{ ...allowed, bypass_rls: false }],
 			[{ ...allowed, administrative: true }],
 			[{ ...allowed, role_admin: true }],
@@ -174,7 +193,7 @@ describe('operations database live role guard', () => {
 					close() {
 						closed++;
 					},
-				})),
+				}), main),
 			).rejects.toThrow('validation failed');
 			expect(closed).toBe(1);
 		}

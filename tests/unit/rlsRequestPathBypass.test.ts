@@ -157,18 +157,6 @@ const allowed: Readonly<Record<string, number>> = {
 	'src/core/contracts/persistence.ts': 1,
 	'src/core/tenant/scopedDatabasePolicy.ts': 1,
 	'src/core/tenant/databaseTenantContext.ts': 1,
-	'src/core/database/ownedReadOnlyObservation.ts': 1,
-	'src/core/events/outbox/sqlOutbox.ts': 2,
-	'src/bootstrap/providers/queue.ts': 1,
-	'src/bootstrap/application.ts': 1,
-	'src/bootstrap/application/services.ts': 1,
-	// Reads the tenant row by id before any tenant scope exists (queue job entry).
-	'src/bootstrap/tenantResolution.ts': 1,
-	'src/cli/commands/scheduleRun.ts': 1,
-	'generated.rls/src/cli/initialAdmin.ts': 1,
-	'generated.rls/src/db/migrate.ts': 1,
-	'generated.integrations/src/cli/initialAdmin.ts': 1,
-	'generated.integrations/src/db/migrate.ts': 1,
 };
 
 function unexpected(inventory: Readonly<Record<string, number>>) {
@@ -240,7 +228,7 @@ describe('request-path RLS bypass fence', () => {
 		}
 
 		expect(unexpected(inventory)).toEqual([]);
-		expect(inventory).toEqual(allowed); // Nonvacuous: required administrative/worker positives cannot disappear.
+		expect(inventory).toEqual(allowed);
 	});
 
 	test('an injected current request-path bypass is rejected, including an indirect object', async () => {
@@ -264,10 +252,10 @@ describe('request-path RLS bypass fence', () => {
 			);
 		}
 
-		// An allowed composition file cannot hide an added HTTP bypass either.
+		// Application composition cannot introduce an HTTP bypass either.
 		const composition = await readFile(join(repoRoot, 'src/bootstrap/application.ts'), 'utf8');
 
-		expect(unboundedPolicies(composition)).toHaveLength(1);
+		expect(unboundedPolicies(composition)).toHaveLength(0);
 		const injectedComposition = `${composition}\nconst unauthorizedHttp = ports => ports.policy.run(ports.database,{kind:"bypass"},handler);`;
 
 		expect(
@@ -285,12 +273,16 @@ describe('request-path RLS bypass fence', () => {
 	test('initial-admin privilege stays in the operator command with live role checks and cleanup', async () => {
 		const command = await readFile(join(generated.rls, 'src/cli/initialAdmin.ts'), 'utf8');
 
-		expect(unboundedPolicies(command)).toHaveLength(1);
+		expect(unboundedPolicies(command)).toHaveLength(0);
 		expect(command).toContain('policy: "cli.initial-admin"');
 		expect(command).toContain('await assertRlsLiveDatabaseRole(');
 		expect(command.indexOf('await assertRlsLiveDatabaseRole(')).toBeLessThan(
-			command.indexOf('ports.policy.run(ports.database, {kind:"bypass"}, provision)'),
+			command.indexOf('const invoke = app.operations'),
 		);
+		expect(command).toContain('const invoke = app.operations');
+		expect(command).toContain('if (!invoke)');
+		expect(command).toContain('OPERATIONS_DATABASE_URL');
+		expect(command).toContain('await ports.database.transaction(provision)');
 		expect(command).toContain('const provision = async (db: TransactionSession)');
 		expect(command).toMatch(/finally\s*\{\s*await app.context.dispose\(\)/);
 		for (const app of [generated.rls, generated.team]) {
@@ -333,24 +325,30 @@ describe('request-path RLS bypass fence', () => {
 		const privileged =
 			source.match(/^([ \t]+)private async privileged<[^>]+>\([\s\S]*?^\1\}/m)?.[0] ?? '';
 
-		expect(unboundedPolicies(privileged)).toHaveLength(1);
+		expect(unboundedPolicies(privileged)).toHaveLength(0);
+		expect(privileged).toContain('ports.database.transaction(work)');
 		expect(privileged).toContain(`policy: \`outbox.\${phase}\``);
 		expect(privileged).toContain('assertOwnedSession(this.coordinator, ports.database)');
 	});
 
-	test('generated seed bypass is development-only and owns its application', async () => {
+	test('generated seed operations are development-only and own their application', async () => {
 		const seed = await readFile(join(generated.rls, 'src/db/migrate.ts'), 'utf8');
 
-		expect(unboundedPolicies(seed)).toHaveLength(1);
+		expect(unboundedPolicies(seed)).toHaveLength(0);
 		expect(seed).toMatch(
 			/\bif\s*\(\s*isProductionEnv\(\s*environment\s*\)\s*\)\s*(?:\{\s*)?throw\s+new\s+Error\(\s*["']Demo seeding is disabled/,
 		);
-		expect(seed).toContain('policy.run(database, {kind:"bypass"}, writeSeed)');
+		expect(seed).toContain('bootstrapApp({ migrate: false, mode: "command", environment })');
+		expect(seed).toContain('await assertRlsLiveDatabaseRole(environment');
+		expect(seed).toContain('const invoke = app.operations');
+		expect(seed).toContain('if (!invoke)');
+		expect(seed).toContain('OPERATIONS_DATABASE_URL');
+		expect(seed).toContain('return database.transaction(writeSeed)');
 		expect(seed).toContain('policy:"starter-demo-seed"');
-		expect(seed).toMatch(/finally\s*\{\s*await application.stop\(\)/);
+		expect(seed).toMatch(/finally\s*\{\s*await app.application.stop\(\)/);
 	});
 
-	test('worker audit composition owns bypass, while webhook jobs use their established queue database', async () => {
+	test('worker audit composition uses operations, while webhook jobs use their established queue database', async () => {
 		const bootstrap = await readFile(join(repoRoot, 'src/bootstrap/application.ts'), 'utf8');
 
 		const providers = await readFile(
@@ -358,13 +356,12 @@ describe('request-path RLS bypass fence', () => {
 			'utf8',
 		);
 
-		expect(unboundedPolicies(providers)).toHaveLength(1);
+		expect(unboundedPolicies(providers)).toHaveLength(0);
 		expect(providers).toMatch(/policy:\s*(["'])audit\.export\1/);
-		expect(providers).toMatch(
-			/policy\.run\(database,\s*\{\s*kind:\s*(["'])bypass\1\s*\},\s*work\)/,
-		);
+		expect(providers).toContain('const operations = options.operations ?? invoke');
+		expect(providers).toContain('database.transaction(work)');
 		expect(bootstrap).toMatch(
-			/createOwnedReadOnlyObservation\(\s*handle\.application,\s*isolated\?\.connection \?\? (["'])main\1,\s*privileged \?\? dbOptions,\s*isolated \? \{ session: isolated\.token \} : \{ postgresPolicy: (["'])bypass\2 \},?\s*\)/,
+			/createOwnedReadOnlyObservation\(\s*handle\.application,\s*isolated\?\.connection \?\? (["'])main\1,\s*privileged \?\? dbOptions,\s*isolated \? \{ session: isolated\.token \} : undefined,?\s*\)/,
 		);
 		const job = await readFile(
 			join(integrations, 'src/jobs/dispatchOutboundWebhookJob.ts'),
@@ -382,7 +379,7 @@ describe('request-path RLS bypass fence', () => {
 	});
 });
 
-test('outbox metrics bypass is confined to owned, bounded read-only platform observation', async () => {
+test('outbox metrics run on owned, bounded read-only platform sessions', async () => {
 	const collector = await readFile(join(repoRoot, 'src/core/events/outbox/metrics.ts'), 'utf8');
 
 	const owner = await readFile(
@@ -391,7 +388,8 @@ test('outbox metrics bypass is confined to owned, bounded read-only platform obs
 	);
 
 	expect(unboundedPolicies(collector)).toHaveLength(0);
-	expect(unboundedPolicies(owner)).toHaveLength(1);
+	expect(unboundedPolicies(owner)).toHaveLength(0);
+	expect(owner).toContain('scope.resolve(session)');
 	expect(collector).toContain('options.observeReadOnly(timeoutMs');
 	expect(owner).toContain('assertNoOwnedTransaction(');
 	expect(owner).toContain('SET TRANSACTION READ ONLY');

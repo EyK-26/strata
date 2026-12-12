@@ -7,6 +7,16 @@ import { createApplication } from '@getstrata/core/runtime/application';
 
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
+test('an RLS outbox refuses to start without an explicit operations binding', () => {
+	const invoke = async () => {
+		throw new Error('Unconfigured operations must not admit application work.');
+	};
+
+	expect(() =>
+		createSqlOutboxBindings({ connection: 'main', invoke, tenancy: 'rls', listeners: [] }),
+	).toThrow('RLS outbox requires a distinct operations connection.');
+});
+
 test('outbox operations validate distinct invocation configuration before acquisition', () => {
 	const invoke = async () => {
 		throw new Error('Invalid operations must not admit application work.');

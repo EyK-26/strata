@@ -190,6 +190,7 @@ beforeAll(async () => {
 	appRoot = fixture.app;
 	process.env.DATABASE_URL = process.env.APP_DATABASE_URL = fixture.runtimeUrl;
 	process.env.MIGRATION_DATABASE_URL = fixture.migrationUrl;
+	process.env.OPERATIONS_DATABASE_URL = fixture.operationsUrl ?? '';
 	process.chdir(appRoot);
 	process.env.APP_ENV = 'local';
 	process.env.APP_DEBUG = 'false';
@@ -1693,15 +1694,18 @@ describe('Generated application security', () => {
 		expect(signedIn.headers.get('location')).toBe('/');
 	});
 
-	test('unbounded bypass SET LOCAL does not leak onto the next pool checkout', async () => {
-		const inside = await mainApp.invoke(commandEnvelope, ({ database, policy }) =>
-			policy.run(database, { kind: 'bypass' }, (child) =>
-				child.execute<{ bypass: string | null }>({
-					text: "SELECT current_setting('app.bypass_rls',true) AS bypass",
+	test('a transaction-local legacy flag grants no access and resets on checkout', async () => {
+		const inside = await mainApp.invoke(commandEnvelope, ({ database }) =>
+			database.transaction(async (child) => {
+				await child.execute({ text: "SELECT set_config('app.bypass_rls','true',true)", params: [] });
+				return child.execute<{ bypass: string | null; visible: number }>({
+					text: "SELECT current_setting('app.bypass_rls',true) AS bypass, count(*)::int AS visible FROM users",
 					params: [],
-				}),
-			),
+				});
+			}),
 		);
+
+		expect(inside[0]?.visible).toBe(0);
 
 		expect(inside[0]?.bypass).toBe('true');
 		const after = await runtimeQuery<{ bypass: string | null }>(

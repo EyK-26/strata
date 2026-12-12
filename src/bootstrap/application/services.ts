@@ -133,6 +133,16 @@ export function createApplicationServices(
 	}> = {},
 ): readonly ServiceDeclaration[] {
 	env = Object.freeze({ ...env });
+	if (env.TENANCY_DRIVER === 'rls' && (!options.operations || options.operations === invoke)) {
+		throw new TypeError('RLS application services require an isolated operations invocation.');
+	}
+
+	if (env.TENANCY_DRIVER !== 'rls' && (options.operations || env.OPERATIONS_DATABASE_URL?.trim())) {
+		throw new TypeError('Operations database authority is only supported by RLS applications.');
+	}
+
+	const operations = options.operations ?? invoke;
+
 	const { retryPolicy, runtime, storageConfig, cacheOptions, redisUrl } =
 		options.config ?? resolveApplicationServiceConfig(env, root, options);
 
@@ -165,12 +175,9 @@ export function createApplicationServices(
 				createAuditExporter({
 					environment: env,
 					runSql: (work) =>
-						(options.operations ?? invoke)(
+						operations(
 							{ kind: 'command', actor: { kind: 'system', policy: 'audit.export' } },
-							({ database, policy }) =>
-								!options.operations && env.TENANCY_DRIVER === 'rls'
-									? policy.run(database, { kind: 'bypass' }, work)
-									: database.transaction(work),
+							({ database }) => database.transaction(work),
 						),
 				}),
 		}),
@@ -181,8 +188,7 @@ export function createApplicationServices(
 				createSystemQueueServices(invoke, {
 					jobContext: { cache, auditExport },
 					resolveTenant: createPrivilegedTenantResolver(
-						options.operations ?? invoke,
-						options.operations ? undefined : env.TENANCY_DRIVER,
+						operations,
 						options.resolveTenant ?? resolveTenant,
 					),
 				}),

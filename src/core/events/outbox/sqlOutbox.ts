@@ -71,6 +71,10 @@ class SqlOutbox {
 			}
 		}
 
+		if (options.tenancy === 'rls' && !options.operationsOwner) {
+			throw new TypeError('RLS outbox requires a distinct operations connection.');
+		}
+
 		this.owner = options.owner;
 		this.operationsOwner = options.operationsOwner;
 		this.coordinator = options.operationsOwner ?? options.owner;
@@ -99,9 +103,7 @@ class SqlOutbox {
 					(ports) => {
 						assertOwnedSession(this.coordinator, ports.database);
 
-						return this.tenancy === 'rls' && !this.operationsOwner
-							? ports.policy.run(ports.database, { kind: 'bypass' }, work)
-							: ports.database.transaction(work);
+						return ports.database.transaction(work);
 					},
 					options?.execution,
 				);
@@ -744,19 +746,17 @@ class SqlOutbox {
 						scope.signal.throwIfAborted();
 					};
 
-					if (this.tenancy === 'rls') {
-						if (!tenant && this.operationsOwner) {
-							return ports.database.transaction(handle);
-						}
-
-						return ports.policy.run(
-							ports.database,
-							tenant ? { kind: 'tenant', tenantId: tenant.id } : { kind: 'bypass' },
-							handle,
-						);
+					if (this.tenancy !== 'rls') {
+						return handle(ports.database);
 					}
 
-					return handle(ports.database);
+					return tenant
+						? ports.policy.run(
+								ports.database,
+								{ kind: 'tenant', tenantId: tenant.id },
+								handle,
+							)
+						: ports.database.transaction(handle);
 				},
 			);
 			success = true;

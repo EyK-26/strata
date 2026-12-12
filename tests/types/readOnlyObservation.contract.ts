@@ -27,6 +27,13 @@ export async function readOnlyObservationContract(
 	});
 
 	await owned(1000, async () => value);
+	createOwnedReadOnlyObservation(
+		application,
+		'main',
+		{ driver: 'pgsql', url: 'postgres://localhost/read_only_observation_contract' },
+		// @ts-expect-error The selected pool owns observation scope.
+		{ postgresPolicy: 'bypass' },
+	);
 	// @ts-expect-error Observation requires an explicit deadline.
 	owned(async () => 1);
 	// @ts-expect-error A bounded observer cannot manufacture canonical transaction authority.

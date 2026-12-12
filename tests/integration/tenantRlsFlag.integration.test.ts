@@ -1,0 +1,69 @@
+import { expect, test } from 'bun:test';
+
+import { createOutboxMigration } from '@getstrata/core/events/outbox';
+import { generatedRlsBootstrapSql } from '@getstrata/core/tenant/enableTenantRls';
+import { SQL } from 'bun';
+
+import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+
+test('a restricted request role cannot expand tenant visibility with the blanket bypass setting', () =>
+	withIsolatedPostgres(async (database) => {
+		const admin = new SQL({ url: database.url, max: 1 });
+
+		try {
+			await admin.unsafe('CREATE TABLE notes (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL)');
+			await admin.unsafe(generatedRlsBootstrapSql(['notes']));
+			await createOutboxMigration('tenant-policy-probe', 'pgsql', { rls: true }).up(admin);
+			await admin.unsafe('INSERT INTO notes VALUES (1, 10), (2, 20)');
+			await admin.unsafe(`
+				INSERT INTO strata_outbox_event
+					(id, name, version, tenant_id, payload, created_at, publication_token)
+				VALUES ('own', 'test', 1, 10, '{}', 0, 'publication-a'),
+					('foreign', 'test', 1, 20, '{}', 0, 'publication-b'),
+					('global', 'test', 1, NULL, '{}', 0, 'publication-c')
+			`);
+			await admin.unsafe(`
+				INSERT INTO strata_outbox_delivery
+					(event_id, listener_name, status, max_attempts, available_at)
+				SELECT id, 'test', 'pending', 3, 0 FROM strata_outbox_event
+			`);
+			await admin.unsafe(
+				'GRANT SELECT, INSERT, UPDATE ON notes, strata_outbox_event, strata_outbox_delivery TO strata_app',
+			);
+
+			await admin.begin(async (request) => {
+				await request.unsafe('SET LOCAL ROLE strata_app');
+				await request.unsafe("SELECT set_config('app.bypass_rls', 'true', true)");
+
+				expect(await request.unsafe('SELECT id FROM notes')).toEqual([]);
+				expect(await request.unsafe('SELECT id FROM strata_outbox_event')).toEqual([
+					{ id: 'global' },
+				]);
+
+				await request.unsafe("SELECT set_config('app.tenant_id', '10', true)");
+
+				expect(await request.unsafe('SELECT id FROM notes')).toEqual([{ id: 1 }]);
+				expect(await request.unsafe('SELECT id FROM strata_outbox_event')).toEqual([
+					{ id: 'own' },
+				]);
+				expect(await request.unsafe('SELECT event_id FROM strata_outbox_delivery')).toEqual([
+					{ event_id: 'own' },
+				]);
+				expect(
+					await request.unsafe('UPDATE notes SET tenant_id = 10 WHERE id = 2 RETURNING id'),
+				).toEqual([]);
+			});
+
+			await expect(
+				admin.begin(async (request) => {
+					await request.unsafe('SET LOCAL ROLE strata_app');
+					await request.unsafe(
+						"SELECT set_config('app.bypass_rls', 'true', true), set_config('app.tenant_id', '10', true)",
+					);
+					await request.unsafe('INSERT INTO notes VALUES (3, 20)');
+				}),
+			).rejects.toThrow('row-level security policy');
+		} finally {
+			await admin.close();
+		}
+	}, 'tenant_rls_flag'));

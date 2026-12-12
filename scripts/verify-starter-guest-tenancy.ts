@@ -50,6 +50,7 @@ const env = {
 	APP_URL: origin,
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
+	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	MIGRATION_DATABASE_URL: '',
 	TENANCY_DRIVER: tenancy,
 	AUTH_DEV_HEADERS: 'true',
@@ -162,8 +163,6 @@ async function run(args: string[], migration = false): Promise<void> {
 		env: migration
 			? {
 					...env,
-					DATABASE_URL: fixture.migrationUrl,
-					APP_DATABASE_URL: fixture.migrationUrl,
 					MIGRATION_DATABASE_URL: fixture.migrationUrl,
 				}
 			: env,

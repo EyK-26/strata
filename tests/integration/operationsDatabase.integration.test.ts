@@ -32,11 +32,13 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 			const operations = new URL(runtime);
 
 			operations.username = role;
+			const main = { driver: 'pgsql' as const, url: runtime.href, connectionTimeout: 5 };
+
 			const options = resolveOperationsDatabase(
 				{
 					OPERATIONS_DATABASE_URL: operations.href,
 				},
-				{ driver: 'pgsql', url: runtime.href, connectionTimeout: 5 },
+				main,
 			);
 
 			if (!options) {
@@ -44,6 +46,48 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 			}
 
 			await expect(assertOperationsDatabase(options)).resolves.toBeUndefined();
+			await expect(assertOperationsDatabase(options, undefined, main)).resolves.toBeUndefined();
+			await fixture.admin.unsafe(`GRANT ${role} TO ${fixture.runtimeRole}`);
+			try {
+				await expect(assertOperationsDatabase(options, undefined, main)).rejects.toThrow(
+					'validation failed',
+				);
+			} finally {
+				await fixture.admin.unsafe(`REVOKE ${role} FROM ${fixture.runtimeRole}`);
+			}
+
+			await fixture.admin.unsafe(`CREATE SCHEMA unsafe_operations AUTHORIZATION ${role}`);
+			await expect(assertOperationsDatabase(options)).rejects.toThrow('validation failed');
+			await fixture.admin.unsafe('DROP SCHEMA unsafe_operations');
+			await fixture.admin.unsafe(`CREATE TABLE unsafe_operations_table(id INTEGER);
+				ALTER TABLE unsafe_operations_table OWNER TO ${role}`);
+			await expect(assertOperationsDatabase(options)).rejects.toThrow('validation failed');
+			await fixture.admin.unsafe('DROP TABLE unsafe_operations_table');
+
+			const alternateRole = fixture.creatorRole.replace('strata_perm_creator_', 'strata_operations_alt_');
+
+			fixture.ownRole(alternateRole);
+			await fixture.admin.unsafe(`CREATE ROLE ${alternateRole}
+				LOGIN PASSWORD ${quoteSqlLiteral(fixture.password)}
+				NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS`);
+			const alternateLogin = new URL(operations);
+
+			alternateLogin.username = alternateRole;
+			const alternateDatabase = new URL(operations);
+
+			alternateDatabase.pathname = `/${fixture.databases[1]}`;
+			for (const url of [alternateLogin.href, alternateDatabase.href]) {
+				await expect(
+					assertOperationsDatabase(options, () => {
+						const sql = new SQL({ url, max: 1 });
+
+						return {
+							unsafe: (query, params) => sql.unsafe(query, params ?? []),
+							close: () => sql.close(),
+						};
+					}, main),
+				).rejects.toThrow('validation failed');
+			}
 
 			await fixture.admin.unsafe(`CREATE TABLE operations_visible (id integer PRIMARY KEY);
 				INSERT INTO operations_visible VALUES (1);

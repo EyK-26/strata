@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { BootstrappedApp } from '@getstrata/bootstrap/application';
 import { jwtOptionsFromEnvironment, signJwt } from '@getstrata/core/auth/jwt';
 import { oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
 import { hashPassword } from '@getstrata/core/auth/password';
@@ -27,6 +28,7 @@ import {
 } from '../../packages/strata-starter/src/parseArgs.ts';
 import { bootOnFreePort } from '../helpers/freePort.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../helpers/jsonCsrf';
+import { createOperationsRole } from '../helpers/operationsRole';
 import { installGeneratedAppDependencies, repoRoot } from '../unit/cli/helpers';
 
 type FixtureUserRow = Record<string, unknown> & {
@@ -97,6 +99,7 @@ async function withApp(
 	let control: SQL | undefined, admin: SQL | undefined;
 
 	let created = false;
+	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 	try {
 		const flags = parseCreateStrataArgs([
@@ -165,6 +168,10 @@ async function withApp(
 		process.env.DATABASE_URL = r.href;
 		process.env.APP_DATABASE_URL = r.href;
 		process.env.MIGRATION_DATABASE_URL = a.href;
+		if (tenancy === 'rls') {
+			operations = await createOperationsRole(a.href);
+			process.env.OPERATIONS_DATABASE_URL = operations.url;
+		}
 		admin = new SQL(a.href);
 		const { migrate } = await import(join(app, 'src/db/migrate.ts'));
 
@@ -178,6 +185,7 @@ async function withApp(
 			await control?.unsafe(`DROP DATABASE ${name} WITH (FORCE)`);
 		}
 
+		await operations?.drop();
 		await control?.close();
 		await rm(root, { recursive: true, force: true });
 	}
@@ -306,6 +314,13 @@ for (const tenancy of ['column', 'rls'] as const) {
 				process.env.OIDC_ISSUER = idp.url.origin;
 				process.env.OIDC_CLIENT_ID = 'fixture';
 				process.env.OIDC_CLIENT_SECRET = 'fixture-secret';
+				const observer = fixtureObserverService({
+					updated(model: { get(key: string): unknown }) {
+						if (reject && model.get('id') === observedUserId) {
+							throw new Error('injected account-state observer failure');
+						}
+					},
+				});
 				const { value: boot, origin } = await bootOnFreePort(async (port, origin) => {
 					process.env.OIDC_REDIRECT_URI = `${origin}/auth/oidc/callback`;
 
@@ -313,15 +328,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 						migrate: false,
 						mode: 'http',
 						server: { port, native: { hostname: '127.0.0.1' } },
-						services: [
-							fixtureObserverService({
-								updated(model: { get(key: string): unknown }) {
-									if (reject && model.get('id') === observedUserId) {
-										throw new Error('injected account-state observer failure');
-									}
-								},
-							}),
-						],
+						services: [observer],
 					});
 				});
 
@@ -332,18 +339,17 @@ for (const tenancy of ['column', 'rls'] as const) {
 				}
 
 				expect(`http://127.0.0.1:${server.port}`).toBe(origin);
+				let command: BootstrappedApp | undefined;
+				let invokeFixture = boot.invoke;
 				const selectedUsers = (database: SelectedSession) =>
 					database.model<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>>(User);
 
 				const run = <T>(
 					work: (database: SelectedSession, policy: ScopedPolicy) => T | Promise<T>,
 				): Promise<T> =>
-					boot.invoke(
+					invokeFixture(
 						{ kind: 'command', actor: { kind: 'system', policy: 'fixture.account-state' } },
-						({ database, policy }: ExecutionPersistence) =>
-							tenancy === 'rls'
-								? policy.run(database, { kind: 'bypass' }, (child) => work(child, policy))
-								: work(database, policy),
+						({ database, policy }: ExecutionPersistence) => work(database, policy),
 					);
 
 				const password = 'Initial!Password123',
@@ -356,15 +362,25 @@ for (const tenancy of ['column', 'rls'] as const) {
 				const concurrent: Promise<unknown>[] = [];
 
 				try {
-					const [role] = await run((database) =>
-						database.execute<{
-							rolsuper: boolean;
-							rolbypassrls: boolean;
-							relforcerowsecurity: boolean;
-						}>({
-							text: 'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
-							params: [],
-						}),
+					expect(boot.operations).toBeUndefined();
+					if (tenancy === 'rls') {
+						command = await bootstrapApp({ migrate: false, mode: 'command', services: [observer] });
+						if (!command?.operations) {
+							throw new Error('Missing fixture operations invocation.');
+						}
+						invokeFixture = command.operations;
+					}
+					const [role] = await boot.invoke(
+						{ kind: 'command', actor: { kind: 'system', policy: 'fixture.account-state-main-role' } },
+						({ database }: ExecutionPersistence) =>
+							database.execute<{
+								rolsuper: boolean;
+								rolbypassrls: boolean;
+								relforcerowsecurity: boolean;
+							}>({
+								text: 'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
+								params: [],
+							}),
 					);
 
 					if (!role) {
@@ -802,6 +818,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 					await blocked?.catch(() => {});
 					await Promise.allSettled(concurrent);
 					idp?.stop(true);
+					await command?.context.dispose();
 					await boot.context.dispose();
 				}
 			}),

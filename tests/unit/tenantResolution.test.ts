@@ -45,16 +45,16 @@ function fixture() {
 const envelope = { kind: 'command', actor: { kind: 'system', policy: 'tenant.resolve' } };
 
 describe('createPrivilegedTenantResolver', () => {
-	test('under RLS it reads the tenant through a bypass scope', async () => {
+	test('reads through the supplied invocation in plain transactions without bypass policy', async () => {
 		const { calls, invoke, resolve, seen } = fixture();
 
-		const lookup = createPrivilegedTenantResolver(invoke, 'rls', resolve);
+		const lookup = createPrivilegedTenantResolver(invoke, resolve);
 
 		expect(await lookup(4)).toEqual({ id: 4, slug: 'four' });
 		expect(await lookup(5)).toBeNull();
 		expect(calls).toEqual([
-			{ envelope, via: 'policy', mode: { kind: 'bypass' } },
-			{ envelope, via: 'policy', mode: { kind: 'bypass' } },
+			{ envelope, via: 'transaction' },
+			{ envelope, via: 'transaction' },
 		]);
 		expect(seen).toEqual([
 			{ selected: transaction, id: 4 },
@@ -62,16 +62,21 @@ describe('createPrivilegedTenantResolver', () => {
 		]);
 	});
 
-	test('without RLS it reads the tenant in a plain transaction', async () => {
+	test('propagates operations failures without retrying through another authority', async () => {
 		const { calls, invoke, resolve } = fixture();
 
-		for (const tenancy of ['column', 'none', undefined]) {
-			expect(await createPrivilegedTenantResolver(invoke, tenancy, resolve)(4)).toEqual({
-				id: 4,
-				slug: 'four',
-			});
-		}
+		const failure = new Error('operations unavailable');
 
-		expect(calls.map((call) => call.via)).toEqual(['transaction', 'transaction', 'transaction']);
+		const unavailable: PersistenceInvocation = async () => {
+			throw failure;
+		};
+
+		await expect(createPrivilegedTenantResolver(unavailable, resolve)(4)).rejects.toBe(failure);
+		expect(calls).toEqual([]);
+		expect(await createPrivilegedTenantResolver(invoke, resolve)(4)).toEqual({
+			id: 4,
+			slug: 'four',
+		});
+		expect(calls.map((call) => call.via)).toEqual(['transaction']);
 	});
 });

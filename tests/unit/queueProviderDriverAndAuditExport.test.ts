@@ -67,6 +67,8 @@ async function registerQueue(env: Record<string, string | undefined>) {
 
 	const { calls, invoke } = recordingInvoke();
 
+	const operations = recordingInvoke();
+
 	const context: ProviderContext = {
 		container,
 		config,
@@ -77,10 +79,13 @@ async function registerQueue(env: Record<string, string | undefined>) {
 		},
 	};
 
-	await createQueueProvider(env).register?.(context);
+	await createQueueProvider(env, {
+		operations: env.TENANCY_DRIVER === 'rls' ? operations.invoke : undefined,
+	}).register?.(context);
 
 	return {
 		calls,
+		operationCalls: operations.calls,
 		config,
 		queue: container.resolve(CORE_QUEUE_TOKEN),
 		async dispose() {
@@ -126,16 +131,34 @@ describe('core.queue provider', () => {
 		}
 	});
 
-	test('with RLS tenancy, audit export reads through a policy bypass instead', async () => {
+	test('RLS audit export uses the explicit operations transaction', async () => {
 		const owner = await registerQueue({ ...siem, QUEUE_DRIVER: 'sync', TENANCY_DRIVER: 'rls' });
 
 		try {
 			await owner.queue.dispatch(new ExportAuditLogsJob(), {});
-			expect(owner.calls).toHaveLength(1);
-			expect(owner.calls[0]).toMatchObject({ policy: 'audit.export', route: 'bypass' });
-			expect(owner.calls[0]?.sql).toContain('FROM audit_log WHERE exported_at IS NULL');
+			expect(owner.calls).toEqual([]);
+			expect(owner.operationCalls).toHaveLength(1);
+			expect(owner.operationCalls[0]).toMatchObject({
+				policy: 'audit.export',
+				route: 'transaction',
+			});
+			expect(owner.operationCalls[0]?.sql).toContain('FROM audit_log WHERE exported_at IS NULL');
 		} finally {
 			await owner.dispose();
 		}
 	});
+});
+
+test('queue provider refuses missing or misplaced operations', async () => {
+	const context = {} as ProviderContext;
+
+	await expect(
+		createQueueProvider({ TENANCY_DRIVER: 'rls' }).register?.(context),
+	).rejects.toThrow('RLS queue providers require an operations invocation.');
+	await expect(
+		createQueueProvider({}, { operations: recordingInvoke().invoke }).register?.(context),
+	).rejects.toThrow('Queue operations require RLS tenancy.');
+	await expect(
+		createQueueProvider({ OPERATIONS_DATABASE_URL: 'postgres://operator/db' }).register?.(context),
+	).rejects.toThrow('Queue operations require RLS tenancy.');
 });

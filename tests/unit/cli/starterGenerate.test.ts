@@ -858,9 +858,13 @@ describe('create-strata generate', () => {
 
 		const seedFn = migrate.slice(migrate.indexOf('export async function seed'));
 
-		expect(seedFn.indexOf('const connection = databaseOptions(environment)')).toBeGreaterThan(-1);
-		expect(seedFn.indexOf('const connection = databaseOptions(environment)')).toBeLessThan(
-			seedFn.indexOf('policy.run(database, {kind:"bypass"}, writeSeed)'),
+		expect(seedFn).toContain('bootstrapApp({ migrate: false, mode: "command", environment })');
+		expect(seedFn).toContain('const invoke = app.operations');
+		expect(seedFn).toContain('if (!invoke)');
+		expect(seedFn).toContain('return database.transaction(writeSeed)');
+		expect(seedFn).not.toContain('kind:"bypass"');
+		expect(seedFn.indexOf('await assertRlsLiveDatabaseRole(environment')).toBeLessThan(
+			seedFn.indexOf('const invoke = app.operations'),
 		);
 		const authModule = await generatedAuthSource(app);
 

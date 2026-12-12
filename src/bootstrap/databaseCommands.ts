@@ -11,6 +11,13 @@ import {
 	postgresDatabaseNameFromUrl,
 } from '@getstrata/core/tenant/enableTenantRls';
 
+import {
+	ensureLocalPostgresOperationsRole,
+	resolveLocalOperationsRole,
+} from './postgresOperationsRole.ts';
+
+export { postgresOperationsRoleSql } from './postgresOperationsRole.ts';
+
 type Environment = Readonly<Record<string, string | undefined>>;
 
 type Driver = DatabaseConnectionOptions['driver'];
@@ -154,6 +161,8 @@ interface ProvisionDatabaseOptions {
 	readonly password?: string;
 	readonly production: boolean;
 	readonly provision?: boolean;
+	readonly rls?: boolean;
+	readonly operationsUrl?: string;
 }
 
 /** Resolve without provisioning unless the caller explicitly requests it. */
@@ -174,11 +183,27 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 		}
 	}
 
+	const operations =
+		options.rls && !options.production ? resolveLocalOperationsRole(options) : undefined;
+
 	await ensurePostgresDatabaseAndAppRole({
 		runtimeUrl: options.runtimeUrl,
 		migrationUrl: options.migrationUrl,
 		password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
 	});
+
+	if (operations) {
+		const admin = await openPostgresAdminConnection({
+			runtimeUrl: options.runtimeUrl,
+			migrationUrl: options.migrationUrl,
+		});
+
+		try {
+			await ensureLocalPostgresOperationsRole(admin, operations, { APP_ENV: 'local' });
+		} finally {
+			await admin.close?.();
+		}
+	}
 
 	return options.runtimeUrl;
 }
@@ -203,6 +228,20 @@ export async function withMigrationDatabase<T>(
 			await grantPostgresAppRolePrivileges(connection, {
 				database: postgresDatabaseNameFromUrl(options.url),
 			});
+
+			if (
+				!isProductionEnv(environment) &&
+				environment.TENANCY_DRIVER === 'rls' &&
+				environment.OPERATIONS_DATABASE_URL?.trim()
+			) {
+				const operations = resolveLocalOperationsRole({
+					runtimeUrl: options.url,
+					migrationUrl: environment.MIGRATION_DATABASE_URL,
+					operationsUrl: environment.OPERATIONS_DATABASE_URL,
+				});
+
+				await ensureLocalPostgresOperationsRole(connection, operations, environment);
+			}
 		}
 
 		return result;

@@ -63,6 +63,7 @@ const env = {
 	HOST: '127.0.0.1',
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
+	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	MIGRATION_DATABASE_URL: '',
 	SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 	JWT_SECRET: crypto.randomUUID() + crypto.randomUUID(),
@@ -609,8 +610,6 @@ export default {name:'acceptance',routes({kernel}){return {
 	await command(['run', 'check']);
 	await command(['run', 'db:migrate', '--seed'], {
 		...env,
-		DATABASE_URL: fixture.migrationUrl,
-		APP_DATABASE_URL: fixture.migrationUrl,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	});
 
