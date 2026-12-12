@@ -45,8 +45,10 @@ function normalizeDirection(direction: 'ASC' | 'DESC' | 'asc' | 'desc' = 'ASC'):
 }
 
 /** Bun infers these primitive bindings as SQL numbers or booleans, even in JSON columns. */
-class JsonScalarParameter {
-	constructor(readonly value: number | boolean) {}
+const jsonScalar = Symbol.for('@getstrata/core/database/json-scalar');
+
+function jsonScalarParameter(value: number | boolean) {
+	return { [jsonScalar]: value };
 }
 
 function pushParam(dialect: SqlDialect, values: unknown[], value: unknown): string {
@@ -54,8 +56,8 @@ function pushParam(dialect: SqlDialect, values: unknown[], value: unknown): stri
 		throw new RangeError('PostgreSQL queries cannot exceed 65535 bound parameters.');
 	}
 
-	if (value instanceof JsonScalarParameter) {
-		values.push(JSON.stringify(value.value));
+	if (typeof value === 'object' && value !== null && jsonScalar in value) {
+		values.push(JSON.stringify(value[jsonScalar]));
 
 		return `${dialect.placeholder(values.length)}::text::json`;
 	}
@@ -66,7 +68,7 @@ function pushParam(dialect: SqlDialect, values: unknown[], value: unknown): stri
 }
 
 export {
-	JsonScalarParameter,
+	jsonScalarParameter,
 	normalizeDirection,
 	parseQualifiedColumn,
 	pushParam,

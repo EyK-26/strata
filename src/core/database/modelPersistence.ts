@@ -14,7 +14,7 @@ import {
 import { type BoundModelFacade, modelFacade } from './modelFacade.ts';
 import { runObservers } from './modelObservers.ts';
 import { resolveSoftDeleteColumn } from './query.ts';
-import { JsonScalarParameter } from './querySql.ts';
+import { jsonScalarParameter } from './querySql.ts';
 import type { MutationValues, UpdateValues } from './types.ts';
 
 /**
@@ -31,7 +31,7 @@ function writePayload<TEntity extends object>(
 		const value = values[key];
 
 		if (cast === 'json' && (typeof value === 'boolean' || typeof value === 'number')) {
-			values[key] = new JsonScalarParameter(value);
+			values[key] = jsonScalarParameter(value);
 		}
 	}
 
