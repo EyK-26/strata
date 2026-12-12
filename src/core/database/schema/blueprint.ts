@@ -1,3 +1,4 @@
+import { fullTextColumns, fullTextConfig, type FullTextOptions } from '../fullText.ts';
 import { ColumnDefinition, ForeignIdColumnDefinition } from './columnDefinition.ts';
 
 type IndexKind = 'index' | 'unique' | 'partial' | 'uniquePartial' | 'fullText' | 'gin';
@@ -9,6 +10,7 @@ interface IndexDefinition {
 	where?: string;
 	order?: 'asc' | 'desc';
 	concurrently?: boolean;
+	config?: string;
 }
 
 interface TableForeignKeyDefinition {
@@ -22,6 +24,11 @@ interface TableForeignKeyDefinition {
 interface TableCheckDefinition {
 	expression: string;
 	name?: string;
+}
+
+interface FullTextIndexOptions extends FullTextOptions {
+	readonly name?: string;
+	readonly concurrently?: boolean;
 }
 
 type BlueprintAction = 'create' | 'alter' | 'drop';
@@ -243,11 +250,36 @@ class Blueprint {
 		});
 	}
 
-	fullText(columns: string | string[], name?: string): void {
+	/** Set transactional: false on a migration that builds an index concurrently. */
+	fullText(
+		columns: string | readonly string[],
+		nameOrOptions?: string | FullTextIndexOptions,
+	): void {
+		const options =
+			typeof nameOrOptions === 'string'
+				? { name: nameOrOptions }
+				: nameOrOptions === undefined
+					? {}
+					: nameOrOptions;
+
+		if (
+			!options ||
+			typeof options !== 'object' ||
+			Array.isArray(options) ||
+			Object.keys(options).some((key) => !['name', 'config', 'concurrently'].includes(key)) ||
+			(options.name !== undefined &&
+				(typeof options.name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(options.name))) ||
+			(options.concurrently !== undefined && typeof options.concurrently !== 'boolean')
+		) {
+			throw new TypeError('Invalid full text index options.');
+		}
+
 		this.indexes.push({
-			name,
-			columns: Array.isArray(columns) ? columns : [columns],
+			name: options.name,
+			columns: fullTextColumns(columns),
 			kind: 'fullText',
+			config: fullTextConfig(options.config),
+			...(options.concurrently ? { concurrently: true } : {}),
 		});
 	}
 
@@ -262,6 +294,7 @@ class Blueprint {
 
 export type {
 	BlueprintAction,
+	FullTextIndexOptions,
 	IndexDefinition,
 	IndexKind,
 	TableCheckDefinition,

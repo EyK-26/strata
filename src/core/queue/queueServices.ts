@@ -16,6 +16,7 @@ import { FailedJobService as LiveFailedJobService } from './failedJobService';
 import type { JobContext } from './index';
 import type { QueueJobEnvelope } from './jobRunner';
 import type { QueueQuarantineReason } from './queueQuarantine';
+import type { FailedJobId } from './types';
 
 /** Explicit application runner; never retains an execution's database session. */
 type QueueInvocation = <T>(
@@ -138,14 +139,14 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 		recordFailure: (input: FailureInput) =>
 			operate((service) => service.recordFailure(input), input),
 		listRecent: (limit?: number) => operate((service) => service.listRecent(limit)),
-		retry: (id: number, enqueue: Parameters<FailedJobService['retry']>[1]) =>
+		retry: (id: FailedJobId, enqueue: Parameters<FailedJobService['retry']>[1]) =>
 			operate((service) =>
 				service.retry(id, async (record) => {
 					validateReplay?.(record);
 					await enqueue(record);
 				}),
 			),
-		delete: (id: number) => operate((service) => service.delete(id)),
+		delete: (id: FailedJobId) => operate((service) => service.delete(id)),
 		flush: () => operate((service) => service.flush()),
 		admit: (job: QueueJobEnvelope, context: JobContext): QueueAttemptAdmission => {
 			let execution: ExecutionEnvelope;

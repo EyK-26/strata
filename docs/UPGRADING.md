@@ -5,6 +5,16 @@ Read every section between your current version and the target before deploying.
 
 ## 6.x → 7.0
 
+Keep failed-job IDs as returned. A PostgreSQL `BIGSERIAL` identity can be decimal
+text. Converting it to a JavaScript number can select the wrong job. Review code
+that calculates with [aggregate results](DATABASE.md#postgresql-aggregates).
+Counts are checked safe integers. Preserve decimal strings from sums and averages
+when exact arithmetic matters.
+
+Fixture URLs require a login and remote fixture URLs require a password.
+A connection URL with a login and no password requests passwordless access.
+Include credentials explicitly for password-authenticated servers.
+
 Set `FRONTEND_MODE=react` for server-rendered pages or `FRONTEND_MODE=api` for a JSON API.
 Remove `SPA_PREFIX` and the separate frontend build. For an HTML app, copy the React
 dependencies, layout and `resources/js/render.tsx` from a new starter. Pass `renderPage`
@@ -481,9 +491,9 @@ compatibility layer:
   `createMysqlPool`, `createMysqlConnectionFromPool` and their types), `resetMysqlLoaderForTests`
   from `@getstrata/core/testing`, and `MySqlGrammar` from the schema exports.
 - **Schema.** The MySQL grammar is gone, and with it `AUTO_INCREMENT`, `CHAR(36)` UUIDs and
-  `FULLTEXT` indexes. `fullText()` now throws `UnsupportedSchemaFeatureError` on every driver;
-  on PostgreSQL use `ginIndex()` with a `tsvector` column. Index DDL always uses
-  `IF NOT EXISTS` / `IF EXISTS`.
+  `FULLTEXT` indexes. On PostgreSQL, `fullText()` builds a GIN expression index.
+  Use [matching search predicates](DATABASE.md#full-text-search) or use
+  `ginIndex()` for an existing `tsvector` column.
 - **Persistence error codes.** `DATABASE_FOREIGN_KEY_CONSTRAINT` and
   `DATABASE_REFERENCED_RECORD` were produced only for MySQL errors and are removed from
   `PersistenceErrorCode`. PostgreSQL foreign-key failures keep reporting

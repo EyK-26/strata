@@ -13,7 +13,7 @@ import type {
 	SqlStatement,
 } from './driverPorts';
 import { driverRows, nativeTransaction } from './nativeTransactions';
-import { createNativePostgresPool } from './postgresNative';
+import { createNativePostgresPool, isPostgresConstraintReply } from './postgresNative';
 import { dialectFor } from './sqlDialects';
 
 type PostgresNativeRows = readonly unknown[] & { readonly command?: string | null };
@@ -40,6 +40,7 @@ function postgresPin(connection: PostgresNativeReserved): RawPin {
 	const protocol = nativeTransaction({
 		execute: async <Row>(statement: SqlStatement) =>
 			driverRows<Row>(await connection.unsafe(statement.text, [...statement.params])),
+		commitRolledBack: (error) => isPostgresConstraintReply(connection, error),
 		async control(sql) {
 			const reply = await connection.unsafe(sql, []);
 

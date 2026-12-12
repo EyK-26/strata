@@ -20,6 +20,7 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 	UNOPENED_POSTGRES,
 } from '../../helpers/isolatedPostgres';
 
@@ -51,6 +52,7 @@ async function isolated() {
 	const database = await createIsolatedPostgres('b1_registration');
 
 	return {
+		database,
 		providers: [isolatedPostgresProvider(database)],
 		settings: { ...config, connections: { main: isolatedConnection(database) } },
 	};
@@ -145,7 +147,7 @@ describe('model registration and observer contracts', () => {
 			services: declarations(running.settings),
 		});
 
-		await app.start();
+		await startIsolatedPostgresApplication(app, [running.database]);
 		try {
 			await app.run(async (scope) => {
 				const db = scope.resolve(DATABASE_SESSION_TOKEN);
@@ -209,7 +211,7 @@ describe('model registration and observer contracts', () => {
 			],
 		});
 
-		await app.start();
+		await startIsolatedPostgresApplication(app, [owned.database]);
 		try {
 			await app.run((scope) => schema(scope.resolve(DATABASE_SESSION_TOKEN)));
 			await expect(

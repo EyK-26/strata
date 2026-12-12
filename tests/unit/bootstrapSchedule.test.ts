@@ -11,6 +11,7 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
@@ -108,7 +109,7 @@ describe('bootstrap schedule', () => {
 					connections: { main: isolatedConnection(isolated) },
 				}),
 			});
-			await app.start();
+			await startIsolatedPostgresApplication(app, [isolated]);
 			await runSql((database) =>
 				database.execute({
 					text: 'CREATE TABLE audit_log (id BIGSERIAL PRIMARY KEY, user_id INTEGER, action TEXT, subject_type TEXT, subject_id INTEGER, payload TEXT, tenant_id INTEGER, created_at TIMESTAMPTZ, exported_at TIMESTAMPTZ, ip_address TEXT, user_agent TEXT, checksum TEXT, trace_id TEXT)',

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { Job } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import type { FailedJobId } from '@getstrata/core/queue/types';
 
 const jobRegistry = new JobRegistry();
 
@@ -29,7 +30,7 @@ describe.skipIf(!redisUrl)('failed-job SQL recovery and Redis admission', () => 
 		await withQueuePersistence(async ({ services: service }) => {
 			const key = streamQueueKey(queueKeyForPriority('high'));
 
-			let id: number | undefined;
+			let id: FailedJobId | undefined;
 
 			let executions = 0;
 

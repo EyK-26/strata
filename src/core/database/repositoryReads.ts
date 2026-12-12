@@ -7,6 +7,7 @@ import {
 	type PaginatedResult,
 } from '../pagination/index.ts';
 
+import { safeAggregateCount } from './aggregateValues';
 import { KEYSET_ALIAS_PREFIX, keysetBoundary, validateKeyset } from './keyset.ts';
 import { buildLimitedHasManyQuery, buildSelectQuery, EAGER_ROW_NUMBER } from './query.ts';
 import { normalizeOrderBy } from './queryClauses.ts';
@@ -149,7 +150,17 @@ export async function findAllRows<
 			}
 		}
 
-		return rows.map((row) => ports.hydrateRow(row));
+		const counts = queryOptions.select?.filter((item) => item.kind === 'subqueryCount') ?? [];
+
+		return rows.map((row) => {
+			const projected: Record<string, unknown> = row;
+
+			for (const { as } of counts) {
+				projected[as] = safeAggregateCount(projected[as]);
+			}
+
+			return ports.hydrateRow(row);
+		});
 	});
 }
 

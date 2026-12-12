@@ -18,6 +18,7 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 	UNOPENED_POSTGRES,
 } from '../../helpers/isolatedPostgres';
 
@@ -61,13 +62,14 @@ const config = {
 async function isolatedApplication() {
 	const database = await createIsolatedPostgres('b1_modeldef');
 
-	return createApplication({
+	const app = createApplication({
 		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
 			...config,
 			connections: { main: isolatedConnection(database) },
 		}),
 	});
+	return { app, database };
 }
 
 async function schema(db: DatabaseSession) {
@@ -120,9 +122,9 @@ describe('declarative model repositories', () => {
 		);
 	});
 	test('preserves concrete models, non-id primary keys and explicit transaction rollback', async () => {
-		const app = await isolatedApplication();
+		const { app, database } = await isolatedApplication();
 
-		await app.start();
+		await startIsolatedPostgresApplication(app, [database]);
 		try {
 			await app.run(async (scope) => {
 				const db = scope.resolve(DATABASE_SESSION_TOKEN);

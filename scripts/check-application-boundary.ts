@@ -213,7 +213,7 @@ const neutralEdges: Readonly<
 		types: ['database/sqlDialects'],
 	},
 	[PATH('database/queryWhere')]: {
-		values: ['database/querySql', 'database/queryMembership'],
+		values: ['database/fullText', 'database/querySql', 'database/queryMembership'],
 		types: ['database/sqlDialects', 'database/table', 'database/types', 'database/whereBuilder'],
 	},
 	[PATH('database/queryClauses')]: {
@@ -221,7 +221,7 @@ const neutralEdges: Readonly<
 		types: ['database/sqlDialects', 'database/table', 'database/types'],
 	},
 	[PATH('database/querySelect')]: {
-		values: ['database/queryClauses', 'database/querySql', 'database/queryWhere'],
+		values: ['database/fullText', 'database/queryClauses', 'database/querySql', 'database/queryWhere'],
 		types: ['database/sqlDialects', 'database/table', 'database/types', 'database/whereBuilder'],
 	},
 	[PATH('database/queryWrite')]: {
@@ -422,7 +422,7 @@ const neutralEdges: Readonly<
 		],
 	},
 	[PATH('database/repositoryReads')]: {
-		values: [
+		values: ['database/aggregateValues', 
 			'database/errors',
 			'pagination/index',
 			'database/keyset',
@@ -437,7 +437,7 @@ const neutralEdges: Readonly<
 		types: ['database/types'],
 	},
 	[PATH('database/repositoryAggregates')]: {
-		values: ['database/errors', 'database/query'],
+		values: ['database/aggregateValues', 'database/errors', 'database/query'],
 		types: [
 			'database/repositoryPorts',
 			'database/sqlDialects',
@@ -584,7 +584,7 @@ const neutralEdges: Readonly<
 			'database/queryPlanSnapshot',
 			'database/repositoryQuery',
 		],
-		types: [
+		types: ['database/fullText', 
 			'pagination/index',
 			'database/baseRepository',
 			'database/relationQuery',
@@ -726,7 +726,7 @@ const neutralEdges: Readonly<
 			'database/whereBuilder',
 			'database/repositoryReads',
 		],
-		types: ['database/definitions', 'pagination/index', 'database/types'],
+		types: ['database/fullText', 'database/definitions', 'pagination/index', 'database/types'],
 	},
 	[PATH('database/queryPlanSnapshot')]: { values: ['database/definitions'], types: [] },
 	[PATH('database/relationships')]: { values: [], types: [] },
@@ -736,8 +736,10 @@ const neutralEdges: Readonly<
 	},
 	[PATH('database/inflection')]: { values: [], types: [] },
 	[PATH('database/table')]: { values: [], types: ['database/types'] },
-	[PATH('database/types')]: { values: [], types: ['database/whereBuilder'] },
-	[PATH('database/whereBuilder')]: { values: ['database/queryWhere'], types: ['database/types'] },
+	[PATH('database/fullText')]: { values: [], types: [] },
+	[PATH('database/aggregateValues')]: { values: [], types: ['database/types'] },
+	[PATH('database/types')]: { values: [], types: ['database/fullText', 'database/whereBuilder'] },
+	[PATH('database/whereBuilder')]: { values: ['database/fullText', 'database/queryWhere'], types: ['database/types'] },
 	[PATH('database/pluck')]: { values: [], types: ['database/types'] },
 	[PATH('pagination/index')]: { values: [], types: [] },
 	[PATH('events/eventBusClass')]: { values: [], types: [] },

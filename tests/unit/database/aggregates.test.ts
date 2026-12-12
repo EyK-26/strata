@@ -55,12 +55,12 @@ function withRepo(
 }
 
 describe('public aggregates', () => {
-	test('sum emits SUM and returns a number', async () => {
+	test('sum emits SUM and preserves exact decimal text', async () => {
 		await withRepo(async ({ repo, connection }) => {
 			connection.queue([{ value: '150.75' }]);
 
 			await runWithSqlDialect('pgsql', async () => {
-				expect(await repo.sum('total')).toBe(150.75);
+				expect(await repo.sum('total')).toBe('150.75');
 			});
 
 			expect(connection.calls[0]?.query).toContain('SUM');
@@ -72,7 +72,7 @@ describe('public aggregates', () => {
 			connection.queue([{ value: '2.4' }]);
 
 			await runWithSqlDialect('pgsql', async () => {
-				expect(await repo.avg('total')).toBe(2.4);
+				expect(await repo.avg('total')).toBe('2.4');
 			});
 
 			expect(connection.calls[0]?.query).toContain('AVG');

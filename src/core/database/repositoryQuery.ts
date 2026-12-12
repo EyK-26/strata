@@ -5,6 +5,7 @@ import { getBindingPorts } from '#strata-orm-internal';
 import type { KeysetOptions, PaginatedResult } from '../pagination/index.ts';
 
 import type BaseRepository from './baseRepository.ts';
+import type { FullTextColumn, FullTextOptions } from './fullText.ts';
 import { getRepositoryBinding } from './baseRepository.ts';
 import { projectPluck, uniqueColumnSelect } from './pluck.ts';
 import { parseQualifiedColumn } from './query.ts';
@@ -154,6 +155,26 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		}
 
 		this.whereNodes.push({ kind: 'and', where: { ...input } });
+
+		return this;
+	}
+
+	whereFullText(
+		columns: FullTextColumn<TEntity> | readonly FullTextColumn<TEntity>[],
+		query: string,
+		options: FullTextOptions = {},
+	): this {
+		this.where((builder) => builder.whereFullText(columns, query, options));
+
+		return this;
+	}
+
+	orWhereFullText(
+		columns: FullTextColumn<TEntity> | readonly FullTextColumn<TEntity>[],
+		query: string,
+		options: FullTextOptions = {},
+	): this {
+		this.orWhere((builder) => builder.whereFullText(columns, query, options));
 
 		return this;
 	}

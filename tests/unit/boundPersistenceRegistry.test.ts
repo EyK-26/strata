@@ -18,8 +18,10 @@ import { DATABASE_OWNERSHIP_TOKEN } from '#strata-orm-internal';
 
 import {
 	createIsolatedPostgres,
+	createIsolatedPostgresDatabases,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
 
@@ -171,10 +173,7 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 	});
 
 	// Each application owns its database: both create and fill the same table.
-	const databases = await Promise.all([
-		createIsolatedPostgres('b3_registry'),
-		createIsolatedPostgres('b3_registry'),
-	]);
+	const databases = await createIsolatedPostgresDatabases(['b3_registry', 'b3_registry']);
 
 	const bindingsFor = (index: number) =>
 		createDatabaseBindings({
@@ -194,7 +193,8 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 	);
 
 	try {
-		await Promise.all(apps.map((app) => app.start()));
+		await Promise.all(apps.map((app, index) =>
+			startIsolatedPostgresApplication(app, [present(databases[index])])));
 		assert.equal(constructions, 0, 'Preparation must not invoke per-session constructors');
 		const identities = await Promise.all(
 			apps.map((app) => app.run((scope) => scope.resolve(DATABASE_OWNERSHIP_TOKEN))),
@@ -823,7 +823,7 @@ test('registered repository factories cannot substitute a foreign selected bindi
 		}),
 	});
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, [database]);
 	try {
 		await app.run(async (scope) => {
 			const selected = scope.resolve(DATABASE_SESSION_TOKEN);

@@ -1,4 +1,4 @@
-import { UnsupportedSchemaFeatureError } from '@getstrata/core/database/errors';
+import { fullTextVector } from '../../fullText.ts';
 
 import { dialectFor } from '../../dialect.ts';
 import type { Blueprint, IndexDefinition } from '../blueprint.ts';
@@ -206,11 +206,15 @@ function compileSpecialIndex(
 			return [
 				`CREATE INDEX IF NOT EXISTS ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)} USING GIN(${columns})`,
 			];
-		case 'fullText':
-			throw new UnsupportedSchemaFeatureError(
-				'fullText(); use ginIndex() with a tsvector column on PostgreSQL',
-				driver,
-			);
+		case 'fullText': {
+			const vector = fullTextVector(index.columns, index.config, quoteIdentifier);
+
+			const mode = index.concurrently ? 'CONCURRENTLY' : 'IF NOT EXISTS';
+
+			return [
+				`CREATE INDEX ${mode} ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)} USING GIN(${vector})`,
+			];
+		}
 		default:
 			return [];
 	}

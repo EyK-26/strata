@@ -122,6 +122,12 @@ contains `sourceId`, `payload` and `reason`. Monitor the `quarantined` state in
 
 ## Failed-job identity and replay
 
+Recovery-row IDs (`FailedJobRecord.id`) are `number | string`: PostgreSQL SERIAL
+returns a number and BIGSERIAL returns lossless decimal text. Pass the returned ID
+unchanged to retry/delete, and keep large CLI IDs as text. Numeric inputs must be
+positive safe integers; canonical decimal strings may span the positive PostgreSQL BIGINT
+range through `9223372036854775807`. Do not convert a BIGINT identity with `Number`.
+
 Streams failures, including cancellation and expiry, store their logical ID in `failed_job.job_id`. `queue:retry` calls `Queue.replay(job, payload, jobId)` to preserve that ID. It resets attempts to zero and clears deadlines and cancellation settings. Priority may change within a namespace. A different namespace or a queue without replay support leaves the record in SQL. Rows with a null ID use ordinary dispatch.
 
 Direct callers of `FailedJobService.retry(id, callback)` receive `record.job_id` and must pass it through a supporting queue's `replay` method when present. Admission must succeed before the SQL recovery row is deleted. Redis admission and SQL deletion remain separate: lost replies, deletion failures, and concurrent operators can admit duplicate copies with the same logical ID. This ID is a deduplication key for handlers, not an exactly-once guarantee or an admission lock. Authorize manual replay of cancelled jobs explicitly and make business effects replay-safe.

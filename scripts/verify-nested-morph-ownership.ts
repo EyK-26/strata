@@ -23,13 +23,13 @@ const source = await readFile(
 	'utf8',
 );
 
-const originalHarness = '"../../helpers/nestedMorphHarness"';
+const originalHarness = "'../../helpers/isolatedBoundDatabase'";
 
 assert.ok(source.includes(originalHarness));
-const consumer = source.replace(originalHarness, '"./nativeFixture.ts"');
+const consumer = source.replace(originalHarness, "'./nativeFixture.ts'");
 
 assert.equal(
-	consumer.replace('"./nativeFixture.ts"', originalHarness),
+	consumer.replace("'./nativeFixture.ts'", originalHarness),
 	source,
 	'Only the fixture-owner import changes; every declaration/test/assertion remains byte-identical.',
 );

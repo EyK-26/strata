@@ -18,8 +18,10 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import {
 	createIsolatedPostgres,
+	createIsolatedPostgresDatabases,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
 
@@ -100,7 +102,7 @@ test('BP8 read-only collector times out its waiter while actual callback keeps a
 
 	let closing: Promise<void> | undefined;
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, [isolated]);
 	try {
 		await app.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
@@ -170,10 +172,7 @@ test('BP8 read-only collector times out its waiter while actual callback keeps a
 });
 
 test('owned read-only observations reject only the same live application connection transaction', async () => {
-	const databases = await Promise.all([
-		createIsolatedPostgres('b3_observe'),
-		createIsolatedPostgres('b3_observe'),
-	]);
+	const databases = await createIsolatedPostgresDatabases(['b3_observe', 'b3_observe']);
 
 	const main = isolatedConnection(present(databases[0]));
 
@@ -215,8 +214,8 @@ test('owned read-only observations reject only the same live application connect
 			);
 		});
 
-	await app.start();
-	await foreign.start();
+	await startIsolatedPostgresApplication(app, databases);
+	await startIsolatedPostgresApplication(foreign, databases);
 	try {
 		await app.run(async (scope) => {
 			const database = scope.resolve(DATABASE_SESSION_TOKEN);
@@ -336,7 +335,7 @@ test('read-only observation validates public admission and expires its real isol
 		assert.throws(() => read(1000, null as never), /requires a callback/);
 		assert.equal(effects, 0);
 		assert.equal(callbacks, 0);
-		await app.start();
+		await startIsolatedPostgresApplication(app, [isolated]);
 		await app.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 

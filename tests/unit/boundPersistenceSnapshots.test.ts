@@ -17,6 +17,8 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
+	withIsolatedPostgresSetup,
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
 
@@ -94,7 +96,7 @@ test('BP4 pagination snapshots nested filters, projection, joins and ordering be
 	});
 
 	try {
-		await app.start();
+		await startIsolatedPostgresApplication(app, [database]);
 		await app.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
@@ -222,7 +224,7 @@ test('malformed repository and model query snapshots are owned rejections withou
 
 	const database = await createIsolatedPostgres('b3_snapshots');
 
-	const app = await createNativePersistenceApplication(
+	const app = await withIsolatedPostgresSetup([database], () => createNativePersistenceApplication(
 		{
 			default: 'main',
 			repositories: [notes],
@@ -232,7 +234,7 @@ test('malformed repository and model query snapshots are owned rejections withou
 		() => {
 			sql++;
 		},
-	);
+	));
 
 	try {
 		for (const kind of ['repository', 'model query'] as const) {
@@ -319,11 +321,11 @@ test('unbranded definition-looking write data is detached ordinary data before a
 
 	const database = await createIsolatedPostgres('b3_snapshots');
 
-	const app = await createNativePersistenceApplication({
+	const app = await withIsolatedPostgresSetup([database], () => createNativePersistenceApplication({
 		default: 'main',
 		repositories: [notes],
 		connections: { main: isolatedConnection(database) },
-	});
+	}));
 
 	try {
 		await app.run(async (db) => {
@@ -387,7 +389,7 @@ test('genuine RepositoryQuery exposes detached options and owns malformed snapsh
 
 	const database = await createIsolatedPostgres('b3_snapshots');
 
-	const app = await createNativePersistenceApplication(
+	const app = await withIsolatedPostgresSetup([database], () => createNativePersistenceApplication(
 		{
 			default: 'main',
 			repositories: [notes],
@@ -396,7 +398,7 @@ test('genuine RepositoryQuery exposes detached options and owns malformed snapsh
 		() => {
 			sql++;
 		},
-	);
+	));
 
 	try {
 		await app.run(async (db) => {

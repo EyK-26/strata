@@ -1,3 +1,4 @@
+import { textSearchQuery } from './fullText.ts';
 import {
 	buildGroupByClause,
 	buildHavingClause,
@@ -51,9 +52,11 @@ function buildSelectList<TEntity extends object>(
 
 			const column = qualifyColumn(dialect, item.table, item.column);
 
-			const placeholder = pushParam(dialect, params, item.query);
+			const { query, config } = textSearchQuery({ query: item.query, config: item.config });
 
-			return `ts_rank(${column}, plainto_tsquery('english', ${placeholder})) AS ${quoteIdentifier(dialect, item.as)}`;
+			const placeholder = pushParam(dialect, params, query);
+
+			return `ts_rank(${column}, plainto_tsquery('${config}', ${placeholder})) AS ${quoteIdentifier(dialect, item.as)}`;
 		})
 		.join(', ');
 }

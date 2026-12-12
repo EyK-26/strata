@@ -32,16 +32,17 @@ interface NativePool {
 	close(): unknown;
 }
 interface NativeFixture {
-	readonly definition: Parameters<typeof createDatabaseBindings>[0];
+	readonly definition: Omit<Parameters<typeof createDatabaseBindings>[0], 'connections'> &
+		Partial<Pick<Parameters<typeof createDatabaseBindings>[0], 'connections'>>;
 	readonly services?: readonly ServiceDeclaration[];
 	readonly observe?: (statement: SqlStatement) => void;
-	readonly schema: Parameters<typeof Schema.run>[2];
 }
 const pendingCloses = new Set<() => Promise<void>>();
 afterEach(async () => {
 	await Promise.all([...pendingCloses].map((close) => close()));
 });
-export async function withNestedMorphDatabase<T>(
+export async function withIsolatedBoundDatabase<T>(
+	_label: string,
 	fixture: NativeFixture,
 	work: (database: DatabaseSession) => T | Promise<T>,
 ): Promise<T> {
@@ -62,8 +63,9 @@ export async function withNestedMorphDatabase<T>(
 		migration.withMigrationDatabase((connection) => Schema.run(connection, driver, schema));
 	const declarations = createDatabaseBindings({
 		...fixture.definition,
-		default: 'native',
-		connections: { native: configured.databaseOptions(Object.freeze({ ...process.env })) },
+		connections: {
+			[fixture.definition.default]: configured.databaseOptions(Object.freeze({ ...process.env })),
+		},
 	});
 	const overrides = declarations
 		.filter((item) => item.kind === 'resource')
@@ -100,6 +102,12 @@ export async function withNestedMorphDatabase<T>(
 									capabilities: native.capabilities,
 									execute: <R>(statement: SqlStatement) => {
 										fixture.observe?.(statement);
+										// The unchanged consumer owns its Schema.run call. Only DDL uses
+										// the generated migration connection; ORM traffic stays restricted.
+										if (/^\s*(?:CREATE|ALTER|DROP)\b/i.test(statement.text)) {
+											return migration.withMigrationDatabase((connection) =>
+												connection.unsafe<R>(statement.text, statement.params));
+										}
 										return native.execute<R>(statement);
 									},
 									checkout: async (options) => {
@@ -144,11 +152,28 @@ export async function withNestedMorphDatabase<T>(
 		}
 	};
 	pendingCloses.add(close);
+	let value!: T;
+	const failures: unknown[] = [];
 	try {
-		await runSchema(fixture.schema);
 		await app.start();
-		return await app.run((scope) => work(scope.resolve(DATABASE_SESSION_TOKEN)));
-	} finally {
-		await close();
+		await app.run(async (scope) => {
+			const [role] = await scope.resolve(DATABASE_SESSION_TOKEN)
+				.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
+					text: 'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
+					params: [],
+				});
+			assert.deepEqual(role, { rolsuper: false, rolbypassrls: false });
+		});
+		value = await app.run((scope) => work(scope.resolve(DATABASE_SESSION_TOKEN)));
+	} catch (error) {
+		failures.push(error);
 	}
+	try {
+		await close();
+	} catch (error) {
+		failures.push(error);
+	}
+	if (failures.length === 1) throw failures[0];
+	if (failures.length > 1) throw new AggregateError(failures, 'Native fixture work and cleanup failed.');
+	return value;
 }

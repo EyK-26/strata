@@ -1,4 +1,10 @@
+import type { FullTextColumn, FullTextOptions, TextSearchQuery } from './fullText.ts';
 import type { WhereNode } from './whereBuilder.ts';
+
+/** Exact decimal/large-integer text or an already representable native number. */
+type NumericAggregateValue = number | string;
+
+type ScalarAggregateValue = NumericAggregateValue | Date;
 
 type DatabaseComparable = string | number | Date;
 
@@ -15,7 +21,7 @@ type QueryOperator = {
 	lte?: DatabaseComparable;
 	isNull?: boolean;
 	ilike?: string;
-	tsMatch?: string;
+	tsMatch?: TextSearchQuery;
 };
 
 type QueryFilterValue = DatabaseScalar | readonly DatabaseScalar[] | QueryOperator;
@@ -36,7 +42,7 @@ type ModelFilterOperator<T> = {
 	lt?: Extract<ModelFilterScalar<T>, DatabaseComparable>;
 	lte?: Extract<ModelFilterScalar<T>, DatabaseComparable>;
 	isNull?: boolean;
-} & (Extract<T, string> extends never ? unknown : { ilike?: string; tsMatch?: string });
+} & (Extract<T, string> extends never ? unknown : { ilike?: string; tsMatch?: TextSearchQuery });
 
 type ModelWhere<TEntity> = string extends keyof TEntity
 	? QueryWhere<TEntity>
@@ -77,7 +83,7 @@ type QuerySelectItem =
 	| { kind: 'column'; table: string; column: string; as?: string }
 	| { kind: 'literalText'; value: string; as: string }
 	| { kind: 'subqueryCount'; sql: string; params: readonly unknown[]; as: string }
-	| { kind: 'tsRank'; table: string; column: string; query: string; as: string };
+	| { kind: 'tsRank'; table: string; column: string; query: string; as: string; config?: string };
 
 type QueryLockOptions = {
 	wait?: 'wait' | 'nowait' | 'skipLocked';
@@ -112,9 +118,14 @@ type UpdateValues<
 export type {
 	DatabaseComparable,
 	DatabaseScalar,
+	FullTextColumn,
+	FullTextOptions,
+	TextSearchQuery,
 	ModelWhere,
 	ModelWriteValues,
 	MutationValues,
+	NumericAggregateValue,
+	ScalarAggregateValue,
 	QueryFilterValue,
 	QueryJoin,
 	QueryJoinOn,

@@ -2,10 +2,19 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 
-import { databaseNamedInUrl } from '../../src/core/database/postgresNative';
+import {
+	databaseNamedInUrl,
+	postgresUrlOptions,
+	resolveNativePostgresOptions,
+} from '../../src/core/database/postgresNative';
 import { createDatabaseConnection } from '../../src/db/connection/createConnection';
 
-const ambient = { PGDATABASE: process.env.PGDATABASE, PG_DATABASE: process.env.PG_DATABASE };
+const ambient = {
+	PGDATABASE: process.env.PGDATABASE,
+	PG_DATABASE: process.env.PG_DATABASE,
+	PGUSER: process.env.PGUSER,
+	PGPASSWORD: process.env.PGPASSWORD,
+};
 
 // Bun reads these for any URL the pools leave to it, so each test starts without them.
 beforeEach(() => {
@@ -142,4 +151,113 @@ describe('pools connect to the database the URL names', () => {
 			'invalid percent-encoding',
 		);
 	});
+});
+
+describe('shared native pool settings', () => {
+	const url = 'postgres://pool_user:pool_password@127.0.0.1:1/pool_test';
+
+	const createPrivate = (settings: {
+		max?: number;
+		idleTimeout?: number;
+		maxLifetime?: number;
+		connectionTimeout?: number;
+	}) =>
+		createDatabaseConnection({
+			url,
+			poolMax: settings.max ?? 10,
+			idleTimeoutSeconds: settings.idleTimeout ?? 30,
+			maxLifetimeSeconds: settings.maxLifetime ?? 3600,
+			connectionTimeoutSeconds: settings.connectionTimeout ?? 10,
+		});
+
+	test.each([
+		{ max: 10, idleTimeout: 30, maxLifetime: 3600, connectionTimeout: 10 },
+		{ max: 2, idleTimeout: 0, maxLifetime: 0, connectionTimeout: 0 },
+		{ max: 3, idleTimeout: 0.5, maxLifetime: 1.5, connectionTimeout: 2.5 },
+	])('both constructors preserve pool settings: %j', async (settings) => {
+		const core = createBunSqlPool({ url, ...settings });
+
+		const privatePool = createPrivate(settings);
+
+		try {
+			for (const [name, expected] of Object.entries(settings)) {
+				expect(core.options[name as keyof typeof settings]).toBe(
+					name === 'max' ? expected : expected * 1000,
+				);
+				expect(privatePool.options[name as keyof typeof settings]).toBe(
+					name === 'max' ? expected : expected * 1000,
+				);
+			}
+		} finally {
+			await Promise.all([core.close(), privatePool.close()]);
+		}
+	});
+
+	test('omitted settings use the shared defaults', () => {
+		expect(resolveNativePostgresOptions({ url })).toMatchObject({
+			max: 10,
+			idleTimeout: 30,
+			maxLifetime: 3600,
+			connectionTimeout: 10,
+		});
+	});
+
+	test.each([0, -1, 1.5, NaN, Infinity, 2_147_483_649])(
+		'rejects invalid max %s in both paths',
+		(max) => {
+			expect(() => createBunSqlPool({ url, max })).toThrow(RangeError);
+			expect(() => createPrivate({ max })).toThrow(RangeError);
+		},
+	);
+
+	for (const name of ['idleTimeout', 'maxLifetime', 'connectionTimeout'] as const) {
+		test.each([-1, NaN, Infinity, 2_147_483_649])(
+			`rejects invalid ${name} %s in both paths`,
+			(value) => {
+				expect(() => createBunSqlPool({ url, [name]: value })).toThrow(RangeError);
+				expect(() => createPrivate({ [name]: value })).toThrow(RangeError);
+			},
+		);
+	}
+});
+
+describe('explicit PostgreSQL credentials', () => {
+	test('pins decoded login and password rather than ambient credentials', () => {
+		process.env.PGUSER = 'ambient_user';
+		process.env.PGPASSWORD = 'ambient_password';
+		expect(postgresUrlOptions('postgres://fixture%5Fuser:p%40ss@localhost/app_test')).toEqual({
+			url: 'postgres://fixture%5Fuser:p%40ss@localhost/app_test',
+			database: 'app_test',
+			username: 'fixture_user',
+			password: 'p@ss',
+		});
+	});
+
+	test.each([
+		'postgres://fixture_user@localhost/app_test',
+		'postgres://fixture_user:@localhost/app_test',
+	])(
+		'an explicit local login without a password cannot inherit PGPASSWORD: %s',
+		(url) => {
+			process.env.PGPASSWORD = 'ambient_password';
+			const options = postgresUrlOptions(url);
+
+			expect(options.username).toBe('fixture_user');
+			expect(typeof options.password).toBe('function');
+			if (typeof options.password !== 'function') {
+				throw new Error('Expected an explicit empty password provider.');
+			}
+			expect(options.password()).toBe('');
+		},
+	);
+
+	test.each([
+		'postgres://user%E0:secret@localhost/app_test',
+		'postgres://user:secret%E0@localhost/app_test',
+	])(
+		'refuses malformed credential encoding: %s',
+		(url) => {
+			expect(() => postgresUrlOptions(url)).toThrow('invalid percent-encoding');
+		},
+	);
 });

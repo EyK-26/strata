@@ -1,10 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	Blueprint,
-	compileBlueprint,
-	UnsupportedSchemaFeatureError,
-} from '@getstrata/core/database/schema';
+import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
 
 describe('PostgreSQL column types', () => {
 	test('compiles bigInteger and jsonb', () => {
@@ -45,13 +41,14 @@ describe('index compilation', () => {
 		]);
 	});
 
-	test('rejects full text indexes on PostgreSQL with a gin hint', () => {
+	test('compiles native PostgreSQL full text indexes with a fixed configuration', () => {
 		const blueprint = new Blueprint('posts', 'alter');
 
 		blueprint.fullText('body');
 
-		expect(() => compileBlueprint('pgsql', blueprint)).toThrow(UnsupportedSchemaFeatureError);
-		expect(() => compileBlueprint('pgsql', blueprint)).toThrow(/use ginIndex\(\)/);
+		expect(compileBlueprint('pgsql', blueprint)).toEqual([
+			`CREATE INDEX IF NOT EXISTS "idx_posts_body_fullText" ON "posts" USING GIN(to_tsvector('english', coalesce("body", '')))`,
+		]);
 	});
 
 	test('emits nothing for an index kind it does not know', () => {

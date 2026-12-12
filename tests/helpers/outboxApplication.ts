@@ -105,158 +105,156 @@ async function withOutboxes<T>(
 		connection = isolatedConnection(isolated);
 	}
 
-	const tenancy =
-		configuration.tenancy ?? (options.some((option) => option.resolveTenant) ? 'column' : 'none');
-
-	const faults: OutboxFaults = { disposal: { releases: 0, discards: 0 } };
-
-	const policy = new AsyncLocalStorage<string>();
-
 	let application!: ReturnType<typeof createApplication>;
-
-	const invoke: PersistenceInvocation = async (envelope, callback) => {
-		await faults.beforeInvoke?.(envelope);
-		const actorPolicy =
-			envelope.actor?.kind === 'system' ? envelope.actor.policy : 'fixture.business';
-
-		return policy.run(actorPolicy, () =>
-			createPersistenceInvocation(application, 'main')(envelope, callback),
-		);
-	};
-
-	const bindings = options.map((option) =>
-		createSqlOutboxBindings({ ...option, invoke, connection: 'main', tenancy }),
-	);
-
-	const prepared = configuration.prepare?.(bindings);
-
-	const database = createDatabaseBindings({
-		default: 'main',
-		connections: { main: connection, ...configuration.additionalConnections },
-		preparation: bindings.map((binding) => binding.token),
-		...(prepared?.repositories ? { repositories: prepared.repositories } : {}),
-		...(prepared?.repositoryEffects ? { repositoryEffects: prepared.repositoryEffects } : {}),
-	});
-
-	const resource = database.find((declaration) => declaration.kind === 'resource');
-
-	if (resource?.kind !== 'resource') {
-		throw new Error('Missing native outbox pool resource.');
-	}
-
-	const override = resourceService(resource.token as ServiceToken<RawPool>, {
-		lifetime: 'application',
-		dependencies: resource.dependencies,
-		create: (...dependencies) => {
-			const descriptor = resource.create(...(dependencies as never[])) as ResourceSpec<RawPool>;
-
-			return {
-				...descriptor,
-				open: async (signal) => {
-					const opened = await descriptor.open(signal);
-
-					if (!opened.ok) {
-						return opened;
-					}
-
-					const native = opened.value;
-
-					const pool: RawPool = {
-						dialect: native.dialect,
-						capabilities: native.capabilities,
-						execute: (statement) => native.execute(statement),
-						close: () => native.close(),
-						checkout: async (checkout) => {
-							const acquired = await native.checkout(checkout);
-
-							if (!acquired.ok) {
-								return acquired;
-							}
-
-							const pin = acquired.value;
-
-							const observed: RawPin = {
-								async begin<R>(
-									callback: (tx: RawTransaction) => Promise<Decision<R>>,
-								): Promise<Terminal<R>> {
-									const actor = policy.getStore() ?? 'fixture.business';
-
-									const unknown = faults.unknownBegin?.(actor);
-
-									if (unknown !== undefined) {
-										throw unknown;
-									}
-
-									const error = faults.beforeBegin?.(actor);
-
-									if (error !== undefined) {
-										return {
-											data: 'not-started',
-											nativeState: 'idle',
-											stage: { kind: 'callback-not-entered' },
-											phases: [
-												{
-													phase: 'begin',
-													acknowledgement: 'proven-not-applied',
-													failure: { error },
-												},
-											],
-											failure: { error },
-										};
-									}
-
-									const observe = faults.afterExecute;
-
-									return observe
-										? pin.begin((transaction) =>
-												callback({
-													savepoint: transaction.savepoint.bind(transaction),
-													async execute<Row>(statement: SqlStatement) {
-														const rows = await transaction.execute<Row>(statement);
-
-														const observed = await observe(actor, statement, rows);
-
-														return (observed as readonly Row[] | undefined) ?? rows;
-													},
-												}),
-											)
-										: pin.begin(callback);
-								},
-								release: () => {
-									faults.disposal.releases++;
-
-									return pin.release();
-								},
-								discard: () => {
-									faults.disposal.discards++;
-
-									return pin.discard();
-								},
-							};
-
-							return { ok: true, value: observed };
-						},
-					};
-
-					return { ok: true, value: pool };
-				},
-			} satisfies ResourceSpec<RawPool>;
-		},
-	});
-
-	application = createApplication({
-		providers: isolated ? [isolatedPostgresProvider(isolated)] : [],
-		services: [
-			...database,
-			...bindings.flatMap((binding) => binding.services),
-			...(configuration.services ?? []),
-			...(prepared?.services ?? []),
-		],
-		overrides: [override],
-	});
 	let primary: { error: unknown } | undefined;
-
 	try {
+		const tenancy =
+			configuration.tenancy ?? (options.some((option) => option.resolveTenant) ? 'column' : 'none');
+
+		const faults: OutboxFaults = { disposal: { releases: 0, discards: 0 } };
+
+		const policy = new AsyncLocalStorage<string>();
+
+		const invoke: PersistenceInvocation = async (envelope, callback) => {
+			await faults.beforeInvoke?.(envelope);
+			const actorPolicy =
+				envelope.actor?.kind === 'system' ? envelope.actor.policy : 'fixture.business';
+
+			return policy.run(actorPolicy, () =>
+				createPersistenceInvocation(application, 'main')(envelope, callback),
+			);
+		};
+
+		const bindings = options.map((option) =>
+			createSqlOutboxBindings({ ...option, invoke, connection: 'main', tenancy }),
+		);
+
+		const prepared = configuration.prepare?.(bindings);
+
+		const database = createDatabaseBindings({
+			default: 'main',
+			connections: { main: connection, ...configuration.additionalConnections },
+			preparation: bindings.map((binding) => binding.token),
+			...(prepared?.repositories ? { repositories: prepared.repositories } : {}),
+			...(prepared?.repositoryEffects ? { repositoryEffects: prepared.repositoryEffects } : {}),
+		});
+
+		const resource = database.find((declaration) => declaration.kind === 'resource');
+
+		if (resource?.kind !== 'resource') {
+			throw new Error('Missing native outbox pool resource.');
+		}
+
+		const override = resourceService(resource.token as ServiceToken<RawPool>, {
+			lifetime: 'application',
+			dependencies: resource.dependencies,
+			create: (...dependencies) => {
+				const descriptor = resource.create(...(dependencies as never[])) as ResourceSpec<RawPool>;
+
+				return {
+					...descriptor,
+					open: async (signal) => {
+						const opened = await descriptor.open(signal);
+
+						if (!opened.ok) {
+							return opened;
+						}
+
+						const native = opened.value;
+
+						const pool: RawPool = {
+							dialect: native.dialect,
+							capabilities: native.capabilities,
+							execute: (statement) => native.execute(statement),
+							close: () => native.close(),
+							checkout: async (checkout) => {
+								const acquired = await native.checkout(checkout);
+
+								if (!acquired.ok) {
+									return acquired;
+								}
+
+								const pin = acquired.value;
+
+								const observed: RawPin = {
+									async begin<R>(
+										callback: (tx: RawTransaction) => Promise<Decision<R>>,
+									): Promise<Terminal<R>> {
+										const actor = policy.getStore() ?? 'fixture.business';
+
+										const unknown = faults.unknownBegin?.(actor);
+
+										if (unknown !== undefined) {
+											throw unknown;
+										}
+
+										const error = faults.beforeBegin?.(actor);
+
+										if (error !== undefined) {
+											return {
+												data: 'not-started',
+												nativeState: 'idle',
+												stage: { kind: 'callback-not-entered' },
+												phases: [
+													{
+														phase: 'begin',
+														acknowledgement: 'proven-not-applied',
+														failure: { error },
+													},
+												],
+												failure: { error },
+											};
+										}
+
+										const observe = faults.afterExecute;
+
+										return observe
+											? pin.begin((transaction) =>
+													callback({
+														savepoint: transaction.savepoint.bind(transaction),
+														async execute<Row>(statement: SqlStatement) {
+															const rows = await transaction.execute<Row>(statement);
+
+															const observed = await observe(actor, statement, rows);
+
+															return (observed as readonly Row[] | undefined) ?? rows;
+														},
+													}),
+												)
+											: pin.begin(callback);
+									},
+									release: () => {
+										faults.disposal.releases++;
+
+										return pin.release();
+									},
+									discard: () => {
+										faults.disposal.discards++;
+
+										return pin.discard();
+									},
+								};
+
+								return { ok: true, value: observed };
+							},
+						};
+
+						return { ok: true, value: pool };
+					},
+				} satisfies ResourceSpec<RawPool>;
+			},
+		});
+
+		application = createApplication({
+			providers: isolated ? [isolatedPostgresProvider(isolated)] : [],
+			services: [
+				...database,
+				...bindings.flatMap((binding) => binding.services),
+				...(configuration.services ?? []),
+				...(prepared?.services ?? []),
+			],
+			overrides: [override],
+		});
 		await application.start();
 		const outboxes = await application.run((scope) =>
 			bindings.map((binding) => scope.resolve(binding.token)),
@@ -328,9 +326,9 @@ async function withOutboxes<T>(
 		const failures: unknown[] = [];
 
 		try {
-			const stopped = await application.stop();
+			const stopped = application ? await application.stop() : undefined;
 
-			if (!stopped.successful) {
+			if (stopped && !stopped.successful) {
 				failures.push(Error('Outbox fixture shutdown was not confirmed clean.'));
 			}
 		} catch (error) {

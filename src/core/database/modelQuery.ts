@@ -5,6 +5,7 @@ import { getBindingPorts } from '#strata-orm-internal';
 import type { CursorPaginatedResult, KeysetCursor, KeysetOptions } from '../pagination/index.ts';
 
 import type BaseRepository from './baseRepository.ts';
+import type { FullTextColumn, FullTextOptions } from './fullText.ts';
 import { BoundModelFacade, getModelBinding, type Model, runObservers } from './model.ts';
 import { applyCasts, hydrateValue } from './modelAttributes.ts';
 import {
@@ -79,10 +80,10 @@ type ModelAttributes<TModel> = TModel extends { toObject(): infer TRecord extend
 type ModelIdentifier<TModel> = TModel extends { readonly id: infer TKey } ? TKey : unknown;
 
 type WithModelCount<TModel, TCount extends string> = {
-	toObject(): Omit<ModelAttributes<TModel>, TCount> & Record<TCount, unknown>;
-	get<K extends keyof (Omit<ModelAttributes<TModel>, TCount> & Record<TCount, unknown>)>(
+	toObject(): Omit<ModelAttributes<TModel>, TCount> & Record<TCount, number>;
+	get<K extends keyof (Omit<ModelAttributes<TModel>, TCount> & Record<TCount, number>)>(
 		key: K,
-	): (Omit<ModelAttributes<TModel>, TCount> & Record<TCount, unknown>)[K];
+	): (Omit<ModelAttributes<TModel>, TCount> & Record<TCount, number>)[K];
 } & TModel;
 
 type ModelQueryResult<TModel, TCounts extends string> = [TCounts] extends [never]
@@ -205,6 +206,30 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	orWhere(input: ModelWhereInput<ModelAttributes<TModel>>): this {
 		this.query.orWhere(erasedWhere(input));
+
+		return this;
+	}
+
+	whereFullText(
+		columns:
+			| FullTextColumn<ModelAttributes<TModel>>
+			| readonly FullTextColumn<ModelAttributes<TModel>>[],
+		query: string,
+		options: FullTextOptions = {},
+	): this {
+		this.query.whereFullText(columns, query, options);
+
+		return this;
+	}
+
+	orWhereFullText(
+		columns:
+			| FullTextColumn<ModelAttributes<TModel>>
+			| readonly FullTextColumn<ModelAttributes<TModel>>[],
+		query: string,
+		options: FullTextOptions = {},
+	): this {
+		this.query.orWhereFullText(columns, query, options);
 
 		return this;
 	}
@@ -783,6 +808,12 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	): ModelQuery<TModel, TCounts | TAlias>;
 	withCount(name: string, alias = `${name}_count`): this {
 		const statics = modelStatics(this.modelClass);
+
+		const cast = statics.$casts?.[alias];
+
+		if (cast === 'bool' || cast === 'boolean' || cast === 'date' || cast === 'datetime') {
+			throw new TypeError('withCount aliases must retain their numeric representation.');
+		}
 
 		const repository = modelStatics(this.modelClass).repository();
 

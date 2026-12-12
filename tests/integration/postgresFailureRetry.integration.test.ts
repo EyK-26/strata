@@ -1,16 +1,20 @@
 import { expect, test } from 'bun:test';
 
+import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
 	classifyPostgresFailure,
 	isPostgresError,
 	isUniqueConstraintError,
 	mapDatabaseError,
+	PersistenceError,
 	retryTransient,
 } from '@getstrata/core/database/errors';
+import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { mapDatabaseHttpError } from '@getstrata/core/http/databaseError';
+import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
 
-import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 test('Bun PostgreSQL errors retain their native SQLSTATE and safe uniqueness contract', async () => {
 	await withIsolatedPostgres(async (database) => {
@@ -135,4 +139,97 @@ test('explicit idempotent retry resolves a real PostgreSQL serialization conflic
 			await sql.close();
 		}
 	}, 'retry_conflict');
+});
+
+test('PostgreSQL deferred FK and unique errors prove rollback only at outer commit', async () => {
+	await withIsolatedPostgres(async (database) => {
+		const app = createApplication({
+			providers: [],
+			services: createDatabaseBindings({
+				default: 'main',
+				connections: { main: isolatedConnection(database, 1) },
+			}),
+		});
+
+		try {
+			await app.start();
+			await app.run(async (scope) => {
+				const selected = scope.resolve(DATABASE_SESSION_TOKEN);
+
+				await selected.execute({
+					text: 'CREATE TABLE commit_parents (id INTEGER PRIMARY KEY)',
+					params: [],
+				});
+				await selected.execute({
+					text: `CREATE TABLE commit_children (
+						id INTEGER PRIMARY KEY,
+						parent_id INTEGER REFERENCES commit_parents DEFERRABLE INITIALLY DEFERRED,
+						label TEXT UNIQUE DEFERRABLE INITIALLY DEFERRED
+					)`,
+					params: [],
+				});
+				await selected.execute({ text: 'INSERT INTO commit_parents VALUES (1)', params: [] });
+				await selected.execute({
+					text: "INSERT INTO commit_children VALUES (1, 1, 'reserved')",
+					params: [],
+				});
+
+				let postCommit = 0;
+
+				for (const [sqlState, parent, label] of [
+					['23503', 999, 'new'],
+					['23505', 1, 'reserved'],
+				] as const) {
+					let attempts = 0;
+					const failure = await retryTransient(
+						() => {
+							attempts++;
+							return selected.transaction(async (root) => {
+								const nested = await root.transaction(async (child) => {
+									await child.execute({
+										text: 'INSERT INTO commit_children VALUES (2, $1, $2)',
+										params: [parent, label],
+									});
+									child.afterCommit(() => {
+										postCommit++;
+									});
+
+									return 'savepoint released';
+								});
+								expect(nested).toBe('savepoint released');
+
+								return 'business finished';
+							});
+						},
+						{ idempotent: true, delayMs: 0 },
+					).catch((error: unknown) => error);
+
+					expect(failure).toBeInstanceOf(PersistenceError);
+					expect(failure).toMatchObject({
+						code: 'DATABASE_TRANSACTION_FAILED',
+						data: 'rolled-back',
+						result: { ok: true, value: 'business finished' },
+					});
+					expect(classifyPostgresFailure(failure)).toMatchObject({ sqlState, transient: false });
+					expect(attempts).toBe(1);
+					expect(postCommit).toBe(0);
+					expect(
+						await selected.execute({ text: 'SELECT id FROM commit_children', params: [] }),
+					).toEqual([{ id: 1 }]);
+				}
+
+				await selected.transaction((transaction) =>
+					transaction.execute({
+						text: "INSERT INTO commit_children VALUES (2, 1, 'valid')",
+						params: [],
+					}),
+				);
+				expect(
+					await selected.execute({ text: 'SELECT id FROM commit_children ORDER BY id', params: [] }),
+				).toEqual([{ id: 1 }, { id: 2 }]);
+			});
+		} finally {
+			expect((await app.stop()).successful).toBe(true);
+		}
+	}, 'deferred_constraint');
 });

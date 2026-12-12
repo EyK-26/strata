@@ -9,6 +9,7 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 
 /** Runs `work` against a started application on its own database; stopping drops the database. */
@@ -23,7 +24,7 @@ async function withSession(work: (session: DatabaseSession) => Promise<void>) {
 		}),
 	});
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, [database]);
 	try {
 		await app.run((scope) => work(scope.resolve(DATABASE_SESSION_TOKEN)));
 	} finally {
@@ -168,7 +169,7 @@ test('outsider reads never see a rolled-back writer and a later root commits aft
 	const marker = new Error('rollback first writer');
 
 	try {
-		await app.start();
+		await startIsolatedPostgresApplication(app, [database]);
 		await app.run((scope) =>
 			scope
 				.resolve(DATABASE_SESSION_TOKEN)

@@ -1,5 +1,24 @@
 import type FailedJobRepository from './failedJobRepository';
-import type { FailedJobRecord } from './types';
+import type { FailedJobId, FailedJobRecord } from './types';
+
+/** Reject rounded numeric inputs while accepting the complete positive PostgreSQL BIGINT range. */
+function assertFailedJobId(id: unknown): asserts id is FailedJobId {
+	if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) {
+		return;
+	}
+
+	if (
+		typeof id === 'string' &&
+		/^[1-9]\d{0,18}$/u.test(id) &&
+		BigInt(id) <= 9_223_372_036_854_775_807n
+	) {
+		return;
+	}
+
+	throw new TypeError(
+		'Failed job id must be a positive safe integer or PostgreSQL bigint decimal string.',
+	);
+}
 
 class FailedJobService {
 	constructor(private readonly repository: FailedJobRepository) {}
@@ -30,12 +49,14 @@ class FailedJobService {
 
 	/** Admit the replay before deleting its recovery record. Delivery remains at least once. */
 	async retry(
-		id: number,
+		id: FailedJobId,
 		enqueue: (record: FailedJobRecord) => Promise<void>,
 	): Promise<FailedJobRecord> {
 		if (typeof enqueue !== 'function') {
 			throw new Error('Failed-job retry requires an admission callback.');
 		}
+
+		assertFailedJobId(id);
 
 		const failedJob = await this.repository.findByIdOrThrow(
 			id,
@@ -48,7 +69,9 @@ class FailedJobService {
 		return failedJob;
 	}
 
-	async delete(id: number): Promise<void> {
+	async delete(id: FailedJobId): Promise<void> {
+		assertFailedJobId(id);
+
 		const deleted = await this.repository.deleteById(id);
 
 		if (!deleted) {
@@ -62,6 +85,8 @@ class FailedJobService {
 		let deleted = 0;
 
 		for (const job of jobs) {
+			assertFailedJobId(job.id);
+
 			if (await this.repository.deleteById(job.id)) {
 				deleted += 1;
 			}
@@ -71,5 +96,5 @@ class FailedJobService {
 	}
 }
 
-export { FailedJobService };
+export { assertFailedJobId, FailedJobService };
 export default FailedJobService;

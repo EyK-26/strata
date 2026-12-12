@@ -26,6 +26,7 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
 
@@ -141,7 +142,7 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 			}),
 		],
 	});
-	await app.start();
+	await startIsolatedPostgresApplication(app, [database]);
 	let request: Promise<Response> | undefined;
 
 	let stopping: ReturnType<typeof app.stop> | undefined;

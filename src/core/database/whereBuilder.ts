@@ -1,3 +1,4 @@
+import { type FullTextColumn, type FullTextOptions, fullTextSearch } from './fullText.ts';
 import { assertDefinedWhere } from './queryWhere.ts';
 import type { QueryWhere } from './types.ts';
 
@@ -11,6 +12,7 @@ type WhereNode<TEntity extends object> =
 	| { kind: 'and' | 'or'; where: QueryWhere<TEntity> }
 	| { kind: 'and' | 'or'; group: WhereNode<TEntity>[] }
 	| { kind: 'and' | 'or'; exists: ExistsClause }
+	| { kind: 'and' | 'or'; fullText: { columns: string[]; query: string; config: string } }
 	| {
 			kind: 'and' | 'or';
 			compareRow: {
@@ -29,6 +31,32 @@ class WhereBuilder<
 	where(where: TWhere): this {
 		assertDefinedWhere(where);
 		this.nodes.push({ kind: 'and', where });
+
+		return this;
+	}
+
+	whereFullText(
+		columns: FullTextColumn<TEntity> | readonly FullTextColumn<TEntity>[],
+		query: string,
+		options: FullTextOptions = {},
+	): this {
+		this.nodes.push({
+			kind: 'and',
+			fullText: fullTextSearch(columns, query, options),
+		});
+
+		return this;
+	}
+
+	orWhereFullText(
+		columns: FullTextColumn<TEntity> | readonly FullTextColumn<TEntity>[],
+		query: string,
+		options: FullTextOptions = {},
+	): this {
+		this.nodes.push({
+			kind: 'or',
+			fullText: fullTextSearch(columns, query, options),
+		});
 
 		return this;
 	}

@@ -1,6 +1,7 @@
 import type { Application } from '@getstrata/core/contracts/application';
 import type { Queue } from '@getstrata/core/queue';
 import type { QueueInvocation, QueueServices } from '@getstrata/core/queue/createAppQueue';
+import { assertFailedJobId } from '@getstrata/core/queue/failedJobService';
 import type { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
 import type { StrataCommand } from './types.ts';
@@ -68,11 +69,13 @@ async function queueFailedCommand(boot: QueueFailedBoot): Promise<void> {
 }
 
 async function queueRetryCommand(id: string | undefined, boot: QueueFailedBoot): Promise<void> {
-	const jobId = Number(id);
-
-	if (!id || !Number.isSafeInteger(jobId) || jobId <= 0) {
+	try {
+		assertFailedJobId(id);
+	} catch {
 		throw new Error('queue:retry requires a positive integer failed job id.');
 	}
+
+	const jobId = BigInt(id) <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(id) : id;
 
 	await withQueueApplication(boot, async ({ queueServices, queue, queueReplay, registry }) => {
 		await queueServices.retry(jobId, async (failedJob) => {

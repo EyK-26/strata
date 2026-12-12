@@ -1,5 +1,6 @@
 export type {
 	BlueprintAction,
+	FullTextIndexOptions,
 	IndexDefinition,
 	IndexKind,
 	TableCheckDefinition,
