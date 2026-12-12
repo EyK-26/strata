@@ -92,7 +92,7 @@ describe('declarative model repositories', () => {
 			name: 'Featured',
 			repository,
 			dependencies: [],
-			attributes: {},
+			attributes: { fillable: ['title'] },
 			construct: (state, binding) => {
 				constructors++;
 
@@ -240,7 +240,7 @@ describe('declarative model repositories', () => {
 			name: 'DefinitionParent',
 			repository,
 			dependencies: [],
-			attributes: {},
+			attributes: { fillable: ['sku', 'title'] },
 			construct: (state, binding) => new Parent(state, binding),
 		});
 
