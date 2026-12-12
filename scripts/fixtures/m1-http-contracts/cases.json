@@ -176,7 +176,7 @@
 	{
 		"name": "web documents reuse existing renderer contract",
 		"classification": "proposed-positive",
-		"source": "import type { WebRouteContext } from \"./proposal\";\nexport function route(context:WebRouteContext,request:Request){return context.documents.renderHtmx(\"index\",{}, {request,fragment:\"fragment\",layout:false});}\n",
+		"source": "import type { WebRouteContext } from \"./proposal\";\nexport function route(context:WebRouteContext,request:Request){return context.documents.render(\"index\",{}, {request,layout:false});}\n",
 		"expectedCodes": []
 	},
 	{
@@ -200,7 +200,7 @@
 	{
 		"name": "renderer response contract remains real",
 		"classification": "proposed-rejection",
-		"source": "import type {DocumentRenderer} from \"./proposal\";\nexport const documents:DocumentRenderer={render:async()=>\"not a Response\",renderHtmx:async()=>new Response()};\n",
+		"source": "import type {DocumentRenderer} from \"./proposal\";\nexport const documents:DocumentRenderer={render:async()=>\"not a Response\"};\n",
 		"expectedCodes": [2322]
 	},
 	{

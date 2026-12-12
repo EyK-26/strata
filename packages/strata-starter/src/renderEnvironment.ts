@@ -57,7 +57,6 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		'# Optional. Point runtime at a different database than DATABASE_URL.',
 		'# APP_DATABASE_URL=',
 		`FRONTEND_MODE=${layers.frontend}`,
-		`SPA_PREFIX=${layers.spaPrefix}`,
 		`TENANCY_DRIVER=${layers.tenancy}`,
 		`CACHE_DRIVER=${layers.cache}`,
 		`QUEUE_DRIVER=${layers.queue}`,

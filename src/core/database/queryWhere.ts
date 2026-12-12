@@ -1,3 +1,4 @@
+import { buildInClause } from './queryMembership.ts';
 import { pushParam, qualifyColumn, resolveQualifiedColumn } from './querySql.ts';
 import type { SqlDialect } from './sqlDialects.ts';
 import type { TableDefinition } from './table.ts';
@@ -24,20 +25,39 @@ const SUPPORTED_OPERATORS: ReadonlySet<string> = new Set([
 	'tsMatch',
 ]);
 
-function buildInClause(
-	dialect: SqlDialect,
+function assertDefinedValues(values: readonly unknown[]): void {
+	for (const value of values) {
+		if (value === undefined) {
+			throw new TypeError(
+				'WHERE values must not be undefined; omit the filter or use null explicitly.',
+			);
+		}
+	}
+}
+
+function assertDefinedFilter(
 	column: string,
-	values: readonly unknown[],
-	params: unknown[],
-	negated = false,
-): string {
-	if (values.length === 0) {
-		return negated ? '1 = 1' : '1 = 0';
+	value: QueryFilterValue | undefined,
+): asserts value is QueryFilterValue {
+	if (value === undefined) {
+		throw new TypeError(
+			`WHERE value for ${column} must not be undefined; omit the filter or use null explicitly.`,
+		);
 	}
 
-	const placeholders = values.map((value) => pushParam(dialect, params, value)).join(', ');
+	if (Array.isArray(value)) {
+		assertDefinedValues(value);
+	} else if (isQueryOperator(value)) {
+		for (const operand of Object.values(value)) {
+			assertDefinedValues(Array.isArray(operand) ? operand : [operand]);
+		}
+	}
+}
 
-	return `${column}${negated ? ' NOT' : ''} IN (${placeholders})`;
+function assertDefinedWhere<TEntity extends object>(where: QueryWhere<TEntity>): void {
+	for (const [column, value] of Object.entries(where)) {
+		assertDefinedFilter(column, value);
+	}
 }
 
 function buildOperatorClauses(
@@ -131,9 +151,7 @@ function appendWhereParts<TEntity extends object>(
 	const filters: Partial<Record<string, QueryFilterValue>> = where;
 
 	for (const [columnName, filterValue] of Object.entries(filters)) {
-		if (filterValue === undefined) {
-			continue;
-		}
+		assertDefinedFilter(columnName, filterValue);
 
 		const column = resolveQualifiedColumn(dialect, tableName, columnName);
 
@@ -200,6 +218,8 @@ function buildWhereNodeClause<TEntity extends object>(
 		) {
 			throw new TypeError('Invalid row comparison columns, values or operator.');
 		}
+
+		assertDefinedValues(values);
 
 		return `(${columns.map((column) => qualifyColumn(dialect, tableName, column)).join(', ')}) ${operator === 'lt' ? '<' : '>'} (${values.map((value) => pushParam(dialect, params, value)).join(', ')})`;
 	}
@@ -347,6 +367,7 @@ function buildQueryWhereClause<TEntity extends object>(
 }
 
 export {
+	assertDefinedWhere,
 	appendSoftDeleteScope,
 	appendWhereParts,
 	buildAdvancedWhereClause,

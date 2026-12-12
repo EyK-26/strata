@@ -1,33 +1,29 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { describe, expect, test } from 'bun:test';
 
 import { ConfigStore, ServiceContainer } from '@getstrata/core/contracts/container';
 import { createCsrfTokenCookie, type CsrfTokenOptions } from '@getstrata/core/http/csrfToken';
 import { createFlashCookie, type FlashSessionOptions } from '@getstrata/core/http/flashSession';
+import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { CORE_VIEW_RENDERER_TOKEN } from '@getstrata/core/view';
+import { CORE_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
 import { createViewProvider, type ViewProviderOptions } from '../../src/bootstrap/providers/view';
 
-let directory: string;
+function renderPage(_name: string, data: Record<string, unknown>): string {
+	const organizations = data.organizations as unknown[];
 
-beforeAll(async () => {
-	directory = await mkdtemp(join(tmpdir(), 'strata-view-layout-data-'));
-	await writeFile(
-		join(directory, 'shell.eta'),
-		'<%= it.appName %>|<%= it.section %>|<%= it.organizations.length %>|<%= it.csrfToken %>|<%= it.flash?.message ?? "none" %>',
-	);
-});
+	const flash = data.flash as { message: string } | null;
 
-afterAll(async () => {
-	await rm(directory, { recursive: true, force: true });
-});
+	return [
+		data.appName,
+		data.section,
+		organizations.length,
+		data.csrfToken,
+		flash?.message ?? 'none',
+	].join('|');
+}
 
-async function renderShell(
-	provider: ReturnType<typeof createViewProvider>,
-	request: Request,
-): Promise<string> {
+async function register(provider: ReturnType<typeof createViewProvider>) {
 	const container = new ServiceContainer();
 
 	await provider.register?.({
@@ -39,6 +35,15 @@ async function renderShell(
 		},
 		onCleanup() {},
 	});
+
+	return container;
+}
+
+async function renderShell(
+	provider: ReturnType<typeof createViewProvider>,
+	request: Request,
+): Promise<string> {
+	const container = await register(provider);
 
 	return (
 		await container.resolve(CORE_VIEW_RENDERER_TOKEN).render('shell', {}, { request })
@@ -62,8 +67,7 @@ describe('view provider layout data', () => {
 		const options: ViewProviderOptions = {
 			enabled: true,
 			env: { APP_ENV: 'test', APP_NAME: 'Ledger' },
-			directory,
-			layout: false,
+			renderPage,
 			data: {
 				csrf: { ...csrf },
 				flash: { ...flash },
@@ -102,8 +106,7 @@ describe('view provider layout data', () => {
 			createViewProvider({
 				enabled: true,
 				env: { APP_ENV: 'test', APP_NAME: 'Ledger' },
-				directory,
-				layout: false,
+				renderPage,
 				data: {
 					csrf: {
 						secret: 'explicit-view-csrf-secret-at-least-32-chars',
@@ -125,4 +128,104 @@ describe('view provider layout data', () => {
 		expect(html.split('|').slice(0, 3)).toEqual(['Ledger', 'user-7', '0']);
 		expect(html.endsWith('|none')).toBe(true);
 	});
+});
+
+test('shared request props override page props without changing the caller data', async () => {
+	const seen: Array<Request | undefined> = [];
+
+	const calls: Array<{ name: string; data: Record<string, unknown> }> = [];
+
+	const container = await register(
+		createViewProvider({
+			enabled: true,
+			env: { APP_ENV: 'test', APP_NAME: 'Owned app' },
+			data: {
+				loadUser: async (_container, request) => {
+					seen.push(request);
+
+					return null;
+				},
+				extra: { source: 'shared' },
+			},
+			renderPage: async (name, data) => {
+				calls.push({ name, data });
+
+				return 'rendered';
+			},
+		}),
+	);
+
+	const ambient = new Request('https://app.test/ambient');
+
+	const explicit = new Request('https://app.test/explicit');
+
+	const props = { source: 'page', appName: 'spoofed', unique: 42, csrfToken: 'spoofed' };
+
+	await runWithRequestMeta({ request: ambient, ipAddress: null, userAgent: null }, async () => {
+		const renderer = container.resolve(CORE_VIEW_RENDERER_TOKEN);
+
+		expect(await (await renderer.render('account', props)).text()).toBe('rendered');
+		expect(await (await renderer.render('account', props, { request: explicit })).text()).toBe(
+			'rendered',
+		);
+	});
+	expect(seen).toEqual([ambient, explicit]);
+	expect(calls.map((call) => call.name)).toEqual(['account', 'account']);
+	for (const call of calls) {
+		expect(call.data).toMatchObject({ source: 'shared', appName: 'Owned app', unique: 42 });
+		expect(call.data.csrfToken).not.toBe('spoofed');
+	}
+
+	expect(props).toEqual({ source: 'page', appName: 'spoofed', unique: 42, csrfToken: 'spoofed' });
+});
+
+test('React pages require an app renderer while API mode can omit it', async () => {
+	for (const options of [
+		{ env: { FRONTEND_MODE: 'react', APP_ENV: 'test' } },
+		{ enabled: true, env: { FRONTEND_MODE: 'api', APP_ENV: 'test' } },
+	]) {
+		await expect(register(createViewProvider(options))).rejects.toThrow(
+			'React pages require a renderPage function in defineApp.',
+		);
+	}
+
+	const api = await register(createViewProvider({ env: { FRONTEND_MODE: 'api' } }));
+
+	expect(() => api.resolve(CORE_VIEW_TOKEN)).toThrow();
+	const disabled = await register(
+		createViewProvider({
+			enabled: false,
+			env: { FRONTEND_MODE: 'react' },
+		}),
+	);
+
+	expect(() => disabled.resolve(CORE_VIEW_TOKEN)).toThrow();
+});
+
+test('page callback rejection propagates and can be retried', async () => {
+	const failure = new Error('page failed');
+
+	let calls = 0;
+
+	const container = await register(
+		createViewProvider({
+			enabled: true,
+			env: { APP_ENV: 'test' },
+			renderPage: () => {
+				calls++;
+
+				if (calls === 1) {
+					throw failure;
+				}
+
+				return 'recovered';
+			},
+		}),
+	);
+
+	const engine = container.resolve(CORE_VIEW_TOKEN);
+
+	await expect(engine.render('account')).rejects.toBe(failure);
+	expect(await engine.render('account')).toBe('recovered');
+	expect(calls).toBe(2);
 });

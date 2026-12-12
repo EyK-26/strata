@@ -238,7 +238,10 @@ describe('firstOrCreate races', () => {
 	test('a concurrent unique insert is recovered by re-reading neutral and native duplicate failures', async () => {
 		for (const duplicate of [
 			new PersistenceError('DATABASE_UNIQUE_CONSTRAINT'),
-			Object.assign(new Error('native duplicate key'), { code: '23505' }),
+			Object.assign(new Error('native duplicate key'), {
+				code: 'ERR_POSTGRES_SERVER_ERROR',
+				errno: '23505',
+			}),
 		]) {
 			const connection = new FakeConnection();
 

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-test('installed CLI views render through public Eta without creating routes or migrations', async () => {
+test('installed CLI views render React without creating routes or migrations', async () => {
 	const proc = Bun.spawn(
 		[process.execPath, join(import.meta.dir, '../../scripts/verify-view-generator.ts')],
 		{
@@ -20,6 +20,6 @@ test('installed CLI views render through public Eta without creating routes or m
 
 	expect({ stdout, stderr, exit }).toMatchObject({ exit: 0 });
 	expect(stdout).toContain('"installedViewGenerator":true');
-	expect(stdout).toContain('"etaRendered":true');
+	expect(stdout).toContain('"reactRendered":true');
 	expect(stdout).toContain('"noImplicitRoutesOrMigrations":true');
 }, 125000);

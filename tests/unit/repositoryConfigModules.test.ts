@@ -106,20 +106,14 @@ describe('src/config/cors', () => {
 describe('src/config re-export modules', () => {
 	test('content security policy helpers are the core implementations', () => {
 		expect(contentSecurityPolicy.generateCspNonce).toBe(coreContentSecurityPolicy.generateCspNonce);
-		expect(contentSecurityPolicy.HTMX_2_0_4_INDICATOR_STYLE_HASH).toBe(
-			coreContentSecurityPolicy.HTMX_2_0_4_INDICATOR_STYLE_HASH,
-		);
 		expect(contentSecurityPolicy.resolveContentSecurityPolicy).toBe(
 			coreContentSecurityPolicy.resolveContentSecurityPolicy,
 		);
 		expect(contentSecurityPolicy.resolveHtmlContentSecurityPolicy).toBe(
 			coreContentSecurityPolicy.resolveHtmlContentSecurityPolicy,
 		);
-		expect(contentSecurityPolicy.serverHtmxContentSecurityPolicy).toBe(
-			coreContentSecurityPolicy.serverHtmxContentSecurityPolicy,
-		);
-		expect(contentSecurityPolicy.spaContentSecurityPolicy).toBe(
-			coreContentSecurityPolicy.spaContentSecurityPolicy,
+		expect(contentSecurityPolicy.pageContentSecurityPolicy).toBe(
+			coreContentSecurityPolicy.pageContentSecurityPolicy,
 		);
 		expect(contentSecurityPolicy.strictApiContentSecurityPolicy).toBe(
 			coreContentSecurityPolicy.strictApiContentSecurityPolicy,

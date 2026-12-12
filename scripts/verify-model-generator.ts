@@ -15,7 +15,7 @@ const passed: string[] = [];
 
 for (const database of databases) {
 	const fixture = await createGeneratedSecurityApp('column', [
-		'--frontend=server-htmx',
+		'--frontend=react',
 		'--auth=headers',
 		'--tenancy=none',
 		'--cache=array',
@@ -323,7 +323,10 @@ import {Contact} from './src/models/Contact.ts';
 import {createContactFactory} from './src/db/factories/ContactFactory.ts';
 import {createProductFactory} from './src/db/factories/ProductFactory.ts';
 import {Product} from './src/features/product/models/Product.ts';
-import {EtaViewEngine,htmlResponse} from '@getstrata/core/view';
+import {htmlResponse} from '@getstrata/core/view';
+import {createElement} from 'react';
+import {renderToString} from 'react-dom/server';
+import Show from './resources/js/Pages/Contacts/Show.tsx';
 assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
 const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.generated-models'}};
 function nativeDuplicate(error:unknown):boolean{
@@ -371,7 +374,7 @@ try{
   assert.equal((await contacts.find(person.toObject().id))?.toObject().name,'Příliš žluťoučký');
   await person.update({name:'Updated <contact>'});
   const stored=await contacts.find(person.toObject().id);assert.equal(stored?.toObject().name,'Updated <contact>');
-  const html=await new EtaViewEngine('views').render('contacts/show',{title:stored?.toObject().name,message:'Příliš žluťoučký'},{layout:false});
+  const html=renderToString(createElement(Show,{data:{title:stored?.toObject().name,message:'Příliš žluťoučký'}}));
   assert.equal(htmlResponse(html).headers.get('content-type'),'text/html; charset=utf-8');
   assert.ok(html.includes('Updated &lt;contact&gt;'));assert.ok(html.includes('Příliš žluťoučký'));
  });

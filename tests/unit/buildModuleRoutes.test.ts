@@ -93,7 +93,7 @@ describe('buildModuleRoutes', () => {
 					webRoutes: () => composeRouteMaps({ '/login': { GET: () => new Response('login') } }),
 				},
 			],
-			{ frontend: 'hybrid' },
+			{ frontend: 'react' },
 		);
 
 		expect(getRouteInventory(routes).filter((route) => route.path === '/login')).toEqual([

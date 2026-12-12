@@ -39,11 +39,6 @@ interface Tag {
 	name: string;
 }
 
-interface UserTag {
-	user_id: number;
-	tag_id: number;
-}
-
 const userTable = defineTable<User, 'id'>({
 	name: 'users',
 	primaryKey: 'id',
@@ -446,18 +441,18 @@ describe('Eloquent-style model relations', () => {
 
 				expect(await orphan.user().get()).toBeNull();
 
-				connection.queue([{ id: 11 }]);
+				connection.queue([{ id: 11, user_id: 2, position_id: 4, status_id: 1 }]);
 				await application.user().associate({ id: 2 });
 				expect(connection.calls.at(-1)?.query).toContain('UPDATE');
 				expect(connection.calls.at(-1)?.params).toContain(2);
 
-				connection.queue([{ id: 11 }]);
+				connection.queue([{ id: 11, user_id: 7, position_id: 4, status_id: 1 }]);
 				const ada = UserModel.hydrate({ id: 7, name: 'Ada' });
 
 				await application.user().associate(ada);
 				expect(connection.calls.at(-1)?.params).toContain(7);
 
-				connection.queue([{ id: 11 }]);
+				connection.queue([{ id: 11, user_id: null, position_id: 4, status_id: 1 }]);
 				await application.user().dissociate();
 				expect(connection.calls.at(-1)?.params).toContain(null);
 
@@ -482,10 +477,6 @@ describe('Eloquent-style model relations', () => {
 				expect(await user.tags().count()).toBe(0);
 				expect(await user.tags().first()).toBeNull();
 
-				connection.queue([
-					{ user_id: 1, tag_id: 10 } as UserTag,
-					{ user_id: 1, tag_id: 20 } as UserTag,
-				]);
 				connection.queue([
 					{ id: 10, name: 'bun' },
 					{ id: 20, name: 'strata' },

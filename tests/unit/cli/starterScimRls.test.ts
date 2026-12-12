@@ -14,7 +14,6 @@ import { SQL } from 'bun';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import {
@@ -112,7 +111,6 @@ postgresAdminTest(
 				targetDir: app,
 				layers: layersFromFlags(flags),
 				templateRoot: resolveTemplateRoot(),
-				overlayRoot: resolveOverlayRoot(),
 			});
 			await installObserverFixture(app);
 			const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));

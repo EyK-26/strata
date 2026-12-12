@@ -191,6 +191,16 @@ test('a custom relation count refuses malformed SQL before touching the database
 
 	class BrokenRelation extends Model<Ticket, 'id'> {
 		malformed() {
+			const relation = this.hasMany('BrokenRelation', 'queue_id');
+
+			Object.defineProperty(relation, 'toExistsClause', {
+				value: () => ({ sql: 'DELETE FROM tickets', params: [] }),
+			});
+
+			return relation;
+		}
+
+		impostor() {
 			return { toExistsClause: () => ({ sql: 'DELETE FROM tickets', params: [] }) };
 		}
 	}
@@ -214,6 +224,9 @@ test('a custom relation count refuses malformed SQL before touching the database
 			connection,
 		},
 		async (db) => {
+			expect(() => db.model(definition).query().withCount('impostor')).toThrow(
+				'did not return a relation query',
+			);
 			expect(() => db.model(definition).query().withCount('malformed')).toThrow(
 				'unexpected subquery shape',
 			);

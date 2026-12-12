@@ -64,7 +64,7 @@ function createProductionQueue(
 
 function createQueueWorker(
 	redisUrl: string,
-	failedJobs: Pick<QueueServices, 'recordFailure' | 'runAttempt'>,
+	failedJobs: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'>,
 	registry: JobRegistry,
 	options: { readonly runtime?: QueueRuntimeConfig; readonly retryPolicy?: QueueRetryPolicy } = {},
 ): RedisStreamsWorker {

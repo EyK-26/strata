@@ -63,6 +63,7 @@ interface HasManyThroughRelation<
 	type: 'hasManyThrough';
 	name: string;
 	throughTable: string;
+	throughDeletedAt?: string;
 	localKey: LocalKey;
 	firstKey: FirstKey;
 	secondLocalKey: SecondLocalKey;
@@ -128,6 +129,7 @@ function hasManyThrough<
 >(definition: {
 	name: string;
 	throughTable: string;
+	throughDeletedAt?: string;
 	localKey: LocalKey;
 	firstKey: FirstKey;
 	secondLocalKey: SecondLocalKey;

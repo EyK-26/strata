@@ -4,6 +4,7 @@ import { getRepositoryBinding } from '../baseRepository.ts';
 import { getModelBinding, Model, saveRelatedModel } from '../model.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
+import { assertDefinedWhere } from '../queryWhere.ts';
 import type { HasManyRelation } from '../relationships.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
@@ -19,6 +20,7 @@ import {
 	type RelatedRecord,
 	type RelationHost,
 	type RelationKind,
+	requireRelationKey,
 	runtimeColumn,
 	snapshotHost,
 	thenGet,
@@ -80,6 +82,7 @@ class HasManyRelationQuery<
 	}
 
 	where(where: QueryWhere<TChild>): this {
+		assertDefinedWhere(where);
 		this.extraWhere.push({ ...where });
 
 		return this;
@@ -134,11 +137,17 @@ class HasManyRelationQuery<
 		return { sql, params: extra.params };
 	}
 
-	private scopedQuery(): RepositoryQuery<TChild, ChildKey> {
+	private scopedQuery(): RepositoryQuery<TChild, ChildKey> | null {
+		const key = this.parent.get(this.relation.localKey);
+
+		if (key === undefined || key === null) {
+			return null;
+		}
+
 		return relatedRead(
 			this.related,
 			getRepositoryBinding(this.parent.getRepository()).session,
-			asWhere<TChild>({ [this.relation.foreignKey]: this.parent.get(this.relation.localKey) }),
+			asWhere<TChild>({ [this.relation.foreignKey]: key }),
 			this.extraWhere,
 			this.extraOptions,
 		);
@@ -146,7 +155,7 @@ class HasManyRelationQuery<
 
 	get(): Promise<RelatedRecord[]> {
 		return this.terminal(async (plan, _input) => {
-			const rows = await plan.scopedQuery().get();
+			const rows = (await plan.scopedQuery()?.get()) ?? [];
 
 			return rows.map((row) => plan.related.newFromRecord(row));
 		}, {});
@@ -162,7 +171,7 @@ class HasManyRelationQuery<
 
 	count(): Promise<number> {
 		return this.terminal(async (plan, _input) => {
-			return plan.scopedQuery().count();
+			return plan.scopedQuery()?.count() ?? 0;
 		}, {});
 	}
 
@@ -180,7 +189,7 @@ class HasManyRelationQuery<
 	value(column: string): Promise<unknown> {
 		return this.terminal(
 			async (plan, _input) => {
-				return plan.scopedQuery().value(runtimeColumn<TChild>(_input.column));
+				return plan.scopedQuery()?.value(runtimeColumn<TChild>(_input.column)) ?? null;
 			},
 			{ column },
 		);
@@ -198,7 +207,7 @@ class HasManyRelationQuery<
 		return this.terminal(
 			async (plan, _input) => {
 				return plan.related.create(_input.attributes, {
-					[plan.relation.foreignKey]: plan.parent.get(plan.relation.localKey),
+					[plan.relation.foreignKey]: requireRelationKey(plan.parent.get(plan.relation.localKey)),
 				});
 			},
 			{ attributes },
@@ -221,7 +230,7 @@ class HasManyRelationQuery<
 				}
 
 				return saveRelatedModel(related, {
-					[plan.relation.foreignKey]: plan.parent.get(plan.relation.localKey),
+					[plan.relation.foreignKey]: requireRelationKey(plan.parent.get(plan.relation.localKey)),
 				});
 			}
 		} catch (error) {

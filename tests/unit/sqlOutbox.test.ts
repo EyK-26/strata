@@ -991,8 +991,8 @@ describe('durable SQL outbox', () => {
 
 				await publish(original);
 
-				await removed.processNext();
-				expect((await delivery())[0]?.status).toBe('failed');
+				expect(await removed.processNext()).toBe(false);
+				expect((await delivery())[0]).toMatchObject({ status: 'pending', attempts: 0 });
 			},
 		);
 	});
@@ -1288,7 +1288,8 @@ describe('durable SQL outbox', () => {
 					attempts++;
 
 					return Object.assign(new Error('Finish transaction serialization abort'), {
-						code: '40001',
+						code: 'ERR_POSTGRES_SERVER_ERROR',
+						errno: '40001',
 					});
 				};
 				const sleep = Bun.sleep.bind(Bun);
@@ -1993,7 +1994,8 @@ test('delegated original invocation protocol faults bound retries and preserve u
 
 			await owner.run((db) => createOutboxMigration('retry-protocol', 'pgsql').up(sessionSql(db)));
 			const retryable = Object.assign(new Error('fixed protocol retry sentinel'), {
-				code: '40001',
+				code: 'ERR_POSTGRES_SERVER_ERROR',
+				errno: '40001',
 			});
 
 			const independent = new Error('independent protocol occurrence');

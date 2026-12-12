@@ -1,0 +1,182 @@
+[
+	{
+		"name": "api-headers-bare",
+		"args": ["--frontend=api", "--auth=headers", "--tenancy=none"]
+	},
+	{
+		"name": "api-headers-all",
+		"args": ["--frontend=api", "--auth=headers", "--tenancy=none", "--mfa", "--email-verification"]
+	},
+	{
+		"name": "api-cookie-bare",
+		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none"]
+	},
+	{
+		"name": "api-cookie-all",
+		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--mfa", "--email-verification"]
+	},
+	{
+		"name": "api-cookie-mfa",
+		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--mfa"]
+	},
+	{
+		"name": "api-cookie-verification",
+		"args": ["--frontend=api", "--auth=cookie", "--tenancy=none", "--email-verification"]
+	},
+	{
+		"name": "api-token-bare",
+		"args": ["--frontend=api", "--auth=token", "--tenancy=none"]
+	},
+	{
+		"name": "api-token-all",
+		"args": ["--frontend=api", "--auth=token", "--tenancy=none", "--mfa", "--email-verification"]
+	},
+	{
+		"name": "api-jwt-bare",
+		"args": ["--frontend=api", "--auth=jwt", "--tenancy=none"]
+	},
+	{
+		"name": "api-jwt-all",
+		"args": ["--frontend=api", "--auth=jwt", "--tenancy=none", "--mfa", "--email-verification"]
+	},
+	{
+		"name": "api-cookie-token-bare",
+		"args": ["--frontend=api", "--auth=cookie-token", "--tenancy=none"]
+	},
+	{
+		"name": "api-cookie-token-all",
+		"args": [
+			"--frontend=api",
+			"--auth=cookie-token",
+			"--tenancy=none",
+			"--mfa",
+			"--email-verification"
+		]
+	},
+	{
+		"name": "api-cookie-token-jwt-bare",
+		"args": ["--frontend=api", "--auth=cookie-token-jwt", "--tenancy=none"]
+	},
+	{
+		"name": "api-cookie-token-jwt-all",
+		"args": [
+			"--frontend=api",
+			"--auth=cookie-token-jwt",
+			"--tenancy=none",
+			"--mfa",
+			"--email-verification"
+		]
+	},
+	{
+		"name": "react-headers-bare",
+		"args": ["--frontend=react", "--auth=headers", "--tenancy=column"]
+	},
+	{
+		"name": "react-headers-all",
+		"args": [
+			"--frontend=react",
+			"--auth=headers",
+			"--tenancy=column",
+			"--mfa",
+			"--email-verification",
+			"--oauth-github",
+			"--oidc"
+		]
+	},
+	{
+		"name": "react-cookie-bare",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column"]
+	},
+	{
+		"name": "react-cookie-all",
+		"args": [
+			"--frontend=react",
+			"--auth=cookie",
+			"--tenancy=column",
+			"--mfa",
+			"--email-verification",
+			"--oauth-github",
+			"--oidc"
+		]
+	},
+	{
+		"name": "react-cookie-mfa",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column", "--mfa"]
+	},
+	{
+		"name": "react-cookie-verification",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column", "--email-verification"]
+	},
+	{
+		"name": "react-cookie-github",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column", "--oauth-github"]
+	},
+	{
+		"name": "react-cookie-oidc",
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column", "--oidc"]
+	},
+	{
+		"name": "react-token-bare",
+		"args": ["--frontend=react", "--auth=token", "--tenancy=column"]
+	},
+	{
+		"name": "react-token-all",
+		"args": [
+			"--frontend=react",
+			"--auth=token",
+			"--tenancy=column",
+			"--mfa",
+			"--email-verification",
+			"--oauth-github",
+			"--oidc"
+		]
+	},
+	{
+		"name": "react-jwt-bare",
+		"args": ["--frontend=react", "--auth=jwt", "--tenancy=column"]
+	},
+	{
+		"name": "react-jwt-all",
+		"args": [
+			"--frontend=react",
+			"--auth=jwt",
+			"--tenancy=column",
+			"--mfa",
+			"--email-verification",
+			"--oauth-github",
+			"--oidc"
+		]
+	},
+	{
+		"name": "react-cookie-token-bare",
+		"args": ["--frontend=react", "--auth=cookie-token", "--tenancy=column"]
+	},
+	{
+		"name": "react-cookie-token-all",
+		"args": [
+			"--frontend=react",
+			"--auth=cookie-token",
+			"--tenancy=column",
+			"--mfa",
+			"--email-verification",
+			"--oauth-github",
+			"--oidc"
+		]
+	},
+	{
+		"name": "react-cookie-token-jwt-bare",
+		"args": ["--frontend=react", "--auth=cookie-token-jwt", "--tenancy=column"]
+	},
+	{
+		"name": "react-cookie-token-jwt-all",
+		"args": [
+			"--frontend=react",
+			"--auth=cookie-token-jwt",
+			"--tenancy=column",
+			"--mfa",
+			"--email-verification",
+			"--oauth-github",
+			"--oidc"
+		]
+	}
+]

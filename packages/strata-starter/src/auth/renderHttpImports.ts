@@ -6,11 +6,10 @@ export function renderAuthHttpImports(
 	context: AuthRenderingContext,
 	target: 'account' | 'api' | 'web',
 ): string {
-	const { plan, cookie, mfa, verify, github, oidc, jsonAccounts, jsonCookieAccounts } = context;
+	const { plan, cookie, htmlAuth, mfa, verify, github, oidc, jsonAccounts, jsonCookieAccounts } =
+		context;
 
 	const apiMfa = jsonCookieAccounts && mfa;
-
-	const browserMfa = plan.decisions.mfaViews;
 
 	const names = new Set<string>(['StarterAuthServices']);
 
@@ -46,7 +45,7 @@ export function renderAuthHttpImports(
 			'AuthOneTimeToken',
 		);
 
-		if (cookie) {
+		if (htmlAuth) {
 			add('randomBytes', 'privateJsonResponse');
 		}
 
@@ -94,7 +93,7 @@ export function renderAuthHttpImports(
 				add('signJwt');
 			}
 
-			if (cookie) {
+			if (htmlAuth) {
 				add('createSamlStateCookie', 'verifySamlState', 'clearSamlStateCookie');
 			}
 
@@ -116,10 +115,6 @@ export function renderAuthHttpImports(
 					'readOidcPkceCookie',
 					'sealOidcPkceCookie',
 				);
-			}
-
-			if (browserMfa) {
-				add('parseFormBody', 'completePasswordLogin');
 			}
 
 			if (jsonCookieAccounts && (mfa || verify)) {
@@ -167,7 +162,7 @@ export function renderAuthHttpImports(
 			'import type { BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";',
 		);
 
-		if (target === 'web' || browserMfa) {
+		if (target === 'web') {
 			imports.push('import type { NamespacedViewRenderer } from "@getstrata/core/view";');
 		}
 
@@ -193,7 +188,11 @@ export function renderAuthHttpImports(
 			}
 
 			if (cookie) {
-				helpers.push('sessionUser', 'completeBrowserSsoLogin');
+				helpers.push('sessionUser');
+			}
+
+			if (htmlAuth) {
+				helpers.push('completeBrowserSsoLogin');
 			}
 
 			if (plan.decisions.jsonVerification) {
@@ -204,12 +203,8 @@ export function renderAuthHttpImports(
 				helpers.push('deferAuthEffect');
 			}
 
-			if (apiMfa || browserMfa || (jsonCookieAccounts && verify)) {
+			if (apiMfa || (jsonCookieAccounts && verify)) {
 				helpers.push('runWithLockedAccount');
-			}
-
-			if (browserMfa) {
-				helpers.push('persistAuthRecovery', 'redirectTo');
 			}
 
 			if (apiMfa) {

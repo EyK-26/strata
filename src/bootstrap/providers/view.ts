@@ -1,14 +1,17 @@
-import { resolve } from 'node:path';
-
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
+import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
-import type { WebErrorViewOptions, WebLayoutDataOptions } from '@getstrata/core/view';
+import type {
+	PageRenderer,
+	ViewEngine,
+	WebErrorViewOptions,
+	WebLayoutDataOptions,
+} from '@getstrata/core/view';
 import {
 	createWebErrorView,
 	createWebLayoutDataResolver,
 	errorTemplateName,
-	EtaViewEngine,
 	ViewRenderer,
 } from '@getstrata/core/view';
 import {
@@ -19,32 +22,21 @@ import {
 
 import type { ServiceProvider } from '../contracts';
 
-const VIEW_DIRECTORY_CONFIG_KEY = 'view.directory';
-
 interface ViewProviderOptions {
 	env?: Readonly<Record<string, string | undefined>>;
-	/** Explicit document capability, for example a browser SSO continuation in an API app. */
 	enabled?: boolean;
-	/** Relative directories are resolved against this root at provider construction. */
-	rootDir?: string;
-	directory?: string;
-	layout?: string | false;
+	renderPage?: PageRenderer;
 	data?: WebLayoutDataOptions;
 	error?: WebErrorViewOptions;
 }
 
-/** Captures configuration and paths once, before registration or request execution. */
+/** Captures the page renderer and shared data once, before registration or request execution. */
 function createViewProvider(options: ViewProviderOptions = {}): ServiceProvider {
 	const env = { ...(options.env ?? process.env) };
 
 	const enabled = options.enabled ?? isViewsMode(parseFrontendMode(env.FRONTEND_MODE));
 
-	const directory = resolve(
-		options.rootDir ?? process.cwd(),
-		options.directory ?? (env.VIEW_DIRECTORY?.trim() || 'resources/views'),
-	);
-
-	const layout = options.layout;
+	const renderPage = options.renderPage;
 
 	const appName = env.APP_NAME?.trim() || 'Strata';
 
@@ -74,16 +66,27 @@ function createViewProvider(options: ViewProviderOptions = {}): ServiceProvider 
 
 	return {
 		name: 'view',
-		register({ container, config }) {
+		register({ container }) {
 			if (!enabled) {
 				return;
 			}
 
-			config.set(VIEW_DIRECTORY_CONFIG_KEY, directory);
-			const engine = new EtaViewEngine(directory, createWebLayoutDataResolver(container, data));
+			if (!renderPage) {
+				throw new Error('React pages require a renderPage function in defineApp.');
+			}
+
+			const shared = createWebLayoutDataResolver(container, data);
+
+			const engine: ViewEngine = {
+				async render(name, props, options) {
+					const request = options?.request ?? currentRequestMeta().request;
+
+					return renderPage(name, { ...props, ...(await shared(request)) });
+				},
+			};
 
 			container.set(CORE_VIEW_TOKEN, engine);
-			container.set(CORE_VIEW_RENDERER_TOKEN, new ViewRenderer(engine, layout));
+			container.set(CORE_VIEW_RENDERER_TOKEN, new ViewRenderer(engine));
 			container.set(
 				CORE_WEB_ERROR_VIEW_TOKEN,
 				createWebErrorView({
@@ -97,7 +100,7 @@ function createViewProvider(options: ViewProviderOptions = {}): ServiceProvider 
 									message: input.message,
 									errors: input.errors,
 								},
-								{ layout, request: input.request },
+								{ request: input.request },
 							)),
 				}),
 			);
@@ -106,4 +109,4 @@ function createViewProvider(options: ViewProviderOptions = {}): ServiceProvider 
 }
 
 export type { ViewProviderOptions };
-export { CORE_VIEW_TOKEN, createViewProvider, VIEW_DIRECTORY_CONFIG_KEY };
+export { CORE_VIEW_TOKEN, createViewProvider };

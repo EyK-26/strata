@@ -10,7 +10,6 @@ import { SQL } from 'bun';
 import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan.ts';
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
 import {
@@ -53,7 +52,6 @@ async function exercise(
 		targetDir: app,
 		layers,
 		templateRoot: resolveTemplateRoot(),
-		overlayRoot: resolveOverlayRoot(),
 	});
 	const manifest = await Bun.file(join(app, 'package.json')).json();
 

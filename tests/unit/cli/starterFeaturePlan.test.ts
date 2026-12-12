@@ -15,7 +15,6 @@ import { join } from 'node:path';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
@@ -44,7 +43,6 @@ function fixture() {
 		targetDir: join(directory, 'app'),
 		layers: defaultLayers(),
 		templateRoot: resolveTemplateRoot(),
-		overlayRoot: resolveOverlayRoot(),
 	};
 }
 
@@ -85,14 +83,44 @@ describe('starter feature compilation', () => {
 		{ database: 'mysql' },
 		{ tenancy: 'invalid' },
 		{ auth: 'invalid' },
-		{ spaPrefix: '/api' },
-		{ extras: { ...defaultLayers().extras, mfa: true } },
+		{ frontend: 'removed' },
+		{ auth: 'headers', extras: { ...defaultLayers().extras, mfa: true } },
 	])('rejects invalid inputs before acquiring output: %j', (invalid) => {
 		const options = fixture();
 
 		Object.assign(options.layers, invalid);
 		expect(() => generateProject(options)).toThrow();
 		expect(existsSync(options.targetDir)).toBe(false);
+	});
+
+	test('browser SSO requires React cookies while API cookies retain JSON MFA', () => {
+		const layers = { ...defaultLayers(), frontend: 'api' as const };
+
+		layers.extras.mfa = true;
+		const plan = compileStarterFeatures(layers);
+
+		expect(plan.decisions).toMatchObject({
+			jsonCookieAccounts: true,
+			jsonAccounts: true,
+			pendingMfa: true,
+			htmlAuth: false,
+			serverViews: false,
+		});
+		expect(plan.artifacts).toContain('src/bootstrap/pendingMfa.ts');
+		expect(plan.artifacts).not.toContain('src/http/controllers/AuthWebController.ts');
+		for (const extra of ['oauthGithub', 'oidc'] as const) {
+			const selected = { ...layers, extras: { ...layers.extras, [extra]: true } };
+
+			expect(() => compileStarterFeatures(selected)).toThrow(
+				'requires React with cookie authentication',
+			);
+			const browser = compileStarterFeatures({ ...selected, frontend: 'react' });
+
+			expect(browser.requirements).toContainEqual({
+				feature: extra,
+				capability: 'frontend:react',
+			});
+		}
 	});
 
 	test('rejects malformed booleans at the programmatic boundary', () => {
@@ -137,21 +165,18 @@ describe('starter feature compilation', () => {
 
 		const brokenTemplate = join(options.targetDir, '..', 'broken-template');
 
-		mkdirSync(brokenTemplate);
+		mkdirSync(join(brokenTemplate, 'resources/js/render.tsx'), { recursive: true });
 		writeFileSync(join(brokenTemplate, 'partial.txt'), 'partially copied');
-		options.layers.frontend = 'spa-react';
-		expect(() =>
-			generateProject({ ...options, templateRoot: brokenTemplate, overlayRoot: brokenTemplate }),
-		).toThrow();
+		options.layers.frontend = 'react';
+		expect(() => generateProject({ ...options, templateRoot: brokenTemplate })).toThrow();
 		expect(existsSync(options.targetDir)).toBe(false);
 		generateProject(options);
-		expect(existsSync(join(options.targetDir, 'frontend/src/auth/config.ts'))).toBe(true);
-		const frontendConfig = readFileSync(join(options.targetDir, 'frontend/src/config.ts'), 'utf8');
+		expect(existsSync(join(options.targetDir, 'resources/js/Pages/Auth/Login.tsx'))).toBe(true);
+		const renderer = readFileSync(join(options.targetDir, 'resources/js/render.tsx'), 'utf8');
 
-		expect(frontendConfig).toContain(
-			'import { validateSpaPrefix } from "@getstrata/core/runtime/frontendMode";',
-		);
-		expect(frontendConfig).not.toContain('featurePlan.ts');
+		expect(renderer).toContain('from "react-dom/server"');
+		expect(renderer).not.toContain('featurePlan.ts');
+		expect(existsSync(join(options.targetDir, 'frontend'))).toBe(false);
 	});
 
 	test.each(['hiroapp-hobby', 'hiroapp-team', 'hiroapp'] as const)(
@@ -173,13 +198,13 @@ describe('starter feature compilation', () => {
 
 			// The manifest also records the database, which is always PostgreSQL.
 			expect(recorded.layers).toEqual({ ...plan.layers, database: 'postgres' });
-			expect(plan.decisions.users).toBe(profile !== 'hiroapp-hobby');
+			expect(plan.decisions.users).toBe(true);
 		},
 	);
 });
 
 describe('compiled decision consumption', () => {
-	test.each(['api', 'server-htmx', 'spa-react', 'hybrid'] as const)(
+	test.each(['react', 'api'] as const)(
 		'%s consumers use the same immutable capability snapshot',
 		(frontend) => {
 			const options = fixture();
@@ -212,11 +237,14 @@ describe('compiled decision consumption', () => {
 			expect(migration).toContain('CREATE TABLE IF NOT EXISTS users');
 			expect(provider).toContain(JSON.stringify(plan.decisions.authMechanisms));
 			expect(auth.includes('"/api/v1/auth/register"')).toBe(plan.decisions.jsonAccounts);
-			expect(auth.includes('"/login"')).toBe(plan.decisions.cookie);
+			expect(auth.includes('"/login"')).toBe(plan.decisions.htmlAuth);
 			expect(env.includes('\nSESSION_SECRET=')).toBe(plan.decisions.sessionSecret);
-			expect(Boolean(manifest.scripts['frontend:build'])).toBe(plan.decisions.frontendBuild);
+			expect(manifest.scripts['frontend:build']).toBeUndefined();
 			expect(plan.decisions.pendingMfa).toBe(true);
-			expect(plan.decisions.mfaViews).toBe(frontend === 'api' || frontend === 'spa-react');
+			expect(plan.decisions.htmlAuth).toBe(frontend === 'react');
+			expect(plan.artifacts.includes('resources/js/Pages/Auth/MfaSetup.tsx')).toBe(
+				frontend === 'react',
+			);
 		},
 	);
 
@@ -266,7 +294,7 @@ describe('compiled decision consumption', () => {
 	);
 
 	test('header-only API omits account, session, bearer and frontend capabilities', () => {
-		const plan = compileStarterFeatures(defaultLayers());
+		const plan = compileStarterFeatures({ ...defaultLayers(), frontend: 'api', auth: 'headers' });
 
 		expect(plan.decisions).toMatchObject({
 			users: false,
@@ -275,7 +303,8 @@ describe('compiled decision consumption', () => {
 			jwt: false,
 			signedUrls: false,
 			dedicatedSigningSecret: false,
-			frontendBuild: false,
+			serverViews: false,
+			htmlAuth: false,
 		});
 		expect(renderAuthModule(plan)).toBeNull();
 		expect(renderModelsRegister(plan)).not.toContain('UserRepository');
@@ -292,8 +321,13 @@ describe('compiled decision consumption', () => {
 			const options = fixture();
 
 			options.targetDir = join(options.targetDir, 'missing', 'app');
+			options.layers.auth = 'headers';
 			options.layers.extras[extra] = true;
-			expect(() => generateProject(options)).toThrow('unsupported with headers');
+			expect(() => generateProject(options)).toThrow(
+				extra === 'oauthGithub' || extra === 'oidc'
+					? 'requires React with cookie authentication'
+					: 'unsupported with headers',
+			);
 			expect(existsSync(join(options.targetDir, '..'))).toBe(false);
 		},
 	);
@@ -304,7 +338,8 @@ test.each([false, true])(
 	async (views) => {
 		const options = fixture();
 
-		options.layers.frontend = views ? 'server-htmx' : 'api';
+		options.layers.frontend = views ? 'react' : 'api';
+		options.layers.auth = 'headers';
 		generateProject(options);
 		const moduleDirectory = join(options.targetDir, 'src/modules/owned');
 
@@ -352,7 +387,7 @@ console.log("owned-route-assembly-pass");`,
 				env: {
 					...process.env,
 					APP_ENV: 'local',
-					FRONTEND_MODE: views ? 'server-htmx' : 'api',
+					FRONTEND_MODE: views ? 'react' : 'api',
 					DATABASE_URL: database.url,
 					APP_DATABASE_URL: database.url,
 					CACHE_DRIVER: 'array',

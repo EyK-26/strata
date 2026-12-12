@@ -1,7 +1,7 @@
 import { RedisClient } from 'bun';
 
 import type { JobRegistry } from './jobRegistry';
-import { admitQueueMessage, quarantineReasonFor, runQueueJob } from './jobRunner';
+import { admitQueueMessage, runQueueJob } from './jobRunner';
 import {
 	type QueueRetryPolicy,
 	readQueueVisibilityMs,
@@ -36,7 +36,7 @@ class RedisStreamsWorker {
 	private active?: AbortController;
 	constructor(
 		private readonly redisUrl: string,
-		private readonly failedJobs: Pick<QueueServices, 'recordFailure' | 'runAttempt'>,
+		private readonly failedJobs: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'>,
 		private readonly registry: JobRegistry,
 		private readonly timeoutSeconds = 5,
 		private readonly queueKeys: readonly string[] = defaultQueueKeys(),
@@ -151,6 +151,29 @@ class RedisStreamsWorker {
 		const { envelope } = admission;
 
 		envelope.jobId ??= `${streamQueueKey(key)}/${reservation.id}`;
+
+		if (envelope.cancellable || envelope.deadlineAtMs !== undefined) {
+			const verified = this.failedJobs.admit(envelope, {
+				jobId: envelope.jobId,
+				signal: new AbortController().signal,
+				deadlineAtMs: envelope.deadlineAtMs,
+				attempt: (envelope.attempts ?? 0) + 1,
+			});
+
+			if ('quarantine' in verified) {
+				await updateStreamReservation(
+					this.client,
+					key,
+					reservation,
+					verified,
+					undefined,
+					this.visibilityMs,
+				);
+
+				return;
+			}
+		}
+
 		let controlKey: string | undefined;
 
 		if (envelope.cancellable) {
@@ -294,6 +317,10 @@ class RedisStreamsWorker {
 		try {
 			await runQueueJob(envelope, this.failedJobs, this.registry, {
 				retryPolicy: this.retryPolicy,
+				recordFactoryFailure: true,
+				onAdmissionRejected: (reason) => {
+					quarantine = reason;
+				},
 				context: {
 					jobId: envelope.jobId,
 					signal: controller.signal,
@@ -318,8 +345,6 @@ class RedisStreamsWorker {
 			});
 			acknowledge = true;
 		} catch (error) {
-			quarantine = quarantineReasonFor(error);
-
 			if (!quarantine) {
 				console.error('[StreamsWorker] Job failed:', error);
 			}

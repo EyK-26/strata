@@ -4,6 +4,8 @@ import type { Session } from '#strata-orm-internal';
 /** Helpers and types shared by every relation query. */
 import type BaseRepository from '../baseRepository.ts';
 import { getRepositoryBinding } from '../baseRepository.ts';
+import { Model } from '../model.ts';
+import { acceptRelationRecord } from '../modelAccess.ts';
 import { buildJoinClause, buildQueryWhereClause } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
@@ -47,7 +49,18 @@ function snapshotHost<R extends object, K extends keyof R & string>(
 
 	const id = snapshotQueryPlan(host.id);
 
-	return { id, get: <P extends keyof R>(key: P) => detached[key], getRepository: () => repository };
+	const acceptRelatedWrite =
+		host instanceof Model
+			? (record: R, foreignKey: keyof R & string) =>
+					acceptRelationRecord<R, K>(host, record, foreignKey)
+			: host.acceptRelatedWrite;
+
+	return {
+		id,
+		get: <P extends keyof R>(key: P) => detached[key],
+		getRepository: () => repository,
+		...(acceptRelatedWrite ? { acceptRelatedWrite } : {}),
+	};
 }
 
 type RelatedRecord = {
@@ -76,6 +89,7 @@ interface RelationHost<TEntity extends object, PrimaryKey extends keyof TEntity 
 	readonly id: TEntity[PrimaryKey];
 	get<K extends keyof TEntity & string>(key: K): TEntity[K];
 	getRepository(): BaseRepository<TEntity, PrimaryKey>;
+	acceptRelatedWrite?(record: TEntity, foreignKey: keyof TEntity & string): void;
 }
 
 type RelationKind =
@@ -99,16 +113,24 @@ function asWhere<T extends object>(where: Record<string, unknown>): QueryWhere<T
 	return where as QueryWhere<T>;
 }
 
+function requireRelationKey<T>(value: T): NonNullable<T> {
+	if (value === undefined || value === null) {
+		throw new TypeError('Relation writes require a non-null parent or owner key.');
+	}
+
+	return value;
+}
+
 function ownerId(owner: { id?: unknown } | RelatedRecord, ownerKey: string): unknown {
-	if (typeof owner === 'object' && 'get' in owner && typeof owner.get === 'function') {
-		return owner.get(ownerKey);
+	if (owner && typeof owner === 'object' && 'get' in owner && typeof owner.get === 'function') {
+		return requireRelationKey(owner.get(ownerKey));
 	}
 
 	if (owner && typeof owner === 'object' && 'id' in owner && owner.id !== undefined) {
-		return owner.id;
+		return requireRelationKey(owner.id);
 	}
 
-	throw new Error('belongsTo.associate() requires a related model or { id }.');
+	throw new TypeError('belongsTo.associate() requires a related model or { id }.');
 }
 
 function thenGet<T>(
@@ -256,6 +278,7 @@ export {
 	relatedOptions,
 	relatedRead,
 	reselectRelated,
+	requireRelationKey,
 	runtimeColumn,
 	scopedRelatedQuery,
 	snapshotHost,

@@ -8,7 +8,6 @@ import { ESLint } from 'eslint';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import {
@@ -16,7 +15,7 @@ import {
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
 import baselines from '../../fixtures/scaffolds/starter-rendering-canonical.sha256.json';
-import historical from '../../fixtures/scaffolds/starter-rendering.sha256.json';
+import profiles from '../../fixtures/scaffolds/starter-rendering-profiles.json';
 
 const repoRoot = join(import.meta.dir, '../../..');
 
@@ -36,7 +35,6 @@ for (const { name, args, files: expected } of baselines) {
 				targetDir: directory,
 				layers,
 				templateRoot: resolveTemplateRoot(),
-				overlayRoot: resolveOverlayRoot(),
 				// Exercise the existing workspace output mode so unrelated release bumps
 				// do not rewrite these byte baselines. Published dependencies have their
 				// own compiler, package and installed-runtime acceptance gates.
@@ -59,9 +57,8 @@ for (const { name, args, files: expected } of baselines) {
 				expect(manifest.scripts[command as string]).toBeString();
 			}
 
-			expect(agents.includes('bun run frontend:build')).toBe(
-				['spa-react', 'hybrid'].includes(layers.frontend),
-			);
+			expect(agents).not.toContain('bun run frontend:build');
+			expect(agents.includes('resources/js/Pages/')).toBe(layers.frontend === 'react');
 			expect(agents.includes('PostgreSQL RLS is selected')).toBe(layers.tenancy === 'rls');
 			expect(agents.includes('Column tenancy is selected')).toBe(layers.tenancy === 'column');
 			expect(agents.includes('Development header auth is selected')).toBe(
@@ -99,7 +96,7 @@ for (const { name, args, files: expected } of baselines) {
 
 						actual[relative] = createHash('sha256').update(contents).digest('hex');
 
-						if (/\.(?:[cm]?[jt]s|[jt]sx)$/.test(relative) && item.name !== 'htmx.min.js') {
+						if (/\.(?:[cm]?[jt]s|[jt]sx)$/.test(relative)) {
 							lintedFiles++;
 							const [result] = await eslint.lintText(contents.toString(), {
 								filePath: join(repoRoot, 'generated-starter', relative),
@@ -120,18 +117,16 @@ for (const { name, args, files: expected } of baselines) {
 			}
 
 			await visit(directory);
+			expect(lintDiagnostics).toEqual([]);
 			expect(actual).toEqual(expected);
 			expect(lintedFiles).toBeGreaterThan(0);
-			expect(lintDiagnostics).toEqual([]);
 		} finally {
 			await rm(root, { recursive: true, force: true });
 		}
 	});
 }
 
-test('canonical starter inventory retains the eight existing profiles', () => {
+test('canonical starter inventory covers eight representative profiles', () => {
 	expect(baselines).toHaveLength(8);
-	expect(baselines.map(({ name, args }) => ({ name, args }))).toEqual(
-		historical.map(({ name, args }) => ({ name, args })),
-	);
+	expect(baselines.map(({ name, args }) => ({ name, args }))).toEqual(profiles);
 });

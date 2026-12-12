@@ -8,7 +8,7 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
 const fixture = await createGeneratedSecurityApp('rls', [
-	'--frontend=hybrid',
+	'--frontend=react',
 	'--auth=cookie',
 	'--tenancy=rls',
 	'--cache=array',

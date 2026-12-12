@@ -64,7 +64,7 @@ let previousMode: string | undefined;
 
 beforeEach(() => {
 	previousMode = process.env.FRONTEND_MODE;
-	process.env.FRONTEND_MODE = 'hybrid';
+	process.env.FRONTEND_MODE = 'react';
 });
 afterEach(() => restoreEnvVar('FRONTEND_MODE', previousMode));
 describe('transaction composition', () => {

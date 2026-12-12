@@ -1,15 +1,11 @@
 import { expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join, relative } from 'node:path';
+import { join, relative } from 'node:path';
 
-import {
-	type AppDependencies,
-	type AppRouteMap,
-	ServiceContainer,
-} from '@getstrata/bootstrap/contracts';
-import { createSpaRoutes } from '@getstrata/bootstrap/createSpaRoutes';
+import { type AppDependencies, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
+import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
@@ -45,33 +41,28 @@ const files = filenames.map((name, index) => ({
 	contents: `fixture ${index}: Žluťoučký kůň — ${name}`,
 }));
 
-for (const surface of ['server fallback', 'web routes', 'SPA routes'] as const) {
+for (const surface of ['server fallback', 'web routes'] as const) {
 	test(`${surface} resolves encoded asset names without changing admission or traversal denial`, async () => {
 		const owned = await mkdtemp(join(tmpdir(), 'strata-asset-url-'));
 
-		let directory = join(owned, 'public/assets');
+		const publicDir = join(owned, 'public');
 
-		let prefix = '/assets';
+		const directory = join(publicDir, 'assets');
+
+		const prefix = '/assets';
 
 		const deps = dependencies(owned);
 
-		let routes: AppRouteMap | undefined;
+		const routes =
+			surface === 'web routes' ? createWebRoutes(deps, { modules: [], publicDir }) : undefined;
 
-		if (surface === 'web routes') {
-			const publicAssets = join(process.cwd(), 'public/assets');
-
-			await mkdir(publicAssets, { recursive: true });
-			directory = await mkdtemp(join(publicAssets, 'url-'));
-			prefix = `/assets/${basename(directory)}`;
-			routes = createWebRoutes(deps, { modules: [] });
-		} else if (surface === 'SPA routes') {
-			directory = join(owned, 'dist');
-			prefix = '/app';
-			routes = createSpaRoutes(deps, { prefix, distDirectory: directory });
-		}
+		const inventory = routes ? getRouteInventory(routes) : undefined;
 
 		await mkdir(directory, { recursive: true });
-		await writeFile(join(directory, 'index.html'), '<!doctype html><p>SPA fallback</p>');
+		await writeFile(join(publicDir, 'index.html'), '<!doctype html><p>Private document</p>');
+		await mkdir(join(publicDir, 'api'), { recursive: true });
+		await writeFile(join(publicDir, 'api/users'), 'asset named like an API path');
+		await writeFile(join(publicDir, 'users'), 'asset outside the asset namespace');
 		const privateFile = join(owned, 'outside.txt');
 
 		await writeFile(privateFile, 'private fixture outside the document root');
@@ -84,7 +75,7 @@ for (const surface of ['server fallback', 'web routes', 'SPA routes'] as const) 
 		const server = createWebServer({
 			port: 0,
 			native: { hostname: '127.0.0.1', development: false },
-			publicDir: join(owned, 'public'),
+			publicDir,
 			routes,
 			onRequest(request) {
 				calls.push(request.method);
@@ -130,17 +121,19 @@ for (const surface of ['server fallback', 'web routes', 'SPA routes'] as const) 
 			expect(escaped.status).toBe(404);
 			expect(await escaped.text()).not.toContain('private fixture outside the document root');
 
-			if (surface === 'SPA routes') {
-				const fallback = await fetch(new URL('/app/client-side-route', server.url));
+			for (const path of ['/', '/api/users', '/users', '/client-side-route']) {
+				const response = await fetch(new URL(path, server.url));
 
-				expect(await fallback.text()).toBe('<!doctype html><p>SPA fallback</p>');
+				expect(response.status).toBe(404);
+				expect(await response.text()).not.toContain('Private document');
+			}
+
+			if (routes) {
+				expect(Object.is(getRouteInventory(routes), inventory)).toBe(true);
+				expect(inventory).toEqual([{ method: '*', path: '/assets/*', middleware: [] }]);
 			}
 		} finally {
 			await server.stop(true);
-
-			if (surface === 'web routes') {
-				await rm(directory, { recursive: true, force: true });
-			}
 
 			await rm(owned, { recursive: true, force: true });
 		}

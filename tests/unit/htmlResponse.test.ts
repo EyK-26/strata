@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 
 import {
 	htmlResponse,
-	isHtmxRequest,
 	notFoundHtmlResponse,
 	redirectResponse,
 	rssResponse,
@@ -18,13 +17,6 @@ describe('html response helpers', () => {
 		expect(response.headers.get('cache-control')).toBeNull();
 		expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
 		expect(await response.text()).toBe('<p>ok</p>');
-	});
-
-	test('isHtmxRequest detects the HX-Request header', () => {
-		expect(isHtmxRequest(new Request('http://example.test/'))).toBe(false);
-		expect(
-			isHtmxRequest(new Request('http://example.test/', { headers: { 'HX-Request': 'true' } })),
-		).toBe(true);
 	});
 
 	test('redirectResponse sets Location', () => {

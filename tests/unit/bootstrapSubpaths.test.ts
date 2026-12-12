@@ -29,13 +29,18 @@ describe('@getstrata/bootstrap published subpaths', () => {
 	test('routePlan retrieves immutable owned metadata across separately bundled entries', async () => {
 		const plan = await import(join(BOOTSTRAP_DIST, 'entries/routePlan.js'));
 
-		const spa = await import(join(BOOTSTRAP_DIST, 'entries/createSpaRoutes.js'));
+		const web = await import(join(BOOTSTRAP_DIST, 'entries/createWebRoutes.js'));
 
-		const routes = spa.createSpaRoutes({}, { prefix: '/isolated-plan', distDirectory: '/missing' });
+		const contracts = await import(join(BOOTSTRAP_DIST, 'entries/contracts.js'));
+
+		const routes = web.createWebRoutes(
+			{ container: new contracts.ServiceContainer() },
+			{ modules: [] },
+		);
 
 		const inventory = plan.getRouteInventory(routes);
 
-		expect(inventory.some((route: { path: string }) => route.path === '/isolated-plan')).toBe(true);
+		expect(inventory.some((route: { path: string }) => route.path === '/assets/*')).toBe(true);
 		const composed = plan.composeRouteMaps(routes, {
 			'/unrelated': { POST: () => new Response() },
 		});

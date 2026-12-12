@@ -219,7 +219,7 @@ describe('assertProductionSecrets', () => {
 		).toThrow(/API_TOKEN_DEFAULT_EXPIRY_DAYS/);
 	});
 
-	test('blocks missing SESSION_SECRET when server-htmx is enabled in production', () => {
+	test('blocks missing SESSION_SECRET when react is enabled in production', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
@@ -236,7 +236,7 @@ describe('assertProductionSecrets', () => {
 				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
 				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
-				FRONTEND_MODE: 'server-htmx',
+				FRONTEND_MODE: 'react',
 			}),
 		).toThrow(/SESSION_SECRET/);
 	});
@@ -279,13 +279,13 @@ describe('assertProductionSecrets', () => {
 		).not.toThrow();
 	});
 
-	test('allows a production HTMX app without published test tokens', () => {
+	test('allows a production React app without published test tokens', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
 				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
-				FRONTEND_MODE: 'server-htmx',
+				FRONTEND_MODE: 'react',
 				AUTH_DEV_HEADERS: 'false',
 				DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 				SESSION_SECRET: 'a'.repeat(32),
@@ -298,26 +298,26 @@ describe('assertProductionSecrets', () => {
 		).not.toThrow();
 	});
 
-	test('blocks a production HTMX sibling app without SESSION_SECRET', () => {
+	test('blocks a production React sibling app without SESSION_SECRET', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
 				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
-				FRONTEND_MODE: 'server-htmx',
+				FRONTEND_MODE: 'react',
 				AUTH_DEV_HEADERS: 'false',
 				DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 			}),
 		).toThrow(/SESSION_SECRET/);
 	});
 
-	test('requires SESSION_SECRET for hybrid staff HTML plus candidate SPA', () => {
+	test('requires SESSION_SECRET for React cookie sessions', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
 				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
-				FRONTEND_MODE: 'hybrid',
+				FRONTEND_MODE: 'react',
 				AUTH_DEV_HEADERS: 'false',
 				DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 			}),
@@ -327,7 +327,7 @@ describe('assertProductionSecrets', () => {
 				APP_ENV: 'production',
 				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
-				FRONTEND_MODE: 'hybrid',
+				FRONTEND_MODE: 'react',
 				AUTH_DEV_HEADERS: 'false',
 				DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 				SESSION_SECRET: 'a'.repeat(32),
@@ -393,7 +393,7 @@ describe('assertProductionSecrets', () => {
 				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
-				FRONTEND_MODE: 'server-htmx',
+				FRONTEND_MODE: 'react',
 				FEATURE_PUBLIC_READS: 'false',
 				SESSION_SECRET: 'dev-session-secret-change-me-please-32ch',
 			}),
@@ -444,7 +444,7 @@ describe('assertProductionSecrets', () => {
 				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
-				FRONTEND_MODE: 'server-htmx',
+				FRONTEND_MODE: 'react',
 				FEATURE_PUBLIC_READS: 'false',
 				SESSION_SECRET: 'a-real-rotated-session-secret-value-32ch',
 			}),

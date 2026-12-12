@@ -1,5 +1,16 @@
 import type BaseRepository from './baseRepository';
-import type { AnyRelationQuery } from './relationQuery';
+import { Model } from './model';
+import {
+	type AnyRelationQuery,
+	BelongsToManyRelationQuery,
+	BelongsToRelationQuery,
+	HasManyRelationQuery,
+	HasManyThroughRelationQuery,
+	HasOneRelationQuery,
+	MorphManyRelationQuery,
+	MorphOneRelationQuery,
+	MorphToRelationQuery,
+} from './relationQuery';
 
 /** Private nested relation loading: preserves concrete owners and absent morph targets. */
 type RelationNameInput = string | readonly string[];
@@ -52,24 +63,52 @@ function isLoadableModel(value: unknown): value is LoadableModel {
 	);
 }
 
-/**
- * Calls the relation method `name` on a model. The method's existence is checked; its result is
- * not: relation methods are user-declared model methods, so their return has no runtime brand.
- * Every caller that resolves a relation by name (eager loading, `with`, `has`, `load`) goes
- * through here, so this is the one place a named method is trusted to return a relation query.
- */
+function isRelation(value: unknown): value is AnyRelationQuery {
+	return (
+		value instanceof HasManyRelationQuery ||
+		value instanceof HasOneRelationQuery ||
+		value instanceof BelongsToRelationQuery ||
+		value instanceof BelongsToManyRelationQuery ||
+		value instanceof HasManyThroughRelationQuery ||
+		value instanceof MorphManyRelationQuery ||
+		value instanceof MorphOneRelationQuery ||
+		value instanceof MorphToRelationQuery
+	);
+}
+
+/** Resolve only model-defined methods, without invoking accessors or persistence methods. */
 function resolveModelRelation(
 	model: object,
 	name: string,
 	owner: string = model.constructor.name,
 ): AnyRelationQuery {
-	const method: unknown = Reflect.get(model, name);
-
-	if (typeof method !== 'function') {
-		throw new Error(`${owner} has no relation method ${name}().`);
+	if (name in Model.prototype) {
+		throw new TypeError(`${owner}.${name} is reserved and cannot be loaded as a relation.`);
 	}
 
-	return method.call(model) as AnyRelationQuery;
+	let prototype: object | null = model;
+
+	while (prototype && prototype !== Model.prototype) {
+		const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
+
+		if (descriptor) {
+			if (typeof descriptor.value !== 'function') {
+				break;
+			}
+
+			const relation: unknown = descriptor.value.call(model);
+
+			if (!isRelation(relation)) {
+				throw new TypeError(`${owner}.${name}() did not return a relation query.`);
+			}
+
+			return relation;
+		}
+
+		prototype = Object.getPrototypeOf(prototype);
+	}
+
+	throw new Error(`${owner} has no relation method ${name}().`);
 }
 
 async function eagerLoadOnModels(

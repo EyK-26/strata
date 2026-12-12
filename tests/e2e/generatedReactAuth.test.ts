@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
 function scenario(frontend: string, auth: string, extra: string[] = []) {
-	test(`mounted generated ${frontend}/${auth}${extra.join('/')} uses its selected authentication transport`, async () => {
+	test(`generated ${frontend}/${auth}${extra.join('/')} preserves React forms and sessions`, async () => {
 		const child = Bun.spawn(
 			[
 				process.execPath,
@@ -24,21 +24,10 @@ function scenario(frontend: string, auth: string, extra: string[] = []) {
 	}, 160000);
 }
 
-for (const frontend of ['spa-react', 'hybrid']) {
-	for (const auth of ['headers', 'cookie', 'token', 'jwt', 'cookie-token', 'cookie-token-jwt']) {
-		scenario(frontend, auth);
-		scenario(frontend, auth, ['--dev']);
-	}
-
-	scenario(frontend, 'jwt', ['--expiry']);
-}
-
 for (const auth of ['cookie', 'cookie-token', 'cookie-token-jwt']) {
-	scenario('hybrid', auth, ['--mfa']);
+	scenario('react', auth);
+	scenario('react', auth, ['--mfa']);
 }
 
-scenario('hybrid', 'cookie-token-jwt', ['--tenancy=column', '--dev', '--mfa']);
-scenario('spa-react', 'token', ['--tenancy=none']);
-scenario('hybrid', 'cookie', ['--tenancy=rls', '--dev', '--mfa']);
-scenario('spa-react', 'jwt', ['--tenancy=column']);
-scenario('hybrid', 'headers', ['--tenancy=column', '--dev']);
+scenario('react', 'cookie-token-jwt', ['--tenancy=column', '--mfa']);
+scenario('react', 'cookie', ['--tenancy=rls', '--mfa']);

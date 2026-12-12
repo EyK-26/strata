@@ -40,7 +40,7 @@ beforeEach(() => {
 		APP_ENV: 'production',
 		SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 		AUTH_DEV_HEADERS: 'false',
-		FRONTEND_MODE: 'server-htmx',
+		FRONTEND_MODE: 'react',
 	});
 });
 afterEach(() => {

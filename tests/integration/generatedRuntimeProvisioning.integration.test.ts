@@ -10,7 +10,6 @@ import { SQL } from 'bun';
 
 import {
 	generateProject,
-	resolveOverlayRoot,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
 import {
@@ -24,8 +23,8 @@ import { installGeneratedAppDependencies } from '../unit/cli/helpers';
 for (const [frontend, auth] of [
 	['api', 'headers'],
 	['api', 'token'],
-	['server-htmx', 'cookie'],
-	['hybrid', 'cookie-token-jwt'],
+	['react', 'cookie'],
+	['react', 'cookie-token-jwt'],
 ]) {
 	test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 		`generated ${frontend}/${auth} production/staging HTTP uses restricted credentials and independent health probes`,
@@ -80,7 +79,6 @@ for (const [frontend, auth] of [
 						]),
 					),
 					templateRoot: resolveTemplateRoot(),
-					overlayRoot: resolveOverlayRoot(),
 				});
 				const manifest = await Bun.file(join(app, 'package.json')).json();
 

@@ -54,7 +54,7 @@ function resolveHttpResponseSettings(
 			: undefined,
 		securityHeaders: policy?.securityHeaders ?? {
 			production: http?.production ?? true,
-			frontendMode: viewsEnabled ? ('server-htmx' as const) : ('api' as const),
+			frontendMode: viewsEnabled ? ('react' as const) : ('api' as const),
 		},
 		maxBodyBytes: policy?.maxBodyBytes ?? 1_048_576,
 		rateLimitPerMinute: policy?.rateLimitPerMinute ?? 120,

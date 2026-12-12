@@ -8,12 +8,14 @@ import {
 
 import type { ExecutionEnvelope, ExecutionOptions } from '../contracts/application';
 import type { DatabaseSession } from '../database/session';
+import { normalizeExecutionEnvelope } from '../runtime/executionContext';
 import { runWithTenant, snapshotTenantContext, type TenantContext } from '../tenant/tenantContext';
 
 import type FailedJobService from './failedJobService';
 import { FailedJobService as LiveFailedJobService } from './failedJobService';
 import type { JobContext } from './index';
 import type { QueueJobEnvelope } from './jobRunner';
+import type { QueueQuarantineReason } from './queueQuarantine';
 
 /** Explicit application runner; never retains an execution's database session. */
 type QueueInvocation = <T>(
@@ -27,10 +29,15 @@ type QueueInvocation = <T>(
 
 type FailureInput = Parameters<FailedJobService['recordFailure']>[0];
 
+type QueueAttemptAdmission =
+	{ readonly accepted: true } | { readonly quarantine: QueueQuarantineReason };
+
 interface QueueServices extends Pick<
 	FailedJobService,
 	'recordFailure' | 'listRecent' | 'retry' | 'delete' | 'flush'
 > {
+	/** Verify identity and execution shape without opening an execution or resolving a tenant. */
+	admit(job: QueueJobEnvelope, context: JobContext): QueueAttemptAdmission;
 	runAttempt(
 		envelope: QueueJobEnvelope,
 		context: JobContext,
@@ -140,6 +147,27 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 			),
 		delete: (id: number) => operate((service) => service.delete(id)),
 		flush: () => operate((service) => service.flush()),
+		admit: (job: QueueJobEnvelope, context: JobContext): QueueAttemptAdmission => {
+			let execution: ExecutionEnvelope;
+
+			try {
+				execution = attemptEnvelope(job, context);
+			} catch (error) {
+				if (error instanceof QueueHandoffError) {
+					return { quarantine: 'QUEUE_HANDOFF_INVALID' };
+				}
+
+				throw error;
+			}
+
+			try {
+				normalizeExecutionEnvelope(execution);
+
+				return { accepted: true };
+			} catch {
+				return { quarantine: 'QUEUE_ENVELOPE_INVALID' };
+			}
+		},
 		runAttempt: (
 			job: QueueJobEnvelope,
 			context: JobContext,
@@ -242,6 +270,7 @@ function createSystemQueueServices(
 }
 
 export type {
+	QueueAttemptAdmission,
 	QueueInvocation,
 	QueueInvocationConfig,
 	QueueServices,
