@@ -242,6 +242,10 @@ test('startup and secrets checks validate the supplied keyring environment witho
 		FEATURE_PUBLIC_READS: 'false',
 		FRONTEND_MODE: 'api',
 		FEATURE_MFA: 'true',
+		TOKEN_HASH_PEPPER: 'p'.repeat(32),
+		MAIL_DRIVER: 'smtp',
+		CACHE_DRIVER: 'redis',
+		QUEUE_DRIVER: 'redis',
 		KMS_ENCRYPTION_KEYRING: JSON.stringify(configuration()),
 	};
 

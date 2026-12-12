@@ -25,7 +25,7 @@ export function jwtOptionsFromEnvironment(
 	const ttl = resolveEnv({ JWT_TTL_SECONDS: { integer: true, minimum: 1, default: '3600' } }, env);
 
 	return Object.freeze({
-		secret: requireConfiguredSecret(['JWT_SECRET', 'SESSION_SECRET'], 'jwt-secret', env),
+		secret: requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', env),
 		ttlSeconds: ttl.JWT_TTL_SECONDS,
 	});
 }

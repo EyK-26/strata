@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import {
 	apiPrefix,
 	appCookieName,
-	appDevSecret,
 	appDisplayName,
 	appEnv,
 	appKeyPrefix,
@@ -68,8 +67,6 @@ describe('appKeyPrefix', () => {
 			expect(appKeyPrefix()).toBe('strata');
 			expect(appCookieName('session')).toBe('strata_session');
 			expect(appCookieName('csrf')).toBe('strata_csrf');
-			expect(appDevSecret('session-secret')).toBe('strata-dev-session-secret');
-			expect(appDevSecret('token-pepper')).toBe('strata-dev-token-pepper');
 			expect(namespacedRedisKey('cache:')).toBe('strata:cache:');
 			expect(smtpEhloHost()).toBe('strata.local');
 			expect(siemEventType()).toBe('strata.audit');
@@ -91,7 +88,6 @@ describe('appKeyPrefix', () => {
 			expect(appKeyPrefix()).toBe('forum');
 			expect(appCookieName('session')).toBe('forum_session');
 			expect(appCookieName('mfa_pending')).toBe('forum_mfa_pending');
-			expect(appDevSecret('csrf-secret')).toBe('forum-dev-csrf-secret');
 			expect(namespacedRedisKey('queue:default')).toBe('forum:queue:default');
 			expect(smtpEhloHost()).toBe('forum.local');
 			expect(siemEventType()).toBe('forum.audit');
@@ -177,7 +173,8 @@ describe('appKeyPrefix', () => {
 		delete process.env.APP_SDK_CLASS;
 
 		try {
-			expect(appEnv()).toBe('local');
+			// An unset APP_ENV reports the name the production rule chose; `bun test` sets NODE_ENV=test.
+			expect(appEnv()).toBe('test');
 			expect(appUrl()).toBe('http://localhost:3000');
 			expect(apiPrefix()).toBe('/api/v1');
 			expect(sdkClientClassName()).toBe('StrataClient');
@@ -210,9 +207,28 @@ describe('appKeyPrefix', () => {
 	});
 
 	test('requireConfiguredSecret throws outside development and falls back locally', () => {
-		expect(requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', { APP_ENV: 'local' })).toBe(
-			'strata-dev-jwt-secret',
+		const local = requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', { APP_ENV: 'local' });
+
+		// Random per process: never derived from the app name, stable within the process.
+		expect(local).toMatch(/^[\w-]{43}$/);
+		expect(local).not.toContain('jwt');
+		expect(requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', { APP_ENV: 'local' })).toBe(local);
+		// Two apps in one process never share a development key.
+		expect(
+			requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', {
+				APP_ENV: 'local',
+				APP_KEY_PREFIX: 'forum',
+			}),
+		).not.toBe(local);
+		expect(requireConfiguredSecret(['CSRF_SECRET'], 'csrf-secret', { APP_ENV: 'local' })).not.toBe(
+			local,
 		);
+
+		// Every bundled copy of the module reads one process-wide store, so a token hashed
+		// through one package entry verifies through another.
+		const store: unknown = Reflect.get(globalThis, Symbol.for('strata.developmentSecrets'));
+
+		expect(store instanceof Map && store.get(JSON.stringify(['strata', 'jwt-secret']))).toBe(local);
 		expect(
 			requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', {
 				APP_ENV: 'local',
@@ -225,5 +241,8 @@ describe('appKeyPrefix', () => {
 		expect(() =>
 			requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', { APP_ENV: 'staging' }),
 		).toThrow(/JWT_SECRET must be set outside development/);
+		expect(() => requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', {})).toThrow(
+			/JWT_SECRET must be set outside development/,
+		);
 	});
 });

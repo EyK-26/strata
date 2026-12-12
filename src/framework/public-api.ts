@@ -719,7 +719,6 @@ export { envFlagEnabled, isProductionEnv } from '../core/runtime/appEnv.ts';
 export {
 	apiPrefix,
 	appCookieName,
-	appDevSecret,
 	appDisplayName,
 	appEnv,
 	appKeyPrefix,
@@ -728,6 +727,7 @@ export {
 	namespacedRedisKey,
 	otelServiceName,
 	requireConfiguredSecret,
+	requireSigningKey,
 	sdkClientClassName,
 	siemEventType,
 	smtpEhloHost,

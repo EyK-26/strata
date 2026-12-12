@@ -3,9 +3,13 @@ import { expect, test } from 'bun:test';
 import { createAuthRuntimeConfig } from '@getstrata/bootstrap/auth/runtimeConfig';
 import { intendedUrlTtlSeconds } from '@getstrata/core/auth/intendedUrlCookie';
 import { jwtOptionsFromEnvironment } from '@getstrata/core/auth/jwt';
-import { passwordConfirmTtlSeconds } from '@getstrata/core/auth/passwordConfirmCookie';
+import {
+	createPasswordConfirmCookie,
+	passwordConfirmTtlSeconds,
+} from '@getstrata/core/auth/passwordConfirmCookie';
 import { sessionTtlSeconds } from '@getstrata/core/auth/sessionCookie';
 import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
+import { createOAuthState } from '@getstrata/core/security/oauthState';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
 const features = { users: true, cookie: false, token: true, jwt: true, signedUrls: false };
@@ -89,7 +93,7 @@ test('disabled transports do not validate unrelated expiry variables', () => {
 test('enabled auth transports require explicit composition secrets', () => {
 	expect(() =>
 		createAuthRuntimeConfig({ environment: {}, production: false, jwtSecret: ' ' }, features),
-	).toThrow('JWT secret');
+	).toThrow('Set JWT_SECRET');
 	expect(() =>
 		createAuthRuntimeConfig(
 			{ environment: {}, production: false, jwtSecret: 'secret' },
@@ -187,4 +191,64 @@ test('positive short JWT lifetimes remain supported for expiry-sensitive consume
 			jwtOptionsFromEnvironment({ JWT_TTL_SECONDS: ttl, JWT_SECRET: 'jwt-secret' }).ttlSeconds,
 		).toBe(Number(ttl));
 	}
+});
+
+test('a production app never signs with its JWT key, and an unconfigured key stays blank', () => {
+	const tokenOnly = { users: true, cookie: false, token: true, jwt: false, signedUrls: false };
+
+	const jwtSecret = 'j'.repeat(40);
+
+	const unconfigured = createAuthRuntimeConfig(
+		{ environment: { APP_ENV: 'production' }, production: true, jwtSecret },
+		tokenOnly,
+	);
+
+	// Each signer refuses a blank key, so a route that needs one fails instead of signing.
+	expect(unconfigured.passwordConfirmation.secret).toBe('');
+	expect(unconfigured.oauth.secret).toBe('');
+	expect(unconfigured.signatureSecret).toBe('');
+	expect(() => createPasswordConfirmCookie(1, 0, unconfigured.passwordConfirmation)).toThrow(
+		'Explicit password confirmation secret is required.',
+	);
+	expect(() => createOAuthState(unconfigured.oauth)).toThrow(
+		'Explicit OAuth state secret is required.',
+	);
+
+	const sessionSecret = 's'.repeat(40);
+
+	const configured = createAuthRuntimeConfig(
+		{
+			environment: { APP_ENV: 'production', SESSION_SECRET: sessionSecret },
+			production: true,
+			jwtSecret,
+		},
+		tokenOnly,
+	);
+
+	expect(configured.passwordConfirmation.secret).toBe(sessionSecret);
+	expect(configured.oauth.secret).toBe(sessionSecret);
+	expect(configured.signatureSecret).toBe(sessionSecret);
+
+	const development = createAuthRuntimeConfig(
+		{ environment: { APP_ENV: 'local' }, production: false, jwtSecret },
+		tokenOnly,
+	);
+
+	for (const secret of [
+		development.passwordConfirmation.secret,
+		development.oauth.secret,
+		development.signatureSecret,
+	]) {
+		expect(secret).not.toBe(jwtSecret);
+		expect(secret.length).toBeGreaterThanOrEqual(32);
+	}
+});
+
+test('a JWT app without JWT_SECRET names the variable to set', () => {
+	expect(() =>
+		createAuthRuntimeConfig(
+			{ environment: {}, production: true, jwtSecret: ' ' },
+			{ ...features, jwt: true },
+		),
+	).toThrow('Set JWT_SECRET (32+ characters) for JWT authentication.');
 });

@@ -60,6 +60,12 @@ const owners: Application[] = [];
 
 const original = { ...process.env };
 
+/** Values every production boot needs so the checks under test are reached. */
+const PRODUCTION_BASELINE = {
+	TOKEN_HASH_PEPPER: 'p'.repeat(32),
+	MAIL_DRIVER: 'smtp',
+} as const;
+
 afterEach(async () => {
 	for (const owner of owners.splice(0)) {
 		await owner.stop({ reason: 'TEST_DONE' });
@@ -545,6 +551,7 @@ test('production derived from defaults never provisions from a development datab
 	const app = defineApp(definition);
 
 	const environment = {
+		...PRODUCTION_BASELINE,
 		APP_URL: 'https://staging.example.test',
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',
@@ -1294,6 +1301,7 @@ async function startPublicTenantServer(
 	});
 
 	Object.assign(process.env, {
+		...PRODUCTION_BASELINE,
 		APP_ENV: 'production',
 		APP_URL: appUrl,
 		DATABASE_URL: 'sqlite:production.sqlite',
@@ -1684,6 +1692,7 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 	const { app } = await fixture({ metrics: true });
 
 	Object.assign(process.env, {
+		...PRODUCTION_BASELINE,
 		APP_ENV: 'production',
 		APP_URL: 'https://app.example.test',
 		DATABASE_URL: 'sqlite:production.sqlite',
@@ -1698,7 +1707,6 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		'ADMIN_API_TOKEN',
 		'MEMBER_API_TOKEN',
 		'SCIM_BEARER_TOKEN',
-		'TOKEN_HASH_PEPPER',
 		'JWT_SECRET',
 		'OAUTH_STATE_SECRET',
 		'KMS_ENCRYPTION_KEY',
@@ -1930,6 +1938,10 @@ test('application auth factories receive no ambient session reader and role-scop
 	});
 
 	ok(captured);
+	// Without JWT_SECRET the JWT key is its own per-process key, never the session secret.
+	expect(captured.sessionSecret).toBeTruthy();
+	expect(captured.jwtSecret).toBeTruthy();
+	expect(captured.jwtSecret).not.toBe(captured.sessionSecret);
 	// Sessions are read only by an application-supplied guard, never by the framework default.
 	expect(
 		captured.readSession(

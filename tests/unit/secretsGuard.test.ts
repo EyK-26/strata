@@ -4,6 +4,14 @@ import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 
 const TEST_ADMIN_API_TOKEN = 'strata-admin-test-token';
 
+/** Values every production fixture needs so the checks under test are reached. */
+const PRODUCTION_BASELINE = {
+	TOKEN_HASH_PEPPER: 'p'.repeat(32),
+	MAIL_DRIVER: 'smtp',
+	CACHE_DRIVER: 'redis',
+	QUEUE_DRIVER: 'redis',
+} as const;
+
 describe('assertProductionSecrets', () => {
 	test('allows default tokens outside production', () => {
 		expect(() =>
@@ -18,6 +26,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: TEST_ADMIN_API_TOKEN,
 				MEMBER_API_TOKEN: 'rotated-member-token',
@@ -31,13 +40,14 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token',
 				AUTH_DEV_HEADERS: 'false',
 				FEATURE_FIELD_ENCRYPTION: 'true',
-				TOKEN_HASH_PEPPER: 'rotated-token-pepper',
+				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
 			}),
 		).toThrow(/KMS_ENCRYPTION_KEY/);
@@ -47,6 +57,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
@@ -60,6 +71,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				NODE_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'true',
 			}),
@@ -70,6 +82,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'Production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'true',
 			}),
@@ -77,6 +90,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'prod',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'true',
 			}),
@@ -97,6 +111,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'staging',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'true',
 			}),
@@ -107,6 +122,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FEATURE_FIELD_ENCRYPTION: 'false',
@@ -126,6 +142,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FEATURE_FIELD_ENCRYPTION: 'false',
@@ -133,7 +150,7 @@ describe('assertProductionSecrets', () => {
 				FEATURE_PUBLIC_READS: 'false',
 				FEATURE_SAML: 'true',
 				FRONTEND_MODE: 'api',
-				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret',
+				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
 				SAML_IDP_SSO_URL: 'https://idp.example.test/sso',
 				SAML_IDP_CERT: 'cert',
 				SAML_SP_ENTITY_ID: 'https://sp.example.test/metadata',
@@ -148,6 +165,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
@@ -156,7 +174,7 @@ describe('assertProductionSecrets', () => {
 				FEATURE_FIELD_ENCRYPTION: 'false',
 				FEATURE_BILLING: 'true',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
-				TOKEN_HASH_PEPPER: 'rotated-token-pepper',
+				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
 			}),
 		).toThrow(/STRIPE_WEBHOOK_SECRET/);
@@ -166,6 +184,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
@@ -174,7 +193,7 @@ describe('assertProductionSecrets', () => {
 				FEATURE_FIELD_ENCRYPTION: 'false',
 				FEATURE_BILLING: 'false',
 				CORS_ALLOWED_ORIGINS: '*',
-				TOKEN_HASH_PEPPER: 'rotated-token-pepper',
+				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
 			}),
 		).toThrow(/CORS_ALLOWED_ORIGINS/);
@@ -184,6 +203,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
@@ -193,8 +213,8 @@ describe('assertProductionSecrets', () => {
 				FEATURE_BILLING: 'false',
 				FEATURE_PUBLIC_READS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
-				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret',
-				TOKEN_HASH_PEPPER: 'rotated-token-pepper',
+				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
+				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 			}),
 		).toThrow(/API_TOKEN_DEFAULT_EXPIRY_DAYS/);
 	});
@@ -203,6 +223,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
@@ -212,8 +233,8 @@ describe('assertProductionSecrets', () => {
 				FEATURE_BILLING: 'false',
 				FEATURE_PUBLIC_READS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
-				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret',
-				TOKEN_HASH_PEPPER: 'rotated-token-pepper',
+				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
+				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
 				FRONTEND_MODE: 'server-htmx',
 			}),
@@ -224,6 +245,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
@@ -233,8 +255,8 @@ describe('assertProductionSecrets', () => {
 				FEATURE_BILLING: 'false',
 				FEATURE_PUBLIC_READS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
-				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret',
-				TOKEN_HASH_PEPPER: 'rotated-token-pepper',
+				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
+				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
 				FRONTEND_MODE: 'api',
 			}),
@@ -245,11 +267,12 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
 				AUTH_DEV_HEADERS: 'false',
-				TOKEN_HASH_PEPPER: 'rotated-token-pepper',
+				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
 				FRONTEND_MODE: 'api',
 			}),
@@ -260,6 +283,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				FRONTEND_MODE: 'server-htmx',
 				AUTH_DEV_HEADERS: 'false',
@@ -278,6 +302,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				FRONTEND_MODE: 'server-htmx',
 				AUTH_DEV_HEADERS: 'false',
@@ -290,6 +315,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				FRONTEND_MODE: 'hybrid',
 				AUTH_DEV_HEADERS: 'false',
@@ -299,6 +325,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				FRONTEND_MODE: 'hybrid',
 				AUTH_DEV_HEADERS: 'false',
@@ -317,6 +344,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
@@ -327,8 +355,8 @@ describe('assertProductionSecrets', () => {
 				FEATURE_PUBLIC_READS: 'true',
 				TENANT_DEV_HEADERS: 'true',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
-				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret',
-				TOKEN_HASH_PEPPER: 'rotated-token-pepper',
+				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
+				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
 			}),
 		).toThrow(/TENANT_DEV_HEADERS=false/);
@@ -338,6 +366,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				ADMIN_API_TOKEN: 'rotated-admin-token',
 				MEMBER_API_TOKEN: 'rotated-member-token',
@@ -348,8 +377,8 @@ describe('assertProductionSecrets', () => {
 				FEATURE_PUBLIC_READS: 'true',
 				TENANT_DEV_HEADERS: 'false',
 				CORS_ALLOWED_ORIGINS: 'https://app.example.com',
-				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret',
-				TOKEN_HASH_PEPPER: 'rotated-token-pepper',
+				OAUTH_STATE_SECRET: 'rotated-oauth-state-secret-0123456789',
+				TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 				API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
 			}),
 		).not.toThrow();
@@ -361,6 +390,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'server-htmx',
@@ -374,6 +404,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
@@ -386,6 +417,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FEATURE_PUBLIC_READS: 'false',
@@ -409,6 +441,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'server-htmx',
@@ -422,6 +455,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
@@ -435,6 +469,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
@@ -449,6 +484,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
@@ -463,6 +499,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
@@ -476,6 +513,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
@@ -489,6 +527,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
@@ -503,6 +542,7 @@ describe('assertProductionSecrets', () => {
 		expect(() =>
 			assertProductionSecrets({
 				APP_ENV: 'production',
+				...PRODUCTION_BASELINE,
 				APP_URL: 'https://app.example',
 				AUTH_DEV_HEADERS: 'false',
 				FRONTEND_MODE: 'api',
@@ -639,6 +679,7 @@ describe('assertProductionSecrets', () => {
 describe('assertProductionSecrets APP_URL', () => {
 	const base = {
 		APP_ENV: 'production',
+		...PRODUCTION_BASELINE,
 		AUTH_DEV_HEADERS: 'false',
 		FEATURE_PUBLIC_READS: 'false',
 		FRONTEND_MODE: 'api',
@@ -748,6 +789,7 @@ test('live-role guard no longer exports a mutable inspector override', async () 
 describe('production feature and token checks', () => {
 	const base = {
 		APP_ENV: 'production',
+		...PRODUCTION_BASELINE,
 		APP_URL: 'https://app.example',
 		AUTH_DEV_HEADERS: 'false',
 		FRONTEND_MODE: 'api',
@@ -758,7 +800,7 @@ describe('production feature and token checks', () => {
 		...base,
 		ADMIN_API_TOKEN: 'rotated-admin-token',
 		MEMBER_API_TOKEN: 'rotated-member-token',
-		TOKEN_HASH_PEPPER: 'rotated-token-pepper',
+		TOKEN_HASH_PEPPER: 'rotated-token-pepper-0123456789abcdef',
 		API_TOKEN_DEFAULT_EXPIRY_DAYS: '90',
 	};
 
@@ -777,10 +819,17 @@ describe('production feature and token checks', () => {
 		).toThrow(/rotate SCIM_BEARER_TOKEN/);
 	});
 
-	test('FEATURE_API_TOKENS alone enables the token checks, including TOKEN_HASH_PEPPER', () => {
-		expect(() => assertProductionSecrets({ ...base, FEATURE_API_TOKENS: 'true' })).toThrow(
-			/set TOKEN_HASH_PEPPER/,
-		);
+	test('FEATURE_API_TOKENS alone enables the token checks', () => {
+		expect(() =>
+			assertProductionSecrets({
+				...base,
+				FEATURE_API_TOKENS: 'true',
+				API_TOKEN_DEFAULT_EXPIRY_DAYS: undefined,
+			}),
+		).toThrow(/API_TOKEN_DEFAULT_EXPIRY_DAYS/);
+		expect(() =>
+			assertProductionSecrets({ ...base, API_TOKEN_DEFAULT_EXPIRY_DAYS: undefined }),
+		).not.toThrow();
 		expect(() => assertProductionSecrets({ ...tokenAuth, TOKEN_HASH_PEPPER: '   ' })).toThrow(
 			/set TOKEN_HASH_PEPPER/,
 		);
@@ -827,7 +876,11 @@ describe('production feature and token checks', () => {
 				/set OAUTH_STATE_SECRET/,
 			);
 			expect(() =>
-				assertProductionSecrets({ ...base, ...signal, OAUTH_STATE_SECRET: 'rotated-state' }),
+				assertProductionSecrets({
+					...base,
+					...signal,
+					OAUTH_STATE_SECRET: 'rotated-state-secret-0123456789abcdef',
+				}),
 			).not.toThrow();
 		}
 	});
@@ -860,5 +913,162 @@ describe('production feature and token checks', () => {
 		expect(() =>
 			assertProductionSecrets({ ...base, DATABASE_URL: 'sqlite:./storage/app.sqlite' }),
 		).not.toThrow();
+	});
+});
+
+describe('production key strength, pepper and mail', () => {
+	const valid = {
+		...PRODUCTION_BASELINE,
+		APP_ENV: 'production',
+		APP_URL: 'https://app.example',
+		AUTH_DEV_HEADERS: 'false',
+		FEATURE_PUBLIC_READS: 'false',
+		FRONTEND_MODE: 'api',
+		SESSION_SECRET: 's'.repeat(32),
+		JWT_SECRET: 'j'.repeat(32),
+		SIGNED_URL_SECRET: 'u'.repeat(32),
+		OAUTH_STATE_SECRET: 'o'.repeat(32),
+		CSRF_SECRET: 'c'.repeat(32),
+		KMS_ENCRYPTION_KEY: 'k'.repeat(64),
+	};
+
+	test('passes with a fully valid production fixture', () => {
+		expect(() => assertProductionSecrets(valid)).not.toThrow();
+	});
+
+	for (const name of [
+		'JWT_SECRET',
+		'SIGNED_URL_SECRET',
+		'OAUTH_STATE_SECRET',
+		'CSRF_SECRET',
+		'SESSION_SECRET',
+		'TOKEN_HASH_PEPPER',
+	] as const) {
+		test(`${name} must be at least 32 characters`, () => {
+			expect(() => assertProductionSecrets({ ...valid, [name]: 'x'.repeat(31) })).toThrow(
+				new RegExp(`${name} must be at least 32 characters`),
+			);
+			expect(() => assertProductionSecrets({ ...valid, [name]: 'x'.repeat(32) })).not.toThrow();
+		});
+	}
+
+	test('requires TOKEN_HASH_PEPPER for a cookie app without API tokens', () => {
+		expect(() => assertProductionSecrets({ ...valid, TOKEN_HASH_PEPPER: undefined })).toThrow(
+			/set TOKEN_HASH_PEPPER/,
+		);
+	});
+
+	test('rejects the published KMS key in hex, uppercase and base64', () => {
+		const hex = '0123456789abcdef'.repeat(4);
+
+		for (const KMS_ENCRYPTION_KEY of [
+			hex,
+			hex.toUpperCase(),
+			Buffer.from(hex, 'hex').toString('base64'),
+		]) {
+			expect(() => assertProductionSecrets({ ...valid, KMS_ENCRYPTION_KEY })).toThrow(
+				/KMS_ENCRYPTION_KEY uses the published example key/,
+			);
+		}
+	});
+
+	test('rejects the published key as the active keyring key and warns when it is the lookup key', () => {
+		const published = '0123456789abcdef'.repeat(4);
+
+		const generated = 'a'.repeat(64);
+
+		const keyring = (active: string, lookup: string) =>
+			JSON.stringify({
+				activeKeyId: 'k1',
+				writeVersion: 2,
+				encryptionKeys: { k1: active },
+				lookupKey: lookup,
+			});
+
+		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		try {
+			expect(() =>
+				assertProductionSecrets({
+					...valid,
+					KMS_ENCRYPTION_KEY: undefined,
+					KMS_ENCRYPTION_KEYRING: keyring(published, generated),
+				}),
+			).toThrow(/active KMS_ENCRYPTION_KEYRING key is the published example key/);
+			expect(() =>
+				assertProductionSecrets({
+					...valid,
+					KMS_ENCRYPTION_KEY: undefined,
+					KMS_ENCRYPTION_KEYRING: keyring(generated, published),
+				}),
+			).not.toThrow();
+			expect(warn.mock.calls.map(([message]) => String(message))).toContainEqual(
+				expect.stringContaining('keeps the published example key as its lookup key'),
+			);
+			warn.mockClear();
+			expect(() =>
+				assertProductionSecrets({
+					...valid,
+					KMS_ENCRYPTION_KEY: undefined,
+					KMS_ENCRYPTION_KEYRING: keyring(generated, generated),
+				}),
+			).not.toThrow();
+			// The keyring resolver rejects a malformed keyring before the published-key check runs.
+			for (const KMS_ENCRYPTION_KEYRING of ['not json', 'null']) {
+				expect(() =>
+					assertProductionSecrets({
+						...valid,
+						KMS_ENCRYPTION_KEY: undefined,
+						KMS_ENCRYPTION_KEYRING,
+					}),
+				).toThrow('Invalid KMS_ENCRYPTION_KEYRING configuration.');
+			}
+
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('accepts only smtp, or log with the explicit opt-in', () => {
+		for (const MAIL_DRIVER of [undefined, '  ', 'log', 'smpt', 'ses']) {
+			expect(() => assertProductionSecrets({ ...valid, MAIL_DRIVER })).toThrow(
+				/Set MAIL_DRIVER=smtp/,
+			);
+		}
+
+		expect(() => assertProductionSecrets({ ...valid, MAIL_DRIVER: 'smpt' })).toThrow(
+			/MAIL_DRIVER is "smpt"/,
+		);
+		expect(() => assertProductionSecrets({ ...valid, MAIL_DRIVER: 'smtp' })).not.toThrow();
+		expect(() =>
+			assertProductionSecrets({
+				...valid,
+				MAIL_DRIVER: 'log',
+				MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
+			}),
+		).not.toThrow();
+	});
+
+	test('warns, without throwing, about single-process cache and queue drivers', () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		try {
+			expect(() => assertProductionSecrets({ ...valid, CACHE_DRIVER: 'array' })).not.toThrow();
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(String(warn.mock.calls[0]?.[0])).toContain('CACHE_DRIVER is array');
+			warn.mockClear();
+			for (const QUEUE_DRIVER of ['sync', 'async']) {
+				expect(() => assertProductionSecrets({ ...valid, QUEUE_DRIVER })).not.toThrow();
+				expect(warn).toHaveBeenCalledTimes(1);
+				expect(String(warn.mock.calls[0]?.[0])).toContain(`QUEUE_DRIVER is ${QUEUE_DRIVER}`);
+				warn.mockClear();
+			}
+
+			assertProductionSecrets({ ...valid, CACHE_DRIVER: 'redis', QUEUE_DRIVER: 'redis' });
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+		}
 	});
 });

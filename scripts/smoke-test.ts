@@ -1,3 +1,5 @@
+import { isProductionEnv } from '../src/core/runtime/appEnv';
+
 const BASE_URL = (process.env.BASE_URL ?? process.env.APP_URL ?? 'http://localhost:3000').replace(
 	/\/$/,
 	'',
@@ -28,10 +30,7 @@ if (metricsToken) {
 	await assertOk(`${BASE_URL}/metrics`, {
 		headers: { authorization: `Bearer ${metricsToken}` },
 	});
-} else if (
-	(process.env.APP_ENV ?? '').toLowerCase() !== 'production' &&
-	(process.env.APP_ENV ?? '').toLowerCase() !== 'staging'
-) {
+} else if (!isProductionEnv(process.env)) {
 	await assertOk(`${BASE_URL}/metrics`);
 }
 

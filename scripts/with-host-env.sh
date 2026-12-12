@@ -20,6 +20,8 @@ if [ -z "${MYSQL_OBSERVABILITY_ADMIN_URL:-}" ] || [ -z "${MYSQL_URL:-}" ]; then
 fi
 export MYSQL_OBSERVABILITY_ADMIN_URL MYSQL_URL
 export PORT="${PORT:-3000}"
+# An unset APP_ENV means production; host checks and fixture commands run as tests.
+export APP_ENV="${APP_ENV:-test}"
 export CACHE_DRIVER="${CACHE_DRIVER:-redis}"
 export QUEUE_DRIVER="${QUEUE_DRIVER:-sync}"
 # Host tests have no SMTP server; log unless the caller configured another transport.
@@ -28,5 +30,6 @@ export APP_KEY_PREFIX="${APP_KEY_PREFIX:-strata}"
 export APP_NAME="${APP_NAME:-Strata}"
 # Local fixture-only cookie secret; generated acceptance owns its runtime configuration.
 export SESSION_SECRET="${SESSION_SECRET:-dev-session-secret-change-me-please-32ch}"
+export TOKEN_HASH_PEPPER="${TOKEN_HASH_PEPPER:-dev-token-pepper-change-me-please-32ch}"
 
 exec "$@"

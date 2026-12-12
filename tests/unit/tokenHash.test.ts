@@ -27,16 +27,21 @@ describe('hashApiToken', () => {
 		expect(hashApiToken('token-value')).toMatch(/^[a-f0-9]{64}$/);
 	});
 
-	test('defaults the pepper from APP_KEY_PREFIX', () => {
+	test('falls back to a random pepper per app prefix outside production, never one named after the app', () => {
 		const previousPrefix = process.env.APP_KEY_PREFIX;
 
 		delete process.env.TOKEN_HASH_PEPPER;
 		delete process.env.APP_KEY_PREFIX;
 
 		try {
-			expect(resolveTokenPepper()).toBe('strata-dev-token-pepper');
+			const pepper = resolveTokenPepper();
+
+			expect(pepper).not.toContain('strata');
+			expect(resolveTokenPepper()).toBe(pepper);
+			// Two apps in one process never share a development pepper.
 			process.env.APP_KEY_PREFIX = 'forum';
-			expect(resolveTokenPepper()).toBe('forum-dev-token-pepper');
+			expect(resolveTokenPepper()).not.toBe(pepper);
+			expect(resolveTokenPepper()).not.toContain('forum');
 		} finally {
 			if (previousPrefix === undefined) {
 				delete process.env.APP_KEY_PREFIX;

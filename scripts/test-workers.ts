@@ -310,6 +310,8 @@ async function withTestWorkers<T>(
 				POSTGRES_PASSWORD: PASSWORD,
 				STRATA_APP_PASSWORD: APP_PASSWORD,
 				STRATA_SCHEMA: 'fixture',
+				// An unset APP_ENV means production, which refuses fixture commands.
+				APP_ENV: process.env.APP_ENV ?? 'test',
 				SKIP_FIXTURE_TEST_BOOTSTRAP: '1',
 			});
 		}

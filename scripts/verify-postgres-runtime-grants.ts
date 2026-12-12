@@ -138,6 +138,10 @@ async function run(args: string[], runtimeOnly = false) {
 		]) {
 			delete childEnv[key];
 		}
+
+		// Production boot needs its own pepper; the inherited development one is dropped above.
+		childEnv.TOKEN_HASH_PEPPER = crypto.randomUUID() + crypto.randomUUID();
+		childEnv.MAIL_ALLOW_LOG_IN_PRODUCTION = 'true';
 	}
 
 	checkInterrupted();

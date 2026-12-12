@@ -160,9 +160,10 @@ describe('jwt helpers', () => {
 
 			delete process.env.JWT_SECRET;
 			process.env.SESSION_SECRET = 'session-secret-for-jwt-fallback-tests';
-			const fromSession = signJwt({ sub: 7 }, jwtOptionsFromEnvironment(process.env));
+			const withoutJwtSecret = signJwt({ sub: 7 }, jwtOptionsFromEnvironment(process.env));
 
-			expect(verifyJwt(fromSession, 'session-secret-for-jwt-fallback-tests')?.sub).toBe(7);
+			// A leaked session secret must not forge JWTs: JWT_SECRET never falls back to it.
+			expect(verifyJwt(withoutJwtSecret, 'session-secret-for-jwt-fallback-tests')).toBeNull();
 
 			delete process.env.SESSION_SECRET;
 			const fromDev = signJwt({ sub: 3 }, jwtOptionsFromEnvironment(process.env));

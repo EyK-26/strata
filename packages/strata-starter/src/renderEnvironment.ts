@@ -212,9 +212,11 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		lines.push('# JWT_SECRET=');
 	}
 
+	// Keys API tokens, password reset and verification tokens, and MFA recovery codes.
+	lines.push('TOKEN_HASH_PEPPER=dev-token-pepper-change-me-please-32ch');
+
 	if (plan.decisions.token) {
 		lines.push('FEATURE_API_TOKENS=true');
-		lines.push('TOKEN_HASH_PEPPER=dev-token-pepper-change-me');
 		lines.push('API_TOKEN_DEFAULT_EXPIRY_DAYS=30');
 	} else {
 		lines.push('# FEATURE_API_TOKENS=false');

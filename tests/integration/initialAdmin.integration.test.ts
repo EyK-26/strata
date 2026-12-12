@@ -217,6 +217,8 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
 					MAIL_DRIVER: 'log',
+					MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
+					TOKEN_HASH_PEPPER: `fixture-initial-admin-pepper-${'p'.repeat(32)}`,
 					DATABASE_URL: url,
 					APP_DATABASE_URL: url,
 					DB_CONNECTION: driver === 'postgres' ? 'pgsql' : driver,

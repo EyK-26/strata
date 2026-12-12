@@ -122,6 +122,14 @@ for (const subpath of ${JSON.stringify(Object.keys(JSON.parse(manifest).exports)
  const normal=await import(specifier);
  for(const name of Object.keys(normal))assert.equal(name.endsWith('ForTests'),false,specifier+' must not expose '+name);
 }
+// Each entry inlines its own copy of appKeyPrefix; the development secret store must still be one per process.
+const devEnv={APP_ENV:'local',APP_KEY_PREFIX:'cold-import'};
+const keyPrefixApi=await import('@getstrata/core/runtime/appKeyPrefix');
+const jwtApi=await import('@getstrata/core/auth/jwt');
+const rootJwtSecret=root.requireConfiguredSecret(['JWT_SECRET'],'jwt-secret',devEnv);
+assert.equal(keyPrefixApi.requireConfiguredSecret(['JWT_SECRET'],'jwt-secret',devEnv),rootJwtSecret);
+assert.equal(jwtApi.jwtOptionsFromEnvironment(devEnv).secret,rootJwtSecret);
+assert.notEqual(keyPrefixApi.requireConfiguredSecret(['JWT_SECRET'],'jwt-secret',{...devEnv,APP_KEY_PREFIX:'other-app'}),rootJwtSecret);
 const throttle=root.createMemoryThrottleMiddleware({maxAttempts:1,decaySeconds:60});
 const throttleRequest=new Request('https://example.test/');
 await throttle(throttleRequest,async()=>new Response('ok'));

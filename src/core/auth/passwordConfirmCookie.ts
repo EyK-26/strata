@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { resolveEnv } from '../config/envSchema';
 import { readRequestCookie } from '../http/cookies';
 import { isProductionEnv } from '../runtime/appEnv';
-import { appCookieName, requireConfiguredSecret } from '../runtime/appKeyPrefix';
+import { appCookieName, requireConfiguredSecret, requireSigningKey } from '../runtime/appKeyPrefix';
 
 import { matchesAuthVersion } from './accountState';
 
@@ -53,10 +53,6 @@ export interface PasswordConfirmWriteOptions extends PasswordConfirmReadOptions 
 	readonly production: boolean;
 }
 
-function missingPasswordConfirmSecret(): never {
-	throw new TypeError('Explicit password confirmation secret is required.');
-}
-
 function signPasswordConfirm(
 	userId: number,
 	confirmedAt: number,
@@ -68,7 +64,7 @@ function signPasswordConfirm(
 			? `${userId}.${confirmedAt}`
 			: `v2.${userId}.${confirmedAt}.${authVersion}`;
 
-	const signature = createHmac('sha256', secret ?? missingPasswordConfirmSecret())
+	const signature = createHmac('sha256', requireSigningKey(secret, 'password confirmation'))
 		// Session cookies can use the same key and legacy userId.timestamp payload.
 		// Bind the proof to confirmation so a session cannot satisfy this challenge.
 		.update(`password-confirm:${payload}`)

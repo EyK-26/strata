@@ -16,6 +16,9 @@ const envKeys = [
 	'FEATURE_PUBLIC_READS',
 	'OAUTH_STATE_SECRET',
 	'TOKEN_HASH_PEPPER',
+	'MAIL_DRIVER',
+	'CACHE_DRIVER',
+	'QUEUE_DRIVER',
 	'API_TOKEN_DEFAULT_EXPIRY_DAYS',
 	'DATABASE_URL',
 	'APP_DATABASE_URL',
@@ -51,8 +54,11 @@ describe('secretsCheckCommand', () => {
 		process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test';
 		process.env.CORS_ALLOWED_ORIGINS = 'https://app.example.com';
 		process.env.FEATURE_PUBLIC_READS = 'false';
-		process.env.OAUTH_STATE_SECRET = 'oauth-state-secret';
-		process.env.TOKEN_HASH_PEPPER = 'token-pepper';
+		process.env.OAUTH_STATE_SECRET = 'oauth-state-secret-0123456789abcdef';
+		process.env.MAIL_DRIVER = 'smtp';
+		process.env.CACHE_DRIVER = 'redis';
+		process.env.QUEUE_DRIVER = 'redis';
+		process.env.TOKEN_HASH_PEPPER = 'token-pepper-0123456789abcdefghij';
 		process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS = '90';
 		process.env.TENANCY_DRIVER = 'rls';
 		process.env.DATABASE_URL = 'postgresql://strata_app:rotated-app-secret@db.example/app';

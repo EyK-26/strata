@@ -88,6 +88,7 @@ try {
 		CACHE_DRIVER: checkHttp ? 'redis' : (process.env.CACHE_DRIVER ?? 'array'),
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',
+		MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 		SESSION_SECRET: 'generated-runtime-fixture-session-secret-32-characters',
 		JWT_SECRET: 'generated-runtime-fixture-jwt-secret-32-characters',
 		TOKEN_HASH_PEPPER: 'generated-runtime-fixture-pepper',

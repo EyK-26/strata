@@ -32,7 +32,14 @@ services:
       AUTH_DEV_HEADERS: 'false'
       APP_URL: ${APP_URL:?APP_URL is required}
       API_TOKEN_DEFAULT_EXPIRY_DAYS: ${API_TOKEN_DEFAULT_EXPIRY_DAYS:-30}
-      MAIL_DRIVER: log
+      MAIL_DRIVER: ${MAIL_DRIVER:?Set MAIL_DRIVER to smtp, or to log with MAIL_ALLOW_LOG_IN_PRODUCTION=true}
+      MAIL_ALLOW_LOG_IN_PRODUCTION: ${MAIL_ALLOW_LOG_IN_PRODUCTION:-false}
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_SECURE: ${MAIL_SECURE:-false}
       APP_DATABASE_URL: postgresql://strata_app:${STRATA_APP_PASSWORD:?STRATA_APP_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-app}
       DATABASE_URL: postgresql://strata_app:${STRATA_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-app}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
@@ -58,7 +65,14 @@ services:
       AUTH_DEV_HEADERS: 'false'
       APP_URL: ${APP_URL:?APP_URL is required}
       API_TOKEN_DEFAULT_EXPIRY_DAYS: ${API_TOKEN_DEFAULT_EXPIRY_DAYS:-30}
-      MAIL_DRIVER: log
+      MAIL_DRIVER: ${MAIL_DRIVER:?Set MAIL_DRIVER to smtp, or to log with MAIL_ALLOW_LOG_IN_PRODUCTION=true}
+      MAIL_ALLOW_LOG_IN_PRODUCTION: ${MAIL_ALLOW_LOG_IN_PRODUCTION:-false}
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_SECURE: ${MAIL_SECURE:-false}
       APP_DATABASE_URL: postgresql://strata_app:${STRATA_APP_PASSWORD:?STRATA_APP_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-app}
       DATABASE_URL: postgresql://strata_app:${STRATA_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-app}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379

@@ -107,3 +107,20 @@ test('HTTP, upload and token policies belong to the configuration declaration be
 		expect((await owner.app.stop()).successful).toBe(true);
 	}
 });
+
+test('app.env reports the env the production rule used, never an implied local', async () => {
+	for (const [env, expected] of [
+		[{ NODE_ENV: 'production' }, 'production'],
+		[{ NODE_ENV: 'development' }, 'development'],
+		[{ APP_ENV: ' staging ', NODE_ENV: 'production' }, 'staging'],
+	] as const) {
+		const owner = configured({ DATABASE_URL: 'sqlite://:memory:', CACHE_DRIVER: 'array', ...env });
+
+		try {
+			await owner.app.start();
+			expect(owner.config.get('app.env')).toBe(expected);
+		} finally {
+			await owner.app.stop();
+		}
+	}
+});

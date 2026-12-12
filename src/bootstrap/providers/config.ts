@@ -3,7 +3,7 @@ import { CORE_JSON_RESPONSE_POLICY_TOKEN } from '@getstrata/core/contracts/servi
 import { resolveMaxBodyBytes } from '@getstrata/core/http/bodySizeLimitMiddleware';
 import { type CorsOptions, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
 import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
-import { envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { effectiveAppEnv, envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 import { parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
@@ -59,8 +59,8 @@ function resolveHttpResponsePolicy(
 		rateLimitPerMinute: Number.isFinite(maxAttempts) ? maxAttempts : 120,
 		namespace: source.APP_KEY_PREFIX?.trim() || 'strata',
 		trustForwardedFor: source.TRUST_FORWARDED_FOR === 'true',
-		loginRateLimit: Object.freeze(resolveLoginRateLimit({ APP_ENV: 'local', ...source })),
-		registerRateLimit: Object.freeze(resolveRegisterRateLimit({ APP_ENV: 'local', ...source })),
+		loginRateLimit: Object.freeze(resolveLoginRateLimit(source)),
+		registerRateLimit: Object.freeze(resolveRegisterRateLimit(source)),
 	});
 }
 
@@ -98,7 +98,7 @@ function createConfigProvider(
 			source.API_TOKEN_DEFAULT_EXPIRY_DAYS,
 		),
 		'app.name': source.APP_NAME?.trim() || 'Strata',
-		'app.env': env.APP_ENV,
+		'app.env': effectiveAppEnv(source),
 		'app.debug': source.APP_DEBUG === 'true',
 		'app.url': env.APP_URL,
 		[APP_API_PREFIX_CONFIG_KEY]: apiPrefix(env),

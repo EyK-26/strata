@@ -1,4 +1,6 @@
-import { type EnvRecord, isProductionEnv } from './appEnv';
+import { randomBytes } from 'node:crypto';
+
+import { effectiveAppEnv, type EnvRecord, isProductionEnv } from './appEnv';
 
 function appKeyPrefix(env: EnvRecord = process.env): string {
 	return env.APP_KEY_PREFIX?.trim() || 'strata';
@@ -8,14 +10,50 @@ function appCookieName(kind: string, env: EnvRecord = process.env): string {
 	return `${appKeyPrefix(env)}_${kind}`;
 }
 
-function appDevSecret(kind: string, env: EnvRecord = process.env): string {
-	return `${appKeyPrefix(env)}-dev-${kind}`;
+const DEVELOPMENT_SECRETS = Symbol.for('strata.developmentSecrets');
+
+/**
+ * One store per process on `globalThis`: every bundled copy of this module (each package
+ * entry inlines its own) must hand out the same secret, or a token hashed through one entry
+ * would not verify through another.
+ */
+function developmentSecrets(): Map<string, string> {
+	const existing: unknown = Reflect.get(globalThis, DEVELOPMENT_SECRETS);
+
+	if (existing instanceof Map) {
+		return existing;
+	}
+
+	const created = new Map<string, string>();
+
+	Object.defineProperty(globalThis, DEVELOPMENT_SECRETS, { value: created });
+
+	return created;
 }
 
 /**
- * Use a configured secret, or a predictable local fallback. Production,
- * staging, and unrecognized APP_ENV values treated as production must set a
- * real secret; never derive one from the app name.
+ * A random secret per app prefix and kind, fixed for this process: nothing outside it can
+ * guess it, and two apps in one process never share one.
+ */
+function developmentSecret(kind: string, env: EnvRecord): string {
+	const secrets = developmentSecrets();
+
+	const id = JSON.stringify([appKeyPrefix(env), kind]);
+
+	let secret = secrets.get(id);
+
+	if (secret === undefined) {
+		secret = randomBytes(32).toString('base64url');
+		secrets.set(id, secret);
+	}
+
+	return secret;
+}
+
+/**
+ * Use the first configured secret. Production must configure one. Development and tests fall
+ * back to a random secret per process, so values signed by one process (a queue worker, a
+ * second server) only verify in another when `.env` sets the secret.
  */
 function requireConfiguredSecret(
 	names: readonly string[],
@@ -36,7 +74,7 @@ function requireConfiguredSecret(
 		);
 	}
 
-	return appDevSecret(devKind, env);
+	return developmentSecret(devKind, env);
 }
 
 function namespacedRedisKey(kind: string): string {
@@ -72,7 +110,7 @@ function appDisplayName(): string {
 }
 
 function appEnv(): string {
-	return process.env.APP_ENV?.trim() || 'local';
+	return effectiveAppEnv(process.env);
 }
 
 function appUrl(): string {
@@ -101,10 +139,18 @@ function sdkClientClassName(): string {
 	return fromName ? `${fromName}Client` : 'AppClient';
 }
 
+/** An HMAC key a signer may use; a blank key would let anyone compute the signature. */
+function requireSigningKey(secret: unknown, purpose: string): string {
+	if (typeof secret !== 'string' || secret.trim() === '') {
+		throw new TypeError(`Explicit ${purpose} secret is required.`);
+	}
+
+	return secret;
+}
+
 export {
 	apiPrefix,
 	appCookieName,
-	appDevSecret,
 	appDisplayName,
 	appEnv,
 	appKeyPrefix,
@@ -113,6 +159,7 @@ export {
 	namespacedRedisKey,
 	otelServiceName,
 	requireConfiguredSecret,
+	requireSigningKey,
 	sdkClientClassName,
 	siemEventType,
 	smtpEhloHost,

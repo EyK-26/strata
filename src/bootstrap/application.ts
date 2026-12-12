@@ -64,6 +64,7 @@ import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queu
 import { resolveQueueConfig, resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
 import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { defineProvider } from '@getstrata/core/runtime/application';
 import {
 	FRONTEND_MODES,
@@ -379,7 +380,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			environment: env,
 			production,
 			allowDevHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
-			jwtSecret: env.JWT_SECRET?.trim() || secret,
+			// Never the session secret: one leaked key must not also forge JWTs. Production JWT
+			// apps fail at boot without JWT_SECRET; development uses a per-process key.
+			jwtSecret:
+				env.JWT_SECRET?.trim() ||
+				(production ? '' : requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', env)),
 			sessionSecret: secret,
 			signatureSecret:
 				env.SIGNED_URL_SECRET?.trim() || secret || env.OAUTH_STATE_SECRET?.trim() || '',

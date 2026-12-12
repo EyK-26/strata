@@ -74,7 +74,7 @@ export function createMetadataAuthManager(
 
 	if (enabled.has('jwt')) {
 		if (!options.jwtSecret) {
-			throw new TypeError('Explicit JWT secret is required.');
+			throw new TypeError('Set JWT_SECRET (32+ characters) for JWT authentication.');
 		}
 
 		add(

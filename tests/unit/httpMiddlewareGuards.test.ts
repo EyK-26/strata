@@ -12,7 +12,11 @@ import {
 } from '@getstrata/core/http/csrfToken';
 import { createFlashMiddleware } from '@getstrata/core/http/flashMiddleware';
 import { createFlashCookie } from '@getstrata/core/http/flashSession';
-import { composeMiddleware, type Middleware } from '@getstrata/core/http/middleware';
+import {
+	applyMiddlewareToRoutes,
+	composeMiddleware,
+	type Middleware,
+} from '@getstrata/core/http/middleware';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createRequireAbilityMiddleware } from '@getstrata/core/http/requireAbilityMiddleware';
 import { createRequirePasswordConfirmMiddleware } from '@getstrata/core/http/requirePasswordConfirmMiddleware';
@@ -127,6 +131,45 @@ describe('composeMiddleware holes', () => {
 
 		expect(await response.text()).toBe('done');
 		expect(calls).toEqual(['first', 'handler']);
+	});
+
+	test('a handler that returns no Response fails naming the route instead of an empty 200', async () => {
+		const routes = applyMiddlewareToRoutes(
+			{
+				'/plain/:id': async () => ({ ok: true }) as never,
+				'/missing': async () => undefined as never,
+			},
+			[],
+		);
+
+		await expect(routes['/plain/:id'](new Request('http://example.test/plain/1'))).rejects.toThrow(
+			'The handler for /plain/:id returned object instead of a Response.',
+		);
+		await expect(routes['/missing'](new Request('http://example.test/missing'))).rejects.toThrow(
+			'The handler for /missing returned undefined instead of a Response.',
+		);
+		await expect(
+			composeMiddleware()(async () => null as never)(new Request('http://example.test/')),
+		).rejects.toThrow('The handler for unknown route returned null instead of a Response.');
+	});
+
+	test('a hole in a sparse middleware list is skipped, never ending the chain early', async () => {
+		const order: string[] = [];
+
+		const sparse: Middleware[] = [];
+
+		sparse[1] = async (_request, next) => {
+			order.push('after-hole');
+
+			return await next();
+		};
+
+		const response = await composeMiddleware(...sparse)(async () => new Response('ok'))(
+			new Request('http://example.test/'),
+		);
+
+		expect(await response.text()).toBe('ok');
+		expect(order).toEqual(['after-hole']);
 	});
 });
 

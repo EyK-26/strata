@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
+import { effectiveAppEnv, envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
 describe('isProductionEnv', () => {
 	test('treats APP_ENV=production and NODE_ENV=production as production', () => {
@@ -14,8 +14,15 @@ describe('isProductionEnv', () => {
 		expect(isProductionEnv({ NODE_ENV: 'PRODUCTION' })).toBe(true);
 	});
 
+	test('fails closed when APP_ENV is unset unless NODE_ENV is development or test', () => {
+		expect(isProductionEnv({})).toBe(true);
+		expect(isProductionEnv({ APP_ENV: ' ' })).toBe(true);
+		expect(isProductionEnv({ NODE_ENV: 'staging' })).toBe(true);
+		expect(isProductionEnv({ NODE_ENV: 'development' })).toBe(false);
+		expect(isProductionEnv({ NODE_ENV: 'Test' })).toBe(false);
+	});
+
 	test('keeps known non-production app envs off unless NODE_ENV is production', () => {
-		expect(isProductionEnv({})).toBe(false);
 		expect(isProductionEnv({ APP_ENV: 'local' })).toBe(false);
 		expect(isProductionEnv({ APP_ENV: 'development' })).toBe(false);
 		expect(isProductionEnv({ APP_ENV: 'test' })).toBe(false);
@@ -43,5 +50,16 @@ describe('envFlagEnabled', () => {
 		expect(envFlagEnabled('0')).toBe(false);
 		expect(envFlagEnabled('off')).toBe(false);
 		expect(envFlagEnabled('True')).toBe(false);
+	});
+});
+
+describe('effectiveAppEnv', () => {
+	test('reports APP_ENV when set, otherwise the environment the production rule chose', () => {
+		expect(effectiveAppEnv({ APP_ENV: ' staging ' })).toBe('staging');
+		expect(effectiveAppEnv({ APP_ENV: 'local', NODE_ENV: 'production' })).toBe('local');
+		expect(effectiveAppEnv({})).toBe('production');
+		expect(effectiveAppEnv({ NODE_ENV: 'production' })).toBe('production');
+		expect(effectiveAppEnv({ NODE_ENV: ' Development ' })).toBe('development');
+		expect(effectiveAppEnv({ NODE_ENV: 'test' })).toBe('test');
 	});
 });
