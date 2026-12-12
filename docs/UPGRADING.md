@@ -242,6 +242,39 @@ the same class as the root export.
   extending the root export used to be rejected because discovery compared it with the
   `@getstrata/core/queue` copy.
 
+### Validation failures reject instead of throwing
+
+These calls used to throw synchronously for some invalid input and now return a rejected
+promise, like every other failure they report:
+
+- `policy.run(...)` (the scoped database policy), `runWithTenantDatabase`,
+  `runWithScopedTenantTransaction`, `runWithMigrationBypass` and
+  `runWithMigrationBypassForIdentifier`: a tenant mismatch, a session from another pool, a
+  malformed policy, or a missing tenant or policy.
+- `outbox.publish(...)` and `outbox.work(...)`: a foreign or expired session, malformed
+  options, a tenant mismatch or an invalid `pollMs`.
+
+Code that awaits the call needs no change. Code that catches the synchronous throw does:
+a `try`/`catch` around a call that is not awaited, or `assert.throws(() => ...)` in tests.
+Await the call, or use `await assert.rejects(promise)`. Bun's `expect(fn).toThrow()` also
+passes for a rejected promise, but `await expect(promise).rejects.toThrow()` says what the
+call does.
+
+### Client request ids must be short tokens
+
+An incoming `X-Request-Id` is reused only when it is 1 to 200 visible ASCII characters
+other than `"` and `\`. Any other value, including an empty header or one with spaces or
+non-ASCII characters, is replaced by a generated UUID, which is echoed in the response.
+An empty header used to fail every kernel route with a 500.
+
+### Run the CLI with `bun strata`
+
+Documentation, generated READMEs and `AGENTS.md` now say `bun strata <command>` instead of
+`bunx strata <command>`. Before `bun install`, or outside the application directory,
+`bunx strata` downloads and runs an unrelated npm package named `strata`; `bun strata`
+runs only the application's own CLI. Replace `bunx strata` in your scripts, CI steps and
+agent instructions.
+
 ## 6.0 → 6.1
 
 6.1 needs no code changes for applications that work today. Malformed input from token

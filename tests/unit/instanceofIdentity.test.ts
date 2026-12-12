@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+	classDefinitions,
 	duplicatedClasses,
 	instanceofTargets,
-	liveClassDefinitions,
 } from '../../scripts/verify-instanceof-identity.ts';
 
 const file = (path: string, source: string) => ({ path, source });
@@ -43,11 +43,10 @@ describe('instanceof identity check', () => {
 		expect(duplicatedClasses(['Job'], [file('queue.js', source)]).get('Job')).toHaveLength(2);
 	});
 
-	test('an unreferenced copy, named only inside its own body, is ignored', () => {
+	test('an unreferenced copy, named only inside its own body, also fails', () => {
 		const dead =
 			'class BaseRepository3 {\n  check(value) {\n    return value instanceof BaseRepository3;\n  }\n}\n';
 
-		expect(liveClassDefinitions('BaseRepository', file('index.js', dead))).toEqual([]);
 		expect(
 			duplicatedClasses(
 				['BaseRepository'],
@@ -55,16 +54,19 @@ describe('instanceof identity check', () => {
 					file('index.js', `${dead}import { BaseRepository } from "#strata-orm-runtime";\n`),
 					file('internal/ormRuntime.js', 'class BaseRepository {\n}\nexport { BaseRepository };\n'),
 				],
-			).size,
-		).toBe(0);
+			).get('BaseRepository'),
+		).toEqual([
+			{ path: 'index.js', identifier: 'BaseRepository3' },
+			{ path: 'internal/ormRuntime.js', identifier: 'BaseRepository' },
+		]);
 	});
 
 	test('class expressions and indented declarations count', () => {
 		expect(
-			liveClassDefinitions('Model', file('a.js', 'var Model = class {\n};\nexport { Model };\n')),
+			classDefinitions('Model', file('a.js', 'var Model = class {\n};\nexport { Model };\n')),
 		).toHaveLength(1);
 		expect(
-			liveClassDefinitions(
+			classDefinitions(
 				'Model',
 				file('b.js', 'function f() {\n  class Model {\n  }\n  return Model;\n}\n'),
 			),

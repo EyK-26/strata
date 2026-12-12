@@ -181,24 +181,28 @@ class SqlOutbox {
 		payload: unknown,
 		options: { tenantId: number | null; id?: string; version?: number },
 	): Promise<string> {
-		const origin = assertOwnedSession(this.owner, db, true);
+		try {
+			const origin = assertOwnedSession(this.owner, db, true);
 
-		const declaredTenantId = ownField(options, 'tenantId');
+			const declaredTenantId = ownField(options, 'tenantId');
 
-		const tenantId =
-			declaredTenantId === null ? null : positiveInteger(declaredTenantId, 'tenantId');
+			const tenantId =
+				declaredTenantId === null ? null : positiveInteger(declaredTenantId, 'tenantId');
 
-		if (tenantId !== (origin.tenant?.id ?? null)) {
-			throw new Error('Outbox publication tenant must match its immutable execution.');
+			if (tenantId !== (origin.tenant?.id ?? null)) {
+				throw new Error('Outbox publication tenant must match its immutable execution.');
+			}
+
+			const copied = {
+				tenantId,
+				id: options.id,
+				version: options.version,
+			};
+
+			return db.transaction((child) => this.persist(child, name, payload, copied));
+		} catch (error) {
+			return rejected(error);
 		}
-
-		const copied = {
-			tenantId,
-			id: options.id,
-			version: options.version,
-		};
-
-		return db.transaction((child) => this.persist(child, name, payload, copied));
 	}
 
 	private async persist(
@@ -684,50 +688,51 @@ class SqlOutbox {
 	work(options: { signal: AbortSignal; pollMs?: number }): Promise<void> {
 		try {
 			assertNoOwnedTransaction(this.owner);
+
+			const shutdownPort = Object.getOwnPropertyDescriptor(options, workerApplicationShutdown);
+
+			const applicationShutdown =
+				shutdownPort && 'value' in shutdownPort && shutdownPort.value instanceof AbortSignal
+					? shutdownPort.value
+					: undefined;
+
+			const pollMs = positiveInteger(options.pollMs ?? 1000, 'pollMs');
+
+			return this.owner.invoke(
+				{
+					kind: 'command',
+					actor: { kind: 'system', policy: 'outbox.worker' },
+					signal: options.signal,
+				},
+				async (ports) => {
+					const { signal } = assertOwnedSession(this.owner, ports.database);
+
+					while (!signal.aborted) {
+						if (await this.processOwned({ signal }, applicationShutdown)) {
+							continue;
+						}
+
+						await new Promise<void>((resolve) => {
+							const done = () => {
+								clearTimeout(timer);
+								signal.removeEventListener('abort', done);
+								resolve();
+							};
+
+							const timer = setTimeout(done, pollMs);
+
+							signal.addEventListener('abort', done, { once: true });
+
+							if (signal.aborted) {
+								done();
+							}
+						});
+					}
+				},
+			);
 		} catch (error) {
 			return rejected(error);
 		}
-		const shutdownPort = Object.getOwnPropertyDescriptor(options, workerApplicationShutdown);
-
-		const applicationShutdown =
-			shutdownPort && 'value' in shutdownPort && shutdownPort.value instanceof AbortSignal
-				? shutdownPort.value
-				: undefined;
-
-		const pollMs = positiveInteger(options.pollMs ?? 1000, 'pollMs');
-
-		return this.owner.invoke(
-			{
-				kind: 'command',
-				actor: { kind: 'system', policy: 'outbox.worker' },
-				signal: options.signal,
-			},
-			async (ports) => {
-				const { signal } = assertOwnedSession(this.owner, ports.database);
-
-				while (!signal.aborted) {
-					if (await this.processOwned({ signal }, applicationShutdown)) {
-						continue;
-					}
-
-					await new Promise<void>((resolve) => {
-						const done = () => {
-							clearTimeout(timer);
-							signal.removeEventListener('abort', done);
-							resolve();
-						};
-
-						const timer = setTimeout(done, pollMs);
-
-						signal.addEventListener('abort', done, { once: true });
-
-						if (signal.aborted) {
-							done();
-						}
-					});
-				}
-			},
-		);
 	}
 
 	/** Operator operation: retains the event and atomically makes one failed delivery eligible. */

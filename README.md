@@ -132,7 +132,13 @@ push the matching `v<version>` tag (`bun run release:check v<version>` checks it
 The tag can be pushed right away: the release waits for the `CI` and `Security` runs on
 `main` at that exact commit and publishes only if both pass, without repeating the suite.
 
-`bun run unit:parallel` runs the unit suite across one worker per CPU core (about 1.5×
-faster on four cores); `bun run unit` keeps the sequential run CI uses.
+`bun run unit` runs the unit suite in one process; `bun run unit:parallel` uses one worker
+per CPU core (about 1.5× faster on four cores). The unit, integration and tooling commands
+pass `--isolate`, which gives each file a fresh module registry: some tests replace modules
+with `mock.module()`, and Bun's `mock.restore()` does not undo that. Isolation reruns the
+test preloads for every file, so these commands reset the fixture database once
+(`scripts/reset-test-fixture.ts`) and set `SKIP_FIXTURE_TEST_BOOTSTRAP=1`. CI runs
+`bun run test:coverage`, which isolates as well and uses two workers. The end-to-end
+runners do not isolate.
 
 MIT licensed.

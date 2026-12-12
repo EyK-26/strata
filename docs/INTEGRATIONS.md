@@ -8,7 +8,7 @@ There is no `registerWebhookJobs()` API. Put a job class with `static jobName` i
 
 Production checklist: [PRODUCTION.md](./PRODUCTION.md)
 
-Validate env: `APP_ENV=production bunx strata secrets:check`
+Validate env: `APP_ENV=production bun strata secrets:check`
 
 ## SCIM 2.0 (`FEATURE_SCIM=true`)
 

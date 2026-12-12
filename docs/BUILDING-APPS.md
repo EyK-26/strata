@@ -19,7 +19,7 @@ Configure database settings and secrets in `.env` before migrating. The generate
 README covers Docker services and React frontend installation/build steps.
 Migrations do not create demo accounts; `bun run db:seed:demo` is an explicit local
 option. For a production administrator, use [initial-admin provisioning](INITIAL-ADMIN.md).
-The CLI is installed in the app: run package scripts or `bunx strata <command>`.
+The CLI is installed in the app: run package scripts or `bun strata <command>`.
 See [starter options](STARTER.md) for noninteractive generation and feature flags.
 
 For tests and programs that boot multiple application instances, pass an explicit
@@ -113,18 +113,18 @@ unnecessary for a simple model query.
 ## Add a feature
 
 ```bash
-bunx strata make:model Task
-bunx strata make:controller TaskController
-bunx strata make:request StoreTaskRequest
-bunx strata make:policy TaskPolicy
-bunx strata make:migration create_tasks
+bun strata make:model Task
+bun strata make:controller TaskController
+bun strata make:request StoreTaskRequest
+bun strata make:policy TaskPolicy
+bun strata make:migration create_tasks
 ```
 
 Generators never overwrite existing files or register routes/models automatically.
 They do not apply migrations. `make:module Task` is an optional grouped scaffold;
 use `--help` for each command's options.
 
-For a PostgreSQL RLS app, run `bunx strata make:module Task --rls` to generate
+For a PostgreSQL RLS app, run `bun strata make:module Task --rls` to generate
 an API module and a migration for a new `module_task` table. Review the migration,
 add the generated model to `src/models/register.ts`, and run your normal migration
 command. Use your migration credentials for schema changes and the restricted
@@ -259,7 +259,7 @@ Use transactions for multi-write workflows; see [databases](DATABASE.md).
 
 ## Views and errors
 
-HTML apps use Eta templates in `views/`. `bunx strata make:view tasks/index` creates
+HTML apps use Eta templates in `views/`. `bun strata make:view tasks/index` creates
 a template; add its controller and route separately. Inject the configured view
 renderer in route composition and call `views.render()` or `views.renderHtmx()`
 with the request. Ordinary HTMX targets receive fragments; boosted/history requests
@@ -290,10 +290,10 @@ Handlers must tolerate at-least-once delivery; use stable identities for dedupli
 
 ### Retrying failed jobs safely
 
-Use `bunx strata queue:failed` and `bunx strata queue:retry`. Retry retains the failed
+Use `bun strata queue:failed` and `bun strata queue:retry`. Retry retains the failed
 record until queue admission succeeds; a retry is not an exactly-once guarantee.
 Messages a worker cannot read or trust are quarantined instead: review them with
-`bunx strata queue:quarantined` and delete them with `queue:forget-quarantined` or
+`bun strata queue:quarantined` and delete them with `queue:forget-quarantined` or
 `queue:flush-quarantined`. See [queues](QUEUES.md) for worker settings and recovery.
 
 Keep the application handle in custom entrypoints. Call
@@ -311,7 +311,7 @@ reset. See [migration guidance](DATABASE.md#application-migrations) before adopt
 ## Continue
 
 Run `bun run check` and test authorized, denied and invalid requests. Discover
-commands with `bunx strata help`; application commands belong in `src/cli/register.ts`.
+commands with `bun strata help`; application commands belong in `src/cli/register.ts`.
 Configure entrypoints in `strata.config.ts`.
 
 - [Databases](DATABASE.md): models, relationships, transactions and SQL limits.

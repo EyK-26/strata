@@ -594,22 +594,21 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 				assert.equal(role.rolsuper, false);
 				assert.equal(role.rolbypassrls, false);
 				calls.length = 0;
-				assert.throws(
-					() =>
-						runWithScopedTenantTransaction(
-							database,
-							policy,
-							{ kind: 'forged' } as never,
-							async () => {
-								callbacks++;
+				await assert.rejects(
+					runWithScopedTenantTransaction(
+						database,
+						policy,
+						{ kind: 'forged' } as never,
+						async () => {
+							callbacks++;
 
-								return 'unreachable';
-							},
-						),
+							return 'unreachable';
+						},
+					),
 					/Invalid established database policy/,
 				);
-				assert.throws(
-					() => runWithScopedTenantTransaction(database, policy, { kind: 'bypass' }, null as never),
+				await assert.rejects(
+					runWithScopedTenantTransaction(database, policy, { kind: 'bypass' }, null as never),
 					/Policy callback must be a function/,
 				);
 				assert.equal(callbacks, 0);
@@ -728,11 +727,10 @@ test('native PostgreSQL policy rejects malformed tenant ID types before selected
 			const before = statements;
 
 			for (const tenantId of ['1', null, undefined, true, {}, [1]]) {
-				assert.throws(
-					() =>
-						policy.run(database, { kind: 'tenant', tenantId } as never, () => {
-							callbacks++;
-						}),
+				await assert.rejects(
+					policy.run(database, { kind: 'tenant', tenantId } as never, () => {
+						callbacks++;
+					}),
 					{ name: 'TypeError', message: 'Tenant identity must be a positive integer.' },
 				);
 				assert.equal(

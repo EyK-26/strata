@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
 	runWithMigrationBypass,
 	runWithMigrationBypassForIdentifier,
+	runWithScopedTenantTransaction,
 } from '@getstrata/core/tenant/databaseTenantContext';
 
 import type { SqlFixture } from '../helpers/boundRepositoryHarness';
@@ -31,17 +32,17 @@ describe('explicit PostgreSQL policy helpers', () => {
 			await withPolicyPersistence(
 				sqlFixture(calls),
 				async ({ database, policy }) => {
-					expect(() => runWithMigrationBypass(database, policy, async () => 'nope')).toThrow(
-						/requires PostgreSQL/,
-					);
-					expect(() =>
+					await expect(
+						runWithMigrationBypass(database, policy, async () => 'nope'),
+					).rejects.toThrow(/requires PostgreSQL/);
+					await expect(
 						runWithMigrationBypassForIdentifier(
 							database,
 							policy,
 							'user@example.test',
 							async () => 'nope',
 						),
-					).toThrow(/requires PostgreSQL/);
+					).rejects.toThrow(/requires PostgreSQL/);
 				},
 				{ driver },
 			);
@@ -104,9 +105,9 @@ describe('explicit PostgreSQL policy helpers', () => {
 
 		await withPolicyPersistence(sqlFixture(calls), async ({ database, policy }) => {
 			for (const id of ['', '   ', 0, -3, Number.NaN, 1.5]) {
-				expect(() =>
+				await expect(
 					runWithMigrationBypassForIdentifier(database, policy, id, async () => 'nope'),
-				).toThrow(/caller-supplied identifier/);
+				).rejects.toThrow(/caller-supplied identifier/);
 			}
 
 			expect(calls).toEqual([]);
@@ -127,5 +128,20 @@ describe('explicit PostgreSQL policy helpers', () => {
 			).rejects.toThrow('operation failed');
 		});
 		expect(calls).toHaveLength(2);
+	});
+	test('a missing policy rejects the returned promise instead of throwing', async () => {
+		await withPolicyPersistence(sqlFixture([]), async ({ database }) => {
+			const none = undefined as never;
+
+			const pending = [
+				runWithScopedTenantTransaction(database, none, { kind: 'bypass' }, () => 1),
+				runWithMigrationBypass(database, none, () => 1),
+				runWithMigrationBypassForIdentifier(database, none, 'user@example.test', () => 1),
+			];
+
+			for (const promise of pending) {
+				await expect(promise).rejects.toThrow(TypeError);
+			}
+		});
 	});
 });

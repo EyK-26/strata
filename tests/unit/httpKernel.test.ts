@@ -279,6 +279,32 @@ describe('HttpKernel', () => {
 		expect(calls).toBe(1);
 	});
 
+	test('replaces a client request id that is not a short visible-ASCII token', async () => {
+		const kernel = createHttpKernel(createKernelDependencies());
+
+		const route = kernel.wrapWeb(async () => new Response('ok'));
+
+		const accepted = ['abc-123', 'trace.42:7_x', 'dGVzdA+/=', 'kong#1@edge', 'a'.repeat(200)];
+
+		const replaced = ['', ' ', 'a'.repeat(201), 'two words', 'line\tbreak', 'say"hi', 'a\\b', 'é'];
+
+		for (const value of [...accepted, ...replaced]) {
+			const response = await route(
+				new Request('http://example.test/public', { headers: { 'x-request-id': value } }),
+			);
+
+			const echoed = response.headers.get('x-request-id');
+
+			expect(response.status).toBe(200);
+
+			if (accepted.includes(value)) {
+				expect(echoed).toBe(value);
+			} else {
+				expect(echoed).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+			}
+		}
+	});
+
 	test('skips api throttle middleware when config is not registered', () => {
 		const kernel = createHttpKernel(createKernelDependencies());
 

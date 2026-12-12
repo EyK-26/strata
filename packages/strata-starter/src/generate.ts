@@ -481,7 +481,7 @@ function printNextSteps(
 	console.log('  bun run db:migrate');
 	console.log('  bun run dev\n');
 	console.log('The strata binary is local to the app, so use the bun run scripts above.');
-	console.log('Run it directly with bunx strata <command> from inside the app directory.\n');
+	console.log('Run it directly with bun strata <command> from inside the app directory.\n');
 }
 
 function generateProject(options: GenerateOptions): StarterFeaturePlan {

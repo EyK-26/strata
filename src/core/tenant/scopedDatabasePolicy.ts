@@ -25,7 +25,8 @@ export function createScopedPolicy(
 	selectedRoot: DatabaseSession,
 ): ScopedPolicy {
 	return Object.freeze({
-		run: <T>(
+		// Async so that every validation failure below rejects the returned promise.
+		run: async <T>(
 			selected: DatabaseSession | TransactionSession,
 			policy: EstablishedDatabasePolicy,
 			work: (child: TransactionSession) => T | Promise<T>,

@@ -378,7 +378,7 @@ export {
 	morphOne,
 	morphTo,
 } from '../core/database/relationships.ts';
-export { projectPluck, uniqueColumnSelect } from '../core/database/repositoryQuery.ts';
+export { projectPluck, uniqueColumnSelect } from '../core/database/pluck.ts';
 export type {
 	BlueprintAction,
 	BlueprintCallback,

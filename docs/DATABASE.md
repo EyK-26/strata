@@ -206,7 +206,7 @@ must not provision roles or perform migrations. See [tenancy](TENANCY.md).
 
 ## Application migrations
 
-Generate a file with `bunx strata make:migration create_categories`, then keep its
+Generate a file with `bun strata make:migration create_categories`, then keep its
 generated name and fill in its schema callbacks:
 
 ```ts
@@ -226,7 +226,7 @@ export default defineMigration({
 });
 ```
 
-Run `bun run db:migrate`; use `bunx strata migrate:status` to inspect supplied
+Run `bun run db:migrate`; use `bun strata migrate:status` to inspect supplied
 migration history. Files live in `src/db/migrations`, tracked in
 `framework_migrations`. Seed separately. Preserve applied filenames and definitions;
 add a new migration for later changes. `migrate:fresh` is a destructive development
@@ -299,7 +299,7 @@ for the optional capability and limits.
 
 ## Factories
 
-`bunx strata make:factory Note` writes a factory helper for an existing model.
+`bun strata make:factory Note` writes a factory helper for an existing model.
 Its definition supplies a complete `NoteRecord`; `make()` performs no database work.
 For `create()`, provide persistence from the current execution, such as
 `async values => (await database.model(Note).create(values)).toObject()`.

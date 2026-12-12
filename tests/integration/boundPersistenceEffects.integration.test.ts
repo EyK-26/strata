@@ -194,26 +194,24 @@ async function fixture(
 						);
 						let wrongCallbacks = 0;
 
-						assert.throws(
-							() =>
-								context.policy.run(
-									context.database,
-									{ kind: 'tenant', tenantId: row.tenant_id + 100 },
-									() => {
-										wrongCallbacks++;
-									},
-								),
+						await assert.rejects(
+							context.policy.run(
+								context.database,
+								{ kind: 'tenant', tenantId: row.tenant_id + 100 },
+								() => {
+									wrongCallbacks++;
+								},
+							),
 							/Established tenant identity mismatch/,
 						);
-						assert.throws(
-							() =>
-								context.policy.run(
-									context.database.connection('other'),
-									{ kind: 'tenant', tenantId: row.tenant_id },
-									() => {
-										wrongCallbacks++;
-									},
-								),
+						await assert.rejects(
+							context.policy.run(
+								context.database.connection('other'),
+								{ kind: 'tenant', tenantId: row.tenant_id },
+								() => {
+									wrongCallbacks++;
+								},
+							),
 							/different application, execution or pool/,
 						);
 						assert.equal(wrongCallbacks, 0, 'mismatch/pool refusal before callback effects');
@@ -545,11 +543,10 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 
 				const database = scope.resolve(DATABASE_SESSION_TOKEN);
 
-				assert.throws(
-					() =>
-						publication.policy.run(database, { kind: 'tenant', tenantId: 1 }, () => {
-							admitted++;
-						}),
+				await assert.rejects(
+					publication.policy.run(database, { kind: 'tenant', tenantId: 1 }, () => {
+						admitted++;
+					}),
 					/different application, execution or pool/,
 				);
 				assert.equal(admitted, 0, 'same-app foreign execution refused');
@@ -570,11 +567,10 @@ test('native max-one pool is free during listener HTTP I/O; supplied policy reen
 
 				const database = scope.resolve(DATABASE_SESSION_TOKEN);
 
-				assert.throws(
-					() =>
-						publication.policy.run(database, { kind: 'tenant', tenantId: 1 }, () => {
-							admitted++;
-						}),
+				await assert.rejects(
+					publication.policy.run(database, { kind: 'tenant', tenantId: 1 }, () => {
+						admitted++;
+					}),
 					/different application, execution or pool/,
 				);
 				assert.equal(admitted, 0, 'foreign app refused');

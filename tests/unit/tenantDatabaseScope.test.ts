@@ -58,11 +58,11 @@ describe('runWithTenantDatabase', () => {
 				},
 			},
 			async ({ database, policy }) => {
-				expect(() =>
+				await expect(
 					runWithTenantDatabase(database, policy, { id: 2, slug: 'other' }, async () => {
 						calls++;
 					}),
-				).toThrow('Established tenant identity mismatch');
+				).rejects.toThrow('Established tenant identity mismatch');
 			},
 			{ envelope: { kind: 'command', tenant: { id: tenant.id } } },
 		);
@@ -81,13 +81,27 @@ describe('runWithTenantDatabase', () => {
 					},
 				},
 				async ({ database, policy }) => {
-					expect(() => runWithTenantDatabase(database, policy, tenant, async () => 'nope')).toThrow(
-						/requires PostgreSQL/,
-					);
+					await expect(
+						runWithTenantDatabase(database, policy, tenant, async () => 'nope'),
+					).rejects.toThrow(/requires PostgreSQL/);
 				},
 				{ driver, envelope: { kind: 'command', tenant: { id: tenant.id } } },
 			);
 			expect(queries).toBe(0);
 		});
 	}
+
+	test('a missing tenant or policy rejects the returned promise instead of throwing', async () => {
+		await withPolicyPersistence(
+			{ unsafe: async <T>(): Promise<T[]> => [] },
+			async ({ database, policy }) => {
+				const missingTenant = runWithTenantDatabase(database, policy, undefined as never, () => 1);
+
+				const missingPolicy = runWithTenantDatabase(database, undefined as never, tenant, () => 1);
+
+				await expect(missingTenant).rejects.toThrow(TypeError);
+				await expect(missingPolicy).rejects.toThrow(TypeError);
+			},
+		);
+	});
 });
