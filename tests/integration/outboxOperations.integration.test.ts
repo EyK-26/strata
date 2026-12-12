@@ -119,6 +119,7 @@ async function operationsFixture(url: string) {
 			const owner = route.operations === 'foreign' ? foreign : application;
 
 			assert.ok(owner);
+
 			if (envelope.actor?.kind === 'system') {
 				phases.push(envelope.actor.policy);
 			}
@@ -216,9 +217,7 @@ async function operationsFixture(url: string) {
 			);
 
 		const delivery = (id: string) =>
-			operations({ kind: 'command' }, ({ database }) =>
-				outbox.getDelivery(database, id, 'effect'),
-			);
+			operations({ kind: 'command' }, ({ database }) => outbox.getDelivery(database, id, 'effect'));
 
 		return {
 			admin,
@@ -245,6 +244,7 @@ async function operationsFixture(url: string) {
 			async close() {
 				try {
 					assert.equal((await owner.stop()).successful, true);
+
 					if (foreign) {
 						assert.equal((await foreign.stop()).successful, true);
 					}
@@ -310,9 +310,9 @@ test('two-pool RLS outbox retains publication, observation and listener scopes',
 					await expect(outbox.replay('global', 'effect')).rejects.toThrow(
 						'outside business transactions',
 					);
-					await expect(
-						outbox.work({ signal: new AbortController().signal }),
-					).rejects.toThrow('outside business transactions');
+					await expect(outbox.work({ signal: new AbortController().signal })).rejects.toThrow(
+						'outside business transactions',
+					);
 				}),
 			);
 		}
@@ -374,16 +374,19 @@ test('operations workers retry, replay and renew global listener leases without 
 
 		try {
 			await bounded(entered.promise);
-			const [initial] = await admin<{ lease_until: string }[]>
-				`SELECT lease_until FROM strata_outbox_delivery WHERE event_id = 'retry-global'`;
+			const [initial] = await admin<
+				{ lease_until: string }[]
+			>`SELECT lease_until FROM strata_outbox_delivery WHERE event_id = 'retry-global'`;
 
 			let renewed = false;
 
 			for (let index = 0; index < 100; index++) {
-				const [current] = await admin<{ lease_until: string }[]>
-					`SELECT lease_until FROM strata_outbox_delivery WHERE event_id = 'retry-global'`;
+				const [current] = await admin<
+					{ lease_until: string }[]
+				>`SELECT lease_until FROM strata_outbox_delivery WHERE event_id = 'retry-global'`;
 
 				renewed = Number(current?.lease_until) > Number(initial?.lease_until);
+
 				if (renewed) {
 					break;
 				}
@@ -426,9 +429,7 @@ test('operations reject foreign apps and pools, retaining tenant listener owners
 			route.operations = selection;
 			await expect(outbox.processNext()).rejects.toThrow('scope');
 			await expect(outbox.replay('owned', 'effect')).rejects.toThrow('scope');
-			await expect(outbox.work({ signal: new AbortController().signal })).rejects.toThrow(
-				'scope',
-			);
+			await expect(outbox.work({ signal: new AbortController().signal })).rejects.toThrow('scope');
 			expect(await delivery('owned')).toMatchObject({ status: 'pending', attempts: 0 });
 		}
 
@@ -437,9 +438,9 @@ test('operations reject foreign apps and pools, retaining tenant listener owners
 			await selectedInvoke({ kind: 'command' }, async ({ database }) => {
 				await expect(outbox.getDelivery(database, 'owned', 'effect')).rejects.toThrow('scope');
 				await database.transaction(async (selected) => {
-					await expect(
-						outbox.publish(selected, 'created', {}, { tenantId: null }),
-					).rejects.toThrow('scope');
+					await expect(outbox.publish(selected, 'created', {}, { tenantId: null })).rejects.toThrow(
+						'scope',
+					);
 				});
 			});
 		}
@@ -450,7 +451,7 @@ test('operations reject foreign apps and pools, retaining tenant listener owners
 			expired = database;
 		});
 		assert.ok(expired);
-		await expect(outbox.getDelivery(expired, 'owned', 'effect')).rejects.toThrow('scope');
+		await expect(outbox.getDelivery(expired, 'owned', 'effect')).rejects.toThrow('APPLICATION_SCOPE_EXPIRED');
 
 		route.listener = 'operations';
 		expect(await outbox.processNext()).toBe(true);

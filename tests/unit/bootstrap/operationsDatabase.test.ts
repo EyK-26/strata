@@ -21,13 +21,19 @@ const url = 'postgresql://operations:operations-secret@localhost:5432/app?sslmod
 describe('operations database configuration', () => {
 	test('requires explicit operations credentials and snapshots the runtime pool options', () => {
 		for (const value of [undefined, '', '  ']) {
-			expect(resolveOperationsDatabase({
-				OPERATIONS_DATABASE_URL: value,
-				MIGRATION_DATABASE_URL: url,
-			}, main)).toBeUndefined();
+			expect(
+				resolveOperationsDatabase(
+					{
+						OPERATIONS_DATABASE_URL: value,
+						MIGRATION_DATABASE_URL: url,
+					},
+					main,
+				),
+			).toBeUndefined();
 		}
 
 		const env = { OPERATIONS_DATABASE_URL: `  ${url}  ` };
+
 		const result = resolveOperationsDatabase(env, main);
 
 		expect(result).toEqual({ ...main, url });
@@ -38,12 +44,22 @@ describe('operations database configuration', () => {
 	});
 
 	test('normalizes scheme, host, default port and escaped role/database identity', () => {
-		expect(resolveOperationsDatabase({
-			OPERATIONS_DATABASE_URL: 'postgresql://ops:secret@LOCALHOST:5432/a%70p',
-		}, main)?.driver).toBe('pgsql');
-		expect(() => resolveOperationsDatabase({
-			OPERATIONS_DATABASE_URL: 'postgres://r%75ntime:other@localhost/app',
-		}, main)).toThrow('distinct');
+		expect(
+			resolveOperationsDatabase(
+				{
+					OPERATIONS_DATABASE_URL: 'postgresql://ops:secret@LOCALHOST:5432/a%70p',
+				},
+				main,
+			)?.driver,
+		).toBe('pgsql');
+		expect(() =>
+			resolveOperationsDatabase(
+				{
+					OPERATIONS_DATABASE_URL: 'postgres://runtime:runtime-secret@localhost/app',
+				},
+				main,
+			),
+		).toThrow('distinct');
 	});
 
 	test('rejects mismatched targets and invalid identities without exposing credentials', () => {
@@ -61,12 +77,22 @@ describe('operations database configuration', () => {
 			'postgres://operations:operations-secret@localhost:0/app',
 			'postgres://operations:operations-secret@localhost:65536/app',
 			'postgres://operations:operations-secret@localhost/app#fragment',
-			...['host', 'hostaddr', 'port', 'database', 'dbname', 'user', 'username', 'service', 'options']
-				.map((key) => `postgres://operations:operations-secret@localhost/app?${key}=other`),
+			...[
+				'host',
+				'hostaddr',
+				'port',
+				'database',
+				'dbname',
+				'user',
+				'username',
+				'service',
+				'options',
+			].map((key) => `postgres://operations:operations-secret@localhost/app?${key}=other`),
 		];
 
 		for (const value of invalid) {
 			let failure: unknown;
+
 			try {
 				resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: value }, main);
 			} catch (error) {
@@ -77,27 +103,51 @@ describe('operations database configuration', () => {
 			expect(String(failure)).not.toContain('runtime-secret');
 		}
 
-		expect(() => resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: url }, {
-			...main, url: 'postgres://runtime:runtime-secret@localhost/app?host=other',
-		})).toThrow(TypeError);
-		expect(() => resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: url }, {
-			...main, driver: 'sqlite',
-		} as unknown as DatabaseConnectionOptions)).toThrow('pgsql');
+		expect(() =>
+			resolveOperationsDatabase(
+				{ OPERATIONS_DATABASE_URL: url },
+				{
+					...main,
+					url: 'postgres://runtime:runtime-secret@localhost/app?host=other',
+				},
+			),
+		).toThrow(TypeError);
+		expect(() =>
+			resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: url }, {
+				...main,
+				driver: 'sqlite',
+			} as unknown as DatabaseConnectionOptions),
+		).toThrow('pgsql');
 	});
 });
 
 describe('operations database live role guard', () => {
 	const options: DatabaseConnectionOptions = { ...main, url };
-	const allowed = { bypass_rls: true, administrative: false, role_admin: false, session_role: true };
+
+	const allowed = {
+		bypass_rls: true,
+		administrative: false,
+		role_admin: false,
+		session_role: true,
+	};
 
 	test('checks the live session and closes the dedicated connection', async () => {
 		let closed = 0;
+
 		let query = '';
+
 		await assertOperationsDatabase(options, (received) => {
 			expect(received).toBe(options);
+
 			return {
-				async unsafe(sql) { query = sql; return [allowed]; },
-				async close() { closed++; },
+				async unsafe(sql) {
+					query = sql;
+
+					return [allowed];
+				},
+				async close() {
+					closed++;
+				},
 			};
 		});
 		expect(query).toContain('session_user');
@@ -115,53 +165,102 @@ describe('operations database live role guard', () => {
 			[{ ...allowed, session_role: false }],
 		]) {
 			let closed = 0;
-			await expect(assertOperationsDatabase(options, () => ({
-				async unsafe() { return rows; },
-				close() { closed++; },
-			}))).rejects.toThrow('validation failed');
+
+			await expect(
+				assertOperationsDatabase(options, () => ({
+					async unsafe() {
+						return rows;
+					},
+					close() {
+						closed++;
+					},
+				})),
+			).rejects.toThrow('validation failed');
 			expect(closed).toBe(1);
 		}
 	});
 
 	test('does not expose constructor, query or cleanup error details', async () => {
 		const secret = new Error('postgres://admin:private-password@private-host/private-db');
+
 		const failure = {
-			message: 'Operations database validation failed. Configure a BYPASSRLS login role without administrative or role-management rights.',
+			message:
+				'Operations database validation failed. Configure a BYPASSRLS login role without administrative or role-management rights.',
 		};
-		const cleanupFailure = { message: 'Operations database validation could not close its connection.' };
-		await expect(assertOperationsDatabase(options, () => { throw secret; }))
-			.rejects.toMatchObject(failure);
+
+		const cleanupFailure = {
+			message: 'Operations database validation could not close its connection.',
+		};
+
+		await expect(
+			assertOperationsDatabase(options, () => {
+				throw secret;
+			}),
+		).rejects.toMatchObject(failure);
 
 		let closed = 0;
-		await expect(assertOperationsDatabase(options, () => ({
-			async unsafe() { throw secret; },
-			close() { closed++; },
-		}))).rejects.toMatchObject(failure);
+
+		await expect(
+			assertOperationsDatabase(options, () => ({
+				async unsafe() {
+					throw secret;
+				},
+				close() {
+					closed++;
+				},
+			})),
+		).rejects.toMatchObject(failure);
 		expect(closed).toBe(1);
 
-		await expect(assertOperationsDatabase(options, () => ({
-			async unsafe() { return [allowed]; },
-			async close() { throw secret; },
-		}))).rejects.toMatchObject(cleanupFailure);
+		await expect(
+			assertOperationsDatabase(options, () => ({
+				async unsafe() {
+					return [allowed];
+				},
+				async close() {
+					throw secret;
+				},
+			})),
+		).rejects.toMatchObject(cleanupFailure);
 
-		await expect(assertOperationsDatabase(options, () => ({
-			async unsafe() { throw secret; },
-			async close() { throw secret; },
-		}))).rejects.toMatchObject(cleanupFailure);
+		await expect(
+			assertOperationsDatabase(options, () => ({
+				async unsafe() {
+					throw secret;
+				},
+				async close() {
+					throw secret;
+				},
+			})),
+		).rejects.toMatchObject(cleanupFailure);
 	});
 
 	test('rejects invalid standalone options before connecting', async () => {
 		let connected = false;
+
 		const connect = () => {
 			connected = true;
 			throw new Error('Must not connect.');
 		};
-		await expect(assertOperationsDatabase({
-			...options, driver: 'sqlite',
-		} as unknown as DatabaseConnectionOptions, connect)).rejects.toThrow('pgsql');
-		await expect(assertOperationsDatabase({
-			...options, url: 'invalid',
-		}, connect)).rejects.toThrow('explicit PostgreSQL URLs');
+
+		await expect(
+			assertOperationsDatabase(
+				{
+					...options,
+					driver: 'sqlite',
+				} as unknown as DatabaseConnectionOptions,
+				connect,
+			),
+		).rejects.toThrow('pgsql');
+		await expect(
+			assertOperationsDatabase(
+				{
+					...options,
+					url: 'invalid',
+				},
+				connect,
+			),
+		).rejects.toThrow('explicit PostgreSQL URLs');
 		expect(connected).toBe(false);
 	});
 });

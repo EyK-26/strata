@@ -8,10 +8,7 @@ import { DATABASE_MANAGER_TOKEN, DATABASE_SESSION_TOKEN } from '@getstrata/core/
 import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
 
-import {
-	assertOwnedSession,
-	DATABASE_OWNERSHIP_TOKEN,
-} from '../../src/core/database/ormInternal';
+import { assertOwnedSession, DATABASE_OWNERSHIP_TOKEN } from '../../src/core/database/ormInternal';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
@@ -26,6 +23,7 @@ class IsolatedEntry extends defineModel({
 test('Postgres isolated sessions share the registry and retain separate ownership', () =>
 	withIsolatedPostgres(async (fixture) => {
 		const token = createServiceToken<DatabaseSession>('private.operations');
+
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
@@ -38,18 +36,26 @@ test('Postgres isolated sessions share the registry and retain separate ownershi
 				isolated: { connection: 'operations', token },
 			}),
 		});
+
 		const control = new SQL(fixture.url);
+
 		const pids: number[] = [];
+
 		const saved: DatabaseSession[] = [];
+
 		const rollback = new Error('ordinary transaction rollback');
 
 		try {
 			await app.start();
 			await app.run(async (scope) => {
 				const normal = scope.resolve(DATABASE_SESSION_TOKEN);
+
 				const isolated = scope.resolve(token);
+
 				const ownership = scope.resolve(DATABASE_OWNERSHIP_TOKEN);
+
 				const mainIdentity = ownership.connections.main;
+
 				const isolatedIdentity = ownership.connections.operations;
 
 				if (!mainIdentity || !isolatedIdentity) {
@@ -61,6 +67,7 @@ test('Postgres isolated sessions share the registry and retain separate ownershi
 				expect(isolatedIdentity).toEqual({ driver: 'pgsql', max: 1 });
 				expect(isolatedIdentity).not.toBe(mainIdentity);
 				const mainOwner = { app: ownership.app, configuredPool: mainIdentity };
+
 				const isolatedOwner = { app: ownership.app, configuredPool: isolatedIdentity };
 
 				expect(() => assertOwnedSession(mainOwner, normal)).not.toThrow();
@@ -75,42 +82,52 @@ test('Postgres isolated sessions share the registry and retain separate ownershi
 					params: [],
 				});
 
-				await expect(normal.transaction(async (tx) => {
-					await tx.execute({
-						text: "SELECT set_config('strata.isolation_probe','ordinary',TRUE)", params: [],
-					});
-					await tx.model(IsolatedEntry).create({ id: 1, value: 'rolled back' });
-					const [main] = await tx.execute<{ pid: number }>({
-						text: 'SELECT pg_backend_pid() AS pid', params: [],
-					});
-
-					if (!main) {
-						throw new Error('Missing ordinary backend');
-					}
-					pids.push(main.pid);
-					// The separate pool must remain available while the ordinary pool is pinned.
-					await bounded(isolated.transaction(async (operations) => {
-						const [other] = await operations.execute<{ pid: number; value: string | null }>({
-							text: "SELECT pg_backend_pid() AS pid,current_setting('strata.isolation_probe',TRUE) AS value",
+				await expect(
+					normal.transaction(async (tx) => {
+						await tx.execute({
+							text: "SELECT set_config('strata.isolation_probe','ordinary',TRUE)",
+							params: [],
+						});
+						await tx.model(IsolatedEntry).create({ id: 1, value: 'rolled back' });
+						const [main] = await tx.execute<{ pid: number }>({
+							text: 'SELECT pg_backend_pid() AS pid',
 							params: [],
 						});
 
-						if (!other) {
-							throw new Error('Missing isolated backend');
+						if (!main) {
+							throw new Error('Missing ordinary backend');
 						}
-						pids.push(other.pid);
-						expect(other.pid).not.toBe(main.pid);
-						expect(other.value).toBeNull();
-						expect(() => assertOwnedSession(isolatedOwner, operations, true)).not.toThrow();
-						expect(() => assertOwnedSession(mainOwner, operations, true)).toThrow();
-						await operations.model(IsolatedEntry).create({ id: 2, value: 'committed' });
-					}));
-					throw rollback;
-				})).rejects.toBe(rollback);
+
+						pids.push(main.pid);
+						// The separate pool must remain available while the ordinary pool is pinned.
+						await bounded(
+							isolated.transaction(async (operations) => {
+								const [other] = await operations.execute<{ pid: number; value: string | null }>({
+									text: "SELECT pg_backend_pid() AS pid,current_setting('strata.isolation_probe',TRUE) AS value",
+									params: [],
+								});
+
+								if (!other) {
+									throw new Error('Missing isolated backend');
+								}
+
+								pids.push(other.pid);
+								expect(other.pid).not.toBe(main.pid);
+								expect(other.value).toBeNull();
+								expect(() => assertOwnedSession(isolatedOwner, operations, true)).not.toThrow();
+								expect(() => assertOwnedSession(mainOwner, operations, true)).toThrow();
+								await operations.model(IsolatedEntry).create({ id: 2, value: 'committed' });
+							}),
+						);
+						throw rollback;
+					}),
+				).rejects.toBe(rollback);
 
 				for (const database of [normal, isolated]) {
 					expect(await database.model(IsolatedEntry).find(1)).toBeNull();
-					expect((await database.model(IsolatedEntry).findOrFail(2)).get('value')).toBe('committed');
+					expect((await database.model(IsolatedEntry).findOrFail(2)).get('value')).toBe(
+						'committed',
+					);
 					expect(await database.execute({ text: 'SELECT 19 AS value', params: [] })).toEqual([
 						{ value: 19 },
 					]);
@@ -119,6 +136,7 @@ test('Postgres isolated sessions share the registry and retain separate ownershi
 			for (const database of saved) {
 				await expect(database.execute({ text: 'SELECT 1', params: [] })).rejects.toThrow();
 			}
+
 			await app.run(async (scope) => {
 				const next = scope.resolve(token);
 
@@ -133,6 +151,7 @@ test('Postgres isolated sessions share the registry and retain separate ownershi
 			try {
 				// Confirm that both real native sessions disappear after application cleanup.
 				const deadline = Date.now() + 2000;
+
 				let remaining = 0;
 
 				do {
@@ -141,13 +160,12 @@ test('Postgres isolated sessions share the registry and retain separate ownershi
 						[pids[0] ?? -1, pids[1] ?? -1],
 					);
 
-					if (!row) {
-						throw new Error('Missing backend count');
-					}
-					remaining = Number(row.remaining);
+					remaining = Number(row?.remaining);
+
 					if (remaining === 0) {
 						break;
 					}
+
 					await Bun.sleep(10);
 				} while (Date.now() < deadline);
 

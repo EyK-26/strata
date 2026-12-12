@@ -394,9 +394,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const dbOptions = databaseOptions(env);
 
-		const privileged = definition.tenancy === 'rls'
-			? resolveOperationsDatabase(env, dbOptions)
-			: undefined;
+		const privileged =
+			definition.tenancy === 'rls' ? resolveOperationsDatabase(env, dbOptions) : undefined;
 
 		const isolated = privileged
 			? { connection: 'operations', token: createServiceToken<DatabaseSession>('app.operations') }
@@ -648,9 +647,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			},
 			onConstructed: (owner) => {
 				invoke = owner.invoke;
+
 				if (isolated) {
 					invokeOperations = createPersistenceInvocation(owner.application, isolated.token);
 				}
+
 				options.onConstructed?.(owner.application);
 
 				return undefined;

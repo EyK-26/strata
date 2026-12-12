@@ -8,8 +8,8 @@ import { type ApplicationAuthServices, defineApp } from '@getstrata/bootstrap/ap
 import type { Application } from '@getstrata/core/contracts/application';
 import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import { createServiceToken } from '@getstrata/core/contracts/token';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
+import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 import { SQL } from 'bun';
 
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -51,12 +51,17 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 
 	const observations: Array<{ role: string; read_only: string }> = [];
 
+	const cleanupErrors: unknown[] = [];
+
 	const fetchSpy = spyOn(globalThis, 'fetch');
 
 	try {
 		const urls = new Map<string, string>();
 
-		for (const [role, bypass] of [[mainRole, false], [operationsRole, true]] as const) {
+		for (const [role, bypass] of [
+			[mainRole, false],
+			[operationsRole, true],
+		] as const) {
 			const password = crypto.randomUUID().replaceAll('-', '');
 
 			await control.unsafe(
@@ -133,8 +138,9 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 			);
 			await admin.unsafe(`GRANT SELECT ON ${table} TO ${mainRole},${operationsRole}`);
 		}
+
 		await admin.unsafe(
-			"CREATE FUNCTION stamp_export_role() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.exported_by=current_user; RETURN NEW; END $$",
+			'CREATE FUNCTION stamp_export_role() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.exported_by=current_user; RETURN NEW; END $$',
 		);
 		await admin.unsafe(
 			'CREATE TRIGGER stamp_export_role BEFORE UPDATE OF exported_at ON audit_log FOR EACH ROW EXECUTE FUNCTION stamp_export_role()',
@@ -153,7 +159,7 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 			database: (environment) => {
 				ok(environment.APP_DATABASE_URL);
 
-				return { driver: 'pgsql', url: environment.APP_DATABASE_URL, max: 1 };
+				return { driver: 'pgsql', url: environment.APP_DATABASE_URL, max: 2 };
 			},
 			migrate: async () => {
 				throw new Error('The fixture schema is prepared explicitly');
@@ -209,7 +215,7 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 		setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
 		let exports = 0;
 
-		fetchSpy.mockImplementation(async (_input, init) => {
+		fetchSpy.mockImplementation(Object.assign(async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
 			exports++;
 			expect(init?.method).toBe('POST');
 			expect(JSON.parse(String(init?.body))).toMatchObject({
@@ -219,14 +225,14 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 				],
 			});
 			const [active] = await admin.unsafe(
-				"SELECT count(*)::int AS count FROM pg_stat_activity WHERE usename=$1 AND xact_start IS NOT NULL",
+				'SELECT count(*)::int AS count FROM pg_stat_activity WHERE usename=$1 AND xact_start IS NOT NULL',
 				[operationsRole],
 			);
 
 			expect(active?.count).toBe(0);
 
 			return new Response('accepted');
-		});
+		}, { preconnect: fetch.preconnect }));
 
 		const boot = await application.createApp({
 			environment: {
@@ -286,10 +292,11 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 				);
 			}
 		}
+
 		expect(observations).toHaveLength(6);
-		expect(observations.every((row) => row.role === operationsRole && row.read_only === 'off')).toBe(
-			true,
-		);
+		expect(
+			observations.every((row) => row.role === operationsRole && row.read_only === 'off'),
+		).toBe(true);
 
 		for (let attempt = 0; attempt < 2; attempt++) {
 			const response = await boot.routes['/metrics'](
@@ -302,6 +309,7 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 			expect(body).toContain('strata_queue_failed_job_collector_success 1');
 			expect(body).toContain('strata_queue_failed_jobs_sample 2');
 		}
+
 		expect(await boot.auditExport()).toBe(2);
 		expect(await boot.auditExport()).toBe(0);
 		expect(exports).toBe(1);
@@ -320,20 +328,25 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 
 		for (let attempt = 0; attempt < 100; attempt++) {
 			const [connections] = await admin.unsafe(
-				"SELECT count(*)::int AS count FROM pg_stat_activity WHERE usename IN ($1,$2)",
+				'SELECT count(*)::int AS count FROM pg_stat_activity WHERE usename IN ($1,$2)',
 				[mainRole, operationsRole],
 			);
 
 			remainingConnections = Number(connections?.count);
-			if (remainingConnections === 0) break;
+
+			if (remainingConnections === 0) {
+				break;
+			}
 
 			await Bun.sleep(10);
 		}
+
 		expect(remainingConnections).toBe(0);
+	} catch (error) {
+		cleanupErrors.push(error);
 	} finally {
 		fetchSpy.mockRestore();
 		resetDnsLookupForTests();
-		const cleanupErrors: unknown[] = [];
 
 		for (const cleanup of [
 			() => owner?.stop(),
@@ -349,8 +362,9 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 				cleanupErrors.push(error);
 			}
 		}
-		if (cleanupErrors.length) {
-			throw new AggregateError(cleanupErrors, 'Operations fixture cleanup failed');
-		}
+
+	}
+	if (cleanupErrors.length) {
+		throw new AggregateError(cleanupErrors, 'Operations fixture failed');
 	}
 });

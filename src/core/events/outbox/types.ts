@@ -58,8 +58,10 @@ interface SqlOutboxBindingOptions {
 	) => Promise<TenantContext | null>;
 }
 
-interface SqlOutboxOptions
-	extends Omit<SqlOutboxBindingOptions, 'invoke' | 'connection' | 'operations'> {
+interface SqlOutboxOptions extends Omit<
+	SqlOutboxBindingOptions,
+	'invoke' | 'connection' | 'operations'
+> {
 	readonly owner: SqlOutboxOwner;
 	readonly operationsOwner?: SqlOutboxOwner;
 }

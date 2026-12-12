@@ -1,6 +1,5 @@
-import { SQL } from 'bun';
-
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
+import { SQL } from 'bun';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -12,8 +11,11 @@ type ConnectionIdentity = Readonly<{
 function connectionIdentity(raw: string): ConnectionIdentity {
 	try {
 		const url = new URL(raw);
+
 		const role = decodeURIComponent(url.username);
+
 		const database = decodeURIComponent(url.pathname.slice(1));
+
 		const port = url.port || '5432';
 
 		if (
@@ -27,7 +29,15 @@ function connectionIdentity(raw: string): ConnectionIdentity {
 			url.hash ||
 			[...url.searchParams.keys()].some((key) =>
 				[
-					'host', 'hostaddr', 'port', 'database', 'dbname', 'user', 'username', 'service', 'options',
+					'host',
+					'hostaddr',
+					'port',
+					'database',
+					'dbname',
+					'user',
+					'username',
+					'service',
+					'options',
 				].includes(key.toLowerCase()),
 			)
 		) {
@@ -58,6 +68,7 @@ export function resolveOperationsDatabase(
 	}
 
 	const runtime = connectionIdentity(main.url);
+
 	const operations = connectionIdentity(url);
 
 	if (runtime.target !== operations.target) {
@@ -128,14 +139,15 @@ export async function assertOperationsDatabase(
 
 	let sql: OperationsSql | undefined;
 
+	let failed = false;
+
 	try {
 		sql = connect(options);
 
 		const [role] = await sql.unsafe(OPERATIONS_ROLE_SQL);
 
 		if (
-			!role ||
-			role.bypass_rls !== true ||
+			role?.bypass_rls !== true ||
 			role.administrative !== false ||
 			role.role_admin !== false ||
 			role.session_role !== true
@@ -145,16 +157,20 @@ export async function assertOperationsDatabase(
 			);
 		}
 	} catch {
+		failed = true;
+	}
+
+	if (sql) {
+		try {
+			await sql.close();
+		} catch {
+			throw new Error('Operations database validation could not close its connection.');
+		}
+	}
+
+	if (failed) {
 		throw new Error(
 			'Operations database validation failed. Configure a BYPASSRLS login role without administrative or role-management rights.',
 		);
-	} finally {
-		if (sql) {
-			try {
-				await sql.close();
-			} catch {
-				throw new Error('Operations database validation could not close its connection.');
-			}
-		}
 	}
 }

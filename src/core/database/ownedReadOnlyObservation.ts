@@ -1,7 +1,11 @@
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 
-import { assertNoOwnedTransaction, assertOwnedSession, DATABASE_OWNERSHIP_TOKEN } from '#strata-orm-internal';
+import {
+	assertNoOwnedTransaction,
+	assertOwnedSession,
+	DATABASE_OWNERSHIP_TOKEN,
+} from '#strata-orm-internal';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
 import type { Application } from '../contracts/application';

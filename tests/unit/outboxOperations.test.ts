@@ -42,8 +42,7 @@ for (const mode of ['missing-operations', 'single-operations'] as const) {
 			invoke: (envelope, work) => createPersistenceInvocation(app, 'main')(envelope, work),
 			operations: {
 				connection: 'operations',
-				invoke: (envelope, work) =>
-					createPersistenceInvocation(app, 'operations')(envelope, work),
+				invoke: (envelope, work) => createPersistenceInvocation(app, 'operations')(envelope, work),
 			},
 			tenancy: 'rls',
 			listeners: [],

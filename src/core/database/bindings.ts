@@ -339,7 +339,6 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 	const entry = entries.find(({ name }) => name === isolated?.connection);
 
 	if (isolated && entry) {
-
 		const managerToken = createServiceToken<DatabaseManager>('core.database.isolated.manager');
 
 		declarations.push(
