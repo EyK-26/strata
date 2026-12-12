@@ -504,8 +504,8 @@ describe('related target model scopes', () => {
 				expect((await Parent.query().doesntHave(name).get()).map((r) => r.id)).toEqual([3, 4]);
 				const rows = await Parent.query().withCount(name, 'visible').get();
 
-				// COUNT(*) is a PostgreSQL bigint, which the driver returns as text.
-				expect(rows.map((r) => r.toObject().visible)).toEqual(['1', '1', '0', '0']);
+				// Model counts normalize the PostgreSQL bigint before hydration.
+				expect(rows.map((r) => r.toObject().visible)).toEqual([1, 1, 0, 0]);
 			}
 
 			expect(await Parent.query().whereHas('rejected').get()).toEqual([]);
@@ -531,7 +531,7 @@ describe('related target model scopes', () => {
 				(await Image.query().withCount('imageable', 'visible').get()).map(
 					(r) => r.toObject().visible,
 				),
-			).toEqual(['1', '1', '0', '0', '1']);
+			).toEqual([1, 1, 0, 0, 1]);
 		});
 	});
 
@@ -592,9 +592,9 @@ describe('related target model scopes', () => {
 						.get()
 				).map((row) => [row.id, row.toObject().visible]),
 			).toEqual([
-				[1, '1'],
-				[3, '1'],
-				[7, '1'],
+				[1, 1],
+				[3, 1],
+				[7, 1],
 			]);
 
 			expect(trace.sqlLog.some((sql) => /\$\d+/.test(sql))).toBe(true);
@@ -649,7 +649,7 @@ describe('related target model scopes', () => {
 				(await JoinedHolder.query().withCount('children', 'visible').get()).map(
 					(row) => row.toObject().visible,
 				),
-			).toEqual(['1', '0', '0', '0']);
+			).toEqual([1, 0, 0, 0]);
 			expect(() => JoinedHolder.query().whereHas('ambiguous')).toThrow('reserved relation table');
 			expect(() => JoinedHolder.query().whereHas('throughConflict')).toThrow(
 				'reserved relation table',

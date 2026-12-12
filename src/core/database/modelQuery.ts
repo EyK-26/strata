@@ -212,8 +212,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	whereFullText(
 		columns:
-			| FullTextColumn<ModelAttributes<TModel>>
-			| readonly FullTextColumn<ModelAttributes<TModel>>[],
+			FullTextColumn<ModelAttributes<TModel>> | readonly FullTextColumn<ModelAttributes<TModel>>[],
 		query: string,
 		options: FullTextOptions = {},
 	): this {
@@ -224,8 +223,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	orWhereFullText(
 		columns:
-			| FullTextColumn<ModelAttributes<TModel>>
-			| readonly FullTextColumn<ModelAttributes<TModel>>[],
+			FullTextColumn<ModelAttributes<TModel>> | readonly FullTextColumn<ModelAttributes<TModel>>[],
 		query: string,
 		options: FullTextOptions = {},
 	): this {

@@ -21,7 +21,7 @@ const table = defineTable<Row, 'id'>({
 	name: 'documents',
 	primaryKey: 'id',
 	columns: ['id', 'title', 'body'],
-	defaultOrderBy: { id: 'asc' },
+	defaultOrderBy: { column: 'id', direction: 'ASC' },
 });
 
 const documents = defineRepository({
@@ -52,15 +52,15 @@ test('native fullText indexes match nullable text queries, language and cursor s
 
 		try {
 			await owner.run(async (selected) => {
-				await Schema.run(sessionSql(selected), 'pgsql', (schema) =>
+				await Schema.run(sessionSql(selected), 'pgsql', (schema) => {
 					schema.create('documents', (columns) => {
 						columns.id();
 						columns.text('title').nullable();
 						columns.text('body').nullable();
 						columns.fullText('body');
 						columns.fullText(['title', 'body'], { name: 'documents_english' });
-					}),
-				);
+					});
+				});
 				for (const [title, body] of [
 					['Running', null],
 					[null, 'run catalog'],
@@ -73,35 +73,40 @@ test('native fullText indexes match nullable text queries, language and cursor s
 					await selected.repository(documents).create({ title, body });
 				}
 
-				await Schema.run(sessionSql(selected), 'pgsql', (schema) =>
+				await Schema.run(sessionSql(selected), 'pgsql', (schema) => {
 					schema.table('documents', (columns) =>
 						columns.fullText(['title', 'body'], {
 							name: 'documents_simple',
 							config: 'pg_catalog.simple',
 							concurrently: true,
 						}),
-					),
-				);
-				await Schema.run(sessionSql(selected), 'pgsql', (schema) =>
+					);
+				});
+				await Schema.run(sessionSql(selected), 'pgsql', (schema) => {
 					schema.table('documents', (columns) =>
 						columns.fullText(['title', 'body'], 'documents_english'),
-					),
-				);
+					);
+				});
 				const repository = selected.repository(documents);
 
 				const ids = (rows: Row[]) => rows.map((row) => row.id);
 
-				expect(ids(await repository.query().whereFullText(['title', 'body'], 'run').get()))
-					.toEqual([1, 2, 7]);
+				expect(ids(await repository.query().whereFullText(['title', 'body'], 'run').get())).toEqual(
+					[1, 2, 7],
+				);
 				expect(ids(await repository.query().whereFullText('body', 'run').get())).toEqual([2, 7]);
-				expect(ids(await repository.query().whereFullText(['title', 'body'], 'cat dog').get()))
-					.toEqual([3]);
-				expect(ids(await repository.query().whereFullText(['title', 'body'], 'catdog').get()))
-					.toEqual([4]);
+				expect(
+					ids(await repository.query().whereFullText(['title', 'body'], 'cat dog').get()),
+				).toEqual([3]);
+				expect(
+					ids(await repository.query().whereFullText(['title', 'body'], 'catdog').get()),
+				).toEqual([4]);
 				expect(await repository.query().whereFullText(['title', 'body'], '').get()).toEqual([]);
 				expect(await repository.query().whereFullText(['title', 'body'], 'the').get()).toEqual([]);
-				const simple = () => repository.query()
-					.whereFullText(['title', 'body'], 'running', { config: 'pg_catalog.simple' });
+				const simple = () =>
+					repository
+						.query()
+						.whereFullText(['title', 'body'], 'running', { config: 'pg_catalog.simple' });
 
 				const first = await simple().cursorPaginate({ perPage: 1 });
 
@@ -114,35 +119,50 @@ test('native fullText indexes match nullable text queries, language and cursor s
 
 				expect(ids(second.data)).toEqual([7]);
 				expect(second.meta.has_more).toBe(false);
-				expect(ids(await repository.query().where({ id: 5 })
-					.orWhereFullText(['title', 'body'], 'running', { config: 'simple' }).get()))
-					.toEqual([1, 5, 7]);
-				expect(ids(await repository.query().where((where) => where
+				expect(
+					ids(
+						await repository
+							.query()
+							.where({ id: 5 })
+							.orWhereFullText(['title', 'body'], 'running', { config: 'simple' })
+							.get(),
+					),
+				).toEqual([1, 5, 7]);
+				expect(
+					ids(
+						await repository
+							.query()
+							.where((where) =>
+								where.whereFullText('title', 'cat').orWhereFullText('body', 'catalog'),
+							)
+							.get(),
+					),
+				).toEqual([2, 3]);
+				const models = await selected
+					.model(documentModel)
+					.query()
 					.whereFullText('title', 'cat')
-					.orWhereFullText('body', 'catalog')).get())).toEqual([2, 3]);
-				const models = await selected.model(documentModel).query()
-					.whereFullText('title', 'cat')
-					.orWhereFullText('body', 'catalog').get();
+					.orWhereFullText('body', 'catalog')
+					.get();
 
 				expect(models.map((model) => model.id)).toEqual([2, 3]);
 
 				await selected.transaction(async (transaction) => {
 					await transaction.execute({ text: 'SET LOCAL enable_seqscan = off', params: [] });
-					const where = new WhereBuilder<Row>()
-						.whereFullText(['title', 'body'], 'running');
+					const where = new WhereBuilder<Row>().whereFullText(['title', 'body'], 'running');
 
 					const query = buildSelectQuery(dialectFor('pgsql'), table, { orderBy: [] }, where.nodes);
 
 					const plan = await transaction.execute({
-						text: 'EXPLAIN (FORMAT JSON) ' + query.text,
+						text: `EXPLAIN (FORMAT JSON) ${query.text}`,
 						params: query.params,
 					});
 
 					expect(JSON.stringify(plan)).toContain('documents_english');
 				});
-				await Schema.run(sessionSql(selected), 'pgsql', (schema) =>
-					schema.table('documents', (columns) => columns.dropIndex('documents_simple')),
-				);
+				await Schema.run(sessionSql(selected), 'pgsql', (schema) => {
+					schema.table('documents', (columns) => columns.dropIndex('documents_simple'));
+				});
 				const indexes = await selected.execute<{ name: string }>({
 					text: "SELECT indexname AS name FROM pg_indexes WHERE tablename = 'documents'",
 					params: [],
@@ -166,7 +186,7 @@ test('stored-vector matching and rank use the explicitly selected PostgreSQL con
 		try {
 			await owner.run(async (selected) => {
 				await selected.execute({
-					text: "CREATE TABLE stored_search(id INTEGER, vector TSVECTOR)",
+					text: 'CREATE TABLE stored_search(id INTEGER, vector TSVECTOR)',
 					params: [],
 				});
 				await selected.execute({
@@ -180,23 +200,29 @@ test('stored-vector matching and rank use the explicitly selected PostgreSQL con
 				});
 
 				const query = buildSelectQuery(dialectFor('pgsql'), stored, {
-					select: [{
-						kind: 'tsRank',
-						table: 'stored_search',
-						column: 'vector',
-						query: 'the',
-						config: 'simple',
-						as: 'rank',
-					}],
+					select: [
+						{
+							kind: 'tsRank',
+							table: 'stored_search',
+							column: 'vector',
+							query: 'the',
+							config: 'simple',
+							as: 'rank',
+						},
+					],
 					where: { vector: { tsMatch: { query: 'the', config: 'simple' } } },
 				});
 
 				const [ranked] = await selected.execute<{ rank: number }>(query);
 
 				expect(ranked?.rank).toBeGreaterThan(0);
-				expect(await selected.execute(buildSelectQuery(dialectFor('pgsql'), stored, {
-					where: { vector: { tsMatch: 'the' } },
-				}))).toEqual([]);
+				expect(
+					await selected.execute(
+						buildSelectQuery(dialectFor('pgsql'), stored, {
+							where: { vector: { tsMatch: 'the' } },
+						}),
+					),
+				).toEqual([]);
 			});
 		} finally {
 			await owner.close();

@@ -1,4 +1,5 @@
 import { fullTextColumns, fullTextConfig, type FullTextOptions } from '../fullText.ts';
+
 import { ColumnDefinition, ForeignIdColumnDefinition } from './columnDefinition.ts';
 
 type IndexKind = 'index' | 'unique' | 'partial' | 'uniquePartial' | 'fullText' | 'gin';

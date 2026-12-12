@@ -18,8 +18,8 @@ import {
 	isolatedConnection,
 	isolatedPostgresProvider,
 	startIsolatedPostgresApplication,
-	withIsolatedPostgresSetup,
 	UNOPENED_POSTGRES,
+	withIsolatedPostgresSetup,
 } from '../helpers/isolatedPostgres';
 
 test('query plans detach binary parameters and do not touch hidden metadata', () => {
@@ -224,17 +224,19 @@ test('malformed repository and model query snapshots are owned rejections withou
 
 	const database = await createIsolatedPostgres('b3_snapshots');
 
-	const app = await withIsolatedPostgresSetup([database], () => createNativePersistenceApplication(
-		{
-			default: 'main',
-			repositories: [notes],
-			models: [note],
-			connections: { main: isolatedConnection(database) },
-		},
-		() => {
-			sql++;
-		},
-	));
+	const app = await withIsolatedPostgresSetup([database], () =>
+		createNativePersistenceApplication(
+			{
+				default: 'main',
+				repositories: [notes],
+				models: [note],
+				connections: { main: isolatedConnection(database) },
+			},
+			() => {
+				sql++;
+			},
+		),
+	);
 
 	try {
 		for (const kind of ['repository', 'model query'] as const) {
@@ -321,11 +323,13 @@ test('unbranded definition-looking write data is detached ordinary data before a
 
 	const database = await createIsolatedPostgres('b3_snapshots');
 
-	const app = await withIsolatedPostgresSetup([database], () => createNativePersistenceApplication({
-		default: 'main',
-		repositories: [notes],
-		connections: { main: isolatedConnection(database) },
-	}));
+	const app = await withIsolatedPostgresSetup([database], () =>
+		createNativePersistenceApplication({
+			default: 'main',
+			repositories: [notes],
+			connections: { main: isolatedConnection(database) },
+		}),
+	);
 
 	try {
 		await app.run(async (db) => {
@@ -389,16 +393,18 @@ test('genuine RepositoryQuery exposes detached options and owns malformed snapsh
 
 	const database = await createIsolatedPostgres('b3_snapshots');
 
-	const app = await withIsolatedPostgresSetup([database], () => createNativePersistenceApplication(
-		{
-			default: 'main',
-			repositories: [notes],
-			connections: { main: isolatedConnection(database), other: UNOPENED_POSTGRES },
-		},
-		() => {
-			sql++;
-		},
-	));
+	const app = await withIsolatedPostgresSetup([database], () =>
+		createNativePersistenceApplication(
+			{
+				default: 'main',
+				repositories: [notes],
+				connections: { main: isolatedConnection(database), other: UNOPENED_POSTGRES },
+			},
+			() => {
+				sql++;
+			},
+		),
+	);
 
 	try {
 		await app.run(async (db) => {

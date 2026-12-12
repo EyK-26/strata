@@ -16,10 +16,13 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import {
 	createIsolatedPostgres,
+	createIsolatedPostgresDatabases,
+	type IsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
 	startIsolatedPostgresApplication,
 	UNOPENED_POSTGRES,
+	withIsolatedPostgresSetup,
 } from '../../helpers/isolatedPostgres';
 
 type Row = { sku: string; title: string };
@@ -59,8 +62,8 @@ const config = {
 };
 
 /** An application on its own PostgreSQL database; stopping the application drops it. */
-async function isolatedApplication() {
-	const database = await createIsolatedPostgres('b1_modeldef');
+async function isolatedApplication(supplied?: IsolatedPostgres) {
+	const database = supplied ?? await createIsolatedPostgres('b1_modeldef');
 
 	const app = createApplication({
 		providers: [isolatedPostgresProvider(database)],
@@ -155,33 +158,37 @@ describe('declarative model repositories', () => {
 		}
 	});
 	test('the same definitions follow concurrent explicit application connections', async () => {
-		const apps = [await isolatedApplication(), await isolatedApplication()];
+		const databases = await createIsolatedPostgresDatabases(['b1_modeldef', 'b1_modeldef']);
 
-		await Promise.all(apps.map((app) => app.start()));
-		try {
-			const results = await Promise.all(
-				apps.map((app, index) =>
-					app.run(async (scope) => {
-						const db = scope.resolve(DATABASE_SESSION_TOKEN);
+		await withIsolatedPostgresSetup(databases, async () => {
+			const apps = await Promise.all(databases.map((database) => isolatedApplication(database)));
+			try {
+				await Promise.all(apps.map(({ app, database }) =>
+					startIsolatedPostgresApplication(app, [database])));
+				const results = await Promise.all(
+					apps.map(({ app }, index) =>
+						app.run(async (scope) => {
+							const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
-						await schema(db);
-						await db
-							.model(ProductDefinition)
-							.create({ sku: 'shared', title: index === 0 ? 'first tenant' : 'second tenant' });
+							await schema(db);
+							await db
+								.model(ProductDefinition)
+								.create({ sku: 'shared', title: index === 0 ? 'first tenant' : 'second tenant' });
 
-						if (index === 0) {
-							await Bun.sleep(5);
-						}
+							if (index === 0) {
+								await Bun.sleep(5);
+							}
 
-						return (await db.model(ProductDefinition).findOrFail('shared')).get('title');
-					}),
-				),
-			);
+							return (await db.model(ProductDefinition).findOrFail('shared')).get('title');
+						}),
+					),
+				);
 
-			expect(results).toEqual(['first tenant', 'second tenant']);
-		} finally {
-			await Promise.all(apps.map((app) => app.stop()));
-		}
+				expect(results).toEqual(['first tenant', 'second tenant']);
+			} finally {
+				await Promise.all(apps.map(({ app }) => app.stop()));
+			}
+		});
 	});
 	test('custom repository constructors are selected by exact immutable definitions', async () => {
 		class CustomRepository extends BaseRepository<Row, 'sku'> {

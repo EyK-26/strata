@@ -106,7 +106,8 @@ export async function withIsolatedBoundDatabase<T>(
 										// the generated migration connection; ORM traffic stays restricted.
 										if (/^\s*(?:CREATE|ALTER|DROP)\b/i.test(statement.text)) {
 											return migration.withMigrationDatabase((connection) =>
-												connection.unsafe<R>(statement.text, statement.params));
+												connection.unsafe<R>(statement.text, statement.params),
+											);
 										}
 										return native.execute<R>(statement);
 									},
@@ -157,7 +158,8 @@ export async function withIsolatedBoundDatabase<T>(
 	try {
 		await app.start();
 		await app.run(async (scope) => {
-			const [role] = await scope.resolve(DATABASE_SESSION_TOKEN)
+			const [role] = await scope
+				.resolve(DATABASE_SESSION_TOKEN)
 				.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
 					text: 'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
 					params: [],
@@ -174,6 +176,7 @@ export async function withIsolatedBoundDatabase<T>(
 		failures.push(error);
 	}
 	if (failures.length === 1) throw failures[0];
-	if (failures.length > 1) throw new AggregateError(failures, 'Native fixture work and cleanup failed.');
+	if (failures.length > 1)
+		throw new AggregateError(failures, 'Native fixture work and cleanup failed.');
 	return value;
 }

@@ -20,6 +20,7 @@ async function createQueuePersistenceFixture() {
 	const database = await createIsolatedPostgres('queue');
 
 	let application: ReturnType<typeof createApplication> | undefined;
+
 	try {
 		const owner = createApplication({
 			providers: [isolatedPostgresProvider(database)],
@@ -33,7 +34,9 @@ async function createQueuePersistenceFixture() {
 		application = owner;
 		await startIsolatedPostgresApplication(owner, [database]);
 		const run = <T>(
-			work: (database: import('@getstrata/core/database/session').DatabaseSession) => T | Promise<T>,
+			work: (
+				database: import('@getstrata/core/database/session').DatabaseSession,
+			) => T | Promise<T>,
 		) => owner.run((scope) => work(scope.resolve(DATABASE_SESSION_TOKEN)));
 
 		await run((db) =>
@@ -62,9 +65,11 @@ async function createQueuePersistenceFixture() {
 		return { application: owner, run, services, invoke, close };
 	} catch (error) {
 		const failures: unknown[] = [error];
+
 		if (application) {
 			try {
 				const stopped = await application.stop();
+
 				if (!stopped.successful) {
 					failures.push(new Error('Queue fixture setup cleanup was not confirmed.'));
 				}
@@ -72,8 +77,10 @@ async function createQueuePersistenceFixture() {
 				failures.push(cleanup);
 			}
 		}
+
 		return cleanupIsolatedPostgres([database], {
-			error: failures.length === 1 ? error : new AggregateError(failures, 'Queue fixture setup failed.'),
+			error:
+				failures.length === 1 ? error : new AggregateError(failures, 'Queue fixture setup failed.'),
 		});
 	}
 }

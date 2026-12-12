@@ -12,11 +12,14 @@ import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 
 const firstId = '9007199254740992';
+
 const secondId = '9007199254740993';
 
 test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ values', async () => {
 	const fixture = await createQueuePersistenceFixture();
+
 	const output: string[] = [];
+
 	const log = spyOn(console, 'log').mockImplementation((value) => {
 		output.push(String(value));
 	});
@@ -33,6 +36,7 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 			payload: { marker: 'first' },
 			exception: 'failed',
 		});
+
 		const second = await fixture.services.recordFailure({
 			jobName: 'large.second',
 			payload: { marker: 'second' },
@@ -45,6 +49,7 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 		expect(Number.isFinite(first.failed_at.getTime())).toBe(true);
 		await fixture.run(async (database) => {
 			const repository = database.repository(failedJobRepository);
+
 			const [raw] = await database.execute<{ id: string; failed_at: Date; type: string }>({
 				text: 'SELECT id,failed_at,pg_typeof(failed_at)::text AS type FROM failed_job WHERE id=$1',
 				params: [firstId],
@@ -55,23 +60,32 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 			expect(raw?.failed_at).toBeInstanceOf(Date);
 			expect((await repository.findByIdOrThrow(firstId)).payload).toEqual({ marker: 'first' });
 			expect((await repository.updateById(secondId, { exception: 'updated' }))?.id).toBe(secondId);
-			expect((await repository.findAll({
-				select: [{ kind: 'column', table: 'failed_job', column: 'id' }],
-				orderBy: { id: 'ASC' },
-			})).map((row) => row.id)).toEqual([firstId, secondId]);
+			expect(
+				(
+					await repository.findAll({
+						select: [{ kind: 'column', table: 'failed_job', column: 'id' }],
+						orderBy: { id: 'ASC' },
+					})
+				).map((row) => row.id),
+			).toEqual([firstId, secondId]);
 		});
 		let admitted = 0;
 
-		await expect(fixture.services.retry(Number(firstId), async () => { admitted++; })).rejects.toThrow(
-			'positive safe integer',
-		);
+		await expect(
+			fixture.services.retry(Number(firstId), async () => {
+				admitted++;
+			}),
+		).rejects.toThrow('positive safe integer');
 		expect(admitted).toBe(0);
-		await expect(fixture.services.retry(firstId, async (row) => {
-			expect(row.id).toBe(firstId);
-			throw new Error('admission unavailable');
-		})).rejects.toThrow('admission unavailable');
+		await expect(
+			fixture.services.retry(firstId, async (row) => {
+				expect(row.id).toBe(firstId);
+				throw new Error('admission unavailable');
+			}),
+		).rejects.toThrow('admission unavailable');
 		expect((await fixture.services.listRecent()).map((row) => row.id).sort()).toEqual([
-			firstId, secondId,
+			firstId,
+			secondId,
 		]);
 		await fixture.services.retry(firstId, async (row) => {
 			expect(row.id).toBe(firstId);
@@ -80,6 +94,7 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 		});
 		expect((await fixture.services.listRecent()).map((row) => row.id)).toEqual([secondId]);
 		const maximum = '9223372036854775807';
+
 		const boundary = await fixture.run((database) =>
 			database.repository(failedJobRepository).create({
 				id: maximum,
@@ -113,8 +128,11 @@ test('BIGSERIAL recovery rows retain adjacent identities and native TIMESTAMPTZ 
 
 test('CLI retries the exact BIGINT row, admits its logical identity and retains its neighbor', async () => {
 	const fixture = await createQueuePersistenceFixture();
+
 	const registry = new JobRegistry();
+
 	const output: string[] = [];
+
 	const log = spyOn(console, 'log').mockImplementation((value) => {
 		output.push(String(value));
 	});
@@ -124,6 +142,7 @@ test('CLI retries the exact BIGINT row, admits its logical identity and retains 
 			throw new Error('Replay must enqueue rather than execute inline');
 		}
 	}
+
 	registry.register('large.replay', () => new Replay());
 
 	try {
@@ -141,6 +160,7 @@ test('CLI retries the exact BIGINT row, admits its logical identity and retains 
 				exception: 'failed',
 			});
 		}
+
 		let replays = 0;
 
 		await queueRetryCommand(secondId, async (): Promise<QueueCommandApplication> => ({
@@ -154,6 +174,7 @@ test('CLI retries the exact BIGINT row, admits its logical identity and retains 
 					const result = await fixture.services.retry(id, admit);
 
 					expect((await fixture.services.listRecent()).map((row) => row.id)).toEqual([firstId]);
+
 					return result;
 				},
 			},
@@ -162,7 +183,7 @@ test('CLI retries the exact BIGINT row, admits its logical identity and retains 
 					throw new Error('Stored logical identity must be replayed');
 				},
 				replay: async (_job, payload, logicalId) => {
-					expect(payload).toEqual({ marker: 'second' });
+					expect<unknown>(payload).toEqual({ marker: 'second' });
 					expect(logicalId).toBe('logical-second');
 					expect(await fixture.services.listRecent()).toHaveLength(2);
 					replays++;

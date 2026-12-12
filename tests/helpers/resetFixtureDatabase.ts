@@ -1,5 +1,4 @@
 import { createNativePostgresPool } from '../../src/core/database/postgresNative';
-
 import { type FixtureDatabaseTarget, fixtureDatabaseTarget } from '../../src/db/fixtureSchemaOwner';
 import { freshDatabase } from '../../src/db/migrations/runner';
 

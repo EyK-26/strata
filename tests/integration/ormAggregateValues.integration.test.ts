@@ -11,6 +11,7 @@ import { withIsolatedBoundDatabase } from '../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 type ParentRow = { id: number; label: string };
+
 type EntryRow = {
 	id: number;
 	parent_id: number;
@@ -94,7 +95,7 @@ const incompatibleCounts = (['bool', 'boolean', 'date', 'datetime'] as const).ma
 		name: `AggregateCountCast.${cast}`,
 		repository: parents,
 		dependencies: [],
-		attributes: { timestamps: false, casts: { children_count: cast } },
+		attributes: { timestamps: false, casts: { label: cast } },
 		construct: (state, binding) => new Parent(state, binding),
 	}),
 );
@@ -139,7 +140,7 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 				count: unknown;
 				average: string;
 				big_average: string;
-				earliest: unknown;
+				earliest: Date;
 			}>({
 				text: 'SELECT COUNT(*) AS count,AVG(quantity)::text AS average,AVG(big_value)::text AS big_average,MIN(recorded_at) AS earliest FROM aggregate_entries',
 				params: [],
@@ -150,9 +151,7 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 			expect(await repository.count()).toBe(3);
 			expect(await repository.query().where({ parent_id: 1 }).count()).toBe(2);
 			expect(await repository.query().groupBy('parent_id').count()).toBe(2);
-			expect(
-				(await repository.query().groupBy('parent_id').project(['parent_id'])).length,
-			).toBe(2);
+			expect((await repository.query().groupBy('parent_id').project(['parent_id'])).length).toBe(2);
 			const groupedPage = await repository.paginate({
 				page: 1,
 				perPage: 1,
@@ -192,7 +191,7 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 			expect(await repository.query().where({ parent_id: 99 }).count()).toBe(0);
 
 			for (const definition of incompatibleCounts) {
-				expect(() => database.model(definition).query().withCount('children')).toThrow(
+				expect(() => database.model(definition).query().withCount('children', 'label')).toThrow(
 					'withCount aliases must retain their numeric representation.',
 				);
 			}
@@ -217,10 +216,12 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 
 			expect(page.meta.total).toBe(3);
 			expect(page.data[0]?.get('children_count')).toBe(2);
-			const cursor = await ParentModel.query().withCount('children').keysetPaginate({
-				perPage: 1,
-				orderBy: [{ column: 'id', direction: 'ASC' }],
-			});
+			const cursor = await ParentModel.query()
+				.withCount('children')
+				.keysetPaginate({
+					perPage: 1,
+					orderBy: [{ column: 'id', direction: 'asc' }],
+				});
 
 			expect(cursor.data[0]?.get('children_count')).toBe(2);
 			const lazy: number[] = [];
@@ -231,6 +232,7 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 				.lazy(1)) {
 				lazy.push(row.get('children_count'));
 			}
+
 			expect(lazy).toEqual([2, 1, 0]);
 
 			const safe = await database
@@ -251,6 +253,7 @@ test('PostgreSQL ORM aggregates normalize only counts and retain exact numeric a
 				);
 
 			expect(failure).toBeInstanceOf(PersistenceError);
+
 			if (failure instanceof PersistenceError) {
 				expect(failure.cause).toBeInstanceOf(RangeError);
 			}

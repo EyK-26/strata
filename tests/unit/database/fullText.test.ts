@@ -31,7 +31,12 @@ test('fullText snapshots columns and compiles matching native GIN expressions', 
 		config: 'simple',
 	});
 
-	const compiled = buildAdvancedWhereClause(dialectFor('pgsql'), 'documents', { id: 1 }, where.nodes);
+	const compiled = buildAdvancedWhereClause(
+		dialectFor('pgsql'),
+		'documents',
+		{ id: 1 },
+		where.nodes,
+	);
 
 	expect(compiled.clause).toBe(
 		` WHERE "documents"."id" = $1 AND to_tsvector('simple', coalesce("documents"."title", '') || ' ' || coalesce("documents"."body", '')) @@ plainto_tsquery('simple', $2)`,
@@ -46,38 +51,62 @@ test('fullText snapshots columns and compiles matching native GIN expressions', 
 
 test('full text configuration and options fail explicitly before emitting SQL', () => {
 	for (const config of ['', ' english', "english'); DROP TABLE documents;--", 'a.b.c', null, 2]) {
-		expect(() => new Blueprint('documents', 'alter').fullText('body', {
-			config: config as never,
-		})).toThrow(TypeError);
-		expect(() => buildSelectQuery(dialectFor('pgsql'), table, {
-			where: { body: { tsMatch: { query: 'running', config: config as never } } },
-		})).toThrow(TypeError);
-		expect(() => buildSelectQuery(dialectFor('pgsql'), table, {
-			select: [{
-				kind: 'tsRank', table: 'documents', column: 'body', query: 'running',
-				config: config as never, as: 'rank',
-			}],
-		})).toThrow(TypeError);
+		expect(() =>
+			new Blueprint('documents', 'alter').fullText('body', {
+				config: config as never,
+			}),
+		).toThrow(TypeError);
+		expect(() =>
+			buildSelectQuery(dialectFor('pgsql'), table, {
+				where: { body: { tsMatch: { query: 'running', config: config as never } } },
+			}),
+		).toThrow(TypeError);
+		expect(() =>
+			buildSelectQuery(dialectFor('pgsql'), table, {
+				select: [
+					{
+						kind: 'tsRank',
+						table: 'documents',
+						column: 'body',
+						query: 'running',
+						config: config as never,
+						as: 'rank',
+					},
+				],
+			}),
+		).toThrow(TypeError);
 	}
 
 	for (const columns of [[], ['body', 'body'], ['body || title'], ['a.b'], [1], null]) {
 		expect(() => new Blueprint('documents', 'alter').fullText(columns as never)).toThrow(TypeError);
-		expect(() => new WhereBuilder<Row>().whereFullText(columns as never, 'query')).toThrow(TypeError);
+		expect(() => new WhereBuilder<Row>().whereFullText(columns as never, 'query')).toThrow(
+			TypeError,
+		);
 	}
 
-	for (const options of [null, [], { language: 'english' }, { name: '' }, { concurrently: 'yes' }]) {
-		expect(() => new Blueprint('documents', 'alter').fullText('body', options as never))
-			.toThrow(TypeError);
+	for (const options of [
+		null,
+		[],
+		{ language: 'english' },
+		{ name: '' },
+		{ concurrently: 'yes' },
+	]) {
+		expect(() => new Blueprint('documents', 'alter').fullText('body', options as never)).toThrow(
+			TypeError,
+		);
 	}
 
 	for (const options of [null, [], { language: 'english' }]) {
-		expect(() => new WhereBuilder<Row>().whereFullText('body', 'query', options as never))
-			.toThrow(TypeError);
+		expect(() => new WhereBuilder<Row>().whereFullText('body', 'query', options as never)).toThrow(
+			TypeError,
+		);
 	}
 
 	for (const match of [null, 1, [], {}, { query: 1 }, { query: 'text', mode: 'raw' }]) {
-		expect(() => buildSelectQuery(dialectFor('pgsql'), table, {
-			where: { body: { tsMatch: match as never } },
-		})).toThrow(TypeError);
+		expect(() =>
+			buildSelectQuery(dialectFor('pgsql'), table, {
+				where: { body: { tsMatch: match as never } },
+			}),
+		).toThrow(TypeError);
 	}
 });

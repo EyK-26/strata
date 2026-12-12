@@ -292,7 +292,7 @@ test('through existence and absence work when the bridge has no soft-delete colu
 			expect((await Parents.query().doesntHave('through').get()).map((row) => row.id)).toEqual([2]);
 			const rows = await Parents.query().orderBy({ id: 'asc' }).withCount('through', 'total').get();
 
-			expect(rows.map((row) => row.toObject().total)).toEqual(['1', '0']);
+			expect(rows.map((row) => row.toObject().total)).toEqual([1, 0]);
 		},
 	);
 });

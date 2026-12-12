@@ -2,7 +2,9 @@ import type { NumericAggregateValue, ScalarAggregateValue } from './types';
 
 /** Counts are consumed by pagination/arithmetic, so an imprecise count must fail explicitly. */
 export function safeAggregateCount(value: unknown): number {
-	if (value === null || value === undefined) return 0;
+	if (value === null || value === undefined) {
+		return 0;
+	}
 
 	if (
 		typeof value !== 'number' &&
@@ -23,7 +25,9 @@ export function safeAggregateCount(value: unknown): number {
 
 /** Decimal text and large integers retain the exact representation PostgreSQL returned. */
 export function numericAggregateValue(value: unknown): NumericAggregateValue {
-	if (value === null || value === undefined) return 0;
+	if (value === null || value === undefined) {
+		return 0;
+	}
 
 	if (typeof value === 'number') {
 		if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) {
@@ -56,8 +60,13 @@ export function numericAggregateValue(value: unknown): NumericAggregateValue {
 
 /** MIN/MAX can also select text and timestamps; never reinterpret those as numeric columns. */
 export function scalarAggregateValue(value: unknown): ScalarAggregateValue {
-	if (value === null || value === undefined) return 0;
-	if (typeof value === 'string' || value instanceof Date) return value;
+	if (value === null || value === undefined) {
+		return 0;
+	}
+
+	if (typeof value === 'string' || value instanceof Date) {
+		return value;
+	}
 
 	return numericAggregateValue(value);
 }

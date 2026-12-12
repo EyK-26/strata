@@ -134,6 +134,7 @@ async function cleanupIsolatedPostgres(
 	const outcomes = await Promise.allSettled(
 		[...new Set(databases)].map((database) => Promise.resolve().then(() => database.drop())),
 	);
+
 	const failures: unknown[] = primary ? [primary.error] : [];
 
 	for (const outcome of outcomes) {
@@ -156,7 +157,9 @@ async function createIsolatedPostgresDatabases<const Labels extends readonly str
 	labels: Labels,
 ): Promise<{ [Index in keyof Labels]: IsolatedPostgres }> {
 	const outcomes = await Promise.allSettled(labels.map((label) => createIsolatedPostgres(label)));
+
 	const databases: IsolatedPostgres[] = [];
+
 	const failures: unknown[] = [];
 
 	for (const outcome of outcomes) {
@@ -169,9 +172,10 @@ async function createIsolatedPostgresDatabases<const Labels extends readonly str
 
 	if (failures.length) {
 		await cleanupIsolatedPostgres(databases, {
-			error: failures.length === 1
-				? failures[0]
-				: new AggregateError(failures, 'Isolated PostgreSQL allocation failed.'),
+			error:
+				failures.length === 1
+					? failures[0]
+					: new AggregateError(failures, 'Isolated PostgreSQL allocation failed.'),
 		});
 	}
 
@@ -208,7 +212,9 @@ async function withIsolatedPostgres<T>(
 	label?: string,
 ): Promise<T> {
 	const database = await createIsolatedPostgres(label);
+
 	let result!: T;
+
 	let primary: { error: unknown } | undefined;
 
 	try {
@@ -218,6 +224,7 @@ async function withIsolatedPostgres<T>(
 	}
 
 	await cleanupIsolatedPostgres([database], primary);
+
 	return result;
 }
 

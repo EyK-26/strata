@@ -858,9 +858,11 @@ test('PostgreSQL checkpoint completion is BOOLEAN NOT NULL with a native false d
 
 			expect(initial).toEqual({ completed: false });
 			expect(typeof initial.completed).toBe('boolean');
-			await expect(database.unsafe(
-				"UPDATE strata_encryption_rotation SET completed=NULL WHERE run_id='primitive'",
-			)).rejects.toMatchObject({ errno: '23502' });
+			await expect(
+				database.unsafe(
+					"UPDATE strata_encryption_rotation SET completed=NULL WHERE run_id='primitive'",
+				),
+			).rejects.toMatchObject({ errno: '23502' });
 			const [finished] = await database.unsafe(
 				"UPDATE strata_encryption_rotation SET completed=TRUE WHERE run_id='primitive' RETURNING completed",
 			);

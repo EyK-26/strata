@@ -134,9 +134,7 @@ function buildOperatorClauses(
 	if (operator.tsMatch !== undefined) {
 		const { query, config } = textSearchQuery(operator.tsMatch);
 
-		clauses.push(
-			`${column} @@ plainto_tsquery('${config}', ${pushParam(dialect, params, query)})`,
-		);
+		clauses.push(`${column} @@ plainto_tsquery('${config}', ${pushParam(dialect, params, query)})`);
 	}
 
 	return clauses;

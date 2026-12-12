@@ -29,7 +29,9 @@ function fullTextColumns(columns: string | readonly string[]): string[] {
 
 	if (
 		copied.length === 0 ||
-		copied.some((column) => typeof column !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(column)) ||
+		copied.some(
+			(column) => typeof column !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(column),
+		) ||
 		new Set(copied).size !== copied.length
 	) {
 		throw new TypeError('Full text columns must be distinct, nonempty column identifiers.');

@@ -5,8 +5,8 @@ import { getBindingPorts } from '#strata-orm-internal';
 import type { KeysetOptions, PaginatedResult } from '../pagination/index.ts';
 
 import type BaseRepository from './baseRepository.ts';
-import type { FullTextColumn, FullTextOptions } from './fullText.ts';
 import { getRepositoryBinding } from './baseRepository.ts';
+import type { FullTextColumn, FullTextOptions } from './fullText.ts';
 import { projectPluck, uniqueColumnSelect } from './pluck.ts';
 import { parseQualifiedColumn } from './query.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot';

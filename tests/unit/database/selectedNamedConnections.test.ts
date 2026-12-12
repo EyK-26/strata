@@ -8,8 +8,8 @@ import { createApplication } from '@getstrata/core/runtime/application';
 
 import {
 	createIsolatedPostgresDatabases,
-	type IsolatedPostgres,
 	isolatedConnection,
+	type IsolatedPostgres,
 	isolatedPostgresProvider,
 	startIsolatedPostgresApplication,
 } from '../../helpers/isolatedPostgres';
@@ -17,8 +17,10 @@ import {
 test('selected same-named connections isolate owners and reject missing names and expired scopes', async () => {
 	// Each connection of each application is its own database, dropped when the application stops.
 	const receipts = new WeakMap<ReturnType<typeof createApplication>, readonly IsolatedPostgres[]>();
+
 	const make = async () => {
 		const databases = await createIsolatedPostgresDatabases(['b1_namedconn', 'b1_namedconn']);
+
 		const [main, kiosk] = databases;
 
 		const app = createApplication({
@@ -28,7 +30,9 @@ test('selected same-named connections isolate owners and reject missing names an
 				connections: { main: isolatedConnection(main), kiosk: isolatedConnection(kiosk) },
 			}),
 		});
+
 		receipts.set(app, databases);
+
 		return app;
 	};
 
@@ -37,9 +41,12 @@ test('selected same-named connections isolate owners and reject missing names an
 
 	const databases = [a, b].flatMap((app) => {
 		const owned = receipts.get(app);
+
 		assert.ok(owned);
+
 		return owned;
 	});
+
 	const errors: unknown[] = [];
 
 	let expired!: DatabaseSession;

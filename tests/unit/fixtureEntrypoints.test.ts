@@ -119,9 +119,11 @@ describe('the shared test connection', () => {
 				const password = connection.options.password;
 
 				expect(typeof password).toBe('function');
+
 				if (typeof password !== 'function') {
 					throw new Error('Expected an explicit empty password provider.');
 				}
+
 				expect(await password()).toBe('');
 			} finally {
 				await connection.close();

@@ -61,11 +61,11 @@ class CrewRepository extends BaseRepository<CrewMember, 'id'> {
 		return this.loadHasManyForParents(squads, squadHasManyCrewMembers);
 	}
 
-	averageSquad(where: Partial<CrewMember> = {}): Promise<number> {
+	averageSquad(where: Partial<CrewMember> = {}): Promise<number | string> {
 		return this.averageColumn('squad_id', where);
 	}
 
-	pluckSquadIds(): Promise<number[]> {
+	pluckSquadIds(): Promise<Array<number | string>> {
 		return this.pluckNumberValues('"crew_member"."squad_id"', 'value');
 	}
 

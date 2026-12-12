@@ -42,7 +42,9 @@ async function withIsolatedBoundDatabase<T>(
 	const names = [fixture.definition.default, ...(fixture.extraConnections ?? [])];
 
 	const databases = await createIsolatedPostgresDatabases(names.map(() => label));
+
 	let result!: T;
+
 	let primary: { error: unknown } | undefined;
 
 	try {
@@ -62,6 +64,7 @@ async function withIsolatedBoundDatabase<T>(
 		primary = { error };
 	}
 	await cleanupIsolatedPostgres(databases, primary);
+
 	return result;
 }
 

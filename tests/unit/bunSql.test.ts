@@ -236,28 +236,24 @@ describe('explicit PostgreSQL credentials', () => {
 	test.each([
 		'postgres://fixture_user@localhost/app_test',
 		'postgres://fixture_user:@localhost/app_test',
-	])(
-		'an explicit local login without a password cannot inherit PGPASSWORD: %s',
-		(url) => {
-			process.env.PGPASSWORD = 'ambient_password';
-			const options = postgresUrlOptions(url);
+	])('an explicit local login without a password cannot inherit PGPASSWORD: %s', (url) => {
+		process.env.PGPASSWORD = 'ambient_password';
+		const options = postgresUrlOptions(url);
 
-			expect(options.username).toBe('fixture_user');
-			expect(typeof options.password).toBe('function');
-			if (typeof options.password !== 'function') {
-				throw new Error('Expected an explicit empty password provider.');
-			}
-			expect(options.password()).toBe('');
-		},
-	);
+		expect(options.username).toBe('fixture_user');
+		expect(typeof options.password).toBe('function');
+
+		if (typeof options.password !== 'function') {
+			throw new Error('Expected an explicit empty password provider.');
+		}
+
+		expect(options.password()).toBe('');
+	});
 
 	test.each([
 		'postgres://user%E0:secret@localhost/app_test',
 		'postgres://user:secret%E0@localhost/app_test',
-	])(
-		'refuses malformed credential encoding: %s',
-		(url) => {
-			expect(() => postgresUrlOptions(url)).toThrow('invalid percent-encoding');
-		},
-	);
+	])('refuses malformed credential encoding: %s', (url) => {
+		expect(() => postgresUrlOptions(url)).toThrow('invalid percent-encoding');
+	});
 });

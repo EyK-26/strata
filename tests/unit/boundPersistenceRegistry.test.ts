@@ -193,8 +193,9 @@ test('BP1 identical definitions bind private constructors and exact facade cache
 	);
 
 	try {
-		await Promise.all(apps.map((app, index) =>
-			startIsolatedPostgresApplication(app, [present(databases[index])])));
+		await Promise.all(
+			apps.map((app, index) => startIsolatedPostgresApplication(app, [present(databases[index])])),
+		);
 		assert.equal(constructions, 0, 'Preparation must not invoke per-session constructors');
 		const identities = await Promise.all(
 			apps.map((app) => app.run((scope) => scope.resolve(DATABASE_OWNERSHIP_TOKEN))),

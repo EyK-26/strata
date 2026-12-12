@@ -181,8 +181,8 @@ describe('withCount', () => {
 			const squad = await (async () =>
 				SquadModel.query().withCount('members').withCount('members', 'total').first())();
 
-			expect(squad?.toObject().members_count).toBe('3');
-			expect(squad?.get('total')).toBe(4n);
+			expect(squad?.toObject().members_count).toBe(3);
+			expect(squad?.get('total')).toBe(4);
 			expect(squad).toBeInstanceOf(SquadClass);
 		});
 	});

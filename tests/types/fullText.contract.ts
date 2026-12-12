@@ -13,23 +13,34 @@ export function fullTextContracts(
 	model: BoundModel<Row, 'id', Model<Row, 'id'>>,
 ) {
 	const index: FullTextIndexOptions = {
-		name: 'document_search', config: 'simple', concurrently: true,
+		name: 'document_search',
+		config: 'simple',
+		concurrently: true,
 	};
 
 	const options: FullTextOptions = { config: 'pg_catalog.english' };
 
 	schema.fullText(['title', 'body'] as const, index);
 	schema.fullText('body', 'body_search');
-	repository.query().whereFullText(['title', 'body'] as const, 'query', options)
+	repository
+		.query()
+		.whereFullText(['title', 'body'] as const, 'query', options)
 		.orWhereFullText('title', 'other');
 	model.query().whereFullText('body', 'query', options).orWhereFullText('title', 'other');
-	model.query().where((where) => where.whereFullText(['title', 'body'], 'query')
-		.orWhereFullText('title', 'other'));
+	model
+		.query()
+		.where((where) =>
+			where.whereFullText(['title', 'body'], 'query').orWhereFullText('title', 'other'),
+		);
 	const where: ModelWhere<Row> = { body: { tsMatch: { query: 'running', config: 'simple' } } };
 
 	const rank: QuerySelectItem = {
-		kind: 'tsRank', table: 'documents', column: 'vector',
-		query: 'running', config: 'simple', as: 'rank',
+		kind: 'tsRank',
+		table: 'documents',
+		column: 'vector',
+		query: 'running',
+		config: 'simple',
+		as: 'rank',
 	};
 
 	void [where, rank];

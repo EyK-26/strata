@@ -76,9 +76,9 @@ import type { TableDefinition } from './table.ts';
 import type {
 	MutationValues,
 	NumericAggregateValue,
-	ScalarAggregateValue,
 	QueryOptions,
 	QueryWhere,
+	ScalarAggregateValue,
 	UpdateValues,
 } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';

@@ -18,8 +18,10 @@ export async function aggregateValueContracts(repository: BaseRepository<Row, 'i
 
 	const last: ScalarAggregateValue = await repository.max('label');
 
-	const grouped: Array<{ value: string | null; sum: string | null }> =
-		await repository.sumBy('label', 'decimal');
+	const grouped: Array<{ value: string | null; sum: string | null }> = await repository.sumBy(
+		'label',
+		'decimal',
+	);
 
 	void [count, total, average, first, last, grouped];
 	// @ts-expect-error Decimal and very large integer totals need explicit precision handling.

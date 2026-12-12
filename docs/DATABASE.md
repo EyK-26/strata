@@ -301,14 +301,14 @@ Create a GIN index in a migration, then use the same columns in the same order
 and the same search configuration when querying.
 
 ```ts
-table.fullText(["title", "body"], { name: "articles_search", config: "english" });
+table.fullText(['title', 'body'], { name: 'articles_search', config: 'english' });
 ```
 
 ```ts
 const matches = await articles
-  .query()
-  .whereFullText(["title", "body"], search, { config: "english" })
-  .get();
+	.query()
+	.whereFullText(['title', 'body'], search, { config: 'english' })
+	.get();
 ```
 
 The default configuration is `english`. Use `simple` for text where stemming

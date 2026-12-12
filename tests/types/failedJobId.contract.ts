@@ -6,8 +6,11 @@ import type { FailedJobId, FailedJobRecord } from '@getstrata/core/queue/types';
 
 export async function failedJobIdentityContract(database: DatabaseSession, queue: QueueServices) {
 	const repository = database.repository(failedJobRepository);
+
 	const id: FailedJobId = '9223372036854775807';
+
 	const row: FailedJobRecord = await repository.findByIdOrThrow(id);
+
 	const preserved: number | string = row.id;
 
 	await queue.retry(id, async (failure) => {
@@ -18,6 +21,7 @@ export async function failedJobIdentityContract(database: DatabaseSession, queue
 	await queue.delete(id);
 	// @ts-expect-error A PostgreSQL BIGINT result need not fit a JavaScript number.
 	const numeric: number = row.id;
+
 	// @ts-expect-error JavaScript bigint is not the driver's public identity representation.
 	await queue.delete(1n);
 	// @ts-expect-error Arbitrary objects are not recovery identities.

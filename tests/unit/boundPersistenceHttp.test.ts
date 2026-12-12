@@ -407,6 +407,7 @@ async function isolatedApplication() {
 			connections: { main: isolatedConnection(database, 6) },
 		}),
 	});
+
 	return { app, database };
 }
 

@@ -396,11 +396,14 @@ describe('the fixture target is judged by its own database name', () => {
 	});
 
 	test('returns the URL rebuilt from what it checked, not the input', () => {
-		expect(fixtureDatabaseUrl({ databaseUrl: 'postgres://u:p@fixture:5432/app%5Ftest#x', env })).toBe(
-			'postgres://u:p@fixture:5432/app_test',
-		);
 		expect(
-			fixtureDatabaseUrl({ databaseUrl: 'postgres://u:p@fixture:5432/app_test?SSLMODE=disable', env }),
+			fixtureDatabaseUrl({ databaseUrl: 'postgres://u:p@fixture:5432/app%5Ftest#x', env }),
+		).toBe('postgres://u:p@fixture:5432/app_test');
+		expect(
+			fixtureDatabaseUrl({
+				databaseUrl: 'postgres://u:p@fixture:5432/app_test?SSLMODE=disable',
+				env,
+			}),
 		).toBe('postgres://u:p@fixture:5432/app_test?sslmode=disable');
 	});
 
@@ -521,12 +524,9 @@ describe('fixture credentials must belong to the selected URL', () => {
 	test.each([
 		'postgres://fixture_user@db.internal/app_test',
 		'postgres://fixture_user:@db.internal/app_test',
-	])(
-		'refuses a missing remote password even when PGPASSWORD is set: %s',
-		(databaseUrl) => {
-			expect(() => fixtureDatabaseTarget({ databaseUrl, env })).toThrow('explicit password');
-		},
-	);
+	])('refuses a missing remote password even when PGPASSWORD is set: %s', (databaseUrl) => {
+		expect(() => fixtureDatabaseTarget({ databaseUrl, env })).toThrow('explicit password');
+	});
 
 	test.each(['localhost', '127.0.0.1', '[::1]'])(
 		'keeps an explicit local non-password login at %s',

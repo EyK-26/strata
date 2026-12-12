@@ -199,13 +199,13 @@ test('unverified commit errors stay unknown even after a rollback acknowledgemen
 
 			expect(terminal.data).toBe('unknown');
 			expect(terminal.failure?.error).toBe(rejection);
-			expect(
-				terminal.phases.map(({ phase, acknowledgement }) => [phase, acknowledgement]),
-			).toEqual([
-				['begin', 'confirmed-reply'],
-				['commit', 'unknown'],
-				['rollback', 'confirmed-reply'],
-			]);
+			expect(terminal.phases.map(({ phase, acknowledgement }) => [phase, acknowledgement])).toEqual(
+				[
+					['begin', 'confirmed-reply'],
+					['commit', 'unknown'],
+					['rollback', 'confirmed-reply'],
+				],
+			);
 			expect(await pin.value.release()).toEqual({ ok: true });
 		} finally {
 			await pool.close();

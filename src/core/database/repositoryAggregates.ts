@@ -1,5 +1,6 @@
 import { withDatabaseErrorHandling } from '@getstrata/core/database/errors';
 
+import { numericAggregateValue, safeAggregateCount, scalarAggregateValue } from './aggregateValues';
 import {
 	buildCountQuery,
 	buildGroupedCountQuery,
@@ -7,14 +8,13 @@ import {
 	buildProjectionQuery,
 	qualifyColumn,
 } from './query.ts';
-import { numericAggregateValue, safeAggregateCount, scalarAggregateValue } from './aggregateValues';
 import type { ExtendedQueryOptions, RepositoryPorts } from './repositoryPorts.ts';
 import type { SqlDialect } from './sqlDialects';
 import type {
 	NumericAggregateValue,
-	ScalarAggregateValue,
 	QueryOptions,
 	QueryWhere,
+	ScalarAggregateValue,
 } from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
 
@@ -55,12 +55,14 @@ export function aggregateColumn<TEntity extends object, PrimaryKey extends keyof
 	column: keyof TEntity & string,
 	where: QueryWhere<TEntity>,
 ): Promise<NumericAggregateValue>;
+
 export function aggregateColumn<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
 	ports: RepositoryPorts<TEntity, PrimaryKey>,
 	fn: 'MIN' | 'MAX',
 	column: keyof TEntity & string,
 	where: QueryWhere<TEntity>,
 ): Promise<ScalarAggregateValue>;
+
 export async function aggregateColumn<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,

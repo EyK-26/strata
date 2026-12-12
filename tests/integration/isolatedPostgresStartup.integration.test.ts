@@ -34,7 +34,7 @@ for (const installation of ['before', 'after'] as const) {
 			expect(before[0]?.count).toBe(2);
 			await expect(startIsolatedPostgresApplication(application, databases))
 				.rejects.toThrow('isolated startup failure');
-			expect(installed).toBe(installation === 'after');
+			expect(Boolean(installed)).toBe(installation === 'after');
 			const after = await admin.unsafe<{ count: number }[]>(
 				'SELECT count(*)::int AS count FROM pg_database WHERE datname IN ($1,$2)',
 				databases.map((database) => database.name),

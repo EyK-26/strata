@@ -181,9 +181,11 @@ test('PostgreSQL deferred FK and unique errors prove rollback only at outer comm
 					['23505', 1, 'reserved'],
 				] as const) {
 					let attempts = 0;
+
 					const failure = await retryTransient(
 						() => {
 							attempts++;
+
 							return selected.transaction(async (root) => {
 								const nested = await root.transaction(async (child) => {
 									await child.execute({
@@ -196,6 +198,7 @@ test('PostgreSQL deferred FK and unique errors prove rollback only at outer comm
 
 									return 'savepoint released';
 								});
+
 								expect(nested).toBe('savepoint released');
 
 								return 'business finished';
@@ -225,7 +228,10 @@ test('PostgreSQL deferred FK and unique errors prove rollback only at outer comm
 					}),
 				);
 				expect(
-					await selected.execute({ text: 'SELECT id FROM commit_children ORDER BY id', params: [] }),
+					await selected.execute({
+						text: 'SELECT id FROM commit_children ORDER BY id',
+						params: [],
+					}),
 				).toEqual([{ id: 1 }, { id: 2 }]);
 			});
 		} finally {

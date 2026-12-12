@@ -106,7 +106,9 @@ async function withOutboxes<T>(
 	}
 
 	let application!: ReturnType<typeof createApplication>;
+
 	let primary: { error: unknown } | undefined;
+
 	try {
 		const tenancy =
 			configuration.tenancy ?? (options.some((option) => option.resolveTenant) ? 'column' : 'none');

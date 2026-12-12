@@ -1,6 +1,5 @@
-import { fullTextVector } from '../../fullText.ts';
-
 import { dialectFor } from '../../dialect.ts';
+import { fullTextVector } from '../../fullText.ts';
 import type { Blueprint, IndexDefinition } from '../blueprint.ts';
 import type { ColumnDefinition } from '../columnDefinition.ts';
 import type { DatabaseDriver } from '../driver.ts';

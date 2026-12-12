@@ -179,7 +179,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 			const worker = new RedisStreamsWorker(redisUrl, service, jobRegistry, 0, keys);
 
-			let recordId: number | undefined;
+			let recordId: number | string | undefined;
 
 			try {
 				const id = await queue.enqueue(job, {}, { cancellable: true });
@@ -267,7 +267,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 			const worker = new RedisStreamsWorker(redisUrl, service, jobRegistry, 0, keys);
 
-			const ids: number[] = [];
+			const ids: Array<number | string> = [];
 
 			try {
 				const cancelled = await queue.enqueue(job, {}, { cancellable: true });
