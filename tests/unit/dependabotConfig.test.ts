@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 
+/** Ecosystems GitHub documents `groups.<name>.dependency-type` for (dependabot-options-reference). */
+const DEPENDENCY_TYPE_GROUP_ECOSYSTEMS = ['bundler', 'composer', 'mix', 'maven', 'npm', 'pip'];
+
 /** Lockfiles Dependabot's npm ecosystem reads; it ignores bun.lock. */
 const NPM_LOCKFILES = ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml'];
 
@@ -22,4 +25,25 @@ test('dependabot updates JavaScript dependencies through the ecosystem of the co
 	expect(NPM_LOCKFILES.filter((lockfile) => existsSync(lockfile))).toEqual([]);
 	expect(ecosystems).toContain('bun');
 	expect(ecosystems).not.toContain('npm');
+});
+
+test('dependabot groups use only options documented for their ecosystem', () => {
+	const config: unknown = Bun.YAML.parse(readFileSync('.github/dependabot.yml', 'utf8'));
+
+	const listed: unknown =
+		typeof config === 'object' && config !== null ? Reflect.get(config, 'updates') : undefined;
+
+	for (const update of Array.isArray(listed) ? listed : []) {
+		const ecosystem = String(Reflect.get(update, 'package-ecosystem'));
+
+		const groups: unknown = Reflect.get(update, 'groups') ?? {};
+
+		for (const group of Object.values(
+			typeof groups === 'object' && groups !== null ? groups : {},
+		)) {
+			if (typeof group === 'object' && group !== null && 'dependency-type' in group) {
+				expect(DEPENDENCY_TYPE_GROUP_ECOSYSTEMS).toContain(ecosystem);
+			}
+		}
+	}
 });

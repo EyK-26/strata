@@ -35,9 +35,13 @@ describe('ambient environment ratchet', () => {
 					'const { env } = process;',
 					'const { argv } = process;',
 					'const e = Bun.argv;',
+					'const f = import.meta.env.F;',
+					'const g = import.meta.dir;',
+					// A cast around the read is still one read.
+					'const h = (process.env as A) as B;',
 				].join('\n'),
 			),
-		).toBe(5);
+		).toBe(7);
 	});
 
 	test('finds helpers whose parameter defaults to process.env, declared either way', () => {
@@ -70,13 +74,16 @@ describe('ambient environment ratchet', () => {
 					'isProductionEnv(env);',
 					"requireConfiguredSecret(['K'], 'kind');",
 					"requireConfiguredSecret(['K'], 'kind', env);",
+					"requireConfiguredSecret(['K'], 'kind', undefined);",
+					'isProductionEnv(void 0);',
+					"requireConfiguredSecret(undefined, 'kind', env);",
 					'requireConfiguredSecret(...args);',
 					'other.isProductionEnv();',
 				].join('\n'),
 				'source.ts',
 				helpers,
 			),
-		).toBe(2);
+		).toBe(4);
 	});
 
 	test('counts a helper declared in one file and called in another, also when renamed', () => {
@@ -86,14 +93,14 @@ describe('ambient environment ratchet', () => {
 					['src/a.ts', 'export function read(env = process.env) {}'],
 					[
 						'src/b.ts',
-						"import { read as readSettings } from './a';\nimport { other as read2 } from './c';\nreadSettings();\nreadSettings({});\nread2();",
+						"import { read as readSettings } from './a';\nimport { other as read2 } from './c';\nreadSettings();\nreadSettings(undefined);\nreadSettings({});\nread2();",
 					],
 					['src/c.ts', 'export const other = () => 1;'],
 				]),
 			),
 		).toEqual([
 			['src/a.ts', 1],
-			['src/b.ts', 1],
+			['src/b.ts', 2],
 		]);
 	});
 

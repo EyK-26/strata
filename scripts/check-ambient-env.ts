@@ -8,9 +8,10 @@
  * a test that passes `environment` is ignored, and two reads of one setting can disagree.
  * The limit must equal the current count, so removing a read also lowers the limit.
  *
- * Counted: `process.env`, `globalThis.process.env` and `Bun.env` (casts included), `env`
- * destructured from `process`, every `env = process.env` parameter default, and each call
- * that leaves such an argument out, also through a renamed import.
+ * Counted, once each: `process.env`, `globalThis.process.env`, `Bun.env` and `import.meta.env`
+ * (casts included), `env` destructured from `process`, every `env = process.env` parameter
+ * default, and each call that leaves such an argument out or passes `undefined` for it, also
+ * through a renamed import.
  * Not counted, as finding them needs type information: methods and constructors with such a
  * default, default exports, and an optional `env` passed through and defaulted further in.
  * Helpers are matched by name across files, so give each helper a distinct name.
@@ -68,15 +69,35 @@ function isProcess(node: unknown): boolean {
 	);
 }
 
-/** `process.env` or `Bun.env`. */
-function isProcessEnv(node: unknown): boolean {
-	const target = unwrapped(node);
-
+/** `import.meta`. */
+function isImportMeta(node: unknown): boolean {
 	return (
-		isAstNode(target) &&
-		target.type === 'MemberExpression' &&
-		named(target.property, 'env') &&
-		(isProcess(target.object) || named(unwrapped(target.object), 'Bun'))
+		isAstNode(node) &&
+		node.type === 'MetaProperty' &&
+		named(node.meta, 'import') &&
+		named(node.property, 'meta')
+	);
+}
+
+/**
+ * `process.env`, `Bun.env` or `import.meta.env`. Only the member expression itself matches, so a
+ * cast around it (`process.env as Env`) is one read, not one per wrapper.
+ */
+function isProcessEnv(node: unknown): boolean {
+	if (!isAstNode(node) || node.type !== 'MemberExpression' || !named(node.property, 'env')) {
+		return false;
+	}
+
+	const object = unwrapped(node.object);
+
+	return isProcess(object) || named(object, 'Bun') || isImportMeta(object);
+}
+
+/** An argument that leaves a default in place: `undefined` or `void …`. */
+function isUndefinedArgument(node: unknown): boolean {
+	return (
+		named(node, 'undefined') ||
+		(isAstNode(node) && node.type === 'UnaryExpression' && node.operator === 'void')
 	);
 }
 
@@ -182,8 +203,8 @@ function renamedImports(
 }
 
 /**
- * Counts `process.env` reads, and calls that leave out an argument the callee defaults to
- * `process.env`.
+ * Counts `process.env` reads, and calls that leave out (or pass `undefined` for) an argument
+ * the callee defaults to `process.env`.
  */
 export function countAmbientEnvReads(
 	source: string,
@@ -208,7 +229,10 @@ export function countAmbientEnvReads(
 		) {
 			const position = callable.get(String(node.callee.name));
 
-			if (position !== undefined && node.arguments.length <= position) {
+			if (
+				position !== undefined &&
+				(node.arguments.length <= position || isUndefinedArgument(node.arguments[position]))
+			) {
 				count += 1;
 			}
 		}
