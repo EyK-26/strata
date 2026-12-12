@@ -7,19 +7,103 @@ import { createApplication } from '../core/runtime/application';
 
 export interface FixtureSchemaOptions {
 	databaseUrl?: string;
+	/** The environment to read. Defaults to the process environment. */
+	env?: Readonly<Record<string, string | undefined>>;
+}
+
+export interface FixtureDatabaseTarget {
+	/** The URL to connect with, rebuilt from the checked parts. */
+	readonly url: string;
+	/** The database it names, which the connection must report as `current_database()`. */
+	readonly database: string;
 }
 
 export const FIXTURE_SCHEMA_LOCK_KEY = 42_424_242;
 
-/** Private fixture target, never the generated application's runtime/admin URL precedence. */
-export function fixtureDatabaseUrl(options: FixtureSchemaOptions = {}): string {
-	if (isProductionEnv()) {
+/** PostgreSQL truncates longer names at connection startup (NAMEDATALEN - 1). */
+const POSTGRES_NAME_BYTES = 63;
+
+const POSTGRES_DEFAULT_PORT = 5432;
+
+/** `test` or `testing`, alone or after an underscore: `bun_testing_test`, `app_test`. */
+const TEST_DATABASE_NAME = /^(?:.+_)?(?:test|testing)$/i;
+
+function invalidUrl(): Error {
+	return new Error('Fixture DATABASE_URL must be a PostgreSQL database URL.');
+}
+
+function databaseName(parsed: URL): string {
+	let name: string;
+
+	try {
+		name = decodeURIComponent(parsed.pathname.slice(1));
+	} catch {
+		throw invalidUrl();
+	}
+
+	if (!name || name.includes('/')) {
+		throw invalidUrl();
+	}
+
+	if (new TextEncoder().encode(name).length > POSTGRES_NAME_BYTES) {
+		throw new Error(
+			`Fixture database name "${name}" is longer than ${POSTGRES_NAME_BYTES} bytes; PostgreSQL would connect to a truncated name.`,
+		);
+	}
+
+	return name;
+}
+
+/** One TCP host: a name, an IPv4 address or a bracketed IPv6 address. No lists, no sockets. */
+const PLAIN_HOST = /^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])$/;
+
+/**
+ * The URL the driver receives, rebuilt from the parts that were checked. The driver reads more
+ * than the path (`?dbname=` in any case replaces the database, `?user=` the role, a host list
+ * or socket path the server, `PGPORT` a missing port), so nothing it could read differently is
+ * passed on. Only
+ * `sslmode` survives from the query.
+ */
+function canonicalUrl(parsed: URL, name: string): string {
+	if (!PLAIN_HOST.test(parsed.hostname)) {
+		throw new Error('Fixture DATABASE_URL must name one host.');
+	}
+
+	const parameters = [...parsed.searchParams];
+
+	const [sslmode, ...others] = parameters;
+
+	if (others.length > 0 || (sslmode !== undefined && sslmode[0].toLowerCase() !== 'sslmode')) {
+		throw new Error('Fixture DATABASE_URL accepts no query parameters other than sslmode.');
+	}
+
+	const canonical = new URL(parsed.href);
+
+	// Without a port in the URL, the driver takes PGPORT: name the default so it cannot.
+	canonical.port ||= String(POSTGRES_DEFAULT_PORT);
+	canonical.pathname = `/${encodeURIComponent(name)}`;
+	canonical.search = sslmode ? `?sslmode=${encodeURIComponent(sslmode[1])}` : '';
+	canonical.hash = '';
+
+	return canonical.href;
+}
+
+/**
+ * The fixture database every fixture command (fresh, migrate, rollback, seed) writes to, checked
+ * before any connection: never in production, and only a database whose own name marks it as a
+ * test database. `STRATA_ALLOW_TEST_DB_RESET=1` lifts the name rule, not the production one.
+ * Returns the canonical URL to connect with, never the input string.
+ */
+export function fixtureDatabaseTarget(options: FixtureSchemaOptions = {}): FixtureDatabaseTarget {
+	const env = options.env ?? process.env;
+
+	if (isProductionEnv(env)) {
 		throw new Error(
 			'Framework fixture commands are disabled outside development/test environments.',
 		);
 	}
 
-	const value = (options.databaseUrl ?? process.env.DATABASE_URL)?.trim();
+	const value = (options.databaseUrl ?? env.DATABASE_URL)?.trim();
 
 	if (!value) {
 		throw new Error('Fixture DATABASE_URL is required.');
@@ -30,18 +114,65 @@ export function fixtureDatabaseUrl(options: FixtureSchemaOptions = {}): string {
 	try {
 		parsed = new URL(value);
 	} catch {
-		throw new Error('Fixture DATABASE_URL must be a PostgreSQL database URL.');
+		throw invalidUrl();
 	}
 
-	if (
-		!['postgres:', 'postgresql:'].includes(parsed.protocol) ||
-		!parsed.pathname ||
-		parsed.pathname === '/'
-	) {
-		throw new Error('Fixture DATABASE_URL must be a PostgreSQL database URL.');
+	if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
+		throw invalidUrl();
 	}
 
-	return value;
+	const name = databaseName(parsed);
+
+	if (env.STRATA_ALLOW_TEST_DB_RESET !== '1' && !TEST_DATABASE_NAME.test(name)) {
+		throw new Error(
+			`Refusing fixture database "${name}": its name must be test or testing, or end in _test or _testing. Set STRATA_ALLOW_TEST_DB_RESET=1 to override.`,
+		);
+	}
+
+	return { url: canonicalUrl(parsed, name), database: name };
+}
+
+/** The canonical URL of {@link fixtureDatabaseTarget}. */
+export function fixtureDatabaseUrl(options: FixtureSchemaOptions = {}): string {
+	return fixtureDatabaseTarget(options).url;
+}
+
+/**
+ * The connection's database, and the settings its client changed, as the server reports them.
+ * Bun itself sends `client_encoding` and `DateStyle`, and `application_name` from `PGAPPNAME`
+ * only labels the session; any other client setting came from elsewhere.
+ */
+export const FIXTURE_CONNECTION_CHECK = `SELECT current_database() AS name, (SELECT string_agg(name, ', ' ORDER BY name) FROM pg_settings WHERE source = 'client' AND name NOT IN ('application_name', 'client_encoding', 'DateStyle')) AS client_settings`;
+
+/**
+ * The server's own answer, before anything is changed: the check above judged a URL, not a
+ * connection. Bun turns `PGOPTIONS` into startup settings, and one such as `search_path` would
+ * point the schema work at another schema of the right database, so none is accepted.
+ */
+async function assertConnectedTo(
+	selected: {
+		execute<Row>(statement: { text: string; params: readonly unknown[] }): Promise<Iterable<Row>>;
+	},
+	expected: string,
+): Promise<void> {
+	const [row] = [
+		...(await selected.execute<{ name: string; client_settings: string | null }>({
+			text: FIXTURE_CONNECTION_CHECK,
+			params: [],
+		})),
+	];
+
+	if (row?.name !== expected) {
+		throw new Error(
+			`Fixture connection reached database "${String(row?.name)}", expected "${expected}".`,
+		);
+	}
+
+	if (row.client_settings) {
+		throw new Error(
+			`Fixture connection carries client settings (${row.client_settings}), usually from PGOPTIONS. Unset them before running fixture commands.`,
+		);
+	}
 }
 
 /** One canonical pinned PostgreSQL transaction owns schema, history and optional seed rows. */
@@ -49,13 +180,13 @@ export async function withFixtureSchema<T>(
 	work: (database: MigrationDatabase) => Promise<T>,
 	options: FixtureSchemaOptions = {},
 ): Promise<T> {
-	const url = fixtureDatabaseUrl(options);
+	const target = fixtureDatabaseTarget(options);
 
 	const application = createApplication({
 		providers: [],
 		services: createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'pgsql', url } },
+			connections: { main: { driver: 'pgsql', url: target.url } },
 		}),
 	});
 
@@ -76,6 +207,7 @@ export async function withFixtureSchema<T>(
 							text: 'SELECT pg_advisory_xact_lock($1)',
 							params: [FIXTURE_SCHEMA_LOCK_KEY],
 						});
+						await assertConnectedTo(selected, target.database);
 						const executor: MigrationDatabase = {
 							unsafe: async <Row>(text: string, params: readonly unknown[] = []) => [
 								...(await selected.execute<Row>({ text, params })),

@@ -1,4 +1,4 @@
-import { afterAll, expect, mock, test } from 'bun:test';
+import { afterAll, describe, expect, mock, test } from 'bun:test';
 
 const runtimePath = new URL('../../src/core/runtime/application.ts', import.meta.url).pathname;
 
@@ -23,6 +23,8 @@ const state: {
 	policyRuns: number;
 	statements: Array<{ text: string; params: readonly unknown[] }>;
 	stopMode: 'success' | 'throw' | 'report';
+	currentDatabase: string;
+	clientSettings: string | null;
 	cleanup: unknown;
 	report: object;
 } = {
@@ -32,6 +34,8 @@ const state: {
 	policyRuns: 0,
 	statements: [],
 	stopMode: 'success',
+	currentDatabase: 'db_test',
+	clientSettings: null,
 	cleanup: undefined,
 	report: { successful: false },
 };
@@ -42,7 +46,9 @@ const selected = {
 	async execute(statement: { text: string; params: readonly unknown[] }) {
 		state.statements.push(statement);
 
-		return [];
+		return statement.text === FIXTURE_CONNECTION_CHECK
+			? [{ name: state.currentDatabase, client_settings: state.clientSettings }]
+			: [];
 	},
 };
 
@@ -105,8 +111,13 @@ mock.module(invocationPath, () => ({
 }));
 // This is the ACTUAL frozen source module, not a copied owner body. Only orchestration
 // dependencies are controlled; this suite makes no native ACK/cleanup protocol claim.
-const { fixtureDatabaseUrl, withFixtureSchema, FIXTURE_SCHEMA_LOCK_KEY } =
-	await import('../../src/db/fixtureSchemaOwner');
+const {
+	fixtureDatabaseTarget,
+	fixtureDatabaseUrl,
+	withFixtureSchema,
+	FIXTURE_CONNECTION_CHECK,
+	FIXTURE_SCHEMA_LOCK_KEY,
+} = await import('../../src/db/fixtureSchemaOwner');
 
 function reset() {
 	Object.assign(state, {
@@ -116,6 +127,8 @@ function reset() {
 		policyRuns: 0,
 		statements: [],
 		stopMode: 'success',
+		currentDatabase: 'db_test',
+		clientSettings: null,
 		cleanup: undefined,
 		report: { successful: false },
 	});
@@ -130,6 +143,7 @@ function assertOwnedWork() {
 	expect(state.policyRuns).toBe(1);
 	expect(state.statements).toEqual([
 		{ text: 'SELECT pg_advisory_xact_lock($1)', params: [FIXTURE_SCHEMA_LOCK_KEY] },
+		{ text: FIXTURE_CONNECTION_CHECK, params: [] },
 	]);
 }
 
@@ -174,7 +188,7 @@ test('fixture target guards reject production, invalid protocol and missing path
 				async () => {
 					throw Error('must not enter');
 				},
-				{ databaseUrl: 'postgres://fixture/db' },
+				{ databaseUrl: 'postgres://fixture/db_test' },
 			),
 		).rejects.toThrow('disabled outside development/test');
 	}
@@ -204,8 +218,8 @@ test('fixture target guards reject production, invalid protocol and missing path
 			throw Error('must not enter');
 		}),
 	).rejects.toThrow('Fixture DATABASE_URL is required');
-	expect(fixtureDatabaseUrl({ databaseUrl: ' postgresql://fixture/validated ' })).toBe(
-		'postgresql://fixture/validated',
+	expect(fixtureDatabaseUrl({ databaseUrl: ' postgresql://fixture/validated_test ' })).toBe(
+		'postgresql://fixture:5432/validated_test',
 	);
 	expect(state.starts).toBe(0);
 	expect(state.stops).toBe(0);
@@ -227,10 +241,46 @@ test('fixture owner returns successful work after observing clean stop', async (
 
 				return result;
 			},
-			{ databaseUrl: 'postgres://fixture/db' },
+			{ databaseUrl: 'postgres://fixture/db_test' },
 		),
 	).toBe(result);
 	expect(work).toBe(1);
+	assertOwnedWork();
+});
+
+test('fixture owner refuses a connection that reached another database before any work', async () => {
+	reset();
+	state.currentDatabase = 'hiroapp_test';
+	let work = 0;
+
+	await expect(
+		withFixtureSchema(
+			async () => {
+				work++;
+			},
+			{ databaseUrl: 'postgres://fixture/db_test' },
+		),
+	).rejects.toThrow('Fixture connection reached database "hiroapp_test", expected "db_test".');
+	expect(work).toBe(0);
+	assertOwnedWork();
+});
+
+test('fixture owner refuses a connection whose client changed settings, such as PGOPTIONS search_path', async () => {
+	reset();
+	state.clientSettings = 'search_path';
+	let work = 0;
+
+	await expect(
+		withFixtureSchema(
+			async () => {
+				work++;
+			},
+			{ databaseUrl: 'postgres://fixture/db_test' },
+		),
+	).rejects.toThrow(
+		'Fixture connection carries client settings (search_path), usually from PGOPTIONS.',
+	);
+	expect(work).toBe(0);
 	assertOwnedWork();
 });
 
@@ -253,7 +303,7 @@ for (const primary of [undefined, null, false, 0, '', new Error('original work f
 						work++;
 						throw primary;
 					},
-					{ databaseUrl: 'postgres://fixture/db' },
+					{ databaseUrl: 'postgres://fixture/db_test' },
 				),
 			);
 
@@ -304,7 +354,7 @@ for (const mode of ['throw', 'report'] as const) {
 
 					return 42;
 				},
-				{ databaseUrl: 'postgres://fixture/db' },
+				{ databaseUrl: 'postgres://fixture/db_test' },
 			),
 		);
 
@@ -330,3 +380,126 @@ for (const mode of ['throw', 'report'] as const) {
 		assertOwnedWork();
 	});
 }
+
+describe('the fixture target is judged by its own database name', () => {
+	const env = { APP_ENV: 'test' };
+
+	test.each([
+		'postgresql://postgres:postgres@localhost:54329/bun_testing_test',
+		'postgres://fixture:5432/app_test',
+		'postgres://fixture:6543/test',
+		'postgres://fixture:5432/TESTING',
+		'postgres://[::1]:5432/app_test',
+		'postgres://fixture:5432/app_test?sslmode=require',
+	])('accepts %s as written', (databaseUrl) => {
+		expect(fixtureDatabaseUrl({ databaseUrl, env })).toBe(databaseUrl);
+	});
+
+	test('returns the URL rebuilt from what it checked, not the input', () => {
+		expect(fixtureDatabaseUrl({ databaseUrl: 'postgres://fixture:5432/app%5Ftest#x', env })).toBe(
+			'postgres://fixture:5432/app_test',
+		);
+		expect(
+			fixtureDatabaseUrl({ databaseUrl: 'postgres://fixture:5432/app_test?SSLMODE=disable', env }),
+		).toBe('postgres://fixture:5432/app_test?sslmode=disable');
+	});
+
+	test('names the default port, so PGPORT cannot choose another server', () => {
+		expect(fixtureDatabaseUrl({ databaseUrl: 'postgres://fixture/app_test', env })).toBe(
+			'postgres://fixture:5432/app_test',
+		);
+		expect(fixtureDatabaseUrl({ databaseUrl: 'postgres://u:p@[::1]/app_test', env })).toBe(
+			'postgres://u:p@[::1]:5432/app_test',
+		);
+	});
+
+	test.each([
+		['an application database', 'postgresql://postgres:postgres@localhost:5432/strata'],
+		['a host named test', 'postgres://user:secret@test/production'],
+		['a user named test', 'postgres://test:secret@fixture/production'],
+		['a test segment in the query', 'postgres://fixture/production?options=/test'],
+		['test inside a longer word', 'postgres://fixture/contest'],
+	])('refuses %s', (_label, databaseUrl) => {
+		expect(() => fixtureDatabaseUrl({ databaseUrl, env })).toThrow('Refusing fixture database "');
+	});
+
+	test.each([
+		['dbname', 'postgres://fixture/app_test?dbname=prod'],
+		['DBNAME', 'postgres://fixture/app_test?DBNAME=prod'],
+		['DbName', 'postgres://fixture/app_test?DbName=prod'],
+		['database', 'postgres://fixture/app_test?database=prod'],
+		['user', 'postgres://fixture/app_test?user=owner'],
+		['host', 'postgres://fixture/app_test?host=prod.internal'],
+		['a second sslmode', 'postgres://fixture/app_test?sslmode=require&sslmode=disable'],
+	])('refuses a %s query parameter, which the driver could read', (_label, databaseUrl) => {
+		expect(() => fixtureDatabaseUrl({ databaseUrl, env })).toThrow(
+			'accepts no query parameters other than sslmode',
+		);
+	});
+
+	test.each([
+		['a host list', 'postgres://a,b/app_test'],
+		['an encoded socket path', 'postgres://%2Fvar%2Frun%2Fpostgresql/app_test'],
+	])('refuses %s', (_label, databaseUrl) => {
+		expect(() => fixtureDatabaseUrl({ databaseUrl, env })).toThrow('must name one host');
+	});
+
+	test('refuses a nested or undecodable path', () => {
+		for (const databaseUrl of ['postgres://fixture/app_test/x', 'postgres://fixture/app%E0_test']) {
+			expect(() => fixtureDatabaseUrl({ databaseUrl, env })).toThrow(
+				'must be a PostgreSQL database URL',
+			);
+		}
+	});
+
+	describe('PostgreSQL keeps 63 bytes of a name, so a longer one is refused', () => {
+		const url = (name: string) => `postgres://fixture:5432/${encodeURIComponent(name)}`;
+
+		test.each([
+			['ASCII', `${'a'.repeat(58)}_test`, `${'a'.repeat(59)}_test`],
+			['two-byte', `${'é'.repeat(29)}_test`, `${'é'.repeat(29)}a_test`],
+		])('%s: 63 bytes connects, 64 bytes is refused', (_label, fits, tooLong) => {
+			expect(new TextEncoder().encode(fits)).toHaveLength(63);
+			expect(new TextEncoder().encode(tooLong)).toHaveLength(64);
+			expect(fixtureDatabaseTarget({ databaseUrl: url(fits), env })).toEqual({
+				url: url(fits),
+				database: fits,
+			});
+			expect(() => fixtureDatabaseUrl({ databaseUrl: url(tooLong), env })).toThrow(
+				`Fixture database name "${tooLong}" is longer than 63 bytes`,
+			);
+		});
+
+		test('the override does not lift the limit', () => {
+			expect(() =>
+				fixtureDatabaseUrl({
+					databaseUrl: url('a'.repeat(64)),
+					env: { ...env, STRATA_ALLOW_TEST_DB_RESET: '1' },
+				}),
+			).toThrow('is longer than 63 bytes');
+		});
+	});
+
+	test('STRATA_ALLOW_TEST_DB_RESET=1 lifts the name rule but never production', () => {
+		const databaseUrl = 'postgresql://postgres:postgres@localhost:5432/prod';
+
+		expect(
+			fixtureDatabaseUrl({ databaseUrl, env: { ...env, STRATA_ALLOW_TEST_DB_RESET: '1' } }),
+		).toBe(databaseUrl);
+		expect(() =>
+			fixtureDatabaseUrl({
+				databaseUrl,
+				env: { APP_ENV: 'production', STRATA_ALLOW_TEST_DB_RESET: '1' },
+			}),
+		).toThrow('disabled outside development/test');
+	});
+
+	test('reads the environment it is given, not the process', () => {
+		expect(() =>
+			fixtureDatabaseUrl({ env: { APP_ENV: 'test', DATABASE_URL: 'postgres://fixture/prod' } }),
+		).toThrow('Refusing fixture database "prod"');
+		expect(() =>
+			fixtureDatabaseUrl({ env: { DATABASE_URL: 'postgres://fixture/app_test' } }),
+		).toThrow('disabled outside development/test');
+	});
+});

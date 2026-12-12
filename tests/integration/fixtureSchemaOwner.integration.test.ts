@@ -2,7 +2,9 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
-import { fixtureDatabaseUrl } from '../../src/db/fixtureSchemaOwner';
+import { fixtureDatabaseTarget, fixtureDatabaseUrl } from '../../src/db/fixtureSchemaOwner';
+import { fixtureDatabaseReachable } from '../helpers/resetFixtureDatabase';
+import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const root = new URL('../../', import.meta.url).pathname;
 
@@ -103,6 +105,27 @@ test('fixture owner rejects non-PostgreSQL targets before acquisition', () => {
 	expect(() => fixtureDatabaseUrl({ databaseUrl: 'not a URL' })).toThrow('PostgreSQL');
 });
 
+test('the reachability probe connects to the checked database, whatever PGDATABASE says', async () => {
+	if (!process.env.DATABASE_URL) {
+		throw new Error('DATABASE_URL required');
+	}
+
+	const target = fixtureDatabaseTarget({
+		env: { APP_ENV: 'test', DATABASE_URL: process.env.DATABASE_URL },
+	});
+
+	const previous = { PGDATABASE: process.env.PGDATABASE, PG_DATABASE: process.env.PG_DATABASE };
+
+	try {
+		process.env.PGDATABASE = 'strata_absent_database';
+		process.env.PG_DATABASE = 'strata_absent_database';
+		expect(await fixtureDatabaseReachable(target)).toBe(true);
+	} finally {
+		restoreEnvVar('PGDATABASE', previous.PGDATABASE);
+		restoreEnvVar('PG_DATABASE', previous.PG_DATABASE);
+	}
+});
+
 test('private PostgreSQL commands retain 39 migrations, 3 seeders, command rollback and restricted RLS', async () => {
 	if (!process.env.MIGRATION_DATABASE_URL) {
 		throw new Error('MIGRATION_DATABASE_URL required');
@@ -110,7 +133,7 @@ test('private PostgreSQL commands retain 39 migrations, 3 seeders, command rollb
 
 	const control = new SQL({ url: process.env.MIGRATION_DATABASE_URL, max: 1 });
 
-	const name = `owned_fixture_${crypto.randomUUID().replaceAll('-', '')}`;
+	const name = `owned_fixture_${crypto.randomUUID().replaceAll('-', '')}_test`;
 
 	const decoyName = `${name}_decoy`;
 
@@ -179,6 +202,33 @@ test('private PostgreSQL commands retain 39 migrations, 3 seeders, command rollb
 		expect(await decoy.unsafe("SELECT to_regclass('framework_migrations') AS name")).toEqual([
 			{ name: null },
 		]);
+		// Bun lets PGDATABASE and PG_DATABASE replace the URL's database; neither may redirect a reset.
+		await command(url.href, 'await m.freshDatabase({seed:true})', true, {
+			PGDATABASE: decoyName,
+			PG_DATABASE: decoyName,
+		});
+		expect(await decoy.unsafe("SELECT to_regclass('framework_migrations') AS name")).toEqual([
+			{ name: null },
+		]);
+		// PGOPTIONS reaches the server as startup settings; a search_path would move the schema work.
+		await db.unsafe('CREATE SCHEMA fixture_decoy_schema');
+		expect(
+			(
+				await command(url.href, 'await m.freshDatabase({seed:true})', false, {
+					PGOPTIONS: '-c search_path=fixture_decoy_schema',
+				})
+			).stderr,
+		).toContain('Fixture connection carries client settings (search_path)');
+		expect(
+			await db.unsafe(
+				"SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'fixture_decoy_schema'",
+			),
+		).toEqual([{ n: 0 }]);
+		await db.unsafe('DROP SCHEMA fixture_decoy_schema');
+		// PGAPPNAME only labels the session, so it is accepted.
+		await command(url.href, 'await m.freshDatabase({seed:true})', true, {
+			PGAPPNAME: 'strata-fixture',
+		});
 		expect((await db.unsafe('SELECT count(*)::int AS n FROM users'))[0].n).toBe(2);
 		expect((await db.unsafe('SELECT count(*)::int AS n FROM organization'))[0].n).toBe(2);
 		expect((await db.unsafe('SELECT count(*)::int AS n FROM task'))[0].n).toBe(4);
@@ -357,7 +407,7 @@ test('two real fixture processes contend on the selected transaction advisory lo
 
 	const control = new SQL({ url: process.env.MIGRATION_DATABASE_URL, max: 1 });
 
-	const name = `owned_fixture_lock_${crypto.randomUUID().replaceAll('-', '')}`;
+	const name = `owned_fixture_lock_${crypto.randomUUID().replaceAll('-', '')}_test`;
 
 	const url = new URL(process.env.MIGRATION_DATABASE_URL);
 
