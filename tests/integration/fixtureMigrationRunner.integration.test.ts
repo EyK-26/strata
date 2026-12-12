@@ -26,7 +26,7 @@ test('the fixture runner creates history, then refreshes with and without seed d
 
 	const control = new SQL({ url: process.env.MIGRATION_DATABASE_URL, max: 1 });
 
-	const name = `fresh_fixture_${crypto.randomUUID().replaceAll('-', '')}`;
+	const name = `fresh_fixture_${crypto.randomUUID().replaceAll('-', '')}_test`;
 
 	const url = new URL(process.env.MIGRATION_DATABASE_URL);
 

@@ -7,19 +7,82 @@ import { createApplication } from '../core/runtime/application';
 
 export interface FixtureSchemaOptions {
 	databaseUrl?: string;
+	/** The environment to read. Defaults to the process environment. */
+	env?: Readonly<Record<string, string | undefined>>;
 }
 
 export const FIXTURE_SCHEMA_LOCK_KEY = 42_424_242;
 
-/** Private fixture target, never the generated application's runtime/admin URL precedence. */
+/** `test` or `testing`, alone or after an underscore: `bun_testing_test`, `app_test`. */
+const TEST_DATABASE_NAME = /^(?:.+_)?(?:test|testing)$/i;
+
+function invalidUrl(): Error {
+	return new Error('Fixture DATABASE_URL must be a PostgreSQL database URL.');
+}
+
+function databaseName(parsed: URL): string {
+	let name: string;
+
+	try {
+		name = decodeURIComponent(parsed.pathname.slice(1));
+	} catch {
+		throw invalidUrl();
+	}
+
+	if (!name || name.includes('/')) {
+		throw invalidUrl();
+	}
+
+	return name;
+}
+
+/** One TCP host: a name, an IPv4 address or a bracketed IPv6 address. No lists, no sockets. */
+const PLAIN_HOST = /^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\[[0-9A-Fa-f:.]+\])$/;
+
+/**
+ * The URL the driver receives, rebuilt from the parts that were checked. The driver reads more
+ * than the path (`?dbname=` in any case replaces the database, `?user=` the role, a host list
+ * or socket path the server), so nothing it could read differently is passed on. Only
+ * `sslmode` survives from the query.
+ */
+function canonicalUrl(parsed: URL, name: string): string {
+	if (!PLAIN_HOST.test(parsed.hostname)) {
+		throw new Error('Fixture DATABASE_URL must name one host.');
+	}
+
+	const parameters = [...parsed.searchParams];
+
+	const [sslmode, ...others] = parameters;
+
+	if (others.length > 0 || (sslmode !== undefined && sslmode[0].toLowerCase() !== 'sslmode')) {
+		throw new Error('Fixture DATABASE_URL accepts no query parameters other than sslmode.');
+	}
+
+	const canonical = new URL(parsed.href);
+
+	canonical.pathname = `/${encodeURIComponent(name)}`;
+	canonical.search = sslmode ? `?sslmode=${encodeURIComponent(sslmode[1])}` : '';
+	canonical.hash = '';
+
+	return canonical.href;
+}
+
+/**
+ * The fixture database every fixture command (fresh, migrate, rollback, seed) writes to, checked
+ * before any connection: never in production, and only a database whose own name marks it as a
+ * test database. `STRATA_ALLOW_TEST_DB_RESET=1` lifts the name rule, not the production one.
+ * Returns the canonical URL to connect with, never the input string.
+ */
 export function fixtureDatabaseUrl(options: FixtureSchemaOptions = {}): string {
-	if (isProductionEnv()) {
+	const env = options.env ?? process.env;
+
+	if (isProductionEnv(env)) {
 		throw new Error(
 			'Framework fixture commands are disabled outside development/test environments.',
 		);
 	}
 
-	const value = (options.databaseUrl ?? process.env.DATABASE_URL)?.trim();
+	const value = (options.databaseUrl ?? env.DATABASE_URL)?.trim();
 
 	if (!value) {
 		throw new Error('Fixture DATABASE_URL is required.');
@@ -30,18 +93,22 @@ export function fixtureDatabaseUrl(options: FixtureSchemaOptions = {}): string {
 	try {
 		parsed = new URL(value);
 	} catch {
-		throw new Error('Fixture DATABASE_URL must be a PostgreSQL database URL.');
+		throw invalidUrl();
 	}
 
-	if (
-		!['postgres:', 'postgresql:'].includes(parsed.protocol) ||
-		!parsed.pathname ||
-		parsed.pathname === '/'
-	) {
-		throw new Error('Fixture DATABASE_URL must be a PostgreSQL database URL.');
+	if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
+		throw invalidUrl();
 	}
 
-	return value;
+	const name = databaseName(parsed);
+
+	if (env.STRATA_ALLOW_TEST_DB_RESET !== '1' && !TEST_DATABASE_NAME.test(name)) {
+		throw new Error(
+			`Refusing fixture database "${name}": its name must be test or testing, or end in _test or _testing. Set STRATA_ALLOW_TEST_DB_RESET=1 to override.`,
+		);
+	}
+
+	return canonicalUrl(parsed, name);
 }
 
 /** One canonical pinned PostgreSQL transaction owns schema, history and optional seed rows. */

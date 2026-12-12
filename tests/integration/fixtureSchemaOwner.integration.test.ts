@@ -110,7 +110,7 @@ test('private PostgreSQL commands retain 39 migrations, 3 seeders, command rollb
 
 	const control = new SQL({ url: process.env.MIGRATION_DATABASE_URL, max: 1 });
 
-	const name = `owned_fixture_${crypto.randomUUID().replaceAll('-', '')}`;
+	const name = `owned_fixture_${crypto.randomUUID().replaceAll('-', '')}_test`;
 
 	const decoyName = `${name}_decoy`;
 
@@ -357,7 +357,7 @@ test('two real fixture processes contend on the selected transaction advisory lo
 
 	const control = new SQL({ url: process.env.MIGRATION_DATABASE_URL, max: 1 });
 
-	const name = `owned_fixture_lock_${crypto.randomUUID().replaceAll('-', '')}`;
+	const name = `owned_fixture_lock_${crypto.randomUUID().replaceAll('-', '')}_test`;
 
 	const url = new URL(process.env.MIGRATION_DATABASE_URL);
 

@@ -13,7 +13,7 @@ test('the fixture schema migrates, seeds and rolls back completely in its own da
 
 	const control = new SQL({ url: process.env.MIGRATION_DATABASE_URL, max: 1 });
 
-	const name = `seeded_fixture_${crypto.randomUUID().replaceAll('-', '')}`;
+	const name = `seeded_fixture_${crypto.randomUUID().replaceAll('-', '')}_test`;
 
 	const url = new URL(process.env.MIGRATION_DATABASE_URL);
 
