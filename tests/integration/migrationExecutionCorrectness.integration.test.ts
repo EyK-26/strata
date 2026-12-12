@@ -58,13 +58,17 @@ test('migration failure rolls back only its own schema, writes and history and r
 		).catch((failure: unknown) => failure);
 
 		expect(error).toBeInstanceOf(Error);
+
 		if (!(error instanceof Error)) {
 			throw new Error('Expected migration failure.');
 		}
+
 		expect(error.message).toBe('Migration 002_failure failed during up.');
 		expect(error.message).not.toContain('private database detail');
 		expect(error.cause).toBe(cause);
-		expect(await db.unsafe("SELECT to_regclass('partial_schema') AS name")).toEqual([{ name: null }]);
+		expect(await db.unsafe("SELECT to_regclass('partial_schema') AS name")).toEqual([
+			{ name: null },
+		]);
 		expect(await db.unsafe('SELECT value FROM base_rows')).toEqual([]);
 		expect(await db.unsafe('SELECT name FROM framework_migrations')).toEqual([{ name: base.name }]);
 	}));
@@ -76,10 +80,9 @@ test('a failed history admission rolls back a successful migration body', () =>
 			name: 'history_collision',
 			async up(selected) {
 				await selected.unsafe('CREATE TABLE admission_effect(id INTEGER)');
-				await selected.unsafe(
-					'INSERT INTO framework_migrations(name, batch) VALUES($1, 1)',
-					['history_collision'],
-				);
+				await selected.unsafe('INSERT INTO framework_migrations(name, batch) VALUES($1, 1)', [
+					'history_collision',
+				]);
 			},
 			async down() {},
 		};
@@ -90,7 +93,9 @@ test('a failed history admission rolls back a successful migration body', () =>
 			message: 'Migration history_collision failed during up.',
 			cause: { message: 'Migration history_collision was applied but not recorded.' },
 		});
-		expect(await db.unsafe("SELECT to_regclass('admission_effect') AS name")).toEqual([{ name: null }]);
+		expect(await db.unsafe("SELECT to_regclass('admission_effect') AS name")).toEqual([
+			{ name: null },
+		]);
 		expect(await db.unsafe('SELECT name FROM framework_migrations')).toEqual([]);
 	}));
 
@@ -152,6 +157,7 @@ for (const transactional of [true, false]) {
 							entered.resolve();
 							await release.promise;
 						}
+
 						await selected.unsafe('CREATE TABLE once_only(id INTEGER)');
 					},
 					async down(selected) {
@@ -160,6 +166,7 @@ for (const transactional of [true, false]) {
 							entered.resolve();
 							await release.promise;
 						}
+
 						await selected.unsafe('DROP TABLE once_only');
 					},
 				};
@@ -169,6 +176,7 @@ for (const transactional of [true, false]) {
 				if (direction === 'down') {
 					await runWithSqlDialect('pgsql', () => migrateDatabase(first, [migration]));
 				}
+
 				const run = (db: SQL) =>
 					runWithSqlDialect('pgsql', () =>
 						direction === 'up'
@@ -195,6 +203,7 @@ for (const transactional of [true, false]) {
 							if (row?.waiting) {
 								return true;
 							}
+
 							await Bun.sleep(5);
 						}
 
@@ -236,7 +245,9 @@ test('nontransactional declarations permit concurrent index creation and removal
 		expect(Object.isFrozen(migration)).toBe(true);
 		expect(await runWithSqlDialect('pgsql', () => migrateDatabase(db, [migration]))).toBe(1);
 		expect(await runWithSqlDialect('pgsql', () => rollbackDatabase(db, [migration]))).toBe(1);
-		expect(await db.unsafe("SELECT to_regclass('indexed_rows_id') AS name")).toEqual([{ name: null }]);
+		expect(await db.unsafe("SELECT to_regclass('indexed_rows_id') AS name")).toEqual([
+			{ name: null },
+		]);
 	}));
 
 test('concurrent index DDL without the opt-out is rejected and leaves history pending', () =>
@@ -285,10 +296,10 @@ test('runner and declaration obtain PostgreSQL behavior without ambient SQL dial
 test('read-only status includes applied migrations whose definitions are missing', () =>
 	postgres(async (db) => {
 		await runWithSqlDialect('pgsql', () => ensureMigrationsTable(db));
-		await db.unsafe(
-			'INSERT INTO framework_migrations(name, batch) VALUES($1, 2), ($2, 1)',
-			['missing', 'known'],
-		);
+		await db.unsafe('INSERT INTO framework_migrations(name, batch) VALUES($1, 2), ($2, 1)', [
+			'missing',
+			'known',
+		]);
 		await db.unsafe('SET default_transaction_read_only = on');
 		const known: Migration = { name: 'known', async up() {}, async down() {} };
 
@@ -316,8 +327,8 @@ test('interleaved migration runs keep later dependencies in later batches', () =
 		function pauseAfterCommit(
 			sql: SQL,
 			at: number,
-			entered: ReturnType<typeof deferred>,
-			resume: ReturnType<typeof deferred>,
+			entered: ReturnType<typeof deferred<void>>,
+			resume: ReturnType<typeof deferred<void>>,
 		): MigrationDatabase {
 			let commits = 0;
 
@@ -328,6 +339,7 @@ test('interleaved migration runs keep later dependencies in later batches', () =
 					await sql.begin(async (selected) => {
 						await work(selected);
 					});
+
 					if (++commits === at) {
 						entered.resolve();
 						await resume.promise;
@@ -349,7 +361,9 @@ test('interleaved migration runs keep later dependencies in later batches', () =
 			{
 				name: '002_child',
 				async up(db) {
-					await db.unsafe('CREATE TABLE chain_two(id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES chain_one)');
+					await db.unsafe(
+						'CREATE TABLE chain_two(id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES chain_one)',
+					);
 				},
 				async down(db) {
 					await db.unsafe('DROP TABLE chain_two');
@@ -384,7 +398,9 @@ test('interleaved migration runs keep later dependencies in later batches', () =
 			expect(await bounded(a)).toBe(2);
 			resumeSecond.resolve();
 			expect(await bounded(b)).toBe(1);
-			expect(await first.unsafe('SELECT name, batch FROM framework_migrations ORDER BY name')).toEqual([
+			expect(
+				await first.unsafe('SELECT name, batch FROM framework_migrations ORDER BY name'),
+			).toEqual([
 				{ name: '001_parent', batch: 1 },
 				{ name: '002_child', batch: 2 },
 				{ name: '003_grandchild', batch: 3 },

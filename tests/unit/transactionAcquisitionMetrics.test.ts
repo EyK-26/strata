@@ -33,6 +33,7 @@ async function fixture(
 	const native = {
 		async unsafe(text: string) {
 			calls.push(text);
+
 			if (text === 'BEGIN') {
 				begin?.();
 			}

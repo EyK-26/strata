@@ -59,10 +59,16 @@ test('exhausted checkouts time out without admitting late SQL or leaking slots',
 				expect(await next.value.release()).toEqual({ ok: true });
 			}
 		} finally {
-			if (held?.ok) await held.value.release();
+			if (held?.ok) {
+				await held.value.release();
+			}
+
 			const late = await attempt;
 
-			if (late?.ok) await late.value.release();
+			if (late?.ok) {
+				await late.value.release();
+			}
+
 			await pool.close();
 		}
 	}, 'pool_wait'));
@@ -77,7 +83,7 @@ test('a checkout deadline does not become an active PostgreSQL statement timeout
 		try {
 			expect(
 				await bounded(
-					pool.execute({ text: 'SELECT 7 AS value, pg_sleep(0.12)', params: [] }),
+					pool.execute({ text: 'SELECT 7 AS value FROM pg_sleep(0.12)', params: [] }),
 					'slow admitted query',
 				),
 			).toMatchObject([{ value: 7 }]);
@@ -118,13 +124,13 @@ test('nested execution waits are bounded while the outer transaction remains usa
 						code: 'DATABASE_OPERATION_FAILED',
 						cause: { name: 'DatabasePoolTimeoutError' },
 					});
-					expect(await transaction.execute({ text: 'SELECT 3 AS value', params: [] })).toEqual(
-						[{ value: 3 }],
-					);
+					expect(await transaction.execute({ text: 'SELECT 3 AS value', params: [] })).toEqual([
+						{ value: 3 },
+					]);
 				});
-				expect(await session.execute({ text: 'SELECT 4 AS value', params: [] })).toEqual(
-					[{ value: 4 }],
-				);
+				expect(await session.execute({ text: 'SELECT 4 AS value', params: [] })).toEqual([
+					{ value: 4 },
+				]);
 			});
 		} finally {
 			expect((await app.stop()).successful).toBe(true);
@@ -158,6 +164,7 @@ test('DB_POOL_MAX and DATABASE_POOL_TIMEOUT govern the actual framework pool', (
 				held.push(result);
 				assert.equal(result.ok, true);
 			}
+
 			attempt = pool.checkout();
 			const exhausted = await bounded(attempt, 'configured pool deadline');
 
@@ -165,11 +172,17 @@ test('DB_POOL_MAX and DATABASE_POOL_TIMEOUT govern the actual framework pool', (
 			expect(exhausted.error).toMatchObject({ name: 'DatabasePoolTimeoutError' });
 		} finally {
 			for (const result of held) {
-				if (result.ok) await result.value.release();
+				if (result.ok) {
+					await result.value.release();
+				}
 			}
+
 			const late = await attempt;
 
-			if (late?.ok) await late.value.release();
+			if (late?.ok) {
+				await late.value.release();
+			}
+
 			await pool.close();
 		}
 	}, 'pool_settings'));

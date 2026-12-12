@@ -221,6 +221,7 @@ async function runPendingMigrations(
 			if (batch === undefined || latestBatch > batch) {
 				batch = latestBatch + 1;
 			}
+
 			options.onMigration?.(name);
 			await migration.up(selected);
 
@@ -232,6 +233,7 @@ async function runPendingMigrations(
 		});
 
 		observedNames.add(name);
+
 		if (applied) {
 			count++;
 		}
@@ -281,11 +283,13 @@ async function rollbackSelected(
 			const current = await readAppliedMigrations(selected);
 
 			assertUnchangedHistory(current, expected);
+
 			if (!current.some((row) => row.name === name)) {
 				return false;
 			}
 
 			options.onMigration?.(name);
+
 			if (options.destructive) {
 				await migration.down(selected, { operation: 'fresh' });
 			} else {
@@ -298,6 +302,7 @@ async function rollbackSelected(
 		});
 
 		expected.delete(name);
+
 		if (removed) {
 			count++;
 		}

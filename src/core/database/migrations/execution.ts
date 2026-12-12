@@ -9,7 +9,9 @@ async function withMigrationTransaction<T>(
 	work: (transaction: MigrationDatabase) => Promise<T>,
 ): Promise<T> {
 	if (!db.begin) {
-		throw new TypeError('Migration execution requires a PostgreSQL transaction-capable connection.');
+		throw new TypeError(
+			'Migration execution requires a PostgreSQL transaction-capable connection.',
+		);
 	}
 
 	let result!: T;
@@ -41,7 +43,7 @@ async function executeMigration<T>(
 			);
 		}
 
-		const selected = await db.reserve();
+		const selected = await db.reserve({});
 
 		const errors: unknown[] = [];
 

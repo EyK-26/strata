@@ -21,9 +21,11 @@ test('migration import errors identify the file while preserving the original pr
 		const error = await loadMigrationsFromDirectory(directory).catch((failure: unknown) => failure);
 
 		expect(error).toBeInstanceOf(Error);
+
 		if (!(error instanceof Error)) {
 			throw new Error('Expected migration import failure.');
 		}
+
 		expect(error.message).toBe('Migration 001_broken.ts failed to load.');
 		expect(error.cause).toMatchObject({ message: 'private connection detail' });
 		expect(error.message).not.toContain('private connection detail');
@@ -107,9 +109,11 @@ test('nontransactional work preserves callback, unlock and connection release fa
 	const error = await migrateDatabase(db, [migration]).catch((failure: unknown) => failure);
 
 	expect(error).toBeInstanceOf(Error);
+
 	if (!(error instanceof Error) || !(error.cause instanceof AggregateError)) {
 		throw new Error('Expected named migration cleanup aggregate.');
 	}
+
 	expect(error.message).toBe('Migration release_failures failed during up.');
 	expect(error.cause.errors[1]).toBe(release);
 	expect(error.cause.errors[0]).toBeInstanceOf(AggregateError);

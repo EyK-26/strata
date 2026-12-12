@@ -47,20 +47,26 @@ for (const operation of ['checkout', 'execute'] as const) {
 
 		let closes = 0;
 
-		const pool = createRawPostgresPoolFromNative(native(
-			async (options) => {
-				nativeSignal = options?.signal;
+		const pool = createRawPostgresPoolFromNative(
+			native(
+				async (options) => {
+					nativeSignal = options?.signal;
 
-				return actual.promise;
-			},
-			async () => { closes++; },
-		), { poolTimeout: 0.01 });
+					return actual.promise;
+				},
+				async () => {
+					closes++;
+				},
+			),
+			{ poolTimeout: 0.01 },
+		);
 
 		try {
 			if (operation === 'checkout') {
 				const result = await bounded(pool.checkout(), 'checkout deadline');
 
 				expect(result.ok).toBe(false);
+
 				if (!result.ok) {
 					expect(result.disposition).toBe('not-acquired');
 					expect(result.error).toMatchObject({ name: 'DatabasePoolTimeoutError' });
@@ -75,6 +81,7 @@ for (const operation of ['checkout', 'execute'] as const) {
 			actual.resolve({
 				async unsafe() {
 					executions++;
+
 					return [];
 				},
 				async release() {
@@ -115,11 +122,13 @@ test('caller cancellation releases late reservations without executing SQL', asy
 
 	const reason = Object.freeze({ cancelled: 'exact caller reason' });
 
-	const pool = createRawPostgresPoolFromNative(native(async () => {
-		reserved.resolve();
+	const pool = createRawPostgresPoolFromNative(
+		native(async () => {
+			reserved.resolve();
 
-		return actual.promise;
-	}));
+			return actual.promise;
+		}),
+	);
 
 	try {
 		const waiting = pool.checkout({ signal: controller.signal });
@@ -129,7 +138,11 @@ test('caller cancellation releases late reservations without executing SQL', asy
 		const result = await bounded(waiting, 'cancelled checkout');
 
 		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error).toBe(reason);
+
+		if (!result.ok) {
+			expect(result.error).toBe(reason);
+		}
+
 		actual.resolve({
 			async unsafe() {
 				throw new Error('Abandoned reservation executed SQL');
@@ -155,11 +168,13 @@ test('pool close cancels admission and waits for late physical discard', async (
 
 	let releases = 0;
 
-	const pool = createRawPostgresPoolFromNative(native(async () => {
-		reserved.resolve();
+	const pool = createRawPostgresPoolFromNative(
+		native(async () => {
+			reserved.resolve();
 
-		return actual.promise;
-	}));
+			return actual.promise;
+		}),
+	);
 
 	const waiting = pool.checkout();
 
@@ -170,7 +185,11 @@ test('pool close cancels admission and waits for late physical discard', async (
 		const result = await bounded(waiting, 'closed checkout');
 
 		expect(result.ok).toBe(false);
-		if (!result.ok) expect(String(result.error)).toContain('pool is closed');
+
+		if (!result.ok) {
+			expect(String(result.error)).toContain('pool is closed');
+		}
+
 		await pending(closing);
 		actual.resolve({
 			async unsafe() {
@@ -205,24 +224,27 @@ test('acquisition deadline never interrupts an already executing query', async (
 
 	let nativeSignal: AbortSignal | undefined;
 
-	const pool = createRawPostgresPoolFromNative(native(async (options) => {
-		nativeSignal = options?.signal;
+	const pool = createRawPostgresPoolFromNative(
+		native(async (options) => {
+			nativeSignal = options?.signal;
 
-		return {
-			async unsafe() {
-				entered.resolve();
-				await finish.promise;
+			return {
+				async unsafe() {
+					entered.resolve();
+					await finish.promise;
 
-				return [{ value: 42 }];
-			},
-			release() {
-				released++;
-			},
-			async close() {
-				throw new Error('Executing query was discarded');
-			},
-		};
-	}), { poolTimeout: 0.01 });
+					return [{ value: 42 }];
+				},
+				release() {
+					released++;
+				},
+				async close() {
+					throw new Error('Executing query was discarded');
+				},
+			};
+		}),
+		{ poolTimeout: 0.01 },
+	);
 
 	const running = pool.execute({ text: 'SELECT slow', params: [] });
 
@@ -254,10 +276,15 @@ test('late cleanup and pool close failures preserve both causes', async () => {
 
 	let releases = 0;
 
-	const pool = createRawPostgresPoolFromNative(native(
-		async () => actual.promise,
-		async () => { throw closeFailure; },
-	), { poolTimeout: 0.01 });
+	const pool = createRawPostgresPoolFromNative(
+		native(
+			async () => actual.promise,
+			async () => {
+				throw closeFailure;
+			},
+		),
+		{ poolTimeout: 0.01 },
+	);
 
 	const result = await bounded(pool.checkout(), 'acquisition deadline');
 
@@ -289,20 +316,22 @@ test('an original query failure and release failure are both retained', async ()
 
 	const releaseFailure = new Error('release failed');
 
-	const pool = createRawPostgresPoolFromNative(native(async () => ({
-		async unsafe() {
-			throw queryFailure;
-		},
-		async release() {
-			throw releaseFailure;
-		},
-		async close() {},
-	})));
+	const pool = createRawPostgresPoolFromNative(
+		native(async () => ({
+			async unsafe() {
+				throw queryFailure;
+			},
+			async release() {
+				throw releaseFailure;
+			},
+			async close() {},
+		})),
+	);
 
 	try {
-		const failure = await pool.execute({ text: 'SELECT broken', params: [] }).catch(
-			(error: unknown) => error,
-		);
+		const failure = await pool
+			.execute({ text: 'SELECT broken', params: [] })
+			.catch((error: unknown) => error);
 
 		expect(failure).toBeInstanceOf(AggregateError);
 		expect((failure as AggregateError).errors).toEqual([queryFailure, releaseFailure]);
@@ -347,14 +376,22 @@ test('pool settings are validated and copied from the application environment', 
 			);
 		}
 	}
+
 	for (const poolTimeout of [0, -1, NaN, Infinity, 2_147_484]) {
-		expect(() => createRawPostgresPoolFromNative(native(async () => {
-			throw new Error('Invalid settings acquired a connection');
-		}), { poolTimeout })).toThrow('poolTimeout');
-		expect(() => createDatabaseBindings({
-			default: 'main',
-			connections: { main: { driver: 'pgsql', url: env.DATABASE_URL, poolTimeout } },
-		})).toThrow();
+		expect(() =>
+			createRawPostgresPoolFromNative(
+				native(async () => {
+					throw new Error('Invalid settings acquired a connection');
+				}),
+				{ poolTimeout },
+			),
+		).toThrow('poolTimeout');
+		expect(() =>
+			createDatabaseBindings({
+				default: 'main',
+				connections: { main: { driver: 'pgsql', url: env.DATABASE_URL, poolTimeout } },
+			}),
+		).toThrow();
 	}
 });
 
@@ -365,27 +402,33 @@ test('cancellation after checkout does not abort its admitted native connection'
 
 	let releases = 0;
 
-	const pool = createRawPostgresPoolFromNative(native(async (options) => {
-		nativeSignal = options?.signal;
+	const pool = createRawPostgresPoolFromNative(
+		native(async (options) => {
+			nativeSignal = options?.signal;
 
-		return {
-			async unsafe(text) {
-				return Object.assign([], { command: text });
-			},
-			release() {
-				releases++;
-			},
-			async close() {
-				throw new Error('Admitted connection was discarded');
-			},
-		};
-	}));
+			return {
+				async unsafe(text) {
+					return Object.assign([], { command: text });
+				},
+				release() {
+					releases++;
+				},
+				async close() {
+					throw new Error('Admitted connection was discarded');
+				},
+			};
+		}),
+	);
 
 	try {
 		const result = await pool.checkout({ signal: controller.signal });
 
 		expect(result.ok).toBe(true);
-		if (!result.ok) throw result.error;
+
+		if (!result.ok) {
+			throw result.error;
+		}
+
 		controller.abort(new Error('too late to cancel checkout'));
 		expect(nativeSignal?.aborted).toBe(false);
 		expect(await result.value.begin(async () => ({ finish: 'commit', result: 42 }))).toMatchObject({
@@ -401,13 +444,21 @@ test('cancellation after checkout does not abort its admitted native connection'
 test('native reservation rejection retains its exact opaque cause', async () => {
 	const reason = Object.freeze({ native: 'connection refused' });
 
-	const pool = createRawPostgresPoolFromNative(native(async () => { throw reason; }));
+	const pool = createRawPostgresPoolFromNative(
+		native(async () => {
+			throw reason;
+		}),
+	);
 
 	try {
 		const result = await pool.checkout();
 
 		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error).toBe(reason);
+
+		if (!result.ok) {
+			expect(result.error).toBe(reason);
+		}
+
 		await expect(pool.execute({ text: 'SELECT forbidden', params: [] })).rejects.toBe(reason);
 	} finally {
 		await pool.close();

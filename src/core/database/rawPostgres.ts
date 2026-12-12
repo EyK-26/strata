@@ -237,25 +237,23 @@ function createRawPostgresPoolFromNative(
 
 			const connection = await reserve();
 
-			let failed = false;
-
-			let queryError: unknown;
+			let rows: readonly Row[];
 
 			try {
-				return driverRows<Row>(await connection.unsafe(statement.text, [...statement.params]));
+				rows = driverRows<Row>(await connection.unsafe(statement.text, [...statement.params]));
 			} catch (error) {
-				failed = true;
-				queryError = error;
-				throw error;
-			} finally {
 				try {
 					await connection.release();
 				} catch (releaseError) {
-					throw failed
-						? new AggregateError([queryError, releaseError], 'Query and connection release failed.')
-						: releaseError;
+					throw new AggregateError([error, releaseError], 'Query and connection release failed.');
 				}
+
+				throw error;
 			}
+
+			await connection.release();
+
+			return rows;
 		},
 		async checkout(checkout: CheckoutOptions = {}): Promise<OpenOutcome<RawPin>> {
 			if (closed) {
@@ -295,6 +293,7 @@ function createRawPostgresPoolFromNative(
 
 				await Promise.all([...pending]);
 				errors.push(...cleanupErrors);
+
 				if (errors.length > 0) {
 					throw errors.length === 1
 						? errors[0]
