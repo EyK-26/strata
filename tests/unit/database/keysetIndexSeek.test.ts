@@ -37,7 +37,7 @@ test('Postgres same-direction bounds become qualified, parameterized row compari
 				currentSqlDialect(),
 				table,
 				{ where: { tenant_id: 7 } },
-				keysetBoundary(currentSqlDialect(), order, { ...cursor, order }),
+				keysetBoundary(order, { ...cursor, order }),
 			);
 
 			expect(result.text).toContain(
@@ -52,7 +52,7 @@ test('Postgres same-direction bounds become qualified, parameterized row compari
 			currentSqlDialect(),
 			table,
 			{},
-			keysetBoundary(currentSqlDialect(), cursor.order, { ...cursor, values: [hostile, '4'] }),
+			keysetBoundary(cursor.order, { ...cursor, values: [hostile, '4'] }),
 		);
 
 		expect(result.text).not.toContain(hostile);
@@ -62,16 +62,14 @@ test('mixed directions and scalar bounds retain their lexicographic path', () =>
 	runWithSqlDialect('pgsql', () => {
 		const mixed = [defined(cursor.order[0]), { column: 'id', direction: 'asc' as const }];
 
-		expect(
-			JSON.stringify(keysetBoundary(currentSqlDialect(), mixed, { ...cursor, order: mixed })),
-		).toContain('"group"');
+		const mixedBound = keysetBoundary(mixed, { ...cursor, order: mixed });
+
+		expect(JSON.stringify(mixedBound)).toContain('"group"');
 		const scalar = [defined(cursor.order[1])];
 
-		expect(
-			JSON.stringify(
-				keysetBoundary(currentSqlDialect(), scalar, { ...cursor, order: scalar, values: ['4'] }),
-			),
-		).toContain('"where"');
+		const scalarBound = keysetBoundary(scalar, { ...cursor, order: scalar, values: ['4'] });
+
+		expect(JSON.stringify(scalarBound)).toContain('"where"');
 	}));
 test('malformed row comparisons fail before execution', () =>
 	runWithSqlDialect('pgsql', () => {
