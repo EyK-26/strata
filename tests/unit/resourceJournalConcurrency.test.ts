@@ -740,6 +740,7 @@ test('execution close failures retire handle records while keeping their errors 
 	await journal.scanStop(task);
 	await journal.drain(task);
 	await journal.flushAndClose(task);
+	assert.deepEqual(journal.view().retainedResources, ['client']);
 	assert.equal(closes, failures.length, 'shutdown cannot retry retired execution releases');
 	assert.deepEqual(diagnostics, failures, 'release failures remain observable in invocation order');
 });
@@ -807,7 +808,7 @@ test('retiring a failed execution release preserves dependency blocking across a
 	assert.equal(journal.view().resourceCount, baseline.resourceCount);
 	assert.equal(journal.view().groupCount, baseline.groupCount);
 	assert.equal(journal.view().taskGroupCount, baseline.taskGroupCount);
-	assert.deepEqual(journal.view().retainedResources, ['dependency']);
+	assert.deepEqual(journal.view().retainedResources, ['dependency', 'client']);
 	assert.deepEqual(diagnostics, [marker]);
 	assert.deepEqual(events, ['dependency.open', 'dependency.flush']);
 
@@ -869,4 +870,46 @@ test('application resource snapshots are built once per observed state', async (
 		views.mockRestore();
 		await app.stop();
 	}
+});
+
+test('a failed execution open retains its obligation without accumulating handle records', async () => {
+	const { journal, diagnostics, signal, task } = fixture();
+
+	const template = { key: Symbol('template'), name: 'session', requires: [] };
+
+	const baseline = journal.view();
+
+	const failures: unknown[] = [];
+
+	for (let index = 0; index < 24; index++) {
+		const execution = journal.createExecutionResources([template]);
+
+		const failure = Symbol('open');
+
+		failures.push(failure);
+		await rejected(
+			execution.acquire(
+				template,
+				{
+					name: 'session',
+					open() {
+						throw failure;
+					},
+					close() {
+						assert.fail('no handle was acquired');
+					},
+				},
+				signal,
+			),
+		);
+		const result = await execution.finalize(task);
+
+		assert.equal(result.retained, true);
+		assert.deepEqual(result.acquisitionFailures, [failure]);
+		assert.equal(journal.view().resourceCount, baseline.resourceCount);
+		assert.equal(journal.view().groupCount, baseline.groupCount);
+	}
+
+	assert.deepEqual(journal.view().retainedResources, ['session']);
+	assert.deepEqual(diagnostics, failures);
 });

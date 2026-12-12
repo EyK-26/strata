@@ -85,6 +85,8 @@ export class ResourceJournal {
 	private readonly dependents = new Map<symbol, Set<symbol>>();
 	/** Dependencies still owned by an execution whose attempted release failed. */
 	private readonly failedDependencies = new Set<symbol>();
+	/** Keep unresolved names visible without storing failed executions or their handles. */
+	private readonly unresolvedNames = new Set<string>();
 	private nextResource = 0;
 	private nextGroup = 0;
 	private nextHook = 0;
@@ -158,7 +160,7 @@ export class ResourceJournal {
 				]);
 			},
 			finalize: (context: CleanupContext) => {
-				finalization ??= this.finalizeGroups([...groups.values()], context);
+				finalization ??= this.finalizeGroups([...groups.values()], context, 'execution');
 
 				return finalization;
 			},
@@ -202,7 +204,7 @@ export class ResourceJournal {
 	finalizeGroup(group: ResourceGroup, context: CleanupContext): Promise<TaskResourceResult> {
 		const state = this.taskState(group);
 
-		state.finalization ??= this.finalizeGroups([group], context);
+		state.finalization ??= this.finalizeGroups([group], context, 'task');
 
 		return state.finalization;
 	}
@@ -210,6 +212,7 @@ export class ResourceJournal {
 	private finalizeGroups(
 		groups: readonly ResourceGroup[],
 		context: CleanupContext,
+		scope: 'execution' | 'task',
 	): Promise<TaskResourceResult> {
 		const selected = new Set(groups.map((group) => group.key));
 
@@ -273,17 +276,18 @@ export class ResourceJournal {
 				const owned = this.byGroup.get(groupKey);
 
 				for (const [key, resource] of owned ?? []) {
-					if (
-						resource.status === 'released' ||
-						resource.status === 'discharged' ||
-						resource.attempts.get('close')?.result?.ok === false
-					) {
-						if (resource.attempts.get('close')?.result?.ok === false) {
-							for (const dependency of resource.group.requires) {
-								this.blockDependencies(dependency, this.failedDependencies);
-							}
-						}
+					const unresolved =
+						resource.attempts.get('close')?.result?.ok === false ||
+						(scope === 'execution' && resource.status === 'unknown');
 
+					if (unresolved) {
+						this.unresolvedNames.add(resource.name);
+						for (const dependency of resource.group.requires) {
+							this.blockDependencies(dependency, this.failedDependencies);
+						}
+					}
+
+					if (unresolved || resource.status === 'released' || resource.status === 'discharged') {
 						this.resources.delete(key);
 						owned?.delete(key);
 					}
@@ -512,7 +516,8 @@ export class ResourceJournal {
 			retainedResources: Object.freeze(
 				resources
 					.filter((item) => item.status === 'acquired' || item.status === 'unknown')
-					.map((item) => item.name),
+					.map((item) => item.name)
+					.concat([...this.unresolvedNames]),
 			),
 			unstopped: resources.some(
 				(resource) =>
