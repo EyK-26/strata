@@ -296,7 +296,7 @@ try {
 			await release.promise;
 			await context.database.transaction((database) =>
 				database.execute({
-					text: 'INSERT INTO queue_drain_effects (transport) VALUES (?)',
+					text: 'INSERT INTO queue_drain_effects (transport) VALUES ($1)',
 					params: [transport],
 				}),
 			);

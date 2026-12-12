@@ -68,15 +68,20 @@ function administratorUrl(): URL {
 	return new URL(raw);
 }
 
-let administrator: SQL | undefined;
+interface Administrator {
+	readonly sql: SQL;
+	readonly url: string;
+}
 
-function control(): SQL {
+let administrator: Administrator | undefined;
+
+function control(): Administrator {
 	if (administrator === undefined) {
 		const url = administratorUrl();
 
 		const database = url.pathname.slice(1);
 
-		administrator = new SQL({ url: url.href, database, max: 2 });
+		administrator = { sql: new SQL({ url: url.href, database, max: 2 }), url: url.href };
 	}
 
 	return administrator;
@@ -92,11 +97,12 @@ async function createIsolatedPostgres(label = 'isolated'): Promise<IsolatedPostg
 
 	const name = `strata_${label}_${process.pid}_${random}_test`;
 
-	const sql = control();
+	// A previous app boot may have replaced process.env since the control pool opened.
+	const { sql, url: endpoint } = control();
 
 	await sweepAbandoned(sql);
 	await sql.unsafe(`CREATE DATABASE ${name} TEMPLATE template0`);
-	const url = administratorUrl();
+	const url = new URL(endpoint);
 
 	url.pathname = `/${name}`;
 	let dropped: Promise<void> | undefined;
