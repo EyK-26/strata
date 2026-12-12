@@ -1,6 +1,5 @@
 import { access } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { renderModuleScaffold } from './renderModule';
 import { renderRlsModuleScaffold } from './renderRlsModule';
@@ -8,6 +7,7 @@ import { scaffoldArguments, writeScaffoldFile, writeScaffoldFiles } from './scaf
 import {
 	migrationDirectory,
 	moduleDirectory,
+	scaffoldChoices,
 	timestampForFilename,
 	toCamelCase,
 	toKebabCase,
@@ -56,13 +56,7 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 		throw new Error('make:module requires a valid module name.');
 	}
 
-	// Inspect the generated app's inert choices without importing its bootstrap graph.
-	const choicesPath = join(process.cwd(), 'src', 'config', 'app.ts');
-
-	const choices = (await Bun.file(choicesPath).exists())
-		? ((await import(pathToFileURL(choicesPath).href)).default as
-				{ views?: boolean; tenancy?: string } | undefined)
-		: undefined;
+	const choices = await scaffoldChoices();
 
 	if (withWeb && choices?.views === false) {
 		throw new Error(

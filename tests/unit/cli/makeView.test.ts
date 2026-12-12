@@ -46,6 +46,14 @@ async function workspace(
 	}
 }
 
+test('make:view respects an API-only app before creating directories', () =>
+	workspace(async (root, command) => {
+		await mkdir(join(root, 'src/config'), { recursive: true });
+		await writeFile(join(root, 'src/config/app.ts'), 'export default { views: false };');
+		await expect(command('reports/Summary')).rejects.toThrow('disabled views');
+		expect(existsSync(join(root, 'resources'))).toBe(false);
+	}));
+
 test('make:view creates a real React page under resources/js/Pages', () =>
 	workspace(async (root, command) => {
 		await command('reports/Summary');

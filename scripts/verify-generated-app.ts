@@ -485,7 +485,19 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 						command === 'make:module' &&
 						['column', 'rls'].includes(manifest.layers?.tenancy ?? manifest.tenancy);
 
-					if (tenantModule) {
+					const frontend = manifest.layers?.frontend ?? manifest.frontend;
+
+					if (command === 'make:view' && frontend === 'api') {
+						const page = join(appDir, 'resources/js/Pages/AuthoringProbe/Index.tsx');
+
+						if (
+							scaffold.exitCode === 0 ||
+							!scaffold.output.includes('disabled views') ||
+							(await Bun.file(page).exists())
+						) {
+							failures.push(`${testCase.name}: API app accepted make:view`);
+						}
+					} else if (tenantModule) {
 						if (scaffold.exitCode === 0 || !scaffold.output.includes('trusted tenant scoping')) {
 							failures.push(`${testCase.name}: CLI failed to reject unscoped tenant CRUD`);
 						}

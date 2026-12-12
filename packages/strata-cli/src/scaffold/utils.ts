@@ -1,5 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { resolveApp } from '../resolveApp';
 
@@ -58,6 +59,17 @@ function migrationDirectory(): string {
 	return join(process.cwd(), 'src', 'db', 'migrations');
 }
 
+/** Read the generated configuration without booting the application or its providers. */
+async function scaffoldChoices(): Promise<{ views?: boolean; tenancy?: string } | undefined> {
+	const path = join(process.cwd(), 'src', 'config', 'app.ts');
+
+	if (!(await Bun.file(path).exists())) {
+		return undefined;
+	}
+
+	return (await import(pathToFileURL(path).href)).default;
+}
+
 function webViewsDirectory(pluralSlug: string): string {
 	return join(process.cwd(), 'resources', 'js', 'Pages', toPascalCase(pluralSlug));
 }
@@ -66,6 +78,7 @@ export {
 	ensureDirectory,
 	migrationDirectory,
 	moduleDirectory,
+	scaffoldChoices,
 	timestampForFilename,
 	toCamelCase,
 	toKebabCase,

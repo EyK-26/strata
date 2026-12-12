@@ -1,7 +1,7 @@
 import { relative, sep } from 'node:path';
 
 import { scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
-import { toKebabCase, toPascalCase, webViewsDirectory } from './utils';
+import { scaffoldChoices, toKebabCase, toPascalCase, webViewsDirectory } from './utils';
 
 async function makeViewCommand(...args: string[]): Promise<void> {
 	if (args.includes('--help') || args.includes('-h')) {
@@ -28,12 +28,17 @@ async function makeViewCommand(...args: string[]): Promise<void> {
 
 	const parts = scaffoldNameParts(raw, 'make:view', { filename: true }).map(toPascalCase);
 
+	if ((await scaffoldChoices())?.views === false) {
+		throw new Error('make:view requires a React page renderer. This app disabled views.');
+	}
+
 	const base = relative(process.cwd(), webViewsDirectory('')).split(sep);
 
 	const title = JSON.stringify(parts.join(' / '));
 
 	const content = `export default function Page({ data }: { data: Record<string, unknown> }) {
   const title = typeof data.title === "string" ? data.title : ${title};
+
   const message = typeof data.message === "string" ? data.message : "";
 
   return (
