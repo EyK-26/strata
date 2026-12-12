@@ -26,7 +26,7 @@ class TaggedCache {
 		return this.store.getOrSetTagged(key, callback, this.tags, ttlMs);
 	}
 
-	async flush(): Promise<number> {
+	async flush(): Promise<void> {
 		return this.store.flushTags(this.tags);
 	}
 }

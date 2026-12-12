@@ -68,7 +68,7 @@ describe('SimpleCache', () => {
 
 		expect(cache.size()).toBe(1);
 		expect(cache.get<string>('long')).toBe('kept');
-		expect(cache.flushTags(['reports'])).toBe(1);
+		cache.flushTags(['reports']);
 		expect(cache.size()).toBe(0);
 	});
 });

@@ -15,8 +15,7 @@ const fast = {
 	leaseMs: 30,
 	fillTimeoutMs: 2000,
 	waitTimeoutMs: 4000,
-	metadataTtlMs: 5000,
-	metadataLimit: 66,
+	generationRetentionMs: 5000,
 	pollMs: 10,
 } satisfies RedisCacheOptions;
 
@@ -32,7 +31,12 @@ afterEach(async () => {
 	const [first] = stores;
 
 	if (first) {
-		const cleaner = new RedisCacheStore(redisUrl, 10_000, 10, fast, namespaceOf.get(first));
+		const cleaner = new RedisCacheStore(
+			redisUrl,
+			10_000,
+			{ ...fast, maxConcurrentLoads: 10 },
+			namespaceOf.get(first),
+		);
 
 		await cleaner.clear();
 		cleaner.close();
@@ -50,10 +54,15 @@ function sharedStores(
 	options: RedisCacheOptions = fast,
 	capacity = 10,
 ): RedisCacheStore[] {
-	const namespace = `cache-boundaries-${crypto.randomUUID()}:cache:v3:`;
+	const namespace = `cache-boundaries-${crypto.randomUUID()}:cache:v5:`;
 
 	return Array.from({ length: count }, () => {
-		const store = new RedisCacheStore(redisUrl, 10_000, capacity, options, namespace);
+		const store = new RedisCacheStore(
+			redisUrl,
+			10_000,
+			{ ...options, maxConcurrentLoads: capacity },
+			namespace,
+		);
 
 		namespaceOf.set(store, namespace);
 		stores.push(store);
@@ -86,7 +95,7 @@ function interceptOperation(
 	) {
 		const forward = () => original.call(this, command, args);
 
-		const request = command === 'EVAL' ? args.at(-1) : undefined;
+		const request = command === 'EVAL' || command === 'EVAL_RO' ? args.at(-1) : undefined;
 
 		if (request && (JSON.parse(request) as { op?: string }).op === op) {
 			return handle(forward) as ReturnType<RedisClient['send']>;
@@ -100,28 +109,30 @@ function interceptOperation(
 
 describe('Redis cache configuration validation', () => {
 	test('rejects missing URLs, namespaces, capacities and option bounds before connecting', () => {
-		expect(() => new RedisCacheStore('', 1000, 10)).toThrow(
+		expect(() => new RedisCacheStore('', 1000, { maxConcurrentLoads: 10 })).toThrow(
 			'Redis cache requires an explicit URL.',
 		);
 		expect(() => validateCacheNamespace('')).toThrow('Cache namespace must be a nonempty string.');
-		expect(() => new RedisCacheStore(redisUrl, 1000, 10, {}, '')).toThrow(
+		expect(() => new RedisCacheStore(redisUrl, 1000, {, maxConcurrentLoads: 10 }, '')).toThrow(
 			'Cache namespace must be a nonempty string.',
 		);
 
-		for (const maxEntries of [0, 10_001, 1.5]) {
-			expect(() => normalizeRedisCacheOptions(1000, maxEntries)).toThrow(
-				'maxEntries must be between 1 and 10000.',
+		for (const maxConcurrentLoads of [0, -1, 1.5]) {
+			expect(() => normalizeRedisCacheOptions(1000, { maxConcurrentLoads })).toThrow(
+				'maxConcurrentLoads must be a positive safe integer.',
 			);
 		}
 
-		expect(() => normalizeRedisCacheOptions(1000, 10, { pollMs: 0 })).toThrow(
+		expect(normalizeRedisCacheOptions(1000, { maxConcurrentLoads: 10_001 }).maxConcurrentLoads)
+			.toBe(10_001);
+		expect(() => normalizeRedisCacheOptions(1000, { pollMs: 0 })).toThrow(
 			'pollMs must be a positive safe integer.',
 		);
-		expect(() => normalizeRedisCacheOptions(1000, 10, { leaseMs: 20 })).toThrow(
-			'Invalid Redis cache lease, deadline or metadata bounds.',
+		expect(() => normalizeRedisCacheOptions(1000, { leaseMs: 20 })).toThrow(
+			'Invalid Redis cache lease, deadline or generation bounds.',
 		);
-		expect(() => normalizeRedisCacheOptions(1000, 10, { metadataLimit: 100_001 })).toThrow(
-			'Invalid Redis cache lease, deadline or metadata bounds.',
+		expect(() => normalizeRedisCacheOptions(1000, { generationRetentionMs: 1 })).toThrow(
+			'Invalid Redis cache lease, deadline or generation bounds.',
 		);
 	});
 });
@@ -159,8 +170,7 @@ describe('Redis cache fill waiting', () => {
 		const limited = new RedisCacheStore(
 			redisUrl,
 			10_000,
-			10,
-			{ ...fast, waitTimeoutMs: 60 },
+			{ ...fast, waitTimeoutMs: 60, maxConcurrentLoads: 10 },
 			namespaceOf.get(waiter as RedisCacheStore),
 		);
 
@@ -197,8 +207,7 @@ describe('Redis cache fill waiting', () => {
 		const waiter = new RedisCacheStore(
 			redisUrl,
 			10_000,
-			10,
-			{ ...fast, pollMs: 200 },
+			{ ...fast, pollMs: 200, maxConcurrentLoads: 10 },
 			namespaceOf.get(owner as RedisCacheStore),
 		);
 
@@ -239,8 +248,7 @@ describe('Redis cache fill waiting', () => {
 		});
 
 		await started.opened;
-		// Invalidation fences the first fill and frees its shared lease slot, but its loader
-		// is still running locally and keeps occupying this store's only fill slot.
+		// Invalidation fences the first fill, but its running loader retains its local slot.
 		await observer?.invalidate('first');
 		await Bun.sleep(60);
 		await expect(store?.getOrSet('second', async () => 2)).rejects.toThrow(
@@ -343,12 +351,12 @@ describe('Redis cache script replies', () => {
 	test('off-contract script replies fail the operation instead of being trusted', async () => {
 		const [store] = sharedStores(1, fast);
 
-		const replies = ['null', '[]', '{"size":"3"}', '{"kind":"stale"}'];
+		const replies = ['null', '[]', '{"payload":3}', '{"kind":"stale"}'];
 
-		interceptOperation('size', async () => replies.shift());
+		interceptOperation('get', async () => replies.shift());
 
 		for (let attempt = 0; attempt < 4; attempt++) {
-			await expect(store?.size()).rejects.toThrow('Invalid Redis cache script result.');
+			await expect(store?.get('item')).rejects.toThrow('Invalid Redis cache script result.');
 		}
 
 		expect(replies).toHaveLength(0);

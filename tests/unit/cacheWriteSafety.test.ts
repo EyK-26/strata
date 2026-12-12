@@ -44,12 +44,12 @@ for (const driver of ['array', 'redis'] as const) {
 			}
 		}
 
-		test('empty keys cannot defeat capacity limits', async () => {
+		test('empty keys follow the driver storage policy', async () => {
 			await usingStore(async (cache) => {
 				await cache.set('', 1);
 				await cache.set('new', 2);
-				expect(await cache.size()).toBe(1);
-				expect(await cache.get('')).toBeUndefined();
+				expect(await cache.size()).toBe(driver === 'array' ? 1 : 2);
+				expect(await cache.get('')).toBe(driver === 'array' ? undefined : 1);
 				expect(await cache.get('new')).toBe(2);
 			}, 1);
 		});
@@ -80,13 +80,13 @@ for (const driver of ['array', 'redis'] as const) {
 				expect(await pending).toBe(1);
 				expect(await cache.get('stock')).toBe(2);
 				// The fenced fill's tags do not attach to the explicit write.
-				expect(await cache.flushTags(['inventory'])).toBe(0);
+				expect(await cache.flushTags(['inventory'])).toBeUndefined();
 				// A later write replaces the tags of the value it overwrites.
 				await cache.set('stock', 3, undefined, ['inventory']);
 				await cache.set('stock', 4, undefined, ['warehouse']);
-				expect(await cache.flushTags(['inventory'])).toBe(0);
+				expect(await cache.flushTags(['inventory'])).toBeUndefined();
 				expect(await cache.get('stock')).toBe(4);
-				expect(await cache.flushTags(['warehouse'])).toBe(1);
+				expect(await cache.flushTags(['warehouse'])).toBeUndefined();
 				expect(await cache.get('stock')).toBeUndefined();
 			});
 		});
@@ -125,7 +125,7 @@ for (const driver of ['array', 'redis'] as const) {
 				}
 
 				expect(await cache.getOrSetTagged('item', async () => 2, ['stock'])).toBe(2);
-				expect(await cache.flushTags(['stock'])).toBe(1);
+				expect(await cache.flushTags(['stock'])).toBeUndefined();
 				expect(await cache.get('item')).toBeUndefined();
 			});
 		});

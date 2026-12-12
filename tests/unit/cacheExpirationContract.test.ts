@@ -54,7 +54,7 @@ for (const driver of ['array', 'redis'] as const) {
 				expect(await cache.get('upgraded')).toBe(8);
 				expect(await cache.get('forever')).toBe(3);
 				expect(await cache.get('tagged')).toBe(4);
-				expect(await cache.tags('orders').flush()).toBe(1);
+				expect(await cache.tags('orders').flush()).toBeUndefined();
 				expect(await cache.get('tagged')).toBeUndefined();
 				expect(await cache.forget('forever')).toBe(true);
 			}, 500);
@@ -93,7 +93,7 @@ for (const driver of ['array', 'redis'] as const) {
 					).toBe(4);
 					expect(loads).toBe(1);
 					expect(await cache.get('item')).toBeUndefined();
-					expect(await cache.tags('orders').flush()).toBe(0);
+					expect(await cache.tags('orders').flush()).toBeUndefined();
 					await cache.tags('orders').forever('item', 5);
 					await cache.tags('orders').put('item', 6, ttl);
 					expect(await cache.get('item')).toBeUndefined();
@@ -130,7 +130,7 @@ for (const driver of ['array', 'redis'] as const) {
 					result.resolve(1);
 					expect(await pending).toBe(1);
 					expect(await cache.get('item')).toBe(write === 'forever' ? 2 : undefined);
-					expect(await cache.tags('orders').flush()).toBe(write === 'forever' ? 1 : 0);
+					expect(await cache.tags('orders').flush()).toBeUndefined();
 				});
 			});
 		}

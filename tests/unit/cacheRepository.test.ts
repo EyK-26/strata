@@ -49,9 +49,7 @@ describe('CacheRepository', () => {
 
 		expect(await repository.size()).toBe(3);
 
-		const removed = await repository.tags(CACHE_TAGS.organizations).flush();
-
-		expect(removed).toBe(2);
+		expect(await repository.tags(CACHE_TAGS.organizations).flush()).toBeUndefined();
 		expect(await repository.get('organizations?page=1')).toBeUndefined();
 		expect(await repository.get('reports/summary')).toBeUndefined();
 		expect(await repository.get<Array<{ id: number }>>('projects?page=1')).toEqual([{ id: 2 }]);
@@ -68,7 +66,9 @@ describe('CacheRepository', () => {
 
 		await repository.getOrSet('widgets:prefix', async () => 1);
 		await repository.getOrSet('widgets:prefix?page=2', async () => 2);
-		expect(await repository.invalidateByPrefix('widgets:prefix')).toBe(2);
+		expect(await repository.invalidateByPrefix('widgets:prefix')).toBeUndefined();
+		expect(await repository.get('widgets:prefix')).toBeUndefined();
+		expect(await repository.get('widgets:prefix?page=2')).toBeUndefined();
 
 		await repository.getOrSet('widgets:remaining', async () => 3);
 		await repository.clear();

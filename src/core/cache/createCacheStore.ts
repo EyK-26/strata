@@ -28,7 +28,8 @@ const cacheEnvSchema = defineEnvSchema({
 interface CreateCacheStoreOptions {
 	driver: CacheDriver;
 	ttlMs: number | null;
-	maxEntries: number;
+	/** Array-driver entry capacity; Redis uses per-entry TTL and Redis memory policy. */
+	maxEntries?: number;
 	redisUrl?: string;
 	redis?: Readonly<RedisCacheOptions>;
 	namespace?: string;
@@ -64,7 +65,7 @@ function snapshotCacheStoreOptions(
 	const descriptors = Object.getOwnPropertyDescriptors(options);
 
 	// Omitted optional settings and explicit undefined have the same meaning.
-	for (const key of ['redisUrl', 'redis', 'namespace', 'tenantScoped']) {
+	for (const key of ['redisUrl', 'redis', 'namespace', 'tenantScoped', 'maxEntries']) {
 		const descriptor = descriptors[key];
 
 		if (descriptor && 'value' in descriptor && descriptor.value === undefined) {
@@ -97,7 +98,7 @@ function snapshotCacheStoreOptions(
 			throw new Error('CACHE_DRIVER="redis" requires REDIS_URL to be set.');
 		}
 
-		const redis = normalizeRedisCacheOptions(copied.ttlMs, copied.maxEntries, copied.redis);
+		const redis = normalizeRedisCacheOptions(copied.ttlMs, copied.redis);
 
 		return Object.freeze({
 			...copied,
@@ -112,7 +113,7 @@ function snapshotCacheStoreOptions(
 		throw new TypeError('Unknown cache driver.');
 	}
 
-	validateSimpleCacheOptions(copied.ttlMs, copied.maxEntries);
+	validateSimpleCacheOptions(copied.ttlMs, copied.maxEntries ?? 100);
 
 	return Object.freeze({ ...copied, driver: copied.driver, namespace });
 }
@@ -132,13 +133,12 @@ function createDriverStore(copied: CacheStoreSnapshot): CacheStore {
 		return new RedisCacheStore(
 			copied.redisUrl,
 			copied.ttlMs,
-			copied.maxEntries,
 			copied.redis,
 			copied.namespace,
 		);
 	}
 
-	return new SimpleCacheStore(new SimpleCache(copied.ttlMs, copied.maxEntries));
+	return new SimpleCacheStore(new SimpleCache(copied.ttlMs, copied.maxEntries ?? 100));
 }
 
 export type { CacheDriver, CreateCacheStoreOptions, RedisCacheOptions };

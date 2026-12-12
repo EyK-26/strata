@@ -4,16 +4,16 @@ import { service, type ServiceDeclaration } from '@getstrata/core/contracts/serv
 import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
 import type { BaseRepository } from '@getstrata/core/database/baseRepository';
 import {
-	type AfterCommitRepositoryListener,
 	type AnyModelDefinition,
 	type AnyRepositoryDefinition,
-	type ForceDeletedRow,
 	type RepositoryDefinition,
 	repositoryEffects,
 	type RepositoryEffectsDeclaration,
+	type TransactionalRepositoryListener,
 	type TypedRepositoryEffect,
 } from '@getstrata/core/database/definitions';
 import { type AnyModelClass, modelEffects, modelTable } from '@getstrata/core/database/model';
+import type { TransactionSession } from '@getstrata/core/database/session';
 import type { DurableListener } from '@getstrata/core/events/outbox';
 import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
 import type { Queue } from '@getstrata/core/queue';
@@ -36,6 +36,11 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 	const services: ServiceDeclaration[] = [];
 
 	const effects: RepositoryEffectsDeclaration[] = [];
+
+	// A transaction is execution-owned. Separate commits must invalidate separately so a
+	// cache fill between them cannot survive the later write. Savepoints keep their own
+	// batches, whose callbacks are discarded on rollback by the transaction runtime.
+	const pending = new WeakMap<TransactionSession, Map<string | null, Set<string>>>();
 
 	const classes = models.filter((model): model is AnyModelClass => typeof model === 'function');
 
@@ -73,34 +78,59 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 
 			const name = `cache.${table.name}.${action}`;
 
-			const invalidate = (cache: C, queue: Queue) => async (): Promise<void> => {
-				await queue.dispatch(new InvalidateCacheTagsJob(cache), {
-					tags: [...tags],
-					scope: resolveTenantCacheScope(),
-				});
-			};
+			const invalidate =
+				(cache: C, queue: Queue) =>
+				({ session }: { readonly session: TransactionSession }): void => {
+					const scope = resolveTenantCacheScope();
+
+					let scopes = pending.get(session);
+
+					if (!scopes) {
+						scopes = new Map();
+						pending.set(session, scopes);
+					}
+
+					const batch = scopes.get(scope);
+
+					if (batch) {
+						for (const tag of tags) {
+							batch.add(tag);
+						}
+
+						return;
+					}
+
+					const collected = new Set(tags);
+
+					scopes.set(scope, collected);
+					session.afterCommit(async () => {
+						await queue.dispatch(new InvalidateCacheTagsJob(cache), {
+							tags: [...collected],
+							scope,
+						});
+					});
+				};
 
 			const dependencies = [tokens.cache, tokens.queue] as const;
 
 			let effect: TypedRepositoryEffect<object, never>;
 
-			// The listener ignores the row, but its token still names the payload it is registered
-			// for: force-deleted listeners receive only the deleted key.
+			// Keep the action-specific publication type even though only its session is needed.
 			if (action === 'force-deleted') {
 				const listener =
-					createServiceToken<AfterCommitRepositoryListener<ForceDeletedRow<object, never>>>(name);
+					createServiceToken<TransactionalRepositoryListener<object, never, 'force-deleted'>>(name);
 
 				services.push(
 					service(listener, { lifetime: 'application', dependencies, create: invalidate }),
 				);
-				effect = { action, afterCommit: listener };
+				effect = { action, transactional: listener };
 			} else {
-				const listener = createServiceToken<AfterCommitRepositoryListener<object>>(name);
+				const listener = createServiceToken<TransactionalRepositoryListener<object, never>>(name);
 
 				services.push(
 					service(listener, { lifetime: 'application', dependencies, create: invalidate }),
 				);
-				effect = { action, afterCommit: listener };
+				effect = { action, transactional: listener };
 			}
 
 			effects.push(target.declare(effect));

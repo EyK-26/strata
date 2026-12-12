@@ -82,18 +82,16 @@ suite('Redis cache transport recovery', () => {
 
 		url.hostname = '127.0.0.1';
 		url.port = String(proxy.port);
-		const namespace = `cache-recovery-${crypto.randomUUID()}:cache:v3:`;
+		const namespace = `cache-recovery-${crypto.randomUUID()}:cache:v5:`;
 
 		const store = new RedisCacheStore(
 			url.href,
 			10000,
-			10,
 			{
 				commandTimeoutMs: 200,
 				leaseMs: 300,
 				fillTimeoutMs: 2000,
-				metadataTtlMs: 4000,
-			},
+				generationRetentionMs: 4000, maxConcurrentLoads: 10 },
 			namespace,
 		);
 

@@ -2,7 +2,8 @@ import { RedisClient } from 'bun';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
 
-import { CACHE_ENTRY_MAX_TAGS, entryTags } from './entryTags';
+import { CacheLoader } from './cacheLoader';
+import { CACHE_ENTRY_MAX_TAGS, entryTags, invalidationTags } from './entryTags';
 import { resolveCacheTtl } from './expiration';
 import { CACHE_SCRIPT } from './redisCacheScript.ts';
 import type { CacheStore } from './store';
@@ -13,11 +14,11 @@ type RedisCacheOptions = {
 	fillTimeoutMs?: number;
 	waitTimeoutMs?: number;
 	pollMs?: number;
-	metadataTtlMs?: number;
-	metadataLimit?: number;
+	generationRetentionMs?: number;
+	maxConcurrentLoads?: number;
 };
 
-const DEFAULT_CACHE_NAMESPACE = 'strata:cache:v4:';
+const DEFAULT_CACHE_NAMESPACE = 'strata:cache:v5:';
 
 function validateCacheNamespace(namespace: unknown): asserts namespace is string {
 	if (typeof namespace !== 'string' || namespace.length === 0) {
@@ -27,14 +28,9 @@ function validateCacheNamespace(namespace: unknown): asserts namespace is string
 
 function normalizeRedisCacheOptions(
 	ttlMs: number | null,
-	maxEntries: number,
 	options: Readonly<RedisCacheOptions> = {},
 ): Readonly<Required<RedisCacheOptions>> {
 	resolveCacheTtl(ttlMs, ttlMs);
-
-	if (!Number.isInteger(maxEntries) || maxEntries < 1 || maxEntries > 10_000) {
-		throw new RangeError('maxEntries must be between 1 and 10000.');
-	}
 
 	const copied = copyApplicationConfig(options);
 
@@ -44,10 +40,19 @@ function normalizeRedisCacheOptions(
 		fillTimeoutMs: 30_000,
 		waitTimeoutMs: 35_000,
 		pollMs: 25,
-		metadataTtlMs: 60_000,
-		metadataLimit: 4096,
+		generationRetentionMs: 86_400_000,
+		maxConcurrentLoads: 100,
 		...copied,
 	};
+
+	for (const key of Object.keys(copied)) {
+		if (![
+			'commandTimeoutMs', 'leaseMs', 'fillTimeoutMs', 'waitTimeoutMs', 'pollMs',
+			'generationRetentionMs', 'maxConcurrentLoads',
+		].includes(key)) {
+			throw new TypeError(`Unknown Redis cache option: ${key}.`);
+		}
+	}
 
 	for (const [key, value] of Object.entries(resolved)) {
 		if (!Number.isSafeInteger(value) || value < 1) {
@@ -58,27 +63,21 @@ function normalizeRedisCacheOptions(
 	if (
 		resolved.leaseMs < 30 ||
 		resolved.fillTimeoutMs < resolved.leaseMs ||
-		resolved.metadataTtlMs < resolved.fillTimeoutMs + resolved.leaseMs ||
-		resolved.metadataLimit < 66 ||
-		resolved.metadataLimit > 100_000
+		resolved.generationRetentionMs < resolved.fillTimeoutMs + resolved.leaseMs
 	) {
-		throw new RangeError('Invalid Redis cache lease, deadline or metadata bounds.');
+		throw new RangeError('Invalid Redis cache lease, deadline or generation bounds.');
 	}
 
 	return Object.freeze(resolved);
 }
 
-// Only these five explicitly supplied keys are accessed. Values and identities
-// are fields/members, so eviction never enumerates the Redis keyspace. All keys
-// share a hash slot; scripts validate destination types before changing state.
-
+// Entries, leases and generations share the application namespace slot.
 type ScriptResult = {
 	/** `bypass`: joining the running fill would exceed the entry tag limit; load uncached. */
 	kind?: 'value' | 'missing' | 'owner' | 'wait' | 'bypass';
 	payload?: string;
 	owned?: boolean;
 	removed?: number;
-	size?: number;
 };
 
 type ScriptExtra = {
@@ -112,32 +111,29 @@ function parseScriptResult(raw: unknown): ScriptResult {
 
 	const removed = 'removed' in parsed ? parsed.removed : undefined;
 
-	const size = 'size' in parsed ? parsed.size : undefined;
-
 	if (
 		(kind !== undefined && !isScriptKind(kind)) ||
 		(payload !== undefined && typeof payload !== 'string') ||
 		(owned !== undefined && typeof owned !== 'boolean') ||
-		(removed !== undefined && typeof removed !== 'number') ||
-		(size !== undefined && typeof size !== 'number')
+		(removed !== undefined && typeof removed !== 'number')
 	) {
 		throw new Error('Invalid Redis cache script result.');
 	}
 
-	return { kind, payload, owned, removed, size };
+	return { kind, payload, owned, removed };
 }
 
 class RedisCacheStore implements CacheStore {
 	private client: RedisClient | undefined;
-	private readonly keys: string[];
+	private readonly base: string;
+	private readonly loads: CacheLoader;
 	private readonly options: Readonly<Required<RedisCacheOptions>>;
-	private readonly fills = new Set<AbortController>();
 	private closed = false;
+	private readonly closing = new AbortController();
 
 	constructor(
 		private readonly redisUrl: string,
 		private readonly ttlMs: number | null,
-		private readonly maxEntries: number,
 		options: RedisCacheOptions = {},
 		namespace = DEFAULT_CACHE_NAMESPACE,
 	) {
@@ -145,13 +141,12 @@ class RedisCacheStore implements CacheStore {
 			throw new TypeError('Redis cache requires an explicit URL.');
 		}
 
-		this.options = normalizeRedisCacheOptions(ttlMs, maxEntries, options);
+		this.options = normalizeRedisCacheOptions(ttlMs, options);
 		validateCacheNamespace(namespace);
 		const slot = new Bun.CryptoHasher('sha256').update(namespace).digest('hex');
 
-		this.keys = ['entries', 'expiry', 'order', 'metadata', 'metadata-expiry'].map(
-			(name) => `${namespace}{${slot}}:${name}`,
-		);
+		this.base = `${namespace}{${slot}}:`;
+		this.loads = new CacheLoader(this.options.maxConcurrentLoads, this.options.fillTimeoutMs);
 		this.client = this.createClient();
 	}
 
@@ -164,9 +159,8 @@ class RedisCacheStore implements CacheStore {
 
 	close(): void {
 		this.closed = true;
-		for (const fill of this.fills) {
-			fill.abort(new Error('Redis cache store is closed.'));
-		}
+		this.closing.abort(new Error('Redis cache store is closed.'));
+		this.loads.close();
 
 		this.client?.close();
 		this.client = undefined;
@@ -222,33 +216,78 @@ class RedisCacheStore implements CacheStore {
 			}
 
 			if (claim.kind === 'bypass') {
-				return loader();
+				return this.loads.runLoader(loader);
 			}
 
 			if (performance.now() >= end) {
 				throw new Error('Redis cache fill wait deadline exceeded.');
 			}
 
-			await Bun.sleep(this.options.pollMs);
+			await new Promise<void>((resolve, reject) => {
+				const abort = () => {
+					this.closing.signal.removeEventListener('abort', abort);
+					clearTimeout(timer);
+					reject(this.closing.signal.reason);
+				};
+
+				const timer = setTimeout(() => {
+					this.closing.signal.removeEventListener('abort', abort);
+					resolve();
+				}, Math.min(this.options.pollMs, Math.max(1, end - performance.now())));
+
+				this.closing.signal.addEventListener('abort', abort, { once: true });
+				if (this.closing.signal.aborted) {
+					abort();
+				}
+			});
 		}
 
 		throw new Error('Redis cache store is closed.');
 	}
 
-	async flushTags(tags: string[]): Promise<number> {
-		return (await this.execute('tags', '', { tags })).removed ?? 0;
+	async flushTags(tags: string[]): Promise<void> {
+		await this.execute('tags', '', { tags });
 	}
 	async invalidate(key: string): Promise<boolean> {
 		return ((await this.execute('invalidate', key)).removed ?? 0) > 0;
 	}
-	async invalidateByPrefix(prefix: string): Promise<number> {
-		return (await this.execute('prefix', prefix)).removed ?? 0;
+	async invalidateByPrefix(prefix: string): Promise<void> {
+		await this.execute('prefix', prefix);
 	}
 	async clear(): Promise<void> {
 		await this.execute('clear', '');
 	}
+	/** Administrative enumeration; normal cache operations never scan Redis. */
 	async size(): Promise<number> {
-		return (await this.execute('size', '')).size ?? 0;
+		let cursor = '0';
+
+		let count = 0;
+
+		const pattern = this.base.replace(/[\\*?[\]]/g, (character) => '\\' + character) + 'e:*';
+
+		do {
+			const raw = await this.command('SCAN', [cursor, 'MATCH', pattern, 'COUNT', '100']);
+
+			if (
+				!Array.isArray(raw) || raw.length !== 2 ||
+				!Array.isArray(raw[1]) || typeof raw[0] !== 'string'
+			) {
+				throw new Error('Invalid Redis cache scan result.');
+			}
+
+			cursor = raw[0];
+			for (const entry of raw[1] as unknown[]) {
+				if (typeof entry !== 'string') {
+					throw new Error('Invalid Redis cache scan result.');
+				}
+
+				if ((await this.execute('get', '', { dataKey: entry })).kind === 'value') {
+					count++;
+				}
+			}
+		} while (cursor !== '0');
+
+		return count;
 	}
 
 	private async fill<T>(
@@ -257,84 +296,55 @@ class RedisCacheStore implements CacheStore {
 		loader: (signal?: AbortSignal) => Promise<T>,
 		ttlMs?: number | null,
 	): Promise<T> {
-		if (this.fills.size >= this.maxEntries) {
-			await this.execute('release', key, { owner });
-			throw new Error('Redis cache local fill capacity exceeded.');
-		}
-
-		const controller = new AbortController();
-
-		this.fills.add(controller);
-		let done = false;
-
-		let renewing = false;
-
-		const renew = setInterval(
-			() => {
-				if (renewing || done) {
-					return;
-				}
-
-				renewing = true;
-				void this.execute('renew', key, { owner })
-					.then((result) => {
-						// Lost ownership fences publication. A caller may still receive its
-						// completed loader value, but it cannot install it in the shared cache.
-						if (!result.owned) {
-							clearInterval(renew);
-						}
-					})
-					.catch((error) => {
-						if (!done) {
-							controller.abort(error);
-						}
-					})
-					.finally(() => {
-						renewing = false;
-					});
-			},
-			Math.max(10, Math.floor(this.options.leaseMs / 3)),
-		);
-
-		const timeout = setTimeout(
-			() => controller.abort(new Error('Redis cache fill deadline exceeded.')),
-			this.options.fillTimeoutMs,
-		);
-
-		let rejectAbort!: () => void;
-
-		const aborted = new Promise<never>((_, reject) => {
-			rejectAbort = () => reject(controller.signal.reason);
-			controller.signal.addEventListener('abort', rejectAbort, { once: true });
-		});
-
 		try {
-			const value = await Promise.race([
-				Promise.resolve().then(() => loader(controller.signal)),
-				aborted,
-			]);
+			return await this.loads.runLoader(loader, async (controller, load) => {
+				let done = false;
 
-			controller.signal.throwIfAborted();
-			done = true;
-			clearInterval(renew);
-			const resolved = resolveCacheTtl(ttlMs, this.ttlMs);
+				let renewing = false;
 
-			await this.execute('publish', key, {
-				owner,
-				payload: resolved !== null && resolved <= 0 ? 'null' : this.serialize(value),
-				ttlMs: resolved,
+				const renew = setInterval(() => {
+					if (renewing || done) {
+						return;
+					}
+
+					renewing = true;
+					void this.execute('renew', key, { owner })
+						.then((result) => {
+							if (!result.owned) {
+								clearInterval(renew);
+							}
+						})
+						.catch((error) => {
+							if (!done) {
+								controller.abort(error);
+							}
+						})
+						.finally(() => {
+							renewing = false;
+						});
+				}, Math.max(10, Math.floor(this.options.leaseMs / 3)));
+
+				try {
+					const value = await load();
+
+					controller.signal.throwIfAborted();
+					done = true;
+					clearInterval(renew);
+					const resolved = resolveCacheTtl(ttlMs, this.ttlMs);
+
+					await this.execute('publish', key, {
+						owner,
+						payload: resolved !== null && resolved <= 0 ? 'null' : this.serialize(value),
+						ttlMs: resolved,
+					});
+
+					return value;
+				} finally {
+					done = true;
+					clearInterval(renew);
+				}
 			});
-
-			return value;
 		} finally {
-			done = true;
-			clearInterval(renew);
-			clearTimeout(timeout);
-			controller.signal.removeEventListener('abort', rejectAbort);
-			this.fills.delete(controller);
-
-			// Release is best effort; if Redis is unavailable, the finite lease still
-			// expires. Read/claim/renew/publication errors are never process-local fallbacks.
 			if (!this.closed) {
 				await this.execute('release', key, { owner }).catch(() => {});
 			}
@@ -360,7 +370,7 @@ class RedisCacheStore implements CacheStore {
 			throw new RangeError('Invalid Redis cache identity.');
 		}
 
-		const tags = entryTags(extra.tags ?? []);
+		const tags = op === 'tags' ? invalidationTags(extra.tags ?? []) : entryTags(extra.tags ?? []);
 
 		const prefixes = [key];
 
@@ -374,7 +384,59 @@ class RedisCacheStore implements CacheStore {
 			throw new RangeError('Redis cache identities support at most 32 query separators.');
 		}
 
-		const ttlMs = resolveCacheTtl(extra.ttlMs, this.ttlMs);
+		const scopeKey = (kind: string, value: string) =>
+			`${this.base}g:${kind}:${new Bun.CryptoHasher('sha256').update(value).digest('hex')}`;
+
+		const scopes = op === 'tags'
+			? tags.map((tag) => scopeKey('tag', tag))
+			: op === 'prefix'
+				? [scopeKey('prefix', key)]
+				: [
+					...tags.map((tag) => scopeKey('tag', tag)),
+					...prefixes.map((prefix) => scopeKey('prefix', prefix)),
+				];
+
+		const identity = new Bun.CryptoHasher('sha256').update(key).digest('hex');
+
+		const keys = [
+			`${this.base}generation`,
+			typeof extra.dataKey === 'string' ? extra.dataKey : `${this.base}e:${identity}`,
+			`${this.base}l:${identity}`,
+			...scopes,
+		];
+
+		const resolved = resolveCacheTtl(extra.ttlMs, this.ttlMs);
+
+		const ttlMs = resolved === null ? this.options.generationRetentionMs : resolved;
+
+		const result = parseScriptResult(await this.command(op === 'get' ? 'EVAL_RO' : 'EVAL', [
+			CACHE_SCRIPT,
+			String(keys.length),
+			...keys,
+			JSON.stringify({
+				op, key, owner: crypto.randomUUID(), ...this.options, ...extra, tags, scopes,
+				maxTags: CACHE_ENTRY_MAX_TAGS,
+				ttlMs,
+			}),
+		]));
+
+		if (
+			(op === 'get' && result.kind !== 'value' && result.kind !== 'missing') ||
+			(op === 'claim' && !['value', 'owner', 'wait', 'bypass'].includes(result.kind ?? '')) ||
+			(result.kind === 'value' && typeof result.payload !== 'string') ||
+			(['renew', 'publish', 'release'].includes(op) && typeof result.owned !== 'boolean') ||
+			(op === 'invalidate' && result.removed !== 0 && result.removed !== 1)
+		) {
+			throw new Error('Invalid Redis cache script result.');
+		}
+
+		return result;
+	}
+
+	private async command(command: string, args: string[]): Promise<unknown> {
+		if (this.closed) {
+			throw new Error('Redis cache store is closed.');
+		}
 
 		if (!this.client) {
 			this.client = this.createClient();
@@ -388,9 +450,7 @@ class RedisCacheStore implements CacheStore {
 			}
 
 			this.client = undefined;
-			for (const fill of this.fills) {
-				fill.abort(reason);
-			}
+			this.loads.abort(reason);
 
 			client.close();
 		};
@@ -408,24 +468,7 @@ class RedisCacheStore implements CacheStore {
 
 		try {
 			const raw = await Promise.race([
-				client.send('EVAL', [
-					CACHE_SCRIPT,
-					String(this.keys.length),
-					...this.keys,
-					JSON.stringify({
-						op,
-						key,
-						capacity: this.maxEntries,
-						owner: crypto.randomUUID(),
-						...this.options,
-						...extra,
-						tags,
-						maxTags: CACHE_ENTRY_MAX_TAGS,
-						prefixes,
-						ttlMs,
-						forever: ttlMs === null,
-					}),
-				]),
+				client.send(command, args),
 				timeout,
 			]);
 
@@ -433,7 +476,7 @@ class RedisCacheStore implements CacheStore {
 				throw new Error('Redis cache connection was retired.');
 			}
 
-			return parseScriptResult(raw);
+			return raw;
 		} catch (error) {
 			if (
 				error &&

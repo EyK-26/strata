@@ -13,8 +13,7 @@ const options = {
 	leaseMs: 400,
 	fillTimeoutMs: 4000,
 	waitTimeoutMs: 6000,
-	metadataTtlMs: 5000,
-	metadataLimit: 66,
+	generationRetentionMs: 5000,
 	pollMs: 20,
 } satisfies RedisCacheOptions;
 
@@ -25,19 +24,41 @@ function fixture(
 ) {
 	const prefix = `cache-coordination-${crypto.randomUUID()}`;
 
-	const namespace = `${prefix}:cache:v3:`;
+	const namespace = `${prefix}:cache:v5:`;
 
 	const stores: [RedisCacheStore, RedisCacheStore, RedisCacheStore] = [
-		new RedisCacheStore(redisUrl, ttlMs, capacity, coordination, namespace),
-		new RedisCacheStore(redisUrl, ttlMs, capacity, coordination, namespace),
-		new RedisCacheStore(redisUrl, ttlMs, capacity, coordination, namespace),
+		new RedisCacheStore(
+			redisUrl,
+			ttlMs,
+			{ ...coordination, maxConcurrentLoads: capacity },
+			namespace,
+		),
+		new RedisCacheStore(
+			redisUrl,
+			ttlMs,
+			{ ...coordination, maxConcurrentLoads: capacity },
+			namespace,
+		),
+		new RedisCacheStore(
+			redisUrl,
+			ttlMs,
+			{ ...coordination, maxConcurrentLoads: capacity },
+			namespace,
+		),
 	];
 
 	const slot = new Bun.CryptoHasher('sha256').update(namespace).digest('hex');
 
-	const keys = ['entries', 'expiry', 'order', 'metadata', 'metadata-expiry'].map(
-		(name) => `${namespace}{${slot}}:${name}`,
-	);
+	const base = `${namespace}{${slot}}:`;
+
+	const hash = (value: string) => new Bun.CryptoHasher('sha256').update(value).digest('hex');
+
+	const keys = {
+		generation: `${base}generation`,
+		entry: (key: string) => `${base}e:${hash(key)}`,
+		tag: (tag: string) => `${base}g:tag:${hash(tag)}`,
+		prefix: (prefix: string) => `${base}g:prefix:${hash(prefix)}`,
+	};
 
 	const control = `${prefix}:control`;
 
@@ -105,7 +126,12 @@ import { RedisClient } from 'bun';
 import RedisCacheStore from ${JSON.stringify(new URL('../../src/core/cache/redisCacheStore.ts', import.meta.url).href)};
 const redis = new RedisClient(process.env.REDIS_URL);
 const control = process.env.CACHE_CONTROL;
-const store = new RedisCacheStore(process.env.REDIS_URL, 10000, 10, JSON.parse(process.env.CACHE_OPTIONS), process.env.CACHE_NAMESPACE);
+const store = new RedisCacheStore(
+	process.env.REDIS_URL,
+	10000,
+	{ ...JSON.parse(process.env.CACHE_OPTIONS), maxConcurrentLoads: 10 },
+	process.env.CACHE_NAMESPACE,
+);
 try {
   await redis.incr(control + ':ready');
   while (!(await redis.get(control + ':start'))) await Bun.sleep(10);
@@ -123,7 +149,7 @@ try {
 	return Bun.spawn([process.execPath, '-e', script], {
 		env: {
 			...process.env,
-			CACHE_NAMESPACE: `${prefix}:cache:v3:`,
+			CACHE_NAMESPACE: `${prefix}:cache:v5:`,
 			CACHE_CONTROL: control,
 			CACHE_OPTIONS: JSON.stringify(coordination),
 			CACHE_VALUE: value,
@@ -231,10 +257,13 @@ describeRedis('bounded shared Redis cache coordination', () => {
 			await a.set('catalogue', 'untouched');
 			await a.getOrSetTagged('catalog?x=1', async () => 1, ['one']);
 			await b.getOrSetTagged('catalog?x=1', async () => 2, ['two']);
-			expect(await c.flushTags(['two'])).toBe(1);
+			expect(await c.flushTags(['two'])).toBeUndefined();
+			expect(await c.get('catalog?x=1')).toBeUndefined();
 			await a.set('catalog', 3);
 			await b.set('catalog?x=2', 4);
-			expect(await c.invalidateByPrefix('catalog')).toBe(2);
+			expect(await c.invalidateByPrefix('catalog')).toBeUndefined();
+			expect(await c.get('catalog')).toBeUndefined();
+			expect(await c.get('catalog?x=2')).toBeUndefined();
 			expect(await a.get<string>('catalogue')).toBe('untouched');
 		} finally {
 			await f.close();
@@ -274,75 +303,42 @@ describeRedis('bounded shared Redis cache coordination', () => {
 			release();
 			await old;
 			expect(await f.stores[2].get<string>('item')).toBe('fresh');
-			expect(await f.stores[2].flushTags(['one'])).toBe(1);
+			expect(await f.stores[2].flushTags(['one'])).toBeUndefined();
 		} finally {
 			release();
 			await f.close();
 		}
 	});
 
-	test('eviction is shared LRU and expiry removes idle physical containers', async () => {
-		const f = fixture(350, 2);
+	test('entries expire independently and storage has no 100-entry ceiling', async () => {
+		const f = fixture(10_000, 2);
 
 		try {
-			await f.stores[0].set('a', 1);
-			await f.stores[1].set('b', 2);
-			await f.stores[2].get('a');
-			await f.stores[1].set('c', 3);
-			expect(await f.stores[0].get('b')).toBeUndefined();
-			expect(await f.stores[2].size()).toBe(2);
-			await Bun.sleep(400);
-			expect(await f.client.send('EXISTS', f.keys.slice(0, 3))).toBe(0);
-		} finally {
-			await f.close();
-		}
-	});
-
-	test('metadata pressure fences pending owners and retains bounded cardinality', async () => {
-		const f = fixture(null);
-
-		let start!: () => void;
-
-		let release!: () => void;
-
-		const ready = new Promise<void>((resolve) => {
-			start = resolve;
-		});
-
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-
-		try {
-			await f.stores[1].set('permanent', 7);
-			const old = f.stores[0].getOrSetTagged(
-				'item',
-				async () => {
-					start();
-					await gate;
-
-					return 'old';
-				},
-				['item'],
-			);
-
-			await ready;
-			for (let i = 0; i < 150; i++) {
-				await f.stores[1].flushTags([`missing-${i}`]);
+			for (let i = 0; i < 125; i++) {
+				await f.stores[0].set(`item:${i}`, i);
 			}
 
-			expect(Number(await f.client.send('HLEN', [String(f.keys[3])]))).toBeLessThanOrEqual(
-				options.metadataLimit,
-			);
-			expect(Number(await f.client.send('ZCARD', [String(f.keys[4])]))).toBeLessThanOrEqual(
-				options.metadataLimit,
-			);
-			release();
-			await old;
-			expect(await f.stores[2].get<string>('item')).toBeUndefined();
-			expect(await f.stores[2].get<number>('permanent')).toBe(7);
+			expect(await f.stores[2].size()).toBe(125);
+			await f.stores[1].set('short', 'expires', 60);
+			expect(await f.stores[2].get('item:0')).toBe(0);
+			expect(await f.stores[2].get('item:124')).toBe(124);
+			await Bun.sleep(100);
+			expect(await f.client.send('EXISTS', [f.keys.entry('short')])).toBe(0);
+			expect(await f.stores[2].size()).toBe(125);
 		} finally {
-			release();
+			await f.close();
+		}
+	});
+
+	test('flushing arbitrary missing tags allocates no metadata', async () => {
+		const f = fixture();
+
+		try {
+			for (let i = 0; i < 150; i++) {
+				await f.stores[0].flushTags([`missing-${i}`]);
+				expect(await f.client.send('EXISTS', [f.keys.tag(`missing-${i}`)])).toBe(0);
+			}
+		} finally {
 			await f.close();
 		}
 	});
@@ -355,7 +351,7 @@ describeRedis('bounded shared Redis cache coordination', () => {
 			leaseMs: 1600,
 			fillTimeoutMs: 16_000,
 			waitTimeoutMs: 24_000,
-			metadataTtlMs: 20_000,
+			generationRetentionMs: 20_000,
 		};
 
 		const f = fixture(10_000, 10, coordination);
@@ -452,12 +448,10 @@ describeRedis('bounded shared Redis cache coordination', () => {
 		const store = new RedisCacheStore(
 			redisUrl,
 			10_000,
-			10,
 			{
 				...options,
 				leaseMs: 40,
-				fillTimeoutMs: 120,
-			},
+				fillTimeoutMs: 120, maxConcurrentLoads: 10 },
 			f.namespace,
 		);
 
@@ -490,31 +484,27 @@ describeRedis('bounded shared Redis cache coordination', () => {
 		}
 	});
 
-	test('metadata expires independently of permanent data and missing tags retain no entries', async () => {
+	test('forever payloads and generation metadata have bounded retention', async () => {
 		const f = fixture(null);
 
-		const store = new RedisCacheStore(
-			redisUrl,
-			null,
-			10,
-			{
-				...options,
-				leaseMs: 30,
-				fillTimeoutMs: 60,
-				metadataTtlMs: 100,
-			},
-			f.namespace,
-		);
+		const store = new RedisCacheStore(redisUrl, null, {
+			...options,
+			leaseMs: 30,
+			fillTimeoutMs: 60,
+			generationRetentionMs: 100,
+		}, f.namespace);
 
 		try {
 			await store.getOrSetTagged('permanent', async () => 1, ['catalog']);
-			await store.set('missing', 1, 0, ['ghost']);
-			await store.flushTags(['unknown']);
+			expect(await store.get('permanent')).toBe(1);
+			expect(Number(await f.client.send('PTTL', [f.keys.entry('permanent')]))).toBeGreaterThan(0);
 			await Bun.sleep(150);
-			expect(await f.client.send('EXISTS', f.keys.slice(3))).toBe(0);
-			expect(await store.get<number>('permanent')).toBe(1);
-			expect(await store.flushTags(['catalog'])).toBe(1);
-			expect(await store.flushTags(['ghost'])).toBe(0);
+			expect(await f.client.send('EXISTS', [
+				f.keys.entry('permanent'), f.keys.tag('catalog'), f.keys.prefix('permanent'),
+			])).toBe(0);
+			expect(await store.get('permanent')).toBeUndefined();
+			await store.flushTags(['catalog']);
+			expect(await store.get('permanent')).toBeUndefined();
 		} finally {
 			store.close();
 			await f.close();
@@ -564,7 +554,11 @@ describeRedis('bounded shared Redis cache coordination', () => {
 	});
 
 	test('Redis unavailability rejects without invoking a process-local loader', async () => {
-		const store = new RedisCacheStore('redis://127.0.0.1:1', 1000, 10, { commandTimeoutMs: 150 });
+		const store = new RedisCacheStore(
+			'redis://127.0.0.1:1',
+			1000,
+			{ commandTimeoutMs: 150, maxConcurrentLoads: 10 },
+		);
 
 		let called = false;
 
@@ -588,9 +582,12 @@ describeRedis('bounded shared Redis cache coordination', () => {
 	test('a nonresponding Redis connection is retired at each bounded command deadline', async () => {
 		const server = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
 
-		const store = new RedisCacheStore(`redis://127.0.0.1:${server.port}`, 1000, 10, {
-			commandTimeoutMs: 120,
-		});
+		const store = new RedisCacheStore(
+			`redis://127.0.0.1:${server.port}`,
+			1000,
+			{
+			commandTimeoutMs: 120, maxConcurrentLoads: 10 },
+		);
 
 		try {
 			await expect(store.get('item')).rejects.toThrow('command deadline');
@@ -601,14 +598,17 @@ describeRedis('bounded shared Redis cache coordination', () => {
 		}
 	});
 
-	test('losing an index container conservatively discards orphaned values', async () => {
+	test('a lost generation invalidates dependent values without resurrection', async () => {
 		const f = fixture();
 
 		try {
 			await f.stores[0].set('item', 'orphan');
-			await f.client.del(String(f.keys[1]));
+			await f.client.del(f.keys.prefix('item'));
 			expect(await f.stores[1].get('item')).toBeUndefined();
 			expect(await f.stores[1].size()).toBe(0);
+			await f.stores[1].set('item?fresh=1', 'fresh');
+			expect(await f.stores[2].get('item')).toBeUndefined();
+			expect(await f.stores[2].get('item?fresh=1')).toBe('fresh');
 		} finally {
 			await f.close();
 		}
@@ -619,10 +619,13 @@ describeRedis('bounded shared Redis cache coordination', () => {
 
 		try {
 			await f.stores[0].set('item', 'preserved');
-			await f.client.del(String(f.keys[3]));
-			await f.client.set(String(f.keys[3]), 'wrong-type');
+			const generation = await f.client.get(f.keys.generation);
+
+			await f.client.del(f.keys.generation);
+			await f.client.send('LPUSH', [f.keys.generation, 'wrong-type']);
 			await expect(f.stores[1].invalidate('item')).rejects.toThrow('Unexpected cache key type');
-			await f.client.del(String(f.keys[3]));
+			await f.client.del(f.keys.generation);
+			await f.client.set(f.keys.generation, String(generation));
 			expect(await f.stores[2].get<string>('item')).toBe('preserved');
 		} finally {
 			await f.close();
@@ -653,13 +656,18 @@ describeRedis('bounded shared Redis cache coordination', () => {
 				'-keys',
 				'-scan',
 			]);
-			restricted = new RedisCacheStore(url.href, 1000, 10, options, f.namespace);
+			restricted = new RedisCacheStore(
+				url.href,
+				1000,
+				{ ...options, maxConcurrentLoads: 10 },
+				f.namespace,
+			);
 			await restricted.getOrSetTagged('item', async () => 1, ['catalog']);
 			expect(await restricted.get<number>('item')).toBe(1);
-			expect(await restricted.size()).toBe(1);
-			expect(await restricted.flushTags(['catalog'])).toBe(1);
+			await expect(restricted.size()).rejects.toThrow();
+			expect(await restricted.flushTags(['catalog'])).toBeUndefined();
 			await restricted.set('other?x=1', 2);
-			expect(await restricted.invalidateByPrefix('other')).toBe(1);
+			expect(await restricted.invalidateByPrefix('other')).toBeUndefined();
 			await restricted.clear();
 		} finally {
 			restricted?.close();
