@@ -480,9 +480,9 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 				await admin.unsafe('INSERT INTO runtime_isolation_probe VALUES (7)');
 				await admin.unsafe(`GRANT USAGE ON SCHEMA public TO ${quotedSharedRole}`);
 				await admin.unsafe(`GRANT SELECT ON runtime_isolation_probe TO ${quotedSharedRole}`);
-				const sharedRows = await connect(sharedUrl).unsafe('SELECT id FROM runtime_isolation_probe');
+				const visible = await connect(sharedUrl).unsafe('SELECT id FROM runtime_isolation_probe');
 
-				assert.deepEqual([...sharedRows], [{ id: 7 }]);
+				assert.deepEqual([...visible], [{ id: 7 }]);
 
 				for (const [url, bypass] of [
 					[fixture.runtimeUrl, false],
