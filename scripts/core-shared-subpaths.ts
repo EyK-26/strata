@@ -34,6 +34,7 @@ export const CORE_STANDALONE_SUBPATHS = [
 	'database/tokens',
 	'cache/tokens',
 	'config/applicationConfig',
+	'config/envSchema',
 	'view/tokens',
 ] as const;
 

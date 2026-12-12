@@ -1,4 +1,24 @@
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+
 const DEFAULT_QUEUE_VISIBILITY_MS = 60000;
+
+const QUEUE_DRIVERS = ['sync', 'async', 'redis'] as const;
+
+const MAX_TIMER_MS = 2147483647;
+
+/** Every queue variable the framework reads, with the defaults its readers apply. */
+const queueEnvSchema = defineEnvSchema({
+	QUEUE_DRIVER: { oneOf: QUEUE_DRIVERS, default: 'sync' },
+	QUEUE_MAX_ATTEMPTS: { integer: true, minimum: 1, default: '3' },
+	QUEUE_BACKOFF_MS: { integer: true, minimum: 0, maximum: MAX_TIMER_MS, default: '1000' },
+	QUEUE_REDIS_TRANSPORT: { oneOf: ['lists', 'streams'], default: 'lists' },
+	QUEUE_VISIBILITY_MS: {
+		integer: true,
+		minimum: 30,
+		maximum: MAX_TIMER_MS,
+		default: String(DEFAULT_QUEUE_VISIBILITY_MS),
+	},
+});
 
 interface QueueConfig {
 	readonly driver: 'sync' | 'async' | 'redis';
@@ -23,7 +43,7 @@ function snapshotQueueRetryPolicy(policy: QueueRetryPolicy): QueueRetryPolicy {
 		throw new TypeError('QUEUE_MAX_ATTEMPTS must be a positive safe integer.');
 	}
 
-	if (!Number.isSafeInteger(backoffMs) || backoffMs < 0 || backoffMs > 2147483647) {
+	if (!Number.isSafeInteger(backoffMs) || backoffMs < 0 || backoffMs > MAX_TIMER_MS) {
 		throw new TypeError('QUEUE_BACKOFF_MS must be a non-negative integer within the timer range.');
 	}
 
@@ -32,40 +52,28 @@ function snapshotQueueRetryPolicy(policy: QueueRetryPolicy): QueueRetryPolicy {
 
 /** Configuration adapter. Capture the returned immutable policy during application assembly. */
 function resolveQueueConfig(env: QueueEnvironment = process.env): Readonly<QueueConfig> {
-	const driver = env.QUEUE_DRIVER ?? 'sync';
+	const { QUEUE_DRIVER, QUEUE_MAX_ATTEMPTS, QUEUE_BACKOFF_MS } = queueEnvSchema;
 
-	if (driver !== 'sync' && driver !== 'async' && driver !== 'redis') {
-		throw new TypeError('Unknown queue driver.');
-	}
+	const values = resolveEnv({ QUEUE_DRIVER, QUEUE_MAX_ATTEMPTS, QUEUE_BACKOFF_MS }, env);
 
 	const policy = snapshotQueueRetryPolicy({
-		maxAttempts: Number(env.QUEUE_MAX_ATTEMPTS ?? '3'),
-		backoffMs: Number(env.QUEUE_BACKOFF_MS ?? '1000'),
+		maxAttempts: values.QUEUE_MAX_ATTEMPTS,
+		backoffMs: values.QUEUE_BACKOFF_MS,
 	});
 
-	return Object.freeze({ driver, ...policy });
+	return Object.freeze({ driver: values.QUEUE_DRIVER, ...policy });
 }
 
 function resolveRedisQueueTransport(env: QueueEnvironment = process.env): 'lists' | 'streams' {
-	const transport = env.QUEUE_REDIS_TRANSPORT ?? 'lists';
+	const { QUEUE_REDIS_TRANSPORT } = queueEnvSchema;
 
-	if (transport !== 'lists' && transport !== 'streams') {
-		throw new Error('QUEUE_REDIS_TRANSPORT must be "lists" or "streams".');
-	}
-
-	return transport;
+	return resolveEnv({ QUEUE_REDIS_TRANSPORT }, env).QUEUE_REDIS_TRANSPORT;
 }
 
 function readQueueVisibilityMs(env: QueueEnvironment = process.env): number {
-	const value = Number(env.QUEUE_VISIBILITY_MS ?? '60000');
+	const { QUEUE_VISIBILITY_MS } = queueEnvSchema;
 
-	if (!Number.isSafeInteger(value) || value < 30 || value > 2147483647) {
-		throw new Error(
-			'QUEUE_VISIBILITY_MS must be an integer from 30 through 2147483647 milliseconds.',
-		);
-	}
-
-	return value;
+	return resolveEnv({ QUEUE_VISIBILITY_MS }, env).QUEUE_VISIBILITY_MS;
 }
 
 /** Runtime check for JS callers; deliberately not a predicate so the declared tuple type is kept. */
@@ -112,6 +120,8 @@ function resolveQueueRuntimeConfig(env: QueueEnvironment = process.env): QueueRu
 export type { QueueConfig, QueueRetryPolicy, QueueRuntimeConfig };
 export {
 	DEFAULT_QUEUE_VISIBILITY_MS,
+	QUEUE_DRIVERS,
+	queueEnvSchema,
 	readQueueVisibilityMs,
 	resolveQueueConfig,
 	resolveQueueRuntimeConfig,

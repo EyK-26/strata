@@ -1,7 +1,13 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { resolveEnv } from '../config/envSchema';
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+
 import { requireConfiguredSecret } from '../runtime/appKeyPrefix';
+
+/** The typed JWT variables the framework reads, with the defaults it applies. */
+const jwtEnvSchema = defineEnvSchema({
+	JWT_TTL_SECONDS: { integer: true, minimum: 1, default: '3600' },
+});
 
 interface JwtPayload {
 	sub: string | number;
@@ -22,7 +28,7 @@ interface SignJwtOptions {
 export function jwtOptionsFromEnvironment(
 	env: Readonly<Record<string, string | undefined>>,
 ): SignJwtOptions {
-	const ttl = resolveEnv({ JWT_TTL_SECONDS: { integer: true, minimum: 1, default: '3600' } }, env);
+	const ttl = resolveEnv(jwtEnvSchema, env);
 
 	return Object.freeze({
 		secret: requireConfiguredSecret(['JWT_SECRET'], 'jwt-secret', env),
@@ -173,4 +179,12 @@ function verifyJwt(token: string, secret: string): JwtPayload | null {
 }
 
 export type { JwtPayload, SignJwtOptions };
-export { decodeJwtClaims, decodeJwtHeader, jwtTtlSeconds, resolveJwtSecret, signJwt, verifyJwt };
+export {
+	decodeJwtClaims,
+	decodeJwtHeader,
+	jwtEnvSchema,
+	jwtTtlSeconds,
+	resolveJwtSecret,
+	signJwt,
+	verifyJwt,
+};

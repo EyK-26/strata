@@ -1,3 +1,4 @@
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import { type Context, context, type Tracer } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
@@ -72,15 +73,35 @@ function ensureContextManager(): void {
 	state[key] = true;
 }
 
-/** Prepare SDK transport configuration for one runtime owner; do not reuse the exporter. */
-function captureTracingOptions(options: TracingOptions = {}): TracingOptions {
-	const env = Object.freeze({ ...(options.env ?? process.env) });
+const TRACES_SAMPLERS = [
+	'always_on',
+	'always_off',
+	'traceidratio',
+	'parentbased_always_on',
+	'parentbased_always_off',
+	'parentbased_traceidratio',
+] as const;
 
-	const timeout = numberOption(options.exportTimeoutMillis, 5000, 'exportTimeoutMillis', 60_000);
+/** The typed tracing variables the framework reads, with the defaults its readers apply. */
+const tracingEnvSchema = defineEnvSchema({
+	OTEL_SDK_DISABLED: { boolean: true, default: 'false' },
+	OTEL_TRACES_SAMPLER: { oneOf: TRACES_SAMPLERS, default: 'parentbased_traceidratio' },
+	OTEL_TRACES_SAMPLER_ARG: {
+		pattern: /^(?:0(?:\.\d*)?|\.\d+|1(?:\.0*)?)$/,
+		expected: 'a ratio from 0 to 1',
+		default: '1',
+	},
+});
 
-	const disabled = env.OTEL_SDK_DISABLED === 'true';
-
-	let endpoint = options.endpoint ?? env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.trim();
+/**
+ * The collector endpoint the environment names, validated without creating an exporter, so an
+ * application can reject a bad one before it provisions or migrates anything.
+ */
+function resolveTracingEndpoint(
+	env: Readonly<Record<string, string | undefined>>,
+	override?: string,
+): string | undefined {
+	let endpoint = override ?? env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.trim();
 
 	if (!endpoint) {
 		const base = env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
@@ -110,6 +131,21 @@ function captureTracingOptions(options: TracingOptions = {}): TracingOptions {
 		}
 	}
 
+	return endpoint;
+}
+
+/** Prepare SDK transport configuration for one runtime owner; do not reuse the exporter. */
+function captureTracingOptions(options: TracingOptions = {}): TracingOptions {
+	const env = Object.freeze({ ...(options.env ?? process.env) });
+
+	const timeout = numberOption(options.exportTimeoutMillis, 5000, 'exportTimeoutMillis', 60_000);
+
+	const { OTEL_SDK_DISABLED } = tracingEnvSchema;
+
+	const disabled = resolveEnv({ OTEL_SDK_DISABLED }, env).OTEL_SDK_DISABLED;
+
+	const endpoint = resolveTracingEndpoint(env, options.endpoint);
+
 	const exporter = disabled
 		? undefined
 		: (options.exporter ??
@@ -124,20 +160,16 @@ function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
 	ensureContextManager();
 	const env = options.env ?? process.env;
 
-	const disabled = env.OTEL_SDK_DISABLED === 'true';
+	const values = resolveEnv(tracingEnvSchema, env);
+
+	const disabled = values.OTEL_SDK_DISABLED;
 
 	const samplerName =
-		options.sampleRatio === undefined
-			? (env.OTEL_TRACES_SAMPLER ?? 'parentbased_traceidratio')
-			: 'parentbased_traceidratio';
+		options.sampleRatio === undefined ? values.OTEL_TRACES_SAMPLER : 'parentbased_traceidratio';
 
 	const rootName = samplerName.replace(/^parentbased_/, '');
 
-	if (!['always_on', 'always_off', 'traceidratio'].includes(rootName)) {
-		throw new TypeError('Unsupported tracing sampler.');
-	}
-
-	const ratio = options.sampleRatio ?? Number(env.OTEL_TRACES_SAMPLER_ARG ?? '1');
+	const ratio = options.sampleRatio ?? Number(values.OTEL_TRACES_SAMPLER_ARG);
 
 	if (!Number.isFinite(ratio) || ratio < 0 || ratio > 1) {
 		throw new TypeError('Invalid tracing sampleRatio.');
@@ -228,4 +260,10 @@ function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
 }
 
 export type { TracingOptions, TracingRuntime };
-export { captureTracingOptions, createTracingRuntime };
+export {
+	captureTracingOptions,
+	createTracingRuntime,
+	resolveTracingEndpoint,
+	TRACES_SAMPLERS,
+	tracingEnvSchema,
+};

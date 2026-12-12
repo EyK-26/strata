@@ -197,6 +197,7 @@ test('application providers use captured frontend, config, root and dispatch cap
 		port: 1234,
 		appUrl: 'https://fixture.example',
 		databaseUrl: 'sqlite://captured',
+		shutdownTimeoutMs: 30000,
 	};
 
 	const handle = createApplicationContext([], {
@@ -327,7 +328,7 @@ test('async queue resource drains admitted jobs before its application finishes 
 test('invalid queue configuration is rejected before any application resources open', () => {
 	expect(() =>
 		createApplicationServices({ QUEUE_DRIVER: 'unknown' }, unusedInvoke, '/tmp'),
-	).toThrow('Unknown queue driver');
+	).toThrow('QUEUE_DRIVER="unknown": expected one of sync, async, redis');
 });
 
 for (const appUrl of [
@@ -361,6 +362,7 @@ test('production config snapshots normalized public host and explicitly configur
 		port: 8080,
 		appUrl: 'https://Fixture.Example:8443',
 		databaseUrl: 'sqlite://captured',
+		shutdownTimeoutMs: 30000,
 	};
 
 	const provider = createConfigProvider(config, env);
@@ -380,7 +382,12 @@ test('production config snapshots normalized public host and explicitly configur
 
 test('production config refuses malformed public tenant hosts', async () => {
 	const provider = createConfigProvider(
-		{ port: 8080, appUrl: 'https://bad_host.example', databaseUrl: 'sqlite://fixture' },
+		{
+			port: 8080,
+			appUrl: 'https://bad_host.example',
+			databaseUrl: 'sqlite://fixture',
+			shutdownTimeoutMs: 30000,
+		},
 		{ APP_ENV: 'production' },
 	);
 

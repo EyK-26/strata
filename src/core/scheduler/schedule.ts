@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+
 import { isProductionEnv } from '../runtime/appEnv';
 import { namespacedRedisKey } from '../runtime/appKeyPrefix';
 
@@ -93,6 +95,23 @@ function bounded(value: number, min: number, max: number, name: string): number 
 	return value;
 }
 
+const SCHEDULER_COORDINATIONS = ['redis', 'single-runner'] as const;
+
+/** The typed scheduler variables the framework reads. */
+const schedulerEnvSchema = defineEnvSchema({
+	SCHEDULER_COORDINATION: { oneOf: SCHEDULER_COORDINATIONS },
+});
+
+/** Redis leases in production, one runner elsewhere, unless SCHEDULER_COORDINATION says. */
+function schedulerCoordination(
+	env: Readonly<Record<string, string | undefined>>,
+): (typeof SCHEDULER_COORDINATIONS)[number] {
+	return (
+		resolveEnv(schedulerEnvSchema, env).SCHEDULER_COORDINATION ??
+		(isProductionEnv(env) ? 'redis' : 'single-runner')
+	);
+}
+
 async function runDueScheduledTasks(
 	schedule: Schedule = appSchedule,
 	now = new Date(),
@@ -110,10 +129,7 @@ async function runDueScheduledTasks(
 		return 0;
 	}
 
-	const coordination =
-		options.coordination ??
-		process.env.SCHEDULER_COORDINATION ??
-		(isProductionEnv() ? 'redis' : 'single-runner');
+	const coordination = options.coordination ?? schedulerCoordination(process.env);
 
 	if (coordination !== 'redis' && coordination !== 'single-runner') {
 		throw new TypeError('Unsupported scheduler coordination.');
@@ -293,6 +309,9 @@ export {
 	appSchedule,
 	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
+	SCHEDULER_COORDINATIONS,
 	Schedule,
 	SchedulerLeaseLostError,
+	schedulerCoordination,
+	schedulerEnvSchema,
 };

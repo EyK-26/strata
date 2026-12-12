@@ -84,7 +84,12 @@ test('generated CSRF target example is opt-in and config providers wire its expl
 	expect(unset.has(CSRF_TARGET_ORIGIN_CONFIG_KEY)).toBe(false);
 });
 
-const appConfig = { appUrl: 'https://owner.test', databaseUrl: 'sqlite::memory:', port: 3000 };
+const appConfig = {
+	appUrl: 'https://owner.test',
+	databaseUrl: 'sqlite::memory:',
+	port: 3000,
+	shutdownTimeoutMs: 30000,
+};
 
 async function registerConfig(provider: ServiceProvider): Promise<ConfigStore> {
 	const config = new ConfigStore(),

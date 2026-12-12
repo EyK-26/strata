@@ -1,3 +1,4 @@
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import { PayloadTooLargeError } from '@getstrata/core/errors/http';
 import { errorResponse } from '@getstrata/core/http/response';
 
@@ -91,20 +92,13 @@ function guardBody(request: Request, maxBytes: number): BodyGuard {
 
 const DEFAULT_MAX_BODY_BYTES = 1_048_576;
 
+/** The typed request-body variables the framework reads, with the defaults it applies. */
+const bodySizeEnvSchema = defineEnvSchema({
+	MAX_REQUEST_BODY_BYTES: { integer: true, minimum: 1, default: String(DEFAULT_MAX_BODY_BYTES) },
+});
+
 function resolveMaxBodyBytes(value?: string): number {
-	const raw = value?.trim();
-
-	if (!raw) {
-		return DEFAULT_MAX_BODY_BYTES;
-	}
-
-	const parsed = Number(raw);
-
-	if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-		return DEFAULT_MAX_BODY_BYTES;
-	}
-
-	return parsed;
+	return resolveEnv(bodySizeEnvSchema, { MAX_REQUEST_BODY_BYTES: value }).MAX_REQUEST_BODY_BYTES;
 }
 
 function createBodySizeLimitMiddleware(maxBytes = resolveMaxBodyBytes()): Middleware {
@@ -141,4 +135,4 @@ function createBodySizeLimitMiddleware(maxBytes = resolveMaxBodyBytes()): Middle
 	};
 }
 
-export { createBodySizeLimitMiddleware, resolveMaxBodyBytes };
+export { bodySizeEnvSchema, createBodySizeLimitMiddleware, resolveMaxBodyBytes };

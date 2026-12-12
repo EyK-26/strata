@@ -1,4 +1,5 @@
-import { resolveEnv } from '../config/envSchema';
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+
 import { readRequestCookie } from '../http/cookies';
 import { safeInternalRedirectPath, sanitizeInternalPath } from '../http/safeInternalPath';
 import { isProductionEnv } from '../runtime/appEnv';
@@ -7,6 +8,15 @@ import { appCookieName } from '../runtime/appKeyPrefix';
 const INTENDED_URL_COOKIE = 'strata_intended';
 
 const DEFAULT_INTENDED_URL_TTL_SECONDS = 60 * 60 * 24;
+
+/** The typed intended-URL variables the framework reads, with the defaults it applies. */
+const intendedUrlEnvSchema = defineEnvSchema({
+	INTENDED_URL_TTL_SECONDS: {
+		integer: true,
+		minimum: 1,
+		default: String(DEFAULT_INTENDED_URL_TTL_SECONDS),
+	},
+});
 
 const SKIP_EXACT_PATHS = new Set([
 	'/email/verify',
@@ -42,16 +52,7 @@ function intendedUrlCookieName(env: Readonly<Record<string, string | undefined>>
 }
 
 function intendedUrlTtlSeconds(env: Readonly<Record<string, string | undefined>>): number {
-	return resolveEnv(
-		{
-			INTENDED_URL_TTL_SECONDS: {
-				integer: true,
-				minimum: 1,
-				default: String(DEFAULT_INTENDED_URL_TTL_SECONDS),
-			},
-		},
-		env,
-	).INTENDED_URL_TTL_SECONDS;
+	return resolveEnv(intendedUrlEnvSchema, env).INTENDED_URL_TTL_SECONDS;
 }
 
 function cookieSecureFlag(options: IntendedUrlCookieOptions): string {
@@ -122,6 +123,7 @@ function clearIntendedUrlCookie(options: IntendedUrlCookieOptions): string {
 }
 
 export {
+	intendedUrlEnvSchema,
 	clearIntendedUrlCookie,
 	createIntendedUrlCookie,
 	createIntendedUrlCookieFromRequest,

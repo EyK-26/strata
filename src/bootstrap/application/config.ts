@@ -1,14 +1,22 @@
-import { resolveEnv } from '@getstrata/core/config/envSchema';
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+import { lifecycleEnvSchema } from '@getstrata/core/lifecycle/gracefulShutdown';
 import {
 	normalizeTenantHostname,
 	type PublicTenancyOptions,
 } from '@getstrata/core/tenant/publicTenantHost';
+
+/** The typed application variables the framework reads, with the defaults it applies. */
+export const applicationEnvSchema = defineEnvSchema({
+	PORT: { integer: true, minimum: 0, maximum: 65535, default: '3000' },
+});
 
 export interface ApplicationConfig {
 	readonly port: number;
 	readonly hostname?: string;
 	readonly appUrl: string;
 	readonly databaseUrl: string;
+	/** How long a graceful shutdown may take, from this boot's environment. */
+	readonly shutdownTimeoutMs: number;
 }
 
 export function snapshotPublicTenancy(
@@ -44,14 +52,11 @@ export function loadApplicationConfig(
 	env: Readonly<Record<string, string | undefined>>,
 ): ApplicationConfig {
 	const values = resolveEnv(
-		{
-			DATABASE_URL: { required: true },
-			PORT: { integer: true, minimum: 0, maximum: 65535, default: '3000' },
-		},
+		{ DATABASE_URL: { required: true }, ...applicationEnvSchema },
 		{ ...env, DATABASE_URL: env.APP_DATABASE_URL?.trim() || env.DATABASE_URL },
 	);
 
-	const appUrl = env.APP_URL ?? 'http://localhost:3000';
+	const appUrl = env.APP_URL?.trim() || 'http://localhost:3000';
 
 	const url = new URL(appUrl);
 
@@ -64,5 +69,6 @@ export function loadApplicationConfig(
 		hostname: env.HOST?.trim() || undefined,
 		appUrl,
 		databaseUrl: values.DATABASE_URL,
+		shutdownTimeoutMs: resolveEnv(lifecycleEnvSchema, env).SHUTDOWN_TIMEOUT_MS,
 	});
 }

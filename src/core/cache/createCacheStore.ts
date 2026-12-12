@@ -1,3 +1,5 @@
+import { defineEnvSchema } from '@getstrata/core/config/envSchema';
+
 import { copyApplicationConfig } from '../config/configSnapshot';
 
 import RedisCacheStore, {
@@ -12,11 +14,16 @@ import SimpleCacheStore from './simpleCacheStore';
 import type { CacheStore } from './store';
 import { resolveTenantCacheScope } from './tenantCacheScope';
 
-type CacheDriver = 'array' | 'redis';
+const CACHE_DRIVERS = ['array', 'redis'] as const;
 
-function isCacheDriver(value: unknown): value is CacheDriver {
-	return value === 'array' || value === 'redis';
-}
+type CacheDriver = (typeof CACHE_DRIVERS)[number];
+
+/** The cache variables the framework reads, with the defaults its readers apply. */
+const cacheEnvSchema = defineEnvSchema({
+	CACHE_DRIVER: { oneOf: CACHE_DRIVERS, default: 'array' },
+	CACHE_TTL_MS: { integer: true, minimum: 0, default: '3600000' },
+	CACHE_MAX_ENTRIES: { integer: true, minimum: 1, default: '100' },
+});
 
 interface CreateCacheStoreOptions {
 	driver: CacheDriver;
@@ -135,4 +142,4 @@ function createDriverStore(copied: CacheStoreSnapshot): CacheStore {
 }
 
 export type { CacheDriver, CreateCacheStoreOptions, RedisCacheOptions };
-export { createCacheStore, isCacheDriver, snapshotCacheStoreOptions };
+export { CACHE_DRIVERS, cacheEnvSchema, createCacheStore, snapshotCacheStoreOptions };

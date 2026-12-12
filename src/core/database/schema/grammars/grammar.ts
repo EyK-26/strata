@@ -1,7 +1,8 @@
+import { UnsupportedSchemaFeatureError } from '@getstrata/core/database/errors';
+
 import type { Blueprint } from '../blueprint.ts';
 import type { ColumnDefinition } from '../columnDefinition.ts';
 import type { DatabaseDriver } from '../driver.ts';
-import { UnsupportedSchemaFeatureError } from '../errors.ts';
 
 interface Grammar {
 	readonly driver: DatabaseDriver;

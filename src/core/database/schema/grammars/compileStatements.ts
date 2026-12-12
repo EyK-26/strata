@@ -1,8 +1,9 @@
+import { UnsupportedSchemaFeatureError } from '@getstrata/core/database/errors';
+
 import { dialectFor } from '../../dialect.ts';
 import type { Blueprint, IndexDefinition } from '../blueprint.ts';
 import type { ColumnDefinition } from '../columnDefinition.ts';
 import type { DatabaseDriver } from '../driver.ts';
-import { UnsupportedSchemaFeatureError } from '../errors.ts';
 
 import { compileColumnType } from './grammar.ts';
 

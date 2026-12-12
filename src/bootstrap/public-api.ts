@@ -51,6 +51,7 @@ export {
 	DEFAULT_APP_PORT,
 	REDIS_URL_CONFIG_KEY,
 } from './config.ts';
+export { FRAMEWORK_FLAGS, frameworkEnvSchema } from './env.ts';
 export type { InitializedAppContext } from './context.ts';
 export { collectProviders, createAppContext, runProviderPhase } from './context.ts';
 export type {

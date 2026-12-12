@@ -1,3 +1,4 @@
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
 interface LoginRateLimitConfig {
@@ -26,44 +27,42 @@ interface RateLimitEnvironment {
 	REGISTER_RATE_LIMIT_WINDOW_MS?: string;
 }
 
-function parsePositiveInt(value: string | undefined, fallback: number): number {
-	const parsed = Number(value);
+const positive = { integer: true, minimum: 1 } as const;
 
-	if (!Number.isFinite(parsed) || parsed <= 0) {
-		return fallback;
-	}
+/** Every rate-limit variable the framework reads. Unset login and registration limits
+ * take the environment's defaults; a window in seconds wins over one in milliseconds. */
+const rateLimitEnvSchema = defineEnvSchema({
+	RATE_LIMIT_PER_MINUTE: { ...positive, default: '120' },
+	LOGIN_RATE_LIMIT_PER_WINDOW: positive,
+	LOGIN_RATE_LIMIT_WINDOW_SECONDS: positive,
+	LOGIN_RATE_LIMIT_WINDOW_MS: positive,
+	REGISTER_RATE_LIMIT_PER_WINDOW: positive,
+	REGISTER_RATE_LIMIT_WINDOW_SECONDS: positive,
+	REGISTER_RATE_LIMIT_WINDOW_MS: positive,
+});
 
-	return Math.trunc(parsed);
-}
-
-function parseWindowSeconds(
-	secondsValue: string | undefined,
-	msValue: string | undefined,
+function windowSeconds(
+	seconds: number | undefined,
+	milliseconds: number | undefined,
 	fallback: number,
 ): number {
-	if (secondsValue !== undefined && secondsValue.trim() !== '') {
-		return parsePositiveInt(secondsValue, fallback);
+	if (seconds !== undefined) {
+		return seconds;
 	}
 
-	if (msValue !== undefined && msValue.trim() !== '') {
-		const parsedMs = Number(msValue);
-
-		if (Number.isFinite(parsedMs) && parsedMs > 0) {
-			return Math.max(1, Math.trunc(parsedMs / 1000));
-		}
-	}
-
-	return fallback;
+	return milliseconds === undefined ? fallback : Math.max(1, Math.trunc(milliseconds / 1000));
 }
 
 function resolveLoginRateLimit(env: RateLimitEnvironment = {}): LoginRateLimitConfig {
 	const defaults = isProductionEnv(env) ? PRODUCTION_LOGIN_RATE_LIMIT : LOCAL_LOGIN_RATE_LIMIT;
 
+	const values = resolveEnv(rateLimitEnvSchema, env);
+
 	return {
-		maxAttempts: parsePositiveInt(env.LOGIN_RATE_LIMIT_PER_WINDOW, defaults.maxAttempts),
-		decaySeconds: parseWindowSeconds(
-			env.LOGIN_RATE_LIMIT_WINDOW_SECONDS,
-			env.LOGIN_RATE_LIMIT_WINDOW_MS,
+		maxAttempts: values.LOGIN_RATE_LIMIT_PER_WINDOW ?? defaults.maxAttempts,
+		decaySeconds: windowSeconds(
+			values.LOGIN_RATE_LIMIT_WINDOW_SECONDS,
+			values.LOGIN_RATE_LIMIT_WINDOW_MS,
 			defaults.decaySeconds,
 		),
 	};
@@ -74,20 +73,29 @@ function resolveRegisterRateLimit(env: RateLimitEnvironment = {}): LoginRateLimi
 		? { maxAttempts: 10, decaySeconds: 60 }
 		: { maxAttempts: 100, decaySeconds: 60 };
 
+	const values = resolveEnv(rateLimitEnvSchema, env);
+
 	return {
-		maxAttempts: parsePositiveInt(env.REGISTER_RATE_LIMIT_PER_WINDOW, defaults.maxAttempts),
-		decaySeconds: parseWindowSeconds(
-			env.REGISTER_RATE_LIMIT_WINDOW_SECONDS,
-			env.REGISTER_RATE_LIMIT_WINDOW_MS,
+		maxAttempts: values.REGISTER_RATE_LIMIT_PER_WINDOW ?? defaults.maxAttempts,
+		decaySeconds: windowSeconds(
+			values.REGISTER_RATE_LIMIT_WINDOW_SECONDS,
+			values.REGISTER_RATE_LIMIT_WINDOW_MS,
 			defaults.decaySeconds,
 		),
 	};
+}
+
+/** Requests per minute for the API throttle. */
+function resolveApiRateLimitPerMinute(env: RateLimitEnvironment = {}): number {
+	return resolveEnv(rateLimitEnvSchema, env).RATE_LIMIT_PER_MINUTE;
 }
 
 export type { LoginRateLimitConfig, RateLimitEnvironment };
 export {
 	LOCAL_LOGIN_RATE_LIMIT,
 	PRODUCTION_LOGIN_RATE_LIMIT,
+	rateLimitEnvSchema,
+	resolveApiRateLimitPerMinute,
 	resolveLoginRateLimit,
 	resolveRegisterRateLimit,
 };

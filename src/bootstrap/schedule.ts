@@ -1,9 +1,8 @@
 import type { ExecutionEnvelope } from '@getstrata/core/contracts/application';
 import { ExportAuditLogsJob } from '@getstrata/core/jobs/exportAuditLogsJob';
 import { appLogger } from '@getstrata/core/logging/logger';
-import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { appKeyPrefix } from '@getstrata/core/runtime/appKeyPrefix';
-import { Schedule } from '@getstrata/core/scheduler/schedule';
+import { Schedule, schedulerCoordination } from '@getstrata/core/scheduler/schedule';
 
 interface AppScheduleOptions {
 	readonly environment: Readonly<Record<string, string | undefined>>;
@@ -62,16 +61,8 @@ export type { AppScheduleOptions };
 export function createScheduleRunOptions(
 	environment: Readonly<Record<string, string | undefined>>,
 ): import('@getstrata/core/scheduler/schedule').SchedulerRunOptions {
-	const coordination =
-		environment.SCHEDULER_COORDINATION ??
-		(isProductionEnv(environment) ? 'redis' : 'single-runner');
-
-	if (coordination !== 'redis' && coordination !== 'single-runner') {
-		throw new TypeError('Unsupported scheduler coordination.');
-	}
-
 	return Object.freeze({
-		coordination,
+		coordination: schedulerCoordination(environment),
 		redisUrl: environment.REDIS_URL?.trim() ?? '',
 		namespace: `${appKeyPrefix(environment)}:schedule`,
 	});

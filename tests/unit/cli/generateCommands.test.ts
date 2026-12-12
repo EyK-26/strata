@@ -117,7 +117,10 @@ describe('newCommand', () => {
 		expect(parseFrontendMode('server-htmx')).toBe('server-htmx');
 		expect(parseFrontendMode('spa-react')).toBe('spa-react');
 		expect(parseFrontendMode('hybrid')).toBe('hybrid');
-		expect(parseFrontendMode('unknown')).toBe('api');
+		expect(parseFrontendMode(undefined)).toBe('api');
+		expect(() => parseFrontendMode('unknown')).toThrow(
+			'FRONTEND_MODE="unknown": expected one of api, server-htmx, spa-react, hybrid',
+		);
 	});
 
 	test('parseTemplateMode mirrors frontend modes', async () => {

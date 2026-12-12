@@ -628,6 +628,7 @@ export { WebFormRequest } from '../core/http/webFormRequest.ts';
 export {
 	installGracefulShutdownSignals,
 	LifecycleCoordinator,
+	lifecycleEnvSchema,
 	type ShutdownContext,
 	type ShutdownResult,
 } from '../core/lifecycle/gracefulShutdown.ts';
@@ -751,8 +752,11 @@ export {
 	appSchedule,
 	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
+	SCHEDULER_COORDINATIONS,
 	Schedule,
 	SchedulerLeaseLostError,
+	schedulerCoordination,
+	schedulerEnvSchema,
 } from '../core/scheduler/schedule.ts';
 export { guestCanViewResource, isPublicReadsEnabled } from '../core/security/publicReads.ts';
 export { assertPathUnderRoot, assertUrlPathUnderRoot } from '../core/security/safePath.ts';
@@ -783,7 +787,9 @@ export {
 	resolveStorageConfig,
 	S3StorageDriver,
 	StorageManager,
+	STORAGE_DRIVERS,
 	snapshotStorageConfig,
+	storageEnvSchema,
 } from '../core/storage/storage.ts';
 export {
 	enableTenantRlsSql,

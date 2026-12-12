@@ -1,3 +1,5 @@
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+
 import { type EnvRecord, isProductionEnv } from '../runtime/appEnv';
 import { appKeyPrefix } from '../runtime/appKeyPrefix';
 import { safeFetch } from '../security/safeFetch';
@@ -6,9 +8,17 @@ import { assertSafeOutboundUrl } from '../security/safeUrl';
 import { acknowledgeAuditLogs, type AuditExportSql, readPendingAuditLogs } from './exportStore';
 import { formatCefLine, formatSiemAuditEvent } from './siemFormatter';
 
+const SIEM_EXPORT_FORMATS = ['json', 'cef'] as const;
+
+/** The typed SIEM export variables the framework reads, with the defaults it applies. */
+const auditExportEnvSchema = defineEnvSchema({
+	SIEM_EXPORT_FORMAT: { oneOf: SIEM_EXPORT_FORMATS, default: 'json' },
+	SIEM_EXPORT_BATCH_SIZE: { integer: true, minimum: 1, maximum: 10000, default: '100' },
+});
+
 interface AuditExportConfig {
 	endpoint: string;
-	format: 'json' | 'cef';
+	format: (typeof SIEM_EXPORT_FORMATS)[number];
 	batchSize: number;
 }
 
@@ -21,12 +31,12 @@ function resolveAuditExportConfig(env: EnvRecord = process.env): AuditExportConf
 
 	assertSafeOutboundUrl(endpoint, { allowHttp: !isProductionEnv(env) });
 
-	const batchSize = Number(env.SIEM_EXPORT_BATCH_SIZE ?? '100');
+	const values = resolveEnv(auditExportEnvSchema, env);
 
 	return {
 		endpoint,
-		format: env.SIEM_EXPORT_FORMAT === 'cef' ? 'cef' : 'json',
-		batchSize: Number.isFinite(batchSize) ? batchSize : 100,
+		format: values.SIEM_EXPORT_FORMAT,
+		batchSize: values.SIEM_EXPORT_BATCH_SIZE,
 	};
 }
 
@@ -120,4 +130,10 @@ function exportPendingAuditLogs(
 }
 
 export type { AuditExportConfig, AuditExporterOptions, AuditExportSql };
-export { createAuditExporter, exportPendingAuditLogs, resolveAuditExportConfig };
+export {
+	auditExportEnvSchema,
+	createAuditExporter,
+	exportPendingAuditLogs,
+	resolveAuditExportConfig,
+	SIEM_EXPORT_FORMATS,
+};

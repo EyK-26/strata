@@ -4,6 +4,7 @@ import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config'
 import {
 	LOCAL_LOGIN_RATE_LIMIT,
 	PRODUCTION_LOGIN_RATE_LIMIT,
+	resolveApiRateLimitPerMinute,
 	resolveLoginRateLimit,
 	resolveRegisterRateLimit,
 } from '../../src/bootstrap/rateLimit';
@@ -80,6 +81,46 @@ describe('resolveLoginRateLimit', () => {
 			maxAttempts: LOCAL_LOGIN_RATE_LIMIT.maxAttempts,
 			decaySeconds: 45,
 		});
+	});
+});
+
+describe('malformed rate-limit variables', () => {
+	test('stop startup instead of falling back to a default', () => {
+		for (const [name, value] of [
+			['LOGIN_RATE_LIMIT_PER_WINDOW', '5O'],
+			['LOGIN_RATE_LIMIT_WINDOW_SECONDS', '1.5'],
+			['LOGIN_RATE_LIMIT_WINDOW_MS', '-1'],
+			['REGISTER_RATE_LIMIT_PER_WINDOW', '0'],
+		] as const) {
+			expect(() => resolveLoginRateLimit({ APP_ENV: 'local', [name]: value })).toThrow(
+				`${name}=${JSON.stringify(value)}: expected an integer >= 1`,
+			);
+			expect(() => resolveRegisterRateLimit({ APP_ENV: 'local', [name]: value })).toThrow(
+				`${name}=${JSON.stringify(value)}: expected an integer >= 1`,
+			);
+		}
+	});
+
+	test('registration takes its own window, seconds before milliseconds', () => {
+		expect(
+			resolveRegisterRateLimit({
+				APP_ENV: 'local',
+				REGISTER_RATE_LIMIT_PER_WINDOW: '3',
+				REGISTER_RATE_LIMIT_WINDOW_SECONDS: '30',
+				REGISTER_RATE_LIMIT_WINDOW_MS: '90000',
+			}),
+		).toEqual({ maxAttempts: 3, decaySeconds: 30 });
+		expect(
+			resolveRegisterRateLimit({ APP_ENV: 'local', REGISTER_RATE_LIMIT_WINDOW_MS: '500' }),
+		).toEqual({ maxAttempts: 100, decaySeconds: 1 });
+	});
+
+	test('the API limit defaults to 120 a minute', () => {
+		expect(resolveApiRateLimitPerMinute({})).toBe(120);
+		expect(resolveApiRateLimitPerMinute({ RATE_LIMIT_PER_MINUTE: '30' })).toBe(30);
+		expect(() => resolveApiRateLimitPerMinute({ RATE_LIMIT_PER_MINUTE: '12O' })).toThrow(
+			'RATE_LIMIT_PER_MINUTE="12O": expected an integer >= 1',
+		);
 	});
 });
 

@@ -140,7 +140,7 @@ describe('environment quarantine', () => {
 				REDIS_URL: 'redis://localhost:6379',
 				QUEUE_REDIS_TRANSPORT: 'kafka',
 			}),
-		).toThrow('QUEUE_REDIS_TRANSPORT must be "lists" or "streams".');
+		).toThrow('QUEUE_REDIS_TRANSPORT="kafka": expected one of lists, streams');
 	});
 
 	test('opens the configured transport without connecting until used', () => {

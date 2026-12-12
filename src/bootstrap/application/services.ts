@@ -7,8 +7,9 @@ import { registerDefaultJobs } from '@getstrata/bootstrap/queue/defaultJobs';
 import { createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
+import { cacheEnvSchema, createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
+import { resolveEnv } from '@getstrata/core/config/envSchema';
 import type { ServiceProvider } from '@getstrata/core/contracts/di';
 import {
 	resourceService,
@@ -79,27 +80,60 @@ export const APPLICATION_WEBHOOKS =
 		'starter.webhook.options',
 	);
 
+/** The settings the application services are built from, resolved once per boot. */
+export type ApplicationServiceConfig = Readonly<{
+	retryPolicy: ReturnType<typeof resolveQueueConfig>;
+	runtime: ReturnType<typeof resolveQueueRuntimeConfig>;
+	storageConfig: ReturnType<typeof resolveStorageConfig>;
+	cacheOptions: ReturnType<typeof cacheStoreOptionsFromEnvironment>;
+	redisUrl: string | undefined;
+}>;
+
+/**
+ * Resolves every deterministic service setting, so an invalid or incomplete one fails before
+ * the application provisions or migrates anything. The services are then built from this.
+ */
+export function resolveApplicationServiceConfig(
+	env: Readonly<Record<string, string | undefined>>,
+	root: string,
+	options: Readonly<{ tenantScopedCache?: boolean }> = {},
+): ApplicationServiceConfig {
+	const retryPolicy = resolveQueueConfig(env);
+
+	if (retryPolicy.driver === 'redis' && !env.REDIS_URL) {
+		throw new Error('QUEUE_DRIVER="redis" requires REDIS_URL to be set.');
+	}
+
+	const storagePath = env.STORAGE_PATH ?? 'storage';
+
+	return Object.freeze({
+		retryPolicy,
+		runtime: resolveQueueRuntimeConfig(env),
+		storageConfig: resolveStorageConfig({
+			...env,
+			STORAGE_PATH: storagePath.trim() ? resolve(root, storagePath) : storagePath,
+		}),
+		cacheOptions: cacheStoreOptionsFromEnvironment(env, {
+			tenantScoped: options.tenantScopedCache,
+		}),
+		redisUrl: env.REDIS_URL,
+	});
+}
+
 export function createApplicationServices(
 	env: Readonly<Record<string, string | undefined>>,
 	invoke: import('@getstrata/core/contracts/persistence').PersistenceInvocation,
 	root: string,
-	options: Readonly<{ tenantScopedCache?: boolean; resolveTenant?: DatabaseTenantResolver }> = {},
+	options: Readonly<{
+		tenantScopedCache?: boolean;
+		resolveTenant?: DatabaseTenantResolver;
+		/** Settings already resolved from the same environment; resolved here when absent. */
+		config?: ApplicationServiceConfig;
+	}> = {},
 ): readonly ServiceDeclaration[] {
 	env = Object.freeze({ ...env });
-	const retryPolicy = resolveQueueConfig(env);
-
-	const runtime = resolveQueueRuntimeConfig(env);
-
-	const storagePath = env.STORAGE_PATH ?? 'storage';
-
-	const storageConfig = resolveStorageConfig({
-		...env,
-		STORAGE_PATH: storagePath.trim() ? resolve(root, storagePath) : storagePath,
-	});
-
-	const cacheOptions = cacheStoreOptionsFromEnvironment(env, {
-		tenantScoped: options.tenantScopedCache,
-	});
+	const { retryPolicy, runtime, storageConfig, cacheOptions, redisUrl } =
+		options.config ?? resolveApplicationServiceConfig(env, root, options);
 
 	const driver = retryPolicy.driver;
 
@@ -177,7 +211,7 @@ export function createApplicationServices(
 				name: 'starter.queue',
 				open: () => ({
 					ok: true,
-					value: createAppQueue(driver, env.REDIS_URL, services, registry, retryPolicy, runtime),
+					value: createAppQueue(driver, redisUrl, services, registry, retryPolicy, runtime),
 				}),
 				drain: (queue) => (driver === 'async' ? queue.close?.() : undefined),
 				close: (queue) => (driver !== 'async' ? queue.close?.() : undefined),
@@ -307,10 +341,13 @@ export function createConfigProvider(
 			config.set(REDIS_URL_CONFIG_KEY, env.REDIS_URL ?? '');
 			config.set('app.url', appConfig.appUrl);
 			config.set('app.debug', env.APP_DEBUG === 'true');
-			config.set('cache.driver', env.CACHE_DRIVER ?? 'array');
-			config.set('cache.ttlMs', 3600000);
-			config.set('cache.maxEntries', 100);
-			config.set('queue.driver', env.QUEUE_DRIVER ?? 'sync');
+			// The values the stores were built from, not separate defaults of their own.
+			const cache = resolveEnv(cacheEnvSchema, env);
+
+			config.set('cache.driver', cache.CACHE_DRIVER);
+			config.set('cache.ttlMs', cache.CACHE_TTL_MS);
+			config.set('cache.maxEntries', cache.CACHE_MAX_ENTRIES);
+			config.set('queue.driver', resolveQueueConfig(env).driver);
 		},
 	};
 }

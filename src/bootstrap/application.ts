@@ -24,6 +24,7 @@ import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/providers/even
 import { composeRouteMaps } from '@getstrata/bootstrap/routePlan';
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 import { type NativeServerOptions, webServerResource } from '@getstrata/bootstrap/web/server';
+import { resolveAuditExportConfig } from '@getstrata/core/audit/exportAuditLogs';
 import {
 	ADMIN_ABILITIES,
 	MEMBER_ABILITIES,
@@ -32,6 +33,7 @@ import {
 import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
 import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
 import { clearSessionCookie } from '@getstrata/core/auth/sessionCookie';
+import { displayableValue, validateEnv } from '@getstrata/core/config/envSchema';
 import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import {
@@ -61,22 +63,22 @@ import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { type JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
-import { resolveQueueConfig, resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
 import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { defineProvider } from '@getstrata/core/runtime/application';
 import {
-	FRONTEND_MODES,
 	type FrontendMode,
 	isSpaMode,
 	isViewsMode,
+	parseFrontendMode,
 	validateSpaPrefix,
 } from '@getstrata/core/runtime/frontendMode';
 import { resolveScimTenantFromToken } from '@getstrata/core/security/scimTenantTokens';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
+import { resolveTracingEndpoint } from '@getstrata/core/tracing/tracingMiddleware';
 import type { WebErrorView } from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 import type { Server } from 'bun';
@@ -97,10 +99,12 @@ import {
 	APPLICATION_STORAGE,
 	createApplicationProviders,
 	createApplicationServices,
+	resolveApplicationServiceConfig,
 } from './application/services';
 import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule } from './contracts';
+import { frameworkEnvSchema } from './env';
 import type { HttpPersistenceOptions } from './persistenceContracts';
 import type { MetadataAuthOptions } from './providers/auth';
 
@@ -268,7 +272,13 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 	async function bootstrapApp(options: BootstrapOptions = {}): Promise<BootstrappedApp> {
 		const defaults = { ...definition.defaults };
 
-		const supplied = { ...(options.environment ?? process.env) };
+		// A missing, undefined or blank variable means unset everywhere, so it falls back to the
+		// application's default rather than overriding it with a value read as the framework's.
+		const supplied: Record<string, string> = Object.fromEntries(
+			Object.entries(options.environment ?? process.env).filter(
+				(entry): entry is [string, string] => entry[1] !== undefined && entry[1].trim() !== '',
+			),
+		);
 
 		const production = isProductionEnv({ ...defaults, ...supplied });
 
@@ -282,19 +292,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			delete defaults.MIGRATION_DATABASE_URL;
 		}
 
-		const frontend = supplied.FRONTEND_MODE ?? defaults.FRONTEND_MODE ?? definition.frontend;
-
-		const frontendMode = FRONTEND_MODES.find((mode) => mode === frontend);
-
-		if (!frontendMode) {
-			throw new TypeError('Unsupported FRONTEND_MODE.');
-		}
-
-		if (supplied.TENANCY_DRIVER && supplied.TENANCY_DRIVER !== definition.tenancy) {
-			throw new TypeError(
-				"TENANCY_DRIVER must match the application's schema tenancy configuration.",
-			);
-		}
+		// Trimming only decides whether the default is blank; a padded one is validated as written.
+		const frontend =
+			supplied.FRONTEND_MODE ??
+			(defaults.FRONTEND_MODE?.trim() ? defaults.FRONTEND_MODE : definition.frontend);
 
 		const env: Readonly<Record<string, string | undefined>> = Object.freeze({
 			...defaults,
@@ -303,9 +304,40 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			TENANCY_DRIVER: definition.tenancy,
 		});
 
-		const queueRuntime = resolveQueueRuntimeConfig(env);
+		// Every invalid value at once, before secrets checks, migrations or any connection.
+		validateEnv(frameworkEnvSchema, env);
 
-		const retryPolicy = resolveQueueConfig(env);
+		const frontendMode = parseFrontendMode(env.FRONTEND_MODE);
+
+		if (supplied.TENANCY_DRIVER && supplied.TENANCY_DRIVER !== definition.tenancy) {
+			const shown = displayableValue(supplied.TENANCY_DRIVER);
+
+			throw new TypeError(
+				`TENANCY_DRIVER${shown === undefined ? '' : `=${JSON.stringify(shown)}`} does not match the application's schema tenancy "${definition.tenancy}".`,
+			);
+		}
+
+		// Every deterministic setting is resolved here, before provisioning or migrations, and the
+		// services, routes and HTTP transport are built from these values rather than re-reading.
+		const serviceConfig = resolveApplicationServiceConfig(env, definition.root, {
+			tenantScopedCache: definition.tenantScopedCache,
+		});
+
+		const queueRuntime = serviceConfig.runtime;
+
+		const retryPolicy = serviceConfig.retryPolicy;
+
+		const responsePolicy = resolveHttpResponsePolicy(env);
+
+		const spaPrefix = validateSpaPrefix(env.SPA_PREFIX);
+
+		const intendedUrl = intendedUrlCookieOptionsFromEnvironment(env);
+
+		const flash = flashSessionOptionsFromEnvironment(env);
+
+		// Exporters are created when the application starts; their endpoints are checked now.
+		resolveTracingEndpoint(env);
+		resolveAuditExportConfig(env);
 
 		const runMigrate = options.migrate ?? !production;
 
@@ -560,7 +592,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					{
 						enabled: isSpaMode(frontendMode),
 						viewsEnabled: isViewsMode(frontendMode),
-						prefix: validateSpaPrefix(env.SPA_PREFIX),
+						prefix: spaPrefix,
 						distDirectory: join(definition.root, 'frontend/dist'),
 						wrap: (handler) => kernel.wrapPublicDocument(handler),
 					},
@@ -576,9 +608,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					name: auth.config.sessionCookie.cookieName,
 					expiredHeader: clearSessionCookie(auth.config.sessionCookie),
 				},
-				responsePolicy: resolveHttpResponsePolicy(env),
-				intendedUrl: intendedUrlCookieOptionsFromEnvironment(env),
-				flash: flashSessionOptionsFromEnvironment(env),
+				responsePolicy,
+				intendedUrl,
+				flash,
 				features: {
 					emailVerificationRequired: env.FEATURE_EMAIL_VERIFICATION === 'true',
 					viewsEnabled: ['server-htmx', 'hybrid'].includes(
@@ -715,8 +747,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							...(options.services ?? []),
 							...outbox.services,
 							...createApplicationServices(env, run, definition.root, {
-								tenantScopedCache: definition.tenantScopedCache,
 								resolveTenant: tenantResolver,
+								config: serviceConfig,
 							}),
 							...createDatabaseReadinessBindings('main', env),
 							...catalog.flatMap((declaration) => declaration.services),
@@ -755,11 +787,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 												env,
 												port: options.server?.port ?? config.port,
 												native: {
-													maxRequestBodySize: resolveHttpResponsePolicy(env).maxBodyBytes,
+													maxRequestBodySize: responsePolicy.maxBodyBytes,
 													...(config.hostname ? { hostname: config.hostname } : {}),
 													...options.server?.native,
 												},
-												cors: resolveHttpResponsePolicy(env).cors,
+												cors: responsePolicy.cors,
 												routes,
 												errorView,
 												publicDir: join(definition.root, 'public'),
@@ -836,7 +868,8 @@ export async function serveApplication(
 	const { LifecycleCoordinator, installGracefulShutdownSignals } =
 		await import('@getstrata/core/lifecycle/gracefulShutdown');
 
-	const lifecycle = new LifecycleCoordinator();
+	// The boot snapshot's timeout, not one read again from the process environment.
+	const lifecycle = new LifecycleCoordinator({ timeoutMs: app.config.shutdownTimeoutMs });
 
 	lifecycle.register(
 		'application',

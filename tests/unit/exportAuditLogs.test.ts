@@ -95,16 +95,29 @@ describe('resolveAuditExportConfig', () => {
 		});
 	});
 
-	test('resolves cef export settings and normalizes invalid batch sizes', () => {
+	test('resolves cef export settings', () => {
 		process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-cef';
 		process.env.SIEM_EXPORT_FORMAT = 'cef';
-		process.env.SIEM_EXPORT_BATCH_SIZE = 'not-a-number';
 
 		expect(resolveAuditExportConfig()).toEqual({
 			endpoint: 'http://hooks.example.com/siem-cef',
 			format: 'cef',
 			batchSize: 100,
 		});
+	});
+
+	test('rejects an unknown format or batch size instead of falling back', () => {
+		process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-cef';
+		process.env.SIEM_EXPORT_FORMAT = 'CEF';
+		process.env.SIEM_EXPORT_BATCH_SIZE = 'not-a-number';
+
+		expect(() => resolveAuditExportConfig()).toThrow(
+			[
+				'Invalid environment:',
+				'  SIEM_EXPORT_FORMAT="CEF": expected one of json, cef',
+				'  SIEM_EXPORT_BATCH_SIZE="not-a-number": expected an integer between 1 and 10000',
+			].join('\n'),
+		);
 	});
 
 	test('uses a configured batch size when it is a finite number', () => {

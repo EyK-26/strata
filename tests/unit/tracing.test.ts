@@ -621,7 +621,9 @@ test('standard sampler and SDK-disabled settings are honored', async () => {
 		expect(disabled.exporter.getFinishedSpans()).toHaveLength(0);
 		delete process.env.OTEL_SDK_DISABLED;
 		process.env.OTEL_TRACES_SAMPLER = 'unsupported';
-		expect(() => createTracingRuntime()).toThrow('Unsupported tracing sampler');
+		expect(() => createTracingRuntime()).toThrow(
+			'OTEL_TRACES_SAMPLER="unsupported": expected one of always_on, always_off, traceidratio',
+		);
 	} finally {
 		if (previous.sampler === undefined) {
 			delete process.env.OTEL_TRACES_SAMPLER;

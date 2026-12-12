@@ -161,6 +161,19 @@ assert.ok(jobs.FailedJobRepository.prototype instanceof base.BaseRepository);
 // tenant failures by identity, so every public pairing must share one QueueJobTenantError.
 const tenantErrors=await import('@getstrata/core/queue/jobTenantError');
 assert.strictEqual(root.QueueJobTenantError,tenantErrors.QueueJobTenantError);
+// Boot validation and every subsystem reader raise one EnvValidationError, whichever entry
+// an application imported the reader from.
+const envSchema=await import('@getstrata/core/config/envSchema');
+for(const [entry,call] of [
+ ['@getstrata/core/mail/mailer',m=>m.createMailDriver({MAIL_DRIVER:'Smtp'})],
+ ['@getstrata/core/http/proxyTrust',m=>m.proxyTrustFromEnvironment({TRUSTED_PROXY_HOPS:'x'})],
+ ['@getstrata/core/http/bodySizeLimitMiddleware',m=>m.resolveMaxBodyBytes('12O')],
+ ['@getstrata/core/security/tokenExpiry',m=>m.resolveDefaultTokenExpiryDays('0')],
+ ['@getstrata/core',m=>m.createMailDriver({MAIL_DRIVER:'Smtp'})],
+]){
+ const module=await import(entry);
+ assert.throws(()=>call(module),error=>error instanceof envSchema.EnvValidationError,entry+' must raise the canonical EnvValidationError.');
+}
 // Job discovery recognises subclasses by identity, so both public Job exports are one class.
 const queueApi=await import('@getstrata/core/queue');
 const jobModule=await import('@getstrata/core/queue/job');

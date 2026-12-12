@@ -11,6 +11,7 @@ import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
 import { createViewProvider } from '@getstrata/bootstrap/providers/view';
 import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '@getstrata/core/auth/abilityCatalog';
+import { EnvValidationError } from '@getstrata/core/config/envSchema';
 import type { Application } from '@getstrata/core/contracts/application';
 import {
 	CORE_PUBLIC_TENANCY_TOKEN,
@@ -24,6 +25,7 @@ import {
 } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { defineModel, field } from '@getstrata/core/database/model';
+import { BadRequestError } from '@getstrata/core/errors/http';
 import type { SqlOutbox } from '@getstrata/core/events/outbox';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { Job, type JobContext, type Queue } from '@getstrata/core/queue';
@@ -422,7 +424,14 @@ test('invalid deployment choices fail before provisioning', async () => {
 	});
 
 	process.env.TENANCY_DRIVER = 'rls';
-	await expect(app.createApp()).rejects.toThrow('schema tenancy');
+	await expect(app.createApp()).rejects.toThrow(
+		new TypeError('TENANCY_DRIVER="rls" does not match the application\'s schema tenancy "none".'),
+	);
+	// A value that is not a short name is never repeated.
+	process.env.TENANCY_DRIVER = 'postgres://admin:hunter2@db/app';
+	await expect(app.createApp()).rejects.toThrow(
+		new TypeError('TENANCY_DRIVER does not match the application\'s schema tenancy "none".'),
+	);
 	delete process.env.TENANCY_DRIVER;
 	process.env.FRONTEND_MODE = 'unsupported';
 	await expect(app.createApp()).rejects.toThrow('FRONTEND_MODE');
@@ -530,6 +539,182 @@ test('explicit boot environments isolate concurrent apps and discard later input
 	expect(await (await fetch(new URL('/owner', b.server.url))).json()).toEqual({ name: 'second' });
 });
 
+test('every invalid variable is reported together before secrets, provisioning or migrations', async () => {
+	const reached: string[] = [];
+
+	const {
+		app: { bootstrapApp },
+	} = await fixture({
+		defaults: { DATABASE_URL: 'sqlite:database.sqlite', FRONTEND_MODE: 'htmx' },
+		createPublicTenancy: () => {
+			reached.push('tenancy');
+
+			return undefined;
+		},
+		ensureDatabase: async () => {
+			reached.push('provision');
+		},
+		migrate: async () => {
+			reached.push('migrate');
+		},
+	});
+
+	const failure = await bootstrapApp({
+		environment: {
+			APP_ENV: 'production',
+			DATABASE_URL: 'sqlite:database.sqlite',
+			QUEUE_DRIVER: 'Redis',
+			AUTH_DEV_HEADERS: '1',
+			PORT: 'abc',
+			RATE_LIMIT_PER_MINUTE: '12O',
+		},
+		migrate: true,
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	}).catch((error: unknown) => error);
+
+	expect(failure).toBeInstanceOf(EnvValidationError);
+	// Production secrets are missing too, but the environment is reported first and whole.
+	expect(failure instanceof EnvValidationError && failure.issues.map(({ name }) => name)).toEqual([
+		'PORT',
+		'FRONTEND_MODE',
+		'AUTH_DEV_HEADERS',
+		'QUEUE_DRIVER',
+		'RATE_LIMIT_PER_MINUTE',
+	]);
+	expect(String(failure)).toContain('FRONTEND_MODE="htmx": expected one of api, server-htmx');
+	expect(reached).toEqual([]);
+	expect(owners).toEqual([]);
+});
+
+test('a padded application default is validated as written, not trimmed into a valid value', async () => {
+	const {
+		app: { bootstrapApp },
+	} = await fixture({
+		defaults: { DATABASE_URL: 'sqlite:database.sqlite', FRONTEND_MODE: ' hybrid ' },
+	});
+
+	const failure = await bootstrapApp({
+		environment: { ...process.env, DATABASE_URL: 'sqlite:database.sqlite', FRONTEND_MODE: '' },
+		migrate: false,
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	}).catch((error: unknown) => error);
+
+	expect(String(failure)).toContain('FRONTEND_MODE=" hybrid ": expected one of api');
+	expect(owners).toEqual([]);
+});
+
+test('a blank or undefined variable falls back to the application default, and config reports what the stores use', async () => {
+	const {
+		app: { bootstrapApp },
+	} = await fixture({
+		defaults: {
+			DATABASE_URL: 'sqlite:database.sqlite',
+			CACHE_TTL_MS: '5000',
+			CACHE_MAX_ENTRIES: '7',
+			QUEUE_DRIVER: 'async',
+		},
+	});
+
+	const boot = await bootstrapApp({
+		environment: {
+			...process.env,
+			DATABASE_URL: 'sqlite:database.sqlite',
+			CACHE_TTL_MS: '',
+			CACHE_MAX_ENTRIES: ' ',
+			APP_URL: ' ',
+			QUEUE_DRIVER: undefined,
+		},
+		migrate: false,
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	});
+
+	expect(boot.context.config.get('cache.ttlMs')).toBe(5000);
+	expect(boot.context.config.get('cache.maxEntries')).toBe(7);
+	expect(boot.context.config.get('cache.driver')).toBe('array');
+	expect(boot.context.config.get('queue.driver')).toBe('async');
+	expect(boot.config.appUrl).toBe('http://localhost:3000');
+});
+
+test.each([
+	[
+		'a Redis cache limit',
+		{ CACHE_DRIVER: 'redis', REDIS_URL: 'redis://127.0.0.1:1', CACHE_MAX_ENTRIES: '10001' },
+		new RangeError('maxEntries must be between 1 and 10000.'),
+	],
+	[
+		'a Redis queue without REDIS_URL',
+		{ CACHE_DRIVER: 'array', QUEUE_DRIVER: 'redis', REDIS_URL: undefined },
+		new Error('QUEUE_DRIVER="redis" requires REDIS_URL to be set.'),
+	],
+	[
+		'S3 storage without its settings',
+		{ STORAGE_DRIVER: 's3', AWS_ACCESS_KEY_ID: undefined },
+		new Error(
+			'STORAGE_DRIVER="s3" requires AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, and AWS_BUCKET.',
+		),
+	],
+	[
+		'a removed proxy setting',
+		{ TRUST_FORWARDED_FOR: 'true', TRUSTED_PROXIES: undefined, TRUSTED_PROXY_HOPS: undefined },
+		new Error(
+			'TRUST_FORWARDED_FOR was removed. Set TRUSTED_PROXIES to your proxy addresses or CIDR ranges, or TRUSTED_PROXY_HOPS to the number of proxies in front of the app.',
+		),
+	],
+	[
+		'an invalid tracing endpoint',
+		{ OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: 'invalid' },
+		new TypeError('Invalid tracing collector endpoint.'),
+	],
+	[
+		'an invalid tracing base endpoint',
+		{ OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: undefined, OTEL_EXPORTER_OTLP_ENDPOINT: 'invalid' },
+		new TypeError('Invalid tracing collector endpoint.'),
+	],
+	[
+		'an unsafe SIEM export URL',
+		{ SIEM_EXPORT_URL: 'ftp://siem.example.test/events' },
+		new BadRequestError('Webhook URL must use HTTPS.'),
+	],
+	[
+		'an SPA prefix inside the API',
+		{ SPA_PREFIX: '/api' },
+		new Error(
+			'SPA_PREFIX must be a dedicated URL path outside API, assets and health/metrics routes.',
+		),
+	],
+] as const)('%s fails before provisioning or migrations', async (_case, settings, expected) => {
+	const reached: string[] = [];
+
+	const {
+		app: { bootstrapApp },
+	} = await fixture({
+		ensureDatabase: async () => {
+			reached.push('provision');
+		},
+		migrate: async () => {
+			reached.push('migrate');
+		},
+	});
+
+	const failure = await bootstrapApp({
+		environment: { ...process.env, DATABASE_URL: 'sqlite:database.sqlite', ...settings },
+		migrate: true,
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	}).catch((error: unknown) => error);
+
+	expect(failure).toEqual(expected);
+	expect(reached).toEqual([]);
+	expect(owners).toEqual([]);
+});
+
 test('production derived from defaults never provisions from a development database default', async () => {
 	let provisions = 0;
 
@@ -564,7 +749,7 @@ test('production derived from defaults never provisions from a development datab
 	};
 
 	await expect(app.createApp({ environment, onConstructed })).rejects.toThrow(
-		'Missing required environment variable "DATABASE_URL"',
+		'DATABASE_URL: expected a value (required)',
 	);
 	expect(provisions).toBe(0);
 
@@ -1736,14 +1921,22 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		return undefined as never;
 	}) as typeof process.exit;
 	try {
+		const environment = { ...process.env, SHUTDOWN_TIMEOUT_MS: '4321' };
+
+		// The coordinator takes the boot snapshot's timeout; the process value is never read.
+		process.env.SHUTDOWN_TIMEOUT_MS = 'not-a-number';
 		const boot = await serveApplication(() =>
 			app.createAppServer({
+				environment,
 				server: { port: 0, native: { hostname: '127.0.0.1' } },
 				onConstructed: (owner) => {
 					owners.push(owner);
 				},
 			}),
 		);
+
+		delete process.env.SHUTDOWN_TIMEOUT_MS;
+		expect(boot.config.shutdownTimeoutMs).toBe(4321);
 
 		const options = boot.context.container.resolve(HTTP_PERSISTENCE_OPTIONS);
 

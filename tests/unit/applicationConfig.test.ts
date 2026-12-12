@@ -95,8 +95,18 @@ test('integer validation consumes the whole string and enforces safe bounds befo
 	}
 
 	assert.equal(conversions, 0);
-	assert.equal(configInteger('COUNT', ' +7 ', { minimum: 1, maximum: 10 }), 7);
-	for (const value of ['', '1.2', '7suffix', 'Infinity', '9007199254740993', '-1', '11']) {
+	assert.equal(configInteger('COUNT', '+7', { minimum: 1, maximum: 10 }), 7);
+	for (const value of [
+		'',
+		' 7',
+		'7 ',
+		'1.2',
+		'7suffix',
+		'Infinity',
+		'9007199254740993',
+		'-1',
+		'11',
+	]) {
 		assert.throws(() => configInteger('COUNT', value, { minimum: 0, maximum: 10 }));
 	}
 });
@@ -382,6 +392,11 @@ test('malformed schema, selected input and conversion helper arguments reject de
 	}
 
 	assert.throws(() => configEnum('DRIVER', 'array', [] as never));
+	// An empty choice would accept the blank a schema reads as unset.
+	assert.throws(
+		() => configEnum('DRIVER', '', ['', 'array']),
+		new TypeError('Configuration field "DRIVER" has an invalid enum rule.'),
+	);
 	assert.throws(() => configEnum('DRIVER', 3 as never, ['array', 'redis']));
 	assert.equal(conversions, 0);
 });
@@ -401,4 +416,59 @@ test('object config snapshots copy plain records and reject arrays and exotic ob
 	expect(() => copyApplicationConfigObject(new Date())).toThrow(
 		'Application config must contain only plain objects and arrays.',
 	);
+});
+
+test('application schemas use choices, flags and pattern descriptions without echoing values', () => {
+	const choices = ['email', 'sms'];
+
+	const settings = parseApplicationConfig(
+		{
+			CHANNEL: { oneOf: choices, default: 'email' },
+			ENABLED: { boolean: true, secret: false, default: 'false' },
+			CODE: { pattern: /^[A-Z]{3}$/, expected: 'three capital letters', default: 'ABC' },
+		},
+		{ CHANNEL: 'sms', ENABLED: 'true' },
+		(values) => ({ channel: values.CHANNEL, enabled: values.ENABLED, code: values.CODE }),
+	);
+
+	choices.push('push');
+	expect(settings).toEqual({ channel: 'sms', enabled: 'true', code: 'ABC' });
+
+	// A rule that asks to show values is still hidden: application settings may hold anything.
+	for (const [input, message] of [
+		[{ CHANNEL: 'pager' }, 'CHANNEL: expected one of email, sms'],
+		[{ ENABLED: 'yes' }, 'ENABLED: expected true or false'],
+		[{ CODE: 'abc' }, 'CODE: expected three capital letters'],
+	] as const) {
+		let error = '';
+
+		try {
+			parseApplicationConfig(
+				{
+					CHANNEL: { oneOf: ['email', 'sms'] },
+					ENABLED: { boolean: true, secret: false },
+					CODE: { pattern: /^[A-Z]{3}$/, expected: 'three capital letters' },
+				},
+				input,
+				() => ({}),
+			);
+		} catch (caught) {
+			error = String(caught);
+		}
+
+		expect(error).toContain(message);
+		expect(error).not.toContain(Object.values(input)[0] ?? '');
+	}
+
+	for (const rule of [
+		{ oneOf: 'email' },
+		{ oneOf: [1] },
+		{ boolean: 'yes' },
+		{ secret: 1 },
+		{ expected: 3 },
+	]) {
+		expect(() => parseApplicationConfig({ FIELD: rule as never }, {}, () => ({}))).toThrow(
+			'Configuration rule for "FIELD" must contain valid own data fields.',
+		);
+	}
 });

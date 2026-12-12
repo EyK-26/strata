@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-import { resolveEnv } from '../config/envSchema';
+import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+
 import { readRequestCookie } from '../http/cookies';
 import { isProductionEnv } from '../runtime/appEnv';
 import { appCookieName, requireConfiguredSecret, requireSigningKey } from '../runtime/appKeyPrefix';
@@ -15,17 +16,17 @@ function passwordConfirmCookieName(env: Readonly<Record<string, string | undefin
 	return env.PASSWORD_CONFIRM_COOKIE_NAME?.trim() || appCookieName('password_confirmed', env);
 }
 
+/** The typed password-confirmation variables the framework reads, with their defaults. */
+const passwordConfirmEnvSchema = defineEnvSchema({
+	PASSWORD_CONFIRM_TIMEOUT: {
+		integer: true,
+		minimum: 1,
+		default: String(DEFAULT_PASSWORD_CONFIRM_TTL_SECONDS),
+	},
+});
+
 function passwordConfirmTtlSeconds(env: Readonly<Record<string, string | undefined>>): number {
-	return resolveEnv(
-		{
-			PASSWORD_CONFIRM_TIMEOUT: {
-				integer: true,
-				minimum: 1,
-				default: String(DEFAULT_PASSWORD_CONFIRM_TTL_SECONDS),
-			},
-		},
-		env,
-	).PASSWORD_CONFIRM_TIMEOUT;
+	return resolveEnv(passwordConfirmEnvSchema, env).PASSWORD_CONFIRM_TIMEOUT;
 }
 
 export function passwordConfirmOptionsFromEnvironment(
@@ -177,6 +178,7 @@ function clearPasswordConfirmCookie(
 }
 
 export {
+	passwordConfirmEnvSchema,
 	clearPasswordConfirmCookie,
 	createPasswordConfirmCookie,
 	DEFAULT_PASSWORD_CONFIRM_TTL_SECONDS,

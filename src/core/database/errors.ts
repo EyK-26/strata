@@ -6,6 +6,14 @@ class RecordNotFoundError extends Error {
 	}
 }
 
+/** A schema builder feature the selected driver cannot express. */
+class UnsupportedSchemaFeatureError extends Error {
+	constructor(feature: string, driver: string) {
+		super(`${feature} is not supported for the ${driver} driver`);
+		this.name = 'UnsupportedSchemaFeatureError';
+	}
+}
+
 /** Neutral persistence failures. Transport adapters choose response status and shape. */
 const PERSISTENCE_MESSAGES = {
 	DATABASE_CONFIG_INVALID: 'Database configuration is invalid.',
@@ -260,5 +268,6 @@ export {
 	mapDatabaseError,
 	PersistenceError,
 	RecordNotFoundError,
+	UnsupportedSchemaFeatureError,
 	withDatabaseErrorHandling,
 };

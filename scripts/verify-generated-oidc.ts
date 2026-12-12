@@ -618,8 +618,17 @@ try {
 			0,
 		);
 	});
-	for (const flag of ['false', '1', 'TRUE']) {
-		await reboot({ FEATURE_OAUTH: flag });
+	// A flag is exactly true or false: any other spelling stops boot instead of reading as off.
+	for (const flag of ['1', 'TRUE']) {
+		await closeApplication();
+		environment({ FEATURE_OAUTH: flag });
+		await assert.rejects(bootApplication(), {
+			message: `Invalid environment:\n  FEATURE_OAUTH="${flag}": expected true or false`,
+		});
+	}
+
+	{
+		await reboot({ FEATURE_OAUTH: 'false' });
 		const start = await request(`${origin}/auth/oidc`);
 
 		assert.equal(start.status, 404);

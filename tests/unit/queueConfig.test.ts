@@ -24,9 +24,14 @@ describe('queue configuration snapshots', () => {
 		expect(resolveQueueConfig(input)).toEqual({ driver: 'sync', maxAttempts: 1, backoffMs: 0 });
 	});
 	test('rejects invalid drivers, fractional or unbounded retry settings before effects', () => {
-		for (const driver of ['horizon', '', 'REDIS']) {
-			expect(() => resolveQueueConfig({ QUEUE_DRIVER: driver })).toThrow();
+		for (const driver of ['horizon', ' redis', 'REDIS']) {
+			expect(() => resolveQueueConfig({ QUEUE_DRIVER: driver })).toThrow(
+				`QUEUE_DRIVER=${JSON.stringify(driver)}: expected one of sync, async, redis`,
+			);
 		}
+
+		// Blank is unset everywhere, so it takes the default instead of failing.
+		expect(resolveQueueConfig({ QUEUE_DRIVER: '' }).driver).toBe('sync');
 
 		for (const value of ['0', '-1', '1.5', 'nope', 'Infinity', '9007199254740992']) {
 			expect(() => resolveQueueConfig({ QUEUE_MAX_ATTEMPTS: value })).toThrow();
@@ -34,6 +39,19 @@ describe('queue configuration snapshots', () => {
 
 		for (const value of ['-1', '1.5', 'nope', 'Infinity', '2147483648']) {
 			expect(() => resolveQueueConfig({ QUEUE_BACKOFF_MS: value })).toThrow();
+		}
+
+		// Programmatic policies get the same bounds as the environment.
+		for (const maxAttempts of [0, 1.5, Number.NaN]) {
+			expect(() => snapshotQueueRetryPolicy({ maxAttempts, backoffMs: 0 })).toThrow(
+				'QUEUE_MAX_ATTEMPTS must be a positive safe integer.',
+			);
+		}
+
+		for (const backoffMs of [-1, 1.5, 2147483648]) {
+			expect(() => snapshotQueueRetryPolicy({ maxAttempts: 1, backoffMs })).toThrow(
+				'QUEUE_BACKOFF_MS must be a non-negative integer within the timer range.',
+			);
 		}
 
 		const input = { maxAttempts: 2, backoffMs: 10 };

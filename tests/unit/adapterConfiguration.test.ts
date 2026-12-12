@@ -126,8 +126,10 @@ test('SMTP driver copies caller configuration including nested TLS data and neve
 });
 
 test('invalid adapter configuration rejects during declaration before any application effects', () => {
-	for (const invalid of ['unknown', 'SMTP', '']) {
-		expect(() => createMailDriver({ MAIL_DRIVER: invalid })).toThrow();
+	for (const invalid of ['unknown', 'SMTP', ' smtp']) {
+		expect(() => createMailDriver({ MAIL_DRIVER: invalid })).toThrow(
+			`MAIL_DRIVER=${JSON.stringify(invalid)}: expected one of log, smtp`,
+		);
 	}
 
 	expect(() =>

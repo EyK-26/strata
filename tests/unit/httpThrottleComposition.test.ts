@@ -215,19 +215,26 @@ describe('API throttle composition', () => {
 	});
 
 	test('a throttle misconfiguration fails when the kernel is built, not on a request', () => {
-		for (const [policy, message] of [
-			[{ RATE_LIMIT_PER_MINUTE: '-1' }, 'maxAttempts'],
-			[{ RATE_LIMIT_PER_MINUTE: '1.5' }, 'maxAttempts'],
-		] as const) {
+		// A malformed variable is rejected while the policy is read, before any kernel exists.
+		for (const value of ['-1', '1.5', '12O']) {
+			expect(() => resolveHttpResponsePolicy({ RATE_LIMIT_PER_MINUTE: value })).toThrow(
+				`RATE_LIMIT_PER_MINUTE=${JSON.stringify(value)}: expected an integer >= 1`,
+			);
+		}
+
+		for (const maxAttempts of [-1, 1.5]) {
 			const dependencies = throttledDependencies();
 
 			const options = dependencies.container.resolve(HTTP_PERSISTENCE_OPTIONS);
 
 			dependencies.container.set(
 				HTTP_PERSISTENCE_OPTIONS,
-				Object.freeze({ ...options, responsePolicy: resolveHttpResponsePolicy(policy) }),
+				Object.freeze({
+					...options,
+					responsePolicy: { ...options.responsePolicy, rateLimitPerMinute: maxAttempts },
+				}),
 			);
-			expect(() => createHttpKernel(dependencies)).toThrow(message);
+			expect(() => createHttpKernel(dependencies)).toThrow('maxAttempts');
 		}
 
 		const dependencies = throttledDependencies();

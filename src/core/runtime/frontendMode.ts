@@ -1,3 +1,5 @@
+import { type EnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
+
 const FRONTEND_MODES = ['api', 'server-htmx', 'spa-react', 'hybrid'] as const;
 
 const DEFAULT_SPA_PREFIX = '/app';
@@ -6,14 +8,14 @@ type FrontendMode = (typeof FRONTEND_MODES)[number];
 
 const FRONTEND_MODE_PATTERN = new RegExp(`^(${FRONTEND_MODES.join('|')})$`);
 
+/** The one rule for FRONTEND_MODE: unset or blank selects `api`, anything else is exact. */
+const frontendModeEnvSchema = Object.freeze({
+	FRONTEND_MODE: { oneOf: FRONTEND_MODES, default: 'api' },
+} as const satisfies EnvSchema);
+
+/** Parses a frontend mode by the framework schema's rule; throws EnvValidationError otherwise. */
 function parseFrontendMode(value: string | undefined): FrontendMode {
-	const mode = (value ?? 'api').trim();
-
-	if (mode === 'server-htmx' || mode === 'spa-react' || mode === 'hybrid') {
-		return mode;
-	}
-
-	return 'api';
+	return resolveEnv(frontendModeEnvSchema, { FRONTEND_MODE: value }).FRONTEND_MODE;
 }
 
 function readFrontendMode(): FrontendMode {
@@ -80,6 +82,7 @@ export {
 	DEFAULT_SPA_PREFIX,
 	FRONTEND_MODE_PATTERN,
 	FRONTEND_MODES,
+	frontendModeEnvSchema,
 	isSpaEnabled,
 	isSpaMode,
 	isViewsEnabled,

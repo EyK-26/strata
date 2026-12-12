@@ -45,12 +45,61 @@ test('core settings and response policy are captured before application startup'
 });
 
 test('core config and cache declarations reject invalid settings synchronously', () => {
-	expect(() => createConfigProvider({ DATABASE_URL: 'invalid' })).toThrow();
+	expect(() => createConfigProvider({})).toThrow('DATABASE_URL: expected a value (required)');
+	// A blank APP_URL means unset, as everywhere else.
 	expect(() =>
-		createConfigProvider({ DATABASE_URL: 'sqlite://:memory:', QUEUE_BACKOFF_MS: '-1' }),
-	).toThrow();
+		createConfigProvider({ DATABASE_URL: 'postgres://u:p@h/db', APP_URL: ' ' }),
+	).not.toThrow();
+	// Without a declared driver the URL picks one, so it must name a supported driver.
+	expect(() => createConfigProvider({ DATABASE_URL: 'malformed' })).toThrow(
+		'DATABASE_URL is not a database URL. Expected a postgres://, postgresql://, mysql://, mariadb:// or sqlite: URL.',
+	);
+	expect(() =>
+		createConfigProvider({
+			DATABASE_URL: 'sqlite://:memory:',
+			APP_DATABASE_URL: 'redis://user:secret@host/0',
+		}),
+	).toThrow(/^APP_DATABASE_URL starts with "redis:"\. Expected/);
+	// The URL must be complete, as before driver matching: these failed only at connect time.
+	for (const [url, scheme] of [
+		['postgres:', 'postgres'],
+		['postgres://', 'postgres'],
+		['postgres:local', 'postgres'],
+		['mysql:', 'mysql'],
+		['mysql://user:secret@ host', 'mysql'],
+		['sqlite:', 'sqlite'],
+	] as const) {
+		expect(() => createConfigProvider({ DATABASE_URL: url })).toThrow(
+			`DATABASE_URL is an incomplete ${scheme}: URL.`,
+		);
+	}
+
+	for (const url of [
+		'postgres://h/db',
+		'postgres:///db',
+		'POSTGRESQL://h/db',
+		'mysql://h/db',
+		'mariadb://h/db',
+		'sqlite::memory:',
+	]) {
+		expect(() => createConfigProvider({ DATABASE_URL: url })).not.toThrow();
+	}
+
+	expect(() =>
+		createConfigProvider({
+			DATABASE_URL: 'sqlite://:memory:',
+			QUEUE_BACKOFF_MS: '-1',
+			AUTH_DEV_HEADERS: '1',
+		}),
+	).toThrow(
+		[
+			'Invalid environment:',
+			'  AUTH_DEV_HEADERS="1": expected true or false',
+			'  QUEUE_BACKOFF_MS="-1": expected an integer between 0 and 2147483647',
+		].join('\n'),
+	);
 	expect(() => createCacheProvider({ CACHE_DRIVER: 'unknown' })).toThrow(
-		new TypeError('Unknown cache driver.'),
+		'CACHE_DRIVER="unknown": expected one of array, redis',
 	);
 	expect(() => createCacheProvider({ CACHE_DRIVER: 'unknown', TENANCY_DRIVER: 'invalid' })).toThrow(
 		/TENANCY_DRIVER/,
