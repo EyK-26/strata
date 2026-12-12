@@ -105,10 +105,6 @@ function signalStream(
 						.finally(release);
 				};
 				signal.addEventListener('abort', abort, { once: true });
-
-				if (signal.aborted) {
-					abort();
-				}
 			},
 			async pull(controller) {
 				try {
@@ -459,10 +455,6 @@ class S3StorageDriver implements StreamingStorage {
 			};
 
 			signal?.addEventListener('abort', abort, { once: true });
-
-			if (signal?.aborted) {
-				abort();
-			}
 
 			try {
 				await source.pipeTo(

@@ -7,7 +7,15 @@ import { createSmtpCertificate } from '../helpers/smtpCertificate';
 
 type PeerState = { buffer: string; data: boolean; auth: number; upgraded: boolean };
 
-type Mode = 'upgrade' | 'absent' | 'reject' | 'stall' | 'drop' | 'inject';
+type Mode =
+	| 'upgrade'
+	| 'absent'
+	| 'reject'
+	| 'stall'
+	| 'drop'
+	| 'inject'
+	| 'malformed-upgrade'
+	| 'silent-upgrade';
 
 let certificate: Awaited<ReturnType<typeof createSmtpCertificate>> | undefined;
 
@@ -78,6 +86,16 @@ function peer(mode: Mode = 'upgrade') {
 						: '250-fixture\r\n250 AUTH LOGIN\r\n',
 				);
 			} else if (line === 'STARTTLS') {
+				if (mode === 'silent-upgrade') {
+					return;
+				}
+
+				if (mode === 'malformed-upgrade') {
+					socket.write('220 upgrade\r\nnot an SMTP reply\r\n');
+
+					return;
+				}
+
 				if (mode === 'reject') {
 					socket.write('454 TLS unavailable\r\n');
 
@@ -309,3 +327,46 @@ test('upgraded SMTP drains encrypted DATA writes without truncating the body', a
 		server.close();
 	}
 }, 15000);
+
+test('a malformed reply after STARTTLS acknowledgement preserves the protocol error', async () => {
+	const server = peer('malformed-upgrade');
+
+	try {
+		const error = await defaultSmtpTransport(server.config, message).catch((error) => error);
+
+		expect(error.message).toBe('Malformed SMTP reply.');
+		expect(server.plainCommands).toEqual(['EHLO strata.local', 'STARTTLS']);
+		expect(server.secureCommands).toEqual([]);
+		expect(server.messages).toEqual([]);
+		await server.closed();
+	} finally {
+		server.close();
+	}
+});
+
+test('cancellation before STARTTLS acknowledgement preserves the caller reason', async () => {
+	const server = peer('silent-upgrade');
+
+	const controller = new AbortController();
+
+	try {
+		const sending = defaultSmtpTransport(server.config, { ...message, signal: controller.signal });
+
+		const deadline = Date.now() + 1000;
+
+		while (!server.plainCommands.includes('STARTTLS') && Date.now() < deadline) {
+			await Bun.sleep(5);
+		}
+
+		expect(server.plainCommands).toContain('STARTTLS');
+		const reason = new Error('Synthetic cancellation before STARTTLS acknowledgement');
+
+		controller.abort(reason);
+		expect(await sending.catch((error) => error)).toBe(reason);
+		expect(server.secureCommands).toEqual([]);
+		expect(server.messages).toEqual([]);
+		await server.closed();
+	} finally {
+		server.close();
+	}
+});

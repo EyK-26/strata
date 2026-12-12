@@ -8,7 +8,7 @@ import type { Socket } from 'bun';
  * A loopback SMTP peer that answers the greeting and EHLO with fixed raw replies, so the
  * native transport's reply-parsing limits can be exercised over a real socket.
  */
-function rawPeer(replies: { greeting: string; ehlo?: string }) {
+function rawPeer(replies: { greeting: string; ehlo?: string | readonly string[] }) {
 	const sockets = new Set<Socket<undefined>>();
 
 	const commands: string[] = [];
@@ -33,7 +33,21 @@ function rawPeer(replies: { greeting: string; ehlo?: string }) {
 					commands.push(line);
 
 					if (line.startsWith('EHLO') && replies.ehlo !== undefined) {
-						socket.write(replies.ehlo);
+						if (typeof replies.ehlo === 'string') {
+							socket.write(replies.ehlo);
+						} else {
+							const chunks = replies.ehlo;
+
+							void (async () => {
+								for (const chunk of chunks) {
+									if (!sockets.has(socket) || socket.write(chunk) < 0) {
+										return;
+									}
+
+									await Bun.sleep(10);
+								}
+							})().catch(() => {});
+						}
 					}
 				}
 			},
@@ -182,3 +196,34 @@ test('a signal that reports aborted without throwing still cancels and closes th
 		peer.close();
 	}
 });
+
+for (const oversized of [false, true]) {
+	test('fragmented multiline replies enforce the cumulative byte limit: ' + oversized, async () => {
+		const continuation = '250-' + 'x'.repeat(1018) + '\r\n';
+
+		const terminal = '250 ' + 'x'.repeat(1018) + '\r\n';
+
+		const peer = rawPeer({
+			greeting: '220 ready\r\n',
+			ehlo: oversized
+				? [...Array(16).fill(continuation), '250 done\r\n']
+				: [...Array(15).fill(continuation), terminal],
+		});
+
+		try {
+			const error = await sendError({ ...peer.config, timeoutMs: 1000 });
+
+			if (oversized) {
+				expect(error.message).toBe('SMTP response exceeded the buffer limit.');
+				expect(peer.commands.some((line) => line.startsWith('MAIL FROM:'))).toBe(false);
+			} else {
+				expect(error.name).toBe('TimeoutError');
+				expect(peer.commands).toContain('MAIL FROM:<sender@example.test>');
+			}
+
+			await waitFor(() => peer.sockets.size === 0);
+		} finally {
+			peer.close();
+		}
+	});
+}
