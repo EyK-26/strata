@@ -209,6 +209,7 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 				const auth = new AuthManager({ authenticate: () => authFixtureOutcome(null) });
 
 				auth.registerGuard('api', {
+					schemes: ['bearer'],
 					authenticate(request) {
 						return authFixtureOutcome(
 							(async () => {

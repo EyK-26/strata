@@ -1,4 +1,4 @@
-import { jwtEnvSchema } from '@getstrata/core/auth/jwt';
+import { jwtEnvSchema, jwtOptionsFromEnvironment } from '@getstrata/core/auth/jwt';
 import {
 	passwordConfirmCookieName,
 	passwordConfirmTtlSeconds,
@@ -8,7 +8,7 @@ import { readSamlEnvOptions } from '@getstrata/core/auth/saml/samlServiceProvide
 import { resolveEnv } from '@getstrata/core/config/envSchema';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
-import { resolveScimTenantFromToken } from '@getstrata/core/security/scimTenantTokens';
+import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
 import { tokenExpiryEnvSchema } from '@getstrata/core/security/tokenExpiry';
 
 export interface AuthRuntimeOptions {
@@ -100,10 +100,13 @@ export function createAuthRuntimeConfig(
 			networkPolicy: Object.freeze({ production, allowPrivate: env.OIDC_ALLOW_PRIVATE === 'true' }),
 		}),
 		throttleNamespace: env.APP_KEY_PREFIX?.trim() || 'strata',
-		scimTenantForToken: (token: string) => resolveScimTenantFromToken(token, env),
+		scimTenantForToken: createScimTokenResolver(env),
 		tokenExpiryDays: features.token ? (numeric.API_TOKEN_DEFAULT_EXPIRY_DAYS ?? null) : null,
 		jwtTtlSeconds: features.jwt ? (numeric.JWT_TTL_SECONDS ?? 3600) : 3600,
 		jwtSecret: options.jwtSecret,
+		jwt: features.jwt
+			? jwtOptionsFromEnvironment({ ...env, JWT_SECRET: options.jwtSecret })
+			: undefined,
 		signatureSecret:
 			options.signatureSecret ??
 			secretFor(

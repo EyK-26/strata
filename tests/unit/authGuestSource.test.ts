@@ -35,20 +35,17 @@ for (const name of ['default', 'web', 'session', 'api', 'token', 'jwt', 'basic']
 				'x-authenticated-user-role': 'member',
 			});
 
-			if (['api', 'token', 'jwt'].includes(name)) {
-				headers.set('authorization', 'Bearer explicit-dev-guard');
-			}
-
-			if (name === 'basic') {
-				headers.set('authorization', `Basic ${btoa('member:password')}`);
-			}
-
 			const resolved = await auth.resolveWithSource(
 				new Request('https://app.example.test/', { headers }),
 			);
 
 			expect(resolved.user?.id).toBe('42');
 			expect(resolved.credentialSource).toBe('guest');
+			headers.set('authorization', 'Bearer explicit-proof');
+			const explicit = new Request('https://app.example.test/', { headers });
+
+			expect(await auth.resolve(explicit)).toBeNull();
+			expect((await auth.use(name).authenticate(explicit)).credentialSource).toBe('guest');
 		}));
 }
 
@@ -62,6 +59,7 @@ for (const [name, scheme, source] of [
 			const auth = new AuthManager({ authenticate: () => authFixtureOutcome(null) }).registerGuard(
 				name,
 				{
+					schemes: [scheme?.split(' ')[0]?.toLowerCase() ?? ''],
 					authenticate: () => authFixtureOutcome({ id: 7, role: 'member' }, source),
 				},
 			);

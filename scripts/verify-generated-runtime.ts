@@ -76,6 +76,9 @@ try {
 		FRONTEND_MODE: 'react',
 		TENANCY_DRIVER: column ? 'column' : 'rls',
 		AUTH_DEV_HEADERS: 'false',
+		AUTH_BASIC_ENABLED: 'true',
+		// The mixed credential journey consumes six slots on the same client.
+		LOGIN_RATE_LIMIT_PER_WINDOW: '6',
 		FEATURE_API_TOKENS: 'true',
 		FEATURE_MFA: 'true',
 		FEATURE_EMAIL_VERIFICATION: 'true',

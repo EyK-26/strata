@@ -103,7 +103,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 					mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }),
 					production: false,
 					allowDevHeaders: true,
-					jwtSecret: 'app-specific-signing-secret',
+					jwtSecret: 'app-specific-signing-secret-dedicated-fixture',
 					hasSessionCredential: () => true,
 					readSession() {
 						sessionReads++;

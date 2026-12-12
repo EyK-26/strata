@@ -123,6 +123,7 @@ const ENV_KEYS = [
 	'APP_ENV',
 	'FRONTEND_MODE',
 	'AUTH_DEV_HEADERS',
+	'AUTH_BASIC_ENABLED',
 	'TENANCY_DRIVER',
 	'SESSION_SECRET',
 	'CACHE_DRIVER',
@@ -541,7 +542,7 @@ describe('create-strata generate', () => {
 		expect(appConfig.metrics).toBe(false);
 		const authProvider = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
 
-		expect(authProvider).toContain('new AuthManager(new GuestGuard(snapshot))');
+		expect(authProvider).toContain('new AuthManager(new GuestGuard(snapshot), {roleAbilities:');
 		expect(authProvider).not.toContain('AUTH_DEV_HEADERS === "false"');
 		expect(readme).not.toContain('GET /metrics');
 
@@ -865,21 +866,22 @@ describe('create-strata generate', () => {
 		const authModule = await generatedAuthSource(app);
 
 		expect(authModule).toContain('authenticatePasswordAccount(user, password, mfaCode');
-		expect(authModule).toMatch(/"\/api\/v1\/auth\/login":[\s\S]*?wrapLogin\(/);
-		expect(authModule).toMatch(/"\/api\/auth\/token":[\s\S]*?wrapLogin\(/);
+		expect(authModule).toMatch(/loginWithToken[\s\S]*?credentialAdmission\(request, email\)/);
+		expect(authModule).toMatch(/loginWithJwt[\s\S]*?credentialAdmission\(request, email\)/);
 		expect(authModule).toContain('withAuthIdentifier');
 		expect(authModule).toContain('runAuthWrite');
 		expect(authModule).toContain('createSamlStateCookie(authServices.config.oauth)');
 		expect(authModule).not.toContain('createOAuthStateCookie');
-		expect(authModule).toContain('JSON.stringify([])');
-		expect(authModule).toContain('abilities: []');
+		expect(authModule).toContain('JSON.stringify(authServices.roleAbilities(user.role))');
+		expect(authModule).toContain('abilities: authServices.roleAbilities(user.role)');
+		expect(authModule).toContain('const signing = authServices.config.jwt;');
 		expect(authModule).toContain('ports.database.model(User).create({');
 		expect(authModule).toContain('database.model(ApiToken).create({');
 		expect(authModule).not.toContain('FROM users');
 		expect(authModule).not.toContain('INTO users');
 		expect(authModule).not.toContain('INTO api_tokens');
 		expect(await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8')).toContain(
-			'createMetadataAuthManager(directory, { ...snapshot, mfaSecrets, mechanisms:',
+			'createMetadataAuthManager(directory, { ...snapshot, jwt: config.jwt, credentialAdmission,',
 		);
 		expect(existsSync(join(app, 'src/bootstrap/ensureDatabase.ts'))).toBe(true);
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
@@ -1042,7 +1044,7 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('ports.database.model(User).create({');
 		expect(auth).toContain('database.model(ApiToken).create({');
 		expect(auth).toContain('ports.database.model(AuthOneTimeToken).create({');
-		expect(auth).toContain('JSON.stringify([])');
+		expect(auth).toContain('JSON.stringify(authServices.roleAbilities(user.role))');
 		expect(auth).toContain('parseJsonBody(request, parseRegisterCredentials)');
 		expect(auth).toContain('parseJsonBody(request, parseLoginCredentials)');
 		expect(auth).toContain('parseLoginCredentials');
@@ -1096,7 +1098,7 @@ describe('create-strata generate', () => {
 		const userModel = await readFile(join(app, 'src/models/User.ts'), 'utf8');
 
 		expect(userModel).toMatch(
-			/static \$hidden = \["password",\s*"mfa_secret",\s*"mfa_recovery_codes"\]/,
+			/static \$hidden = \["password",\s*"mfa_secret",\s*"mfa_recovery_codes",\s*"mfa_last_totp_step"\]/,
 		);
 		expect(userModel).toContain('static $timestamps = false');
 		expect(userModel).toContain('tenant_id');
@@ -1853,6 +1855,7 @@ export default probeModule;
 				FRONTEND_MODE: 'api',
 				TENANCY_DRIVER: 'column',
 				AUTH_DEV_HEADERS: 'false',
+				AUTH_BASIC_ENABLED: 'true',
 				SESSION_SECRET: 'dev-tenant-secret-at-least-32-characters',
 				MAIL_DRIVER: 'log',
 				CACHE_DRIVER: 'array',

@@ -15,7 +15,6 @@ import { revokeUserSessions } from "@getstrata/core/auth/oneTimeToken";
 import { hashPassword } from "@getstrata/core/auth/password";
 import { BadRequestError } from "@getstrata/core/errors/http";
 import { parsePositiveIntParam } from "@getstrata/core/http/validation";
-import { createScimThrottleMiddleware } from "@getstrata/core/http/scimThrottleMiddleware";
 import { User } from "../../models/User.ts";
 import { STARTER_AUTH_SERVICES, type StarterAuthServices } from "../../bootstrap/auth.ts";
 
@@ -202,13 +201,12 @@ async function readScimBody(request: Request): Promise<Record<string, unknown> |
 ${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:StarterAuthServices, handler: BusinessRouteHandler) {
   const enabled = services.config.scimEnabled;
 
-  const throttle = kernel.ownThrottle(createScimThrottleMiddleware({
-    redisUrl: services.config.redisUrl,
+  const throttle = kernel.scimThrottle({
     namespace: services.config.throttleNamespace,
     resolveTenant: services.config.scimTenantForToken,
     maxAttempts: 120,
     decaySeconds: 60,
-  }));
+  });
 
   return kernel.wrapScim(async (request, ports) => {
     if (!enabled) {

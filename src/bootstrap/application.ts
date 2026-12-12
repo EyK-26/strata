@@ -58,6 +58,7 @@ import {
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { throttleUnavailableResponse } from '@getstrata/core/http/throttleMiddleware';
 import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
@@ -71,7 +72,7 @@ import {
 	isViewsMode,
 	parseFrontendMode,
 } from '@getstrata/core/runtime/frontendMode';
-import { resolveScimTenantFromToken } from '@getstrata/core/security/scimTenantTokens';
+import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
@@ -150,6 +151,7 @@ export interface ApplicationAuthServices {
 	readonly config: {
 		readonly signatureSecret: string;
 		readonly sessionCookie: { readonly cookieName: string; readonly production: boolean };
+		readonly scimTenantForToken?: (token: string) => number | null;
 		readonly passwordConfirmation: NonNullable<HttpPersistenceOptions['passwordConfirmation']>;
 	};
 }
@@ -179,6 +181,7 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 	readonly auth: {
 		readonly create: (options: ApplicationAuthOptions) => A;
 		readonly token: ServiceToken<A>;
+		readonly roleAbilities?: MetadataAuthOptions['roleAbilities'];
 	};
 	readonly models: NonNullable<DatabaseDefinition['models']>;
 	/** Disable generated model-cache effects when the application owns cache invalidation. */
@@ -406,8 +409,14 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			resolveForRole: resolveAbilitiesForRole,
 		});
 
+		let kernel!: ReturnType<typeof createHttpKernel>;
+
 		const auth = definition.auth.create({
 			environment: env,
+			credentialAdmission: (request, account) =>
+				kernel
+					? kernel.admitCredential(request, account)
+					: Promise.resolve(throttleUnavailableResponse()),
 			production,
 			allowDevHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
 			// Never the session secret: one leaked key must not also forge JWTs. Production JWT
@@ -420,7 +429,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				env.SIGNED_URL_SECRET?.trim() || secret || env.OAUTH_STATE_SECRET?.trim() || '',
 			readSession: () => null,
 			abilities,
-			roleAbilities: (role) => [...(role === 'admin' ? abilities.admin : abilities.member)],
+			roleAbilities:
+				definition.auth.roleAbilities ??
+				((role) => [...(role === 'admin' ? abilities.admin : abilities.member)]),
 		});
 
 		await definition.ensureDatabase?.({ provision: !production && runMigrate, environment: env });
@@ -500,8 +511,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		let routes!: AppRouteMap;
 
 		let errorView: WebErrorView | undefined;
-
-		let kernel!: ReturnType<typeof createHttpKernel>;
 
 		let metrics: MetricsRuntime | undefined;
 
@@ -619,7 +628,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				publicTenancy: tenantHosts,
 				scim: definition.scim
 					? createScimAuthenticator({
-							resolveToken: (token) => resolveScimTenantFromToken(token, env),
+							resolveToken: auth.config.scimTenantForToken ?? createScimTokenResolver(env),
 							resolveTenant: tenantResolver,
 						})
 					: undefined,

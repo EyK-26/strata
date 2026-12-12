@@ -13,6 +13,7 @@ import type {
 } from '../contracts/authUserDirectory';
 import type { MfaSecretCodec } from '../crypto/mfaSecret';
 import { authorizationScheme, readBasicCredentials } from '../http/statelessAuth';
+import type { CredentialAdmission } from '../http/throttleMiddleware';
 
 import { isAccountActive, isAuthUserActive } from './accountState';
 import type { AuthUser } from './authContext';
@@ -24,13 +25,23 @@ import { requireAuthCapability } from './requireAuthCapability';
 type BasicAuthGuardOptions = {
 	accounts: AuthAccountLookup;
 	mfaSecrets: MfaSecretCodec;
+	credentialAdmission?: CredentialAdmission;
 	persistRecovery(record: AuthUserRecord, hash: string): Promise<boolean>;
+	persistTotp?(record: AuthUserRecord, step: number): Promise<boolean>;
 } & (
 	| { emailLookup: AuthEmailLookup; credentials?: AuthCredentialVerifier }
 	| { emailLookup?: AuthEmailLookup; credentials: AuthCredentialVerifier }
 );
 
+class CredentialAdmissionError extends Error {
+	constructor(readonly response: Response) {
+		super('Credential admission refused.');
+	}
+}
+
 class BasicAuthGuard implements AuthGuard {
+	readonly schemes = Object.freeze(['basic']);
+
 	constructor(private readonly options: BasicAuthGuardOptions) {
 		requireAuthCapability<AuthAccountLookup>(
 			options.accounts,
@@ -81,6 +92,24 @@ class BasicAuthGuard implements AuthGuard {
 		}
 	}
 
+	private async persistTotp(record: AuthUserRecord, step: number): Promise<boolean> {
+		const persistence = requireAuthCapability<Required<Pick<BasicAuthGuardOptions, 'persistTotp'>>>(
+			this.options,
+			['persistTotp'],
+			'Basic TOTP persistence',
+		);
+
+		try {
+			return (await persistence.persistTotp(record, step)) === true;
+		} catch (error) {
+			if (error instanceof UnprocessableEntityError && error.message === 'mfa_invalid') {
+				return false;
+			}
+
+			throw error;
+		}
+	}
+
 	authenticate(request: Request): Promise<AuthOutcome> {
 		return authenticateProof('basic', authorizationScheme(request) === 'basic', () =>
 			this.resolveUser(request),
@@ -94,6 +123,12 @@ class BasicAuthGuard implements AuthGuard {
 
 		if (!credentials) {
 			return null;
+		}
+
+		const refusal = await this.options.credentialAdmission?.(request, credentials.username);
+
+		if (refusal) {
+			throw new CredentialAdmissionError(refusal);
 		}
 
 		const record = this.options.emailLookup
@@ -119,6 +154,12 @@ class BasicAuthGuard implements AuthGuard {
 
 			if (!mfa.ok) {
 				return null;
+			}
+
+			if (mfa.consumedTotpStep !== undefined) {
+				if (!(await this.persistTotp(record, mfa.consumedTotpStep))) {
+					return null;
+				}
 			}
 
 			if (mfa.consumedRecoveryHash) {
@@ -176,6 +217,12 @@ class BasicAuthGuard implements AuthGuard {
 				return null;
 			}
 
+			if (mfa.consumedTotpStep !== undefined) {
+				if (!(await this.persistTotp(record, mfa.consumedTotpStep))) {
+					return null;
+				}
+			}
+
 			if (mfa.consumedRecoveryHash) {
 				if (!(await this.persistRecovery(record, mfa.consumedRecoveryHash))) {
 					return null;
@@ -197,4 +244,4 @@ class BasicAuthGuard implements AuthGuard {
 }
 
 export type { BasicAuthGuardOptions };
-export { BasicAuthGuard };
+export { BasicAuthGuard, CredentialAdmissionError };

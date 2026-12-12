@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
 import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
@@ -179,4 +180,28 @@ describe('SCIM distributed failure contracts', () => {
 		throttle.dispose();
 		deny.dispose();
 	});
+});
+
+test('SCIM routes share the application throttle store without owning its disposal', async () => {
+	const store = createMemoryThrottleStore({ maxBuckets: 5 });
+
+	const first = createScimThrottleMiddleware({ store, maxAttempts: 1, decaySeconds: 60 });
+
+	const second = createScimThrottleMiddleware({ store, maxAttempts: 1, decaySeconds: 60 });
+
+	const request = new Request('http://example.test/scim/v2/Users', {
+		headers: { authorization: 'Bearer shared-application-store' },
+	});
+
+	try {
+		expect((await first(request, async () => new Response('ok'))).status).toBe(200);
+		first.dispose();
+		expect(store.stats().disposed).toBe(false);
+		expect((await second(request, async () => new Response('ok'))).status).toBe(429);
+		expect((await first(request, async () => new Response('bypass'))).status).toBe(503);
+	} finally {
+		first.dispose();
+		second.dispose();
+		store.dispose();
+	}
 });

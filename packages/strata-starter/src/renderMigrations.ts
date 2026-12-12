@@ -51,7 +51,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 			: '';
 
 		const mfaColumns = mfaOn
-			? `\n    mfa_secret ${d.text},\n    mfa_enabled ${d.bool},\n    mfa_recovery_codes ${d.text},`
+			? `\n    mfa_secret ${d.text},\n    mfa_enabled ${d.bool},\n    mfa_recovery_codes ${d.text},\n    mfa_last_totp_step BIGINT,`
 			: '';
 
 		statements.push(`CREATE TABLE IF NOT EXISTS users (
