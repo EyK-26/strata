@@ -157,6 +157,7 @@ describe('bootstrap App', () => {
 				assert.ok(listener);
 				exit.mockClear();
 				(listener as () => void)();
+
 				if (repeatSignal) {
 					(listener as () => void)();
 					expect(exit.mock.calls).toEqual([[1]]);

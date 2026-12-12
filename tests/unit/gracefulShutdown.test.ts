@@ -137,7 +137,9 @@ describe('gracefulShutdown', () => {
 
 			const callback = timers.mock.calls[first]?.[0];
 
-			if (typeof callback !== 'function') throw new Error('Missing first deadline timer.');
+			if (typeof callback !== 'function') {
+				throw new Error('Missing first deadline timer.');
+			}
 
 			clearTimeout(Number(timers.mock.results[first]?.value));
 			Reflect.apply(callback, undefined, []);
