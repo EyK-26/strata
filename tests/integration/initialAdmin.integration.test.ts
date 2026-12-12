@@ -39,8 +39,6 @@ async function exercise(
 			'admin-app',
 			'--auth',
 			'cookie',
-			'--database',
-			'postgres',
 			...(rls ? ['--tenancy', 'rls'] : []),
 			'--mfa',
 			'--email-verification',

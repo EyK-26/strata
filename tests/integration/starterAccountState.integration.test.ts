@@ -103,7 +103,6 @@ async function withApp(
 		const flags = parseCreateStrataArgs([
 			'app',
 			'--frontend=hybrid',
-			'--database=postgres',
 			`--tenancy=${tenancy}`,
 			'--scim',
 			'--oidc',

@@ -1515,7 +1515,7 @@ async function startPublicTenantServer(
 	appUrl = 'https://app.example.test',
 	createPublicTenancy?: PublicTenancyFactory,
 ) {
-	const { definition, database } = await fixture({
+	const { definition } = await fixture({
 		tenancy: 'column',
 		routes: (dependencies) => ({
 			'/tenant': createHttpKernel(dependencies).wrapPublicRead(
@@ -1529,7 +1529,8 @@ async function startPublicTenantServer(
 		...PRODUCTION_BASELINE,
 		APP_ENV: 'production',
 		APP_URL: appUrl,
-		DATABASE_URL: database.url,
+		// The fixture binds its real pool explicitly. Keep CI credentials out of production config.
+		DATABASE_URL: UNOPENED_POSTGRES.url,
 		APP_DEBUG: 'false',
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',
@@ -1917,13 +1918,14 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 
 	const { HTTP_PERSISTENCE_OPTIONS } = await import('../../src/bootstrap/httpPersistence');
 
-	const { app, database } = await fixture({ metrics: true });
+	const { app } = await fixture({ metrics: true });
 
 	Object.assign(process.env, {
 		...PRODUCTION_BASELINE,
 		APP_ENV: 'production',
 		APP_URL: 'https://app.example.test',
-		DATABASE_URL: database.url,
+		// The fixture binds its real pool explicitly. Keep CI credentials out of production config.
+		DATABASE_URL: UNOPENED_POSTGRES.url,
 		APP_DEBUG: 'false',
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',

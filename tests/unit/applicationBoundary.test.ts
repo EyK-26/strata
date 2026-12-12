@@ -589,7 +589,7 @@ describe('M3b2 exact ORM closure', () => {
 		['src/core/database/ormRuntime.ts', 'import { BaseRepository } from "./baseRepository";'],
 		['src/core/database/modelRegistry.ts', 'import { runtime } from "#strata-orm-runtime";'],
 		['src/core/database/modelQuery.ts', 'type Builder = import("./whereBuilder.ts").WhereBuilder;'],
-		['src/core/database/keyset.ts', 'import type { SqlDialect } from "./sqlDialects.ts";'],
+		['src/core/database/keyset.ts', 'import type { WhereNode } from "./whereBuilder.ts";'],
 	])('accepts the exact ORM edge in %s', (file, source) => {
 		expect(inspectModule(file, source)).toEqual([]);
 	});
