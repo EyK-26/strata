@@ -804,7 +804,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		await browserPage.getByText('That code is not valid.', { exact: true }).waitFor();
 		await browserPage
 			.getByLabel('Authenticator or recovery code', { exact: true })
-			.fill(generateTotp(confirmedSecret));
+			.fill(generateTotp(confirmedSecret, Math.floor(Date.now() / 30_000) + 1));
 		await browserPage.getByRole('button', { name: 'Continue', exact: true }).click();
 		await browserPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
 	} else {

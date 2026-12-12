@@ -288,7 +288,10 @@ try {
 			'mfa-challenge-submit',
 			destination,
 			'POST',
-			new URLSearchParams({ _token: csrf, code: generateTotp(secret) }),
+			new URLSearchParams({
+				_token: csrf,
+				code: generateTotp(secret, Math.floor(Date.now() / 30_000) + 1),
+			}),
 		);
 		assert.equal(completed.response.status, 302, completed.text);
 		const result = await request('with-mfa-profile', '/api/v1/auth/me');

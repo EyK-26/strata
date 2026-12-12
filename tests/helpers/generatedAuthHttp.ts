@@ -199,7 +199,11 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 		body: '{}',
 	});
 
-	assert.equal(replay.status, 401, 'Revoked bearer proof must not fall through to a valid session.');
+	assert.equal(
+		replay.status,
+		401,
+		'Revoked bearer proof must not fall through to a valid session.',
+	);
 	await replay.text();
 	await me({ cookie }, 200);
 	const logout = await request('/api/v1/auth/logout', {

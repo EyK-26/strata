@@ -27,6 +27,7 @@ type BasicAuthGuardOptions = {
 	mfaSecrets: MfaSecretCodec;
 	credentialAdmission?: CredentialAdmission;
 	persistRecovery(record: AuthUserRecord, hash: string): Promise<boolean>;
+	persistTotp?(record: AuthUserRecord, step: number): Promise<boolean>;
 } & (
 	| { emailLookup: AuthEmailLookup; credentials?: AuthCredentialVerifier }
 	| { emailLookup?: AuthEmailLookup; credentials: AuthCredentialVerifier }
@@ -89,6 +90,26 @@ class BasicAuthGuard implements AuthGuard {
 		}
 	}
 
+	private async persistTotp(record: AuthUserRecord, step: number): Promise<boolean> {
+		const persistence = requireAuthCapability<
+			Required<Pick<BasicAuthGuardOptions, 'persistTotp'>>
+		>(
+			this.options,
+			['persistTotp'],
+			'Basic TOTP persistence',
+		);
+
+		try {
+			return (await persistence.persistTotp(record, step)) === true;
+		} catch (error) {
+			if (error instanceof UnprocessableEntityError && error.message === 'mfa_invalid') {
+				return false;
+			}
+
+			throw error;
+		}
+	}
+
 	authenticate(request: Request): Promise<AuthOutcome> {
 		return authenticateProof('basic', authorizationScheme(request) === 'basic', () =>
 			this.resolveUser(request),
@@ -133,6 +154,12 @@ class BasicAuthGuard implements AuthGuard {
 
 			if (!mfa.ok) {
 				return null;
+			}
+
+			if (mfa.consumedTotpStep !== undefined) {
+				if (!(await this.persistTotp(record, mfa.consumedTotpStep))) {
+					return null;
+				}
 			}
 
 			if (mfa.consumedRecoveryHash) {
@@ -188,6 +215,12 @@ class BasicAuthGuard implements AuthGuard {
 
 			if (!mfa.ok) {
 				return null;
+			}
+
+			if (mfa.consumedTotpStep !== undefined) {
+				if (!(await this.persistTotp(record, mfa.consumedTotpStep))) {
+					return null;
+				}
 			}
 
 			if (mfa.consumedRecoveryHash) {

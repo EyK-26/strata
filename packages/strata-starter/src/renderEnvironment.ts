@@ -63,7 +63,10 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		`MAIL_DRIVER=${layers.mail}`,
 		`AUTH_DEV_HEADERS=${envFlag(!plan.decisions.users)}`,
 		...(plan.decisions.bearerApi
-			? ['# Opt in to HTTP Basic authentication on HTTPS deployments only.', 'AUTH_BASIC_ENABLED=false']
+			? [
+					'# Opt in to HTTP Basic authentication on HTTPS deployments only.',
+					'AUTH_BASIC_ENABLED=false',
+				]
 			: []),
 	];
 

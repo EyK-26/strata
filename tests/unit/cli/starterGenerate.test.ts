@@ -865,13 +865,13 @@ describe('create-strata generate', () => {
 		const authModule = await generatedAuthSource(app);
 
 		expect(authModule).toContain('authenticatePasswordAccount(user, password, mfaCode');
-		expect(authModule).toMatch(/"\/api\/v1\/auth\/login":[\s\S]*?wrapLogin\(/);
-		expect(authModule).toMatch(/"\/api\/auth\/token":[\s\S]*?wrapLogin\(/);
+		expect(authModule).toMatch(/loginWithToken[\s\S]*?credentialAdmission\(request, email\)/);
+		expect(authModule).toMatch(/loginWithJwt[\s\S]*?credentialAdmission\(request, email\)/);
 		expect(authModule).toContain('withAuthIdentifier');
 		expect(authModule).toContain('runAuthWrite');
 		expect(authModule).toContain('createSamlStateCookie(authServices.config.oauth)');
 		expect(authModule).not.toContain('createOAuthStateCookie');
-		expect(authModule).toContain('JSON.stringify([])');
+		expect(authModule).toContain('JSON.stringify(authServices.roleAbilities(user.role))');
 		expect(authModule).toContain('abilities: authServices.roleAbilities(user.role)');
 		expect(authModule).toContain('const signing = authServices.config.jwt;');
 		expect(authModule).toContain('ports.database.model(User).create({');
@@ -1043,7 +1043,7 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('ports.database.model(User).create({');
 		expect(auth).toContain('database.model(ApiToken).create({');
 		expect(auth).toContain('ports.database.model(AuthOneTimeToken).create({');
-		expect(auth).toContain('JSON.stringify([])');
+		expect(auth).toContain('JSON.stringify(authServices.roleAbilities(user.role))');
 		expect(auth).toContain('parseJsonBody(request, parseRegisterCredentials)');
 		expect(auth).toContain('parseJsonBody(request, parseLoginCredentials)');
 		expect(auth).toContain('parseLoginCredentials');

@@ -13,6 +13,7 @@ const policy = { maxAttempts: 1, decaySeconds: 60, namespace: 'credential-tests'
 
 test('one application counts normalized accounts and trusted IPs in separate buckets', async () => {
 	const counts = new Map<string, number>();
+
 	const store: ThrottleStore = {
 		async attempt(key, { maxAttempts, scope, overflow }) {
 			expect(overflow).toBeUndefined();
@@ -25,7 +26,9 @@ test('one application counts normalized accounts and trusted IPs in separate buc
 		},
 		dispose() {},
 	};
+
 	const admit = createCredentialAdmission(store, policy);
+
 	const probe = (
 		path: string,
 		method: string,
@@ -50,15 +53,16 @@ test('one application counts normalized accounts and trusted IPs in separate buc
 
 	expect(accountDenied?.status).toBe(429);
 	expect(accountDenied?.headers.get('retry-after')).toBe('60');
-	expect((await probe('/basic', 'GET', '::ffff:203.0.113.1', 'other@example.test', 3))?.status).toBe(
-		429,
-	);
+	expect(
+		(await probe('/basic', 'GET', '::ffff:203.0.113.1', 'other@example.test', 3))?.status,
+	).toBe(429);
 	// A refused address never spends the otherwise unused account's budget.
 	expect(await probe('/basic', 'GET', '203.0.113.3', 'other@example.test', 3)).toBeUndefined();
 });
 
 test('missing account identifiers debit only the transport address', async () => {
 	const attempt = mock(async (_key: string): Promise<'allowed'> => 'allowed');
+
 	const admit = createCredentialAdmission({ attempt, dispose() {} }, policy);
 
 	expect(await admit(new Request('https://api.test/login'), ' ')).toBeUndefined();
@@ -90,7 +94,9 @@ test('a failed store refuses before credential verification', async () => {
 
 test('Basic admission is opt-in and runs before account lookup and password verification', async () => {
 	const findByEmail = mock(async () => null);
+
 	const verifyCredentials = mock(async () => null);
+
 	const options = {
 		accounts: {
 			async findByIdOrThrow() {
@@ -102,11 +108,15 @@ test('Basic admission is opt-in and runs before account lookup and password veri
 		emailLookup: { findByEmail },
 		credentials: { verifyCredentials },
 	};
+
 	const request = new Request('https://api.test/basic', {
 		headers: { authorization: `Basic ${btoa('user@example.test:password')}` },
 	});
+
 	const refusal = Response.json({ error: 'Denied' }, { status: 429 });
+
 	const credentialAdmission = mock(async (_request: Request, _account?: string | null) => refusal);
+
 	const guard = new BasicAuthGuard({ ...options, credentialAdmission });
 
 	expect((await guard.authenticate(new Request('https://api.test/basic'))).status).toBe('absent');
@@ -120,9 +130,11 @@ test('Basic admission is opt-in and runs before account lookup and password veri
 	}
 
 	expect(denied.error).toBeInstanceOf(CredentialAdmissionError);
+
 	if (denied.error instanceof CredentialAdmissionError) {
 		expect(denied.error.response).toBe(refusal);
 	}
+
 	expect(credentialAdmission).toHaveBeenCalledWith(request, 'user@example.test');
 	expect(findByEmail).not.toHaveBeenCalled();
 	expect(verifyCredentials).not.toHaveBeenCalled();

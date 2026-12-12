@@ -99,7 +99,10 @@ export async function authenticatePasswordAccount<
 	mfaCode: string | undefined,
 	secrets: MfaSecretCodec,
 	persistRecovery: (user: User, consumedHash: string | undefined) => Promise<void>,
-	verification?: (currentHash: string | null | undefined) => boolean,
+	{ verification, persistTotp }: {
+		verification?: (currentHash: string | null | undefined) => boolean;
+		persistTotp?: (user: User, step: number) => Promise<void>;
+	} = {},
 ): Promise<PasswordAccountResult<User>> {
 	const verified = verification
 		? verification(user?.password)
@@ -113,6 +116,14 @@ export async function authenticatePasswordAccount<
 
 	if (!result.ok) {
 		return { ...result, user };
+	}
+
+	if (result.consumedTotpStep !== undefined) {
+		if (!persistTotp) {
+			throw new TypeError('TOTP authentication requires atomic step persistence.');
+		}
+
+		await persistTotp(user, result.consumedTotpStep);
 	}
 
 	await persistRecovery(user, result.consumedRecoveryHash);

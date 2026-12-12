@@ -36,6 +36,7 @@ export function renderAuthHttpImports(
 			'hashOneTimeToken',
 			'revokeStoredUserSessions',
 			'persistConsumedRecoveryHash',
+			'persistAcceptedTotpStep',
 			'absoluteTemporarySignedUrl',
 			'createStarterAuthDirectory',
 			'withAuthIdentifier',
@@ -75,7 +76,7 @@ export function renderAuthHttpImports(
 					'sanitizeInternalPath',
 					'buildOtpauthUrl',
 					'generateTotpSecret',
-					'verifyTotp',
+					'findTotpStep',
 				);
 			}
 
@@ -130,7 +131,7 @@ export function renderAuthHttpImports(
 					'validateObject',
 					'buildOtpauthUrl',
 					'generateTotpSecret',
-					'verifyTotp',
+					'findTotpStep',
 				);
 			}
 		}
@@ -176,7 +177,7 @@ export function renderAuthHttpImports(
 			helpers.push('redirectTo', 'sessionUser');
 
 			if (mfa) {
-				helpers.push('runWithLockedAccount', 'persistAuthRecovery', 'enrollMfa');
+				helpers.push('runWithLockedAccount', 'persistAuthRecovery', 'persistAuthTotp', 'enrollMfa');
 			}
 
 			if (verify) {

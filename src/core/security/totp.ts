@@ -98,34 +98,40 @@ function generateTotp(
 	return String(code % 10 ** digits).padStart(digits, '0');
 }
 
-function verifyTotp(secret: string, token: string, window = 1): boolean {
+function findTotpStep(secret: string, token: string, window = 1): number | null {
 	const normalized = token.trim();
 
 	if (!/^\d{6}$/u.test(normalized)) {
-		return false;
+		return null;
 	}
 
 	// Enrollment receives a caller-supplied proposal. Invalid encoding is a failed
 	// proof, while generateTotp deliberately remains strict for trusted callers.
 	try {
 		if (decodeBase32(secret).length === 0) {
-			return false;
+			return null;
 		}
 	} catch {
-		return false;
+		return null;
 	}
 
 	const timestep = Math.floor(Date.now() / 30_000);
 
-	let matched = false;
+	let matched: number | null = null;
 
 	for (let offset = -window; offset <= window; offset += 1) {
-		if (timingSafeCompareString(generateTotp(secret, timestep + offset), normalized)) {
-			matched = true;
+		const step = timestep + offset;
+
+		if (step >= 0 && timingSafeCompareString(generateTotp(secret, step), normalized)) {
+			matched = step;
 		}
 	}
 
 	return matched;
 }
 
-export { buildOtpauthUrl, generateTotp, generateTotpSecret, verifyTotp };
+function verifyTotp(secret: string, token: string, window = 1): boolean {
+	return findTotpStep(secret, token, window) !== null;
+}
+
+export { buildOtpauthUrl, findTotpStep, generateTotp, generateTotpSecret, verifyTotp };

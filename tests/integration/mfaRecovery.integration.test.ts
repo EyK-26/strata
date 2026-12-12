@@ -3,10 +3,14 @@ import { expect, test } from 'bun:test';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { hashPassword } from '@getstrata/core/auth/password';
-import { persistConsumedRecoveryHash } from '@getstrata/core/auth/passwordLogin';
+import {
+	persistAcceptedTotpStep,
+	persistConsumedRecoveryHash,
+} from '@getstrata/core/auth/passwordLogin';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
+import { generateTotp } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
 
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
@@ -152,7 +156,7 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 
 			expect(role.rolsuper).toBe(false);
 			expect(role.rolbypassrls).toBe(false);
-			await admin.unsafe(`CREATE TABLE users(id INTEGER PRIMARY KEY,tenant_id INTEGER,mfa_recovery_codes TEXT);
+			await admin.unsafe(`CREATE TABLE users(id INTEGER PRIMARY KEY,tenant_id INTEGER,mfa_recovery_codes TEXT,mfa_secret TEXT,mfa_enabled BOOLEAN,mfa_last_totp_step BIGINT);
    ALTER TABLE users ENABLE ROW LEVEL SECURITY;ALTER TABLE users FORCE ROW LEVEL SECURITY;
    CREATE POLICY scope ON users USING (tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer OR id::text=current_setting('app.bypass_identifier',true));
    GRANT SELECT,UPDATE ON users TO "${role.role}"`);
@@ -160,7 +164,12 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 
 			const raw = JSON.stringify([hashRecoveryCode(String(code))]);
 
-			await admin.unsafe('INSERT INTO users VALUES(1,101,$1),(2,102,$2)', [raw, raw]);
+			const secret = 'JBSWY3DPEHPK3PXP';
+
+			await admin.unsafe(
+				'INSERT INTO users VALUES(1,101,$1,$2,TRUE,NULL),(2,102,$1,$2,TRUE,NULL)',
+				[raw, secret],
+			);
 			const password = await hashPassword('fixture-password');
 
 			const invoke = createPersistenceInvocation(owner.application, 'main');
@@ -174,7 +183,7 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 				({ database, policy }) =>
 					policy.run(database, { kind: 'tenant', tenantId: 102 }, async (selected) => {
 						const guard = new BasicAuthGuard({
-							mfaSecrets: createMfaSecretCodec(process.env),
+							mfaSecrets: createMfaSecretCodec({ APP_ENV: 'local' }),
 							accounts: { findByIdOrThrow: async (id) => ({ id, role: 'member' }) },
 							emailLookup: {
 								findByEmail: async () => ({
@@ -182,9 +191,16 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 									role: 'member',
 									password,
 									mfa_enabled: true,
-									mfa_secret: 'unused',
+									mfa_secret: secret,
 									mfa_recovery_codes: raw,
 								}),
+							},
+							persistTotp: async (record, step) => {
+								await policy.run(selected, { kind: 'identifier', identifier: record.id }, (child) =>
+									persistAcceptedTotpStep(child, record.id, record.mfa_secret, step),
+								);
+
+								return true;
 							},
 							persistRecovery: async (record, hash) => {
 								await policy.run(selected, { kind: 'identifier', identifier: record.id }, (child) =>
@@ -202,6 +218,12 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 							},
 						});
 
+						const totpRequest = new Request(request, {
+							headers: { ...Object.fromEntries(request.headers), 'x-mfa-code': generateTotp(secret) },
+						});
+
+						expect((await guard.resolve(totpRequest))?.id).toBe(1);
+						expect(await guard.resolve(totpRequest)).toBeNull();
 						expect((await guard.resolve(request))?.id).toBe(1);
 						expect(await guard.resolve(request)).toBeNull();
 						expect(await selected.execute({ text: 'SELECT id FROM users', params: [] })).toEqual([

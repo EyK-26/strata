@@ -422,7 +422,7 @@ test('prepared login verification rejects changed passwords and uses fresh accou
 					undefined,
 					secrets,
 					async () => {},
-					verification,
+					{ verification },
 				),
 			'prepared-password',
 		);
@@ -451,7 +451,7 @@ test('prepared login verification rejects changed passwords and uses fresh accou
 				undefined,
 				secrets,
 				async () => {},
-				verification,
+				{ verification },
 			),
 		'prepared-password',
 	);

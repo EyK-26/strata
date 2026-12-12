@@ -26,11 +26,11 @@ import type { RouteModelBindingPorts } from '@getstrata/core/http/securedRouteMo
 import { createValidateSignatureMiddleware } from '@getstrata/core/http/signedUrl';
 import {
 	assertThrottlePolicy,
-	type CredentialAdmission,
 	createCredentialAdmission,
 	createRedisThrottleStore,
 	createThrottleAdmission,
 	createThrottleMiddleware,
+	type CredentialAdmission,
 	type ThrottleAdmission,
 	type ThrottleStore,
 	throttleUnavailableResponse,
@@ -285,10 +285,7 @@ class HttpKernel {
 		return this.apiAdmission;
 	}
 
-	async admitCredential(
-		request: Request,
-		account?: string | null,
-	): Promise<Response | undefined> {
+	async admitCredential(request: Request, account?: string | null): Promise<Response | undefined> {
 		if (this.disposed) {
 			return throttleUnavailableResponse();
 		}

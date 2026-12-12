@@ -54,6 +54,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
               return views.render("mfa-challenge", { layout: { title: "MFA" }, errors: { code: "That code is not valid." }, code: "" }, { request });
             }
 
+            await persistAuthTotp(_ports, pending.userId, record.mfa_secret, mfaResult.consumedTotpStep);
             await persistAuthRecovery(_ports, pending.userId, record.mfa_recovery_codes, mfaResult.consumedRecoveryHash);
             const signed = await authServices.session(_ports).signInRedirect(sessionUser(record), "/");
 
@@ -430,7 +431,9 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
               return refused;
             }
 
-            if (!secret || !verifyTotp(secret, submitted)) {
+            const step = secret ? findTotpStep(secret, submitted) : null;
+
+            if (step === null) {
               return views.render("mfa-setup", {
                   layout: { title: "MFA" },
                   errors: { code: "Could not confirm that code." },
@@ -440,7 +443,7 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
                 }, { request });
             }
 
-            const recoveryCodes = await enrollMfa(_ports, authServices, user, secret);
+            const recoveryCodes = await enrollMfa(_ports, authServices, user, secret, step);
 
             return views.render("mfa-setup", {
                 layout: { title: "MFA" },

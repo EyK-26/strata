@@ -47,6 +47,7 @@ export function createMetadataAuthManager(
 	directory: Partial<AuthUserDirectory>,
 	options: MetadataAuthOptions,
 	persistRecovery: (record: AuthUserRecord, hash: string) => Promise<boolean>,
+	persistTotp?: (record: AuthUserRecord, step: number) => Promise<boolean>,
 ): AuthManager {
 	const enabled = new Set(options.mechanisms);
 
@@ -121,10 +122,11 @@ export function createMetadataAuthManager(
 				emailLookup,
 				credentials,
 				persistRecovery,
+				persistTotp,
 				mfaSecrets: options.mfaSecrets,
 			};
 		} else if (credentials) {
-			basic = { accounts, credentials, persistRecovery, mfaSecrets: options.mfaSecrets };
+			basic = { accounts, credentials, persistRecovery, persistTotp, mfaSecrets: options.mfaSecrets };
 		} else {
 			throw new TypeError('Basic authentication requires an email lookup or credential verifier.');
 		}

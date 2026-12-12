@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import {
 	buildOtpauthUrl,
+	findTotpStep,
 	generateTotp,
 	generateTotpSecret,
 	verifyTotp,
@@ -87,4 +88,31 @@ describe('totp', () => {
 			restoreEnvVar('APP_NAME', previous);
 		}
 	});
+});
+
+test('step proofs identify the accepted counter and preserve boolean verification', () => {
+	const originalNow = Date.now;
+	const secret = 'JBSWY3DPEHPK3PXP';
+
+	try {
+		Date.now = () => 1_700_000_000_000;
+		const step = Math.floor(Date.now() / 30_000);
+
+		for (const offset of [-1, 0, 1]) {
+			expect(findTotpStep(secret, ` ${generateTotp(secret, step + offset)} `)).toBe(
+				step + offset,
+			);
+		}
+
+		expect(findTotpStep(secret, generateTotp(secret, step - 2))).toBeNull();
+		expect(findTotpStep(secret, generateTotp(secret, step + 1), 0)).toBeNull();
+		expect(findTotpStep(secret, 'invalid')).toBeNull();
+		expect(findTotpStep('', '123456')).toBeNull();
+		expect(findTotpStep('!', '123456')).toBeNull();
+		Date.now = () => 0;
+		expect(findTotpStep(secret, generateTotp(secret, 0))).toBe(0);
+		expect(verifyTotp(secret, generateTotp(secret, 0))).toBe(true);
+	} finally {
+		Date.now = originalNow;
+	}
 });

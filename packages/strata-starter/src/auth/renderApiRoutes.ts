@@ -425,11 +425,13 @@ export function renderApiAuthRoutes(
               return refused;
             }
 
-            if (!verifyTotp(secret, String(fields.code).trim())) {
+            const step = findTotpStep(secret, String(fields.code).trim());
+
+            if (step === null) {
               return privateJsonResponse({ error: "Could not confirm that code." }, { status: 422 });
             }
 
-            const recoveryCodes = await enrollMfa(_ports, authServices, user, secret);
+            const recoveryCodes = await enrollMfa(_ports, authServices, user, secret, step);
 
             return privateJsonResponse({ recoveryCodes });
           }`,

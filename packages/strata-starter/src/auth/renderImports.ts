@@ -54,7 +54,7 @@ export function renderAuthImports({
 		`import { AUTH_ONE_TIME_PURPOSES, consumeOneTimeToken, generateOneTimeToken, hashOneTimeToken, revokeUserSessions as revokeStoredUserSessions } from "@getstrata/core/auth/oneTimeToken";`,
 	);
 	imports.push(
-		`import { completePasswordLogin, persistConsumedRecoveryHash } from "@getstrata/core/auth/passwordLogin";`,
+		`import { completePasswordLogin, persistAcceptedTotpStep, persistConsumedRecoveryHash } from "@getstrata/core/auth/passwordLogin";`,
 	);
 
 	if (mfa) {
@@ -116,7 +116,7 @@ export function renderAuthImports({
 			`import { generateRecoveryCodes, hashRecoveryCode } from "@getstrata/core/security/recoveryCodes";`,
 		);
 		imports.push(
-			`import { buildOtpauthUrl, generateTotpSecret, verifyTotp } from "@getstrata/core/security/totp";`,
+			`import { buildOtpauthUrl, findTotpStep, generateTotpSecret } from "@getstrata/core/security/totp";`,
 		);
 	}
 

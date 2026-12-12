@@ -14,6 +14,7 @@ import type {
 } from '@getstrata/core/contracts/persistence';
 import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import type { Model } from '@getstrata/core/database/model';
+import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { generateTotp } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
 
@@ -347,6 +348,12 @@ for (const tenancy of ['column', 'rls'] as const) {
 				const password = 'Initial!Password123',
 					secret = 'JBSWY3DPEHPK3PXP';
 
+				const recoveryCodes = generateRecoveryCodes(32);
+
+				let recoveryIndex = 0;
+
+				const nextProof = () => recoveryCodes[recoveryIndex++];
+
 				let release = () => {};
 
 				let blocked: Promise<unknown> | undefined;
@@ -407,6 +414,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 							is_admin: false,
 							tenant_id: 2,
 							mfa_enabled: true,
+							mfa_recovery_codes: JSON.stringify(recoveryCodes.map(hashRecoveryCode)),
 							mfa_secret: protectMfaSecret(secret, createMfaSecretCodec(process.env)),
 						});
 
@@ -451,7 +459,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 									: basic
 										? {
 												authorization: `Basic ${Buffer.from(`target@example.test:${password}`).toString('base64')}`,
-												'x-mfa-code': generateTotp(secret),
+												'x-mfa-code': nextProof(),
 											}
 										: {}),
 							},
@@ -466,7 +474,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 						const response = await post('/api/v1/auth/login', {
 							email: 'target@example.test',
 							password,
-							mfa_code: generateTotp(secret),
+							mfa_code: nextProof(),
 						});
 
 						expect(response.status).toBe(200);
@@ -477,7 +485,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 						const jwtResponse = await post('/api/auth/token', {
 							email: 'target@example.test',
 							password,
-							mfa_code: generateTotp(secret),
+							mfa_code: nextProof(),
 						});
 
 						expect(jwtResponse.status).toBe(200);

@@ -53,7 +53,8 @@ ${
 }
 function authenticatePasswordUser(ports: BusinessRequestPorts, services: StarterAuthServices, user: StarterAuthUserRecord | null, password: string, mfaCode: string | undefined, verification: (hash: string | null | undefined) => boolean) {
   return authenticatePasswordAccount(user, password, mfaCode, services.mfaSecrets,
-    (account, hash) => persistAuthRecovery(ports, account.id, account.mfa_recovery_codes, hash), verification);
+    (account, hash) => persistAuthRecovery(ports, account.id, account.mfa_recovery_codes, hash),
+    { verification, persistTotp: (account, step) => persistAuthTotp(ports, account.id, account.mfa_secret, step) });
 }
 
 function runWithLoginUser<T>(ports: BusinessRequestPorts, email: string, password: string, operation: (record: StarterAuthUserRecord | null, child: BusinessRequestPorts, verification: (hash: string | null | undefined) => boolean) => Promise<T>): Promise<T> {
@@ -195,6 +196,16 @@ async function completeSignedPasswordReset(ports: BusinessRequestPorts, request:
   });
 }
 
+async function persistAuthTotp(ports: BusinessRequestPorts,
+  userId: number,
+  currentSecret: string | null | undefined,
+  consumedStep: number | undefined,
+) {
+  await runAuthWrite(ports, userId, async (ports) => {
+    await persistAcceptedTotpStep(ports.database, userId, currentSecret, consumedStep);
+  });
+}
+
 async function persistAuthRecovery(ports: BusinessRequestPorts,
   userId: number,
   currentRaw: string | null | undefined,
@@ -299,7 +310,7 @@ async function completeBrowserSsoLogin(
 export function renderMfaEnrollment(mfa: boolean): string {
 	return mfa
 		? `
-async function enrollMfa(ports: BusinessRequestPorts, services: StarterAuthServices, user: { id: string | number; authVersion?: number }, secret: string) {
+async function enrollMfa(ports: BusinessRequestPorts, services: StarterAuthServices, user: { id: string | number; authVersion?: number }, secret: string, step: number) {
   const recoveryCodes = generateRecoveryCodes();
 
   const stored = services.mfaSecrets.protectMfaSecret(secret);
@@ -315,6 +326,7 @@ async function enrollMfa(ports: BusinessRequestPorts, services: StarterAuthServi
       // Trusted, pre-protected security fields: atomically replace only the state we read.
       const changed = await ports.database.model(User).repository().updateWhere({
         mfa_secret: stored,
+        mfa_last_totp_step: String(step),
         mfa_enabled: true,
         mfa_recovery_codes: JSON.stringify(recoveryCodes.map((item) => hashRecoveryCode(item))),
       }, { where: {

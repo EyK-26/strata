@@ -144,37 +144,49 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 
 test('generated credential checks share admission without a route-local login wrapper', () => {
 	const plan = compileStarterFeatures(
-		layersFromFlags(parseCreateStrataArgs(['--frontend=react', '--auth=cookie-token-jwt', '--mfa'])),
+		layersFromFlags(
+			parseCreateStrataArgs(['--frontend=react', '--auth=cookie-token-jwt', '--mfa']),
+		),
 	);
 
 	const files = renderHttpFiles(plan);
 
 	for (const [file, methods] of [
-		['http/controllers/AuthController.ts', [
-			['loginWithToken', 'runWithLoginUser'],
-			['loginWithJwt', 'runWithLoginUser'],
-			['forgotPassword', 'findByEmail'],
-			['resetPassword', 'completeSignedPasswordReset'],
-			['confirmPassword', 'verifyPassword'],
-			['enrollMfa', 'verifyTotp'],
-		]],
-		['http/controllers/AuthWebController.ts', [
-			['login', 'runWithLoginUser'],
-			['completeMfaChallenge', 'completePasswordLogin'],
-			['forgotPassword', 'findByEmail'],
-			['resetPassword', 'completeSignedPasswordReset'],
-			['confirmPassword', 'verifyPassword'],
-			['enrollMfa', 'verifyTotp'],
-		]],
+		[
+			'http/controllers/AuthController.ts',
+			[
+				['loginWithToken', 'runWithLoginUser'],
+				['loginWithJwt', 'runWithLoginUser'],
+				['forgotPassword', 'findByEmail'],
+				['resetPassword', 'completeSignedPasswordReset'],
+				['confirmPassword', 'verifyPassword'],
+				['enrollMfa', 'findTotpStep'],
+			],
+		],
+		[
+			'http/controllers/AuthWebController.ts',
+			[
+				['login', 'runWithLoginUser'],
+				['completeMfaChallenge', 'completePasswordLogin'],
+				['forgotPassword', 'findByEmail'],
+				['resetPassword', 'completeSignedPasswordReset'],
+				['confirmPassword', 'verifyPassword'],
+				['enrollMfa', 'findTotpStep'],
+			],
+		],
 	] as const) {
 		const source = files[file] ?? '';
 
 		for (const [method, operation] of methods) {
 			const action =
-				source.split(`  ${method}: BusinessRouteHandler =`)[1]?.split(/^  \w+: BusinessRouteHandler =/m)[0] ?? '';
+				source
+					.split(`  ${method}: BusinessRouteHandler =`)[1]
+					?.split(/^ {2}\w+: BusinessRouteHandler =/m)[0] ?? '';
 
 			expect(action, method).toContain('if (refused)');
-			expect(action, method).toMatch(new RegExp(`credentialAdmission\\(request,[\\s\\S]*${operation}\\(`));
+			expect(action, method).toMatch(
+				new RegExp(`credentialAdmission\\(request,[\\s\\S]*${operation}(?:\\?\\.)?\\(`),
+			);
 			expect(action.match(/credentialAdmission\(/g), method).toHaveLength(1);
 		}
 	}

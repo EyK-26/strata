@@ -223,7 +223,7 @@ function renderAuthProvider(plan: StarterFeaturePlan): string {
 	return `import { createAuthRuntimeConfig } from "@getstrata/bootstrap/auth/runtimeConfig";
 import type { MetadataFactory } from "@getstrata/bootstrap/persistenceContracts";
 ${users ? 'import { createMetadataAuthManager, type MetadataAuthOptions } from "@getstrata/bootstrap/providers/auth";' : 'import type { MetadataAuthOptions } from "@getstrata/bootstrap/providers/auth";'}
-${cookie ? 'import { createCookieSessionAuthManager, type CookieSessionAuthManager } from "@getstrata/bootstrap/web/session";\n' : ''}${users ? 'import { persistConsumedRecoveryHash } from "@getstrata/core/auth/passwordLogin";\n' : 'import { AuthManager, GuestGuard } from "@getstrata/core/auth/guard";\n'}import { csrfTokenOptionsFromEnvironment } from "@getstrata/core/http/csrfToken";
+${cookie ? 'import { createCookieSessionAuthManager, type CookieSessionAuthManager } from "@getstrata/bootstrap/web/session";\n' : ''}${users ? 'import { persistAcceptedTotpStep, persistConsumedRecoveryHash } from "@getstrata/core/auth/passwordLogin";\n' : 'import { AuthManager, GuestGuard } from "@getstrata/core/auth/guard";\n'}import { csrfTokenOptionsFromEnvironment } from "@getstrata/core/http/csrfToken";
 import { intendedUrlCookieOptionsFromEnvironment } from "@getstrata/core/auth/intendedUrlCookie";
 import { flashSessionOptionsFromEnvironment } from "@getstrata/core/http/flashSession";
 ${users ? 'import { throttleUnavailableResponse } from "@getstrata/core/http/throttleMiddleware";\n' : ''}
@@ -275,6 +275,10 @@ export function createStarterAuthServices(options: StarterAuthServicesOptions): 
 
     const auth = createMetadataAuthManager(directory, { ...snapshot, jwt: config.jwt, credentialAdmission, mfaSecrets, mechanisms: ${plan.decisions.bearerApi ? `[...${JSON.stringify(mechanisms)}, ...(env.AUTH_BASIC_ENABLED === "true" ? ["basic"] as const : [])]` : JSON.stringify(mechanisms)}${cookie ? ', sessionGuard: session(ports)' : ''} }, async (record, hash) => {
       await withAuthIdentifier(ports, record.id, database => persistConsumedRecoveryHash(database, record.id, record.mfa_recovery_codes, hash));
+
+      return true;
+    }, async (record, step) => {
+      await withAuthIdentifier(ports, record.id, database => persistAcceptedTotpStep(database, record.id, record.mfa_secret, step));
 
       return true;
     });`

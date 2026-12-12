@@ -82,6 +82,7 @@ test("Basic authentication receives each application's captured MFA codec despit
 			accounts: { findByIdOrThrow: async () => record },
 			credentials: { verifyCredentials: async () => ({ id: record.id }) },
 			persistRecovery: async () => false,
+			persistTotp: async () => true,
 		});
 	});
 
