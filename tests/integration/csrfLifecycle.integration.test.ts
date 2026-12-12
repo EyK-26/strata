@@ -124,9 +124,7 @@ async function fixture(work: (origin: string) => Promise<void>) {
 				);
 
 			return lifecycle(request, () =>
-				path === '/throw-form'
-					? errors(request, run)
-					: withJsonErrorHandling(run)(),
+				path === '/throw-form' ? errors(request, run) : withJsonErrorHandling(run)(),
 			);
 		},
 	});
