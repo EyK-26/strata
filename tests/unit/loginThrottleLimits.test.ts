@@ -24,7 +24,7 @@ describe('memory login throttle', () => {
 	test('rejects limits that are not non-negative safe integers', () => {
 		for (const maxAttempts of [-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
 			expect(() => createMemoryLoginThrottleMiddleware({ maxAttempts, decaySeconds: 60 })).toThrow(
-				'Invalid memory throttle limit.',
+				'Throttle maxAttempts must be a non-negative safe integer.',
 			);
 		}
 	});

@@ -58,6 +58,7 @@ function resolveHttpResponseSettings(
 		},
 		maxBodyBytes: policy?.maxBodyBytes ?? 1_048_576,
 		rateLimitPerMinute: policy?.rateLimitPerMinute ?? 120,
+		memoryThrottle: Object.freeze({ ...policy?.memoryThrottle }),
 		namespace: policy?.namespace ?? 'strata',
 		trustForwardedFor: policy?.trustForwardedFor ?? false,
 		loginRateLimit: Object.freeze({ ...(policy?.loginRateLimit ?? resolveLoginRateLimit()) }),

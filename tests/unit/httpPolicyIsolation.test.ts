@@ -4,6 +4,7 @@ import { CORE_CONFIG_TOKEN } from '@getstrata/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
+import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { readClientIp } from '@getstrata/core/http/clientIp';
 import { createCorsMiddleware } from '@getstrata/core/http/corsMiddleware';
 import { validateUploadFile } from '@getstrata/core/http/parseMultipartUpload';
@@ -14,6 +15,7 @@ import { isPublicReadsEnabled } from '@getstrata/core/security/publicReads';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
+import { guestGuardOptions } from '../helpers/devAuthHeaders';
 
 import { createMockDependencies } from './testHelpers';
 
@@ -39,6 +41,8 @@ test('two HTTP owners retain origins, headers, body limits and late-created API 
 
 	const policyB = resolveHttpResponsePolicy(sourceB);
 
+	const guest = new AuthManager(new GuestGuard(guestGuardOptions()));
+
 	const make = (policy: typeof policyA) => {
 		const container = new ServiceContainer();
 
@@ -46,9 +50,14 @@ test('two HTTP owners retain origins, headers, body limits and late-created API 
 
 		return createHttpKernel(
 			createMockDependencies(container, undefined, undefined, undefined, {
-				metadata: () => {
-					throw new Error('No metadata needed by response-policy probes.');
-				},
+				metadata: () => ({
+					authenticate: (request) => guest.authenticate(request),
+					memberships: async () => [],
+					userTenantId: async () => {
+						throw new Error('Tenancy is off for response-policy probes.');
+					},
+					tenant: async () => null,
+				}),
 				tenancy: 'none',
 				production: false,
 				allowTenantDevHeaders: false,
@@ -101,9 +110,9 @@ test('two HTTP owners retain origins, headers, body limits and late-created API 
 		expect(
 			(await respondB(new Request('https://api.test', { method: 'POST', body: '12345' }))).status,
 		).toBe(200);
-		const apiA = withMiddleware(...kernelA.group('api'))(() => new Response('a'));
+		const apiA = kernelA.wrap('api', async () => new Response('a'));
 
-		const apiB = withMiddleware(...kernelB.group('api'))(() => new Response('b'));
+		const apiB = kernelB.wrap('api', async () => new Response('b'));
 
 		await runWithRequestMeta({ ipAddress: '203.0.113.15', userAgent: null }, async () => {
 			for (const [api, expected] of [

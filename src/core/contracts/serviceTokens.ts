@@ -4,7 +4,7 @@ import type { AbilityChecker } from '../auth/abilityChecker';
 import type { AuthReader } from '../auth/authReader';
 import type { PolicyAuthorizer, PolicyRegistry } from '../auth/policy';
 import type { EventDispatcher } from '../events/eventBusClass';
-import type { ThrottleQuotaPolicy } from '../http/throttleMiddleware';
+import type { ThrottleQuotaPolicy, ThrottleStore } from '../http/throttleMiddleware';
 import type { MailSender } from '../mail/mailer';
 import type { QueueDispatcher } from '../queue/index';
 import type { QueueServices } from '../queue/queueServices';
@@ -27,6 +27,14 @@ const CORE_TENANT_RESOLVER_TOKEN = createServiceToken<TenantResolver>('core.tena
 
 const CORE_HTTP_CLEANUP_TOKEN =
 	createServiceToken<(cleanup: () => void) => void>('core.httpCleanup');
+
+/** The application's one throttle store, created by the first HTTP kernel that needs it. */
+interface SharedThrottleStore {
+	resolve(create: () => ThrottleStore): ThrottleStore;
+}
+
+const CORE_HTTP_THROTTLE_STORE_TOKEN =
+	createServiceToken<SharedThrottleStore>('core.httpThrottleStore');
 
 const CORE_TRACING_RUNTIME_TOKEN = createServiceToken<TracingRuntime>('core.tracingRuntime');
 
@@ -95,6 +103,7 @@ function resolveAuthUserDirectory(container: ServiceContainerLike): AuthAccountL
 	return directory;
 }
 
+export type { SharedThrottleStore };
 export {
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
@@ -102,6 +111,7 @@ export {
 	CORE_CONFIG_TOKEN,
 	CORE_EVENT_BUS_TOKEN,
 	CORE_HTTP_CLEANUP_TOKEN,
+	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	CORE_MAIL_TOKEN,
 	CORE_POLICY_GATE_TOKEN,

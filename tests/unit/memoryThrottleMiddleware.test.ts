@@ -260,11 +260,12 @@ describe('bounded middleware admission', () => {
 		).toBe(503);
 	});
 
-	test('storage saturation and invalid policies fail closed; disposal does not affect other instances', async () => {
+	test('saturation shares an overflow bucket, invalid policies fail closed, disposal stays local', async () => {
 		const first = createMemoryThrottleMiddleware({
 			maxAttempts: 1,
 			decaySeconds: 60,
 			maxBuckets: 1,
+			overflowIdentities: 2,
 		});
 
 		const second = createMemoryThrottleMiddleware({ maxAttempts: 1, decaySeconds: 60 });
@@ -275,11 +276,15 @@ describe('bounded middleware admission', () => {
 
 		const next = async () => new Response('ok');
 
+		const asUser = (id: number) =>
+			runWithAuthUser({ id, role: 'member' }, async () => (await first(request, next)).status);
+
 		expect((await first(request, next)).status).toBe(200);
-		expect(
-			(await runWithAuthUser({ id: 2, role: 'member' }, () => first(request, next))).status,
-		).toBe(503);
+		// Later identities share one overflow bucket sized for two identities, never a 503.
+		expect([await asUser(2), await asUser(3), await asUser(4)]).toEqual([200, 200, 429]);
+		// The live bucket is never evicted, so its lockout holds.
 		expect((await first(request, next)).status).toBe(429);
+		expect(first.stats().retainedBuckets).toBe(1);
 		first.dispose();
 		expect((await second(request, next)).status).toBe(200);
 		second.dispose();
@@ -306,7 +311,7 @@ describe('bounded middleware admission', () => {
 		}
 
 		expect(() => createMemoryThrottleMiddleware({ maxAttempts: -1, decaySeconds: 60 })).toThrow(
-			'limit',
+			'maxAttempts',
 		);
 	});
 });

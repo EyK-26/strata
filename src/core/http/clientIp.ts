@@ -61,4 +61,92 @@ function readClientIp(request: Request, env: EnvRecord = {}): string | undefined
 	return currentRequestMeta().ipAddress ?? undefined;
 }
 
-export { isPrivateAddress, readClientIp, trustForwardedFor };
+/** Expand an IPv6 address to its eight hextets; undefined when it is not one. */
+function ipv6Hextets(address: string): number[] | undefined {
+	const zoneless = address.split('%', 1)[0] ?? '';
+
+	const halves = zoneless.split('::');
+
+	if (halves.length > 2) {
+		return undefined;
+	}
+
+	const parse = (half: string | undefined): number[] | undefined => {
+		const parts = half ? half.split(':') : [];
+
+		const hextets: number[] = [];
+
+		for (const [index, part] of parts.entries()) {
+			if (index === parts.length - 1 && part.includes('.')) {
+				const fields = part.split('.');
+
+				if (
+					fields.length !== 4 ||
+					fields.some((field) => !/^\d{1,3}$/.test(field) || Number(field) > 255)
+				) {
+					return undefined;
+				}
+
+				const octets = fields.map(Number);
+
+				hextets.push(
+					(octets[0] ?? 0) * 256 + (octets[1] ?? 0),
+					(octets[2] ?? 0) * 256 + (octets[3] ?? 0),
+				);
+				continue;
+			}
+
+			if (!/^[0-9a-f]{1,4}$/i.test(part)) {
+				return undefined;
+			}
+
+			hextets.push(Number.parseInt(part, 16));
+		}
+
+		return hextets;
+	};
+
+	const head = parse(halves[0]);
+
+	const tail = parse(halves[1]);
+
+	if (!head || !tail) {
+		return undefined;
+	}
+
+	const missing = 8 - head.length - tail.length;
+
+	if (halves.length === 1 ? missing !== 0 : missing < 1) {
+		return undefined;
+	}
+
+	return [...head, ...Array<number>(halves.length === 1 ? 0 : missing).fill(0), ...tail];
+}
+
+/**
+ * The identity a throttle counts for an address. One IPv6 subscriber holds a whole /64, so
+ * counting each address separately would hand them billions of fresh buckets: IPv6
+ * addresses count per /64 prefix. IPv4 (including IPv4-mapped IPv6) counts per address.
+ */
+function throttleAddressIdentity(address: string): string {
+	const hextets = ipv6Hextets(address);
+
+	if (!hextets) {
+		return address;
+	}
+
+	const mappedIpv4 = hextets.slice(0, 5).every((hextet) => hextet === 0) && hextets[5] === 0xffff;
+
+	if (mappedIpv4) {
+		const [high = 0, low = 0] = hextets.slice(6);
+
+		return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+	}
+
+	return `${hextets
+		.slice(0, 4)
+		.map((hextet) => hextet.toString(16))
+		.join(':')}::/64`;
+}
+
+export { isPrivateAddress, readClientIp, throttleAddressIdentity, trustForwardedFor };

@@ -267,6 +267,32 @@ other than `"` and `\`. Any other value, including an empty header or one with s
 non-ASCII characters, is replaced by a generated UUID, which is echoed in the response.
 An empty header used to fail every kernel route with a 500.
 
+### One API throttle per request and per application
+
+- **`kernel.group('api')` no longer throttles.** It holds only CSRF protection. The API
+  limit belongs to the route: `kernel.wrap('api', ...)`, `kernel.wrapApi(...)`,
+  `kernel.wrapRouteMap(...)` and module routes apply it, once per request however deeply
+  they nest. Code that built its own chain with `withMiddleware(...kernel.group('api'))`
+  loses the limit: wrap the handler with `kernel.wrap('api', handler)` instead, or add
+  `createThrottleMiddleware` yourself.
+- **One store per application.** All kernels of an application, and its login and
+  registration limits, count in one store (one Redis connection, or one bounded memory
+  store) that closes with the application. Before, each kernel and each wrapped route
+  owned a store, so two kernels gave a client twice the limit.
+- **Refused requests do no business work.** The API limit is checked after authentication
+  and tenant selection and before the business invocation; a 429 or 503 no longer opens a
+  tenant transaction.
+- **A full memory store no longer answers 503 to new clients.** Past `maxBuckets`, new
+  identities share one overflow bucket per limit sized for `overflowIdentities` identities
+  (default 100, from 1 to 1,000,000). Set both through the response policy's
+  `memoryThrottle` option. Live buckets are still never evicted. SCIM memory throttles are
+  unchanged.
+- **IPv6 clients count per /64.** One subscriber holds a whole /64; counting each address
+  gave them an unlimited supply of buckets. IPv4-mapped IPv6 addresses count as the IPv4
+  address. Counters keyed by the old per-address identity simply expire.
+- Invalid throttle policies now say which field is wrong (`maxAttempts` or
+  `decaySeconds`) instead of "Invalid memory throttle limit."
+
 ### Run the CLI with `bun strata`
 
 Documentation, generated READMEs and `AGENTS.md` now say `bun strata <command>` instead of

@@ -69,6 +69,8 @@ export interface HttpPersistenceOptions {
 		cors?: import('@getstrata/core/http/corsMiddleware').CorsOptions;
 		maxBodyBytes?: number;
 		rateLimitPerMinute?: number;
+		/** Bounds of the in-memory throttle store used when no Redis URL is configured. */
+		memoryThrottle?: import('@getstrata/core/http/memoryThrottleMiddleware').MemoryThrottleStoreOptions;
 		namespace?: string;
 		trustForwardedFor?: boolean;
 		loginRateLimit?: import('./rateLimit').LoginRateLimitConfig;

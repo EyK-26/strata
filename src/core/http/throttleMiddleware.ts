@@ -4,7 +4,7 @@ import { currentAuthUser } from '@getstrata/core/auth/authContext';
 import { currentTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
 import { RedisClient } from 'bun';
 
-import { readClientIp } from './clientIp';
+import { readClientIp, throttleAddressIdentity } from './clientIp';
 import type { Middleware } from './middleware';
 import { currentRequestMeta } from './requestMetaContext';
 import { tooManyRequestsResponse } from './throttleResponse';
@@ -25,15 +25,37 @@ interface ThrottleIdentityPolicy {
 	readonly trustForwardedFor?: boolean;
 }
 
-interface ThrottleOptions extends ThrottleIdentityPolicy {
-	redisUrl: string;
+/** What one throttle counts: who, how many attempts, per how long. */
+interface ThrottlePolicy extends ThrottleIdentityPolicy {
 	maxAttempts: number;
 	decaySeconds: number;
 	keyPrefix?: string;
-	commandTimeoutMs?: number;
-	redisClient?: RedisThrottleClient;
 	quotaPolicy?: ThrottleQuotaPolicy;
 }
+
+type ThrottleDecision = 'allowed' | 'limited' | 'unavailable';
+
+/**
+ * Counts attempts per key in fixed windows. An application holds one store, shared by
+ * every throttle, so each route never opens its own connection. `unavailable` means the
+ * store cannot decide: callers refuse the request rather than admit it.
+ */
+interface ThrottleStore {
+	attempt(key: string, maxAttempts: number, decaySeconds: number): Promise<ThrottleDecision>;
+	dispose(): void;
+}
+
+interface RedisThrottleStoreOptions {
+	redisUrl: string;
+	commandTimeoutMs?: number;
+	redisClient?: RedisThrottleClient;
+}
+
+/** A throttle over a shared store, or over a Redis store it owns. */
+type ThrottleOptions = ThrottlePolicy & ({ store: ThrottleStore } | RedisThrottleStoreOptions);
+
+/** Refuses a request with a response, or admits it with undefined. */
+type ThrottleAdmission = (request: Request) => Promise<Response | undefined>;
 
 function resolveThrottleIdentity(request: Request, trustForwardedFor = false): string {
 	const user = currentAuthUser();
@@ -46,7 +68,9 @@ function resolveThrottleIdentity(request: Request, trustForwardedFor = false): s
 		return `user:${user.id}`;
 	}
 
-	return readClientIp(request, { TRUST_FORWARDED_FOR: String(trustForwardedFor) }) ?? 'unknown';
+	const address = readClientIp(request, { TRUST_FORWARDED_FOR: String(trustForwardedFor) });
+
+	return address === undefined ? 'unknown' : throttleAddressIdentity(address);
 }
 
 type RedisThrottleClient = Pick<RedisClient, 'send'>;
@@ -137,9 +161,7 @@ async function consumeRedisThrottle(
 }
 
 /** Reuse a healthy connection; failed owned connections are recreated on the next request. */
-function createRedisThrottleConsumer(
-	options: Pick<ThrottleOptions, 'redisUrl' | 'redisClient' | 'commandTimeoutMs'>,
-) {
+function createRedisThrottleConsumer(options: RedisThrottleStoreOptions) {
 	let ownedClient: RedisClient | undefined;
 
 	const controller = new AbortController();
@@ -211,7 +233,7 @@ function throttleUnavailableResponse(): Response {
 
 function resolveThrottleQuota(
 	request: Request,
-	options: Pick<ThrottleOptions, 'maxAttempts' | 'quotaPolicy' | 'trustForwardedFor'>,
+	options: Pick<ThrottlePolicy, 'maxAttempts' | 'quotaPolicy' | 'trustForwardedFor'>,
 	identity = resolveThrottleIdentity(request, options.trustForwardedFor),
 ): number {
 	const limit = options.quotaPolicy
@@ -231,62 +253,143 @@ function resolveThrottleQuota(
 	return limit;
 }
 
-function createThrottleMiddleware(options: ThrottleOptions): DisposableThrottle {
-	options = Object.freeze({ ...options });
+/** One Redis connection for every throttle that shares this store; recreated after a failure. */
+function createRedisThrottleStore(options: RedisThrottleStoreOptions): ThrottleStore {
+	const consume = createRedisThrottleConsumer(options);
 
-	if (!Number.isSafeInteger(options.maxAttempts) || options.maxAttempts < 0) {
+	return Object.freeze({
+		async attempt(key: string, maxAttempts: number, decaySeconds: number) {
+			let attempts: number;
+
+			try {
+				attempts = await consume(key, decaySeconds);
+			} catch {
+				return 'unavailable' as const;
+			}
+
+			// A disposal that lands after the command resolves must never admit the request.
+			if (consume.isDisposed()) {
+				return 'unavailable' as const;
+			}
+
+			return attempts > maxAttempts ? ('limited' as const) : ('allowed' as const);
+		},
+		dispose: () => consume.dispose(),
+	});
+}
+
+function assertThrottlePolicy(policy: ThrottlePolicy): void {
+	if (!Number.isSafeInteger(policy.maxAttempts) || policy.maxAttempts < 0) {
 		throw new Error('Throttle maxAttempts must be a non-negative safe integer.');
 	}
 
-	const consume = createRedisThrottleConsumer(options);
+	if (
+		!Number.isFinite(policy.decaySeconds) ||
+		policy.decaySeconds < 0 ||
+		policy.decaySeconds * 1000 > 2_147_483_647
+	) {
+		throw new Error('Throttle decaySeconds must be a finite window of at most 24 days.');
+	}
+}
 
-	const prefix = options.keyPrefix ?? 'throttle';
+/** Count one request against `policy` in `store`; the decision a middleware or kernel applies. */
+function createThrottleAdmission(
+	store: ThrottleStore,
+	policy: ThrottlePolicy,
+	defaultKeyPrefix = 'throttle',
+): ThrottleAdmission {
+	policy = Object.freeze({ ...policy });
+	assertThrottlePolicy(policy);
 
-	const middleware: Middleware = async (request, next) => {
-		const identity = resolveThrottleIdentity(request, options.trustForwardedFor);
+	const prefix = policy.keyPrefix ?? defaultKeyPrefix;
+
+	return async (request) => {
+		const identity = resolveThrottleIdentity(request, policy.trustForwardedFor);
 
 		let maxAttempts: number;
 
 		try {
-			maxAttempts = resolveThrottleQuota(request, options, identity);
-		} catch {
-			return throttleUnavailableResponse();
-		}
-		const key = redisThrottleKey(request, prefix, identity, undefined, options.namespace);
-
-		let attempts: number;
-
-		try {
-			attempts = await consume(key, options.decaySeconds);
+			maxAttempts = resolveThrottleQuota(request, policy, identity);
 		} catch {
 			return throttleUnavailableResponse();
 		}
 
-		if (consume.isDisposed()) {
+		const key = redisThrottleKey(request, prefix, identity, undefined, policy.namespace);
+
+		const decision = await store.attempt(key, maxAttempts, policy.decaySeconds);
+
+		if (decision === 'unavailable') {
 			return throttleUnavailableResponse();
 		}
 
-		if (attempts > maxAttempts) {
-			return await tooManyRequestsResponse(request, 'Too many requests.', options.decaySeconds);
+		if (decision === 'limited') {
+			return await tooManyRequestsResponse(request, 'Too many requests.', policy.decaySeconds);
+		}
+
+		return undefined;
+	};
+}
+
+/** Middleware form of an admission; `release` frees what the middleware owns. */
+function admissionMiddleware(admit: ThrottleAdmission, release: () => void): DisposableThrottle {
+	let disposed = false;
+
+	const middleware: Middleware = async (request, next) => {
+		const refused = await admit(request);
+
+		if (refused) {
+			return refused;
+		}
+
+		// A disposal that lands while the decision travels back must never admit the request.
+		if (disposed) {
+			return throttleUnavailableResponse();
 		}
 
 		return await next();
 	};
 
-	return Object.assign(middleware, { dispose: () => consume.dispose() });
+	return Object.assign(middleware, {
+		dispose() {
+			disposed = true;
+			release();
+		},
+	});
+}
+
+/** A throttle over a shared store (never disposed here) or over a Redis store it owns. */
+function createThrottleMiddleware(options: ThrottleOptions): DisposableThrottle {
+	assertThrottlePolicy(options);
+
+	if ('store' in options) {
+		return admissionMiddleware(createThrottleAdmission(options.store, options), () => undefined);
+	}
+
+	const store = createRedisThrottleStore(options);
+
+	return admissionMiddleware(createThrottleAdmission(store, options), () => store.dispose());
 }
 
 export type {
 	DisposableThrottle,
 	RedisThrottleClient,
+	RedisThrottleStoreOptions,
+	ThrottleAdmission,
+	ThrottleDecision,
 	ThrottleIdentityPolicy,
 	ThrottleOptions,
+	ThrottlePolicy,
 	ThrottleQuotaContext,
 	ThrottleQuotaPolicy,
+	ThrottleStore,
 };
 export {
+	admissionMiddleware,
+	assertThrottlePolicy,
 	consumeRedisThrottle,
 	createRedisThrottleConsumer,
+	createRedisThrottleStore,
+	createThrottleAdmission,
 	createThrottleMiddleware,
 	redisThrottleKey,
 	resolveThrottleIdentity,

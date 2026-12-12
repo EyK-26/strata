@@ -56,12 +56,15 @@ function buildModuleRoutes(
 
 	const plan = compileRoutePlan(sources, apiPrefix);
 
+	// Module API routes count each request once against the application throttle, however
+	// many API wrappers a handler nests.
 	const routes = enterModuleRoutes(plan.routes, (callback) =>
 		kernel.composed(
 			withMiddleware(...middleware)(callback),
 			'json',
 			identityModes(callback),
 			scimMiddleware(callback),
+			true,
 		),
 	);
 
