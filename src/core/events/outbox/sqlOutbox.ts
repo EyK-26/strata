@@ -1,3 +1,5 @@
+import { PersistenceError } from '@getstrata/core/database/errors';
+
 import {
 	assertNoOwnedTransaction,
 	assertOwnedSession,
@@ -6,7 +8,6 @@ import {
 
 import type { ExecutionOptions } from '../../contracts/application';
 import type { SelectedSession } from '../../contracts/persistence';
-import { PersistenceError } from '../../database/errors';
 import type { TransactionSession } from '../../database/session';
 import { resolveTenant } from '../../tenant/resolveTenant';
 import {
