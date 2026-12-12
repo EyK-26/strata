@@ -13,6 +13,7 @@ import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 test('atomic TOTP persistence validates claims and requires exactly one accepted row', async () => {
 	let rows: { id: number }[] = [{ id: 7 }];
+
 	let writes = 0;
 
 	await withBoundDatabase(
@@ -38,11 +39,13 @@ test('atomic TOTP persistence validates claims and requires exactly one accepted
 					message: 'mfa_invalid',
 				});
 			}
+
 			for (const step of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
 				await expect(
 					persistAcceptedTotpStep(database, 7, 'protected-secret', step),
 				).rejects.toMatchObject({ status: 422 });
 			}
+
 			expect(writes).toBe(0);
 			await persistAcceptedTotpStep(database, 7, 'protected-secret', 123);
 			for (const unexpected of [[], [{ id: 7 }, { id: 7 }]]) {
@@ -51,6 +54,7 @@ test('atomic TOTP persistence validates claims and requires exactly one accepted
 					persistAcceptedTotpStep(database, 7, 'protected-secret', 123),
 				).rejects.toMatchObject({ status: 422 });
 			}
+
 			expect(writes).toBe(3);
 		},
 	);
@@ -58,16 +62,22 @@ test('atomic TOTP persistence validates claims and requires exactly one accepted
 
 test('password workflows await TOTP persistence and preserve failures', async () => {
 	const secret = 'JBSWY3DPEHPK3PXP';
+
 	const user = {
 		password: await hashPassword('fixture-password'),
 		is_active: true,
 		mfa_enabled: true,
 		mfa_secret: secret,
 	};
+
 	const secrets = createMfaSecretCodec({ APP_ENV: 'local' });
+
 	const step = Math.floor(Date.now() / 30_000);
+
 	const code = generateTotp(secret, step);
+
 	const order: string[] = [];
+
 	const recovery = async () => {
 		order.push('recovery');
 	};
@@ -79,9 +89,11 @@ test('password workflows await TOTP persistence and preserve failures', async ()
 	const failure = new Error('unavailable');
 
 	await expect(
-		authenticatePasswordAccount(user, 'fixture-password', code, secrets, recovery, { persistTotp: async () => {
-			throw failure;
-		} }),
+		authenticatePasswordAccount(user, 'fixture-password', code, secrets, recovery, {
+			persistTotp: async () => {
+				throw failure;
+			},
+		}),
 	).rejects.toBe(failure);
 	expect(order).toEqual([]);
 	const result = await authenticatePasswordAccount(
@@ -90,12 +102,14 @@ test('password workflows await TOTP persistence and preserve failures', async ()
 		code,
 		secrets,
 		recovery,
-		{ persistTotp: async (record, accepted) => {
-			expect(record).toBe(user);
-			expect(accepted).toBe(step);
-			await Promise.resolve();
-			order.push('totp');
-		} },
+		{
+			persistTotp: async (record, accepted) => {
+				expect(record).toBe(user);
+				expect(accepted).toBe(step);
+				await Promise.resolve();
+				order.push('totp');
+			},
+		},
 	);
 
 	expect(result).toEqual({ ok: true, consumedTotpStep: step, user });
@@ -104,14 +118,18 @@ test('password workflows await TOTP persistence and preserve failures', async ()
 
 test('Basic paths await TOTP claims and retain persistence errors', async () => {
 	const secret = 'JBSWY3DPEHPK3PXP';
+
 	const password = await hashPassword('fixture-password');
+
 	const step = Math.floor(Date.now() / 30_000);
+
 	const request = new Request('http://fixture.test', {
 		headers: {
 			authorization: `Basic ${btoa('fixture:fixture-password')}`,
 			'x-mfa-code': generateTotp(secret, step),
 		},
 	});
+
 	const failure = new Error('database unavailable');
 
 	for (const directPassword of [false, true]) {
@@ -122,6 +140,7 @@ test('Basic paths await TOTP claims and retain persistence errors', async () => 
 			mfa_secret: secret,
 			password: directPassword ? password : undefined,
 		};
+
 		const base = {
 			mfaSecrets: createMfaSecretCodec({ APP_ENV: 'local' }),
 			accounts: { findByIdOrThrow: async () => record },
@@ -141,6 +160,7 @@ test('Basic paths await TOTP claims and retain persistence errors', async () => 
 			new UnprocessableEntityError('different'),
 		]) {
 			let calls = 0;
+
 			const guard = new BasicAuthGuard({
 				...base,
 				persistTotp: async (account, accepted) => {
@@ -148,6 +168,7 @@ test('Basic paths await TOTP claims and retain persistence errors', async () => 
 					expect(accepted).toBe(step);
 					calls++;
 					await Promise.resolve();
+
 					if (outcome instanceof Error) {
 						throw outcome;
 					}
@@ -161,6 +182,7 @@ test('Basic paths await TOTP claims and retain persistence errors', async () => 
 			} else {
 				expect((await guard.resolve(request))?.id ?? null).toBe(outcome === true ? 7 : null);
 			}
+
 			expect(calls).toBe(1);
 		}
 	}

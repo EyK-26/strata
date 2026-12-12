@@ -168,7 +168,9 @@ async function withApp(
 		process.env.APP_DATABASE_URL = r.href;
 		process.env.MIGRATION_DATABASE_URL = a.href;
 		admin = new SQL(a.href);
+		const { migrate } = await import(join(app, 'src/db/migrate.ts'));
 
+		await migrate();
 		await verify(app, admin);
 	} finally {
 		process.chdir(repoRoot);
@@ -310,6 +312,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 					process.env.OIDC_REDIRECT_URI = `${origin}/auth/oidc/callback`;
 
 					return bootstrapApp({
+						migrate: false,
 						mode: 'http',
 						server: { port, native: { hostname: '127.0.0.1' } },
 						services: [
@@ -352,7 +355,15 @@ for (const tenancy of ['column', 'rls'] as const) {
 
 				let recoveryIndex = 0;
 
-				const nextProof = () => recoveryCodes[recoveryIndex++];
+				const nextProof = () => {
+					const proof = recoveryCodes[recoveryIndex++];
+
+					if (!proof) {
+						throw new Error('Recovery code fixture exhausted.');
+					}
+
+					return proof;
+				};
 
 				let release = () => {};
 
@@ -829,21 +840,15 @@ for (const tenancy of ['column', 'rls'] as const) {
 
 				const boot = await bootstrapApp({ mode: 'command' });
 
-				const invoke = <T>(
-					work: (ports: ExecutionPersistence) => T | Promise<T>,
-				): Promise<T> =>
+				const invoke = <T>(work: (ports: ExecutionPersistence) => T | Promise<T>): Promise<T> =>
 					boot.invoke(
 						{ kind: 'command', actor: { kind: 'system', policy: 'fixture.password-workflow' } },
 						work,
 					);
 
-				const setup = <T>(
-					work: (database: SelectedSession) => T | Promise<T>,
-				): Promise<T> =>
+				const setup = <T>(work: (database: SelectedSession) => T | Promise<T>): Promise<T> =>
 					invoke(({ database, policy }) =>
-						tenancy === 'rls'
-							? policy.run(database, { kind: 'bypass' }, work)
-							: work(database),
+						tenancy === 'rls' ? policy.run(database, { kind: 'bypass' }, work) : work(database),
 					);
 
 				const password = 'Workflow!Password123';
@@ -881,7 +886,9 @@ for (const tenancy of ['column', 'rls'] as const) {
 						);
 					});
 
-					if (!target || !neighbor) throw new Error('Missing workflow fixtures');
+					if (!target || !neighbor) {
+						throw new Error('Missing workflow fixtures');
+					}
 
 					const id = Number(target.get('id'));
 
@@ -911,7 +918,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 					const verify = Bun.password.verify.bind(Bun.password);
 
 					for (const mutation of [
-						"UPDATE users SET is_active=false WHERE id=$1",
+						'UPDATE users SET is_active=false WHERE id=$1',
 						"UPDATE users SET is_active=true,password='changed-hash' WHERE id=$1",
 					]) {
 						let checked = false;
@@ -920,7 +927,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 							if (plain === password) {
 								checked = true;
 								const [open] = await admin.unsafe(
-									"SELECT count(*) AS count FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND xact_start IS NOT NULL",
+									'SELECT count(*) AS count FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND xact_start IS NOT NULL',
 								);
 
 								expect(Number(open?.count)).toBe(0);
@@ -936,9 +943,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 						try {
 							expect(await login()).toMatchObject({
 								ok: false,
-								error: mutation.includes('password=')
-									? 'invalid_credentials'
-									: 'account_inactive',
+								error: mutation.includes('password=') ? 'invalid_credentials' : 'account_inactive',
 							});
 							expect(checked).toBe(true);
 						} finally {
@@ -970,7 +975,9 @@ for (const tenancy of ['column', 'rls'] as const) {
 					const request = () => {
 						const link = mails.at(-1)?.body.trim().split('\n').at(-1);
 
-						if (!link) throw new Error('Missing reset mail link');
+						if (!link) {
+							throw new Error('Missing reset mail link');
+						}
 
 						return new Request(link);
 					};

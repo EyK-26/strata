@@ -92,6 +92,7 @@ describe('totp', () => {
 
 test('step proofs identify the accepted counter and preserve boolean verification', () => {
 	const originalNow = Date.now;
+
 	const secret = 'JBSWY3DPEHPK3PXP';
 
 	try {
@@ -99,9 +100,7 @@ test('step proofs identify the accepted counter and preserve boolean verificatio
 		const step = Math.floor(Date.now() / 30_000);
 
 		for (const offset of [-1, 0, 1]) {
-			expect(findTotpStep(secret, ` ${generateTotp(secret, step + offset)} `)).toBe(
-				step + offset,
-			);
+			expect(findTotpStep(secret, ` ${generateTotp(secret, step + offset)} `)).toBe(step + offset);
 		}
 
 		expect(findTotpStep(secret, generateTotp(secret, step - 2))).toBeNull();

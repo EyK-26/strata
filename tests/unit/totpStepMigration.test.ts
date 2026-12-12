@@ -4,6 +4,7 @@ import migration from '../../src/db/migrations/0040_add_user_mfa_totp_step';
 
 test('TOTP migration adds a nullable counter and reverses it', async () => {
 	const statements: string[] = [];
+
 	const database = {
 		async unsafe<T>(query: string): Promise<T[]> {
 			statements.push(query);

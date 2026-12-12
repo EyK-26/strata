@@ -29,9 +29,7 @@ export function renderAuthImports({
 
 	if (htmlAuth) {
 		imports.push(`import { parseFormBody } from "@getstrata/bootstrap/web/forms";`);
-		imports.push(
-			`import { wrapWebRegister } from "@getstrata/bootstrap/web/routing";`,
-		);
+		imports.push(`import { wrapWebRegister } from "@getstrata/bootstrap/web/routing";`);
 
 		if (github) {
 			imports.push(`import { GitHubOAuthProvider } from "@getstrata/core/auth/oauth/providers";`);

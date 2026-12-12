@@ -99,7 +99,10 @@ export async function authenticatePasswordAccount<
 	mfaCode: string | undefined,
 	secrets: MfaSecretCodec,
 	persistRecovery: (user: User, consumedHash: string | undefined) => Promise<void>,
-	{ verification, persistTotp }: {
+	{
+		verification,
+		persistTotp,
+	}: {
 		verification?: (currentHash: string | null | undefined) => boolean;
 		persistTotp?: (user: User, step: number) => Promise<void>;
 	} = {},

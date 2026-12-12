@@ -842,7 +842,9 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	});
 	await browserPage.goto(`${origin}/forgot-password`);
 	const csrfField = await browserPage.locator('input[name="_token"]').inputValue();
+
 	const limitEmail = `credential-limit-${crypto.randomUUID()}@example.test`;
+
 	const browserReset = await browserPage.request.post(`${origin}/forgot-password`, {
 		form: { _token: csrfField, email: limitEmail },
 		headers: { origin },

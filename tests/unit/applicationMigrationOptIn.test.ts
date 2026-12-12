@@ -63,7 +63,8 @@ for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 		const environment = {
 			APP_ENV,
 			APP_URL: 'https://migration-opt-in.example.test',
-			APP_DATABASE_URL: database.url,
+			// The app receives its isolated connection from database(), independent of defaults.
+			APP_DATABASE_URL: UNOPENED_POSTGRES.url,
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
 			MAIL_DRIVER: 'smtp',

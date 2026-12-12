@@ -20,9 +20,9 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
           }`,
 					)})),
           POST: kernel.wrapWeb(kernel.wrapIdentity(${renderAction(
-							actions,
-							'completeMfaChallenge',
-							`async (request, _ports) => {
+						actions,
+						'completeMfaChallenge',
+						`async (request, _ports) => {
             const pending = authServices.pendingMfa.read(request);
 
             if (!pending) {
@@ -63,7 +63,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
             return signed;
             });
           }`,
-						)})),
+					)})),
         },
 `;
 }
@@ -126,9 +126,9 @@ ${
 					)},
           ),
           POST: kernel.wrapWeb(kernel.wrapIdentity(${renderAction(
-							actions,
-							'login',
-							`async (request, _ports) => {
+						actions,
+						'login',
+						`async (request, _ports) => {
               const { fields } = await parseFormBody(request);
 
               const { email, password, mfa_code } = parseLoginCredentials(fields);
@@ -149,7 +149,7 @@ ${
               return authServices.session(_ports).signInRedirect(sessionUser(user), "/");
               });
             }`,
-						)})),
+					)})),
         },
         "/register": {
           GET: kernel.wrapWebGuest(${renderAction(
@@ -279,7 +279,10 @@ ${
 					)}))),
         },
         "/logout": {
-          POST: kernel.wrapWebAuthenticatedAllowUnverified(kernel.wrapIdentity(${renderAction(actions, 'logout', `async (request, _ports) => {
+          POST: kernel.wrapWebAuthenticatedAllowUnverified(kernel.wrapIdentity(${renderAction(
+						actions,
+						'logout',
+						`async (request, _ports) => {
             const { credentialSource } = await _ports.auth.resolveWithSource(request);
 
             if (credentialSource !== "session") {
@@ -287,7 +290,8 @@ ${
             }
 
             return authServices.session(_ports).signOutRedirect(request, "/");
-          }`)})),
+          }`,
+					)})),
         },${
 					verify
 						? `

@@ -445,14 +445,9 @@ test('prepared login verification rejects changed passwords and uses fresh accou
 			throw new Error('Missing accounts do not acquire a lock');
 		},
 		(record, _ports, verification) =>
-			authenticatePasswordAccount(
-				record,
-				'prepared-password',
-				undefined,
-				secrets,
-				async () => {},
-				{ verification },
-			),
+			authenticatePasswordAccount(record, 'prepared-password', undefined, secrets, async () => {}, {
+				verification,
+			}),
 		'prepared-password',
 	);
 

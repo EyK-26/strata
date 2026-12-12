@@ -739,10 +739,7 @@ describe('Generated application security', () => {
 
 		await sql.unsafe(
 			'UPDATE users SET mfa_enabled = true, mfa_secret = $1, mfa_last_totp_step = NULL WHERE email = $2',
-			[
-				protectMfaSecret(secret, createMfaSecretCodec(process.env)),
-				'demo@example.com',
-			],
+			[protectMfaSecret(secret, createMfaSecretCodec(process.env)), 'demo@example.com'],
 		);
 		try {
 			const unauthenticated = await fetch(`${origin}/api/v1/auth/login`, {

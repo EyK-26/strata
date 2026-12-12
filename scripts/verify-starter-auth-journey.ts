@@ -734,7 +734,9 @@ try {
 		assert.equal(pending.headers.get('location'), '/login/mfa');
 		await status(pending, 302, 'MFA challenge required');
 		await status(
-			await request('/login/mfa', { code: generateTotp(secret, Math.floor(Date.now() / 30_000) + 1) }),
+			await request('/login/mfa', {
+				code: generateTotp(secret, Math.floor(Date.now() / 30_000) + 1),
+			}),
 			302,
 			'TOTP completes login',
 		);

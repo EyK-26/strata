@@ -159,6 +159,7 @@ function recoveryCodes(html: string): string[] {
 
 async function client(origin: string, email: string, password: string, proofs?: readonly string[]) {
 	let proofIndex = 0;
+
 	const csrf = await jsonCsrfHeaders(origin);
 
 	let cookie = csrf.cookie;
@@ -267,7 +268,11 @@ test.skipIf(!adminSource || !runtimeSource)(
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
 			const { value: boot } = await bootOnFreePort(async (port) =>
-				bootstrapApp({ mode: 'http', server: { port, native: { hostname: '127.0.0.1' } } }),
+				bootstrapApp({
+					migrate: true,
+					mode: 'http',
+					server: { port, native: { hostname: '127.0.0.1' } },
+				}),
 			);
 
 			const selectedUsers = (database: SelectedSession) =>
@@ -500,7 +505,11 @@ test.skipIf(!adminSource || !runtimeSource)(
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
 			const { value: boot } = await bootOnFreePort(async (port) =>
-				bootstrapApp({ mode: 'http', server: { port, native: { hostname: '127.0.0.1' } } }),
+				bootstrapApp({
+					migrate: true,
+					mode: 'http',
+					server: { port, native: { hostname: '127.0.0.1' } },
+				}),
 			);
 
 			const selectedUsers = (database: SelectedSession) =>
@@ -604,6 +613,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 
 						expect((await initial.confirm()).status).toBe(302);
 						const previousSecret = await initial.setup();
+
 						const enrolled = await initial.submit(previousSecret);
 
 						expect(enrolled.status).toBe(200);

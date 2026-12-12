@@ -219,7 +219,10 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 						});
 
 						const totpRequest = new Request(request, {
-							headers: { ...Object.fromEntries(request.headers), 'x-mfa-code': generateTotp(secret) },
+							headers: {
+								...Object.fromEntries(request.headers),
+								'x-mfa-code': generateTotp(secret),
+							},
 						});
 
 						expect((await guard.resolve(totpRequest))?.id).toBe(1);

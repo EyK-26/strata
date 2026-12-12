@@ -29,9 +29,13 @@ test('Postgres TOTP claims are atomic and bound to the exact secret', () =>
 
 				await migration.up(migrationDatabase);
 				const secrets = createMfaSecretCodec({ KMS_ENCRYPTION_KEY: '11'.repeat(32) });
+
 				const secret = 'JBSWY3DPEHPK3PXP';
+
 				const stored = secrets.protectMfaSecret(secret);
+
 				const step = Math.floor(Date.now() / 30_000);
+
 				const record = { mfa_enabled: true, mfa_secret: stored };
 
 				await database.execute({
@@ -45,6 +49,7 @@ test('Postgres TOTP claims are atomic and bound to the exact secret', () =>
 				);
 
 				expect(proof).toEqual({ ok: true, consumedTotpStep: step });
+
 				if (!proof.ok) {
 					throw new Error('Expected valid proof');
 				}
@@ -72,7 +77,10 @@ test('Postgres TOTP claims are atomic and bound to the exact secret', () =>
 						text: 'SELECT id,mfa_last_totp_step::text AS step FROM users ORDER BY id',
 						params: [],
 					}),
-				).toEqual([{ id: 1, step: String(step + 1) }, { id: 2, step: null }]);
+				).toEqual([
+					{ id: 1, step: String(step + 1) },
+					{ id: 2, step: null },
+				]);
 				const rotated = secrets.protectMfaSecret('GEZDGNBVGY3TQOJQ');
 
 				await database.execute({
@@ -87,12 +95,16 @@ test('Postgres TOTP claims are atomic and bound to the exact secret', () =>
 					text: 'UPDATE users SET mfa_enabled=FALSE WHERE id=1',
 					params: [],
 				});
-				await expect(persistAcceptedTotpStep(database, 1, rotated, step + 1)).rejects.toMatchObject({
-					status: 422,
-				});
-				await expect(persistAcceptedTotpStep(database, 3, rotated, step + 1)).rejects.toMatchObject({
-					status: 422,
-				});
+				await expect(persistAcceptedTotpStep(database, 1, rotated, step + 1)).rejects.toMatchObject(
+					{
+						status: 422,
+					},
+				);
+				await expect(persistAcceptedTotpStep(database, 3, rotated, step + 1)).rejects.toMatchObject(
+					{
+						status: 422,
+					},
+				);
 				await migration.down(migrationDatabase);
 				expect(
 					await database.execute({

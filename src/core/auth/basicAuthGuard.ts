@@ -91,9 +91,7 @@ class BasicAuthGuard implements AuthGuard {
 	}
 
 	private async persistTotp(record: AuthUserRecord, step: number): Promise<boolean> {
-		const persistence = requireAuthCapability<
-			Required<Pick<BasicAuthGuardOptions, 'persistTotp'>>
-		>(
+		const persistence = requireAuthCapability<Required<Pick<BasicAuthGuardOptions, 'persistTotp'>>>(
 			this.options,
 			['persistTotp'],
 			'Basic TOTP persistence',

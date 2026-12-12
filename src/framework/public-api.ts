@@ -184,7 +184,7 @@ export {
 	runWithAuthUser,
 } from '../core/auth/authContext.ts';
 export type { BasicAuthGuardOptions } from '../core/auth/basicAuthGuard.ts';
-export { BasicAuthGuard } from '../core/auth/basicAuthGuard.ts';
+export { BasicAuthGuard, CredentialAdmissionError } from '../core/auth/basicAuthGuard.ts';
 export type { AuthGuard, AuthOutcome } from '../core/auth/guard.ts';
 export {
 	ApiTokenGuard,

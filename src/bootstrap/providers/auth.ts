@@ -126,12 +126,21 @@ export function createMetadataAuthManager(
 				mfaSecrets: options.mfaSecrets,
 			};
 		} else if (credentials) {
-			basic = { accounts, credentials, persistRecovery, persistTotp, mfaSecrets: options.mfaSecrets };
+			basic = {
+				accounts,
+				credentials,
+				persistRecovery,
+				persistTotp,
+				mfaSecrets: options.mfaSecrets,
+			};
 		} else {
 			throw new TypeError('Basic authentication requires an email lookup or credential verifier.');
 		}
 
-		add('basic', new BasicAuthGuard({ ...basic, credentialAdmission: options.credentialAdmission }));
+		add(
+			'basic',
+			new BasicAuthGuard({ ...basic, credentialAdmission: options.credentialAdmission }),
+		);
 	}
 
 	if (enabled.has('session')) {
