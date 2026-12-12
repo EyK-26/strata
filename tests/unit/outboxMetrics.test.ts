@@ -84,10 +84,10 @@ test('malformed database responses fail rather than produce metrics', async () =
 		),
 		valid.map((row, index) =>
 			index === 0 ? { state: 'pending_due', count: 0, lateness_ms: Infinity } : row,
+		),
 		valid.map((row, index) =>
 			index === 0 ? { state: 'pending_due', count: 0, lateness_ms: -1 } : row,
 		),
-	]) {
 	]) {
 		rows = invalid;
 		const collector = createOutboxMetricsCollector({ observeReadOnly });
