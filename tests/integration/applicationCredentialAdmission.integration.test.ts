@@ -23,12 +23,19 @@ import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPos
 test('bootstrap refuses preboot credentials and hands the live admission to Basic authentication', async () => {
 	await withIsolatedPostgres(async (database) => {
 		const root = await mkdtemp(join(tmpdir(), 'strata-credential-admission-'));
+
 		let application: Application | undefined;
+
 		let admit: CredentialAdmission | undefined;
+
 		let preboot: Promise<Response | undefined> | undefined;
+
 		const findByEmail = mock(async () => null);
+
 		const verifyCredentials = mock(async () => null);
+
 		const business = mock(async () => new Response('Must not run.'));
+
 		const authToken = createServiceToken<ApplicationAuthServices>('fixture.credential.auth');
 
 		const definition: AppDefinition<ApplicationAuthServices> = {
@@ -46,14 +53,20 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 					ok(options.credentialAdmission);
 					admit = options.credentialAdmission;
 					preboot = admit(new Request('https://api.test/preboot'), 'member@example.test');
-					const manager = new AuthManager(new BasicAuthGuard({
-						accounts: { async findByIdOrThrow() { throw new Error('Unexpected account lookup.'); } },
-						emailLookup: { findByEmail },
-						credentials: { verifyCredentials },
-						mfaSecrets: createMfaSecretCodec({}),
-						persistRecovery: async () => true,
-						credentialAdmission: options.credentialAdmission,
-					}));
+					const manager = new AuthManager(
+						new BasicAuthGuard({
+							accounts: {
+								async findByIdOrThrow() {
+									throw new Error('Unexpected account lookup.');
+								},
+							},
+							emailLookup: { findByEmail },
+							credentials: { verifyCredentials },
+							mfaSecrets: createMfaSecretCodec({}),
+							persistRecovery: async () => true,
+							credentialAdmission: options.credentialAdmission,
+						}),
+					);
 
 					return {
 						metadata: () => ({
@@ -78,14 +91,17 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 				'/basic': createHttpKernel(dependencies).wrapApi(business),
 			}),
 		};
+
 		const app = defineApp(definition);
 
-		const request = () => new Request('https://api.test/basic', {
-			headers: {
-				authorization: `Basic ${btoa('member@example.test:password')}`,
-				accept: 'application/json',
-			},
-		});
+		const request = () =>
+			new Request('https://api.test/basic', {
+				headers: {
+					authorization: `Basic ${btoa('member@example.test:password')}`,
+					accept: 'application/json',
+				},
+			});
+
 		const fromAddress = <T>(address: string, work: () => Promise<T>) =>
 			runWithRequestMeta({ ipAddress: address, userAgent: null }, work);
 
@@ -146,9 +162,11 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 
 			const liveAdmission = admit;
 
-			expect(await fromAddress('203.0.113.83', () =>
-				liveAdmission(new Request('https://api.test/other'), 'other@example.test')))
-				.toBeUndefined();
+			expect(
+				await fromAddress('203.0.113.83', () =>
+					liveAdmission(new Request('https://api.test/other'), 'other@example.test'),
+				),
+			).toBeUndefined();
 
 			expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
 			expect((await liveAdmission(request(), 'unused@example.test'))?.status).toBe(503);
