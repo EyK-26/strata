@@ -16,6 +16,7 @@ test('outbox diagnostics use bounded fixed messages and distinguish permanent pr
 		expect(failure.message).toBe(failure.failure.message);
 		expect(new TextEncoder().encode(failure.message).byteLength).toBeLessThanOrEqual(256);
 	}
+
 	for (const code of [
 		'listener_failed',
 		'delivery_cancelled',
@@ -29,6 +30,7 @@ test('outbox diagnostics use bounded fixed messages and distinguish permanent pr
 		expect(failure.message.length).toBeGreaterThan(0);
 		expect(new TextEncoder().encode(failure.message).byteLength).toBeLessThanOrEqual(256);
 	}
+
 	const failure = deliveryFailure('listener_failed');
 
 	Reflect.set(failure, 'message', 'one delivery cannot poison later diagnostics');

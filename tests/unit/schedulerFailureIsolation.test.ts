@@ -5,8 +5,8 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import {
 	runDueScheduledTasks,
 	Schedule,
-	type SchedulerLeaseStore,
 	SchedulerLeaseLostError,
+	type SchedulerLeaseStore,
 } from '@getstrata/core/scheduler/schedule';
 
 import { SingleRunnerLeaseStore } from '../../src/core/scheduler/leases';
@@ -58,9 +58,7 @@ test('a tick runs every due task in order and reports all original handler failu
 	expect((failure as AggregateError).errors[1]).toBe(second);
 
 	order.length = 0;
-	const retry = await runDueScheduledTasks(schedule, now, options).catch(
-		(error: unknown) => error,
-	);
+	const retry = await runDueScheduledTasks(schedule, now, options).catch((error: unknown) => error);
 
 	// Failed leases were released; completed later tasks keep their completion marker.
 	expect(order).toEqual(['first', 'second']);
@@ -324,6 +322,7 @@ test('in-process cron propagates failures after later work and drains on stop', 
 
 	try {
 		await app.start();
+
 		if (!tick) {
 			throw new Error('Native cron callback was not registered');
 		}

@@ -10,9 +10,13 @@ import { mapDatabaseHttpError } from '@getstrata/core/http/databaseError';
 import { errorResponse } from '@getstrata/core/http/response';
 import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
 
-const native = (errno: string) => Object.assign(new Error('private SQL and credentials'), {
-	code: 'ERR_POSTGRES_SERVER_ERROR', errno, detail: 'private row', constraint: 'private index',
-});
+const native = (errno: string) =>
+	Object.assign(new Error('private SQL and credentials'), {
+		code: 'ERR_POSTGRES_SERVER_ERROR',
+		errno,
+		detail: 'private row',
+		constraint: 'private index',
+	});
 
 test('domain, filesystem and unmarked SQLSTATE fields are never native database failures', async () => {
 	for (const error of [
@@ -24,12 +28,19 @@ test('domain, filesystem and unmarked SQLSTATE fields are never native database 
 	]) {
 		expect(isPostgresError(error)).toBe(false);
 		expect(isUniqueConstraintError(error)).toBe(false);
-		await expect(withDatabaseErrorHandling(async () => { throw error; })).rejects.toBe(error);
+		await expect(
+			withDatabaseErrorHandling(async () => {
+				throw error;
+			}),
+		).rejects.toBe(error);
 	}
+
 	let reads = 0;
+
 	const error = Object.defineProperty({}, 'code', {
 		get() {
 			reads++;
+
 			return 'ERR_POSTGRES_SERVER_ERROR';
 		},
 	});
@@ -40,7 +51,9 @@ test('domain, filesystem and unmarked SQLSTATE fields are never native database 
 
 test('database HTTP causes stay opaque without losing the original failure chain', () => {
 	const error = native('XX000');
+
 	const neutral = mapDatabaseError(error);
+
 	const mapped = mapDatabaseHttpError(neutral);
 
 	expect(mapped.cause).toBe(neutral);
@@ -51,15 +64,19 @@ test('database HTTP causes stay opaque without losing the original failure chain
 
 test('native PostgreSQL HTTP responses and logs use only safe messages', async () => {
 	const error = native('XX000');
+
 	const logs = spyOn(console, 'error').mockImplementation(() => {});
+
 	try {
 		const response = errorResponse(error);
+
 		expect(await response.text()).not.toContain('private');
 		const html = await webErrorResponse(
 			error,
 			new Request('https://example.test/', { headers: { accept: 'text/html' } }),
 			{ enabled: true, production: false },
 		);
+
 		expect(await html?.text()).not.toContain('private');
 		expect(logs).toHaveBeenCalled();
 		expect(JSON.stringify(logs.mock.calls)).not.toContain('private');

@@ -162,9 +162,11 @@ describe('mapDatabaseHttpError', () => {
 	});
 
 	test('uses default postgres error messages when detail is missing', () => {
-		const failure = (errno: string) => mapDatabaseHttpError({
-			code: 'ERR_POSTGRES_SERVER_ERROR', errno,
-		});
+		const failure = (errno: string) =>
+			mapDatabaseHttpError({
+				code: 'ERR_POSTGRES_SERVER_ERROR',
+				errno,
+			});
 
 		expect(failure('23505').message).toContain('already exists');
 		expect(failure('23503').message).toBe('Operation conflicts with related records.');
@@ -177,10 +179,15 @@ describe('mapDatabaseHttpError', () => {
 test('ambiguous foreign-key failures never claim every failure is a missing parent', () => {
 	for (const error of [
 		{
-			code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23503',
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			errno: '23503',
 			detail: 'Key is still referenced from table "order_items".',
 		},
-		{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23503', detail: 'Key is not present in table "products".' },
+		{
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			errno: '23503',
+			detail: 'Key is not present in table "products".',
+		},
 	]) {
 		const mapped = mapDatabaseHttpError(error);
 
@@ -192,7 +199,11 @@ test('ambiguous foreign-key failures never claim every failure is a missing pare
 });
 
 test('direct terminal constraints retain safe transport status without rewriting unknown durability', () => {
-	const native = { code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23505', detail: 'private record value' };
+	const native = {
+		code: 'ERR_POSTGRES_SERVER_ERROR',
+		errno: '23505',
+		detail: 'private record value',
+	};
 
 	const failure = new PersistenceError('DATABASE_TRANSACTION_UNKNOWN', {
 		cause: native,

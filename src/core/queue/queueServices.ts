@@ -30,8 +30,7 @@ type QueueInvocation = <T>(
 type FailureInput = Parameters<FailedJobService['recordFailure']>[0];
 
 type QueueAttemptAdmission =
-	| { readonly accepted: true }
-	| { readonly quarantine: QueueQuarantineReason };
+	{ readonly accepted: true } | { readonly quarantine: QueueQuarantineReason };
 
 interface QueueServices extends Pick<
 	FailedJobService,
@@ -163,6 +162,7 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 
 			try {
 				normalizeExecutionEnvelope(execution);
+
 				return { accepted: true };
 			} catch {
 				return { quarantine: 'QUEUE_ENVELOPE_INVALID' };

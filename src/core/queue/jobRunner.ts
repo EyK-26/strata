@@ -313,7 +313,12 @@ async function runQueueJob(
 		// a job that was never constructed, so it follows the queue's retry policy instead. A job
 		// this worker does not know is recorded at once under its own name, so `queue:retry` can
 		// run it after that job is deployed.
-		if (!job && !tenantFailure && !unknownJob && !(factoryFailure && options.recordFactoryFailure)) {
+		if (
+			!job &&
+			!tenantFailure &&
+			!unknownJob &&
+			!(factoryFailure && options.recordFactoryFailure)
+		) {
 			throw error;
 		}
 
@@ -365,9 +370,4 @@ async function runQueueJob(
 }
 
 export type { OutgoingQueueJobEnvelope, QueueJobEnvelope };
-export {
-	admitQueueMessage,
-	parseQueueJobEnvelope,
-	runQueueJob,
-	snapshotQueueJobEnvelope,
-};
+export { admitQueueMessage, parseQueueJobEnvelope, runQueueJob, snapshotQueueJobEnvelope };

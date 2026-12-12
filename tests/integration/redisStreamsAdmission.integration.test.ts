@@ -1,5 +1,4 @@
 import { expect } from 'bun:test';
-import { RedisClient } from 'bun';
 
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { Job } from '@getstrata/core/queue';
@@ -16,6 +15,7 @@ import {
 	streamDeadLetterKey,
 	streamQueueKey,
 } from '@getstrata/core/queue/redisQueue';
+import { RedisClient } from 'bun';
 
 import { streamControlKey, streamRetryKey } from '../../src/core/queue/redisStreamsProtocol';
 import { normalizeExecutionEnvelope } from '../../src/core/runtime/executionContext';
@@ -40,9 +40,15 @@ async function fixture(
 		reasons(): Promise<string[]>;
 	}) => Promise<void>,
 ): Promise<void> {
-	const key = 'strata:test:stream-admission:' + crypto.randomUUID();
+	const url = process.env.REDIS_URL;
 
-	const client = new RedisClient(process.env.REDIS_URL!);
+	if (!url) {
+		throw new Error('Redis admission tests require REDIS_URL.');
+	}
+
+	const key = `strata:test:stream-admission:${crypto.randomUUID()}`;
+
+	const client = new RedisClient(url);
 
 	const registry = new JobRegistry();
 
@@ -103,7 +109,7 @@ async function fixture(
 	};
 
 	const worker = new RedisStreamsWorker(
-		process.env.REDIS_URL!,
+		url,
 		services,
 		registry,
 		0,
@@ -173,20 +179,16 @@ async function fixture(
 				expect(await client.send('ZCARD', [streamRetryKey(key)])).toBe(0);
 			},
 			reasons: async () => {
-				const rows = (await client.send('XRANGE', [
-					streamDeadLetterKey(key),
-					'-',
-					'+',
-				])) as Array<[string, string[]]>;
+				const rows = (await client.send('XRANGE', [streamDeadLetterKey(key), '-', '+'])) as Array<
+					[string, string[]]
+				>;
 
 				return rows.map(([, fields]) => fields[fields.indexOf('reason') + 1] ?? '');
 			},
 		});
 	} finally {
 		worker.close();
-		const controls = (await client.send('KEYS', [
-			streamQueueKey(key) + ':control:*',
-		])) as string[];
+		const controls = (await client.send('KEYS', [`${streamQueueKey(key)}:control:*`])) as string[];
 
 		await client.del(
 			streamQueueKey(key),
@@ -200,7 +202,7 @@ async function fixture(
 
 for (const state of ['cancelled', 'expired'] as const) {
 	for (const identity of ['valid', 'missing', 'invalid'] as const) {
-		redisTest(state + ' checks ' + identity + ' identity before controls', async () => {
+		redisTest(`${state} checks ${identity} identity before controls`, async () => {
 			await fixture(async (f) => {
 				let constructed = 0;
 
@@ -208,12 +210,12 @@ for (const state of ['cancelled', 'expired'] as const) {
 					constructed++;
 
 					return {
-					handle: async () => {
-						throw new Error('Must not execute.');
-					},
-				};
+						handle: async () => {
+							throw new Error('Must not execute.');
+						},
+					};
 				});
-				const jobId = streamQueueKey(f.key) + '/' + crypto.randomUUID();
+				const jobId = `${streamQueueKey(f.key)}/${crypto.randomUUID()}`;
 
 				const control = streamControlKey(f.key, jobId);
 
@@ -269,11 +271,14 @@ redisTest('malformed execution data is quarantined before factories or execution
 			return { handle: async () => {} };
 		});
 		await f.push({
-			name: 'malformed', payload: {}, jobId: ' \t ', handoff: f.sign('malformed'),
+			name: 'malformed',
+			payload: {},
+			jobId: ' \t ',
+			handoff: f.sign('malformed'),
 		});
-		const deep = '{"nested":'.repeat(12000) + '{}' + '}'.repeat(12000);
+		const deep = `${'{"nested":'.repeat(12000)}{}${'}'.repeat(12000)}`;
 
-		await f.push('{"name":"malformed","payload":' + deep + '}');
+		await f.push(`{"name":"malformed","payload":${deep}}`);
 		await f.push('{"name":"malformed","payload":{"n":1e400}}');
 
 		for (let index = 0; index < 3; index++) {
@@ -289,7 +294,7 @@ redisTest('malformed execution data is quarantined before factories or execution
 });
 
 for (const kind of ['factory', 'handler'] as const) {
-	redisTest(kind + ' handoff-shaped errors are execution failures, never quarantine', async () => {
+	redisTest(`${kind} handoff-shaped errors are execution failures, never quarantine`, async () => {
 		await fixture(async (f) => {
 			let constructed = 0;
 
@@ -348,7 +353,10 @@ redisTest('factory failures retain reservations until recording succeeds', async
 redisTest('operational admission errors remain pending and recover', async () => {
 	await fixture(async (f) => {
 		await f.push({
-			name: 'expired', payload: {}, deadlineAtMs: 1, handoff: f.sign('expired'),
+			name: 'expired',
+			payload: {},
+			deadlineAtMs: 1,
+			handoff: f.sign('expired'),
 		});
 		f.failVerification(new Error('Verifier temporarily unavailable.'));
 		await expect(f.worker.processNext()).rejects.toThrow('Verifier temporarily unavailable.');

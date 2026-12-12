@@ -14,7 +14,9 @@ import { ForbiddenError, HttpError } from '@getstrata/core/errors/http';
 
 describe('isUniqueConstraintError', () => {
 	test('detects postgres unique failures', () => {
-		expect(isUniqueConstraintError({ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23505' })).toBe(true);
+		expect(isUniqueConstraintError({ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23505' })).toBe(
+			true,
+		);
 		expect(isUniqueConstraintError({ code: 'ERR_POSTGRES_SERVER_ERROR', errno: 23505 })).toBe(true);
 		// Driver codes that are not a SQLSTATE (the removed SQLite driver's, for one) are not classified.
 		expect(isUniqueConstraintError({ code: 'SQLITE_CONSTRAINT_UNIQUE' })).toBe(false);
@@ -105,7 +107,8 @@ test('neutral error serialization hides opaque cause and result without freezing
 	assert.equal(error.message, 'Database transaction outcome is unknown.');
 	assert.equal(error.data, 'unknown');
 	const mapped = mapDatabaseError({
-		code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23505',
+		code: 'ERR_POSTGRES_SERVER_ERROR',
+		errno: '23505',
 		detail: secret,
 		constraint: secret,
 		message: secret,
@@ -334,8 +337,10 @@ test('database classification and generic wrappers never print raw driver errors
 
 	try {
 		const cause = {
-			code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23505',
-			detail: 'private email and SQL', message: 'secret',
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			errno: '23505',
+			detail: 'private email and SQL',
+			message: 'secret',
 		};
 
 		mapDatabaseError(cause);

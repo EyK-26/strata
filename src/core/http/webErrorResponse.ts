@@ -78,7 +78,11 @@ function logServerError(error: unknown, mappedError: HttpError): void {
 
 	appLogger.error('Unhandled request error', {
 		status: mappedError.status,
-		error: databaseFailure ? mappedError.message : error instanceof Error ? error.message : String(error),
+		error: databaseFailure
+			? mappedError.message
+			: error instanceof Error
+				? error.message
+				: String(error),
 		stack: !databaseFailure && error instanceof Error ? error.stack : undefined,
 	});
 }

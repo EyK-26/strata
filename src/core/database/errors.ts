@@ -139,7 +139,9 @@ function isPostgresError(error: unknown): error is PostgresErrorLike {
 	const code = Object.getOwnPropertyDescriptor(error, 'code');
 
 	return Boolean(
-		code && 'value' in code && typeof code.value === 'string' &&
+		code &&
+		'value' in code &&
+		typeof code.value === 'string' &&
 		code.value.startsWith('ERR_POSTGRES_'),
 	);
 }
@@ -170,6 +172,7 @@ function classifyPostgresFailure(error: unknown): Readonly<PostgresFailure> | nu
 		if (seen.has(current) || seen.size >= 32) {
 			return null;
 		}
+
 		seen.add(current);
 		current = Object.getOwnPropertyDescriptor(current, 'cause')?.value;
 	}
@@ -208,10 +211,14 @@ function classifyPostgresFailure(error: unknown): Readonly<PostgresFailure> | nu
 			kind = 'cancelled';
 			break;
 		default:
-			kind = sqlState?.startsWith('08') || ['57P01', '57P02', '57P03'].includes(sqlState ?? '') ||
+			kind =
+				sqlState?.startsWith('08') ||
+				['57P01', '57P02', '57P03'].includes(sqlState ?? '') ||
 				/^ERR_POSTGRES_CONNECTION_/.test(current.code)
-				? 'connection'
-				: current.code === 'ERR_POSTGRES_QUERY_CANCELLED' ? 'cancelled' : 'other';
+					? 'connection'
+					: current.code === 'ERR_POSTGRES_QUERY_CANCELLED'
+						? 'cancelled'
+						: 'other';
 	}
 
 	return Object.freeze({
@@ -294,8 +301,10 @@ function canRetryPostgresFailure(error: unknown): boolean {
 
 	while (current instanceof PersistenceError) {
 		if (
-			seen.has(current) || seen.size >= 32 ||
-			current.data === 'unknown' || current.data === 'committed' ||
+			seen.has(current) ||
+			seen.size >= 32 ||
+			current.data === 'unknown' ||
+			current.data === 'committed' ||
 			current.code === 'DATABASE_TRANSACTION_UNKNOWN' ||
 			current.code === 'DATABASE_POST_COMMIT_FAILED'
 		) {
@@ -331,7 +340,10 @@ function waitForRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
 		}, delayMs);
 
 		signal?.addEventListener('abort', abort, { once: true });
-		if (signal?.aborted) abort();
+
+		if (signal?.aborted) {
+			abort();
+		}
 	});
 }
 
@@ -349,9 +361,14 @@ async function retryTransient<T>(
 	const signal = options?.signal;
 
 	if (
-		typeof operation !== 'function' || idempotent !== true ||
-		!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 10 ||
-		!Number.isInteger(delayMs) || delayMs < 0 || delayMs > 1000 ||
+		typeof operation !== 'function' ||
+		idempotent !== true ||
+		!Number.isInteger(maxAttempts) ||
+		maxAttempts < 1 ||
+		maxAttempts > 10 ||
+		!Number.isInteger(delayMs) ||
+		delayMs < 0 ||
+		delayMs > 1000 ||
 		(signal !== undefined && !(signal instanceof AbortSignal))
 	) {
 		throw new TypeError(

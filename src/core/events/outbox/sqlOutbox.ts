@@ -14,6 +14,7 @@ import {
 	type TenantContext,
 } from '../../tenant/tenantContext';
 
+import { type DeliveryFailure, deliveryFailure, PermanentOutboxFailure } from './diagnostics';
 import {
 	clock,
 	identifier,
@@ -24,7 +25,6 @@ import {
 	retryable,
 	sql,
 } from './support';
-import { deliveryFailure, type DeliveryFailure, PermanentOutboxFailure } from './diagnostics';
 import { ownerBrand } from './types';
 import type {
 	Claim,
@@ -283,7 +283,9 @@ class SqlOutbox {
 	}
 
 	private async claim(applicationShutdown?: AbortSignal): Promise<Claim | 'exhausted' | null> {
-		if (this.listeners.size === 0) return null;
+		if (this.listeners.size === 0) {
+			return null;
+		}
 
 		const acquire = async (db: TransactionSession) => {
 			if (applicationShutdown?.aborted) {
@@ -306,7 +308,10 @@ class SqlOutbox {
 			const eligible = ` AND EXISTS (SELECT 1 FROM strata_outbox_event AS registered_event
         WHERE registered_event.id = strata_outbox_delivery.event_id AND (${registered}))`;
 
-			const claimParams = [now, ...listeners.flatMap((listener) => [listener.name, listener.event])];
+			const claimParams = [
+				now,
+				...listeners.flatMap((listener) => [listener.name, listener.event]),
+			];
 
 			// Separate indexed scans avoid locking the entire due set during a filesort.
 			// Recover expired owners first so a constant arrival stream cannot starve recovery.
@@ -525,7 +530,10 @@ class SqlOutbox {
 			(ports) => {
 				const scope = assertOwnedSession(this.owner, ports.database);
 
-				return this.processSelected({ signal: scope.signal, poll: options.poll === true }, applicationShutdown);
+				return this.processSelected(
+					{ signal: scope.signal, poll: options.poll === true },
+					applicationShutdown,
+				);
 			},
 		);
 	}
@@ -541,7 +549,12 @@ class SqlOutbox {
 			claim = await this.claim(applicationShutdown);
 		} catch (error) {
 			// Only the idle polling loop can defer a failed claim. Delivery has not started yet.
-			if (options.poll && !options.signal.aborted && !applicationShutdown?.aborted && retryable(error)) {
+			if (
+				options.poll &&
+				!options.signal.aborted &&
+				!applicationShutdown?.aborted &&
+				retryable(error)
+			) {
 				return false;
 			}
 
@@ -712,7 +725,7 @@ class SqlOutbox {
 			diagnostic =
 				error instanceof PermanentOutboxFailure
 					? error.failure
-					: diagnostic ?? deliveryFailure('listener_failed');
+					: (diagnostic ?? deliveryFailure('listener_failed'));
 			success = false;
 		} finally {
 			clearInterval(heartbeat);
@@ -741,7 +754,7 @@ class SqlOutbox {
 						? null
 						: options.signal.aborted
 							? deliveryFailure('delivery_cancelled')
-							: diagnostic ?? deliveryFailure('listener_failed');
+							: (diagnostic ?? deliveryFailure('listener_failed'));
 
 				await this.finish(claim, failure, options.signal);
 			}
