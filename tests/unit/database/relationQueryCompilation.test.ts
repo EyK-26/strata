@@ -70,12 +70,23 @@ class ScopedRepository extends BaseRepository<Far, 'id'> {
 		this.#tenantId = tenantId;
 	}
 
-	applyScope(options: QueryOptions<Far>): QueryOptions<Far> {
-		const { where = {}, ...rest } = options;
+	applyScope(options: Omit<QueryOptions<Far>, 'where'> = {}): Omit<QueryOptions<Far>, 'where'> {
+		return {
+			...options,
+			whereNodes: [
+				...(options.whereNodes ?? []),
+				{ kind: 'and', where: { tenant_id: this.#tenantId } },
+			],
+		};
+	}
 
+	protected override findWhere(
+		where: QueryWhere<Far>,
+		options: Omit<QueryOptions<Far>, 'where'> = {},
+	): Promise<Far[]> {
 		this.scopes.push(where);
 
-		return { ...rest, where: { ...where, tenant_id: this.#tenantId } };
+		return super.findWhere(where, options);
 	}
 }
 
@@ -91,15 +102,7 @@ const scopedDefinition = defineRepository({
 	table,
 	dependencies: [],
 	create: (binding) => new ScopedRepository(binding),
-	hooks: { transformQuery: scopedPlan },
 });
-
-function scopedPlan(
-	plan: QueryOptions<Far>,
-	binding: RepositoryBinding<Far, 'id'>,
-): QueryOptions<Far> {
-	return binding.session.repository(scopedDefinition).applyScope(plan);
-}
 
 for (const driver of ['pgsql'] as const) {
 	describe(`relation SQL compilation with ${driver}`, () => {
@@ -183,7 +186,7 @@ for (const driver of ['pgsql'] as const) {
 			);
 		});
 
-		test('pivot reads preserve typed related query hooks and bound private state', async () => {
+		test('pivot reads preserve explicit predicates and bound private state', async () => {
 			const connection = new RecordingConnection();
 
 			await withRepositories(
@@ -210,6 +213,7 @@ for (const driver of ['pgsql'] as const) {
 						[{ id: 2 }, { id: 5 }, { id: 2 }],
 						pivot,
 						related,
+						related.applyScope(),
 					);
 
 					expect(grouped.get(2)).toEqual([child]);
@@ -224,12 +228,17 @@ for (const driver of ['pgsql'] as const) {
 
 					const count = connection.calls.length;
 
-					expect(await repository.loadBelongsToManyForParents([], pivot, related)).toEqual(
-						new Map(),
-					);
+					expect(
+						await repository.loadBelongsToManyForParents([], pivot, related, related.applyScope()),
+					).toEqual(new Map());
 					expect(connection.calls).toHaveLength(count);
 					connection.responses.push([]);
-					const empty = await repository.loadBelongsToManyForParents([{ id: 2 }], pivot, related);
+					const empty = await repository.loadBelongsToManyForParents(
+						[{ id: 2 }],
+						pivot,
+						related,
+						related.applyScope(),
+					);
 
 					expect(empty.get(2)).toEqual([]);
 					expect(connection.calls).toHaveLength(count + 1);

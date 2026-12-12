@@ -30,6 +30,7 @@ import {
 	resolveAbilitiesForRole,
 } from '@getstrata/core/auth/abilityCatalog';
 import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
+import { definePolicies, type Policy } from '@getstrata/core/auth/policy';
 import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
 import { clearSessionCookie } from '@getstrata/core/auth/sessionCookie';
 import { displayableValue, validateEnv } from '@getstrata/core/config/envSchema';
@@ -184,6 +185,8 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 		readonly roleAbilities?: MetadataAuthOptions['roleAbilities'];
 	};
 	readonly models: NonNullable<DatabaseDefinition['models']>;
+	/** Application policies share the authorization gate with module policies. */
+	readonly policies?: Readonly<Record<string, Policy>>;
 	/** Disable generated model-cache effects when the application owns cache invalidation. */
 	readonly automaticModelCacheInvalidation?: boolean;
 	/**
@@ -246,6 +249,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		auth: Object.freeze({ ...input.auth }),
 		publicTenancy: snapshotPublicTenancy(input.publicTenancy),
 		models: Object.freeze([...input.models]),
+		policies: definePolicies(input.policies ?? {}),
 		repositories: Object.freeze([...(input.repositories ?? [])]),
 		outbox: Object.freeze({
 			...input.outbox,
@@ -701,8 +705,18 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						boot({ container }) {
 							const registry = container.resolve(CORE_POLICY_REGISTRY_TOKEN);
 
-							for (const module of modules) {
-								for (const [name, policy] of Object.entries(module.policies ?? {})) {
+							const registered = new Set<string>();
+
+							for (const policies of [
+								definition.policies,
+								...modules.map((module) => module.policies ?? {}),
+							]) {
+								for (const [name, policy] of Object.entries(policies)) {
+									if (registered.has(name)) {
+										throw new Error(`Policy resource "${name}" is already registered.`);
+									}
+
+									registered.add(name);
 									registry.register(name, policy);
 								}
 							}
@@ -734,6 +748,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			},
 			definition: {
 				config: { application: { url: config.appUrl, production } },
+				shutdownTimeoutMs: config.shutdownTimeoutMs,
 				providers: [
 					...definition.providers,
 					...(options.providers ?? []),
@@ -866,7 +881,7 @@ export async function serveApplication(
 		await import('@getstrata/core/lifecycle/gracefulShutdown');
 
 	// The boot snapshot's timeout, not one read again from the process environment.
-	const lifecycle = new LifecycleCoordinator({ timeoutMs: app.config.shutdownTimeoutMs });
+	const lifecycle = new LifecycleCoordinator({ ownerTimeoutMs: app.config.shutdownTimeoutMs });
 
 	lifecycle.register(
 		'application',

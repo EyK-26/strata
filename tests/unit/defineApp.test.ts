@@ -11,6 +11,7 @@ import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
 import { createViewProvider } from '@getstrata/bootstrap/providers/view';
 import { ADMIN_ABILITIES, MEMBER_ABILITIES } from '@getstrata/core/auth/abilityCatalog';
+import { Policy, policyResource } from '@getstrata/core/auth/policy';
 import { EnvValidationError } from '@getstrata/core/config/envSchema';
 import type { Application } from '@getstrata/core/contracts/application';
 import {
@@ -2548,3 +2549,101 @@ test('exposing the managed queue itself never creates a second shutdown owner', 
 	expect((await boot.application.stop()).successful).toBe(true);
 	expect(closes).toBe(1);
 });
+
+test('application policy registration snapshots its map and shares authorization with modules', async () => {
+	class NotePolicy extends Policy {
+		override view() {
+			return true;
+		}
+	}
+
+	const policies = { notes: new NotePolicy() };
+
+	const { root, app } = await fixture({
+		policies,
+		routes: (dependencies) => {
+			const kernel = createHttpKernel(dependencies);
+
+			return {
+				'/notes': kernel.wrapPolicy(
+					policyResource(policies, 'notes'),
+					'view',
+					async () => new Response('visible'),
+				),
+				'/denied': kernel.wrapPolicy('notes', 'create', async () => new Response('unreachable')),
+				'/module': kernel.wrapPolicy('module', 'view', async () => new Response('module')),
+			};
+		},
+	});
+
+	// Changing the caller's map after defineApp cannot replace a captured authorization decision.
+	policies.notes = new (class extends NotePolicy {
+		override view() {
+			return false;
+		}
+	})();
+	await mkdir(join(root, 'src/modules/policy'), { recursive: true });
+	await writeFile(
+		join(root, 'src/modules/policy/index.ts'),
+		`import {Policy} from ${JSON.stringify(join(process.cwd(), 'src/core/auth/policy.ts'))};
+export default {name:"module-policy",policies:{module:new class extends Policy {view(){return true;}}()}};`,
+	);
+	const boot = await app.createAppServer({
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		onConstructed(owner) {
+			owners.push(owner);
+		},
+	});
+
+	ok(boot.server);
+	for (const [path, status] of [
+		['/notes', 200],
+		['/denied', 403],
+		['/module', 200],
+	] as const) {
+		const response = await fetch(new URL(path, boot.server.url));
+
+		expect(response.status).toBe(status);
+		await response.text();
+	}
+
+	expect((await boot.application.stop()).successful).toBe(true);
+});
+
+test.each(['application-module', 'module-module'] as const)(
+	'policy registration rejects a duplicate %s resource before transport startup',
+	async (collision) => {
+		const { root, app } = await fixture({
+			policies:
+				collision === 'application-module' ? { notes: new (class extends Policy {})() } : {},
+		});
+
+		for (const name of collision === 'module-module' ? ['first', 'second'] : ['first']) {
+			await mkdir(join(root, 'src/modules', name), { recursive: true });
+			await writeFile(
+				join(root, 'src/modules', name, 'index.ts'),
+				`import {Policy} from ${JSON.stringify(join(process.cwd(), 'src/core/auth/policy.ts'))};
+export default {name:"${name}",policies:{notes:new class extends Policy {}()}};`,
+			);
+		}
+
+		let transported = false;
+
+		await expect(
+			app.createApp({
+				onConstructed(owner) {
+					owners.push(owner);
+				},
+				transports: [
+					{
+						name: 'fixture.policy',
+						setup() {
+							transported = true;
+						},
+					},
+				],
+			}),
+		).rejects.toThrow('Policy resource "notes" is already registered.');
+		expect(transported).toBe(false);
+	},
+);

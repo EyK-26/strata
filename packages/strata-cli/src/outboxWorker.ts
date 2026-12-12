@@ -7,6 +7,7 @@ import {
 
 interface OutboxWorkerApplication {
 	readonly application: Application;
+	readonly config?: { readonly shutdownTimeoutMs: number };
 	readonly outboxWorker: OutboxWorkerTransport;
 }
 
@@ -25,13 +26,15 @@ async function runOutboxWorkerCommand(options: OutboxWorkerOptions): Promise<voi
 		throw new TypeError('Outbox workers require boot() returning an application-owned transport.');
 	}
 
-	const lifecycle = options.lifecycle ?? new LifecycleCoordinator();
+	let application: OutboxWorkerApplication | undefined;
+
+	const lifecycle =
+		options.lifecycle ??
+		new LifecycleCoordinator({ ownerTimeoutMs: () => application?.config?.shutdownTimeoutMs });
 
 	if (lifecycle.isShuttingDown) {
 		throw new Error('Cannot start an outbox worker during shutdown.');
 	}
-
-	let application: OutboxWorkerApplication | undefined;
 
 	let running: Promise<void> | undefined;
 

@@ -32,11 +32,7 @@ export async function countRowsWhere<
 ): Promise<number> {
 	const dialect = ports.dialect;
 
-	const plan = ports.transformQuery({ ...options, where, whereNodes: [...whereNodes] });
-
-	const { where: filters = {}, whereNodes: nodes = [], ...queryOptions } = plan;
-
-	const { text, params } = buildCountQuery(dialect, ports.table, filters, queryOptions, nodes);
+	const { text, params } = buildCountQuery(dialect, ports.table, where, options, [...whereNodes]);
 
 	const [row] = await ports.unsafe<CountRow>(text, params);
 
@@ -69,13 +65,7 @@ export async function projectAverage<
 	where: QueryWhere<TEntity>,
 	dialect: SqlDialect,
 ): Promise<number> {
-	const { text, params } = buildProjectionQuery(
-		dialect,
-		ports.table,
-		expression,
-		alias,
-		ports.transformQuery({ where }),
-	);
+	const { text, params } = buildProjectionQuery(dialect, ports.table, expression, alias, { where });
 
 	const [row] = await ports.unsafe<Record<string, number | string | null>>(text, params);
 
@@ -94,7 +84,7 @@ export async function sumRowsBy<
 ): Promise<Array<{ value: TEntity[K] | null; sum: string | null }>> {
 	const dialect = ports.dialect;
 
-	const { whereNodes, ...queryOptions } = ports.transformQuery(options);
+	const { whereNodes, ...queryOptions } = options;
 
 	const { text, params } = buildGroupedSumQuery(
 		dialect,
@@ -124,13 +114,7 @@ export async function pluckNumbers<
 ): Promise<number[]> {
 	const dialect = ports.dialect;
 
-	const { text, params } = buildProjectionQuery(
-		dialect,
-		ports.table,
-		expression,
-		alias,
-		ports.transformQuery(options),
-	);
+	const { text, params } = buildProjectionQuery(dialect, ports.table, expression, alias, options);
 
 	const rows = await ports.unsafe<Record<string, number | string | null>>(text, params);
 
@@ -152,9 +136,7 @@ export async function countRowsGroupedBy<
 ): Promise<Array<{ value: TEntity[K] | null; count: number }>> {
 	const dialect = ports.dialect;
 
-	const plan = ports.transformQuery({ where });
-
-	const { text, params } = buildGroupedCountQuery(dialect, ports.table, column, plan.where ?? {});
+	const { text, params } = buildGroupedCountQuery(dialect, ports.table, column, where);
 
 	const rows = await ports.unsafe<ValueCountRow<TEntity[K]>>(text, params);
 

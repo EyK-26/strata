@@ -14,6 +14,7 @@ interface TinkerContext {
 	container: AppDependencies['container'];
 	dependencies: AppDependencies;
 	application: Application;
+	readonly shutdownTimeoutMs?: number;
 	invoke: PersistenceInvocation;
 	stop(): Promise<void>;
 	mailer: () => Mailer;
@@ -35,6 +36,7 @@ async function createTinkerContext(): Promise<TinkerContext> {
 		mailer: () => scopedMailer,
 		storage: () => dependencies.storage,
 		application: owner.application,
+		shutdownTimeoutMs: owner.config?.shutdownTimeoutMs,
 		invoke: owner.context.invoke,
 		stop: () => owner.context.dispose(),
 	};
