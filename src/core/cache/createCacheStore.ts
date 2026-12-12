@@ -130,12 +130,7 @@ function createCacheStore(options: Readonly<CreateCacheStoreOptions>): CacheStor
 
 function createDriverStore(copied: CacheStoreSnapshot): CacheStore {
 	if (copied.driver === 'redis') {
-		return new RedisCacheStore(
-			copied.redisUrl,
-			copied.ttlMs,
-			copied.redis,
-			copied.namespace,
-		);
+		return new RedisCacheStore(copied.redisUrl, copied.ttlMs, copied.redis, copied.namespace);
 	}
 
 	return new SimpleCacheStore(new SimpleCache(copied.ttlMs, copied.maxEntries ?? 100));

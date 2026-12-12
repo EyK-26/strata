@@ -91,7 +91,9 @@ suite('Redis cache transport recovery', () => {
 				commandTimeoutMs: 200,
 				leaseMs: 300,
 				fillTimeoutMs: 2000,
-				generationRetentionMs: 4000, maxConcurrentLoads: 10 },
+				generationRetentionMs: 4000,
+				maxConcurrentLoads: 10,
+			},
 			namespace,
 		);
 

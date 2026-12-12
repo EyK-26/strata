@@ -123,8 +123,9 @@ describe('Redis cache configuration validation', () => {
 			);
 		}
 
-		expect(normalizeRedisCacheOptions(1000, { maxConcurrentLoads: 10_001 }).maxConcurrentLoads)
-			.toBe(10_001);
+		expect(
+			normalizeRedisCacheOptions(1000, { maxConcurrentLoads: 10_001 }).maxConcurrentLoads,
+		).toBe(10_001);
 		expect(() => normalizeRedisCacheOptions(1000, { pollMs: 0 })).toThrow(
 			'pollMs must be a positive safe integer.',
 		);

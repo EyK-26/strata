@@ -451,7 +451,9 @@ describeRedis('bounded shared Redis cache coordination', () => {
 			{
 				...options,
 				leaseMs: 40,
-				fillTimeoutMs: 120, maxConcurrentLoads: 10 },
+				fillTimeoutMs: 120,
+				maxConcurrentLoads: 10,
+			},
 			f.namespace,
 		);
 
@@ -487,21 +489,30 @@ describeRedis('bounded shared Redis cache coordination', () => {
 	test('forever payloads and generation metadata have bounded retention', async () => {
 		const f = fixture(null);
 
-		const store = new RedisCacheStore(redisUrl, null, {
-			...options,
-			leaseMs: 30,
-			fillTimeoutMs: 60,
-			generationRetentionMs: 100,
-		}, f.namespace);
+		const store = new RedisCacheStore(
+			redisUrl,
+			null,
+			{
+				...options,
+				leaseMs: 30,
+				fillTimeoutMs: 60,
+				generationRetentionMs: 100,
+			},
+			f.namespace,
+		);
 
 		try {
 			await store.getOrSetTagged('permanent', async () => 1, ['catalog']);
 			expect(await store.get('permanent')).toBe(1);
 			expect(Number(await f.client.send('PTTL', [f.keys.entry('permanent')]))).toBeGreaterThan(0);
 			await Bun.sleep(150);
-			expect(await f.client.send('EXISTS', [
-				f.keys.entry('permanent'), f.keys.tag('catalog'), f.keys.prefix('permanent'),
-			])).toBe(0);
+			expect(
+				await f.client.send('EXISTS', [
+					f.keys.entry('permanent'),
+					f.keys.tag('catalog'),
+					f.keys.prefix('permanent'),
+				]),
+			).toBe(0);
 			expect(await store.get('permanent')).toBeUndefined();
 			await store.flushTags(['catalog']);
 			expect(await store.get('permanent')).toBeUndefined();
@@ -554,11 +565,10 @@ describeRedis('bounded shared Redis cache coordination', () => {
 	});
 
 	test('Redis unavailability rejects without invoking a process-local loader', async () => {
-		const store = new RedisCacheStore(
-			'redis://127.0.0.1:1',
-			1000,
-			{ commandTimeoutMs: 150, maxConcurrentLoads: 10 },
-		);
+		const store = new RedisCacheStore('redis://127.0.0.1:1', 1000, {
+			commandTimeoutMs: 150,
+			maxConcurrentLoads: 10,
+		});
 
 		let called = false;
 
@@ -582,12 +592,10 @@ describeRedis('bounded shared Redis cache coordination', () => {
 	test('a nonresponding Redis connection is retired at each bounded command deadline', async () => {
 		const server = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
 
-		const store = new RedisCacheStore(
-			`redis://127.0.0.1:${server.port}`,
-			1000,
-			{
-			commandTimeoutMs: 120, maxConcurrentLoads: 10 },
-		);
+		const store = new RedisCacheStore(`redis://127.0.0.1:${server.port}`, 1000, {
+			commandTimeoutMs: 120,
+			maxConcurrentLoads: 10,
+		});
 
 		try {
 			await expect(store.get('item')).rejects.toThrow('command deadline');

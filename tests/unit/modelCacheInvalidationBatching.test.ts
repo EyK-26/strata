@@ -388,3 +388,38 @@ test('collector failures retain the committed outcome and original cause', async
 		]);
 	});
 });
+
+test('cache effects declare post-commit work without requiring transactional preflight', () => {
+	const effects = createModelCacheInvalidationEffects(
+		[],
+		[],
+		{
+			cache: createServiceToken<CacheRepository>('postcommit-cache'),
+			queue: createServiceToken<Queue>('postcommit-queue'),
+		},
+		[Organization],
+	);
+
+	expect(effects.repositoryEffects.flatMap((declaration) => declaration.effects)).toHaveLength(5);
+	for (const declaration of effects.repositoryEffects) {
+		for (const effect of declaration.effects) {
+			expect(effect.afterCommit).toBeDefined();
+			expect(effect.transactional).toBeUndefined();
+		}
+	}
+});
+
+test('standalone cache invalidation awaits dispatch and preserves its failure after the write', async () => {
+	const failure = new Error('standalone invalidation unavailable');
+
+	await withInvalidation(
+		async (database, _cache, dispatched) => {
+			await expect(database.model(Organization).create({ id: 1 })).rejects.toBe(failure);
+			expect(dispatched).toEqual([{ tags: ['organizations'], scope: null }]);
+			expect(
+				await database.execute({ text: 'SELECT id FROM organization', params: [] }),
+			).toEqual([{ id: 1 }]);
+		},
+		failure,
+	);
+});

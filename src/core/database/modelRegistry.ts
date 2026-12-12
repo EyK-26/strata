@@ -3,6 +3,7 @@ import type { AnyServiceToken } from '@getstrata/core/contracts/token';
 import { serviceTokenKey } from '@getstrata/core/contracts/token';
 import type {
 	AfterCommitRepositoryContext,
+	AfterCommitRepositoryScheduler,
 	AnyModelDefinition,
 	AnyRepositoryDefinition,
 	BoundModel,
@@ -71,7 +72,8 @@ type TransactionalPublication = Readonly<{
 /** What the registry's after-commit wrapper receives before calling the declared listener. */
 type AfterCommitPublication = Readonly<{
 	row: Readonly<Row>;
-	context: AfterCommitRepositoryContext;
+	context: () => AfterCommitRepositoryContext;
+	schedule: AfterCommitRepositoryScheduler;
 }>;
 
 /** Ordered async listeners per repository action; a dispatch awaits each in registration order. */
@@ -343,13 +345,24 @@ function prepareRegistry(
 			if (effect.afterCommit) {
 				const listener = resolve(effect.afterCommit);
 
-				if (typeof listener !== 'function') {
-					throw new TypeError('After-commit listener must be a function.');
-				}
+				if (typeof listener === 'function') {
+					afterCommit.add(effect.action, async ({ row, context, schedule }) => {
+						await schedule(() => listener(row, context()));
+					});
+				} else if (
+					listener &&
+					typeof listener === 'object' &&
+					'register' in listener &&
+					typeof listener.register === 'function'
+				) {
+					const register = listener.register.bind(listener);
 
-				afterCommit.add(effect.action, async ({ row, context }) => {
-					await listener(row, context);
-				});
+					afterCommit.add(effect.action, async ({ row, schedule }) => {
+						await register(row, schedule);
+					});
+				} else {
+					throw new TypeError('After-commit listener must be a function or registration.');
+				}
 			}
 		}
 
@@ -658,26 +671,30 @@ function createBoundRegistryFactory(
 							return;
 						}
 
-						const after = () => {
-							const database = authority.root();
+						let publicationContext: AfterCommitRepositoryContext | undefined;
 
-							const publicationContext: AfterCommitRepositoryContext = Object.freeze({
-								database,
-								execution: context,
-								policy: createScopedPolicy(ownership, context, database),
-							});
+						await template.afterCommit.dispatch(action, {
+							row: copied,
+							context: () => {
+								const database = authority.root();
 
-							return template.afterCommit.dispatch(action, {
-								row: copied,
-								context: publicationContext,
-							});
-						};
+								publicationContext ??= Object.freeze({
+									database,
+									execution: context,
+									policy: createScopedPolicy(ownership, context, database),
+								});
 
-						if (transaction) {
-							transaction.afterCommit(after);
-						} else {
-							await after();
-						}
+								return publicationContext;
+							},
+							schedule: async (work, batch) => {
+								if (transaction) {
+									transaction.afterCommit(work, batch);
+								} else {
+									batch?.collect(Object.freeze({}));
+									await work();
+								}
+							},
+						});
 					},
 					registerRestore: authority.registerRestore,
 					mutate: <V>(entity: object, work: () => V | Promise<V>) =>

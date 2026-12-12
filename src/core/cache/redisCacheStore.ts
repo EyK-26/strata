@@ -46,10 +46,17 @@ function normalizeRedisCacheOptions(
 	};
 
 	for (const key of Object.keys(copied)) {
-		if (![
-			'commandTimeoutMs', 'leaseMs', 'fillTimeoutMs', 'waitTimeoutMs', 'pollMs',
-			'generationRetentionMs', 'maxConcurrentLoads',
-		].includes(key)) {
+		if (
+			![
+				'commandTimeoutMs',
+				'leaseMs',
+				'fillTimeoutMs',
+				'waitTimeoutMs',
+				'pollMs',
+				'generationRetentionMs',
+				'maxConcurrentLoads',
+			].includes(key)
+		) {
 			throw new TypeError(`Unknown Redis cache option: ${key}.`);
 		}
 	}
@@ -230,10 +237,13 @@ class RedisCacheStore implements CacheStore {
 					reject(this.closing.signal.reason);
 				};
 
-				const timer = setTimeout(() => {
-					this.closing.signal.removeEventListener('abort', abort);
-					resolve();
-				}, Math.min(this.options.pollMs, Math.max(1, end - performance.now())));
+				const timer = setTimeout(
+					() => {
+						this.closing.signal.removeEventListener('abort', abort);
+						resolve();
+					},
+					Math.min(this.options.pollMs, Math.max(1, end - performance.now())),
+				);
 
 				this.closing.signal.addEventListener('abort', abort, { once: true });
 
@@ -264,14 +274,16 @@ class RedisCacheStore implements CacheStore {
 
 		let count = 0;
 
-		const pattern = this.base.replace(/[\\*?[\]]/g, (character) => '\\' + character) + 'e:*';
+		const pattern = `${this.base.replace(/[\\*?[\]]/g, (character) => `\\${character}`)}e:*`;
 
 		do {
 			const raw = await this.command('SCAN', [cursor, 'MATCH', pattern, 'COUNT', '100']);
 
 			if (
-				!Array.isArray(raw) || raw.length !== 2 ||
-				!Array.isArray(raw[1]) || typeof raw[0] !== 'string'
+				!Array.isArray(raw) ||
+				raw.length !== 2 ||
+				!Array.isArray(raw[1]) ||
+				typeof raw[0] !== 'string'
 			) {
 				throw new Error('Invalid Redis cache scan result.');
 			}
@@ -303,27 +315,30 @@ class RedisCacheStore implements CacheStore {
 
 				let renewing = false;
 
-				const renew = setInterval(() => {
-					if (renewing || done) {
-						return;
-					}
+				const renew = setInterval(
+					() => {
+						if (renewing || done) {
+							return;
+						}
 
-					renewing = true;
-					void this.execute('renew', key, { owner })
-						.then((result) => {
-							if (!result.owned) {
-								clearInterval(renew);
-							}
-						})
-						.catch((error) => {
-							if (!done) {
-								controller.abort(error);
-							}
-						})
-						.finally(() => {
-							renewing = false;
-						});
-				}, Math.max(10, Math.floor(this.options.leaseMs / 3)));
+						renewing = true;
+						void this.execute('renew', key, { owner })
+							.then((result) => {
+								if (!result.owned) {
+									clearInterval(renew);
+								}
+							})
+							.catch((error) => {
+								if (!done) {
+									controller.abort(error);
+								}
+							})
+							.finally(() => {
+								renewing = false;
+							});
+					},
+					Math.max(10, Math.floor(this.options.leaseMs / 3)),
+				);
 
 				try {
 					const value = await load();
@@ -388,14 +403,15 @@ class RedisCacheStore implements CacheStore {
 		const scopeKey = (kind: string, value: string) =>
 			`${this.base}g:${kind}:${new Bun.CryptoHasher('sha256').update(value).digest('hex')}`;
 
-		const scopes = op === 'tags'
-			? tags.map((tag) => scopeKey('tag', tag))
-			: op === 'prefix'
-				? [scopeKey('prefix', key)]
-				: [
-					...tags.map((tag) => scopeKey('tag', tag)),
-					...prefixes.map((prefix) => scopeKey('prefix', prefix)),
-				];
+		const scopes =
+			op === 'tags'
+				? tags.map((tag) => scopeKey('tag', tag))
+				: op === 'prefix'
+					? [scopeKey('prefix', key)]
+					: [
+							...tags.map((tag) => scopeKey('tag', tag)),
+							...prefixes.map((prefix) => scopeKey('prefix', prefix)),
+						];
 
 		const identity = new Bun.CryptoHasher('sha256').update(key).digest('hex');
 
@@ -410,16 +426,24 @@ class RedisCacheStore implements CacheStore {
 
 		const ttlMs = resolved === null ? this.options.generationRetentionMs : resolved;
 
-		const result = parseScriptResult(await this.command(op === 'get' ? 'EVAL_RO' : 'EVAL', [
-			CACHE_SCRIPT,
-			String(keys.length),
-			...keys,
-			JSON.stringify({
-				op, key, owner: crypto.randomUUID(), ...this.options, ...extra, tags, scopes,
-				maxTags: CACHE_ENTRY_MAX_TAGS,
-				ttlMs,
-			}),
-		]));
+		const result = parseScriptResult(
+			await this.command(op === 'get' ? 'EVAL_RO' : 'EVAL', [
+				CACHE_SCRIPT,
+				String(keys.length),
+				...keys,
+				JSON.stringify({
+					op,
+					key,
+					owner: crypto.randomUUID(),
+					...this.options,
+					...extra,
+					tags,
+					scopes,
+					maxTags: CACHE_ENTRY_MAX_TAGS,
+					ttlMs,
+				}),
+			]),
+		);
 
 		if (
 			(op === 'get' && result.kind !== 'value' && result.kind !== 'missing') ||
@@ -468,10 +492,7 @@ class RedisCacheStore implements CacheStore {
 		});
 
 		try {
-			const raw = await Promise.race([
-				client.send(command, args),
-				timeout,
-			]);
+			const raw = await Promise.race([client.send(command, args), timeout]);
 
 			if (this.closed || this.client !== client) {
 				throw new Error('Redis cache connection was retired.');

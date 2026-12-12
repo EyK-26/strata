@@ -70,8 +70,17 @@ suite('Redis cache generation protocol', () => {
 		try {
 			await f.store.set('item', { value: 1 }, undefined, ['catalog']);
 			await f.redis.send('ACL', [
-				'SETUSER', user, 'on', `>${password}`, `~${f.namespace}*`,
-				'+get', '+type', '+eval_ro', '+ping', '+hello', '+select',
+				'SETUSER',
+				user,
+				'on',
+				`>${password}`,
+				`~${f.namespace}*`,
+				'+get',
+				'+type',
+				'+eval_ro',
+				'+ping',
+				'+hello',
+				'+select',
 			]);
 			reader = new RedisCacheStore(url.href, 10_000, options, f.namespace);
 			expect(await reader.get('item')).toEqual({ value: 1 });
@@ -136,11 +145,16 @@ suite('Redis cache generation protocol', () => {
 		async (stop) => {
 			const f = fixture();
 
-			const bypass = new RedisCacheStore(redisUrl, 10_000, {
-				...options,
-				fillTimeoutMs: 500,
-				maxConcurrentLoads: 1,
-			}, f.namespace);
+			const bypass = new RedisCacheStore(
+				redisUrl,
+				10_000,
+				{
+					...options,
+					fillTimeoutMs: 500,
+					maxConcurrentLoads: 1,
+				},
+				f.namespace,
+			);
 
 			const started = gate();
 
@@ -148,12 +162,16 @@ suite('Redis cache generation protocol', () => {
 
 			const late = gate();
 
-			const pending = f.store.getOrSetTagged('item', async () => {
-				started.open();
-				await finishOwner.promise;
+			const pending = f.store.getOrSetTagged(
+				'item',
+				async () => {
+					started.open();
+					await finishOwner.promise;
 
-				return 'owner';
-			}, Array.from({ length: 32 }, (_, i) => `owner:${i}`));
+					return 'owner';
+				},
+				Array.from({ length: 32 }, (_, i) => `owner:${i}`),
+			);
 
 			try {
 				await started.promise;
@@ -161,23 +179,35 @@ suite('Redis cache generation protocol', () => {
 
 				let signal: AbortSignal | undefined;
 
-				const loading = bypass.getOrSetTagged('item', async (value) => {
-					signal = value;
-					bypassStarted.open();
-					await late.promise;
+				const loading = bypass
+					.getOrSetTagged(
+						'item',
+						async (value) => {
+							signal = value;
+							bypassStarted.open();
+							await late.promise;
 
-					return 'bypass';
-				}, ['extra']).catch((error: unknown) => error);
+							return 'bypass';
+						},
+						['extra'],
+					)
+					.catch((error: unknown) => error);
 
 				await bypassStarted.promise;
 				expect(signal).toBeInstanceOf(AbortSignal);
 				let called = false;
 
-				await expect(bypass.getOrSetTagged('item', async () => {
-					called = true;
+				await expect(
+					bypass.getOrSetTagged(
+						'item',
+						async () => {
+							called = true;
 
-					return 'second';
-				}, ['another'])).rejects.toThrow('local fill capacity');
+							return 'second';
+						},
+						['another'],
+					),
+				).rejects.toThrow('local fill capacity');
 				expect(called).toBe(false);
 
 				if (stop === 'close') {
@@ -217,7 +247,11 @@ suite('Redis cache generation protocol', () => {
 		const redis = new RedisClient(redisUrl);
 
 		const cache = createCacheStore({
-			driver: 'redis', redisUrl, ttlMs: 1000, namespace, tenantScoped: false,
+			driver: 'redis',
+			redisUrl,
+			ttlMs: 1000,
+			namespace,
+			tenantScoped: false,
 		});
 
 		const raw = JSON.stringify({ payload: JSON.stringify('old'), tags: [] });

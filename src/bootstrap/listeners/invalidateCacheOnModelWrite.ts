@@ -4,16 +4,17 @@ import { service, type ServiceDeclaration } from '@getstrata/core/contracts/serv
 import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
 import type { BaseRepository } from '@getstrata/core/database/baseRepository';
 import {
+	type AfterCommitRepositoryRegistration,
+	type AfterCommitRepositoryScheduler,
 	type AnyModelDefinition,
 	type AnyRepositoryDefinition,
+	type ForceDeletedRow,
 	type RepositoryDefinition,
 	repositoryEffects,
 	type RepositoryEffectsDeclaration,
-	type TransactionalRepositoryListener,
 	type TypedRepositoryEffect,
 } from '@getstrata/core/database/definitions';
 import { type AnyModelClass, modelEffects, modelTable } from '@getstrata/core/database/model';
-import type { TransactionSession } from '@getstrata/core/database/session';
 import type { DurableListener } from '@getstrata/core/events/outbox';
 import { InvalidateCacheTagsJob } from '@getstrata/core/jobs/invalidateCacheTagsJob';
 import type { Queue } from '@getstrata/core/queue';
@@ -79,16 +80,15 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 
 			const name = `cache.${table.name}.${action}`;
 
-			const invalidate =
-				(cache: C, queue: Queue) =>
-				({ session }: { readonly session: TransactionSession }): void => {
+			const invalidate = (cache: C, queue: Queue) => ({
+				register(_row: Readonly<object>, schedule: AfterCommitRepositoryScheduler) {
 					const scope = resolveTenantCacheScope();
 
 					let collected: Map<string | null, Set<string>>;
 
 					let identity: object;
 
-					session.afterCommit(
+					return schedule(
 						async () => {
 							try {
 								const errors: unknown[] = [];
@@ -131,28 +131,29 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 							},
 						},
 					);
-				};
+				},
+			});
 
 			const dependencies = [tokens.cache, tokens.queue] as const;
 
 			let effect: TypedRepositoryEffect<object, never>;
 
-			// Keep the action-specific publication type even though only its session is needed.
+			// Keep the action-specific row type, including the key-only force-deleted payload.
 			if (action === 'force-deleted') {
 				const listener =
-					createServiceToken<TransactionalRepositoryListener<object, never, 'force-deleted'>>(name);
+					createServiceToken<AfterCommitRepositoryRegistration<ForceDeletedRow<object, never>>>(name);
 
 				services.push(
 					service(listener, { lifetime: 'application', dependencies, create: invalidate }),
 				);
-				effect = { action, transactional: listener };
+				effect = { action, afterCommit: listener };
 			} else {
-				const listener = createServiceToken<TransactionalRepositoryListener<object, never>>(name);
+				const listener = createServiceToken<AfterCommitRepositoryRegistration<object>>(name);
 
 				services.push(
 					service(listener, { lifetime: 'application', dependencies, create: invalidate }),
 				);
-				effect = { action, transactional: listener };
+				effect = { action, afterCommit: listener };
 			}
 
 			effects.push(target.declare(effect));

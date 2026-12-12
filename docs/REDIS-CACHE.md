@@ -58,14 +58,14 @@ Ordinary reads, writes and invalidations never scan.
 `RedisCacheStore` takes `(redisUrl, ttlMs, options?, namespace?)`.
 `normalizeRedisCacheOptions` takes `(ttlMs, options?)`.
 
-| Option | Default |
-| --- | --- |
-| `commandTimeoutMs` | 5000 |
-| `leaseMs` | 10000 |
-| `fillTimeoutMs` | 30000 |
-| `waitTimeoutMs` | 35000 |
-| `pollMs` | 25 |
-| `maxConcurrentLoads` | 100 |
+| Option                  | Default  |
+| ----------------------- | -------- |
+| `commandTimeoutMs`      | 5000     |
+| `leaseMs`               | 10000    |
+| `fillTimeoutMs`         | 30000    |
+| `waitTimeoutMs`         | 35000    |
+| `pollMs`                | 25       |
+| `maxConcurrentLoads`    | 100      |
 | `generationRetentionMs` | 86400000 |
 
 All are positive safe integers. Lease duration is at least 30 ms, fill timeout covers the lease,

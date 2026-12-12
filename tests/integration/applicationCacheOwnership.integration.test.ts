@@ -31,7 +31,13 @@ const options = (namespace = `m23:${randomUUID()}:`) => ({
 	namespace,
 	ttlMs: 60000,
 	maxEntries: 50,
-	redis: { leaseMs: 60, fillTimeoutMs: 150, waitTimeoutMs: 1000, pollMs: 5, generationRetentionMs: 2000 },
+	redis: {
+		leaseMs: 60,
+		fillTimeoutMs: 150,
+		waitTimeoutMs: 1000,
+		pollMs: 5,
+		generationRetentionMs: 2000,
+	},
 });
 
 redis('application-owned real Redis cache', () => {

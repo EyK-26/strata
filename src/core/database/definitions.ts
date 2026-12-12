@@ -20,7 +20,7 @@ import type { RepositoryQuery } from './repositoryQuery';
 import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';
 import type { TableDefinition } from './table';
-import type { TransactionSession } from './transactionSession';
+import type { AfterCommitBatch, TransactionSession } from './transactionSession';
 import type { ModelWhere, ModelWriteValues, QueryOptions } from './types';
 
 const definitionBrand: unique symbol = Symbol('database.definition');
@@ -145,6 +145,20 @@ type AfterCommitRepositoryListener<R extends object> = (
 	context: AfterCommitRepositoryContext,
 ) => void | Promise<void>;
 
+type AfterCommitRepositoryScheduler = (
+	work: () => void | Promise<void>,
+	batch?: AfterCommitBatch,
+) => void | Promise<void>;
+
+/**
+ * Prepares post-commit work without requiring an explicit transaction for the write.
+ * Registration runs during publication; only work passed to schedule runs after commit.
+ * Batch metadata is honored by a transaction journal, and collected immediately otherwise.
+ */
+interface AfterCommitRepositoryRegistration<R extends object> {
+	register(row: Readonly<R>, schedule: AfterCommitRepositoryScheduler): void | Promise<void>;
+}
+
 interface RepositoryEffect {
 	readonly action: RepositoryAction;
 	readonly transactional?: AnyServiceToken;
@@ -163,12 +177,16 @@ type TypedRepositoryEffect<R extends object, K extends keyof R & string> =
 	| Readonly<{
 			action: RowRepositoryAction;
 			transactional?: ServiceToken<TransactionalRepositoryListener<R, K>>;
-			afterCommit?: ServiceToken<AfterCommitRepositoryListener<R>>;
+			afterCommit?:
+				| ServiceToken<AfterCommitRepositoryListener<R>>
+				| ServiceToken<AfterCommitRepositoryRegistration<R>>;
 	  }>
 	| Readonly<{
 			action: 'force-deleted';
 			transactional?: ServiceToken<TransactionalRepositoryListener<R, K, 'force-deleted'>>;
-			afterCommit?: ServiceToken<AfterCommitRepositoryListener<ForceDeletedRow<R, K>>>;
+			afterCommit?:
+				| ServiceToken<AfterCommitRepositoryListener<ForceDeletedRow<R, K>>>
+				| ServiceToken<AfterCommitRepositoryRegistration<ForceDeletedRow<R, K>>>;
 	  }>;
 
 interface AnyRepositoryDefinition {
@@ -635,6 +653,8 @@ function assertDefinition(
 export type {
 	AfterCommitRepositoryContext,
 	AfterCommitRepositoryListener,
+	AfterCommitRepositoryRegistration,
+	AfterCommitRepositoryScheduler,
 	AnyModelDefinition,
 	AnyRepositoryDefinition,
 	BoundModel,
