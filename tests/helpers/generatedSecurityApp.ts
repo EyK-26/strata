@@ -220,10 +220,16 @@ export async function createGeneratedSecurityApp(
 			runtime.password = password;
 		}
 
+		const operationsUrl =
+			layers.tenancy === 'rls'
+				? await owner.provisionOperationsRole(admin.href, runtime.href)
+				: undefined;
+
 		return {
 			app,
 			migrationUrl: admin.href,
 			runtimeUrl: runtime.href,
+			operationsUrl,
 			resolve: createRequire(join(app, 'package.json')).resolve,
 			close: owner.close,
 		};

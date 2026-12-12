@@ -317,18 +317,15 @@ test('read-only observation validates public admission and expires its real isol
 		services: createDatabaseBindings({ default: 'main', connections: { main: options } }),
 	});
 
-	const read = createOwnedReadOnlyObservation(app, 'main', options);
+	const read = createOwnedReadOnlyObservation(app, 'main', options, {
+		postgresPolicy: 'bypass',
+	} as never);
 
 	const work = async () => {
 		callbacks++;
 	};
 
 	try {
-		assert.throws(
-			() =>
-				createOwnedReadOnlyObservation(app, 'main', options, { postgresPolicy: 'tenant' } as never),
-			/Unsupported PostgreSQL observation policy/,
-		);
 		for (const timeout of [0, -1, 1.5, 5001, Infinity, NaN]) {
 			assert.throws(() => read(timeout, work), /SQL observation timeout/);
 		}
@@ -350,6 +347,15 @@ test('read-only observation validates public admission and expires its real isol
 			callbacks++;
 			captured = database;
 			assert.equal(database.dialect.driver, 'pgsql');
+			assert.deepEqual(
+				await rowsOf(
+					database.execute({
+						text: "SELECT COALESCE(current_setting('app.bypass_rls', true), '') <> 'true' AS scoped",
+						params: [],
+					}),
+				),
+				[{ scoped: true }],
+			);
 			assert.deepEqual(
 				await rowsOf(
 					database.execute({ text: 'SELECT value FROM observation_admission', params: [] }),

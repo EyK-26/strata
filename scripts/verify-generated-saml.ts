@@ -27,6 +27,8 @@ const cwd = process.cwd();
 
 let stop: (() => Promise<void>) | undefined;
 
+let stopReadback: (() => Promise<void>) | undefined;
+
 const failures: unknown[] = [];
 
 function throwFailures(errors: unknown[], message: string): void {
@@ -72,6 +74,7 @@ try {
 	Object.assign(process.env, {
 		DATABASE_URL: fixture.runtimeUrl,
 		APP_DATABASE_URL: fixture.runtimeUrl,
+		OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 		APP_ENV: 'local',
 		APP_DEBUG: 'false',
@@ -166,8 +169,22 @@ try {
 			true,
 		);
 	assert.ok(boot.server);
+	let invokeReadback = boot.invoke;
+
+	if (tenancy === 'rls') {
+		const command = await bootstrapApp({ migrate: false, mode: 'command' });
+
+		stopReadback = async () =>
+			assert.equal(
+				(await command.application.stop({ reason: 'SAML readback complete' })).successful,
+				true,
+			);
+		assert.ok(command.operations, 'RLS fixture readback requires the operations capability');
+		invokeReadback = command.operations;
+	}
+
 	const run = <T>(work: (ports: ExecutionPersistence) => Promise<T>) =>
-		boot.invoke(
+		invokeReadback(
 			{ kind: 'command', actor: { kind: 'system', policy: 'fixture.saml-sql-readback' } },
 			work,
 		);
@@ -342,7 +359,7 @@ try {
 		throw new Error('Expected persisted numeric user identifier');
 	}
 
-	await run(({ database, policy }) => {
+	await run(({ database }) => {
 		const work = async (selected: SelectedSession) => {
 			const users = selected.model<
 				{ id: number; email: string; mfa_enabled: boolean | number },
@@ -357,9 +374,7 @@ try {
 			await persisted.update({ mfa_enabled: true });
 		};
 
-		return tenancy === 'rls'
-			? policy.run(database, { kind: 'bypass' }, work)
-			: database.transaction(work);
+		return database.transaction(work);
 	});
 	const mfa = await post(
 		(await assertion({ email: 'demo@example.com' })).responseB64,
@@ -443,7 +458,9 @@ let outcome="consumed";const failures:unknown[]=[];
 try {
   console.log("SAML_NATIVE_REPLAY_READY");
   assert.equal((await new Response(Bun.stdin.stream()).text()).trim(),"consume");
-  try { await app.invoke({kind:"command",actor:{kind:"system",policy:"fixture.saml-native-replay"}},({database})=>createSqlSamlAssertionReplayStore(database).consume(process.argv[2]!)); }
+  const invoke=process.env.TENANCY_DRIVER==="rls"?app.operations:app.invoke;
+  assert.ok(invoke,"RLS replay requires operations");
+  try { await invoke({kind:"command",actor:{kind:"system",policy:"fixture.saml-native-replay"}},({database})=>createSqlSamlAssertionReplayStore(database).consume(process.argv[2]!)); }
   catch(error) { if(error instanceof Error && error.message==="SAML assertion replay detected.") outcome="replay"; else throw error; }
 } catch(error) {failures.push(error);}
 try {assert.equal((await app.application.stop({reason:"native replay process complete"})).successful,true);} catch(error) {failures.push(error);}
@@ -602,6 +619,11 @@ console.log("SAML_NATIVE_REPLAY_RESULT:"+outcome);
 } finally {
 	try {
 		await stop?.();
+	} catch (error) {
+		failures.push(error);
+	}
+	try {
+		await stopReadback?.();
 	} catch (error) {
 		failures.push(error);
 	}

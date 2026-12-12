@@ -37,7 +37,7 @@ async function fixture(
 
 			return (
 				statement.text.includes('current_setting') && options.sessionRow !== false
-					? [{ tenant_id: '1', bypass_rls: 'false', bypass_identifier: '' }]
+					? [{ tenant_id: '1', bypass_identifier: '' }]
 					: []
 			) as T[];
 		},
@@ -216,7 +216,7 @@ describe('transaction rollback boundaries', () => {
 				sql
 					.filter((call) => call.query.includes("set_config('app.tenant_id'"))
 					.map((call) => call.params[0]),
-			).toEqual(['1', '1']);
+			).toEqual(['1']);
 			expect(calls).not.toContain('savepoint');
 			expect(calls).toContain('commit');
 		}));
@@ -298,13 +298,17 @@ describe('transaction rollback boundaries', () => {
 			},
 			{ savepoints: false },
 		));
-	test('requestRollback rolls back an explicit migration bypass transaction', async () =>
+	test('requestRollback rolls back an explicit identifier transaction', async () =>
 		fixture(async ({ database, policy }, calls) => {
-			const result = await policy.run(database, { kind: 'bypass' }, async (child) => {
-				child.requestRollback();
+			const result = await policy.run(
+				database,
+				{ kind: 'identifier', identifier: 1 },
+				async (child) => {
+					child.requestRollback();
 
-				return 'rolled';
-			});
+					return 'rolled';
+				},
+			);
 
 			expect(result).toBe('rolled');
 			expect(calls).toContain('rollback');

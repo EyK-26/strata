@@ -1,6 +1,8 @@
 import type { OpenOutcome } from '../contracts/application';
+import type { ServiceToken } from '../contracts/token';
 
 import type { TransactionAcquisitionMetrics } from './acquisitionMetrics';
+import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';
 
 type SqlStatement = Readonly<{ text: string; params: readonly unknown[] }>;
@@ -34,6 +36,8 @@ type DatabaseConnectionOptions = PostgresDatabaseOptions;
 type DatabaseDefinition = Readonly<{
 	default: string;
 	connections: Readonly<Record<string, DatabaseConnectionOptions>>;
+	/** Private execution capability; this pool is excluded from ordinary named selection. */
+	isolated?: Readonly<{ connection: string; token: ServiceToken<DatabaseSession> }>;
 	repositories?: readonly import('./definitions').AnyRepositoryDefinition[];
 	models?: readonly (
 		import('./definitions').AnyModelDefinition | import('./modelAuthoring').AnyModelClass

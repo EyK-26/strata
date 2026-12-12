@@ -30,6 +30,7 @@ async function exercise(
 	url: string,
 	directory: string,
 	runtimeRole: string,
+	operations?: { role: string; url: string },
 ) {
 	const rls = tenancy === 'rls';
 
@@ -108,6 +109,14 @@ async function exercise(
 	);
 	await db.unsafe(`GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${runtimeRole}`);
 
+	if (operations) {
+		await db.unsafe(`GRANT USAGE ON SCHEMA public TO ${operations.role}`);
+		await db.unsafe(
+			`GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${operations.role}`,
+		);
+		await db.unsafe(`GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${operations.role}`);
+	}
+
 	if (rls) {
 		await db.unsafe("INSERT INTO tenant (slug) VALUES ('approved')");
 	}
@@ -156,7 +165,8 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
         current=current.cause;
       }
       const message=messages.join("\\n");
-      const code=message.includes("account already exists")?"duplicate-account":
+      const code=message.includes("OPERATIONS_DATABASE_URL")?"operations-configuration":
+        message.includes("account already exists")?"duplicate-account":
         message.includes("admin already exists")?"existing-admin":
         message.includes("tenant does not exist")?"missing-tenant":
         message.includes("fixture failure")||message.includes("constraint 'fail'")||message.includes("_fail")?"injected-sql":
@@ -185,6 +195,7 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 		password = secret,
 		tenant = rls ? '1' : undefined,
 		observe = true,
+		operationsUrl: string | null | undefined = operations?.url,
 	) {
 		const process = Bun.spawn(
 			[
@@ -214,6 +225,7 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 					TOKEN_HASH_PEPPER: `fixture-initial-admin-pepper-${'p'.repeat(32)}`,
 					DATABASE_URL: url,
 					APP_DATABASE_URL: url,
+					...(operationsUrl ? { OPERATIONS_DATABASE_URL: operationsUrl } : {}),
 					DB_CONNECTION: 'pgsql',
 					TENANCY_DRIVER: tenancy,
 					APP_ENV: 'production',
@@ -243,6 +255,21 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 
 	const ph = '$1';
 
+	if (rls) {
+		const missingOperations = await command(
+			'missing-operations@example.test',
+			secret,
+			'1',
+			true,
+			null,
+		);
+
+		expect(missingOperations.code).not.toBe(0);
+		expect(missingOperations.stderr).toContain('fixture.cause:operations-configuration');
+		expect(missingOperations.stderr).not.toContain('fixture.stage:claim');
+		expect(await db.unsafe(`SELECT id FROM ${claims}`)).toEqual([]);
+	}
+
 	// A duplicate member is never promoted; the claim rolls back with the refusal.
 	await db.unsafe(
 		`INSERT INTO ${users} (name,email,password,is_admin${rls ? ',tenant_id' : ''}) VALUES ('Member','member@example.test','unchanged',${rls ? 'FALSE,1' : 'FALSE'})`,
@@ -266,7 +293,7 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 		expect(missingTenant.code).not.toBe(0);
 		expect(missingTenant.stderr).toContain('fixture.cause:missing-tenant');
 		expect(await db.unsafe(`SELECT id FROM ${claims}`)).toEqual([]);
-		// An existing admin in another tenant must be visible to trusted provisioning bypass.
+		// An existing admin in another tenant must be visible through the operations role.
 		await db.unsafe("INSERT INTO tenant (slug) VALUES ('other')");
 		await db.unsafe(
 			"INSERT INTO users (name,email,password,is_admin,tenant_id) VALUES ('Other','other@example.test','unchanged',TRUE,2)",
@@ -344,7 +371,13 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 
 /** A fresh database owned by an administrator, plus a login role with no privileged attributes. */
 async function withRestrictedPostgres(
-	work: (database: SQL, runtimeUrl: string, role: string, directory: string) => Promise<void>,
+	work: (
+		database: SQL,
+		runtimeUrl: string,
+		role: string,
+		directory: string,
+		operations: { role: string; url: string },
+	) => Promise<void>,
 ) {
 	const control = new SQL(process.env.MIGRATION_DATABASE_URL ?? '');
 
@@ -356,7 +389,9 @@ async function withRestrictedPostgres(
 
 	const password = crypto.randomUUID();
 
-	let roleCreated = false;
+	const operationsRole = `admin_operations_${crypto.randomUUID().replaceAll('-', '')}`;
+
+	const roles: string[] = [];
 
 	let database: SQL | undefined;
 
@@ -364,7 +399,11 @@ async function withRestrictedPostgres(
 		await control.unsafe(
 			`CREATE ROLE ${role} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS LOGIN PASSWORD '${password}'`,
 		);
-		roleCreated = true;
+		roles.push(role);
+		await control.unsafe(
+			`CREATE ROLE ${operationsRole} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS LOGIN PASSWORD '${password}'`,
+		);
+		roles.push(operationsRole);
 		database = new SQL(isolated.url);
 		const runtimeUrl = new URL(isolated.url);
 
@@ -382,13 +421,19 @@ async function withRestrictedPostgres(
 		} finally {
 			await runtime.close();
 		}
-		await work(database, runtimeUrl.href, role, directory);
+		const operationsUrl = new URL(runtimeUrl);
+
+		operationsUrl.username = operationsRole;
+		await work(database, runtimeUrl.href, role, directory, {
+			role: operationsRole,
+			url: operationsUrl.href,
+		});
 	} finally {
 		await database?.close();
 		await isolated.drop();
 
-		if (roleCreated) {
-			await control.unsafe(`DROP ROLE ${role}`);
+		for (const ownedRole of roles.reverse()) {
+			await control.unsafe(`DROP ROLE ${ownedRole}`);
 		}
 
 		await control.close();
@@ -406,10 +451,10 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 );
 
 test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
-	'generated initial-admin command uses a restricted Postgres role and trusted RLS scope',
+	'generated initial-admin command keeps main restricted and provisions with a validated operations role',
 	() =>
-		withRestrictedPostgres((database, url, role, directory) =>
-			exercise('rls', database, url, directory, role),
+		withRestrictedPostgres((database, url, role, directory, operations) =>
+			exercise('rls', database, url, directory, role, operations),
 		),
 	25_000,
 );

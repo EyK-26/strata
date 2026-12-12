@@ -13,6 +13,7 @@ import {
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { defaultLayers } from '../../../packages/strata-starter/src/presets.ts';
+import { renderWorkTrackerMigration } from '../../../packages/strata-starter/src/renderWorkTracker.ts';
 
 const owned: string[] = [];
 
@@ -113,3 +114,15 @@ for (const [frontend, auth] of [
 		expect(migration).toContain('  },\n\n  async down(db) {');
 	});
 }
+
+test('the RLS work tracker checks tenant ownership without a session bypass', () => {
+	const layers = layersFromFlags(parseCreateStrataArgs(['--yes', '--auth=token', '--tenancy=rls']));
+
+	const sql = renderWorkTrackerMigration(compileStarterFeatures(layers, 'work-tracker'));
+
+	expect(sql).toContain(
+		'CREATE POLICY work_tenant_scope ON work_tasks USING (tenant_id = app_current_tenant_id()) WITH CHECK (tenant_id = app_current_tenant_id())',
+	);
+	expect(sql).not.toContain('app.bypass_rls');
+	expect(sql).not.toContain('app_bypass_rls');
+});

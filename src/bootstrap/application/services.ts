@@ -127,11 +127,23 @@ export function createApplicationServices(
 	options: Readonly<{
 		tenantScopedCache?: boolean;
 		resolveTenant?: DatabaseTenantResolver;
+		operations?: import('@getstrata/core/contracts/persistence').PersistenceInvocation;
 		/** Settings already resolved from the same environment; resolved here when absent. */
 		config?: ApplicationServiceConfig;
 	}> = {},
 ): readonly ServiceDeclaration[] {
 	env = Object.freeze({ ...env });
+
+	if (env.TENANCY_DRIVER === 'rls' && (!options.operations || options.operations === invoke)) {
+		throw new TypeError('RLS application services require an isolated operations invocation.');
+	}
+
+	if (env.TENANCY_DRIVER !== 'rls' && (options.operations || env.OPERATIONS_DATABASE_URL?.trim())) {
+		throw new TypeError('Operations database authority is only supported by RLS applications.');
+	}
+
+	const operations = options.operations ?? invoke;
+
 	const { retryPolicy, runtime, storageConfig, cacheOptions, redisUrl } =
 		options.config ?? resolveApplicationServiceConfig(env, root, options);
 
@@ -164,12 +176,9 @@ export function createApplicationServices(
 				createAuditExporter({
 					environment: env,
 					runSql: (work) =>
-						invoke(
+						operations(
 							{ kind: 'command', actor: { kind: 'system', policy: 'audit.export' } },
-							({ database, policy }) =>
-								env.TENANCY_DRIVER === 'rls'
-									? policy.run(database, { kind: 'bypass' }, work)
-									: database.transaction(work),
+							({ database }) => database.transaction(work),
 						),
 				}),
 		}),
@@ -178,10 +187,10 @@ export function createApplicationServices(
 			dependencies: [APPLICATION_CACHE, APPLICATION_AUDIT_EXPORT] as const,
 			create: (cache, auditExport) =>
 				createSystemQueueServices(invoke, {
+					invokeRecovery: operations,
 					jobContext: { cache, auditExport },
 					resolveTenant: createPrivilegedTenantResolver(
-						invoke,
-						env.TENANCY_DRIVER,
+						operations,
 						options.resolveTenant ?? resolveTenant,
 					),
 				}),

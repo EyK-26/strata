@@ -30,6 +30,7 @@ const env: Record<string, string | undefined> = {
 	APP_URL: 'http://127.0.0.1:3000',
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
+	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	MIGRATION_DATABASE_URL: '',
 	TENANCY_DRIVER: 'rls',
 	AUTH_DEV_HEADERS: 'true',
@@ -700,8 +701,6 @@ try {
 	await writeFile(join(fixture.app, 'src/outbox-data.ts'), data);
 	await command(['run', 'check']);
 	await command(['run', 'db:migrate', '--seed'], {
-		DATABASE_URL: fixture.migrationUrl,
-		APP_DATABASE_URL: fixture.migrationUrl,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	});
 	await command(['src/outbox-data.ts', 'publish', firstId]);

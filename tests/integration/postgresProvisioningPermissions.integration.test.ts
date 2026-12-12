@@ -16,6 +16,7 @@ import {
 } from '../../src/core/tenant/postgresAppRole.ts';
 import { defined } from '../helpers/defined';
 import { postgresAdminTest } from '../helpers/infrastructure';
+import { createOperationsRole } from '../helpers/operationsRole';
 import { withOutboxes } from '../helpers/outboxApplication';
 import {
 	capturePostgresFailure,
@@ -159,174 +160,192 @@ postgresAdminTest(
 postgresAdminTest(
 	'runtime HTTP, RLS and queue effects need no schema CREATE after owner migrations',
 	async () => {
-		await withPostgresProvisioningFixture(async (f) => {
-			await f.admin.unsafe(
-				`ALTER SCHEMA public OWNER TO ${f.ownerRole}; REVOKE CREATE ON SCHEMA public FROM PUBLIC`,
-			);
-			await ensurePostgresAppRole(f.admin, {
-				database: f.databases[0],
-				role: f.runtimeRole,
-				password: f.password,
-			});
-			await runWithSqlDialect('pgsql', () =>
-				migrateDatabase(f.owner, [
-					{
-						name: 'runtime_tables',
-						async up(db) {
-							await db.unsafe(
-								"CREATE TABLE scoped_entries(id SERIAL PRIMARY KEY,tenant_id INTEGER NOT NULL,value TEXT NOT NULL); INSERT INTO scoped_entries(tenant_id,value) VALUES(2,'private-two'); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)",
-							);
-							await db.unsafe(generatedRlsBootstrapSql(['scoped_entries']));
-						},
-						async down(db) {
-							await db.unsafe('DROP TABLE failed_job; DROP TABLE scoped_entries');
-						},
-					},
-					createOutboxMigration('outbox', 'pgsql', { rls: true }),
-				]),
-			);
-			await grantPostgresAppRolePrivileges(f.owner, {
-				database: f.databases[0],
-				role: f.runtimeRole,
-			});
-			const entries = defineRepository({
-				name: 'provisioning.entries',
-				table: defineTable<{ id: number; tenant_id: number; value: string }, 'id'>({
-					name: 'scoped_entries',
-					primaryKey: 'id',
-					columns: ['id', 'tenant_id', 'value'],
-				}),
-				dependencies: [] as const,
-				create: (binding) => new BaseRepository(binding),
-			});
+		let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
-			const observed: unknown[] = [];
-
-			const runtimeUrl = new URL(defined(process.env.MIGRATION_DATABASE_URL));
-
-			runtimeUrl.pathname = `/${f.databases[0]}`;
-			runtimeUrl.username = f.runtimeRole;
-			runtimeUrl.password = f.password;
-			await withOutboxes(
-				[
-					{
-						listeners: [
-							{
-								event: 'entry.saved',
-								name: 'owned-listener',
-								async handle(event, { database }) {
-									observed.push(event.payload);
-									expect(
-										(await database.repository(entries).query().get()).every(
-											(row) => row.tenant_id === 1,
-										),
-									).toBe(true);
-								},
+		try {
+			await withPostgresProvisioningFixture(async (f) => {
+				await f.admin.unsafe(
+					`ALTER SCHEMA public OWNER TO ${f.ownerRole}; REVOKE CREATE ON SCHEMA public FROM PUBLIC`,
+				);
+				await ensurePostgresAppRole(f.admin, {
+					database: f.databases[0],
+					role: f.runtimeRole,
+					password: f.password,
+				});
+				await runWithSqlDialect('pgsql', () =>
+					migrateDatabase(f.owner, [
+						{
+							name: 'runtime_tables',
+							async up(db) {
+								await db.unsafe(
+									"CREATE TABLE scoped_entries(id SERIAL PRIMARY KEY,tenant_id INTEGER NOT NULL,value TEXT NOT NULL); INSERT INTO scoped_entries(tenant_id,value) VALUES(2,'private-two'); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)",
+								);
+								await db.unsafe(generatedRlsBootstrapSql(['scoped_entries']));
 							},
-						],
-						resolveTenant: async (_selected, id) => ({ id, slug: String(id) }),
-					},
-				],
-				async (fixture) => {
-					const [outbox] = fixture.outboxes;
+							async down(db) {
+								await db.unsafe('DROP TABLE failed_job; DROP TABLE scoped_entries');
+							},
+						},
+						createOutboxMigration('outbox', 'pgsql', { rls: true }),
+					]),
+				);
+				await grantPostgresAppRolePrivileges(f.owner, {
+					database: f.databases[0],
+					role: f.runtimeRole,
+				});
+				const entries = defineRepository({
+					name: 'provisioning.entries',
+					table: defineTable<{ id: number; tenant_id: number; value: string }, 'id'>({
+						name: 'scoped_entries',
+						primaryKey: 'id',
+						columns: ['id', 'tenant_id', 'value'],
+					}),
+					dependencies: [] as const,
+					create: (binding) => new BaseRepository(binding),
+				});
 
-					if (!outbox) {
-						throw Error('Missing coordinator');
-					}
+				const observed: unknown[] = [];
 
-					const server = Bun.serve({
-						hostname: '127.0.0.1',
-						port: 0,
-						fetch: () =>
-							fixture.transaction(async (selected) => {
-								const created = await selected
-									.repository(entries)
-									.create({ tenant_id: 1, value: 'through-http' });
+				const runtimeUrl = new URL(defined(process.env.MIGRATION_DATABASE_URL));
 
-								await outbox.publish(selected, 'entry.saved', { id: created.id }, { tenantId: 1 });
+				runtimeUrl.pathname = `/${f.databases[0]}`;
+				runtimeUrl.username = f.runtimeRole;
+				runtimeUrl.password = f.password;
+				const migrationUrl = new URL(defined(process.env.MIGRATION_DATABASE_URL));
 
-								return Response.json(created);
-							}, 1),
-					});
+				migrationUrl.pathname = runtimeUrl.pathname;
+				operations = await createOperationsRole(migrationUrl.href);
+				await withOutboxes(
+					[
+						{
+							listeners: [
+								{
+									event: 'entry.saved',
+									name: 'owned-listener',
+									async handle(event, { database }) {
+										observed.push(event.payload);
+										expect(
+											(await database.repository(entries).query().get()).every(
+												(row) => row.tenant_id === 1,
+											),
+										).toBe(true);
+									},
+								},
+							],
+							resolveTenant: async (_selected, id) => ({ id, slug: String(id) }),
+						},
+					],
+					async (fixture) => {
+						const [outbox] = fixture.outboxes;
 
-					try {
-						const response = await fetch(server.url);
+						if (!outbox) {
+							throw Error('Missing coordinator');
+						}
 
-						expect(response.status).toBe(200);
-						const created = (await response.json()) as { id: number };
+						const server = Bun.serve({
+							hostname: '127.0.0.1',
+							port: 0,
+							fetch: () =>
+								fixture.transaction(async (selected) => {
+									const created = await selected
+										.repository(entries)
+										.create({ tenant_id: 1, value: 'through-http' });
 
-						expect(Number(created.id)).toBeGreaterThan(0);
-						expect(await outbox.processNext()).toBe(true);
-						expect(observed).toHaveLength(1);
-						await fixture.transaction(async (selected) => {
-							const repository = selected.repository(entries);
+									await outbox.publish(
+										selected,
+										'entry.saved',
+										{ id: created.id },
+										{ tenantId: 1 },
+									);
 
-							expect((await repository.query().get()).map((row) => row.value)).toEqual([
-								'through-http',
-							]);
-							expect(
-								await repository.updateById(Number(created.id), { value: 'updated' }),
-							).not.toBeNull();
-						}, 1);
-						await expect(
-							fixture.transaction(
-								(selected) =>
-									selected.repository(entries).create({ tenant_id: 2, value: 'wrong-tenant' }),
-								1,
-							),
-						).rejects.toThrow();
-						await fixture.transaction(async (selected) => {
-							const repository = selected.repository(entries);
-
-							expect((await repository.query().get()).map((row) => row.value)).toEqual([
-								'private-two',
-							]);
-							expect(await repository.findById(Number(created.id))).toBeNull();
-						}, 2);
-						await fixture.run(async (selected) => {
-							const failures = selected.repository(failedJobRepository);
-
-							const failed = await failures.create({
-								job_name: 'owned',
-								job_id: 'owned-id',
-								payload: { value: 'record' },
-								exception: 'controlled',
-								failed_at: new Date(),
-							});
-
-							expect(Number(failed.id)).toBeGreaterThan(0);
-							expect((await failures.findAll())[0]?.payload).toEqual({ value: 'record' });
+									return Response.json(created);
+								}, 1),
 						});
-						await fixture.transaction(async (selected) => {
-							expect(await selected.repository(entries).deleteById(Number(created.id))).toBe(true);
-						}, 1);
-					} finally {
-						await server.stop(true);
-					}
-					evidence('runtime-before-ddl-negative', {
-						identity: await postgresIdentity(f.runtime),
-						acl: await postgresSchemaAcl(f.admin),
-						http: true,
-						rls: true,
-						queueFailurePersistence: true,
-						durableWorker: true,
-					});
-					// A real denied statement is the regression, not only a rendered SQL/string assertion.
-					expect(
-						await capturePostgresFailure(() =>
-							f.runtime.unsafe('CREATE TABLE forbidden_runtime_table(id SERIAL PRIMARY KEY)'),
-						),
-					).toBe('42501');
-					expect((await postgresIdentity(f.runtime)).schema_create).toBe(false);
-				},
-				{
-					connection: { driver: 'pgsql', url: runtimeUrl.href, max: 4 },
-					tenancy: 'rls',
-					migrate: false,
-					prepare: () => ({ repositories: [entries, failedJobRepository] }),
-				},
-			);
-		});
+
+						try {
+							const response = await fetch(server.url);
+
+							expect(response.status).toBe(200);
+							const created = (await response.json()) as { id: number };
+
+							expect(Number(created.id)).toBeGreaterThan(0);
+							expect(await outbox.processNext()).toBe(true);
+							expect(observed).toHaveLength(1);
+							await fixture.transaction(async (selected) => {
+								const repository = selected.repository(entries);
+
+								expect((await repository.query().get()).map((row) => row.value)).toEqual([
+									'through-http',
+								]);
+								expect(
+									await repository.updateById(Number(created.id), { value: 'updated' }),
+								).not.toBeNull();
+							}, 1);
+							await expect(
+								fixture.transaction(
+									(selected) =>
+										selected.repository(entries).create({ tenant_id: 2, value: 'wrong-tenant' }),
+									1,
+								),
+							).rejects.toThrow();
+							await fixture.transaction(async (selected) => {
+								const repository = selected.repository(entries);
+
+								expect((await repository.query().get()).map((row) => row.value)).toEqual([
+									'private-two',
+								]);
+								expect(await repository.findById(Number(created.id))).toBeNull();
+							}, 2);
+							await fixture.run(async (selected) => {
+								const failures = selected.repository(failedJobRepository);
+
+								const failed = await failures.create({
+									job_name: 'owned',
+									job_id: 'owned-id',
+									payload: { value: 'record' },
+									exception: 'controlled',
+									failed_at: new Date(),
+								});
+
+								expect(Number(failed.id)).toBeGreaterThan(0);
+								expect((await failures.findAll())[0]?.payload).toEqual({ value: 'record' });
+							});
+							await fixture.transaction(async (selected) => {
+								expect(await selected.repository(entries).deleteById(Number(created.id))).toBe(
+									true,
+								);
+							}, 1);
+						} finally {
+							await server.stop(true);
+						}
+						evidence('runtime-before-ddl-negative', {
+							identity: await postgresIdentity(f.runtime),
+							acl: await postgresSchemaAcl(f.admin),
+							http: true,
+							rls: true,
+							queueFailurePersistence: true,
+							durableWorker: true,
+						});
+						// A real denied statement is the regression, not only a rendered SQL/string assertion.
+						expect(
+							await capturePostgresFailure(() =>
+								f.runtime.unsafe('CREATE TABLE forbidden_runtime_table(id SERIAL PRIMARY KEY)'),
+							),
+						).toBe('42501');
+						expect((await postgresIdentity(f.runtime)).schema_create).toBe(false);
+					},
+					{
+						connection: { driver: 'pgsql', url: runtimeUrl.href, max: 4 },
+						operations: { driver: 'pgsql', url: operations.url, max: 2 },
+						tenancy: 'rls',
+						migrate: false,
+						prepare: () => ({ repositories: [entries, failedJobRepository] }),
+					},
+				);
+			});
+		} finally {
+			await operations?.drop();
+		}
 	},
 	30000,
 );

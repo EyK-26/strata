@@ -49,6 +49,8 @@ interface QueueServices extends Pick<
 type QueueTenantResolver = (id: number) => Promise<TenantContext | null>;
 
 interface QueueInvocationConfig {
+	/** Failure storage may use a separate session. Job handlers always receive the application session. */
+	readonly invokeRecovery?: QueueInvocation;
 	readonly jobContext?: Readonly<Pick<JobContext, 'cache' | 'auditExport'>>;
 	readonly invoke: QueueInvocation;
 	/** Required for jobs whose verified envelope names a tenant; they fail closed without it. */
@@ -131,8 +133,12 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 
 	const jobContext = Object.freeze({ ...config.jobContext });
 
+	const invokeRecovery = config.invokeRecovery ?? invoke;
+
 	const operate = <T>(work: (service: FailedJobService) => Promise<T>, failure?: FailureInput) =>
-		invoke(recoveryEnvelope(failure), ({ database }) => work(createFailedJobService(database)));
+		invokeRecovery(recoveryEnvelope(failure), ({ database }) =>
+			work(createFailedJobService(database)),
+		);
 
 	return Object.freeze({
 		recordFailure: (input: FailureInput) =>
@@ -197,6 +203,8 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 }
 
 interface SystemQueueServicesOptions {
+	/** Failure storage may use a separate session. Job handlers always receive the application session. */
+	readonly invokeRecovery?: QueueInvocation;
 	readonly jobContext?: Readonly<Pick<JobContext, 'cache' | 'auditExport'>>;
 	/** Verifies signed identity handoffs; without one, only unsigned system work runs. */
 	readonly handoff?: QueueHandoff;
@@ -240,6 +248,7 @@ function createSystemQueueServices(
 
 	return createQueueServices({
 		invoke,
+		invokeRecovery: options.invokeRecovery,
 		jobContext,
 		...(resolveTenant ? { resolveTenant } : {}),
 		validateReplay: (record) => {

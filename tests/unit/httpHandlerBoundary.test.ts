@@ -304,11 +304,11 @@ test('valid no-argument, asynchronous and narrow-request handlers keep original 
 		);
 
 		assert.equal(await (await publicRoute(request)).text(), 'public async');
-		const modes: Array<'identifier' | 'bypass'> = ['identifier'];
+		const modes: Array<'identifier'> = ['identifier'];
 
 		const annotated = kernel.wrapIdentity(handle, modes);
 
-		modes.push('bypass');
+		modes.push('identifier');
 		assert.deepEqual(identityModes(annotated), ['identifier']);
 		assert.equal(Object.isFrozen(identityModes(annotated)), true);
 		const scim = kernel.wrapScim(handle);

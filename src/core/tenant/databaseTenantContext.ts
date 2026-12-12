@@ -11,14 +11,6 @@ export async function runWithScopedTenantTransaction<T>(
 	return policy.run(selected, established, callback);
 }
 
-export async function runWithMigrationBypass<T>(
-	selected: DatabaseSession | TransactionSession,
-	policy: ScopedPolicy,
-	callback: (child: TransactionSession) => T | Promise<T>,
-): Promise<T> {
-	return policy.run(selected, { kind: 'bypass' }, callback);
-}
-
 export async function runWithMigrationBypassForIdentifier<T>(
 	selected: DatabaseSession | TransactionSession,
 	policy: ScopedPolicy,

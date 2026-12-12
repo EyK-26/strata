@@ -7,16 +7,6 @@ function assertSafeIdentifier(identifier: string): string {
 }
 
 const RLS_HELPER_SQL = `
-CREATE OR REPLACE FUNCTION app_bypass_rls()
-RETURNS BOOLEAN AS $$
-BEGIN
-  RETURN COALESCE(current_setting('app.bypass_rls', true), 'false') = 'true';
-EXCEPTION
-  WHEN others THEN
-    RETURN FALSE;
-END;
-$$ LANGUAGE plpgsql STABLE;
-
 CREATE OR REPLACE FUNCTION app_bypass_identifier()
 RETURNS TEXT AS $$
 BEGIN
@@ -45,12 +35,10 @@ ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON ${table};
 CREATE POLICY tenant_isolation ON ${table}
 USING (
-  app_bypass_rls()
-  OR ${predicate}
+  ${predicate}
 )
 WITH CHECK (
-  app_bypass_rls()
-  OR ${predicate}
+  ${predicate}
 );
 `;
 }

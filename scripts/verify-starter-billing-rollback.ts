@@ -45,6 +45,7 @@ const env = {
 	APP_ENV: 'local',
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
+	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 	TENANCY_DRIVER: tenancy,
 	OTEL_SDK_DISABLED: 'true',
@@ -119,9 +120,6 @@ async function run(
 			...env,
 			// An empty runtime migration URL also prevents generated development preload fallback.
 			MIGRATION_DATABASE_URL: options.admin ? fixture.migrationUrl : '',
-			...(options.admin
-				? { DATABASE_URL: fixture.migrationUrl, APP_DATABASE_URL: fixture.migrationUrl }
-				: {}),
 			...(options.mode ? { APP_ENV: options.mode } : {}),
 		},
 		stdin: options.input ? new TextEncoder().encode(options.input) : 'ignore',
@@ -202,19 +200,23 @@ function missingTable(error:unknown,table:string):boolean{
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
  const app=await bootstrapApp({migrate:false,mode:'command',persistence:{repositories:[subscriptions,events${tenancy === 'none' ? '' : ',tenants'}]},onConstructed:application=>{owner=application;return undefined;}});
- if(process.argv[2]==='prepare')await app.invoke(envelope,async({database})=>{
+ const [mainRole]=await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.main-role'}},({database})=>database.execute<{rolsuper:boolean;rolbypassrls:boolean}>({text:'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',params:[]}));
+ assert.deepEqual(mainRole,{rolsuper:false,rolbypassrls:false});
+ const invoke=${tenancy === 'rls' ? 'app.operations' : 'app.invoke'};assert.ok(invoke,'A separately validated operations invocation is required for RLS command inventory.');
+ ${tenancy === 'rls' ? `const [operationsRole]=await invoke({kind:'command',actor:{kind:'system',policy:'fixture.operations-role'}},({database})=>database.execute<{rolsuper:boolean;rolbypassrls:boolean}>({text:'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',params:[]}));assert.deepEqual(operationsRole,{rolsuper:false,rolbypassrls:true});` : ''}
+ if(process.argv[2]==='prepare')await invoke(envelope,async({database})=>{
   const row=await database.repository(tenants).create({slug:'owned-tenant',unrelated_marker:'preserve-me'});assert.equal(row.id,1);
  });
- else if(process.argv[2]==='present')await app.invoke(envelope,async({database})=>{
+ else if(process.argv[2]==='present')await invoke(envelope,async({database})=>{
   assert.equal(await database.repository(subscriptions).count(),0);assert.equal(await database.repository(events).count(),0);
  });
  else if(process.argv[2]==='absent'){
   // Each expected failed query owns a separate invocation, with a native table-absence witness.
-  await assert.rejects(()=>app.invoke(envelope,({database})=>database.repository(subscriptions).count()),error=>missingTable(error,'subscription'));
-  await assert.rejects(()=>app.invoke(envelope,({database})=>database.repository(events).count()),error=>missingTable(error,'stripe_webhook_event'));
+  await assert.rejects(()=>invoke(envelope,({database})=>database.repository(subscriptions).count()),error=>missingTable(error,'subscription'));
+  await assert.rejects(()=>invoke(envelope,({database})=>database.repository(events).count()),error=>missingTable(error,'stripe_webhook_event'));
  }else assert.equal(process.argv[2],'controls');
  // Successful work after the failed invocations must still read the unrelated row and column.
- ${tenancy === 'none' ? '' : "await app.invoke(envelope,async({database})=>{assert.deepEqual(await database.repository(tenants).findById(1),{id:1,slug:'owned-tenant',unrelated_marker:'preserve-me'});});"}
+ ${tenancy === 'none' ? '' : "await invoke(envelope,async({database})=>{assert.deepEqual(await database.repository(tenants).findById(1),{id:1,slug:'owned-tenant',unrelated_marker:'preserve-me'});});"}
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'Billing schema probe complete'});if(!stopped.successful)throw new Error('Billing data owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
 if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'Billing schema probe and cleanup failed.');

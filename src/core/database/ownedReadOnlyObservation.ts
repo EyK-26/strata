@@ -1,13 +1,17 @@
-import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 
-import { assertNoOwnedTransaction, DATABASE_OWNERSHIP_TOKEN } from '#strata-orm-internal';
+import {
+	assertNoOwnedTransaction,
+	assertOwnedSession,
+	DATABASE_OWNERSHIP_TOKEN,
+} from '#strata-orm-internal';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
 import type { Application } from '../contracts/application';
-import { createScopedPolicy } from '../tenant/scopedDatabasePolicy';
+import type { ServiceToken } from '../contracts/token';
 
 import type { DatabaseConnectionOptions, SqlStatement } from './driverPorts';
+import type { DatabaseSession } from './session';
 import { dialectFor, type SqlDialect } from './sqlDialects';
 
 interface ReadOnlyObservationExecutor {
@@ -21,8 +25,7 @@ type ReadOnlyObservation = <T>(
 ) => Promise<T>;
 
 interface ReadOnlyObservationOptions {
-	/** Trusted platform collector admission; never derived from request input. */
-	readonly postgresPolicy?: 'bypass';
+	readonly session?: ServiceToken<DatabaseSession>;
 }
 
 /** Compose from the same immutable connection selection as the application's bindings. */
@@ -39,11 +42,7 @@ function createOwnedReadOnlyObservation(
 	// Rejects a driver this release cannot run before any observation starts.
 	dialectFor(copyApplicationConfig(options).driver);
 
-	const postgresPolicy = observationOptions.postgresPolicy;
-
-	if (postgresPolicy !== undefined && postgresPolicy !== 'bypass') {
-		throw new TypeError('Unsupported PostgreSQL observation policy.');
-	}
+	const { session } = observationOptions;
 
 	return <T>(
 		timeoutMs: number,
@@ -95,9 +94,11 @@ function createOwnedReadOnlyObservation(
 					{ app: owner.app, configuredPool },
 					'SQL observations require an independent transaction.',
 				);
-				const database = scope.resolve(DATABASE_SESSION_TOKEN).connection(connection);
+				const database = session
+					? scope.resolve(session)
+					: scope.resolve(DATABASE_SESSION_TOKEN).connection(connection);
 
-				const ownership = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
+				assertOwnedSession({ app: owner.app, configuredPool }, database);
 
 				return database.transaction(
 					async (child) => {
@@ -106,20 +107,10 @@ function createOwnedReadOnlyObservation(
 							params: [`${remaining()}ms`],
 						});
 						await child.execute({ text: 'SET TRANSACTION READ ONLY', params: [] });
-						const observe = (selected: typeof child) =>
-							work(
-								Object.freeze({ dialect: selected.dialect, execute: selected.execute }),
-								remaining,
-							);
-
-						const result =
-							postgresPolicy === 'bypass'
-								? await createScopedPolicy(ownership, scope.context, database).run(
-										child,
-										{ kind: 'bypass' },
-										observe,
-									)
-								: await observe(child);
+						const result = await work(
+							Object.freeze({ dialect: child.dialect, execute: child.execute }),
+							remaining,
+						);
 
 						remaining();
 
