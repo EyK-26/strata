@@ -15,7 +15,7 @@ const redisUrl = process.env.REDIS_URL;
 if (!redisUrl) throw new Error('REDIS_URL is required');
 const { routes, config, context } = await bootstrapApp({
 	runtimeMetrics: {
-		queue: { redisUrl, transport: 'streams', timeoutMs: 1000 },
+		queue: { redisUrl, timeoutMs: 1000 },
 		// After explicitly deploying these schemas:
 		// outbox: { sampleLimit: 500, timeoutMs: 1000 },
 		// failedJobs: { sampleLimit: 500, timeoutMs: 1000 },
@@ -35,12 +35,12 @@ import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
 const redisUrl = process.env.REDIS_URL;
 if (!redisUrl) throw new Error('REDIS_URL is required');
 const metrics = createMetricsRoutes({
-	queue: { redisUrl, transport: 'streams', timeoutMs: 1000 },
+	queue: { redisUrl, timeoutMs: 1000 },
 });
 // Merge metrics into the existing server routes as usual.
 ```
 
-Match transport to the deployed queue. Omitting it uses `QUEUE_REDIS_TRANSPORT` (legacy default `lists`). No queue is converted, consumer group created, job acknowledged, payload logged or failed-job table queried by a scrape. Apps opt in explicitly; generated defaults stay HTTP-only and explicit options enable owned collectors.
+Queue metrics are opt-in. The collector reads Redis Streams without creating groups, acknowledging jobs, logging payloads or querying SQL. Generated apps expose HTTP metrics by default.
 
 `readRedisQueueSnapshot(redisUrl, options)` is also exported from `@getstrata/core/queue/queueMetrics`. Each snapshot reads the three namespaced priorities. One deadline (default 1 second, configurable 1–5,000 milliseconds) covers connection establishment and all reads; the dedicated Redis client closes on success, error or timeout and does not reconnect. Concurrent authorized scrapes of one route instance share the in-progress collection. The low-cardinality renderer never includes consumer, tenant or job identities, keys, payloads or URLs.
 
@@ -49,11 +49,11 @@ Each priority is read atomically through one Lua invocation; the three prioritie
 ## Metric semantics
 
 - `strata_queue_collector_success`: 1 on successful collection, 0 on dependency/configuration/timeout failure. On failure all queue observations are omitted, rather than reported as empty or stale. HTTP metrics remain available with status 200; alert on this gauge as well as Prometheus `up`. With the collector disabled this gauge is absent.
-- `strata_queue_unfinished_jobs{priority}`: exact retained stream/list entries plus scheduled retries, excluding quarantine and SQL failed-job records. For Streams, acknowledged entries are removed by the queue protocol; externally deleting or acknowledging entries outside that protocol invalidates interpretation.
-- `strata_queue_jobs{priority,state}`: `ready`, `inflight_sample`, `retry_due`, `retry_waiting`, `quarantined`. Retry states are available only for Streams. Due/waiting is measured with Redis server time. Quarantine is protocol-invalid/dead-letter Redis state, not all handler failures recorded in SQL.
-- `strata_queue_inflight_sample_capped{priority}`: Streams inflight reads return at most 500 entries. A value of 1 means `inflight_sample` is a lower bound and `ready` is unavailable/omitted. Lists use exact list cardinality and this flag is 0. Even when capped, unfinished/retry/quarantine counts remain exact. State values must not be summed into an exact total when capped.
-- `strata_queue_retry_actionable_lateness_seconds{priority}`: Redis-server time minus the earliest positive retry due score, clamped to 0 when none is due. This measures promotion/cleanup lateness, not job lifetime or handler duration. Lists omit it. A zero due score is the queue protocol’s immediate cancellation-cleanup sentinel: when it is first, lateness is unavailable and omitted, while the due count remains available. No retry payload is parsed or exposed.
-- `strata_queue_oldest_stream_entry_age_seconds{priority}`: Redis-server residence age of the oldest current stream ID; 0 when empty. It includes retained inflight entries. Retry promotion creates a new stream ID, so this is **not** original job lifetime or time since the initial dispatch. No age sample is exposed for lists. Scheduled retry wait time is not included in this residence age.
+- `strata_queue_unfinished_jobs{priority}`: exact retained stream entries plus scheduled retries, excluding quarantine and SQL failed-job records. For Streams, acknowledged entries are removed by the queue protocol; externally deleting or acknowledging entries outside that protocol invalidates interpretation.
+- `strata_queue_jobs{priority,state}`: `ready`, `inflight_sample`, `retry_due`, `retry_waiting`, `quarantined`. Due/waiting is measured with Redis server time. Quarantine is protocol-invalid/dead-letter Redis state, not all handler failures recorded in SQL.
+- `strata_queue_inflight_sample_capped{priority}`: Streams inflight reads return at most 500 entries. A value of 1 means `inflight_sample` is a lower bound and `ready` is unavailable/omitted. Even when capped, unfinished/retry/quarantine counts remain exact. State values must not be summed into an exact total when capped.
+- `strata_queue_retry_actionable_lateness_seconds{priority}`: Redis-server time minus the earliest positive retry due score, clamped to 0 when none is due. This measures promotion/cleanup lateness, not job lifetime or handler duration. A zero due score is the queue protocol’s immediate cancellation-cleanup sentinel: when it is first, lateness is unavailable and omitted, while the due count remains available. No retry payload is parsed or exposed.
+- `strata_queue_oldest_stream_entry_age_seconds{priority}`: Redis-server residence age of the oldest current stream ID; 0 when empty. It includes retained inflight entries. Retry promotion creates a new stream ID, so this is **not** original job lifetime or time since the initial dispatch. Scheduled retry wait time is not included in this residence age.
 
 Priorities are fixed `high`, `default`, `low`. These are shared application-namespace gauges: if multiple processes scrape the same Redis namespace, use `max` or one designated target, **not sum across replicas**. HTTP request counters remain per process and can be summed across replicas. Snapshot reads are observational and require only access to the relevant queue protocol keys/commands, not database privileges or a tenant bypass.
 

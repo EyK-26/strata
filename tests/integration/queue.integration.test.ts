@@ -7,7 +7,11 @@ import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 const jobRegistry = new JobRegistry();
 
 import { type QueueJobEnvelope, runQueueJob } from '@getstrata/core/queue/jobRunner';
-import { QUEUE_LIST_KEY, RedisQueue } from '@getstrata/core/queue/redisQueue';
+import {
+	QUEUE_DEFAULT_KEY,
+	RedisStreamsQueue,
+	streamQueueKey,
+} from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
 
 import { withQueuePersistence } from '../helpers/queuePersistence';
@@ -34,25 +38,37 @@ describe('Redis queue integration', () => {
 
 		jobRegistry.register('test.echo.integration', () => echoJob);
 		jobRegistry.track('test.echo.integration', echoJob);
-		const queue = new RedisQueue(redisUrl, jobRegistry);
+		const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
 
 		const client = new RedisClient(redisUrl);
 
-		await withQueuePersistence(async ({ services: failedJobs }) => {
-			await client.del(QUEUE_LIST_KEY);
-			await queue.dispatch(echoJob, { message: 'redis-integration' });
+		try {
+			await withQueuePersistence(async ({ services: failedJobs }) => {
+				await client.del(streamQueueKey(QUEUE_DEFAULT_KEY));
+				await queue.dispatch(echoJob, { message: 'redis-integration' });
 
-			const popped = await client.brpop(QUEUE_LIST_KEY, 2);
+				const entries = (await client.send('XRANGE', [
+					streamQueueKey(QUEUE_DEFAULT_KEY),
+					'-',
+					'+',
+				])) as Array<[string, string[]]>;
 
-			expect(popped).not.toBeNull();
+				expect(entries).toHaveLength(1);
 
-			const [, rawPayload] = popped as [string, string];
+				const rawPayload = entries[0]?.[1][1];
 
-			const envelope = JSON.parse(rawPayload) as QueueJobEnvelope;
+				expect(rawPayload).toBeString();
 
-			await runQueueJob(envelope, failedJobs, jobRegistry);
+				const envelope = JSON.parse(rawPayload ?? '') as QueueJobEnvelope;
 
-			expect(messages).toEqual(['redis-integration']);
-		});
+				await runQueueJob(envelope, failedJobs, jobRegistry);
+
+				expect(messages).toEqual(['redis-integration']);
+			});
+		} finally {
+			await client.del(streamQueueKey(QUEUE_DEFAULT_KEY));
+			queue.close();
+			client.close();
+		}
 	});
 });

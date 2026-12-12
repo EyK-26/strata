@@ -383,7 +383,7 @@ if (!redisUrl) throw new Error("REDIS_URL is required for queue observations");
 const { routes, config, context } = await bootstrapApp({
   runtimeMetrics: {
     // Match the deployed Redis queue transport; this does not convert queues.
-    queue: { redisUrl, transport: "streams", timeoutMs: 1000 },
+    queue: { redisUrl, timeoutMs: 1000 },
     // Enable after explicitly installing the corresponding schema.
     // outbox: { sampleLimit: 500, timeoutMs: 1000 },
     // failedJobs: { sampleLimit: 500, timeoutMs: 1000 },

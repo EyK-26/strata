@@ -12,7 +12,7 @@ export async function metricsRuntimeContract(observeReadOnly: FailedJobObservati
 	const options: MetricsRuntimeOptions = {
 		outbox: { sampleLimit: 500, observeReadOnly },
 		failedJobs: { timeoutMs: 1000, observeReadOnly },
-		queue: { redisUrl: 'redis://localhost', transport: 'streams' },
+		queue: { redisUrl: 'redis://localhost' },
 	};
 
 	const runtime: MetricsRuntime = createMetricsRuntime(options);

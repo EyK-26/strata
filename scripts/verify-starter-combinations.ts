@@ -133,7 +133,6 @@ try {
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: queue,
 		MAIL_DRIVER: 'log',
-		QUEUE_REDIS_TRANSPORT: 'streams',
 		QUEUE_MAX_ATTEMPTS: '3',
 		QUEUE_BACKOFF_MS: '0',
 		SESSION_SECRET: 'owned-combination-session-secret-at-least32',

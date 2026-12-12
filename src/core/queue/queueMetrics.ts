@@ -1,16 +1,20 @@
 import { RedisClient } from 'bun';
 
-import type { QueueConfig } from './queueConfig';
+import {
+	DEFAULT_QUEUE_VISIBILITY_MS,
+	type QueueConfig,
+	type QueueRuntimeConfig,
+	snapshotQueueRuntimeConfig,
+} from './queueConfig';
 import type { QueueServices } from './queueServices';
-import { queueInvalidKey, queueProcessingKey } from './redisQueue';
-import { defaultQueueKeys } from './redisQueueKeys';
 import {
 	readStreamQueueDepth,
 	STREAM_GROUP,
 	streamDeadLetterKey,
 	streamQueueKey,
 	streamRetryKey,
-} from './redisStreams';
+} from './redisQueue';
+import { defaultQueueKeys } from './redisQueueKeys';
 
 interface QueueDepthMetrics {
 	high: number;
@@ -27,11 +31,12 @@ interface QueueMetricsSnapshot {
 
 async function readRedisQueueDepth(
 	redisUrl: string,
-	transport: 'lists' | 'streams' = 'lists',
+	queueKeys: QueueRuntimeConfig['queueKeys'] = defaultQueueKeys(),
 ): Promise<QueueDepthMetrics> {
-	if (transport !== 'lists' && transport !== 'streams') {
-		throw new TypeError('Invalid queue metrics transport.');
-	}
+	const keys = snapshotQueueRuntimeConfig({
+		queueKeys,
+		visibilityMs: DEFAULT_QUEUE_VISIBILITY_MS,
+	}).queueKeys;
 
 	const client = new RedisClient(redisUrl);
 
@@ -42,13 +47,12 @@ async function readRedisQueueDepth(
 	let low: number;
 
 	try {
-		const readDepth = async (key: string) =>
-			transport === 'streams' ? readStreamQueueDepth(client, key) : client.llen(key);
+		const readDepth = async (key: string) => readStreamQueueDepth(client, key);
 
 		[high, defaultQueue, low] = await Promise.all([
-			readDepth(defaultQueueKeys()[0]),
-			readDepth(defaultQueueKeys()[1]),
-			readDepth(defaultQueueKeys()[2]),
+			readDepth(keys[0]),
+			readDepth(keys[1]),
+			readDepth(keys[2]),
 		]);
 	} finally {
 		client.close();
@@ -65,7 +69,7 @@ async function readRedisQueueDepth(
 interface QueueMetricsOptions {
 	readonly driver: QueueConfig['driver'];
 	readonly redisUrl?: string;
-	readonly transport?: 'lists' | 'streams';
+	readonly queueKeys?: QueueRuntimeConfig['queueKeys'];
 }
 
 async function collectQueueMetrics(
@@ -73,8 +77,6 @@ async function collectQueueMetrics(
 	options: QueueMetricsOptions = { driver: 'sync' },
 ): Promise<QueueMetricsSnapshot> {
 	const { driver, redisUrl } = options;
-
-	const transport = options.transport ?? 'lists';
 
 	const failedCount = (await failedJobs.listRecent(1000)).length;
 
@@ -106,7 +108,7 @@ async function collectQueueMetrics(
 
 	return {
 		driver,
-		pending: await readRedisQueueDepth(redisUrl, transport),
+		pending: await readRedisQueueDepth(redisUrl, options.queueKeys),
 		failedCount,
 	};
 }
@@ -115,7 +117,7 @@ export type { QueueDepthMetrics, QueueMetricsOptions, QueueMetricsSnapshot };
 export { collectQueueMetrics, readRedisQueueDepth };
 
 interface RedisQueueSnapshotOptions {
-	transport?: 'lists' | 'streams';
+	queueKeys?: QueueRuntimeConfig['queueKeys'];
 	/** One deadline for all three priorities, including connection establishment. */
 	timeoutMs?: number;
 }
@@ -128,7 +130,7 @@ interface QueuePrioritySnapshot {
 	inflightCapped: boolean;
 	retryDue: number;
 	retryWaiting: number;
-	/** Oldest positive due-score lateness; unavailable for lists or cancellation sentinels. */
+	/** Oldest positive due-score lateness; unavailable for cancellation sentinels. */
 	retryActionableLatenessSeconds?: number | null;
 	quarantined: number;
 	/** Residence age of the oldest current stream entry, not original job age across retries. */
@@ -136,7 +138,7 @@ interface QueuePrioritySnapshot {
 }
 
 interface RedisQueueSnapshot {
-	transport: 'lists' | 'streams';
+	transport: 'streams';
 	priorities: readonly QueuePrioritySnapshot[];
 }
 
@@ -178,12 +180,6 @@ end
 return {size+retries, ready, inflight, capped, due, retries-due, redis.call('XLEN', KEYS[3]), tostring(age), tostring(lateness)}
 `;
 
-const LIST_SNAPSHOT = `
-local ready = redis.call('LLEN', KEYS[1])
-local inflight = redis.call('LLEN', KEYS[2])
-return {ready+inflight, ready, inflight, 0, 0, 0, redis.call('LLEN', KEYS[3]), '-1', '-1'}
-`;
-
 /** Shared state, not per-process counters. Throws on missing configuration, failure or timeout. */
 async function readRedisQueueSnapshot(
 	redisUrl: string,
@@ -193,11 +189,10 @@ async function readRedisQueueSnapshot(
 		throw new TypeError('Queue metrics require a Redis URL.');
 	}
 
-	const transport = options.transport ?? 'lists';
-
-	if (transport !== 'lists' && transport !== 'streams') {
-		throw new TypeError('Invalid queue metrics transport.');
-	}
+	const queueKeys = snapshotQueueRuntimeConfig({
+		queueKeys: options.queueKeys ?? defaultQueueKeys(),
+		visibilityMs: DEFAULT_QUEUE_VISIBILITY_MS,
+	}).queueKeys;
 
 	const timeoutMs = options.timeoutMs ?? 1000;
 
@@ -211,14 +206,11 @@ async function readRedisQueueSnapshot(
 
 	try {
 		const work = Promise.all(
-			defaultQueueKeys().map(async (key, index): Promise<QueuePrioritySnapshot> => {
-				const keys =
-					transport === 'streams'
-						? [streamQueueKey(key), streamRetryKey(key), streamDeadLetterKey(key)]
-						: [key, queueProcessingKey(key), queueInvalidKey(key)];
+			queueKeys.map(async (key, index): Promise<QueuePrioritySnapshot> => {
+				const keys = [streamQueueKey(key), streamRetryKey(key), streamDeadLetterKey(key)];
 
 				const raw = await client.send('EVAL', [
-					transport === 'streams' ? STREAM_SNAPSHOT : LIST_SNAPSHOT,
+					STREAM_SNAPSHOT,
 					'3',
 					...keys,
 					STREAM_GROUP,
@@ -264,7 +256,7 @@ async function readRedisQueueSnapshot(
 					lateness === undefined ||
 					(lateness < 0 && lateness !== -1) ||
 					(capped !== 0 && capped !== 1) ||
-					age < (transport === 'lists' ? -1 : 0)
+					age < 0
 				) {
 					throw new Error('Invalid queue metrics values.');
 				}
@@ -279,7 +271,7 @@ async function readRedisQueueSnapshot(
 					retryWaiting,
 					retryActionableLatenessSeconds: lateness === -1 ? null : lateness,
 					quarantined,
-					oldestStreamEntryAgeSeconds: transport === 'streams' ? age : null,
+					oldestStreamEntryAgeSeconds: age,
 				};
 			}),
 		);
@@ -294,7 +286,7 @@ async function readRedisQueueSnapshot(
 			}),
 		]);
 
-		return { transport, priorities };
+		return { transport: 'streams', priorities };
 	} finally {
 		if (timer !== undefined) {
 			clearTimeout(timer);
@@ -307,7 +299,7 @@ async function readRedisQueueSnapshot(
 /** Fixed metric/label vocabulary; no job IDs, tenant IDs, payloads or credentials. */
 function renderRedisQueueMetrics(snapshot: RedisQueueSnapshot): string {
 	if (
-		(snapshot.transport !== 'streams' && snapshot.transport !== 'lists') ||
+		snapshot.transport !== 'streams' ||
 		snapshot.priorities.length !== 3 ||
 		new Set(snapshot.priorities.map((row) => row.priority)).size !== 3
 	) {
@@ -336,7 +328,7 @@ function renderRedisQueueMetrics(snapshot: RedisQueueSnapshot): string {
 		'# HELP strata_queue_collector_success Whether the configured queue collection succeeded.',
 		'# TYPE strata_queue_collector_success gauge',
 		'strata_queue_collector_success 1',
-		'# HELP strata_queue_unfinished_jobs Stream/list entries plus scheduled retries, excluding quarantine and persisted failures.',
+		'# HELP strata_queue_unfinished_jobs Stream entries plus scheduled retries, excluding quarantine and persisted failures.',
 		'# TYPE strata_queue_unfinished_jobs gauge',
 		'# HELP strata_queue_jobs Queue state; inflight_sample is a lower bound when capped.',
 		'# TYPE strata_queue_jobs gauge',
@@ -344,7 +336,7 @@ function renderRedisQueueMetrics(snapshot: RedisQueueSnapshot): string {
 		'# TYPE strata_queue_inflight_sample_capped gauge',
 		'# HELP strata_queue_oldest_stream_entry_age_seconds Oldest current stream entry residence age; resets when a retry is promoted.',
 		'# TYPE strata_queue_oldest_stream_entry_age_seconds gauge',
-		'# HELP strata_queue_retry_actionable_lateness_seconds Oldest retry due-score lateness; unavailable for cancellation sentinels or lists.',
+		'# HELP strata_queue_retry_actionable_lateness_seconds Oldest retry due-score lateness; unavailable for cancellation sentinels.',
 		'# TYPE strata_queue_retry_actionable_lateness_seconds gauge',
 	];
 
@@ -355,8 +347,8 @@ function renderRedisQueueMetrics(snapshot: RedisQueueSnapshot): string {
 		const states = {
 			ready: priority.ready,
 			inflight_sample: priority.inflight,
-			retry_due: snapshot.transport === 'streams' ? priority.retryDue : null,
-			retry_waiting: snapshot.transport === 'streams' ? priority.retryWaiting : null,
+			retry_due: priority.retryDue,
+			retry_waiting: priority.retryWaiting,
 			quarantined: priority.quarantined,
 		};
 
@@ -368,7 +360,7 @@ function renderRedisQueueMetrics(snapshot: RedisQueueSnapshot): string {
 
 		lines.push(`strata_queue_inflight_sample_capped{${label}} ${Number(priority.inflightCapped)}`);
 
-		if (snapshot.transport === 'streams' && priority.retryActionableLatenessSeconds != null) {
+		if (priority.retryActionableLatenessSeconds != null) {
 			lines.push(
 				`strata_queue_retry_actionable_lateness_seconds{${label}} ${priority.retryActionableLatenessSeconds}`,
 			);

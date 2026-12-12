@@ -19,16 +19,15 @@ import {
 	type QueueWorkerTransport,
 } from '@getstrata/core/queue/queueWorkerTransport';
 import {
-	QUEUE_LIST_KEY,
+	ensureStreamGroup,
+	QUEUE_DEFAULT_KEY,
 	queueKeyForPriority,
-	queueProcessingKey,
-	QueueWorker,
-	RedisQueue,
 	RedisStreamsQueue,
 	RedisStreamsWorker,
-	reserveQueueJob,
+	reserveStreamJob,
+	STREAM_GROUP,
 	streamQueueKey,
-	updateQueueReservation,
+	updateStreamReservation,
 } from '@getstrata/core/queue/redisQueue';
 import { appKeyPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 import { RedisSchedulerLeaseStore } from '@getstrata/core/scheduler/schedule';
@@ -40,7 +39,6 @@ assert.ok(url, 'Use the explicit dedicated Redis fixture URL.');
 assert.ok(scope && /^strata-protocol-[0-9a-f-]{36}$/.test(scope), 'Use a fresh owned namespace.');
 const queueRuntime = resolveQueueRuntimeConfig({
 	APP_KEY_PREFIX: scope,
-	QUEUE_REDIS_TRANSPORT: 'lists',
 });
 const application: {
 	createApp(options: {
@@ -66,9 +64,8 @@ let markerOwned = false;
 let app:
 	| { context: InitializedAppContext; application: Application; queueServices: QueueServices }
 	| undefined;
-let list: RedisQueue | undefined;
 let streams: RedisStreamsQueue | undefined;
-let listWorker: QueueWorkerTransport | undefined;
+let secondStreamWorker: QueueWorkerTransport | undefined;
 let streamWorker: QueueWorkerTransport | undefined;
 let cacheA: CacheRepository | undefined;
 let cacheB: CacheRepository | undefined;
@@ -105,14 +102,14 @@ try {
 		flush: () => selected().flush(),
 		runAttempt: (...args) => selected().runAttempt(...args),
 	};
-	listWorker = createQueueWorkerTransport({
+	secondStreamWorker = createQueueWorkerTransport({
 		registry: jobRegistry,
-		name: 'qualification.list-worker',
+		name: 'qualification.second-stream-worker',
 		redisUrl: url,
 		queueServices: services,
 		runtime: queueRuntime,
 		createWorker: (redis, services) =>
-			new QueueWorker(
+			new RedisStreamsWorker(
 				redis,
 				services,
 				jobRegistry,
@@ -127,7 +124,7 @@ try {
 		name: 'qualification.stream-worker',
 		redisUrl: url,
 		queueServices: services,
-		runtime: { ...queueRuntime, transport: 'streams' },
+		runtime: queueRuntime,
 		createWorker: (redis, services) =>
 			new RedisStreamsWorker(
 				redis,
@@ -142,7 +139,7 @@ try {
 	app = await application.createApp({
 		migrate: false,
 		mode: 'command',
-		transports: [listWorker.transport, streamWorker.transport],
+		transports: [secondStreamWorker.transport, streamWorker.transport],
 	});
 	assert.equal(appKeyPrefix(), scope);
 	const effects: string[] = [];
@@ -155,53 +152,70 @@ try {
 	const jobName = `qualification.protocol.${crypto.randomUUID()}`;
 	jobRegistry.register(jobName, () => job);
 	jobRegistry.track(jobName, job);
-	list = new RedisQueue(url, jobRegistry, queueRuntime.queueKeys);
+	streams = new RedisStreamsQueue(url, jobRegistry, queueRuntime.queueKeys);
 	const queueKey = queueKeyForPriority(job.priority, queueRuntime.queueKeys);
-	assert.equal(QUEUE_LIST_KEY, 'strata:queue:default');
+	assert.equal(QUEUE_DEFAULT_KEY, 'strata:queue:default');
 	assert.equal(queueKey, `${scope}:queue:default`);
 	assert.ok(queueKey.startsWith(`${scope}:`));
-	await list.dispatch(job, { kind: 'list' });
-	assert.equal(await listWorker.processNext(), true);
-	assert.deepEqual(effects, ['list']);
-	await list.dispatch(job, { kind: 'reservation' });
-	const reservation = await reserveQueueJob(
+	await streams.dispatch(job, { kind: 'first-stream' });
+	assert.equal(await secondStreamWorker.processNext(), true);
+	assert.deepEqual(effects, ['first-stream']);
+	await streams.dispatch(job, { kind: 'reservation' });
+	await ensureStreamGroup(observer, queueKey);
+	const { reservation } = await reserveStreamJob(
 		observer,
 		queueKey,
 		'owned-consumer',
+		'0-0',
 		queueRuntime.visibilityMs,
 	);
 	assert.ok(reservation);
 	assert.equal(
-		await updateQueueReservation(
+		await updateStreamReservation(
 			observer,
 			queueKey,
 			{ ...reservation, owner: 'stale' },
 			'ack',
+			undefined,
 			queueRuntime.visibilityMs,
 		),
 		false,
 	);
 	assert.equal(
-		await updateQueueReservation(
+		await updateStreamReservation(
 			observer,
 			queueKey,
 			reservation,
 			'renew',
+			undefined,
 			queueRuntime.visibilityMs,
 		),
 		true,
 	);
 	assert.equal(
-		await updateQueueReservation(observer, queueKey, reservation, 'ack', queueRuntime.visibilityMs),
+		await updateStreamReservation(
+			observer,
+			queueKey,
+			reservation,
+			'ack',
+			undefined,
+			queueRuntime.visibilityMs,
+		),
 		true,
 	);
 	assert.equal(
-		await updateQueueReservation(observer, queueKey, reservation, 'ack', queueRuntime.visibilityMs),
+		await updateStreamReservation(
+			observer,
+			queueKey,
+			reservation,
+			'ack',
+			undefined,
+			queueRuntime.visibilityMs,
+		),
 		false,
 	);
-	assert.equal(await observer.llen(queueProcessingKey(queueKey)), 0);
+	assert.equal(Number(await observer.send('XLEN', [streamQueueKey(queueKey)])), 0);
 
-	streams = new RedisStreamsQueue(url, jobRegistry, queueRuntime.queueKeys);
 	const jobId = await streams.enqueue(
 		job,
 		{ kind: 'streams' },
@@ -209,7 +223,7 @@ try {
 	);
 	assert.ok(jobId.startsWith(`${streamQueueKey(queueKey)}/`));
 	assert.equal(await streamWorker.processNext(), true);
-	assert.deepEqual(effects, ['list', 'streams']);
+	assert.deepEqual(effects, ['first-stream', 'streams']);
 	assert.equal(Number(await observer.send('XLEN', [streamQueueKey(queueKey)])), 0);
 	assert.equal(await streams.cancel(jobId), false);
 
@@ -267,7 +281,7 @@ try {
 		}),
 	);
 	const admitted = {
-		lists: Promise.withResolvers<void>(),
+		second: Promise.withResolvers<void>(),
 		streams: Promise.withResolvers<void>(),
 	};
 	const release = Promise.withResolvers<void>();
@@ -296,7 +310,7 @@ try {
 	const polls: Promise<boolean>[] = [];
 	const enter = async (
 		transport: keyof typeof admitted,
-		queue: RedisQueue | RedisStreamsQueue,
+		queue: RedisStreamsQueue,
 		worker: QueueWorkerTransport,
 	) => {
 		await queue.dispatch(drainJob, { transport });
@@ -309,7 +323,7 @@ try {
 	};
 	try {
 		await enter('streams', streams, streamWorker);
-		await enter('lists', list, listWorker);
+		await enter('second', streams, secondStreamWorker);
 		const stopping = app.application.stop();
 		assert.equal(app.application.state.phase, 'stopping');
 		await assert.rejects(
@@ -319,9 +333,13 @@ try {
 		release.resolve();
 		assert.deepEqual(await Promise.all(polls), [true, true]);
 		assert.equal((await stopping).successful, true);
-		assert.deepEqual([...committed].sort(), ['lists', 'streams']);
-		assert.equal(await observer.llen(queueProcessingKey(queueKey)), 0);
+		assert.deepEqual([...committed].sort(), ['second', 'streams']);
 		assert.equal(Number(await observer.send('XLEN', [streamQueueKey(queueKey)])), 0);
+		const pending = (await observer.send('XPENDING', [
+			streamQueueKey(queueKey),
+			STREAM_GROUP,
+		])) as [number, ...unknown[]];
+		assert.equal(Number(pending[0]), 0);
 	} finally {
 		release.resolve();
 		await Promise.allSettled(polls);
@@ -331,7 +349,6 @@ try {
 	failure = error;
 } finally {
 	const cleanups: Array<() => unknown | Promise<unknown>> = [
-		() => list?.close(),
 		() => streams?.close(),
 		() => cacheA?.close(),
 		() => cacheB?.close(),
@@ -368,5 +385,5 @@ if (failed || cleanupErrors.length)
 		'Installed Redis protocol contract or owned cleanup failed.',
 	);
 console.log(
-	'PASS installed native Redis list/Streams delivery and ACK, cache coordination and scheduler fencing; owned keys restored and unrelated marker preserved',
+	'PASS installed native Redis Streams delivery and ACK, cache coordination and scheduler fencing; owned keys restored and unrelated marker preserved',
 );

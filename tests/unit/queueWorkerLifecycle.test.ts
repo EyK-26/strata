@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test';
 
 import { Job } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
@@ -6,14 +6,14 @@ import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 const jobRegistry = new JobRegistry();
 
 import {
-	QUEUE_HIGH_KEY,
-	QUEUE_LIST_KEY,
-	QUEUE_LOW_KEY,
-	queueInvalidKey,
-	queueProcessingKey,
-	queueProcessingLeaseKey,
-	QueueWorker,
-	reclaimExpiredQueueReservations,
+	ensureStreamGroup,
+	RedisStreamsWorker,
+	reserveStreamJob,
+	STREAM_GROUP,
+	streamDeadLetterKey,
+	streamQueueKey,
+	streamRetryKey,
+	updateStreamReservation,
 } from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
 
@@ -32,24 +32,47 @@ afterAll(() => {
 	mock.restore();
 });
 
-describe('QueueWorker lifecycle', () => {
+describe('RedisStreamsWorker lifecycle', () => {
 	const redisUrl = `${process.env.REDIS_URL ?? 'redis://localhost:6379'}/15`;
+
+	const prefix = `worker-lifecycle-${crypto.randomUUID()}`;
+
+	const keys = ['high', 'default', 'low'].map((name) => `${prefix}:${name}`) as [
+		string,
+		string,
+		string,
+	];
+
+	const workers: RedisStreamsWorker[] = [];
+
+	const clients: RedisClient[] = [];
+
+	afterEach(async () => {
+		for (const worker of workers.splice(0)) worker.close();
+		for (const client of clients.splice(0)) client.close();
+		await clearQueueKeys();
+	});
 
 	async function clearQueueKeys(): Promise<void> {
 		const client = new RedisClient(redisUrl);
 
-		for (const key of [QUEUE_HIGH_KEY, QUEUE_LIST_KEY, QUEUE_LOW_KEY]) {
-			await client.del(key);
-			await client.del(queueInvalidKey(key));
-			await client.del(queueProcessingKey(key));
-			await client.del(queueProcessingLeaseKey(key));
+		for (const key of keys) {
+			await client.del(streamQueueKey(key), streamDeadLetterKey(key), streamRetryKey(key));
 		}
 
 		client.close();
 	}
 
 	test('requestStop exits the run loop', async () => {
-		const worker = new QueueWorker('redis://invalid', persistence.services, jobRegistry, 1);
+		const worker = new RedisStreamsWorker(
+			'redis://invalid',
+			persistence.services,
+			jobRegistry,
+			1,
+			keys,
+		);
+
+		workers.push(worker);
 
 		worker.requestStop();
 
@@ -64,7 +87,12 @@ describe('QueueWorker lifecycle', () => {
 		class EchoJob extends Job<{ message: string }> {
 			override async handle(payload: { message: string }): Promise<void> {
 				messages.push(payload.message);
-				expect(await client.llen(queueProcessingKey(QUEUE_HIGH_KEY))).toBe(1);
+				const pending = (await client.send('XPENDING', [
+					streamQueueKey(keys[0]),
+					STREAM_GROUP,
+				])) as [number, ...unknown[]];
+
+				expect(Number(pending[0])).toBe(1);
 			}
 		}
 
@@ -75,28 +103,35 @@ describe('QueueWorker lifecycle', () => {
 
 		const client = new RedisClient(redisUrl);
 
+		clients.push(client);
 		await clearQueueKeys();
-		await client.lpush(
-			QUEUE_HIGH_KEY,
+		await client.send('XADD', [
+			streamQueueKey(keys[0]),
+			'*',
+			'payload',
 			JSON.stringify({
 				name: 'test.redis.echo',
 				payload: { message: 'from-redis' },
 				attempts: 0,
 			}),
-		);
+		]);
 
-		const worker = new QueueWorker(redisUrl, persistence.services, jobRegistry, 1);
+		const worker = new RedisStreamsWorker(redisUrl, persistence.services, jobRegistry, 1, keys);
+
+		workers.push(worker);
 
 		await expect(worker.processNext()).resolves.toBe(true);
 		expect(messages).toEqual(['from-redis']);
-		expect(await client.llen(queueProcessingKey(QUEUE_HIGH_KEY))).toBe(0);
+		expect(Number(await client.send('XLEN', [streamQueueKey(keys[0])]))).toBe(0);
 		client.close();
 	});
 
 	test('processNext returns false when no jobs are available', async () => {
 		await clearQueueKeys();
 
-		const worker = new QueueWorker(redisUrl, persistence.services, jobRegistry, 1);
+		const worker = new RedisStreamsWorker(redisUrl, persistence.services, jobRegistry, 1, keys);
+
+		workers.push(worker);
 
 		await expect(worker.processNext()).resolves.toBe(false);
 	}, 10000);
@@ -124,16 +159,21 @@ describe('QueueWorker lifecycle', () => {
 
 			const client = new RedisClient(redisUrl);
 
+			clients.push(client);
 			await clearQueueKeys();
-			await client.lpush(
-				QUEUE_HIGH_KEY,
+			await client.send('XADD', [
+				streamQueueKey(keys[0]),
+				'*',
+				'payload',
 				JSON.stringify({ name: 'test.redis.fail', payload: {}, attempts: 0 }),
-			);
+			]);
 
-			const worker = new QueueWorker(redisUrl, persistence.services, jobRegistry, 1);
+			const worker = new RedisStreamsWorker(redisUrl, persistence.services, jobRegistry, 1, keys);
+
+			workers.push(worker);
 
 			await expect(worker.processNext()).resolves.toBe(true);
-			expect(errorLogs.some((entry) => String(entry).includes('[QueueWorker] Job failed:'))).toBe(
+			expect(errorLogs.some((entry) => String(entry).includes('[StreamsWorker] Job failed:'))).toBe(
 				true,
 			);
 		} finally {
@@ -149,19 +189,24 @@ describe('QueueWorker lifecycle', () => {
 		try {
 			const client = new RedisClient(redisUrl);
 
+			clients.push(client);
 			await clearQueueKeys();
-			await client.lpush(
-				QUEUE_HIGH_KEY,
+			await client.send('XADD', [
+				streamQueueKey(keys[0]),
+				'*',
+				'payload',
 				JSON.stringify({ name: 'missing.job', payload: { n: 1 }, attempts: 0 }),
-			);
+			]);
 
 			const before = (await persistence.services.listRecent()).length;
 
-			const worker = new QueueWorker(redisUrl, persistence.services, jobRegistry, 1);
+			const worker = new RedisStreamsWorker(redisUrl, persistence.services, jobRegistry, 1, keys);
+
+			workers.push(worker);
 
 			await expect(worker.processNext()).resolves.toBe(true);
-			expect(await client.llen(queueInvalidKey(QUEUE_HIGH_KEY))).toBe(0);
-			expect(await client.llen(`${QUEUE_HIGH_KEY}:processing`)).toBe(0);
+			expect(Number(await client.send('XLEN', [streamDeadLetterKey(keys[0])]))).toBe(0);
+			expect(Number(await client.send('XLEN', [streamQueueKey(keys[0])]))).toBe(0);
 
 			const failures = await persistence.services.listRecent();
 
@@ -173,28 +218,50 @@ describe('QueueWorker lifecycle', () => {
 		}
 	});
 
-	test('reclaims an unacked reservation and leaves a fresh lease in processing', async () => {
+	test('reclaims expired pending work while a fresh reservation retains its owner', async () => {
 		await clearQueueKeys();
 		const client = new RedisClient(redisUrl);
 
-		const payload = JSON.stringify({ name: 'missing.job', payload: {}, attempts: 0 });
-
-		const processingKey = queueProcessingKey(QUEUE_HIGH_KEY);
-
-		const leaseKey = queueProcessingLeaseKey(QUEUE_HIGH_KEY);
-
 		try {
-			await client.lpush(processingKey, payload);
-			await client.hset(leaseKey, payload, String(Date.now()));
-			expect(await reclaimExpiredQueueReservations(client)).toBe(0);
-			expect(await client.llen(processingKey)).toBe(1);
+			await ensureStreamGroup(client, keys[0]);
+			await client.send('XADD', [
+				streamQueueKey(keys[0]),
+				'*',
+				'payload',
+				JSON.stringify({ name: 'missing.job', payload: {}, attempts: 0 }),
+			]);
+			const { reservation } = await reserveStreamJob(client, keys[0], 'first', '0-0', 60_000);
 
-			await client.hset(leaseKey, payload, String(Date.now() - 120_000));
-			expect(await reclaimExpiredQueueReservations(client)).toBe(1);
-			expect(await client.llen(processingKey)).toBe(0);
-			expect(await client.llen(QUEUE_HIGH_KEY)).toBe(1);
+			expect(reservation).not.toBeNull();
+			if (!reservation) throw new Error('Expected pending reservation');
+			expect(
+				(await reserveStreamJob(client, keys[0], 'second', '0-0', 60_000)).reservation,
+			).toBeNull();
+			await client.send('XCLAIM', [
+				streamQueueKey(keys[0]),
+				STREAM_GROUP,
+				'first',
+				'0',
+				reservation.id,
+				'IDLE',
+				'120000',
+			]);
+			const { reservation: reclaimed } = await reserveStreamJob(
+				client,
+				keys[0],
+				'second',
+				'0-0',
+				60_000,
+			);
+
+			expect(reclaimed?.id).toBe(reservation.id);
+			expect(reclaimed?.owner).toBe('second');
+			expect(await updateStreamReservation(client, keys[0], reservation, 'ack')).toBe(false);
+			if (!reclaimed) throw new Error('Expected reclaimed reservation');
+			expect(await updateStreamReservation(client, keys[0], reclaimed, 'ack')).toBe(true);
 		} finally {
 			client.close();
+			await clearQueueKeys();
 		}
 	});
 });

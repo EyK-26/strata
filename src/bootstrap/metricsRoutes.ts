@@ -57,7 +57,7 @@ function authorizeMetrics(
 interface MetricsRoutesOptions {
 	/** App configuration copied once when routes are assembled. */
 	readonly authorization?: Readonly<{ token?: string; production: boolean }>;
-	/** Opt in to shared Redis queue observations; no database or failed-job scan. */
+	/** Opt in to shared Redis Streams queue observations; no database or failed-job scan. */
 	queue?: RedisQueueSnapshotOptions & { redisUrl: string };
 	/** Explicit platform outbox observation; caller owns collector shutdown. */
 	outbox?: Pick<OutboxMetricsCollector, 'collect'>;

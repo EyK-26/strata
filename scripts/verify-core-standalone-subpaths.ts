@@ -148,7 +148,6 @@ const queuePolicy = await import(
 for (const name of [
 	'resolveQueueConfig',
 	'snapshotQueueRetryPolicy',
-	'resolveRedisQueueTransport',
 	'readQueueVisibilityMs',
 ]) {
 	assert.equal(typeof queuePolicy[name], 'function', `Queue policy artifact is missing ${name}`);

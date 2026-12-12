@@ -18,7 +18,6 @@ import {
 	type QueueInvocation,
 	type QueueTenantResolver,
 } from '../../src/core/queue/queueServices';
-import { queueInvalidKey, queueProcessingKey, QueueWorker } from '../../src/core/queue/redisQueue';
 import {
 	RedisStreamsWorker,
 	STREAM_GROUP,
@@ -28,10 +27,10 @@ import {
 import { withQueuePersistence } from '../helpers/queuePersistence';
 
 /**
- * Every way a queued job can fail before its handler runs, and where each one ends up on both
- * Redis workers. A message must end handled, recorded as a failed job, quarantined for review
+ * Every way a queued job can fail before its handler runs, and where each one ends up on the
+ * Redis Streams worker. A message must end handled, recorded as a failed job, quarantined for review
  * with its reason, or (only while the execution cannot start) redelivered: never silently
- * pending. Both workers make the same decision; quarantine never writes a failed job.
+ * pending. Quarantine never writes a failed job.
  *
  * Adding an admission failure means adding its scenario here; the last tests fail when a new
  * QueueJobTenantError message or quarantine reason has no scenario.
@@ -50,7 +49,7 @@ type Outcome = 'handled' | 'recorded' | 'quarantined' | 'redelivered';
 
 interface Scenario {
 	readonly name: string;
-	/** The raw stored message: a list element or a stream entry's `payload` field. */
+	/** The raw stored message: a stream entry's `payload` field. */
 	readonly message: (handoff: QueueHandoff) => string;
 	/** Builds a fresh resolver per run. Defaults to one answering every id; `null` configures none. */
 	readonly resolveTenant?: (() => QueueTenantResolver) | null;
@@ -59,8 +58,6 @@ interface Scenario {
 	/** Execution starts that fail before the job is constructed (application not ready). */
 	readonly startFailures?: number;
 	readonly maxAttempts?: number;
-	/** A transport-specific feature: the scenario runs on that transport only. */
-	readonly only?: Transport;
 	readonly expected: {
 		readonly outcome: Outcome;
 		/** For `recorded`: text the failed job's exception contains. */
@@ -70,8 +67,6 @@ interface Scenario {
 		readonly lookups?: number;
 	};
 }
-
-type Transport = 'lists' | 'streams';
 
 const signed =
 	(identity: QueueIdentity, payload: object = PAYLOAD) =>
@@ -146,7 +141,6 @@ const SCENARIOS: readonly Scenario[] = [
 				jobId: 'not-a-stream-job-id',
 				cancellable: true,
 			}),
-		only: 'streams',
 		expected: { outcome: 'quarantined', reason: 'QUEUE_CONTROL_INVALID', lookups: 0 },
 	},
 	{
@@ -286,7 +280,7 @@ const SCENARIOS: readonly Scenario[] = [
 
 const VISIBILITY_MS = 300;
 
-async function admit(transport: Transport, scenario: Scenario) {
+async function admit(scenario: Scenario) {
 	const prefix = `strata:queue-admission:${crypto.randomUUID()}`;
 
 	const keys: [string, string, string] = [`${prefix}:high`, `${prefix}:default`, `${prefix}:low`];
@@ -350,24 +344,15 @@ async function admit(transport: Transport, scenario: Scenario) {
 
 		const policy = { maxAttempts, backoffMs: 0 };
 
-		const worker =
-			transport === 'lists'
-				? new QueueWorker(redisUrl, services, registry, 0, keys, policy, VISIBILITY_MS)
-				: new RedisStreamsWorker(redisUrl, services, registry, 0, keys, policy, VISIBILITY_MS);
+		const worker = new RedisStreamsWorker(redisUrl, services, registry, 0, keys, policy, VISIBILITY_MS);
 
 		const pending = async () =>
-			transport === 'lists'
-				? await redis.llen(queueProcessingKey(keys[1]))
-				: Number((await redis.send('XPENDING', [streamQueueKey(keys[1]), STREAM_GROUP]))[0]);
+			Number((await redis.send('XPENDING', [streamQueueKey(keys[1]), STREAM_GROUP]))[0]);
 
 		try {
 			const stored = scenario.message(handoff);
 
-			if (transport === 'lists') {
-				await redis.send('LPUSH', [keys[1], stored]);
-			} else {
-				await redis.send('XADD', [streamQueueKey(keys[1]), '*', 'payload', stored]);
-			}
+			await redis.send('XADD', [streamQueueKey(keys[1]), '*', 'payload', stored]);
 
 			// Streams schedule retries as new entries; give every attempt a chance to run.
 			for (let pass = 0; pass < maxAttempts + 1; pass++) {
@@ -384,7 +369,7 @@ async function admit(transport: Transport, scenario: Scenario) {
 				await worker.processNext();
 			}
 
-			const quarantine = createRedisQueueQuarantine({ redisUrl, transport, keys });
+			const quarantine = createRedisQueueQuarantine({ redisUrl, keys });
 
 			const reasons = (await quarantine.list()).map((message) => message.reason);
 
@@ -404,8 +389,6 @@ async function admit(transport: Transport, scenario: Scenario) {
 			worker.close();
 			await redis.send('DEL', [
 				...keys,
-				...keys.map(queueProcessingKey),
-				...keys.map(queueInvalidKey),
 				...keys.map(streamQueueKey),
 				...keys.map(streamDeadLetterKey),
 			]);
@@ -415,49 +398,45 @@ async function admit(transport: Transport, scenario: Scenario) {
 }
 
 describe.skipIf(!redisUrl)('queue admission failures', () => {
-	for (const transport of ['lists', 'streams'] as const) {
-		for (const scenario of SCENARIOS.filter(
-			({ only }) => only === undefined || only === transport,
-		)) {
-			const { outcome, failure, lookups, reason } = scenario.expected;
+	for (const scenario of SCENARIOS) {
+		const { outcome, failure, lookups, reason } = scenario.expected;
 
-			test(`${transport}: ${scenario.name} is ${outcome}`, async () => {
-				const result = await admit(transport, scenario);
+		test(`Streams: ${scenario.name} is ${outcome}`, async () => {
+			const result = await admit(scenario);
 
-				expect(result.pending).toBe(0);
+			expect(result.pending).toBe(0);
 
-				if (lookups !== undefined) {
-					expect(result.lookups).toBe(lookups);
-				}
+			if (lookups !== undefined) {
+				expect(result.lookups).toBe(lookups);
+			}
 
-				switch (outcome) {
-					case 'handled':
-						expect(result.handled).toBe(1);
-						expect(result.failures).toEqual([]);
-						expect(result.reasons).toEqual([]);
-						break;
-					case 'recorded':
-						expect(result.factories).toBe(0);
-						expect(result.handled).toBe(0);
-						expect(result.failures).toHaveLength(1);
-						expect(result.failures[0]).toContain(failure ?? '');
-						expect(result.reasons).toEqual([]);
-						break;
-					case 'quarantined':
-						expect(result.factories).toBe(0);
-						expect(result.handled).toBe(0);
-						expect(result.failures).toEqual([]);
-						expect(result.reasons).toEqual([reason ?? null]);
-						break;
-					case 'redelivered':
-						expect(result.handledBeforeRedelivery).toBe(0);
-						expect(result.pendingBeforeRedelivery).toBe(1);
-						expect(result.handled).toBe(1);
-						expect(result.failures).toEqual([]);
-						break;
-				}
-			});
-		}
+			switch (outcome) {
+				case 'handled':
+					expect(result.handled).toBe(1);
+					expect(result.failures).toEqual([]);
+					expect(result.reasons).toEqual([]);
+					break;
+				case 'recorded':
+					expect(result.factories).toBe(0);
+					expect(result.handled).toBe(0);
+					expect(result.failures).toHaveLength(1);
+					expect(result.failures[0]).toContain(failure ?? '');
+					expect(result.reasons).toEqual([]);
+					break;
+				case 'quarantined':
+					expect(result.factories).toBe(0);
+					expect(result.handled).toBe(0);
+					expect(result.failures).toEqual([]);
+					expect(result.reasons).toEqual([reason ?? null]);
+					break;
+				case 'redelivered':
+					expect(result.handledBeforeRedelivery).toBe(0);
+					expect(result.pendingBeforeRedelivery).toBe(1);
+					expect(result.handled).toBe(1);
+					expect(result.failures).toEqual([]);
+					break;
+			}
+		});
 	}
 });
 

@@ -152,7 +152,7 @@ test('queue retry defaults belong to the assembled queue despite environment and
 	registry.register(Retry.jobName, () => new Retry());
 	const policy = { maxAttempts: 3, backoffMs: 0 };
 
-	const queue = new ResilientQueue(admitted, registry, false, policy);
+	const queue = new ResilientQueue(admitted, registry, policy);
 
 	policy.maxAttempts = 1;
 	const previous = process.env.QUEUE_MAX_ATTEMPTS;
@@ -212,7 +212,7 @@ test('dispatch and replay refuse unregistered jobs and missing replay identities
 	}
 
 	registry.register(Registered.jobName, () => new Registered());
-	const queue = new ResilientQueue(admitted, registry, false, { maxAttempts: 1, backoffMs: 0 });
+	const queue = new ResilientQueue(admitted, registry, { maxAttempts: 1, backoffMs: 0 });
 
 	try {
 		await expect(queue.dispatch(new Unregistered(), {})).rejects.toThrow(

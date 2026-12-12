@@ -2,7 +2,7 @@ import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
 const DEFAULT_QUEUE_VISIBILITY_MS = 60000;
 
-const QUEUE_DRIVERS = ['sync', 'async', 'redis'] as const;
+const QUEUE_DRIVERS = ['sync', 'redis'] as const;
 
 const MAX_TIMER_MS = 2147483647;
 
@@ -11,7 +11,6 @@ const queueEnvSchema = defineEnvSchema({
 	QUEUE_DRIVER: { oneOf: QUEUE_DRIVERS, default: 'sync' },
 	QUEUE_MAX_ATTEMPTS: { integer: true, minimum: 1, default: '3' },
 	QUEUE_BACKOFF_MS: { integer: true, minimum: 0, maximum: MAX_TIMER_MS, default: '1000' },
-	QUEUE_REDIS_TRANSPORT: { oneOf: ['lists', 'streams'], default: 'lists' },
 	QUEUE_VISIBILITY_MS: {
 		integer: true,
 		minimum: 30,
@@ -21,13 +20,12 @@ const queueEnvSchema = defineEnvSchema({
 });
 
 interface QueueConfig {
-	readonly driver: 'sync' | 'async' | 'redis';
+	readonly driver: (typeof QUEUE_DRIVERS)[number];
 	readonly maxAttempts: number;
 	readonly backoffMs: number;
 }
 
 interface QueueRuntimeConfig {
-	readonly transport: 'lists' | 'streams';
 	readonly visibilityMs: number;
 	readonly queueKeys: readonly [string, string, string];
 }
@@ -64,12 +62,6 @@ function resolveQueueConfig(env: QueueEnvironment = process.env): Readonly<Queue
 	return Object.freeze({ driver: values.QUEUE_DRIVER, ...policy });
 }
 
-function resolveRedisQueueTransport(env: QueueEnvironment = process.env): 'lists' | 'streams' {
-	const { QUEUE_REDIS_TRANSPORT } = queueEnvSchema;
-
-	return resolveEnv({ QUEUE_REDIS_TRANSPORT }, env).QUEUE_REDIS_TRANSPORT;
-}
-
 function readQueueVisibilityMs(env: QueueEnvironment = process.env): number {
 	const { QUEUE_VISIBILITY_MS } = queueEnvSchema;
 
@@ -87,11 +79,8 @@ function isDistinctPriorityKeys(keys: unknown): boolean {
 }
 
 function snapshotQueueRuntimeConfig(config: QueueRuntimeConfig): QueueRuntimeConfig {
-	if (
-		(config.transport !== 'lists' && config.transport !== 'streams') ||
-		typeof config.visibilityMs !== 'number'
-	) {
-		throw new TypeError('Queue runtime requires explicit transport and numeric visibility.');
+	if (typeof config.visibilityMs !== 'number') {
+		throw new TypeError('Queue runtime requires numeric visibility.');
 	}
 
 	if (!isDistinctPriorityKeys(config.queueKeys)) {
@@ -102,7 +91,6 @@ function snapshotQueueRuntimeConfig(config: QueueRuntimeConfig): QueueRuntimeCon
 
 	return Object.freeze({
 		queueKeys,
-		transport: resolveRedisQueueTransport({ QUEUE_REDIS_TRANSPORT: config.transport }),
 		visibilityMs: readQueueVisibilityMs({ QUEUE_VISIBILITY_MS: String(config.visibilityMs) }),
 	});
 }
@@ -111,7 +99,6 @@ function resolveQueueRuntimeConfig(env: QueueEnvironment = process.env): QueueRu
 	const prefix = env.APP_KEY_PREFIX?.trim() || 'strata';
 
 	return snapshotQueueRuntimeConfig({
-		transport: resolveRedisQueueTransport(env),
 		visibilityMs: readQueueVisibilityMs(env),
 		queueKeys: [`${prefix}:queue:high`, `${prefix}:queue:default`, `${prefix}:queue:low`],
 	});
@@ -125,7 +112,6 @@ export {
 	readQueueVisibilityMs,
 	resolveQueueConfig,
 	resolveQueueRuntimeConfig,
-	resolveRedisQueueTransport,
 	snapshotQueueRetryPolicy,
 	snapshotQueueRuntimeConfig,
 };

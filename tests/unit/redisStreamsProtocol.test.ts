@@ -6,7 +6,6 @@ import { RedisClient } from 'bun';
 
 import {
 	ensureStreamGroup,
-	migrateLegacyQueueToStreams,
 	pollStreamPriorities,
 	readStreamCancellation,
 	readStreamEntry,
@@ -40,10 +39,6 @@ test('stopping a Streams worker during group initialization prevents the first p
 	const release = Promise.withResolvers<string>();
 
 	const send = spyOn(RedisClient.prototype, 'send').mockImplementation(async (command) => {
-		if (command === 'EVAL') {
-			return 1;
-		}
-
 		expect(command).toBe('XGROUP');
 		initializing.resolve();
 
@@ -69,7 +64,7 @@ test('stopping a Streams worker during group initialization prevents the first p
 		worker.requestStop();
 		release.resolve('OK');
 		expect(await running).toBe(false);
-		expect(send.mock.calls.map(([command]) => command)).toEqual(['EVAL', 'XGROUP']);
+		expect(send.mock.calls.map(([command]) => command)).toEqual(['XGROUP']);
 	} finally {
 		release.resolve('OK');
 		worker.close();
@@ -90,7 +85,7 @@ function replies(values: unknown[]) {
 }
 
 test('a hit on an empty priority key is rejected before job admission', async () => {
-	const protocol = replies([1, 'OK', ['1', '1', '1-0', 'payload', '0-0']]);
+	const protocol = replies(['OK', ['1', '1', '1-0', 'payload', '0-0']]);
 
 	const send = spyOn(RedisClient.prototype, 'send').mockImplementation(protocol.send);
 
@@ -108,7 +103,7 @@ test('a hit on an empty priority key is rejected before job admission', async ()
 
 	try {
 		await expect(worker.processNext()).rejects.toThrow('Invalid Redis stream poll response');
-		expect(send.mock.calls.map(([command]) => command)).toEqual(['EVAL', 'XGROUP', 'EVAL']);
+		expect(send.mock.calls.map(([command]) => command)).toEqual(['XGROUP', 'EVAL']);
 	} finally {
 		worker.close();
 		send.mockRestore();
@@ -274,15 +269,9 @@ describe('Streams protocol boundaries', () => {
 		).toEqual({ cursor: '0-0', reservation: { id: '1-0', owner: 'owner', payload: '{}' } });
 	});
 	test('only BUSYGROUP is accepted during concurrent group initialization', async () => {
-		let calls = 0;
-
 		const busy = {
 			send: async () => {
-				if (++calls === 2) {
-					throw new Error('BUSYGROUP group exists');
-				}
-
-				return 1;
+				throw new Error('BUSYGROUP group exists');
 			},
 		};
 
@@ -294,14 +283,9 @@ describe('Streams protocol boundaries', () => {
 		};
 
 		await expect(ensureStreamGroup(fail as never, 'key')).rejects.toThrow('Connection unavailable');
-		calls = 0;
 		const createFail = {
 			send: async () => {
-				if (++calls === 2) {
-					throw new Error('WRONGTYPE stream');
-				}
-
-				return 1;
+				throw new Error('WRONGTYPE stream');
 			},
 		};
 
@@ -357,34 +341,6 @@ test('unknown hit flags and truncated claimed entries cannot be delivered', asyn
 			pollStreamPriorities(replies([response]) as never, ['only'], 'owner', ['0-0']),
 		).rejects.toThrow('stream poll response');
 	}
-});
-
-test('maintenance conversion captures keys and batch size before asynchronous Redis work', async () => {
-	const keys = ['owner-high', 'owner-default', 'owner-low'];
-
-	const options = { maintenance: true as const, batchSize: 3, queueKeys: keys };
-
-	const observed: string[][] = [];
-
-	const client = {
-		async send(_command: string, args: string[]) {
-			observed.push(args);
-
-			if (observed.length === 1) {
-				keys[1] = 'foreign-default';
-				options.batchSize = 999;
-			}
-
-			return 1;
-		},
-	};
-
-	expect(await migrateLegacyQueueToStreams(client as never, options)).toBe(3);
-	expect(observed.map((args) => [args[2], args.at(-1)])).toEqual([
-		['owner-high', '3'],
-		['owner-default', '3'],
-		['owner-low', '3'],
-	]);
 });
 
 test('claimed Streams entries preserve their owner and reclaim cursor without admitting a fresh entry', async () => {

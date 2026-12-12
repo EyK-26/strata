@@ -132,7 +132,7 @@ describe('authenticated queue identity handoff', () => {
 			registry.register('work', () => new Work());
 			const job = registry.track('work', new Work());
 
-			const queue = new ResilientQueue(services, registry, true, policy);
+			const queue = new ResilientQueue(services, registry, policy);
 
 			const mutable = structuredClone(identity);
 
@@ -328,7 +328,7 @@ describe('authenticated queue identity handoff', () => {
 			registry.register('work', () => new Work());
 			const job = registry.track('work', new Work());
 
-			const queue = new ResilientQueue(services, registry, false, policy);
+			const queue = new ResilientQueue(services, registry, policy);
 
 			await expect(
 				createIdentityQueue(queue, registry, handoff, identity).dispatch(job, {}),
@@ -447,12 +447,16 @@ describe('authenticated queue identity handoff', () => {
 			expect(wrongFactories).toBe(0);
 			const job = registry.track('work', new Work());
 
-			const queue = new ResilientQueue(services, registry, true, policy);
+			const queue = new ResilientQueue(services, registry, policy);
 
 			const payload = { amount: 3 };
 
-			await queue.dispatch(job, payload, { handoff: handoff.seal('work', payload, identity) });
+			const dispatched = queue.dispatch(job, payload, {
+				handoff: handoff.seal('work', payload, identity),
+			});
+
 			payload.amount = 999;
+			await dispatched;
 			await queue.close();
 			expect(observed.at(-1)).toEqual({ amount: 3 });
 		});

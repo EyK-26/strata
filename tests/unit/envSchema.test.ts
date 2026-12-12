@@ -197,7 +197,7 @@ describe('resolveEnv typed snapshot', () => {
 describe('one error for every invalid variable', () => {
 	const schema = defineEnvSchema({
 		DATABASE_URL: { required: true },
-		QUEUE_DRIVER: { oneOf: ['sync', 'async', 'redis'], default: 'sync' },
+		QUEUE_DRIVER: { oneOf: ['sync', 'redis'], default: 'sync' },
 		PORT: { integer: true, minimum: 1, maximum: 65535, default: '3000' },
 		AUTH_DEV_HEADERS: { boolean: true },
 		SESSION_SECRET: { secret: true, pattern: /^.{32,}$/, expected: 'at least 32 characters' },
@@ -227,7 +227,7 @@ describe('one error for every invalid variable', () => {
 			[
 				'Invalid environment:',
 				'  DATABASE_URL: expected a value (required)',
-				'  QUEUE_DRIVER="Redis": expected one of sync, async, redis',
+				'  QUEUE_DRIVER="Redis": expected one of sync, redis',
 				'  PORT="abc": expected an integer between 1 and 65535',
 				'  AUTH_DEV_HEADERS="1": expected true or false',
 				'  SESSION_SECRET: expected at least 32 characters',
@@ -235,7 +235,7 @@ describe('one error for every invalid variable', () => {
 		);
 		expect(error.issues).toEqual([
 			{ name: 'DATABASE_URL', expected: 'a value (required)' },
-			{ name: 'QUEUE_DRIVER', value: 'Redis', expected: 'one of sync, async, redis' },
+			{ name: 'QUEUE_DRIVER', value: 'Redis', expected: 'one of sync, redis' },
 			{ name: 'PORT', value: 'abc', expected: 'an integer between 1 and 65535' },
 			{ name: 'AUTH_DEV_HEADERS', value: '1', expected: 'true or false' },
 			{ name: 'SESSION_SECRET', expected: 'at least 32 characters' },

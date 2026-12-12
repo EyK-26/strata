@@ -55,7 +55,6 @@ async function liveWorkspace(
 		APP_DATABASE_URL: urls.DATABASE_URL,
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
-		QUEUE_REDIS_TRANSPORT: 'streams',
 		APP_KEY_PREFIX: prefix,
 		REDIS_URL: process.env.REDIS_URL,
 		OTEL_SDK_DISABLED: 'true',
