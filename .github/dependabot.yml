@@ -8,12 +8,16 @@ updates:
     directory: /
     schedule:
       interval: weekly
-  - package-ecosystem: npm
+  - package-ecosystem: bun
     directory: /
     schedule:
       interval: weekly
+    # `dependency-type` groups are not supported for bun; group by semver level instead.
+    # Minor and patch updates share one pull request; each major update gets its own.
     groups:
-      production-dependencies:
-        dependency-type: production
-      development-dependencies:
-        dependency-type: development
+      minor-and-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch

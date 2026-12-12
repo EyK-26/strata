@@ -1,0 +1,141 @@
+import { describe, expect, test } from 'bun:test';
+
+import {
+	ambientDefaultHelpers,
+	checkAmbientEnvRatchet,
+	countAmbientEnvReads,
+	countSources,
+} from '../../scripts/check-ambient-env.ts';
+
+describe('ambient environment ratchet', () => {
+	test('counts process.env reads in every form, but not comments, strings or other objects', () => {
+		expect(
+			countAmbientEnvReads(
+				[
+					'const a = process.env.A;',
+					"const b = process['env'];",
+					'const { C } = process.env;',
+					'// process.env.D',
+					"const e = 'process.env.E';",
+					'const f = other.env.F;',
+					'const g = process.argv;',
+				].join('\n'),
+			),
+		).toBe(3);
+	});
+
+	test('counts the other spellings of the live environment', () => {
+		expect(
+			countAmbientEnvReads(
+				[
+					'const a = Bun.env.A;',
+					'const b = globalThis.process.env.B;',
+					'const c = (process as NodeJS.Process).env.C;',
+					'const d = process!.env;',
+					'const { env } = process;',
+					'const { argv } = process;',
+					'const e = Bun.argv;',
+					'const f = import.meta.env.F;',
+					'const g = import.meta.dir;',
+					// A cast around the read is still one read.
+					'const h = (process.env as A) as B;',
+				].join('\n'),
+			),
+		).toBe(7);
+	});
+
+	test('finds helpers whose parameter defaults to process.env, declared either way', () => {
+		const helpers = ambientDefaultHelpers(
+			[
+				'export function a(env = process.env) {}',
+				'const b = (key: string, env: Env = process.env) => key;',
+				'const c = function (x = 1, y = 2, env = process.env) {};',
+				'function d(env = {}) {}',
+			].join('\n'),
+		);
+
+		expect([...helpers]).toEqual([
+			['a', 0],
+			['b', 1],
+			['c', 2],
+		]);
+	});
+
+	test('counts calls that leave the environment argument out, not calls that pass it', () => {
+		const helpers = new Map([
+			['isProductionEnv', 0],
+			['requireConfiguredSecret', 2],
+		]);
+
+		expect(
+			countAmbientEnvReads(
+				[
+					'isProductionEnv();',
+					'isProductionEnv(env);',
+					"requireConfiguredSecret(['K'], 'kind');",
+					"requireConfiguredSecret(['K'], 'kind', env);",
+					"requireConfiguredSecret(['K'], 'kind', undefined);",
+					'isProductionEnv(void 0);',
+					"requireConfiguredSecret(undefined, 'kind', env);",
+					'requireConfiguredSecret(...args);',
+					'other.isProductionEnv();',
+				].join('\n'),
+				'source.ts',
+				helpers,
+			),
+		).toBe(4);
+	});
+
+	test('sees through casts in defaults and arguments, and counts the cast default once', () => {
+		const source = [
+			'type Env = Record<string, string | undefined>;',
+			'function readSettings(env = process.env as Env) {}',
+			'const readOther = (env = (process.env satisfies Env)!) => env;',
+			'readSettings();',
+			'readSettings(undefined as undefined);',
+			'readSettings((undefined)!);',
+			"readSettings('undefined');",
+			'readSettings("undefined" as never);',
+			'readOther(void 0 as undefined);',
+		].join('\n');
+
+		expect([...ambientDefaultHelpers(source)]).toEqual([
+			['readSettings', 0],
+			['readOther', 0],
+		]);
+		// Two defaults, then three calls that leave readSettings' default in place and one for readOther.
+		expect(countAmbientEnvReads(source)).toBe(6);
+	});
+
+	test('counts a helper declared in one file and called in another, also when renamed', () => {
+		expect(
+			countSources(
+				new Map([
+					['src/a.ts', 'export function read(env = process.env) {}'],
+					[
+						'src/b.ts',
+						"import { read as readSettings } from './a';\nimport { other as read2 } from './c';\nreadSettings();\nreadSettings(undefined);\nreadSettings({});\nread2();",
+					],
+					['src/c.ts', 'export const other = () => 1;'],
+				]),
+			),
+		).toEqual([
+			['src/a.ts', 1],
+			['src/b.ts', 2],
+		]);
+	});
+
+	test('a file counts its own helpers when none are given', () => {
+		expect(countAmbientEnvReads('function a(env = process.env) {}\na();\na({});')).toBe(2);
+	});
+
+	test('passes only when the count equals the limit', () => {
+		expect(checkAmbientEnvRatchet(5, 5)).toEqual([]);
+		expect(checkAmbientEnvRatchet(6, 5)[0]).toContain(
+			'Found 6 ambient environment reads in src/core and src/bootstrap (limit 5)',
+		);
+		expect(checkAmbientEnvRatchet(4, 5)[0]).toContain(
+			'Lower AMBIENT_ENV_LIMIT in scripts/check-ambient-env.ts to 4.',
+		);
+	});
+});

@@ -8,7 +8,8 @@ Product code belongs in a generated app, not here (see `README.md`, "Contributin
 
 ## Validate
 
-- `bun run validate:static`: types, format, lint, import boundaries, cast ratchet, versions.
+- `bun run validate:static`: types, format, lint, import boundaries, cast and
+  ambient-env ratchets, versions.
 - `bun run test:tooling`: release and tooling script tests, no services needed.
 - `bun run verify:framework` / `bun run verify:bootstrap`: build the packages and check
   exports, canonical modules, cold imports of the compiled package and class identity
@@ -22,6 +23,9 @@ Product code belongs in a generated app, not here (see `README.md`, "Contributin
   `src/core` and `src/bootstrap`.
 - Cast ratchet (`scripts/check-type-casts.ts`): the limits must equal the counts. Lower
   them when you remove casts; never raise them.
+- Ambient-env ratchet (`scripts/check-ambient-env.ts`): counts `process.env` reads in
+  `src/core` and `src/bootstrap`, and calls that leave out an argument defaulting to it.
+  Same rule: the limit equals the count.
 
 Check that Postgres and Redis are up before a full run: a dead server turns the run into
 hundreds of "Failed to connect" failures that hide real ones. Read a check's exit code;
@@ -65,6 +69,23 @@ change over.
 7. **Make timer and race tests deterministic**; never rely on a real timeout racing I/O.
 8. **Prove each regression test**: make it fail by temporarily reverting the fix, then
    restore the fix.
+9. **Test the contract, not one implementation.** A rule for cache, queue, storage or
+   worker behaviour goes in the loop over every driver or worker, so the next driver
+   inherits the test.
+10. **Test a wrapper at its inner limit.** Code that adds keys, prefixes or tags before
+    calling a bounded API gets tests just below, at and above that limit, for each operation
+    (write and flush alike).
+11. **Run entrypoints as users do.** Boot production with only the variables the starter
+    documents, and run package scripts and CLIs with a hostile environment (production
+    `APP_ENV`, skip flags set, a database name that only looks safe).
+12. **Read settings from the environment the caller passes.** Outside the boot entrypoint,
+    never read `process.env` or call a helper that defaults to it: the live process lacks
+    the app's defaults and the test's values. `check:ambient-env` counts both.
+13. **Keep outcomes typed.** Decide a transport outcome (retry, record, quarantine) from a
+    typed result, never with `instanceof` on what user code threw.
+14. **Verify a message's identity before acting on what it says**, including its expiry and
+    cancellation.
+15. **When you replace a check, keep one test per input class it rejected.**
 
 ## Working agreements
 
