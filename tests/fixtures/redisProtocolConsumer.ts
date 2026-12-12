@@ -99,6 +99,7 @@ try {
 		retry: (...args) => selected().retry(...args),
 		delete: (id) => selected().delete(id),
 		flush: () => selected().flush(),
+		admit: (...args) => selected().admit(...args),
 		runAttempt: (...args) => selected().runAttempt(...args),
 	};
 	secondStreamWorker = createQueueWorkerTransport({

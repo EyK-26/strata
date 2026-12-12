@@ -12,6 +12,12 @@ import {
 	UnprocessableEntityError,
 } from '@getstrata/core/errors/http';
 
+function preserveCause(mapped: HttpError, cause: unknown): HttpError {
+	Object.defineProperty(mapped, 'cause', { value: cause, writable: true, configurable: true });
+
+	return mapped;
+}
+
 /** Transport-only status mapping; persistence never imports response classes. */
 function mapDatabaseHttpError(error: unknown): HttpError {
 	const existing = toHttpError(error);
@@ -21,7 +27,7 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 	}
 
 	if (!(error instanceof PersistenceError) && !isPostgresError(error)) {
-		return new InternalServerError();
+		return preserveCause(new InternalServerError(), error);
 	}
 
 	const outer = mapDatabaseError(error);
@@ -59,14 +65,14 @@ function mapDatabaseHttpError(error: unknown): HttpError {
 	switch (failure.code) {
 		case 'DATABASE_UNIQUE_CONSTRAINT':
 		case 'DATABASE_TRANSACTION_ROLLBACK_ONLY':
-			return new ConflictError(failure.message);
+			return preserveCause(new ConflictError(failure.message), error);
 		case 'DATABASE_RELATED_RECORD_CONSTRAINT':
-			return new UnprocessableEntityError(failure.message);
+			return preserveCause(new UnprocessableEntityError(failure.message), error);
 		case 'DATABASE_NOT_NULL_CONSTRAINT':
 		case 'DATABASE_CHECK_CONSTRAINT':
-			return new BadRequestError(failure.message);
+			return preserveCause(new BadRequestError(failure.message), error);
 		default:
-			return new InternalServerError(failure.message);
+			return preserveCause(new InternalServerError(failure.message), error);
 	}
 }
 

@@ -82,7 +82,7 @@ function hasJobNameAndPayload<
 } {
 	return (
 		typeof envelope.name === 'string' &&
-		envelope.name !== '' &&
+		envelope.name.trim() !== '' &&
 		!!envelope.payload &&
 		typeof envelope.payload === 'object' &&
 		!Array.isArray(envelope.payload)
@@ -144,7 +144,7 @@ function parseQueueJobEnvelope(rawPayload: string): QueueJobEnvelope | null {
 
 	const name = 'name' in parsed ? parsed.name : undefined;
 
-	if (typeof name !== 'string' || name.length === 0) {
+	if (typeof name !== 'string' || name.trim().length === 0) {
 		console.error('[QueueWorker] Ignoring queue payload without job name');
 
 		return null;
@@ -160,7 +160,7 @@ function parseQueueJobEnvelope(rawPayload: string): QueueJobEnvelope | null {
 
 	const jobId = 'jobId' in parsed ? parsed.jobId : undefined;
 
-	if (jobId !== undefined && (typeof jobId !== 'string' || !jobId.length)) {
+	if (jobId !== undefined && (typeof jobId !== 'string' || !jobId.trim().length)) {
 		return null;
 	}
 
@@ -208,17 +208,15 @@ function admitQueueMessage(
 ):
 	| { readonly envelope: QueueJobEnvelope }
 	| { readonly quarantine: Extract<QueueQuarantineReason, 'QUEUE_ENVELOPE_INVALID'> } {
-	const envelope = parseQueueJobEnvelope(rawPayload);
+	try {
+		const envelope = parseQueueJobEnvelope(rawPayload);
 
-	return envelope ? { envelope } : { quarantine: 'QUEUE_ENVELOPE_INVALID' };
-}
-
-/**
- * Why an attempt's error sends its message to quarantine, or undefined when it does not.
- * An untrusted message is never recorded as a failed job, so it can never be retried.
- */
-function quarantineReasonFor(error: unknown): QueueQuarantineReason | undefined {
-	return error instanceof QueueHandoffError ? 'QUEUE_HANDOFF_INVALID' : undefined;
+		return envelope
+			? { envelope: { ...snapshotQueueJobEnvelope(envelope) } }
+			: { quarantine: 'QUEUE_ENVELOPE_INVALID' };
+	} catch {
+		return { quarantine: 'QUEUE_ENVELOPE_INVALID' };
+	}
 }
 
 /**
@@ -256,6 +254,10 @@ async function runQueueJob(
 	options: {
 		retryPolicy?: QueueRetryPolicy;
 		onFailureRecorded?: () => void;
+		/** Admission rejection is reported before entering factory or handler code. */
+		onAdmissionRejected?: (reason: QueueQuarantineReason) => void;
+		/** Durable workers record constructor failures before acknowledging their reservation. */
+		recordFactoryFailure?: boolean;
 		context?: JobContext;
 		deferRetry?: (envelope: QueueJobEnvelope, delayMs: number) => Promise<void>;
 	} = {},
@@ -276,11 +278,14 @@ async function runQueueJob(
 
 	let unknownJob = false;
 
+	let attemptStarted = false;
+
 	try {
 		// An unknown job still goes through admission first: its identity is verified (an
 		// invalid handoff is quarantined, never recorded) and its tenant resolved.
 		await failedJobs.runAttempt(envelope, { ...context, attempt: attempts + 1 }, (scoped) => {
 			scoped.signal.throwIfAborted();
+			attemptStarted = true;
 			job = registry.create(envelope.name);
 
 			if (!job) {
@@ -293,14 +298,27 @@ async function runQueueJob(
 	} catch (error) {
 		options.context?.signal.throwIfAborted();
 
-		const tenantFailure = error instanceof QueueJobTenantError ? error : undefined;
+		if (!attemptStarted && error instanceof QueueHandoffError) {
+			options.onAdmissionRejected?.('QUEUE_HANDOFF_INVALID');
+			throw error;
+		}
+
+		const tenantFailure =
+			!attemptStarted && error instanceof QueueJobTenantError ? error : undefined;
+
+		const factoryFailure = attemptStarted && !job && !unknownJob;
 
 		// Other admission failures (an invalid handoff, an execution that cannot start) have no
 		// attempt to retry or record. A tenant that cannot be established is a failed attempt of
 		// a job that was never constructed, so it follows the queue's retry policy instead. A job
 		// this worker does not know is recorded at once under its own name, so `queue:retry` can
 		// run it after that job is deployed.
-		if (!job && !tenantFailure && !unknownJob) {
+		if (
+			!job &&
+			!tenantFailure &&
+			!unknownJob &&
+			!(factoryFailure && options.recordFactoryFailure)
+		) {
 			throw error;
 		}
 
@@ -308,7 +326,7 @@ async function runQueueJob(
 
 		const maxAttempts = job
 			? (job.maxAttempts ?? retryPolicy.maxAttempts)
-			: unknownJob || tenantFailure?.permanent
+			: unknownJob || factoryFailure || tenantFailure?.permanent
 				? nextAttempt
 				: retryPolicy.maxAttempts;
 
@@ -352,10 +370,4 @@ async function runQueueJob(
 }
 
 export type { OutgoingQueueJobEnvelope, QueueJobEnvelope };
-export {
-	admitQueueMessage,
-	parseQueueJobEnvelope,
-	quarantineReasonFor,
-	runQueueJob,
-	snapshotQueueJobEnvelope,
-};
+export { admitQueueMessage, parseQueueJobEnvelope, runQueueJob, snapshotQueueJobEnvelope };

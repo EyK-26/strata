@@ -1,4 +1,4 @@
-import { PersistenceError } from '@getstrata/core/database/errors';
+import { canRetryPostgresFailure as retryable } from '@getstrata/core/database/errors';
 
 import type { SelectedSession } from '../../contracts/persistence';
 
@@ -53,27 +53,6 @@ async function clock(selected: SelectedSession): Promise<number> {
 	}
 
 	return now;
-}
-
-function retryable(error: unknown): boolean {
-	const seen = new Set<unknown>();
-
-	while (error instanceof PersistenceError) {
-		if (seen.has(error) || error.data === 'unknown' || error.data === 'committed') {
-			return false;
-		}
-
-		seen.add(error);
-		error = error.cause;
-	}
-
-	if (!error || typeof error !== 'object' || error instanceof AggregateError) {
-		return false;
-	}
-
-	const errno = 'errno' in error ? error.errno : undefined;
-
-	return ['40001', '40P01'].includes(String(errno ?? ('code' in error ? error.code : undefined)));
 }
 
 function ownField(value: unknown, key: string): unknown {

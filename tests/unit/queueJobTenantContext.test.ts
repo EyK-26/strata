@@ -44,6 +44,24 @@ const context = { jobId: 'job-1', attempt: 1 } as JobContext;
 const job = { name: 'fixture.tenant-job', payload: {} };
 
 describe('queue job tenant context', () => {
+	test('invalid attempt envelopes quarantine before tenant lookup', () => {
+		let resolved = 0;
+
+		const invalid = services({ id: 0 }, async () => {
+			resolved++;
+
+			return null;
+		});
+
+		expect(
+			invalid.admit(job, {
+				jobId: 'invalid-attempt',
+				signal: new AbortController().signal,
+			}),
+		).toEqual({ quarantine: 'QUEUE_ENVELOPE_INVALID' });
+		expect(resolved).toBe(0);
+	});
+
 	test('a job with a verified tenant runs inside that tenant', async () => {
 		let observed: unknown;
 
