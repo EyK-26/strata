@@ -96,10 +96,6 @@ function buildSelectLock<TEntity extends object>(
 	let target = '';
 
 	if (lock.of !== undefined) {
-		if (driver !== 'pgsql') {
-			throw new Error('Row lock targets are supported only on PostgreSQL.');
-		}
-
 		const tables = [table.name, ...(options.joins ?? []).map((join) => join.table)];
 
 		if (!lock.of.length || lock.of.some((name) => !tables.includes(name))) {
@@ -307,7 +303,7 @@ function escapeRegExp(value: string): string {
 
 /**
  * Derives the accepted projection grammar from the dialect's own identifier quoting,
- * so every engine (double quotes, backticks, future dialects) validates the
+ * so every engine (double quotes, future dialects) validates the
  * expressions the framework itself compiles for it.
  */
 function safeProjectionPattern(dialect: IdentifierQuoting): RegExp {

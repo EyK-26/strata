@@ -39,8 +39,8 @@ test('mixed workspace source/built view provider resolves through both public to
 	assert.equal((await mixedConsumer('view')).providerResolved, true);
 });
 
-test('built root MySQL dialect drives its query compiler despite source aliases and ambient PostgreSQL', async () => {
-	assert.equal((await mixedConsumer('dialect')).dialect, 'mysql');
+test('built root SQLite dialect drives its query compiler despite source aliases and ambient PostgreSQL', async () => {
+	assert.equal((await mixedConsumer('dialect')).dialect, 'sqlite');
 });
 
 test('mixed workspace execution uses one canonical context across built root runtime and source', async () => {

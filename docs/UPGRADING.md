@@ -448,6 +448,38 @@ that escape every middleware are logged and answered with a plain 500 instead of
 Bun. A hole in a sparse middleware list is skipped; it used to end the chain and call the
 handler without the middleware after it.
 
+### MySQL and MariaDB are no longer supported
+
+Strata 7 supports PostgreSQL, and SQLite for now. MySQL and MariaDB support is removed
+without a compatibility layer:
+
+- **Drivers.** `driver: 'mysql'` in a connection definition, `DB_CONNECTION=mysql` or
+  `mariadb`, and a `mysql://` or `mariadb://` database URL are rejected by the existing
+  configuration checks, like any other unknown driver or scheme. `DatabaseDriver` and
+  `SqlDriver` are `'pgsql' | 'sqlite'`.
+- **Removed exports.** `@getstrata/core/database/mysqlConnection` (`createMysqlConnection`,
+  `createMysqlPool`, `createMysqlConnectionFromPool` and their types), `resetMysqlLoaderForTests`
+  from `@getstrata/core/testing`, and `MySqlGrammar` from the schema exports.
+- **Schema.** The MySQL grammar is gone, and with it `AUTO_INCREMENT`, `CHAR(36)` UUIDs and
+  `FULLTEXT` indexes. `fullText()` now throws `UnsupportedSchemaFeatureError` on every driver;
+  on PostgreSQL use `ginIndex()` with a `tsvector` column. Index DDL always uses
+  `IF NOT EXISTS` / `IF EXISTS`.
+- **Persistence error codes.** `DATABASE_FOREIGN_KEY_CONSTRAINT` and
+  `DATABASE_REFERENCED_RECORD` were produced only for MySQL errors and are removed from
+  `PersistenceErrorCode`. PostgreSQL and SQLite foreign-key failures keep reporting
+  `DATABASE_RELATED_RECORD_CONSTRAINT`.
+- **Starter.** `create-strata --database` accepts `sqlite` or `postgres`; `--database=mysql`
+  and a `mysql` entry in `--docker-services` are rejected. Generated apps no longer write
+  `MYSQL_URL` or a MySQL Compose service, and never depend on `mysql2`.
+- **Environment.** The framework and its test tooling no longer read `MYSQL_URL` or
+  `MYSQL_OBSERVABILITY_ADMIN_URL`.
+- **Peer dependency.** `mysql2` is no longer an optional peer of `@getstrata/core`.
+
+**Action:** move the application's data to PostgreSQL before upgrading, then point
+`DATABASE_URL` at it with a `postgres://` or `postgresql://` URL and remove `mysql2`,
+`MYSQL_URL` and any MySQL Compose service. Review raw SQL for `?` placeholders, backtick
+quoting and MySQL-only functions; PostgreSQL uses `$1` placeholders and double quotes.
+
 ### One validated environment
 
 Boot now checks every typed variable the framework reads before anything else: before the
@@ -512,9 +544,8 @@ defaulted, now throws a `TypeError` when it is checked; `configEnum` rejects an 
 A `DATABASE_URL` or `APP_DATABASE_URL` whose scheme does not match the application's driver is
 rejected: a SQLite application given `postgres://…` used to create a file named after the URL.
 Schemes are read case-insensitively (`SQLITE::memory:` is an in-memory database, as
-`sqlite::memory:` is), and MySQL applications accept `mysql://` and `mariadb://`; any other
-scheme, `mysql2://` included, is rejected. A server URL must also be complete: `postgres:`,
-`postgres://`, `postgres:local` or `mysql:` fails at boot rather than at connect time. Where no
+`sqlite::memory:` is). A server URL must also be complete: `postgres:`, `postgres://` or
+`postgres:local` fails at boot rather than at connect time. Where no
 driver is declared (the core configuration provider), a bare `sqlite:` is rejected too; an
 application with the SQLite driver still reads it as its default file.
 

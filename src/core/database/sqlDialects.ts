@@ -1,4 +1,4 @@
-type SqlDriver = 'pgsql' | 'mysql' | 'sqlite';
+type SqlDriver = 'pgsql' | 'sqlite';
 
 interface SqlDialect {
 	readonly driver: SqlDriver;
@@ -85,57 +85,6 @@ const postgresDialect: SqlDialect = Object.freeze({
 	},
 });
 
-const mysqlDialect: SqlDialect = Object.freeze({
-	driver: 'mysql',
-	placeholder(): string {
-		return '?';
-	},
-	quoteIdentifier(identifier: string): string {
-		return `\`${assertSafeIdentifier(identifier)}\``;
-	},
-	nowExpression(): string {
-		return 'CURRENT_TIMESTAMP';
-	},
-	epochMillisecondsExpression(): string {
-		return 'CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3)) * 1000 AS UNSIGNED)';
-	},
-	rowLockClause(skipLocked = false): string {
-		return ` FOR UPDATE${skipLocked ? ' SKIP LOCKED' : ''}`;
-	},
-	timestampValue(value: Date): string {
-		return value.toISOString().slice(0, 19).replace('T', ' ');
-	},
-	returningClause(): string {
-		return '';
-	},
-	ilikeOperator(): 'LIKE' {
-		return 'LIKE';
-	},
-	nullsLastSuffix(): string {
-		return '';
-	},
-	castToText(expression: string): string {
-		return `CAST(${expression} AS CHAR)`;
-	},
-	upsertSuffix(conflictColumns: readonly string[], updateColumns: readonly string[]): string {
-		if (updateColumns.length === 0) {
-			const anchor = quoteIdentifierFor(this, conflictColumns[0] ?? '');
-
-			return ` ON DUPLICATE KEY UPDATE ${anchor} = ${anchor}`;
-		}
-
-		const assignments = updateColumns
-			.map((column) => {
-				const quoted = quoteIdentifierFor(this, column);
-
-				return `${quoted} = VALUES(${quoted})`;
-			})
-			.join(', ');
-
-		return ` ON DUPLICATE KEY UPDATE ${assignments}`;
-	},
-});
-
 const sqliteDialect: SqlDialect = Object.freeze({
 	driver: 'sqlite',
 	placeholder(): string {
@@ -190,7 +139,6 @@ const sqliteDialect: SqlDialect = Object.freeze({
 
 const dialects: Readonly<Record<SqlDriver, SqlDialect>> = Object.freeze({
 	pgsql: postgresDialect,
-	mysql: mysqlDialect,
 	sqlite: sqliteDialect,
 });
 

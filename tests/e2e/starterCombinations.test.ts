@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-for (const engine of ['sqlite', 'mysql', 'postgres']) {
+for (const engine of ['sqlite', 'postgres']) {
 	const cases: string[][] = [
 		['orm', 'api', 'sync'],
 		...['api', 'spa-react', 'hybrid'].map((frontend) => ['sso', frontend, 'sync']),

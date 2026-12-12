@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-for (const database of ['postgres', 'sqlite', 'mysql']) {
+for (const database of ['postgres', 'sqlite']) {
 	test(`generated SAML ${database}: installed ACS persists sessions and SQL replay`, async () => {
 		const child = Bun.spawn(
 			[process.execPath, join(import.meta.dir, '../../scripts/verify-generated-saml.ts'), database],

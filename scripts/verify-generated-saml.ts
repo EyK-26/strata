@@ -12,7 +12,7 @@ import { createSignedSamlResponse } from '../tests/helpers/samlFixture.ts';
 
 const engine = process.argv[2];
 
-assert.ok(engine === 'postgres' || engine === 'sqlite' || engine === 'mysql');
+assert.ok(engine === 'postgres' || engine === 'sqlite');
 const material = await createSignedSamlResponse();
 
 const fixture = await createGeneratedSecurityApp(engine);
@@ -114,9 +114,6 @@ try {
 			cwd: fixture.app,
 			env: {
 				...process.env,
-				...(engine === 'mysql'
-					? { DATABASE_URL: fixture.migrationUrl, APP_DATABASE_URL: fixture.migrationUrl }
-					: {}),
 			},
 			stdout: 'pipe',
 			stderr: 'pipe',
@@ -148,8 +145,6 @@ try {
 	assert.equal(migrationExit.value, 0, `${migrationOut.value}${migrationErr.value}`);
 	for (const name of [
 		'MIGRATION_DATABASE_URL',
-		'MYSQL_OBSERVABILITY_ADMIN_URL',
-		'MYSQL_URL',
 		'RLS_TEST_DATABASE_URL',
 		'POSTGRES_PASSWORD',
 		'STRATA_APP_PASSWORD',

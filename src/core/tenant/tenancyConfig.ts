@@ -25,7 +25,7 @@ function isTenancyEnabled(env: Record<string, string | undefined> = process.env)
 	return readTenancyDriver(env) !== 'none';
 }
 
-/** Postgres `SET LOCAL` / `set_config` for row-level security. SQLite and MySQL cannot do this. */
+/** Postgres `SET LOCAL` / `set_config` for row-level security. SQLite cannot do this. */
 function isRlsTenancy(env: Record<string, string | undefined> = process.env): boolean {
 	return readTenancyDriver(env) === 'rls';
 }

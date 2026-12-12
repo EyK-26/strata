@@ -21,10 +21,6 @@ describe('column types across drivers', () => {
 			`ALTER TABLE "events"\nADD COLUMN IF NOT EXISTS "total" BIGINT NOT NULL`,
 			`ALTER TABLE "events"\nADD COLUMN IF NOT EXISTS "payload" JSONB NOT NULL`,
 		]);
-		expect(compileBlueprint('mysql', build())).toEqual([
-			'ALTER TABLE `events`\nADD COLUMN `total` BIGINT NOT NULL',
-			'ALTER TABLE `events`\nADD COLUMN `payload` JSON NOT NULL',
-		]);
 		expect(compileBlueprint('sqlite', build())).toEqual([
 			`ALTER TABLE "events"\nADD COLUMN "total" INTEGER NOT NULL`,
 			`ALTER TABLE "events"\nADD COLUMN "payload" TEXT NOT NULL`,

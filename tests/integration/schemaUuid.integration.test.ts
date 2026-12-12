@@ -9,7 +9,6 @@ import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { migrateDatabase, rollbackDatabase } from '@getstrata/core/database/migrations/runner';
 import type { Migration } from '@getstrata/core/database/migrations/types';
 import { defineModel, Model } from '@getstrata/core/database/model';
-import { createMysqlConnection } from '@getstrata/core/database/mysqlConnection';
 import { Schema } from '@getstrata/core/database/schema';
 import { createSqliteConnection } from '@getstrata/core/database/sqliteConnection';
 import { defineTable } from '@getstrata/core/database/table';
@@ -19,11 +18,8 @@ import type { DatabaseConnection } from '../../src/core/database/connectionContr
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
 import { defined } from '../helpers/defined';
 
-for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
-	const url =
-		driver === 'pgsql'
-			? process.env.MIGRATION_DATABASE_URL
-			: process.env.MYSQL_OBSERVABILITY_ADMIN_URL;
+for (const driver of ['pgsql', 'sqlite'] as const) {
+	const url = process.env.MIGRATION_DATABASE_URL;
 
 	const databaseTest = driver === 'sqlite' || url ? test : test.skip;
 
@@ -53,18 +49,14 @@ for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
 							throw new Error('A disposable migration administrator URL is required.');
 						}
 
-						if (driver === 'pgsql') {
-							const pool = new SQL(url);
+						const controlPool = new SQL(url);
 
-							control = {
-								async unsafe<T>(sql: string, params: readonly unknown[] = []) {
-									return pool.unsafe<T[]>(sql, [...params]);
-								},
-								close: () => pool.close(),
-							};
-						} else {
-							control = createMysqlConnection(url);
-						}
+						control = {
+							async unsafe<T>(sql: string, params: readonly unknown[] = []) {
+								return controlPool.unsafe<T[]>(sql, [...params]);
+							},
+							close: () => controlPool.close(),
+						};
 
 						await control.unsafe(`CREATE DATABASE ${name}`);
 						created = true;
@@ -73,18 +65,14 @@ for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
 						target.pathname = `/${name}`;
 						persistenceUrl = target.href;
 
-						if (driver === 'pgsql') {
-							const pool = new SQL(target.href);
+						const pool = new SQL(target.href);
 
-							db = {
-								async unsafe<T>(sql: string, params: readonly unknown[] = []) {
-									return pool.unsafe<T[]>(sql, [...params]);
-								},
-								close: () => pool.close(),
-							};
-						} else {
-							db = createMysqlConnection(target.href);
-						}
+						db = {
+							async unsafe<T>(sql: string, params: readonly unknown[] = []) {
+								return pool.unsafe<T[]>(sql, [...params]);
+							},
+							close: () => pool.close(),
+						};
 					}
 
 					const connection = db;
@@ -159,9 +147,7 @@ for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
 									test:
 										driver === 'sqlite'
 											? { driver: 'sqlite', filename }
-											: driver === 'pgsql'
-												? { driver: 'pgsql', url: defined(persistenceUrl) }
-												: { driver: 'mysql', url: defined(persistenceUrl) },
+											: { driver: 'pgsql', url: defined(persistenceUrl) },
 								},
 								repositories: [repository],
 								models: [documentDefinition],
@@ -227,16 +213,6 @@ for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
 										title: 'invalid',
 									}),
 								).rejects.toThrow();
-							} else if (driver === 'mysql') {
-								const columns = await connection.unsafe<{
-									data_type: string;
-									character_maximum_length: number;
-								}>(
-									"SELECT DATA_TYPE AS data_type,CHARACTER_MAXIMUM_LENGTH AS character_maximum_length FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='uuid_documents' AND column_name='id'",
-								);
-
-								expect(columns[0]?.data_type).toBe('char');
-								expect(Number(columns[0]?.character_maximum_length)).toBe(36);
 							} else {
 								const columns = await connection.unsafe<{ name: string; type: string }>(
 									'PRAGMA table_info(uuid_documents)',

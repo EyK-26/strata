@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-const dialects = ['sqlite', 'postgres', 'mysql'] as const;
+const dialects = ['sqlite', 'postgres'] as const;
 
 const selected = process.argv.find((arg) => arg.startsWith('--database='))?.slice(11);
 
@@ -337,7 +337,7 @@ function nativeDuplicate(error:unknown):boolean{
  if(error instanceof AggregateError)return error.errors.length>0&&error.errors.every(nativeDuplicate);
  if(error===null||typeof error!=='object')return false;
  const code=Reflect.get(error,'code')${database === 'sqlite' ? '' : ",errno=Reflect.get(error,'errno')"};
- return ${database === 'sqlite' ? "code==='SQLITE_CONSTRAINT_PRIMARYKEY'||code==='SQLITE_CONSTRAINT_UNIQUE'" : database === 'mysql' ? "code==='ER_DUP_ENTRY'&&errno===1062" : "errno==='23505'||code==='23505'"};
+ return ${database === 'sqlite' ? "code==='SQLITE_CONSTRAINT_PRIMARYKEY'||code==='SQLITE_CONSTRAINT_UNIQUE'" : "errno==='23505'||code==='23505'"};
 }
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
@@ -363,7 +363,7 @@ try{
   assert.strictEqual(counters.repository(),repository);assert.equal(repository.getTable().name,'counters');
   await repository.create({id:17});assert.equal((await counters.find(17))?.toObject().id,17);
   // The id-only repository requires column values; native default insertion proves generated IDs.
-  await database.execute({text:${JSON.stringify(database === 'mysql' ? 'INSERT INTO counters () VALUES ()' : 'INSERT INTO counters DEFAULT VALUES')},params:[]});
+  await database.execute({text:'INSERT INTO counters DEFAULT VALUES',params:[]});
   const numericRows=await repository.findAll();assert.equal(numericRows.length,2);
   const generated=numericRows.find(row=>row.id!==17);assert.ok(generated);
   assert.ok(Number.isSafeInteger(generated.id)&&generated.id>0);

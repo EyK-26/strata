@@ -3,7 +3,6 @@ import { join } from 'node:path';
 
 for (const [database, tenancy] of [
 	['sqlite', 'column'],
-	['mysql', 'column'],
 	['postgres', 'column'],
 	['postgres', 'rls'],
 ]) {

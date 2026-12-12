@@ -46,7 +46,7 @@ export async function withNestedMorphDatabase<T>(
 	work: (database: DatabaseSession) => T | Promise<T>,
 ): Promise<T> {
 	const engine = process.env.QUALIFICATION_DATABASE;
-	assert.ok(engine === 'mysql' || engine === 'postgres' || engine === 'sqlite');
+	assert.ok(engine === 'postgres' || engine === 'sqlite');
 	const driver = engine === 'postgres' ? 'pgsql' : engine;
 	const configured: {
 		databaseOptions(env: Readonly<Record<string, string | undefined>>): DatabaseConnectionOptions;

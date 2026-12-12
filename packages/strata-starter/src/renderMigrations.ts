@@ -28,20 +28,6 @@ function dialectFragments(database: DatabaseLayer) {
 		};
 	}
 
-	if (database === 'mysql') {
-		return {
-			id: 'INT AUTO_INCREMENT PRIMARY KEY',
-			text: 'TEXT',
-			// MySQL rejects TEXT in a key specification without a length (errno 1170)
-			// and refuses a DEFAULT on any TEXT column (ER_BLOB_CANT_HAVE_DEFAULT).
-			keyText: 'VARCHAR(255)',
-			defaultText: 'VARCHAR(1024)',
-			timestamp: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
-			timestampNull: 'DATETIME NULL',
-			bool: 'TINYINT(1) NOT NULL DEFAULT 0',
-		};
-	}
-
 	return {
 		id: 'SERIAL PRIMARY KEY',
 		text: 'TEXT',

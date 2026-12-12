@@ -35,10 +35,6 @@ function renderPackageJson(
 		coreDeps.eta = '^4.6.0';
 	}
 
-	if (options.plan?.decisions.mysqlDependency) {
-		coreDeps.mysql2 = '^3.24.3';
-	}
-
 	const scripts: Record<string, string> = {
 		dev: 'strata dev',
 		start: 'strata start',

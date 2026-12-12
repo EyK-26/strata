@@ -31,7 +31,7 @@ const database = process.argv.find((a) => a.startsWith('--database='))?.slice(11
 
 const tenancy = process.argv.find((a) => a.startsWith('--tenancy='))?.slice(10) ?? 'none';
 
-assert.ok(database === 'sqlite' || database === 'mysql' || database === 'postgres');
+assert.ok(database === 'sqlite' || database === 'postgres');
 assert.ok(
 	tenancy === 'none' || tenancy === 'column' || (tenancy === 'rls' && database === 'postgres'),
 );

@@ -22,7 +22,7 @@ import type {
 } from '../../src/core/database/driverPorts';
 import { dialectFor } from '../../src/core/database/sqlDialects';
 
-type Driver = 'pgsql' | 'sqlite' | 'mysql';
+type Driver = 'pgsql' | 'sqlite';
 
 type SqlFixture = Pick<DatabaseConnection, 'unsafe' | 'begin'>;
 

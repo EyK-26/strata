@@ -127,7 +127,9 @@ test('database config rejects unsupported drivers fields names and inherited def
 		{ default: 'main', connections: { main: { driver: 'pgsql', url: '', max: 1 } } },
 		{
 			default: 'main',
-			connections: { main: { driver: 'mysql', url: 'mysql://secret@example.invalid/db', max: 0 } },
+			connections: {
+				main: { driver: 'pgsql', url: 'postgres://secret@example.invalid/db', max: 0 },
+			},
 		},
 		Object.assign(Object.create({ default: 'main' }), {
 			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
@@ -1257,7 +1259,7 @@ test('invalid statements and transaction settings reject before effects without 
 test('configuration rejects malformed native options without native effects and accepts explicit finite settings', () => {
 	const invalidConnections: unknown[] = [
 		{ driver: 'pgsql', url: 'https://secret.invalid/db' },
-		{ driver: 'mysql', url: 'postgres://secret.invalid/db' },
+		{ driver: 'mysql', url: 'mysql://secret.invalid/db' },
 		{ driver: 'pgsql', url: 'malformed' },
 		{ driver: 'pgsql', url: 'postgres://secret.invalid/db', max: 1.5 },
 		{ driver: 'pgsql', url: 'postgres://secret.invalid/db', idleTimeout: -1 },
@@ -1282,7 +1284,7 @@ test('configuration rejects malformed native options without native effects and 
 				maxLifetime: 1.5,
 				connectionTimeout: 2,
 			},
-			mysql: { driver: 'mysql', url: 'mysql://explicit.invalid/db', max: 1 },
+			sqlite: { driver: 'sqlite', filename: ':memory:' },
 		},
 	});
 

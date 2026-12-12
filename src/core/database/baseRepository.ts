@@ -113,10 +113,6 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		return createRepositoryPorts(binding, {
 			mutation: (action, operation) =>
 				getBindingPorts(binding).mutation(action, (repository) => operation(repository.#ports)),
-			mysqlMutation: (operation) =>
-				binding.session.transaction((session) =>
-					operation(getBindingPorts(binding).reselect(session).#ports),
-				),
 			related: <R extends object, K extends keyof R & string>(repository: BaseRepository<R, K>) => {
 				const related = this.relatedRepository(repository);
 
@@ -132,7 +128,6 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 			updateById: (id, changes) => this.updateById(id, changes),
 			softDeleteById: (id) => this.softDeleteById(id),
 			forceDeleteById: (id) => this.forceDeleteById(id),
-			firstOrNull: (where, options) => this.firstOrNull(where, options),
 			countWhere: (where, options, whereNodes) => this.countWhere(where, options, whereNodes),
 			averageExpression: (expression, alias, where, dialect) =>
 				this.averageExpression(expression, alias, where, dialect),

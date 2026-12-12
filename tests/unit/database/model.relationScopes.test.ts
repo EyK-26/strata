@@ -311,7 +311,7 @@ function graph(database: DatabaseSession, trace: Trace) {
 
 async function withModels(
 	work: (models: ReturnType<typeof graph>) => Promise<void>,
-	driver?: 'pgsql' | 'mysql' | 'sqlite',
+	driver?: 'pgsql' | 'sqlite',
 ) {
 	const connection = driver ? createSqliteConnection(':memory:') : undefined;
 
@@ -511,7 +511,7 @@ describe('related target model scopes', () => {
 		});
 	});
 	test('dialect placeholders preserve through and polymorphic parameter order', async () => {
-		for (const dialect of ['pgsql', 'mysql', 'sqlite'] as const) {
+		for (const dialect of ['pgsql', 'sqlite'] as const) {
 			await withModels(async ({ Parent, Image, trace }) => {
 				trace.sqlLog = [];
 				const parent = await Parent.findOrFail(1);

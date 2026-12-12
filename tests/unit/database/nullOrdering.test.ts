@@ -35,13 +35,10 @@ const receiptDefinition = defineModel({
 	construct: (state, binding) => new ReceiptModel(state, binding),
 });
 
-for (const driver of ['pgsql', 'sqlite', 'mysql'] as const) {
+for (const driver of ['pgsql', 'sqlite'] as const) {
 	test(`${driver} keeps omitted placement, compiles explicit placement and rejects malformed options`, () =>
 		(() => {
-			const reference =
-				driver === 'mysql'
-					? '`null_order_receipts`.`attempted`'
-					: '"null_order_receipts"."attempted"';
+			const reference = '"null_order_receipts"."attempted"';
 
 			expect(
 				buildSelectQuery(dialectFor(driver), table, { orderBy: { attempted: 'asc' } }).text,
@@ -54,16 +51,8 @@ for (const driver of ['pgsql', 'sqlite', 'mysql'] as const) {
 						limit: 2,
 					});
 
-					expect(query.text).toContain(
-						driver === 'mysql'
-							? `(${reference} IS NULL) ${nulls === 'first' ? 'DESC' : 'ASC'}, ${reference} ${direction}`
-							: `${reference} ${direction} NULLS ${nulls.toUpperCase()}`,
-					);
-					expect(query.text).toEndWith(
-						driver === 'mysql'
-							? '`null_order_receipts`.`id` ASC LIMIT 2'
-							: '"null_order_receipts"."id" ASC LIMIT 2',
-					);
+					expect(query.text).toContain(`${reference} ${direction} NULLS ${nulls.toUpperCase()}`);
+					expect(query.text).toEndWith('"null_order_receipts"."id" ASC LIMIT 2');
 					expect(query.params).toEqual([0]);
 				}
 			}
@@ -137,34 +126,6 @@ test('SQLite executes nullable repository ordering with stable ties and limits',
 				.get();
 
 			expect(rows.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6]);
-			// Execute MySQL discriminator syntax against native SQLite rows, retaining the original compiler matrix witness.
-			for (const [direction, nulls, expected] of [
-				['ASC', 'first', [1, 2, 3, 4, 5, 6]],
-				['ASC', 'last', [4, 5, 6, 1, 2, 3]],
-				['DESC', 'first', [1, 2, 3, 6, 4, 5]],
-				['DESC', 'last', [6, 4, 5, 1, 2, 3]],
-			] as const) {
-				const orderBy: QueryOrder<Receipt>[] = [
-					{ column: 'attempted', direction, nulls },
-					{ column: 'received' },
-					{ column: 'id' },
-				];
-
-				const all = await database.execute<Receipt>(
-					buildSelectQuery(dialectFor('mysql'), table, {
-						where: { id: { gt: 0 } },
-						orderBy,
-						select: [{ kind: 'column', table: table.name, column: 'id' }],
-					}),
-				);
-
-				expect(all.map((row) => row.id)).toEqual([...expected]);
-				const page = await database.execute<Receipt>(
-					buildSelectQuery(dialectFor('mysql'), table, { orderBy, limit: 2 }),
-				);
-
-				expect(page.map((row) => row.id)).toEqual([...expected.slice(0, 2)]);
-			}
 		},
 	));
 test('Postgres executes nullable ordering on a transaction-owned connection', async () => {

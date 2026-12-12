@@ -80,33 +80,7 @@ describe('resolveProjectTarget', () => {
 	});
 });
 
-describe('MySQL portability', () => {
-	test('keyed string columns are bounded so MySQL can index them', async () => {
-		const root = await tempDir();
-
-		const app = generateFromArgs(root, [
-			'myapp',
-			'--frontend=server-htmx',
-			'--database=mysql',
-			'--auth=cookie-token',
-			'--tenancy=column',
-			'--yes',
-		]);
-
-		const migrate = await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8');
-
-		// MySQL errno 1170: a TEXT column cannot appear in a key specification.
-		expect(migrate).not.toMatch(/TEXT[^,\n]*\bUNIQUE\b/);
-		expect(migrate).not.toMatch(/TEXT\s+PRIMARY KEY/);
-		// MySQL ER_BLOB_CANT_HAVE_DEFAULT: a TEXT column cannot have a default.
-		expect(migrate).not.toMatch(/TEXT[^,\n]*\bDEFAULT\b/);
-
-		expect(migrate).toContain('email VARCHAR(255) NOT NULL UNIQUE');
-		expect(migrate).toContain('id VARCHAR(255) PRIMARY KEY');
-		expect(migrate).toContain('token_hash VARCHAR(255) NOT NULL UNIQUE');
-		expect(migrate).toContain('slug VARCHAR(255) NOT NULL UNIQUE');
-	});
-
+describe('database portability', () => {
 	test('postgres and sqlite keep unbounded TEXT for the same columns', async () => {
 		const root = await tempDir();
 
@@ -126,10 +100,10 @@ describe('MySQL portability', () => {
 		}
 	});
 
-	test('mysql ensureAppDatabase creates the database it was pointed at', async () => {
+	test('postgres ensureAppDatabase delegates to the framework provisioning helper', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['myapp2', '--database=mysql', '--yes']);
+		const app = generateFromArgs(root, ['myapp2', '--database=postgres', '--yes']);
 
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
 
@@ -142,38 +116,12 @@ describe('MySQL portability', () => {
 		};
 
 		expect(pkg.dependencies.eta).toBeUndefined();
-		expect(pkg.dependencies.mysql2).toBe('^3.24.3');
-	});
-
-	test('timestamp parameters use a format MySQL DATETIME accepts', async () => {
-		const root = await tempDir();
-
-		const mysqlApp = generateFromArgs(root, [
-			'mytime',
-			'--frontend=server-htmx',
-			'--database=mysql',
-			'--auth=cookie',
-			'--email-verification',
-			'--yes',
-		]);
-
-		const mysqlAuth = await readAuthSources(mysqlApp);
-
-		expect(mysqlAuth).toContain('prepareAccountMail(ports');
-		expect(mysqlAuth).toContain('registerAccount(ports');
-		expect(mysqlAuth).not.toContain('.slice(0, 19).replace("T", " ")');
-		const { dialectFor } = await import('../../../src/core/database/dialect');
-
-		const value = new Date('2026-01-02T03:04:05.000Z');
-
-		expect(dialectFor('mysql').timestampValue(value)).toBe('2026-01-02 03:04:05');
-		expect(dialectFor('pgsql').timestampValue(value)).toBe('2026-01-02T03:04:05.000Z');
 	});
 
 	test('migrate and fresh use a finally-owned migration connection', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['myclose', '--database=mysql', '--yes']);
+		const app = generateFromArgs(root, ['myclose', '--database=postgres', '--yes']);
 
 		const runtime = await readFile(join(app, 'src/db/migrationRuntime.ts'), 'utf8');
 
@@ -192,17 +140,15 @@ describe('database name resolution', () => {
 	test('no layer combination renames the database to a _test suffix', async () => {
 		const root = await tempDir();
 
-		for (const database of ['postgres', 'mysql']) {
-			const app = generateFromArgs(root, [`acme-${database}`, `--database=${database}`, '--yes']);
+		const app = generateFromArgs(root, ['acme-postgres', '--database=postgres', '--yes']);
 
-			const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
+		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
 
-			const env = await readFile(join(app, '.env.example'), 'utf8');
+		const env = await readFile(join(app, '.env.example'), 'utf8');
 
-			expect(ensure).not.toContain('_test');
-			expect(env).not.toContain('_test');
-			expect(env).toContain(`/acme_${database}`);
-		}
+		expect(ensure).not.toContain('_test');
+		expect(env).not.toContain('_test');
+		expect(env).toContain('/acme_postgres');
 	});
 
 	test('APP_DATABASE_URL stays the documented override', async () => {
@@ -240,7 +186,7 @@ describe('database name resolution', () => {
 });
 
 describe('tenancy rls coercion is visible', () => {
-	test('sqlite and mysql print why rls became column', () => {
+	test('sqlite prints why rls became column', () => {
 		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
 
 		try {
@@ -249,17 +195,11 @@ describe('tenancy rls coercion is visible', () => {
 			);
 
 			expect(sqlite.tenancy).toBe('column');
-			const mysql = layersFromFlags(
-				parseCreateStrataArgs(['demo', '--database=mysql', '--tenancy=rls', '--yes']),
-			);
-
-			expect(mysql.tenancy).toBe('column');
 
 			const messages = warn.mock.calls.map((call) => String(call[0]));
 
-			expect(messages.filter((m) => m.includes('Using --tenancy column'))).toHaveLength(2);
+			expect(messages.filter((m) => m.includes('Using --tenancy column'))).toHaveLength(1);
 			expect(messages.some((m) => m.includes('sqlite has no equivalent'))).toBe(true);
-			expect(messages.some((m) => m.includes('mysql has no equivalent'))).toBe(true);
 		} finally {
 			warn.mockRestore();
 		}

@@ -243,7 +243,7 @@
 	},
 	{
 		"name": "server-htmx-headers-bare",
-		"args": ["--frontend=server-htmx", "--auth=headers", "--database=mysql", "--tenancy=column"],
+		"args": ["--frontend=server-htmx", "--auth=headers", "--database=postgres", "--tenancy=column"],
 		"hashes": {
 			"module": null,
 			"directory": null,
@@ -257,7 +257,7 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=headers",
-			"--database=mysql",
+			"--database=postgres",
 			"--tenancy=column",
 			"--mfa",
 			"--email-verification",
@@ -274,7 +274,7 @@
 	},
 	{
 		"name": "server-htmx-cookie-bare",
-		"args": ["--frontend=server-htmx", "--auth=cookie", "--database=mysql", "--tenancy=column"],
+		"args": ["--frontend=server-htmx", "--auth=cookie", "--database=postgres", "--tenancy=column"],
 		"hashes": {
 			"module": "b5d63403908aa47318d0c54aab765e6f0d29e6d36084e97af6267a19fc417c4e",
 			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
@@ -288,7 +288,7 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=cookie",
-			"--database=mysql",
+			"--database=postgres",
 			"--tenancy=column",
 			"--mfa",
 			"--email-verification",
@@ -308,7 +308,7 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=cookie",
-			"--database=mysql",
+			"--database=postgres",
 			"--tenancy=column",
 			"--mfa"
 		],
@@ -325,7 +325,7 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=cookie",
-			"--database=mysql",
+			"--database=postgres",
 			"--tenancy=column",
 			"--email-verification"
 		],
@@ -342,7 +342,7 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=cookie",
-			"--database=mysql",
+			"--database=postgres",
 			"--tenancy=column",
 			"--oauth-github"
 		],
@@ -359,7 +359,7 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=cookie",
-			"--database=mysql",
+			"--database=postgres",
 			"--tenancy=column",
 			"--oidc"
 		],
@@ -373,7 +373,7 @@
 	},
 	{
 		"name": "server-htmx-token-bare",
-		"args": ["--frontend=server-htmx", "--auth=token", "--database=mysql", "--tenancy=column"],
+		"args": ["--frontend=server-htmx", "--auth=token", "--database=postgres", "--tenancy=column"],
 		"hashes": {
 			"module": "5ccf5021889e9c9941b9e26c539220d1e43a44621fdefbe6b4278b88b67a9baf",
 			"directory": "96af5c119353e5cb9e5ed3d3d17c4667218a230e99083c39f094793a9f9fb9a7",
@@ -387,7 +387,7 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=token",
-			"--database=mysql",
+			"--database=postgres",
 			"--tenancy=column",
 			"--mfa",
 			"--email-verification",
@@ -404,7 +404,7 @@
 	},
 	{
 		"name": "server-htmx-jwt-bare",
-		"args": ["--frontend=server-htmx", "--auth=jwt", "--database=mysql", "--tenancy=column"],
+		"args": ["--frontend=server-htmx", "--auth=jwt", "--database=postgres", "--tenancy=column"],
 		"hashes": {
 			"module": "a74a2ce9284b630bb8159cc015b7aa56881bb8df735c3d741fdcce0be0313635",
 			"directory": "36359b9a415fa6bc9915b61d9c272381e1d231309e21dcdcf1ce76fc355cf769",
@@ -418,7 +418,7 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=jwt",
-			"--database=mysql",
+			"--database=postgres",
 			"--tenancy=column",
 			"--mfa",
 			"--email-verification",
@@ -438,7 +438,7 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=cookie-token",
-			"--database=mysql",
+			"--database=postgres",
 			"--tenancy=column"
 		],
 		"hashes": {
@@ -454,7 +454,7 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=cookie-token",
-			"--database=mysql",
+			"--database=postgres",
 			"--tenancy=column",
 			"--mfa",
 			"--email-verification",
@@ -474,7 +474,7 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=cookie-token-jwt",
-			"--database=mysql",
+			"--database=postgres",
 			"--tenancy=column"
 		],
 		"hashes": {
@@ -490,7 +490,7 @@
 		"args": [
 			"--frontend=server-htmx",
 			"--auth=cookie-token-jwt",
-			"--database=mysql",
+			"--database=postgres",
 			"--tenancy=column",
 			"--mfa",
 			"--email-verification",

@@ -100,16 +100,8 @@ async function readIndexedSnapshot(
 ) {
 	const db = observationSql(database);
 
-	const mysql = database.dialect.driver === 'mysql';
-
-	if (mysql) {
-		await db.unsafe('SELECT event_id FROM strata_outbox_delivery LIMIT 0');
-	}
-
 	const schema = await db.unsafe<{ valid: number }>(
-		mysql
-			? "SELECT 1 AS valid FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='strata_outbox_delivery' AND TABLE_TYPE='BASE TABLE' AND ENGINE='InnoDB' LIMIT 1"
-			: "SELECT 1 AS valid FROM main.sqlite_schema WHERE name='strata_outbox_delivery' AND type='table' AND rootpage>0 LIMIT 1",
+		"SELECT 1 AS valid FROM main.sqlite_schema WHERE name='strata_outbox_delivery' AND type='table' AND rootpage>0 LIMIT 1",
 	);
 
 	if (schema.length !== 1 || schema[0]?.valid !== 1) {
@@ -121,9 +113,7 @@ async function readIndexedSnapshot(
 		['strata_outbox_expired', 'lease_until'],
 	]) {
 		const rows = await db.unsafe<{ name: string; seqno: number }>(
-			mysql
-				? "SELECT IF(SUB_PART IS NULL AND COLLATION='A' AND IS_VISIBLE='YES', COLUMN_NAME, NULL) AS name, SEQ_IN_INDEX-1 AS seqno FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='strata_outbox_delivery' AND INDEX_NAME=? ORDER BY SEQ_IN_INDEX LIMIT 5"
-				: "SELECT name, seqno FROM pragma_index_info(?, 'main') ORDER BY seqno LIMIT 5",
+			"SELECT name, seqno FROM pragma_index_info(?, 'main') ORDER BY seqno LIMIT 5",
 			[index],
 		);
 
@@ -140,9 +130,7 @@ async function readIndexedSnapshot(
 	}
 
 	const [clock] = await db.unsafe<{ now_ms: number }>(
-		mysql
-			? 'SELECT CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 AS UNSIGNED) AS now_ms'
-			: "SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER) AS now_ms",
+		"SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER) AS now_ms",
 	);
 
 	if (!Number.isSafeInteger(clock?.now_ms) || !clock || clock.now_ms < 0) {
@@ -161,7 +149,7 @@ async function readIndexedSnapshot(
 
 		const values = await db.unsafe<{ timestamp_ms: number | null }>(
 			`SELECT ${spec.column} AS timestamp_ms
-      FROM strata_outbox_delivery ${mysql ? `FORCE INDEX (${index})` : `INDEXED BY ${index}`} WHERE status = ?${predicate}
+      FROM strata_outbox_delivery INDEXED BY ${index} WHERE status = ?${predicate}
       ORDER BY ${spec.column}, event_id, listener_name LIMIT ?`,
 			[
 				spec.status,

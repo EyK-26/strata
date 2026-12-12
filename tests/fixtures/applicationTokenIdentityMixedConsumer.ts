@@ -77,23 +77,18 @@ if (process.argv[2] === 'execution') {
 		await app.stop();
 	}
 } else if (process.argv[2] === 'dialect') {
-	await core.runWithSqlDialect('mysql', async () => {
+	await core.runWithSqlDialect('sqlite', async () => {
 		const table = core.defineTable({
 			name: 'identity_rows',
 			primaryKey: 'id',
 			columns: ['id', 'label'],
 		});
 		const query = core.buildSelectQuery(core.currentSqlDialect(), table, { where: { id: 7 } });
-		assert.ok(
-			query.text.includes('`identity_rows`'),
-			`MySQL identifiers lost root dialect: ${query.text}`,
-		);
-		assert.ok(query.text.includes('`id`'));
-		assert.ok(query.text.includes('?'));
-		assert.equal(query.text.includes('"'), false);
+		assert.ok(query.text.includes('?'), `SQLite placeholders lost root dialect: ${query.text}`);
+		assert.equal(query.text.includes('$1'), false);
 		assert.deepEqual(query.params, [7]);
 		console.log(
-			JSON.stringify({ evidence: 'mixed-workspace-source-built', dialect: 'mysql', query }),
+			JSON.stringify({ evidence: 'mixed-workspace-source-built', dialect: 'sqlite', query }),
 		);
 	});
 } else {

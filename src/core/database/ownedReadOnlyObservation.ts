@@ -141,16 +141,12 @@ function createOwnedReadOnlyObservation(
 					);
 				}
 
-				const profile =
-					configured.driver === 'sqlite'
-						? { driver: 'sqlite' as const, filename: sqliteFilename(configured.filename) }
-						: {
-								driver: 'mysql' as const,
-								url: configured.url,
-								module: import.meta.resolve('mysql2/promise'),
-							};
+				const profile = {
+					driver: 'sqlite' as const,
+					filename: sqliteFilename(configured.filename),
+				};
 
-				if (profile.driver === 'sqlite' && profile.filename === ':memory:') {
+				if (profile.filename === ':memory:') {
 					throw new TypeError('SQL observations require file-backed SQLite.');
 				}
 

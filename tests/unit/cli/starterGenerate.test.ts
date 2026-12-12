@@ -482,7 +482,6 @@ describe('create-strata generate', () => {
 
 		expect(pkg.dependencies['@getstrata/core']).toBe('^6.0.0');
 		expect(pkg.dependencies.eta).toBeUndefined();
-		expect(pkg.dependencies.mysql2).toBeUndefined();
 		expect(pkg.scripts.dev).toBe('strata dev');
 		expect(pkg.scripts['queue:work']).toBe('strata queue:work');
 		expect(existsSync(join(app, 'src/cli/register.ts'))).toBe(true);
@@ -598,7 +597,6 @@ describe('create-strata generate', () => {
 		expect(compose).toContain('mailpit:');
 		expect(compose).not.toContain('adminer:');
 		expect(compose).toContain('127.0.0.1:5432:5432');
-		expect(compose).not.toContain('mysql:');
 		expect(compose).toContain('./docker/postgres-init:/docker-entrypoint-initdb.d:ro');
 		const readme = await readFile(join(app, 'README.md'), 'utf8');
 
@@ -614,7 +612,6 @@ describe('create-strata generate', () => {
 		expect(env).toContain('MAIL_TIMEOUT_MS=10000');
 		expect(env).toContain('MAIL_SECURE=false');
 		expect(env).toContain('STARTTLS is not negotiated');
-		expect(env).not.toContain('MYSQL_URL');
 		const init = await readFile(join(app, 'docker/postgres-init/01-strata-app-role.sql'), 'utf8');
 
 		expect(init).toContain('CREATE ROLE strata_app LOGIN');
@@ -736,7 +733,6 @@ describe('create-strata generate', () => {
 		expect(exampleAppLayers('hiroapp').frontend).toBe('server-htmx');
 		expect(exampleAppLayers('hiroapp').database).toBe('postgres');
 		expect(exampleAppLayers('hiroapp').tenancy).toBe('rls');
-		expect(exampleAppLayers('hiroapp').docker.services.mysql).toBe(false);
 		expect(exampleAppLayers('hiroapp-hobby').docker.services.adminer).toBe(false);
 		expect(exampleAppLayers('hiroapp-team').docker.services.adminer).toBe(false);
 		expect(exampleAppLayers('hiroapp').docker.services.adminer).toBe(false);
@@ -749,11 +745,6 @@ describe('create-strata generate', () => {
 		);
 
 		expect(sqlite.tenancy).toBe('column');
-		const mysql = layersFromFlags(
-			parseCreateStrataArgs(['demo', '--database=mysql', '--tenancy=rls', '--yes']),
-		);
-
-		expect(mysql.tenancy).toBe('column');
 	});
 
 	test('sqlite --tenancy=column writes a tenant table', async () => {
@@ -852,7 +843,6 @@ describe('create-strata generate', () => {
 			'MIGRATION_DATABASE_URL=postgresql://postgres:dev-postgres-change-me@localhost:5432/acme',
 		);
 		expect(env).not.toContain('acme_test');
-		expect(env).not.toContain('MYSQL_URL');
 		expect(existsSync(join(app, 'db/ensure-postgres-app-role.sql'))).toBe(true);
 		expect(existsSync(join(app, 'docker/postgres-init/01-strata-app-role.sql'))).toBe(false);
 		const fresh = await readFile(join(app, 'src/db/fresh.ts'), 'utf8');
@@ -1198,75 +1188,73 @@ describe('create-strata CLI', () => {
 		});
 	});
 
-	for (const database of ['mysql', 'postgres'] as const) {
-		for (const mode of ['docker', 'mix'] as const) {
-			for (const adminer of [false, true]) {
-				test(`Adminer is offered once for ${database}/${mode}, accepted=${adminer}`, async () => {
-					const confirmations: string[] = [];
+	for (const mode of ['docker', 'mix'] as const) {
+		for (const adminer of [false, true]) {
+			test(`Adminer is offered once for postgres/${mode}, accepted=${adminer}`, async () => {
+				const confirmations: string[] = [];
 
-					const layers = await promptLayers(
-						parseCreateStrataArgs(['adminer-choice']),
-						scriptedPrompter({
-							select: ['server-htmx', database, 'cookie', 'none', 'array', 'sync', 'smtp', mode],
-							multiSelect: [['mfa', 'emailVerification']],
-							confirm: mode === 'docker' ? [adminer] : [true, false, adminer],
-							onConfirm: (message) => confirmations.push(message),
-						}),
-					);
+				const layers = await promptLayers(
+					parseCreateStrataArgs(['adminer-choice']),
+					scriptedPrompter({
+						select: ['server-htmx', 'postgres', 'cookie', 'none', 'array', 'sync', 'smtp', mode],
+						multiSelect: [['mfa', 'emailVerification']],
+						confirm: mode === 'docker' ? [adminer] : [true, false, adminer],
+						onConfirm: (message) => confirmations.push(message),
+					}),
+				);
 
-					expect(confirmations.filter((message) => message.includes('Adminer'))).toHaveLength(1);
-					expect(layers.docker.services[database]).toBe(true);
-					expect(layers.docker.services.mailpit).toBe(mode === 'docker');
-					expect(layers.docker.services.adminer).toBe(adminer);
-					expect(layers.docker.services.redis).toBe(false);
-				});
-			}
-		}
-
-		test(`Adminer is not offered for a local ${database} database in mix mode`, async () => {
-			const confirmations: string[] = [];
-
-			const layers = await promptLayers(
-				parseCreateStrataArgs(['adminer-local']),
-				scriptedPrompter({
-					select: ['server-htmx', database, 'cookie', 'none', 'array', 'sync', 'smtp', 'mix'],
-					multiSelect: [[]],
-					confirm: [false, true],
-					onConfirm: (message) => confirmations.push(message),
-				}),
-			);
-
-			expect(confirmations.some((message) => message.includes('Adminer'))).toBe(false);
-			expect(layers.docker.services.adminer).toBe(false);
-			expect(layers.docker.services[database]).toBe(false);
-			expect(layers.docker.services.mailpit).toBe(true);
-		});
-		test(`Adminer CLI and README start its debug profile for ${database}`, async () => {
-			const root = await tempDir();
-
-			const result = Bun.spawnSync({
-				cmd: [
-					'bun',
-					join(repoRoot, 'packages/strata-starter/cli.ts'),
-					'adminer-guide',
-					`--database=${database}`,
-					`--docker-services=${database},adminer`,
-					'--yes',
-				],
-				cwd: root,
-				stdout: 'pipe',
-				stderr: 'pipe',
+				expect(confirmations.filter((message) => message.includes('Adminer'))).toHaveLength(1);
+				expect(layers.docker.services.postgres).toBe(true);
+				expect(layers.docker.services.mailpit).toBe(mode === 'docker');
+				expect(layers.docker.services.adminer).toBe(adminer);
+				expect(layers.docker.services.redis).toBe(false);
 			});
-
-			expect(result.exitCode).toBe(0);
-			expect(result.stdout.toString()).toContain('docker compose --profile debug up -d');
-			const readme = await readFile(join(root, 'adminer-guide/README.md'), 'utf8');
-
-			expect(readme).toContain('docker compose --profile debug up -d');
-			expect(readme).toContain('database `adminer_guide`');
-			expect(readme).toContain('plain `docker compose up -d` does not start Adminer');
-		});
+		}
 	}
+
+	test('Adminer is not offered for a local postgres database in mix mode', async () => {
+		const confirmations: string[] = [];
+
+		const layers = await promptLayers(
+			parseCreateStrataArgs(['adminer-local']),
+			scriptedPrompter({
+				select: ['server-htmx', 'postgres', 'cookie', 'none', 'array', 'sync', 'smtp', 'mix'],
+				multiSelect: [[]],
+				confirm: [false, true],
+				onConfirm: (message) => confirmations.push(message),
+			}),
+		);
+
+		expect(confirmations.some((message) => message.includes('Adminer'))).toBe(false);
+		expect(layers.docker.services.adminer).toBe(false);
+		expect(layers.docker.services.postgres).toBe(false);
+		expect(layers.docker.services.mailpit).toBe(true);
+	});
+	test('Adminer CLI and README start its debug profile for postgres', async () => {
+		const root = await tempDir();
+
+		const result = Bun.spawnSync({
+			cmd: [
+				'bun',
+				join(repoRoot, 'packages/strata-starter/cli.ts'),
+				'adminer-guide',
+				'--database=postgres',
+				'--docker-services=postgres,adminer',
+				'--yes',
+			],
+			cwd: root,
+			stdout: 'pipe',
+			stderr: 'pipe',
+		});
+
+		expect(result.exitCode).toBe(0);
+		expect(result.stdout.toString()).toContain('docker compose --profile debug up -d');
+		const readme = await readFile(join(root, 'adminer-guide/README.md'), 'utf8');
+
+		expect(readme).toContain('docker compose --profile debug up -d');
+		expect(readme).toContain('database `adminer_guide`');
+		expect(readme).toContain('plain `docker compose up -d` does not start Adminer');
+	});
 
 	test('Adminer is not offered for SQLite even when SMTP uses Docker', async () => {
 		const layers = await promptLayers(

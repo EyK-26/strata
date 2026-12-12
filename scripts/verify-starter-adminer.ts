@@ -17,11 +17,8 @@ if (published && !/^\d+\.\d+\.\d+$/.test(published)) {
 
 const selectedDatabase = process.argv.find((arg) => arg.startsWith('--database='))?.slice(11);
 
-assert.ok(
-	selectedDatabase === undefined || selectedDatabase === 'mysql' || selectedDatabase === 'postgres',
-	'Choose mysql or postgres.',
-);
-const databases = selectedDatabase ? [selectedDatabase] : (['mysql', 'postgres'] as const);
+assert.ok(selectedDatabase === undefined || selectedDatabase === 'postgres', 'Choose postgres.');
+const databases = ['postgres'] as const;
 
 const projects: Array<{ name: string; app: string }> = [];
 
@@ -158,9 +155,9 @@ try {
 		assert.ok(readme.includes('docker compose --profile debug up -d'));
 		assert.ok(readme.includes(`database \`${databaseName}\``));
 		assert.ok(readme.includes(`server \`${database}\``));
-		const password = database === 'mysql' ? 'dev-mysql-change-me' : 'dev-postgres-change-me';
+		const password = 'dev-postgres-change-me';
 
-		const username = database === 'mysql' ? 'root' : 'postgres';
+		const username = 'postgres';
 
 		assert.ok(readme.includes(`username \`${username}\`, password \`${password}\``));
 		// Keep the generated healthchecks. Only host ports are isolated here.
@@ -212,7 +209,7 @@ try {
 					.map((item) => item.split(';', 1)[0])
 					.join('; ');
 				const form = new URLSearchParams({
-					'auth[driver]': database === 'mysql' ? 'server' : 'pgsql',
+					'auth[driver]': 'pgsql',
 					'auth[server]': database,
 					'auth[username]': username,
 					'auth[password]': password,

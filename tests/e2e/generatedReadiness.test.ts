@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-for (const database of ['mysql', 'postgres', 'sqlite']) {
+for (const database of ['postgres', 'sqlite']) {
 	test(`literal generated onboarding waits for ${database}/Redis/SMTP and rejects unhealthy dependencies`, async () => {
 		const child = Bun.spawn(
 			[process.execPath, 'scripts/verify-starter-readiness.ts', `--database=${database}`],

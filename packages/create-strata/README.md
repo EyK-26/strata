@@ -17,7 +17,7 @@ A target can be a project name or directory path. Existing output paths are refu
 | Layer          | Choices                                                                 |
 | -------------- | ----------------------------------------------------------------------- |
 | Frontend       | `api`, `server-htmx`, `spa-react`, `hybrid`                             |
-| Database       | `sqlite`, `postgres`, `mysql`                                           |
+| Database       | `sqlite`, `postgres`                                                    |
 | Authentication | `headers`, `cookie`, `token`, `jwt`, `cookie-token`, `cookie-token-jwt` |
 | Tenancy        | `none`, `column`, `rls` (PostgreSQL)                                    |
 | Cache          | `array`, `redis`                                                        |

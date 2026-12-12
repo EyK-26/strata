@@ -310,8 +310,8 @@ test('read-only observation validates public admission and expires its real isol
 			await db.execute({ text: 'INSERT INTO observation_admission VALUES (67)', params: [] });
 		});
 		const mismatch = createOwnedReadOnlyObservation(app, 'main', {
-			driver: 'mysql',
-			url: 'mysql://unused.invalid/no-connection-allowed',
+			driver: 'pgsql',
+			url: 'postgres://unused.invalid/no-connection-allowed',
 		});
 
 		await assert.rejects(mismatch(1000, work), /driver differs from the selected connection/);

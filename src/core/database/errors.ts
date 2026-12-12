@@ -25,8 +25,6 @@ const PERSISTENCE_MESSAGES = {
 	DATABASE_TRANSACTION_UNKNOWN: 'Database transaction outcome is unknown.',
 	DATABASE_POST_COMMIT_FAILED: 'Database work failed after commit.',
 	DATABASE_UNIQUE_CONSTRAINT: 'A record with these values already exists.',
-	DATABASE_FOREIGN_KEY_CONSTRAINT: 'Referenced record does not exist.',
-	DATABASE_REFERENCED_RECORD: 'Record is still referenced by other records.',
 	DATABASE_RELATED_RECORD_CONSTRAINT: 'Operation conflicts with related records.',
 	DATABASE_NOT_NULL_CONSTRAINT: 'Required field is missing.',
 	DATABASE_CHECK_CONSTRAINT: 'Value violates a database constraint.',
@@ -162,23 +160,6 @@ function driverErrorCode(error: PostgresErrorLike): PersistenceErrorCode {
 		return 'DATABASE_OPERATION_FAILED';
 	}
 
-	if (code.startsWith('ER_')) {
-		switch (error.errno) {
-			case 1062:
-				return 'DATABASE_UNIQUE_CONSTRAINT';
-			case 1451:
-				return 'DATABASE_REFERENCED_RECORD';
-			case 1452:
-				return 'DATABASE_FOREIGN_KEY_CONSTRAINT';
-			case 1048:
-				return 'DATABASE_NOT_NULL_CONSTRAINT';
-			case 3819:
-				return 'DATABASE_CHECK_CONSTRAINT';
-			default:
-				return 'DATABASE_OPERATION_FAILED';
-		}
-	}
-
 	switch (getPostgresSqlState(error)) {
 		case '23505':
 			return 'DATABASE_UNIQUE_CONSTRAINT';
@@ -214,7 +195,6 @@ function isNativeDatabaseError(error: unknown): error is PostgresErrorLike {
 
 	return (
 		code.startsWith('SQLITE_') ||
-		code.startsWith('ER_') ||
 		code === 'ERR_POSTGRES_SERVER_ERROR' ||
 		/^\d{5}$/.test(code) ||
 		(code === '' && getPostgresSqlState(error) !== undefined)
@@ -246,10 +226,6 @@ function isUniqueConstraintError(error: unknown): boolean {
 	}
 
 	if (error.code === 'SQLITE_CONSTRAINT_UNIQUE' || error.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
-		return true;
-	}
-
-	if (error.errno === 1062) {
 		return true;
 	}
 

@@ -69,19 +69,11 @@ function requireMigrationDefinitions(
 	}
 }
 
-function migrationsNameColumn(): string {
-	return currentSqlDialect().driver === 'mysql' ? 'VARCHAR(255) PRIMARY KEY' : 'TEXT PRIMARY KEY';
-}
-
 function migrationsRunOnColumn(): string {
 	const dialect = currentSqlDialect();
 
 	if (dialect.driver === 'pgsql') {
 		return `TIMESTAMPTZ NOT NULL DEFAULT ${dialect.nowExpression()}`;
-	}
-
-	if (dialect.driver === 'mysql') {
-		return `DATETIME NOT NULL DEFAULT ${dialect.nowExpression()}`;
 	}
 
 	return 'TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP';
@@ -90,7 +82,7 @@ function migrationsRunOnColumn(): string {
 async function ensureMigrationsTable(db: MigrationDatabase): Promise<void> {
 	await db.unsafe(`
     CREATE TABLE IF NOT EXISTS ${MIGRATIONS_TABLE} (
-      name ${migrationsNameColumn()},
+      name TEXT PRIMARY KEY,
       batch INTEGER NOT NULL,
       run_on ${migrationsRunOnColumn()}
     )
@@ -109,16 +101,7 @@ async function recordAppliedMigration(
 		[name, batch],
 	);
 
-	if (dialect.returningClause('name')) {
-		return inserted.length > 0;
-	}
-
-	const rows = await db.unsafe<{ batch: number | string }>(
-		`SELECT batch FROM ${MIGRATIONS_TABLE} WHERE name = ${dialect.placeholder(1)}`,
-		[name],
-	);
-
-	return rows.some((row) => Number(row.batch) === batch);
+	return inserted.length > 0;
 }
 
 async function getAppliedMigrations(db: MigrationDatabase): Promise<AppliedMigrationRow[]> {

@@ -81,12 +81,6 @@ export {
 	filterMassAssignable,
 	hydrateValue,
 } from './modelAttributes.ts';
-export type { MysqlConnection, MysqlExecutable, MysqlPool } from './mysqlConnection.ts';
-export {
-	createMysqlConnection,
-	createMysqlConnectionFromPool,
-	createMysqlPool,
-} from './mysqlConnection.ts';
 export { projectPluck, uniqueColumnSelect } from './pluck.ts';
 export {
 	buildAdvancedWhereClause,
@@ -157,7 +151,6 @@ export {
 	ForeignIdColumnDefinition,
 	grammarForDriver,
 	inferReferencedTable,
-	MySqlGrammar,
 	PostgresGrammar,
 	resolveDatabaseDriver,
 	Schema,

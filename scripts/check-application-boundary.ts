@@ -145,7 +145,6 @@ const neutralEdges: Readonly<
 			'database/manager',
 			'database/ormInternal',
 			'database/modelRegistry',
-			'database/rawMysql',
 			'database/rawPostgres',
 			'database/rawSqlite',
 			'database/sessionFactory',
@@ -242,10 +241,6 @@ const neutralEdges: Readonly<
 		values: ['database/nativeTransactions', 'database/sqlDialects'],
 		types: ['contracts/application', 'database/driverPorts'],
 	},
-	[PATH('database/rawMysql')]: {
-		values: ['database/mysqlNative', 'database/nativeTransactions', 'database/sqlDialects'],
-		types: ['contracts/application', 'database/driverPorts'],
-	},
 	[PATH('database/rawPostgres')]: {
 		values: [
 			'database/acquisitionMetrics',
@@ -256,10 +251,8 @@ const neutralEdges: Readonly<
 		types: ['contracts/application', 'database/driverPorts'],
 	},
 	[PATH('database/nativeTransactions')]: { values: [], types: ['database/driverPorts'] },
-	[PATH('database/mysqlNative')]: { values: ['runtime/optionalPeer'], types: [] },
 	[PATH('database/postgresNative')]: { values: [], types: [] },
 	[PATH('database/acquisitionMetrics')]: { values: [], types: [] },
-	[PATH('runtime/optionalPeer')]: { values: [], types: [] },
 	[PATH('http/databaseError')]: { values: ['database/errors', 'errors/http'], types: [] },
 	[PATH('auth/policy')]: { values: [], types: [] },
 	[PATH('auth/authReader')]: {
@@ -934,7 +927,6 @@ function dependencyEdge(tokens: Token[], index: number): DependencyEdge | undefi
 const privateAliases: Readonly<Record<string, string>> = {
 	'#strata-orm-internal': PATH('database/ormInternal'),
 	'#strata-orm-runtime': PATH('database/ormRuntime'),
-	'#strata-mysql-native': PATH('database/mysqlNative'),
 };
 
 function resolveEdge(file: string, edge: string): string | undefined {
@@ -1044,11 +1036,7 @@ function checkApplicationBoundary(sources: ApplicationBoundarySources): Boundary
 			// Bun validates syntax and scans executable imports, including require and dynamic import.
 			for (const edge of executableImports) {
 				if (!(
-					(edge.kind === 'import-statement' &&
-						allows(file, { path: edge.path, typeOnly: false })) ||
-					(file === PATH('database/mysqlNative') &&
-						edge.kind === 'dynamic-import' &&
-						edge.path === 'mysql2/promise')
+					edge.kind === 'import-statement' && allows(file, { path: edge.path, typeOnly: false })
 				)) {
 					report(
 						0,
@@ -1099,14 +1087,6 @@ function checkApplicationBoundary(sources: ApplicationBoundarySources): Boundary
 			if (token.text === 'import' && !propertyAccess) {
 				const edge = dependencyEdge(tokens, index);
 
-				// The optional native peer loader has exactly one literal dynamic-import authority.
-				const mysqlPeer =
-					file === PATH('database/mysqlNative') &&
-					next === '(' &&
-					tokens[index + 2]?.kind === SyntaxKind.StringLiteral &&
-					tokens[index + 2]?.value === 'mysql2/promise' &&
-					tokens[index + 3]?.text === ')';
-
 				const specifier = tokens[index + 2];
 
 				const erasedTypeImport =
@@ -1118,7 +1098,7 @@ function checkApplicationBoundary(sources: ApplicationBoundarySources): Boundary
 						(item) => item.path === specifier.value && item.kind === 'dynamic-import',
 					);
 
-				if (!mysqlPeer && !erasedTypeImport && (!edge || !allows(file, edge))) {
+				if (!erasedTypeImport && (!edge || !allows(file, edge))) {
 					report(
 						token.start,
 						file === CONTRACT_PATH ? 'contract-value' : 'dependency',

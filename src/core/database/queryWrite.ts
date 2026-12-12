@@ -278,10 +278,6 @@ function buildConditionalWriteQuery<
 		throw new Error('Conditional writes require an explicit predicate.');
 	}
 
-	if (returning !== undefined && dialect.driver === 'mysql') {
-		throw new Error('Mutation RETURNING is not supported on MySQL.');
-	}
-
 	const columns = returning ?? [table.primaryKey];
 
 	if (!columns.length || columns.some((column) => !table.columns.includes(column))) {

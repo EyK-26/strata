@@ -22,7 +22,7 @@ function compileColumnType(driver: DatabaseDriver, column: ColumnDefinition): st
 				throw new UnsupportedSchemaFeatureError('auto-increment UUID columns', driver);
 			}
 
-			return driver === 'pgsql' ? 'UUID' : driver === 'mysql' ? 'CHAR(36)' : 'TEXT';
+			return driver === 'pgsql' ? 'UUID' : 'TEXT';
 		case 'text':
 			return compileTextType(driver);
 		case 'boolean':
@@ -47,8 +47,6 @@ function compileIdType(driver: DatabaseDriver): string {
 	switch (driver) {
 		case 'pgsql':
 			return 'SERIAL';
-		case 'mysql':
-			return 'BIGINT UNSIGNED';
 		case 'sqlite':
 			return 'INTEGER';
 	}
@@ -58,8 +56,6 @@ function compileStringType(driver: DatabaseDriver, length?: number): string {
 	switch (driver) {
 		case 'pgsql':
 			return length ? `VARCHAR(${length})` : 'TEXT';
-		case 'mysql':
-			return length ? `VARCHAR(${length})` : 'VARCHAR(255)';
 		case 'sqlite':
 			return 'TEXT';
 	}
@@ -70,16 +66,12 @@ function compileTextType(driver: DatabaseDriver): string {
 		case 'pgsql':
 		case 'sqlite':
 			return 'TEXT';
-		case 'mysql':
-			return 'TEXT';
 	}
 }
 
 function compileBooleanType(driver: DatabaseDriver): string {
 	switch (driver) {
 		case 'pgsql':
-			return 'BOOLEAN';
-		case 'mysql':
 			return 'BOOLEAN';
 		case 'sqlite':
 			return 'INTEGER';
@@ -90,8 +82,6 @@ function compileIntegerType(driver: DatabaseDriver): string {
 	switch (driver) {
 		case 'pgsql':
 			return 'INTEGER';
-		case 'mysql':
-			return 'INT';
 		case 'sqlite':
 			return 'INTEGER';
 	}
@@ -100,8 +90,6 @@ function compileIntegerType(driver: DatabaseDriver): string {
 function compileBigIntegerType(driver: DatabaseDriver): string {
 	switch (driver) {
 		case 'pgsql':
-			return 'BIGINT';
-		case 'mysql':
 			return 'BIGINT';
 		case 'sqlite':
 			return 'INTEGER';
@@ -112,8 +100,6 @@ function compileTimestampType(driver: DatabaseDriver): string {
 	switch (driver) {
 		case 'pgsql':
 			return 'TIMESTAMPTZ';
-		case 'mysql':
-			return 'TIMESTAMP';
 		case 'sqlite':
 			return 'TEXT';
 	}
@@ -123,8 +109,6 @@ function compileJsonType(driver: DatabaseDriver): string {
 	switch (driver) {
 		case 'pgsql':
 			return 'JSONB';
-		case 'mysql':
-			return 'JSON';
 		case 'sqlite':
 			return 'TEXT';
 	}
@@ -134,8 +118,6 @@ function compileJsonbType(driver: DatabaseDriver): string {
 	switch (driver) {
 		case 'pgsql':
 			return 'JSONB';
-		case 'mysql':
-			return 'JSON';
 		case 'sqlite':
 			return 'TEXT';
 	}

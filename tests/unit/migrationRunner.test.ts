@@ -238,8 +238,8 @@ describe('migration runner', () => {
 		});
 	});
 
-	test('records migrations with mysql placeholders', async () => {
-		return runWithSqlDialect('mysql', async () => {
+	test('records migrations with sqlite placeholders', async () => {
+		return runWithSqlDialect('sqlite', async () => {
 			try {
 				const { db, applied } = createMemoryDb();
 
@@ -255,8 +255,7 @@ describe('migration runner', () => {
 
 				expect(await migrateDatabase(db, migrations.slice(0, 1))).toBe(1);
 				expect(applied).toHaveLength(1);
-				expect(queries.some((query) => query.includes('VARCHAR(255) PRIMARY KEY'))).toBe(true);
-				expect(queries.some((query) => query.includes('DATETIME'))).toBe(true);
+				expect(queries.some((query) => query.includes('name TEXT PRIMARY KEY'))).toBe(true);
 				expect(queries.some((query) => query.includes('VALUES (?, ?)'))).toBe(true);
 			} finally {
 			}
@@ -431,7 +430,7 @@ describe('fresh reset progress', () => {
 		});
 	});
 	test('completed down records use dialect placeholders', async () => {
-		return runWithSqlDialect('mysql', async () => {
+		return runWithSqlDialect('sqlite', async () => {
 			try {
 				const { db } = createMemoryDb();
 

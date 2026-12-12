@@ -308,8 +308,6 @@ try {
 	assert.equal(code, 0, `${out}${err}`);
 	for (const key of [
 		'MIGRATION_DATABASE_URL',
-		'MYSQL_OBSERVABILITY_ADMIN_URL',
-		'MYSQL_URL',
 		'RLS_TEST_DATABASE_URL',
 		'POSTGRES_PASSWORD',
 		'STRATA_APP_PASSWORD',

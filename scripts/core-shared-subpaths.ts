@@ -47,7 +47,6 @@ export const CORE_SHARED_SUBPATHS = [
 	'crypto/fieldEncryptionRotation',
 	'database',
 	'database/dialect',
-	'database/mysqlConnection',
 	'database/baseRepository',
 	'database/model',
 	'database/repositoryQuery',

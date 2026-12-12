@@ -6,19 +6,22 @@ const profiles = [
 		name: `sqlite-${auth}`,
 		flags: [`--auth=${auth}`, ...(auth === 'cookie' ? ['--dev'] : [])],
 	})),
-	{ name: 'mysql-cookie-redis-smtp-security-extras', flags: ['--auth=cookie', '--mysql', '--dev'] },
+	{
+		name: 'postgres-cookie-redis-smtp-security-extras',
+		flags: ['--auth=cookie', '--postgres', '--redis', '--dev'],
+	},
 	{ name: 'sqlite-token-with-web', flags: ['--auth=token', '--with-web', '--crud'] },
 	{
 		name: 'sqlite-cookie-custom-prefix-with-web',
 		flags: ['--auth=cookie', '--with-web', '--api-prefix=/backend/v2', '--dev'],
 	},
 	{
-		name: 'mysql-cookie-redis-with-web',
-		flags: ['--auth=cookie', '--mysql', '--with-web', '--dev'],
+		name: 'postgres-cookie-redis-with-web',
+		flags: ['--auth=cookie', '--postgres', '--redis', '--with-web', '--dev'],
 	},
 	{
-		name: 'mysql-token-with-web-scoped-crud',
-		flags: ['--auth=token', '--mysql', '--with-web', '--crud'],
+		name: 'postgres-token-redis-with-web-scoped-crud',
+		flags: ['--auth=token', '--postgres', '--redis', '--with-web', '--crud'],
 	},
 	{
 		name: 'postgres-token-with-web-scoped-crud',

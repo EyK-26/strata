@@ -13,7 +13,7 @@ const repo = join(import.meta.dir, '..');
 
 const database = process.argv.find((arg) => arg.startsWith('--database='))?.slice(11);
 
-assert.ok(database === 'mysql' || database === 'postgres' || database === 'sqlite');
+assert.ok(database === 'postgres' || database === 'sqlite');
 const published = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
 assert.ok(!published || /^\d+\.\d+\.\d+$/.test(published));
@@ -192,7 +192,7 @@ try {
 	assert.ok(readme.includes(startup));
 	const services = [...(database === 'sqlite' ? [] : [database]), 'redis', 'mailpit'];
 
-	const ports = { mysql: [3306], postgres: [5432], redis: [6379], mailpit: [1025, 8025] };
+	const ports = { postgres: [5432], redis: [6379], mailpit: [1025, 8025] };
 
 	await writeFile(
 		join(app, 'ports.yml'),

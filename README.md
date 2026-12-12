@@ -26,7 +26,7 @@ Read the generated README for your selected configuration. Demo data is opt-in v
 development secrets before deployment.
 
 Run `bunx create-strata my-app` for the interactive wizard. Choose an API, HTMX,
-React SPA or hybrid frontend; PostgreSQL, MySQL or SQLite; authentication, tenancy,
+React SPA or hybrid frontend; PostgreSQL or SQLite; authentication, tenancy,
 cache, queue, mail and optional integrations. Docker infrastructure is optional.
 See [starter options](docs/STARTER.md).
 
@@ -111,12 +111,12 @@ for validation; create a separate generated app when building a product.
 
 ```sh
 bun install
-docker compose up -d postgres mysql redis --wait
+docker compose up -d postgres redis --wait
 bunx playwright install chromium
 bun run validate:host
 ```
 
-The test suite exercises real PostgreSQL, MySQL and SQLite behavior and generated
+The test suite exercises real PostgreSQL and SQLite behavior and generated
 applications installed from candidate packages.
 
 Without Docker, `bun run validate:static` runs the type, format, lint, import-boundary

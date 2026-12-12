@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { SQL } from 'bun';
-import { createConnection } from 'mysql2/promise';
 
 import {
 	generateProject,
@@ -23,7 +22,7 @@ const repoRoot = join(import.meta.dir, '../..');
 
 /** Owned acceptance infrastructure; no checked-in app or source-path runtime dependencies. */
 export async function createGeneratedSecurityApp(
-	database: 'postgres' | 'sqlite' | 'mysql' = 'postgres',
+	database: 'postgres' | 'sqlite' = 'postgres',
 	extraFlags: readonly string[] = [],
 	options: { publishedVersion?: string; parentDirectory?: string; reference?: 'work-tracker' } = {},
 ) {
@@ -43,13 +42,7 @@ export async function createGeneratedSecurityApp(
 		);
 	}
 
-	const mysqlUrl = process.env.MYSQL_OBSERVABILITY_ADMIN_URL;
-
-	if (database === 'mysql' && !mysqlUrl?.trim()) {
-		throw new Error('Generated MySQL acceptance requires MYSQL_OBSERVABILITY_ADMIN_URL.');
-	}
-
-	if (!['postgres', 'sqlite', 'mysql'].includes(database)) {
+	if (!['postgres', 'sqlite'].includes(database)) {
 		throw new Error('Invalid generated fixture database.');
 	}
 
@@ -64,19 +57,11 @@ export async function createGeneratedSecurityApp(
 		throw new Error('Invalid generated fixture parent directory.');
 	}
 
-	const admin =
-		database === 'postgres'
-			? new URL(migrationUrl as string)
-			: database === 'mysql'
-				? new URL(mysqlUrl as string)
-				: undefined;
+	const admin = database === 'postgres' ? new URL(migrationUrl as string) : undefined;
 
 	const runtime = database === 'postgres' ? new URL(runtimeUrl as string) : undefined;
 
-	if (
-		admin &&
-		!(database === 'postgres' ? ['postgres:', 'postgresql:'] : ['mysql:']).includes(admin.protocol)
-	) {
+	if (admin && !['postgres:', 'postgresql:'].includes(admin.protocol)) {
 		throw new Error('Invalid generated fixture admin URL protocol.');
 	}
 
@@ -101,9 +86,7 @@ export async function createGeneratedSecurityApp(
 
 	const databaseName = `generated_security_${crypto.randomUUID().replaceAll('-', '')}`;
 
-	const mysqlUser = `q01_${crypto.randomUUID().replaceAll('-', '').slice(0, 18)}`;
-
-	const owner = new GeneratedSecurityAppOwner(databaseName, mysqlUser);
+	const owner = new GeneratedSecurityAppOwner(databaseName);
 
 	const setup = (async () => {
 		owner.admit();
@@ -203,37 +186,6 @@ export async function createGeneratedSecurityApp(
 			owner.database = 'acquired';
 			owner.admit();
 			admin.pathname = runtime.pathname = `/${databaseName}`;
-			adminUrl = admin.href;
-			appUrl = runtime.href;
-		} else if (database === 'mysql') {
-			if (!mysqlUrl || !admin) {
-				throw new Error('Missing MySQL fixture credentials.');
-			}
-
-			owner.connectionAttempted = true;
-			const mysqlControl = await createConnection(mysqlUrl);
-
-			owner.mysql = mysqlControl;
-			owner.admit();
-			owner.database = 'attempted';
-			await mysqlControl.query(`CREATE DATABASE ${databaseName}`);
-			owner.database = 'acquired';
-			owner.admit();
-			const password = crypto.randomUUID().replaceAll('-', '');
-
-			owner.user = 'attempted';
-			await mysqlControl.query(`CREATE USER '${mysqlUser}'@'%' IDENTIFIED BY '${password}'`);
-			owner.user = 'acquired';
-			owner.admit();
-			await mysqlControl.query(
-				`GRANT SELECT, INSERT, UPDATE, DELETE ON ${databaseName}.* TO '${mysqlUser}'@'%'`,
-			);
-			owner.admit();
-			admin.pathname = `/${databaseName}`;
-			const runtime = new URL(admin);
-
-			runtime.username = mysqlUser;
-			runtime.password = password;
 			adminUrl = admin.href;
 			appUrl = runtime.href;
 		} else {

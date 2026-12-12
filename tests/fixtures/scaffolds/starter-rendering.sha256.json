@@ -56,10 +56,10 @@
 		}
 	},
 	{
-		"name": "mysql-htmx-cookie-tools",
+		"name": "postgres-htmx-cookie-tools",
 		"args": [
 			"--frontend=server-htmx",
-			"--database=mysql",
+			"--database=postgres",
 			"--auth=cookie",
 			"--mfa",
 			"--email-verification",
@@ -346,16 +346,16 @@
 		}
 	},
 	{
-		"name": "mysql-api-token-column-partial-tools",
+		"name": "postgres-api-token-column-partial-tools",
 		"args": [
 			"--frontend=api",
-			"--database=mysql",
+			"--database=postgres",
 			"--auth=token",
 			"--tenancy=column",
 			"--cache=redis",
 			"--queue=redis",
 			"--mail=smtp",
-			"--docker-services=mysql,adminer"
+			"--docker-services=postgres,adminer"
 		],
 		"files": {
 			".bun-version": "bd31e8d9cf8d14a1e9e3fdf3b9f6a524819aed0d1b14627523c6765767c7d8f1",
@@ -574,10 +574,10 @@
 		}
 	},
 	{
-		"name": "mysql-hybrid-headers-redis-tools",
+		"name": "postgres-hybrid-headers-redis-tools",
 		"args": [
 			"--frontend=hybrid",
-			"--database=mysql",
+			"--database=postgres",
 			"--auth=headers",
 			"--tenancy=column",
 			"--cache=redis",

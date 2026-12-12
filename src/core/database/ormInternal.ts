@@ -57,8 +57,6 @@ interface BindingPorts<R extends object, K extends keyof R & string> {
 			| AnyModelClass
 			| string,
 	) => BoundModel<A, B, M>;
-	/** The binding's own repository definition, bound to another session of the same execution. */
-	readonly reselect: (session: Session) => BaseRepository<R, K>;
 	readonly assertMutation: (action: RepositoryAction) => void;
 	readonly mutation: <V>(
 		action: RepositoryAction,

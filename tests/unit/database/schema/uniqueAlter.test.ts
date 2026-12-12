@@ -21,15 +21,11 @@ for (const kind of ['uuid', 'string', 'integer'] as const) {
 	});
 }
 
-for (const driver of ['pgsql', 'mysql'] as const) {
-	test(`${driver}: UUID ALTER uniqueness retains its existing SQL`, () => {
-		const table = new Blueprint('invoices', 'alter');
+test('pgsql: UUID ALTER uniqueness retains its existing SQL', () => {
+	const table = new Blueprint('invoices', 'alter');
 
-		table.uuid('external_id').nullable().unique();
-		expect(compileBlueprint(driver, table)).toEqual(
-			driver === 'pgsql'
-				? ['ALTER TABLE "invoices"\nADD COLUMN IF NOT EXISTS "external_id" UUID NULL UNIQUE']
-				: ['ALTER TABLE `invoices`\nADD COLUMN `external_id` CHAR(36) NULL UNIQUE'],
-		);
-	});
-}
+	table.uuid('external_id').nullable().unique();
+	expect(compileBlueprint('pgsql', table)).toEqual([
+		'ALTER TABLE "invoices"\nADD COLUMN IF NOT EXISTS "external_id" UUID NULL UNIQUE',
+	]);
+});

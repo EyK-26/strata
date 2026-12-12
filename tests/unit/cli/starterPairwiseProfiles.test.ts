@@ -7,7 +7,7 @@ import { createStarterPairwiseInventory } from '../../helpers/starterPairwisePro
 // Deliberately independent of the generator's dimension list and completion logic.
 const axes: Record<string, readonly (string | boolean)[]> = {
 	frontend: ['api', 'server-htmx', 'spa-react', 'hybrid'],
-	database: ['sqlite', 'postgres', 'mysql'],
+	database: ['sqlite', 'postgres'],
 	auth: ['headers', 'cookie', 'token', 'jwt', 'cookie-token', 'cookie-token-jwt'],
 	tenancy: ['none', 'column', 'rls'],
 	cache: ['array', 'redis'],
@@ -23,7 +23,6 @@ const axes: Record<string, readonly (string | boolean)[]> = {
 	'extras.webhooks': [false, true],
 	'docker.enabled': [false, true],
 	'docker.services.postgres': [false, true],
-	'docker.services.mysql': [false, true],
 	'docker.services.redis': [false, true],
 	'docker.services.mailpit': [false, true],
 	'docker.services.adminer': [false, true],
@@ -134,7 +133,7 @@ describe('starter constrained pairwise planning inventory', () => {
 			feasible: inventory.feasiblePairs,
 			covered: inventory.coveredPairs,
 			impossible: impossible.size,
-		}).toEqual({ total: 1181, feasible: 1168, covered: 1168, impossible: 13 });
+		}).toEqual({ total: 1040, feasible: 1028, covered: 1028, impossible: 12 });
 		for (const [axis, values] of entries) {
 			expect(new Set(inventory.profiles.map(({ layers }) => valueAt(layers, axis)))).toEqual(
 				new Set(values),
@@ -189,13 +188,13 @@ describe('starter constrained pairwise planning inventory', () => {
 		).toEqual([
 			'postgres-rls-cookie-all-extras',
 			'postgres-rls-api-token-local',
-			'mysql-hybrid-combined-redis-smtp',
+			'postgres-column-hybrid-combined-redis-smtp',
 			'sqlite-cookie-column-no-docker',
 		]);
-		expect(inventory.profiles).toHaveLength(25);
+		expect(inventory.profiles).toHaveLength(24);
 		expect(
 			new Bun.CryptoHasher('sha256').update(JSON.stringify(inventory.profiles)).digest('hex'),
-		).toBe('58cfa55f057c91eb0d758d9663f94ad719e2351d69efe5965afa8473f9f4a4a6');
+		).toBe('3cbf25e085c4b8380ac8e0779dfb75d8d1da0e242c50b364d8aea53f866df297');
 		expect(createStarterPairwiseInventory()).toEqual(inventory);
 		expect(inventory.spaPrefixBoundaryRepresentatives).toEqual([
 			'/app',

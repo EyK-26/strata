@@ -21,5 +21,5 @@ test('installed CLI models register explicitly and persist through selected repo
 	expect({ stdout, stderr, exit }).toMatchObject({ exit: 0 });
 	expect(stdout).toContain('"installedModelGenerator":true');
 	expect(stdout).toContain('"derivedRepositories":true');
-	expect(stdout).toContain('"dialects":["sqlite","postgres","mysql"]');
+	expect(stdout).toContain('"dialects":["sqlite","postgres"]');
 }, 185000);

@@ -1,8 +1,4 @@
-import {
-	appDatabaseName,
-	GENERATED_MYSQL_ROOT_PASSWORD,
-	GENERATED_POSTGRES_SUPERUSER_PASSWORD,
-} from './databaseDefaults.ts';
+import { appDatabaseName, GENERATED_POSTGRES_SUPERUSER_PASSWORD } from './databaseDefaults.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
 /** Real dependency readiness, bounded by the generated Compose wait command. */
@@ -44,32 +40,15 @@ ${renderServiceHealthcheck(['CMD-SHELL', 'PGPASSWORD="$$POSTGRES_PASSWORD" psql 
       - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro`);
 	}
 
-	if (selectedSet.has('mysql')) {
-		const database = appDatabaseName(projectName);
-
-		services.push(`  mysql:
-    image: mysql:8.4
-    environment:
-      MYSQL_ROOT_PASSWORD: ${GENERATED_MYSQL_ROOT_PASSWORD}
-      MYSQL_DATABASE: ${database}
-${renderServiceHealthcheck(['CMD-SHELL', 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql --protocol=tcp -h 127.0.0.1 -u root -D "$$MYSQL_DATABASE" -N -e "SELECT 1" >/dev/null'])}
-    ports:
-      - "127.0.0.1:3306:3306"
-    volumes:
-      - mysqldata:/var/lib/mysql`);
-	}
-
 	if (selectedSet.has('adminer')) {
-		const server = selectedSet.has('mysql') ? 'mysql' : 'postgres';
-
 		services.push(`  adminer:
     image: adminer:5.4.2
     profiles:
       - debug
     environment:
-      ADMINER_DEFAULT_SERVER: ${server}
+      ADMINER_DEFAULT_SERVER: postgres
     depends_on:
-      ${server}:
+      postgres:
         condition: service_healthy
 ${renderServiceHealthcheck(['CMD', 'php', '-r', "exit(@file_get_contents('http://127.0.0.1:8080/') === false ? 1 : 0);"])}
     ports:
@@ -100,10 +79,6 @@ ${renderServiceHealthcheck(['CMD', '/mailpit', 'readyz'])}
 
 	if (selectedSet.has('postgres')) {
 		volumes.push('  pgdata:');
-	}
-
-	if (selectedSet.has('mysql')) {
-		volumes.push('  mysqldata:');
 	}
 
 	return `services:

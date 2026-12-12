@@ -2,31 +2,20 @@ import type { DatabaseConnection } from './connectionContracts';
 import { driverRows } from './nativeTransactions';
 
 // An isolated CLI process keeps synchronous SQLite I/O off the request event loop.
-// MySQL loads only its resolved optional peer; app config/env files are not loaded.
+// App config/env files are not loaded.
 const childSource = `
 import { Database } from 'bun:sqlite';
 let db;
-let mysql;
 process.on('message', async message => {
   try {
     if (message.init) {
-      if (message.driver === 'mysql') {
-        const module = await import(message.module);
-        mysql = await module.createConnection({ uri: message.url, timezone: 'Z', connectTimeout: message.timeoutMs });
-        await mysql.query("SET time_zone = '+00:00'");
-        await mysql.query('SET SESSION max_execution_time = ' + message.timeoutMs);
-        await mysql.query('SET SESSION lock_wait_timeout = 1');
-        await mysql.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
-        await mysql.query('START TRANSACTION READ ONLY');
-      } else {
-        db = new Database(message.filename, { readonly: true, create: false });
-        db.exec('PRAGMA busy_timeout = 0');
-        db.exec('PRAGMA query_only = ON');
-        db.exec('BEGIN');
-      }
+      db = new Database(message.filename, { readonly: true, create: false });
+      db.exec('PRAGMA busy_timeout = 0');
+      db.exec('PRAGMA query_only = ON');
+      db.exec('BEGIN');
       process.send({ ok: true, rows: [] });
     } else {
-      const rows = mysql ? (message.params.length ? await mysql.execute(message.query, message.params) : await mysql.query(message.query))[0] : db.query(message.query).all(...message.params);
+      const rows = db.query(message.query).all(...message.params);
       process.send({ ok: true, rows });
     }
   } catch {
@@ -42,8 +31,7 @@ interface ReadOnlyObservationOptions {
 }
 
 async function observeIsolatedReadOnly<T>(
-	profile:
-		{ driver: 'sqlite'; filename: string } | { driver: 'mysql'; url: string; module: string },
+	profile: { driver: 'sqlite'; filename: string },
 	operation: (connection: DatabaseConnection) => Promise<T>,
 	options: ReadOnlyObservationOptions,
 ): Promise<T> {
@@ -151,9 +139,7 @@ async function observeIsolatedReadOnly<T>(
 					return driverRows<TValue>(
 						await request({
 							query,
-							params: params.map((value) =>
-								profile.driver === 'sqlite' && value instanceof Date ? value.toISOString() : value,
-							),
+							params: params.map((value) => (value instanceof Date ? value.toISOString() : value)),
 						}),
 					);
 				},

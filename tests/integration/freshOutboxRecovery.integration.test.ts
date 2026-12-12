@@ -7,13 +7,12 @@ import {
 	rollbackDatabase,
 } from '@getstrata/core/database/migrations/runner';
 import type { Migration, MigrationDatabase } from '@getstrata/core/database/migrations/types';
-import { createMysqlConnection } from '@getstrata/core/database/mysqlConnection';
 import { Schema } from '@getstrata/core/database/schema';
 import { createSqliteConnection } from '@getstrata/core/database/sqliteConnection';
 import { createOutboxMigration } from '@getstrata/core/events/outbox';
 import { SQL } from 'bun';
 
-type Driver = 'sqlite' | 'pgsql' | 'mysql';
+type Driver = 'sqlite' | 'pgsql';
 
 async function fixture(driver: Driver, run: (db: MigrationDatabase) => Promise<void>) {
 	return runWithSqlDialect(driver, async () => {
@@ -29,10 +28,7 @@ async function fixture(driver: Driver, run: (db: MigrationDatabase) => Promise<v
 			return;
 		}
 
-		const source =
-			driver === 'pgsql'
-				? process.env.MIGRATION_DATABASE_URL
-				: process.env.MYSQL_OBSERVABILITY_ADMIN_URL;
+		const source = process.env.MIGRATION_DATABASE_URL;
 
 		if (!source) {
 			throw new Error('Missing disposable database admin URL');
@@ -40,7 +36,7 @@ async function fixture(driver: Driver, run: (db: MigrationDatabase) => Promise<v
 
 		const name = `fresh_${crypto.randomUUID().replaceAll('-', '')}`;
 
-		const control = driver === 'pgsql' ? new SQL(source) : createMysqlConnection(source);
+		const control = new SQL(source);
 
 		let database: typeof control | undefined;
 
@@ -52,13 +48,13 @@ async function fixture(driver: Driver, run: (db: MigrationDatabase) => Promise<v
 			const url = new URL(source);
 
 			url.pathname = `/${name}`;
-			database = driver === 'pgsql' ? new SQL(url.href) : createMysqlConnection(url.href);
+			database = new SQL(url.href);
 			await run(database);
 		} finally {
 			await database?.close();
 
 			if (created) {
-				await control.unsafe(`DROP DATABASE ${name}${driver === 'pgsql' ? ' WITH (FORCE)' : ''}`);
+				await control.unsafe(`DROP DATABASE ${name} WITH (FORCE)`);
 			}
 
 			await control.close();
@@ -66,14 +62,8 @@ async function fixture(driver: Driver, run: (db: MigrationDatabase) => Promise<v
 	});
 }
 
-for (const driver of ['sqlite', 'pgsql', 'mysql'] as const) {
-	const enabled =
-		driver === 'sqlite' ||
-		Boolean(
-			driver === 'pgsql'
-				? process.env.MIGRATION_DATABASE_URL
-				: process.env.MYSQL_OBSERVABILITY_ADMIN_URL,
-		);
+for (const driver of ['sqlite', 'pgsql'] as const) {
+	const enabled = driver === 'sqlite' || Boolean(process.env.MIGRATION_DATABASE_URL);
 
 	test.skipIf(!enabled)(
 		`${driver}: each unfinished outbox state protects rollback/legacy reset; explicit fresh discards it`,

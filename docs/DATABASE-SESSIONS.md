@@ -40,9 +40,8 @@ try {
 }
 ```
 
-PostgreSQL uses `{ driver: "pgsql", url }`; MySQL uses
-`{ driver: "mysql", url }`. Both accept a positive integer `max` pool size.
-PostgreSQL also accepts nonnegative finite `idleTimeout`, `maxLifetime` and
+PostgreSQL uses `{ driver: "pgsql", url }` and accepts a positive integer `max`
+pool size and nonnegative finite `idleTimeout`, `maxLifetime` and
 `connectionTimeout` durations in seconds. Defaults follow the native adapters.
 Select another configured connection with `db.connection(name)` before entering a
 transaction. A transaction cannot switch pools.
@@ -90,8 +89,7 @@ the callback's result, including `undefined`, `false`, zero and an empty string.
 Returning an error-shaped value does not request rollback.
 
 Only SQL that preserves the framework-managed transaction belongs inside these
-callbacks. Explicit transaction-control SQL and MySQL statements that implicitly
-commit, such as DDL, are unsupported there. Run schema work through an execution
+callbacks. Explicit transaction-control SQL is unsupported there. Run schema work through an execution
 session outside a transaction. The session API is not a SQL parser or sandbox;
 its disposition reports describe the framework's control protocol under this
 statement contract.
@@ -106,7 +104,7 @@ Cancellation stops new admission. It does not pretend that an already admitted
 native query stopped, or automatically roll back successful work merely because
 its caller's signal changed. Explicit acquisition cancellation and metrics are
 available only when the selected driver advertises those capabilities; SQLite
-and MySQL reject unsupported acquisition options before checkout.
+rejects unsupported acquisition options before checkout.
 
 ## After commit and failures
 

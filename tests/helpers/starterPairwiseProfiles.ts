@@ -156,9 +156,9 @@ export const starterHighRiskSeeds = Object.freeze([
 		overrides: { database: 'postgres', tenancy: 'rls', frontend: 'api', auth: 'token' },
 	},
 	{
-		name: 'mysql-hybrid-combined-redis-smtp',
+		name: 'postgres-column-hybrid-combined-redis-smtp',
 		overrides: {
-			database: 'mysql',
+			database: 'postgres',
 			tenancy: 'column',
 			frontend: 'hybrid',
 			auth: 'cookie-token-jwt',
@@ -169,7 +169,7 @@ export const starterHighRiskSeeds = Object.freeze([
 			'extras.billing': true,
 			'extras.webhooks': true,
 			'docker.enabled': true,
-			'docker.services.mysql': true,
+			'docker.services.postgres': true,
 			'docker.services.redis': true,
 			'docker.services.mailpit': true,
 			'docker.services.adminer': true,

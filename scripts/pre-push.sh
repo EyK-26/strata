@@ -30,7 +30,7 @@ fi
 rm -f "$build_log"
 bun run verify:exports:built
 
-# The full host suite needs Docker (Postgres, Redis and MySQL fixtures). Without it, say
+# The full host suite needs Docker (Postgres and Redis fixtures). Without it, say
 # so plainly and leave that gate to CI instead of blocking the push or skipping silently.
 if docker info >/dev/null 2>&1; then
   bun run validate:host

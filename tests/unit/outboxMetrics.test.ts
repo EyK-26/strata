@@ -134,9 +134,9 @@ test('renderer validates fixed state vocabulary and numeric observations', async
 test('portable observation refuses invalid adapter clocks and row timestamps', async () => {
 	for (const broken of ['clock', 'timestamp']) {
 		const unsafe = async <T>(query: string, params: readonly unknown[] = []): Promise<T[]> => {
-			const result = query.includes('information_schema.TABLES')
+			const result = query.includes('sqlite_schema')
 				? [{ valid: 1 }]
-				: query.includes('information_schema.STATISTICS')
+				: query.includes('pragma_index_info')
 					? [
 							'status',
 							params[0] === 'strata_outbox_due' ? 'available_at' : 'lease_until',
@@ -155,7 +155,7 @@ test('portable observation refuses invalid adapter clocks and row timestamps', a
 		observeReadOnly = async (_timeout, work) =>
 			work(
 				{
-					dialect: dialectFor('mysql'),
+					dialect: dialectFor('sqlite'),
 					execute: (statement) => unsafe(statement.text, statement.params),
 				},
 				() => 1000,

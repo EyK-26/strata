@@ -6,9 +6,11 @@ describe('missingOptionalPeer', () => {
 	test('names the package, reason, and install command', () => {
 		const cause = new Error('Cannot find package');
 
-		const error = missingOptionalPeer('mysql2', 'to open a MySQL connection', cause);
+		const error = missingOptionalPeer('@node-saml/node-saml', 'to verify SAML responses', cause);
 
-		expect(error.message).toBe('Install mysql2 to open a MySQL connection (`bun add mysql2`).');
+		expect(error.message).toBe(
+			'Install @node-saml/node-saml to verify SAML responses (`bun add @node-saml/node-saml`).',
+		);
 		expect(error.cause).toBe(cause);
 	});
 

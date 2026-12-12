@@ -241,7 +241,6 @@ async function promptLayers(flags: ParsedFlags, prompter: Prompter): Promise<Sta
 		[
 			{ value: 'sqlite', label: 'sqlite: file database' },
 			{ value: 'postgres', label: 'postgres' },
-			{ value: 'mysql', label: 'mysql' },
 		],
 		layers.database,
 	);
@@ -272,7 +271,7 @@ async function promptLayers(flags: ParsedFlags, prompter: Prompter): Promise<Sta
 					{ value: 'none', label: 'none: no tenant table' },
 					{
 						value: 'column',
-						label: 'column: tenant table + users.tenant_id (SQLite/MySQL cannot run Postgres RLS)',
+						label: 'column: tenant table + users.tenant_id (SQLite cannot run Postgres RLS)',
 					},
 				],
 		layers.database === 'postgres'

@@ -6,7 +6,7 @@ import { enableTenantRlsSql } from '../../src/core/tenant/enableTenantRls.ts';
 /** Business data belongs to qualification fixtures, never the generated starter. */
 export async function installQualificationNotes(
 	app: string,
-	database: 'sqlite' | 'mysql' | 'postgres',
+	database: 'sqlite' | 'postgres',
 	tenancy: 'none' | 'column' | 'rls',
 	options: { seed?: boolean; webhook?: boolean } = {},
 ): Promise<string> {
@@ -28,19 +28,12 @@ export type NoteRecord=ModelAttributes<Note>;
 		register,
 		`import {Note} from './Note.ts';\n${source.replace('Object.freeze([', 'Object.freeze([Note,')}`,
 	);
-	const id =
-		database === 'postgres'
-			? 'SERIAL PRIMARY KEY'
-			: database === 'mysql'
-				? 'INT AUTO_INCREMENT PRIMARY KEY'
-				: 'INTEGER PRIMARY KEY AUTOINCREMENT';
+	const id = database === 'postgres' ? 'SERIAL PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT';
 
 	const timestamp =
 		database === 'postgres'
 			? 'TIMESTAMPTZ NOT NULL DEFAULT NOW()'
-			: database === 'mysql'
-				? 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP'
-				: 'TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP';
+			: 'TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP';
 
 	const statements = [
 		`CREATE TABLE notes (id ${id}, body TEXT NOT NULL, ${tenant ? 'tenant_id INTEGER NOT NULL DEFAULT 1,' : ''} created_at ${timestamp})`,

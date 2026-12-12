@@ -52,7 +52,7 @@ test('core config and cache declarations reject invalid settings synchronously',
 	).not.toThrow();
 	// Without a declared driver the URL picks one, so it must name a supported driver.
 	expect(() => createConfigProvider({ DATABASE_URL: 'malformed' })).toThrow(
-		'DATABASE_URL is not a database URL. Expected a postgres://, postgresql://, mysql://, mariadb:// or sqlite: URL.',
+		'DATABASE_URL is not a database URL. Expected a postgres://, postgresql:// or sqlite: URL.',
 	);
 	expect(() =>
 		createConfigProvider({
@@ -60,13 +60,15 @@ test('core config and cache declarations reject invalid settings synchronously',
 			APP_DATABASE_URL: 'redis://user:secret@host/0',
 		}),
 	).toThrow(/^APP_DATABASE_URL starts with "redis:"\. Expected/);
+	expect(() => createConfigProvider({ DATABASE_URL: 'mysql://user:secret@host/db' })).toThrow(
+		'DATABASE_URL starts with "mysql:". Expected a postgres://, postgresql:// or sqlite: URL.',
+	);
 	// The URL must be complete, as before driver matching: these failed only at connect time.
 	for (const [url, scheme] of [
 		['postgres:', 'postgres'],
 		['postgres://', 'postgres'],
 		['postgres:local', 'postgres'],
-		['mysql:', 'mysql'],
-		['mysql://user:secret@ host', 'mysql'],
+		['postgresql://user:secret@ host', 'postgresql'],
 		['sqlite:', 'sqlite'],
 	] as const) {
 		expect(() => createConfigProvider({ DATABASE_URL: url })).toThrow(
@@ -74,14 +76,7 @@ test('core config and cache declarations reject invalid settings synchronously',
 		);
 	}
 
-	for (const url of [
-		'postgres://h/db',
-		'postgres:///db',
-		'POSTGRESQL://h/db',
-		'mysql://h/db',
-		'mariadb://h/db',
-		'sqlite::memory:',
-	]) {
+	for (const url of ['postgres://h/db', 'postgres:///db', 'POSTGRESQL://h/db', 'sqlite::memory:']) {
 		expect(() => createConfigProvider({ DATABASE_URL: url })).not.toThrow();
 	}
 

@@ -9,7 +9,7 @@ const database = process.argv.find((arg) => arg.startsWith('--database='))?.slic
 
 const tenancy = process.argv.find((arg) => arg.startsWith('--tenancy='))?.slice(10);
 
-assert.ok(database === 'sqlite' || database === 'mysql' || database === 'postgres');
+assert.ok(database === 'sqlite' || database === 'postgres');
 assert.ok(
 	tenancy === 'none' || tenancy === 'column' || (database === 'postgres' && tenancy === 'rls'),
 );

@@ -26,7 +26,7 @@ const table = defineTable<Item, 'id'>({
 const url = process.env.DATABASE_URL;
 assert.ok(url, 'The generated fixture must provide its restricted runtime URL.');
 const driver = process.env.DB_CONNECTION;
-assert.ok(driver === 'sqlite' || driver === 'mysql' || driver === 'pgsql');
+assert.ok(driver === 'sqlite' || driver === 'pgsql');
 const connection: DatabaseConnectionOptions =
 	driver === 'sqlite' ? { driver, filename: url.replace(/^sqlite:/, '') } : { driver, url, max: 2 };
 class ScopedItems extends BaseRepository<Item, 'id'> {

@@ -37,10 +37,10 @@ test('database configuration copies explicit URLs and limits network defaults to
 	});
 	expect(
 		resolveDatabaseOptions(
-			{ APP_DATABASE_URL: 'mysql://app@localhost/override', DATABASE_URL: 'ignored' },
-			{ driver: 'mysql' },
+			{ APP_DATABASE_URL: 'postgres://app@localhost/override', DATABASE_URL: 'ignored' },
+			{ driver: 'pgsql' },
 		),
-	).toEqual({ driver: 'mysql', url: 'mysql://app@localhost/override' });
+	).toEqual({ driver: 'pgsql', url: 'postgres://app@localhost/override', max: 5 });
 	expect(resolveDatabaseOptions({ APP_ENV: 'local' }, defaults)).toEqual({
 		driver: 'pgsql',
 		url: defaults.defaultUrl,
@@ -61,14 +61,12 @@ test('database configuration copies explicit URLs and limits network defaults to
 test('production database resolution performs no provisioning or environment mutation', async () => {
 	const previous = process.env.DATABASE_URL;
 
-	for (const driver of ['pgsql', 'mysql'] as const) {
-		const url = `${driver}://runtime@unreachable/existing`;
+	const url = 'postgres://runtime@unreachable/existing';
 
-		expect(await ensureDatabase({ driver, runtimeUrl: url, production: true })).toBe(url);
-		expect(
-			await ensureDatabase({ driver, runtimeUrl: url, production: false, provision: false }),
-		).toBe(url);
-	}
+	expect(await ensureDatabase({ driver: 'pgsql', runtimeUrl: url, production: true })).toBe(url);
+	expect(
+		await ensureDatabase({ driver: 'pgsql', runtimeUrl: url, production: false, provision: false }),
+	).toBe(url);
 
 	expect(process.env.DATABASE_URL).toBe(previous);
 });
@@ -92,13 +90,6 @@ test('provisioning validates administrative credentials and identifiers before c
 			password: 'dev-strata-app-change-me',
 		}),
 	).rejects.toThrow('STRATA_APP_PASSWORD');
-	await expect(
-		ensureDatabase({
-			driver: 'mysql',
-			runtimeUrl: 'mysql://root@localhost/unsafe-name',
-			production: false,
-		}),
-	).rejects.toThrow('unsafe name');
 });
 
 test('migration execution selects dialect and closes its own connection on success and failure', async () => {
@@ -169,11 +160,11 @@ test('SQLite filenames use the explicit application root while absolute and in-m
 test('provisioning rejects malformed and missing database names before native connections', async () => {
 	for (const runtimeUrl of [
 		'not a URL',
-		'mysql://root@localhost/',
-		'mysql://root@localhost/unsafe-name',
+		'postgresql://root@localhost/',
+		'postgresql://root@localhost/unsafe-name',
 	]) {
 		await expect(
-			ensureDatabase({ driver: 'mysql', runtimeUrl, production: false }),
+			ensureDatabase({ driver: 'pgsql', runtimeUrl, production: false }),
 		).rejects.toThrow();
 	}
 
@@ -190,7 +181,7 @@ test('provisioning rejects malformed and missing database names before native co
 });
 
 test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
-	'owned PostgreSQL migration helpers grant runtime reads and close on success and failure',
+	'owned PostgreSQL provisioning and migration helpers grant runtime reads and close their connections',
 	async () => {
 		const { SQL } = await import('bun');
 
@@ -206,13 +197,21 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 		const runtime = new URL(process.env.APP_DATABASE_URL ?? adminUrl);
 
 		runtime.pathname = `/${name}`;
-		let created = false;
 
 		let retained: Parameters<Parameters<typeof withMigrationDatabase>[1]>[0] | undefined;
 
 		try {
-			await control.unsafe(`CREATE DATABASE ${name}`);
-			created = true;
+			expect(
+				await ensureDatabase({
+					driver: 'pgsql',
+					runtimeUrl: runtime.href,
+					migrationUrl: migration.href,
+					// Re-provisioning keeps the runtime role's existing password.
+					password: decodeURIComponent(runtime.password) || undefined,
+					production: false,
+					provision: true,
+				}),
+			).toBe(runtime.href);
 			expect(
 				await withMigrationDatabase(
 					{ driver: 'pgsql', url: runtime.href },
@@ -257,93 +256,14 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 			).rejects.toBe(failure);
 			await expect(retained.unsafe('SELECT 1')).rejects.toThrow();
 		} finally {
-			if (created) {
-				await control.unsafe(`DROP DATABASE ${name} WITH (FORCE)`);
-			}
+			await control.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
 
 			await control.close();
 		}
 	},
 );
 
-test.skipIf(!process.env.MYSQL_OBSERVABILITY_ADMIN_URL)(
-	'owned MySQL provisioning and migration helpers close their native connections',
-	async () => {
-		const { createConnection } = await import('mysql2/promise');
-
-		const adminUrl = process.env.MYSQL_OBSERVABILITY_ADMIN_URL ?? '';
-
-		const control = await createConnection(adminUrl);
-
-		const name = `strata_command_${crypto.randomUUID().replaceAll('-', '')}`;
-
-		const url = new URL(adminUrl);
-
-		url.pathname = `/${name}`;
-		let created = false;
-
-		let retained: Parameters<Parameters<typeof withMigrationDatabase>[1]>[0] | undefined;
-
-		try {
-			expect(
-				await ensureDatabase({
-					driver: 'mysql',
-					runtimeUrl: url.href,
-					migrationUrl: adminUrl,
-					production: true,
-					provision: true,
-				}),
-			).toBe(url.href);
-			created = true;
-			expect(
-				await withMigrationDatabase(
-					{ driver: 'mysql', url: url.href },
-					async (db) => {
-						retained = db;
-						expect(currentSqlDialect().driver).toBe('mysql');
-						await db.unsafe('CREATE TABLE owned_command(id INTEGER)');
-						await db.unsafe('INSERT INTO owned_command VALUES (7)');
-
-						return 7;
-					},
-					{ environment: { MIGRATION_DATABASE_URL: url.href } },
-				),
-			).toBe(7);
-
-			if (!retained) {
-				throw new Error('Migration callback did not run.');
-			}
-
-			await expect(retained.unsafe('SELECT 1')).rejects.toThrow();
-			const failure = new Error('owned MySQL migration failed');
-
-			await expect(
-				withMigrationDatabase(
-					{ driver: 'mysql', url: url.href },
-					async (db) => {
-						retained = db;
-						throw failure;
-					},
-					{ environment: {} },
-				),
-			).rejects.toBe(failure);
-			await expect(retained.unsafe('SELECT 1')).rejects.toThrow();
-			const [rows] = await control.query<import('mysql2/promise').RowDataPacket[]>(
-				`SELECT id FROM ${name}.owned_command`,
-			);
-
-			expect(rows.map((row) => row.id)).toEqual([7]);
-		} finally {
-			if (created) {
-				await control.query(`DROP DATABASE ${name}`);
-			}
-
-			await control.end();
-		}
-	},
-);
-
-test('sqlite and mysql URLs are read by their scheme, whatever its case', () => {
+test('sqlite URLs are read by their scheme, whatever its case', () => {
 	for (const url of [':memory:', 'sqlite::memory:', 'SQLITE::memory:', 'sqlite://:memory:']) {
 		expect(resolveDatabaseOptions({ DATABASE_URL: url }, { driver: 'sqlite' })).toEqual({
 			driver: 'sqlite',
@@ -364,10 +284,6 @@ test('sqlite and mysql URLs are read by their scheme, whatever its case', () => 
 			},
 		);
 	}
-
-	expect(
-		resolveDatabaseOptions({ DATABASE_URL: 'mariadb://u:p@db/app' }, { driver: 'mysql' }),
-	).toEqual({ driver: 'mysql', url: 'mariadb://u:p@db/app' });
 });
 
 test('a server URL must be complete, while sqlite: alone still selects the default file', () => {
@@ -375,16 +291,15 @@ test('a server URL must be complete, while sqlite: alone still selects the defau
 		['pgsql', 'postgres:'],
 		['pgsql', 'postgresql://'],
 		['pgsql', 'postgres:local'],
-		['mysql', 'mysql:'],
-		['mysql', 'mariadb://user:secret@ host'],
+		['pgsql', 'postgresql://user:secret@ host'],
 	] as const) {
 		expect(() => resolveDatabaseOptions({ DATABASE_URL: url }, { driver })).toThrow(
-			/^DATABASE_URL is an incomplete (postgres|postgresql|mysql|mariadb): URL\. Expected/,
+			/^DATABASE_URL is an incomplete (postgres|postgresql): URL\. Expected/,
 		);
 	}
 
 	expect(() =>
-		resolveDatabaseOptions({ DATABASE_URL: 'mysql://user:secret@ host' }, { driver: 'mysql' }),
+		resolveDatabaseOptions({ DATABASE_URL: 'postgres://user:secret@ host' }, { driver: 'pgsql' }),
 	).toThrow(expect.not.stringContaining('secret'));
 	expect(
 		resolveDatabaseOptions({ DATABASE_URL: 'sqlite:' }, { driver: 'sqlite', root: '/r' }),
@@ -415,9 +330,9 @@ test('a database URL for another driver fails before anything opens, without cre
 			'This application uses the pgsql driver, but DATABASE_URL starts with "mysql:". Expected a postgres:// or postgresql:// URL.',
 		],
 		[
-			'mysql',
+			'pgsql',
 			'sqlite:./storage/app.sqlite',
-			'This application uses the mysql driver, but DATABASE_URL starts with "sqlite:". Expected a mysql:// or mariadb:// URL.',
+			'This application uses the pgsql driver, but DATABASE_URL starts with "sqlite:". Expected a postgres:// or postgresql:// URL.',
 		],
 		[
 			'pgsql',
@@ -454,7 +369,7 @@ test('a database URL for another driver fails before anything opens, without cre
 	try {
 		resolveDatabaseOptions(
 			{ DATABASE_URL: 'postgres://admin:hunter2@db/app' },
-			{ driver: 'mysql' },
+			{ driver: 'sqlite' },
 		);
 	} catch (error) {
 		message = String(error);

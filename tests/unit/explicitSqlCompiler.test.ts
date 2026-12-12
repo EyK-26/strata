@@ -38,19 +38,11 @@ test('C1 explicit SQL compiler dialect overrides hostile ambient selection acros
 
 	const postgres = {
 		driver: 'pgsql' as const,
-		ambient: 'mysql' as const,
+		ambient: 'sqlite' as const,
 		select:
 			'SELECT $1::text AS "kind", "widgets"."id" FROM "widgets" WHERE "widgets"."label" ILIKE $2 ORDER BY "widgets"."label" ASC NULLS LAST LIMIT 2',
 		insert:
 			'INSERT INTO "widgets" ("label", "owner_id") VALUES ($1, $2) RETURNING "widgets"."id", "widgets"."label", "widgets"."owner_id"',
-	};
-
-	const mysql = {
-		driver: 'mysql' as const,
-		ambient: 'sqlite' as const,
-		select:
-			'SELECT CAST(? AS CHAR) AS `kind`, `widgets`.`id` FROM `widgets` WHERE `widgets`.`label` LIKE ? ORDER BY (`widgets`.`label` IS NULL) ASC, `widgets`.`label` ASC LIMIT 2',
-		insert: 'INSERT INTO `widgets` (`label`, `owner_id`) VALUES (?, ?)',
 	};
 
 	const sqlite = {
@@ -62,8 +54,8 @@ test('C1 explicit SQL compiler dialect overrides hostile ambient selection acros
 			'INSERT INTO "widgets" ("label", "owner_id") VALUES (?, ?) RETURNING "widgets"."id", "widgets"."label", "widgets"."owner_id"',
 	};
 
-	runWithSqlDialect('mysql', () => {
-		for (const expected of [postgres, mysql, sqlite, postgres]) {
+	runWithSqlDialect('sqlite', () => {
+		for (const expected of [postgres, sqlite, postgres]) {
 			runWithSqlDialect(expected.ambient, () => {
 				const dialect = dialectFor(expected.driver);
 
@@ -116,7 +108,7 @@ test('C2 explicit SQL compiler threads limited callback, through and pivot diale
 			(columns, rank, params) => {
 				sourceCalls++;
 
-				return runWithSqlDialect('mysql', () => {
+				return runWithSqlDialect('sqlite', () => {
 					const where = buildQueryWhereClause(pg, widgets, options, options.whereNodes, params);
 
 					return `SELECT ${columns}, ${rank} FROM ${quoteIdentifier(pg, 'widgets')}${where.clause}`;
@@ -135,7 +127,7 @@ test('C2 explicit SQL compiler threads limited callback, through and pivot diale
 		);
 		assert.deepEqual(
 			buildHasManyThroughQuery(
-				dialectFor('mysql'),
+				dialectFor('sqlite'),
 				widgets,
 				{
 					throughTable: 'owners',
@@ -161,10 +153,10 @@ test('C2 explicit SQL compiler threads limited callback, through and pivot diale
 				},
 			),
 			{
-				text: 'SELECT * FROM (SELECT `widgets`.`id`, `widgets`.`label`, `widgets`.`owner_id`, `owners`.`group_id` AS `__through_parent_id`, ROW_NUMBER() OVER (PARTITION BY `owners`.`group_id` ORDER BY `widgets`.`id` ASC) AS `__strata_eager_row_number` FROM `widgets` INNER JOIN `owners` ON `owners`.`id` = `widgets`.`owner_id` WHERE `owners`.`group_id` IN (?, ?) AND (`widgets`.`label` = ? AND (`widgets`.`owner_id` > ? OR `widgets`.`id` > ?))) AS `__strata_eager` WHERE `__strata_eager_row_number` > 1 AND `__strata_eager_row_number` <= 3 ORDER BY `__strata_eager_row_number`',
+				text: 'SELECT * FROM (SELECT "widgets"."id", "widgets"."label", "widgets"."owner_id", "owners"."group_id" AS "__through_parent_id", ROW_NUMBER() OVER (PARTITION BY "owners"."group_id" ORDER BY "widgets"."id" ASC) AS "__strata_eager_row_number" FROM "widgets" INNER JOIN "owners" ON "owners"."id" = "widgets"."owner_id" WHERE "owners"."group_id" IN (?, ?) AND ("widgets"."label" = ? AND ("widgets"."owner_id" > ? OR "widgets"."id" > ?))) AS "__strata_eager" WHERE "__strata_eager_row_number" > 1 AND "__strata_eager_row_number" <= 3 ORDER BY "__strata_eager_row_number"',
 				params: [31, 32, 'ready', 0, 9],
 			},
-			'C2 limited through callback must forward MySQL dialect and accumulate parent/filter values in order',
+			'C2 limited through callback must forward SQLite dialect and accumulate parent/filter values in order',
 		);
 		assert.deepEqual(
 			buildPivotLookupQuery(

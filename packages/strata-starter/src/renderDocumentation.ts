@@ -384,7 +384,7 @@ const { routes, config, context } = await bootstrapApp({
   runtimeMetrics: {
     // Match the deployed Redis queue transport; this does not convert queues.
     queue: { redisUrl, transport: "streams", timeoutMs: 1000 },
-    // Enable on Postgres, file-backed SQLite or URL-backed MySQL after explicitly installing the corresponding schema.
+    // Enable on Postgres or file-backed SQLite after explicitly installing the corresponding schema.
     // outbox: { sampleLimit: 500, timeoutMs: 1000 },
     // failedJobs: { sampleLimit: 500, timeoutMs: 1000 },
   },
@@ -470,7 +470,6 @@ ${plan.decisions.jwt ? '- Set `JWT_SECRET` to 32+ characters. It never falls bac
 `
 			: ''
 	}
-${layers.database === 'mysql' ? '- Keep the MySQL runtime account limited to application reads/writes. Set `MIGRATION_DATABASE_URL` for the same database only in the administrative migration process; provisioning and migration callbacks use that connection and close it afterward. If unset, explicit migration commands require DDL privileges on the configured account.\n' : ''}
 \`strata start\` does not migrate when \`APP_ENV=production\`. Run \`bun run db:migrate\` as a deploy step. \`GET /health\` is 200 when the starter schema migration is recorded in \`framework_migrations\` and configured dependencies are available; it returns only \`ok\` or \`degraded\` without authentication or tenant selection, and 503 when a dependency or schema check fails. Use it for readiness, not process liveness. Redis jobs need a worker: \`bun run queue:work\` (requires \`REDIS_URL\`).
 `;
 }

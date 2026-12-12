@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-for (const database of ['mysql', 'postgres']) {
+for (const database of ['postgres']) {
 	test(`generated Adminer Compose profile and documented login work on ${database}`, async () => {
 		const child = Bun.spawn(
 			[process.execPath, 'scripts/verify-starter-adminer.ts', `--database=${database}`],

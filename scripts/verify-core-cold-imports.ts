@@ -113,7 +113,7 @@ const mediaStorage = new storageApi.LocalStorageDriver(new URL('./upload-smoke/'
 const mediaPath = await mediaUpload.store(mediaStorage,'images');
 assert.deepEqual(new Uint8Array(await mediaStorage.get(mediaPath)),transformedImage.body);
 await mediaStorage.delete(mediaPath);
-for (const name of ['setNodeSamlLoaderForTests','resetMysqlLoaderForTests','resetMemoryThrottleForTests','resetMemoryLoginThrottleForTests','resetDnsLookupForTests','setDnsLookupForTests']) {
+for (const name of ['setNodeSamlLoaderForTests','resetMemoryThrottleForTests','resetMemoryLoginThrottleForTests','resetDnsLookupForTests','setDnsLookupForTests']) {
  assert.equal(name in root, false, name+' belongs only to the testing surface');
  assert.equal(typeof testing[name], 'function', name+' must be available to tests');
 }

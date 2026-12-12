@@ -27,16 +27,10 @@ const pgUrl =
 	process.env.RLS_TEST_DATABASE_URL ??
 	process.env.APP_DATABASE_URL;
 
-const mysqlUrl = process.env.MYSQL_URL;
-
-const drivers: Array<'sqlite' | 'pgsql' | 'mysql'> = ['sqlite'];
+const drivers: Array<'sqlite' | 'pgsql'> = ['sqlite'];
 
 if (pgUrl) {
 	drivers.push('pgsql');
-}
-
-if (mysqlUrl) {
-	drivers.push('mysql');
 }
 
 for (const driver of drivers) {
@@ -48,9 +42,7 @@ for (const driver of drivers) {
 		const options =
 			driver === 'sqlite'
 				? { driver: 'sqlite' as const, filename: join(directory, 'native.sqlite') }
-				: driver === 'pgsql'
-					? { driver: 'pgsql' as const, url: pgUrl ?? '', max: 1 }
-					: { driver: 'mysql' as const, url: mysqlUrl ?? '', max: 1 };
+				: { driver: 'pgsql' as const, url: pgUrl ?? '', max: 1 };
 
 		const definition = { default: 'primary', connections: { primary: options } };
 
@@ -188,17 +180,7 @@ for (const driver of drivers) {
 					expect(admitted).toBe(false);
 				}
 
-				if (driver === 'mysql') {
-					expect(
-						await db.execute({
-							text: 'SELECT @@session.time_zone AS session_timezone',
-							params: [],
-						}),
-					).toEqual([{ session_timezone: '+00:00' }]);
-				}
-
-				const identitySql =
-					driver === 'pgsql' ? 'SELECT pg_backend_pid() AS id' : 'SELECT CONNECTION_ID() AS id';
+				const identitySql = 'SELECT pg_backend_pid() AS id';
 
 				const identity = async (executor: Pick<DatabaseSession, 'execute'>) =>
 					driver === 'sqlite'

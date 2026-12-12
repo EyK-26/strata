@@ -4,7 +4,7 @@ HTTP observations remain bounded and available through `createMetricsRoutes()` w
 
 ### Published HTTP registry identity
 
-Core's root and `metrics/prometheus` subpath share one process-local registry and class/bucket exports. HTTP middleware imports that canonical registry, so generated/packaged HTTP requests appear in the official exporter. Earlier 2.2.38 bundles accidentally retained separate registries: a scrape could return 200 and runtime collector data while omitting HTTP counter/histogram samples. The correction requires the published core update; no app registry bridge, schema migration, collector replacement or new flag is required. Existing source-linked tests alone do not verify this package boundary. Installed generated CLI profiles assert actual request counts and histogram observations on Postgres, SQLite and MySQL, plus root/subpath/middleware identity. Each process still has independent HTTP counters; shared SQL/Redis gauges retain their documented aggregation semantics.
+Core's root and `metrics/prometheus` subpath share one process-local registry and class/bucket exports. HTTP middleware imports that canonical registry, so generated/packaged HTTP requests appear in the official exporter. Earlier 2.2.38 bundles accidentally retained separate registries: a scrape could return 200 and runtime collector data while omitting HTTP counter/histogram samples. The correction requires the published core update; no app registry bridge, schema migration, collector replacement or new flag is required. Existing source-linked tests alone do not verify this package boundary. Installed generated CLI profiles assert actual request counts and histogram observations on Postgres and SQLite, plus root/subpath/middleware identity. Each process still has independent HTTP counters; shared SQL/Redis gauges retain their documented aggregation semantics.
 
 ## Generated collector ownership
 
@@ -16,7 +16,7 @@ if (!redisUrl) throw new Error('REDIS_URL is required');
 const { routes, config, context } = await bootstrapApp({
 	runtimeMetrics: {
 		queue: { redisUrl, transport: 'streams', timeoutMs: 1000 },
-		// Postgres, file-backed SQLite or the URL-backed MySQL adapter, after explicitly deploying these schemas:
+		// Postgres or file-backed SQLite, after explicitly deploying these schemas:
 		// outbox: { sampleLimit: 500, timeoutMs: 1000 },
 		// failedJobs: { sampleLimit: 500, timeoutMs: 1000 },
 	},
@@ -78,7 +78,7 @@ const metrics = createMetricsRoutes({ outbox: outboxMetrics });
 // Queue and outbox options may be enabled together; their failures are independent.
 ```
 
-This is an explicit **platform-wide** observation using the framework's existing transaction-local migration bypass. It must run outside business/tenant transactions and uses the bound runtime connection with SELECT access to the installed outbox schema; no administrative URL, superuser or BYPASSRLS role is needed. It never invokes a listener, writes a delivery, loads event payloads or enumerates tenants/listeners. Postgres keeps this scoped transaction. File-backed SQLite instead uses the adapter’s independent, interruptible read-only snapshot with no tenant bypass. The URL-backed MySQL adapter uses the same isolated process lifecycle with an independent read-only InnoDB transaction; delivery mechanisms are unchanged.
+This is an explicit **platform-wide** observation using the framework's existing transaction-local migration bypass. It must run outside business/tenant transactions and uses the bound runtime connection with SELECT access to the installed outbox schema; no administrative URL, superuser or BYPASSRLS role is needed. It never invokes a listener, writes a delivery, loads event payloads or enumerates tenants/listeners. Postgres keeps this scoped transaction. File-backed SQLite instead uses the adapter’s independent, interruptible read-only snapshot with no tenant bypass; delivery mechanisms are unchanged.
 
 `sampleLimit` is 1–1,000 (default 500). One SQL snapshot, using database wall-clock time, reads at most limit+1 records from each of six indexed state ranges. Completed history is excluded. Existing `(status,available_at,event_id,listener_name)` and `(status,lease_until,event_id,listener_name)` indexes are required; the standard outbox migration already creates them. No schema change is needed. Real restricted-role RLS `EXPLAIN ANALYZE` regressions with 20,000 completed and 1,000 pending deliveries verify index seeks and capped row reads. Keep database statistics current and measure the plan/scrape cost against your production distribution.
 
@@ -181,13 +181,3 @@ File-backed official SQLite adapters now support both collectors through the ind
 Failed-job validation requires a persistent ordinary main-schema table with one integer ID primary key. Data still uses the ORM ID-only projection. Outbox validation requires the ordinary delivery table and both standard four-column indexes; fixed index hints prohibit fallback scans/sorts. Database time and six capped indexed ranges are read in one snapshot. No SQLite tenant bypass, payload, error message, event/listener/tenant identity or file path enters metrics. SQLite query plans prove covering-index range reads and no temporary order sort against large retained histories; LIMIT bounds returned rows, not all filesystem/MVCC work. Keep vacuum/statistics/storage healthy and measure startup/scrape cost. Three processes reading one file report shared gauges: use a designated target or max, never sum. Different independent files represent different databases and must be identified by deployment target labels.
 
 Postgres cancellation, transaction-local statement timeout, RLS bypass scope and histogram acquisition semantics are unchanged. Sustained deployment qualification remains #139 work; encryption rotation remains #140.
-
-### MySQL collector requirements and costs
-
-The URL-backed official MySQL adapter supports both collectors with the installed `mysql2` optional peer and a tested Bun CLI on trusted PATH. Custom pool adapters without this capability fail explicitly. Each collection opens an independent connection in a disposable process; budget these additional connections across replicas and scrape frequency. Runtime SELECT privileges on the installed schema suffice; never give the application the qualification suite’s administrative credential. MySQL 8.4 is exercised by the integration suite; MariaDB is not qualified by it.
-
-An InnoDB read-only transaction retains a consistent snapshot. A zero-row read obtains a metadata lock before catalog validation, protecting against concurrent DDL until the observation ends. The failed-job table must have one integer ID primary key. Outbox sampling requires both standard visible ascending, non-prefix four-column indexes; fixed FORCE INDEX hints avoid an unbounded fallback. Missing, inaccessible, non-InnoDB and malformed schemas report unavailable rather than zero. Private payloads never enter snapshots. The data projection still uses the ORM. Real EXPLAIN ANALYZE checks cover retained completed history, and three SELECT-only processes report identical shared counts.
-
-Deadlines include startup, connection establishment and IPC. Cancellation terminates the local process and drains its exit before another collection. The child sets UTC, SELECT max_execution_time and a one-second metadata lock timeout. Server cleanup is a separate boundary: disconnecting a client is not proof that arbitrary server work stopped instantly (for example SLEEP is not representative indexed SELECT execution). Network/server supervision remains necessary. This profile does not measure native business-pool acquisition, create schemas, or change business transactions.
-
-The host qualification wrapper supplies a local development-only `MYSQL_OBSERVABILITY_ADMIN_URL` to create disposable databases and SELECT-only users. Override it explicitly for a dedicated test environment; never point qualification at production. These administrative credentials are not part of generated application configuration.

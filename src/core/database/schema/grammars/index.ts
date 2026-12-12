@@ -1,7 +1,6 @@
 import type { DatabaseDriver } from '../driver.ts';
 
 import type { Grammar } from './grammar.ts';
-import { MySqlGrammar } from './mysqlGrammar.ts';
 import { PostgresGrammar } from './postgresGrammar.ts';
 import { SqliteGrammar } from './sqliteGrammar.ts';
 
@@ -9,8 +8,6 @@ function grammarForDriver(driver: DatabaseDriver): Grammar {
 	switch (driver) {
 		case 'pgsql':
 			return PostgresGrammar;
-		case 'mysql':
-			return MySqlGrammar;
 		case 'sqlite':
 			return SqliteGrammar;
 		default:
@@ -18,4 +15,4 @@ function grammarForDriver(driver: DatabaseDriver): Grammar {
 	}
 }
 
-export { grammarForDriver, MySqlGrammar, PostgresGrammar, SqliteGrammar };
+export { grammarForDriver, PostgresGrammar, SqliteGrammar };

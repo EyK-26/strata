@@ -9,9 +9,7 @@ const engineArgument = process.argv.find((arg) => arg.startsWith('--database='))
 
 const version = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
-assert.ok(
-	engineArgument === 'mysql' || engineArgument === 'postgres' || engineArgument === 'sqlite',
-);
+assert.ok(engineArgument === 'postgres' || engineArgument === 'sqlite');
 const engine = engineArgument;
 
 const outputArgument = process.argv.find((arg) => arg.startsWith('--evidence='))?.slice(11);

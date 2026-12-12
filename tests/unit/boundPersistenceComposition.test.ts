@@ -25,7 +25,7 @@ test('persistence bindings reject malformed connection and preparation metadata 
 		{ ...definition, [Symbol('foreign')]: true },
 		{
 			...definition,
-			connections: { main: { driver: 'mysql', url: 'mysql://localhost/db', extra: true } },
+			connections: { main: { driver: 'pgsql', url: 'postgres://localhost/db', extra: true } },
 		},
 		{ ...definition, preparation: {} },
 		{ ...definition, preparation: new Array(1) },

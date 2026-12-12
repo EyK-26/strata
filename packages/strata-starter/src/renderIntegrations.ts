@@ -8,10 +8,6 @@ function activeBoolColumn(database: DatabaseLayer): string {
 		return 'BOOLEAN NOT NULL DEFAULT TRUE';
 	}
 
-	if (database === 'mysql') {
-		return 'TINYINT(1) NOT NULL DEFAULT 1';
-	}
-
 	return 'INTEGER NOT NULL DEFAULT 1';
 }
 

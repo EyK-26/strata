@@ -10,7 +10,6 @@ import type { MigrationDatabase } from '@getstrata/core/database/migrations/type
 import { Schema } from '@getstrata/core/database/schema';
 import type { DatabaseDriver } from '@getstrata/core/database/schema/driver';
 import { SQL } from 'bun';
-import { createConnection } from 'mysql2/promise';
 
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
@@ -189,47 +188,6 @@ test('account-state additive migration and transactional revocation on Postgres'
 		await connection?.close();
 		await control.unsafe(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
 		await control.close();
-	}
-});
-
-test('account-state additive migration and transactional revocation on MySQL', async () => {
-	const url = process.env.MYSQL_OBSERVABILITY_ADMIN_URL;
-
-	if (!url) {
-		throw new Error('MYSQL_OBSERVABILITY_ADMIN_URL required; run with scripts/with-host-env.sh');
-	}
-
-	const connection = await createConnection(url);
-
-	const name = `account_state_${crypto.randomUUID().replaceAll('-', '')}`;
-
-	let close = async () => {};
-
-	const db: MigrationDatabase = {
-		async unsafe<T>(query: string, params: readonly unknown[] = []) {
-			const [rows] = await connection.query(query, [...params]);
-
-			return rows as T[];
-		},
-	};
-
-	try {
-		await connection.query(`CREATE DATABASE ${name}`);
-		await connection.query(`USE ${name}`);
-		const target = new URL(url);
-
-		target.pathname = `/${name}`;
-		const owner = await createNativePersistenceApplication({
-			default: 'main',
-			connections: { main: { driver: 'mysql', url: target.href, max: 1 } },
-		});
-
-		close = owner.close;
-		await qualify(db, 'mysql', owner);
-	} finally {
-		await close();
-		await connection.query(`DROP DATABASE IF EXISTS ${name}`);
-		await connection.end();
 	}
 });
 

@@ -16,7 +16,7 @@ async function importEntry(path: string): Promise<MigrateModule> {
 }
 
 /**
- * Pooled drivers such as mysql2 keep the event loop alive, so a migrate that
+ * Pooled drivers keep the event loop alive, so a migrate that
  * finished its work would otherwise hang until the process is killed.
  */
 async function closeEntry(entry: MigrateModule): Promise<void> {

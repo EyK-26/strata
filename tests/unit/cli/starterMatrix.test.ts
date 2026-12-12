@@ -24,7 +24,7 @@ function envAssignments(text: string): Record<string, string> {
 	);
 }
 
-test('all 2688 supported starter core/infrastructure shapes generate consistent, parseable output', async () => {
+test('all 1920 supported starter core/infrastructure shapes generate consistent, parseable output', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-sanity-matrix-')),
 		app = join(root, 'app');
 
@@ -47,7 +47,7 @@ test('all 2688 supported starter core/infrastructure shapes generate consistent,
 
 	try {
 		for (const frontend of ['api', 'server-htmx', 'spa-react', 'hybrid']) {
-			for (const database of ['sqlite', 'mysql', 'postgres']) {
+			for (const database of ['sqlite', 'postgres']) {
 				for (const auth of [
 					'headers',
 					'cookie',
@@ -117,15 +117,13 @@ test('all 2688 supported starter core/infrastructure shapes generate consistent,
 												templateRoot: resolveTemplateRoot(),
 												overlayRoot: resolveOverlayRoot(),
 											});
-											const env = await readFile(join(app, '.env.example'), 'utf8'),
-												manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
+											const env = await readFile(join(app, '.env.example'), 'utf8');
 
 											// The driver is fixed by the generated database module, never by the env.
 											expect(env).not.toContain('DB_CONNECTION');
 											// Every generated environment boots past the framework's validation.
 											validateEnv(frameworkEnvSchema, envAssignments(env));
 											expect(env).toContain(`TENANCY_DRIVER=${tenancy}`);
-											expect(!!manifest.dependencies.mysql2).toBe(database === 'mysql');
 											const cookie = auth.startsWith('cookie'),
 												users = auth !== 'headers';
 
@@ -172,7 +170,7 @@ test('all 2688 supported starter core/infrastructure shapes generate consistent,
 												? await readFile(join(app, 'docker-compose.yml'), 'utf8')
 												: '';
 
-											for (const service of ['postgres', 'mysql', 'redis', 'mailpit']) {
+											for (const service of ['postgres', 'redis', 'mailpit']) {
 												const needed =
 													service === database ||
 													(service === 'redis' && (cache === 'redis' || queue === 'redis')) ||
@@ -198,7 +196,7 @@ test('all 2688 supported starter core/infrastructure shapes generate consistent,
 		}
 
 		expect(failures).toEqual([]);
-		expect(cases).toBe(2688);
+		expect(cases).toBe(1920);
 		expect(parsed).toBeGreaterThan(0);
 	} finally {
 		await rm(root, { recursive: true, force: true });

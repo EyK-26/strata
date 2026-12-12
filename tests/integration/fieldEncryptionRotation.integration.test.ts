@@ -671,21 +671,19 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 	}
 });
 
-test('MySQL published entrypoints resume and serialize maintenance batches across three processes', async () => {
-	return runWithSqlDialect('mysql', async () => {
-		const admin = process.env.MYSQL_OBSERVABILITY_ADMIN_URL;
+test('Postgres published entrypoints resume and serialize maintenance batches across three processes', async () => {
+	return runWithSqlDialect('pgsql', async () => {
+		const admin = process.env.MIGRATION_DATABASE_URL;
 
 		if (!admin) {
-			throw new Error('MySQL qualification fixture required');
+			throw new Error('Postgres qualification fixture required');
 		}
 
-		const { createConnection } = await import('mysql2/promise');
-
-		const { createMysqlConnection } = await import('@getstrata/core/database/mysqlConnection');
+		const { SQL } = await import('bun');
 
 		const { resolve } = await import('node:path');
 
-		const root = await createConnection(admin);
+		const root = new SQL(admin);
 
 		const consumerDirectory = await mkdtemp(join(tmpdir(), 'rotation-published-consumer-'));
 
@@ -697,12 +695,13 @@ test('MySQL published entrypoints resume and serialize maintenance batches acros
 		const url = new URL(admin);
 
 		url.pathname = `/${database}`;
-		const db = createMysqlConnection(url.toString());
+		let db: InstanceType<typeof SQL> | undefined;
 
 		try {
-			await root.query(`CREATE DATABASE ${database}`);
-			await createFieldEncryptionRotationMigration('rotation', 'mysql').up(db);
-			await Schema.run(db, 'mysql', (schema) => {
+			await root.unsafe(`CREATE DATABASE ${database}`);
+			db = new SQL(url.toString());
+			await createFieldEncryptionRotationMigration('rotation', 'pgsql').up(db);
+			await Schema.run(db, 'pgsql', (schema) => {
 				schema.create(table.name, (t) => {
 					t.id();
 					t.text('email').nullable();
@@ -715,7 +714,7 @@ test('MySQL published entrypoints resume and serialize maintenance batches acros
 				{
 					definition: {
 						default: 'test',
-						connections: { test: { driver: 'mysql', url: url.toString() } },
+						connections: { test: { driver: 'pgsql', url: url.toString() } },
 						repositories: [rotationRepository, fieldEncryptionRotationRepository],
 					},
 				},
@@ -738,7 +737,7 @@ test('MySQL published entrypoints resume and serialize maintenance batches acros
 						session: selected,
 						tenantId: null,
 						repository: rotationRepository,
-						runId: 'mysql',
+						runId: 'pgsql',
 						scopeId: 'global',
 						maintenanceMode: true,
 						source,
@@ -748,7 +747,9 @@ test('MySQL published entrypoints resume and serialize maintenance batches acros
 					};
 
 					expect((await runFieldEncryptionRotationBatch(options)).changed).toBe(1);
-					const program = `import{BaseRepository,defineTable,defineRepository,runFieldEncryptionRotationBatch}from ${JSON.stringify(resolve('packages/strata-core/dist/index.js'))};import{createApplication}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/runtime/application.js'))};import{createDatabaseBindings}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/bindings.js'))};import{DATABASE_SESSION_TOKEN}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/tokens.js'))};import{runFieldEncryptionRotationBatch as shared,fieldEncryptionRotationRepository}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryptionRotation.js'))};import{createFieldEncryptionKeyring}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryption.js'))};if(shared!==runFieldEncryptionRotationBatch)throw Error('Entry identity mismatch');const repository=defineRepository({name:'rotation.accounts',table:defineTable({name:'rotation_accounts',primaryKey:'id',columns:['id','email','lookup','mfa','deleted_at'],softDeletes:true}),dependencies:[],create:binding=>new BaseRepository(binding)});const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:{driver:'mysql',url:process.env.ROTATION_MYSQL_URL}},repositories:[repository,fieldEncryptionRotationRepository]})});await app.start();const source=createFieldEncryptionKeyring({activeKeyId:'old',encryptionKeys:{old:Buffer.alloc(32,11)},legacyV1Key:Buffer.alloc(32,11),lookupKey:Buffer.alloc(32,11)});const target=createFieldEncryptionKeyring({activeKeyId:'next',encryptionKeys:{next:Buffer.alloc(32,22)},lookupKey:Buffer.alloc(32,33)});try{console.log(JSON.stringify(await app.run(scope=>shared({session:scope.resolve(DATABASE_SESSION_TOKEN),tenantId:null,repository,runId:'mysql',scopeId:'global',maintenanceMode:true,source,target,fields:[{column:'email',purpose:'email',lookupColumn:'lookup'}],batchSize:1}))));}finally{const result=await app.stop();if(!result.successful)throw Error('Application did not stop cleanly');}`;
+					// A runner that loses the checkpoint claim fails closed and reruns from the
+					// persisted checkpoint; every successful batch must still advance it exactly once.
+					const program = `import{BaseRepository,defineTable,defineRepository,runFieldEncryptionRotationBatch}from ${JSON.stringify(resolve('packages/strata-core/dist/index.js'))};import{createApplication}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/runtime/application.js'))};import{createDatabaseBindings}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/bindings.js'))};import{DATABASE_SESSION_TOKEN}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/tokens.js'))};import{runFieldEncryptionRotationBatch as shared,fieldEncryptionRotationRepository}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryptionRotation.js'))};import{createFieldEncryptionKeyring}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryption.js'))};if(shared!==runFieldEncryptionRotationBatch)throw Error('Entry identity mismatch');const repository=defineRepository({name:'rotation.accounts',table:defineTable({name:'rotation_accounts',primaryKey:'id',columns:['id','email','lookup','mfa','deleted_at'],softDeletes:true}),dependencies:[],create:binding=>new BaseRepository(binding)});const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:{driver:'pgsql',url:process.env.ROTATION_DATABASE_URL}},repositories:[repository,fieldEncryptionRotationRepository]})});await app.start();const source=createFieldEncryptionKeyring({activeKeyId:'old',encryptionKeys:{old:Buffer.alloc(32,11)},legacyV1Key:Buffer.alloc(32,11),lookupKey:Buffer.alloc(32,11)});const target=createFieldEncryptionKeyring({activeKeyId:'next',encryptionKeys:{next:Buffer.alloc(32,22)},lookupKey:Buffer.alloc(32,33)});try{for(let attempt=1;;attempt++){try{console.log(JSON.stringify(await app.run(scope=>shared({session:scope.resolve(DATABASE_SESSION_TOKEN),tenantId:null,repository,runId:'pgsql',scopeId:'global',maintenanceMode:true,source,target,fields:[{column:'email',purpose:'email',lookupColumn:'lookup'}],batchSize:1}))));break;}catch(error){if(attempt>=10||!String(error?.message).includes('resume using its persisted checkpoint'))throw error;}}}finally{const result=await app.stop();if(!result.successful)throw Error('Application did not stop cleanly');}`;
 
 					const actors = await Promise.all(
 						Array.from({ length: 3 }, async () => {
@@ -763,7 +764,7 @@ test('MySQL published entrypoints resume and serialize maintenance batches acros
 								],
 								{
 									cwd: consumerDirectory,
-									env: { PATH: process.env.PATH, ROTATION_MYSQL_URL: url.toString() },
+									env: { PATH: process.env.PATH, ROTATION_DATABASE_URL: url.toString() },
 									stdout: 'pipe',
 									stderr: 'pipe',
 								},
@@ -789,7 +790,7 @@ test('MySQL published entrypoints resume and serialize maintenance batches acros
 					expect(results.filter((row) => row.completed).length).toBe(1);
 					const audit = await runFieldEncryptionRotationBatch({
 						...options,
-						runId: 'mysql_audit',
+						runId: 'pgsql_audit',
 						mode: 'audit',
 						batchSize: 5,
 					});
@@ -798,9 +799,9 @@ test('MySQL published entrypoints resume and serialize maintenance batches acros
 				},
 			);
 		} finally {
-			await db.close();
-			await root.query(`DROP DATABASE IF EXISTS ${database}`);
-			await root.end();
+			await db?.close();
+			await root.unsafe(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+			await root.close();
 			await rm(consumerDirectory, { recursive: true, force: true });
 		}
 	});

@@ -11,11 +11,6 @@ type PgControl = {
 	close(): unknown;
 };
 
-type MysqlControl = {
-	query(text: string, values?: unknown[]): Promise<unknown>;
-	end(): Promise<void>;
-};
-
 type Child = ReturnType<typeof Bun.spawn<'ignore', 'pipe', 'pipe'>>;
 
 function throwErrors(errors: unknown[], message: string): void {
@@ -31,10 +26,8 @@ function throwErrors(errors: unknown[], message: string): void {
 export class GeneratedSecurityAppOwner {
 	root?: string;
 	postgres?: PgControl;
-	mysql?: MysqlControl;
 	connectionAttempted = false;
 	database: Acquisition = 'not-attempted';
-	user: Acquisition = 'not-attempted';
 	private readonly cancellation = new AbortController();
 	private readonly interruption = new Error('Generated security setup interrupted by SIGTERM.');
 	private readonly errors: unknown[] = [];
@@ -51,12 +44,8 @@ export class GeneratedSecurityAppOwner {
 		this.cancel();
 	};
 
-	constructor(
-		readonly databaseName: string,
-		readonly mysqlUser: string,
-	) {
+	constructor(readonly databaseName: string) {
 		assert.match(databaseName, /^generated_security_[a-f0-9]{32}$/);
-		assert.match(mysqlUser, /^q01_[a-f0-9]{18}$/);
 		process.once('SIGTERM', this.terminate);
 	}
 	admit(): void {
@@ -222,8 +211,7 @@ export class GeneratedSecurityAppOwner {
 		};
 
 		try {
-			const mysql = this.mysql,
-				postgres = this.postgres;
+			const postgres = this.postgres;
 
 			const unsafe = this.childUncertainty !== undefined || this.packUncertainty !== undefined;
 
@@ -250,29 +238,6 @@ export class GeneratedSecurityAppOwner {
 			}
 
 			if (!unsafe) {
-				if (this.user !== 'not-attempted' && this.user !== 'absent') {
-					if (mysql) {
-						await attempt(() => mysql.query(`DROP USER IF EXISTS '${this.mysqlUser}'@'%'`));
-						await attempt(async () => {
-							const result = await mysql.query(
-								"SELECT User FROM mysql.user WHERE User = ? AND Host = '%'",
-								[this.mysqlUser],
-							);
-
-							assert.ok(
-								Array.isArray(result) && Array.isArray(result[0]),
-								'Malformed MySQL user absence result.',
-							);
-							assert.equal(result[0].length, 0, 'Owned MySQL user remains present.');
-							this.user = 'absent';
-						});
-					}
-
-					if ((this.user as Acquisition) !== 'absent') {
-						this.errors.push(new Error(`Unresolved generated fixture user: ${this.mysqlUser}`));
-					}
-				}
-
 				if (this.database !== 'not-attempted' && this.database !== 'absent') {
 					if (postgres) {
 						await attempt(() =>
@@ -290,23 +255,6 @@ export class GeneratedSecurityAppOwner {
 						});
 					}
 
-					if (mysql) {
-						await attempt(() => mysql.query(`DROP DATABASE IF EXISTS ${this.databaseName}`));
-						await attempt(async () => {
-							const result = await mysql.query(
-								'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?',
-								[this.databaseName],
-							);
-
-							assert.ok(
-								Array.isArray(result) && Array.isArray(result[0]),
-								'Malformed MySQL database absence result.',
-							);
-							assert.equal(result[0].length, 0, 'Owned MySQL database remains present.');
-							this.database = 'absent';
-						});
-					}
-
 					if ((this.database as Acquisition) !== 'absent') {
 						this.errors.push(
 							new Error(`Unresolved generated fixture database: ${this.databaseName}`),
@@ -315,7 +263,7 @@ export class GeneratedSecurityAppOwner {
 				}
 			}
 
-			if (this.connectionAttempted && !postgres && !mysql) {
+			if (this.connectionAttempted && !postgres) {
 				this.errors.push(
 					new Error(
 						'Unresolved generated fixture control connection: acquisition returned no handle.',
@@ -325,10 +273,6 @@ export class GeneratedSecurityAppOwner {
 
 			if (postgres) {
 				await attempt(() => postgres.close());
-			}
-
-			if (mysql) {
-				await attempt(() => mysql.end());
 			}
 
 			if (!unsafe && this.root) {

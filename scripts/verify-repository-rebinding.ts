@@ -7,7 +7,7 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 
 const database = process.argv.find((arg) => arg.startsWith('--database='))?.slice(11);
 
-assert.ok(database === 'sqlite' || database === 'mysql' || database === 'postgres');
+assert.ok(database === 'sqlite' || database === 'postgres');
 const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
 const phaseAdmission = process.argv.includes('--provider-phase-admission');

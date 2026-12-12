@@ -61,15 +61,6 @@ describe('upsert', () => {
 		}
 	});
 
-	test('mysql uses ON DUPLICATE KEY UPDATE', () => {
-		const { text } = runWithSqlDialect('mysql', () =>
-			buildUpsertQuery(currentSqlDialect(), counterTable, { slug: 'a', hits: 1 }, ['slug']),
-		) as unknown as { text: string };
-
-		expect(text).toContain('ON DUPLICATE KEY UPDATE');
-		expect(text).toContain('`hits` = VALUES(`hits`)');
-	});
-
 	test('an empty update list becomes DO NOTHING', () => {
 		const { text } = runWithSqlDialect('pgsql', () =>
 			buildUpsertQuery(currentSqlDialect(), counterTable, { slug: 'a' }, ['slug'], []),
@@ -84,15 +75,6 @@ describe('upsert', () => {
 		) as unknown as { text: string };
 
 		expect(text).toContain('ON CONFLICT ("slug") DO NOTHING');
-	});
-
-	test('mysql anchors its no-op update on a real conflict column', () => {
-		const { text } = runWithSqlDialect('mysql', () =>
-			buildUpsertQuery(currentSqlDialect(), counterTable, { slug: 'a' }, ['slug'], []),
-		) as unknown as { text: string };
-
-		expect(text).toContain('ON DUPLICATE KEY UPDATE `slug` = `slug`');
-		expect(text).not.toContain('`id`');
 	});
 
 	test('conflict columns are excluded from the update set by default', () => {

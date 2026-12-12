@@ -55,9 +55,9 @@ and the layer flags you want (defaults are SQLite, JSON API, header auth).
 
 Options:
   --frontend          api | server-htmx | spa-react | hybrid
-  --database          sqlite | postgres | mysql (one database; not mixed)
+  --database          sqlite | postgres (one database; not mixed)
   --auth              headers | cookie | token | jwt | cookie-token | cookie-token-jwt
-  --tenancy           none | column | rls (rls is Postgres SET LOCAL; sqlite/mysql coerce rls to column)
+  --tenancy           none | column | rls (rls is Postgres SET LOCAL; sqlite coerces rls to column)
   --cache             array | redis
   --queue             sync | redis
   --mail              log | smtp
@@ -73,7 +73,7 @@ Options:
   --extras            Interactive extras list (MFA, email verification, SCIM, metrics, GitHub OAuth, OIDC, billing, webhooks)
   --docker            Write Docker Compose for every selected tool that needs a service
   --no-docker         Skip docker-compose.yml; use installs already on this machine
-  --docker-services   Subset: postgres, mysql, redis, mailpit, adminer (comma-separated)
+  --docker-services   Subset: postgres, redis, mailpit, adminer (comma-separated)
   --force             Existing output paths are always rejected
   --yes, --no-interactive
   -h, --help

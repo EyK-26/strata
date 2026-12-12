@@ -71,12 +71,6 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		...(layers.database === 'postgres'
 			? [`MIGRATION_DATABASE_URL=${defaultMigrationDatabaseUrl(layers, projectName)}`]
 			: []),
-		...(layers.database === 'mysql'
-			? [
-					'# Optional schema-administration URL for the same database; runtime may lack DDL.',
-					'# MIGRATION_DATABASE_URL=',
-				]
-			: []),
 		...(layers.database === 'sqlite'
 			? []
 			: [
@@ -252,10 +246,6 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	} else {
 		lines.push('# FEATURE_SCIM=false');
 		lines.push('# SCIM_BEARER_TOKEN=');
-	}
-
-	if (layers.database === 'mysql') {
-		lines.push(`MYSQL_URL=${defaultDatabaseUrl(layers, projectName)}`);
 	}
 
 	if (layers.mail === 'smtp') {

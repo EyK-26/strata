@@ -10,7 +10,6 @@ test('json columns are required by default and compile to each driver native JSO
 	expect(meta.kind).toBe('json');
 	expect(meta.isNullable).toBe(false);
 	expect(compileBlueprint('pgsql', table)[0]).toContain('"meta" JSONB NOT NULL');
-	expect(compileBlueprint('mysql', table)[0]).toContain('`meta` JSON NOT NULL');
 	expect(compileBlueprint('sqlite', table)[0]).toContain('"meta" TEXT NOT NULL');
 });
 

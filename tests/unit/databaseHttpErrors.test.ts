@@ -80,31 +80,6 @@ describe('mapDatabaseHttpError', () => {
 		expect(busy.message).toBe('Database operation failed.');
 	});
 
-	test('maps MySQL errno values to 4xx and other MySQL errors to 500', () => {
-		const dup = mapDatabaseHttpError({
-			code: 'ER_DUP_ENTRY',
-			errno: 1062,
-			message: "Duplicate entry 'demo@example.com' for key 'users.email'",
-		});
-
-		expect(dup).toBeInstanceOf(ConflictError);
-		expect(dup.message).not.toContain('demo@example.com');
-		expect(mapDatabaseHttpError({ code: 'ER_NO_REFERENCED_ROW_2', errno: 1452 }).status).toBe(422);
-		expect(mapDatabaseHttpError({ code: 'ER_ROW_IS_REFERENCED_2', errno: 1451 }).status).toBe(422);
-		expect(mapDatabaseHttpError({ code: 'ER_BAD_NULL_ERROR', errno: 1048 }).status).toBe(400);
-		expect(mapDatabaseHttpError({ code: 'ER_CHECK_CONSTRAINT_VIOLATED', errno: 3819 }).status).toBe(
-			400,
-		);
-		const syntax = mapDatabaseHttpError({
-			code: 'ER_PARSE_ERROR',
-			errno: 1064,
-			message: "You have an error in your SQL syntax near 'SELEC'",
-		});
-
-		expect(syntax.status).toBe(500);
-		expect(syntax.message).toBe('Database operation failed.');
-	});
-
 	test('maps postgres unique violations to conflict errors', () => {
 		const error = mapDatabaseHttpError({
 			code: 'ERR_POSTGRES_SERVER_ERROR',

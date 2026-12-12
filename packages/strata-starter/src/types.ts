@@ -1,6 +1,6 @@
 const FRONTENDS = ['api', 'server-htmx', 'spa-react', 'hybrid'] as const;
 
-const DATABASES = ['sqlite', 'postgres', 'mysql'] as const;
+const DATABASES = ['sqlite', 'postgres'] as const;
 
 const AUTH_STACKS = [
 	'headers',
@@ -19,7 +19,7 @@ const QUEUE_DRIVERS = ['sync', 'redis'] as const;
 
 const MAIL_DRIVERS = ['log', 'smtp'] as const;
 
-const DOCKER_SERVICE_NAMES = ['postgres', 'mysql', 'redis', 'mailpit', 'adminer'] as const;
+const DOCKER_SERVICE_NAMES = ['postgres', 'redis', 'mailpit', 'adminer'] as const;
 
 const EXAMPLE_APP_IDS = ['hiroapp-hobby', 'hiroapp-team', 'hiroapp'] as const;
 
@@ -43,7 +43,6 @@ type ExampleAppId = (typeof EXAMPLE_APP_IDS)[number];
 
 const DOCKER_SERVICE_LABELS: Record<DockerServiceName, string> = {
 	postgres: 'Postgres',
-	mysql: 'MySQL',
 	redis: 'Redis',
 	mailpit: 'SMTP (Mailpit)',
 	adminer: 'Adminer (database UI)',
@@ -147,11 +146,11 @@ function needsRedis(layers: Pick<StarterLayers, 'cache' | 'queue'>): boolean {
 }
 
 function emptyDockerServices(): Record<DockerServiceName, boolean> {
-	return { postgres: false, mysql: false, redis: false, mailpit: false, adminer: false };
+	return { postgres: false, redis: false, mailpit: false, adminer: false };
 }
 
-function dockerDatabaseService(database: DatabaseLayer): 'postgres' | 'mysql' | null {
-	if (database === 'postgres' || database === 'mysql') {
+function dockerDatabaseService(database: DatabaseLayer): 'postgres' | null {
+	if (database === 'postgres') {
 		return database;
 	}
 
@@ -175,10 +174,6 @@ function neededDockerServices(layers: DockerNeedles): DockerServiceName[] {
 
 	if (layers.database === 'postgres') {
 		needed.push('postgres');
-	}
-
-	if (layers.database === 'mysql') {
-		needed.push('mysql');
 	}
 
 	if (needsRedis(layers)) {

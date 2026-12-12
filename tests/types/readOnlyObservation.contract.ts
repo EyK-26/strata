@@ -1,6 +1,5 @@
 /** Compiled against source and packed exports. */
 
-import { createMysqlConnection } from '@getstrata/core/database/mysqlConnection';
 import type { DatabaseSession, SqlStatement } from '@getstrata/core/database/session';
 import { createSqliteConnection } from '@getstrata/core/database/sqliteConnection';
 import type {
@@ -20,9 +19,6 @@ export async function readOnlyObservationContract(observe: FailedJobObservation)
 
 	const options = { signal: AbortSignal.timeout(1000), timeoutMs: 1000 };
 
-	const mysql = createMysqlConnection('mysql://fixture/local');
-
-	await mysql.observeReadOnly(async () => value, options);
 	const sqlite = createSqliteConnection('app.sqlite');
 
 	await sqlite.observeReadOnly(async () => value, options);

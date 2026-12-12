@@ -21,7 +21,7 @@ const publishedVersion = process.argv
 assert.ok(['sso', 'http', 'webhook', 'orm'].includes(mode));
 assert.ok(queue === 'sync' || queue === 'redis');
 
-if (engine !== 'sqlite' && engine !== 'mysql' && engine !== 'postgres') {
+if (engine !== 'sqlite' && engine !== 'postgres') {
 	throw new Error('Unknown SQL engine');
 }
 
@@ -161,8 +161,6 @@ try {
 	);
 	for (const name of [
 		'MIGRATION_DATABASE_URL',
-		'MYSQL_OBSERVABILITY_ADMIN_URL',
-		'MYSQL_URL',
 		'POSTGRES_PASSWORD',
 		'STRATA_APP_PASSWORD',
 		'STRATA_SCHEMA',

@@ -11,7 +11,7 @@ const tenancy = process.argv.find((arg) => arg.startsWith('--tenancy='))?.slice(
 
 const webhooks = process.argv.includes('--webhooks');
 
-assert.ok(database === 'sqlite' || database === 'mysql' || database === 'postgres');
+assert.ok(database === 'sqlite' || database === 'postgres');
 assert.ok(
 	tenancy === 'none' || tenancy === 'column' || (database === 'postgres' && tenancy === 'rls'),
 );
@@ -198,7 +198,7 @@ function missingTable(error:unknown,table:string):boolean{
  if(error instanceof AggregateError)return error.errors.length>0&&error.errors.every(cause=>missingTable(cause,table));
  if(!(error instanceof Error))return false;
  const code=Reflect.get(error,'code')${database === 'postgres' ? ",errno=Reflect.get(error,'errno')" : ''};
- return ${database === 'sqlite' ? "code==='SQLITE_ERROR'&&error.message.includes('no such table: '+table)" : database === 'mysql' ? "code==='ER_NO_SUCH_TABLE'&&error.message.includes('.'+table)" : "(errno==='42P01'||code==='42P01')&&error.message.includes('relation \"'+table+'\" does not exist')"};
+ return ${database === 'sqlite' ? "code==='SQLITE_ERROR'&&error.message.includes('no such table: '+table)" : "(errno==='42P01'||code==='42P01')&&error.message.includes('relation \"'+table+'\" does not exist')"};
 }
 let owner:Application|undefined;const errors:unknown[]=[];
 try{

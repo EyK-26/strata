@@ -101,7 +101,7 @@ function scopedPlan(
 	return binding.session.repository(scopedDefinition).applyScope(plan);
 }
 
-for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
+for (const driver of ['pgsql', 'sqlite'] as const) {
 	describe(`relation SQL compilation with ${driver}`, () => {
 		test('through reads preserve parent deduplication, scoped joins, parameter order and aliases', async () => {
 			const connection = new RecordingConnection();
@@ -147,7 +147,7 @@ for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
 					const call = connection.calls[0];
 
 					expect(call?.params).toEqual([2, 5, 7, 'visible']);
-					const quote = driver === 'mysql' ? '`' : '"';
+					const quote = '"';
 
 					const column = (owner: string, name: string) =>
 						`${quote}${owner}${quote}.${quote}${name}${quote}`;

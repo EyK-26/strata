@@ -49,8 +49,6 @@ async function consumeOneTimeToken(
 
 	const hash = hashOneTimeToken(token);
 
-	const returning = dialect.returningClause('user_id');
-
 	const updated = await executeRows<Record<string, unknown>>(
 		sql,
 		`UPDATE auth_one_time_tokens
@@ -58,32 +56,13 @@ async function consumeOneTimeToken(
      WHERE purpose = ${dialect.placeholder(2)}
        AND token_hash = ${dialect.placeholder(3)}
        AND consumed_at IS NULL
-       AND expires_at > ${dialect.placeholder(4)}${returning}`,
+       AND expires_at > ${dialect.placeholder(4)}${dialect.returningClause('user_id')}`,
 		[consumedAt, purpose, hash, consumedAt],
 	);
 
-	if (returning) {
-		const userId = updated[0]?.user_id;
+	const userId = updated[0]?.user_id;
 
-		return userId == null ? null : Number(userId);
-	}
-
-	const header = updated[0];
-
-	const affected = Number(header?.affectedRows ?? header?.changes ?? 0);
-
-	if (affected !== 1) {
-		return null;
-	}
-
-	const rows = await executeRows<{ user_id: number }>(
-		sql,
-		`SELECT user_id FROM auth_one_time_tokens
-     WHERE purpose = ${dialect.placeholder(1)} AND token_hash = ${dialect.placeholder(2)}`,
-		[purpose, hash],
-	);
-
-	return rows[0] ? Number(rows[0].user_id) : null;
+	return userId == null ? null : Number(userId);
 }
 
 async function revokeUserSessions(
@@ -136,9 +115,7 @@ async function deleteOptionalCredentials(
 	if (dialect.driver !== 'pgsql') {
 		const [row] = await executeRows<{ relation: string }>(
 			sql,
-			dialect.driver === 'sqlite'
-				? `SELECT name AS relation FROM sqlite_master WHERE type = 'table' AND name = ${dialect.placeholder(1)}`
-				: `SELECT TABLE_NAME AS relation FROM information_schema.tables WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ${dialect.placeholder(1)}`,
+			`SELECT name AS relation FROM sqlite_master WHERE type = 'table' AND name = ${dialect.placeholder(1)}`,
 			[table],
 		);
 

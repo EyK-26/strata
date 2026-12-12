@@ -32,7 +32,7 @@ const definition = defineRepository({
 });
 
 test('grouped sums bind predicates, validate columns and quote identifiers across dialects', async () => {
-	for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
+	for (const driver of ['pgsql', 'sqlite'] as const) {
 		await withRepositories(
 			{
 				async unsafe<T>() {
@@ -70,9 +70,7 @@ test('grouped sums bind predicates, validate columns and quote identifiers acros
 							'quantity',
 						),
 					).toThrow('Invalid SQL identifier');
-					expect(built.text).toContain(
-						driver === 'mysql' ? 'AS CHAR' : driver === 'pgsql' ? '::text' : 'AS TEXT',
-					);
+					expect(built.text).toContain(driver === 'pgsql' ? '::text' : 'AS TEXT');
 					for (const column of ['unknown', 'quantity); DROP TABLE lines;--']) {
 						expect(() =>
 							buildGroupedSumQuery(

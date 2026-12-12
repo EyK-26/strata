@@ -98,11 +98,7 @@ function compileAlterTable(driver: DatabaseDriver, blueprint: Blueprint): string
 	}
 
 	for (const indexName of blueprint.droppedIndexes) {
-		statements.push(
-			driver === 'mysql'
-				? `DROP INDEX ${quoteIdentifier(indexName)} ON ${table}`
-				: `DROP INDEX IF EXISTS ${quoteIdentifier(indexName)}`,
-		);
+		statements.push(`DROP INDEX IF EXISTS ${quoteIdentifier(indexName)}`);
 	}
 
 	for (const index of blueprint.indexes) {
@@ -139,10 +135,6 @@ function compileColumn(
 	const quoteIdentifier = dialectFor(driver).quoteIdentifier;
 
 	const parts = [quoteIdentifier(column.name), compileColumnType(driver, column)];
-
-	if (column.autoIncrement && driver === 'mysql') {
-		parts[1] = `${parts[1]} AUTO_INCREMENT`;
-	}
 
 	if (column.isPrimary && mode === 'create') {
 		if (driver === 'sqlite' && column.autoIncrement) {
@@ -210,9 +202,7 @@ function compileIndex(driver: DatabaseDriver, tableName: string, index: IndexDef
 
 	const unique = index.kind === 'unique' ? 'UNIQUE ' : '';
 
-	const existence = driver === 'mysql' ? '' : 'IF NOT EXISTS ';
-
-	return `CREATE ${unique}INDEX ${existence}${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)}(${columns})`;
+	return `CREATE ${unique}INDEX IF NOT EXISTS ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)}(${columns})`;
 }
 
 function compileSpecialIndex(
@@ -249,12 +239,6 @@ function compileSpecialIndex(
 			];
 		}
 		case 'fullText': {
-			if (driver === 'mysql') {
-				return [
-					`CREATE FULLTEXT INDEX ${quoteIdentifier(indexName)} ON ${quoteIdentifier(tableName)}(${columns})`,
-				];
-			}
-
 			if (driver === 'pgsql') {
 				throw new UnsupportedSchemaFeatureError(
 					'fullText(); use ginIndex() with a tsvector column on PostgreSQL',

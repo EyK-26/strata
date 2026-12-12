@@ -12,7 +12,7 @@ import type { DatabaseSession } from '@getstrata/core/database/session';
 import { type SqlFixture, withRepositories } from '../helpers/boundRepositoryHarness';
 
 function withSql<T>(
-	driver: 'pgsql' | 'mysql' | 'sqlite',
+	driver: 'pgsql' | 'sqlite',
 	sql: SqlFixture,
 	work: (selected: DatabaseSession) => T | Promise<T>,
 ): Promise<T> {
@@ -34,7 +34,7 @@ describe('oneTimeToken', () => {
 		expect(AUTH_ONE_TIME_PURPOSES.emailVerify).toBe('email_verify');
 	});
 
-	for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
+	for (const driver of ['pgsql', 'sqlite'] as const) {
 		test(`${driver} token consumption and revocation bind dialect-compatible timestamps`, async () => {
 			const now = new Date('2026-10-19T09:25:53.338Z');
 
@@ -44,7 +44,7 @@ describe('oneTimeToken', () => {
 				async unsafe<T>(query: string, params: readonly unknown[] = []): Promise<T[]> {
 					calls.push({ query, params });
 
-					if (query.includes('sqlite_master') || query.includes('information_schema.tables')) {
+					if (query.includes('sqlite_master')) {
 						return [{ relation: 'present' }] as T[];
 					}
 
@@ -52,7 +52,7 @@ describe('oneTimeToken', () => {
 						return [{ relation: params[0] }] as T[];
 					}
 
-					return [{ user_id: 7, affectedRows: 1 }] as T[];
+					return [{ user_id: 7 }] as T[];
 				},
 			};
 
@@ -60,7 +60,7 @@ describe('oneTimeToken', () => {
 				expect(await consumeOneTimeToken(selected, 'email_verify', 'test', now)).toBe(7);
 				await revokeUserSessions(selected, 7, { incrementAuthVersion: true });
 			});
-			const expected = driver === 'mysql' ? '2026-10-19 09:25:53' : now.toISOString();
+			const expected = now.toISOString();
 
 			expect(calls[0]?.params[0]).toBe(expected);
 			expect(calls[0]?.params[3]).toBe(expected);
@@ -68,9 +68,7 @@ describe('oneTimeToken', () => {
 
 			expect(revoked?.query).toContain('auth_version = auth_version + 1');
 			expect(revoked?.params[1]).toBe(7);
-			expect(revoked?.params[0]).toMatch(
-				driver === 'mysql' ? /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/ : /^\d{4}-.*Z$/,
-			);
+			expect(revoked?.params[0]).toMatch(/^\d{4}-.*Z$/);
 		});
 	}
 
@@ -123,68 +121,6 @@ describe('oneTimeToken', () => {
 		await withSql('pgsql', sql, async (selected) => {
 			expect(
 				await consumeOneTimeToken(selected, AUTH_ONE_TIME_PURPOSES.emailVerify, issued.plain),
-			).toBeNull();
-		});
-	});
-
-	test('consumeOneTimeToken uses affected rows on mysql', async () => {
-		const issued = generateOneTimeToken();
-
-		const calls: string[] = [];
-
-		const sql = {
-			async unsafe<T>(query: string): Promise<T[]> {
-				calls.push(query);
-
-				if (query.includes('UPDATE')) {
-					return [{ affectedRows: 1 }] as T[];
-				}
-
-				return [{ user_id: 4 }] as T[];
-			},
-		};
-
-		await withSql('mysql', sql, async (selected) => {
-			expect(
-				await consumeOneTimeToken(selected, AUTH_ONE_TIME_PURPOSES.passwordReset, issued.plain),
-			).toBe(4);
-		});
-		expect(calls[0]).not.toContain('RETURNING');
-		expect(calls[1]).toContain('SELECT user_id');
-	});
-
-	test('consumeOneTimeToken returns null when mysql updates zero rows', async () => {
-		const issued = generateOneTimeToken();
-
-		const sql = {
-			async unsafe<T>(): Promise<T[]> {
-				return [{ affectedRows: 0 }] as T[];
-			},
-		};
-
-		await withSql('mysql', sql, async (selected) => {
-			expect(
-				await consumeOneTimeToken(selected, AUTH_ONE_TIME_PURPOSES.passwordReset, issued.plain),
-			).toBeNull();
-		});
-	});
-
-	test('consumeOneTimeToken returns null when mysql select misses after update', async () => {
-		const issued = generateOneTimeToken();
-
-		const sql = {
-			async unsafe<T>(query: string): Promise<T[]> {
-				if (query.includes('UPDATE')) {
-					return [{ changes: 1 }] as T[];
-				}
-
-				return [] as T[];
-			},
-		};
-
-		await withSql('mysql', sql, async (selected) => {
-			expect(
-				await consumeOneTimeToken(selected, AUTH_ONE_TIME_PURPOSES.passwordReset, issued.plain),
 			).toBeNull();
 		});
 	});
@@ -277,7 +213,7 @@ describe('oneTimeToken', () => {
 		const sql = {
 			async unsafe<T>(query: string): Promise<T[]> {
 				if (query.includes('DELETE FROM api_tokens')) {
-					throw new Error('ER_NO_SUCH_TABLE');
+					throw new Error('no such table: api_tokens');
 				}
 
 				return [] as T[];
@@ -338,69 +274,4 @@ describe('oneTimeToken', () => {
 		});
 		expect(queries.some((query) => query.includes('to_regclass'))).toBe(true);
 	});
-});
-
-for (const code of ['ER_NO_SUCH_TABLE', 'ER_LOCK_WAIT_TIMEOUT']) {
-	test(`MySQL protocol unit: present optional-table DELETE preserves native ${code} cause and fails closed`, async () => {
-		// SQL-shape protocol fixture only; no claim of native MySQL commit or rollback evidence.
-		const native = Object.assign(new Error('credential deletion protocol failure'), { code });
-
-		const queries: string[] = [];
-
-		const result = await withSql(
-			'mysql',
-			{
-				async unsafe<T>(query: string): Promise<T[]> {
-					queries.push(query);
-
-					if (query.includes('information_schema.tables')) {
-						return [{ relation: 'sessions' }] as T[];
-					}
-
-					if (query.startsWith('DELETE FROM sessions')) {
-						throw native;
-					}
-
-					return [];
-				},
-			},
-			(selected) => revokeUserSessions(selected, 8),
-		).then(
-			() => ({ ok: true as const }),
-			(error: unknown) => ({ ok: false as const, error }),
-		);
-
-		expect(result.ok).toBe(false);
-
-		if (result.ok) {
-			throw new Error('Credential failure was swallowed');
-		}
-
-		expect(result.error).toMatchObject({ code: 'DATABASE_OPERATION_FAILED' });
-		expect((result.error as Error).cause).toBe(native);
-		expect(queries.some((query) => query.startsWith('UPDATE users'))).toBe(true);
-		expect(queries.filter((query) => query.startsWith('DELETE'))).toEqual([
-			'DELETE FROM sessions WHERE user_id = ?',
-		]);
-		expect(queries.some((query) => query.includes('api_tokens'))).toBe(false);
-	});
-}
-
-test('optional storage metadata absence suppresses DELETE without suppressing user revocation', async () => {
-	const queries: string[] = [];
-
-	await withSql(
-		'mysql',
-		{
-			async unsafe<T>(query: string): Promise<T[]> {
-				queries.push(query);
-
-				return [];
-			},
-		},
-		(selected) => revokeUserSessions(selected, 8),
-	);
-	expect(queries[0]).toContain('UPDATE users SET session_valid_after');
-	expect(queries.filter((query) => query.includes('information_schema.tables'))).toHaveLength(2);
-	expect(queries.some((query) => query.startsWith('DELETE'))).toBe(false);
 });

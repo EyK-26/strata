@@ -35,8 +35,7 @@
 			"#strata-orm-runtime": ["./src/core/database/ormRuntime.ts"],
 			"#strata-http-route": ["./src/bootstrap/ownedHttpRoute.ts"],
 			"#strata-job-discovery": ["./src/bootstrap/jobDiscoveryState.ts"],
-			"#strata-test-state": ["./src/core/testingState.ts"],
-			"#strata-mysql-native": ["./src/core/database/mysqlNative.ts"]
+			"#strata-test-state": ["./src/core/testingState.ts"]
 		}
 	},
 	"include": ["src", "tests", "scripts"],

@@ -1,4 +1,4 @@
-type DatabaseDriver = 'pgsql' | 'mysql' | 'sqlite';
+type DatabaseDriver = 'pgsql' | 'sqlite';
 
 interface ResolveDatabaseDriverOptions {
 	url?: string;
@@ -10,10 +10,6 @@ function normalizeConnectionName(connection: string): DatabaseDriver {
 
 	if (normalized === 'pgsql' || normalized === 'postgres' || normalized === 'postgresql') {
 		return 'pgsql';
-	}
-
-	if (normalized === 'mysql' || normalized === 'mariadb') {
-		return 'mysql';
 	}
 
 	if (normalized === 'sqlite') {
@@ -32,10 +28,6 @@ function resolveDriverFromUrl(url: string): DatabaseDriver | null {
 		normalized.startsWith('postgres:')
 	) {
 		return 'pgsql';
-	}
-
-	if (normalized.startsWith('mysql://') || normalized.startsWith('mysql:')) {
-		return 'mysql';
 	}
 
 	if (normalized.startsWith('sqlite:')) {

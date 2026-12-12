@@ -47,7 +47,7 @@ const definition = defineModel({
 const driver = process.env.DB_CONNECTION;
 const url = process.env.DATABASE_URL;
 assert.ok(url, 'The installed fixture requires its migrated runtime URL.');
-assert.ok(driver === 'sqlite' || driver === 'mysql' || driver === 'pgsql');
+assert.ok(driver === 'sqlite' || driver === 'pgsql');
 const connection: Parameters<typeof createDatabaseBindings>[0]['connections'][string] =
 	driver === 'sqlite' ? { driver, filename: url.slice('sqlite:'.length) } : { driver, url, max: 2 };
 const app = createApplication({

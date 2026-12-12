@@ -2,8 +2,8 @@
  * Not an exhaustive Cartesian matrix; failures remain individually visible. */
 export const starterJourneyProfiles = [
 	{
-		name: 'mysql-api-cookie-none',
-		database: 'mysql',
+		name: 'postgres-api-cookie-none',
+		database: 'postgres',
 		frontend: 'api',
 		auth: 'cookie',
 		tenancy: 'none',
@@ -23,15 +23,8 @@ export const starterJourneyProfiles = [
 		tenancy: 'rls',
 	},
 	{
-		name: 'mysql-htmx-cookie-none',
-		database: 'mysql',
-		frontend: 'server-htmx',
-		auth: 'cookie',
-		tenancy: 'none',
-	},
-	{
-		name: 'mysql-hybrid-combined-column',
-		database: 'mysql',
+		name: 'postgres-hybrid-combined-column',
+		database: 'postgres',
 		frontend: 'hybrid',
 		auth: 'cookie-token-jwt',
 		tenancy: 'column',
@@ -64,14 +57,6 @@ export const starterJourneyProfiles = [
 		auth: 'jwt',
 		tenancy: 'none',
 	},
-	{ name: 'mysql-api-jwt-none', database: 'mysql', frontend: 'api', auth: 'jwt', tenancy: 'none' },
-	{
-		name: 'mysql-spa-token-column',
-		database: 'mysql',
-		frontend: 'spa-react',
-		auth: 'token',
-		tenancy: 'column',
-	},
 	{
 		name: 'sqlite-hybrid-cookie-token-column',
 		database: 'sqlite',
@@ -102,10 +87,10 @@ export const starterJourneyProfiles = [
 	},
 ] as const;
 
-/** Additional same-proof contention journeys; the original 15 remain separate. */
+/** Additional same-proof contention journeys; the journey profiles above remain separate. */
 export const starterResetRaceProfiles = [
-	'mysql-api-cookie-none',
-	'mysql-hybrid-combined-column',
+	'postgres-api-cookie-none',
+	'postgres-hybrid-combined-column',
 	'sqlite-spa-cookie-column',
 	'sqlite-htmx-cookie-none',
 	'postgres-api-cookie-rls',

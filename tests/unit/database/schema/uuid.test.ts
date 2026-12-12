@@ -11,7 +11,6 @@ test('UUID columns preserve the native PostgreSQL type and explicit string stora
 	expect(id.kind).toBe('uuid');
 	expect(id.autoIncrement).toBe(false);
 	expect(compileBlueprint('pgsql', table)[0]).toContain('"id" UUID PRIMARY KEY');
-	expect(compileBlueprint('mysql', table)[0]).toContain('`id` CHAR(36) PRIMARY KEY');
 	expect(compileBlueprint('sqlite', table)[0]).toContain('"id" TEXT PRIMARY KEY NOT NULL');
 	expect(compileBlueprint('pgsql', table)[0]).toContain('"external_id" UUID NULL UNIQUE');
 });
@@ -27,7 +26,7 @@ test('UUID alterations and explicit defaults follow ordinary column conventions'
 	]);
 });
 
-for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
+for (const driver of ['pgsql', 'sqlite'] as const) {
 	test(`${driver}: UUID does not silently turn auto-increment into another key type`, () => {
 		const table = new Blueprint('documents', 'create');
 

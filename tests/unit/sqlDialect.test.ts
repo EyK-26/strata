@@ -13,12 +13,6 @@ describe('dialect timestampValue', () => {
 	test('sqlite keeps ISO-8601 because timestamps are stored as text', () => {
 		expect(dialectFor('sqlite').timestampValue(SAMPLE)).toBe('2026-09-20T18:41:51.597Z');
 	});
-
-	test('mysql drops the T separator and the trailing Z', () => {
-		// MySQL DATETIME rejects "2026-09-20T18:41:51.597Z" with
-		// "Incorrect datetime value", which broke cookie sessions on MySQL.
-		expect(dialectFor('mysql').timestampValue(SAMPLE)).toBe('2026-09-20 18:41:51');
-	});
 });
 
 describe('sqlTimestamp', () => {
@@ -26,10 +20,6 @@ describe('sqlTimestamp', () => {
 		expect(() => sqlTimestamp(SAMPLE)).toThrow('SQL dialect context is required');
 	});
 	test('follows the active dialect', () => {
-		runWithSqlDialect('mysql', () => {
-			expect(sqlTimestamp(SAMPLE)).toBe('2026-09-20 18:41:51');
-		});
-
 		runWithSqlDialect('pgsql', () => {
 			expect(sqlTimestamp(SAMPLE)).toBe('2026-09-20T18:41:51.597Z');
 		});
@@ -40,15 +30,13 @@ describe('sqlTimestamp', () => {
 	});
 
 	test('defaults to the current time', () => {
-		runWithSqlDialect('mysql', () => {
+		runWithSqlDialect('pgsql', () => {
 			const before = Date.now();
 
 			const rendered = sqlTimestamp();
 
-			expect(rendered).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-			expect(new Date(`${rendered.replace(' ', 'T')}Z`).getTime()).toBeGreaterThanOrEqual(
-				before - 1000,
-			);
+			expect(rendered).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+			expect(new Date(rendered).getTime()).toBeGreaterThanOrEqual(before);
 		});
 	});
 });

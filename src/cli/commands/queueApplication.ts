@@ -35,17 +35,11 @@ async function bootQueueApplication(
 	}
 
 	const configuredDriver =
-		environment.DB_CONNECTION ??
-		(url.startsWith('sqlite:') ? 'sqlite' : url.startsWith('mysql:') ? 'mysql' : 'pgsql');
+		environment.DB_CONNECTION ?? (url.startsWith('sqlite:') ? 'sqlite' : 'pgsql');
 
-	const driver =
-		configuredDriver === 'postgresql'
-			? 'pgsql'
-			: configuredDriver === 'mariadb'
-				? 'mysql'
-				: configuredDriver;
+	const driver = configuredDriver === 'postgresql' ? 'pgsql' : configuredDriver;
 
-	if (!['sqlite', 'mysql', 'pgsql', 'postgres'].includes(driver)) {
+	if (!['sqlite', 'pgsql', 'postgres'].includes(driver)) {
 		throw new Error('Unsupported queue database driver.');
 	}
 
@@ -58,12 +52,10 @@ async function bootQueueApplication(
 	const options =
 		driver === 'pgsql' || driver === 'postgres'
 			? { driver: 'pgsql' as const, url: url }
-			: driver === 'mysql'
-				? { driver: 'mysql' as const, url: url }
-				: {
-						driver: 'sqlite' as const,
-						filename: url.slice('sqlite:'.length).replace(/^\/\//, ''),
-					};
+			: {
+					driver: 'sqlite' as const,
+					filename: url.slice('sqlite:'.length).replace(/^\/\//, ''),
+				};
 
 	const redisUrl = environment.REDIS_URL;
 

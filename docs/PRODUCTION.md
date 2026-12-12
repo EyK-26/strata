@@ -79,7 +79,7 @@ HTTP and workers should use a restricted runtime identity. Keep `MIGRATION_DATAB
 
 For PostgreSQL RLS, the runtime role must be non-owning, `NOSUPERUSER`, and `NOBYPASSRLS`. Runtime startup rejects `postgres`/`root` usernames and checks live role privileges, including outside production. Preserve `FORCE ROW LEVEL SECURITY`, generated policies, and transaction-local tenant context. Generated PostgreSQL runtime URLs use `strata_app`; replace its development password.
 
-Generated MySQL examples currently use a development root URL. Provision a restricted application user and replace that URL before deployment; give a separate migration identity only the DDL privileges its migrations require. For SQLite, restrict filesystem access and use a supported consistent backup procedure.
+For SQLite, restrict filesystem access and use a supported consistent backup procedure.
 
 Managed PostgreSQL services may allow schema migrations while restricting cluster-wide role provisioning. Qualify those operations separately; `CREATEROLE` alone does not authorize every provisioning operation. See [PostgreSQL provisioning](POSTGRES-PROVISIONING.md) and [tenancy](TENANCY.md).
 

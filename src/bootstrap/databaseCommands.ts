@@ -16,7 +16,6 @@ type Driver = DatabaseConnectionOptions['driver'];
 
 const DRIVER_SCHEMES: Readonly<Record<Driver, readonly string[]>> = Object.freeze({
 	pgsql: ['postgres', 'postgresql'],
-	mysql: ['mysql', 'mariadb'],
 	sqlite: ['sqlite'],
 });
 
@@ -85,7 +84,7 @@ export function assertDatabaseUrlNamesDriver(url: string, variable: string): voi
 
 	if (scheme === undefined || !KNOWN_SCHEMES.has(scheme)) {
 		throw new TypeError(
-			`${variable} ${describeScheme(scheme)}. Expected a postgres://, postgresql://, mysql://, mariadb:// or sqlite: URL.`,
+			`${variable} ${describeScheme(scheme)}. Expected a postgres://, postgresql:// or sqlite: URL.`,
 		);
 	}
 
@@ -139,33 +138,11 @@ export function resolveDatabaseOptions(
 		});
 	}
 
-	return defaults.driver === 'pgsql'
-		? Object.freeze({ driver: 'pgsql', url, max: 5 })
-		: Object.freeze({ driver: 'mysql', url });
-}
-
-function safeDatabaseName(url: string): string {
-	let name: string;
-
-	try {
-		name = decodeURIComponent(new URL(url).pathname.replace(/^\//, ''));
-	} catch {
-		throw new Error('DATABASE_URL is not a valid database URL.');
-	}
-
-	if (!name) {
-		throw new Error('DATABASE_URL is missing a database name.');
-	}
-
-	if (!/^[A-Za-z0-9_]+$/.test(name)) {
-		throw new Error(`Refusing to create a database with an unsafe name: ${name}`);
-	}
-
-	return name;
+	return Object.freeze({ driver: 'pgsql', url, max: 5 });
 }
 
 interface ProvisionDatabaseOptions {
-	readonly driver: 'pgsql' | 'mysql';
+	readonly driver: 'pgsql';
 	readonly runtimeUrl: string;
 	readonly migrationUrl?: string;
 	readonly password?: string;
@@ -179,40 +156,23 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 		return options.runtimeUrl;
 	}
 
-	if (options.driver === 'pgsql') {
-		if (options.production) {
-			if (!options.migrationUrl?.trim()) {
-				throw new Error('MIGRATION_DATABASE_URL is required for production/staging provisioning.');
-			}
-
-			if (!options.password?.trim() || options.password === POSTGRES_APP_ROLE_PASSWORD) {
-				throw new Error(
-					'Set an explicit non-development STRATA_APP_PASSWORD for production/staging provisioning.',
-				);
-			}
+	if (options.production) {
+		if (!options.migrationUrl?.trim()) {
+			throw new Error('MIGRATION_DATABASE_URL is required for production/staging provisioning.');
 		}
 
-		await ensurePostgresDatabaseAndAppRole({
-			runtimeUrl: options.runtimeUrl,
-			migrationUrl: options.migrationUrl,
-			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
-		});
-	} else {
-		const name = safeDatabaseName(options.runtimeUrl);
-
-		const admin = new URL(options.migrationUrl?.trim() || options.runtimeUrl);
-
-		admin.pathname = '/';
-		const { createConnection } = await import('mysql2/promise');
-
-		const connection = await createConnection(admin.toString());
-
-		try {
-			await connection.query(`CREATE DATABASE IF NOT EXISTS ${name}`);
-		} finally {
-			await connection.end();
+		if (!options.password?.trim() || options.password === POSTGRES_APP_ROLE_PASSWORD) {
+			throw new Error(
+				'Set an explicit non-development STRATA_APP_PASSWORD for production/staging provisioning.',
+			);
 		}
 	}
+
+	await ensurePostgresDatabaseAndAppRole({
+		runtimeUrl: options.runtimeUrl,
+		migrationUrl: options.migrationUrl,
+		password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
+	});
 
 	return options.runtimeUrl;
 }
@@ -234,10 +194,6 @@ export async function withMigrationDatabase<T>(
 			runtimeUrl: options.url,
 			migrationUrl: environment.MIGRATION_DATABASE_URL,
 		});
-	} else if (options.driver === 'mysql') {
-		const { createMysqlConnection } = await import('@getstrata/core/database/mysqlConnection');
-
-		connection = createMysqlConnection(environment.MIGRATION_DATABASE_URL?.trim() || options.url);
 	} else {
 		if (options.filename !== ':memory:') {
 			mkdirSync(dirname(options.filename), { recursive: true });

@@ -13,10 +13,7 @@ test('shipped Factory scaffold preserves selected SQLite scopes through public p
 	// giving this child-only owner authority to delete the generated app root.
 	const identity = crypto.randomUUID().replaceAll('-', '');
 
-	const children = new GeneratedSecurityAppOwner(
-		`generated_security_${identity}`,
-		`q01_${identity.slice(0, 18)}`,
-	);
+	const children = new GeneratedSecurityAppOwner(`generated_security_${identity}`);
 
 	const errors: unknown[] = [];
 

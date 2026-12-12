@@ -13,12 +13,11 @@ import {
 import { ForbiddenError, HttpError } from '@getstrata/core/errors/http';
 
 describe('isUniqueConstraintError', () => {
-	test('detects postgres, sqlite, and mysql unique failures', () => {
+	test('detects postgres and sqlite unique failures', () => {
 		expect(isUniqueConstraintError({ code: '23505' })).toBe(true);
 		expect(isUniqueConstraintError({ errno: '23505' })).toBe(true);
 		expect(isUniqueConstraintError({ code: 'SQLITE_CONSTRAINT_UNIQUE' })).toBe(true);
 		expect(isUniqueConstraintError({ code: 'SQLITE_CONSTRAINT_PRIMARYKEY' })).toBe(true);
-		expect(isUniqueConstraintError({ errno: 1062 })).toBe(true);
 		expect(isUniqueConstraintError(new Error('nope'))).toBe(false);
 		expect(isUniqueConstraintError(new PersistenceError('DATABASE_UNIQUE_CONSTRAINT'))).toBe(true);
 		expect(isUniqueConstraintError(new PersistenceError('DATABASE_OPERATION_FAILED'))).toBe(false);
@@ -41,12 +40,6 @@ test('database boundary classifications are neutral codes with original opaque c
 		[{ code: 'SQLITE_CONSTRAINT_NOTNULL', errno: 1299 }, 'DATABASE_NOT_NULL_CONSTRAINT'],
 		[{ code: 'SQLITE_CONSTRAINT_CHECK', errno: 275 }, 'DATABASE_CHECK_CONSTRAINT'],
 		[{ code: 'SQLITE_BUSY', errno: 5 }, 'DATABASE_OPERATION_FAILED'],
-		[{ code: 'ER_DUP_ENTRY', errno: 1062 }, 'DATABASE_UNIQUE_CONSTRAINT'],
-		[{ code: 'ER_NO_REFERENCED_ROW_2', errno: 1452 }, 'DATABASE_FOREIGN_KEY_CONSTRAINT'],
-		[{ code: 'ER_ROW_IS_REFERENCED_2', errno: 1451 }, 'DATABASE_REFERENCED_RECORD'],
-		[{ code: 'ER_BAD_NULL_ERROR', errno: 1048 }, 'DATABASE_NOT_NULL_CONSTRAINT'],
-		[{ code: 'ER_CHECK_CONSTRAINT_VIOLATED', errno: 3819 }, 'DATABASE_CHECK_CONSTRAINT'],
-		[{ code: 'ER_PARSE_ERROR', errno: 1064 }, 'DATABASE_OPERATION_FAILED'],
 		[{ code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23505' }, 'DATABASE_UNIQUE_CONSTRAINT'],
 		[{ errno: 23505 }, 'DATABASE_UNIQUE_CONSTRAINT'],
 		[{ code: '23503' }, 'DATABASE_RELATED_RECORD_CONSTRAINT'],

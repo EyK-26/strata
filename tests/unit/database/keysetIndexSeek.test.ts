@@ -60,7 +60,7 @@ test('Postgres same-direction bounds become qualified, parameterized row compari
 		expect(result.params).toEqual([hostile, '4']);
 	}));
 test('mixed directions, scalar bounds and other dialects retain their lexicographic path', () => {
-	for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
+	for (const driver of ['pgsql', 'sqlite'] as const) {
 		runWithSqlDialect(driver, () => {
 			const mixed = [defined(cursor.order[0]), { column: 'id', direction: 'asc' as const }];
 
@@ -104,7 +104,7 @@ test('explicit dialects produce independent bounds in the same ambient scope', (
 
 	const sqlite = dialectFor('sqlite');
 
-	runWithSqlDialect('mysql', () => {
+	runWithSqlDialect('sqlite', () => {
 		expect(keysetBoundary(postgres, cursor.order, cursor)[0]).toHaveProperty('compareRow');
 		expect(keysetBoundary(sqlite, cursor.order, cursor)[0]).toHaveProperty('group');
 		expect(keysetBoundary(postgres, cursor.order, cursor)[0]).toHaveProperty('compareRow');

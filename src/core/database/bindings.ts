@@ -17,7 +17,6 @@ import type { OpenOutcome } from '../contracts/application';
 import type { DatabaseConnectionOptions, DatabaseDefinition, RawPool } from './driverPorts';
 import { DatabaseManager } from './manager';
 import { type PreparedRegistry, prepareRegistry, snapshotRegistry } from './modelRegistry';
-import { createRawMysqlPool } from './rawMysql';
 import { createRawPostgresPool } from './rawPostgres';
 import { openRawSqlitePool } from './rawSqlite';
 import { createDatabaseSession } from './sessionFactory';
@@ -99,14 +98,11 @@ function connectionOptions(input: unknown): DatabaseConnectionOptions {
 		return { driver: 'sqlite', filename: all.filename };
 	}
 
-	if (all.driver !== 'pgsql' && all.driver !== 'mysql') {
+	if (all.driver !== 'pgsql') {
 		return invalid();
 	}
 
-	const allowed =
-		all.driver === 'pgsql'
-			? ['driver', 'url', 'max', 'idleTimeout', 'maxLifetime', 'connectionTimeout']
-			: ['driver', 'url', 'max'];
+	const allowed = ['driver', 'url', 'max', 'idleTimeout', 'maxLifetime', 'connectionTimeout'];
 
 	if (Object.keys(all).some((key) => !allowed.includes(key))) {
 		invalid();
@@ -118,11 +114,7 @@ function connectionOptions(input: unknown): DatabaseConnectionOptions {
 	try {
 		const parsed = new URL(url);
 
-		if (
-			!(all.driver === 'mysql' ? ['mysql:'] : ['postgres:', 'postgresql:']).includes(
-				parsed.protocol,
-			)
-		) {
+		if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
 			return invalid();
 		}
 	} catch {
@@ -133,10 +125,6 @@ function connectionOptions(input: unknown): DatabaseConnectionOptions {
 	const max = poolSize(all.max);
 
 	const pool = { url, ...(max === undefined ? {} : { max }) };
-
-	if (all.driver === 'mysql') {
-		return { driver: 'mysql', ...pool };
-	}
 
 	const idleTimeout = duration(all.idleTimeout);
 
@@ -192,8 +180,6 @@ async function openPool(options: DatabaseConnectionOptions): Promise<OpenOutcome
 			return openRawSqlitePool(options);
 		case 'pgsql':
 			return { ok: true, value: await createRawPostgresPool(options) };
-		case 'mysql':
-			return { ok: true, value: await createRawMysqlPool(options) };
 	}
 }
 

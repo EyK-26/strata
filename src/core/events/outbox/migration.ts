@@ -8,38 +8,27 @@ function createOutboxMigration(
 	driver: DatabaseDriver,
 	options: { rls?: boolean } = {},
 ): Migration {
-	const identity = driver === 'mysql' ? ' CHARACTER SET ascii COLLATE ascii_bin' : '';
-
-	const payloadType = driver === 'mysql' ? 'MEDIUMTEXT' : 'TEXT';
-
-	const inlineIndex =
-		driver === 'mysql'
-			? ', INDEX strata_outbox_due (status, available_at, event_id, listener_name), INDEX strata_outbox_expired (status, lease_until, event_id, listener_name)'
-			: '';
-
 	return {
 		name,
 		async up(db) {
 			await db.unsafe(`CREATE TABLE IF NOT EXISTS strata_outbox_event (
-        id VARCHAR(64)${identity} PRIMARY KEY, name VARCHAR(128)${identity} NOT NULL, version INTEGER NOT NULL CHECK (version > 0),
-        tenant_id BIGINT, payload ${payloadType} NOT NULL, created_at BIGINT NOT NULL,
-        publication_token VARCHAR(64)${identity} NOT NULL)`);
+        id VARCHAR(64) PRIMARY KEY, name VARCHAR(128) NOT NULL, version INTEGER NOT NULL CHECK (version > 0),
+        tenant_id BIGINT, payload TEXT NOT NULL, created_at BIGINT NOT NULL,
+        publication_token VARCHAR(64) NOT NULL)`);
 			await db.unsafe(`CREATE TABLE IF NOT EXISTS strata_outbox_delivery (
-        event_id VARCHAR(64)${identity} NOT NULL,
-        listener_name VARCHAR(128)${identity} NOT NULL, status VARCHAR(16) NOT NULL CHECK (status IN ('pending', 'processing', 'failed', 'completed')),
+        event_id VARCHAR(64) NOT NULL,
+        listener_name VARCHAR(128) NOT NULL, status VARCHAR(16) NOT NULL CHECK (status IN ('pending', 'processing', 'failed', 'completed')),
         attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0), max_attempts INTEGER NOT NULL CHECK (max_attempts > 0),
-        available_at BIGINT NOT NULL, lease_token VARCHAR(64)${identity}, lease_until BIGINT,
-        completed_at BIGINT, error_code VARCHAR(64), PRIMARY KEY (event_id, listener_name)${inlineIndex},
+        available_at BIGINT NOT NULL, lease_token VARCHAR(64), lease_until BIGINT,
+        completed_at BIGINT, error_code VARCHAR(64), PRIMARY KEY (event_id, listener_name),
         FOREIGN KEY (event_id) REFERENCES strata_outbox_event(id) ON DELETE CASCADE)`);
 
-			if (driver !== 'mysql') {
-				await db.unsafe(
-					'CREATE INDEX IF NOT EXISTS strata_outbox_due ON strata_outbox_delivery (status, available_at, event_id, listener_name)',
-				);
-				await db.unsafe(
-					'CREATE INDEX IF NOT EXISTS strata_outbox_expired ON strata_outbox_delivery (status, lease_until, event_id, listener_name)',
-				);
-			}
+			await db.unsafe(
+				'CREATE INDEX IF NOT EXISTS strata_outbox_due ON strata_outbox_delivery (status, available_at, event_id, listener_name)',
+			);
+			await db.unsafe(
+				'CREATE INDEX IF NOT EXISTS strata_outbox_expired ON strata_outbox_delivery (status, lease_until, event_id, listener_name)',
+			);
 
 			if (driver === 'pgsql' && options.rls) {
 				await db.unsafe(`ALTER TABLE strata_outbox_event ENABLE ROW LEVEL SECURITY`);

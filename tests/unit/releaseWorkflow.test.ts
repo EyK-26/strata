@@ -24,7 +24,7 @@ describe('ci.yml quality gate', () => {
 	test('HiroApp runtime is strata_app on compose, not the postgres service URL', async () => {
 		const text = await workflowSource('ci.yml');
 
-		expect(text).toContain('docker compose up -d postgres mysql redis --wait');
+		expect(text).toContain('docker compose up -d postgres redis --wait');
 		expect(text).toContain(
 			'DATABASE_URL: postgresql://postgres:dev-postgres-change-me@localhost:54329/bun_testing_test',
 		);

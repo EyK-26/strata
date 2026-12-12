@@ -120,7 +120,7 @@ describe('postgresAppRole', () => {
 		expect(postgresUrlUsername('')).toBeNull();
 		expect(postgresUrlUsername('   ')).toBeNull();
 		expect(postgresUrlUsername('postgres://localhost/app')).toBe('');
-		expect(postgresUrlUsername('mysql://root@localhost/app')).toBeNull();
+		expect(postgresUrlUsername('redis://root@localhost/app')).toBeNull();
 	});
 
 	test('requires a safe database name in the URL', () => {

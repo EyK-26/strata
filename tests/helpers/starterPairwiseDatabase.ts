@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { SQL } from 'bun';
-import { createConnection } from 'mysql2/promise';
 
 import { GeneratedSecurityAppOwner } from './generatedSecurityAppOwner';
 
@@ -25,12 +24,10 @@ export function starterLocalFixtureUrl(
 	return url;
 }
 
-export async function createStarterPairwiseDatabase(engine: 'sqlite' | 'postgres' | 'mysql') {
+export async function createStarterPairwiseDatabase(engine: 'sqlite' | 'postgres') {
 	const databaseName = `generated_security_${crypto.randomUUID().replaceAll('-', '')}`;
 
-	const user = `q01_${crypto.randomUUID().replaceAll('-', '').slice(0, 18)}`;
-
-	const owner = new GeneratedSecurityAppOwner(databaseName, user);
+	const owner = new GeneratedSecurityAppOwner(databaseName);
 
 	const setup = (async () => {
 		owner.admit();
@@ -44,7 +41,7 @@ export async function createStarterPairwiseDatabase(engine: 'sqlite' | 'postgres
 
 		if (engine === 'sqlite') {
 			migrationUrl = runtimeUrl = `sqlite:${join(root, 'app.sqlite')}`;
-		} else if (engine === 'postgres') {
+		} else {
 			const admin = starterLocalFixtureUrl(process.env.MIGRATION_DATABASE_URL, [
 				'postgres:',
 				'postgresql:',
@@ -65,32 +62,6 @@ export async function createStarterPairwiseDatabase(engine: 'sqlite' | 'postgres
 			owner.database = 'acquired';
 			owner.admit();
 			admin.pathname = runtime.pathname = `/${databaseName}`;
-			migrationUrl = admin.href;
-			runtimeUrl = runtime.href;
-		} else {
-			const admin = starterLocalFixtureUrl(process.env.MYSQL_OBSERVABILITY_ADMIN_URL, ['mysql:']);
-
-			owner.connectionAttempted = true;
-			owner.mysql = await createConnection(admin.href);
-			owner.admit();
-			owner.database = 'attempted';
-			await owner.mysql.query(`CREATE DATABASE ${databaseName}`);
-			owner.database = 'acquired';
-			owner.admit();
-			owner.user = 'attempted';
-			const password = crypto.randomUUID().replaceAll('-', '');
-
-			await owner.mysql.query(`CREATE USER '${user}'@'%' IDENTIFIED BY '${password}'`);
-			owner.user = 'acquired';
-			owner.admit();
-			await owner.mysql.query(
-				`GRANT SELECT, INSERT, UPDATE, DELETE ON ${databaseName}.* TO '${user}'@'%'`,
-			);
-			admin.pathname = `/${databaseName}`;
-			const runtime = new URL(admin);
-
-			runtime.username = user;
-			runtime.password = password;
 			migrationUrl = admin.href;
 			runtimeUrl = runtime.href;
 		}

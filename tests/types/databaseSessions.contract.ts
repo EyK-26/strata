@@ -82,8 +82,8 @@ export function databaseSessionContracts(
 	});
 	createDatabaseBindings({
 		default: 'main',
-		// @ts-expect-error MySQL options do not accept PostgreSQL idleTimeout.
-		connections: { main: { driver: 'mysql', url: 'mysql://localhost/db', idleTimeout: 2 } },
+		// @ts-expect-error SQLite options do not accept PostgreSQL idleTimeout.
+		connections: { main: { driver: 'sqlite', filename: ':memory:', idleTimeout: 2 } },
 	});
 	// @ts-expect-error Config snapshot remains readonly at public boundary.
 	definition.default = 'other';

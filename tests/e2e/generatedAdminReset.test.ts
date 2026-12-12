@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-for (const database of ['sqlite', 'mysql', 'postgres']) {
+for (const database of ['sqlite', 'postgres']) {
 	for (const tenancy of database === 'postgres' ? ['none', 'column', 'rls'] : ['none', 'column']) {
 		test(`generated admin claim lifecycle ${database}/${tenancy} preserves rollback and production protections`, async () => {
 			const child = Bun.spawn(

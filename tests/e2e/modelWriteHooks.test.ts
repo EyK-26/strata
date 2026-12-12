@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-for (const database of ['sqlite', 'mysql', 'postgres']) {
+for (const database of ['sqlite', 'postgres']) {
 	test(`installed model write hooks ${database}: protected serialization, failure and retry`, async () => {
 		const child = Bun.spawn(
 			[

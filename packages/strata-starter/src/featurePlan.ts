@@ -41,7 +41,7 @@ export interface StarterFeaturePlan {
 	readonly conflicts: readonly string[];
 	readonly decisions: Readonly<{
 		rls: boolean;
-		sqlDriver: 'pgsql' | 'mysql' | 'sqlite';
+		sqlDriver: 'pgsql' | 'sqlite';
 		rowLocks: boolean;
 		schemaTenants: boolean;
 		mfa: boolean;
@@ -55,7 +55,6 @@ export interface StarterFeaturePlan {
 		mfaViews: boolean;
 		serverViews: boolean;
 		apiDocs: boolean;
-		mysqlDependency: boolean;
 		redisQueue: boolean;
 		redis: boolean;
 		composeUpCommand: string;
@@ -271,7 +270,6 @@ export function compileStarterFeatures(
 		mfaViews: layers.extras.mfa && cookie && !serverViews,
 		serverViews,
 		apiDocs: layers.frontend === 'api',
-		mysqlDependency: layers.database === 'mysql',
 		redisQueue: layers.queue === 'redis',
 		redis: layers.cache === 'redis' || layers.queue === 'redis',
 		composeUpCommand: docker.includes('adminer')

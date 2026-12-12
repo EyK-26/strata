@@ -40,7 +40,7 @@ const PACKAGE_DIRS = [
 	'packages/strata-starter',
 ];
 
-/** One case per code path the generator can emit. Keep MySQL and every auth kit covered. */
+/** One case per code path the generator can emit. Keep every auth kit covered. */
 const CASES: Array<{ name: string; flags: string[] }> = [
 	{
 		name: 'htmx-postgres-cookie-token-redis-smtp',
@@ -59,10 +59,10 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 		],
 	},
 	{
-		name: 'api-mysql-cookie-security-extras',
+		name: 'api-postgres-cookie-security-extras',
 		flags: [
 			'--frontend=api',
-			'--database=mysql',
+			'--database=postgres',
 			'--auth=cookie',
 			'--tenancy=none',
 			'--mfa',
@@ -111,14 +111,14 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 		],
 	},
 	{
-		name: 'api-mysql-token',
-		flags: ['--frontend', 'api', '--database', 'mysql', '--auth', 'token'],
+		name: 'api-postgres-token',
+		flags: ['--frontend', 'api', '--database', 'postgres', '--auth', 'token'],
 	},
 	{
-		name: 'htmx-mysql-cookie-security-extras',
+		name: 'htmx-postgres-cookie-security-extras',
 		flags: [
 			'--frontend=server-htmx',
-			'--database=mysql',
+			'--database=postgres',
 			'--auth=cookie',
 			'--tenancy=none',
 			'--mfa',

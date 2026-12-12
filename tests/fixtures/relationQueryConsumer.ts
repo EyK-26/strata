@@ -102,7 +102,7 @@ function scopedPlan(
 const url = process.env.DATABASE_URL;
 assert.ok(url);
 const driver = process.env.DB_CONNECTION;
-assert.ok(driver === 'sqlite' || driver === 'mysql' || driver === 'pgsql');
+assert.ok(driver === 'sqlite' || driver === 'pgsql');
 const connection: DatabaseConnectionOptions =
 	driver === 'sqlite' ? { driver, filename: url.replace(/^sqlite:/, '') } : { driver, url, max: 2 };
 const app = createApplication({

@@ -82,20 +82,6 @@ describe('typed row locks', () => {
 				buildSelectQuery(dialect, table, { joins, lock: { mode: 'update', of: ['other'] } }),
 			).toThrow('targets');
 		})(dialectFor('pgsql')));
-	test('MySQL 8+ uses its supported lock modes without PG targets', () =>
-		((dialect) => {
-			expect(buildSelectQuery(dialect, table, { lock: { mode: 'update' } }).text).toEndWith(
-				' FOR UPDATE',
-			);
-			expect(
-				buildSelectQuery(dialect, table, {
-					lock: { mode: 'share', wait: 'skipLocked' },
-				}).text,
-			).toEndWith(' FOR SHARE SKIP LOCKED');
-			expect(() =>
-				buildSelectQuery(dialect, table, { lock: { mode: 'update', of: ['stock'] } }),
-			).toThrow('only on PostgreSQL');
-		})(dialectFor('mysql')));
 	test('SQLite never silently discards locking', () =>
 		((dialect) => {
 			expect(() => buildSelectQuery(dialect, table, { lock: { mode: 'update' } })).toThrow(

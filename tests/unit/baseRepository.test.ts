@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
-import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import {
 	belongsTo,
 	hasMany,
@@ -716,88 +715,6 @@ class TransactionalAdapterFixture extends FakeConnection {
 	}
 }
 
-test('MySQL adapter failures cannot report an unidentified write as a persisted entity', async () => {
-	await runWithSqlDialect('mysql', async () => {
-		const missingId = new TransactionalAdapterFixture();
-
-		missingId.queue([{ affectedRows: 1 }]);
-		await expect(
-			withRepositories(
-				missingId,
-				[CrewRepositoryDefinition] as const,
-				([repository]) => repository.create({ name: 'one', squad_id: 1, is_active: true }),
-				'mysql',
-			),
-		).rejects.toThrow('MySQL write to crew_member did not identify its persisted primary key.');
-		expect(missingId.calls).toHaveLength(1);
-		expect(missingId.commits).toBe(0);
-		expect(missingId.rollbacks).toBe(1);
-		for (const affectedRows of [undefined, -1, 1.5]) {
-			const invalidMetadata = new TransactionalAdapterFixture();
-
-			invalidMetadata.queue([{ affectedRows }]);
-			await expect(
-				withRepositories(
-					invalidMetadata,
-					[CrewRepositoryDefinition] as const,
-					([repository]) => repository.updateById(1, { name: 'one' }),
-					'mysql',
-				),
-			).rejects.toThrow(
-				'MySQL mutations require affectedRows metadata from the framework adapter.',
-			);
-			expect(invalidMetadata.calls).toHaveLength(1);
-			expect(invalidMetadata.commits).toBe(0);
-			expect(invalidMetadata.rollbacks).toBe(1);
-			const invalidCount = new FakeConnection();
-
-			invalidCount.queue([{ affectedRows }]);
-			await expect(
-				withRepositories(
-					invalidCount,
-					[CrewRepositoryDefinition] as const,
-					([repository]) => repository.deleteWhere({ where: { id: 1 } }),
-					'mysql',
-				),
-			).rejects.toThrow(
-				'MySQL conditional writes require affectedRows metadata from the framework adapter.',
-			);
-			expect(invalidCount.calls).toHaveLength(1);
-		}
-	});
-});
-
-test('MySQL upsert rejects absent conflict identities and rolls back an unresolved readback', async () => {
-	await runWithSqlDialect('mysql', async () => {
-		const absentConflict = new TransactionalAdapterFixture();
-
-		await expect(
-			withRepositories(
-				absentConflict,
-				[CrewRepositoryDefinition] as const,
-				([repository]) => repository.upsert({ name: 'one' }, ['squad_id']),
-				'mysql',
-			),
-		).rejects.toThrow('MySQL upsert requires non-null supplied conflict-column values.');
-		expect(absentConflict.calls).toEqual([]);
-		expect(absentConflict.rollbacks).toBe(1);
-		const noReadback = new TransactionalAdapterFixture();
-
-		noReadback.queue([{ insertId: 0, affectedRows: 1 }]);
-		await expect(
-			withRepositories(
-				noReadback,
-				[CrewRepositoryDefinition] as const,
-				([repository]) => repository.upsert({ id: 1, name: 'one' }, ['id']),
-				'mysql',
-			),
-		).rejects.toThrow('MySQL upsert could not resolve the persisted row; transaction rolled back.');
-		expect(noReadback.calls).toHaveLength(2);
-		expect(noReadback.commits).toBe(0);
-		expect(noReadback.rollbacks).toBe(1);
-	});
-});
-
 test('row-locked chunk scans retain their query contract when there are no matching rows', async () => {
 	const connection = new TransactionalAdapterFixture();
 
@@ -854,21 +771,4 @@ test('chunk scans recognize explicit primary-key orders without using offsets', 
 			},
 		);
 	}
-});
-
-test('MySQL insert rolls back when the adapter cannot read back its reported insert ID', async () => {
-	const connection = new TransactionalAdapterFixture();
-
-	connection.queue([{ insertId: 12, affectedRows: 1 }]);
-	await expect(
-		withRepositories(
-			connection,
-			[CrewRepositoryDefinition] as const,
-			([repository]) => repository.create({ name: 'one', squad_id: 1, is_active: true }),
-			'mysql',
-		),
-	).rejects.toThrow('Insert into crew_member did not return a record.');
-	expect(connection.calls).toHaveLength(2);
-	expect(connection.commits).toBe(0);
-	expect(connection.rollbacks).toBe(1);
 });

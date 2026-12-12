@@ -1239,7 +1239,10 @@ describe('durable SQL outbox on SQLite', () => {
 
 					attempts++;
 
-					return Object.assign(new Error('deadlock'), { errno: 1213 });
+					return Object.assign(new Error('deadlock'), {
+						errno: '40P01',
+						code: 'ERR_POSTGRES_SERVER_ERROR',
+					});
 				};
 				await expectNativeFailure(outbox.processNext(), 'deadlock');
 				expect(attempts).toBe(5);

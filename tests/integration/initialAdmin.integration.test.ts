@@ -7,8 +7,6 @@ import { join } from 'node:path';
 
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { SQL } from 'bun';
-import type { RowDataPacket } from 'mysql2';
-import { createPool } from 'mysql2/promise';
 
 import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan.ts';
 import {
@@ -28,7 +26,7 @@ import { installGeneratedAppDependencies } from '../unit/cli/helpers';
 const secret = 'independent-private-bootstrap-secret';
 
 async function exercise(
-	driver: 'sqlite' | 'postgres' | 'mysql',
+	driver: 'sqlite' | 'postgres',
 	db: MigrationDatabase,
 	url: string,
 	directory: string,
@@ -304,13 +302,9 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 		await db.unsafe(
 			`CREATE TRIGGER fail_admin_insert BEFORE INSERT ON ${users} FOR EACH ROW EXECUTE FUNCTION fail_admin_insert()`,
 		);
-	} else if (driver === 'sqlite') {
-		await db.unsafe(
-			`CREATE TRIGGER fail_admin_insert BEFORE INSERT ON ${users} WHEN NEW.email='fail@example.test' BEGIN SELECT RAISE(ABORT, 'fixture failure'); END`,
-		);
 	} else {
 		await db.unsafe(
-			`ALTER TABLE ${users} ADD CONSTRAINT fail CHECK (email <> 'fail@example.test')`,
+			`CREATE TRIGGER fail_admin_insert BEFORE INSERT ON ${users} WHEN NEW.email='fail@example.test' BEGIN SELECT RAISE(ABORT, 'fixture failure'); END`,
 		);
 	}
 
@@ -446,81 +440,4 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 		}
 	},
 	25_000,
-);
-
-test.skipIf(!process.env.MYSQL_OBSERVABILITY_ADMIN_URL)(
-	'generated initial-admin command enforces atomic one-time provisioning on MySQL',
-	async () => {
-		const control = createPool(process.env.MYSQL_OBSERVABILITY_ADMIN_URL ?? '');
-
-		const name = `admin_${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`;
-
-		const password = crypto.randomUUID();
-
-		const directory = await mkdtemp(join(tmpdir(), 'strata-admin-mysql-'));
-
-		let owner: ReturnType<typeof createPool> | undefined;
-
-		let created = false,
-			userCreated = false;
-
-		try {
-			await control.query(`CREATE DATABASE ${name}`);
-			created = true;
-			await control.query(`CREATE USER '${name}'@'%' IDENTIFIED BY ?`, [password]);
-			userCreated = true;
-			await control.query(`GRANT SELECT,INSERT,UPDATE,DELETE ON ${name}.* TO '${name}'@'%'`);
-			const ownerUrl = new URL(process.env.MYSQL_OBSERVABILITY_ADMIN_URL ?? '');
-
-			ownerUrl.pathname = `/${name}`;
-			owner = createPool(ownerUrl.href);
-			const db: MigrationDatabase = {
-				async unsafe<T>(query: string, params: readonly unknown[] = []) {
-					if (!owner) {
-						throw new Error('Missing owned MySQL pool');
-					}
-
-					const [rows] = await owner.query(query, [...params]);
-
-					return Array.isArray(rows) ? (rows as T[]) : [];
-				},
-			};
-
-			const runtimeUrl = new URL(ownerUrl.href);
-
-			runtimeUrl.username = name;
-			runtimeUrl.password = password;
-			const runtime = createPool(runtimeUrl.href);
-
-			try {
-				const [identity] = await runtime.query<(RowDataPacket & { actor: string; db: string })[]>(
-					'SELECT CURRENT_USER() AS actor, DATABASE() AS db',
-				);
-
-				expect(identity.map(({ actor, db }) => ({ actor, db }))).toEqual([
-					{ actor: `${name}@%`, db: name },
-				]);
-				await expect(
-					runtime.query('CREATE TABLE forbidden_runtime_ddl (id INTEGER)'),
-				).rejects.toMatchObject({ code: 'ER_TABLEACCESS_DENIED_ERROR' });
-			} finally {
-				await runtime.end();
-			}
-			await exercise('mysql', db, runtimeUrl.href, directory);
-		} finally {
-			await owner?.end();
-
-			if (created) {
-				await control.query(`DROP DATABASE ${name}`);
-			}
-
-			if (userCreated) {
-				await control.query(`DROP USER '${name}'@'%'`);
-			}
-
-			await control.end();
-			await rm(directory, { recursive: true, force: true });
-		}
-	},
-	25000,
 );

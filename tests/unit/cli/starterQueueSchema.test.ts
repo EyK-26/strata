@@ -26,7 +26,7 @@ function failedJobSchema(database: DatabaseLayer): string {
 	return statement;
 }
 
-test.each(['postgres', 'mysql', 'sqlite'] as const)(
+test.each(['postgres', 'sqlite'] as const)(
 	'generated %s queue schema declares nullable text handoff alongside its native payload storage',
 	(database) => {
 		const statement = failedJobSchema(database);
