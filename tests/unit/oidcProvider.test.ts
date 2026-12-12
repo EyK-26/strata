@@ -83,9 +83,9 @@ afterEach(() => {
 describe('OidcProvider', () => {
 	const options = {
 		name: 'oidc-test',
-		issuer: 'https://issuer.example.com/',
+		issuer: 'https://issuer.example.com',
 		clientId: 'client-id',
-		clientSecret: 'client-secret',
+		clientSecret: 'oidc-fixture-client-secret-at-least-32-bytes',
 		redirectUri: 'https://app.example.com/callback',
 	};
 
@@ -232,6 +232,22 @@ describe('OidcProvider', () => {
 		});
 	});
 
+	test('code exchange accepts an ID token without the optional access-token hash', async () => {
+		mockPublicDns();
+		const handshake = createOidcHandshake();
+
+		mockOidcNetwork(signRs256IdToken({
+			sub: 'user-no-hash',
+			iss: options.issuer,
+			aud: options.clientId,
+			nonce: handshake.nonce,
+			email: 'no-hash@example.test',
+			at_hash: undefined,
+		}));
+		await expect(new OidcProvider(options).exchangeCode('code', options.redirectUri, handshake))
+			.resolves.toMatchObject({ email: 'no-hash@example.test' });
+	});
+
 	test('falls back to sub when the ID token omits name', async () => {
 		mockPublicDns();
 		const handshake = createOidcHandshake();
@@ -370,7 +386,7 @@ describe('OidcProvider', () => {
 				nonce: handshake.nonce,
 				email: 'jwt@example.com',
 			},
-			{ secret: 'client-secret' },
+			{ secret: 'oidc-fixture-client-secret-at-least-32-bytes' },
 		);
 
 		mockOidcNetwork(idToken);

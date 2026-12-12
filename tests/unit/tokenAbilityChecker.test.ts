@@ -21,3 +21,17 @@ describe('token ability checker', () => {
 		expect(() => checker.requireAbility({ id: 1, abilities: ['*'] }, 'audit:export')).not.toThrow();
 	});
 });
+
+test('malformed capability metadata and blank ability checks fail closed', () => {
+	for (const abilities of ['*', { includes: () => true }, ['*', 42], null]) {
+		expect(createTokenAbilityChecker().tokenCan({ id: 1, abilities: abilities as never }, 'read')).toBe(
+			false,
+		);
+	}
+	const checker = createTokenAbilityChecker();
+
+	for (const ability of ['', ' ', '\n']) {
+		expect(checker.tokenCan({ id: 1, abilities: ['*'] }, ability)).toBe(false);
+		expect(() => checker.requireAbility({ id: 1, abilities: ['*'] }, ability)).toThrow(ForbiddenError);
+	}
+});

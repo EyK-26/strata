@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
 import {
+	createScimTokenResolver,
 	parseScimTenantTokens,
 	resolveScimTenantFromToken,
 } from '@getstrata/core/security/scimTenantTokens';
@@ -56,15 +57,47 @@ describe('scimTenantTokens', () => {
 		expect(resolveScimTenantFromToken('non-empty-presented', process.env)).toBeNull();
 	});
 
-	test('ignores malformed tenant token entries and unknown tokens', () => {
+	test('rejects malformed tenant token entries and refuses unknown tokens', () => {
 		delete process.env.SCIM_TENANT_TOKENS;
 		delete process.env.SCIM_BEARER_TOKEN;
-		expect(parseScimTenantTokens('bad-entry,2:valid-token')).toEqual(new Map([[2, 'valid-token']]));
+		expect(() => parseScimTenantTokens('bad-entry,2:valid-token')).toThrow('SCIM tenant token');
 		expect(parseScimTenantTokens('')).toEqual(new Map());
 		expect(parseScimTenantTokens('   ')).toEqual(new Map());
-		expect(parseScimTenantTokens('0:zero,abc:token,-2:neg')).toEqual(new Map());
+		expect(() => parseScimTenantTokens('0:zero,abc:token,-2:neg')).toThrow('SCIM tenant token');
 		expect(resolveScimTenantFromToken('unknown-token', process.env)).toBeNull();
 		process.env.SCIM_BEARER_TOKEN = 'global-scim-token';
 		expect(resolveScimTenantFromToken('unknown-token', process.env)).toBeNull();
 	});
+});
+
+test('SCIM token configuration preserves colon-containing credentials and needs no global token', () => {
+	const environment = { SCIM_TENANT_TOKENS: '2:issuer:tenant:secret' };
+
+	const resolve = createScimTokenResolver(environment);
+
+	environment.SCIM_TENANT_TOKENS = '3:changed';
+	expect(resolve('issuer:tenant:secret')).toBe(2);
+	expect(resolve('issuer')).toBeNull();
+	expect(resolve('changed')).toBeNull();
+	expect(createScimTokenResolver({})('anything')).toBeNull();
+});
+
+test('SCIM rejects lossy IDs, empty entries, duplicate tenants and ambiguous credentials', () => {
+	for (const raw of [
+		'1junk:secret', '1.5:secret', '1e2:secret', '+1:secret', '01:secret',
+		'9007199254740992:secret', '1:', ':secret', '1:secret,', '1:one,,2:two',
+		'1:one,1:two', '1:shared,2:shared', '1:inner whitespace',
+	]) {
+		try {
+			parseScimTenantTokens(raw);
+			throw new Error('Expected invalid configuration');
+		} catch (error) {
+			expect(error).toBeInstanceOf(TypeError);
+			expect(String(error)).not.toContain('secret');
+		}
+	}
+	expect(() => createScimTokenResolver({
+		SCIM_TENANT_TOKENS: '2:shared',
+		SCIM_BEARER_TOKEN: 'shared',
+	})).toThrow('ambiguous');
 });
