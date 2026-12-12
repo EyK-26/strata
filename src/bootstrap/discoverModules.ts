@@ -5,8 +5,8 @@ import { join, resolve } from 'node:path';
 import type { AppModule } from './contracts';
 import {
 	importInfrastructure,
-	infrastructureManifest,
 	type InfrastructureDiscoveryOptions,
+	infrastructureManifest,
 	isSystemError,
 } from './infrastructureDiscovery';
 

@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { discoverJobs } from '@getstrata/bootstrap/discoverJobs';
-import { discoverModels } from '@getstrata/bootstrap/discoverModels';
 import { discoverListeners } from '@getstrata/bootstrap/discoverListeners';
+import { discoverModels } from '@getstrata/bootstrap/discoverModels';
 import { createModuleDiscovery, ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
 import { resetDiscoverJobsForTests } from '@getstrata/bootstrap/testing';
 import { Job } from '@getstrata/core/queue';
@@ -461,12 +461,8 @@ test('discovery honors empty lists and rejects malformed manifests before scans'
 		await expect(discoverJobs(jobRegistry, { directory, manifest })).rejects.toThrow(
 			'Discovery manifest',
 		);
-		await expect(discoverListeners({ directory, manifest })).rejects.toThrow(
-			'Discovery manifest',
-		);
-		await expect(discoverModels({ directory, manifest })).rejects.toThrow(
-			'Discovery manifest',
-		);
+		await expect(discoverListeners({ directory, manifest })).rejects.toThrow('Discovery manifest');
+		await expect(discoverModels({ directory, manifest })).rejects.toThrow('Discovery manifest');
 		await expect(ensureModulesLoaded({ directory, manifest })).rejects.toThrow(
 			'Discovery manifest',
 		);

@@ -7,11 +7,11 @@ import {
 	type ServiceProvider,
 } from '@getstrata/bootstrap/contracts';
 import { createDatabaseReadinessBindings } from '@getstrata/bootstrap/databaseReadiness';
+import type { JobManifestEntry } from '@getstrata/bootstrap/discoverJobs';
 import {
 	discoverListeners,
 	type ListenerDeclarations,
 } from '@getstrata/bootstrap/discoverListeners';
-import type { JobManifestEntry } from '@getstrata/bootstrap/discoverJobs';
 import { ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
 import { createHealthRoutes } from '@getstrata/bootstrap/health';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
@@ -269,12 +269,16 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		publicTenancy: snapshotPublicTenancy(input.publicTenancy),
 		models: Object.freeze([...input.models]),
 		discovery: Object.freeze({
-			modules: input.discovery?.modules === undefined
-				? undefined : Object.freeze([...input.discovery.modules]),
-			jobs: input.discovery?.jobs === undefined
-				? undefined : Object.freeze([...input.discovery.jobs]),
-			listeners: input.discovery?.listeners === undefined
-				? undefined : Object.freeze([...input.discovery.listeners]),
+			modules:
+				input.discovery?.modules === undefined
+					? undefined
+					: Object.freeze([...input.discovery.modules]),
+			jobs:
+				input.discovery?.jobs === undefined ? undefined : Object.freeze([...input.discovery.jobs]),
+			listeners:
+				input.discovery?.listeners === undefined
+					? undefined
+					: Object.freeze([...input.discovery.listeners]),
 		}),
 		policies: definePolicies(input.policies ?? {}),
 		repositories: Object.freeze([...(input.repositories ?? [])]),

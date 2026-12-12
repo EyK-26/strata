@@ -82,6 +82,7 @@ export const models = await discoverModels({directory:import.meta.dir});
 		for (const suffix of ['test.ts', 'spec.js', 'test.mts', 'spec.mjs']) {
 			await writeFile(join(path, `ignored.${suffix}`), 'throw new Error("test imported");');
 		}
+
 		await symlink(join(path, 'register.ts'), join(path, 'linked.ts'));
 		const loaded = await import(pathToFileURL(join(path, 'register.ts')).href);
 
@@ -89,10 +90,12 @@ export const models = await discoverModels({directory:import.meta.dir});
 		const parent = await import(pathToFileURL(join(path, 'Parent.ts')).href);
 
 		expect(parent.constructions).toBe(0);
-		expect(await discoverModels({
-			directory: path,
-			manifest: [parent.DiscoveredParent, parent.DiscoveredParent],
-		})).toEqual([parent.DiscoveredParent]);
+		expect(
+			await discoverModels({
+				directory: path,
+				manifest: [parent.DiscoveredParent, parent.DiscoveredParent],
+			}),
+		).toEqual([parent.DiscoveredParent]);
 		await Promise.all([discoverModels({ directory: path }), discoverModels({ directory: path })]);
 		expect(parent.constructions).toBe(0);
 		expect(parent.DiscoveredParent.repository.table.name).toBe('discovered');
@@ -188,10 +191,12 @@ test('model manifests bypass files and validate original definitions', async () 
 
 	await writeFile(join(path, 'poison.ts'), 'throw new Error("must not scan");');
 	expect(await discoverModels({ directory: path, manifest: [] })).toEqual([]);
-	await expect(discoverModels({
-		directory: path,
-		manifest: [{ kind: 'model', name: 'forged' }] as never,
-	})).rejects.toThrow('Expected original database definition');
+	await expect(
+		discoverModels({
+			directory: path,
+			manifest: [{ kind: 'model', name: 'forged' }] as never,
+		}),
+	).rejects.toThrow('Expected original database definition');
 });
 
 test('model exclusion paths apply before imports at any depth', async () => {

@@ -21,10 +21,15 @@ test('a bundled application uses explicit discovery without directory imports', 
 			await writeFile(join(root, directory, name), 'throw new Error("unexpected discovery");');
 		}
 
-		await writeFile(join(root, 'tsconfig.json'), JSON.stringify({
-			compilerOptions: { module: 'Preserve', moduleResolution: 'bundler' },
-		}));
-		await writeFile(join(root, 'entry.ts'), `
+		await writeFile(
+			join(root, 'tsconfig.json'),
+			JSON.stringify({
+				compilerOptions: { module: 'Preserve', moduleResolution: 'bundler' },
+			}),
+		);
+		await writeFile(
+			join(root, 'entry.ts'),
+			`
 import {defineApp} from '@getstrata/bootstrap';
 import {createServiceToken} from '@getstrata/core/contracts/token';
 import {Job} from '@getstrata/core/queue';
@@ -76,7 +81,8 @@ try {
  const stop=await boot.application.stop();
  if(!stop.successful)throw Error('Bundled cleanup failed');
 }
-`);
+`,
+		);
 
 		const built = await Bun.build({
 			tsconfig: join(root, 'tsconfig.json'),
@@ -91,19 +97,26 @@ try {
 		}
 
 		await rm(join(root, 'entry.ts'));
-		const child = Bun.spawn([
-			process.execPath, '--tsconfig-override', join(root, 'tsconfig.json'),
-			join(root, 'bundle/entry.js'),
-		], {
-			cwd: root,
-			env: { ...process.env, DISCOVERY_ROOT: root, DATABASE_URL: database.url },
-			stdout: 'pipe',
-			stderr: 'pipe',
-			timeout: 30_000,
-		});
+		const child = Bun.spawn(
+			[
+				process.execPath,
+				'--tsconfig-override',
+				join(root, 'tsconfig.json'),
+				join(root, 'bundle/entry.js'),
+			],
+			{
+				cwd: root,
+				env: { ...process.env, DISCOVERY_ROOT: root, DATABASE_URL: database.url },
+				stdout: 'pipe',
+				stderr: 'pipe',
+				timeout: 30_000,
+			},
+		);
 
 		const [exit, output, errors] = await Promise.all([
-			child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+			child.exited,
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
 		]);
 
 		if (exit !== 0) {
@@ -117,7 +130,8 @@ try {
 		}
 
 		expect(JSON.parse(result.slice('DISCOVERY_RESULT '.length))).toEqual({
-			handled: 1, booted: 1,
+			handled: 1,
+			booted: 1,
 		});
 	} finally {
 		await rm(root, { recursive: true, force: true });

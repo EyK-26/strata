@@ -60,6 +60,6 @@ describe('discoverModules', () => {
 	});
 
 	test('requires an explicit source', async () => {
-		await expect(ensureModulesLoaded({})).rejects.toThrow('explicit modulesDir or manifest');
+		await expect(ensureModulesLoaded({})).rejects.toThrow('explicit directory or manifest');
 	});
 });

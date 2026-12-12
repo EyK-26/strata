@@ -538,7 +538,7 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 	// Independent runtime inventory from the owned executable route map.
 	// Keep the route baseline assertion separate from OpenAPI rendering below.
 	assert.match(
-		await run([cli, 'help'], { env: { ...env, OTEL_SDK_DISABLED: 'true' } }),
+		(await run([cli, 'help'], { env: { ...env, OTEL_SDK_DISABLED: 'true' } })).output,
 		/Available commands/,
 	);
 	const probe = join(fixture.app, 'acceptance-routes.ts');

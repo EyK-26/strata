@@ -34,13 +34,14 @@ class JobRegistry {
 			return name;
 		}
 
-		const constructor = job.constructor;
+		const jobClass = job.constructor;
 
-		const declared = 'jobName' in constructor ? constructor.jobName : undefined;
+		const declared = 'jobName' in jobClass ? jobClass.jobName : undefined;
 
-		const label = typeof declared === 'string' && declared.trim()
-			? declared
-			: constructor.name || '<anonymous>';
+		const label =
+			typeof declared === 'string' && declared.trim()
+				? declared
+				: jobClass.name || '<anonymous>';
 
 		throw new Error(
 			'Job is not registered with the queue worker registry. ' +

@@ -63,27 +63,45 @@ class DeclaredJob extends UnnamedJob {
 test('every job admission path names unregistered jobs before business work', async () => {
 	const registry = new JobRegistry();
 
-	const local = new ResilientQueue({
-		runAttempt: async () => { throw new Error('Unexpected attempt'); },
-		recordFailure: async () => { throw new Error('Unexpected failure record'); },
-	}, registry, { maxAttempts: 1, backoffMs: 0 });
+	const local = new ResilientQueue(
+		{
+			runAttempt: async () => {
+				throw new Error('Unexpected attempt');
+			},
+			recordFailure: async () => {
+				throw new Error('Unexpected failure record');
+			},
+		},
+		registry,
+		{ maxAttempts: 1, backoffMs: 0 },
+	);
 
 	const redis = new RedisStreamsQueue('redis://127.0.0.1:1', registry);
 
-	const identity = createIdentityQueue({
-		async dispatch() { throw new Error('Unexpected dispatch'); },
-	}, registry, {
-		seal() { throw new Error('Unexpected handoff'); },
-		verify() { throw new Error('Unexpected verification'); },
-	}, { actor: { kind: 'system', policy: 'diagnostics.test' } });
+	const identity = createIdentityQueue(
+		{
+			async dispatch() {
+				throw new Error('Unexpected dispatch');
+			},
+		},
+		registry,
+		{
+			seal() {
+				throw new Error('Unexpected handoff');
+			},
+			verify() {
+				throw new Error('Unexpected verification');
+			},
+		},
+		{ actor: { kind: 'system', policy: 'diagnostics.test' } },
+	);
 
 	try {
 		for (const queue of [local, redis, identity]) {
 			await expect(queue.dispatch(new UnnamedJob(), {})).rejects.toThrow('UnnamedJob');
-			await expect(queue.dispatch(new DeclaredJob(), {})).rejects.toThrow(
-				'diagnostics.declared',
-			);
+			await expect(queue.dispatch(new DeclaredJob(), {})).rejects.toThrow('diagnostics.declared');
 		}
+
 		expect(registry.names()).toEqual([]);
 	} finally {
 		await local.close();
@@ -99,7 +117,9 @@ test('main role errors name both logins without exposing credentials', async () 
 	};
 
 	const failure = await assertRlsLiveDatabaseRole(environment, async () => ({
-		rolname: 'different_user', rolsuper: false, rolbypassrls: false,
+		rolname: 'different_user',
+		rolsuper: false,
+		rolbypassrls: false,
 	})).catch((error: unknown) => error);
 
 	expect(String(failure)).toContain('APP_DATABASE_URL');
@@ -119,18 +139,30 @@ test('main role errors name both logins without exposing credentials', async () 
 test('operations role errors name logins and retain redaction and cleanup', async () => {
 	let closed = 0;
 
-	const failure = await assertOperationsDatabase({
-		driver: 'pgsql',
-		url: 'postgres://configured_ops:private-password@private-host/private-db',
-	}, () => ({
-		async unsafe() {
-			return [{
-				login_role: 'connected_ops', database_name: 'private-db', bypass_rls: true,
-				administrative: false, role_admin: false, session_role: true,
-			}];
+	const failure = await assertOperationsDatabase(
+		{
+			driver: 'pgsql',
+			url: 'postgres://configured_ops:private-password@private-host/private-db',
 		},
-		close() { closed++; },
-	})).catch((error: unknown) => error);
+		() => ({
+			async unsafe() {
+				return [
+					{
+						login_role: 'connected_ops',
+						database_name: 'private-db',
+						bypass_rls: true,
+						administrative: false,
+						role_admin: false,
+						session_role: true,
+						runtime_isolated: true,
+					},
+				];
+			},
+			close() {
+				closed++;
+			},
+		}),
+	).catch((error: unknown) => error);
 
 	expect(String(failure)).toContain('OPERATIONS_DATABASE_URL');
 	expect(String(failure)).toContain('configured_ops');

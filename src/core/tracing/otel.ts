@@ -45,7 +45,7 @@ function numberOption(
 }
 
 // Share API context across package entrypoints; do not replace an application's installed manager.
-function ensureContextManager(context: typeof import('@opentelemetry/api')['context']): void {
+function ensureContextManager(context: (typeof import('@opentelemetry/api'))['context']): void {
 	const key = Symbol.for('@getstrata/otel-context-installed');
 
 	const state: { [key: symbol]: boolean | undefined } = globalThis;
@@ -210,8 +210,9 @@ function createSdkRuntime(
 	const { W3CTraceContextPropagator }: typeof import('@opentelemetry/core') =
 		requireTelemetry('@opentelemetry/core');
 
-	const { resourceFromAttributes }: typeof import('@opentelemetry/resources') =
-		requireTelemetry('@opentelemetry/resources');
+	const { resourceFromAttributes }: typeof import('@opentelemetry/resources') = requireTelemetry(
+		'@opentelemetry/resources',
+	);
 
 	const {
 		AlwaysOffSampler,

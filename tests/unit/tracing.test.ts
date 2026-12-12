@@ -283,6 +283,7 @@ test('shutdown flushes queued spans before resource close through the lifecycle 
 
 test('a disabled tracing provider keeps the captured setting and acquires no runtime', async () => {
 	const env = { OTEL_SDK_DISABLED: 'true' };
+
 	const provider = createTracingProvider({ env });
 
 	env.OTEL_SDK_DISABLED = 'false';
