@@ -2,7 +2,7 @@ import type { DatabaseSession, TransactionSession } from '../database/session';
 
 import type { EstablishedDatabasePolicy, ScopedPolicy } from './scopedDatabasePolicy';
 
-export function runWithScopedTenantTransaction<T>(
+export async function runWithScopedTenantTransaction<T>(
 	selected: DatabaseSession | TransactionSession,
 	policy: ScopedPolicy,
 	established: EstablishedDatabasePolicy,
@@ -11,7 +11,7 @@ export function runWithScopedTenantTransaction<T>(
 	return policy.run(selected, established, callback);
 }
 
-export function runWithMigrationBypass<T>(
+export async function runWithMigrationBypass<T>(
 	selected: DatabaseSession | TransactionSession,
 	policy: ScopedPolicy,
 	callback: (child: TransactionSession) => T | Promise<T>,
@@ -19,7 +19,7 @@ export function runWithMigrationBypass<T>(
 	return policy.run(selected, { kind: 'bypass' }, callback);
 }
 
-export function runWithMigrationBypassForIdentifier<T>(
+export async function runWithMigrationBypassForIdentifier<T>(
 	selected: DatabaseSession | TransactionSession,
 	policy: ScopedPolicy,
 	identifier: string | number,

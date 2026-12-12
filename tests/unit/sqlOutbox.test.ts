@@ -541,9 +541,9 @@ describe('durable SQL outbox on SQLite', () => {
 					const other = createPersistenceInvocation(first.application, 'other');
 
 					await second.transaction(async (selected) => {
-						expect(() =>
+						await expect(
 							outbox.publish(selected, 'orders.created', {}, { tenantId: null }),
-						).toThrow('scope');
+						).rejects.toThrow('scope');
 						await expect(outbox.getDelivery(selected, 'order:1', 'receipt')).rejects.toThrow(
 							'scope',
 						);
@@ -553,9 +553,9 @@ describe('durable SQL outbox on SQLite', () => {
 					});
 					await other({ kind: 'command' }, ({ database }) =>
 						database.transaction(async (selected) => {
-							expect(() =>
+							await expect(
 								outbox.publish(selected, 'orders.created', {}, { tenantId: null }),
-							).toThrow('scope');
+							).rejects.toThrow('scope');
 							await expect(outbox.getDelivery(selected, 'order:1', 'receipt')).rejects.toThrow(
 								'scope',
 							);
@@ -578,7 +578,9 @@ describe('durable SQL outbox on SQLite', () => {
 					});
 					gate.resolve();
 					expect(await bounded(stale)).toBe(false);
-					expect(() => outbox.publish(expired, 'orders.created', {}, { tenantId: null })).toThrow();
+					await expect(
+						outbox.publish(expired, 'orders.created', {}, { tenantId: null }),
+					).rejects.toThrow();
 					await expect(outbox.getDelivery(expired, 'order:1', 'receipt')).rejects.toThrow();
 					expect(await first.delivery()).toEqual([]);
 					expect(await second.delivery()).toEqual([]);
@@ -1701,21 +1703,21 @@ test('public selected publication rejects malformed immutable origin and option 
 				for (const options of [{}, Object.create({ tenantId: 42 }), accessor]) {
 					const before = statements;
 
-					expect(() => outbox.publish(selected, 'orders.created', {}, options as never)).toThrow(
-						'Outbox metadata requires own data fields.',
-					);
+					await expect(
+						outbox.publish(selected, 'orders.created', {}, options as never),
+					).rejects.toThrow('Outbox metadata requires own data fields.');
 					expect(statements).toBe(before);
 				}
 
-				expect(() => outbox.publish(selected, 'orders.created', {}, null as never)).toThrow(
+				await expect(outbox.publish(selected, 'orders.created', {}, null as never)).rejects.toThrow(
 					'Invalid outbox declaration.',
 				);
 				expect(getterEffects).toBe(0);
 				const before = statements;
 
-				expect(() => outbox.publish(selected, 'orders.created', {}, { tenantId: 43 })).toThrow(
-					'Outbox publication tenant must match its immutable execution.',
-				);
+				await expect(
+					outbox.publish(selected, 'orders.created', {}, { tenantId: 43 }),
+				).rejects.toThrow('Outbox publication tenant must match its immutable execution.');
 				expect(statements).toBe(before);
 				const coercible = {
 					get length() {

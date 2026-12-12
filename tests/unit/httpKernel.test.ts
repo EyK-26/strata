@@ -279,14 +279,14 @@ describe('HttpKernel', () => {
 		expect(calls).toBe(1);
 	});
 
-	test('replaces a client request id that is not a short token', async () => {
+	test('replaces a client request id that is not a short visible-ASCII token', async () => {
 		const kernel = createHttpKernel(createKernelDependencies());
 
 		const route = kernel.wrapWeb(async () => new Response('ok'));
 
-		const accepted = ['abc-123', 'trace.42:7_x', 'a'.repeat(128)];
+		const accepted = ['abc-123', 'trace.42:7_x', 'dGVzdA+/=', 'kong#1@edge', 'a'.repeat(200)];
 
-		const replaced = ['', ' ', 'a'.repeat(129), 'two words', 'line\tbreak', '<script>', 'é'];
+		const replaced = ['', ' ', 'a'.repeat(201), 'two words', 'line\tbreak', 'say"hi', 'a\\b', 'é'];
 
 		for (const value of [...accepted, ...replaced]) {
 			const response = await route(

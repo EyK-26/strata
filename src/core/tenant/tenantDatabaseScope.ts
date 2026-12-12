@@ -3,7 +3,7 @@ import type { DatabaseSession, TransactionSession } from '../database/session';
 import type { ScopedPolicy } from './scopedDatabasePolicy';
 import { runWithTenant, type TenantContext } from './tenantContext';
 
-export function runWithTenantDatabase<T>(
+export async function runWithTenantDatabase<T>(
 	selected: DatabaseSession | TransactionSession,
 	policy: ScopedPolicy,
 	tenant: TenantContext,

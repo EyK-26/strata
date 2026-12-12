@@ -6,9 +6,10 @@
  * ship from one module: a shared shim (scripts/core-shared-subpaths.ts) or a canonical
  * standalone subpath.
  *
- * Copies the bundler leaves unreferenced count too: they cannot create instances, but they
- * show that an import reached the module by a second path, which duplicates its code and
- * splits identity as soon as the copy is used.
+ * Every copy counts, including one nothing references: it cannot create instances yet, but it
+ * shows the module reached the bundle twice (a second import path, or a subpath bundle that
+ * inlines it), which duplicates its code and splits identity as soon as the copy is used.
+ * The check cannot tell which copy is unused, so the report lists them all.
  */
 import { join, relative } from 'node:path';
 
@@ -112,7 +113,7 @@ if (import.meta.main) {
 		}
 
 		console.error(
-			'Ship each from one module. A copy nothing references comes from importing its module by a second path (for example a relative import of a module the bundle already loads from #strata-orm-runtime): import it the same way everywhere. Otherwise add its subpath to CORE_SHARED_SUBPATHS or make it a canonical standalone subpath (scripts/core-shared-subpaths.ts).',
+			'Ship each from one module. Two copies in one file (a renamed `Name2`) usually mean the module is imported by a second path, for example a relative import of a module the bundle already loads from #strata-orm-runtime: import it the same way everywhere. Copies in different files mean a bundled subpath inlines the module: add the subpath to CORE_SHARED_SUBPATHS or make the module a canonical standalone subpath (scripts/core-shared-subpaths.ts).',
 		);
 		process.exit(1);
 	}

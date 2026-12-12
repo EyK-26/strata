@@ -244,21 +244,28 @@ the same class as the root export.
 
 ### Validation failures reject instead of throwing
 
-`policy.run(...)` (the scoped database policy, including `runWithTenantDatabase` and
-`runWithScopedTenantTransaction`) and `outbox.work(...)` used to throw synchronously for a
-tenant mismatch, a session from another pool, a malformed policy or an invalid `pollMs`.
-They now return a rejected promise, like every other failure of these calls.
+These calls used to throw synchronously for some invalid input and now return a rejected
+promise, like every other failure they report:
 
-- Code that awaits the call needs no change.
-- Replace `expect(() => policy.run(...)).toThrow(...)` in tests with
-  `await expect(policy.run(...)).rejects.toThrow(...)`.
+- `policy.run(...)` (the scoped database policy), `runWithTenantDatabase`,
+  `runWithScopedTenantTransaction`, `runWithMigrationBypass` and
+  `runWithMigrationBypassForIdentifier`: a tenant mismatch, a session from another pool, a
+  malformed policy, or a missing tenant or policy.
+- `outbox.publish(...)` and `outbox.work(...)`: a foreign or expired session, malformed
+  options, a tenant mismatch or an invalid `pollMs`.
+
+Code that awaits the call needs no change. Code that catches the synchronous throw does:
+a `try`/`catch` around a call that is not awaited, or `assert.throws(() => ...)` in tests.
+Await the call, or use `await assert.rejects(promise)`. Bun's `expect(fn).toThrow()` also
+passes for a rejected promise, but `await expect(promise).rejects.toThrow()` says what the
+call does.
 
 ### Client request ids must be short tokens
 
-An incoming `X-Request-Id` is reused only when it is 1 to 128 characters of letters,
-digits, `.`, `_`, `:` or `-`. Any other value, including an empty header, is replaced by
-a generated UUID, which is echoed in the response. An empty header used to fail every
-kernel route with a 500.
+An incoming `X-Request-Id` is reused only when it is 1 to 200 visible ASCII characters
+other than `"` and `\`. Any other value, including an empty header or one with spaces or
+non-ASCII characters, is replaced by a generated UUID, which is echoed in the response.
+An empty header used to fail every kernel route with a 500.
 
 ### Run the CLI with `bun strata`
 
