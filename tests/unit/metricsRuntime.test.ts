@@ -32,7 +32,7 @@ test('metrics runtime owns only lazy SQL collectors and borrows tracing/acquisit
 	try {
 		const acquisition = createTransactionAcquisitionMetrics();
 
-		const queue = { redisUrl: 'redis://127.0.0.1:1', transport: 'streams' as const, timeoutMs: 1 };
+		const queue = { redisUrl: 'redis://127.0.0.1:1', timeoutMs: 1 };
 
 		const runtime = createMetricsRuntime({
 			outbox: { observeReadOnly },

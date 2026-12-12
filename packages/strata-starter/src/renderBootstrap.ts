@@ -11,7 +11,6 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 		SPA_PREFIX: layers.spaPrefix,
 		CACHE_DRIVER: layers.cache,
 		QUEUE_DRIVER: layers.queue,
-		...(decisions.redisQueue ? { QUEUE_REDIS_TRANSPORT: 'streams' } : {}),
 		MAIL_DRIVER: layers.mail,
 		TENANCY_DRIVER: layers.tenancy,
 	};

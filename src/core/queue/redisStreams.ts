@@ -2,9 +2,8 @@ import { RedisClient } from 'bun';
 
 import type { Job, Queue, QueueDispatchOptions } from './index';
 import type { JobRegistry } from './jobRegistry';
-import { defaultQueueKeys, QUEUE_KEYS, queueKeyForPriority } from './redisQueueKeys';
+import { defaultQueueKeys, queueKeyForPriority } from './redisQueueKeys';
 import {
-	assertLegacyDrained,
 	cancelStreamJob,
 	MAX_TIMER_MS,
 	readStreamTime,
@@ -12,7 +11,7 @@ import {
 	streamQueueKey,
 } from './redisStreamsProtocol';
 import type { StreamsEnqueueOptions } from './redisStreamsProtocol';
-import { CONVERT_LIST, ENQUEUE_CONTROLLED } from './redisStreamsScripts.ts';
+import { ENQUEUE_CONTROLLED } from './redisStreamsScripts.ts';
 
 class RedisStreamsQueue implements Queue {
 	private readonly client: RedisClient;
@@ -88,7 +87,6 @@ class RedisStreamsQueue implements Queue {
 
 		const key = queueKeyForPriority(job.priority, this.queueKeys);
 
-		await assertLegacyDrained(this.client, key);
 		const jobId = replayId ?? `${streamQueueKey(key)}/${crypto.randomUUID()}`;
 
 		const deadlineAtMs =
@@ -131,43 +129,6 @@ class RedisStreamsQueue implements Queue {
 	}
 }
 
-// Maintenance only. Copy a bounded FIFO batch into Streams before deleting its source.
-// Redis TIME/XADD identities persist across workers; the SQL failed_job table is retained.
-async function migrateLegacyQueueToStreams(
-	client: RedisClient,
-	options: { maintenance: true; batchSize?: number; queueKeys?: readonly string[] },
-): Promise<number> {
-	if (options.maintenance !== true) {
-		throw new Error(
-			'Queue conversion requires maintenance mode: stop all producers and workers first.',
-		);
-	}
-
-	const batchSize = options.batchSize ?? 100;
-
-	if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 1000) {
-		throw new Error('Queue conversion batchSize must be between 1 and 1000.');
-	}
-
-	let converted = 0;
-
-	for (const key of [...(options.queueKeys ?? QUEUE_KEYS)]) {
-		converted += Number(
-			await client.send('EVAL', [
-				CONVERT_LIST,
-				'4',
-				key,
-				`${key}:processing`,
-				`${key}:processing:leases`,
-				streamQueueKey(key),
-				String(batchSize),
-			]),
-		);
-	}
-
-	return converted;
-}
-
 // Internal protocol helpers, not exported as a package subpath.
 export type { StreamReservation, StreamsEnqueueOptions } from './redisStreamsProtocol';
 export {
@@ -190,4 +151,4 @@ export {
 	watchStreamDeadline,
 } from './redisStreamsProtocol';
 export { RedisStreamsWorker } from './redisStreamsWorker';
-export { migrateLegacyQueueToStreams, RedisStreamsQueue };
+export { RedisStreamsQueue };

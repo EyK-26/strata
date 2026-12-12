@@ -1,22 +1,23 @@
-import { AsyncQueue, type Job, type QueueDispatchOptions } from './index';
+import type { Job, Queue, QueueDispatchOptions } from './index';
 import type { JobRegistry } from './jobRegistry';
 import { runQueueJob, snapshotQueueJobEnvelope } from './jobRunner';
 import { type QueueRetryPolicy, resolveQueueConfig, snapshotQueueRetryPolicy } from './queueConfig';
 import type { QueueServices } from './queueServices';
 
-class ResilientQueue extends AsyncQueue {
+class ResilientQueue implements Queue {
+	private readonly active = new Set<Promise<void>>();
+	private closing?: Promise<void>;
+	private closed = false;
 	private readonly retryPolicy: QueueRetryPolicy;
 	constructor(
 		private readonly failedJobs: Pick<QueueServices, 'recordFailure' | 'runAttempt'>,
 		private readonly registry: JobRegistry,
-		private readonly asyncDispatch = false,
 		retryPolicy: QueueRetryPolicy = resolveQueueConfig(),
 	) {
-		super();
 		this.retryPolicy = snapshotQueueRetryPolicy(retryPolicy);
 	}
 
-	override async dispatch<TPayload extends object>(
+	async dispatch<TPayload extends object>(
 		job: Job<TPayload>,
 		payload: TPayload,
 		options?: QueueDispatchOptions,
@@ -58,23 +59,45 @@ class ResilientQueue extends AsyncQueue {
 			...(options?.handoff === undefined ? {} : { handoff: options.handoff }),
 		});
 
-		if (this.asyncDispatch) {
-			this.enqueue(
-				() =>
-					runQueueJob(envelope, this.failedJobs, this.registry, { retryPolicy: this.retryPolicy }),
-				(error) => {
-					console.error('[ResilientQueue] Job failed:', error);
-				},
-			);
-
-			return;
-		}
-
 		await this.track(
 			Promise.resolve().then(() =>
 				runQueueJob(envelope, this.failedJobs, this.registry, { retryPolicy: this.retryPolicy }),
 			),
 		);
+	}
+
+	private assertOpen(): void {
+		if (this.closed) {
+			throw new Error('Queue is closed.');
+		}
+	}
+
+	/** Join admitted work without consuming the dispatch caller's failure. */
+	private track(running: Promise<void>): Promise<void> {
+		const settled = running.then(
+			() => {},
+			() => {},
+		);
+
+		this.active.add(settled);
+		void settled.then(() => {
+			this.active.delete(settled);
+		});
+
+		return running;
+	}
+
+	close(): Promise<void> {
+		this.closing ??= (async () => {
+			// Producers must be quiescent first. Admitted jobs may enqueue child jobs.
+			while (this.active.size) {
+				await Promise.all([...this.active]);
+			}
+
+			this.closed = true;
+		})();
+
+		return this.closing;
 	}
 }
 

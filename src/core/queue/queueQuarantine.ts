@@ -1,9 +1,9 @@
 import { RedisClient } from 'bun';
 
 import type { QueuePriority } from './job';
-import { queueInvalidKey } from './redisQueue';
+import { streamDeadLetterKey } from './redisQueue';
 import { defaultQueueKeys } from './redisQueueKeys';
-import { parseStreamEntry, streamDeadLetterKey } from './redisStreamsProtocol';
+import { parseStreamEntry } from './redisStreamsProtocol';
 
 /**
  * Why a worker set a message aside instead of running it. Quarantine holds messages that
@@ -39,9 +39,9 @@ interface QuarantinedQueueMessage {
 	/** Pass to `forget` to delete this message. */
 	readonly id: string;
 	readonly priority: QueuePriority;
-	/** Null for a message quarantined before 7.0, which stored no reason. */
+	/** Null when the stored reason is missing or unrecognized. */
 	readonly reason: QueueQuarantineReason | null;
-	/** Null for a list message quarantined before 7.0, which stored no time. */
+	/** The time Redis added the quarantine entry. */
 	readonly quarantinedAt: Date | null;
 	/** The stored message exactly as the worker received it. */
 	readonly payload: string;
@@ -59,53 +59,11 @@ interface QueueQuarantine {
 
 interface RedisQueueQuarantineOptions {
 	readonly redisUrl: string;
-	readonly transport: 'lists' | 'streams';
 	/** The queue keys by priority (high, default, low); the application's keys by default. */
 	readonly keys?: readonly [string, string, string];
 }
 
-/**
- * A list worker stores `{"reason","quarantinedAt","payload"}`. Releases before 7.0 pushed the
- * raw message itself, so anything else is read as such a message, with no reason or time.
- */
-function readListEntry(
-	stored: string,
-): Pick<QuarantinedQueueMessage, 'reason' | 'quarantinedAt' | 'payload'> {
-	let parsed: unknown;
-
-	try {
-		parsed = JSON.parse(stored);
-	} catch {
-		parsed = undefined;
-	}
-
-	if (
-		parsed &&
-		typeof parsed === 'object' &&
-		!Array.isArray(parsed) &&
-		Object.keys(parsed).length === 3 &&
-		'reason' in parsed &&
-		isQueueQuarantineReason(parsed.reason) &&
-		'quarantinedAt' in parsed &&
-		typeof parsed.quarantinedAt === 'number' &&
-		Number.isSafeInteger(parsed.quarantinedAt) &&
-		'payload' in parsed &&
-		typeof parsed.payload === 'string'
-	) {
-		return {
-			reason: parsed.reason,
-			quarantinedAt: new Date(parsed.quarantinedAt),
-			payload: parsed.payload,
-		};
-	}
-
-	return { reason: null, quarantinedAt: null, payload: stored };
-}
-
-/**
- * A Streams quarantine entry holds `sourceId`, `payload` and, from 7.0, `reason`. Its id is
- * the time Redis added it.
- */
+/** A quarantine entry holds the source id, payload and reason. Its id records its time. */
 function readStreamQuarantineEntry(
 	priority: QueuePriority,
 	value: unknown,
@@ -123,51 +81,34 @@ function readStreamQuarantineEntry(
 	};
 }
 
-function sha1(value: string): string {
-	return new Bun.CryptoHasher('sha1').update(value).digest('hex');
-}
-
 const COUNT_AND_DELETE = `
 local total = 0
 for _, key in ipairs(KEYS) do
   local kind = redis.call('TYPE', key).ok
-  if kind == 'list' then total = total + redis.call('LLEN', key)
-  elseif kind == 'stream' then total = total + redis.call('XLEN', key)
+  if kind == 'stream' then total = total + redis.call('XLEN', key)
   elseif kind ~= 'none' then return redis.error_reply('Unexpected queue quarantine key type') end
+end
+for _, key in ipairs(KEYS) do
   redis.call('DEL', key)
 end
 return total
 `;
 
-const PAGE = 500;
-
 /** Reads and deletes the quarantine of the Redis queue workers; it never replays a message. */
 function createRedisQueueQuarantine(options: RedisQueueQuarantineOptions): QueueQuarantine {
-	const { redisUrl, transport, keys = defaultQueueKeys() } = options;
+	const { redisUrl, keys = defaultQueueKeys() } = options;
 
 	if (typeof redisUrl !== 'string' || !redisUrl.trim()) {
 		throw new TypeError('Queue quarantine requires a Redis URL.');
 	}
 
-	if (transport !== 'lists' && transport !== 'streams') {
-		throw new TypeError('Queue quarantine requires the lists or streams transport.');
-	}
-
-	const quarantineKey = transport === 'lists' ? queueInvalidKey : streamDeadLetterKey;
-
 	const byPriority: readonly { readonly priority: QueuePriority; readonly key: string }[] = [
-		{ priority: 'high', key: quarantineKey(keys[0]) },
-		{ priority: 'default', key: quarantineKey(keys[1]) },
-		{ priority: 'low', key: quarantineKey(keys[2]) },
+		{ priority: 'high', key: streamDeadLetterKey(keys[0]) },
+		{ priority: 'default', key: streamDeadLetterKey(keys[1]) },
+		{ priority: 'low', key: streamDeadLetterKey(keys[2]) },
 	];
 
 	const client = new RedisClient(redisUrl);
-
-	const range = async (key: string, start: number, stop: number): Promise<string[]> => {
-		const stored: unknown = await client.send('LRANGE', [key, String(start), String(stop)]);
-
-		return Array.isArray(stored) ? stored.map(String) : [];
-	};
 
 	const locate = (id: string) => {
 		const separator = id.indexOf(':');
@@ -188,24 +129,16 @@ function createRedisQueueQuarantine(options: RedisQueueQuarantineOptions): Queue
 			const messages: QuarantinedQueueMessage[] = [];
 
 			for (const { priority, key } of byPriority) {
-				if (transport === 'streams') {
-					const entries: unknown = await client.send('XREVRANGE', [
-						key,
-						'+',
-						'-',
-						'COUNT',
-						String(limit),
-					]);
+				const entries: unknown = await client.send('XREVRANGE', [
+					key,
+					'+',
+					'-',
+					'COUNT',
+					String(limit),
+				]);
 
-					for (const entry of Array.isArray(entries) ? entries : []) {
-						messages.push(readStreamQuarantineEntry(priority, entry));
-					}
-
-					continue;
-				}
-
-				for (const stored of await range(key, 0, limit - 1)) {
-					messages.push({ id: `${priority}:${sha1(stored)}`, priority, ...readListEntry(stored) });
+				for (const entry of Array.isArray(entries) ? entries : []) {
+					messages.push(readStreamQuarantineEntry(priority, entry));
 				}
 			}
 
@@ -219,28 +152,10 @@ function createRedisQueueQuarantine(options: RedisQueueQuarantineOptions): Queue
 				return false;
 			}
 
-			if (transport === 'streams') {
-				return (
-					/^\d+-\d+$/.test(target.entry) &&
-					Number(await client.send('XDEL', [target.key, target.entry])) === 1
-				);
-			}
-
-			// List entries have no stored id; theirs is the hash of the stored text. New entries
-			// are only ever pushed at the head, so a found value is still there to remove.
-			for (let start = 0; ; start += PAGE) {
-				const page = await range(target.key, start, start + PAGE - 1);
-
-				const stored = page.find((candidate) => sha1(candidate) === target.entry);
-
-				if (stored !== undefined) {
-					return Number(await client.send('LREM', [target.key, '1', stored])) === 1;
-				}
-
-				if (page.length < PAGE) {
-					return false;
-				}
-			}
+			return (
+				/^\d+-\d+$/.test(target.entry) &&
+				Number(await client.send('XDEL', [target.key, target.entry])) === 1
+			);
 		},
 
 		async flush() {

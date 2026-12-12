@@ -61,12 +61,6 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		`TENANCY_DRIVER=${layers.tenancy}`,
 		`CACHE_DRIVER=${layers.cache}`,
 		`QUEUE_DRIVER=${layers.queue}`,
-		...(plan.decisions.redisQueue
-			? [
-					'# New apps use Streams. Do not point this at Redis that still holds list jobs.',
-					'QUEUE_REDIS_TRANSPORT=streams',
-				]
-			: []),
 		`MAIL_DRIVER=${layers.mail}`,
 		`AUTH_DEV_HEADERS=${envFlag(!plan.decisions.users)}`,
 	];

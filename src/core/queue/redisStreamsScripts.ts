@@ -110,13 +110,6 @@ end
 return {'0', unpack(cursors)}
 `;
 
-const ASSERT_DRAINED = `
-if redis.call('LLEN', KEYS[1]) > 0 or redis.call('LLEN', KEYS[2]) > 0 or redis.call('HLEN', KEYS[3]) > 0 then
-  return redis.error_reply('Legacy queue state requires maintenance conversion before Streams activation')
-end
-return 1
-`;
-
 const UPDATE_STREAM = `
 local pending = redis.call('XPENDING', KEYS[1], ARGV[1], ARGV[2], ARGV[2], 1)
 if #pending == 0 or pending[1][2] ~= ARGV[3] or tonumber(pending[1][3]) >= tonumber(ARGV[4]) then return 0 end
@@ -159,29 +152,9 @@ if not entries and #redis.call('XPENDING', KEYS[1], ARGV[1], '-', '+', 1, ARGV[2
 return entries
 `;
 
-const CONVERT_LIST = `
-local kinds = {'list','list','hash','stream'}
-for i=1,4 do
-  local kind = redis.call('TYPE', KEYS[i]).ok
-  if kind ~= 'none' and kind ~= kinds[i] then return redis.error_reply('Invalid queue conversion key type') end
-end
-if redis.call('LLEN', KEYS[2]) > 0 or redis.call('HLEN', KEYS[3]) > 0 then return redis.error_reply('Drain or recover processing reservations before queue conversion') end
-local converted = 0
-for i=1,tonumber(ARGV[1]) do
-  local payload = redis.call('LINDEX', KEYS[1], -1)
-  if not payload then break end
-  redis.call('XADD', KEYS[4], '*', 'payload', payload)
-  redis.call('RPOP', KEYS[1])
-  converted = converted + 1
-end
-return converted
-`;
-
 export {
-	ASSERT_DRAINED,
 	CANCEL_STREAM,
 	CLAIM_STREAM,
-	CONVERT_LIST,
 	ENQUEUE_CONTROLLED,
 	POLL_STREAM_PRIORITIES,
 	PROMOTE_RETRIES,

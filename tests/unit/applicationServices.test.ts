@@ -245,10 +245,10 @@ test('application providers use captured frontend, config, root and dispatch cap
 	}
 });
 
-test('async queue resource drains admitted jobs before its application finishes shutdown', async () => {
+test('sync queue resource drains admitted jobs before its application finishes shutdown', async () => {
 	const fixture = await createQueuePersistenceFixture();
 
-	const root = await mkdtemp(join(tmpdir(), 'strata-async-services-'));
+	const root = await mkdtemp(join(tmpdir(), 'strata-sync-services-'));
 
 	let enter: () => void = () => {};
 
@@ -272,7 +272,7 @@ test('async queue resource drains admitted jobs before its application finishes 
 
 	let dispatch: (() => Promise<void>) | undefined;
 
-	const env = { CACHE_DRIVER: 'array', QUEUE_DRIVER: 'async', QUEUE_MAX_ATTEMPTS: '1' };
+	const env = { CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync', QUEUE_MAX_ATTEMPTS: '1' };
 
 	const services = createApplicationServices(
 		env,
@@ -280,12 +280,12 @@ test('async queue resource drains admitted jobs before its application finishes 
 		root,
 	);
 
-	env.QUEUE_DRIVER = 'sync';
+	env.QUEUE_DRIVER = 'unsupported';
 	const app = createApplication({
 		services,
 		providers: [
 			defineProvider({
-				name: 'fixture.async.queue',
+				name: 'fixture.sync.queue',
 				setup(scope) {
 					scope.resolve(QUEUE_JOB_REGISTRY_TOKEN).register(Pending.jobName, () => new Pending());
 					const queue = scope.resolve(CORE_QUEUE_TOKEN);
@@ -303,7 +303,8 @@ test('async queue resource drains admitted jobs before its application finishes 
 			throw new Error('Dispatch capability was not assembled.');
 		}
 
-		await dispatch();
+		const dispatched = dispatch();
+
 		await entered;
 		let stopped = false;
 
@@ -316,6 +317,7 @@ test('async queue resource drains admitted jobs before its application finishes 
 		await Promise.resolve();
 		expect(stopped).toBe(false);
 		release();
+		await dispatched;
 		expect((await stopping).successful).toBe(true);
 		await expect(dispatch()).rejects.toThrow('closed');
 	} finally {
@@ -329,7 +331,7 @@ test('async queue resource drains admitted jobs before its application finishes 
 test('invalid queue configuration is rejected before any application resources open', () => {
 	expect(() =>
 		createApplicationServices({ QUEUE_DRIVER: 'unknown' }, unusedInvoke, '/tmp'),
-	).toThrow('QUEUE_DRIVER="unknown": expected one of sync, async, redis');
+	).toThrow('QUEUE_DRIVER="unknown": expected one of sync, redis');
 });
 
 for (const appUrl of [

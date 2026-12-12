@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { AsyncQueue, Job, SyncQueue } from '@getstrata/core/queue';
+import { Job, SyncQueue } from '@getstrata/core/queue';
 
 interface EchoPayload {
 	message: string;
@@ -27,30 +27,22 @@ describe('SyncQueue', () => {
 	});
 });
 
-describe('AsyncQueue', () => {
-	test('dispatches jobs on a later microtask', async () => {
-		const queue = new AsyncQueue();
+test('sync application queue close drains admitted work and child jobs, then rejects dispatch', async () => {
+	const { ResilientQueue } = await import('@getstrata/core/queue/resilientQueue');
 
-		const job = new EchoJob();
+	const { JobRegistry } = await import('@getstrata/core/queue/jobRegistry');
 
-		const order: string[] = [];
+	const registry = new JobRegistry();
 
-		order.push('before');
-		await queue.dispatch(job, { message: 'queued' });
-		order.push('after');
-
-		expect(order).toEqual(['before', 'after']);
-		expect(job.messages).toEqual([]);
-
-		await Promise.resolve();
-		await new Promise((resolve) => setTimeout(resolve, 0));
-
-		expect(job.messages).toEqual(['queued']);
-	});
-});
-
-test('async queue close drains scheduled work and child jobs, then rejects dispatch', async () => {
-	const queue = new AsyncQueue();
+	const queue = new ResilientQueue(
+		{
+			runAttempt: (_envelope, context, work) => work(context),
+			recordFailure: async () => {
+				throw new Error('Unexpected failure');
+			},
+		},
+		registry,
+	);
 
 	const child = new EchoJob();
 
@@ -67,12 +59,17 @@ test('async queue close drains scheduled work and child jobs, then rejects dispa
 		}
 	}
 
-	await queue.dispatch(new Parent(), {});
+	registry.register('parent', () => new Parent());
+	registry.register('child', () => child);
+	registry.track('child', child);
+	const dispatched = queue.dispatch(registry.track('parent', new Parent()), {});
+
 	const closing = queue.close();
 
 	expect(queue.close()).toBe(closing);
 	expect(child.messages).toEqual([]);
 	release();
+	await dispatched;
 	await closing;
 	expect(child.messages).toEqual(['child']);
 	await expect(queue.dispatch(child, { message: 'late' })).rejects.toThrow('closed');
@@ -123,7 +120,6 @@ test('sync queue registers admitted work before a job can initiate shutdown', as
 			},
 		},
 		registry,
-		false,
 	);
 
 	const dispatched = queue.dispatch(registry.track('shutdown.probe', new InitiateShutdown()), {});
@@ -141,101 +137,94 @@ test('sync queue registers admitted work before a job can initiate shutdown', as
 	expect(closed).toBe(true);
 });
 
-for (const asyncDispatch of [true, false]) {
-	for (const fail of [true, false]) {
-		test(`production ${asyncDispatch ? 'async' : 'sync'} queue drains ${fail ? 'failed' : 'successful'} jobs`, async () => {
-			const { ResilientQueue } = await import('@getstrata/core/queue/resilientQueue');
+for (const fail of [true, false]) {
+	test(`production sync queue drains ${fail ? 'failed' : 'successful'} jobs`, async () => {
+		const { ResilientQueue } = await import('@getstrata/core/queue/resilientQueue');
 
-			const { JobRegistry } = await import('@getstrata/core/queue/jobRegistry');
+		const { JobRegistry } = await import('@getstrata/core/queue/jobRegistry');
 
-			const jobRegistry = new JobRegistry();
+		const jobRegistry = new JobRegistry();
 
-			let release!: () => void;
+		let release!: () => void;
 
-			const gate = new Promise<void>((resolve) => {
-				release = resolve;
-			});
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
 
-			let finished = false;
+		let finished = false;
 
-			let failures = 0;
+		let failures = 0;
 
-			const failure = new Error('job failure sentinel');
+		const failure = new Error('job failure sentinel');
 
-			class Pending extends Job {
-				override readonly maxAttempts = 1;
-				async handle() {
-					await gate;
-					finished = true;
+		class Pending extends Job {
+			override readonly maxAttempts = 1;
+			async handle() {
+				await gate;
+				finished = true;
 
-					if (fail) {
-						throw failure;
-					}
+				if (fail) {
+					throw failure;
 				}
 			}
+		}
 
-			const name = `test.drain.${crypto.randomUUID()}`;
+		const name = `test.drain.${crypto.randomUUID()}`;
 
-			jobRegistry.register(name, () => new Pending());
-			const queue = new ResilientQueue(
-				{
-					runAttempt: (
-						_envelope: unknown,
-						context: import('@getstrata/core/queue').JobContext,
-						work: (context: import('@getstrata/core/queue').JobContext) => Promise<void>,
-					) => work(context),
-					recordFailure: async (input) => {
-						failures++;
+		jobRegistry.register(name, () => new Pending());
+		const queue = new ResilientQueue(
+			{
+				runAttempt: (
+					_envelope: unknown,
+					context: import('@getstrata/core/queue').JobContext,
+					work: (context: import('@getstrata/core/queue').JobContext) => Promise<void>,
+				) => work(context),
+				recordFailure: async (input) => {
+					failures++;
 
-						return {
-							id: failures,
-							job_name: input.jobName,
-							job_id: input.jobId,
-							payload: input.payload,
-							exception: input.exception,
-							failed_at: new Date(),
-						};
-					},
+					return {
+						id: failures,
+						job_name: input.jobName,
+						job_id: input.jobId,
+						payload: input.payload,
+						exception: input.exception,
+						failed_at: new Date(),
+					};
 				},
-				jobRegistry,
-				asyncDispatch,
-			);
+			},
+			jobRegistry,
+		);
 
-			const job = jobRegistry.create(name);
+		const job = jobRegistry.create(name);
 
-			if (!job) {
-				throw new Error('Missing registered job');
-			}
+		if (!job) {
+			throw new Error('Missing registered job');
+		}
 
-			jobRegistry.track(name, job);
-			const dispatched = queue.dispatch(job, {});
+		jobRegistry.track(name, job);
+		const dispatched = queue.dispatch(job, {});
 
-			const outcome = dispatched.then(
-				() => null,
-				(error) => error,
-			);
+		const outcome = dispatched.then(
+			() => null,
+			(error) => error,
+		);
 
-			if (asyncDispatch) {
-				await dispatched;
-			}
+		let closed = false;
 
-			let closed = false;
-
-			const closing = queue.close().then(() => {
-				closed = true;
-			});
-
-			try {
-				await Bun.sleep(10);
-				expect(closed).toBe(false);
-			} finally {
-				release();
-				await Promise.all([outcome, closing]);
-			}
-			expect(finished).toBe(true);
-			expect(failures).toBe(fail ? 1 : 0);
-			expect(await outcome).toBe(fail && !asyncDispatch ? failure : null);
-			await expect(queue.dispatch(job, {})).rejects.toThrow('closed');
+		const closing = queue.close().then(() => {
+			closed = true;
 		});
-	}
+
+		try {
+			await Bun.sleep(10);
+			expect(closed).toBe(false);
+		} finally {
+			release();
+			await Promise.all([outcome, closing]);
+		}
+		expect(finished).toBe(true);
+		expect(failures).toBe(fail ? 1 : 0);
+		expect(await outcome).toBe(fail ? failure : null);
+		await expect(queue.dispatch(job, {})).rejects.toThrow('closed');
+	});
 }

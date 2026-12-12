@@ -5,6 +5,11 @@ Read every section between your current version and the target before deploying.
 
 ## 6.x → 7.0
 
+Use PostgreSQL and start fresh queue namespaces for 7.0. Set `QUEUE_DRIVER=redis`
+with `REDIS_URL` for background work, or `sync` for inline execution. Remove
+`QUEUE_REDIS_TRANSPORT`. Redis Lists, list conversion and the `async` driver have
+been removed. Drain outstanding work with the old application before switching.
+
 7.0 changes how a tenant travels with an execution. Envelopes now name the tenant by id
 only, and every entry point resolves the full tenant itself. Applications that pass a
 whole tenant object into `app.run`, `invoke` or a queue handoff, or that read custom
@@ -71,21 +76,16 @@ fields straight off `TenantContext`, need the changes below.
 - `runWithTenantDatabase(database, policy, tenant, work)` now takes a `TenantContext`.
   Pass `context.tenant` from a job, or a tenant you resolved yourself.
 
-### Jobs queued before 7.0 keep running
+### Drain signed jobs before switching to 7.0
 
-Handoffs sealed by earlier versions carried the whole tenant (`{ id, slug, ... }`). After
-the signature is verified, 7.0 keeps only the tenant id and resolves the rest like any
-other job. Delayed jobs, scheduled retries and failed-job replays sealed by 6.x (or 3.x)
-need no migration, provided the signing key and audience are unchanged.
+Producers sign version 2 handoffs. Workers accept tenant references containing only an
+integer `id` and resolve current tenant data before execution. Version 1 handoffs are
+rejected, including delayed jobs, scheduled retries and failed-job replays. Finish those
+jobs on the prior release or dispatch them again from their source.
 
-A pre-7.0 handoff whose tenant id is not a positive integer (for example a string id) is
-still invalid. The worker quarantines it as `QUEUE_HANDOFF_INVALID` instead of running it.
-If you ever signed such ids, drain those jobs on 6.x before upgrading.
+### Redis Streams quarantine
 
-### Both Redis workers set aside the same messages, with a reason
-
-The list worker and the Streams worker used to disagree about messages they could not run.
-Both now make the same decision, in this order:
+Workers handle queued messages in this order.
 
 - **A message that is not a queue envelope is quarantined as `QUEUE_ENVELOPE_INVALID`**:
   malformed JSON, unknown fields or wrong field types.
@@ -107,16 +107,11 @@ Quarantine never writes a failed job, so an untrusted message can never be retri
 - **Quarantine has commands.** `strata queue:quarantined [limit]` lists the newest messages
   of each priority with their id, reason, time and a preview.
   `strata queue:forget-quarantined <id>` deletes one, and `strata queue:flush-quarantined`
-  deletes them all. They read `REDIS_URL` and `QUEUE_REDIS_TRANSPORT`. In code, use
-  `createRedisQueueQuarantine({ redisUrl, transport })` from `@getstrata/core` or
+  deletes them all. They read `REDIS_URL`. In code, use
+  `createRedisQueueQuarantine({ redisUrl })` from `@getstrata/core` or
   `@getstrata/core/queue/queueQuarantine`. There is deliberately no replay: dispatch the
   work again from its source.
-- **The stored quarantine formats change.** A list quarantine element (`<queue>:invalid`)
-  is now `{"reason","quarantinedAt","payload"}`, where `payload` is the message as received.
-  It used to be the raw message itself. A stream quarantine entry (`<queue>:stream:invalid`)
-  gains a `reason` field next to `sourceId` and `payload`. Entries written before 7.0, or by
-  6.x workers during a rolling deploy, are still listed, with no reason (and, on lists, no
-  time). Update anything that reads these keys directly, or switch it to the reader.
+- Each `<queue>:stream:invalid` entry includes `sourceId`, `payload` and `reason`.
 - **Remove old `queue.invalid-envelope` failed jobs.** The Streams worker no longer writes
   them, and they never could be retried. Review them with `queue:failed`, then delete them
   with `FailedJobService.delete(id)` or `queue:flush-failed`.

@@ -684,7 +684,7 @@ export {
 	renderFailedJobMetrics,
 } from '../core/queue/failedJobMetrics.ts';
 export type { Queue, QueueDispatcher, QueuePriority } from '../core/queue/index.ts';
-export { AsyncQueue, createQueue, Job, SyncQueue } from '../core/queue/index.ts';
+export { createQueue, Job, SyncQueue } from '../core/queue/index.ts';
 export { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '../core/queue/jobRegistry.ts';
 export {
 	createFailedJobService,
@@ -693,8 +693,8 @@ export {
 	createTrackedJob,
 	FailedJobRepository,
 	FailedJobService,
-	QueueWorker,
-	RedisQueue,
+	RedisStreamsQueue,
+	RedisStreamsWorker,
 	ResilientQueue,
 	runQueueJob,
 } from '../core/queue/publicQueue.ts';

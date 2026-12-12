@@ -1,25 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 
+import { openEnvironmentQuarantine } from '@getstrata/cli/queueQuarantine';
 import {
 	createRedisQueueQuarantine,
 	type QueueQuarantine,
 } from '@getstrata/core/queue/queueQuarantine';
-import { queueInvalidKey } from '@getstrata/core/queue/redisQueue';
-import { streamDeadLetterKey } from '@getstrata/core/queue/redisStreams';
+import { streamDeadLetterKey } from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
 
-/**
- * The quarantine reader against every format a Redis worker has stored. Releases before 7.0
- * pushed the raw message onto the list quarantine and added `sourceId` and `payload` to the
- * stream quarantine (checked in v3.8.0, v4.0.1 and v5.0.0); 7.0 adds the reason and, for lists,
- * the time. The admission failure tests prove each worker writes what this reader reads.
- */
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 
 type Keys = readonly [string, string, string];
 
 async function withQuarantine(
-	transport: 'lists' | 'streams',
 	run: (redis: RedisClient, keys: Keys, quarantine: QueueQuarantine) => Promise<void>,
 ): Promise<void> {
 	const base = `strata:test:quarantine:${crypto.randomUUID()}`;
@@ -28,159 +21,51 @@ async function withQuarantine(
 
 	const redis = new RedisClient(redisUrl);
 
-	const quarantine = createRedisQueueQuarantine({ redisUrl, transport, keys });
+	const quarantine = createRedisQueueQuarantine({ redisUrl, keys });
 
 	try {
 		await run(redis, keys, quarantine);
 	} finally {
 		quarantine.close();
-		await redis.del(...keys.map(queueInvalidKey), ...keys.map(streamDeadLetterKey));
+		await redis.del(...keys.map(streamDeadLetterKey));
 		redis.close();
 	}
 }
 
-const sha1 = (value: string) => new Bun.CryptoHasher('sha1').update(value).digest('hex');
-
-const record = (reason: string, quarantinedAt: number, payload: string) =>
-	JSON.stringify({ reason, quarantinedAt, payload });
-
 describe('queue quarantine options', () => {
-	test('requires a Redis URL and a Redis transport', () => {
-		expect(() => createRedisQueueQuarantine({ redisUrl: ' ', transport: 'lists' })).toThrow(
+	test('requires a Redis URL', () => {
+		expect(() => createRedisQueueQuarantine({ redisUrl: ' ' })).toThrow(
 			'Queue quarantine requires a Redis URL.',
 		);
-		expect(() =>
-			createRedisQueueQuarantine({
-				redisUrl: 'redis://localhost:6379',
-				transport: 'kafka' as 'lists',
-			}),
-		).toThrow('Queue quarantine requires the lists or streams transport.');
-	});
-});
-
-describe.skipIf(!redisUrl)('list queue quarantine', () => {
-	test('reads the 7.0 record and every message an earlier release pushed raw', async () => {
-		await withQuarantine('lists', async (redis, keys, quarantine) => {
-			const at = Date.UTC(2026, 11, 1, 12);
-
-			const current = record('QUEUE_HANDOFF_INVALID', at, '{"name":"report","attempts":0}');
-
-			// Releases before 7.0: the raw message, whatever it was.
-			const legacyJson = '{not json';
-
-			const legacyEnvelope = '{"name":"report","payload":{},"extra":true}';
-
-			// Shaped like a record, but its reason is not one: still a raw message.
-			const lookalike = record('SOMETHING_ELSE', at, 'x');
-
-			await redis.send('LPUSH', [queueInvalidKey(keys[1]), legacyJson, legacyEnvelope, current]);
-			await redis.send('LPUSH', [queueInvalidKey(keys[0]), lookalike]);
-
-			expect(await quarantine.list()).toEqual([
-				{
-					id: `high:${sha1(lookalike)}`,
-					priority: 'high',
-					reason: null,
-					quarantinedAt: null,
-					payload: lookalike,
-				},
-				{
-					id: `default:${sha1(current)}`,
-					priority: 'default',
-					reason: 'QUEUE_HANDOFF_INVALID',
-					quarantinedAt: new Date(at),
-					payload: '{"name":"report","attempts":0}',
-				},
-				{
-					id: `default:${sha1(legacyEnvelope)}`,
-					priority: 'default',
-					reason: null,
-					quarantinedAt: null,
-					payload: legacyEnvelope,
-				},
-				{
-					id: `default:${sha1(legacyJson)}`,
-					priority: 'default',
-					reason: null,
-					quarantinedAt: null,
-					payload: legacyJson,
-				},
-			]);
-		});
-	});
-
-	test('lists the newest messages of each priority up to the limit', async () => {
-		await withQuarantine('lists', async (redis, keys, quarantine) => {
-			await redis.send('LPUSH', [queueInvalidKey(keys[2]), 'old', 'new']);
-			await redis.send('LPUSH', [queueInvalidKey(keys[0]), 'urgent']);
-
-			expect((await quarantine.list(1)).map(({ payload }) => payload)).toEqual(['urgent', 'new']);
-
-			for (const limit of [0, 1001, 1.5]) {
-				await expect(quarantine.list(limit)).rejects.toThrow(
-					'Quarantine listing limit must be between 1 and 1000.',
-				);
-			}
-		});
-	});
-
-	test('forgets one message by id, once, wherever it is in the list', async () => {
-		await withQuarantine('lists', async (redis, keys, quarantine) => {
-			const key = queueInvalidKey(keys[1]);
-
-			// More than one page of messages, with the target at the far end.
-			await redis.send('LPUSH', [
-				key,
-				'target',
-				...Array.from({ length: 1200 }, (_, index) => `filler-${index}`),
-			]);
-
-			expect(await quarantine.forget(`default:${sha1('target')}`)).toBe(true);
-			expect(await quarantine.forget(`default:${sha1('target')}`)).toBe(false);
-			expect(await redis.llen(key)).toBe(1200);
-			expect(await quarantine.forget(`default:${sha1('filler-0')}`)).toBe(true);
-			expect(await redis.llen(key)).toBe(1199);
-
-			for (const id of ['', 'no-separator', `:${sha1('filler-1')}`, `urgent:${sha1('filler-1')}`]) {
-				expect(await quarantine.forget(id)).toBe(false);
-			}
-
-			expect(await quarantine.forget(42 as unknown as string)).toBe(false);
-			expect(await redis.llen(key)).toBe(1199);
-		});
-	});
-
-	test('flush deletes every priority and counts what it deleted', async () => {
-		await withQuarantine('lists', async (redis, keys, quarantine) => {
-			await redis.send('LPUSH', [queueInvalidKey(keys[0]), 'a']);
-			await redis.send('LPUSH', [queueInvalidKey(keys[2]), 'b', 'c']);
-
-			expect(await quarantine.flush()).toBe(3);
-			expect(await quarantine.flush()).toBe(0);
-			expect(await quarantine.list()).toEqual([]);
-		});
-	});
-
-	test('flush refuses a quarantine key holding anything but a list or stream', async () => {
-		await withQuarantine('lists', async (redis, keys, quarantine) => {
-			await redis.set(queueInvalidKey(keys[1]), 'not a quarantine');
-
-			await expect(quarantine.flush()).rejects.toThrow('Unexpected queue quarantine key type');
-			expect(await redis.get(queueInvalidKey(keys[1]))).toBe('not a quarantine');
-		});
 	});
 });
 
 describe.skipIf(!redisUrl)('stream queue quarantine', () => {
-	test('reads 7.0 entries and entries an earlier release added without a reason', async () => {
-		await withQuarantine('streams', async (redis, keys, quarantine) => {
-			const key = streamDeadLetterKey(keys[1]);
+	test('the CLI reads only the prefix supplied with its Redis URL', async () => {
+		const prefix = `strata:test:quarantine:${crypto.randomUUID()}`;
 
-			// Releases before 7.0.
-			await redis.send('XADD', [key, '1764590400000-0', 'sourceId', '1-0', 'payload', '{not json']);
-			// 7.0.
+		const key = streamDeadLetterKey(`${prefix}:queue:default`);
+
+		const redis = new RedisClient(redisUrl);
+
+		const quarantine = openEnvironmentQuarantine({ REDIS_URL: redisUrl, APP_KEY_PREFIX: prefix });
+
+		try {
+			await redis.send('XADD', [key, '*', 'payload', prefix, 'reason', 'QUEUE_CONTROL_INVALID']);
+			const messages = await quarantine.list();
+
+			expect(messages.map((message) => message.payload)).toEqual([prefix]);
+		} finally {
+			quarantine.close();
+			await redis.del(key);
+			redis.close();
+		}
+	});
+
+	test('reads the payload, reason and time of a quarantined entry', async () => {
+		await withQuarantine(async (redis, keys, quarantine) => {
 			await redis.send('XADD', [
-				key,
+				streamDeadLetterKey(keys[1]),
 				'1764590400001-0',
 				'sourceId',
 				'2-0',
@@ -189,8 +74,6 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 				'reason',
 				'QUEUE_CONTROL_INVALID',
 			]);
-			// No payload field at all: listed with an empty payload rather than failing.
-			await redis.send('XADD', [streamDeadLetterKey(keys[2]), '5-0', 'sourceId', '3-0']);
 
 			expect(await quarantine.list()).toEqual([
 				{
@@ -200,13 +83,15 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 					quarantinedAt: new Date(1764590400001),
 					payload: '{"name":"report"}',
 				},
-				{
-					id: 'default:1764590400000-0',
-					priority: 'default',
-					reason: null,
-					quarantinedAt: new Date(1764590400000),
-					payload: '{not json',
-				},
+			]);
+		});
+	});
+
+	test('lists malformed entries with an unknown reason and an empty missing payload', async () => {
+		await withQuarantine(async (redis, keys, quarantine) => {
+			await redis.send('XADD', [streamDeadLetterKey(keys[2]), '5-0', 'reason', 'SOMETHING_ELSE']);
+
+			expect(await quarantine.list()).toEqual([
 				{
 					id: 'low:5-0',
 					priority: 'low',
@@ -215,38 +100,94 @@ describe.skipIf(!redisUrl)('stream queue quarantine', () => {
 					payload: '',
 				},
 			]);
-			expect((await quarantine.list(1)).map(({ id }) => id)).toEqual([
-				'default:1764590400001-0',
-				'low:5-0',
-			]);
 		});
 	});
 
-	test('forgets one entry by id, once', async () => {
-		await withQuarantine('streams', async (redis, keys, quarantine) => {
+	test('lists the newest messages of each priority up to the limit', async () => {
+		await withQuarantine(async (redis, keys, quarantine) => {
+			await redis.send('XADD', [streamDeadLetterKey(keys[2]), '1-0', 'payload', 'old']);
+			await redis.send('XADD', [streamDeadLetterKey(keys[2]), '2-0', 'payload', 'new']);
+			await redis.send('XADD', [streamDeadLetterKey(keys[0]), '1-0', 'payload', 'urgent']);
+
+			expect((await quarantine.list(1)).map(({ payload }) => payload)).toEqual(['urgent', 'new']);
+
+			for (const limit of [0, 1001, 1.5, Number.NaN]) {
+				await expect(quarantine.list(limit)).rejects.toThrow(
+					'Quarantine listing limit must be between 1 and 1000.',
+				);
+			}
+		});
+	});
+
+	test('forgets one entry atomically, once, and rejects invalid ids', async () => {
+		await withQuarantine(async (redis, keys, quarantine) => {
 			const key = streamDeadLetterKey(keys[0]);
 
 			await redis.send('XADD', [key, '7-0', 'payload', 'a']);
 			await redis.send('XADD', [key, '8-0', 'payload', 'b']);
 
-			expect(await quarantine.forget('high:7-0')).toBe(true);
+			const deleted = await Promise.all([
+				quarantine.forget('high:7-0'),
+				quarantine.forget('high:7-0'),
+			]);
+
+			expect(deleted.filter(Boolean)).toHaveLength(1);
 			expect(await quarantine.forget('high:7-0')).toBe(false);
 
-			for (const id of ['high:not-an-entry', 'default:8-0', 'high:8']) {
+			for (const id of [
+				'',
+				'no-separator',
+				':8-0',
+				'urgent:8-0',
+				'high:not-an-entry',
+				'default:8-0',
+				'high:8',
+			]) {
 				expect(await quarantine.forget(id)).toBe(false);
 			}
 
+			expect(await quarantine.forget(42 as unknown as string)).toBe(false);
 			expect((await quarantine.list()).map(({ id }) => id)).toEqual(['high:8-0']);
 		});
 	});
 
 	test('flush deletes every priority and counts what it deleted', async () => {
-		await withQuarantine('streams', async (redis, keys, quarantine) => {
-			await redis.send('XADD', [streamDeadLetterKey(keys[1]), '*', 'payload', 'a']);
+		await withQuarantine(async (redis, keys, quarantine) => {
+			for (const key of keys.map(streamDeadLetterKey)) {
+				await redis.send('XADD', [key, '*', 'payload', 'a']);
+			}
+
 			await redis.send('XADD', [streamDeadLetterKey(keys[2]), '*', 'payload', 'b']);
 
-			expect(await quarantine.flush()).toBe(2);
+			expect(await quarantine.flush()).toBe(4);
+			expect(await quarantine.flush()).toBe(0);
 			expect(await quarantine.list()).toEqual([]);
+
+			for (const key of keys.map(streamDeadLetterKey)) {
+				expect(await redis.send('EXISTS', [key])).toBe(0);
+			}
+		});
+	});
+
+	test('flush validates every key before deleting any quarantine', async () => {
+		await withQuarantine(async (redis, keys, quarantine) => {
+			const high = streamDeadLetterKey(keys[0]);
+
+			const low = streamDeadLetterKey(keys[2]);
+
+			await redis.send('XADD', [high, '1-0', 'payload', 'keep']);
+			await redis.set(low, 'not a quarantine');
+
+			await expect(quarantine.flush()).rejects.toThrow('Unexpected queue quarantine key type');
+			expect(await redis.send('XRANGE', [high, '-', '+'])).toEqual([['1-0', ['payload', 'keep']]]);
+			expect(await redis.get(low)).toBe('not a quarantine');
+
+			await redis.del(low);
+			await redis.send('LPUSH', [low, 'not a stream']);
+
+			await expect(quarantine.flush()).rejects.toThrow('Unexpected queue quarantine key type');
+			expect(await redis.send('XLEN', [high])).toBe(1);
+			expect(await redis.send('LRANGE', [low, '0', '-1'])).toEqual(['not a stream']);
 		});
 	});
 });

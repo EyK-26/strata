@@ -70,7 +70,7 @@ function createQueueProvider(
 				runtime,
 			);
 
-			onCleanup(() => queue.close?.(), driver === 'async' ? 'drain' : 'close');
+			onCleanup(() => queue.close?.(), 'close');
 			container.set(CORE_QUEUE_TOKEN, queue);
 			container.set(QUEUE_JOB_REGISTRY_TOKEN, registry);
 		},

@@ -52,77 +52,12 @@ class SyncQueue implements Queue {
 	}
 }
 
-class AsyncQueue implements Queue {
-	private readonly active = new Set<Promise<void>>();
-	private closing?: Promise<void>;
-	private closed = false;
-
-	protected assertOpen(): void {
-		if (this.closed) {
-			throw new Error('Async queue is closed.');
-		}
+function createQueue(driver: 'sync'): Queue {
+	if (driver !== 'sync') {
+		throw new TypeError(`Unsupported bare queue driver "${driver}": expected sync.`);
 	}
 
-	/** Join admitted work without consuming the dispatch caller's failure. */
-	protected track(running: Promise<void>): Promise<void> {
-		const settled = running.then(
-			() => {},
-			() => {},
-		);
-
-		this.active.add(settled);
-		void settled.then(() => {
-			this.active.delete(settled);
-		});
-
-		return running;
-	}
-
-	protected enqueue(task: () => Promise<void>, onError: (error: unknown) => void): void {
-		this.assertOpen();
-		const running = new Promise<void>((resolve) => {
-			setTimeout(() => {
-				void Promise.resolve().then(task).catch(onError).finally(resolve);
-			}, 0);
-		});
-
-		this.track(running);
-	}
-
-	async dispatch<TPayload extends object>(
-		job: Job<TPayload>,
-		payload: TPayload,
-		options?: QueueDispatchOptions,
-	): Promise<void> {
-		if (options?.handoff !== undefined) {
-			throw new Error('Identity handoff requires an application queue.');
-		}
-
-		assertUnscopedJob(job);
-		this.enqueue(
-			() => job.handle(payload),
-			(error) => {
-				console.error('[AsyncQueue] Job failed:', error);
-			},
-		);
-	}
-
-	close(): Promise<void> {
-		this.closing ??= (async () => {
-			// Producers must be quiescent first. Admitted jobs may enqueue child jobs.
-			while (this.active.size) {
-				await Promise.all([...this.active]);
-			}
-
-			this.closed = true;
-		})();
-
-		return this.closing;
-	}
-}
-
-function createQueue(driver: 'sync' | 'async'): Queue {
-	return driver === 'async' ? new AsyncQueue() : new SyncQueue();
+	return new SyncQueue();
 }
 
 export type {
@@ -133,4 +68,4 @@ export type {
 	QueueDispatchOptions,
 	QueuePriority,
 };
-export { AsyncQueue, createQueue, Job, SyncQueue };
+export { createQueue, Job, SyncQueue };

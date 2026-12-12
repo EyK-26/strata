@@ -7,7 +7,11 @@ import {
 
 export async function queueMetricsContract(): Promise<void> {
 	const options: MetricsRoutesOptions = {
-		queue: { redisUrl: 'redis://localhost', transport: 'streams', timeoutMs: 1000 },
+		queue: {
+			redisUrl: 'redis://localhost',
+			queueKeys: ['app:queue:high', 'app:queue:default', 'app:queue:low'],
+			timeoutMs: 1000,
+		},
 	};
 
 	const snapshot: RedisQueueSnapshot = await readRedisQueueSnapshot(
@@ -18,8 +22,8 @@ export async function queueMetricsContract(): Promise<void> {
 	createMetricsRoutes(options);
 	const ready: number | null | undefined = snapshot.priorities[0]?.ready;
 
-	// @ts-expect-error Transport must be explicitly supported.
-	readRedisQueueSnapshot('redis://localhost', { transport: 'memory' });
+	// @ts-expect-error Transport selection is no longer an input.
+	readRedisQueueSnapshot('redis://localhost', { transport: 'streams' });
 	// @ts-expect-error Redis URL is mandatory for an opt-in collector.
 	createMetricsRoutes({ queue: { timeoutMs: 1000 } });
 	const lateness: number | null | undefined =

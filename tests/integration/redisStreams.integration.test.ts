@@ -10,7 +10,6 @@ const jobRegistry = new JobRegistry();
 import { readRedisQueueDepth } from '@getstrata/core/queue/queueMetrics';
 import type { QueueServices } from '@getstrata/core/queue/queueServices';
 import {
-	migrateLegacyQueueToStreams,
 	queueKeyForPriority,
 	RedisStreamsQueue,
 	RedisStreamsWorker,
@@ -57,8 +56,6 @@ async function fixture(
 
 	const previousVisibility = process.env.QUEUE_VISIBILITY_MS;
 
-	const previousTransport = process.env.QUEUE_REDIS_TRANSPORT;
-
 	process.env.APP_KEY_PREFIX = `streams-test-${crypto.randomUUID()}`;
 	process.env.QUEUE_VISIBILITY_MS = String(FIXTURE_VISIBILITY_MS);
 	const keys: [string, string, string] = [
@@ -77,8 +74,6 @@ async function fixture(
 		for (const key of keys) {
 			await client.del(
 				key,
-				`${key}:processing`,
-				`${key}:processing:leases`,
 				streamQueueKey(key),
 				streamDeadLetterKey(key),
 				streamRetryKey(key),
@@ -112,7 +107,6 @@ async function fixture(
 		expect(result.successful).toBe(true);
 		restoreEnvVar('APP_KEY_PREFIX', previousPrefix);
 		restoreEnvVar('QUEUE_VISIBILITY_MS', previousVisibility);
-		restoreEnvVar('QUEUE_REDIS_TRANSPORT', previousTransport);
 	}
 }
 
@@ -997,7 +991,6 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 	});
 	test('persisted backoff frees workers and resumes attempts and identity after restart', async () => {
 		await fixture(async (client, keys, _failedJobs, persistence) => {
-			process.env.QUEUE_REDIS_TRANSPORT = 'streams';
 			const identities: string[] = [];
 
 			let failures = 0;
@@ -1036,9 +1029,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					try {
 						expect(await worker.processNext()).toBe(true);
 						expect(identities.length).toBe(attempt + 1);
-						expect((await readRedisQueueDepth(redisUrl, 'streams')).total).toBe(
-							attempt < 2 ? 1 : 0,
-						);
+						expect((await readRedisQueueDepth(redisUrl)).total).toBe(attempt < 2 ? 1 : 0);
 						expect(await worker.processNext()).toBe(false);
 						expect(await entries(client, keys[1])).toEqual([]);
 
@@ -1224,14 +1215,13 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					await queue.dispatch(job, { marker: priority });
 				}
 
-				process.env.QUEUE_REDIS_TRANSPORT = 'streams';
-				expect((await readRedisQueueDepth(redisUrl, 'streams')).total).toBe(3);
+				expect((await readRedisQueueDepth(redisUrl)).total).toBe(3);
 				for (let i = 0; i < 3; i++) {
 					expect(await worker.processNext()).toBe(true);
 				}
 
 				expect(seen).toEqual(['high', 'default', 'low']);
-				expect((await readRedisQueueDepth(redisUrl, 'streams')).total).toBe(0);
+				expect((await readRedisQueueDepth(redisUrl)).total).toBe(0);
 				for (const key of keys) {
 					expect(await entries(client, key)).toEqual([]);
 					expect(
@@ -1247,9 +1237,8 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 		});
 	});
 
-	test('opt-in factories use Streams and unknown transport values fail closed', async () => {
+	test('Redis factories create Streams producers and workers', async () => {
 		await fixture(async (_client, _keys, failedJobs, _persistence) => {
-			process.env.QUEUE_REDIS_TRANSPORT = 'streams';
 			const queue = createAppQueue('redis', redisUrl, failedJobs as never, jobRegistry);
 
 			const worker = createQueueWorker(redisUrl, failedJobs as never, jobRegistry);
@@ -1259,94 +1248,6 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				expect(worker).toBeInstanceOf(RedisStreamsWorker);
 			} finally {
 				queue.close?.();
-				worker.close();
-			}
-			process.env.QUEUE_REDIS_TRANSPORT = 'typo';
-			expect(() => createAppQueue('redis', redisUrl, failedJobs as never, jobRegistry)).toThrow(
-				'QUEUE_REDIS_TRANSPORT',
-			);
-			expect(() => createQueueWorker(redisUrl, failedJobs as never, jobRegistry)).toThrow(
-				'QUEUE_REDIS_TRANSPORT',
-			);
-		});
-	});
-
-	test('maintenance conversion is bounded, FIFO, repeatable, and refuses processing reservations', async () => {
-		await fixture(async (client, keys, _failedJobs, _persistence) => {
-			const key = keys[1];
-
-			for (const payload of ['first', 'second', 'third']) {
-				await client.lpush(key, payload);
-			}
-
-			await client.lpush(`${key}:processing`, 'owned');
-			await expect(
-				migrateLegacyQueueToStreams(client, { maintenance: true, queueKeys: [key] }),
-			).rejects.toThrow('processing reservations');
-			expect(await client.llen(key)).toBe(3);
-			expect(await entries(client, key)).toEqual([]);
-			await client.del(`${key}:processing`);
-			await client.set(streamQueueKey(key), 'wrongtype');
-			await expect(
-				migrateLegacyQueueToStreams(client, { maintenance: true, queueKeys: [key] }),
-			).rejects.toThrow('key type');
-			expect(await client.llen(key)).toBe(3);
-			await client.del(streamQueueKey(key));
-			await expect(
-				migrateLegacyQueueToStreams(client, { maintenance: false as true, queueKeys: [key] }),
-			).rejects.toThrow('maintenance mode');
-			await expect(
-				migrateLegacyQueueToStreams(client, {
-					maintenance: true,
-					batchSize: 1001,
-					queueKeys: [key],
-				}),
-			).rejects.toThrow('batchSize');
-			expect(
-				await migrateLegacyQueueToStreams(client, {
-					maintenance: true,
-					batchSize: 2,
-					queueKeys: [key],
-				}),
-			).toBe(2);
-			expect(
-				await migrateLegacyQueueToStreams(client, {
-					maintenance: true,
-					batchSize: 2,
-					queueKeys: [key],
-				}),
-			).toBe(1);
-			expect(
-				await migrateLegacyQueueToStreams(client, { maintenance: true, queueKeys: [key] }),
-			).toBe(0);
-			expect((await entries(client, key)).map((entry) => entry[1][1])).toEqual([
-				'first',
-				'second',
-				'third',
-			]);
-		});
-	});
-
-	test('Streams producers and workers refuse activation while old queue data remains', async () => {
-		await fixture(async (client, keys, failedJobs, _persistence) => {
-			class Echo extends Job {
-				async handle() {}
-			}
-
-			const job = new Echo();
-
-			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
-
-			const worker = new RedisStreamsWorker(redisUrl, failedJobs as never, jobRegistry, 0, keys);
-
-			try {
-				await client.lpush(keys[1], 'old-job');
-				await expect(queue.dispatch(job, {})).rejects.toThrow('maintenance conversion');
-				await expect(worker.processNext()).rejects.toThrow('maintenance conversion');
-				expect(await client.llen(keys[1])).toBe(1);
-			} finally {
-				queue.close();
 				worker.close();
 			}
 		});
@@ -1688,7 +1589,6 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 			const script = `
         import { RedisClient } from "bun";
-import { promoteStreamRetries, reserveStreamJob, scheduleStreamRetry, streamRetryKey } from "../../src/core/queue/redisStreams";
         import { Job } from ${JSON.stringify(`${source}/index.ts`)};
         import { JobRegistry } from ${JSON.stringify(`${source}/jobRegistry.ts`)};
 const jobRegistry = new JobRegistry();
@@ -1838,11 +1738,11 @@ const jobRegistry = new JobRegistry();
 		});
 	});
 
-	test('lost acknowledgement and migration replies leave their atomic transitions complete', async () => {
+	test('a lost acknowledgement reply leaves its atomic transition complete', async () => {
 		await fixture(async (client, keys, failedJobs, _persistence) => {
 			const key = keys[1];
 
-			await client.lpush(key, 'retained');
+			await client.send('XADD', [streamQueueKey(key), '*', 'payload', 'retained']);
 			const lostReply = new Proxy(client, {
 				get(target, property) {
 					if (property === 'send') {
@@ -1858,17 +1758,9 @@ const jobRegistry = new JobRegistry();
 				},
 			});
 
-			await expect(
-				migrateLegacyQueueToStreams(lostReply, { maintenance: true, queueKeys: [key] }),
-			).rejects.toThrow('disconnected after execution');
-			expect(await client.llen(key)).toBe(0);
-			expect(await entries(client, key)).toHaveLength(1);
-			expect(
-				await migrateLegacyQueueToStreams(client, { maintenance: true, queueKeys: [key] }),
-			).toBe(0);
 			const worker = new RedisStreamsWorker(redisUrl, failedJobs as never, jobRegistry, 0, [key]);
 
-			// Initialize without handling the migrated malformed record.
+			// Initialize without handling the malformed record.
 			await client.send('XGROUP', ['CREATE', streamQueueKey(key), STREAM_GROUP, '0']);
 			await client.send('XREADGROUP', [
 				'GROUP',
@@ -2037,6 +1929,14 @@ const jobRegistry = new JobRegistry();
 				[key],
 			);
 
+			const originalError = console.error;
+
+			const logged: unknown[][] = [];
+
+			console.error = (...args: unknown[]) => {
+				logged.push(args);
+			};
+
 			try {
 				await queue.dispatch(job, {});
 				const running = worker.processNext();
@@ -2045,9 +1945,13 @@ const jobRegistry = new JobRegistry();
 				await client.send('ACL', ['SETUSER', user, '-eval']);
 				await running;
 				expect(aborted).toBe(true);
+				expect(logged.some((args) => args[0] === '[StreamsWorker] Lease renewal failed:')).toBe(
+					true,
+				);
 				expect(recorded).toBe(0);
 				expect(await entries(client, key)).toHaveLength(1);
 			} finally {
+				console.error = originalError;
 				worker.close();
 				queue.close();
 				await client.send('ACL', ['DELUSER', user]);

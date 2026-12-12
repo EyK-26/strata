@@ -8,7 +8,7 @@ import {
 	type RedisQueueSnapshot,
 	renderRedisQueueMetrics,
 } from '@getstrata/core/queue/queueMetrics';
-import { queueKeyForPriority } from '@getstrata/core/queue/redisQueue';
+import { queueKeyForPriority, streamQueueKey } from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
@@ -76,24 +76,24 @@ describe('collectQueueMetrics with the Redis driver', () => {
 		});
 	});
 
-	test('reads shared list depth from Redis per priority', async () => {
+	test('reads shared stream depth from Redis per priority', async () => {
 		const previous = process.env.APP_KEY_PREFIX;
 
 		process.env.APP_KEY_PREFIX = `queue-metrics-${crypto.randomUUID()}`;
 		const client = new RedisClient(redisUrl);
 
-		const high = queueKeyForPriority('high');
+		const high = streamQueueKey(queueKeyForPriority('high'));
 
-		const low = queueKeyForPriority('low');
+		const low = streamQueueKey(queueKeyForPriority('low'));
 
 		try {
-			await client.send('RPUSH', [high, 'a', 'b']);
-			await client.send('RPUSH', [low, 'c']);
+			await client.send('XADD', [high, '*', 'payload', 'a']);
+			await client.send('XADD', [high, '*', 'payload', 'b']);
+			await client.send('XADD', [low, '*', 'payload', 'c']);
 
 			const metrics = await collectQueueMetrics(noFailures, {
 				driver: 'redis',
 				redisUrl,
-				transport: 'lists',
 			});
 
 			expect(metrics.pending).toEqual({ high: 2, default: 0, low: 1, total: 3 });
@@ -104,13 +104,42 @@ describe('collectQueueMetrics with the Redis driver', () => {
 		}
 	});
 
-	test('rejects an unknown depth transport before connecting', async () => {
-		await expect(readRedisQueueDepth(redisUrl, 'pubsub' as never)).rejects.toThrow(
-			'Invalid queue metrics transport.',
+	test('uses app-owned priority keys instead of the ambient prefix', async () => {
+		const prefix = `owned-metrics-${crypto.randomUUID()}`;
+
+		const queueKeys = [
+			`${prefix}:queue:high`,
+			`${prefix}:queue:default`,
+			`${prefix}:queue:low`,
+		] as const;
+
+		const client = new RedisClient(redisUrl);
+
+		try {
+			await client.send('XADD', [streamQueueKey(queueKeys[1]), '*', 'payload', 'private']);
+			const metrics = await collectQueueMetrics(noFailures, {
+				driver: 'redis',
+				redisUrl,
+				queueKeys,
+			});
+
+			expect(metrics.pending).toEqual({ high: 0, default: 1, low: 0, total: 1 });
+			expect((await readRedisQueueSnapshot(redisUrl, { queueKeys })).priorities[1]?.ready).toBe(1);
+		} finally {
+			await client.del(streamQueueKey(queueKeys[1]));
+			client.close();
+		}
+	});
+
+	test('rejects invalid priority keys before connecting', async () => {
+		const queueKeys = ['duplicate', 'duplicate', 'low'] as const;
+
+		await expect(readRedisQueueDepth(redisUrl, queueKeys)).rejects.toThrow(
+			'Queue runtime requires three distinct nonempty priority keys.',
 		);
-		await expect(
-			readRedisQueueSnapshot(redisUrl, { transport: 'pubsub' as never }),
-		).rejects.toThrow('Invalid queue metrics transport.');
+		await expect(readRedisQueueSnapshot(redisUrl, { queueKeys })).rejects.toThrow(
+			'Queue runtime requires three distinct nonempty priority keys.',
+		);
 	});
 });
 
@@ -132,21 +161,16 @@ describe('readRedisQueueSnapshot rejects malformed Redis replies', () => {
 	test('impossible lateness, capped flag or age values', async () => {
 		await expect(
 			readRedisQueueSnapshot(
-				serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '-1', '-0.5'])),
+				serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '0', '-0.5'])),
 			),
 		).rejects.toThrow('Invalid queue metrics values.');
 		scripted?.stop();
 		await expect(
-			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', '0', '2', '0', '0', '0', '-1', '-1']))),
+			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', '0', '2', '0', '0', '0', '0', '-1']))),
 		).rejects.toThrow('Invalid queue metrics values.');
 		scripted?.stop();
 		await expect(
-			readRedisQueueSnapshot(
-				serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '-1', '-1'])),
-				{
-					transport: 'streams',
-				},
-			),
+			readRedisQueueSnapshot(serveEval(evalReply(['0', '0', '0', '0', '0', '0', '0', '-1', '-1']))),
 		).rejects.toThrow('Invalid queue metrics values.');
 	});
 });
@@ -158,7 +182,7 @@ describe('renderRedisQueueMetrics rejects invalid snapshots', () => {
 		).toThrow('Invalid queue metrics snapshot.');
 		expect(() =>
 			renderRedisQueueMetrics({
-				transport: 'lists',
+				transport: 'streams',
 				priorities: [healthyRow, healthyRow, healthyRow],
 			}),
 		).toThrow('Invalid queue metrics snapshot.');

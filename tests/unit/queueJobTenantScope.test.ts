@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ExecutionEnvelope } from '@getstrata/core/contracts/application';
 import type { ScopedPolicy } from '@getstrata/core/contracts/persistence';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
-import { AsyncQueue, Job, type JobContext, type Queue, SyncQueue } from '@getstrata/core/queue';
+import { Job, type JobContext, type Queue, SyncQueue } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { runQueueJob } from '@getstrata/core/queue/jobRunner';
 import { createQueueServices, type QueueInvocation } from '@getstrata/core/queue/queueServices';
@@ -140,7 +140,7 @@ describe('job tenantScope = database', () => {
 	});
 
 	test('bare queues refuse scoped jobs instead of running them without a scope', async () => {
-		for (const queue of [new SyncQueue(), new AsyncQueue()] as Queue[]) {
+		for (const queue of [new SyncQueue()] as Queue[]) {
 			const job = new ScopedReport();
 
 			await expect(queue.dispatch(job, { value: 'x' })).rejects.toThrow(

@@ -41,7 +41,7 @@ invalid value, for example:
 
 ```text
 Invalid environment:
-  QUEUE_DRIVER="Redis": expected one of sync, async, redis
+  QUEUE_DRIVER="Redis": expected one of sync, redis
   AUTH_DEV_HEADERS="1": expected true or false
 ```
 
@@ -124,7 +124,7 @@ bun run queue:work
 bun run outbox:work
 ```
 
-Run only workers the app needs. Outbox delivery requires migrations and registered listeners; Redis queue workers require matching transport configuration. Share application configuration, database, Redis namespace, and `APP_KEY_PREFIX` across the relevant processes. Idle polling is normal and is not evidence of dependency health.
+Run only workers the app needs. Outbox delivery requires migrations and registered listeners; Redis queue workers require `QUEUE_DRIVER=redis` and `REDIS_URL`. Share application configuration, database, Redis namespace, and `APP_KEY_PREFIX` across the relevant processes. Idle polling is normal and is not evidence of dependency health.
 
 Keep termination grace longer than `SHUTDOWN_TIMEOUT_MS` (generated default: 30 seconds). The CLI forwards SIGINT/SIGTERM; application lifecycle ownership stops admission, drains active work, flushes telemetry, and closes owned resources. Test SIGTERM with active requests and jobs on the deployed image. Coordinate code and schema rollback; restoring an older lockfile does not reverse database changes.
 

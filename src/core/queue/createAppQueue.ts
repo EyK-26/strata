@@ -15,7 +15,7 @@ import type { QueueRetryPolicy, QueueRuntimeConfig } from './queueConfig';
 import { resolveQueueConfig } from './queueConfig';
 
 function createAppQueue(
-	driver: 'sync' | 'async' | 'redis',
+	driver: 'sync' | 'redis',
 	redisUrl: string | undefined,
 	failedJobs: QueueServices,
 	registry: JobRegistry,

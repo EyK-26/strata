@@ -1,4 +1,4 @@
-import { resolveRedisQueueTransport } from '@getstrata/core/queue/queueConfig';
+import { resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
 import {
 	createRedisQueueQuarantine,
 	type QuarantinedQueueMessage,
@@ -9,7 +9,7 @@ import type { StrataCommand } from './types.ts';
 
 type QueueQuarantineOpener = () => QueueQuarantine;
 
-/** The quarantine of the Redis queue that REDIS_URL and QUEUE_REDIS_TRANSPORT configure. */
+/** The quarantine of the Redis Streams queue that REDIS_URL configures. */
 function openEnvironmentQuarantine(
 	environment: Readonly<Record<string, string | undefined>> = process.env,
 ): QueueQuarantine {
@@ -21,7 +21,7 @@ function openEnvironmentQuarantine(
 
 	return createRedisQueueQuarantine({
 		redisUrl,
-		transport: resolveRedisQueueTransport(environment),
+		keys: resolveQueueRuntimeConfig(environment).queueKeys,
 	});
 }
 
@@ -41,7 +41,7 @@ async function withQuarantine<T>(
 const PREVIEW_LENGTH = 80;
 
 function describe(message: QuarantinedQueueMessage): string {
-	const reason = message.reason ?? 'reason unknown (quarantined before 7.0)';
+	const reason = message.reason ?? 'reason unknown';
 
 	const at = message.quarantinedAt?.toISOString() ?? 'time unknown';
 

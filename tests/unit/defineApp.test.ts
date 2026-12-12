@@ -677,7 +677,8 @@ test('a blank or undefined variable falls back to the application default, and c
 			DATABASE_URL: UNOPENED_POSTGRES.url,
 			CACHE_TTL_MS: '5000',
 			CACHE_MAX_ENTRIES: '7',
-			QUEUE_DRIVER: 'async',
+			QUEUE_DRIVER: 'redis',
+			REDIS_URL: 'redis://127.0.0.1:1',
 		},
 	});
 
@@ -699,7 +700,7 @@ test('a blank or undefined variable falls back to the application default, and c
 	expect(boot.context.config.get('cache.ttlMs')).toBe(5000);
 	expect(boot.context.config.get('cache.maxEntries')).toBe(7);
 	expect(boot.context.config.get('cache.driver')).toBe('array');
-	expect(boot.context.config.get('queue.driver')).toBe('async');
+	expect(boot.context.config.get('queue.driver')).toBe('redis');
 	expect(boot.config.appUrl).toBe('http://localhost:3000');
 });
 
@@ -2263,7 +2264,6 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 	Object.assign(process.env, {
 		REDIS_URL: redisUrl,
 		QUEUE_DRIVER: 'redis',
-		QUEUE_REDIS_TRANSPORT: 'streams',
 		APP_KEY_PREFIX: prefix,
 		QUEUE_MAX_ATTEMPTS: '1',
 		QUEUE_BACKOFF_MS: '0',

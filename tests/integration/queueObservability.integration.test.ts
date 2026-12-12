@@ -6,15 +6,15 @@ import {
 	readRedisQueueSnapshot,
 	renderRedisQueueMetrics,
 } from '@getstrata/core/queue/queueMetrics';
-import { queueKeyForPriority } from '@getstrata/core/queue/redisQueue';
-import { RedisClient } from 'bun';
-
 import {
+	queueKeyForPriority,
 	STREAM_GROUP,
 	streamDeadLetterKey,
 	streamQueueKey,
 	streamRetryKey,
-} from '../../src/core/queue/redisStreams';
+} from '@getstrata/core/queue/redisQueue';
+import { RedisClient } from 'bun';
+
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
@@ -31,14 +31,7 @@ async function fixture(run: (client: RedisClient, key: string) => Promise<void>)
 		for (const priority of ['high', 'default', 'low'] as const) {
 			const key = queueKeyForPriority(priority);
 
-			await client.del(
-				key,
-				`${key}:processing`,
-				`${key}:invalid`,
-				streamQueueKey(key),
-				streamRetryKey(key),
-				streamDeadLetterKey(key),
-			);
+			await client.del(streamQueueKey(key), streamRetryKey(key), streamDeadLetterKey(key));
 		}
 
 		client.close();
@@ -49,11 +42,11 @@ async function fixture(run: (client: RedisClient, key: string) => Promise<void>)
 describe('bounded Redis queue observations', () => {
 	test('empty and pre-consumer Streams are observable without creating a group', async () => {
 		await fixture(async (client, key) => {
-			const empty = await readRedisQueueSnapshot(redisUrl, { transport: 'streams' });
+			const empty = await readRedisQueueSnapshot(redisUrl);
 
 			expect(empty.priorities.map((row) => row.unfinished)).toEqual([0, 0, 0]);
 			await client.send('XADD', [streamQueueKey(key), '*', 'payload', 'secret-payload']);
-			const snapshot = await readRedisQueueSnapshot(redisUrl, { transport: 'streams' });
+			const snapshot = await readRedisQueueSnapshot(redisUrl);
 
 			expect(snapshot.priorities[1]?.ready).toBe(1);
 			expect(snapshot.priorities[1]?.inflight).toBe(0);
@@ -99,7 +92,7 @@ describe('bounded Redis queue observations', () => {
 				'payload',
 				'private-invalid',
 			]);
-			const row = (await readRedisQueueSnapshot(redisUrl, { transport: 'streams' })).priorities[1];
+			const row = (await readRedisQueueSnapshot(redisUrl)).priorities[1];
 
 			expect(row).toMatchObject({
 				unfinished: 4,
@@ -130,7 +123,7 @@ describe('bounded Redis queue observations', () => {
 			const ms = Number(now[0]) * 1000 + Math.floor(Number(now[1]) / 1000);
 
 			await client.send('ZADD', [retries, String(ms + 60_000), 'private-future']);
-			const read = async () => readRedisQueueSnapshot(redisUrl, { transport: 'streams' });
+			const read = async () => readRedisQueueSnapshot(redisUrl);
 
 			expect((await read()).priorities[1]?.retryActionableLatenessSeconds).toBe(0);
 			await client.send('ZADD', [retries, String(ms - 5000), 'private-overdue']);
@@ -180,7 +173,7 @@ describe('bounded Redis queue observations', () => {
 				stream,
 				'>',
 			]);
-			const snapshot = await readRedisQueueSnapshot(redisUrl, { transport: 'streams' });
+			const snapshot = await readRedisQueueSnapshot(redisUrl);
 
 			expect(snapshot.priorities[1]).toMatchObject({
 				unfinished: 501,
@@ -197,31 +190,47 @@ describe('bounded Redis queue observations', () => {
 		});
 	});
 
-	test('list state counts reservations and omits unavailable age/retry measurements', async () => {
+	test('stream reservations and quarantine remain separately observable', async () => {
 		await fixture(async (client, key) => {
-			await client.lpush(key, 'private-ready');
-			await client.lpush(`${key}:processing`, 'private-processing');
-			await client.lpush(`${key}:invalid`, 'private-invalid');
-			const snapshot = await readRedisQueueSnapshot(redisUrl, { transport: 'lists' });
+			const stream = streamQueueKey(key);
+
+			await client.send('XADD', [stream, '1-0', 'payload', 'private-processing']);
+			await client.send('XADD', [stream, '*', 'payload', 'private-ready']);
+			await client.send('XGROUP', ['CREATE', stream, STREAM_GROUP, '0']);
+			await client.send('XREADGROUP', [
+				'GROUP',
+				STREAM_GROUP,
+				'owner',
+				'COUNT',
+				'1',
+				'STREAMS',
+				stream,
+				'>',
+			]);
+			await client.send('XADD', [streamDeadLetterKey(key), '*', 'payload', 'private-invalid']);
+			const snapshot = await readRedisQueueSnapshot(redisUrl);
 
 			expect(snapshot.priorities[1]).toMatchObject({
 				unfinished: 2,
 				ready: 1,
 				inflight: 1,
 				quarantined: 1,
-				oldestStreamEntryAgeSeconds: null,
-				retryActionableLatenessSeconds: null,
+				retryDue: 0,
+				retryWaiting: 0,
+				retryActionableLatenessSeconds: 0,
 			});
+			expect(snapshot.priorities[1]?.oldestStreamEntryAgeSeconds).toBeGreaterThan(1_000_000);
 			const rendered = renderRedisQueueMetrics(snapshot);
 
-			expect(rendered).not.toContain('state="retry_due"');
-			expect(rendered).not.toContain('strata_queue_oldest_stream_entry_age_seconds{');
+			expect(rendered).toContain('priority="default",state="retry_due"} 0');
+			expect(rendered).toContain('strata_queue_oldest_stream_entry_age_seconds{');
 		});
 	});
 
 	test('three independent processes read identical shared state, not additive per-process counts', async () => {
 		await fixture(async (client, key) => {
-			await client.lpush(key, 'private');
+			// A future entry ID keeps residence age zero across independent scrapes.
+			await client.send('XADD', [streamQueueKey(key), '9007199254740991-0', 'payload', 'private']);
 			const source = new URL('../../src/core/queue/queueMetrics.ts', import.meta.url).pathname;
 
 			const results = await Promise.all(
@@ -231,7 +240,7 @@ describe('bounded Redis queue observations', () => {
 							process.execPath,
 							'--no-env-file',
 							'-e',
-							`import {readRedisQueueSnapshot} from ${JSON.stringify(source)}; console.log(JSON.stringify(await readRedisQueueSnapshot(process.env.REDIS_URL,{transport:'lists'})));`,
+							`import {readRedisQueueSnapshot} from ${JSON.stringify(source)}; console.log(JSON.stringify(await readRedisQueueSnapshot(process.env.REDIS_URL)));`,
 						],
 						{ env: { ...process.env, REDIS_URL: redisUrl }, stdout: 'pipe', stderr: 'pipe' },
 					);
@@ -255,7 +264,7 @@ describe('bounded Redis queue observations', () => {
 			const oldToken = process.env.METRICS_TOKEN;
 
 			process.env.METRICS_TOKEN = 'fixture-token';
-			const routes = createMetricsRoutes({ queue: { redisUrl, transport: 'streams' } });
+			const routes = createMetricsRoutes({ queue: { redisUrl } });
 
 			const scrape = async () =>
 				(
@@ -289,12 +298,12 @@ describe('bounded Redis queue observations', () => {
 	test('wrong Redis types fail rather than inventing a healthy empty queue', async () => {
 		await fixture(async (client, key) => {
 			await client.set(streamQueueKey(key), 'invalid');
-			await expect(readRedisQueueSnapshot(redisUrl, { transport: 'streams' })).rejects.toThrow();
+			await expect(readRedisQueueSnapshot(redisUrl)).rejects.toThrow();
 			const oldToken = process.env.METRICS_TOKEN;
 
 			process.env.METRICS_TOKEN = 'fixture-token';
 			try {
-				const routes = createMetricsRoutes({ queue: { redisUrl, transport: 'streams' } });
+				const routes = createMetricsRoutes({ queue: { redisUrl } });
 
 				const response = await routes['/metrics'](
 					new Request('http://localhost/metrics', {

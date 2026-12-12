@@ -34,9 +34,6 @@ import {
 	createSystemQueueServices,
 } from '@getstrata/core/queue/queueServices';
 import {
-	queueInvalidKey,
-	queueProcessingKey,
-	queueProcessingLeaseKey,
 	RedisStreamsQueue,
 	RedisStreamsWorker,
 	streamDeadLetterKey,
@@ -328,7 +325,10 @@ try {
 		assert.ok(redisUrl, 'Packed queue proof requires the configured local Redis fixture');
 		const redis = new RedisClient(redisUrl);
 		try {
-			for (const transport of ['lists', 'streams'] as const) {
+			for (const [Producer, Worker] of [
+				[Core.RedisStreamsQueue, RedisStreamsWorker],
+				[RedisStreamsQueue, Core.RedisStreamsWorker],
+			] as const) {
 				const keys = ['high', 'default', 'low'].map(
 					(name) => `strata:packed-handoff:${crypto.randomUUID()}:${name}`,
 				) as [string, string, string];
@@ -358,30 +358,16 @@ try {
 					return new PackedJob();
 				});
 				const job = registry.track('packed-job', new PackedJob());
-				const queue =
-					transport === 'lists'
-						? new Core.RedisQueue(redisUrl, registry, keys)
-						: new RedisStreamsQueue(redisUrl, registry, keys);
-				const worker: { processNext(): Promise<boolean>; close(): void } =
-					transport === 'lists'
-						? new Core.QueueWorker(
-								redisUrl,
-								services,
-								registry,
-								0,
-								keys,
-								{ maxAttempts: 1, backoffMs: 0 },
-								300,
-							)
-						: new RedisStreamsWorker(
-								redisUrl,
-								services,
-								registry,
-								0,
-								keys,
-								{ maxAttempts: 1, backoffMs: 0 },
-								300,
-							);
+				const queue = new Producer(redisUrl, registry, keys);
+				const worker = new Worker(
+					redisUrl,
+					services,
+					registry,
+					0,
+					keys,
+					{ maxAttempts: 1, backoffMs: 0 },
+					300,
+				);
 				try {
 					const identity = {
 						actor: { kind: 'principal' as const, claims: { id: 7 } },
@@ -412,34 +398,23 @@ try {
 							}).seal('packed-job', {}, identity),
 						},
 					]) {
-						if (transport === 'lists') await redis.lpush(keys[1], JSON.stringify(envelope));
-						else
-							await redis.send('XADD', [
-								streamQueueKey(keys[1]),
-								'*',
-								'payload',
-								JSON.stringify(envelope),
-							]);
+						await redis.send('XADD', [
+							streamQueueKey(keys[1]),
+							'*',
+							'payload',
+							JSON.stringify(envelope),
+						]);
 						assert.equal(await worker.processNext(), true);
 					}
 					assert.equal(factories, 1);
 					assert.equal(handled, 1);
-					assert.equal(
-						transport === 'lists'
-							? await redis.llen(queueInvalidKey(keys[1]))
-							: Number(await redis.send('XLEN', [streamDeadLetterKey(keys[1])])),
-						3,
-					);
+					assert.equal(Number(await redis.send('XLEN', [streamDeadLetterKey(keys[1])])), 3);
 					assert.deepEqual(await services.listRecent(), []);
 				} finally {
 					worker.close();
 					queue.close();
 					for (const key of keys)
 						await redis.del(
-							key,
-							queueProcessingKey(key),
-							queueProcessingLeaseKey(key),
-							queueInvalidKey(key),
 							streamQueueKey(key),
 							`${streamQueueKey(key)}:retries`,
 							streamDeadLetterKey(key),

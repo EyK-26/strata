@@ -11,13 +11,6 @@ import { JobRegistry } from '../../src/core/queue/jobRegistry';
 import { createIdentityQueue, createQueueHandoff } from '../../src/core/queue/queueHandoff';
 import { createSystemQueueServices } from '../../src/core/queue/queueServices';
 import {
-	queueInvalidKey,
-	queueProcessingKey,
-	queueProcessingLeaseKey,
-	QueueWorker,
-	RedisQueue,
-} from '../../src/core/queue/redisQueue';
-import {
 	RedisStreamsQueue,
 	RedisStreamsWorker,
 	STREAM_GROUP,
@@ -35,7 +28,7 @@ const enabled = !!process.env.REDIS_URL && !!process.env.MIGRATION_DATABASE_URL;
 const integration = enabled ? test : test.skip;
 
 integration(
-	'Redis list/stream handoffs restore actor/tenant in fresh SQL ownership, deny wrong tenant/owner, retry idempotently',
+	'Redis Streams handoffs restore actor/tenant in fresh SQL ownership, deny wrong tenant/owner, retry idempotently',
 	async () => {
 		await withPostgresProvisioningFixture(async (fixture) => {
 			await fixture.admin.unsafe(
@@ -67,7 +60,7 @@ integration(
 			const redis = new RedisClient(redisUrl);
 
 			try {
-				for (const transport of ['lists', 'streams'] as const) {
+				{
 					const keys = ['high', 'default', 'low'].map(
 						(priority) => `strata:queue-identity:${crypto.randomUUID()}:${priority}`,
 					) as [string, string, string];
@@ -76,7 +69,7 @@ integration(
 
 					const handoff = createQueueHandoff({
 						key: new Uint8Array(32).fill(17),
-						audience: `queue-${transport}`,
+						audience: 'queue-streams',
 					});
 
 					const services = createSystemQueueServices(invoke, {
@@ -144,31 +137,17 @@ integration(
 					});
 					const job = registry.track('update', new Update());
 
-					const queue =
-						transport === 'lists'
-							? new RedisQueue(redisUrl, registry, keys)
-							: new RedisStreamsQueue(redisUrl, registry, keys);
+					const queue = new RedisStreamsQueue(redisUrl, registry, keys);
 
-					const worker =
-						transport === 'lists'
-							? new QueueWorker(
-									redisUrl,
-									services,
-									registry,
-									0,
-									keys,
-									{ maxAttempts: 2, backoffMs: 0 },
-									300,
-								)
-							: new RedisStreamsWorker(
-									redisUrl,
-									services,
-									registry,
-									0,
-									keys,
-									{ maxAttempts: 2, backoffMs: 0 },
-									300,
-								);
+					const worker = new RedisStreamsWorker(
+						redisUrl,
+						services,
+						registry,
+						0,
+						keys,
+						{ maxAttempts: 2, backoffMs: 0 },
+						300,
+					);
 
 					const oldVisibility = process.env.QUEUE_VISIBILITY_MS;
 
@@ -192,9 +171,7 @@ integration(
 						await producer.dispatch(job, { id: 1, retry: true });
 						expect(await worker.processNext()).toBe(true);
 
-						if (transport === 'streams') {
-							expect(await worker.processNext()).toBe(true);
-						}
+						expect(await worker.processNext()).toBe(true);
 
 						expect(handlerCalls).toBe(2);
 						expect(logicalIds[0]).toBe(logicalIds[1]);
@@ -240,11 +217,7 @@ integration(
 						for (const envelope of rawEnvelopes) {
 							const raw = JSON.stringify(envelope);
 
-							if (transport === 'lists') {
-								await redis.lpush(keys[1], raw);
-							} else {
-								await redis.send('XADD', [streamQueueKey(keys[1]), '*', 'payload', raw]);
-							}
+							await redis.send('XADD', [streamQueueKey(keys[1]), '*', 'payload', raw]);
 
 							expect(await worker.processNext()).toBe(true);
 						}
@@ -252,25 +225,16 @@ integration(
 						expect(handlerCalls).toBe(beforeBad);
 						expect(factories).toBe(beforeBadFactories);
 
-						if (transport === 'lists') {
-							expect(await redis.llen(queueInvalidKey(keys[1]))).toBe(3);
-							expect(await redis.llen(queueProcessingKey(keys[1]))).toBe(0);
-						} else {
-							expect(Number(await redis.send('XLEN', [streamDeadLetterKey(keys[1])]))).toBe(3);
-							const pending = await redis.send('XPENDING', [streamQueueKey(keys[1]), STREAM_GROUP]);
+						expect(Number(await redis.send('XLEN', [streamDeadLetterKey(keys[1])]))).toBe(3);
+						const pending = await redis.send('XPENDING', [streamQueueKey(keys[1]), STREAM_GROUP]);
 
-							expect(Array.isArray(pending) ? Number(pending[0]) : -1).toBe(0);
-						}
+						expect(Array.isArray(pending) ? Number(pending[0]) : -1).toBe(0);
 
 						const values = await fixture.admin.unsafe(
 							'SELECT value FROM queue_entries ORDER BY id',
 						);
 
-						expect(values.map((row: { value: number }) => row.value)).toEqual([
-							transport === 'lists' ? 1 : 2,
-							0,
-							0,
-						]);
+						expect(values.map((row: { value: number }) => row.value)).toEqual([1, 0, 0]);
 						expect(await services.listRecent()).toEqual([]);
 						let failing = true;
 
@@ -325,9 +289,6 @@ integration(
 						for (const key of keys) {
 							await redis.del(
 								key,
-								queueProcessingKey(key),
-								queueProcessingLeaseKey(key),
-								queueInvalidKey(key),
 								streamQueueKey(key),
 								streamRetryKey(key),
 								streamDeadLetterKey(key),
@@ -338,7 +299,7 @@ integration(
 
 				expect(
 					(await fixture.admin.unsafe('SELECT count(*)::int AS count FROM queue_effects'))[0].count,
-				).toBe(6);
+				).toBe(3);
 			} finally {
 				redis.close();
 				expect((await application.stop()).successful).toBe(true);
