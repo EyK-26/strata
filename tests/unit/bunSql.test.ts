@@ -222,6 +222,13 @@ describe('shared native pool settings', () => {
 });
 
 describe('explicit PostgreSQL credentials', () => {
+	test('leaves malformed URLs to Bun and preserves a database without a URL login', () => {
+		const url = 'postgresql://localhost/app_test';
+
+		expect(postgresUrlOptions('postgres://[')).toEqual({ url: 'postgres://[' });
+		expect(postgresUrlOptions(url)).toEqual({ url, database: 'app_test' });
+	});
+
 	test('pins decoded login and password rather than ambient credentials', () => {
 		process.env.PGUSER = 'ambient_user';
 		process.env.PGPASSWORD = 'ambient_password';
