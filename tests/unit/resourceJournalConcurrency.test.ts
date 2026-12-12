@@ -689,6 +689,7 @@ test('selected journal work does not iterate unrelated resource and group histor
 	for (const owner of owners) {
 		await journal.finalizeGroup(owner, task);
 	}
+
 	assert.equal(journal.view().resourceCount, 0);
 	assert.equal(journal.view().taskGroupCount, 0);
 });

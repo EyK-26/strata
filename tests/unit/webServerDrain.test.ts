@@ -123,10 +123,12 @@ for (const dispatch of ['route', 'fallback'] as const) {
 			releaseKept.resolve();
 			expect(await bounded(kept, 'surviving response')).toBe('finished');
 			await bounded(flushing.promise, 'trace flush');
-			expect(exporter.getFinishedSpans().map((span) => span.spanContext().traceId).sort()).toEqual([
-				'a'.repeat(32),
-				'b'.repeat(32),
-			]);
+			expect(
+				exporter
+					.getFinishedSpans()
+					.map((span) => span.spanContext().traceId)
+					.sort(),
+			).toEqual(['a'.repeat(32), 'b'.repeat(32)]);
 			await pending(shutdown);
 			expect(order).toEqual(['lost', 'kept']);
 

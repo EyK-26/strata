@@ -432,6 +432,7 @@ export class ResourceJournal {
 				internalCleanupErrors: [],
 			};
 			const id = Symbol();
+
 			let owned = this.byGroup.get(group.key);
 
 			if (!owned) {
@@ -544,6 +545,7 @@ export class ResourceJournal {
 			const set = this.dependents.get(key);
 
 			set?.delete(group.key);
+
 			if (set?.size === 0) {
 				this.dependents.delete(key);
 			}
@@ -564,11 +566,13 @@ export class ResourceJournal {
 
 	private blockedGroups(selected?: ReadonlySet<symbol>): Set<symbol> {
 		const blocked = new Set(this.failedDependencies);
+
 		let candidates: Iterable<Resource> = this.resources.values();
 
 		if (selected) {
 			// Only the selected groups and the groups that (transitively) require them can block them.
 			const scope = new Set<symbol>();
+
 			const stack = [...selected];
 
 			for (let key = stack.pop(); key !== undefined; key = stack.pop()) {
