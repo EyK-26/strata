@@ -408,32 +408,38 @@ test('chunk hydrates scoped models, awaits callbacks and honors early terminatio
 
 			const batches: number[][] = [];
 
-			await Entry.query().orderBy({ id: 'asc' }).chunk(1, async (rows) => {
-				expect(rows).toHaveLength(1);
-				expect(rows[0]).toBeInstanceOf(EntryEntity);
-				expect(rows[0]?.label()).toBe(rows[0]?.get('label'));
-				await Promise.resolve();
-				batches.push(rows.map((row) => row.id));
-			});
+			await Entry.query()
+				.orderBy({ id: 'asc' })
+				.chunk(1, async (rows) => {
+					expect(rows).toHaveLength(1);
+					expect(rows[0]).toBeInstanceOf(EntryEntity);
+					expect(rows[0]?.label()).toBe(rows[0]?.get('label'));
+					await Promise.resolve();
+					batches.push(rows.map((row) => row.id));
+				});
 			expect(batches).toEqual([[1], [3]]);
 			expect(retrieved).toEqual([1, 3]);
 
 			const stopped: number[] = [];
 
-			await Entry.query().orderBy({ id: 'asc' }).chunk(1, async (rows) => {
-				stopped.push(...rows.map((row) => row.id));
+			await Entry.query()
+				.orderBy({ id: 'asc' })
+				.chunk(1, async (rows) => {
+					stopped.push(...rows.map((row) => row.id));
 
-				return false;
-			});
+					return false;
+				});
 			expect(stopped).toEqual([1]);
 			expect(retrieved).toEqual([1, 3, 1]);
 
 			const failure = new Error('chunk callback failed');
 
 			await expect(
-				Entry.query().orderBy({ id: 'asc' }).chunk(1, async () => {
-					throw failure;
-				}),
+				Entry.query()
+					.orderBy({ id: 'asc' })
+					.chunk(1, async () => {
+						throw failure;
+					}),
 			).rejects.toBe(failure);
 			expect(retrieved).toEqual([1, 3, 1, 1]);
 		},

@@ -278,12 +278,13 @@ describe('transactional pivot writes', () => {
 
 			expect(rows).toHaveLength(1);
 			expect(rows[0]?.note).toBe('original');
+
 			if (key instanceof Date) {
 				expect(rows[0]?.tag_id).toBeInstanceOf(Date);
-				expect((rows[0]?.tag_id as Date).toISOString()).toBe(key.toISOString());
+				expect(rows[0]?.tag_id).toEqual(key);
 			} else {
 				expect(rows[0]?.tag_id).toBeInstanceOf(Uint8Array);
-				expect(Array.from(rows[0]?.tag_id as Uint8Array)).toEqual(Array.from(key));
+				expect(rows[0]?.tag_id).toEqual(key);
 			}
 		});
 	}
@@ -306,22 +307,21 @@ describe('transactional pivot writes', () => {
 		expect(await db.unsafe('SELECT tag_id FROM pivot_links')).toEqual([{ tag_id: 2 }]);
 	});
 
-	test(
-		'pivot inserts split at the parameter limit and roll back every chunk on later failure',
-		async ({ user, db }) => {
-			const model = user(true);
+	test('pivot inserts split at the parameter limit and roll back every chunk on later failure', async ({
+		user,
+		db,
+	}) => {
+		const model = user(true);
 
-			const ids = Array.from({ length: 32_768 }, (_, index) => index + 1);
+		const ids = Array.from({ length: 32_768 }, (_, index) => index + 1);
 
-			await expect(model.tags().attach([...ids.slice(0, -1), -1])).rejects.toThrow();
-			expect(await db.unsafe('SELECT * FROM pivot_links')).toEqual([]);
-			await model.tags().attach(ids);
-			expect(
-				await db.unsafe(
-					'SELECT COUNT(*)::INTEGER AS count, MIN(tag_id) AS first, MAX(tag_id) AS last FROM pivot_links',
-				),
-			).toEqual([{ count: ids.length, first: 1, last: ids.length }]);
-		},
-		15_000,
-	);
+		await expect(model.tags().attach([...ids.slice(0, -1), -1])).rejects.toThrow();
+		expect(await db.unsafe('SELECT * FROM pivot_links')).toEqual([]);
+		await model.tags().attach(ids);
+		expect(
+			await db.unsafe(
+				'SELECT COUNT(*)::INTEGER AS count, MIN(tag_id) AS first, MAX(tag_id) AS last FROM pivot_links',
+			),
+		).toEqual([{ count: ids.length, first: 1, last: ids.length }]);
+	}, 15_000);
 });

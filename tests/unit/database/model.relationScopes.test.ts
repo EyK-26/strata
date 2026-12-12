@@ -832,7 +832,11 @@ test('rolled-back associations restore existing or absent foreign keys and loade
 				transaction.requestRollback();
 			});
 
-			expect(parent.get('child_id')).toBe(projected ? undefined : 1);
+			if (projected) {
+				expect(parent.get('child_id')).toBeUndefined();
+			} else {
+				expect(parent.get('child_id')).toBe(1);
+			}
 			expect(Object.hasOwn(parent.toObject(), 'child_id')).toBe(!projected);
 			expect(parent.loaded('children')).toBe(children);
 			expect((await Parent.findOrFail(1)).get('child_id')).toBe(1);
