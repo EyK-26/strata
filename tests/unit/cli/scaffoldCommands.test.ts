@@ -543,7 +543,7 @@ test('model listeners reference existing standalone and module model classes', a
 test('module compatibility checks selected app choices before writes or boot', async () => {
 	for (const choices of [
 		{ views: false, tenancy: 'none' },
-		{ views: true, tenancy: 'none' },
+		{ views: true, tenancy: 'column' },
 		{ views: true, tenancy: 'rls' },
 	]) {
 		await withTempWorkspace(async (workspace) => {
