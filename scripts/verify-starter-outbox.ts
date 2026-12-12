@@ -701,8 +701,6 @@ try {
 	await writeFile(join(fixture.app, 'src/outbox-data.ts'), data);
 	await command(['run', 'check']);
 	await command(['run', 'db:migrate', '--seed'], {
-		DATABASE_URL: fixture.migrationUrl,
-		APP_DATABASE_URL: fixture.migrationUrl,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	});
 	await command(['src/outbox-data.ts', 'publish', firstId]);

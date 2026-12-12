@@ -280,11 +280,7 @@ try {
 		],
 		{
 			cwd: fixture.app,
-			env: {
-				...process.env,
-				DATABASE_URL: fixture.migrationUrl,
-				APP_DATABASE_URL: fixture.migrationUrl,
-			},
+			env: process.env,
 			stdout: 'pipe',
 			stderr: 'pipe',
 			timeout: 60000,

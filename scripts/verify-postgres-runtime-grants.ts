@@ -41,6 +41,7 @@ const env = {
 	APP_ENV: 'local',
 	DATABASE_URL: runtime.href,
 	APP_DATABASE_URL: runtime.href,
+	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	STRATA_APP_PASSWORD: ownedPassword,
 	MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	TENANCY_DRIVER: 'rls',

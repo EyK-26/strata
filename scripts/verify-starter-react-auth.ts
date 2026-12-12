@@ -783,7 +783,10 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			.fill(generateTotp(confirmedSecret));
 		await browserPage.getByRole('button', { name: 'Enable MFA', exact: true }).click();
 		await browserPage.getByRole('heading', { name: 'Recovery codes', exact: true }).waitFor();
-		const recovery = await browserPage.locator('li code').first().innerText();
+		const firstCode = browserPage.locator('li code').first();
+
+		await firstCode.waitFor({ state: 'visible' });
+		const recovery = await firstCode.textContent();
 
 		assert.ok(recovery);
 		assert.equal(
