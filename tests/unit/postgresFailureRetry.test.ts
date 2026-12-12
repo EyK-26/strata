@@ -37,6 +37,29 @@ test('PostgreSQL classification handles alphanumeric states without exposing nat
 	}
 });
 
+test('native query cancellation is terminal even without a SQLSTATE', () => {
+	const error = Object.assign(new Error('cancelled'), { code: 'ERR_POSTGRES_QUERY_CANCELLED' });
+
+	expect(classifyPostgresFailure(error)).toMatchObject({ kind: 'cancelled', transient: false });
+});
+
+test('a completed backoff retries exactly once against a live signal', async () => {
+	const controller = new AbortController();
+
+	const value = await retryTransient(
+		(attempt) => {
+			if (attempt === 1) {
+				throw native('40001');
+			}
+
+			return attempt;
+		},
+		{ idempotent: true, delayMs: 1, signal: controller.signal },
+	);
+
+	expect(value).toBe(2);
+});
+
 test('classification follows neutral wrappers, never arbitrary causes or cleanup aggregates', () => {
 	const cause = native('40P01');
 

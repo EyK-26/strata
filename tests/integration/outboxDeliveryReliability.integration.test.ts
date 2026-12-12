@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
 
 import type { DurableListener } from '@getstrata/core/events/outbox';
+import { SQL } from 'bun';
+
+import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 import { withOutboxes } from '../helpers/outboxApplication';
 
@@ -249,4 +252,136 @@ test('an idle worker can recover when a claim exhausts its transient retry budge
 			await running;
 		}
 	});
+});
+
+test('a worker rejects an admin event-name correction committed between eligibility and event reads', () =>
+	withIsolatedPostgres(async (database) => {
+		const admin = new SQL(database.url, { max: 1 });
+
+		let handled = 0;
+
+		let corrected = false;
+
+		const receipt = listener('receipt', async () => {
+			handled++;
+		});
+
+		try {
+			await admin.unsafe(
+				`ALTER DATABASE "${database.name}" SET default_transaction_isolation TO 'read committed'`,
+			);
+			await withOutboxes(
+				[{ listeners: [receipt] }],
+				async (fixture) => {
+					const worker = fixture.outboxes[0];
+
+					if (!worker) throw new Error('Missing worker');
+					expect(await fixture.db.unsafe(
+						"SELECT current_setting('default_transaction_isolation') AS isolation",
+					)).toEqual([{ isolation: 'read committed' }]);
+					await fixture.publish(worker, 'corrected-event');
+					fixture.faults.afterExecute = async (policy, { text }, rows) => {
+						if (
+							!corrected &&
+							policy === 'outbox.claim' &&
+							rows.length === 1 &&
+							text.startsWith('SELECT event_id, listener_name') &&
+							text.includes("status = 'pending'")
+						) {
+							// A separate admin connection commits a real row update; observed rows stay native.
+							await admin.unsafe(
+								"UPDATE strata_outbox_event SET name='orders.corrected' WHERE id='corrected-event'",
+							);
+							corrected = true;
+						}
+						return undefined;
+					};
+					expect(await worker.processNext()).toBe(true);
+					expect(corrected).toBe(true);
+					expect(handled).toBe(0);
+					expect((await fixture.delivery())[0]).toMatchObject({
+						status: 'failed',
+						attempts: 1,
+						error_code: 'listener_unregistered',
+					});
+					expect(await worker.processNext()).toBe(false);
+				},
+				{ connection: isolatedConnection(database) },
+			);
+		} finally {
+			await admin.close();
+		}
+	}, 'outbox_correction'));
+
+test('a worker rejects a valid JSON payload above its own UTF-8 byte limit', async () => {
+	let handled = 0;
+
+	const receipt = listener('receipt', async () => {
+		handled++;
+	});
+
+	const payload = 'é'.repeat(12);
+
+	expect(JSON.stringify(payload).length).toBeLessThanOrEqual(16);
+	expect(new TextEncoder().encode(JSON.stringify(payload)).byteLength).toBeGreaterThan(16);
+	await withOutboxes(
+		[
+			{ maxPayloadBytes: 128, listeners: [receipt] },
+			{ maxPayloadBytes: 16, listeners: [receipt] },
+		],
+		async (fixture) => {
+			const [publisher, worker] = fixture.outboxes;
+
+			if (!publisher || !worker) throw new Error('Missing coordinators');
+			await fixture.publish(publisher, 'worker-payload-bound', payload);
+			expect(await worker.processNext()).toBe(true);
+			expect((await fixture.delivery())[0]).toMatchObject({
+				status: 'failed',
+				attempts: 1,
+				error_code: 'invalid_payload',
+			});
+			expect(await worker.processNext()).toBe(false);
+			expect(handled).toBe(0);
+		},
+	);
+});
+
+test('a resolver result with non-cloneable tenant metadata fails permanently before listener admission', async () => {
+	let handled = 0;
+
+	let metadataCalls = 0;
+
+	const receipt = listener('receipt', async () => {
+		handled++;
+	});
+
+	await withOutboxes(
+		[{
+			resolveTenant: async () => ({
+				id: 42,
+				slug: 'non-cloneable',
+				metadata: {
+					callback: () => {
+						metadataCalls++;
+					},
+				},
+			}),
+			listeners: [receipt],
+		}],
+		async (fixture) => {
+			const worker = fixture.outboxes[0];
+
+			if (!worker) throw new Error('Missing worker');
+			await fixture.publish(worker, 'non-cloneable-tenant', {}, 42);
+			expect(await worker.processNext()).toBe(true);
+			expect((await fixture.delivery())[0]).toMatchObject({
+				status: 'failed',
+				attempts: 1,
+				error_code: 'tenant_unresolved',
+			});
+			expect(await worker.processNext()).toBe(false);
+			expect(handled).toBe(0);
+			expect(metadataCalls).toBe(0);
+		},
+	);
 });

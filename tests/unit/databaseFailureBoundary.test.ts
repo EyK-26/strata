@@ -62,6 +62,24 @@ test('database HTTP causes stay opaque without losing the original failure chain
 	expect(JSON.stringify(mapped)).not.toContain('private');
 });
 
+test('a non-Error rejection stays out of the production error page', async () => {
+	const logs = spyOn(console, 'error').mockImplementation(() => {});
+
+	try {
+		const response = await webErrorResponse(
+			'private failure',
+			new Request('https://example.test/', { headers: { accept: 'text/html' } }),
+			{ enabled: true, production: true },
+		);
+
+		expect(response?.status).toBe(500);
+		expect(await response?.text()).not.toContain('private failure');
+		expect(JSON.stringify(logs.mock.calls)).toContain('private failure');
+	} finally {
+		logs.mockRestore();
+	}
+});
+
 test('native PostgreSQL HTTP responses and logs use only safe messages', async () => {
 	const error = native('XX000');
 
