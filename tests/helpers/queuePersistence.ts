@@ -4,12 +4,23 @@ import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { createSystemQueueServices } from '@getstrata/core/queue/queueServices';
 import { createApplication } from '@getstrata/core/runtime/application';
 
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+} from './isolatedPostgres';
+
+/**
+ * A started application with a `failed_job` table in its own PostgreSQL database. Stopping the
+ * application (or `close()`) drops the database.
+ */
 async function createQueuePersistenceFixture() {
+	const database = await createIsolatedPostgres('queue');
 	const application = createApplication({
-		providers: [],
+		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
 			default: 'test',
-			connections: { test: { driver: 'sqlite', filename: ':memory:' } },
+			connections: { test: isolatedConnection(database) },
 			repositories: [failedJobRepository],
 		}),
 	});
@@ -21,7 +32,8 @@ async function createQueuePersistenceFixture() {
 
 	await run((db) =>
 		db.execute({
-			text: 'CREATE TABLE failed_job(id INTEGER PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,payload TEXT NOT NULL,exception TEXT NOT NULL,failed_at DATETIME NOT NULL)',
+			// The shape of migrations 0008, 0038 and 0039.
+			text: 'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
 			params: [],
 		}),
 	);
@@ -38,7 +50,10 @@ async function createQueuePersistenceFixture() {
 
 	const services = createSystemQueueServices(invoke);
 
-	return { application, run, services, invoke };
+	/** Stops the application, which drops the database. */
+	const close = () => application.stop();
+
+	return { application, run, services, invoke, close };
 }
 
 export { createQueuePersistenceFixture };
@@ -58,7 +73,7 @@ async function withQueuePersistence<T>(
 		errors.push(error);
 	}
 	try {
-		const result = await fixture.application.stop();
+		const result = await fixture.close();
 
 		if (!result.successful) {
 			errors.push(new Error('Queue fixture application did not close cleanly.'));

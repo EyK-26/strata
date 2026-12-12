@@ -238,7 +238,7 @@ describe('queueFailedCommand', () => {
 			expect(output.logs).toEqual(['No failed jobs.']);
 		} finally {
 			output.restore();
-			await fixture.application.stop();
+			await fixture.close();
 		}
 	});
 	test('lists recent failed jobs', async () => {
@@ -255,7 +255,7 @@ describe('queueFailedCommand', () => {
 			]);
 		} finally {
 			output.restore();
-			await fixture.application.stop();
+			await fixture.close();
 		}
 	});
 });
@@ -337,7 +337,7 @@ describe('queueRetryCommand', () => {
 			expect(fixture.application.state.phase).toBe('stopped');
 		} finally {
 			output.restore();
-			await fixture.application.stop();
+			await fixture.close();
 		}
 	});
 	test('a job recorded because the worker did not know it runs once that job is deployed', async () => {
@@ -387,7 +387,7 @@ describe('queueRetryCommand', () => {
 			expect(output.logs).toEqual([`Enqueued failed job #${row?.id}.`]);
 		} finally {
 			output.restore();
-			await fixture.application.stop();
+			await fixture.close();
 		}
 	});
 	test('rejects invalid IDs before booting infrastructure', async () => {
@@ -449,7 +449,7 @@ describe('queueRetryCommand', () => {
 			expect(fixture.application.state.phase).toBe('stopped');
 		} finally {
 			output.restore();
-			await fixture.application.stop();
+			await fixture.close();
 		}
 	});
 	test('rejects unknown job names and retains the record before stopping', async () => {
@@ -486,7 +486,7 @@ test('reports how many failed jobs were removed', async () => {
 		expect(output.logs).toEqual(['Removed 2 failed job(s).']);
 	} finally {
 		output.restore();
-		await fixture.application.stop();
+		await fixture.close();
 	}
 });
 
@@ -691,7 +691,7 @@ test('queue transport captures its registry source before application setup', as
 		expect(selected).toBe(first);
 	} finally {
 		expect((await application.stop()).successful).toBe(true);
-		expect((await fixture.application.stop()).successful).toBe(true);
+		expect((await fixture.close()).successful).toBe(true);
 	}
 });
 
@@ -735,6 +735,6 @@ test('owned queue transport settles failed polls and runs before closing its one
 		expect(closes).toBe(1);
 	} finally {
 		await application.stop();
-		expect((await fixture.application.stop()).successful).toBe(true);
+		expect((await fixture.close()).successful).toBe(true);
 	}
 });

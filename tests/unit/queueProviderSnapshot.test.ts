@@ -68,7 +68,7 @@ test('queue provider retains declared retry policy when environment changes befo
 		}
 
 		await cache.close();
-		expect((await fixture.application.stop()).successful).toBe(true);
+		expect((await fixture.close()).successful).toBe(true);
 
 		if (prior === undefined) {
 			delete process.env.QUEUE_MAX_ATTEMPTS;

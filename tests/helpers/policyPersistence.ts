@@ -9,6 +9,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import type { RawPool } from '../../src/core/database/driverPorts';
 
 import { type SqlFixture, syntheticRepositoryPool } from './boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from './isolatedPostgres';
 
 /** SQL-shape unit fixture; synthetic ACKs do not claim native transaction behavior. */
 export async function withPolicyPersistence<T>(
@@ -21,7 +22,7 @@ export async function withPolicyPersistence<T>(
 ): Promise<T> {
 	const declarations = createDatabaseBindings({
 		default: 'main',
-		connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+		connections: { main: UNOPENED_POSTGRES },
 	});
 
 	const pool = declarations.find((entry) => entry.kind === 'resource');

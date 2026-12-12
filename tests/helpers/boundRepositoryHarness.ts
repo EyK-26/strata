@@ -22,6 +22,8 @@ import type {
 } from '../../src/core/database/driverPorts';
 import { dialectFor } from '../../src/core/database/sqlDialects';
 
+import { UNOPENED_POSTGRES } from './isolatedPostgres';
+
 type Driver = 'pgsql' | 'sqlite';
 
 type SqlFixture = Pick<DatabaseConnection, 'unsafe' | 'begin'>;
@@ -268,7 +270,7 @@ function withRepositories<const D extends readonly AnyRepositoryDefinition[], T>
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 				repositories: definitions,
 			},
 			connection,
