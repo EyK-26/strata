@@ -35,7 +35,7 @@ function createSqlOutboxBindings(options: SqlOutboxBindingOptions): SqlOutboxBin
 		typeof captured.invoke !== 'function' ||
 		typeof captured.connection !== 'string' ||
 		!captured.connection.trim() ||
-		!['none', 'column', 'rls'].includes(captured.tenancy)
+		!['none', 'rls'].includes(captured.tenancy)
 	) {
 		throw new TypeError('Explicit outbox owner, connection and tenancy are required.');
 	}

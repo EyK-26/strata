@@ -274,11 +274,11 @@
 		}
 	},
 	{
-		"name": "api-token-column-partial-tools",
+		"name": "api-token-rls-partial-tools",
 		"args": [
 			"--frontend=api",
 			"--auth=token",
-			"--tenancy=column",
+			"--tenancy=rls",
 			"--cache=redis",
 			"--queue=redis",
 			"--mail=smtp",
@@ -337,11 +337,11 @@
 		}
 	},
 	{
-		"name": "api-cookie-token-column-local",
+		"name": "api-cookie-token-rls-local",
 		"args": [
 			"--frontend=api",
 			"--auth=cookie-token",
-			"--tenancy=column",
+			"--tenancy=rls",
 			"--mfa",
 			"--email-verification",
 			"--scim",
@@ -466,7 +466,7 @@
 		"args": [
 			"--frontend=react",
 			"--auth=headers",
-			"--tenancy=column",
+			"--tenancy=rls",
 			"--cache=redis",
 			"--queue=sync",
 			"--mail=log",

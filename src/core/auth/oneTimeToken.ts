@@ -11,14 +11,14 @@ const AUTH_ONE_TIME_PURPOSES = {
 
 type AuthOneTimePurpose = (typeof AUTH_ONE_TIME_PURPOSES)[keyof typeof AUTH_ONE_TIME_PURPOSES];
 
-function generateOneTimeToken(): { plain: string; hash: string } {
+function generateOneTimeToken(pepper: string): { plain: string; hash: string } {
 	const plain = randomBytes(32).toString('hex');
 
-	return { plain, hash: hashApiToken(plain) };
+	return { plain, hash: hashApiToken(plain, pepper) };
 }
 
-function hashOneTimeToken(plain: string): string {
-	return hashApiToken(plain.trim());
+function hashOneTimeToken(plain: string, pepper: string): string {
+	return hashApiToken(plain.trim(), pepper);
 }
 
 type SqlClient = DatabaseSession | TransactionSession;
@@ -35,6 +35,7 @@ async function consumeOneTimeToken(
 	sql: SqlClient,
 	purpose: string,
 	plain: string,
+	pepper: string,
 	now = new Date(),
 ): Promise<number | null> {
 	const token = plain.trim();
@@ -47,7 +48,7 @@ async function consumeOneTimeToken(
 
 	const consumedAt = dialect.timestampValue(now);
 
-	const hash = hashOneTimeToken(token);
+	const hash = hashOneTimeToken(token, pepper);
 
 	const updated = await executeRows<Record<string, unknown>>(
 		sql,

@@ -1,4 +1,6 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
+
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { createHash, createSign, generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -90,7 +92,7 @@ afterEach(() => {
 });
 
 async function withApp(
-	tenancy: 'column' | 'rls',
+	tenancy: 'rls',
 	verify: (app: string, admin: SQL) => Promise<void>,
 ) {
 	const root = await mkdtemp(join(tmpdir(), 'strata-account-state-'));
@@ -216,7 +218,7 @@ async function responseToken(response: Response): Promise<string> {
 	return token;
 }
 
-for (const tenancy of ['column', 'rls'] as const) {
+for (const tenancy of ['rls'] as const) {
 	test(
 		`generated postgres ${tenancy} suspension fences every credential, replay and concurrent issuance without losing tenant isolation`,
 		async () =>
@@ -454,7 +456,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 							is_admin: false,
 							tenant_id: 2,
 							mfa_enabled: true,
-							mfa_recovery_codes: JSON.stringify(recoveryCodes.map(hashRecoveryCode)),
+							mfa_recovery_codes: JSON.stringify(recoveryCodes.map((code) => hashRecoveryCode(code, resolveTokenPepper(process.env)))),
 							mfa_secret: protectMfaSecret(secret, createMfaSecretCodec(process.env)),
 						});
 
@@ -856,7 +858,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 	);
 }
 
-for (const tenancy of ['column', 'rls'] as const) {
+for (const tenancy of ['rls'] as const) {
 	test(
 		`generated postgres ${tenancy} password verification releases reads and resets invalidate all sibling tokens atomically`,
 		async () =>
@@ -894,6 +896,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 				const services = {
 					mfaSecrets: createMfaSecretCodec(process.env),
 					config: {
+						tokenPepper: resolveTokenPepper(process.env),
 						appUrl: 'http://app.test',
 						signatureSecret: 'workflow-signature-secret-at-least-32-characters',
 					},
@@ -1004,7 +1007,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 
 					const reset = (request: Request) =>
 						invoke((ports) =>
-							workflows.completeSignedPasswordReset(ports, request, 'Replacement!Password123'),
+							workflows.completeSignedPasswordReset(ports, services, request, 'Replacement!Password123'),
 						);
 
 					const request = () => {

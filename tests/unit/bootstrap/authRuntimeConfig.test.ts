@@ -105,6 +105,7 @@ test('enabled auth transports require explicit composition secrets', () => {
 test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and tenant options', () => {
 	const environment = {
 		APP_URL: 'https://app.example.test/',
+		TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
 		APP_KEY_PREFIX: 'acme',
 		APP_NAME: 'Acme',
 		FEATURE_REGISTRATION: 'true',
@@ -198,7 +199,11 @@ test('a production app never signs with its JWT key, and an unconfigured key sta
 	const jwtSecret = 'j'.repeat(40);
 
 	const unconfigured = createAuthRuntimeConfig(
-		{ environment: { APP_ENV: 'production' }, production: true, jwtSecret },
+		{
+			environment: { APP_ENV: 'production', TOKEN_HASH_PEPPER: 'fixture-owned-pepper' },
+			production: true,
+			jwtSecret,
+		},
 		tokenOnly,
 	);
 
@@ -217,7 +222,11 @@ test('a production app never signs with its JWT key, and an unconfigured key sta
 
 	const configured = createAuthRuntimeConfig(
 		{
-			environment: { APP_ENV: 'production', SESSION_SECRET: sessionSecret },
+			environment: {
+				APP_ENV: 'production',
+				SESSION_SECRET: sessionSecret,
+				TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
+			},
 			production: true,
 			jwtSecret,
 		},

@@ -1,3 +1,4 @@
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 
 function requiredServer<T>(server: T | undefined): T {
@@ -95,12 +96,17 @@ import { candidatePackage } from '../../../scripts/candidate-packages.ts';
 import { bootstrapOnFreePort } from '../../helpers/freePort.ts';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
+import { createOperationsRole } from '../../helpers/operationsRole';
 
 import { appTest, installGeneratedAppDependencies, repoRoot } from './helpers';
 
 const tempDirectories: string[] = [];
 
 const databases: IsolatedPostgres[] = [];
+
+const operationsRoles: Awaited<ReturnType<typeof createOperationsRole>>[] = [];
+
+const runtimeDatabaseSource = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
 /** A throwaway PostgreSQL database for one generated app, dropped after the test. */
 async function isolatedDatabaseUrl(): Promise<string> {
@@ -111,9 +117,34 @@ async function isolatedDatabaseUrl(): Promise<string> {
 	return database.url;
 }
 
+/** Keep RLS HTTP traffic restricted and fixture maintenance on its own role. */
+async function isolatedRlsEnvironment(databaseUrl: string): Promise<Record<string, string>> {
+	if (!runtimeDatabaseSource) {
+		throw new Error('RLS fixture requires a restricted runtime PostgreSQL URL.');
+	}
+
+	const runtime = new URL(runtimeDatabaseSource);
+
+	runtime.pathname = new URL(databaseUrl).pathname;
+	const operations = await createOperationsRole(databaseUrl);
+
+	operationsRoles.push(operations);
+	const operationsUrl = new URL(runtime);
+
+	operationsUrl.username = new URL(operations.url).username;
+	operationsUrl.password = new URL(operations.url).password;
+	return {
+		DATABASE_URL: runtime.href,
+		APP_DATABASE_URL: runtime.href,
+		MIGRATION_DATABASE_URL: databaseUrl,
+		OPERATIONS_DATABASE_URL: operationsUrl.href,
+	};
+}
+
 const ENV_KEYS = [
 	'APP_DATABASE_URL',
 	'MIGRATION_DATABASE_URL',
+	'OPERATIONS_DATABASE_URL',
 	'FEATURE_SCIM',
 	'SCIM_BEARER_TOKEN',
 	'SCIM_TENANT_TOKENS',
@@ -162,6 +193,10 @@ afterEach(async () => {
 
 	for (const database of databases.splice(0)) {
 		await database.drop();
+	}
+
+	for (const operations of operationsRoles.splice(0)) {
+		await operations.drop();
 	}
 });
 
@@ -809,13 +844,13 @@ describe('create-strata generate', () => {
 		expect('database' in defaultLayers()).toBe(false);
 	});
 
-	test('--tenancy=column writes a tenant table', async () => {
+	test('--tenancy=rls writes a tenant table', async () => {
 		const root = await tempDir();
 
 		const app = generateFromArgs(root, [
-			'tenant-column',
+			'tenant-rls',
 			'--auth=cookie',
-			'--tenancy=column',
+			'--tenancy=rls',
 			'--yes',
 		]);
 
@@ -830,7 +865,7 @@ describe('create-strata generate', () => {
 		expect(seed).not.toContain('slug, plan, region');
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
-		expect(env).toContain('TENANCY_DRIVER=column');
+		expect(env).toContain('TENANCY_DRIVER=rls');
 	});
 
 	test('postgres rls writes a tenant table and keeps the database name from DATABASE_URL', async () => {
@@ -1008,7 +1043,7 @@ describe('create-strata generate', () => {
 			'model-app',
 			'--frontend=react',
 			'--auth=cookie-token',
-			'--tenancy=column',
+			'--tenancy=rls',
 			'--scim',
 			'--mfa',
 			'--yes',
@@ -1824,7 +1859,7 @@ export default probeModule;
 	});
 
 	appTest(
-		'generated column tenancy resolves repeated SCIM and authenticated requests',
+		'generated RLS tenancy resolves repeated SCIM and authenticated requests',
 		async () => {
 			const root = await tempDir();
 
@@ -1832,7 +1867,7 @@ export default probeModule;
 				'tenant-runtime',
 				'--frontend=api',
 				'--auth=cookie-token-jwt',
-				'--tenancy=column',
+				'--tenancy=rls',
 				'--scim',
 				'--yes',
 			]);
@@ -1851,13 +1886,13 @@ export default probeModule;
 			process.chdir(app);
 			const databaseUrl = await isolatedDatabaseUrl();
 
+			const databaseEnvironment = await isolatedRlsEnvironment(databaseUrl);
+
 			Object.assign(process.env, {
-				DATABASE_URL: databaseUrl,
-				APP_DATABASE_URL: databaseUrl,
-				MIGRATION_DATABASE_URL: databaseUrl,
+				...databaseEnvironment,
 				APP_ENV: 'local',
 				FRONTEND_MODE: 'api',
-				TENANCY_DRIVER: 'column',
+				TENANCY_DRIVER: 'rls',
 				AUTH_DEV_HEADERS: 'false',
 				AUTH_BASIC_ENABLED: 'true',
 				SESSION_SECRET: 'dev-tenant-secret-at-least-32-characters',
@@ -1881,13 +1916,22 @@ export default probeModule;
 				server: { native: { hostname: '127.0.0.1' } },
 			});
 
-			const run = fixtureRun(boot);
+			let command: Awaited<ReturnType<typeof bootstrapApp>> | undefined;
+
+			let run = fixtureRun(boot);
 
 			const server = requiredServer(boot.server),
 				origin = `http://127.0.0.1:${server.port}`;
 
 			process.env.APP_URL = origin;
 			try {
+				expect(boot.operations).toBeUndefined();
+				command = await bootstrapApp({ mode: 'command', migrate: false });
+				if (!command.operations) {
+					throw new Error('Missing fixture operations invocation.');
+				}
+
+				run = fixtureRun({ invoke: command.operations });
 				await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['first']);
 				await executeFixture(run, 'INSERT INTO tenant(slug) VALUES($1)', ['second']);
 				const password = await hashPassword('Initial!Password123');
@@ -2002,6 +2046,7 @@ export default probeModule;
 					).get('email'),
 				).toBe('tenant-created@example.test');
 			} finally {
+				await command?.context.dispose();
 				await boot.context.dispose();
 			}
 		},
@@ -2010,7 +2055,7 @@ export default probeModule;
 	appTest(
 		'generated SCIM mutations reject unsupported changes without partial writes',
 		async () => {
-			for (const tenancy of ['none', 'column']) {
+			for (const tenancy of ['none', 'rls'] as const) {
 				const root = await tempDir();
 
 				const app = generateFromArgs(root, [
@@ -2036,10 +2081,18 @@ export default probeModule;
 				process.chdir(app);
 				const databaseUrl = await isolatedDatabaseUrl();
 
+				const databaseEnvironment =
+					tenancy === 'rls'
+						? await isolatedRlsEnvironment(databaseUrl)
+						: {
+							DATABASE_URL: databaseUrl,
+							APP_DATABASE_URL: databaseUrl,
+							MIGRATION_DATABASE_URL: databaseUrl,
+							OPERATIONS_DATABASE_URL: '',
+						};
+
 				Object.assign(process.env, {
-					DATABASE_URL: databaseUrl,
-					APP_DATABASE_URL: databaseUrl,
-					MIGRATION_DATABASE_URL: databaseUrl,
+					...databaseEnvironment,
 					APP_ENV: 'local',
 					FRONTEND_MODE: 'api',
 					TENANCY_DRIVER: tenancy,
@@ -2092,13 +2145,29 @@ export default probeModule;
 					server: { native: { hostname: '127.0.0.1' } },
 				});
 
-				const run = fixtureRun(boot);
+				let command: Awaited<ReturnType<typeof bootstrapApp>> | undefined;
+
+				let run = fixtureRun(boot);
 
 				const server = requiredServer(boot.server),
 					origin = `http://127.0.0.1:${server.port}`;
 
 				process.env.APP_URL = origin;
 				try {
+					if (tenancy === 'rls') {
+						expect(boot.operations).toBeUndefined();
+						command = await bootstrapApp({
+							mode: 'command',
+							migrate: false,
+							services: [fixtureObserverService({})],
+						});
+						if (!command.operations) {
+							throw new Error('Missing fixture operations invocation.');
+						}
+
+						run = fixtureRun({ invoke: command.operations });
+					}
+
 					// SCIM always authenticates a real tenant, including apps without ordinary tenant scoping.
 					const missingTenant = await request('Users');
 
@@ -2376,6 +2445,7 @@ export default probeModule;
 					expect((await request(`Users/${id}`, 'DELETE')).status).toBe(204);
 					expect((await request(`Users/${id}`)).status).toBe(404);
 				} finally {
+					await command?.context.dispose();
 					await boot.context.dispose();
 				}
 				process.chdir(repoRoot);
@@ -2503,7 +2573,7 @@ export default probeModule;
 					const id = Number(user.get('id'));
 
 					const issue = async (purpose: string, expires = Date.now() + 60000) => {
-						const issued = generateOneTimeToken();
+						const issued = generateOneTimeToken(resolveTokenPepper(process.env));
 
 						const row = await run(async (database) =>
 							database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(AuthOneTimeToken).create({
@@ -2649,7 +2719,7 @@ export default probeModule;
 
 					const nextId = Number(next.get('id'));
 
-					const issued = generateOneTimeToken();
+					const issued = generateOneTimeToken(resolveTokenPepper(process.env));
 
 					await run(async (database) =>
 						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(AuthOneTimeToken).create({
@@ -2865,7 +2935,7 @@ export default probeModule;
 						expect(await credentialStatus(bearer)).toBe(200);
 					}
 
-					const issued = generateOneTimeToken();
+					const issued = generateOneTimeToken(resolveTokenPepper(process.env));
 
 					await run(async (database) =>
 						database.model<FixtureRow, 'id', Model<FixtureRow, 'id'>>(AuthOneTimeToken).create({

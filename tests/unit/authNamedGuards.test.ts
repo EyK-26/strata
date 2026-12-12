@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { createHmac } from 'node:crypto';
 
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
@@ -38,6 +40,7 @@ function basic(
 	return emailLookup
 		? new BasicAuthGuard({
 				mfaSecrets: createMfaSecretCodec(process.env),
+				tokenPepper: resolveTokenPepper(process.env),
 				accounts,
 				emailLookup,
 				credentials,
@@ -45,6 +48,7 @@ function basic(
 			})
 		: new BasicAuthGuard({
 				mfaSecrets: createMfaSecretCodec(process.env),
+				tokenPepper: resolveTokenPepper(process.env),
 				accounts,
 				credentials: credentials as AuthCredentialVerifier,
 				persistRecovery,
@@ -454,7 +458,7 @@ describe('HTTP Basic guard', () => {
 
 		const [code] = generateRecoveryCodes(1);
 
-		const hash = hashRecoveryCode(String(code));
+		const hash = hashRecoveryCode(String(code), resolveTokenPepper(process.env));
 
 		const directory: AuthUserDirectory = {
 			async resolveUserFromToken() {
@@ -518,7 +522,7 @@ describe('HTTP Basic guard', () => {
 
 		const [code] = generateRecoveryCodes(1);
 
-		const raw = JSON.stringify([hashRecoveryCode(String(code))]);
+		const raw = JSON.stringify([hashRecoveryCode(String(code), resolveTokenPepper(process.env))]);
 
 		try {
 			for (const directPassword of [true, false]) {

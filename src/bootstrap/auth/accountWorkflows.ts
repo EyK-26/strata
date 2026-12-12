@@ -102,7 +102,9 @@ export async function authenticatePasswordAccount<
 	{
 		verification,
 		persistTotp,
+		tokenPepper,
 	}: {
+		tokenPepper?: string;
 		verification?: (currentHash: string | null | undefined) => boolean;
 		persistTotp?: (user: User, step: number) => Promise<void>;
 	} = {},
@@ -115,7 +117,7 @@ export async function authenticatePasswordAccount<
 		return { ok: false, error: 'invalid_credentials' };
 	}
 
-	const result = completePasswordLogin(user, { mfaCode }, secrets);
+	const result = completePasswordLogin(user, { mfaCode }, secrets, tokenPepper);
 
 	if (!result.ok) {
 		return { ...result, user };

@@ -460,7 +460,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 
 		const http: HttpPersistenceOptions = {
 			features,
-			tenancy: 'column',
+			tenancy: 'rls',
 			production: false,
 			allowTenantDevHeaders: false,
 			metadata: () => ({

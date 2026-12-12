@@ -157,7 +157,7 @@ Quarantine never writes a failed job, so an untrusted message can never be retri
 
 ### Application-wide and tenant cache entries no longer share names
 
-With tenant scoping on (`tenancy: 'rls'` or `'column'`), application-wide entries used to
+With tenant scoping on (`tenancy: 'rls'`), application-wide entries used to
 be stored under their own key, and tenant entries under `tenant:<id>:<key>`. A global
 write to `tenant:5:report` was therefore tenant 5's `report`. The same applied to global
 tags spelling a tenant tag, the cross-tenant alias or a tenant's membership tag.
@@ -538,7 +538,7 @@ that names PostgreSQL:
   records any other database is refused. Every generated app now gets the restricted
   `strata_app` runtime role, its provisioning in `src/bootstrap/ensureDatabase.ts` and
   `db/ensure-postgres-app-role.sql`, and `--docker` always includes the `postgres` service.
-  `--tenancy=column` and `--tenancy=none` work as before, and `--yes` still selects no tenancy.
+  Choose `--tenancy=rls` for tenant isolation. The default `--tenancy=none` creates a single-tenant app.
   Generated Dockerfiles no longer declare a storage volume for a database file.
 - **PostgreSQL 19 images.** The repository's Compose files and the generated
   `docker-compose.yml` pin `postgres:19.0` (generated apps used `postgres:16-alpine`, the
@@ -809,7 +809,7 @@ plan the cache rollout before deploying.
 
 ### Cache: partitioned by tenant (tenancy enabled)
 
-With `tenancy: 'rls'` or `'column'`, the application cache is now partitioned by tenant.
+With `tenancy: 'rls'`, the application cache is now partitioned by tenant.
 Keys and tags written inside a tenant are visible only to that tenant. See
 [tenant-scoped cache](./TENANCY.md#tenant-scoped-cache).
 

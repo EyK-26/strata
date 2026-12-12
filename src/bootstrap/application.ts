@@ -217,7 +217,7 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 		/** Registered only for command boots. */
 		readonly operationsToken?: ServiceToken<OutboxOperations>;
 	};
-	readonly tenancy: 'none' | 'column' | 'rls';
+	readonly tenancy: 'none' | 'rls';
 	readonly publicTenancy?: PublicTenancyOptions;
 	/** Supply per-boot public tenancy, falling back to the static options when omitted. */
 	readonly createPublicTenancy?: PublicTenancyFactory;
@@ -248,6 +248,10 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 }
 
 export function defineApp<A extends ApplicationAuthServices>(input: AppDefinition<A>) {
+	if (!['none', 'rls'].includes(input.tenancy)) {
+		throw new TypeError('Application tenancy must be none or rls.');
+	}
+
 	const definition = Object.freeze({
 		...input,
 		root: resolve(input.root),
@@ -705,6 +709,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						readyRegistry,
 						config,
 						tenantHosts,
+						serviceConfig,
 					),
 					...modules.flatMap((module) => module.providers ?? []),
 					...(publisherToken || operationsToken

@@ -65,23 +65,23 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 		flags: ['--frontend=api', '--auth=cookie', '--tenancy=none', '--mfa', '--email-verification'],
 	},
 	{
-		name: 'react-column-cookie-security-extras',
+		name: 'react-rls-cookie-security-extras',
 		flags: [
 			'--frontend=react',
 			'--auth=cookie',
-			'--tenancy=column',
+			'--tenancy=rls',
 			'--mfa',
 			'--email-verification',
 		],
 	},
 	{ name: 'defaults', flags: [] },
 	{
-		name: 'react-column-token',
-		flags: ['--frontend', 'react', '--tenancy', 'column', '--auth', 'token'],
+		name: 'react-rls-token',
+		flags: ['--frontend', 'react', '--tenancy', 'rls', '--auth', 'token'],
 	},
 	{
-		name: 'react-column-cookie',
-		flags: ['--frontend', 'react', '--tenancy', 'column', '--auth', 'cookie'],
+		name: 'react-rls-cookie',
+		flags: ['--frontend', 'react', '--tenancy', 'rls', '--auth', 'cookie'],
 	},
 	{
 		name: 'react-rls-cookie-all-extras',
@@ -115,8 +115,8 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 		flags: ['--frontend=api', '--auth=jwt', '--tenancy=none', '--email-verification'],
 	},
 	{
-		name: 'react-column-cookie-token',
-		flags: ['--frontend', 'react', '--tenancy', 'column', '--auth', 'cookie-token'],
+		name: 'react-rls-cookie-token',
+		flags: ['--frontend', 'react', '--tenancy', 'rls', '--auth', 'cookie-token'],
 	},
 ];
 
@@ -483,7 +483,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 
 					const tenantModule =
 						command === 'make:module' &&
-						['column', 'rls'].includes(manifest.layers?.tenancy ?? manifest.tenancy);
+						(manifest.layers?.tenancy ?? manifest.tenancy) === 'rls';
 
 					const frontend = manifest.layers?.frontend ?? manifest.frontend;
 

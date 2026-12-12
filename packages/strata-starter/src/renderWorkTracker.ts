@@ -463,7 +463,7 @@ work_notifications records each event once even when the listener receives it ag
 If audit or outbox persistence fails, the organization/project/task mutation rolls back.
 
 PostgreSQL/RLS uses a restricted runtime role and adds RLS policies to every work table.
-Column-tenancy drivers use explicit tenant/organization predicates and composite foreign keys.
+Tenant-aware models preserve automatic ownership; explicit organization predicates and composite foreign keys also enforce membership boundaries.
 Schema commands use the migration connection; keep privileged credentials out of the runtime.
 `;
 }

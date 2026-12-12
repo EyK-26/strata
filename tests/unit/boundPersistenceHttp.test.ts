@@ -1,4 +1,6 @@
 import { test } from 'bun:test';
+
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import assert from 'node:assert/strict';
 
 import { CacheRepository } from '@getstrata/core/cache/repository';
@@ -101,6 +103,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 				{
 					mechanisms: ['api', 'jwt', 'basic', 'session'],
 					mfaSecrets: createMfaSecretCodec({ APP_ENV: 'test' }),
+					tokenPepper: resolveTokenPepper(process.env),
 					production: false,
 					allowDevHeaders: true,
 					jwtSecret: 'app-specific-signing-secret-dedicated-fixture',
@@ -175,7 +178,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 			});
 			await db.execute({
 				text: "INSERT INTO identity_rows VALUES (1,'test@example.test','admin',$1,1,$2)",
-				params: [password, JSON.stringify([hashRecoveryCode(recovery)])],
+				params: [password, JSON.stringify([hashRecoveryCode(recovery, resolveTokenPepper(process.env))])],
 			});
 			await db.execute({ text: 'CREATE TABLE business_rows (id INTEGER PRIMARY KEY)', params: [] });
 		});
@@ -670,7 +673,7 @@ test('HTTP SCIM callback uses its selected session and a detached tenant snapsho
 
 	const fixture = await compositionFixture(
 		{
-			tenancy: 'column',
+			tenancy: 'rls',
 			production: false,
 			allowTenantDevHeaders: false,
 			metadata: (ports) => {
@@ -751,7 +754,7 @@ test('HTTP mismatched tenant lookup is denied before business invocation or SQL'
 	let resolutions = 0;
 
 	const fixture = await compositionFixture({
-		tenancy: 'column',
+		tenancy: 'rls',
 		production: false,
 		allowTenantDevHeaders: false,
 		metadata: () => ({
@@ -1102,7 +1105,7 @@ test('malformed public SCIM metadata never admits business work or substitutes a
 	let handlers = 0;
 
 	const fixture = await compositionFixture({
-		tenancy: 'column',
+		tenancy: 'rls',
 		production: false,
 		allowTenantDevHeaders: false,
 		metadata: (ports) => {
@@ -1188,7 +1191,7 @@ test('ordinary selected tenant snapshots validate before equality and retain det
 
 	const fixture = await compositionFixture(
 		{
-			tenancy: 'column',
+			tenancy: 'rls',
 			production: false,
 			allowTenantDevHeaders: false,
 			metadata: () => ({
@@ -1259,7 +1262,7 @@ test('ordinary metadata preserves missing-tenant refusal and rejects malformed s
 	let handlers = 0;
 
 	const fixture = await compositionFixture({
-		tenancy: 'column',
+		tenancy: 'rls',
 		production: false,
 		allowTenantDevHeaders: false,
 		metadata: () => ({

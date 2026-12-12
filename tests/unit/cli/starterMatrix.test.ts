@@ -23,7 +23,7 @@ function envAssignments(text: string): Record<string, string> {
 	);
 }
 
-test('all 1152 supported starter core/infrastructure shapes generate consistent, parseable output', async () => {
+test('all 768 supported starter core/infrastructure shapes generate consistent, parseable output', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-sanity-matrix-')),
 		app = join(root, 'app');
 
@@ -54,7 +54,7 @@ test('all 1152 supported starter core/infrastructure shapes generate consistent,
 				'cookie-token',
 				'cookie-token-jwt',
 			]) {
-				for (const tenancy of ['none', 'column', 'rls']) {
+				for (const tenancy of ['none', 'rls']) {
 					for (const extras of [false, true]) {
 						for (const cache of ['array', 'redis']) {
 							for (const queue of ['sync', 'redis']) {
@@ -195,7 +195,7 @@ test('all 1152 supported starter core/infrastructure shapes generate consistent,
 		}
 
 		expect(failures).toEqual([]);
-		expect(cases).toBe(576);
+		expect(cases).toBe(768);
 		expect(parsed).toBeGreaterThan(0);
 	} finally {
 		await rm(root, { recursive: true, force: true });

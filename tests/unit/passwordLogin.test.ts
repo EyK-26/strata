@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
+
 import {
 	completePasswordLogin,
 	persistConsumedRecoveryHash,
@@ -33,7 +35,7 @@ async function withSql<T>(
 describe('completePasswordLogin', () => {
 	test('allows users without MFA', () => {
 		expect(
-			completePasswordLogin({ mfa_enabled: false }, {}, createMfaSecretCodec(process.env)),
+			completePasswordLogin({ mfa_enabled: false }, {}, createMfaSecretCodec(process.env), resolveTokenPepper(process.env)),
 		).toEqual({ ok: true });
 	});
 
@@ -43,6 +45,7 @@ describe('completePasswordLogin', () => {
 				{ mfa_enabled: true, mfa_secret: generateTotpSecret() },
 				{},
 				createMfaSecretCodec(process.env),
+				resolveTokenPepper(process.env),
 			),
 		).toEqual({
 			ok: false,
@@ -62,6 +65,7 @@ describe('completePasswordLogin', () => {
 				{ mfa_enabled: true, mfa_secret: secret },
 				{ mfaCode: code },
 				createMfaSecretCodec(process.env),
+				resolveTokenPepper(process.env),
 			),
 		).toEqual({ ok: true, consumedTotpStep: step });
 	});
@@ -69,7 +73,7 @@ describe('completePasswordLogin', () => {
 	test('accepts a recovery code and reports the consumed hash', () => {
 		const [code] = generateRecoveryCodes(1);
 
-		const hash = hashRecoveryCode(String(code));
+		const hash = hashRecoveryCode(String(code), resolveTokenPepper(process.env));
 
 		const result = completePasswordLogin(
 			{
@@ -79,6 +83,7 @@ describe('completePasswordLogin', () => {
 			},
 			{ mfaCode: code },
 			createMfaSecretCodec(process.env),
+			resolveTokenPepper(process.env),
 		);
 
 		expect(result).toEqual({ ok: true, consumedRecoveryHash: hash });
@@ -90,6 +95,7 @@ describe('completePasswordLogin', () => {
 				{ mfa_enabled: true, mfa_secret: generateTotpSecret(), mfa_recovery_codes: 'not-json' },
 				{ mfaCode: '000000' },
 				createMfaSecretCodec(process.env),
+				resolveTokenPepper(process.env),
 			),
 		).toEqual({ ok: false, error: 'mfa_invalid' });
 		expect(
@@ -97,6 +103,7 @@ describe('completePasswordLogin', () => {
 				{ mfa_enabled: true, mfa_secret: generateTotpSecret(), mfa_recovery_codes: '[]' },
 				{ mfaCode: '000000' },
 				createMfaSecretCodec(process.env),
+				resolveTokenPepper(process.env),
 			),
 		).toEqual({ ok: false, error: 'mfa_invalid' });
 		expect(
@@ -104,6 +111,7 @@ describe('completePasswordLogin', () => {
 				{ mfa_enabled: true, mfa_secret: generateTotpSecret(), mfa_recovery_codes: '[1,2]' },
 				{ mfaCode: '000000' },
 				createMfaSecretCodec(process.env),
+				resolveTokenPepper(process.env),
 			),
 		).toEqual({ ok: false, error: 'mfa_invalid' });
 		expect(
@@ -111,6 +119,7 @@ describe('completePasswordLogin', () => {
 				{ mfa_enabled: true, mfa_secret: generateTotpSecret(), mfa_recovery_codes: '' },
 				{ mfaCode: '000000' },
 				createMfaSecretCodec(process.env),
+				resolveTokenPepper(process.env),
 			),
 		).toEqual({ ok: false, error: 'mfa_invalid' });
 	});
@@ -128,9 +137,9 @@ describe('completePasswordLogin', () => {
 	});
 
 	test('persistConsumedRecoveryHash removes the consumed hash', async () => {
-		const keep = hashRecoveryCode('keep-code');
+		const keep = hashRecoveryCode('keep-code', resolveTokenPepper(process.env));
 
-		const used = hashRecoveryCode('used-code');
+		const used = hashRecoveryCode('used-code', resolveTokenPepper(process.env));
 
 		let stored = '';
 
@@ -200,6 +209,7 @@ test('non-array recovery-code JSON cannot authorize an MFA login', () => {
 				{ mfa_enabled: true, mfa_secret: generateTotpSecret(), mfa_recovery_codes: input },
 				{ mfaCode: 'invalid' },
 				createMfaSecretCodec(process.env),
+				resolveTokenPepper(process.env),
 			),
 		).toEqual({ ok: false, error: 'mfa_invalid' });
 	}

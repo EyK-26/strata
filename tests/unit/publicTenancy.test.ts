@@ -26,7 +26,10 @@ import {
 	type TenantMiddlewareOptions,
 } from '@getstrata/core/tenant/tenantMiddleware';
 
+import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 import { createMockDependencies } from './testHelpers';
@@ -71,7 +74,7 @@ describe('trusted public tenancy', () => {
 	beforeEach(() => {
 		previous = names.map((name) => process.env[name]);
 		process.env.APP_ENV = 'production';
-		process.env.TENANCY_DRIVER = 'column';
+		process.env.TENANCY_DRIVER = 'rls';
 		process.env.TENANT_DEV_HEADERS = 'false';
 		process.env.FEATURE_PUBLIC_READS = 'true';
 	});
@@ -175,104 +178,122 @@ describe('trusted public tenancy', () => {
 	test('native JSON/HTML public reads use socket trust and explicit admission; private reads stay protected', async () => {
 		process.env.FEATURE_PUBLIC_READS = 'false';
 		for (const trusted of [false, true]) {
-			const container = new ServiceContainer();
+			await withIsolatedPostgres(async (database) => {
+				const persistence = await createNativePersistenceApplication({
+					default: 'main',
+					connections: { main: isolatedConnection(database) },
+				});
 
-			container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
-			container.set(CORE_TENANT_RESOLVER_TOKEN, async (id) => ({ id, slug: `tenant-${id}` }));
-			container.set(CORE_PUBLIC_TENANCY_TOKEN, {
-				resolveTenantId: async (host) =>
-					host === 'catalog.example' ? 7 : host === 'other.example' ? 8 : null,
-			});
-			const kernel = createHttpKernel(
-				createMockDependencies(container, undefined, undefined, undefined, {
-					tenancy: 'column',
-					production: true,
-					allowTenantDevHeaders: false,
-					publicTenancy: container.resolve(CORE_PUBLIC_TENANCY_TOKEN),
-					metadata: () => ({
-						authenticate: (request) => container.resolve(CORE_AUTH_TOKEN).authenticate(request),
-						memberships: async () => [],
-						userTenantId: async () => 1,
-						tenant: container.resolve(CORE_TENANT_RESOLVER_TOKEN),
-					}),
-				}),
-			);
+				try {
+					const container = new ServiceContainer();
 
-			const handler = async () => Response.json({ tenant: currentTenant()?.id });
+					container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
+					container.set(CORE_TENANT_RESOLVER_TOKEN, async (id) => ({ id, slug: `tenant-${id}` }));
+					container.set(CORE_PUBLIC_TENANCY_TOKEN, {
+						resolveTenantId: async (host) =>
+							host === 'catalog.example' ? 7 : host === 'other.example' ? 8 : null,
+					});
+					const kernel = createHttpKernel(
+						createMockDependencies(
+							container,
+							undefined,
+							undefined,
+							createPersistenceInvocation(persistence.application, 'main'),
+							{
+								tenancy: 'rls',
+								production: true,
+								allowTenantDevHeaders: false,
+								publicTenancy: container.resolve(CORE_PUBLIC_TENANCY_TOKEN),
+								metadata: () => ({
+									authenticate: (request) =>
+										container.resolve(CORE_AUTH_TOKEN).authenticate(request),
+									memberships: async () => [],
+									userTenantId: async () => 1,
+									tenant: container.resolve(CORE_TENANT_RESOLVER_TOKEN),
+								}),
+							},
+						),
+					);
 
-			const server = createWebServer({
-				port: 0,
-				env: {
-					...process.env,
-					TRUSTED_PROXIES: '127.0.0.1,::1',
-					TRUST_FORWARDED_HOST: String(trusted),
-				},
-				native: { hostname: '127.0.0.1' },
-				routes: {
-					'/catalog': {
-						GET: withMiddleware(...kernel.globalMiddleware())(
-							kernel.wrapPublicRead(handler, { allowAnonymous: true }),
-						),
-					},
-					'/web': {
-						GET: withMiddleware(...kernel.globalMiddleware('web'))(
-							kernel.wrapWebPublicRead(handler, { allowAnonymous: true }),
-						),
-					},
-					'/private': {
-						GET: withMiddleware(...kernel.globalMiddleware())(
-							kernel.wrapPublicRead(handler, { allowAnonymous: false }),
-						),
-					},
-					'/client': {
-						GET: withMiddleware(...kernel.globalMiddleware())(
-							kernel.wrapPublicRead(
-								async () => Response.json({ ipAddress: currentRequestMeta().ipAddress }),
-								{ allowAnonymous: true },
-							),
-						),
-					},
-				},
-			});
+					const handler = async () => Response.json({ tenant: currentTenant()?.id });
 
-			try {
-				for (const path of ['/catalog', '/web']) {
-					const response = await fetch(`http://127.0.0.1:${server.port}${path}`, {
-						headers: {
-							host: 'catalog.example',
-							'x-forwarded-host': 'other.example',
-							'x-tenant-id': '999',
+					const server = createWebServer({
+						port: 0,
+						env: {
+							...process.env,
+							TRUSTED_PROXIES: '127.0.0.1,::1',
+							TRUST_FORWARDED_HOST: String(trusted),
+						},
+						native: { hostname: '127.0.0.1' },
+						routes: {
+							'/catalog': {
+								GET: withMiddleware(...kernel.globalMiddleware())(
+									kernel.wrapPublicRead(handler, { allowAnonymous: true }),
+								),
+							},
+							'/web': {
+								GET: withMiddleware(...kernel.globalMiddleware('web'))(
+									kernel.wrapWebPublicRead(handler, { allowAnonymous: true }),
+								),
+							},
+							'/private': {
+								GET: withMiddleware(...kernel.globalMiddleware())(
+									kernel.wrapPublicRead(handler, { allowAnonymous: false }),
+								),
+							},
+							'/client': {
+								GET: withMiddleware(...kernel.globalMiddleware())(
+									kernel.wrapPublicRead(
+										async () => Response.json({ ipAddress: currentRequestMeta().ipAddress }),
+										{ allowAnonymous: true },
+									),
+								),
+							},
 						},
 					});
 
-					expect(response.status).toBe(200);
-					expect(await response.json()).toEqual({ tenant: trusted ? 8 : 7 });
+					try {
+						for (const path of ['/catalog', '/web']) {
+							const response = await fetch(`http://127.0.0.1:${server.port}${path}`, {
+								headers: {
+									host: 'catalog.example',
+									'x-forwarded-host': 'other.example',
+									'x-tenant-id': '999',
+								},
+							});
+
+							expect(response.status).toBe(200);
+							expect(await response.json()).toEqual({ tenant: trusted ? 8 : 7 });
+						}
+
+						expect(
+							(
+								await fetch(`http://127.0.0.1:${server.port}/catalog`, {
+									headers: { host: 'unknown.example' },
+								})
+							).status,
+						).toBe(403);
+						// The address resolved at entry survives the kernel's middleware chain unchanged.
+						const client = await fetch(`http://127.0.0.1:${server.port}/client`, {
+							headers: { host: 'catalog.example', 'x-forwarded-for': '6.6.6.6, 203.0.113.9' },
+						});
+
+						expect(await client.json()).toEqual({ ipAddress: '203.0.113.9' });
+						expect(
+							(
+								await fetch(`http://127.0.0.1:${server.port}/private`, {
+									headers: { host: 'catalog.example' },
+								})
+							).status,
+						).toBe(401);
+					} finally {
+						await server.stop(true);
+						kernel.dispose();
+					}
+				} finally {
+					await persistence.close();
 				}
-
-				expect(
-					(
-						await fetch(`http://127.0.0.1:${server.port}/catalog`, {
-							headers: { host: 'unknown.example' },
-						})
-					).status,
-				).toBe(403);
-				// The address resolved at entry survives the kernel's middleware chain unchanged.
-				const client = await fetch(`http://127.0.0.1:${server.port}/client`, {
-					headers: { host: 'catalog.example', 'x-forwarded-for': '6.6.6.6, 203.0.113.9' },
-				});
-
-				expect(await client.json()).toEqual({ ipAddress: '203.0.113.9' });
-				expect(
-					(
-						await fetch(`http://127.0.0.1:${server.port}/private`, {
-							headers: { host: 'catalog.example' },
-						})
-					).status,
-				).toBe(401);
-			} finally {
-				await server.stop(true);
-				kernel.dispose();
-			}
+			}, 'public_tenancy');
 		}
 	});
 	test('a mapped identity must exist and resolver errors never select a default tenant', async () => {

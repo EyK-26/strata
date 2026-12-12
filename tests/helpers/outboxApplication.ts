@@ -87,7 +87,7 @@ async function withOutboxes<T>(
 		connection?: DatabaseConnectionOptions;
 		operations?: DatabaseConnectionOptions;
 		additionalConnections?: Readonly<Record<string, DatabaseConnectionOptions>>;
-		tenancy?: 'none' | 'column' | 'rls';
+		tenancy?: 'none' | 'rls';
 		migrate?: boolean;
 		services?: readonly ServiceDeclaration[];
 		prepare?: (bindings: readonly ReturnType<typeof createSqlOutboxBindings>[]) => {
@@ -107,7 +107,11 @@ async function withOutboxes<T>(
 	}
 
 	const tenancy =
-		configuration.tenancy ?? (options.some((option) => option.resolveTenant) ? 'column' : 'none');
+		configuration.tenancy ?? (options.some((option) => option.resolveTenant) ? 'rls' : 'none');
+
+	// Isolated protocol fixtures own two pools; external RLS fixtures supply their operator login.
+	const operations =
+		configuration.operations ?? (isolated && tenancy === 'rls' ? { ...connection } : undefined);
 
 	const operationsSession = createServiceToken<DatabaseSession>('fixture.outbox.operations');
 
@@ -139,7 +143,7 @@ async function withOutboxes<T>(
 			invoke,
 			connection: 'main',
 			tenancy,
-			...(configuration.operations
+			...(operations
 				? { operations: { connection: 'operations', invoke: invokeOperations } }
 				: {}),
 		}),
@@ -152,9 +156,9 @@ async function withOutboxes<T>(
 		connections: {
 			main: connection,
 			...configuration.additionalConnections,
-			...(configuration.operations ? { operations: configuration.operations } : {}),
+			...(operations ? { operations } : {}),
 		},
-		...(configuration.operations
+		...(operations
 			? { isolated: { connection: 'operations', token: operationsSession } }
 			: {}),
 		preparation: bindings.map((binding) => binding.token),
@@ -167,7 +171,7 @@ async function withOutboxes<T>(
 		.filter(
 			(declaration) =>
 				declaration.token.name === 'core.database.pool.main' ||
-				(configuration.operations !== undefined &&
+				(operations !== undefined &&
 					declaration.token.name === 'core.database.pool.operations'),
 		);
 
@@ -317,7 +321,7 @@ async function withOutboxes<T>(
 		const operate: OutboxFixture['run'] = (callback) =>
 			invokeOperations({ kind: 'command' }, (ports) => callback(ports.database, ports.policy));
 
-		const inspect = configuration.operations ? operate : run;
+		const inspect = operations ? operate : run;
 
 		const db: ReturnType<typeof sessionSql> = {
 			unsafe: <R>(text: string, params: readonly unknown[] = []) =>

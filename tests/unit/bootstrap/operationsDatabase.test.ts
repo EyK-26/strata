@@ -44,11 +44,19 @@ describe('operations database configuration', () => {
 	});
 
 	test('non-RLS configuration cannot select an operations login', () => {
-		for (const tenancy of ['none', 'column'] as const) {
+		for (const tenancy of ['none'] as const) {
 			expect(resolveOperationsDatabase({}, main, tenancy)).toBeUndefined();
 			expect(() =>
 				resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: url }, main, tenancy),
 			).toThrow('only supported by RLS');
+		}
+	});
+
+	test('retired tenancy cannot acquire or omit an operations login', () => {
+		for (const env of [{}, { OPERATIONS_DATABASE_URL: url }]) {
+			expect(() => resolveOperationsDatabase(env, main, 'column' as never)).toThrow(
+				'tenancy must be none or rls',
+			);
 		}
 	});
 

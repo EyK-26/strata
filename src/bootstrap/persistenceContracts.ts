@@ -80,7 +80,7 @@ export interface HttpPersistenceOptions {
 		request: Request,
 		database: DatabaseSession,
 	) => Promise<TenantContext | Response>;
-	readonly tenancy: 'none' | 'column' | 'rls';
+	readonly tenancy: 'none' | 'rls';
 	readonly production: boolean;
 	readonly allowTenantDevHeaders: boolean;
 	readonly publicTenancy?: PublicTenancyOptions;

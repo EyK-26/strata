@@ -18,25 +18,26 @@ A target can be a project name or directory path. Existing output paths are refu
 | -------------- | ----------------------------------------------------------------------- |
 | Frontend       | `react` (default), `api`                                                |
 | Authentication | `headers`, `cookie`, `token`, `jwt`, `cookie-token`, `cookie-token-jwt` |
-| Tenancy        | `none`, `column`, `rls`                                                 |
+| Tenancy        | `none`, `rls`                                                 |
 | Cache          | `array`, `redis`                                                        |
 | Queue          | `sync`, `redis`                                                         |
 | Mail           | `log`, `smtp`                                                           |
 
 Every app uses PostgreSQL. Optional features include MFA, email verification, SCIM, metrics, OAuth, billing, and webhooks. Availability depends on the selected layers. Docker Compose is optional: without it, point the generated database URLs at a PostgreSQL server you run. Adminer is an explicit selection. Run `bunx create-strata --help` for flags and defaults.
 
+The CLI creates a private `.env` with fresh application keys. Review its service and provider credentials; `.env.example` keeps placeholders for reference. Do not copy it over your private keys.
+
 For the example above:
 
 ```bash
 cd my-app
-cp .env.example .env
 docker compose up -d --wait --wait-timeout 180
 bun install
 bun run db:migrate
 bun run dev
 ```
 
-Other choices may need more services or a frontend build; follow the generated README. Apps use model classes in `src/models`, named actions in `src/http/controllers`, and route declarations in `src/routes/web.ts` and `src/routes/api.ts`.
+Other choices may need more services; follow the generated README. Apps use model classes in `src/models`, named actions in `src/http/controllers`, and route declarations in `src/routes/web.ts` and `src/routes/api.ts`.
 
 The generated package.json includes the application-local `strata` CLI; `bun install` installs it. Run the generated `bun run` scripts or `bun strata <command>` from inside the app directory.
 

@@ -259,10 +259,6 @@ async function promptLayers(flags: ParsedFlags, prompter: Prompter): Promise<Sta
 		'Tenancy',
 		[
 			{ value: 'none', label: 'none: no tenant table' },
-			{
-				value: 'column',
-				label: 'column: tenant table + users.tenant_id (no Postgres SET LOCAL)',
-			},
 			{ value: 'rls', label: 'rls: Postgres row-level security plus a tenant table' },
 		],
 		layers.tenancy,

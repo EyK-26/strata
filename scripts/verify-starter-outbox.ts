@@ -30,6 +30,7 @@ const env: Record<string, string | undefined> = {
 	APP_URL: 'http://127.0.0.1:3000',
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
+	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	MIGRATION_DATABASE_URL: '',
 	TENANCY_DRIVER: 'rls',
 	AUTH_DEV_HEADERS: 'true',

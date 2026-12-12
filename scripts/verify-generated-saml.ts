@@ -12,7 +12,7 @@ import { createSignedSamlResponse } from '../tests/helpers/samlFixture.ts';
 
 const tenancy = process.argv[2];
 
-assert.ok(tenancy === 'rls' || tenancy === 'column');
+assert.ok(tenancy === 'rls');
 const material = await createSignedSamlResponse();
 
 const fixture = await createGeneratedSecurityApp(tenancy);
@@ -169,6 +169,7 @@ try {
 			true,
 		);
 	assert.ok(boot.server);
+	assert.equal('operations' in boot, false, 'HTTP boot must not expose command operations');
 	let invokeReadback = boot.invoke;
 
 	if (tenancy === 'rls') {

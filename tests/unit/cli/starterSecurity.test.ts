@@ -18,6 +18,7 @@ import {
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { jsonCsrfHeaders } from '../../helpers/jsonCsrf';
+import { createOperationsRole } from '../../helpers/operationsRole';
 
 import { appTest, installGeneratedAppDependencies, repoRoot } from './helpers';
 
@@ -25,10 +26,15 @@ const tempDirectories: string[] = [];
 
 const databases: IsolatedPostgres[] = [];
 
+const operationsRoles: Awaited<ReturnType<typeof createOperationsRole>>[] = [];
+
+const runtimeDatabaseSource = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
+
 const ENV_KEYS = [
 	'DATABASE_URL',
 	'APP_DATABASE_URL',
 	'MIGRATION_DATABASE_URL',
+	'OPERATIONS_DATABASE_URL',
 	'APP_URL',
 	'APP_ENV',
 	'FRONTEND_MODE',
@@ -71,6 +77,10 @@ afterEach(async () => {
 
 	for (const database of databases.splice(0)) {
 		await database.drop();
+	}
+
+	for (const operations of operationsRoles.splice(0)) {
+		await operations.drop();
 	}
 });
 
@@ -144,7 +154,7 @@ describe('starter security flows', () => {
 			'sec-sql',
 			'--frontend=react',
 			'--auth=cookie-token',
-			'--tenancy=column',
+			'--tenancy=rls',
 			'--scim',
 			'--mfa',
 			'--yes',
@@ -190,7 +200,7 @@ describe('starter security flows', () => {
 			'sec-boot',
 			'--frontend=react',
 			'--auth=cookie-token',
-			'--tenancy=column',
+			'--tenancy=rls',
 			'--scim',
 			'--mfa',
 			'--yes',
@@ -200,13 +210,28 @@ describe('starter security flows', () => {
 		const database = await createIsolatedPostgres('starter_security');
 
 		databases.push(database);
+		if (!runtimeDatabaseSource) {
+			throw new Error('RLS fixture requires a restricted runtime PostgreSQL URL.');
+		}
+
+		const runtime = new URL(runtimeDatabaseSource);
+
+		runtime.pathname = new URL(database.url).pathname;
+		const operations = await createOperationsRole(database.url);
+
+		operationsRoles.push(operations);
+		const operationsUrl = new URL(runtime);
+
+		operationsUrl.username = new URL(operations.url).username;
+		operationsUrl.password = new URL(operations.url).password;
 		process.chdir(app);
-		process.env.DATABASE_URL = database.url;
-		process.env.APP_DATABASE_URL = database.url;
+		process.env.DATABASE_URL = runtime.href;
+		process.env.APP_DATABASE_URL = runtime.href;
 		process.env.MIGRATION_DATABASE_URL = database.url;
+		process.env.OPERATIONS_DATABASE_URL = operationsUrl.href;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'react';
-		process.env.TENANCY_DRIVER = 'column';
+		process.env.TENANCY_DRIVER = 'rls';
 		process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
 		process.env.AUTH_DEV_HEADERS = 'false';
 		process.env.FEATURE_API_TOKENS = 'true';
@@ -233,7 +258,7 @@ describe('starter security flows', () => {
 
 		const boot = await startHttp();
 
-		await (await import(join(app, 'src/db/migrate.ts'))).seed();
+		let command: Awaited<ReturnType<typeof bootstrapApp>> | undefined;
 		const server = boot.server;
 
 		if (!server) {
@@ -243,13 +268,21 @@ describe('starter security flows', () => {
 		const origin = `http://127.0.0.1:${server.port}`;
 
 		try {
+			expect(boot.operations).toBeUndefined();
+			await (await import(join(app, 'src/db/migrate.ts'))).seed();
+			command = await bootstrapApp({ mode: 'command', migrate: false });
+			if (!command.operations) {
+				throw new Error('Missing fixture operations invocation.');
+			}
+
+			const invokeFixture = command.operations;
 			const { createUserFactory } = await import(join(app, 'src/db/factories/UserFactory.ts'));
 
 			const { User } = await import(join(app, 'src/models/User.ts'));
 
 			const { verifyPassword } = await import('@getstrata/core/auth/password');
 
-			await boot.invoke(
+			await invokeFixture(
 				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.user-factory' } },
 				async ({ database }: ExecutionPersistence) => {
 					const factory = await createUserFactory(
@@ -389,7 +422,7 @@ describe('starter security flows', () => {
 
 			const secret = generateTotpSecret();
 
-			await boot.invoke(
+			await invokeFixture(
 				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.enable-mfa' } },
 				({ database }: ExecutionPersistence) =>
 					database.execute({
@@ -459,6 +492,7 @@ describe('starter security flows', () => {
 				htmlWithoutMfa.headers.getSetCookie().some((item) => item.includes('strata_mfa_pending')),
 			).toBe(true);
 		} finally {
+			await command?.context.dispose();
 			expect(
 				(await boot.application.stop({ reason: 'security fixture complete' })).successful,
 			).toBe(true);

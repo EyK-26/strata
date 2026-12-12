@@ -2,6 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } f
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { copyTree, removeIfExists, writeText } from './copy.ts';
+import { createProjectEnvironment } from './createEnvironment.ts';
 import { usesComposePostgres } from './databaseDefaults.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
 import type { ParsedFlags } from './parseArgs.ts';
@@ -320,7 +321,7 @@ function printNextSteps(
 	);
 	console.log('\nNext steps:');
 	console.log(`  cd ${cdTarget}`);
-	console.log('  cp .env.example .env');
+	console.log('  Review .env for local services and provider credentials (private keys are ready).');
 
 	if (compose) {
 		console.log(`  ${plan.decisions.composeUpCommand}`);
@@ -447,6 +448,8 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 			templateRoot: resolveTemplateRoot(),
 			force: flags.force,
 		});
+
+		createProjectEnvironment(targetDir, projectName, features);
 
 		printNextSteps(projectName, features, features.services.docker.length > 0, plan.projectName);
 

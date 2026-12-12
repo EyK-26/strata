@@ -5,7 +5,6 @@
 | Driver   | What it does                                                                                                                          |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `none`   | No `tenant` table. Middleware still sets an async-local default tenant (`id` 1). It does not query `tenant` or run `SET LOCAL`.       |
-| `column` | Creates a `tenant` table and `users.tenant_id`. Requests resolve the tenant in application code (ALS). No `SET LOCAL` / `set_config`. |
 | `rls`    | Same tenant table plus `SET LOCAL` / `set_config('app.tenant_id')` on the connection that runs queries.                               |
 
 The default in core (unset env) is `rls`. Generated apps write the driver you picked into `.env.example`. The starter's `--yes` default is `none`.
@@ -109,7 +108,7 @@ tenant row. HTTP keeps only these three fields when it snapshots the resolved te
 
 ## Tenant-scoped cache
 
-When tenancy is enabled (`rls` or `column`), the cache is partitioned by tenant by default. A `tenancy: 'none'` application keeps one shared cache: HTTP runs as its single tenant while commands and jobs run outside it, and partitions would hide their invalidations from each other. `createCacheStore` wraps every driver
+When RLS is enabled, the cache is partitioned by tenant by default. A `tenancy: 'none'` application keeps one shared cache: HTTP runs as its single tenant while commands and jobs run outside it, and partitions would hide their invalidations from each other. `createCacheStore` wraps every driver
 (array or Redis) in a `ScopedCacheStore`. On each call it resolves the active tenant
 from the tenant context that middleware, owned executions and the outbox worker set.
 Keys, tags and prefix invalidations are qualified as `tenant:<id>:…`, so one tenant

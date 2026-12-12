@@ -60,7 +60,7 @@ for (const { name, args, files: expected } of baselines) {
 			expect(agents).not.toContain('bun run frontend:build');
 			expect(agents.includes('resources/js/Pages/')).toBe(layers.frontend === 'react');
 			expect(agents.includes('PostgreSQL RLS is selected')).toBe(layers.tenancy === 'rls');
-			expect(agents.includes('Column tenancy is selected')).toBe(layers.tenancy === 'column');
+			expect(agents.includes('No tenancy is selected')).toBe(layers.tenancy === 'none');
 			expect(agents.includes('Development header auth is selected')).toBe(
 				layers.auth === 'headers',
 			);
@@ -117,6 +117,7 @@ for (const { name, args, files: expected } of baselines) {
 			}
 
 			await visit(directory);
+			console.log('Inventory-starter', name, JSON.stringify(actual));
 			expect(lintDiagnostics).toEqual([]);
 			expect(actual).toEqual(expected);
 			expect(lintedFiles).toBeGreaterThan(0);

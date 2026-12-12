@@ -7,8 +7,8 @@ for (const [name, flags] of [
 	['OpenAPI preserves API-only scope and the runtime inventory', ['--openapi']],
 	['HTTP boot, readiness, metrics and shutdown', ['--http']],
 	[
-		'PostgreSQL column-tenancy production packaged CLI, OpenAPI and HTTP',
-		['--column', '--openapi', '--http'],
+		'PostgreSQL RLS production packaged CLI, OpenAPI and HTTP',
+		['--production-rls', '--openapi', '--http'],
 	],
 ] as const) {
 	test(`generated-runtime: ${name}`, async () => {

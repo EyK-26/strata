@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
+
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
 import { AuthManager } from '@getstrata/core/auth/guard';
@@ -52,7 +54,7 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 				await database.execute({
 					text: 'INSERT INTO users VALUES(1,$1,$2,TRUE,NULL)',
 					params: [
-						JSON.stringify([hashRecoveryCode(String(used)), hashRecoveryCode(String(keep))]),
+						JSON.stringify([hashRecoveryCode(String(used), resolveTokenPepper(process.env)), hashRecoveryCode(String(keep), resolveTokenPepper(process.env))]),
 						storedSecret,
 					],
 				});
@@ -63,6 +65,7 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 				invoke({ kind: 'request' }, async ({ database }) => {
 					const guard = new BasicAuthGuard({
 						mfaSecrets: createMfaSecretCodec(process.env),
+						tokenPepper: resolveTokenPepper(process.env),
 						accounts: { findByIdOrThrow: async (id) => ({ id, role: 'member' }) },
 						emailLookup: {
 							findByEmail: async (email) => {

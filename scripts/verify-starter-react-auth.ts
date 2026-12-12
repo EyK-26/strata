@@ -26,11 +26,11 @@ assert.ok(
 	!process.argv.some((arg) => arg.startsWith('--database')),
 	'PostgreSQL is the only database; drop the --database argument.',
 );
-assert.ok(tenancy === 'none' || tenancy === 'column' || tenancy === 'rls');
+assert.ok(tenancy === 'none' || tenancy === 'rls');
 const publishedVersion = process.argv.find((a) => a.startsWith('--published='))?.slice(12);
 
 const fixture = await createGeneratedSecurityApp(
-	tenancy === 'rls' ? 'rls' : 'column',
+	tenancy,
 	[
 		`--frontend=${frontend}`,
 		`--auth=${auth}`,
@@ -650,7 +650,8 @@ const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fi
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
  const app=await bootstrapApp({migrate:false,mode:'command',persistence:{repositories:[tenants]},onConstructed:application=>{owner=application;return undefined;}});
- const other=await app.invoke(envelope,async({database})=>{const tenant=await database.repository(tenants).create({slug:'browser-other'});assert.equal(tenant.id,2);return tenant;});
+ const operations=app.operations;assert.ok(operations,'RLS fixture setup requires command operations');
+ const other=await operations(envelope,async({database})=>{const tenant=await database.repository(tenants).create({slug:'browser-other'});assert.equal(tenant.id,2);return tenant;});
  await app.invoke({...envelope,tenant:{id:other.id}},async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
   const create=async(selected:SelectedSession)=>{
    const note=await selected.model(Note).create({body:'other-tenant-note',tenant_id:other.id});assert.equal(note.get('tenant_id'),2);

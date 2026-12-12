@@ -191,6 +191,10 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		lines.push('# SESSION_SECRET=');
 	}
 
+	if (plan.decisions.users && !plan.decisions.cookie) {
+		lines.push('CSRF_SECRET=dev-csrf-secret-change-me-please-32chars');
+	}
+
 	if (plan.decisions.dedicatedSigningSecret) {
 		lines.push('SIGNED_URL_SECRET=dev-signed-url-secret-change-me-please-32ch');
 	}

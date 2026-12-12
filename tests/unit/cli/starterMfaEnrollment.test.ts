@@ -12,6 +12,7 @@ import type {
 } from '@getstrata/core/contracts/persistence';
 import { createMfaSecretCodec, revealMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import type { Model } from '@getstrata/core/database/model';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { generateTotp } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
@@ -485,7 +486,9 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect(revealMfaSecret(final.get('mfa_secret'), createMfaSecretCodec(process.env))).toBe(
 					replacementSecret,
 				);
-				expect(JSON.parse(final.get('mfa_recovery_codes'))).toEqual(codes.map(hashRecoveryCode));
+				expect(JSON.parse(final.get('mfa_recovery_codes'))).toEqual(
+					codes.map((code) => hashRecoveryCode(code, resolveTokenPepper(process.env))),
+				);
 				expect(final.get('mfa_recovery_codes')).not.toBe(committed.get('mfa_recovery_codes'));
 				expect(await fresh.statuses()).toEqual([401, 401, 401]);
 				expect(await other.statuses()).toEqual([200, 200, 200]);
@@ -723,7 +726,9 @@ test.skipIf(!adminSource || !runtimeSource)(
 					expect(revealMfaSecret(row.get('mfa_secret'), createMfaSecretCodec(process.env))).toBe(
 						winningSecret,
 					);
-					expect(JSON.parse(row.get('mfa_recovery_codes'))).toEqual(codes.map(hashRecoveryCode));
+					expect(JSON.parse(row.get('mfa_recovery_codes'))).toEqual(
+						codes.map((code) => hashRecoveryCode(code, resolveTokenPepper(process.env))),
+					);
 					for (const actor of actors) {
 						expect(await actor.statuses()).toEqual([401, 401, 401]);
 					}

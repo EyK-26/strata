@@ -48,7 +48,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
               return refused;
             }
 
-            const mfaResult = completePasswordLogin(record, { mfaCode: submitted }, authServices.mfaSecrets);
+            const mfaResult = completePasswordLogin(record, { mfaCode: submitted }, authServices.mfaSecrets, authServices.config.tokenPepper);
 
             if (!mfaResult.ok) {
               return views.render("mfa-challenge", { layout: { title: "MFA" }, errors: { code: "That code is not valid." }, code: "" }, { request });
@@ -270,7 +270,7 @@ ${
               return refused;
             }
 
-            if (!email || !(await completeSignedPasswordReset(_ports, request, password))) {
+            if (!email || !(await completeSignedPasswordReset(_ports, authServices, request, password))) {
               return views.render("reset-password", { layout: { title: "Reset password" }, errors: { password: "Invalid or expired reset link." }, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request });
             }
 
@@ -305,7 +305,7 @@ ${
             if (url.searchParams.get("signature")) {
               assertValidSignature(request, authServices.config.signatureSecret);
 
-              if (await completeSignedEmailVerification(_ports, request)) {
+              if (await completeSignedEmailVerification(_ports, authServices, request)) {
                 return flashResponse(
                   redirectTo("/login"),
                   { level: "success", message: "Email verified. Sign in." }, authServices.flash,

@@ -14,7 +14,7 @@ function renderAuthDirectory(plan: StarterFeaturePlan): string | null {
       return null;
     }
 
-    const hashed = hashApiToken(token);
+    const hashed = hashApiToken(token, tokenPepper ?? "");
 
     const tokenRow = await withAuthIdentifier(ports, hashed, async (database) => {
       return await database.model(ApiToken).where({ token_hash: hashed }).first();
@@ -149,7 +149,7 @@ export function withAuthIdentifier<T>(ports: StarterAuthPersistence, identifier:
   return ${plan.decisions.rls ? 'ports.policy.run(ports.database, {kind: "identifier", identifier}, work)' : 'ports.database.transaction(work)'};
 }
 
-export function createStarterAuthDirectory(ports: StarterAuthPersistence) {
+export function createStarterAuthDirectory(ports: StarterAuthPersistence, tokenPepper?: string) {
 async function findUserById(id: number) {
   return await withAuthIdentifier(ports, id, async (database) => {
     const user = await database.model(User).find(id);
@@ -271,9 +271,9 @@ export function createStarterAuthServices(options: StarterAuthServicesOptions): 
   const metadata: MetadataFactory = (${users || plan.decisions.tenantTable ? 'ports' : '_ports'}: ExecutionPersistence) => {
     ${
 			users
-				? `const directory = createStarterAuthDirectory(ports);
+				? `const directory = createStarterAuthDirectory(ports, config.tokenPepper);
 
-    const auth = createMetadataAuthManager(directory, { ...snapshot, jwt: config.jwt, credentialAdmission, mfaSecrets, mechanisms: ${plan.decisions.bearerApi ? `env.AUTH_BASIC_ENABLED === "true" ? ${JSON.stringify([...mechanisms, 'basic'])} : ${JSON.stringify(mechanisms)}` : JSON.stringify(mechanisms)}${cookie ? ', sessionGuard: session(ports)' : ''} }, async (record, hash) => {
+    const auth = createMetadataAuthManager(directory, { ...snapshot, jwt: config.jwt, tokenPepper: config.tokenPepper, credentialAdmission, mfaSecrets, mechanisms: ${plan.decisions.bearerApi ? `env.AUTH_BASIC_ENABLED === "true" ? ${JSON.stringify([...mechanisms, 'basic'])} : ${JSON.stringify(mechanisms)}` : JSON.stringify(mechanisms)}${cookie ? ', sessionGuard: session(ports)' : ''} }, async (record, hash) => {
       await withAuthIdentifier(ports, record.id, database => persistConsumedRecoveryHash(database, record.id, record.mfa_recovery_codes, hash));
 
       return true;
@@ -318,7 +318,7 @@ export function createStarterAuthServices(options: StarterAuthServicesOptions): 
     return createSamlServiceProvider({...config.saml,replayStore:createSqlSamlAssertionReplayStore(ports.database)});
   }`
 			: ''
-	}${plan.decisions.pendingMfa ? ', pendingMfa: createPendingMfaHelpers({secret:snapshot.sessionSecret!,production:snapshot.production})' : ''}${users ? ', directory: createStarterAuthDirectory' : ''}${cookie ? ', session' : ''} });
+	}${plan.decisions.pendingMfa ? ', pendingMfa: createPendingMfaHelpers({secret:snapshot.sessionSecret!,production:snapshot.production})' : ''}${users ? ', directory: (ports: StarterAuthPersistence) => createStarterAuthDirectory(ports, config.tokenPepper)' : ''}${cookie ? ', session' : ''} });
 }
 `;
 }

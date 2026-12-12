@@ -1,4 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { get as httpGet } from 'node:http';
 
 import { generateOneTimeToken } from '@getstrata/core/auth/oneTimeToken';
@@ -999,7 +1001,7 @@ describe('Generated application security', () => {
 		expect(signedIn.status).toBe(302);
 		cookies = cookieHeader(signedIn, cookies);
 
-		const issued = generateOneTimeToken();
+		const issued = generateOneTimeToken(resolveTokenPepper(process.env));
 
 		await sql.unsafe(
 			'INSERT INTO auth_one_time_tokens (purpose, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)',

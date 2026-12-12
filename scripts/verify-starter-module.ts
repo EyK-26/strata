@@ -35,7 +35,7 @@ assert.ok(
 	'Scoped CRUD uses an issued opaque fixture token and an app-owned module schema.',
 );
 const fixture = await createGeneratedSecurityApp(
-	'column',
+	'none',
 	[
 		'--frontend=react',
 		`--auth=${auth}`,
@@ -668,14 +668,14 @@ import { bootstrapApp } from "./src/bootstrap/createApp.ts";
 import type {Application} from '@getstrata/core/contracts/application';
 import { ApiToken } from "./src/models/ApiToken.ts";
 import { User } from "./src/models/User.ts";
-import { hashApiToken } from "@getstrata/core/auth/tokenHash";
+import { hashApiToken, resolveTokenPepper } from "@getstrata/core/auth/tokenHash";
 let owner:Application|undefined;const errors:unknown[]=[];
 try {
  const app=await bootstrapApp({migrate:false,mode:'command',onConstructed:application=>{owner=application;return undefined;}});
  const plain=process.env.MODULE_QUALIFICATION_TOKEN;assert.ok(plain);
  assert.equal(process.env.MIGRATION_DATABASE_URL??'','');
  await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.module-issued-token-grant'}},async({database})=>{
-  const tokens=database.model(ApiToken);const hash=hashApiToken(plain);
+  const tokens=database.model(ApiToken);const hash=hashApiToken(plain, resolveTokenPepper(process.env));
   const token=await tokens.where({token_hash:hash}).first();assert.ok(token,'Grant only the token issued through actual login.');
   assert.equal(token.get('token_hash'),hash);
   const targets=['targets:create','targets:update','targets:delete'];

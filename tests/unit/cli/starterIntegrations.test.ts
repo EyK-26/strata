@@ -156,7 +156,7 @@ describe('create-strata integration extras', () => {
 			'bill-app',
 			'--frontend=api',
 			'--auth=headers',
-			'--tenancy=column',
+			'--tenancy=rls',
 			'--billing',
 			'--yes',
 		]);
@@ -232,7 +232,7 @@ describe('create-strata integration extras', () => {
 
 		const app = generateFromArgs(root, [
 			'pg-app',
-			'--tenancy=column',
+			'--tenancy=rls',
 			'--webhooks',
 			'--billing',
 			'--yes',

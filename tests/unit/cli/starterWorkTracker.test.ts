@@ -55,7 +55,7 @@ for (const [frontend, auth] of [
 				'--yes',
 				`--frontend=${frontend}`,
 				`--auth=${auth}`,
-				'--tenancy=column',
+				'--tenancy=rls',
 			]),
 		);
 
