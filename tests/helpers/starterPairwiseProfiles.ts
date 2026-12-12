@@ -3,7 +3,6 @@ import { compileStarterFeatures } from '../../packages/strata-starter/src/featur
 import {
 	AUTH_STACKS,
 	CACHE_DRIVERS,
-	DATABASES,
 	DOCKER_SERVICE_NAMES,
 	FRONTENDS,
 	MAIL_DRIVERS,
@@ -32,7 +31,6 @@ const extras = [
 export const starterPairwiseDimensions: readonly Dimension[] = Object.freeze(
 	[
 		{ key: 'frontend', values: FRONTENDS },
-		{ key: 'database', values: DATABASES },
 		{ key: 'auth', values: AUTH_STACKS },
 		{ key: 'tenancy', values: TENANCY_DRIVERS },
 		{ key: 'cache', values: CACHE_DRIVERS },
@@ -75,7 +73,6 @@ export type StarterPairwiseInventory = Readonly<{
 function layers(selection: Selection, spaPrefix = '/app'): StarterLayers {
 	return {
 		frontend: selection.frontend as StarterLayers['frontend'],
-		database: selection.database as StarterLayers['database'],
 		auth: selection.auth as StarterLayers['auth'],
 		tenancy: selection.tenancy as StarterLayers['tenancy'],
 		cache: selection.cache as StarterLayers['cache'],
@@ -138,9 +135,8 @@ const defaults: Selection = Object.freeze(
 /** Explicit security/adapter intersections retained even when pairwise coverage could omit them. */
 export const starterHighRiskSeeds = Object.freeze([
 	{
-		name: 'postgres-rls-cookie-all-extras',
+		name: 'rls-cookie-all-extras',
 		overrides: {
-			database: 'postgres',
 			tenancy: 'rls',
 			auth: 'cookie',
 			cache: 'redis',
@@ -152,13 +148,12 @@ export const starterHighRiskSeeds = Object.freeze([
 		},
 	},
 	{
-		name: 'postgres-rls-api-token-local',
-		overrides: { database: 'postgres', tenancy: 'rls', frontend: 'api', auth: 'token' },
+		name: 'rls-api-token-local',
+		overrides: { tenancy: 'rls', frontend: 'api', auth: 'token' },
 	},
 	{
-		name: 'mysql-hybrid-combined-redis-smtp',
+		name: 'column-hybrid-combined-redis-smtp',
 		overrides: {
-			database: 'mysql',
 			tenancy: 'column',
 			frontend: 'hybrid',
 			auth: 'cookie-token-jwt',
@@ -169,16 +164,15 @@ export const starterHighRiskSeeds = Object.freeze([
 			'extras.billing': true,
 			'extras.webhooks': true,
 			'docker.enabled': true,
-			'docker.services.mysql': true,
+			'docker.services.postgres': true,
 			'docker.services.redis': true,
 			'docker.services.mailpit': true,
 			'docker.services.adminer': true,
 		},
 	},
 	{
-		name: 'sqlite-cookie-column-no-docker',
+		name: 'cookie-column-no-docker',
 		overrides: {
-			database: 'sqlite',
 			tenancy: 'column',
 			frontend: 'server-htmx',
 			auth: 'cookie',
@@ -190,8 +184,8 @@ export const starterHighRiskSeeds = Object.freeze([
 ] as const);
 
 /**
- * Current compiler constraints are controlled by database/auth selectors. For each
- * fixed pair, enumerate at most 3x6 selector completions with other toggles off.
+ * Current compiler constraints are controlled by the auth selector. For each fixed
+ * pair, enumerate at most 6 selector completions with other toggles off.
  * Compiler rejection is authoritative; no full Cartesian profile set is built.
  */
 function completions(fixed: Selection): { candidates: Record<string, Value>[]; reasons: string[] } {
@@ -199,16 +193,14 @@ function completions(fixed: Selection): { candidates: Record<string, Value>[]; r
 
 	const reasons = new Set<string>();
 
-	for (const database of fixed.database === undefined ? DATABASES : [fixed.database]) {
-		for (const auth of fixed.auth === undefined ? AUTH_STACKS : [fixed.auth]) {
-			const candidate = { ...defaults, ...fixed, database, auth };
+	for (const auth of fixed.auth === undefined ? AUTH_STACKS : [fixed.auth]) {
+		const candidate = { ...defaults, ...fixed, auth };
 
-			try {
-				compileStarterFeatures(layers(candidate));
-				candidates.push(candidate);
-			} catch (error) {
-				reasons.add(error instanceof Error ? error.message : String(error));
-			}
+		try {
+			compileStarterFeatures(layers(candidate));
+			candidates.push(candidate);
+		} catch (error) {
+			reasons.add(error instanceof Error ? error.message : String(error));
 		}
 	}
 
@@ -293,11 +285,7 @@ export function createStarterPairwiseInventory(): StarterPairwiseInventory {
 
 		for (const candidate of candidates) {
 			for (const dimension of starterPairwiseDimensions) {
-				if (
-					Object.hasOwn(fixed, dimension.key) ||
-					dimension.key === 'database' ||
-					dimension.key === 'auth'
-				) {
+				if (Object.hasOwn(fixed, dimension.key) || dimension.key === 'auth') {
 					continue;
 				}
 

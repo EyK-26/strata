@@ -15,7 +15,6 @@ async function mixedConsumer(mode: 'view' | 'dialect' | 'execution') {
 		[process.execPath, '--tsconfig-override', join(repository, 'tsconfig.json'), fixture, mode],
 		{
 			cwd: repository,
-			env: { ...process.env, ...(mode === 'dialect' ? { DB_CONNECTION: 'pgsql' } : {}) },
 			stdout: 'pipe',
 			stderr: 'pipe',
 			timeout: 10000,
@@ -39,8 +38,8 @@ test('mixed workspace source/built view provider resolves through both public to
 	assert.equal((await mixedConsumer('view')).providerResolved, true);
 });
 
-test('built root MySQL dialect drives its query compiler despite source aliases and ambient PostgreSQL', async () => {
-	assert.equal((await mixedConsumer('dialect')).dialect, 'mysql');
+test('built root compiles PostgreSQL placeholders alongside source aliases', async () => {
+	assert.equal((await mixedConsumer('dialect')).dialect, 'pgsql');
 });
 
 test('mixed workspace execution uses one canonical context across built root runtime and source', async () => {

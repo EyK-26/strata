@@ -500,25 +500,21 @@ describe('M3a explicit persistence boundaries', () => {
 		],
 		[
 			'src/core/database/bindings.ts',
-			'import { DATABASE_SESSION_TOKEN } from "@getstrata/core/database/tokens"; import { createRawSqlitePool } from "./rawSqlite";',
+			'import { DATABASE_SESSION_TOKEN } from "@getstrata/core/database/tokens"; import { createRawPostgresPool } from "./rawPostgres";',
 		],
 		[
 			'src/core/database/transactionSession.ts',
 			'import { AsyncLocalStorage } from "node:async_hooks"; import type { OwnedExecution } from "../contracts/executionOwnership";',
 		],
 		[
-			'src/core/database/rawSqlite.ts',
-			'import { Database } from "bun:sqlite"; import { resolve } from "node:path"; import { nativeTransaction } from "./nativeTransactions";',
+			'src/core/database/rawPostgres.ts',
+			'import { nativeTransaction } from "./nativeTransactions";',
 		],
 		[
 			'src/core/database/rawPostgres.ts',
 			'import type { ReservedSQL } from "bun"; import { createNativePostgresPool } from "./postgresNative";',
 		],
 		['src/core/database/postgresNative.ts', 'import { SQL } from "bun";'],
-		[
-			'src/core/database/mysqlNative.ts',
-			'import { missingOptionalPeer } from "../runtime/optionalPeer.ts"; async function load() { return import("mysql2/promise"); }',
-		],
 		[
 			'src/core/http/databaseError.ts',
 			'import { PersistenceError } from "@getstrata/core/database/errors"; import { ConflictError } from "@getstrata/core/errors/http";',
@@ -535,11 +531,11 @@ describe('M3a explicit persistence boundaries', () => {
 			'import { mapDatabaseHttpError } from "../http/databaseError";',
 		],
 		[
-			'src/core/database/rawSqlite.ts',
+			'src/core/database/rawPostgres.ts',
 			'import { getActiveDatabaseConnection } from "./connectionContext";',
 		],
 		[
-			'src/core/database/rawMysql.ts',
+			'src/core/database/rawPostgres.ts',
 			'import { createAsyncContextStore } from "../runtime/asyncContextStore";',
 		],
 		['src/core/database/rawPostgres.ts', 'import { currentSqlDialect } from "./dialect";'],
@@ -549,17 +545,13 @@ describe('M3a explicit persistence boundaries', () => {
 			'import { defaultConnection } from "./defaultConnection";',
 		],
 		['src/core/database/session.ts', 'import { AsyncLocalStorage } from "node:async_hooks";'],
-		['src/core/database/rawMysql.ts', 'import { AsyncLocalStorage } from "node:async_hooks";'],
-		['src/core/database/rawSqlite.ts', 'import { SQL } from "bun";'],
-		['src/core/database/rawMysql.ts', 'import { resolve } from "node:path";'],
+		['src/core/database/rawPostgres.ts', 'import { AsyncLocalStorage } from "node:async_hooks";'],
+		['src/core/database/rawPostgres.ts', 'import { SQL } from "bun";'],
+		['src/core/database/rawPostgres.ts', 'import { resolve } from "node:path";'],
 		['src/core/database/postgresNative.ts', 'import { Database } from "bun:sqlite";'],
-		['src/core/database/mysqlNative.ts', 'import mysql from "mysql2/promise";'],
-		[
-			'src/core/database/mysqlNative.ts',
-			'const path = "mysql2/promise"; const load = import(path);',
-		],
-		['src/core/database/mysqlNative.ts', 'const load = import("mysql2");'],
-		['src/core/database/rawMysql.ts', 'const load = import("mysql2/promise");'],
+		['src/core/database/postgresNative.ts', 'const path = "bun"; const load = import(path);'],
+		['src/core/database/postgresNative.ts', 'const load = import("bun");'],
+		['src/core/database/rawPostgres.ts', 'const load = import("bun");'],
 		['src/core/database/bindings.ts', 'import { DATABASE_SESSION_TOKEN } from "./tokens";'],
 		['src/core/http/databaseError.ts', 'import { PersistenceError } from "../database/errors";'],
 		['src/core/http/databaseError.ts', 'import { ConflictError } from "../errors/http";'],
@@ -572,12 +564,12 @@ describe('M3a explicit persistence boundaries', () => {
 	);
 
 	test.each([
-		['src/core/database/mysqlNative.ts', 'const load = require("mysql2/promise");'],
+		['src/core/database/postgresNative.ts', 'const load = require("bun");'],
 		['src/core/database/bindings.ts', 'const definition = process.env;'],
 		['src/core/database/manager.ts', 'const pools = globalThis.pools;'],
 		['src/core/database/sessionFactory.ts', 'const current = getActiveDatabaseConnection();'],
 		['src/core/database/transactionSession.ts', 'const current = currentSqlDialect();'],
-		['src/core/database/rawMysql.ts', 'const inherited = globalThis.connection;'],
+		['src/core/database/rawPostgres.ts', 'const inherited = globalThis.connection;'],
 		['src/core/database/tokens.ts', 'const token = Symbol.for("database.session");'],
 	])('rejects root/session/native ambient ownership in %s', (file, source) => {
 		expect(inspectModule(file, source).some((issue) => issue.rule === 'ambient-capability')).toBe(
@@ -597,7 +589,7 @@ describe('M3b2 exact ORM closure', () => {
 		['src/core/database/ormRuntime.ts', 'import { BaseRepository } from "./baseRepository";'],
 		['src/core/database/modelRegistry.ts', 'import { runtime } from "#strata-orm-runtime";'],
 		['src/core/database/modelQuery.ts', 'type Builder = import("./whereBuilder.ts").WhereBuilder;'],
-		['src/core/database/keyset.ts', 'import type { SqlDialect } from "./sqlDialects.ts";'],
+		['src/core/database/keyset.ts', 'import type { WhereNode } from "./whereBuilder.ts";'],
 	])('accepts the exact ORM edge in %s', (file, source) => {
 		expect(inspectModule(file, source)).toEqual([]);
 	});
@@ -639,7 +631,7 @@ describe('M3b2 exact ORM closure', () => {
 			'Bun.password.hash.call(null, "secret");',
 			'Bun.password.needsRehash("secret");',
 			'new Bun.password.hash("secret");',
-			'Bun.SQL("sqlite://:memory:");',
+			'Bun.SQL("postgres://localhost/app");',
 			'Bun.serve({});',
 			'const config = process.env;',
 			'fetch("https://example.test");',
@@ -737,7 +729,6 @@ describe('neutral failure boundary', () => {
 
 describe('extracted private database module boundaries', () => {
 	test.each([
-		['src/core/database/rawMysql.ts', 'import {createMysqlPool} from "#strata-mysql-native";'],
 		['src/core/database/modelQuery.ts', 'import {eagerLoadOnModels} from "./modelRelationLoader";'],
 		[
 			'src/core/database/modelRelationLoader.ts',
@@ -747,11 +738,11 @@ describe('extracted private database module boundaries', () => {
 		expect(inspectModule(file, source)).toEqual([]);
 	});
 	test.each([
-		['src/core/runtime/application.ts', 'import {createMysqlPool} from "#strata-mysql-native";'],
+		['src/core/runtime/application.ts', 'import {runtime} from "#strata-orm-runtime";'],
 		['src/core/database/modelQuery.ts', 'import {load} from "./unapprovedRelationLoader";'],
 		['src/core/database/modelRelationLoader.ts', 'import BaseRepository from "./baseRepository";'],
 		['src/core/database/modelRelationLoader.ts', 'import {ModelQuery} from "./modelQuery";'],
-		['src/core/database/rawMysql.ts', 'import {testState} from "#strata-test-state";'],
+		['src/core/database/rawPostgres.ts', 'import {testState} from "#strata-test-state";'],
 	])('rejects undeclared value access and unrelated private aliases in %s', (file, source) => {
 		expect(inspectModule(file, source).some((issue) => issue.rule === 'dependency')).toBe(true);
 	});

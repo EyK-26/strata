@@ -37,8 +37,8 @@ for (const auth of ['cookie', 'cookie-token', 'cookie-token-jwt']) {
 	scenario('hybrid', auth, ['--mfa']);
 }
 
-scenario('hybrid', 'cookie-token-jwt', ['--database=mysql', '--tenancy=column', '--dev', '--mfa']);
-scenario('spa-react', 'token', ['--database=mysql', '--tenancy=none']);
-scenario('hybrid', 'cookie', ['--database=postgres', '--tenancy=rls', '--dev', '--mfa']);
-scenario('spa-react', 'jwt', ['--database=postgres', '--tenancy=column']);
-scenario('hybrid', 'headers', ['--database=sqlite', '--tenancy=column', '--dev']);
+scenario('hybrid', 'cookie-token-jwt', ['--tenancy=column', '--dev', '--mfa']);
+scenario('spa-react', 'token', ['--tenancy=none']);
+scenario('hybrid', 'cookie', ['--tenancy=rls', '--dev', '--mfa']);
+scenario('spa-react', 'jwt', ['--tenancy=column']);
+scenario('hybrid', 'headers', ['--tenancy=column', '--dev']);

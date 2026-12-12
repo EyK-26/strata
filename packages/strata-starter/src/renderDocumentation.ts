@@ -288,7 +288,7 @@ selected stack, feature workflow and validation commands. Keep it current as the
 | Layer | Choice |
 |-------|--------|
 | Frontend | \`${layers.frontend}\` |
-| Database | \`${layers.database}\` |
+| Database | \`postgres\` |
 | Auth | \`${layers.auth}\` |
 | Tenancy | \`${layers.tenancy}\` |
 | Cache | \`${layers.cache}\` |
@@ -384,7 +384,7 @@ const { routes, config, context } = await bootstrapApp({
   runtimeMetrics: {
     // Match the deployed Redis queue transport; this does not convert queues.
     queue: { redisUrl, transport: "streams", timeoutMs: 1000 },
-    // Enable on Postgres, file-backed SQLite or URL-backed MySQL after explicitly installing the corresponding schema.
+    // Enable after explicitly installing the corresponding schema.
     // outbox: { sampleLimit: 500, timeoutMs: 1000 },
     // failedJobs: { sampleLimit: 500, timeoutMs: 1000 },
   },
@@ -413,23 +413,19 @@ Until \`frontend/dist\` exists, \`${layers.spaPrefix}\` answers 503. Use \`bun r
 				}
 `
 			: ''
-	}${
-		layers.database === 'sqlite'
-			? ''
-			: `
+	}
 ## Database
 
 The app uses the database named in \`DATABASE_URL\` and creates it on first migrate when the connection user may. Set \`APP_DATABASE_URL\` only when migrations and the app should target a different database than \`DATABASE_URL\`.${
-					usesComposePostgres(plan)
-						? ` \`.env.example\` points \`DATABASE_URL\` at \`${GENERATED_POSTGRES_APP_ROLE}\` (\`NOSUPERUSER\` \`NOBYPASSRLS\`), including \`--no-docker\`. \`db/ensure-postgres-app-role.sql\` is repeatable on an existing volume; Compose init still runs on first empty volume. The \`postgres\` superuser is for CREATE ROLE / GRANT / migrate and Adminer.`
-						: ''
-				}
-`
+		usesComposePostgres(plan)
+			? ` \`.env.example\` points \`DATABASE_URL\` at \`${GENERATED_POSTGRES_APP_ROLE}\` (\`NOSUPERUSER\` \`NOBYPASSRLS\`), including \`--no-docker\`. \`db/ensure-postgres-app-role.sql\` is repeatable on an existing volume; Compose init still runs on first empty volume. The \`postgres\` superuser is for CREATE ROLE / GRANT / migrate and Adminer.`
+			: ''
 	}
+
 ${renderOpenApiReadme()}
 ## Migration status
 
-Run \`bun run src/db/status.ts\` to inspect existing migration history. Status does not initialize missing history or repair runtime grants; missing history/read access fails with the database error. Initialize a new database with the explicit migrate command first. Migrate, fresh and rollback remain administrative mutations.${layers.database === 'postgres' ? " Status needs only CONNECT, schema USAGE and SELECT on framework_migrations through its configured migration connection; it does not need schema CREATE or grant authority. The generated status call opts out of the migration helper's privilege repair, while mutation callers retain that repair." : ''} Package upgrades do not rewrite these generated application files.
+Run \`bun run src/db/status.ts\` to inspect existing migration history. Status does not initialize missing history or repair runtime grants; missing history/read access fails with the database error. Initialize a new database with the explicit migrate command first. Migrate, fresh and rollback remain administrative mutations. Status needs only CONNECT, schema USAGE and SELECT on framework_migrations through its configured migration connection; it does not need schema CREATE or grant authority. The generated status call opts out of the migration helper's privilege repair, while mutation callers retain that repair. Package upgrades do not rewrite these generated application files.
 
 ## Deploy
 
@@ -444,11 +440,7 @@ docker build -t ${projectName} .
 docker run --rm -p 3000:3000 --env-file .env.production ${projectName}
 \`\`\`
 
-Migrations are a deploy step, not a boot step: run \`docker run --rm --env-file .env.production ${projectName} bun run db:migrate\` before the new version takes traffic. Migrations and resets do not seed by default. Demo seeding is an explicit development command, \`bun run db:seed:demo\`, and refuses production/staging. Existing demo accounts must be disabled or have their credentials and sessions/tokens rotated before deployment.${
-		layers.database === 'sqlite'
-			? ' SQLite stores its file in `/app/storage`; mount a volume there (`-v strata_data:/app/storage`) or the data is lost with the container.'
-			: ''
-	}
+Migrations are a deploy step, not a boot step: run \`docker run --rm --env-file .env.production ${projectName} bun run db:migrate\` before the new version takes traffic. Migrations and resets do not seed by default. Demo seeding is an explicit development command, \`bun run db:seed:demo\`, and refuses production/staging. Existing demo accounts must be disabled or have their credentials and sessions/tokens rotated before deployment.
 The image sets \`APP_ENV=production\` and \`AUTH_DEV_HEADERS=false\`; everything else in the Production list below comes from your environment (the \`.env.production\` file above is one way).
 
 ## Production
@@ -470,7 +462,6 @@ ${plan.decisions.jwt ? '- Set `JWT_SECRET` to 32+ characters. It never falls bac
 `
 			: ''
 	}
-${layers.database === 'mysql' ? '- Keep the MySQL runtime account limited to application reads/writes. Set `MIGRATION_DATABASE_URL` for the same database only in the administrative migration process; provisioning and migration callbacks use that connection and close it afterward. If unset, explicit migration commands require DDL privileges on the configured account.\n' : ''}
 \`strata start\` does not migrate when \`APP_ENV=production\`. Run \`bun run db:migrate\` as a deploy step. \`GET /health\` is 200 when the starter schema migration is recorded in \`framework_migrations\` and configured dependencies are available; it returns only \`ok\` or \`degraded\` without authentication or tenant selection, and 503 when a dependency or schema check fails. Use it for readiness, not process liveness. Redis jobs need a worker: \`bun run queue:work\` (requires \`REDIS_URL\`).
 `;
 }

@@ -101,7 +101,6 @@ postgresAdminTest(
 			const flags = parseCreateStrataArgs([
 				'app',
 				'--frontend=api',
-				'--database=postgres',
 				'--tenancy=rls',
 				'--auth=cookie-token-jwt',
 				'--scim',

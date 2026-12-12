@@ -240,32 +240,22 @@ export const TENANCY_ENABLED = ${decisions.tenantTable};
 		removeIfExists(join(targetDir, 'docker-compose.yml'));
 	}
 
-	const postgresInit = renderPostgresAppRoleInitSql(projectName, plan);
+	const postgresInit = renderPostgresAppRoleInitSql(projectName);
 
-	if (postgresInit) {
-		writeText(join(targetDir, 'db/ensure-postgres-app-role.sql'), postgresInit);
+	writeText(join(targetDir, 'db/ensure-postgres-app-role.sql'), postgresInit);
 
-		if (usesComposePostgres(plan)) {
-			writeText(join(targetDir, 'docker/postgres-init/01-strata-app-role.sql'), postgresInit);
-		} else {
-			removeIfExists(join(targetDir, 'docker/postgres-init'));
-		}
+	if (usesComposePostgres(plan)) {
+		writeText(join(targetDir, 'docker/postgres-init/01-strata-app-role.sql'), postgresInit);
 	} else {
-		removeIfExists(join(targetDir, 'db/ensure-postgres-app-role.sql'));
 		removeIfExists(join(targetDir, 'docker/postgres-init'));
 	}
 
 	writeText(join(src, 'config/app.ts'), renderConfigTs(plan, projectName));
 	writeText(join(src, 'bootstrap/server.ts'), renderServerTs());
 	writeText(join(targetDir, 'strata.config.ts'), renderStrataConfigTs());
-	writeText(join(src, 'bootstrap/database.ts'), renderDatabaseTs(plan, projectName));
-	const ensureDatabase = renderEnsureDatabaseTs(plan, projectName);
+	writeText(join(src, 'bootstrap/database.ts'), renderDatabaseTs(projectName));
 
-	if (ensureDatabase) {
-		writeText(join(src, 'bootstrap/ensureDatabase.ts'), ensureDatabase);
-	} else {
-		removeIfExists(join(src, 'bootstrap/ensureDatabase.ts'));
-	}
+	writeText(join(src, 'bootstrap/ensureDatabase.ts'), renderEnsureDatabaseTs(projectName));
 
 	writeText(join(src, 'bootstrap/createApp.ts'), renderCreateAppTs(plan));
 	writeText(join(src, 'bootstrap/schedule.ts'), renderScheduleTs());
@@ -332,10 +322,10 @@ export const TENANCY_ENABLED = ${decisions.tenantTable};
 		writeText(join(src, `db/migrations/${billingName}.ts`), billingMigration);
 	}
 
-	writeText(join(src, 'db/fresh.ts'), renderFreshTs(plan));
+	writeText(join(src, 'db/fresh.ts'), renderFreshTs());
 	writeText(join(src, 'db/seed.ts'), renderSeedTs());
-	writeText(join(src, 'db/status.ts'), renderStatusTs(plan));
-	writeText(join(src, 'db/rollback.ts'), renderRollbackTs(plan));
+	writeText(join(src, 'db/status.ts'), renderStatusTs());
+	writeText(join(src, 'db/rollback.ts'), renderRollbackTs());
 	for (const [path, source] of Object.entries(renderHttpFiles(plan))) {
 		writeText(join(src, path), source);
 	}
@@ -353,10 +343,7 @@ export const TENANCY_ENABLED = ${decisions.tenantTable};
 	}
 
 	if (layers.extras.webhooks) {
-		writeText(
-			join(src, 'jobs/dispatchOutboundWebhookJob.ts'),
-			renderDispatchOutboundWebhookJob(plan),
-		);
+		writeText(join(src, 'jobs/dispatchOutboundWebhookJob.ts'), renderDispatchOutboundWebhookJob());
 		writeText(join(src, 'webhooks/dispatchWebhook.ts'), renderDispatchWebhook());
 	} else {
 		removeIfExists(join(src, 'jobs/dispatchOutboundWebhookJob.ts'));
@@ -453,7 +440,7 @@ function printNextSteps(
 
 	console.log(`\nCreated Strata app in ${projectName}/\n`);
 	console.log(
-		`frontend=${layers.frontend}  db=${layers.database}  auth=${layers.auth}  docker=${dockerSummary}`,
+		`frontend=${layers.frontend}  db=postgres  auth=${layers.auth}  docker=${dockerSummary}`,
 	);
 	console.log('\nNext steps:');
 	console.log(`  cd ${cdTarget}`);

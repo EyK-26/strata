@@ -8,6 +8,11 @@ import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
 
 import { defined } from '../helpers/defined';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	type IsolatedPostgres,
+} from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 const url = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
@@ -117,88 +122,78 @@ describe.skipIf(!url || !adminUrl)('Postgres conditional writes under restricted
 	});
 });
 
-for (const driver of ['sqlite', 'mysql'] as const) {
-	describe.skipIf(driver === 'mysql' && !process.env.MYSQL_URL)(
-		`${driver} conditional writes`,
-		() => {
-			let native: Awaited<ReturnType<typeof createNativePersistenceApplication>>;
+describe('conditional writes on an isolated database', () => {
+	let isolated: IsolatedPostgres;
 
-			beforeAll(async () => {
-				native = await createNativePersistenceApplication({
-					default: 'test',
-					connections: {
-						test:
-							driver === 'sqlite'
-								? { driver: 'sqlite', filename: ':memory:' }
-								: { driver: 'mysql', url: defined(process.env.MYSQL_URL) },
-					},
-					repositories: [repositoryDefinition, softRepositoryDefinition],
-				});
-				await native.run((database) =>
-					database.execute({
-						text: `CREATE TABLE ${name} (id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,stock INTEGER NOT NULL,deleted_at TIMESTAMP NULL)`,
-						params: [],
-					}),
-				);
-			});
-			beforeEach(async () =>
-				native.run(async (database) => {
-					await database.execute({ text: `DELETE FROM ${name}`, params: [] });
-					await database.execute({
-						text: `INSERT INTO ${name} (id,tenant_id,stock) VALUES(1,1,10),(2,2,20)`,
-						params: [],
-					});
-				}),
-			);
-			afterAll(async () => {
-				try {
-					await native?.run((database) =>
-						database.execute({ text: `DROP TABLE IF EXISTS ${name}`, params: [] }),
-					);
-				} finally {
-					await native?.close();
-				}
-			});
-			const scope = <T>(work: (selected: ReturnType<typeof ports>) => Promise<T>) =>
-				native.run((database) => database.transaction((transaction) => work(ports(transaction))));
+	let native: Awaited<ReturnType<typeof createNativePersistenceApplication>>;
 
-			test('bulk soft deletes retain the row and exclude it from later matches', async () => {
-				await scope(async ({ soft }) => {
-					expect(await soft.query().where({ id: 1 }).delete()).toBe(1);
-					expect(await soft.query().where({ id: 1 }).delete()).toBe(0);
-					expect(await soft.findById(1)).toBeNull();
-					expect((await soft.findAll({ withTrashed: true, where: { id: 1 } })).length).toBe(1);
-				});
+	beforeAll(async () => {
+		isolated = await createIsolatedPostgres('b2_conditional');
+		native = await createNativePersistenceApplication({
+			default: 'test',
+			connections: {
+				test: isolatedConnection(isolated),
+			},
+			repositories: [repositoryDefinition, softRepositoryDefinition],
+		});
+		await native.run((database) =>
+			database.execute({
+				text: `CREATE TABLE ${name} (id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,stock INTEGER NOT NULL,deleted_at TIMESTAMPTZ NULL)`,
+				params: [],
+			}),
+		);
+	});
+	beforeEach(async () =>
+		native.run(async (database) => {
+			await database.execute({ text: `DELETE FROM ${name}`, params: [] });
+			await database.execute({
+				text: `INSERT INTO ${name} (id,tenant_id,stock) VALUES(1,1,10),(2,2,20)`,
+				params: [],
 			});
-			test('atomic predicates, affected counts and rollback', async () => {
-				await scope(async ({ repo }) => {
-					expect(await repo.query().where({ id: 1, stock: 10 }).update({ stock: 9 })).toBe(1);
-					expect(await repo.query().where({ id: 1, stock: 10 }).update({ stock: 0 })).toBe(0);
-					expect(await repo.query().where({ id: 1, stock: 9 }).update({ stock: 9 })).toBe(1);
-
-					if (driver === 'sqlite') {
-						expect(
-							await repo.query().where({ id: 1 }).updateReturning({ stock: 8 }, 'stock'),
-						).toEqual([{ stock: 8 }]);
-					} else {
-						await expect(
-							repo.query().where({ id: 1 }).updateReturning({ stock: 8 }, 'stock'),
-						).rejects.toThrow('not supported');
-					}
-
-					expect(await repo.query().where({ id: 2 }).delete()).toBe(1);
-				});
-				await expect(
-					scope(async ({ repo }) => {
-						await repo.query().where({ id: 1 }).update({ stock: 0 });
-						throw new Error('rollback');
-					}),
-				).rejects.toThrow('rollback');
-				expect(
-					(await native.run((database) => database.repository(repositoryDefinition).findById(1)))
-						?.stock,
-				).toBe(driver === 'sqlite' ? 8 : 9);
-			});
-		},
+		}),
 	);
-}
+	afterAll(async () => {
+		try {
+			await native?.run((database) =>
+				database.execute({ text: `DROP TABLE IF EXISTS ${name}`, params: [] }),
+			);
+		} finally {
+			await native?.close();
+			await isolated?.drop();
+		}
+	});
+	const scope = <T>(work: (selected: ReturnType<typeof ports>) => Promise<T>) =>
+		native.run((database) => database.transaction((transaction) => work(ports(transaction))));
+
+	test('bulk soft deletes retain the row and exclude it from later matches', async () => {
+		await scope(async ({ soft }) => {
+			expect(await soft.query().where({ id: 1 }).delete()).toBe(1);
+			expect(await soft.query().where({ id: 1 }).delete()).toBe(0);
+			expect(await soft.findById(1)).toBeNull();
+			expect((await soft.findAll({ withTrashed: true, where: { id: 1 } })).length).toBe(1);
+		});
+	});
+	test('atomic predicates, affected counts and rollback', async () => {
+		await scope(async ({ repo }) => {
+			expect(await repo.query().where({ id: 1, stock: 10 }).update({ stock: 9 })).toBe(1);
+			expect(await repo.query().where({ id: 1, stock: 10 }).update({ stock: 0 })).toBe(0);
+			expect(await repo.query().where({ id: 1, stock: 9 }).update({ stock: 9 })).toBe(1);
+
+			expect(await repo.query().where({ id: 1 }).updateReturning({ stock: 8 }, 'stock')).toEqual([
+				{ stock: 8 },
+			]);
+
+			expect(await repo.query().where({ id: 2 }).delete()).toBe(1);
+		});
+		await expect(
+			scope(async ({ repo }) => {
+				await repo.query().where({ id: 1 }).update({ stock: 0 });
+				throw new Error('rollback');
+			}),
+		).rejects.toThrow('rollback');
+		expect(
+			(await native.run((database) => database.repository(repositoryDefinition).findById(1)))
+				?.stock,
+		).toBe(8);
+	});
+});

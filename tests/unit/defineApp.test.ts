@@ -1,4 +1,3 @@
-import { Database } from 'bun:sqlite';
 import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -40,7 +39,7 @@ import {
 	CORE_VIEW_TOKEN,
 	CORE_WEB_ERROR_VIEW_TOKEN,
 } from '@getstrata/core/view/tokens';
-import { RedisClient } from 'bun';
+import { RedisClient, SQL } from 'bun';
 
 import { queueRetryCommand } from '../../packages/strata-cli/src/queueFailed';
 import {
@@ -55,10 +54,20 @@ import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { defined } from '../helpers/defined';
 import { redisTest } from '../helpers/infrastructure';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	type IsolatedPostgres,
+	UNOPENED_POSTGRES,
+} from '../helpers/isolatedPostgres';
 
 const roots: string[] = [];
 
 const owners: Application[] = [];
+
+const databases: IsolatedPostgres[] = [];
+
+const connections: SQL[] = [];
 
 const original = { ...process.env };
 
@@ -68,9 +77,40 @@ const PRODUCTION_BASELINE = {
 	MAIL_DRIVER: 'smtp',
 } as const;
 
+/** A connection string for a database that is never opened: only configuration reads it. */
+function unopenedUrl(name: string): string {
+	return `postgres://strata@127.0.0.1:1/${name}`;
+}
+
+/** A PostgreSQL database that exists for one test and is dropped after its applications stop. */
+async function provision(label = 'b5_define_app'): Promise<IsolatedPostgres> {
+	const database = await createIsolatedPostgres(label);
+
+	databases.push(database);
+
+	return database;
+}
+
+/** A connection to the database, independent of any application pool, closed after the test. */
+function connect(database: IsolatedPostgres): SQL {
+	const connection = new SQL({ url: database.url, max: 1 });
+
+	connections.push(connection);
+
+	return connection;
+}
+
 afterEach(async () => {
 	for (const owner of owners.splice(0)) {
 		await owner.stop({ reason: 'TEST_DONE' });
+	}
+
+	for (const connection of connections.splice(0)) {
+		await connection.close();
+	}
+
+	for (const database of databases.splice(0)) {
+		await database.drop();
 	}
 
 	for (const root of roots.splice(0)) {
@@ -85,7 +125,10 @@ afterEach(async () => {
 
 	Object.assign(process.env, original);
 });
+/** The application owns `database`, a real and empty PostgreSQL database: boot connects to it. */
 async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>> = {}) {
+	const database = await provision();
+
 	const root = await mkdtemp(join(tmpdir(), 'strata-app-definition-'));
 
 	roots.push(root);
@@ -110,14 +153,14 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 	});
 	const definition: AppDefinition<ApplicationAuthServices> = {
 		root,
-		database: () => ({ driver: 'sqlite', filename: join(root, 'database.sqlite') }),
+		database: () => isolatedConnection(database),
 		models: [],
 		repositories: [],
 		migrate: async () => {},
 		outbox: { listeners: [] },
 		tenancy: 'none',
 		frontend: 'api',
-		defaults: { DATABASE_URL: 'sqlite:database.sqlite' },
+		defaults: { DATABASE_URL: database.url },
 		auth: {
 			token: createServiceToken<ApplicationAuthServices>('test.auth'),
 			create: () => ({
@@ -142,11 +185,24 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 		...overrides,
 	};
 
-	return { root, definition, app: defineApp(definition) };
+	return { root, definition, app: defineApp(definition), database };
+}
+
+/** Creates the outbox tables in the database, through the migration database the CLI uses. */
+async function createOutboxTables(database: IsolatedPostgres) {
+	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
+
+	const { createOutboxMigration } = await import('@getstrata/core/events/outbox');
+
+	await withMigrationDatabase(
+		isolatedConnection(database),
+		(db) => createOutboxMigration('test', 'pgsql').up(db),
+		{ environment: { MIGRATION_DATABASE_URL: database.url }, grantRuntimePrivileges: false },
+	);
 }
 
 test('application captures configuration before asynchronous provisioning and honors its module directory', async () => {
-	const { root, definition } = await fixture();
+	const { root, definition, database } = await fixture();
 
 	await mkdir(join(root, 'domain/probe'), { recursive: true });
 	await writeFile(
@@ -186,7 +242,7 @@ test('application captures configuration before asynchronous provisioning and ho
 
 	expect(selected).toBe(snapshot);
 	expect(Object.isFrozen(snapshot)).toBe(true);
-	expect(boot.config.databaseUrl).toBe('sqlite:database.sqlite');
+	expect(boot.config.databaseUrl).toBe(database.url);
 	expect(Object.keys(boot.routes)).toEqual(
 		expect.arrayContaining(['/portal', '/document', '/probe']),
 	);
@@ -222,11 +278,9 @@ test.each([
 		explicitEffects++;
 	});
 
-	const { app, root } = await fixture({ models: [Note], ...choices });
+	const { app, database } = await fixture({ models: [Note], ...choices });
 
-	using database = new Database(join(root, 'database.sqlite'));
-
-	database.run('CREATE TABLE note (id INTEGER PRIMARY KEY, body TEXT NOT NULL)');
+	await connect(database).unsafe('CREATE TABLE note (id SERIAL PRIMARY KEY, body TEXT NOT NULL)');
 	const boot = await app.createApp({
 		services: listener.services,
 		persistence: { repositoryEffects: listener.repositoryEffects },
@@ -247,8 +301,9 @@ test.each([
 	expect(await cache.remember('recent', async () => 'fresh', 60_000)).toBe(expected);
 });
 
+// The shape of migrations 0008, 0038 and 0039.
 const failedJobSchema =
-	'CREATE TABLE failed_job(id INTEGER PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,payload TEXT NOT NULL,exception TEXT NOT NULL,failed_at DATETIME NOT NULL)';
+	'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())';
 
 test('defineApp queue retry preserves the recorded job identity only in command mode', async () => {
 	const received: string[] = [];
@@ -262,7 +317,7 @@ test('defineApp queue retry preserves the recorded job identity only in command 
 		}
 	}
 
-	const { app, root } = await fixture({
+	const { app, database } = await fixture({
 		createContextProviders: () => [
 			{
 				name: 'fixture.retry',
@@ -275,9 +330,9 @@ test('defineApp queue retry preserves the recorded job identity only in command 
 		],
 	});
 
-	using database = new Database(join(root, 'database.sqlite'));
+	const native = connect(database);
 
-	database.run(failedJobSchema);
+	await native.unsafe(failedJobSchema);
 
 	const http = await app.createAppServer({
 		migrate: false,
@@ -308,7 +363,7 @@ test('defineApp queue retry preserves the recorded job identity only in command 
 	expect(Object.keys(boot.context.container.resolve(CORE_QUEUE_TOKEN))).toEqual(['dispatch']);
 	await queueRetryCommand(String(failed.id), () => boot);
 	expect(received).toEqual(['original-identity']);
-	expect(database.query('SELECT id FROM failed_job').all()).toEqual([]);
+	expect(await native.unsafe('SELECT id::int AS id FROM failed_job')).toEqual([]);
 });
 
 test.each(['replay', 'dispatch-only'] as const)(
@@ -333,7 +388,7 @@ test.each(['replay', 'dispatch-only'] as const)(
 			async handle() {}
 		}
 
-		const { app, root } = await fixture({
+		const { app, database } = await fixture({
 			providers: [
 				defineProvider({
 					name: 'fixture.observe-default-replay',
@@ -356,9 +411,9 @@ test.each(['replay', 'dispatch-only'] as const)(
 			],
 		});
 
-		using database = new Database(join(root, 'database.sqlite'));
+		const native = connect(database);
 
-		database.run(failedJobSchema);
+		await native.unsafe(failedJobSchema);
 
 		const boot = await app.bootstrapApp({
 			migrate: false,
@@ -399,13 +454,14 @@ test.each(['replay', 'dispatch-only'] as const)(
 			await retry;
 			expect(replay).toHaveBeenCalledTimes(1);
 			expect(replay).toHaveBeenCalledWith(expect.any(RetryJob), payload, jobId, { handoff });
-			expect(database.query('SELECT id FROM failed_job').all()).toEqual([]);
+			expect(await native.unsafe('SELECT id::int AS id FROM failed_job')).toEqual([]);
 		} else {
 			await expect(retry).rejects.toThrow(
 				'Configured queue cannot preserve the failed-job identity',
 			);
-			expect(database.query('SELECT id, job_id FROM failed_job').all()).toEqual([
-				{ id: failed.id, job_id: jobId },
+			// PostgreSQL returns BIGSERIAL ids as strings, whatever the recording type says.
+			expect(await native.unsafe('SELECT id::text AS id, job_id FROM failed_job')).toEqual([
+				{ id: String(failed.id), job_id: jobId },
 			]);
 		}
 
@@ -439,11 +495,17 @@ test('invalid deployment choices fail before provisioning', async () => {
 });
 
 test('explicit boot environments isolate concurrent apps and discard later input changes', async () => {
-	const { root, definition } = await fixture();
+	// Provisioned first: the fixture clears the database variables the administrator connection reads.
+	const owned = {
+		first: await provision('b5_boot_first'),
+		second: await provision('b5_boot_second'),
+	};
+
+	const { definition } = await fixture();
 
 	process.env.APP_ENV = 'production';
-	process.env.APP_DATABASE_URL = 'sqlite:ambient.sqlite';
-	process.env.MIGRATION_DATABASE_URL = 'sqlite:ambient-migration.sqlite';
+	process.env.APP_DATABASE_URL = unopenedUrl('ambient');
+	process.env.MIGRATION_DATABASE_URL = unopenedUrl('ambient_migration');
 	process.env.AUTH_DEV_HEADERS = 'true';
 	const snapshots: Readonly<Record<string, string | undefined>>[] = [];
 
@@ -451,7 +513,7 @@ test('explicit boot environments isolate concurrent apps and discard later input
 		...definition,
 		defaults: {
 			...definition.defaults,
-			MIGRATION_DATABASE_URL: 'sqlite:development-migration.sqlite',
+			MIGRATION_DATABASE_URL: unopenedUrl('development_migration'),
 		},
 		ensureDatabase({ environment }) {
 			ok(environment);
@@ -462,9 +524,9 @@ test('explicit boot environments isolate concurrent apps and discard later input
 		database: (env) => {
 			const databaseUrl = env.DATABASE_URL ?? '';
 
-			ok(databaseUrl.startsWith('sqlite:'));
+			ok(/^postgres(ql)?:\/\//.test(databaseUrl));
 
-			return { driver: 'sqlite', filename: join(root, databaseUrl.slice('sqlite:'.length)) };
+			return { driver: 'pgsql', url: databaseUrl, max: 2 };
 		},
 		routes: (dependencies) => ({
 			'/owner': createHttpKernel(dependencies).wrapPublicRead(
@@ -481,24 +543,24 @@ test('explicit boot environments isolate concurrent apps and discard later input
 		}),
 	});
 
-	for (const name of ['first', 'second']) {
-		using database = new Database(join(root, `${name}.sqlite`));
+	for (const [name, database] of Object.entries(owned)) {
+		const native = connect(database);
 
-		database.run('CREATE TABLE boot_owner (name TEXT NOT NULL)');
-		database.run('INSERT INTO boot_owner VALUES (?)', [name]);
+		await native.unsafe('CREATE TABLE boot_owner (name TEXT NOT NULL)');
+		await native.unsafe('INSERT INTO boot_owner VALUES ($1)', [name]);
 	}
 
 	const first = {
 		APP_ENV: 'test',
 		APP_URL: 'http://first.example.test',
-		DATABASE_URL: 'sqlite:first.sqlite',
+		DATABASE_URL: owned.first.url,
 		REDIS_URL: 'redis://127.0.0.1:6101',
 	};
 
 	const second = {
 		APP_ENV: 'test',
 		APP_URL: 'http://second.example.test',
-		DATABASE_URL: 'sqlite:second.sqlite',
+		DATABASE_URL: owned.second.url,
 		REDIS_URL: 'redis://127.0.0.1:6102',
 	};
 
@@ -545,7 +607,7 @@ test('every invalid variable is reported together before secrets, provisioning o
 	const {
 		app: { bootstrapApp },
 	} = await fixture({
-		defaults: { DATABASE_URL: 'sqlite:database.sqlite', FRONTEND_MODE: 'htmx' },
+		defaults: { DATABASE_URL: UNOPENED_POSTGRES.url, FRONTEND_MODE: 'htmx' },
 		createPublicTenancy: () => {
 			reached.push('tenancy');
 
@@ -562,7 +624,7 @@ test('every invalid variable is reported together before secrets, provisioning o
 	const failure = await bootstrapApp({
 		environment: {
 			APP_ENV: 'production',
-			DATABASE_URL: 'sqlite:database.sqlite',
+			DATABASE_URL: UNOPENED_POSTGRES.url,
 			QUEUE_DRIVER: 'Redis',
 			AUTH_DEV_HEADERS: '1',
 			PORT: 'abc',
@@ -592,11 +654,11 @@ test('a padded application default is validated as written, not trimmed into a v
 	const {
 		app: { bootstrapApp },
 	} = await fixture({
-		defaults: { DATABASE_URL: 'sqlite:database.sqlite', FRONTEND_MODE: ' hybrid ' },
+		defaults: { DATABASE_URL: UNOPENED_POSTGRES.url, FRONTEND_MODE: ' hybrid ' },
 	});
 
 	const failure = await bootstrapApp({
-		environment: { ...process.env, DATABASE_URL: 'sqlite:database.sqlite', FRONTEND_MODE: '' },
+		environment: { ...process.env, DATABASE_URL: UNOPENED_POSTGRES.url, FRONTEND_MODE: '' },
 		migrate: false,
 		onConstructed: (owner) => {
 			owners.push(owner);
@@ -612,7 +674,7 @@ test('a blank or undefined variable falls back to the application default, and c
 		app: { bootstrapApp },
 	} = await fixture({
 		defaults: {
-			DATABASE_URL: 'sqlite:database.sqlite',
+			DATABASE_URL: UNOPENED_POSTGRES.url,
 			CACHE_TTL_MS: '5000',
 			CACHE_MAX_ENTRIES: '7',
 			QUEUE_DRIVER: 'async',
@@ -622,7 +684,7 @@ test('a blank or undefined variable falls back to the application default, and c
 	const boot = await bootstrapApp({
 		environment: {
 			...process.env,
-			DATABASE_URL: 'sqlite:database.sqlite',
+			DATABASE_URL: UNOPENED_POSTGRES.url,
 			CACHE_TTL_MS: '',
 			CACHE_MAX_ENTRIES: ' ',
 			APP_URL: ' ',
@@ -703,7 +765,7 @@ test.each([
 	});
 
 	const failure = await bootstrapApp({
-		environment: { ...process.env, DATABASE_URL: 'sqlite:database.sqlite', ...settings },
+		environment: { ...process.env, DATABASE_URL: UNOPENED_POSTGRES.url, ...settings },
 		migrate: true,
 		onConstructed: (owner) => {
 			owners.push(owner);
@@ -727,9 +789,9 @@ test('production derived from defaults never provisions from a development datab
 		},
 		defaults: {
 			APP_ENV: 'staging',
-			APP_DATABASE_URL: 'sqlite:development-runtime.sqlite',
-			DATABASE_URL: 'sqlite:development.sqlite',
-			MIGRATION_DATABASE_URL: 'sqlite:development-migration.sqlite',
+			APP_DATABASE_URL: unopenedUrl('development_runtime'),
+			DATABASE_URL: unopenedUrl('development'),
+			MIGRATION_DATABASE_URL: unopenedUrl('development_migration'),
 		},
 	});
 
@@ -743,7 +805,7 @@ test('production derived from defaults never provisions from a development datab
 		SESSION_SECRET: 'staging-fixture-session-secret-of-sufficient-length',
 	};
 
-	process.env.APP_DATABASE_URL = 'sqlite:ambient.sqlite';
+	process.env.APP_DATABASE_URL = unopenedUrl('ambient');
 	const onConstructed: BootstrapOptions['onConstructed'] = (owner) => {
 		owners.push(owner);
 	};
@@ -756,15 +818,15 @@ test('production derived from defaults never provisions from a development datab
 	const boot = await app.createApp({
 		environment: {
 			...environment,
-			APP_DATABASE_URL: 'sqlite:explicit-runtime.sqlite',
-			MIGRATION_DATABASE_URL: 'sqlite:explicit-migration.sqlite',
+			APP_DATABASE_URL: unopenedUrl('explicit_runtime'),
+			MIGRATION_DATABASE_URL: unopenedUrl('explicit_migration'),
 		},
 		onConstructed,
 	});
 
-	expect(boot.config.databaseUrl).toBe('sqlite:explicit-runtime.sqlite');
+	expect(boot.config.databaseUrl).toBe(unopenedUrl('explicit_runtime'));
 	expect(configured?.DATABASE_URL).toBeUndefined();
-	expect(configured?.MIGRATION_DATABASE_URL).toBe('sqlite:explicit-migration.sqlite');
+	expect(configured?.MIGRATION_DATABASE_URL).toBe(unopenedUrl('explicit_migration'));
 	expect(provisions).toBe(1);
 });
 
@@ -1219,15 +1281,9 @@ test('native HTTP owns health/metrics, public routes and cleanup independently o
 });
 
 test('outbox worker acquires and releases its polling resource', async () => {
-	const { app, definition } = await fixture();
+	const { app, database } = await fixture();
 
-	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
-
-	const { createOutboxMigration } = await import('@getstrata/core/events/outbox');
-
-	await withMigrationDatabase(definition.database({}), (db) =>
-		createOutboxMigration('test', 'sqlite').up(db),
-	);
+	await createOutboxTables(database);
 	const boot = await app.bootstrapApp({
 		mode: 'outbox-worker',
 		onConstructed: (owner) => {
@@ -1255,12 +1311,12 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 
 	const expected = { id: 7, slug: 'fixture', metadata: { locale: 'fr' } };
 
-	const { app, definition, root } = await fixture({
+	const { app, database } = await fixture({
 		tenancy: 'column',
 		scim: true,
 		async resolveTenant(database, id) {
 			const [row] = await database.execute<{ id: number; slug: string; locale: string }>({
-				text: 'SELECT id, slug, locale FROM tenant WHERE id = ?',
+				text: 'SELECT id, slug, locale FROM tenant WHERE id = $1',
 				params: [id],
 			});
 
@@ -1284,21 +1340,11 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 		}),
 	});
 
-	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
+	await createOutboxTables(database);
+	const seed = connect(database);
 
-	const { createOutboxMigration } = await import('@getstrata/core/events/outbox');
-
-	await withMigrationDatabase(definition.database({}), (db) =>
-		createOutboxMigration('test', 'sqlite').up(db),
-	);
-	const seed = new Database(join(root, 'database.sqlite'));
-
-	try {
-		seed.run('CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT, locale TEXT)');
-		seed.run("INSERT INTO tenant VALUES (7, 'fixture', 'fr')");
-	} finally {
-		seed.close();
-	}
+	await seed.unsafe('CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT, locale TEXT)');
+	await seed.unsafe("INSERT INTO tenant VALUES (7, 'fixture', 'fr')");
 
 	const environment = {
 		APP_ENV: 'development',
@@ -1374,7 +1420,7 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 
 	const operatorAtRegistration: boolean[] = [];
 
-	const { app, definition } = await fixture({
+	const { app, database } = await fixture({
 		outbox: {
 			listeners: [{ name: listener, event: 'fixture.created', async handle() {} }],
 			token: publisherToken,
@@ -1390,13 +1436,7 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 		],
 	});
 
-	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
-
-	const { createOutboxMigration } = await import('@getstrata/core/events/outbox');
-
-	await withMigrationDatabase(definition.database({}), (db) =>
-		createOutboxMigration('test', 'sqlite').up(db),
-	);
+	await createOutboxTables(database);
 	const onConstructed: NonNullable<BootstrapOptions['onConstructed']> = (owner) => {
 		owners.push(owner);
 	};
@@ -1423,7 +1463,7 @@ test('starter command outbox operations reuse the publishing owner and stay out 
 	expect(await read()).toMatchObject({ status: 'pending', attempts: 0 });
 	await command.invoke(envelope, async ({ database }) => {
 		await database.execute({
-			text: "UPDATE strata_outbox_delivery SET status = 'failed', attempts = 5 WHERE event_id = ?",
+			text: "UPDATE strata_outbox_delivery SET status = 'failed', attempts = 5 WHERE event_id = $1",
 			params: [id],
 		});
 	});
@@ -1489,7 +1529,8 @@ async function startPublicTenantServer(
 		...PRODUCTION_BASELINE,
 		APP_ENV: 'production',
 		APP_URL: appUrl,
-		DATABASE_URL: 'sqlite:production.sqlite',
+		// The fixture binds its real pool explicitly. Keep CI credentials out of production config.
+		DATABASE_URL: UNOPENED_POSTGRES.url,
 		APP_DEBUG: 'false',
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',
@@ -1544,31 +1585,32 @@ async function startPublicTenantServer(
 }
 
 test('starter resolves app-owned domains from each boot database and proxy policy', async () => {
-	const { definition, root } = await fixture();
+	// Provisioned first: the fixture clears the database variables the administrator connection reads.
+	const owned = { one: await provision('b5_domains_one'), two: await provision('b5_domains_two') };
+
+	const { definition } = await fixture();
 
 	for (const [name, id] of [
 		['one', 7],
 		['two', 8],
 	] as const) {
-		const seed = new Database(join(root, `${name}.sqlite`));
+		const seed = connect(owned[name]);
 
-		try {
-			seed.run('CREATE TABLE approved_domains (hostname TEXT PRIMARY KEY, tenant_id INTEGER)');
-			seed.run('INSERT INTO approved_domains VALUES (?, ?), (?, ?)', [
-				'primary.example.test',
-				id,
-				'forwarded.example.test',
-				9,
-			]);
-		} finally {
-			seed.close();
-		}
+		await seed.unsafe(
+			'CREATE TABLE approved_domains (hostname TEXT PRIMARY KEY, tenant_id INTEGER)',
+		);
+		await seed.unsafe('INSERT INTO approved_domains VALUES ($1, $2), ($3, $4)', [
+			'primary.example.test',
+			id,
+			'forwarded.example.test',
+			9,
+		]);
 	}
 
 	const app = defineApp({
 		...definition,
 		tenancy: 'column',
-		database: (env) => ({ driver: 'sqlite', filename: join(root, `${env.FIXTURE_NAME}.sqlite`) }),
+		database: (env) => isolatedConnection(owned[env.FIXTURE_NAME === 'two' ? 'two' : 'one']),
 		createPublicTenancy({ environment, invoke }) {
 			expect(Object.isFrozen(environment)).toBe(true);
 
@@ -1582,7 +1624,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 						{ kind: 'request', actor: { kind: 'system', policy: 'fixture.domain-directory' } },
 						async ({ database }) => {
 							const [row] = await database.execute<{ tenant_id: number }>({
-								text: 'SELECT tenant_id FROM approved_domains WHERE hostname = ?',
+								text: 'SELECT tenant_id FROM approved_domains WHERE hostname = $1',
 								params: [hostname],
 							});
 
@@ -1882,7 +1924,8 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		...PRODUCTION_BASELINE,
 		APP_ENV: 'production',
 		APP_URL: 'https://app.example.test',
-		DATABASE_URL: 'sqlite:production.sqlite',
+		// The fixture binds its real pool explicitly. Keep CI credentials out of production config.
+		DATABASE_URL: UNOPENED_POSTGRES.url,
 		APP_DEBUG: 'false',
 		AUTH_DEV_HEADERS: 'false',
 		TENANT_DEV_HEADERS: 'false',
@@ -2198,7 +2241,7 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 		}
 	}
 
-	const { app, root } = await fixture({
+	const { app, database } = await fixture({
 		createContextProviders: () => [
 			{
 				name: 'fixture.worker-job',
@@ -2211,9 +2254,7 @@ redisTest('worker mode runs Redis jobs through the application queue services', 
 		],
 	});
 
-	using database = new Database(join(root, 'database.sqlite'));
-
-	database.run(failedJobSchema);
+	await connect(database).unsafe(failedJobSchema);
 
 	const prefix = `define-app-worker-${crypto.randomUUID()}`;
 

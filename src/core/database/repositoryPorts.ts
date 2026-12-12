@@ -74,10 +74,6 @@ export interface RepositoryPorts<
 		action: RepositoryAction,
 		operation: (ports: RepositoryPorts<TEntity, PrimaryKey>) => Promise<T>,
 	): Promise<T>;
-	/** MySQL write transaction; the operation receives the ports of the reselected repository. */
-	mysqlMutation<T>(
-		operation: (ports: RepositoryPorts<TEntity, PrimaryKey>) => Promise<T>,
-	): Promise<T>;
 	/** A related repository on the exact same live session (protected findWhere included). */
 	related<R extends object, K extends keyof R & string>(
 		repository: BaseRepository<R, K>,
@@ -91,7 +87,6 @@ export interface RepositoryPorts<
 	updateById: Repository<TEntity, PrimaryKey>['updateById'];
 	softDeleteById: Repository<TEntity, PrimaryKey>['softDeleteById'];
 	forceDeleteById: Repository<TEntity, PrimaryKey>['forceDeleteById'];
-	firstOrNull: Repository<TEntity, PrimaryKey>['firstOrNull'];
 	countWhere: Repository<TEntity, PrimaryKey>['countWhere'];
 	averageExpression: Repository<TEntity, PrimaryKey>['averageExpression'];
 	chunkById: Repository<TEntity, PrimaryKey>['chunkById'];

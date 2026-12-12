@@ -16,6 +16,8 @@ import type { DatabaseSession } from '@getstrata/core/database/session';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+
 // Synthetic native replies exercise the existing PG adapter+owner; not native acceptance.
 async function fixture(
 	work: (f: {
@@ -62,7 +64,7 @@ async function fixture(
 
 	const declarations = createDatabaseBindings({
 		default: 'main',
-		connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+		connections: { main: UNOPENED_POSTGRES },
 	});
 
 	const resource = declarations.find((item) => item.kind === 'resource');
@@ -74,19 +76,34 @@ async function fixture(
 	const app = createApplication({
 		providers: [],
 		services: declarations,
-		overrides: unsupported
-			? []
-			: [
-					resourceService(resource.token as ServiceToken<RawPool>, {
-						lifetime: 'application',
-						dependencies: resource.dependencies,
-						create: () => ({
-							name: 'synthetic-native-PG',
-							open: () => ({ ok: true, value: createRawPostgresPoolFromNative(native) }),
-							close: (pool) => pool.close(),
-						}),
-					}),
-				],
+		overrides: [
+			resourceService(resource.token as ServiceToken<RawPool>, {
+				lifetime: 'application',
+				dependencies: resource.dependencies,
+				create: () => ({
+					name: 'synthetic-native-PG',
+					open: () => {
+						const pool = createRawPostgresPoolFromNative(native);
+
+						// A pool without checkout observation or cancellation, as a driver may declare.
+						return {
+							ok: true,
+							value: unsupported
+								? Object.freeze({
+										...pool,
+										capabilities: Object.freeze({
+											...pool.capabilities,
+											cancellableCheckout: false,
+											observableCheckout: false,
+										}),
+									})
+								: pool,
+						};
+					},
+					close: (pool) => pool.close(),
+				}),
+			}),
+		],
 	});
 
 	const failures: unknown[] = [];

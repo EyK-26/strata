@@ -12,7 +12,7 @@ import { postgresAdminTest } from '../helpers/infrastructure';
 postgresAdminTest(
 	'installed RLS module scopes generated CRUD and requires app authorization',
 	async () => {
-		const fixture = await createGeneratedSecurityApp('postgres', [
+		const fixture = await createGeneratedSecurityApp('rls', [
 			'--frontend=api',
 			'--auth=token',
 			'--tenancy=rls',

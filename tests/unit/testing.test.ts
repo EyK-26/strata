@@ -6,25 +6,76 @@ import type {
 	ExecutionPersistence,
 	HttpPersistenceOptions,
 } from '@getstrata/bootstrap/persistenceContracts';
+import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 
 import { createTestApp } from '../../src/testing/createTestApp';
 import { pinSeededIntegrationEnv } from '../helpers/integrationEnv';
+import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolatedPostgres';
 
 describe('createTestApp', () => {
 	const apps: Array<Awaited<ReturnType<typeof createTestApp>>> = [];
 
-	beforeAll(() => {
+	let database: IsolatedPostgres;
+
+	beforeAll(async () => {
 		pinSeededIntegrationEnv();
+		database = await createIsolatedPostgres('test_app');
 	});
 
 	afterAll(async () => {
 		for (const app of apps) {
 			await app.stop();
 		}
+
+		await database.drop();
+	});
+
+	test('needs a database URL or an application', async () => {
+		const failure = createTestApp();
+
+		await expect(failure).rejects.toThrow(TypeError);
+		await expect(failure).rejects.toThrow(/`databaseUrl`.*`application`/);
+	});
+
+	test('the default application uses the given PostgreSQL database', async () => {
+		const app = await createTestApp({ databaseUrl: database.url });
+
+		apps.push(app);
+
+		const name = await app.application.run(
+			{ kind: 'command', actor: { kind: 'system', policy: 'test.database' } },
+			(scope) =>
+				scope
+					.resolve(DATABASE_SESSION_TOKEN)
+					.connection('test')
+					.execute<{ name: string }>({ text: 'SELECT current_database() AS name', params: [] }),
+		);
+
+		expect(name).toEqual([{ name: database.name }]);
+	});
+
+	test('an explicit application is used as given, without a database URL', async () => {
+		const app = await createTestApp({
+			application: {
+				connection: 'own',
+				definition: {
+					providers: [],
+					services: createDatabaseBindings({
+						default: 'own',
+						connections: { own: { driver: 'pgsql', url: database.url } },
+					}),
+				},
+			},
+		});
+
+		apps.push(app);
+
+		expect((await fetch(`${app.baseUrl}/health`)).status).toBe(200);
 	});
 
 	test('starts a test server with health routes', async () => {
-		const app = await createTestApp();
+		const app = await createTestApp({ databaseUrl: database.url });
 
 		apps.push(app);
 
@@ -37,7 +88,7 @@ describe('createTestApp', () => {
 	});
 
 	test('exposes container-resolved dependencies for unit-style route tests', async () => {
-		const app = await createTestApp();
+		const app = await createTestApp({ databaseUrl: database.url });
 
 		apps.push(app);
 
@@ -46,7 +97,7 @@ describe('createTestApp', () => {
 	});
 
 	test('default HTTP metadata is an anonymous single-tenant identity', async () => {
-		const app = await createTestApp();
+		const app = await createTestApp({ databaseUrl: database.url });
 
 		apps.push(app);
 

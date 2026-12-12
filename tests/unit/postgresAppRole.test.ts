@@ -115,12 +115,13 @@ describe('postgresAppRole', () => {
 		expect(quoteSqlLiteral('dev-strata-app-change-me')).toBe("'dev-strata-app-change-me'");
 		expect(quoteSqlLiteral("o'reilly")).toBe("'o''reilly'");
 		expect(isPostgresUrl('sqlite:./app.sqlite')).toBe(false);
+		expect(isPostgresUrl('mysql://app:secret@localhost/app')).toBe(false);
 		expect(isPostgresUrl('not a url')).toBe(false);
 		expect(postgresUrlUsername('postgresql://strata_app:secret@localhost/app')).toBe('strata_app');
 		expect(postgresUrlUsername('')).toBeNull();
 		expect(postgresUrlUsername('   ')).toBeNull();
 		expect(postgresUrlUsername('postgres://localhost/app')).toBe('');
-		expect(postgresUrlUsername('mysql://root@localhost/app')).toBeNull();
+		expect(postgresUrlUsername('redis://root@localhost/app')).toBeNull();
 	});
 
 	test('requires a safe database name in the URL', () => {
@@ -370,7 +371,7 @@ describe('postgresAppRole', () => {
 
 	test('lists only the migration URL when the runtime URL is not Postgres', () => {
 		const urls = postgresAdminUrls({
-			runtimeUrl: 'sqlite:./storage/app.sqlite',
+			runtimeUrl: 'mysql://app:secret@localhost/app',
 			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/hiroapp',
 		});
 
@@ -390,7 +391,7 @@ describe('postgresAppRole', () => {
 
 		await expect(
 			openPostgresAdminConnection({
-				runtimeUrl: 'sqlite:./storage/app.sqlite',
+				runtimeUrl: 'mysql://app:secret@localhost/app',
 				migrationUrl: '::::',
 				connect: (url) => {
 					tried.push(url);
@@ -517,11 +518,11 @@ describe('postgresAppRole', () => {
 		await sql.close?.();
 	});
 
-	test('rewrites a postgres migration URL when the runtime URL is sqlite', async () => {
+	test('rewrites a postgres migration URL when the runtime URL is not Postgres', async () => {
 		const cluster = createFakeCluster(['hiroapp']);
 
 		const sql = await openPostgresAdminConnection({
-			runtimeUrl: 'sqlite:./storage/app.sqlite',
+			runtimeUrl: 'mysql://app:secret@localhost/app',
 			migrationUrl: 'postgresql://postgres:dev-postgres-change-me@localhost/hiroapp',
 			connect: cluster.connect,
 		});

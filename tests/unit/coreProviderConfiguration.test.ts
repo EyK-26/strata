@@ -4,10 +4,11 @@ import { createApplicationCachedJson } from '../../src/bootstrap/cachedJson';
 import { createCacheProvider } from '../../src/bootstrap/providers/cacheProvider';
 import { createConfigProvider } from '../../src/bootstrap/providers/config';
 import { configured } from '../helpers/coreProviderConfiguration';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 test('core settings and response policy are captured before application startup', async () => {
 	const env = {
-		DATABASE_URL: 'sqlite://:memory:',
+		DATABASE_URL: UNOPENED_POSTGRES.url,
 		CACHE_DRIVER: 'array',
 		APP_NAME: 'Owned',
 		APP_URL: 'https://owned.example.test',
@@ -50,44 +51,43 @@ test('core config and cache declarations reject invalid settings synchronously',
 	expect(() =>
 		createConfigProvider({ DATABASE_URL: 'postgres://u:p@h/db', APP_URL: ' ' }),
 	).not.toThrow();
-	// Without a declared driver the URL picks one, so it must name a supported driver.
+	// The application must supply a complete PostgreSQL URL.
 	expect(() => createConfigProvider({ DATABASE_URL: 'malformed' })).toThrow(
-		'DATABASE_URL is not a database URL. Expected a postgres://, postgresql://, mysql://, mariadb:// or sqlite: URL.',
+		'DATABASE_URL is not a database URL. Expected a postgres:// or postgresql:// URL.',
 	);
 	expect(() =>
 		createConfigProvider({
-			DATABASE_URL: 'sqlite://:memory:',
+			DATABASE_URL: UNOPENED_POSTGRES.url,
 			APP_DATABASE_URL: 'redis://user:secret@host/0',
 		}),
 	).toThrow(/^APP_DATABASE_URL starts with "redis:"\. Expected/);
-	// The URL must be complete, as before driver matching: these failed only at connect time.
+	expect(() => createConfigProvider({ DATABASE_URL: 'mysql://user:secret@host/db' })).toThrow(
+		'DATABASE_URL starts with "mysql:". Expected a postgres:// or postgresql:// URL.',
+	);
+	for (const url of ['sqlite:', 'sqlite::memory:']) {
+		expect(() => createConfigProvider({ DATABASE_URL: url })).toThrow(
+			'DATABASE_URL is a sqlite: URL. SQLite is no longer supported',
+		);
+	}
+
 	for (const [url, scheme] of [
 		['postgres:', 'postgres'],
 		['postgres://', 'postgres'],
 		['postgres:local', 'postgres'],
-		['mysql:', 'mysql'],
-		['mysql://user:secret@ host', 'mysql'],
-		['sqlite:', 'sqlite'],
+		['postgresql://user:secret@ host', 'postgresql'],
 	] as const) {
 		expect(() => createConfigProvider({ DATABASE_URL: url })).toThrow(
 			`DATABASE_URL is an incomplete ${scheme}: URL.`,
 		);
 	}
 
-	for (const url of [
-		'postgres://h/db',
-		'postgres:///db',
-		'POSTGRESQL://h/db',
-		'mysql://h/db',
-		'mariadb://h/db',
-		'sqlite::memory:',
-	]) {
+	for (const url of ['postgres://h/db', 'postgres:///db', 'POSTGRESQL://h/db']) {
 		expect(() => createConfigProvider({ DATABASE_URL: url })).not.toThrow();
 	}
 
 	expect(() =>
 		createConfigProvider({
-			DATABASE_URL: 'sqlite://:memory:',
+			DATABASE_URL: UNOPENED_POSTGRES.url,
 			QUEUE_BACKOFF_MS: '-1',
 			AUTH_DEV_HEADERS: '1',
 		}),
@@ -108,7 +108,7 @@ test('core config and cache declarations reject invalid settings synchronously',
 
 test('HTTP, upload and token policies belong to the configuration declaration before startup', async () => {
 	const env = {
-		DATABASE_URL: 'sqlite://:memory:',
+		DATABASE_URL: UNOPENED_POSTGRES.url,
 		CACHE_DRIVER: 'array',
 		APP_URL: 'https://a.test/',
 		FRONTEND_MODE: 'hybrid',
@@ -163,7 +163,11 @@ test('app.env reports the env the production rule used, never an implied local',
 		[{ NODE_ENV: 'development' }, 'development'],
 		[{ APP_ENV: ' staging ', NODE_ENV: 'production' }, 'staging'],
 	] as const) {
-		const owner = configured({ DATABASE_URL: 'sqlite://:memory:', CACHE_DRIVER: 'array', ...env });
+		const owner = configured({
+			DATABASE_URL: UNOPENED_POSTGRES.url,
+			CACHE_DRIVER: 'array',
+			...env,
+		});
 
 		try {
 			await owner.app.start();

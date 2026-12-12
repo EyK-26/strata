@@ -10,13 +10,15 @@ import { CORE_HTTP_CLEANUP_TOKEN } from '@getstrata/core/contracts/serviceTokens
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+
 const contextOptions = () => ({
 	connection: 'main',
 	definition: {
 		providers: [],
 		services: createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+			connections: { main: UNOPENED_POSTGRES },
 		}),
 	},
 });
@@ -295,7 +297,7 @@ test('HTTP startup rejects a delayed provider before socket admission and cleans
     let bound = 0;
     Bun.serve = () => { bound++; throw new Error("unexpected socket admission"); };
     const modules = await ensureModulesLoaded({modulesDir:${JSON.stringify(root)}});
-    const app=new App({port:0,providers:collectProviders(modules),connection:"main",definition:{providers:[],services:createDatabaseBindings({default:"main",connections:{main:{driver:"sqlite",filename:":memory:"}}})}});
+    const app=new App({port:0,providers:collectProviders(modules),connection:"main",definition:{providers:[],services:createDatabaseBindings({default:"main",connections:{main:${JSON.stringify(UNOPENED_POSTGRES)}}})}});
     let failure;
     try { await app.serve(); } catch (error) { failure = error.message; }
     await app.shutdown();
@@ -310,8 +312,8 @@ test('HTTP startup rejects a delayed provider before socket admission and cleans
 			env: {
 				...Bun.env,
 				APP_ENV: 'local',
-				DATABASE_URL: 'sqlite://:memory:',
-				DB_CONNECTION: 'sqlite',
+				DATABASE_URL: UNOPENED_POSTGRES.url,
+				DB_CONNECTION: 'pgsql',
 				FRONTEND_MODE: 'api',
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',

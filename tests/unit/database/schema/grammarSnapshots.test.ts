@@ -1,10 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	Blueprint,
-	compileBlueprint,
-	UnsupportedSchemaFeatureError,
-} from '@getstrata/core/database/schema';
+import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
 
 function buildSampleBlueprint(): Blueprint {
 	const blueprint = new Blueprint('posts', 'create');
@@ -86,52 +82,6 @@ ADD COLUMN IF NOT EXISTS "deleted_at" TIMESTAMPTZ NULL`,
 	});
 });
 
-describe('MySqlGrammar', () => {
-	test('compiles create table blueprint', () => {
-		const sql = compileBlueprint('mysql', buildSampleBlueprint());
-
-		expect(sql[0]).toContain('CREATE TABLE IF NOT EXISTS `posts`');
-		expect(sql[0]).toContain('`id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY');
-		expect(sql[0]).toContain('`published` BOOLEAN NOT NULL DEFAULT FALSE');
-		expect(sql[0]).toContain('REFERENCES `users`(`id`) ON DELETE CASCADE');
-	});
-
-	test('rejects partial indexes', () => {
-		const blueprint = new Blueprint('notification', 'alter');
-
-		blueprint.partialIndex(['user_id'], 'read_at IS NULL');
-
-		expect(() => compileBlueprint('mysql', blueprint)).toThrow(UnsupportedSchemaFeatureError);
-	});
-
-	test('compiles full text indexes', () => {
-		const blueprint = new Blueprint('posts', 'alter');
-
-		blueprint.fullText(['title', 'body'], 'idx_posts_fulltext');
-
-		expect(compileBlueprint('mysql', blueprint)).toEqual([
-			'CREATE FULLTEXT INDEX `idx_posts_fulltext` ON `posts`(`title`, `body`)',
-		]);
-	});
-});
-
-describe('SqliteGrammar', () => {
-	test('compiles create table blueprint', () => {
-		const sql = compileBlueprint('sqlite', buildSampleBlueprint());
-
-		expect(sql[0]).toContain('"id" INTEGER PRIMARY KEY AUTOINCREMENT');
-		expect(sql[0]).toContain('"published" INTEGER NOT NULL DEFAULT FALSE');
-	});
-
-	test('rejects gin indexes', () => {
-		const blueprint = new Blueprint('task', 'alter');
-
-		blueprint.ginIndex('search_vector');
-
-		expect(() => compileBlueprint('sqlite', blueprint)).toThrow(UnsupportedSchemaFeatureError);
-	});
-});
-
 describe('SchemaBuilder integration', () => {
 	test('drops tables with cascade on postgres', () => {
 		const blueprint = new Blueprint('sessions', 'drop');
@@ -169,7 +119,7 @@ describe('commerce schema contracts', () => {
 	});
 
 	test('compiles named composite foreign keys and table checks for create and alter', () => {
-		for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
+		for (const driver of ['pgsql'] as const) {
 			const table = new Blueprint('payments', 'create');
 
 			table.integer('tenant_id');
@@ -179,7 +129,7 @@ describe('commerce schema contracts', () => {
 				onDelete: 'restrict',
 			});
 			table.check('order_id > tenant_id', 'payment_check');
-			const create = compileBlueprint(driver, table)[0]?.replaceAll('`', '"');
+			const create = compileBlueprint(driver, table)[0];
 
 			expect(create).toContain(
 				'CONSTRAINT "payment_binding" FOREIGN KEY ("tenant_id", "order_id") REFERENCES "orders"("tenant_id", "id") ON DELETE RESTRICT',
@@ -190,14 +140,10 @@ describe('commerce schema contracts', () => {
 			alter.foreignKey(['tenant_id', 'order_id'], 'orders', ['tenant_id', 'id']);
 			alter.check('order_id > tenant_id', 'payment_check');
 
-			if (driver === 'sqlite') {
-				expect(() => compileBlueprint(driver, alter)).toThrow(UnsupportedSchemaFeatureError);
-			} else {
-				expect(compileBlueprint(driver, alter).map((sql) => sql.replaceAll('`', '"'))).toEqual([
-					'ALTER TABLE "payments" ADD FOREIGN KEY ("tenant_id", "order_id") REFERENCES "orders"("tenant_id", "id")',
-					'ALTER TABLE "payments" ADD CONSTRAINT "payment_check" CHECK (order_id > tenant_id)',
-				]);
-			}
+			expect(compileBlueprint(driver, alter)).toEqual([
+				'ALTER TABLE "payments" ADD FOREIGN KEY ("tenant_id", "order_id") REFERENCES "orders"("tenant_id", "id")',
+				'ALTER TABLE "payments" ADD CONSTRAINT "payment_check" CHECK (order_id > tenant_id)',
+			]);
 		}
 	});
 
@@ -216,15 +162,4 @@ describe('commerce schema contracts', () => {
 		expect(table.foreignKeys[0]?.columns).toEqual(['order_id']);
 		expect(table.foreignKeys[0]?.referencesColumns).toEqual(['id']);
 	});
-});
-
-test('MySQL indexes use engine syntax independent of ambient dialect', () => {
-	const table = new Blueprint('payments', 'alter');
-
-	table.index('order_id', { name: 'order_lookup' });
-	table.dropIndex('old_lookup');
-	expect(compileBlueprint('mysql', table)).toEqual([
-		'DROP INDEX `old_lookup` ON `payments`',
-		'CREATE INDEX `order_lookup` ON `payments`(`order_id`)',
-	]);
 });

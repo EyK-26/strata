@@ -13,10 +13,10 @@ import type { TransactionSession } from '@getstrata/core/database/session';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
 import { mergeCookies } from '../tests/helpers/jsonCsrf.ts';
 
-const engine = process.argv[2];
+const tenancy = process.argv[2];
 
-assert.ok(engine === 'postgres' || engine === 'sqlite' || engine === 'mysql');
-const fixture = await createGeneratedSecurityApp(engine, ['--oidc']);
+assert.ok(tenancy === 'rls' || tenancy === 'column');
+const fixture = await createGeneratedSecurityApp(tenancy, ['--oidc']);
 
 const failures: unknown[] = [];
 
@@ -278,7 +278,7 @@ try {
 		APP_URL: origin,
 		OIDC_REDIRECT_URI: `${origin}/auth/oidc/callback`,
 		FRONTEND_MODE: 'server-htmx',
-		TENANCY_DRIVER: engine === 'postgres' ? 'rls' : 'column',
+		TENANCY_DRIVER: tenancy,
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: 'q01-oidc-fixture-session-secret-at-least-32',
 		TOKEN_HASH_PEPPER: 'q01-oidc-pepper',
@@ -310,9 +310,6 @@ try {
 			cwd: fixture.app,
 			env: {
 				...process.env,
-				...(engine === 'mysql'
-					? { DATABASE_URL: fixture.migrationUrl, APP_DATABASE_URL: fixture.migrationUrl }
-					: {}),
 			},
 			stdout: 'pipe',
 			stderr: 'pipe',
@@ -349,8 +346,6 @@ try {
 	// Administrative credentials belong to the isolated migration command only.
 	for (const name of [
 		'MIGRATION_DATABASE_URL',
-		'MYSQL_OBSERVABILITY_ADMIN_URL',
-		'MYSQL_URL',
 		'RLS_TEST_DATABASE_URL',
 		'POSTGRES_PASSWORD',
 		'STRATA_APP_PASSWORD',
@@ -405,7 +400,7 @@ try {
 
 	const withTenant = <T>(work: (selected: TransactionSession) => Promise<T>) =>
 		run(({ database, policy }) =>
-			engine === 'postgres'
+			tenancy === 'rls'
 				? policy.run(database, { kind: 'tenant', tenantId: tenant.id }, work)
 				: database.transaction(work),
 		);
@@ -688,5 +683,5 @@ try {
 }
 throwFailures(failures, 'OIDC acceptance and cleanup failed.');
 console.log(
-	`Packed ${engine} OIDC passed: real discovery/authorize/token/JWKS, PKCE, persisted cookie login, normalized lookup/JIT, invalid claims, replay, state and feature gates.`,
+	`Packed ${tenancy} OIDC passed: real discovery/authorize/token/JWKS, PKCE, persisted cookie login, normalized lookup/JIT, invalid claims, replay, state and feature gates.`,
 );

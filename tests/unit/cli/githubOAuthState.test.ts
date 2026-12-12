@@ -19,9 +19,7 @@ import {
 
 function githubRoutes(exchange: () => Promise<unknown>) {
 	const plan = compileStarterFeatures(
-		layersFromFlags(
-			parseCreateStrataArgs(['--auth=cookie', '--oauth-github', '--oidc', '--database=sqlite']),
-		),
+		layersFromFlags(parseCreateStrataArgs(['--auth=cookie', '--oauth-github', '--oidc'])),
 	);
 
 	const source = renderApiAuthRoutes(createAuthRenderingContext(plan));

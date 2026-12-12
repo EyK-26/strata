@@ -38,6 +38,7 @@ import { SyncQueue } from '@getstrata/core/queue';
 import { Schedule } from '@getstrata/core/scheduler/schedule';
 
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 import { createMockDependencies } from './testHelpers';
@@ -168,7 +169,7 @@ describe('createAppDependencies', () => {
 					providers: [],
 					services: createDatabaseBindings({
 						default: 'main',
-						connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+						connections: { main: UNOPENED_POSTGRES },
 					}),
 				},
 				onConstructed: ({ application }) => {

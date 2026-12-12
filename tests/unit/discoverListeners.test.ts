@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
+
 const repoRoot = join(import.meta.dir, '../..');
 
 const tempDirectories: string[] = [];
@@ -155,32 +157,34 @@ test('model listeners attach to class and explicit repository writes after commi
 		}),
 	];
 
-	await withBoundDatabase(
-		{
-			definition: {
-				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
-				models: [Contact],
-				repositories: [legacy],
-				repositoryEffects: listeners.flatMap((listener) => listener.repositoryEffects),
+	await withIsolatedPostgres(async (isolated) => {
+		await withBoundDatabase(
+			{
+				definition: {
+					default: 'main',
+					connections: { main: isolatedConnection(isolated) },
+					models: [Contact],
+					repositories: [legacy],
+					repositoryEffects: listeners.flatMap((listener) => listener.repositoryEffects),
+				},
+				services: listeners.flatMap((listener) => listener.services),
 			},
-			services: listeners.flatMap((listener) => listener.services),
-		},
-		async (database) => {
-			await database.execute({
-				text: 'CREATE TABLE contacts (id INTEGER PRIMARY KEY, name TEXT NOT NULL)',
-				params: [],
-			});
-			await database.model(Contact).create({ name: 'class' });
-			await database.repository(legacy).create({ name: 'repository' });
-			expect(classRows).toEqual(['class']);
-			expect(repositoryRows).toEqual(['repository']);
+			async (database) => {
+				await database.execute({
+					text: 'CREATE TABLE contacts (id SERIAL PRIMARY KEY, name TEXT NOT NULL)',
+					params: [],
+				});
+				await database.model(Contact).create({ name: 'class' });
+				await database.repository(legacy).create({ name: 'repository' });
+				expect(classRows).toEqual(['class']);
+				expect(repositoryRows).toEqual(['repository']);
 
-			const created = await database.model(Contact).findOrFail(1);
+				const created = await database.model(Contact).findOrFail(1);
 
-			await created.forceDelete();
-			await database.repository(legacy).forceDeleteById(2);
-			expect(deletedKeys).toEqual([{ id: 1 }, { id: 2 }]);
-		},
-	);
+				await created.forceDelete();
+				await database.repository(legacy).forceDeleteById(2);
+				expect(deletedKeys).toEqual([{ id: 1 }, { id: 2 }]);
+			},
+		);
+	}, 'b4_listeners');
 });

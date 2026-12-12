@@ -1,8 +1,4 @@
-import {
-	appDatabaseName,
-	GENERATED_MYSQL_ROOT_PASSWORD,
-	GENERATED_POSTGRES_SUPERUSER_PASSWORD,
-} from './databaseDefaults.ts';
+import { appDatabaseName, GENERATED_POSTGRES_SUPERUSER_PASSWORD } from './databaseDefaults.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
 import { DOCKER_SERVICE_LABELS, type DockerServiceName } from './types.ts';
 
@@ -10,7 +6,7 @@ function localEnvVars(services: DockerServiceName[]): string[] {
 	const vars: string[] = [];
 
 	for (const name of services) {
-		if (name === 'postgres' || name === 'mysql') {
+		if (name === 'postgres') {
 			vars.push('DATABASE_URL');
 		} else if (name === 'redis') {
 			vars.push('REDIS_URL');
@@ -23,8 +19,6 @@ function localEnvVars(services: DockerServiceName[]): string[] {
 }
 
 function renderSupportingToolsReadme(projectName: string, plan: StarterFeaturePlan): string {
-	const layers = plan.layers;
-
 	const needed = plan.services.required;
 
 	if (needed.length === 0) {
@@ -54,31 +48,17 @@ function renderSupportingToolsReadme(projectName: string, plan: StarterFeaturePl
 		);
 
 		if (dockerSet.has('adminer')) {
-			const mysql = layers.database === 'mysql';
-
-			const system = mysql ? 'MySQL' : 'PostgreSQL';
-
-			const server = mysql ? 'mysql' : 'postgres';
-
-			const username = mysql ? 'root' : 'postgres';
-
-			const password = mysql
-				? GENERATED_MYSQL_ROOT_PASSWORD
-				: GENERATED_POSTGRES_SUPERUSER_PASSWORD;
-
 			lines.push(
-				`Adminer: http://localhost:8080 (${system}, server \`${server}\`, username \`${username}\`, password \`${password}\`, database \`${appDatabaseName(projectName)}\`).`,
+				`Adminer: http://localhost:8080 (PostgreSQL, server \`postgres\`, username \`postgres\`, password \`${GENERATED_POSTGRES_SUPERUSER_PASSWORD}\`, database \`${appDatabaseName(projectName)}\`).`,
 				'',
 				'Adminer is optional development tooling in the `debug` profile; plain `docker compose up -d` does not start Adminer. Use the profile command above to start it with the database.',
 				'',
 			);
 
-			if (!mysql) {
-				lines.push(
-					'Adminer uses the Compose `postgres` superuser, which skips FORCE RLS. Application traffic should use `strata_app`.',
-					'',
-				);
-			}
+			lines.push(
+				'Adminer uses the Compose `postgres` superuser, which skips FORCE RLS. Application traffic should use `strata_app`.',
+				'',
+			);
 		}
 	}
 

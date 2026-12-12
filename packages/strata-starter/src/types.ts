@@ -1,7 +1,5 @@
 const FRONTENDS = ['api', 'server-htmx', 'spa-react', 'hybrid'] as const;
 
-const DATABASES = ['sqlite', 'postgres', 'mysql'] as const;
-
 const AUTH_STACKS = [
 	'headers',
 	'cookie',
@@ -19,13 +17,11 @@ const QUEUE_DRIVERS = ['sync', 'redis'] as const;
 
 const MAIL_DRIVERS = ['log', 'smtp'] as const;
 
-const DOCKER_SERVICE_NAMES = ['postgres', 'mysql', 'redis', 'mailpit', 'adminer'] as const;
+const DOCKER_SERVICE_NAMES = ['postgres', 'redis', 'mailpit', 'adminer'] as const;
 
 const EXAMPLE_APP_IDS = ['hiroapp-hobby', 'hiroapp-team', 'hiroapp'] as const;
 
 type FrontendMode = (typeof FRONTENDS)[number];
-
-type DatabaseLayer = (typeof DATABASES)[number];
 
 type AuthStack = (typeof AUTH_STACKS)[number];
 
@@ -43,7 +39,6 @@ type ExampleAppId = (typeof EXAMPLE_APP_IDS)[number];
 
 const DOCKER_SERVICE_LABELS: Record<DockerServiceName, string> = {
 	postgres: 'Postgres',
-	mysql: 'MySQL',
 	redis: 'Redis',
 	mailpit: 'SMTP (Mailpit)',
 	adminer: 'Adminer (database UI)',
@@ -66,7 +61,6 @@ interface DockerLayer {
 }
 
 interface DockerNeedles {
-	database: DatabaseLayer;
 	cache: CacheLayer;
 	queue: QueueLayer;
 	mail: MailLayer;
@@ -74,7 +68,6 @@ interface DockerNeedles {
 
 interface StarterLayers {
 	frontend: FrontendMode;
-	database: DatabaseLayer;
 	auth: AuthStack;
 	tenancy: TenancyLayer;
 	cache: CacheLayer;
@@ -147,15 +140,7 @@ function needsRedis(layers: Pick<StarterLayers, 'cache' | 'queue'>): boolean {
 }
 
 function emptyDockerServices(): Record<DockerServiceName, boolean> {
-	return { postgres: false, mysql: false, redis: false, mailpit: false, adminer: false };
-}
-
-function dockerDatabaseService(database: DatabaseLayer): 'postgres' | 'mysql' | null {
-	if (database === 'postgres' || database === 'mysql') {
-		return database;
-	}
-
-	return null;
+	return { postgres: false, redis: false, mailpit: false, adminer: false };
 }
 
 function enableDockerServices(
@@ -171,15 +156,8 @@ function enableDockerServices(
 }
 
 function neededDockerServices(layers: DockerNeedles): DockerServiceName[] {
-	const needed: DockerServiceName[] = [];
-
-	if (layers.database === 'postgres') {
-		needed.push('postgres');
-	}
-
-	if (layers.database === 'mysql') {
-		needed.push('mysql');
-	}
+	// PostgreSQL is the only database, so every generated app needs it.
+	const needed: DockerServiceName[] = ['postgres'];
 
 	if (needsRedis(layers)) {
 		needed.push('redis');
@@ -199,9 +177,7 @@ function selectedDockerServices(layers: StarterLayers): DockerServiceName[] {
 
 	const selected = neededDockerServices(layers).filter((name) => layers.docker.services[name]);
 
-	const databaseService = dockerDatabaseService(layers.database);
-
-	if (databaseService && selected.includes(databaseService) && layers.docker.services.adminer) {
+	if (selected.includes('postgres') && layers.docker.services.adminer) {
 		selected.push('adminer');
 	}
 
@@ -241,7 +217,6 @@ export type {
 	AuthStack,
 	CacheLayer,
 	CorporateExtras,
-	DatabaseLayer,
 	DockerLayer,
 	DockerServiceName,
 	ExampleAppId,
@@ -259,11 +234,9 @@ export {
 	authUsesJwt,
 	authUsesToken,
 	CACHE_DRIVERS,
-	DATABASES,
 	DOCKER_SERVICE_LABELS,
 	DOCKER_SERVICE_NAMES,
 	dockerComposeUpCommand,
-	dockerDatabaseService,
 	dockerLayerForNeeded,
 	EXAMPLE_APP_IDS,
 	emptyDockerServices,

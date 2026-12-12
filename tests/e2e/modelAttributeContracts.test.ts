@@ -6,7 +6,6 @@ test('installed public Model attribute exports preserve existing contracts', asy
 		[
 			process.execPath,
 			join(import.meta.dir, '../../scripts/verify-repository-rebinding.ts'),
-			'--database=sqlite',
 			'--model-attribute-contracts',
 		],
 		{

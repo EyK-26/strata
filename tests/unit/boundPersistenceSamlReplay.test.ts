@@ -9,28 +9,45 @@ import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+} from '../helpers/isolatedPostgres';
+
+/** PostgreSQL results are arrays with result metadata; compare only the rows. */
+const rowsOf = <T>(rows: Promise<readonly T[]>): Promise<T[]> => rows.then((result) => [...result]);
+
+const REPLAY_TABLE =
+	'CREATE TABLE auth_saml_assertions (assertion_id TEXT PRIMARY KEY, consumed_at TIMESTAMPTZ)';
+
 test('BP7 explicit SQL SAML replay stores isolate the same assertion between apps and reject expired authority', async () => {
-	const apps = [0, 1].map(() =>
+	const databases = await Promise.all([
+		createIsolatedPostgres('b3_saml'),
+		createIsolatedPostgres('b3_saml'),
+	]);
+
+	const apps = databases.map((database) =>
 		createApplication({
-			providers: [],
+			providers: [isolatedPostgresProvider(database)],
 			services: createDatabaseBindings({
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: isolatedConnection(database) },
 			}),
 		}),
 	);
 
 	const stores: SamlAssertionReplayStore[] = [];
 
-	await Promise.all(apps.map((app) => app.start()));
 	try {
+		await Promise.all(apps.map((app) => app.start()));
 		await Promise.all(
 			apps.map((app, index) =>
 				app.run(async (scope) => {
 					const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
 					await db.execute({
-						text: 'CREATE TABLE auth_saml_assertions (assertion_id TEXT PRIMARY KEY, consumed_at TEXT)',
+						text: REPLAY_TABLE,
 						params: [],
 					});
 					const store = createSqlSamlAssertionReplayStore(db);
@@ -58,10 +75,12 @@ test('BP7 explicit SQL SAML replay stores isolate the same assertion between app
 						await nested.consume(`child-${index}`);
 					});
 					assert.deepEqual(
-						await db.execute({
-							text: 'SELECT assertion_id FROM auth_saml_assertions ORDER BY assertion_id',
-							params: [],
-						}),
+						await rowsOf(
+							db.execute({
+								text: 'SELECT assertion_id FROM auth_saml_assertions ORDER BY assertion_id',
+								params: [],
+							}),
+						),
 						[{ assertion_id: `child-${index}` }, { assertion_id: 'same-signed-assertion' }],
 					);
 				}),
@@ -75,10 +94,12 @@ test('BP7 explicit SQL SAML replay stores isolate the same assertion between app
 			apps.map((app) =>
 				app.run(async (scope) => {
 					assert.deepEqual(
-						await scope.resolve(DATABASE_SESSION_TOKEN).execute({
-							text: "SELECT assertion_id FROM auth_saml_assertions WHERE assertion_id = 'expired-invocation'",
-							params: [],
-						}),
+						await rowsOf(
+							scope.resolve(DATABASE_SESSION_TOKEN).execute({
+								text: "SELECT assertion_id FROM auth_saml_assertions WHERE assertion_id = 'expired-invocation'",
+								params: [],
+							}),
+						),
 						[],
 					);
 				}),
@@ -92,46 +113,53 @@ test('BP7 explicit SQL SAML replay stores isolate the same assertion between app
 });
 
 test('selected SQL replay retention is atomic with consume, including a failing cleanup', async () => {
+	const database = await createIsolatedPostgres('b3_saml');
+
 	const app = createApplication({
-		providers: [],
+		providers: [isolatedPostgresProvider(database)],
 		services: createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+			connections: { main: isolatedConnection(database) },
 		}),
 	});
 
-	await app.start();
 	try {
+		await app.start();
 		await app.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
+			await db.execute({ text: REPLAY_TABLE, params: [] });
 			await db.execute({
-				text: 'CREATE TABLE auth_saml_assertions (assertion_id TEXT PRIMARY KEY, consumed_at TEXT)',
-				params: [],
-			});
-			await db.execute({
-				text: 'INSERT INTO auth_saml_assertions VALUES (?,?)',
+				text: 'INSERT INTO auth_saml_assertions VALUES ($1,$2)',
 				params: ['expired', new Date(Date.now() - 7200000).toISOString()],
 			});
 			await createSqlSamlAssertionReplayStore(db).consume('fresh');
 			assert.deepEqual(
-				await db.execute({ text: 'SELECT assertion_id FROM auth_saml_assertions', params: [] }),
+				await rowsOf(
+					db.execute({ text: 'SELECT assertion_id FROM auth_saml_assertions', params: [] }),
+				),
 				[{ assertion_id: 'fresh' }],
 			);
 			await db.execute({
-				text: 'INSERT INTO auth_saml_assertions VALUES (?,?)',
+				text: 'INSERT INTO auth_saml_assertions VALUES ($1,$2)',
 				params: ['expired-again', new Date(Date.now() - 7200000).toISOString()],
 			});
 			await db.execute({
-				text: "CREATE TRIGGER fail_cleanup BEFORE DELETE ON auth_saml_assertions BEGIN SELECT RAISE(ABORT,'cleanup failure'); END",
+				text: "CREATE FUNCTION fail_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cleanup failure'; END $$",
+				params: [],
+			});
+			await db.execute({
+				text: 'CREATE TRIGGER fail_cleanup BEFORE DELETE ON auth_saml_assertions FOR EACH ROW EXECUTE FUNCTION fail_cleanup()',
 				params: [],
 			});
 			await assert.rejects(createSqlSamlAssertionReplayStore(db).consume('must-roll-back'));
 			assert.deepEqual(
-				await db.execute({
-					text: 'SELECT assertion_id FROM auth_saml_assertions ORDER BY assertion_id',
-					params: [],
-				}),
+				await rowsOf(
+					db.execute({
+						text: 'SELECT assertion_id FROM auth_saml_assertions ORDER BY assertion_id',
+						params: [],
+					}),
+				),
 				[{ assertion_id: 'expired-again' }, { assertion_id: 'fresh' }],
 			);
 		});

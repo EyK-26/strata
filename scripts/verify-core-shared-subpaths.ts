@@ -51,11 +51,6 @@ const REQUIRED_SHARED_RUNTIME_EXPORTS: Record<string, readonly string[]> = {
 	],
 	'database/bunSql': ['createBunSqlPool'],
 	'database/dialect': ['currentSqlDialect', 'sqlTimestamp', 'runWithSqlDialect'],
-	'database/mysqlConnection': [
-		'createMysqlConnection',
-		'createMysqlConnectionFromPool',
-		'createMysqlPool',
-	],
 	'http/loginThrottleMiddleware': [
 		'createLoginThrottleMiddleware',
 		'createMemoryLoginThrottleMiddleware',
@@ -208,7 +203,6 @@ const testing = await import(join(ENTRIES_DIR, 'testing.js'));
 
 for (const name of [
 	'setNodeSamlLoaderForTests',
-	'resetMysqlLoaderForTests',
 	'resetMemoryThrottleForTests',
 	'resetMemoryLoginThrottleForTests',
 	'resetDnsLookupForTests',
@@ -242,7 +236,6 @@ try {
 
 	for (const removed of [
 		'setNodeSamlLoaderForTests',
-		'resetMysqlLoaderForTests',
 		'resetMemoryThrottleForTests',
 		'resetMemoryLoginThrottleForTests',
 		'resetDnsLookupForTests',

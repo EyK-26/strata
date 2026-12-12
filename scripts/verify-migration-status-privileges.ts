@@ -8,7 +8,7 @@ import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
 const fixture = await createGeneratedSecurityApp(
-	'postgres',
+	'rls',
 	[
 		'--frontend=api',
 		'--auth=headers',
@@ -127,7 +127,7 @@ async function check(name: string, operation: () => Promise<void>) {
 }
 
 try {
-	await installQualificationNotes(fixture.app, 'postgres', 'rls');
+	await installQualificationNotes(fixture.app, 'rls');
 	assert.equal((await migrate()).exit, 0, 'Explicit fixture migration failed');
 	await admin.unsafe(
 		"INSERT INTO tenant(slug) VALUES ('status-fixture'); INSERT INTO notes(body,tenant_id) VALUES ('Příliš žluťoučký',1); CREATE TABLE operator_keep(id INT PRIMARY KEY,body TEXT); INSERT INTO operator_keep VALUES(1,'operator-owned')",

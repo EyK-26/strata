@@ -199,7 +199,7 @@ describe('CookieSessionGuard', () => {
 					),
 				).toBeNull();
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 
@@ -244,7 +244,7 @@ describe('CookieSessionGuard', () => {
 					await new CookieSessionGuard(store).resolve(new Request('http://example.test/')),
 				).toBeNull();
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 
@@ -293,7 +293,7 @@ describe('CookieSessionGuard', () => {
 				expect(await auth.resolve(request)).toEqual({ id: 12, role: 'member' });
 				expect(sessions.size).toBe(1);
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 
@@ -339,7 +339,7 @@ describe('CookieSessionGuard', () => {
 				expect(sql.sessions.has(signedIn.sessionId)).toBe(false);
 				expect(await auth.resolve(request)).toBeNull();
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 
@@ -392,7 +392,7 @@ describe('CookieSessionGuard', () => {
 					userAgent: null,
 				});
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 
@@ -442,7 +442,7 @@ describe('CookieSessionGuard', () => {
 				expect(logout.headers.get('location')).toBe('/login');
 				expect(logout.headers.get('set-cookie') ?? '').toContain('Max-Age=0');
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 
@@ -469,7 +469,7 @@ describe('CookieSessionGuard', () => {
 				expect(result.setCookie).toContain('Max-Age=0');
 				expect(sql.sessions.size).toBe(0);
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 
@@ -509,7 +509,7 @@ describe('CookieSessionGuard', () => {
 				await store.touch(sessionId);
 				expect(sql.sessions.get(sessionId)?.lastActiveAt).toBeInstanceOf(Date);
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 
@@ -542,7 +542,7 @@ describe('CookieSessionGuard', () => {
 				expect(sql.sessions.has(other)).toBe(false);
 				expect(await store.listForUser(14)).toHaveLength(1);
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 
@@ -589,7 +589,7 @@ describe('CookieSessionGuard', () => {
 				).toEqual({ id: 21, role: 'admin' });
 				expect(loadedName).toBe('Ada Lovelace');
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 
@@ -640,7 +640,7 @@ describe('CookieSessionGuard', () => {
 					await auth.resolve(new Request('http://example.test/', { headers: { cookie } })),
 				).toBeNull();
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 
@@ -680,7 +680,7 @@ describe('CookieSessionGuard', () => {
 					await auth.resolve(new Request('http://example.test/', { headers: { cookie } })),
 				).toEqual({ id: 23, role: 'member' });
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 
@@ -715,7 +715,7 @@ describe('CookieSessionGuard', () => {
 					await auth.resolve(new Request('http://example.test/', { headers: { cookie } })),
 				).toEqual({ id: 24, role: 'member' });
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 
@@ -817,7 +817,7 @@ describe('CookieSessionStore boundaries', () => {
 					new Request('http://example.test/', { headers: { cookie: cookie ?? '' } }),
 				);
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	}
 
@@ -873,7 +873,7 @@ describe('CookieSessionStore boundaries', () => {
 					'Secure_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0',
 				);
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 
@@ -890,7 +890,7 @@ describe('CookieSessionStore boundaries', () => {
 
 				await store.destroyAllSessions(41);
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 
 		expect(
@@ -912,7 +912,7 @@ describe('CookieSessionStore boundaries', () => {
 					}),
 				).toThrow('An explicit session secret is required.');
 			},
-			{ driver: 'sqlite' },
+			{ driver: 'pgsql' },
 		);
 	});
 });

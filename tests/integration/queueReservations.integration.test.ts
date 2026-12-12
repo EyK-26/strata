@@ -51,7 +51,7 @@ async function fixture(
 			`${key}:started`,
 		);
 		client.close();
-		expect((await persistence.application.stop()).successful).toBe(true);
+		expect((await persistence.close()).successful).toBe(true);
 	}
 }
 

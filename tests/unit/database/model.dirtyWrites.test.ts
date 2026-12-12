@@ -14,7 +14,7 @@ import { Model } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Row = {
 	id: number;
@@ -68,11 +68,11 @@ async function withDirty(
 
 	const events: unknown[] = [];
 
-	await withBoundDatabase(
+	await withIsolatedBoundDatabase(
+		'b1_dirty',
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
 				repositories: [repository],
 				models: [definition],
 			},
@@ -94,11 +94,11 @@ async function withDirty(
 		},
 		async (db) => {
 			await db.execute({
-				text: 'CREATE TABLE dirty_items(id INTEGER PRIMARY KEY, title TEXT NOT NULL, qty INTEGER CHECK(qty >= 0), meta TEXT, password TEXT, note TEXT, blob BLOB)',
+				text: 'CREATE TABLE dirty_items(id SERIAL PRIMARY KEY, title TEXT NOT NULL, qty INTEGER CHECK(qty >= 0), meta TEXT, password TEXT, note TEXT, blob BYTEA)',
 				params: [],
 			});
 			await db.execute({
-				text: "INSERT INTO dirty_items VALUES(1, 'original', 10, '{\"tags\":[\"a\"]}', '$2b$12$existing', 'note', X'0102')",
+				text: "INSERT INTO dirty_items VALUES(1, 'original', 10, '{\"tags\":[\"a\"]}', '$2b$12$existing', 'note', '\\x0102')",
 				params: [],
 			});
 			await work({ Item: db.model(definition), db, writes, events });

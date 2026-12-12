@@ -111,10 +111,6 @@ function buildOperatorClauses(
 	}
 
 	if (operator.tsMatch !== undefined) {
-		if (dialect.driver !== 'pgsql') {
-			throw new Error('Full-text search (tsMatch) is only available on PostgreSQL.');
-		}
-
 		clauses.push(
 			`${column} @@ plainto_tsquery('english', ${pushParam(dialect, params, operator.tsMatch)})`,
 		);

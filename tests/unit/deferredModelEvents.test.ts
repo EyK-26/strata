@@ -14,6 +14,11 @@ import { createApplication } from '@getstrata/core/runtime/application';
 
 import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
 import { withRepositories } from '../helpers/boundRepositoryHarness';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+} from '../helpers/isolatedPostgres';
 
 type Item = { id: number; name: string };
 
@@ -92,15 +97,17 @@ test('repository effects promote successful children in order and discard failed
 		effects: [{ action: 'created', afterCommit: listener }],
 	});
 
+	const isolated = await createIsolatedPostgres('b4_deferred');
+
 	const app = createApplication({
-		providers: [],
+		providers: [isolatedPostgresProvider(isolated)],
 		services: [
 			valueService(listener, (row) => {
 				seen.push(row.id);
 			}),
 			...createDatabaseBindings({
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: isolatedConnection(isolated) },
 				repositories: [definition],
 			}),
 		],

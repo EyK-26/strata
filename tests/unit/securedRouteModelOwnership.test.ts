@@ -29,6 +29,11 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 
 import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+} from '../helpers/isolatedPostgres';
 
 type Params = { id: string };
 
@@ -361,11 +366,13 @@ test('two actual composed applications retain their own gate, selected tenant an
 		etagEnabled: boolean,
 		allowUpdate: boolean,
 	) {
+		const isolated = await createIsolatedPostgres('b4_secured');
+
 		const app = createApplication({
-			providers: [],
+			providers: [isolatedPostgresProvider(isolated)],
 			services: createDatabaseBindings({
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: isolatedConnection(isolated) },
 				repositories: [widgets],
 			}),
 		});

@@ -7,7 +7,7 @@ import { SQL } from 'bun';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
-const fixture = await createGeneratedSecurityApp('postgres', [
+const fixture = await createGeneratedSecurityApp('rls', [
 	'--frontend=hybrid',
 	'--auth=cookie',
 	'--tenancy=rls',
@@ -120,8 +120,6 @@ async function run(args: string[], runtimeOnly = false) {
 		childEnv.OTEL_SDK_DISABLED = 'true';
 		for (const key of [
 			'MIGRATION_DATABASE_URL',
-			'MYSQL_OBSERVABILITY_ADMIN_URL',
-			'MYSQL_URL',
 			'RLS_TEST_DATABASE_URL',
 			'POSTGRES_PASSWORD',
 			'STRATA_APP_PASSWORD',
@@ -205,7 +203,7 @@ import {defineRepository} from '@getstrata/core/database/definitions';
 import {defineTable} from '@getstrata/core/database/table';
 import { bootstrapApp } from "./src/bootstrap/createApp.ts";
 import { Note } from "./src/models/Note.ts";
-for(const key of ['MIGRATION_DATABASE_URL','MYSQL_OBSERVABILITY_ADMIN_URL','MYSQL_URL','RLS_TEST_DATABASE_URL','POSTGRES_PASSWORD','STRATA_APP_PASSWORD'])assert.equal(process.env[key],undefined);
+for(const key of ['MIGRATION_DATABASE_URL','RLS_TEST_DATABASE_URL','POSTGRES_PASSWORD','STRATA_APP_PASSWORD'])assert.equal(process.env[key],undefined);
 const futureNotes=defineRepository({
  name:'FixtureFutureNotes',
  table:defineTable<{id:number;tenant_id:number;body:string},'id'>({name:'acl_future_notes',primaryKey:'id',columns:['id','tenant_id','body']}),
@@ -327,7 +325,7 @@ try {
 	assert.equal(decodeURIComponent(runtime.username), 'strata_app');
 	const cli = join(fixture.app, 'node_modules/.bin/strata');
 
-	await installQualificationNotes(fixture.app, 'postgres', 'rls');
+	await installQualificationNotes(fixture.app, 'rls');
 	provisioningStarted = true;
 	await run([cli, 'migrate']);
 	await run([cli, 'make:migration', 'create_acl_future_notes']);

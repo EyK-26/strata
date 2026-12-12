@@ -28,6 +28,7 @@ import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { SyncQueue } from '@getstrata/core/queue';
 
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 import { createMockDependencies } from './testHelpers';
@@ -190,7 +191,7 @@ describe('buildModuleRoutes', () => {
 			createCoreProviders({
 				APP_ENV: 'test',
 				API_PREFIX: configured,
-				DATABASE_URL: 'sqlite::memory:',
+				DATABASE_URL: UNOPENED_POSTGRES.url,
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				OTEL_SDK_DISABLED: 'true',
@@ -201,7 +202,7 @@ describe('buildModuleRoutes', () => {
 					providers: [],
 					services: createDatabaseBindings({
 						default: 'main',
-						connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+						connections: { main: UNOPENED_POSTGRES },
 					}),
 				},
 				http: {

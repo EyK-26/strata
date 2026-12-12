@@ -6,7 +6,7 @@ import { defineModel, Model } from '@getstrata/core/database/model';
 import type { DatabaseSession, TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 class PivotTag extends Model<{ id: number }, 'id'> {}
 
@@ -62,17 +62,15 @@ async function withFixture(
 		user: (explicit: boolean, selected?: DatabaseSession | TransactionSession) => PivotUser;
 	}) => unknown,
 ) {
-	return withBoundDatabase(
+	return withIsolatedBoundDatabase(
+		'b1_pivot',
 		{
 			definition: {
 				default: 'main',
-				connections: {
-					main: { driver: 'sqlite', filename: ':memory:' },
-					custom: { driver: 'sqlite', filename: ':memory:' },
-				},
 				repositories: [tags, users],
 				models: [tagDefinition, userDefinition],
 			},
+			extraConnections: ['custom'],
 		},
 		async (database, invoke) => {
 			const db = {
@@ -179,12 +177,29 @@ describe('transactional pivot writes', () => {
 		await (async () => {
 			const model = user(true);
 
-			for (const alias of ['02', '+2', '2.0', ' 2 ', '2e0']) {
+			for (const alias of ['02', '+2', ' 2 ']) {
 				await model.tags().toggle([2, alias]);
 				expect(await db.unsafe('SELECT * FROM pivot_links')).toEqual([]);
 				await model.tags().attach(2);
 				await model.tags().toggle(alias);
 				expect(await db.unsafe('SELECT * FROM pivot_links')).toEqual([]);
+			}
+		})();
+	});
+	test('text the database cannot read as an integer is rejected and leaves existing links', async ({
+		user,
+		db,
+	}) => {
+		await (async () => {
+			const model = user(true);
+
+			for (const alias of ['2.0', '2e0']) {
+				await expect(model.tags().toggle([2, alias])).rejects.toThrow();
+				expect(await db.unsafe('SELECT * FROM pivot_links')).toEqual([]);
+				await model.tags().attach(2);
+				await expect(model.tags().toggle(alias)).rejects.toThrow();
+				expect(await db.unsafe('SELECT * FROM pivot_links')).toEqual([{ user_id: 1, tag_id: 2 }]);
+				await model.tags().detach(2);
 			}
 		})();
 	});
@@ -194,8 +209,12 @@ describe('transactional pivot writes', () => {
 	}) => {
 		await (async () => {
 			await db.unsafe('DROP TABLE pivot_links');
+			// PostgreSQL has no built-in NOCASE: a nondeterministic ICU collation compares case-insensitively.
 			await db.unsafe(
-				'CREATE TABLE pivot_links (user_id INTEGER, tag_id TEXT COLLATE NOCASE, UNIQUE(user_id, tag_id))',
+				"CREATE COLLATION nocase (provider = icu, locale = 'und-u-ks-level2', deterministic = false)",
+			);
+			await db.unsafe(
+				'CREATE TABLE pivot_links (user_id INTEGER, tag_id TEXT COLLATE nocase, UNIQUE(user_id, tag_id))',
 			);
 			const model = user(true);
 

@@ -1,14 +1,15 @@
-import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { SQL } from 'bun';
+
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 
 test('installed generated modules enforce create policy and use their boot API prefix', async () => {
-	const fixture = await createGeneratedSecurityApp('sqlite', [
+	const fixture = await createGeneratedSecurityApp('column', [
 		'--frontend=server-htmx',
 		'--auth=cookie-token',
 		'--tenancy=none',
@@ -31,6 +32,7 @@ test('installed generated modules enforce create policy and use their boot API p
 		APP_ENV: 'test',
 		APP_URL: 'http://127.0.0.1:3000',
 		DATABASE_URL: fixture.runtimeUrl,
+		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 		TOKEN_HASH_PEPPER: pepper,
 		SESSION_SECRET: 'generated-module-session-secret-for-this-fixture',
 		SIGNED_URL_SECRET: 'generated-module-signed-secret-for-this-fixture',
@@ -39,6 +41,8 @@ test('installed generated modules enforce create policy and use their boot API p
 	};
 
 	const cli = 'node_modules/@getstrata/cli/cli.ts';
+
+	const admin = new SQL({ url: fixture.migrationUrl, max: 1 });
 
 	async function run(...args: string[]) {
 		const child = Bun.spawn([process.execPath, '--no-env-file', ...args], {
@@ -83,44 +87,51 @@ test('installed generated modules enforce create policy and use their boot API p
 
 		const allowedIds: number[] = [];
 
-		{
-			using database = new Database(fixture.runtimeUrl.slice('sqlite:'.length));
+		// The schema owner prepares tables and accounts; the app runs as the restricted role.
+		const runtimeRole = new URL(fixture.runtimeUrl).username;
 
-			database.exec('CREATE TABLE article (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');
-			database.exec('CREATE TABLE badge (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');
-			database.exec('CREATE TABLE article_writes (name TEXT NOT NULL)');
-			database.exec(
-				'CREATE TRIGGER log_article AFTER INSERT ON article BEGIN INSERT INTO article_writes VALUES (NEW.name); END',
+		await admin.unsafe('CREATE TABLE article (id SERIAL PRIMARY KEY, name TEXT NOT NULL)');
+		await admin.unsafe('CREATE TABLE badge (id SERIAL PRIMARY KEY, name TEXT NOT NULL)');
+		await admin.unsafe('CREATE TABLE article_writes (name TEXT NOT NULL)');
+		await admin.unsafe(
+			'CREATE FUNCTION log_article() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO article_writes VALUES (NEW.name); RETURN NEW; END $$',
+		);
+		await admin.unsafe(
+			'CREATE TRIGGER log_article AFTER INSERT ON article FOR EACH ROW EXECUTE FUNCTION log_article()',
+		);
+		await admin.unsafe(
+			`GRANT SELECT, INSERT, UPDATE, DELETE ON article, badge, article_writes TO "${runtimeRole}"`,
+		);
+		await admin.unsafe(
+			`GRANT USAGE, SELECT ON SEQUENCE article_id_seq, badge_id_seq TO "${runtimeRole}"`,
+		);
+
+		for (const [name, permissions] of [
+			['Denied', ['articles:create']],
+			['Allowed', ['articles:create', 'articles:update', 'articles:delete']],
+			['Allowed', []],
+		] as const) {
+			const token = crypto.randomUUID();
+
+			const [row]: Array<{ id: number }> = await admin.unsafe(
+				"INSERT INTO users (name, email, password) VALUES ($1, $2, 'unused-password') RETURNING id",
+				[name, `${token}@example.test`],
 			);
 
-			for (const [name, permissions] of [
-				['Denied', ['articles:create']],
-				['Allowed', ['articles:create', 'articles:update', 'articles:delete']],
-				['Allowed', []],
-			] as const) {
-				const token = crypto.randomUUID();
+			ok(row);
+			await admin.unsafe(
+				'INSERT INTO api_tokens (user_id, name, token_hash, abilities) VALUES ($1, $2, $3, $4)',
+				[
+					row.id,
+					'module fixture',
+					createHmac('sha256', pepper).update(token).digest('hex'),
+					JSON.stringify(permissions),
+				],
+			);
+			tokens.push(token);
 
-				const row = database
-					.query<{ id: number }, [string, string]>(
-						"INSERT INTO users (name, email, password) VALUES (?, ?, 'unused-password') RETURNING id",
-					)
-					.get(name, `${token}@example.test`);
-
-				ok(row);
-				database.run(
-					'INSERT INTO api_tokens (user_id, name, token_hash, abilities) VALUES (?, ?, ?, ?)',
-					[
-						row.id,
-						'module fixture',
-						createHmac('sha256', pepper).update(token).digest('hex'),
-						JSON.stringify(permissions),
-					],
-				);
-				tokens.push(token);
-
-				if (name === 'Allowed') {
-					allowedIds.push(row.id);
-				}
+			if (name === 'Allowed') {
+				allowedIds.push(row.id);
 			}
 		}
 
@@ -136,13 +147,13 @@ test('installed generated modules enforce create policy and use their boot API p
 			await readFile(new URL('../fixtures/generated-module.ts.template', import.meta.url), 'utf8'),
 		);
 		await run('src/generatedModuleProbe.ts', ...tokens);
-		using database = new Database(fixture.runtimeUrl.slice('sqlite:'.length));
 
-		expect(database.query('SELECT name FROM article').all()).toEqual([]);
-		expect(database.query('SELECT name FROM article_writes').all()).toEqual([
+		expect([...(await admin.unsafe('SELECT name FROM article'))]).toEqual([]);
+		expect([...(await admin.unsafe('SELECT name FROM article_writes'))]).toEqual([
 			{ name: 'Allowed article' },
 		]);
 	} finally {
+		await admin.close();
 		await fixture.close();
 	}
 }, 90000);

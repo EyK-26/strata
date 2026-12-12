@@ -5,8 +5,6 @@ function renderInitialAdminMigration(plan: StarterFeaturePlan): string | null {
 		return null;
 	}
 
-	const driver = plan.decisions.sqlDriver;
-
 	return `import { Schema } from "@getstrata/core/database/schema";
 import { guardMigrationRollback } from "@getstrata/core/database/migrations";
 import type { Migration } from "@getstrata/core/database/migrations/types";
@@ -15,7 +13,7 @@ const migration: Migration = {
   name: "0004_initial_admin_provisioning",
 
   async up(db) {
-    await Schema.run(db, "${driver}", schema => {
+    await Schema.run(db, "pgsql", schema => {
       schema.create("initial_admin_provisioning", table => {
         table.integer("id").primary();
         table.text("email");
@@ -29,7 +27,7 @@ const migration: Migration = {
       hasHistory: async () => (await db.unsafe("SELECT id FROM initial_admin_provisioning")).length > 0,
       message: "Cannot discard a completed initial-admin provisioning claim.",
     });
-    await Schema.run(db, "${driver}", schema => { schema.drop("initial_admin_provisioning"); });
+    await Schema.run(db, "pgsql", schema => { schema.drop("initial_admin_provisioning"); });
   },
 };
 
@@ -38,8 +36,6 @@ export default migration;
 }
 
 function renderInitialAdminCommand(plan: StarterFeaturePlan): string | null {
-	const layers = plan.layers;
-
 	if (!plan.decisions.users) {
 		return null;
 	}
@@ -48,13 +44,11 @@ function renderInitialAdminCommand(plan: StarterFeaturePlan): string | null {
 
 	const rls = plan.decisions.rls;
 
-	const placeholder = layers.database === 'postgres' ? '$1' : '?';
+	const placeholder = '$1';
 
 	const fields = ['name', 'email', 'password', 'is_admin', ...(tenant ? ['tenant_id'] : [])];
 
-	const placeholders = fields.map((_, index) =>
-		layers.database === 'postgres' ? `$${index + 1}` : '?',
-	);
+	const placeholders = fields.map((_, index) => `$${index + 1}`);
 
 	return `import { runInitialAdminCommand } from "@getstrata/cli/initialAdmin";
 import { hashPassword } from "@getstrata/core/auth/password";
@@ -84,7 +78,7 @@ ${
           // The singleton primary key serializes bootstrap commands across all tenants/processes.
           await db.execute({text:"INSERT INTO initial_admin_provisioning (id, email) VALUES (1, ${placeholder})",params:[input.email]});
 
-          if ((await db.execute({text:"SELECT id FROM users WHERE is_admin = ${layers.database === 'postgres' ? 'TRUE' : '1'} LIMIT 1",params:[]})).length) {
+          if ((await db.execute({text:"SELECT id FROM users WHERE is_admin = TRUE LIMIT 1",params:[]})).length) {
             throw new Error("An admin already exists.");
           }
 
@@ -100,7 +94,7 @@ ${
 `
 		: ''
 }
-          await db.execute({text:"INSERT INTO users (${fields.join(', ')}) VALUES (${placeholders.join(', ')})",params:[input.name, input.email, passwordHash, ${layers.database === 'postgres' ? 'true' : '1'}${tenant ? ', input.tenantId' : ''}]});
+          await db.execute({text:"INSERT INTO users (${fields.join(', ')}) VALUES (${placeholders.join(', ')})",params:[input.name, input.email, passwordHash, true${tenant ? ', input.tenantId' : ''}]});
           // Verification and MFA stay unenrolled; normal application flows remain authoritative.
         };
 

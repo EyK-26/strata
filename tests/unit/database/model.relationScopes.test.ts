@@ -9,10 +9,9 @@ import {
 import { Model } from '@getstrata/core/database/model';
 import { reselectRelated } from '@getstrata/core/database/relations/shared';
 import type { DatabaseSession } from '@getstrata/core/database/session';
-import { createSqliteConnection } from '@getstrata/core/database/sqliteConnection';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type P = { id: number; child_id: number };
 
@@ -309,78 +308,67 @@ function graph(database: DatabaseSession, trace: Trace) {
 	};
 }
 
-async function withModels(
-	work: (models: ReturnType<typeof graph>) => Promise<void>,
-	driver?: 'pgsql' | 'mysql' | 'sqlite',
-) {
-	const connection = driver ? createSqliteConnection(':memory:') : undefined;
-
+async function withModels(work: (models: ReturnType<typeof graph>) => Promise<void>) {
 	const trace: Trace = { calls: 0, sqlLog: [] };
 
-	try {
-		await withBoundDatabase(
-			{
-				definition: {
-					default: 'main',
-					connections: { main: { driver: 'sqlite', filename: ':memory:' } },
-					repositories: [
-						ParentsRepository,
-						ChildrenRepository,
-						TagsRepository,
-						BridgesRepository,
-						FarRepository,
-						ImagesRepository,
-					],
-					models: [
-						ParentDefinition,
-						ChildDefinition,
-						TagDefinition,
-						BridgeDefinition,
-						FarDefinition,
-						ImageDefinition,
-						EitherDefinition,
-						HolderDefinition,
-						JoinedDefinition,
-						AmbiguousDefinition,
-						ThroughConflictDefinition,
-						JoinedHolderDefinition,
-					],
-				},
-				connection,
-				driver,
-				observe: (statement) => {
-					trace.calls++;
-					trace.sqlLog.push(statement.text);
-				},
+	await withIsolatedBoundDatabase(
+		'b1_relscopes',
+		{
+			definition: {
+				default: 'main',
+				repositories: [
+					ParentsRepository,
+					ChildrenRepository,
+					TagsRepository,
+					BridgesRepository,
+					FarRepository,
+					ImagesRepository,
+				],
+				models: [
+					ParentDefinition,
+					ChildDefinition,
+					TagDefinition,
+					BridgeDefinition,
+					FarDefinition,
+					ImageDefinition,
+					EitherDefinition,
+					HolderDefinition,
+					JoinedDefinition,
+					AmbiguousDefinition,
+					ThroughConflictDefinition,
+					JoinedHolderDefinition,
+				],
 			},
-			async (database) => {
-				for (const sql of [
-					'CREATE TABLE scope_parents(id INTEGER PRIMARY KEY, child_id INTEGER)',
-					'CREATE TABLE scope_children(id INTEGER PRIMARY KEY, parent_id INTEGER, active INTEGER, deleted_at TEXT)',
-					'CREATE TABLE scope_tags(id INTEGER PRIMARY KEY, active INTEGER, deleted_at TEXT)',
-					'CREATE TABLE scope_pivot(parent_id INTEGER, tag_id INTEGER)',
-					'CREATE TABLE scope_bridges(id INTEGER PRIMARY KEY, parent_id INTEGER)',
-					'CREATE TABLE scope_far(id INTEGER PRIMARY KEY, bridge_id INTEGER, active INTEGER, deleted_at TEXT)',
-					'CREATE TABLE scope_images(id INTEGER PRIMARY KEY, imageable_type TEXT, imageable_id INTEGER, active INTEGER, deleted_at TEXT)',
-					'INSERT INTO scope_parents VALUES(1,1),(2,3),(3,2),(4,5)',
-					"INSERT INTO scope_children VALUES(1,1,1,NULL),(2,1,0,NULL),(3,2,1,NULL),(4,3,0,NULL),(5,4,1,'deleted'),(9,99,1,NULL)",
-					"INSERT INTO scope_tags VALUES(1,1,NULL),(2,0,NULL),(3,1,'deleted'),(4,1,NULL)",
-					'INSERT INTO scope_pivot VALUES(1,1),(1,2),(1,3),(2,4)',
-					'INSERT INTO scope_bridges VALUES(11,1),(12,2),(13,3)',
-					"INSERT INTO scope_far VALUES(1,11,1,NULL),(2,11,0,NULL),(3,12,1,NULL),(4,13,0,NULL),(5,11,1,'deleted')",
-					"INSERT INTO scope_images VALUES(1,'parents',1,1,NULL),(2,'parents',1,0,NULL),(3,'parents',2,1,NULL),(4,'other',1,1,NULL),(5,'parents',1,1,'deleted'),(6,'children',2,1,NULL),(7,'children',1,1,NULL)",
-				]) {
-					await database.execute({ text: sql, params: [] });
-				}
+			observe: (statement) => {
+				trace.calls++;
+				trace.sqlLog.push(statement.text);
+			},
+		},
+		async (database) => {
+			for (const sql of [
+				'CREATE TABLE scope_parents(id INTEGER PRIMARY KEY, child_id INTEGER)',
+				'CREATE TABLE scope_children(id INTEGER PRIMARY KEY, parent_id INTEGER, active INTEGER, deleted_at TEXT)',
+				'CREATE TABLE scope_tags(id INTEGER PRIMARY KEY, active INTEGER, deleted_at TEXT)',
+				'CREATE TABLE scope_pivot(parent_id INTEGER, tag_id INTEGER)',
+				'CREATE TABLE scope_bridges(id INTEGER PRIMARY KEY, parent_id INTEGER)',
+				'CREATE TABLE scope_far(id INTEGER PRIMARY KEY, bridge_id INTEGER, active INTEGER, deleted_at TEXT)',
+				'CREATE TABLE scope_images(id INTEGER PRIMARY KEY, imageable_type TEXT, imageable_id INTEGER, active INTEGER, deleted_at TEXT)',
+				'INSERT INTO scope_parents VALUES(1,1),(2,3),(3,2),(4,5)',
+				"INSERT INTO scope_children VALUES(1,1,1,NULL),(2,1,0,NULL),(3,2,1,NULL),(4,3,0,NULL),(5,4,1,'deleted'),(9,99,1,NULL)",
+				"INSERT INTO scope_tags VALUES(1,1,NULL),(2,0,NULL),(3,1,'deleted'),(4,1,NULL)",
+				'INSERT INTO scope_pivot VALUES(1,1),(1,2),(1,3),(2,4)',
+				'INSERT INTO scope_bridges VALUES(11,1),(12,2),(13,3)',
+				"INSERT INTO scope_far VALUES(1,11,1,NULL),(2,11,0,NULL),(3,12,1,NULL),(4,13,0,NULL),(5,11,1,'deleted')",
+				"INSERT INTO scope_images VALUES(1,'parents',1,1,NULL),(2,'parents',1,0,NULL),(3,'parents',2,1,NULL),(4,'other',1,1,NULL),(5,'parents',1,1,'deleted'),(6,'children',2,1,NULL),(7,'children',1,1,NULL)",
+			]) {
+				await database.execute({ text: sql, params: [] });
+			}
 
-				trace.calls = 0;
-				trace.sqlLog = [];
-				await work(graph(database, trace));
-			},
-		);
-	} finally {
-		await connection?.close();
-	}
+			trace.calls = 0;
+			trace.sqlLog = [];
+			await work(graph(database, trace));
+		},
+	);
 }
 
 describe('related target model scopes', () => {
@@ -481,7 +469,8 @@ describe('related target model scopes', () => {
 				expect((await Parent.query().doesntHave(name).get()).map((r) => r.id)).toEqual([3, 4]);
 				const rows = await Parent.query().withCount(name, 'visible').get();
 
-				expect(rows.map((r) => r.toObject().visible)).toEqual([1, 1, 0, 0]);
+				// COUNT(*) is a PostgreSQL bigint, which the driver returns as text.
+				expect(rows.map((r) => r.toObject().visible)).toEqual(['1', '1', '0', '0']);
 			}
 
 			expect(await Parent.query().whereHas('rejected').get()).toEqual([]);
@@ -507,51 +496,47 @@ describe('related target model scopes', () => {
 				(await Image.query().withCount('imageable', 'visible').get()).map(
 					(r) => r.toObject().visible,
 				),
-			).toEqual([1, 1, 0, 0, 1]);
+			).toEqual(['1', '1', '0', '0', '1']);
 		});
 	});
-	test('dialect placeholders preserve through and polymorphic parameter order', async () => {
-		for (const dialect of ['pgsql', 'mysql', 'sqlite'] as const) {
-			await withModels(async ({ Parent, Image, trace }) => {
-				trace.sqlLog = [];
-				const parent = await Parent.findOrFail(1);
+	test('PostgreSQL placeholders preserve through and polymorphic parameter order', async () => {
+		await withModels(async ({ Parent, Image, trace }) => {
+			trace.sqlLog = [];
+			const parent = await Parent.findOrFail(1);
 
-				expect((await parent.tags().get()).map((row) => row.id)).toEqual([1]);
-				expect(
-					(
-						await Parent.query()
-							.where({ id: [1, 2] })
-							.with('far')
-							.get()
-					).map((row) => row.loaded<Array<{ id: unknown }>>('far')?.map((item) => item.id)),
-				).toEqual([[1], [3]]);
-				expect(
-					(
-						await Parent.query()
-							.where({ id: 1 })
-							.whereHas('far', (query) => query.where?.({ id: { gte: 1 } }))
-							.get()
-					).map((row) => row.id),
-				).toEqual([1]);
-				expect(
-					(
-						await Image.query()
-							.where({ id: { gt: 0 } })
-							.withCount('imageable', 'visible')
-							.whereHas('imageable')
-							.get()
-					).map((row) => [row.id, row.toObject().visible]),
-				).toEqual([
-					[1, 1],
-					[3, 1],
-					[7, 1],
-				]);
+			expect((await parent.tags().get()).map((row) => row.id)).toEqual([1]);
+			expect(
+				(
+					await Parent.query()
+						.where({ id: [1, 2] })
+						.with('far')
+						.get()
+				).map((row) => row.loaded<Array<{ id: unknown }>>('far')?.map((item) => item.id)),
+			).toEqual([[1], [3]]);
+			expect(
+				(
+					await Parent.query()
+						.where({ id: 1 })
+						.whereHas('far', (query) => query.where?.({ id: { gte: 1 } }))
+						.get()
+				).map((row) => row.id),
+			).toEqual([1]);
+			expect(
+				(
+					await Image.query()
+						.where({ id: { gt: 0 } })
+						.withCount('imageable', 'visible')
+						.whereHas('imageable')
+						.get()
+				).map((row) => [row.id, row.toObject().visible]),
+			).toEqual([
+				[1, '1'],
+				[3, '1'],
+				[7, '1'],
+			]);
 
-				if (dialect !== 'pgsql') {
-					expect(trace.sqlLog.some((sql) => /\$\d+/.test(sql))).toBe(false);
-				}
-			}, dialect);
-		}
+			expect(trace.sqlLog.some((sql) => /\$\d+/.test(sql))).toBe(true);
+		});
 	});
 	test('OR scopes cannot escape relation keys in lazy, eager or existence queries', async () => {
 		await withModels(async ({ Holder }) => {
@@ -602,7 +587,7 @@ describe('related target model scopes', () => {
 				(await JoinedHolder.query().withCount('children', 'visible').get()).map(
 					(row) => row.toObject().visible,
 				),
-			).toEqual([1, 0, 0, 0]);
+			).toEqual(['1', '0', '0', '0']);
 			expect(() => JoinedHolder.query().whereHas('ambiguous')).toThrow('reserved relation table');
 			expect(() => JoinedHolder.query().whereHas('throughConflict')).toThrow(
 				'reserved relation table',

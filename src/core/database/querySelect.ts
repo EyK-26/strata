@@ -36,13 +36,7 @@ function buildSelectList<TEntity extends object>(
 			if (item.kind === 'textColumn') {
 				const column = qualifyColumn(dialect, item.table, item.column);
 
-				// SQLite's ordinary REAL-to-TEXT cast rounds to 15 significant digits.
-				const text =
-					dialect.driver === 'sqlite'
-						? `CASE WHEN typeof(${column}) = 'real' THEN printf('%!.26g', ${column}) ELSE ${dialect.castToText(column)} END`
-						: dialect.castToText(column);
-
-				return `${text} AS ${quoteIdentifier(dialect, item.as)}`;
+				return `${dialect.castToText(column)} AS ${quoteIdentifier(dialect, item.as)}`;
 			}
 
 			if (item.kind === 'literalText') {
@@ -75,12 +69,6 @@ function buildSelectLock<TEntity extends object>(
 		return '';
 	}
 
-	const driver = dialect.driver;
-
-	if (driver === 'sqlite') {
-		throw new Error('Row locks are not supported on SQLite; use an explicit write transaction.');
-	}
-
 	if (lock.mode !== 'update' && lock.mode !== 'share') {
 		throw new TypeError('Invalid row lock mode.');
 	}
@@ -96,10 +84,6 @@ function buildSelectLock<TEntity extends object>(
 	let target = '';
 
 	if (lock.of !== undefined) {
-		if (driver !== 'pgsql') {
-			throw new Error('Row lock targets are supported only on PostgreSQL.');
-		}
-
 		const tables = [table.name, ...(options.joins ?? []).map((join) => join.table)];
 
 		if (!lock.of.length || lock.of.some((name) => !tables.includes(name))) {
@@ -307,7 +291,7 @@ function escapeRegExp(value: string): string {
 
 /**
  * Derives the accepted projection grammar from the dialect's own identifier quoting,
- * so every engine (double quotes, backticks, future dialects) validates the
+ * so every engine (double quotes, future dialects) validates the
  * expressions the framework itself compiles for it.
  */
 function safeProjectionPattern(dialect: IdentifierQuoting): RegExp {

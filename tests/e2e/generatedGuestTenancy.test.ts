@@ -1,20 +1,10 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-for (const [database, tenancy] of [
-	['sqlite', 'column'],
-	['mysql', 'column'],
-	['postgres', 'column'],
-	['postgres', 'rls'],
-]) {
-	test(`generated ${database}/${tenancy} header identities respect tenant policy without account tables`, async () => {
+for (const tenancy of ['column', 'rls']) {
+	test(`generated ${tenancy} header identities respect tenant policy without account tables`, async () => {
 		const child = Bun.spawn(
-			[
-				process.execPath,
-				'scripts/verify-starter-guest-tenancy.ts',
-				`--database=${database}`,
-				`--tenancy=${tenancy}`,
-			],
+			[process.execPath, 'scripts/verify-starter-guest-tenancy.ts', `--tenancy=${tenancy}`],
 			{
 				cwd: join(import.meta.dir, '../..'),
 				stdout: 'inherit',

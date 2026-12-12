@@ -53,7 +53,7 @@ redisTest(
 				archives[part] = { path, sha256: sha(await readFile(path)) };
 			}
 
-			for (const name of ['eta', 'mysql2', '@node-saml/node-saml', 'typescript', '@types/bun']) {
+			for (const name of ['eta', '@node-saml/node-saml', 'typescript', '@types/bun']) {
 				const manifest = JSON.parse(
 					await readFile(join(root, 'node_modules', name, 'package.json'), 'utf8'),
 				);

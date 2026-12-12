@@ -50,24 +50,13 @@ const CounterRepositoryDefinition = defineRepository({
 });
 
 describe('upsert', () => {
-	test('postgres and sqlite use ON CONFLICT DO UPDATE with excluded', () => {
-		for (const driver of ['pgsql', 'sqlite'] as const) {
-			const { text } = runWithSqlDialect(driver, () =>
-				buildUpsertQuery(currentSqlDialect(), counterTable, { slug: 'a', hits: 1 }, ['slug']),
-			) as unknown as { text: string };
-
-			expect(text).toContain('ON CONFLICT ("slug") DO UPDATE SET');
-			expect(text).toContain('"hits" = excluded."hits"');
-		}
-	});
-
-	test('mysql uses ON DUPLICATE KEY UPDATE', () => {
-		const { text } = runWithSqlDialect('mysql', () =>
+	test('postgres uses ON CONFLICT DO UPDATE with excluded', () => {
+		const { text } = runWithSqlDialect('pgsql', () =>
 			buildUpsertQuery(currentSqlDialect(), counterTable, { slug: 'a', hits: 1 }, ['slug']),
 		) as unknown as { text: string };
 
-		expect(text).toContain('ON DUPLICATE KEY UPDATE');
-		expect(text).toContain('`hits` = VALUES(`hits`)');
+		expect(text).toContain('ON CONFLICT ("slug") DO UPDATE SET');
+		expect(text).toContain('"hits" = excluded."hits"');
 	});
 
 	test('an empty update list becomes DO NOTHING', () => {
@@ -75,24 +64,7 @@ describe('upsert', () => {
 			buildUpsertQuery(currentSqlDialect(), counterTable, { slug: 'a' }, ['slug'], []),
 		) as unknown as { text: string };
 
-		expect(text).toContain('DO NOTHING');
-	});
-
-	test('sqlite also uses DO NOTHING for an empty update list', () => {
-		const { text } = runWithSqlDialect('sqlite', () =>
-			buildUpsertQuery(currentSqlDialect(), counterTable, { slug: 'a' }, ['slug'], []),
-		) as unknown as { text: string };
-
 		expect(text).toContain('ON CONFLICT ("slug") DO NOTHING');
-	});
-
-	test('mysql anchors its no-op update on a real conflict column', () => {
-		const { text } = runWithSqlDialect('mysql', () =>
-			buildUpsertQuery(currentSqlDialect(), counterTable, { slug: 'a' }, ['slug'], []),
-		) as unknown as { text: string };
-
-		expect(text).toContain('ON DUPLICATE KEY UPDATE `slug` = `slug`');
-		expect(text).not.toContain('`id`');
 	});
 
 	test('conflict columns are excluded from the update set by default', () => {

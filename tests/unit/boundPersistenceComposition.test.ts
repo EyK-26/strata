@@ -9,11 +9,17 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { DatabaseManager } from '../../src/core/database/manager';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	type IsolatedPostgres,
+	UNOPENED_POSTGRES,
+} from '../helpers/isolatedPostgres';
 
 test('persistence bindings reject malformed connection and preparation metadata before startup', () => {
 	const definition = {
 		default: 'main',
-		connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+		connections: { main: UNOPENED_POSTGRES },
 	} as const;
 
 	const hidden = Object.defineProperty({ ...definition }, 'preparation', { value: [] });
@@ -25,7 +31,7 @@ test('persistence bindings reject malformed connection and preparation metadata 
 		{ ...definition, [Symbol('foreign')]: true },
 		{
 			...definition,
-			connections: { main: { driver: 'mysql', url: 'mysql://localhost/db', extra: true } },
+			connections: { main: { driver: 'pgsql', url: 'postgres://localhost/db', extra: true } },
 		},
 		{ ...definition, preparation: {} },
 		{ ...definition, preparation: new Array(1) },
@@ -50,25 +56,28 @@ test('database manager requires its default connection to be configured', () => 
 
 // This proves actual invocation selection; transport/worker/CLI witnesses remain separate.
 test('BP7 configured invocation captures one application and selected pool across overlap', async () => {
-	const apps = [0, 1].map(() =>
+	// Each application owns two databases, so the unselected connection really lacks the table.
+	const databases = await isolatedDatabases(4);
+
+	const apps = [0, 1].map((index) =>
 		createApplication({
 			providers: [],
 			services: createDatabaseBindings({
 				default: 'main',
 				connections: {
-					main: { driver: 'sqlite', filename: ':memory:' },
-					selected: { driver: 'sqlite', filename: ':memory:' },
+					main: isolatedConnection(present(databases[index * 2])),
+					selected: isolatedConnection(present(databases[index * 2 + 1])),
 				},
 			}),
 		}),
 	);
 
-	await Promise.all(apps.map((app) => app.start()));
 	const entered = [deferred(), deferred()];
 
 	const saved: DatabaseSession[] = [];
 
 	try {
+		await Promise.all(apps.map((app) => app.start()));
 		const outcomes = await Promise.all(
 			apps.map((app, index) => {
 				const invoke = createPersistenceInvocation(app, 'selected');
@@ -80,16 +89,18 @@ test('BP7 configured invocation captures one application and selected pool acros
 						params: [],
 					});
 					await database.execute({
-						text: 'INSERT INTO invocation_rows VALUES (?)',
+						text: 'INSERT INTO invocation_rows VALUES ($1)',
 						params: [index + 11],
 					});
 					present(entered[index]).resolve();
 					await bounded(present(entered[1 - index]).promise);
 
-					return database.execute<{ value: number }>({
-						text: 'SELECT value FROM invocation_rows',
-						params: [],
-					});
+					return plain(
+						database.execute<{ value: number }>({
+							text: 'SELECT value FROM invocation_rows',
+							params: [],
+						}),
+					);
 				});
 			}),
 		);
@@ -112,18 +123,39 @@ test('BP7 configured invocation captures one application and selected pool acros
 			item.resolve();
 		});
 		await Promise.all(apps.map((app) => app.stop()));
+		await dropAll(databases);
 	}
 });
+
+async function isolatedDatabases(count: number): Promise<IsolatedPostgres[]> {
+	const created: IsolatedPostgres[] = [];
+
+	try {
+		for (let index = 0; index < count; index++) {
+			created.push(await createIsolatedPostgres('b3_composition'));
+		}
+	} catch (error) {
+		await dropAll(created);
+		throw error;
+	}
+
+	return created;
+}
+
+/** PostgreSQL results are arrays with result metadata; compare only the rows. */
+function plain<T>(rows: Promise<readonly T[]>): Promise<T[]> {
+	return rows.then((result) => [...result]);
+}
+
+function dropAll(databases: readonly IsolatedPostgres[]): Promise<unknown> {
+	return Promise.all(databases.map((database) => database.drop()));
+}
 
 function present<T>(value: T | undefined | null): T {
 	assert.ok(value !== undefined && value !== null);
 
 	return value;
 }
-
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import type { ResourceSpec } from '@getstrata/core/contracts/application';
 import { resourceService } from '@getstrata/core/contracts/services';
@@ -132,17 +164,13 @@ import type { RawPool } from '@getstrata/core/database/driverPorts';
 import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
 
 test('configured connections cannot alias one physical pool into two persistence authorities', async () => {
-	const directory = mkdtempSync(join(tmpdir(), 'duplicate-configured-pool-'));
-
-	const filename = join(directory, 'original.sqlite');
-
-	const unopened = join(directory, 'must-not-open.sqlite');
+	const database = await createIsolatedPostgres('b3_composition');
 
 	const declarations = createDatabaseBindings({
 		default: 'main',
 		connections: {
-			main: { driver: 'sqlite', filename },
-			other: { driver: 'sqlite', filename: unopened },
+			main: isolatedConnection(database),
+			other: UNOPENED_POSTGRES,
 		},
 	});
 
@@ -244,17 +272,11 @@ test('configured connections cannot alias one physical pool into two persistence
 			{ nativeOpens, nativeCloses, aliasCloses },
 			{ nativeOpens: 1, nativeCloses: 1, aliasCloses: 1 },
 		);
-		assert.equal(
-			existsSync(filename),
-			true,
-			'The original resource really opened a native SQLite database',
-		);
-		assert.equal(existsSync(unopened), false, 'Aliasing never acquires a second physical database');
 		await app.stop();
 		assert.equal(nativeCloses, 1);
 	} finally {
 		await app.stop();
-		rmSync(directory, { recursive: true, force: true });
+		await database.drop();
 	}
 });
 
@@ -266,21 +288,23 @@ import { defineTable } from '@getstrata/core/database/table';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 test('published managers accept only their genuine configured pools and keep both applications usable', async () => {
-	const apps = [0, 1].map(() =>
+	const databases = await isolatedDatabases(4);
+
+	const apps = [0, 1].map((index) =>
 		createApplication({
 			providers: [],
 			services: createDatabaseBindings({
 				default: 'main',
 				connections: {
-					main: { driver: 'sqlite', filename: ':memory:' },
-					named: { driver: 'sqlite', filename: ':memory:' },
+					main: isolatedConnection(present(databases[index * 2])),
+					named: isolatedConnection(present(databases[index * 2 + 1])),
 				},
 			}),
 		}),
 	);
 
-	await Promise.all(apps.map((app) => app.start()));
 	try {
+		await Promise.all(apps.map((app) => app.start()));
 		await present(apps[0]).run(async (a) => {
 			await present(apps[1]).run(async (b) => {
 				const managerA = a.resolve(DATABASE_MANAGER_TOKEN);
@@ -298,9 +322,9 @@ test('published managers accept only their genuine configured pools and keep bot
 					identities.add(manager.configuredPool(manager.connection('named')));
 					for (const connection of [undefined, 'named']) {
 						assert.deepEqual(
-							await manager
-								.connection(connection)
-								.execute({ text: 'SELECT 19 AS value', params: [] }),
+							await plain(
+								manager.connection(connection).execute({ text: 'SELECT 19 AS value', params: [] }),
+							),
 							[{ value: 19 }],
 						);
 					}
@@ -320,7 +344,7 @@ test('published managers accept only their genuine configured pools and keep bot
 					}
 
 					assert.deepEqual(
-						await owner.connection().execute({ text: 'SELECT 23 AS value', params: [] }),
+						await plain(owner.connection().execute({ text: 'SELECT 23 AS value', params: [] })),
 						[{ value: 23 }],
 					);
 				}
@@ -334,6 +358,7 @@ test('published managers accept only their genuine configured pools and keep bot
 				(result) => result.successful && result.snapshot.retainedResources.length === 0,
 			),
 		);
+		await dropAll(databases);
 	}
 });
 
@@ -363,23 +388,42 @@ test('eager model loads and related repository reads reject foreign app, pool an
 
 	let sql = 0;
 
-	const definition = {
+	const databases = await isolatedDatabases(4);
+
+	const definition = (index: number) => ({
 		default: 'main',
 		repositories: [entries],
 		models: [entry],
 		connections: {
-			main: { driver: 'sqlite' as const, filename: ':memory:' },
-			other: { driver: 'sqlite' as const, filename: ':memory:' },
+			main: isolatedConnection(present(databases[index * 2])),
+			other: isolatedConnection(present(databases[index * 2 + 1])),
 		},
+	});
+
+	const opened: Array<{ close(): Promise<void> }> = [];
+
+	const open = async (index: number) => {
+		const app = await createNativePersistenceApplication(definition(index), () => {
+			sql++;
+		});
+
+		opened.push(app);
+
+		return app;
 	};
 
-	const a = await createNativePersistenceApplication(definition, () => {
-		sql++;
-	});
+	let a: Awaited<ReturnType<typeof open>>;
 
-	const b = await createNativePersistenceApplication(definition, () => {
-		sql++;
-	});
+	let b: Awaited<ReturnType<typeof open>>;
+
+	try {
+		a = await open(0);
+		b = await open(1);
+	} catch (error) {
+		await Promise.allSettled(opened.map((app) => app.close()));
+		await dropAll(databases);
+		throw error;
+	}
 
 	const many = {
 		type: 'hasMany' as const,
@@ -459,11 +503,12 @@ test('eager model loads and related repository reads reject foreign app, pool an
 
 			assert.deepEqual(loaded.children, [{ id: 1, title: 'original' }]);
 			assert.deepEqual(
-				await db.execute({ text: 'SELECT title FROM composition_entries', params: [] }),
+				await plain(db.execute({ text: 'SELECT title FROM composition_entries', params: [] })),
 				[{ title: 'original' }],
 			);
 		});
 	} finally {
 		await Promise.all([a.close(), b.close()]);
+		await dropAll(databases);
 	}
 });

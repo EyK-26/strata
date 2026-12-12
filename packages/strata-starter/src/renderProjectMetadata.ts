@@ -6,10 +6,6 @@ function renderGitignore(): string {
 .env.local
 dist
 frontend/dist
-storage/*.sqlite
-storage/*.sqlite-journal
-storage/*.sqlite-wal
-storage/*.sqlite-shm
 coverage
 *.tsbuildinfo
 `;
@@ -33,10 +29,6 @@ function renderPackageJson(
 
 	if (!options.plan || options.plan.decisions.serverViews || options.plan.decisions.mfaViews) {
 		coreDeps.eta = '^4.6.0';
-	}
-
-	if (options.plan?.decisions.mysqlDependency) {
-		coreDeps.mysql2 = '^3.24.3';
 	}
 
 	const scripts: Record<string, string> = {
@@ -85,7 +77,7 @@ function renderLayersManifest(projectName: string, plan: StarterFeaturePlan): st
 			generatedBy: 'create-strata',
 			layers: {
 				frontend: layers.frontend,
-				database: layers.database,
+				database: 'postgres',
 				auth: layers.auth,
 				tenancy: layers.tenancy,
 				cache: layers.cache,

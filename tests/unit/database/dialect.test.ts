@@ -1,11 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { currentSqlDialect, dialectFor, runWithSqlDialect } from '@getstrata/core/database/dialect';
-import {
-	buildDeleteByIdQuery,
-	buildInsertQuery,
-	buildSelectQuery,
-} from '@getstrata/core/database/query';
+import { buildInsertQuery, buildSelectQuery } from '@getstrata/core/database/query';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { restoreEnvVar } from '../../helpers/restoreEnv';
@@ -40,72 +36,18 @@ describe('SQL dialect', () => {
 		});
 	});
 
-	test('MySQL uses question marks, backticks, and LIKE without RETURNING', () => {
-		runWithSqlDialect('mysql', () => {
-			const dialect = currentSqlDialect();
-
-			expect(dialect.placeholder(3)).toBe('?');
-			expect(dialect.quoteIdentifier('users')).toBe('`users`');
-			expect(dialect.ilikeOperator()).toBe('LIKE');
-			expect(dialect.nowExpression()).toBe('CURRENT_TIMESTAMP');
-			expect(dialect.returningClause('id')).toBe('');
-			expect(dialect.nullsLastSuffix()).toBe('');
-			expect(dialect.castToText('?')).toBe('CAST(? AS CHAR)');
-
-			const insert = buildInsertQuery(currentSqlDialect(), seatTable, { name: 'Backend' });
-
-			expect(insert.text).toContain('INSERT INTO `seats`');
-			expect(insert.text).toContain('?');
-			expect(insert.text).not.toContain('RETURNING');
-
-			const select = buildSelectQuery(currentSqlDialect(), seatTable, {
-				where: { name: { ilike: '%eng%' } },
-			});
-
-			expect(select.text).toContain('LIKE ?');
-
-			const del = buildDeleteByIdQuery(currentSqlDialect(), seatTable, 9);
-
-			expect(del.text).toContain('DELETE FROM `seats`');
-			expect(del.text).not.toContain('RETURNING');
-			expect(del.params).toEqual([9]);
+	test('rejects unsafe identifiers', () => {
+		runWithSqlDialect('pgsql', () => {
+			expect(() => currentSqlDialect().quoteIdentifier('users;drop')).toThrow(
+				'Invalid SQL identifier',
+			);
 		});
-	});
-
-	test('SQLite uses question marks, double quotes, LIKE, and RETURNING', () => {
-		runWithSqlDialect('sqlite', () => {
-			const dialect = currentSqlDialect();
-
-			expect(dialect.placeholder(1)).toBe('?');
-			expect(dialect.quoteIdentifier('users')).toBe('"users"');
-			expect(dialect.ilikeOperator()).toBe('LIKE');
-			expect(dialect.nowExpression()).toBe("strftime('%Y-%m-%dT%H:%M:%fZ', 'now')");
-			expect(dialect.returningClause('id')).toBe(' RETURNING id');
-			expect(dialect.nullsLastSuffix()).toBe('');
-
-			expect(dialect.castToText('?')).toBe('CAST(? AS TEXT)');
-
-			const insert = buildInsertQuery(currentSqlDialect(), seatTable, { name: 'Design' });
-
-			expect(insert.text).toContain('RETURNING');
-			expect(insert.params).toEqual(['Design']);
-		});
-	});
-
-	test('rejects unsafe identifiers on every dialect', () => {
-		for (const driver of ['pgsql', 'mysql', 'sqlite'] as const) {
-			runWithSqlDialect(driver, () => {
-				expect(() => currentSqlDialect().quoteIdentifier('users;drop')).toThrow(
-					'Invalid SQL identifier',
-				);
-			});
-		}
 	});
 
 	test('missing context rejects ambient environment selection', () => {
 		const previous = process.env.DB_CONNECTION;
 
-		process.env.DB_CONNECTION = 'mysql';
+		process.env.DB_CONNECTION = 'pgsql';
 		try {
 			expect(() => currentSqlDialect()).toThrow('SQL dialect context is required');
 		} finally {
@@ -113,23 +55,22 @@ describe('SQL dialect', () => {
 		}
 	});
 
-	test('nested runWithSqlDialect restores the outer dialect', () => {
+	test('nested runWithSqlDialect on one dialect restores the outer context and then none', () => {
 		runWithSqlDialect('pgsql', () => {
-			runWithSqlDialect('sqlite', () => {
-				expect(currentSqlDialect().driver).toBe('sqlite');
+			runWithSqlDialect('pgsql', () => {
+				expect(currentSqlDialect().driver).toBe('pgsql');
 			});
 			expect(currentSqlDialect().driver).toBe('pgsql');
 		});
+		expect(() => currentSqlDialect()).toThrow('SQL dialect context is required');
 	});
 
 	test('dialectFor is explicit and does not establish a context', () => {
 		expect(dialectFor('pgsql').placeholder(2)).toBe('$2');
-		expect(dialectFor('mysql').driver).toBe('mysql');
-		expect(dialectFor('sqlite').castToText('x')).toBe('CAST(x AS TEXT)');
 		expect(() => currentSqlDialect()).toThrow('SQL dialect context is required');
 	});
 
-	test('concurrent contexts retain dialects across interleaved awaits and restore on failure', async () => {
+	test('concurrent PostgreSQL contexts stay owned across interleaved awaits and restore on failure', async () => {
 		let release!: () => void;
 
 		const gate = new Promise<void>((resolve) => {
@@ -143,32 +84,33 @@ describe('SQL dialect', () => {
 			throw new Error('owned failure');
 		});
 
-		const mysql = runWithSqlDialect('mysql', async () => {
-			expect(currentSqlDialect().driver).toBe('mysql');
+		const sibling = runWithSqlDialect('pgsql', async () => {
+			expect(currentSqlDialect().driver).toBe('pgsql');
 			release();
 			await Promise.resolve();
-			expect(currentSqlDialect().driver).toBe('mysql');
-			await runWithSqlDialect('sqlite', async () => {
+			expect(currentSqlDialect().driver).toBe('pgsql');
+			await runWithSqlDialect('pgsql', async () => {
 				await Promise.resolve();
-				expect(currentSqlDialect().driver).toBe('sqlite');
+				expect(currentSqlDialect().driver).toBe('pgsql');
 			});
-			expect(currentSqlDialect().driver).toBe('mysql');
+			expect(currentSqlDialect().driver).toBe('pgsql');
 		});
 
-		const outcomes = await Promise.allSettled([postgres, mysql]);
+		const outcomes = await Promise.allSettled([postgres, sibling]);
 
 		expect(outcomes[0]).toMatchObject({ status: 'rejected', reason: new Error('owned failure') });
 		expect(outcomes[1]).toEqual({ status: 'fulfilled', value: undefined });
 		expect(() => currentSqlDialect()).toThrow('SQL dialect context is required');
 	});
 
-	test('full-text search is refused off PostgreSQL', () => {
-		runWithSqlDialect('mysql', () => {
-			expect(() =>
-				buildSelectQuery(currentSqlDialect(), seatTable, {
-					where: { name: { tsMatch: 'backend' } } as never,
-				}),
-			).toThrow('Full-text search (tsMatch) is only available on PostgreSQL.');
+	test('full-text search compiles to a PostgreSQL text-search predicate', () => {
+		runWithSqlDialect('pgsql', () => {
+			const built = buildSelectQuery(currentSqlDialect(), seatTable, {
+				where: { name: { tsMatch: 'backend' } } as never,
+			});
+
+			expect(built.text).toContain("@@ plainto_tsquery('english', $1)");
+			expect(built.params).toEqual(['backend']);
 		});
 	});
 });

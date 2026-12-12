@@ -8,11 +8,18 @@ import {
 	type ModelDefinition,
 } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
+import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+	UNOPENED_POSTGRES,
+} from '../../helpers/isolatedPostgres';
 
 type Row = { sku: string; title: string };
 
@@ -45,12 +52,25 @@ const ProductDefinition = defineModel({
 
 const config = {
 	default: 'main',
-	connections: { main: { driver: 'sqlite' as const, filename: ':memory:' } },
+	connections: { main: UNOPENED_POSTGRES },
 	repositories: [repository],
 	models: [ProductDefinition],
 };
 
-async function schema(db: Parameters<Parameters<typeof withBoundDatabase>[1]>[0]) {
+/** An application on its own PostgreSQL database; stopping the application drops it. */
+async function isolatedApplication() {
+	const database = await createIsolatedPostgres('b1_modeldef');
+
+	return createApplication({
+		providers: [isolatedPostgresProvider(database)],
+		services: createDatabaseBindings({
+			...config,
+			connections: { main: isolatedConnection(database) },
+		}),
+	});
+}
+
+async function schema(db: DatabaseSession) {
 	await db.execute({
 		text: 'CREATE TABLE definition_products (sku TEXT PRIMARY KEY, title TEXT NOT NULL)',
 		params: [],
@@ -82,7 +102,8 @@ describe('declarative model repositories', () => {
 
 		expect(constructors).toBe(0);
 		expect(Object.isFrozen(FeaturedDefinition)).toBe(true);
-		await withBoundDatabase(
+		await withIsolatedBoundDatabase(
+			'b1_modeldef',
 			{ definition: { ...config, models: [ProductDefinition, FeaturedDefinition] } },
 			async (db) => {
 				const model = db.model(ProductDefinition);
@@ -99,7 +120,7 @@ describe('declarative model repositories', () => {
 		);
 	});
 	test('preserves concrete models, non-id primary keys and explicit transaction rollback', async () => {
-		const app = createApplication({ providers: [], services: createDatabaseBindings(config) });
+		const app = await isolatedApplication();
 
 		await app.start();
 		try {
@@ -132,10 +153,7 @@ describe('declarative model repositories', () => {
 		}
 	});
 	test('the same definitions follow concurrent explicit application connections', async () => {
-		const apps = [
-			createApplication({ providers: [], services: createDatabaseBindings(config) }),
-			createApplication({ providers: [], services: createDatabaseBindings(config) }),
-		];
+		const apps = [await isolatedApplication(), await isolatedApplication()];
 
 		await Promise.all(apps.map((app) => app.start()));
 		try {
@@ -186,7 +204,8 @@ describe('declarative model repositories', () => {
 			construct: (state, binding) => new Product(state, binding),
 		});
 
-		await withBoundDatabase(
+		await withIsolatedBoundDatabase(
+			'b1_modeldef',
 			{
 				definition: {
 					...config,
@@ -225,12 +244,16 @@ describe('declarative model repositories', () => {
 			construct: (state, binding) => new Parent(state, binding),
 		});
 
-		await withBoundDatabase({ definition: { ...config, models: [parent, child] } }, async (db) => {
-			expect(db.model(parent).newRecord({ sku: 'parent', title: 'parent' }).children().kind).toBe(
-				'hasMany',
-			);
-			expect(db.model(parent)).toBe(db.model(parent));
-		});
+		await withIsolatedBoundDatabase(
+			'b1_modeldef',
+			{ definition: { ...config, models: [parent, child] } },
+			async (db) => {
+				expect(db.model(parent).newRecord({ sku: 'parent', title: 'parent' }).children().kind).toBe(
+					'hasMany',
+				);
+				expect(db.model(parent)).toBe(db.model(parent));
+			},
+		);
 	});
 	test('duplicate aliases fail before entity constructors and pool startup', () => {
 		let constructors = 0;
@@ -263,7 +286,7 @@ describe('declarative model repositories', () => {
 			construct: (state, binding) => new Product(state, binding),
 		});
 
-		await withBoundDatabase({ definition: config }, async (db) => {
+		await withIsolatedBoundDatabase('b1_modeldef', { definition: config }, async (db) => {
 			expect(() => db.model(missing)).toThrow();
 			expect(db.model(ProductDefinition).repository().getTable()).toEqual(table);
 		});

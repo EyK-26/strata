@@ -19,26 +19,21 @@ const table = defineTable<
 	'id'
 >({ name: 'stock', primaryKey: 'id', columns: ['id', 'owner', 'stock', 'deleted_at'] });
 
-test('conditional mutation binding and RETURNING across dialects', () => {
-	for (const driver of ['pgsql', 'sqlite', 'mysql'] as const) {
-		runWithSqlDialect(driver, () => {
-			const built = buildConditionalWriteQuery(
-				currentSqlDialect(),
-				table,
-				'update',
-				{ stock: 9 },
-				{ where: { id: 1, owner: "old'; DROP TABLE stock;--" } },
-			);
+test('conditional mutation binding and RETURNING on PostgreSQL', () => {
+	runWithSqlDialect('pgsql', () => {
+		const built = buildConditionalWriteQuery(
+			currentSqlDialect(),
+			table,
+			'update',
+			{ stock: 9 },
+			{ where: { id: 1, owner: "old'; DROP TABLE stock;--" } },
+		);
 
-			expect(built.params).toEqual([9, 1, "old'; DROP TABLE stock;--"]);
-			expect(built.text).not.toContain('DROP TABLE');
-			expect(built.text.includes('RETURNING')).toBe(driver !== 'mysql');
-
-			if (driver === 'pgsql') {
-				expect(built.text).toContain('"stock"."owner" = $3');
-			}
-		});
-	}
+		expect(built.params).toEqual([9, 1, "old'; DROP TABLE stock;--"]);
+		expect(built.text).not.toContain('DROP TABLE');
+		expect(built.text).toContain('RETURNING');
+		expect(built.text).toContain('"stock"."owner" = $3');
+	});
 });
 test('empty predicates and unsupported selection options are rejected before mutation', async () => {
 	let writes = 0;
@@ -98,18 +93,6 @@ test('empty predicates and unsupported selection options are rejected before mut
 					[],
 				),
 			).toThrow('nonempty');
-			runWithSqlDialect('mysql', () =>
-				expect(() =>
-					buildConditionalWriteQuery(
-						currentSqlDialect(),
-						table,
-						'update',
-						{ stock: 2 },
-						{ where: { id: 1 } },
-						['stock'],
-					),
-				).toThrow('not supported'),
-			);
 		},
 		'pgsql',
 	);
@@ -157,32 +140,6 @@ test('protected predicates survive OR, and deletes respect soft-deletion scopes'
 		},
 	);
 });
-test('MySQL affectedRows metadata is used rather than result array length', async () => {
-	await runWithSqlDialect('mysql', async () => {
-		const connection = {
-			async unsafe<T>(): Promise<T[]> {
-				return JSON.parse('[{"affectedRows":0}]');
-			},
-		};
-
-		const definition = defineRepository({
-			name: 'Stock',
-			table,
-			dependencies: [],
-			create: (binding) => new BaseRepository(binding),
-		});
-
-		await withRepositories(
-			connection,
-			[definition] as const,
-			async ([repo]) => {
-				expect(await repo.query().where({ owner: 'stale' }).update({ stock: 2 })).toBe(0);
-			},
-			'mysql',
-		);
-	});
-});
-
 test('bulk writes do not synthesize row observer or transactional-listener events', async () => {
 	let calls = 0;
 

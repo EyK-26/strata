@@ -55,12 +55,6 @@ function buildOrderByClause<TEntity extends object>(
 			return ordered;
 		}
 
-		// MySQL lacks NULLS FIRST/LAST. A null discriminator precedes the value
-		// in the same order item, leaving subsequent tie-breakers unchanged.
-		if (dialect.driver === 'mysql') {
-			return `(${reference} IS NULL) ${nulls === 'first' ? 'DESC' : 'ASC'}, ${ordered}`;
-		}
-
 		return `${ordered} NULLS ${nulls.toUpperCase()}`;
 	});
 

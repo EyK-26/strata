@@ -10,17 +10,18 @@ import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/securit
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
 
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 async function withSql<T>(
 	connection: { unsafe: <R>(query: string, params?: readonly unknown[]) => Promise<R[]> },
-	driver: 'pgsql' | 'mysql',
+	driver: 'pgsql',
 	work: (database: DatabaseSession) => Promise<T>,
 ): Promise<T> {
 	return withBoundDatabase(
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 			},
 			connection,
 			driver,
@@ -160,24 +161,19 @@ describe('completePasswordLogin', () => {
 			});
 		}
 
-		for (const rows of [[], [null], [{}], [{ affectedRows: 0 }], [{ affectedRows: 2 }]]) {
-			const empty = { unsafe: async <T>() => rows as T[] };
+		for (const rows of [[], [{ id: 1 }, { id: 1 }]]) {
+			const unexpected = { unsafe: async <T>() => rows as T[] };
 
-			await withSql(empty, 'mysql', async (database) => {
+			await withSql(unexpected, 'pgsql', async (database) => {
 				await expect(
 					persistConsumedRecoveryHash(database, 1, '["used"]', 'used'),
 				).rejects.toMatchObject({ status: 422 });
 			});
 		}
 
-		await withSql({ unsafe: async <T>() => [{ affectedRows: 1 }] as T[] }, 'mysql', (database) =>
+		await withSql({ unsafe: async <T>() => [{ id: 1 }] as T[] }, 'pgsql', (database) =>
 			persistConsumedRecoveryHash(database, 1, '["used"]', 'used'),
 		);
-		await withSql({ unsafe: async () => [] }, 'pgsql', async (database) => {
-			await expect(
-				persistConsumedRecoveryHash(database, 1, '["used"]', 'used'),
-			).rejects.toMatchObject({ status: 422 });
-		});
 		await expect(
 			withSql(
 				{

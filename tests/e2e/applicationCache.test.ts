@@ -42,7 +42,7 @@ test('installed canonical cache bindings own loaders, honor overrides and retain
 
 		// Root imports retain existing optional peers; pin the same installed versions,
 		// with an independent consumer dependency tree and no framework source aliases.
-		for (const name of ['eta', 'mysql2', '@node-saml/node-saml', 'typescript', '@types/bun']) {
+		for (const name of ['eta', '@node-saml/node-saml', 'typescript', '@types/bun']) {
 			const manifest = JSON.parse(
 				await readFile(join(root, 'node_modules', name, 'package.json'), 'utf8'),
 			);

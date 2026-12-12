@@ -12,6 +12,7 @@ import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 const observe = <T>(promise: Promise<T>) =>
 	promise.then(
@@ -363,7 +364,7 @@ test('B4 bookkeeping blanks whole invocation and joins actual unsafe thenable re
 		providers: [],
 		services: createDatabaseBindings({
 			default: 'main',
-			connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+			connections: { main: UNOPENED_POSTGRES },
 		}),
 	});
 

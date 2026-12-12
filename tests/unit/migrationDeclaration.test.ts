@@ -1,151 +1,140 @@
-import { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
 
 import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { defineMigration } from '@getstrata/core/database/migrations/declaration';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
+import { SQL } from 'bun';
 
-function fixture() {
-	const sqlite = new Database(':memory:');
+import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
-	const db: MigrationDatabase = {
-		async unsafe<T = unknown>(sql: string, params: readonly unknown[] = []): Promise<T[]> {
-			return sqlite.query(sql).all(...(params as (string | number | null)[])) as T[];
-		},
-	};
+/** Runs `work` against a fresh PostgreSQL database, closing its pool and dropping the database. */
+function withFixture(work: (db: MigrationDatabase) => Promise<void>): Promise<void> {
+	return withIsolatedPostgres(async (database) => {
+		const sql = new SQL({ url: database.url, max: 1 });
 
-	return { sqlite, db };
+		const db: MigrationDatabase = {
+			async unsafe<T = unknown>(query: string, params: readonly unknown[] = []): Promise<T[]> {
+				return [...(await sql.unsafe(query, [...params]))] as T[];
+			},
+		};
+
+		try {
+			await work(db);
+		} finally {
+			await sql.close();
+		}
+	}, 'b3_migrations');
 }
 
 describe('declarative migrations', () => {
-	test('executes SQLite schema plans, supplies raw access, and forwards reset context', async () => {
-		const { sqlite, db } = fixture();
+	test('executes PostgreSQL schema plans, supplies raw access, and forwards reset context', () =>
+		withFixture(async (db) => {
+			let downContext: unknown;
 
-		let downContext: unknown;
+			const migration = defineMigration({
+				name: 'products',
+				async up(schema, selected) {
+					expect(selected).toBe(db);
+					schema.create('products', (table) => {
+						table.id();
+						table.string('title');
+					});
+					await selected.unsafe('CREATE TABLE migration_marker (value TEXT)');
+					await selected.unsafe('INSERT INTO migration_marker VALUES ($1)', ['raw']);
+				},
+				async down(schema, selected, context) {
+					expect(selected).toBe(db);
+					downContext = context;
+					schema.drop('products');
+					await selected.unsafe('DROP TABLE migration_marker');
+				},
+			});
 
-		const migration = defineMigration({
-			name: 'products',
-			async up(schema, selected) {
-				expect(selected).toBe(db);
-				schema.create('products', (table) => {
-					table.id();
-					table.string('title');
-				});
-				await selected.unsafe('CREATE TABLE migration_marker (value TEXT)');
-				await selected.unsafe('INSERT INTO migration_marker VALUES (?)', ['raw']);
-			},
-			async down(schema, selected, context) {
-				expect(selected).toBe(db);
-				downContext = context;
-				schema.drop('products');
-				await selected.unsafe('DROP TABLE migration_marker');
-			},
-		});
-
-		try {
-			await runWithSqlDialect('sqlite', () => migration.up(db));
-			await db.unsafe('INSERT INTO products (title) VALUES (?)', ['Notebook']);
+			await runWithSqlDialect('pgsql', () => migration.up(db));
+			await db.unsafe('INSERT INTO products (title) VALUES ($1)', ['Notebook']);
 			expect(await db.unsafe('SELECT title FROM products')).toEqual([{ title: 'Notebook' }]);
 			expect(await db.unsafe('SELECT value FROM migration_marker')).toEqual([{ value: 'raw' }]);
 			const context = { operation: 'fresh' } as const;
 
-			await runWithSqlDialect('sqlite', () => migration.down(db, context));
+			await runWithSqlDialect('pgsql', () => migration.down(db, context));
 			expect(downContext).toBe(context);
 			expect(
 				await db.unsafe(
-					"SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('products', 'migration_marker')",
+					"SELECT to_regclass('products') AS products, to_regclass('migration_marker') AS marker",
 				),
-			).toEqual([]);
-		} finally {
-			sqlite.close();
-		}
-	});
+			).toEqual([{ products: null, marker: null }]);
+		}));
 
-	test('captures immutable callbacks and supports ordinary rollback without context', async () => {
-		const { sqlite, db } = fixture();
+	test('captures immutable callbacks and supports ordinary rollback without context', () =>
+		withFixture(async (db) => {
+			let called = 0;
 
-		let called = 0;
+			const declaration = {
+				name: 'original',
+				up: () => {
+					called++;
+				},
+				down: (_schema: unknown, _db: unknown, context: unknown = undefined) => {
+					expect(context).toBeUndefined();
+					called++;
+				},
+			};
 
-		const declaration = {
-			name: 'original',
-			up: () => {
-				called++;
-			},
-			down: (_schema: unknown, _db: unknown, context: unknown = undefined) => {
-				expect(context).toBeUndefined();
-				called++;
-			},
-		};
+			const migration = defineMigration(declaration);
 
-		const migration = defineMigration(declaration);
-
-		declaration.name = 'changed';
-		declaration.up = () => {
-			throw new Error('replaced');
-		};
-		try {
+			declaration.name = 'changed';
+			declaration.up = () => {
+				throw new Error('replaced');
+			};
 			expect(Object.isFrozen(migration)).toBe(true);
 			expect(migration.name).toBe('original');
-			await runWithSqlDialect('sqlite', async () => {
+			await runWithSqlDialect('pgsql', async () => {
 				await migration.up(db);
 				await migration.down(db);
 			});
 			expect(called).toBe(2);
-		} finally {
-			sqlite.close();
-		}
-	});
+		}));
 
-	test('does not execute a queued plan when its async callback fails', async () => {
-		const { sqlite, db } = fixture();
+	test('does not execute a queued plan when its async callback fails', () =>
+		withFixture(async (db) => {
+			const failure = new Error('declaration failed');
 
-		const failure = new Error('declaration failed');
+			const migration = defineMigration({
+				name: 'failure',
+				async up(schema) {
+					schema.create('should_not_exist', (table) => {
+						table.id();
+					});
+					await Promise.resolve();
+					throw failure;
+				},
+				down() {},
+			});
 
-		const migration = defineMigration({
-			name: 'failure',
-			async up(schema) {
-				schema.create('should_not_exist', (table) => {
-					table.id();
-				});
-				await Promise.resolve();
-				throw failure;
-			},
-			down() {},
-		});
+			await expect(runWithSqlDialect('pgsql', () => migration.up(db))).rejects.toBe(failure);
+			expect(await db.unsafe("SELECT to_regclass('should_not_exist') AS name")).toEqual([
+				{ name: null },
+			]);
+		}));
 
-		try {
-			await expect(runWithSqlDialect('sqlite', () => migration.up(db))).rejects.toBe(failure);
-			expect(
-				await db.unsafe("SELECT name FROM sqlite_master WHERE name = 'should_not_exist'"),
-			).toEqual([]);
-		} finally {
-			sqlite.close();
-		}
-	});
+	test('propagates SQL failure without pretending earlier raw work was rolled back', () =>
+		withFixture(async (db) => {
+			const migration = defineMigration({
+				name: 'sql_failure',
+				async up(schema, selected) {
+					await selected.unsafe('CREATE TABLE retained_raw (id INTEGER)');
+					schema.table('missing_table', (table) => {
+						table.string('value');
+					});
+				},
+				down() {},
+			});
 
-	test('propagates SQL failure without pretending earlier raw work was rolled back', async () => {
-		const { sqlite, db } = fixture();
-
-		const migration = defineMigration({
-			name: 'sql_failure',
-			async up(schema, selected) {
-				await selected.unsafe('CREATE TABLE retained_raw (id INTEGER)');
-				schema.table('missing_table', (table) => {
-					table.string('value');
-				});
-			},
-			down() {},
-		});
-
-		try {
-			await expect(runWithSqlDialect('sqlite', () => migration.up(db))).rejects.toThrow();
-			expect(await db.unsafe("SELECT name FROM sqlite_master WHERE name = 'retained_raw'")).toEqual(
-				[{ name: 'retained_raw' }],
-			);
-		} finally {
-			sqlite.close();
-		}
-	});
+			await expect(runWithSqlDialect('pgsql', () => migration.up(db))).rejects.toThrow();
+			expect(await db.unsafe("SELECT to_regclass('retained_raw')::text AS name")).toEqual([
+				{ name: 'retained_raw' },
+			]);
+		}));
 
 	test('rejects invalid declarations before executing callbacks', () => {
 		for (const value of [

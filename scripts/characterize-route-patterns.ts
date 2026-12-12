@@ -156,7 +156,7 @@ try {
 		'Use Bun >=1.4.4; do not change the global Bun install.',
 	);
 	fixture = await createGeneratedSecurityApp(
-		'sqlite',
+		'column',
 		[
 			'--frontend=api',
 			'--tenancy=none',
@@ -204,7 +204,7 @@ try {
 		DATABASE_URL: fixture.runtimeUrl,
 		APP_DATABASE_URL: fixture.runtimeUrl,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
-		DB_CONNECTION: 'sqlite',
+		DB_CONNECTION: 'pgsql',
 		TENANCY_DRIVER: 'none',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',

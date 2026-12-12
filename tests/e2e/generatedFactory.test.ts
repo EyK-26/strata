@@ -4,23 +4,27 @@ import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp.ts';
 import { GeneratedSecurityAppOwner } from '../helpers/generatedSecurityAppOwner.ts';
+import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolatedPostgres.ts';
 import { STARTUP_PROBE_OPTIONS } from '../helpers/startupProbe.ts';
 
-test('shipped Factory scaffold preserves selected SQLite scopes through public package exports', async () => {
-	const fixture = await createGeneratedSecurityApp('sqlite', STARTUP_PROBE_OPTIONS);
+test('shipped Factory scaffold preserves selected PostgreSQL scopes through public package exports', async () => {
+	const fixture = await createGeneratedSecurityApp('column', STARTUP_PROBE_OPTIONS);
 
 	// Reuse the fixture owner's joined child/stream/termination protocol without
 	// giving this child-only owner authority to delete the generated app root.
 	const identity = crypto.randomUUID().replaceAll('-', '');
 
-	const children = new GeneratedSecurityAppOwner(
-		`generated_security_${identity}`,
-		`q01_${identity.slice(0, 18)}`,
-	);
+	const children = new GeneratedSecurityAppOwner(`generated_security_${identity}`);
 
 	const errors: unknown[] = [];
 
+	const databases: IsolatedPostgres[] = [];
+
 	try {
+		databases.push(
+			await createIsolatedPostgres('factory_a'),
+			await createIsolatedPostgres('factory_b'),
+		);
 		const module = join(fixture.app, 'src/modules/widget');
 
 		await mkdir(module, { recursive: true });
@@ -46,7 +50,11 @@ test('shipped Factory scaffold preserves selected SQLite scopes through public p
 			join(target, 'consumer.ts'),
 		);
 		await children.runChild([process.execPath, 'run', 'check'], fixture.app, 45_000);
-		await children.runChild([process.execPath, join(target, 'consumer.ts')], fixture.app, 45_000);
+		await children.runChild(
+			[process.execPath, join(target, 'consumer.ts'), ...databases.map(({ url }) => url)],
+			fixture.app,
+			45_000,
+		);
 	} catch (error) {
 		errors.push(error);
 	} finally {
@@ -60,6 +68,14 @@ test('shipped Factory scaffold preserves selected SQLite scopes through public p
 		}
 
 		if (childrenConfirmed) {
+			for (const database of databases) {
+				try {
+					await database.drop();
+				} catch (error) {
+					errors.push(error);
+				}
+			}
+
 			try {
 				await fixture.close();
 			} catch (error) {

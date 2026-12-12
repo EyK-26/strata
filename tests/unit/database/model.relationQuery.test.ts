@@ -14,6 +14,7 @@ import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
 interface User {
 	id: number;
@@ -264,7 +265,7 @@ async function withModels(
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 				repositories: [users, positions, applications, tags, imageRepository],
 				models: [
 					UserDefinition,
@@ -924,7 +925,7 @@ describe('immutable-alias shop-shaped eager loads', () => {
 
 	const shopConfig = {
 		default: 'main',
-		connections: { main: { driver: 'sqlite' as const, filename: ':memory:' } },
+		connections: { main: UNOPENED_POSTGRES },
 		repositories: [categories, products, cartItems],
 		models: [Category, Product, CartItem],
 	};

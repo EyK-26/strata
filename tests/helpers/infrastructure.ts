@@ -28,8 +28,6 @@ const DEFAULT_PORTS: Readonly<Record<string, number>> = {
 	'rediss:': 6379,
 	'postgres:': 5432,
 	'postgresql:': 5432,
-	'mysql:': 3306,
-	'mariadb:': 3306,
 };
 
 /**

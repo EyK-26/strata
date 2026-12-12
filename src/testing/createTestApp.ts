@@ -13,6 +13,8 @@ import { createRoutes } from '../bootstrap/createRoutes';
 interface CreateTestAppOptions {
 	/** Explicit overrides let integration tests use their own migrated database. */
 	application?: AppContextOptions;
+	/** A PostgreSQL URL for the default application, used when `application` is not given. */
+	databaseUrl?: string;
 }
 
 interface TestApp {
@@ -24,14 +26,20 @@ interface TestApp {
 	stop: () => Promise<void>;
 }
 
-async function createTestApp(options: CreateTestAppOptions = {}): Promise<TestApp> {
-	const configured: AppContextOptions = options.application ?? {
+function defaultApplication(databaseUrl: string | undefined): AppContextOptions {
+	if (databaseUrl === undefined) {
+		throw new TypeError(
+			'createTestApp needs a database: pass `databaseUrl` (a PostgreSQL URL) for the default application, or `application` for your own.',
+		);
+	}
+
+	return {
 		connection: 'test',
 		definition: {
 			providers: [],
 			services: createDatabaseBindings({
 				default: 'test',
-				connections: { test: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { test: { driver: 'pgsql', url: databaseUrl } },
 			}),
 		},
 		http: {
@@ -46,6 +54,10 @@ async function createTestApp(options: CreateTestAppOptions = {}): Promise<TestAp
 			}),
 		},
 	};
+}
+
+async function createTestApp(options: CreateTestAppOptions = {}): Promise<TestApp> {
+	const configured = options.application ?? defaultApplication(options.databaseUrl);
 
 	// createAppContext boots every provider (assigning routes) before any transport setup, and
 	// resolves only after every transport (assigning server) has started.

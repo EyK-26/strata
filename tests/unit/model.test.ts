@@ -13,6 +13,7 @@ import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 interface Widget {
 	id: number;
@@ -134,7 +135,7 @@ async function withModels(
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+				connections: { main: UNOPENED_POSTGRES },
 				repositories: [widgetDefinition, tagDefinition],
 				models: [WidgetDefinition, TagDefinition, TinyDefinition],
 			},

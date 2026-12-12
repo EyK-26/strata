@@ -256,12 +256,12 @@ try {
 						continue;
 					}
 
-					const { profile, app, record } = item;
+					const { app, record } = item;
 
 					let fixture: Awaited<ReturnType<typeof createStarterPairwiseDatabase>> | undefined;
 
 					try {
-						fixture = await createStarterPairwiseDatabase(profile.layers.database);
+						fixture = await createStarterPairwiseDatabase('postgres');
 						const env: Record<string, string | undefined> = { ...runtimeEnv };
 
 						for (const line of (await readFile(join(app, '.env.example'), 'utf8')).split('\n')) {

@@ -8,6 +8,8 @@ import { createRawPostgresPoolFromNative } from '@getstrata/core/database/rawPos
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 
+import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+
 // Other former global acquisition cases map to databaseSessions/native protocol in LEDGER.txt.
 test('an admitted canonical body survives acquisition abort and uses one checkout through savepoint and observers', async () => {
 	const controller = new AbortController();
@@ -48,7 +50,7 @@ test('an admitted canonical body survives acquisition abort and uses one checkou
 
 	const services = createDatabaseBindings({
 		default: 'main',
-		connections: { main: { driver: 'sqlite', filename: ':memory:' } },
+		connections: { main: UNOPENED_POSTGRES },
 	});
 
 	const resource = services.find((item) => item.kind === 'resource');

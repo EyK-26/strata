@@ -107,7 +107,7 @@ async function fixture(
 		}
 
 		client.close();
-		const result = await persistence.application.stop();
+		const result = await persistence.close();
 
 		expect(result.successful).toBe(true);
 		restoreEnvVar('APP_KEY_PREFIX', previousPrefix);

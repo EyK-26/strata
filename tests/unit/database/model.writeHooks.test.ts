@@ -9,7 +9,7 @@ import {
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Row = { id: number; name: string; qty: number };
 
@@ -74,25 +74,25 @@ async function withWriteHook(
 		construct: (state, binding) => new Entity(state, binding),
 	});
 
-	await withBoundDatabase(
+	await withIsolatedBoundDatabase(
+		'b1_writehooks',
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
 				repositories: [repository],
 				models: [definition],
 			},
 		},
 		async (db) => {
 			await db.execute({
-				text: 'CREATE TABLE write_hook_items(id INTEGER PRIMARY KEY,name TEXT NOT NULL,qty INTEGER NOT NULL)',
+				text: 'CREATE TABLE write_hook_items(id SERIAL PRIMARY KEY,name TEXT NOT NULL,qty INTEGER NOT NULL)',
 				params: [],
 			});
 			await verify({
 				Item: db.model(definition),
 				storedRow: async (id) => {
 					const rows = await db.execute<Row>({
-						text: 'SELECT * FROM write_hook_items WHERE id = ?',
+						text: 'SELECT * FROM write_hook_items WHERE id = $1',
 						params: [id],
 					});
 
@@ -104,7 +104,7 @@ async function withWriteHook(
 				},
 				replaceQuantity: (id, qty) =>
 					db.execute({
-						text: 'UPDATE write_hook_items SET qty = ? WHERE id = ?',
+						text: 'UPDATE write_hook_items SET qty = $1 WHERE id = $2',
 						params: [qty, id],
 					}),
 				inputs,

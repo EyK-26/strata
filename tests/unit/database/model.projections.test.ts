@@ -7,10 +7,9 @@ import {
 	defineRepository,
 } from '@getstrata/core/database/definitions';
 import { Model } from '@getstrata/core/database/model';
-import { createSqliteConnection } from '@getstrata/core/database/sqliteConnection';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Row = {
 	id: number;
@@ -72,41 +71,39 @@ async function fixture(
 		selects: string[],
 	) => Promise<void>,
 ) {
-	const connection = createSqliteConnection(':memory:');
-
 	const selects: string[] = [];
 
-	try {
-		await connection.unsafe(
-			'CREATE TABLE projection_products(id INTEGER PRIMARY KEY,tenant_id INTEGER DEFAULT 1,title TEXT NOT NULL,price INTEGER DEFAULT 10,active INTEGER DEFAULT 1,meta TEXT DEFAULT \'{"tags":[]}\',note TEXT)',
-		);
-		await connection.unsafe(
-			"INSERT INTO projection_products VALUES(1,1,'one',10,1,'{\"tags\":[\"first\"]}',null),(2,1,'two',20,0,'{\"tags\":[]}',null),(3,2,'other',30,1,'{\"tags\":[]}',null)",
-		);
-		await withBoundDatabase(
-			{
-				definition: {
-					default: 'main',
-					connections: { main: { driver: 'sqlite', filename: ':memory:' } },
-					repositories: [repository],
-					models: [ProductDefinition, FeaturedDefinition],
-				},
-				driver: 'sqlite',
-				connection: {
-					unsafe: async <T>(sql: string, params: readonly unknown[] = []) => {
-						if (sql.startsWith('SELECT')) {
-							selects.push(sql);
-						}
-
-						return connection.unsafe<T>(sql, params);
-					},
-				},
+	await withIsolatedBoundDatabase(
+		'b1_projections',
+		{
+			definition: {
+				default: 'main',
+				repositories: [repository],
+				models: [ProductDefinition, FeaturedDefinition],
 			},
-			async (db) => work(db.model(ProductDefinition), db.model(FeaturedDefinition), selects),
-		);
-	} finally {
-		connection.close();
-	}
+			observe: (statement) => {
+				if (statement.text.startsWith('SELECT')) {
+					selects.push(statement.text);
+				}
+			},
+		},
+		async (db) => {
+			await db.execute({
+				text: 'CREATE TABLE projection_products(id SERIAL PRIMARY KEY,tenant_id INTEGER DEFAULT 1,title TEXT NOT NULL,price INTEGER DEFAULT 10,active BOOLEAN DEFAULT TRUE,meta JSONB DEFAULT \'{"tags":[]}\',note TEXT)',
+				params: [],
+			});
+			await db.execute({
+				text: "INSERT INTO projection_products VALUES(1,1,'one',10,TRUE,'{\"tags\":[\"first\"]}',null),(2,1,'two',20,FALSE,'{\"tags\":[]}',null),(3,2,'other',30,TRUE,'{\"tags\":[]}',null)",
+				params: [],
+			});
+			await db.execute({
+				text: "SELECT setval(pg_get_serial_sequence('projection_products', 'id'), 3)",
+				params: [],
+			});
+			selects.length = 0;
+			await work(db.model(ProductDefinition), db.model(FeaturedDefinition), selects);
+		},
+	);
 }
 
 test('projection keeps tenant scopes and boolean/JSON casts but exposes no omitted fields or model methods', async () => {

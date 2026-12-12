@@ -1,8 +1,3 @@
-import { Database } from 'bun:sqlite';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { runOutboxWorkerCommand } from '@getstrata/cli/outboxWorker';
 import type { ResourceSpec } from '@getstrata/core/contracts/application';
@@ -17,6 +12,9 @@ import {
 } from '@getstrata/core/events/outbox';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
+import { SQL } from 'bun';
+
+import { createIsolatedPostgres, isolatedConnection } from '../helpers/isolatedPostgres';
 
 if (process.argv.includes('--boot-failure')) {
 	const failure = new Error('native boot failure after SIGTERM');
@@ -30,8 +28,9 @@ if (process.argv.includes('--boot-failure')) {
 	throw new Error('Rejected boot unexpectedly completed');
 }
 
-const directory = await mkdtemp(join(tmpdir(), 'strata-outbox-sigterm-'));
-const filename = join(directory, 'outbox.sqlite');
+// The database is dropped when its native pool closes; a killed worker's database is swept by
+// the next process that creates one.
+const isolated = await createIsolatedPostgres('b2_outbox_sig');
 const tenant = { id: 42, slug: 'configured', metadata: { plan: 'custom', region: 'test' } };
 let settled = false;
 let app!: ReturnType<typeof createApplication>;
@@ -63,7 +62,7 @@ const bindings = createSqlOutboxBindings({
 const worker = createOutboxWorkerTransport(bindings.token);
 const database = createDatabaseBindings({
 	default: 'main',
-	connections: { main: { driver: 'sqlite', filename } },
+	connections: { main: isolatedConnection(isolated) },
 	preparation: [bindings.token],
 });
 const pool = database.find((declaration) => declaration.kind === 'resource');
@@ -78,18 +77,17 @@ app = createApplication({
 				await scope.acquire({
 					name: 'shutdown-observer',
 					open: () => ({ ok: true, value: {} }),
-					drain: () => {
+					drain: async () => {
 						if (!settled)
 							throw new Error('Infrastructure drained before actual listener settlement');
-						const inspection = new Database(filename, { readonly: true });
+						const inspection = new SQL({ url: isolated.url, max: 1 });
 						try {
-							const row = inspection.query('SELECT status FROM strata_outbox_delivery').get() as {
-								status: string;
-							};
-							if (row.status !== 'processing')
+							const [row] = await inspection<{ status: string }[]>`
+								SELECT status FROM strata_outbox_delivery`;
+							if (row?.status !== 'processing')
 								throw new Error('Aborted delivery must retain its recoverable lease');
 						} finally {
-							inspection.close();
+							await inspection.close();
 						}
 						console.log('DRAINED');
 					},
@@ -119,7 +117,7 @@ app = createApplication({
 								...native,
 								async close() {
 									await native.close();
-									await rm(directory, { recursive: true, force: true });
+									await isolated.drop();
 									console.log('CLOSED');
 								},
 							},
@@ -136,7 +134,7 @@ await runOutboxWorkerCommand({
 		const invoke = createPersistenceInvocation(app, 'main');
 		const outbox = await app.run((scope) => scope.resolve(bindings.token));
 		await invoke({ kind: 'command', tenant: { id: tenant.id } }, async ({ database }) => {
-			await createOutboxMigration('outbox', 'sqlite').up({
+			await createOutboxMigration('outbox', 'pgsql').up({
 				unsafe: async <T>(text: string, params: readonly unknown[] = []) =>
 					Array.from(await database.execute<T>({ text, params })),
 			});

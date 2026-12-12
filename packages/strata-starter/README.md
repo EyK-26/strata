@@ -14,10 +14,10 @@ This scoped package provides the same generator and also works directly:
 bunx @getstrata/starter my-app
 ```
 
-The wizard selects a frontend, database, authentication, tenancy, cache, queue, mail, and optional integrations. For unattended generation:
+The wizard selects a frontend, authentication, tenancy, cache, queue, mail, and optional integrations. For unattended generation:
 
 ```bash
-bunx @getstrata/starter my-app --yes --frontend=server-htmx --database=sqlite --auth=cookie --no-docker
+bunx @getstrata/starter my-app --yes --frontend=server-htmx --auth=cookie --docker
 ```
 
 Use `--help` for supported flags. A target can be a project name or directory path. Existing output paths are refused, including with `--force`.

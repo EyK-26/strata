@@ -41,10 +41,6 @@ export function createScopedPolicy(
 				throw new TypeError('Invalid established database policy.');
 			}
 
-			if (selected.dialect.driver !== 'pgsql') {
-				throw new TypeError('RLS tenant scope requires PostgreSQL.');
-			}
-
 			if (typeof work !== 'function') {
 				throw new TypeError('Policy callback must be a function.');
 			}

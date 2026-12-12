@@ -11,12 +11,7 @@ import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 const auth = process.argv.find((arg) => arg.startsWith('--auth='))?.slice(7) ?? 'cookie';
 
 assert.ok(['headers', 'cookie', 'token', 'jwt', 'cookie-token', 'cookie-token-jwt'].includes(auth));
-const mysql = process.argv.includes('--mysql');
-
-const postgres = process.argv.includes('--postgres');
-
-assert.ok(!(mysql && postgres), 'Choose one database.');
-const database = mysql ? 'mysql' : postgres ? 'postgres' : 'sqlite';
+const redisServices = process.argv.includes('--redis');
 
 const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
@@ -39,13 +34,13 @@ assert.ok(
 	'Scoped CRUD uses an issued opaque fixture token and an app-owned module schema.',
 );
 const fixture = await createGeneratedSecurityApp(
-	database,
+	'column',
 	[
 		'--frontend=server-htmx',
 		`--auth=${auth}`,
 		'--tenancy=none',
-		`--cache=${mysql ? 'redis' : 'array'}`,
-		`--queue=${mysql ? 'redis' : 'sync'}`,
+		`--cache=${redisServices ? 'redis' : 'array'}`,
+		`--queue=${redisServices ? 'redis' : 'sync'}`,
 		'--mail=smtp',
 		'--mfa',
 		'--email-verification',
@@ -74,7 +69,7 @@ const env = {
 	MIGRATION_DATABASE_URL: '',
 	APP_ENV: 'local',
 	APP_DEBUG: process.argv.includes('--diagnostic') ? 'true' : 'false',
-	DB_CONNECTION: postgres ? 'pgsql' : database,
+	DB_CONNECTION: 'pgsql',
 	APP_URL: origin,
 	PORT: '0',
 	HOST: '127.0.0.1',
@@ -94,8 +89,8 @@ const env = {
 	JWT_SECRET: 'owned-module-jwt-secret-at-least-32-characters',
 	TOKEN_HASH_PEPPER: 'owned-module-pepper',
 	KMS_ENCRYPTION_KEY: 'a'.repeat(64),
-	CACHE_DRIVER: mysql ? 'redis' : 'array',
-	QUEUE_DRIVER: mysql ? 'redis' : 'sync',
+	CACHE_DRIVER: redisServices ? 'redis' : 'array',
+	QUEUE_DRIVER: redisServices ? 'redis' : 'sync',
 	MAIL_DRIVER: 'smtp',
 	MAIL_HOST: '127.0.0.1',
 	MAIL_PORT: '1025',
@@ -381,11 +376,11 @@ try {
 	env.APP_URL = origin;
 	env.PORT = String(port);
 
-	if (mysql) {
+	if (redisServices) {
 		assert.match(ownedRedisPrefix, /^module_[a-f0-9-]+$/);
 		assert.ok(
 			env.REDIS_URL?.trim(),
-			'MySQL module profiles require explicit owned Redis infrastructure.',
+			'Redis module profiles require explicit owned Redis infrastructure.',
 		);
 		redis = new RedisClient(env.REDIS_URL, {
 			autoReconnect: false,
@@ -583,7 +578,7 @@ export default migration;
 
 	await mutate({}, 401);
 
-	if (crud && mysql) {
+	if (crud && redisServices) {
 		checkInterrupted();
 		worker = Bun.spawn([process.execPath, cli, 'queue:work'], {
 			cwd: fixture.app,
@@ -904,5 +899,5 @@ if (redisReceipt) {
 
 throwFailures(failures, 'Installed module verification and cleanup failed.');
 console.log(
-	`PASS installed module ${database}/${auth}/${dev ? 'dev' : 'start'}: explicit model/repository registration, CLI module discovery, API-only OpenAPI, guest 401, unscoped identity 403 and shutdown`,
+	`PASS installed module ${auth}/${dev ? 'dev' : 'start'}: explicit model/repository registration, CLI module discovery, API-only OpenAPI, guest 401, unscoped identity 403 and shutdown`,
 );

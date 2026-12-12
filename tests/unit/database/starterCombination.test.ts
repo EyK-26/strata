@@ -14,7 +14,7 @@ import {
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type OrderRow = { id: number; reference: string; status: string };
 
@@ -129,11 +129,11 @@ async function fixture(
 		construct: (state, binding) => new OrderEntity(state, binding),
 	});
 
-	await withBoundDatabase(
+	await withIsolatedBoundDatabase(
+		'b1_starter',
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
 				repositories: [orderRepository, lineRepository, cancelledRepository],
 				models: [OrderDefinition, LineDefinition, HashDefinition, CancelDefinition],
 			},
@@ -148,11 +148,11 @@ async function fixture(
 		},
 		async (db) => {
 			await db.execute({
-				text: "CREATE TABLE orders(id INTEGER PRIMARY KEY,reference TEXT,status TEXT DEFAULT 'draft')",
+				text: "CREATE TABLE orders(id SERIAL PRIMARY KEY,reference TEXT,status TEXT DEFAULT 'draft')",
 				params: [],
 			});
 			await db.execute({
-				text: 'CREATE TABLE lines(id INTEGER PRIMARY KEY,order_id INTEGER,name TEXT)',
+				text: 'CREATE TABLE lines(id SERIAL PRIMARY KEY,order_id INTEGER,name TEXT)',
 				params: [],
 			});
 			await check({
@@ -205,7 +205,7 @@ test("eager limits retain each parent's ordered children", async () => {
 			parents.map(async (parent) =>
 				(await parent.recentLines().get()).map((line) => {
 					if (typeof line.id !== 'number') {
-						throw new Error('Expected SQLite numeric identity');
+						throw new Error('Expected numeric identity');
 					}
 
 					return line.id;

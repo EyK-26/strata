@@ -21,7 +21,7 @@ async function run(args: string[], cwd: string, timeout = 30000) {
 	return stdout;
 }
 
-test('installed explicit database sessions preserve package identity, native SQLite semantics and strict public types', async () => {
+test('installed explicit database sessions preserve package identity, native PostgreSQL semantics and strict public types', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-database-consumer-'));
 
 	const root = join(import.meta.dir, '../..');
@@ -42,7 +42,7 @@ test('installed explicit database sessions preserve package identity, native SQL
 
 		// Root imports retain existing optional peers; pin the same installed versions,
 		// with an independent consumer dependency tree and no framework source aliases.
-		for (const name of ['eta', 'mysql2', '@node-saml/node-saml', 'typescript', '@types/bun']) {
+		for (const name of ['eta', '@node-saml/node-saml', 'typescript', '@types/bun']) {
 			const manifest = JSON.parse(
 				await readFile(join(root, 'node_modules', name, 'package.json'), 'utf8'),
 			);

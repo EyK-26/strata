@@ -5,10 +5,8 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 	const { layers, decisions } = plan;
 
 	const defaults = {
-		DATABASE_URL: defaultDatabaseUrl(layers, projectName),
-		...(defaultMigrationDatabaseUrl(layers, projectName)
-			? { MIGRATION_DATABASE_URL: defaultMigrationDatabaseUrl(layers, projectName) }
-			: {}),
+		DATABASE_URL: defaultDatabaseUrl(projectName),
+		MIGRATION_DATABASE_URL: defaultMigrationDatabaseUrl(projectName),
 		FRONTEND_MODE: layers.frontend,
 		SPA_PREFIX: layers.spaPrefix,
 		CACHE_DRIVER: layers.cache,
@@ -34,7 +32,8 @@ import { modelDefinitions${plan.decisions.workTracker ? ', repositoryDefinitions
 import { applicationRoutes } from "../routes/index.ts";
 import { migrate } from "../db/migrate.ts";
 import { listeners } from "../outbox/registry.ts";
-${plan.decisions.ensureDatabase ? 'import { ensureAppDatabase } from "./ensureDatabase.ts";\n' : ''}${plan.decisions.workTracker ? 'import { WORK_TRACKER_OUTBOX } from "../domain/workTracker.ts";\n' : ''}
+import { ensureAppDatabase } from "./ensureDatabase.ts";
+${plan.decisions.workTracker ? 'import { WORK_TRACKER_OUTBOX } from "../domain/workTracker.ts";\n' : ''}
 const { bootstrapApp, createApp, createAppServer } = defineApp({
   ...config,
   root: resolve(import.meta.dir, "../.."),
@@ -43,7 +42,8 @@ const { bootstrapApp, createApp, createAppServer } = defineApp({
   auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES },
   models: modelDefinitions,
   routes: applicationRoutes,${plan.decisions.workTracker ? '\n  repositories: repositoryDefinitions,' : ''}
-  migrate,${plan.decisions.ensureDatabase ? '\n  ensureDatabase: ensureAppDatabase,' : ''}
+  migrate,
+  ensureDatabase: ensureAppDatabase,
   outbox: { listeners${plan.decisions.workTracker ? ', token: WORK_TRACKER_OUTBOX' : ''} },
   health: async database => {
     const applied = await database.execute({ text: "SELECT name FROM framework_migrations WHERE name = '0001_starter_schema'", params: [] });

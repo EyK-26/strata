@@ -3,34 +3,33 @@ import { join } from 'node:path';
 
 const profiles = [
 	...['headers', 'cookie', 'token', 'jwt', 'cookie-token', 'cookie-token-jwt'].map((auth) => ({
-		name: `sqlite-${auth}`,
+		name: auth,
 		flags: [`--auth=${auth}`, ...(auth === 'cookie' ? ['--dev'] : [])],
 	})),
-	{ name: 'mysql-cookie-redis-smtp-security-extras', flags: ['--auth=cookie', '--mysql', '--dev'] },
-	{ name: 'sqlite-token-with-web', flags: ['--auth=token', '--with-web', '--crud'] },
 	{
-		name: 'sqlite-cookie-custom-prefix-with-web',
+		name: 'cookie-redis-smtp-security-extras',
+		flags: ['--auth=cookie', '--redis', '--dev'],
+	},
+	{ name: 'token-with-web-scoped-crud', flags: ['--auth=token', '--with-web', '--crud'] },
+	{
+		name: 'cookie-custom-prefix-with-web',
 		flags: ['--auth=cookie', '--with-web', '--api-prefix=/backend/v2', '--dev'],
 	},
 	{
-		name: 'mysql-cookie-redis-with-web',
-		flags: ['--auth=cookie', '--mysql', '--with-web', '--dev'],
+		name: 'cookie-redis-with-web',
+		flags: ['--auth=cookie', '--redis', '--with-web', '--dev'],
 	},
 	{
-		name: 'mysql-token-with-web-scoped-crud',
-		flags: ['--auth=token', '--mysql', '--with-web', '--crud'],
+		name: 'token-redis-with-web-scoped-crud',
+		flags: ['--auth=token', '--redis', '--with-web', '--crud'],
 	},
+	{ name: 'cookie-typed-handlers', flags: ['--auth=cookie', '--typed-handlers'] },
 	{
-		name: 'postgres-token-with-web-scoped-crud',
-		flags: ['--auth=token', '--postgres', '--with-web', '--crud'],
-	},
-	{ name: 'sqlite-cookie-typed-handlers', flags: ['--auth=cookie', '--typed-handlers'] },
-	{
-		name: 'sqlite-token-typed-handlers-with-web-scoped-crud',
+		name: 'token-typed-handlers-with-web-scoped-crud',
 		flags: ['--auth=token', '--with-web', '--crud', '--typed-handlers'],
 	},
 	{
-		name: 'sqlite-cookie-typed-handlers-custom-prefix',
+		name: 'cookie-typed-handlers-custom-prefix',
 		flags: ['--auth=cookie', '--with-web', '--api-prefix=/backend/v2', '--typed-handlers'],
 	},
 ];

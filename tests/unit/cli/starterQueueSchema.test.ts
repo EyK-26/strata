@@ -7,13 +7,11 @@ import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
 import { defaultLayers } from '../../../packages/strata-starter/src/presets';
 import { renderStarterSchemaMigration } from '../../../packages/strata-starter/src/renderMigrations';
-import type { DatabaseLayer } from '../../../packages/strata-starter/src/types';
+import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../../helpers/nativePersistenceApplication';
 
-function failedJobSchema(database: DatabaseLayer): string {
-	const source = renderStarterSchemaMigration(
-		compileStarterFeatures({ ...defaultLayers(), database }),
-	);
+function failedJobSchema(): string {
+	const source = renderStarterSchemaMigration(compileStarterFeatures(defaultLayers()));
 
 	const statement = [...source.matchAll(/await db\.unsafe\(("(?:\\.|[^"\\])*")\);/g)]
 		.map((match) => JSON.parse(match[1] ?? '""') as string)
@@ -26,23 +24,20 @@ function failedJobSchema(database: DatabaseLayer): string {
 	return statement;
 }
 
-test.each(['postgres', 'mysql', 'sqlite'] as const)(
-	'generated %s queue schema declares nullable text handoff alongside its native payload storage',
-	(database) => {
-		const statement = failedJobSchema(database);
+test('generated queue schema declares nullable text handoff alongside its JSONB payload', () => {
+	const statement = failedJobSchema();
 
-		expect(statement).toMatch(/\n\s+handoff TEXT,\n/);
-		expect(statement).not.toMatch(/handoff TEXT NOT NULL/);
-		expect(statement).toContain(
-			database === 'postgres' ? 'payload JSONB NOT NULL' : 'payload TEXT NOT NULL',
-		);
-	},
-);
+	expect(statement).toMatch(/\n\s+handoff TEXT,\n/);
+	expect(statement).not.toMatch(/handoff TEXT NOT NULL/);
+	expect(statement).toContain('payload JSONB NOT NULL');
+});
 
-test('generated SQLite schema supports unsigned and signed failed-job storage and verified manual recovery', async () => {
+test('generated schema supports unsigned and signed failed-job storage and verified manual recovery', async () => {
+	const isolated = await createIsolatedPostgres('starter_queue_schema');
+
 	const fixture = await createNativePersistenceApplication({
 		default: 'generated',
-		connections: { generated: { driver: 'sqlite', filename: ':memory:' } },
+		connections: { generated: { driver: 'pgsql', url: isolated.url } },
 		repositories: [failedJobRepository],
 	});
 
@@ -59,7 +54,7 @@ test('generated SQLite schema supports unsigned and signed failed-job storage an
 
 	try {
 		await fixture.run(async (database) => {
-			await database.execute({ text: failedJobSchema('sqlite'), params: [] });
+			await database.execute({ text: failedJobSchema(), params: [] });
 			const service = new FailedJobService(database.repository(failedJobRepository));
 
 			const unsigned = await service.recordFailure({
@@ -100,5 +95,6 @@ test('generated SQLite schema supports unsigned and signed failed-job storage an
 		});
 	} finally {
 		await fixture.close();
+		await isolated.drop();
 	}
 });

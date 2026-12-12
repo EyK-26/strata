@@ -12,20 +12,10 @@ class FailedJobRepository extends BaseRepository<FailedJobRecord, 'id'> {
 	}
 
 	override async create(values: MutationValues<FailedJobRecord>): Promise<FailedJobRecord> {
-		// This table owns the JSON/timestamp storage mapping. Repository callers and
-		// replay callbacks retain the logical Record/Date contract on every driver.
+		// This table owns the timestamp storage mapping. Bun's PostgreSQL JSONB codec
+		// serializes the payload object itself; a JSON string would become a JSONB string.
 		const stored = {
 			...values,
-			...(values.payload === undefined
-				? {}
-				: {
-						// Bun's PostgreSQL JSONB codec serializes objects itself; a JSON
-						// string here becomes a JSONB string rather than the original object.
-						payload:
-							this.selected.dialect.driver === 'pgsql'
-								? values.payload
-								: JSON.stringify(values.payload),
-					}),
 			...(values.failed_at === undefined
 				? {}
 				: { failed_at: this.selected.dialect.timestampValue(values.failed_at) }),
@@ -46,14 +36,10 @@ class FailedJobRepository extends BaseRepository<FailedJobRecord, 'id'> {
 function hydrateFailure(row: FailedJobRecord): FailedJobRecord {
 	const result = { ...row };
 
+	// A payload a writer serialized itself is stored as a JSONB string; read the object it
+	// encodes. PostgreSQL returns failed_at as a Date already.
 	if (typeof row.payload === 'string') {
 		result.payload = JSON.parse(row.payload);
-	}
-
-	// A projection must retain exactly its selected fields; absent timestamps
-	// must not become fabricated Invalid Dates (or extra JSON null properties).
-	if ('failed_at' in row && !(row.failed_at instanceof Date)) {
-		result.failed_at = new Date(row.failed_at);
 	}
 
 	return result;

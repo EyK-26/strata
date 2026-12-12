@@ -318,16 +318,6 @@ export type {
 	ModelField,
 	ModelFields,
 } from '../core/database/modelAuthoring';
-export type {
-	MysqlConnection,
-	MysqlExecutable,
-	MysqlPool,
-} from '../core/database/mysqlConnection.ts';
-export {
-	createMysqlConnection,
-	createMysqlConnectionFromPool,
-	createMysqlPool,
-} from '../core/database/mysqlConnection.ts';
 export {
 	buildAdvancedWhereClause,
 	buildCountQuery,
@@ -399,11 +389,9 @@ export {
 	ForeignIdColumnDefinition,
 	grammarForDriver,
 	inferReferencedTable,
-	MySqlGrammar,
 	PostgresGrammar,
 	resolveDatabaseDriver,
 	Schema,
-	SqliteGrammar,
 	UnsupportedSchemaFeatureError,
 } from '../core/database/schema/index.ts';
 export {
@@ -420,7 +408,6 @@ export type {
 	TransactionOptions,
 	TransactionSession,
 } from '../core/database/session';
-export { createSqliteConnection } from '../core/database/sqliteConnection.ts';
 export { defineTable } from '../core/database/table.ts';
 export type {
 	ModelWhere,

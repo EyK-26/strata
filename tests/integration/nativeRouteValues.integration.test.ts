@@ -3,12 +3,20 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
 import { buildWebModuleRoutes } from '@getstrata/bootstrap/buildWebModuleRoutes';
 import { ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
+import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { applyMiddlewareToRoutes } from '@getstrata/core/http/middleware';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
+import { createApplication } from '@getstrata/core/runtime/application';
 import type { BunRequest, Server } from 'bun';
 
+import {
+	createIsolatedPostgres,
+	isolatedConnection,
+	isolatedPostgresProvider,
+} from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
 
@@ -395,7 +403,25 @@ test('public module route composition wraps actual native callbacks and static R
 
 	const phases: unknown[] = [];
 
-	const base = createMockDependencies(new ServiceContainer());
+	// The table this test writes and reads lives in its own PostgreSQL database.
+	const isolated = await createIsolatedPostgres('route_values');
+
+	const application = createApplication({
+		providers: [isolatedPostgresProvider(isolated)],
+		services: createDatabaseBindings({
+			default: 'main',
+			connections: { main: isolatedConnection(isolated) },
+		}),
+	});
+
+	await application.start();
+
+	const base = createMockDependencies(
+		new ServiceContainer(),
+		undefined,
+		undefined,
+		createPersistenceInvocation(application, 'main'),
+	);
 
 	// Keep the generic invocation signature; record only its externally visible envelopes.
 	const invoke: typeof base.invoke = (envelope, work) => {
@@ -515,5 +541,6 @@ test('public module route composition wraps actual native callbacks and static R
 	} finally {
 		await server.stop(true);
 		kernel.dispose();
+		await application.stop();
 	}
 });

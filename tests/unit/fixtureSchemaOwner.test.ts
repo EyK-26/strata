@@ -198,7 +198,7 @@ test('fixture target guards reject production, invalid protocol and missing path
 	for (const url of [
 		'not a URL',
 		'sqlite://:memory:',
-		'mysql://fixture/db',
+		'redis://fixture/db',
 		'postgres://fixture',
 		'postgres://fixture/',
 	]) {

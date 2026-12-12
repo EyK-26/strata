@@ -248,12 +248,12 @@ describe('one error for every invalid variable', () => {
 	test('accepts exact choices and flags only', () => {
 		expect(
 			validateEnv(schema, {
-				DATABASE_URL: 'sqlite:app.db',
+				DATABASE_URL: 'postgres://app.example/app',
 				QUEUE_DRIVER: 'redis',
 				AUTH_DEV_HEADERS: 'false',
 			}),
 		).toEqual({
-			DATABASE_URL: 'sqlite:app.db',
+			DATABASE_URL: 'postgres://app.example/app',
 			QUEUE_DRIVER: 'redis',
 			PORT: '3000',
 			AUTH_DEV_HEADERS: 'false',

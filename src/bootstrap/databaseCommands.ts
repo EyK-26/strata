@@ -1,26 +1,25 @@
-import { mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-
 import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import {
 	ensurePostgresDatabaseAndAppRole,
+	grantPostgresAppRolePrivileges,
+	openPostgresAdminConnection,
 	POSTGRES_APP_ROLE_PASSWORD,
+	postgresDatabaseNameFromUrl,
 } from '@getstrata/core/tenant/enableTenantRls';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
 type Driver = DatabaseConnectionOptions['driver'];
 
-const DRIVER_SCHEMES: Readonly<Record<Driver, readonly string[]>> = Object.freeze({
-	pgsql: ['postgres', 'postgresql'],
-	mysql: ['mysql', 'mariadb'],
-	sqlite: ['sqlite'],
-});
+const POSTGRES_SCHEMES: readonly string[] = Object.freeze(['postgres', 'postgresql']);
 
-const KNOWN_SCHEMES: ReadonlySet<string> = new Set(Object.values(DRIVER_SCHEMES).flat());
+/** Recognised so that a SQLite URL left over from an older release is named in the error. */
+const KNOWN_SCHEMES: ReadonlySet<string> = new Set([...POSTGRES_SCHEMES, 'sqlite']);
+
+const SQLITE_REMOVED = 'SQLite is no longer supported; Strata requires PostgreSQL';
 
 /**
  * The URL's scheme, lowercased. A single letter is a Windows drive, and text before a colon
@@ -43,23 +42,12 @@ function describeScheme(scheme: string | undefined): string {
 	return scheme === undefined ? 'is not a database URL' : `starts with "${scheme}:"`;
 }
 
-/**
- * A URL for another database fails before anything opens: a sqlite application would
- * otherwise create a file named after a postgres:// URL. Only a recognised scheme is reported,
- * so credentials in the URL never reach the message.
- */
-function assertUrlMatchesDriver(driver: Driver, scheme: string | undefined, source: string): void {
-	if (scheme === undefined ? driver === 'sqlite' : DRIVER_SCHEMES[driver].includes(scheme)) {
-		return;
+function assertNotSqlite(scheme: string | undefined, source: string): void {
+	if (scheme === 'sqlite') {
+		throw new TypeError(
+			`${source} is a sqlite: URL. ${SQLITE_REMOVED}: expected a postgres:// or postgresql:// URL.`,
+		);
 	}
-
-	const expected = DRIVER_SCHEMES[driver].map((name) =>
-		name === 'sqlite' ? 'sqlite:' : `${name}://`,
-	);
-
-	throw new TypeError(
-		`This application uses the ${driver} driver, but ${source} ${describeScheme(scheme)}. Expected a ${expected.join(' or ')} URL${driver === 'sqlite' ? ' or a file path' : ''}.`,
-	);
 }
 
 /**
@@ -68,7 +56,7 @@ function assertUrlMatchesDriver(driver: Driver, scheme: string | undefined, sour
  * The message names the scheme alone, so nothing from the URL's credentials is shown.
  */
 function assertCompleteServerUrl(url: string, scheme: string, source: string): void {
-	if (scheme !== 'sqlite' && !/^[^:]+:\/\/\S+$/.test(url.trim())) {
+	if (!/^[^:]+:\/\/\S+$/.test(url.trim())) {
 		throw new TypeError(
 			`${source} is an incomplete ${scheme}: URL. Expected ${scheme}://host/database.`,
 		);
@@ -77,30 +65,33 @@ function assertCompleteServerUrl(url: string, scheme: string, source: string): v
 
 /**
  * An assembly that declares no driver takes it from the URL, so the URL must name one and
- * be complete, sqlite included: there is no default file to fall back to here. As above,
- * only a recognised scheme is reported.
+ * be complete. As above, only a recognised scheme is reported.
  */
 export function assertDatabaseUrlNamesDriver(url: string, variable: string): void {
 	const scheme = urlScheme(url);
 
-	if (scheme === undefined || !KNOWN_SCHEMES.has(scheme)) {
+	assertNotSqlite(scheme, variable);
+
+	if (scheme === undefined || !POSTGRES_SCHEMES.includes(scheme)) {
 		throw new TypeError(
-			`${variable} ${describeScheme(scheme)}. Expected a postgres://, postgresql://, mysql://, mariadb:// or sqlite: URL.`,
+			`${variable} ${describeScheme(scheme)}. Expected a postgres:// or postgresql:// URL.`,
 		);
 	}
 
 	assertCompleteServerUrl(url, scheme, variable);
-
-	if (scheme === 'sqlite' && !/^sqlite:(?:\/\/)?\S+$/i.test(url.trim())) {
-		throw new TypeError(`${variable} is an incomplete sqlite: URL. Expected sqlite:path/to/file.`);
-	}
 }
 
 /** Resolve a configuration snapshot without opening a connection or mutating the environment. */
 export function resolveDatabaseOptions(
 	environment: Environment,
-	defaults: { driver: Driver; defaultUrl?: string; root?: string },
+	defaults: { driver: Driver; defaultUrl?: string },
 ): DatabaseConnectionOptions {
+	if (defaults.driver !== 'pgsql') {
+		throw new TypeError(
+			`Unsupported database driver "${String(defaults.driver)}". ${SQLITE_REMOVED}.`,
+		);
+	}
+
 	const production = isProductionEnv(environment);
 
 	const variable = (['APP_DATABASE_URL', 'DATABASE_URL'] as const).find((name) =>
@@ -109,9 +100,9 @@ export function resolveDatabaseOptions(
 
 	const url = variable
 		? environment[variable]?.trim()
-		: !production || defaults.driver === 'sqlite'
-			? defaults.defaultUrl?.trim()
-			: undefined;
+		: production
+			? undefined
+			: defaults.defaultUrl?.trim();
 
 	if (!url) {
 		throw new Error('DATABASE_URL or APP_DATABASE_URL is required in production/staging.');
@@ -121,51 +112,23 @@ export function resolveDatabaseOptions(
 
 	const source = variable ?? "the application's default database URL";
 
-	assertUrlMatchesDriver(defaults.driver, scheme, source);
+	assertNotSqlite(scheme, source);
 
-	if (scheme !== undefined) {
-		assertCompleteServerUrl(url, scheme, source);
+	// A URL for another database fails before anything opens. Only a recognised scheme is
+	// reported, so credentials in the URL never reach the message.
+	if (scheme === undefined || !POSTGRES_SCHEMES.includes(scheme)) {
+		throw new TypeError(
+			`This application uses the pgsql driver, but ${source} ${describeScheme(scheme)}. Expected a postgres:// or postgresql:// URL.`,
+		);
 	}
 
-	if (defaults.driver === 'sqlite') {
-		const path = scheme === undefined ? url : url.slice(scheme.length + 1).replace(/^\/\//, '');
+	assertCompleteServerUrl(url, scheme, source);
 
-		const filename = path || './storage/app.sqlite';
-
-		return Object.freeze({
-			driver: 'sqlite',
-			filename:
-				filename === ':memory:' ? filename : resolve(defaults.root ?? process.cwd(), filename),
-		});
-	}
-
-	return defaults.driver === 'pgsql'
-		? Object.freeze({ driver: 'pgsql', url, max: 5 })
-		: Object.freeze({ driver: 'mysql', url });
-}
-
-function safeDatabaseName(url: string): string {
-	let name: string;
-
-	try {
-		name = decodeURIComponent(new URL(url).pathname.replace(/^\//, ''));
-	} catch {
-		throw new Error('DATABASE_URL is not a valid database URL.');
-	}
-
-	if (!name) {
-		throw new Error('DATABASE_URL is missing a database name.');
-	}
-
-	if (!/^[A-Za-z0-9_]+$/.test(name)) {
-		throw new Error(`Refusing to create a database with an unsafe name: ${name}`);
-	}
-
-	return name;
+	return Object.freeze({ driver: 'pgsql', url, max: 5 });
 }
 
 interface ProvisionDatabaseOptions {
-	readonly driver: 'pgsql' | 'mysql';
+	readonly driver: 'pgsql';
 	readonly runtimeUrl: string;
 	readonly migrationUrl?: string;
 	readonly password?: string;
@@ -179,40 +142,23 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 		return options.runtimeUrl;
 	}
 
-	if (options.driver === 'pgsql') {
-		if (options.production) {
-			if (!options.migrationUrl?.trim()) {
-				throw new Error('MIGRATION_DATABASE_URL is required for production/staging provisioning.');
-			}
-
-			if (!options.password?.trim() || options.password === POSTGRES_APP_ROLE_PASSWORD) {
-				throw new Error(
-					'Set an explicit non-development STRATA_APP_PASSWORD for production/staging provisioning.',
-				);
-			}
+	if (options.production) {
+		if (!options.migrationUrl?.trim()) {
+			throw new Error('MIGRATION_DATABASE_URL is required for production/staging provisioning.');
 		}
 
-		await ensurePostgresDatabaseAndAppRole({
-			runtimeUrl: options.runtimeUrl,
-			migrationUrl: options.migrationUrl,
-			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
-		});
-	} else {
-		const name = safeDatabaseName(options.runtimeUrl);
-
-		const admin = new URL(options.migrationUrl?.trim() || options.runtimeUrl);
-
-		admin.pathname = '/';
-		const { createConnection } = await import('mysql2/promise');
-
-		const connection = await createConnection(admin.toString());
-
-		try {
-			await connection.query(`CREATE DATABASE IF NOT EXISTS ${name}`);
-		} finally {
-			await connection.end();
+		if (!options.password?.trim() || options.password === POSTGRES_APP_ROLE_PASSWORD) {
+			throw new Error(
+				'Set an explicit non-development STRATA_APP_PASSWORD for production/staging provisioning.',
+			);
 		}
 	}
+
+	await ensurePostgresDatabaseAndAppRole({
+		runtimeUrl: options.runtimeUrl,
+		migrationUrl: options.migrationUrl,
+		password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
+	});
 
 	return options.runtimeUrl;
 }
@@ -225,36 +171,15 @@ export async function withMigrationDatabase<T>(
 ): Promise<T> {
 	const environment = Object.freeze({ ...(controls.environment ?? process.env) });
 
-	let connection: MigrationDatabase & { close?: () => void | Promise<void> };
-
-	if (options.driver === 'pgsql') {
-		const { openPostgresAdminConnection } = await import('@getstrata/core/tenant/enableTenantRls');
-
-		connection = await openPostgresAdminConnection({
-			runtimeUrl: options.url,
-			migrationUrl: environment.MIGRATION_DATABASE_URL,
-		});
-	} else if (options.driver === 'mysql') {
-		const { createMysqlConnection } = await import('@getstrata/core/database/mysqlConnection');
-
-		connection = createMysqlConnection(environment.MIGRATION_DATABASE_URL?.trim() || options.url);
-	} else {
-		if (options.filename !== ':memory:') {
-			mkdirSync(dirname(options.filename), { recursive: true });
-		}
-
-		const { createSqliteConnection } = await import('@getstrata/core/database/sqliteConnection');
-
-		connection = createSqliteConnection(options.filename);
-	}
+	const connection = await openPostgresAdminConnection({
+		runtimeUrl: options.url,
+		migrationUrl: environment.MIGRATION_DATABASE_URL,
+	});
 
 	try {
 		const result = await runWithSqlDialect(options.driver, () => operation(connection));
 
-		if (options.driver === 'pgsql' && controls.grantRuntimePrivileges !== false) {
-			const { grantPostgresAppRolePrivileges, postgresDatabaseNameFromUrl } =
-				await import('@getstrata/core/tenant/enableTenantRls');
-
+		if (controls.grantRuntimePrivileges !== false) {
 			await grantPostgresAppRolePrivileges(connection, {
 				database: postgresDatabaseNameFromUrl(options.url),
 			});

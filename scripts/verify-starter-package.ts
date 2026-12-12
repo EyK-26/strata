@@ -64,7 +64,6 @@ try {
 			cli,
 			frontend,
 			`--frontend=${frontend}`,
-			'--database=sqlite',
 			'--auth=cookie-token',
 			'--yes',
 			'--no-docker',
@@ -78,7 +77,7 @@ try {
 		assert.equal(generated.dependencies['@getstrata/core'], `^${manifest.version}`);
 		const agents = await readFile(join(app, 'AGENTS.md'), 'utf8');
 
-		assert.ok(agents.includes(`frontend=${frontend}; database=sqlite; auth=cookie-token;`));
+		assert.ok(agents.includes(`frontend=${frontend}; database=postgres; auth=cookie-token;`));
 		assert.ok(agents.includes('src/models/register.ts'));
 		assert.ok(agents.includes('database.model(Product)'));
 		assert.ok(!agents.includes('validate:host'));

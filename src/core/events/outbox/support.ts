@@ -73,9 +73,7 @@ function retryable(error: unknown): boolean {
 
 	const errno = 'errno' in error ? error.errno : undefined;
 
-	return ['40001', '40P01', '1213'].includes(
-		String(errno ?? ('code' in error ? error.code : undefined)),
-	);
+	return ['40001', '40P01'].includes(String(errno ?? ('code' in error ? error.code : undefined)));
 }
 
 function ownField(value: unknown, key: string): unknown {

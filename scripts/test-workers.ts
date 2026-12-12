@@ -9,7 +9,6 @@ import { removeOwnedDockerContainers } from '../tests/helpers/ownedDockerContain
 import { WORKER_ENVIRONMENT_KEYS } from '../tests/helpers/testWorkerEnvironment';
 
 import { collectSpawnOutput } from './bun-test-output';
-import { mysqlFixtureUrl } from './mysql-fixture-url';
 
 const ROOT = resolve(import.meta.dir, '..');
 
@@ -77,12 +76,11 @@ async function withTestWorkers<T>(
 
 	workers['1'] = primary;
 	const compose = Bun.YAML.parse(await Bun.file(join(ROOT, 'docker-compose.yml')).text()) as {
-		services: Record<'postgres' | 'mysql' | 'redis', { image: string }>;
+		services: Record<'postgres' | 'redis', { image: string }>;
 	};
 
 	const images = {
 		postgres: process.env.STRATA_TEST_POSTGRES_IMAGE ?? compose.services.postgres.image,
-		mysql: compose.services.mysql.image,
 		redis: compose.services.redis.image,
 	};
 
@@ -117,11 +115,11 @@ async function withTestWorkers<T>(
 
 	process.once('SIGINT', interrupt);
 	process.once('SIGTERM', interrupt);
-	async function create(worker: number, service: 'postgres' | 'mysql' | 'redis') {
+	async function create(worker: number, service: 'postgres' | 'redis') {
 		assert.ok(!interrupted, 'Worker preparation interrupted');
 		const name = `${owner}-${worker}-${service}`;
 
-		const port = service === 'postgres' ? 5432 : service === 'mysql' ? 3306 : 6379;
+		const port = service === 'postgres' ? 5432 : 6379;
 
 		const args = [
 			'docker',
@@ -137,20 +135,6 @@ async function withTestWorkers<T>(
 
 		if (service === 'postgres') {
 			args.push('-e', `POSTGRES_PASSWORD=${PASSWORD}`, images.postgres);
-		}
-
-		if (service === 'mysql') {
-			args.push(
-				'-e',
-				'MYSQL_ROOT_PASSWORD=dev-mysql-change-me',
-				'-e',
-				'MYSQL_DATABASE=strata',
-				'-e',
-				'MYSQL_USER=strata',
-				'-e',
-				'MYSQL_PASSWORD=dev-mysql-change-me',
-				images.mysql,
-			);
 		}
 
 		if (service === 'redis') {
@@ -183,29 +167,7 @@ async function withTestWorkers<T>(
 						'-Atc',
 						'SELECT 1',
 					]
-				: service === 'mysql'
-					? [
-							'docker',
-							'exec',
-							'-e',
-							'MYSQL_PWD=dev-mysql-change-me',
-							name,
-							'mysql',
-							'-h',
-							'127.0.0.1',
-							'-uroot',
-							'-Nse',
-							'SELECT 1',
-						]
-					: [
-							'docker',
-							'exec',
-							'-e',
-							'REDISCLI_AUTH=dev-redis-change-me',
-							name,
-							'redis-cli',
-							'ping',
-						];
+				: ['docker', 'exec', '-e', 'REDISCLI_AUTH=dev-redis-change-me', name, 'redis-cli', 'ping'];
 
 		let last: unknown;
 
@@ -237,14 +199,11 @@ async function withTestWorkers<T>(
 		for (let worker = 2; worker <= count; worker++) {
 			assert.ok(!interrupted, 'Worker preparation interrupted');
 			// Receipt the whole planned set before any concurrent Docker command can create it.
-			names.push(
-				...['postgres', 'mysql', 'redis'].map((service) => `${owner}-${worker}-${service}`),
-			);
+			names.push(...['postgres', 'redis'].map((service) => `${owner}-${worker}-${service}`));
 			await writeFile(join(directory, 'ownership.json'), JSON.stringify({ owner, names }));
 			// Wait for every started service even if one fails, before any cleanup begins.
 			const results = await Promise.allSettled([
 				create(worker, 'postgres'),
-				create(worker, 'mysql'),
 				create(worker, 'redis'),
 			]);
 
@@ -256,16 +215,9 @@ async function withTestWorkers<T>(
 				return result.value;
 			});
 
-			const [postgres, mysql, redis] = ports;
+			const [postgres, redis] = ports;
 
-			assert.ok(postgres && mysql && redis);
-			const mysqlCa = await command([
-				'docker',
-				'exec',
-				`${owner}-${worker}-mysql`,
-				'cat',
-				'/var/lib/mysql/ca.pem',
-			]);
+			assert.ok(postgres && redis);
 
 			const sql = new SQL(`postgresql://postgres:${PASSWORD}@127.0.0.1:${postgres}/postgres`);
 
@@ -293,14 +245,6 @@ async function withTestWorkers<T>(
 				APP_DATABASE_URL: `postgresql://strata_app:${APP_PASSWORD}@127.0.0.1:${postgres}/hiroapp_test`,
 				RLS_TEST_DATABASE_URL: `postgresql://strata_app:${APP_PASSWORD}@127.0.0.1:${postgres}/hiroapp_test`,
 				REDIS_URL: `redis://:dev-redis-change-me@127.0.0.1:${redis}`,
-				MYSQL_URL: mysqlFixtureUrl(
-					`mysql://strata:dev-mysql-change-me@127.0.0.1:${mysql}/strata`,
-					mysqlCa,
-				),
-				MYSQL_OBSERVABILITY_ADMIN_URL: mysqlFixtureUrl(
-					`mysql://root:dev-mysql-change-me@127.0.0.1:${mysql}/mysql`,
-					mysqlCa,
-				),
 				POSTGRES_PASSWORD: PASSWORD,
 				STRATA_APP_PASSWORD: APP_PASSWORD,
 			};

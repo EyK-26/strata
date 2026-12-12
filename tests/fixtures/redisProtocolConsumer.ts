@@ -6,7 +6,6 @@ import type { InitializedAppContext } from '@getstrata/bootstrap/context';
 import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import type { Application, TransportDefinition } from '@getstrata/core/contracts/application';
-import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
@@ -260,12 +259,6 @@ try {
 	assert.equal(await leases.complete(owner, 60_000), true);
 	assert.equal(await leases.acquire(owner, 60_000), false);
 
-	await app.application.run((scope) =>
-		scope.resolve(DATABASE_SESSION_TOKEN).execute({
-			text: 'CREATE TABLE queue_drain_effects (transport TEXT PRIMARY KEY)',
-			params: [],
-		}),
-	);
 	const admitted = {
 		lists: Promise.withResolvers<void>(),
 		streams: Promise.withResolvers<void>(),
@@ -282,7 +275,7 @@ try {
 			await release.promise;
 			await context.database.transaction((database) =>
 				database.execute({
-					text: 'INSERT INTO queue_drain_effects (transport) VALUES (?)',
+					text: 'INSERT INTO queue_drain_effects (transport) VALUES ($1)',
 					params: [transport],
 				}),
 			);

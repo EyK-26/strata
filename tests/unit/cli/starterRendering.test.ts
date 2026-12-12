@@ -48,7 +48,7 @@ for (const { name, args, files: expected } of baselines) {
 
 			expect(agents).toContain('# Building render-contract');
 			expect(agents).toContain(
-				`frontend=${layers.frontend}; database=${layers.database}; auth=${layers.auth};`,
+				`frontend=${layers.frontend}; database=postgres; auth=${layers.auth};`,
 			);
 			expect(agents).toContain('src/models/register.ts');
 			expect(agents).toContain('transaction.model(Product)');

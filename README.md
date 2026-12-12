@@ -10,12 +10,14 @@ Install [Bun](https://bun.sh) **1.4.4 or later**. The framework repository and i
 Docker stages use the version in [.bun-version](.bun-version). Generated apps
 carry their own runtime and Docker pins.
 
-This local HTML starter uses SQLite and needs no database container:
+Strata apps use PostgreSQL. This HTML starter runs PostgreSQL in a Docker Compose
+container:
 
 ```sh
-bunx create-strata my-app --frontend server-htmx --database sqlite --auth cookie --no-docker --yes
+bunx create-strata my-app --frontend server-htmx --auth cookie --docker --yes
 cd my-app
 cp .env.example .env
+docker compose up -d --wait --wait-timeout 180
 bun install
 bun run db:migrate
 bun run dev
@@ -26,8 +28,9 @@ Read the generated README for your selected configuration. Demo data is opt-in v
 development secrets before deployment.
 
 Run `bunx create-strata my-app` for the interactive wizard. Choose an API, HTMX,
-React SPA or hybrid frontend; PostgreSQL, MySQL or SQLite; authentication, tenancy,
-cache, queue, mail and optional integrations. Docker infrastructure is optional.
+React SPA or hybrid frontend; authentication, tenancy, cache, queue, mail and
+optional integrations. Docker infrastructure is optional: without it, point
+`DATABASE_URL` at a PostgreSQL server you run.
 See [starter options](docs/STARTER.md).
 
 ## Familiar application code
@@ -111,12 +114,12 @@ for validation; create a separate generated app when building a product.
 
 ```sh
 bun install
-docker compose up -d postgres mysql redis --wait
+docker compose up -d postgres redis --wait
 bunx playwright install chromium
 bun run validate:host
 ```
 
-The test suite exercises real PostgreSQL, MySQL and SQLite behavior and generated
+The test suite exercises real PostgreSQL behavior and generated
 applications installed from candidate packages.
 
 Without Docker, `bun run validate:static` runs the type, format, lint, import-boundary

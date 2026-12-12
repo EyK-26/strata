@@ -51,58 +51,16 @@ describe('mapDatabaseHttpError', () => {
 		expect(mapDatabaseHttpError(123).message).toBe('Internal server error.');
 	});
 
-	test('maps SQLite constraint codes to 4xx and other SQLite errors to 500', () => {
-		const unique = mapDatabaseHttpError({
+	test('maps driver codes that are not a SQLSTATE to a generic 500', () => {
+		// The removed SQLite driver's constraint codes are no longer classified as 4xx.
+		const removed = mapDatabaseHttpError({
 			code: 'SQLITE_CONSTRAINT_UNIQUE',
 			errno: 2067,
 			message: 'UNIQUE constraint failed: users.email',
 		});
 
-		expect(unique).toBeInstanceOf(ConflictError);
-		expect(unique.message).not.toContain('users.email');
-		expect(mapDatabaseHttpError({ code: 'SQLITE_CONSTRAINT_PRIMARYKEY', errno: 1555 }).status).toBe(
-			409,
-		);
-		expect(mapDatabaseHttpError({ code: 'SQLITE_CONSTRAINT_FOREIGNKEY', errno: 787 }).status).toBe(
-			422,
-		);
-		expect(mapDatabaseHttpError({ code: 'SQLITE_CONSTRAINT_NOTNULL', errno: 1299 }).status).toBe(
-			400,
-		);
-		expect(mapDatabaseHttpError({ code: 'SQLITE_CONSTRAINT_CHECK', errno: 275 }).status).toBe(400);
-		const busy = mapDatabaseHttpError({
-			code: 'SQLITE_BUSY',
-			errno: 5,
-			message: 'database is locked',
-		});
-
-		expect(busy.status).toBe(500);
-		expect(busy.message).toBe('Database operation failed.');
-	});
-
-	test('maps MySQL errno values to 4xx and other MySQL errors to 500', () => {
-		const dup = mapDatabaseHttpError({
-			code: 'ER_DUP_ENTRY',
-			errno: 1062,
-			message: "Duplicate entry 'demo@example.com' for key 'users.email'",
-		});
-
-		expect(dup).toBeInstanceOf(ConflictError);
-		expect(dup.message).not.toContain('demo@example.com');
-		expect(mapDatabaseHttpError({ code: 'ER_NO_REFERENCED_ROW_2', errno: 1452 }).status).toBe(422);
-		expect(mapDatabaseHttpError({ code: 'ER_ROW_IS_REFERENCED_2', errno: 1451 }).status).toBe(422);
-		expect(mapDatabaseHttpError({ code: 'ER_BAD_NULL_ERROR', errno: 1048 }).status).toBe(400);
-		expect(mapDatabaseHttpError({ code: 'ER_CHECK_CONSTRAINT_VIOLATED', errno: 3819 }).status).toBe(
-			400,
-		);
-		const syntax = mapDatabaseHttpError({
-			code: 'ER_PARSE_ERROR',
-			errno: 1064,
-			message: "You have an error in your SQL syntax near 'SELEC'",
-		});
-
-		expect(syntax.status).toBe(500);
-		expect(syntax.message).toBe('Database operation failed.');
+		expect(removed.status).toBe(500);
+		expect(removed.message).toBe('Database operation failed.');
 	});
 
 	test('maps postgres unique violations to conflict errors', () => {
@@ -217,7 +175,6 @@ test('ambiguous foreign-key failures never claim every failure is a missing pare
 	for (const error of [
 		{ errno: '23503', detail: 'Key is still referenced from table "order_items".' },
 		{ code: '23503', detail: 'Key is not present in table "products".' },
-		{ code: 'SQLITE_CONSTRAINT_FOREIGNKEY', errno: 787 },
 	]) {
 		const mapped = mapDatabaseHttpError(error);
 

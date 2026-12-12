@@ -62,21 +62,6 @@ describe('@getstrata/core published bundle singletons', () => {
 		expect(main.currentTenantId).toBe(subpath.currentTenantId);
 	});
 
-	test('main and mysqlConnection subpath share createMysqlPool', async () => {
-		const main = await import(join(CORE_DIST, 'index.js'));
-
-		const subpath = await import(join(CORE_DIST, 'entries/database/mysqlConnection.js'));
-
-		expect(main.createMysqlPool).toBe(subpath.createMysqlPool);
-		expect(main.createMysqlConnection).toBe(subpath.createMysqlConnection);
-		expect(main.createMysqlConnectionFromPool).toBe(subpath.createMysqlConnectionFromPool);
-		const testing = await import(join(CORE_DIST, 'entries/testing.js'));
-
-		expect(main.resetMysqlLoaderForTests).toBeUndefined();
-		expect(subpath.resetMysqlLoaderForTests).toBeUndefined();
-		expect(typeof testing.resetMysqlLoaderForTests).toBe('function');
-	});
-
 	test('main and outbox subpath retain durable identity without ambient owners', async () => {
 		const main = await import(join(CORE_DIST, 'index.js'));
 

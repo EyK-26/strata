@@ -15,7 +15,7 @@ import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
 import { createBoundModel, getRepositoryBinding } from '../../../src/core/database/ormRuntime';
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
+import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Post = { id: number; title: string; subject_type: string | null; subject_id: number | null };
 
@@ -127,11 +127,11 @@ async function fixture(
 	work: (db: DatabaseSession, Posts: Posts) => Promise<void>,
 	observer: ModelObserver<PostEntity> = {},
 ) {
-	await withBoundDatabase(
+	await withIsolatedBoundDatabase(
+		'b1_terminals',
 		{
 			definition: {
 				default: 'main',
-				connections: { main: { driver: 'sqlite', filename: ':memory:' } },
 				repositories: [posts, profiles, tags, shelves],
 				models: [PostDefinition, ShelfDefinition],
 			},
@@ -139,16 +139,21 @@ async function fixture(
 		},
 		async (db) => {
 			for (const text of [
-				'CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT NOT NULL, subject_type TEXT, subject_id INTEGER)',
-				'CREATE TABLE profiles (id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL, bio TEXT NOT NULL)',
-				'CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL)',
+				'CREATE TABLE posts (id SERIAL PRIMARY KEY, title TEXT NOT NULL, subject_type TEXT, subject_id INTEGER)',
+				'CREATE TABLE profiles (id SERIAL PRIMARY KEY, post_id INTEGER NOT NULL, bio TEXT NOT NULL)',
+				'CREATE TABLE tags (id SERIAL PRIMARY KEY, name TEXT NOT NULL)',
 				'CREATE TABLE post_tag (post_id INTEGER NOT NULL, tag_id INTEGER NOT NULL)',
-				'CREATE TABLE shelves (id INTEGER PRIMARY KEY, label TEXT NOT NULL, deleted_at TEXT)',
+				'CREATE TABLE shelves (id SERIAL PRIMARY KEY, label TEXT NOT NULL, deleted_at TEXT)',
 				"INSERT INTO posts (id, title, subject_type, subject_id) VALUES (1, 'first', NULL, NULL), (2, 'second', 'post', 1), (3, 'third', NULL, NULL)",
 				"INSERT INTO profiles (id, post_id, bio) VALUES (10, 1, 'one'), (11, 1, 'two')",
 				"INSERT INTO tags (id, name) VALUES (20, 'red'), (21, 'blue'), (22, 'green')",
 				'INSERT INTO post_tag (post_id, tag_id) VALUES (1, 20), (1, 21), (2, 22)',
 				"INSERT INTO shelves (id, label, deleted_at) VALUES (1, 'live', NULL), (2, 'gone', '2026-01-01')",
+				// Explicit ids leave the sequences behind; continue after the highest, as an integer key would.
+				...['posts', 'profiles', 'tags', 'shelves'].map(
+					(name) =>
+						`SELECT setval(pg_get_serial_sequence('${name}', 'id'), (SELECT MAX(id) FROM ${name}))`,
+				),
 			]) {
 				await db.execute({ text, params: [] });
 			}

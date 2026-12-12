@@ -25,7 +25,7 @@ beforeAll(async () => {
 	persistence = await createQueuePersistenceFixture();
 });
 afterAll(async () => {
-	expect((await persistence.application.stop()).successful).toBe(true);
+	expect((await persistence.close()).successful).toBe(true);
 });
 
 afterAll(() => {
