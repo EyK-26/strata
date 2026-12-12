@@ -1,10 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-	Blueprint,
-	compileBlueprint,
-	UnsupportedSchemaFeatureError,
-} from '@getstrata/core/database/schema';
+import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
 
 function buildSampleBlueprint(): Blueprint {
 	const blueprint = new Blueprint('posts', 'create');
@@ -83,31 +79,6 @@ ADD COLUMN IF NOT EXISTS "deleted_at" TIMESTAMPTZ NULL`,
 			`ALTER TABLE "users" DROP COLUMN IF EXISTS "deleted_at"`,
 			`DROP INDEX IF EXISTS "idx_users_deleted_at"`,
 		]);
-	});
-});
-
-describe('SqliteGrammar', () => {
-	test('compiles create table blueprint', () => {
-		const sql = compileBlueprint('sqlite', buildSampleBlueprint());
-
-		expect(sql[0]).toContain('"id" INTEGER PRIMARY KEY AUTOINCREMENT');
-		expect(sql[0]).toContain('"published" INTEGER NOT NULL DEFAULT FALSE');
-	});
-
-	test('rejects gin indexes', () => {
-		const blueprint = new Blueprint('task', 'alter');
-
-		blueprint.ginIndex('search_vector');
-
-		expect(() => compileBlueprint('sqlite', blueprint)).toThrow(UnsupportedSchemaFeatureError);
-	});
-
-	test('rejects partial indexes', () => {
-		const blueprint = new Blueprint('notification', 'alter');
-
-		blueprint.partialIndex(['user_id'], 'read_at IS NULL');
-
-		expect(() => compileBlueprint('sqlite', blueprint)).toThrow(UnsupportedSchemaFeatureError);
 	});
 });
 

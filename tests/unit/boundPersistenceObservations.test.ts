@@ -343,18 +343,6 @@ test('read-only observation validates public admission and expires its real isol
 			await db.execute({ text: 'CREATE TABLE observation_admission (value INTEGER)', params: [] });
 			await db.execute({ text: 'INSERT INTO observation_admission VALUES (67)', params: [] });
 		});
-		// SQLite-only: a foreign-driver declaration; delete with the SQLite driver.
-		const mismatch = createOwnedReadOnlyObservation(app, 'main', {
-			driver: 'sqlite',
-			filename: ':memory:',
-		});
-
-		await assert.rejects(mismatch(1000, work), /driver differs from the selected connection/);
-		assert.equal(
-			callbacks,
-			0,
-			'Driver mismatch rejects before callback or foreign-driver acquisition',
-		);
 		// Both declarations and observer captured this original config, not its later mutations.
 		Reflect.set(options, 'driver', 'unsupported');
 		options.url = 'postgres://unused.invalid/no-connection-allowed';

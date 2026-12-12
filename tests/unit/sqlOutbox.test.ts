@@ -1,16 +1,11 @@
 import { describe, expect, spyOn, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import type { ApplicationConfig } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import { PersistenceError } from '@getstrata/core/database/errors';
-import { createOwnedReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
 import type { TransactionSession } from '@getstrata/core/database/session';
 import {
-	createOutboxMetricsCollector,
 	createOutboxMigration,
 	createSqlOutboxBindings,
 	type DurableListener,
@@ -295,29 +290,6 @@ describe('durable SQL outbox', () => {
 		);
 	});
 
-	test('metrics reject private in-memory SQLite rather than returning a healthy zero', async () =>
-		withOutboxes(
-			[],
-			async (fixture) => {
-				const observeReadOnly = createOwnedReadOnlyObservation(fixture.application, 'main', {
-					driver: 'sqlite',
-					filename: ':memory:',
-				});
-
-				const collector = createOutboxMetricsCollector({ observeReadOnly });
-
-				await expect(collector.collect()).rejects.toThrow('file-backed SQLite');
-				await collector.close();
-				for (const timeoutMs of [0, 5001, NaN]) {
-					expect(() => createOutboxMetricsCollector({ observeReadOnly, timeoutMs })).toThrow();
-				}
-
-				for (const sampleLimit of [0, 1001, 1.5]) {
-					expect(() => createOutboxMetricsCollector({ observeReadOnly, sampleLimit })).toThrow();
-				}
-			},
-			{ connection: { driver: 'sqlite', filename: ':memory:' } },
-		));
 	test('read-only delivery inspection distinguishes missing, pending, processing and completed', async () => {
 		let release!: () => void;
 
@@ -1352,76 +1324,59 @@ describe('durable SQL outbox', () => {
 		);
 	});
 
-	// An unknown outcome discards the checked-out connection. PostgreSQL closes it; the SQLite
-	// adapter has no connection to discard and retains the quarantined handle (delete that case
-	// with the driver).
-	for (const driver of ['pgsql', 'sqlite'] as const) {
-		test(`non-error coordination failures propagate once without executing listener effects (${driver})`, async () => {
-			let effects = 0;
+	test('non-error coordination failures propagate once without executing listeners', async () => {
+		let effects = 0;
 
-			let attempts = 0;
+		let attempts = 0;
 
-			const failure = 'unclassified transport failure';
+		const failure = 'unclassified transport failure';
 
-			const directory = driver === 'sqlite' ? await mkdtemp(join(tmpdir(), 'strata-outbox-')) : '';
-
-			try {
-				await withOutboxes(
-					[
-						{
-							listeners: [
-								listener(async () => {
-									effects++;
-								}),
-							],
-						},
+		await withOutboxes(
+			[
+				{
+					listeners: [
+						listener(async () => {
+							effects++;
+						}),
 					],
-					async (fixture) => {
-						const [outbox] = fixture.outboxes;
+				},
+			],
+			async (fixture) => {
+				const [outbox] = fixture.outboxes;
 
-						if (!outbox) {
-							throw Error('Missing fixture coordinator');
-						}
-
-						const before = { ...fixture.faults.disposal };
-
-						fixture.faults.expectQuarantine = driver === 'sqlite';
-						fixture.faults.unknownBegin = (policy) => {
-							if (policy !== 'outbox.claim') {
-								return undefined;
-							}
-
-							attempts++;
-
-							return failure;
-						};
-						const rejected = await outbox.processNext().catch((error: unknown) => error);
-
-						const unknown = occurrences(rejected).filter(
-							(error) =>
-								error instanceof PersistenceError &&
-								error.code === 'DATABASE_TRANSACTION_UNKNOWN' &&
-								error.data === 'unknown' &&
-								occurrences(error.cause).includes(failure),
-						);
-
-						expect(unknown.length).toBeGreaterThan(0);
-						expect(fixture.faults.disposal.discards - before.discards).toBe(1);
-						expect(fixture.faults.disposal.releases - before.releases).toBe(0);
-						expect(attempts).toBe(1);
-						expect(effects).toBe(0);
-					},
-					driver === 'sqlite'
-						? { connection: { driver: 'sqlite', filename: join(directory, 'outbox.sqlite') } }
-						: {},
-				);
-			} finally {
-				if (directory) {
-					await rm(directory, { recursive: true, force: true });
+				if (!outbox) {
+					throw Error('Missing fixture coordinator');
 				}
-			}
-		});
-	}
+
+				const before = { ...fixture.faults.disposal };
+
+				fixture.faults.unknownBegin = (policy) => {
+					if (policy !== 'outbox.claim') {
+						return undefined;
+					}
+
+					attempts++;
+
+					return failure;
+				};
+				const rejected = await outbox.processNext().catch((error: unknown) => error);
+
+				const unknown = occurrences(rejected).filter(
+					(error) =>
+						error instanceof PersistenceError &&
+						error.code === 'DATABASE_TRANSACTION_UNKNOWN' &&
+						error.data === 'unknown' &&
+						occurrences(error.cause).includes(failure),
+				);
+
+				expect(unknown.length).toBeGreaterThan(0);
+				expect(fixture.faults.disposal.discards - before.discards).toBe(1);
+				expect(fixture.faults.disposal.releases - before.releases).toBe(0);
+				expect(attempts).toBe(1);
+				expect(effects).toBe(0);
+			},
+		);
+	});
 
 	for (const stalledRoot of [2, 3]) {
 		test(

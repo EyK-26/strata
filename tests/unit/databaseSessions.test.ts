@@ -166,8 +166,6 @@ test('database config rejects unsupported drivers fields names and inherited def
 		{ default: '', connections: { main: UNOPENED_POSTGRES } },
 		{ default: 'missing', connections: { main: UNOPENED_POSTGRES } },
 		{ default: 'main', connections: { main: { driver: 'other', filename: ':memory:' } } },
-		// SQLite-only (delete with the SQLite driver): an option SQLite does not take.
-		{ default: 'main', connections: { main: { driver: 'sqlite', filename: ':memory:', max: 1 } } },
 		{ default: 'main', connections: { main: { ...UNOPENED_POSTGRES, filename: ':memory:' } } },
 		{ default: 'main', connections: { main: { driver: 'pgsql', url: '', max: 1 } } },
 		{
@@ -1754,47 +1752,45 @@ test('nested explicit rollback preserves value and successful savepoints promote
 	}
 });
 
-// The `sqlite` marker is SQLite-only (delete with the SQLite driver).
-const uniqueViolations = {
-	pgsql: { errno: '23505', code: 'ERR_POSTGRES_SERVER_ERROR', message: 'private raw SQL detail' },
-	sqlite: { code: 'SQLITE_CONSTRAINT_UNIQUE', message: 'private raw SQL detail' },
-} as const;
+for (const failureMode of ['sync throw', 'promise reject'] as const) {
+	test(`PostgreSQL root SQL ${failureMode} classifies the error and remains recoverable`, async () => {
+		const marker = {
+			errno: '23505',
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			message: 'private raw SQL detail',
+		};
 
-for (const [driver, marker] of Object.entries(uniqueViolations)) {
-	for (const failureMode of ['sync throw', 'promise reject'] as const) {
-		test(`synthetic ${driver} root SQL ${failureMode} classifies actual error and remains recoverable`, async () => {
-			const fixture = syntheticPool({
-				execute<Row>(): Promise<readonly Row[]> {
-					if (failureMode === 'sync throw') {
-						throw marker;
-					}
-
-					return Promise.reject(marker);
-				},
-			});
-
-			await fixture.app.start();
-			try {
-				const result = await fixture.app.run((scope) =>
-					attempt(() => scope.resolve(DATABASE_SESSION_TOKEN).execute(sql('native root failure'))),
-				);
-
-				assert.equal(result.ok, false);
-
-				if (!result.ok) {
-					assert.ok(result.error instanceof PersistenceError);
-					assert.equal(result.error.code, 'DATABASE_UNIQUE_CONSTRAINT');
-					assert.equal(result.error.cause, marker);
-					assert.equal(result.error.message, 'A record with these values already exists.');
+		const fixture = syntheticPool({
+			execute<Row>(): Promise<readonly Row[]> {
+				if (failureMode === 'sync throw') {
+					throw marker;
 				}
 
-				assert.deepEqual(fixture.events, [], 'root SQL failure never checks out a transaction pin');
-				assert.equal((await fixture.app.stop()).successful, true);
-			} finally {
-				await fixture.app.stop();
-			}
+				return Promise.reject(marker);
+			},
 		});
-	}
+
+		await fixture.app.start();
+		try {
+			const result = await fixture.app.run((scope) =>
+				attempt(() => scope.resolve(DATABASE_SESSION_TOKEN).execute(sql('native root failure'))),
+			);
+
+			assert.equal(result.ok, false);
+
+			if (!result.ok) {
+				assert.ok(result.error instanceof PersistenceError);
+				assert.equal(result.error.code, 'DATABASE_UNIQUE_CONSTRAINT');
+				assert.equal(result.error.cause, marker);
+				assert.equal(result.error.message, 'A record with these values already exists.');
+			}
+
+			assert.deepEqual(fixture.events, [], 'root SQL failure never checks out a transaction pin');
+			assert.equal((await fixture.app.stop()).successful, true);
+		} finally {
+			await fixture.app.stop();
+		}
+	});
 }
 
 for (const payloadKind of ['same opaque aggregate', 'same falsy primitive'] as const) {

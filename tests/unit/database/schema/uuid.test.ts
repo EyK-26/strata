@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
 
-test('UUID columns preserve the native PostgreSQL type and explicit string storage elsewhere', () => {
+test('UUID columns preserve the native PostgreSQL type', () => {
 	const table = new Blueprint('documents', 'create');
 
 	const id = table.uuid('id').primary();
@@ -11,7 +11,6 @@ test('UUID columns preserve the native PostgreSQL type and explicit string stora
 	expect(id.kind).toBe('uuid');
 	expect(id.autoIncrement).toBe(false);
 	expect(compileBlueprint('pgsql', table)[0]).toContain('"id" UUID PRIMARY KEY');
-	expect(compileBlueprint('sqlite', table)[0]).toContain('"id" TEXT PRIMARY KEY NOT NULL');
 	expect(compileBlueprint('pgsql', table)[0]).toContain('"external_id" UUID NULL UNIQUE');
 });
 

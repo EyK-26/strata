@@ -29,7 +29,6 @@ for (const tenancy of ['none', 'column', 'rls'] as const) {
 		const plan = compileStarterFeatures({
 			...defaultLayers(),
 			tenancy,
-			database: 'postgres',
 		});
 
 		const bootstrap = renderCreateAppTs(plan);

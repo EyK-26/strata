@@ -97,9 +97,6 @@ databaseTest(
 	},
 );
 
-// Exercise the same public compiler with the real SQLite parser and the real PostgreSQL parser.
-import { Database } from 'bun:sqlite';
-
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import type { DatabaseDriver } from '@getstrata/core/database/schema/driver';
 
@@ -163,37 +160,3 @@ test('PostgreSQL enforces generated composite bindings, uniqueness, checks and i
 			await db.close();
 		}
 	}, 'b2_schema_contract'));
-
-// SQLite-only: its ALTER limitations (delete with the driver).
-test('SQLite enforces generated composite bindings, uniqueness and checks', async () => {
-	const sqlite = new Database(':memory:');
-
-	const db: MigrationDatabase = {
-		async unsafe<T>(query: string, params: unknown[] = []) {
-			return sqlite.query(query).all(...(params as Array<string | number>)) as T[];
-		},
-	};
-
-	try {
-		sqlite.exec('PRAGMA foreign_keys=ON');
-		await createBindings(db, 'sqlite');
-		await db.unsafe('INSERT INTO parent VALUES (1,1),(2,2),(0,0)');
-		await db.unsafe("INSERT INTO child VALUES (1,1,'key')");
-		await assert.rejects(() => db.unsafe("INSERT INTO child VALUES (2,1,'other')"), /FOREIGN KEY/);
-		await assert.rejects(() => db.unsafe("INSERT INTO child VALUES (1,1,'key')"), /UNIQUE/);
-		await assert.rejects(() => db.unsafe("INSERT INTO child VALUES (0,0,'other')"), /CHECK/);
-		await assert.rejects(
-			() =>
-				Schema.run(db, 'sqlite', (schema) => {
-					schema.table('child', (table) => {
-						table.text('must_not_be_added');
-						table.check('parent_id > 0');
-					});
-				}),
-			/not supported/,
-		);
-		expect(sqlite.query('PRAGMA table_info(child)').all().length).toBe(3);
-	} finally {
-		sqlite.close();
-	}
-});

@@ -1,4 +1,3 @@
-import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
@@ -398,63 +397,6 @@ test('raw branch and concurrent pin guards reject before executing native work',
 	} finally {
 		release.resolve();
 		await Promise.allSettled([actual]);
-	}
-});
-
-test('actual SQLite deferred constraint exposes active proof before acknowledged rollback', async () => {
-	const database = new Database(':memory:');
-
-	const calls: string[] = [];
-
-	try {
-		database.exec('PRAGMA foreign_keys=ON');
-		database.exec('CREATE TABLE parent(id INTEGER PRIMARY KEY)');
-		database.exec(
-			'CREATE TABLE child(parent_id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)',
-		);
-		const protocol = nativeTransaction({
-			async execute<Row>(statement: SqlStatement): Promise<readonly Row[]> {
-				assert.equal(statement.params.length, 0);
-				database.exec(statement.text);
-
-				return [];
-			},
-			async control(sql) {
-				calls.push(sql);
-				database.exec(sql);
-
-				return {};
-			},
-			state: () => (database.inTransaction ? 'transaction-active' : 'idle'),
-		});
-
-		const result = await protocol.begin(async (tx) => {
-			await tx.execute({ text: 'INSERT INTO child VALUES(42)', params: [] });
-
-			return commit('body-completed');
-		});
-
-		expect(result.data).toBe('rolled-back');
-		expect(result.nativeState).toBe('idle');
-		expect(result.stage).toEqual({
-			kind: 'decided',
-			decision: { finish: 'commit', result: 'body-completed' },
-		});
-		expect(result.phases[1]?.acknowledgement).toBe('proven-not-applied');
-		expect(result.failure).not.toBe(null);
-		expect(calls).toEqual(['BEGIN', 'COMMIT', 'ROLLBACK']);
-		expect(database.query('SELECT * FROM child').all()).toEqual([]);
-		const recovered = await protocol.begin(async (tx) => {
-			await tx.execute({ text: 'INSERT INTO parent VALUES(42)', params: [] });
-			await tx.execute({ text: 'INSERT INTO child VALUES(42)', params: [] });
-
-			return commit(1);
-		});
-
-		expect(recovered.data).toBe('committed');
-		expect(database.query('SELECT * FROM child').all()).toEqual([{ parent_id: 42 }]);
-	} finally {
-		database.close();
 	}
 });
 

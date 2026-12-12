@@ -51,9 +51,9 @@ test('core config and cache declarations reject invalid settings synchronously',
 	expect(() =>
 		createConfigProvider({ DATABASE_URL: 'postgres://u:p@h/db', APP_URL: ' ' }),
 	).not.toThrow();
-	// Without a declared driver the URL picks one, so it must name a supported driver.
+	// The application must supply a complete PostgreSQL URL.
 	expect(() => createConfigProvider({ DATABASE_URL: 'malformed' })).toThrow(
-		'DATABASE_URL is not a database URL. Expected a postgres://, postgresql:// or sqlite: URL.',
+		'DATABASE_URL is not a database URL. Expected a postgres:// or postgresql:// URL.',
 	);
 	expect(() =>
 		createConfigProvider({
@@ -62,22 +62,26 @@ test('core config and cache declarations reject invalid settings synchronously',
 		}),
 	).toThrow(/^APP_DATABASE_URL starts with "redis:"\. Expected/);
 	expect(() => createConfigProvider({ DATABASE_URL: 'mysql://user:secret@host/db' })).toThrow(
-		'DATABASE_URL starts with "mysql:". Expected a postgres://, postgresql:// or sqlite: URL.',
+		'DATABASE_URL starts with "mysql:". Expected a postgres:// or postgresql:// URL.',
 	);
-	// The URL must be complete, as before driver matching: these failed only at connect time.
+	for (const url of ['sqlite:', 'sqlite::memory:']) {
+		expect(() => createConfigProvider({ DATABASE_URL: url })).toThrow(
+			'DATABASE_URL is a sqlite: URL. SQLite is no longer supported',
+		);
+	}
+
 	for (const [url, scheme] of [
 		['postgres:', 'postgres'],
 		['postgres://', 'postgres'],
 		['postgres:local', 'postgres'],
 		['postgresql://user:secret@ host', 'postgresql'],
-		['sqlite:', 'sqlite'],
 	] as const) {
 		expect(() => createConfigProvider({ DATABASE_URL: url })).toThrow(
 			`DATABASE_URL is an incomplete ${scheme}: URL.`,
 		);
 	}
 
-	for (const url of ['postgres://h/db', 'postgres:///db', 'POSTGRESQL://h/db', 'sqlite::memory:']) {
+	for (const url of ['postgres://h/db', 'postgres:///db', 'POSTGRESQL://h/db']) {
 		expect(() => createConfigProvider({ DATABASE_URL: url })).not.toThrow();
 	}
 

@@ -42,7 +42,6 @@ type OutboxOptions = Omit<
 >;
 
 interface OutboxFaults {
-	expectQuarantine?: boolean;
 	readonly disposal: { releases: number; discards: number };
 	/** Explicit synthetic pre-BEGIN failure, before native SQL; never unknown data evidence. */
 	beforeBegin?: (policy: string) => unknown;
@@ -332,11 +331,7 @@ async function withOutboxes<T>(
 		try {
 			const stopped = await application.stop();
 
-			if (faults.expectQuarantine) {
-				if (stopped.successful || stopped.snapshot.retainedResources.length === 0) {
-					failures.push(Error('Unknown native outcome must retain quarantined ownership.'));
-				}
-			} else if (!stopped.successful) {
+			if (!stopped.successful) {
 				failures.push(Error('Outbox fixture shutdown was not confirmed clean.'));
 			}
 		} catch (error) {

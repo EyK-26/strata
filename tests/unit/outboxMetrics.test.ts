@@ -84,7 +84,10 @@ test('malformed database responses fail rather than produce metrics', async () =
 		),
 		valid.map((row, index) =>
 			index === 0 ? { state: 'pending_due', count: 0, lateness_ms: Infinity } : row,
+		valid.map((row, index) =>
+			index === 0 ? { state: 'pending_due', count: 0, lateness_ms: -1 } : row,
 		),
+	]) {
 	]) {
 		rows = invalid;
 		const collector = createOutboxMetricsCollector({ observeReadOnly });
@@ -131,44 +134,17 @@ test('renderer validates fixed state vocabulary and numeric observations', async
 	await collector.close();
 });
 
-test('portable observation refuses invalid adapter clocks and row timestamps', async () => {
-	for (const broken of ['clock', 'timestamp']) {
-		const unsafe = async <T>(query: string, params: readonly unknown[] = []): Promise<T[]> => {
-			const result = query.includes('sqlite_schema')
-				? [{ valid: 1 }]
-				: query.includes('pragma_index_info')
-					? [
-							'status',
-							params[0] === 'strata_outbox_due' ? 'available_at' : 'lease_until',
-							'event_id',
-							'listener_name',
-						].map((name, seqno) => ({ name, seqno }))
-					: query.includes('AS now_ms')
-						? [{ now_ms: broken === 'clock' ? -1 : 1000 }]
-						: query.includes('AS timestamp_ms')
-							? [{ timestamp_ms: -1 }]
-							: [];
+test('outbox metrics reject invalid timeouts and sample limits before collection', () => {
+	for (const timeoutMs of [0, 5001, NaN]) {
+		expect(() => createOutboxMetricsCollector({ observeReadOnly, timeoutMs })).toThrow(
+			'Outbox metrics timeout',
+		);
+	}
 
-			return result as T[];
-		};
-
-		observeReadOnly = async (_timeout, work) =>
-			work(
-				{
-					dialect: dialectFor('sqlite'),
-					execute: (statement) => unsafe(statement.text, statement.params),
-				},
-				() => 1000,
-			);
-		const collector = createOutboxMetricsCollector({ observeReadOnly });
-
-		try {
-			await expect(collector.collect()).rejects.toThrow(
-				broken === 'clock' ? 'Invalid outbox clock' : 'Invalid outbox timestamp',
-			);
-		} finally {
-			await collector.close();
-		}
+	for (const sampleLimit of [0, 1001, 1.5]) {
+		expect(() => createOutboxMetricsCollector({ observeReadOnly, sampleLimit })).toThrow(
+			'Outbox metrics sample limit',
+		);
 	}
 });
 

@@ -1,8 +1,5 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { service } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
@@ -588,19 +585,13 @@ test('outbox worker validates configuration before acquisition and refuses polli
 	}
 });
 
-import { existsSync } from 'node:fs';
-
 import type { ResourceSpec } from '@getstrata/core/contracts/application';
 import { resourceService } from '@getstrata/core/contracts/services';
 import type { ServiceToken } from '@getstrata/core/contracts/token';
 import type { RawPool } from '@getstrata/core/database/driverPorts';
 
-for (const mode of ['sqlite-rls', 'missing-connection', 'postgres-single'] as const) {
+for (const mode of ['missing-connection', 'postgres-single'] as const) {
 	test(`authentic outbox startup refuses ${mode} before transport and confirms actual acquired-resource cleanup`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), 'outbox-configuration-'));
-
-		const filename = join(directory, 'owned.sqlite');
-
 		let app!: ReturnType<typeof createApplication>;
 
 		const binding = createSqlOutboxBindings({
@@ -619,9 +610,7 @@ for (const mode of ['sqlite-rls', 'missing-connection', 'postgres-single'] as co
 				main:
 					mode === 'postgres-single'
 						? { driver: 'pgsql', url: 'postgresql://unused.invalid/outbox-admission', max: 1 }
-						: mode === 'sqlite-rls'
-							? { driver: 'sqlite', filename }
-							: UNOPENED_POSTGRES,
+						: UNOPENED_POSTGRES,
 			},
 		});
 
@@ -673,7 +662,7 @@ for (const mode of ['sqlite-rls', 'missing-connection', 'postgres-single'] as co
 				app.start(),
 				mode === 'missing-connection'
 					? /Outbox connection is not configured/
-					: /RLS outbox workers require PostgreSQL/,
+					: /RLS outbox workers require at least two configured connections/,
 			);
 			const stopped = await app.stop();
 
@@ -691,15 +680,6 @@ for (const mode of ['sqlite-rls', 'missing-connection', 'postgres-single'] as co
 
 			assert.equal(closes, opens, 'Every observed original native acquisition is closed once');
 
-			if (mode === 'sqlite-rls') {
-				// SQLite-only: the driver creates its file when the pool opens (delete with the driver).
-				assert.equal(
-					existsSync(filename),
-					opens > 0,
-					'Report actual file acquisition rather than assuming pre-acquisition refusal',
-				);
-			}
-
 			assert.equal(await app.stop(), stopped);
 			assert.equal(closes, opens);
 			console.info(
@@ -709,13 +689,11 @@ for (const mode of ['sqlite-rls', 'missing-connection', 'postgres-single'] as co
 					opens,
 					closes,
 					transports,
-					fileAcquired: existsSync(filename),
 					cleanupSuccessful: stopped.successful,
 				}),
 			);
 		} finally {
 			await app.stop();
-			await rm(directory, { recursive: true, force: true });
 		}
 	});
 }

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
 
-test('json columns are required by default and compile to each driver native JSON storage', () => {
+test('json columns are required by default and compile to PostgreSQL JSON storage', () => {
 	const table = new Blueprint('posts', 'create');
 
 	const meta = table.json('meta');
@@ -10,7 +10,6 @@ test('json columns are required by default and compile to each driver native JSO
 	expect(meta.kind).toBe('json');
 	expect(meta.isNullable).toBe(false);
 	expect(compileBlueprint('pgsql', table)[0]).toContain('"meta" JSONB NOT NULL');
-	expect(compileBlueprint('sqlite', table)[0]).toContain('"meta" TEXT NOT NULL');
 });
 
 test('constrained foreign ids infer the referenced table from the _id suffix', () => {

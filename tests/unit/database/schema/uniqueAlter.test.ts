@@ -1,25 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import {
-	Blueprint,
-	compileBlueprint,
-	Schema,
-	UnsupportedSchemaFeatureError,
-} from '@getstrata/core/database/schema';
-
-for (const kind of ['uuid', 'string', 'integer'] as const) {
-	test(`SQLite ${kind}: column-level ALTER uniqueness is diagnosed before execution with the supported index alternative`, () => {
-		const schema = Schema.builder('sqlite');
-
-		expect(() =>
-			schema.table('invoices', (table) => table[kind]('external_id').nullable().unique()),
-		).toThrow(UnsupportedSchemaFeatureError);
-		expect(() =>
-			schema.table('invoices', (table) => table[kind]('external_id').nullable().unique()),
-		).toThrow(/table\.unique/);
-		expect(schema.toSql()).toEqual([]);
-	});
-}
+import { Blueprint, compileBlueprint } from '@getstrata/core/database/schema';
 
 test('pgsql: UUID ALTER uniqueness retains its existing SQL', () => {
 	const table = new Blueprint('invoices', 'alter');

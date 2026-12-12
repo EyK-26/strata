@@ -1,47 +1,9 @@
 import { expect, test } from 'bun:test';
 
-import { Schema, UnsupportedSchemaFeatureError } from '@getstrata/core/database/schema';
-import { createSqliteConnection } from '@getstrata/core/database/sqliteConnection';
+import { Schema } from '@getstrata/core/database/schema';
 import { SQL } from 'bun';
 
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
-
-// SQLite-only limitation (delete with the driver); the PostgreSQL contract follows below.
-test('SQLite rejects column-level ALTER uniqueness before executing any part of a schema plan', async () => {
-	const db = createSqliteConnection(':memory:');
-
-	try {
-		await Schema.run(db, 'sqlite', (schema) => {
-			schema.create('invoices', (table) => {
-				table.id();
-				table.string('description');
-			});
-		});
-		await db.unsafe('INSERT INTO invoices(description) VALUES (?),(?)', [
-			'Příliš žluťoučký',
-			'Existing invoice',
-		]);
-		await expect(
-			Schema.run(db, 'sqlite', (schema) => {
-				schema.create('must_not_exist', (table) => table.id());
-				schema.table('invoices', (table) => table.string('must_not_be_added').nullable());
-				schema.table('invoices', (table) => table.uuid('external_id').nullable().unique());
-			}),
-		).rejects.toBeInstanceOf(UnsupportedSchemaFeatureError);
-		expect(await db.unsafe("SELECT name FROM sqlite_schema WHERE name='must_not_exist'")).toEqual(
-			[],
-		);
-		expect(
-			(await db.unsafe<{ name: string }>('PRAGMA table_info(invoices)')).map((row) => row.name),
-		).toEqual(['id', 'description']);
-		expect(await db.unsafe('SELECT description FROM invoices ORDER BY id')).toEqual([
-			{ description: 'Příliš žluťoučký' },
-			{ description: 'Existing invoice' },
-		]);
-	} finally {
-		await db.close?.();
-	}
-});
 
 test('PostgreSQL applies column-level ALTER uniqueness together with the rest of its schema plan', () =>
 	withIsolatedPostgres(async (database) => {

@@ -68,26 +68,6 @@ describe('runWithTenantDatabase', () => {
 		);
 		expect(calls).toBe(0);
 	});
-	test('requires PostgreSQL for explicit RLS on sqlite', async () => {
-		let queries = 0;
-
-		await withPolicyPersistence(
-			{
-				async unsafe() {
-					queries++;
-
-					return [];
-				},
-			},
-			async ({ database, policy }) => {
-				await expect(
-					runWithTenantDatabase(database, policy, tenant, async () => 'nope'),
-				).rejects.toThrow(/requires PostgreSQL/);
-			},
-			{ driver: 'sqlite', envelope: { kind: 'command', tenant: { id: tenant.id } } },
-		);
-		expect(queries).toBe(0);
-	});
 
 	test('a missing tenant or policy rejects the returned promise instead of throwing', async () => {
 		await withPolicyPersistence(

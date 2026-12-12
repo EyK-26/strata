@@ -67,14 +67,6 @@ describe('upsert', () => {
 		expect(text).toContain('ON CONFLICT ("slug") DO NOTHING');
 	});
 
-	test('sqlite also uses DO NOTHING for an empty update list', () => {
-		const { text } = runWithSqlDialect('sqlite', () =>
-			buildUpsertQuery(currentSqlDialect(), counterTable, { slug: 'a' }, ['slug'], []),
-		) as unknown as { text: string };
-
-		expect(text).toContain('ON CONFLICT ("slug") DO NOTHING');
-	});
-
 	test('conflict columns are excluded from the update set by default', () => {
 		const { text } = runWithSqlDialect('pgsql', () =>
 			buildUpsertQuery(currentSqlDialect(), counterTable, { slug: 'a', hits: 1 }, ['slug']),

@@ -1,8 +1,4 @@
-import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { createAccountStateMigration } from '@getstrata/core/auth/accountStateMigration';
 import { revokeUserSessions } from '@getstrata/core/auth/oneTimeToken';
@@ -128,33 +124,6 @@ async function qualify(
 	expect(Object.hasOwn(rows[0] ?? {}, 'is_active')).toBe(false);
 	expect(Object.hasOwn(rows[0] ?? {}, 'auth_version')).toBe(false);
 }
-
-test('account-state additive migration and transactional revocation on SQLite', async () => {
-	const directory = await mkdtemp(join(tmpdir(), 'account-state-native-'));
-
-	const filename = join(directory, 'app.sqlite');
-
-	const sqlite = new Database(filename);
-
-	const owner = await createNativePersistenceApplication({
-		default: 'main',
-		connections: { main: { driver: 'sqlite', filename } },
-	});
-
-	const db: MigrationDatabase = {
-		async unsafe<T>(query: string, params: readonly unknown[] = []) {
-			return sqlite.query(query).all(...(params as (string | number | null)[])) as T[];
-		},
-	};
-
-	try {
-		await qualify(db, 'sqlite', owner);
-	} finally {
-		await owner.close();
-		sqlite.close();
-		await rm(directory, { recursive: true, force: true });
-	}
-});
 
 test('account-state additive migration and transactional revocation on Postgres', async () => {
 	const url = process.env.MIGRATION_DATABASE_URL;

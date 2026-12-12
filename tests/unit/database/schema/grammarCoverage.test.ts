@@ -6,8 +6,8 @@ import {
 	UnsupportedSchemaFeatureError,
 } from '@getstrata/core/database/schema';
 
-describe('column types across drivers', () => {
-	test('compiles bigInteger and jsonb for every driver', () => {
+describe('PostgreSQL column types', () => {
+	test('compiles bigInteger and jsonb', () => {
 		const build = () => {
 			const blueprint = new Blueprint('events', 'alter');
 
@@ -20,10 +20,6 @@ describe('column types across drivers', () => {
 		expect(compileBlueprint('pgsql', build())).toEqual([
 			`ALTER TABLE "events"\nADD COLUMN IF NOT EXISTS "total" BIGINT NOT NULL`,
 			`ALTER TABLE "events"\nADD COLUMN IF NOT EXISTS "payload" JSONB NOT NULL`,
-		]);
-		expect(compileBlueprint('sqlite', build())).toEqual([
-			`ALTER TABLE "events"\nADD COLUMN "total" INTEGER NOT NULL`,
-			`ALTER TABLE "events"\nADD COLUMN "payload" TEXT NOT NULL`,
 		]);
 	});
 
@@ -56,15 +52,6 @@ describe('index compilation', () => {
 
 		expect(() => compileBlueprint('pgsql', blueprint)).toThrow(UnsupportedSchemaFeatureError);
 		expect(() => compileBlueprint('pgsql', blueprint)).toThrow(/use ginIndex\(\)/);
-	});
-
-	test('rejects full text indexes on SQLite', () => {
-		const blueprint = new Blueprint('posts', 'alter');
-
-		blueprint.fullText('body');
-
-		expect(() => compileBlueprint('sqlite', blueprint)).toThrow(UnsupportedSchemaFeatureError);
-		expect(() => compileBlueprint('sqlite', blueprint)).toThrow(/fullText\(\)/);
 	});
 
 	test('emits nothing for an index kind it does not know', () => {

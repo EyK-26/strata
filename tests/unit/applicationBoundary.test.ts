@@ -500,15 +500,15 @@ describe('M3a explicit persistence boundaries', () => {
 		],
 		[
 			'src/core/database/bindings.ts',
-			'import { DATABASE_SESSION_TOKEN } from "@getstrata/core/database/tokens"; import { createRawSqlitePool } from "./rawSqlite";',
+			'import { DATABASE_SESSION_TOKEN } from "@getstrata/core/database/tokens"; import { createRawPostgresPool } from "./rawPostgres";',
 		],
 		[
 			'src/core/database/transactionSession.ts',
 			'import { AsyncLocalStorage } from "node:async_hooks"; import type { OwnedExecution } from "../contracts/executionOwnership";',
 		],
 		[
-			'src/core/database/rawSqlite.ts',
-			'import { Database } from "bun:sqlite"; import { resolve } from "node:path"; import { nativeTransaction } from "./nativeTransactions";',
+			'src/core/database/rawPostgres.ts',
+			'import { nativeTransaction } from "./nativeTransactions";',
 		],
 		[
 			'src/core/database/rawPostgres.ts',
@@ -531,7 +531,7 @@ describe('M3a explicit persistence boundaries', () => {
 			'import { mapDatabaseHttpError } from "../http/databaseError";',
 		],
 		[
-			'src/core/database/rawSqlite.ts',
+			'src/core/database/rawPostgres.ts',
 			'import { getActiveDatabaseConnection } from "./connectionContext";',
 		],
 		[
@@ -546,7 +546,7 @@ describe('M3a explicit persistence boundaries', () => {
 		],
 		['src/core/database/session.ts', 'import { AsyncLocalStorage } from "node:async_hooks";'],
 		['src/core/database/rawPostgres.ts', 'import { AsyncLocalStorage } from "node:async_hooks";'],
-		['src/core/database/rawSqlite.ts', 'import { SQL } from "bun";'],
+		['src/core/database/rawPostgres.ts', 'import { SQL } from "bun";'],
 		['src/core/database/rawPostgres.ts', 'import { resolve } from "node:path";'],
 		['src/core/database/postgresNative.ts', 'import { Database } from "bun:sqlite";'],
 		['src/core/database/postgresNative.ts', 'const path = "bun"; const load = import(path);'],

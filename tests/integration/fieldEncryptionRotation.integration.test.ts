@@ -352,8 +352,7 @@ test('audits fail closed on old ciphertext/lookup and checkpoint identities reje
 				source: target,
 			}),
 		).rejects.toThrow(failure);
-		// A non-boolean completion state (SQLite integer affinity) cannot be stored in a PostgreSQL
-		// boolean column; the remaining corrupt-cursor classes can.
+		// PostgreSQL boolean columns reject non-boolean completion states; test corrupt cursors.
 		await db.unsafe("UPDATE strata_encryption_rotation SET cursor_id='007',completed=FALSE");
 		await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
 		await db.unsafe("UPDATE strata_encryption_rotation SET cursor_id='-1',completed=FALSE");
@@ -502,10 +501,6 @@ test('option, schema, plaintext and identity validation fails closed', async () 
 		await expect(
 			runFieldEncryptionRotationBatch({ ...options, repository: unbound }),
 		).rejects.toThrow(failure);
-		// SQLite-only refusal (delete with the driver).
-		expect(() =>
-			createFieldEncryptionRotationMigration('fixture', 'sqlite', { rls: true }),
-		).toThrow('RLS requires Postgres');
 		await expect(
 			createFieldEncryptionRotationMigration('fixture', 'pgsql').down(db),
 		).rejects.toThrow('administrative archival');

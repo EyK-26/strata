@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,16 +21,11 @@ import {
 
 type LiveApplication = Awaited<ReturnType<typeof bootQueueApplication>>;
 
-/**
- * Which database the live assembly is pointed at: its own PostgreSQL database, a PostgreSQL URL
- * that is never reachable (so any attempt to acquire it fails loudly), or a SQLite file.
- */
-type LiveDatabase = 'isolated' | 'unopened' | 'sqlite';
+type LiveDatabase = 'isolated' | 'unopened';
 
 /** Exercise the live monorepo assembly, without replacing providers or its database graph. */
 async function liveWorkspace(
 	work: (fixture: {
-		filename: string;
 		database: IsolatedPostgres;
 		prefix: string;
 		hooks: { registers: number; boots: number; closes: number };
@@ -40,8 +34,6 @@ async function liveWorkspace(
 	backend: LiveDatabase = 'isolated',
 ) {
 	const directory = await mkdtemp(join(tmpdir(), 'strata-live-queue-'));
-
-	const filename = join(directory, 'queue.sqlite');
 
 	const originalCwd = process.cwd();
 
@@ -52,7 +44,6 @@ async function liveWorkspace(
 	const urls = {
 		isolated: { DATABASE_URL: isolated?.url, DB_CONNECTION: 'pgsql' },
 		unopened: { DATABASE_URL: UNOPENED_POSTGRES.url, DB_CONNECTION: 'pgsql' },
-		sqlite: { DATABASE_URL: `sqlite://${filename}`, DB_CONNECTION: 'sqlite' },
 	}[backend];
 
 	const changes: Record<string, string | undefined> = {
@@ -116,7 +107,6 @@ async function liveWorkspace(
 		];
 
 		await work({
-			filename,
 			get database() {
 				if (!isolated) {
 					throw new Error(`The ${backend} workspace has no isolated PostgreSQL database.`);
@@ -529,35 +519,3 @@ for (const alias of ['postgresql', 'postgres', 'pgsql']) {
 		});
 	});
 }
-
-test('live queue assembly rejects SQLite filename or foreign scheme before native acquisition and recovers with sqlite: URL', async () => {
-	await liveWorkspace(async ({ boot, hooks, filename }) => {
-		process.env.DB_CONNECTION = 'sqlite';
-		for (const url of [filename, 'postgresql://unused.invalid/not-sqlite']) {
-			process.env.DATABASE_URL = url;
-			process.env.APP_DATABASE_URL = url;
-			await expect(boot()).rejects.toThrow('SQLite queue commands require a sqlite: DATABASE_URL.');
-			expect(hooks).toEqual({ registers: 0, boots: 0, closes: 0 });
-			expect(existsSync(filename)).toBe(false);
-		}
-
-		process.env.DATABASE_URL = `sqlite:${filename}`;
-		process.env.APP_DATABASE_URL = `sqlite:${filename}`;
-		const app = await boot();
-
-		expect(hooks).toEqual({ registers: 1, boots: 1, closes: 0 });
-		expect(
-			await app.invoke({ kind: 'command' }, async ({ database }) => ({
-				driver: database.dialect.driver,
-				rows: [...(await database.execute({ text: 'SELECT 101 AS value', params: [] }))],
-			})),
-		).toEqual({ driver: 'sqlite', rows: [{ value: 101 }] });
-		expect(existsSync(filename)).toBe(true);
-		const stopped = await app.application.stop();
-
-		expect(stopped.successful).toBe(true);
-		expect(stopped.snapshot.retainedResources).toEqual([]);
-		expect(await app.application.stop()).toBe(stopped);
-		expect(hooks.closes).toBe(1);
-	}, 'sqlite');
-});

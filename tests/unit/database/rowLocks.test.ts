@@ -83,12 +83,6 @@ describe('typed row locks', () => {
 				buildSelectQuery(dialect, table, { joins, lock: { mode: 'update', of: ['other'] } }),
 			).toThrow('targets');
 		})(dialectFor('pgsql')));
-	test('SQLite never silently discards locking', () =>
-		((dialect) => {
-			expect(() => buildSelectQuery(dialect, table, { lock: { mode: 'update' } })).toThrow(
-				'not supported on SQLite',
-			);
-		})(dialectFor('sqlite')));
 	test('invalid targets, modes, waits and grouped locks fail', () =>
 		((dialect) => {
 			for (const of of [[], ['missing'], ['stock;DROP TABLE stock']]) {

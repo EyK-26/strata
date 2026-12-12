@@ -4,12 +4,10 @@ import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { defineRepository } from '@getstrata/core/database/definitions';
 import { currentSqlDialect, runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { buildSelectQuery } from '@getstrata/core/database/query';
-import { dialectFor } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 import type { KeysetCursor } from '@getstrata/core/pagination';
 
 import { keysetBoundary } from '../../../src/core/database/keyset.ts';
-import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
 import { defined } from '../../helpers/defined';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
@@ -91,18 +89,6 @@ test('malformed row comparisons fail before execution', () =>
 		}
 	}));
 
-test('explicit dialects produce independent bounds in the same ambient scope', () => {
-	const postgres = dialectFor('pgsql');
-
-	const sqlite = dialectFor('sqlite');
-
-	runWithSqlDialect('sqlite', () => {
-		expect(keysetBoundary(postgres, cursor.order, cursor)[0]).toHaveProperty('compareRow');
-		expect(keysetBoundary(sqlite, cursor.order, cursor)[0]).toHaveProperty('group');
-		expect(keysetBoundary(postgres, cursor.order, cursor)[0]).toHaveProperty('compareRow');
-	});
-});
-
 test('bound PostgreSQL repository continues a keyset page with a parameterized row comparison', async () => {
 	const definition = defineRepository({
 		name: 'seek.pg.repository',
@@ -163,76 +149,6 @@ test('bound PostgreSQL repository continues a keyset page with a parameterized r
 
 			expect(statement.text).toContain('("seek_rows"."stamp", "seek_rows"."id") < ($2, $3)');
 			expect(statement.params.slice(0, 3)).toEqual([7, '2030-01-01', '4']);
-		},
-	);
-});
-
-test('bound SQLite repository retains lexicographic continuation SQL under an ambient Postgres dialect', async () => {
-	const definition = defineRepository({
-		name: 'seek.repository',
-		table,
-		dependencies: [] as const,
-		create: (binding) => new BaseRepository(binding),
-	});
-
-	const statements: { text: string; params: readonly unknown[] }[] = [];
-
-	await withBoundDatabase(
-		{
-			definition: {
-				default: 'test',
-				connections: { test: { driver: 'sqlite', filename: ':memory:' } },
-				repositories: [definition],
-			},
-			observe: (statement) => statements.push(statement),
-		},
-		async (database) => {
-			await database.execute({
-				text: 'CREATE TABLE seek_rows (id INTEGER PRIMARY KEY, stamp TEXT, tenant_id INTEGER)',
-				params: [],
-			});
-			await database.execute({
-				text: "INSERT INTO seek_rows VALUES (5,'2030-01-02',7),(4,'2030-01-01',7),(3,'2030-01-01',7),(2,'2029-12-31',7),(1,'2029-12-30',8)",
-				params: [],
-			});
-			const repo = database.repository(definition);
-
-			const first = await repo
-				.query()
-				.where({ tenant_id: 7 })
-				.keysetPaginate({ perPage: 2, orderBy: seekOrder });
-
-			expect(first.data.map((row) => row.id)).toEqual([5, 4]);
-
-			if (!first.meta.next_cursor) {
-				throw new Error('Expected continuation cursor');
-			}
-
-			statements.length = 0;
-			const continuation = first.meta.next_cursor;
-
-			const second = await runWithSqlDialect('pgsql', () =>
-				repo
-					.query()
-					.where({ tenant_id: 7 })
-					.keysetPaginate({ perPage: 2, orderBy: seekOrder, cursor: continuation }),
-			);
-
-			expect(second.data.map((row) => row.id)).toEqual([3, 2]);
-			const statement = statements.find((item) => item.text.startsWith('SELECT'));
-
-			if (!statement) {
-				throw new Error('Expected observed repository continuation SQL');
-			}
-
-			// SQLite's compiler must retain the scalar disjunction, including equality on the
-			// timestamp tie, instead of borrowing Postgres's composite index-bound form.
-			expect(statement.text).toContain('"seek_rows"."stamp" < ?');
-			expect(statement.text).toContain('"seek_rows"."stamp" = ?');
-			expect(statement.text).toContain('"seek_rows"."id" < ?');
-			expect(statement.text).toContain(' OR ');
-			expect(statement.text).not.toContain('("seek_rows"."stamp", "seek_rows"."id")');
-			expect(statement.params.slice(0, 4)).toEqual([7, '2030-01-01', '2030-01-01', '4']);
 		},
 	);
 });
