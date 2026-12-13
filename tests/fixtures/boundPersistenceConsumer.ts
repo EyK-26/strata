@@ -21,6 +21,7 @@ import {
 import * as Models from '@getstrata/core/database/model';
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
+import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { absoluteTemporarySignedUrl } from '@getstrata/core/http/signedUrl';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
@@ -243,6 +244,7 @@ try {
 			assert.ok(kernel);
 			const response = await kernel.route(
 				async (_request, ports) => {
+					assert.ok(currentRequestMeta().resolveCsrfToken?.());
 					const repository = ports.database.repository(notes);
 					const entity = await ports.database
 						.model(note)

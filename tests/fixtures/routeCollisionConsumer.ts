@@ -8,6 +8,7 @@ import { mergeWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
 import { composeRouteMaps, getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import type { Application } from '@getstrata/core/contracts/application';
+import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
 const application: {
 	createApp(options: {
@@ -28,7 +29,14 @@ try {
 	const modules: AppModule[] = [
 		{
 			name: 'read',
-			routes: () => ({ shared: { GET: () => new Response('read') } }),
+			routes: () => ({
+				shared: {
+					GET: () => {
+						assert.ok(currentRequestMeta().resolveCsrfToken?.());
+						return new Response('read');
+					},
+				},
+			}),
 			openApi: { shared: { GET: { summary: 'Read contract' } } },
 		},
 		{
