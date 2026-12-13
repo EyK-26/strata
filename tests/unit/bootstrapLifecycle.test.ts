@@ -13,6 +13,7 @@ import {
 	createHealthRoutes,
 	type HealthProbeRuntime,
 } from '../../src/bootstrap/health';
+
 import { createMockDependencies } from './testHelpers';
 
 test('a minimal application can serve and stop without a logger provider', async () => {
@@ -117,6 +118,7 @@ for (const closeFails of [false, true]) {
 			redisUrl: 'redis://fixture.invalid',
 			createRedisClient: () => {
 				runtime?.stop();
+
 				return {
 					ping: async () => {
 						pings++;
@@ -125,6 +127,7 @@ for (const closeFails of [false, true]) {
 					},
 					close() {
 						closes++;
+
 						if (closeFails) {
 							throw failure;
 						}
@@ -140,11 +143,13 @@ for (const closeFails of [false, true]) {
 		expect(pings).toBe(0);
 		expect(closes).toBe(1);
 		expect(runtime.available()).toBe(false);
+
 		if (closeFails) {
 			await expect(runtime.close()).rejects.toBe(failure);
 		} else {
 			await runtime.close();
 		}
+
 		expect(closes).toBe(1);
 	});
 }

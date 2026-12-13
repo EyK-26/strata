@@ -499,6 +499,7 @@ try {
 
 		assert.equal(response.headers.get('cache-control'), 'no-store');
 		await response.body?.cancel();
+
 		if (response.status === 503) {
 			break;
 		}
