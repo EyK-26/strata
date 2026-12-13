@@ -114,13 +114,14 @@ try {
 	const issued = await fetch(new URL('/csrf', selectedModuleServer.url));
 	const csrfCookie = issued.headers.getSetCookie()[0]?.split(';')[0];
 	assert.ok(csrfCookie);
-	assert.equal(await issued.text(), decodeURIComponent(csrfCookie.slice(csrfCookie.indexOf('=') + 1)));
+	const token = await issued.text();
+	assert.equal(token, decodeURIComponent(csrfCookie.slice(csrfCookie.indexOf('=') + 1)));
 	const rejected = await fetch(new URL('/module', selectedModuleServer.url), { method: 'POST' });
 	assert.equal(rejected.status, 403);
 	assert.deepEqual(await rejected.json(), { error: 'Invalid or missing CSRF token.' });
 	const csrfHeaders = {
 		cookie: csrfCookie,
-		'x-csrf-token': decodeURIComponent(csrfCookie.slice(csrfCookie.indexOf('=') + 1)),
+		'x-csrf-token': token,
 		origin: selectedModuleServer.url.origin,
 	};
 	for (const [path, body] of [
