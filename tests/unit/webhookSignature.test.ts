@@ -25,7 +25,7 @@ describe('signWebhookBody', () => {
 
 		expect(signature).toBe(createHmac('sha256', secret).update(body).digest('hex'));
 		expect(signedWebhookHeaders(secret, body)).toEqual({
-			[webhookSignatureHeader()]: signature,
+			[webhookSignatureHeader({})]: signature,
 		});
 	});
 
