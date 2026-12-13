@@ -6,33 +6,43 @@ import { join } from 'node:path';
 
 import type { ServiceToken } from '@getstrata/core/contracts/token';
 
-import { CORE_STANDALONE_SUBPATHS } from './core-shared-subpaths';
 import { readCoreBuildGraph } from './core-build-graph';
+import { CORE_STANDALONE_SUBPATHS } from './core-shared-subpaths';
 
 const root = join(import.meta.dir, '..');
+
 const core = JSON.parse(await readFile(join(root, 'packages/strata-core/package.json'), 'utf8'));
+
 const canonical = new Set<string>(CORE_STANDALONE_SUBPATHS);
+
 const graph = await readCoreBuildGraph(join(root, 'packages/strata-core/dist'));
 
 assert.equal(core.scripts['build:bundle'], 'bun ../../scripts/build-core.ts');
 assert(!('build:subpaths' in core.scripts), 'Core must build all subpaths together');
-assert(graph.some((file) => file.path.startsWith('chunks/')), 'Expected shared split chunks');
+assert(
+	graph.some((file) => file.path.startsWith('chunks/')),
+	'Expected shared split chunks',
+);
 
 for (const subpath of canonical) {
 	assert.equal(core.exports['./' + subpath].import, './dist/entries/' + subpath + '.js');
 }
+
 for (const [name, entry] of Object.entries(core.exports)) {
 	assert(entry && typeof entry === 'object');
 	const target = Reflect.get(entry, 'import');
 
 	assert.equal(typeof target, 'string', 'Missing runtime target: ' + name);
-	assert(graph.some((file) => './dist/' + file.path === target), 'Missing public entry: ' + name);
+	assert(
+		graph.some((file) => './dist/' + file.path === target),
+		'Missing public entry: ' + name,
+	);
 }
+
 for (const file of graph) {
 	for (const dependency of file.imports) {
 		assert(
-			!dependency.path.startsWith('@getstrata/core') &&
-				!dependency.path.startsWith('#strata-'),
+			!dependency.path.startsWith('@getstrata/core') && !dependency.path.startsWith('#strata-'),
 			'Unresolved framework identity edge in ' + file.path + ': ' + dependency.path,
 		);
 	}

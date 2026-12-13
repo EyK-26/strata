@@ -58,7 +58,12 @@ try {
 		}
 		for (const name of entries) {
 			// A cold consumer with tracing disabled can resolve all other framework dependencies.
-			if (name.startsWith('.') || name === '@getstrata' || name === '@opentelemetry' || name === '@node-saml') {
+			if (
+				name.startsWith('.') ||
+				name === '@getstrata' ||
+				name === '@opentelemetry' ||
+				name === '@node-saml'
+			) {
 				continue;
 			}
 

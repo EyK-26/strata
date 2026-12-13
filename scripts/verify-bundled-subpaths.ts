@@ -5,21 +5,31 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const directory = join(import.meta.dir, '../packages/strata-core');
+
 const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
+
 const root = await import(join(directory, 'dist/index.js'));
+
 let checked = 0;
 
 for (const [name, entry] of Object.entries(manifest.exports)) {
-	if (name === '.' || !entry || typeof entry !== 'object') continue;
+	if (name === '.' || !entry || typeof entry !== 'object') {
+		continue;
+	}
+
 	const target = Reflect.get(entry, 'import');
 
 	assert.equal(typeof target, 'string');
 	const module = await import(join(directory, String(target)));
 
 	for (const [key, value] of Object.entries(module)) {
-		if (key === 'default' || !(key in root)) continue;
+		if (key === 'default' || !(key in root)) {
+			continue;
+		}
+
 		assert.strictEqual(value, root[key], name + ' splits the identity of ' + key);
 		checked++;
 	}
 }
+
 console.log('Public subpath value identities OK (' + checked + ' shared names).');

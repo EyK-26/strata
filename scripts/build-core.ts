@@ -18,20 +18,20 @@ const privateSources: Readonly<Record<string, string>> = {
 };
 
 /** These public facades deliberately omit private ORM construction capabilities. */
-export function ormEntry(
-	subpath: string,
-	module: string,
-	definitions: string,
-): string | undefined {
+export function ormEntry(subpath: string, module: string, definitions: string): string | undefined {
 	const source = JSON.stringify(module);
 
 	if (subpath === 'database/baseRepository') {
 		return 'export { BaseRepository, default } from ' + source + ';\n';
 	}
+
 	if (subpath === 'database/repositoryQuery') {
 		return 'export { RepositoryQuery, projectPluck, uniqueColumnSelect } from ' + source + ';\n';
 	}
-	if (subpath !== 'database/model') return undefined;
+
+	if (subpath !== 'database/model') {
+		return undefined;
+	}
 
 	return [
 		'export { Model, ModelQuery, createModel, defineModel, field, modelTable,',
@@ -43,7 +43,8 @@ export function ormEntry(
 		'InferModelFields, ModelClassOptions, ModelField, ModelFields, RelatedRef,',
 		'CastType, ModelAttributes, ModelProjection } from ' + source + ';',
 		'export { defineRepository, modelEffects, repositoryEffects } from ' +
-			JSON.stringify(definitions) + ';',
+			JSON.stringify(definitions) +
+			';',
 		'',
 	].join('\n');
 }
@@ -60,48 +61,70 @@ export async function buildCorePackage(
 	packageDirectory = join(import.meta.dir, '../packages/strata-core'),
 ): Promise<void> {
 	const repository = resolve(packageDirectory, '../..');
+
 	const manifest: CoreManifest = JSON.parse(
 		await readFile(join(packageDirectory, 'package.json'), 'utf8'),
 	);
+
 	const destination = join(packageDirectory, 'dist');
+
 	const staging = await mkdtemp(join(tmpdir(), 'strata-core-build-'));
 
 	try {
 		const entrypoints: string[] = [];
+
 		const aliases = new Map<string, string>();
+
 		const declarations = new Map<string, string>();
 
 		for (const [key, entry] of Object.entries(manifest.exports)) {
 			const subpath = key.slice(2);
-			const special = ['database/baseRepository', 'database/model', 'database/repositoryQuery']
-				.includes(subpath);
+
+			const special = [
+				'database/baseRepository',
+				'database/model',
+				'database/repositoryQuery',
+			].includes(subpath);
+
 			const source = special
 				? join(repository, 'src/core', subpath + '.ts')
 				: sourceForTypes(repository, entry.types);
+
 			const specifier = key === '.' ? '@getstrata/core' : '@getstrata/core/' + subpath;
 
 			aliases.set(specifier, source);
 			const definitions = join(repository, 'src/core/database/definitions.ts');
-			const input = ormEntry(subpath, source, definitions) ??
+
+			const input =
+				ormEntry(subpath, source, definitions) ??
 				renderSubpathEntry(await readFile(source, 'utf8'), source);
+
 			const output = entry.import.replace('./dist/', '').replace(/\.js$/, '.ts');
+
 			const path = join(staging, output);
 
 			await mkdir(dirname(path), { recursive: true });
 			await writeFile(path, input);
 			entrypoints.push(path);
+
 			if (special) {
-				declarations.set(
-					join(packageDirectory, entry.types),
-					ormEntry(subpath, '../../core/' + subpath, '../../core/database/definitions')!,
-				);
+				const declaration = ormEntry(subpath, `../../core/${subpath}`, '../../core/database/definitions');
+
+				if (!declaration) {
+					throw new Error(`Missing model declaration for ${subpath}`);
+				}
+
+				declarations.set(join(packageDirectory, entry.types), declaration);
 			}
 		}
 
 		for (const [specifier, entry] of Object.entries(manifest.imports)) {
 			const owner = privateSources[specifier];
 
-			if (!owner) throw new Error('Unsupported private core entry: ' + specifier);
+			if (!owner) {
+				throw new Error('Unsupported private core entry: ' + specifier);
+			}
+
 			const source = join(repository, 'src/core', owner + '.ts');
 
 			aliases.set(specifier, source);
@@ -122,32 +145,45 @@ export async function buildCorePackage(
 			splitting: true,
 			packages: 'external',
 			naming: { entry: '[dir]/[name].[ext]', chunk: 'chunks/[name]-[hash].[ext]' },
-			plugins: [{
-				name: 'core-canonical-sources',
-				setup(build) {
-					build.onResolve({ filter: /^(?:@getstrata\/core(?:\/|$)|#strata-)/ }, (args) => {
-						const path = aliases.get(args.path);
+			plugins: [
+				{
+					name: 'core-canonical-sources',
+					setup(build) {
+						build.onResolve({ filter: /^(?:@getstrata\/core(?:\/|$)|#strata-)/ }, (args) => {
+							const path = aliases.get(args.path);
 
-						if (!path) throw new Error('Unknown core package import: ' + args.path);
+							if (!path) {
+								throw new Error('Unknown core package import: ' + args.path);
+							}
 
-						return { path };
-					});
+							return { path };
+						});
+					},
 				},
-			}],
+			],
 		});
 
-		if (!result.success) throw new AggregateError(result.logs, 'Core package build failed.');
+		if (!result.success) {
+			throw new AggregateError(result.logs, 'Core package build failed.');
+		}
+
 		for (const [path, declaration] of declarations) {
 			await mkdir(dirname(path), { recursive: true });
 			await writeFile(path, declaration);
 		}
+
 		console.log(
-			'Built core in one graph: ' + entrypoints.length + ' entries, ' +
-			result.outputs.filter((output) => output.kind === 'chunk').length + ' shared chunks.',
+			'Built core in one graph: ' +
+				entrypoints.length +
+				' entries, ' +
+				result.outputs.filter((output) => output.kind === 'chunk').length +
+				' shared chunks.',
 		);
 	} finally {
 		await rm(staging, { recursive: true, force: true });
 	}
 }
 
-if (import.meta.main) await buildCorePackage();
+if (import.meta.main) {
+	await buildCorePackage();
+}

@@ -8,16 +8,11 @@ type Absent<T, K extends PropertyKey> = Extract<keyof T, K> extends never ? true
 
 /** These checks run in the repository and again against the installed package declarations. */
 export const authIsFocused: Absent<typeof AuthContext, 'signJwt' | 'Model' | 'SqlOutbox'> = true;
-export const modelIsFocused: Absent<
-	typeof Model,
-	'signJwt' | 'SqlOutbox'
-> = true;
-export const repositoryIsFocused: Absent<
-	typeof BaseRepository,
-	'signJwt' | 'SqlOutbox'
-> = true;
-export const queryIsFocused: Absent<
-	typeof RepositoryQuery,
-	'signJwt' | 'SqlOutbox'
-> = true;
+
+export const modelIsFocused: Absent<typeof Model, 'signJwt' | 'SqlOutbox'> = true;
+
+export const repositoryIsFocused: Absent<typeof BaseRepository, 'signJwt' | 'SqlOutbox'> = true;
+
+export const queryIsFocused: Absent<typeof RepositoryQuery, 'signJwt' | 'SqlOutbox'> = true;
+
 export const viewIsFocused: Absent<typeof View, 'signJwt' | 'Model' | 'SqlOutbox'> = true;

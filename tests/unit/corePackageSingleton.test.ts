@@ -150,18 +150,29 @@ describe('@getstrata/core published bundle singletons', () => {
 	});
 });
 
-test('published queue registry token uses canonical opaque token ownership', async () => {
-	const registry = await import(join(CORE_DIST, 'entries/queue/jobRegistry.js'));
+test('workspace queue registry token belongs to the source token owner', async () => {
+	const registry = await import('@getstrata/core/queue/jobRegistry');
 
 	const tokens = await import('@getstrata/core/contracts/token');
 
 	const services = await import('@getstrata/core/contracts/services');
 
+	expect(tokens.isServiceToken(registry.QUEUE_JOB_REGISTRY_TOKEN)).toBe(true);
+	expect(() => services.valueService(registry.QUEUE_JOB_REGISTRY_TOKEN, new registry.JobRegistry())).not.toThrow();
+});
+
+test('published queue registry token uses canonical opaque token ownership', async () => {
+	const registry = await import(join(CORE_DIST, 'entries/queue/jobRegistry.js'));
+
+	const tokens = await import(join(CORE_DIST, 'entries/contracts/token.js'));
+
+	const services = await import(join(CORE_DIST, 'entries/contracts/services.js'));
+
 	const value = new registry.JobRegistry();
 
 	expect(tokens.isServiceToken(registry.QUEUE_JOB_REGISTRY_TOKEN)).toBe(true);
 	expect(() =>
-		services.valueService(registry.QUEUE_JOB_REGISTRY_TOKEN as ServiceToken<unknown>, value),
+		services.valueService(registry.QUEUE_JOB_REGISTRY_TOKEN, value),
 	).not.toThrow();
 	const forged = { name: 'core.queueJobRegistry' };
 
@@ -181,6 +192,8 @@ test('compiled leaf surfaces omit unrelated root names and private ORM construct
 	] as const) {
 		const module = await import(join(CORE_DIST, 'entries', subpath + '.js'));
 
-		for (const name of omitted) expect(name in module).toBe(false);
+		for (const name of omitted) {
+			expect(name in module).toBe(false);
+		}
 	}
 });
