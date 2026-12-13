@@ -56,6 +56,7 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		rows.push(
 			'| `POST` | `/api/v1/auth/login` | `{ email, password }` sets the session cookie and returns `{ ok: true }`. Requires CSRF. |',
 		);
+
 		if (!plan.decisions.token) {
 			rows.push('| `GET` | `/api/v1/auth/me` | Current user from the session cookie. |');
 		}
