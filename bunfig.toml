@@ -5,15 +5,14 @@ preload = [
 	"./tests/preloadExitCodeGuard.ts",
 	"./tests/globalSetup.ts",
 ]
-coveragePath = ["src"]
+coveragePath = ["src", "packages/strata-cli", "packages/strata-starter"]
 
-# Do not set coverageThreshold here. Per-file 100% source gates and the
-# exemption ratchet live in scripts/assert-core-coverage.ts; packed generated
-# runtime acceptance is an additional executable gate.
+# Keep coverage thresholds in scripts/assert-core-coverage.ts. It checks src/ at
+# 100% and reports each published package against its own source baseline.
 # See scripts/assert-core-coverage.ts and scripts/coverage-baseline.ts.
 coveragePathIgnorePatterns = [
 	"tests/**",
-	"packages/**",
+	"packages/*/dist/**",
 
 	# Package surfaces and test harness
 	"src/testing/webViewSmoke.ts",

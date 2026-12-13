@@ -1,3 +1,9 @@
+import {
+	isPublishedSource,
+	normalizeSourcePath,
+	PUBLISHED_SOURCE_SCOPES,
+} from './source-gate-scope.ts';
+
 interface CoverageRow {
 	file: string;
 	funcs: number;
@@ -13,11 +19,12 @@ interface CoverageEvaluation {
 	exemptCount: number;
 }
 
-const COVERAGE_ROW_PATTERN = /^\s*(src\/\S+)\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)/;
+const COVERAGE_ROW_PATTERN =
+	/^\s*([^|]+?)\s*\|\s*(\d+(?:\.\d+)?)\s*\|\s*(\d+(?:\.\d+)?)\s*\|/;
 
 const COMMENT_PATTERN = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
 
-function parseCoverageRows(output: string): CoverageRow[] {
+function parseCoverageRows(output: string, cwd = process.cwd()): CoverageRow[] {
 	const rows: CoverageRow[] = [];
 
 	const seen = new Set<string>();
@@ -29,14 +36,19 @@ function parseCoverageRows(output: string): CoverageRow[] {
 			continue;
 		}
 
-		const file = match[1] ?? '';
+		const file = normalizeSourcePath(match[1]?.trim() ?? '', cwd);
+		const funcs = Number(match[2]);
+		const lines = Number(match[3]);
 
-		if (!file || seen.has(file)) {
+		const eligible =
+			file.startsWith('src/') || PUBLISHED_SOURCE_SCOPES.some((scope) => isPublishedSource(file, scope));
+
+		if (!eligible || seen.has(file) || funcs > 100 || lines > 100) {
 			continue;
 		}
 
 		seen.add(file);
-		rows.push({ file, funcs: Number(match[2]), lines: Number(match[3]) });
+		rows.push({ file, funcs, lines });
 	}
 
 	return rows;

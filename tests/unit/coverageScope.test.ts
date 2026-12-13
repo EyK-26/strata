@@ -7,6 +7,12 @@ import {
 	isTypeOnlyModule,
 	parseCoverageRows,
 } from '../../scripts/coverage-scope.ts';
+import { evaluatePublishedCoverage } from '../../scripts/published-coverage.ts';
+import {
+	isPublishedSource,
+	PUBLISHED_SOURCE_SCOPES,
+	publishedSourceFiles,
+} from '../../scripts/source-gate-scope.ts';
 
 const REPORT = `
 -------------------------------|---------|---------|-------------------
@@ -35,6 +41,25 @@ describe('parseCoverageRows', () => {
 
 		expect(rows).toHaveLength(1);
 		expect(rows[0]?.lines).toBe(100);
+	});
+
+	test('keeps canonical package paths and excludes bundle output', () => {
+		const rows = parseCoverageRows(
+			[
+				' /checkout/packages/strata-cli/cli.ts | 20.00 | 43.00 |',
+				' ./packages/strata-starter/src/generate.ts | 100.00 | 76.50 |',
+				' packages\\strata-cli\\src\\openapi.ts | 22.00 | 32.00 |',
+				' packages/strata-starter/dist/cli.js | 100.00 | 100.00 |',
+				' packages/strata-bootstrap/src/private.ts | 25.00 | 25.00 |',
+			].join('\n'),
+			'/checkout',
+		);
+
+		expect(rows).toEqual([
+			{ file: 'packages/strata-cli/cli.ts', funcs: 20, lines: 43 },
+			{ file: 'packages/strata-starter/src/generate.ts', funcs: 100, lines: 76.5 },
+			{ file: 'packages/strata-cli/src/openapi.ts', funcs: 22, lines: 32 },
+		]);
 	});
 
 	test('returns nothing for output without a coverage table', () => {
@@ -175,5 +200,74 @@ describe('checkRatchet', () => {
 		const [error] = checkRatchet(270, 274);
 
 		expect(error).toContain('lower COVERAGE_EXEMPT_LIMIT to 270');
+	});
+});
+
+describe('published coverage scope', () => {
+	test('starts at the CLI entry and includes typed runtime source without built or declaration files', () => {
+		const [cli, starter] = PUBLISHED_SOURCE_SCOPES;
+
+		expect(publishedSourceFiles(cli, process.cwd())).toContain('packages/strata-cli/cli.ts');
+		expect(publishedSourceFiles(starter, process.cwd())).toContain(
+			'packages/strata-starter/src/auth/renderApiRoutes.ts',
+		);
+		expect(isPublishedSource('packages/strata-cli/src/example.tsx', cli)).toBe(true);
+		expect(isPublishedSource('packages/strata-cli/src/example.d.ts', cli)).toBe(false);
+		expect(isPublishedSource('packages/strata-starter/dist/cli.js', starter)).toBe(false);
+	});
+
+	test('keeps measured floors per file and reports an unloaded new source', () => {
+		const entry = 'packages/strata-cli/cli.ts';
+		const cli = 'packages/strata-cli/src/runCli.ts';
+		const newFile = 'packages/strata-cli/src/new.ts';
+		const starter = 'packages/strata-starter/src/generate.ts';
+
+		const report = evaluatePublishedCoverage(
+			[entry, cli, newFile],
+			[
+				{ file: starter, funcs: 100, lines: 100 },
+				{ file: cli, funcs: 48, lines: 100 },
+			],
+			{ [entry]: null, [cli]: { funcs: 50, lines: 90 } },
+		);
+
+		expect(report.loaded).toBe(1);
+		expect(report.total).toBe(3);
+		expect(report.belowFloor).toEqual([
+			{ file: newFile, floor: { funcs: 100, lines: 100 }, actual: null },
+			{ file: cli, floor: { funcs: 50, lines: 90 }, actual: { funcs: 48, lines: 100 } },
+		]);
+		expect(report.candidate).toEqual({
+			[entry]: null,
+			[cli]: { funcs: 48, lines: 100 },
+			[newFile]: null,
+		});
+	});
+
+	test('flags lost measurement, stale paths and opportunities to raise the baseline', () => {
+		const improved = 'packages/strata-starter/src/improved.ts';
+		const absent = 'packages/strata-starter/src/absent.ts';
+		const deleted = 'packages/strata-starter/src/deleted.ts';
+		const newlyLoaded = 'packages/strata-starter/cli.ts';
+
+		const report = evaluatePublishedCoverage(
+			[improved, absent, newlyLoaded],
+			[
+				{ file: improved, funcs: 71, lines: 60 },
+				{ file: newlyLoaded, funcs: 0, lines: 20 },
+			],
+			{
+				[improved]: { funcs: 70, lines: 60 },
+				[absent]: { funcs: 0, lines: 0 },
+				[deleted]: null,
+				[newlyLoaded]: null,
+			},
+		);
+
+		expect(report.improved).toEqual([newlyLoaded, improved]);
+		expect(report.stale).toEqual([deleted]);
+		expect(report.belowFloor).toEqual([
+			{ file: absent, floor: { funcs: 0, lines: 0 }, actual: null },
+		]);
 	});
 });

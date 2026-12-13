@@ -8,6 +8,13 @@
  */
 import { parseForESLint } from 'eslint-parser-oxc';
 
+import {
+	isTypeScriptSource,
+	PUBLISHED_SOURCE_SCOPES,
+	type PublishedSourceId,
+	publishedSourceFiles,
+} from './source-gate-scope.ts';
+
 /** Exact number of `as unknown as` casts allowed under src/. */
 export const DOUBLE_CAST_LIMIT = 1;
 
@@ -16,6 +23,14 @@ export const DOUBLE_CAST_LIMIT = 1;
  * and a double cast counts once, under DOUBLE_CAST_LIMIT.
  */
 export const SINGLE_CAST_LIMIT = 84;
+
+type CastCounts = Readonly<{ double: number; single: number }>;
+
+/** Exact measured counts for the two published source graphs. */
+const PUBLISHED_CAST_LIMITS: Readonly<Record<PublishedSourceId, CastCounts | null>> = {
+	cli: null,
+	starter: null,
+};
 
 const DOUBLE_CAST = /\bas\s+unknown\s+as\b/g;
 
@@ -65,14 +80,21 @@ function isDoubleCastPart(node: AstNode, parent: AstNode | undefined): boolean {
 }
 
 /** Counts `as T` and `<T>value` casts, skipping `as const` and `as unknown as T`. */
-export function countSingleCasts(source: string, filePath = 'source.ts'): number {
+export function countCastAssertions(source: string, filePath = 'source.ts'): CastCounts {
 	const { ast } = parseForESLint(source, { filePath, sourceType: 'module' });
 
-	let count = 0;
+	let double = 0;
+	let single = 0;
 
 	const visit = (node: AstNode, parent: AstNode | undefined): void => {
-		if (CAST_NODES.has(node.type) && !isConstAssertion(node) && !isDoubleCastPart(node, parent)) {
-			count += 1;
+		if (CAST_NODES.has(node.type) && !isConstAssertion(node)) {
+			const inner = isAstNode(node.expression) ? node.expression : undefined;
+
+			if (isUnknownCast(inner)) {
+				double += 1;
+			} else if (!isDoubleCastPart(node, parent)) {
+				single += 1;
+			}
 		}
 
 		for (const [key, value] of Object.entries(node)) {
@@ -92,7 +114,11 @@ export function countSingleCasts(source: string, filePath = 'source.ts'): number
 		visit(ast, undefined);
 	}
 
-	return count;
+	return { double, single };
+}
+
+export function countSingleCasts(source: string, filePath = 'source.ts'): number {
+	return countCastAssertions(source, filePath).single;
 }
 
 function checkRatchet(
@@ -101,16 +127,19 @@ function checkRatchet(
 	label: string,
 	constant: string,
 	advice: string,
+	scope = 'src',
 ): string[] {
 	if (count > limit) {
 		return [
-			`Found ${count} ${label} in src (limit ${limit}). ${advice}; raise ${constant} in scripts/check-type-casts.ts only with a documented reason.`,
+			`Found ${count} ${label} in ${scope} (limit ${limit}). ${advice}; ` +
+				`raise ${constant} in scripts/check-type-casts.ts only with a documented reason.`,
 		];
 	}
 
 	if (count < limit) {
 		return [
-			`Found ${count} ${label} in src, below the limit of ${limit}. Lower ${constant} in scripts/check-type-casts.ts to ${count}.`,
+			`Found ${count} ${label} in ${scope}, below the limit of ${limit}. ` +
+				`Lower ${constant} in scripts/check-type-casts.ts to ${count}.`,
 		];
 	}
 
@@ -137,53 +166,139 @@ export function checkSingleCastRatchet(count: number, limit: number): string[] {
 	);
 }
 
-if (import.meta.main) {
-	const doubles: Array<[string, number]> = [];
+type CastReport = {
+	totals: CastCounts;
+	doubles: Array<[string, number]>;
+	singles: Array<[string, number]>;
+};
 
-	const singles: Array<[string, number]> = [];
+async function measureCasts(files: readonly string[], legacyDoubleCount = false): Promise<CastReport> {
+	const doubles: CastReport['doubles'] = [];
+	const singles: CastReport['singles'] = [];
+	let doubleTotal = 0;
+	let singleTotal = 0;
 
-	for await (const path of new Bun.Glob('src/**/*.ts').scan('.')) {
-		const source = await Bun.file(path).text();
+	for (const file of files) {
+		const source = await Bun.file(file).text();
+		const counts = countCastAssertions(source, file);
+		const double = legacyDoubleCount ? countDoubleCasts(source) : counts.double;
 
-		const double = countDoubleCasts(source);
-
-		const single = countSingleCasts(source, path);
-
-		if (double > 0) {
-			doubles.push([path, double]);
+		if (double) {
+			doubles.push([file, double]);
 		}
 
-		if (single > 0) {
-			singles.push([path, single]);
+		if (counts.single) {
+			singles.push([file, counts.single]);
 		}
+
+		doubleTotal += double;
+		singleTotal += counts.single;
 	}
 
-	const total = (perFile: Array<[string, number]>): number =>
-		perFile.reduce((sum, [, count]) => sum + count, 0);
+	return { totals: { double: doubleTotal, single: singleTotal }, doubles, singles };
+}
 
-	const doubleTotal = total(doubles);
+function reportCastFailures(failures: readonly string[], files: CastReport['doubles']): boolean {
+	if (!failures.length) {
+		return false;
+	}
 
-	const singleTotal = total(singles);
+	console.error(failures.join('\n'));
 
-	let failed = false;
+	for (const [file, count] of [...files].sort((a, b) => b[1] - a[1]).slice(0, 20)) {
+		console.error(`  ${count}  ${file}`);
+	}
 
-	for (const [failures, perFile] of [
-		[checkDoubleCastRatchet(doubleTotal, DOUBLE_CAST_LIMIT), doubles],
-		[checkSingleCastRatchet(singleTotal, SINGLE_CAST_LIMIT), singles],
-	] as const) {
-		if (failures.length > 0) {
+	return true;
+}
+
+if (import.meta.main) {
+	const args = process.argv.slice(2);
+	const report = args.length === 1 && args[0] === '--report-baselines';
+
+	if (args.length && !report) {
+		throw new Error('Usage: bun scripts/check-type-casts.ts [--report-baselines]');
+	}
+
+	const cwd = process.cwd();
+	const core = await measureCasts(Array.from(new Bun.Glob('src/**/*.ts').scanSync(cwd)), true);
+
+	const sourceDoubleFailed = reportCastFailures(
+		checkDoubleCastRatchet(core.totals.double, DOUBLE_CAST_LIMIT),
+		core.doubles,
+	);
+	const sourceSingleFailed = reportCastFailures(
+		checkSingleCastRatchet(core.totals.single, SINGLE_CAST_LIMIT),
+		core.singles,
+	);
+	let failed = sourceDoubleFailed || sourceSingleFailed;
+
+	console.log(`Double casts in src: ${core.totals.double} (limit ${DOUBLE_CAST_LIMIT}).`);
+	console.log(`Single-step casts in src: ${core.totals.single} (limit ${SINGLE_CAST_LIMIT}).`);
+
+	const candidates: Partial<Record<PublishedSourceId, CastCounts>> = {};
+
+	for (const scope of PUBLISHED_SOURCE_SCOPES) {
+		const files = publishedSourceFiles(scope, cwd).filter(isTypeScriptSource);
+
+		if (!files.length) {
+			console.error(`${scope.label} cast gate found no published TypeScript source files.`);
 			failed = true;
-			console.error(failures.join('\n'));
-			for (const [path, count] of [...perFile].sort((a, b) => b[1] - a[1]).slice(0, 20)) {
-				console.error(`  ${count}  ${path}`);
-			}
+			continue;
 		}
+
+		const measured = await measureCasts(files);
+		const limits = PUBLISHED_CAST_LIMITS[scope.id];
+
+		candidates[scope.id] = measured.totals;
+		const limitText = limits ? ` (limits ${limits.double} double, ${limits.single} single)` : '';
+
+		console.log(
+			`${scope.label} casts: ${measured.totals.double} double, ${measured.totals.single} single ` +
+				`across ${files.length} files${limitText}.`,
+		);
+
+		if (report) {
+			continue;
+		}
+
+		if (!limits) {
+			console.error(`${scope.label} cast baseline is missing. Measure it with --report-baselines.`);
+			failed = true;
+			continue;
+		}
+
+		const doubleFailed = reportCastFailures(
+			checkRatchet(
+				measured.totals.double,
+				limits.double,
+				'double casts',
+				`PUBLISHED_CAST_LIMITS.${scope.id}.double`,
+				'Type the value instead',
+				scope.label,
+			),
+			measured.doubles,
+		);
+		const singleFailed = reportCastFailures(
+			checkRatchet(
+				measured.totals.single,
+				limits.single,
+				'single-step casts',
+				`PUBLISHED_CAST_LIMITS.${scope.id}.single`,
+				'Narrow the value with a guard instead',
+				scope.label,
+			),
+			measured.singles,
+		);
+
+		failed ||= doubleFailed || singleFailed;
+	}
+
+	if (report) {
+		console.log(`PUBLISHED_CAST_LIMITS = ${JSON.stringify(candidates, null, '\t')}`);
 	}
 
 	if (failed) {
-		process.exit(1);
+		process.exitCode = 1;
 	}
-
-	console.log(`Double casts in src: ${doubleTotal} (limit ${DOUBLE_CAST_LIMIT}).`);
-	console.log(`Single-step casts in src: ${singleTotal} (limit ${SINGLE_CAST_LIMIT}).`);
 }

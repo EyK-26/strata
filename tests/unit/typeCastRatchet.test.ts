@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
 	checkDoubleCastRatchet,
 	checkSingleCastRatchet,
+	countCastAssertions,
 	countDoubleCasts,
 	countSingleCasts,
 } from '../../scripts/check-type-casts.ts';
@@ -57,4 +58,28 @@ describe('single-step cast ratchet', () => {
 			'Lower SINGLE_CAST_LIMIT in scripts/check-type-casts.ts to 4.',
 		);
 	});
+});
+
+test('published package counts ignore double-cast text in comments and generated templates', () => {
+	const source = [
+		'const actual = value as unknown as Shape;',
+		'const narrowed = value as Shape;',
+		'const withAngle = <Shape><unknown>value;',
+		'const generated = `const ignored = value as unknown as Template;`;',
+		'/* const ignored = value as unknown as Comment; */',
+	].join('\n');
+
+	expect(countCastAssertions(source, 'packages/strata-starter/src/template.ts')).toEqual({
+		double: 2,
+		single: 1,
+	});
+});
+
+test('published cast counts include assertions inside TSX expressions', () => {
+	expect(
+		countCastAssertions(
+			'const item = <Item value={value as unknown as ItemValue} data={values as const} />;',
+			'packages/strata-cli/src/component.tsx',
+		),
+	).toEqual({ double: 1, single: 0 });
 });
