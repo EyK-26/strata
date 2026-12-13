@@ -12,756 +12,457 @@ const CONTRACT_PATH = 'src/core/contracts/application.ts';
 
 const PATH = (module: string) => posix.normalize(`src/core/${module}.ts`);
 
-const neutralEdges: Readonly<
+// Modules are classified explicitly: a new file never inherits permission from its directory.
+// Value and erased-type dependencies describe responsibilities, not individual import statements.
+const layerModules: Readonly<Record<string, readonly string[]>> = {
+	token: ['contracts/token'],
+	services: ['contracts/services'],
+	applicationTypes: ['contracts/application'],
+	persistenceTypes: ['contracts/persistence'],
+	serviceTokens: ['contracts/serviceTokens'],
+	applicationOwner: ['runtime/application'],
+	applicationDefinition: ['runtime/applicationDefinition'],
+	serviceGraph: ['runtime/serviceGraph'],
+	lifecycle: ['runtime/applicationPromises', 'runtime/resourceJournal', 'runtime/executionTasks'],
+	executionSnapshot: ['runtime/executionContext'],
+	configSnapshot: ['config/configSnapshot'],
+	configValidation: ['config/applicationConfig'],
+	cacheFactory: ['cache/createCacheStore'],
+	cacheRepository: ['cache/repository'],
+	cacheProvider: ['../bootstrap/providers/cache'],
+	cachedResponse: ['../bootstrap/cachedJson'],
+	conditionalResponse: ['http/conditionalResponse'],
+	persistenceBinding: ['database/bindings'],
+	poolManager: ['database/manager'],
+	sessionFactory: ['database/sessionFactory'],
+	transactionSession: ['database/transactionSession'],
+	persistenceTypesPort: ['database/session', 'database/driverPorts'],
+	sqlTypes: ['database/table', 'database/types', 'database/keyset'],
+	sqlCompiler: [
+		'database/query',
+		'database/querySql',
+		'database/queryMembership',
+		'database/queryWhere',
+		'database/queryClauses',
+		'database/querySelect',
+		'database/queryWrite',
+		'database/relationQueries',
+		'database/whereBuilder',
+		'database/pluck',
+	],
+	postgresPool: ['database/rawPostgres'],
+	nativeTransactions: ['database/nativeTransactions'],
+	nativeDriver: ['database/postgresNative'],
+	metricsIdentity: ['database/acquisitionMetrics'],
+	persistenceErrors: ['database/errors'],
+	httpErrors: ['errors/http'],
+	databaseHttp: ['http/databaseError'],
+	authPolicy: ['auth/policy'],
+	authOutcome: ['auth/authOutcome'],
+	authReader: ['auth/authReader'],
+	authGuards: ['auth/guard', 'auth/guardResolution'],
+	authDirectory: ['contracts/authUserDirectory'],
+	ormDefinitions: ['database/definitions'],
+	modelRegistry: ['database/modelRegistry'],
+	scopedPolicy: ['tenant/scopedDatabasePolicy'],
+	ormIdentity: ['database/ormInternal'],
+	ormRuntime: ['database/ormRuntime'],
+	modelAuthoring: ['database/modelAuthoring'],
+	modelTypes: ['database/modelAccess', 'database/modelSerialization'],
+	modelOperations: [
+		'database/modelFacade',
+		'database/modelDeclaration',
+		'database/modelPersistence',
+		'database/modelEagerLoaders',
+		'database/modelRelationBuilders',
+		'database/modelQuery',
+		'database/modelObservers',
+	],
+	repositoryOperations: [
+		'database/baseRepository',
+		'database/repositoryPorts',
+		'database/repositoryReads',
+		'database/repositoryWrites',
+		'database/repositoryAggregates',
+		'database/repositoryRelationLoaders',
+		'database/repositoryQuery',
+	],
+	relations: [
+		'database/relations/shared',
+		'database/relations/hasMany',
+		'database/relations/hasOne',
+		'database/relations/belongsTo',
+		'database/relations/belongsToMany',
+		'database/relations/morphMany',
+		'database/relations/morphOne',
+		'database/relations/morphTo',
+		'database/relations/hasManyThrough',
+	],
+	modelLoader: ['database/modelRelationLoader'],
+	modelAttributes: ['database/modelAttributes'],
+	password: ['auth/password'],
+	querySnapshot: ['database/queryPlanSnapshot'],
+	modelLeaves: ['database/relationships', 'database/inflection'],
+	eventBus: ['events/eventBusClass'],
+	pagination: ['pagination/index'],
+	provider: ['contracts/provider'],
+	viewToken: ['view/tokens'],
+	cacheToken: ['cache/tokens'],
+	databaseToken: ['database/tokens'],
+	modelClass: ['database/model'],
+	relationFacade: ['database/relationQuery'],
+	container: ['contracts/container'],
+	executionContextToken: ['contracts/executionContext'],
+	executionOperationsToken: ['contracts/executionOperations'],
+	executionOwnershipToken: ['contracts/executionOwnership'],
+	dialect: ['database/sqlDialects'],
+	transactionSql: ['database/transactionSql'],
+	hydration: ['database/modelHydration'],
+	abilityScope: ['auth/tokenAbilityScope'],
+	relationTypes: ['database/modelRelationTypes'],
+};
+
+// These dependency surfaces are outside this gate's migrated source set. Listing a surface
+// does not admit it as a checked source or grant access to its directory siblings.
+const layerPorts: Readonly<Record<string, readonly string[]>> = {
+	viewPorts: ['view/viewRenderer', 'view/viewEngine', 'view/webErrorView'],
+	adapterTypes: ['../types/services', '../bootstrap/contracts'],
+	cacheTags: ['cache/taggedCache'],
+	cacheStoreTypes: ['cache/store'],
+	cacheBackends: [
+		'cache/redisCacheStore',
+		'cache/scopedCacheStore',
+		'cache/simpleCache',
+		'cache/simpleCacheStore',
+		'cache/tenantCacheScope',
+	],
+	configSchema: ['config/envSchema'],
+	etag: ['http/etag'],
+	authAsyncContext: ['runtime/asyncContextStore'],
+	authContext: ['auth/authContext'],
+	guardSupport: ['http/statelessAuth', 'security/timingSafeCompare', 'auth/requireAuthCapability'],
+	authState: ['auth/accountState'],
+	servicePorts: [
+		'auth/abilityChecker',
+		'mail/mailer',
+		'storage/storage',
+		'tracing/otel',
+		'queue/index',
+		'queue/queueServices',
+		'http/throttleMiddleware',
+		'tenant/tenantMiddleware',
+	],
+};
+
+const layerDependencies: Readonly<
 	Record<string, { values: readonly string[]; types: readonly string[] }>
 > = {
-	[RUNTIME_PATH]: {
+	services: { values: ['token'], types: ['applicationTypes'] },
+	applicationTypes: { values: [], types: ['token', 'services'] },
+	persistenceTypes: { values: [], types: ['applicationTypes', 'persistenceTypesPort'] },
+	serviceTokens: {
+		values: ['token', 'cacheToken'],
+		types: ['servicePorts', 'authReader', 'authPolicy', 'eventBus', 'authDirectory', 'container'],
+	},
+	applicationOwner: {
 		values: [
-			'contracts/container',
-			'contracts/provider',
-			'contracts/services',
-			'contracts/executionContext',
-			'contracts/executionOperations',
-			'contracts/executionOwnership',
-			'runtime/applicationDefinition',
-			'runtime/applicationPromises',
-			'runtime/resourceJournal',
-			'runtime/executionContext',
-			'runtime/executionTasks',
+			'container',
+			'provider',
+			'services',
+			'executionContextToken',
+			'executionOperationsToken',
+			'executionOwnershipToken',
+			'applicationDefinition',
+			'lifecycle',
+			'executionSnapshot',
 		],
-		types: ['contracts/application', 'contracts/services', 'contracts/token'],
+		types: ['applicationTypes', 'token'],
 	},
-	[PATH('runtime/applicationDefinition')]: {
-		values: ['config/configSnapshot', 'runtime/serviceGraph'],
-		types: ['contracts/application'],
+	applicationDefinition: { values: ['configSnapshot', 'serviceGraph'], types: ['applicationTypes'] },
+	serviceGraph: {
+		values: [
+			'token',
+			'services',
+			'executionContextToken',
+			'executionOperationsToken',
+			'executionOwnershipToken',
+		],
+		types: ['container', 'applicationTypes', 'lifecycle'],
 	},
-	[PATH('runtime/applicationPromises')]: { values: [], types: [] },
-	[CONTRACT_PATH]: { values: [], types: ['contracts/token', 'contracts/services'] },
-	[PATH('contracts/provider')]: {
+	lifecycle: {
 		values: [],
-		types: ['contracts/application', 'contracts/services'],
+		types: ['applicationTypes', 'executionOperationsToken', 'executionOwnershipToken'],
 	},
-	[PATH('runtime/resourceJournal')]: { values: [], types: ['contracts/application'] },
-	[PATH('runtime/executionTasks')]: {
-		values: [],
+	executionSnapshot: { values: ['configSnapshot'], types: ['applicationTypes'] },
+	configSnapshot: { values: [], types: ['applicationTypes'] },
+	configValidation: { values: ['configSnapshot', 'configSchema'], types: ['applicationTypes'] },
+	cacheFactory: {
+		values: ['cacheBackends', 'configSnapshot', 'configSchema'],
+		types: ['cacheStoreTypes'],
+	},
+	cacheRepository: {
+		values: ['cacheTags'],
+		types: ['cacheStoreTypes', 'adapterTypes', 'executionOperationsToken'],
+	},
+	cacheProvider: {
+		values: [
+			'services',
+			'executionOperationsToken',
+			'cacheToken',
+			'cacheFactory',
+			'cacheRepository',
+		],
+		types: ['applicationOwner'],
+	},
+	cachedResponse: {
+		values: ['conditionalResponse', 'serviceTokens'],
+		types: ['adapterTypes', 'cacheToken'],
+	},
+	conditionalResponse: { values: ['etag'], types: [] },
+	persistenceBinding: {
+		values: [
+			'executionContextToken',
+			'executionOperationsToken',
+			'executionOwnershipToken',
+			'services',
+			'token',
+			'configSnapshot',
+			'persistenceErrors',
+			'poolManager',
+			'ormIdentity',
+			'modelRegistry',
+			'postgresPool',
+			'sessionFactory',
+			'databaseToken',
+		],
+		types: ['applicationTypes', 'persistenceTypesPort'],
+	},
+	poolManager: { values: ['persistenceErrors'], types: ['persistenceTypesPort', 'ormIdentity'] },
+	sessionFactory: {
+		values: ['persistenceErrors', 'transactionSession', 'modelRegistry'],
 		types: [
-			'contracts/application',
-			'contracts/executionOperations',
-			'contracts/executionOwnership',
+			'applicationTypes',
+			'executionOperationsToken',
+			'executionOwnershipToken',
+			'persistenceTypesPort',
+			'poolManager',
 		],
 	},
-	[PATH('runtime/executionContext')]: {
-		values: ['config/configSnapshot'],
-		types: ['contracts/application'],
-	},
-	[PATH('contracts/executionContext')]: {
-		values: ['contracts/token'],
-		types: ['contracts/application'],
-	},
-	[PATH('contracts/executionOperations')]: { values: ['contracts/token'], types: [] },
-	[PATH('contracts/executionOwnership')]: {
-		values: ['contracts/token'],
-		types: ['contracts/application', 'contracts/services'],
-	},
-	[PATH('runtime/serviceGraph')]: {
-		values: [
-			'contracts/token',
-			'contracts/services',
-			'contracts/executionContext',
-			'contracts/executionOperations',
-			'contracts/executionOwnership',
-		],
+	transactionSession: {
+		values: ['transactionSql', 'persistenceErrors', 'ormIdentity'],
 		types: [
-			'contracts/container',
-			'contracts/services',
-			'contracts/token',
-			'contracts/application',
-			'runtime/resourceJournal',
+			'applicationTypes',
+			'executionOperationsToken',
+			'executionOwnershipToken',
+			'persistenceTypesPort',
+			'dialect',
+			'modelRegistry',
 		],
 	},
-	[PATH('contracts/token')]: { values: [], types: [] },
-	[PATH('contracts/services')]: {
-		values: ['contracts/token'],
-		types: ['contracts/token', 'contracts/application'],
-	},
-	[PATH('contracts/container')]: {
-		values: ['contracts/token', 'contracts/services'],
-		types: ['contracts/token', 'contracts/services'],
-	},
-	[PATH('view/tokens')]: {
-		values: ['contracts/token'],
-		types: ['view/viewRenderer', 'view/viewEngine', 'view/webErrorView'],
-	},
-	[PATH('cache/tokens')]: {
-		values: ['contracts/token'],
-		types: ['../types/services', 'cache/repository'],
-	},
-	[PATH('cache/repository')]: {
-		values: ['cache/taggedCache'],
-		types: ['cache/store', '../types/services', 'contracts/executionOperations'],
-	},
-	[PATH('cache/createCacheStore')]: {
-		values: [
-			'cache/redisCacheStore',
-			'cache/scopedCacheStore',
-			'cache/simpleCache',
-			'cache/simpleCacheStore',
-			'cache/tenantCacheScope',
-			'config/configSnapshot',
-			'config/envSchema',
-		],
-		types: ['cache/store'],
-	},
-	[PATH('../bootstrap/providers/cache')]: {
-		values: [
-			'contracts/services',
-			'contracts/executionOperations',
-			'cache/tokens',
-			'cache/createCacheStore',
-			'cache/repository',
-		],
-		types: ['runtime/application'],
-	},
-	[PATH('../bootstrap/cachedJson')]: {
-		// Adapter assembly selects its captured response policy by a canonical token.
-		values: ['http/conditionalResponse', 'contracts/serviceTokens'],
-		types: ['../bootstrap/contracts', '../types/services', 'cache/tokens'],
-	},
-	[PATH('http/conditionalResponse')]: { values: ['http/etag'], types: [] },
-	[PATH('config/configSnapshot')]: { values: [], types: ['contracts/application'] },
-	[PATH('config/applicationConfig')]: {
-		values: ['config/configSnapshot', 'config/envSchema'],
-		types: ['contracts/application', 'config/envSchema'],
-	},
-	[PATH('database/bindings')]: {
-		values: [
-			'contracts/executionContext',
-			'contracts/executionOperations',
-			'contracts/executionOwnership',
-			'contracts/services',
-			'contracts/token',
-			'config/configSnapshot',
-			'database/errors',
-			'database/manager',
-			'database/ormInternal',
-			'database/modelRegistry',
-			'database/rawPostgres',
-			'database/sessionFactory',
-			'database/tokens',
-		],
-		types: ['contracts/application', 'database/driverPorts'],
-	},
-	[PATH('database/manager')]: {
-		values: ['database/errors'],
-		types: ['database/driverPorts', 'database/ormInternal'],
-	},
-	[PATH('database/sessionFactory')]: {
-		values: ['database/errors', 'database/transactionSession', 'database/modelRegistry'],
-		types: [
-			'contracts/application',
-			'contracts/executionOperations',
-			'contracts/executionOwnership',
-			'database/driverPorts',
-			'database/manager',
-			'database/session',
-			'database/modelRegistry',
-		],
-	},
-	[PATH('database/session')]: {
+	persistenceTypesPort: {
 		values: [],
 		types: [
-			'database/driverPorts',
-			'database/sqlDialects',
-			'database/transactionSession',
-			'database/modelRegistry',
+			'persistenceTypesPort',
+			'dialect',
+			'transactionSession',
+			'modelRegistry',
+			'applicationTypes',
+			'metricsIdentity',
+			'ormDefinitions',
+			'modelAuthoring',
+			'token',
 		],
 	},
-	[PATH('database/transactionSession')]: {
-		values: ['database/errors', 'database/ormInternal'],
-		types: [
-			'contracts/application',
-			'contracts/executionOperations',
-			'contracts/executionOwnership',
-			'database/driverPorts',
-			'database/sqlDialects',
-			'database/modelRegistry',
-			'database/session',
-		],
+	sqlTypes: { values: [], types: ['sqlTypes', 'sqlCompiler', 'pagination'] },
+	sqlCompiler: { values: ['sqlCompiler', 'ormIdentity'], types: ['dialect', 'sqlTypes'] },
+	postgresPool: {
+		values: ['metricsIdentity', 'nativeTransactions', 'nativeDriver', 'dialect'],
+		types: ['applicationTypes', 'persistenceTypesPort'],
 	},
-	[PATH('database/tokens')]: {
-		values: ['contracts/token'],
-		types: ['database/manager', 'database/session'],
-	},
-	[PATH('database/errors')]: { values: [], types: [] },
-	[PATH('database/sqlDialects')]: { values: [], types: [] },
-	[PATH('database/query')]: {
+	nativeTransactions: { values: ['transactionSql'], types: ['persistenceTypesPort'] },
+	httpErrors: { values: ['authOutcome', 'authPolicy', 'persistenceErrors'], types: [] },
+	databaseHttp: { values: ['persistenceErrors', 'httpErrors'], types: [] },
+	authOutcome: { values: ['authDirectory', 'authState'], types: ['authContext'] },
+	authReader: { values: ['authOutcome', 'authAsyncContext', 'authContext'], types: [] },
+	authGuards: {
 		values: [
-			'database/queryClauses',
-			'database/querySelect',
-			'database/querySql',
-			'database/queryWhere',
-			'database/queryWrite',
+			'authOutcome',
+			'guardSupport',
+			'authState',
+			'authContext',
+			'authGuards',
+			'abilityScope',
 		],
-		types: [],
+		types: ['authDirectory'],
 	},
-	[PATH('database/querySql')]: {
-		values: ['database/ormInternal'],
-		types: ['database/sqlDialects'],
+	authDirectory: { values: [], types: ['authContext'] },
+	ormDefinitions: {
+		values: ['token'],
+		types: [
+			'applicationTypes',
+			'persistenceTypes',
+			'services',
+			'pagination',
+			'repositoryOperations',
+			'persistenceTypesPort',
+			'modelClass',
+			'modelAuthoring',
+			'modelAttributes',
+			'modelOperations',
+			'relationFacade',
+			'dialect',
+			'sqlTypes',
+			'transactionSession',
+		],
 	},
-	[PATH('database/queryMembership')]: {
-		values: ['database/querySql'],
-		types: ['database/sqlDialects'],
+	modelRegistry: {
+		values: [
+			'services',
+			'token',
+			'ormDefinitions',
+			'ormIdentity',
+			'ormRuntime',
+			'eventBus',
+			'scopedPolicy',
+		],
+		types: [
+			'modelAuthoring',
+			'applicationTypes',
+			'executionOwnershipToken',
+			'persistenceTypesPort',
+			'transactionSession',
+		],
 	},
-	[PATH('database/queryWhere')]: {
-		values: ['database/querySql', 'database/queryMembership'],
-		types: ['database/sqlDialects', 'database/table', 'database/types', 'database/whereBuilder'],
+	scopedPolicy: {
+		values: ['ormIdentity'],
+		types: [
+			'applicationTypes',
+			'executionOwnershipToken',
+			'persistenceTypes',
+			'persistenceTypesPort',
+		],
 	},
-	[PATH('database/queryClauses')]: {
-		values: ['database/querySql', 'database/queryWhere'],
-		types: ['database/sqlDialects', 'database/table', 'database/types'],
+	ormIdentity: {
+		values: ['hydration', 'token', 'persistenceErrors'],
+		types: [
+			'executionOwnershipToken',
+			'repositoryOperations',
+			'ormDefinitions',
+			'persistenceTypesPort',
+			'modelClass',
+			'modelAuthoring',
+			'transactionSession',
+		],
 	},
-	[PATH('database/querySelect')]: {
-		values: ['database/queryClauses', 'database/querySql', 'database/queryWhere'],
-		types: ['database/sqlDialects', 'database/table', 'database/types', 'database/whereBuilder'],
+	ormRuntime: {
+		values: ['repositoryOperations', 'modelClass', 'modelAuthoring'],
+		types: ['relationTypes'],
 	},
-	[PATH('database/queryWrite')]: {
-		values: ['database/queryClauses', 'database/querySql', 'database/queryWhere'],
-		types: ['database/sqlDialects', 'database/table', 'database/types'],
+	modelAuthoring: {
+		values: ['ormDefinitions', 'ormRuntime'],
+		types: ['token', 'repositoryOperations', 'modelAttributes', 'sqlTypes', 'modelClass'],
 	},
-	[PATH('database/relationQueries')]: {
-		values: ['database/query', 'database/queryMembership'],
-		types: ['database/sqlDialects', 'database/table', 'database/types'],
-	},
-	[PATH('database/driverPorts')]: {
+	modelTypes: {
 		values: [],
 		types: [
-			'contracts/application',
-			'database/session',
-			'database/acquisitionMetrics',
-			'database/sqlDialects',
-			'database/definitions',
-			'database/modelAuthoring',
-			'contracts/token',
+			'ormDefinitions',
+			'repositoryOperations',
+			'modelClass',
+			'modelAttributes',
+			'modelOperations',
 		],
 	},
-	[PATH('database/rawPostgres')]: {
+	modelOperations: {
 		values: [
-			'database/acquisitionMetrics',
-			'database/nativeTransactions',
-			'database/postgresNative',
-			'database/sqlDialects',
+			'persistenceErrors',
+			'ormIdentity',
+			'modelClass',
+			'modelTypes',
+			'modelAttributes',
+			'modelOperations',
+			'querySnapshot',
+			'ormDefinitions',
+			'repositoryOperations',
+			'modelAuthoring',
+			'sqlCompiler',
+			'relationFacade',
+			'modelLeaves',
+			'modelLoader',
 		],
-		types: ['contracts/application', 'database/driverPorts'],
+		types: ['pagination', 'relationTypes', 'sqlTypes', 'token'],
 	},
-	[PATH('database/nativeTransactions')]: { values: [], types: ['database/driverPorts'] },
-	[PATH('database/postgresNative')]: { values: [], types: [] },
-	[PATH('database/acquisitionMetrics')]: { values: [], types: [] },
-	[PATH('http/databaseError')]: { values: ['database/errors', 'errors/http'], types: [] },
-	[PATH('auth/policy')]: { values: [], types: [] },
-	[PATH('auth/authReader')]: {
-		values: ['auth/authOutcome', 'runtime/asyncContextStore', 'auth/authContext'],
-		types: [],
-	},
-	[PATH('auth/guardResolution')]: { values: ['auth/authOutcome'], types: [] },
-	[PATH('auth/guard')]: {
+	repositoryOperations: {
 		values: [
-			'auth/authOutcome',
-			'http/statelessAuth',
-			'security/timingSafeCompare',
-			'auth/accountState',
-			'auth/authContext',
-			'auth/guardResolution',
-			'auth/requireAuthCapability',
-			'auth/tokenAbilityScope',
+			'persistenceErrors',
+			'sqlCompiler',
+			'ormIdentity',
+			'querySnapshot',
+			'repositoryOperations',
+			'pagination',
+			'sqlTypes',
+			'modelLeaves',
 		],
-		types: ['contracts/authUserDirectory'],
+		types: ['ormDefinitions', 'dialect'],
 	},
-	[PATH('auth/tokenAbilityScope')]: {
-		values: [],
-		types: [],
-	},
-	[PATH('contracts/authUserDirectory')]: { values: [], types: ['auth/authContext'] },
-	[PATH('errors/http')]: {
-		values: ['auth/authOutcome', 'auth/policy', 'database/errors'],
-		types: [],
-	},
-	[PATH('auth/authOutcome')]: {
-		values: ['contracts/authUserDirectory', 'auth/accountState'],
-		types: ['auth/authContext'],
-	},
-
-	// M3b2 immutable definitions and the single private ORM runtime closure.
-	[PATH('database/definitions')]: {
-		values: ['contracts/token'],
-		types: [
-			'contracts/application',
-			'contracts/persistence',
-			'contracts/services',
-			'pagination/index',
-			'database/baseRepository',
-			'database/driverPorts',
-			'database/model',
-			'database/modelAuthoring',
-			'database/modelAttributes',
-			'database/modelQuery',
-			'database/relationQuery',
-			'database/repositoryQuery',
-			'database/session',
-			'database/sqlDialects',
-			'database/table',
-			'database/transactionSession',
-			'database/types',
-		],
-	},
-	[PATH('database/modelRegistry')]: {
+	relations: {
 		values: [
-			'contracts/services',
-			'contracts/token',
-			'database/definitions',
-			'database/ormInternal',
-			'database/ormRuntime',
-			'events/eventBusClass',
-			'tenant/scopedDatabasePolicy',
+			'repositoryOperations',
+			'ormIdentity',
+			'sqlCompiler',
+			'querySnapshot',
+			'modelClass',
+			'modelTypes',
+			'relations',
+			'persistenceErrors',
 		],
-		types: [
-			'database/modelAuthoring',
-			'contracts/application',
-			'contracts/executionOwnership',
-			'database/driverPorts',
-			'database/session',
-			'database/transactionSession',
-		],
+		types: ['dialect', 'sqlTypes', 'modelLeaves'],
 	},
-	[PATH('contracts/persistence')]: {
-		values: [],
-		types: ['contracts/application', 'database/session'],
-	},
-	[PATH('tenant/scopedDatabasePolicy')]: {
-		values: ['database/ormInternal'],
-		types: [
-			'contracts/application',
-			'contracts/executionOwnership',
-			'contracts/persistence',
-			'database/session',
-		],
-	},
-	[PATH('database/ormInternal')]: {
-		values: ['contracts/token', 'database/errors'],
-		types: [
-			'contracts/executionOwnership',
-			'database/baseRepository',
-			'database/definitions',
-			'database/driverPorts',
-			'database/model',
-			'database/modelAuthoring',
-			'database/session',
-			'database/transactionSession',
-		],
-	},
-	[PATH('database/ormRuntime')]: {
+	modelLoader: { values: ['modelClass', 'relationFacade'], types: ['repositoryOperations'] },
+	modelAttributes: { values: ['password'], types: [] },
+	querySnapshot: { values: ['ormDefinitions'], types: [] },
+	provider: { values: [], types: ['applicationTypes', 'services'] },
+	viewToken: { values: ['token'], types: ['viewPorts'] },
+	cacheToken: { values: ['token'], types: ['adapterTypes', 'cacheRepository'] },
+	databaseToken: { values: ['token'], types: ['poolManager', 'persistenceTypesPort'] },
+	modelClass: {
 		values: [
-			'database/baseRepository',
-			'database/repositoryQuery',
-			'database/model',
-			'database/modelAuthoring',
+			'ormDefinitions',
+			'ormIdentity',
+			'modelTypes',
+			'modelAttributes',
+			'modelAuthoring',
+			'modelOperations',
+			'querySnapshot',
+			'relationFacade',
 		],
-		types: ['database/modelRelationTypes'],
+		types: ['repositoryOperations', 'relationTypes', 'modelLeaves', 'sqlTypes'],
 	},
-	// Class authoring compiles immutable metadata; it cannot own application/SQL resources.
-	[PATH('database/modelAuthoring')]: {
-		values: ['database/definitions', 'database/ormRuntime'],
-		types: [
-			'contracts/token',
-			'database/baseRepository',
-			'database/modelAttributes',
-			'database/table',
-			'database/model',
-		],
-	},
-	[PATH('database/modelRelationTypes')]: {
+	relationFacade: { values: ['relations'], types: [] },
+	container: { values: ['token', 'services'], types: [] },
+	executionContextToken: { values: ['token'], types: ['applicationTypes'] },
+	executionOperationsToken: { values: ['token'], types: [] },
+	executionOwnershipToken: { values: ['token'], types: ['applicationTypes', 'services'] },
+	transactionSql: { values: [], types: ['persistenceTypesPort'] },
+	relationTypes: {
 		values: [],
 		types: [
-			'database/definitions',
-			'database/model',
-			'database/modelAuthoring',
-			'database/modelQuery',
-			'database/relationQuery',
-			'database/types',
-		],
-	},
-	[PATH('database/baseRepository')]: {
-		values: [
-			'database/ormInternal',
-			'database/queryPlanSnapshot',
-			'database/repositoryAggregates',
-			'database/repositoryPorts',
-			'database/repositoryQuery',
-			'database/repositoryReads',
-			'database/repositoryRelationLoaders',
-			'database/repositoryWrites',
-		],
-		types: [
-			'database/definitions',
-			'pagination/index',
-			'database/relationships',
-			'database/sqlDialects',
-			'database/table',
-			'database/types',
-			'database/whereBuilder',
-		],
-	},
-	// BaseRepository's responsibility modules, driven through its RepositoryPorts.
-	[PATH('database/repositoryPorts')]: {
-		values: ['database/ormInternal', 'database/queryPlanSnapshot'],
-		types: [
-			'database/baseRepository',
-			'database/definitions',
-			'database/sqlDialects',
-			'database/table',
-			'database/types',
-			'database/whereBuilder',
-		],
-	},
-	[PATH('database/repositoryReads')]: {
-		values: [
-			'database/errors',
-			'pagination/index',
-			'database/keyset',
-			'database/query',
-			'database/repositoryPorts',
-			'database/queryClauses',
-		],
-		types: ['database/table', 'database/types', 'database/whereBuilder'],
-	},
-	[PATH('database/repositoryWrites')]: {
-		values: ['database/errors', 'database/query', 'database/repositoryPorts'],
-		types: ['database/types'],
-	},
-	[PATH('database/repositoryAggregates')]: {
-		values: ['database/errors', 'database/query'],
-		types: [
-			'database/repositoryPorts',
-			'database/sqlDialects',
-			'database/types',
-			'database/whereBuilder',
-		],
-	},
-	[PATH('database/repositoryRelationLoaders')]: {
-		values: [
-			'database/query',
-			'database/relationQueries',
-			'database/relationships',
-			'database/repositoryPorts',
-		],
-		types: ['database/baseRepository', 'database/types'],
-	},
-	[PATH('database/model')]: {
-		values: [
-			'database/definitions',
-			'database/ormInternal',
-			'database/modelAccess',
-			'database/modelAttributes',
-			'database/modelAuthoring',
-			'database/modelDeclaration',
-			'database/modelEagerLoaders',
-			'database/modelFacade',
-			'database/modelObservers',
-			'database/modelPersistence',
-			'database/modelQuery',
-			'database/modelRelationBuilders',
-			'database/modelSerialization',
-			'database/queryPlanSnapshot',
-			'database/relationQuery',
-		],
-		types: [
-			'database/baseRepository',
-			'database/modelRelationTypes',
-			'database/relationships',
-			'database/types',
-		],
-	},
-	// Private-field accessors and the per-call ModelPort; erased apart from the installer.
-	[PATH('database/modelAccess')]: {
-		values: [],
-		types: [
-			'database/definitions',
-			'database/baseRepository',
-			'database/model',
-			'database/modelAttributes',
-			'database/modelQuery',
-		],
-	},
-	[PATH('database/modelObservers')]: {
-		values: ['database/ormInternal', 'database/modelAccess'],
-		types: ['database/definitions', 'database/model'],
-	},
-	[PATH('database/modelFacade')]: {
-		values: [
-			'database/errors',
-			'database/ormInternal',
-			'database/model',
-			'database/modelAccess',
-			'database/modelAttributes',
-			'database/modelPersistence',
-			'database/modelQuery',
-			'database/queryPlanSnapshot',
-		],
-		types: [
-			'database/definitions',
-			'pagination/index',
-			'database/baseRepository',
-			'database/modelAuthoring',
-			'database/modelRelationTypes',
-			'database/relationQuery',
-			'database/repositoryQuery',
-			'database/types',
-		],
-	},
-	[PATH('database/modelDeclaration')]: {
-		values: [
-			'database/definitions',
-			'database/baseRepository',
-			'database/model',
-			'database/modelAuthoring',
-		],
-		types: ['contracts/token', 'database/repositoryQuery', 'database/table'],
-	},
-	[PATH('database/modelPersistence')]: {
-		values: [
-			'database/ormInternal',
-			'database/modelAccess',
-			'database/modelAttributes',
-			'database/modelFacade',
-			'database/modelObservers',
-			'database/query',
-		],
-		types: ['database/model', 'database/types'],
-	},
-	[PATH('database/modelSerialization')]: { values: [], types: ['database/modelAttributes'] },
-	[PATH('database/modelEagerLoaders')]: {
-		values: [
-			'database/ormInternal',
-			'database/baseRepository',
-			'database/modelAttributes',
-			'database/modelQuery',
-			'database/query',
-			'database/queryPlanSnapshot',
-			'database/relationQuery',
-			'database/relationships',
-		],
-		types: ['database/definitions', 'database/model', 'database/modelAccess', 'database/types'],
-	},
-	[PATH('database/modelRelationBuilders')]: {
-		values: [
-			'database/ormInternal',
-			'database/inflection',
-			'database/model',
-			'database/modelAccess',
-			'database/modelFacade',
-			'database/relationQuery',
-			'database/relationships',
-			'database/query',
-		],
-		types: [
-			'database/definitions',
-			'database/modelAuthoring',
-			'database/modelRelationTypes',
-			'database/table',
-		],
-	},
-	[PATH('auth/password')]: { values: [], types: [] },
-	[PATH('database/modelAttributes')]: { values: ['auth/password'], types: [] },
-	[PATH('database/modelRelationLoader')]: {
-		values: ['database/model', 'database/relationQuery'],
-		types: ['database/baseRepository'],
-	},
-	[PATH('database/modelQuery')]: {
-		values: [
-			'database/modelRelationLoader',
-			'database/errors',
-			'database/ormInternal',
-			'database/model',
-			'database/modelAttributes',
-			'database/queryPlanSnapshot',
-			'database/repositoryQuery',
-		],
-		types: [
-			'pagination/index',
-			'database/baseRepository',
-			'database/relationQuery',
-			'database/relationships',
-			'database/types',
-			'database/whereBuilder',
-		],
-	},
-	// Facade: re-exports one module per relation type from ./relations.
-	[PATH('database/relationQuery')]: {
-		values: [
-			'database/relations/belongsTo',
-			'database/relations/belongsToMany',
-			'database/relations/hasMany',
-			'database/relations/hasManyThrough',
-			'database/relations/hasOne',
-			'database/relations/morphMany',
-			'database/relations/morphOne',
-			'database/relations/morphTo',
-			'database/relations/shared',
-		],
-		types: [],
-	},
-	[PATH('database/relations/shared')]: {
-		values: [
-			'database/baseRepository',
-			'database/ormInternal',
-			'database/query',
-			'database/queryPlanSnapshot',
-			'database/model',
-			'database/modelAccess',
-		],
-		types: ['database/repositoryQuery', 'database/sqlDialects', 'database/types'],
-	},
-	[PATH('database/relations/hasMany')]: {
-		values: [
-			'database/baseRepository',
-			'database/model',
-			'database/ormInternal',
-			'database/query',
-			'database/queryPlanSnapshot',
-			'database/relations/shared',
-			'database/queryWhere',
-		],
-		types: ['database/relationships', 'database/repositoryQuery', 'database/types'],
-	},
-	[PATH('database/relations/hasOne')]: {
-		values: [
-			'database/baseRepository',
-			'database/ormInternal',
-			'database/queryPlanSnapshot',
-			'database/relations/hasMany',
-			'database/relations/shared',
-		],
-		types: [
-			'database/model',
-			'database/relationships',
-			'database/repositoryQuery',
-			'database/types',
-		],
-	},
-	[PATH('database/relations/belongsTo')]: {
-		values: [
-			'database/baseRepository',
-			'database/ormInternal',
-			'database/query',
-			'database/queryPlanSnapshot',
-			'database/relations/shared',
-			'database/errors',
-			'database/queryWhere',
-		],
-		types: ['database/relationships', 'database/repositoryQuery', 'database/types'],
-	},
-	[PATH('database/relations/belongsToMany')]: {
-		values: [
-			'database/baseRepository',
-			'database/ormInternal',
-			'database/query',
-			'database/queryPlanSnapshot',
-			'database/relations/shared',
-			'database/queryMembership',
-			'database/queryWhere',
-		],
-		types: ['database/relationships', 'database/repositoryQuery', 'database/types'],
-	},
-	[PATH('database/relations/morphMany')]: {
-		values: [
-			'database/baseRepository',
-			'database/ormInternal',
-			'database/query',
-			'database/queryPlanSnapshot',
-			'database/relations/shared',
-			'database/queryWhere',
-		],
-		types: ['database/relationships', 'database/repositoryQuery', 'database/types'],
-	},
-	[PATH('database/relations/morphOne')]: {
-		values: [
-			'database/baseRepository',
-			'database/ormInternal',
-			'database/queryPlanSnapshot',
-			'database/relations/morphMany',
-			'database/relations/shared',
-		],
-		types: ['database/relationships', 'database/repositoryQuery', 'database/types'],
-	},
-	[PATH('database/relations/morphTo')]: {
-		values: [
-			'database/baseRepository',
-			'database/ormInternal',
-			'database/query',
-			'database/queryPlanSnapshot',
-			'database/relations/shared',
-			'database/queryWhere',
-		],
-		types: ['database/relationships', 'database/repositoryQuery', 'database/types'],
-	},
-	[PATH('database/relations/hasManyThrough')]: {
-		values: [
-			'database/baseRepository',
-			'database/ormInternal',
-			'database/pluck',
-			'database/query',
-			'database/queryPlanSnapshot',
-			'database/relations/shared',
-			'database/queryWhere',
-		],
-		types: ['database/relationships', 'database/repositoryQuery', 'database/types'],
-	},
-	[PATH('database/repositoryQuery')]: {
-		values: [
-			'database/ormInternal',
-			'database/baseRepository',
-			'database/pluck',
-			'database/query',
-			'database/queryPlanSnapshot',
-			'database/relationships',
-			'database/repositoryPorts',
-			'database/whereBuilder',
-			'database/repositoryReads',
-		],
-		types: ['database/definitions', 'pagination/index', 'database/types'],
-	},
-	[PATH('database/queryPlanSnapshot')]: { values: ['database/definitions'], types: [] },
-	[PATH('database/relationships')]: { values: [], types: [] },
-	[PATH('database/keyset')]: {
-		values: [],
-		types: ['pagination/index', 'database/table', 'database/types', 'database/whereBuilder'],
-	},
-	[PATH('database/inflection')]: { values: [], types: [] },
-	[PATH('database/table')]: { values: [], types: ['database/types'] },
-	[PATH('database/types')]: { values: [], types: ['database/whereBuilder'] },
-	[PATH('database/whereBuilder')]: { values: ['database/queryWhere'], types: ['database/types'] },
-	[PATH('database/pluck')]: { values: [], types: ['database/types'] },
-	[PATH('pagination/index')]: { values: [], types: [] },
-	[PATH('events/eventBusClass')]: { values: [], types: [] },
-	// Typed adapter tokens retain enumerated type edges, never runtime ownership.
-	[PATH('contracts/serviceTokens')]: {
-		values: ['contracts/token', 'cache/tokens'],
-		types: [
-			'auth/abilityChecker',
-			'auth/authReader',
-			'auth/policy',
-			'events/eventBusClass',
-			'mail/mailer',
-			'storage/storage',
-			'tracing/otel',
-			'queue/index',
-			'queue/queueServices',
-			'http/throttleMiddleware',
-			'tenant/tenantMiddleware',
-			'contracts/authUserDirectory',
-			'contracts/container',
+			'ormDefinitions',
+			'modelClass',
+			'modelAuthoring',
+			'modelOperations',
+			'relationFacade',
+			'sqlTypes',
 		],
 	},
 };
+
+const neutralFiles = new Set(Object.values(layerModules).flat().map(PATH));
+
+const layerByFile = new Map(
+	Object.entries({ ...layerModules, ...layerPorts }).flatMap(([layer, modules]) =>
+		modules.map((module) => [PATH(module), layer] as const),
+	),
+);
 
 const canonicalValues = new Set(
 	[
@@ -944,6 +645,38 @@ const privateAliases: Readonly<Record<string, string>> = {
 	'#strata-orm-runtime': PATH('database/ormRuntime'),
 };
 
+// Layer membership cannot grant a new importer access to private ownership identities.
+const privateIdentityOwners: Readonly<Record<string, readonly string[]>> = {
+	[PATH('database/ormInternal')]: [
+		'database/bindings',
+		'database/transactionSession',
+		'database/querySql',
+		'database/modelRegistry',
+		'tenant/scopedDatabasePolicy',
+		'database/baseRepository',
+		'database/repositoryPorts',
+		'database/model',
+		'database/modelObservers',
+		'database/modelFacade',
+		'database/modelDeclaration',
+		'database/modelPersistence',
+		'database/modelEagerLoaders',
+		'database/modelRelationBuilders',
+		'database/modelQuery',
+		'database/relations/shared',
+		'database/relations/hasMany',
+		'database/relations/hasOne',
+		'database/relations/belongsTo',
+		'database/relations/belongsToMany',
+		'database/relations/morphMany',
+		'database/relations/morphOne',
+		'database/relations/morphTo',
+		'database/relations/hasManyThrough',
+		'database/repositoryQuery',
+	].map(PATH),
+	[PATH('database/ormRuntime')]: ['database/modelRegistry', 'database/modelAuthoring'].map(PATH),
+};
+
 function resolveEdge(file: string, edge: string): string | undefined {
 	if (Object.hasOwn(privateAliases, edge)) {
 		return privateAliases[edge];
@@ -987,30 +720,31 @@ function allows(file: string, edge: DependencyEdge): boolean {
 			PATH('database/modelRegistry'),
 			PATH('database/modelFacade'),
 			PATH('database/modelAttributes'),
+			PATH('database/model'),
 		].includes(file) &&
 		edge.path === 'node:util'
 	) {
 		return true;
 	}
 
-	const rules = neutralEdges[file];
+	const rules = layerDependencies[layerByFile.get(file) ?? ''];
 
 	const target = resolveEdge(file, edge.path);
 
-	if (!rules || !target) {
+	if (!neutralFiles.has(file) || !rules || !target) {
 		return false;
 	}
 
 	const allowed = edge.typeOnly ? [...rules.types, ...rules.values] : rules.values;
 
-	if (!allowed.map(PATH).includes(target)) {
+	if (!allowed.includes(layerByFile.get(target) ?? '')) {
 		return false;
 	}
 
 	if (
 		!edge.typeOnly &&
 		Object.values(privateAliases).includes(target) &&
-		!Object.hasOwn(privateAliases, edge.path)
+		(!Object.hasOwn(privateAliases, edge.path) || !privateIdentityOwners[target]?.includes(file))
 	) {
 		return false;
 	}
@@ -1055,7 +789,7 @@ function checkApplicationBoundary(sources: ApplicationBoundarySources): Boundary
 					report(
 						0,
 						'dependency',
-						`Executable dependency '${edge.path}' (${edge.kind}) is outside the neutral module graph.`,
+						`Executable dependency '${edge.path}' (${edge.kind}) is outside the neutral layer graph.`,
 					);
 				}
 			}
@@ -1072,8 +806,8 @@ function checkApplicationBoundary(sources: ApplicationBoundarySources): Boundary
 			continue;
 		}
 
-		if (!neutralEdges[file]) {
-			report(0, 'dependency', 'No neutral boundary rule exists for this module.');
+		if (!neutralFiles.has(file)) {
+			report(0, 'dependency', 'No neutral layer classification exists for this module.');
 			continue;
 		}
 
@@ -1116,7 +850,7 @@ function checkApplicationBoundary(sources: ApplicationBoundarySources): Boundary
 					report(
 						token.start,
 						file === CONTRACT_PATH ? 'contract-value' : 'dependency',
-						"Import is outside this module's explicit neutral dependency edges.",
+						"Import is outside this layer's value/type dependency rules.",
 					);
 				}
 			}
@@ -1214,7 +948,7 @@ function checkApplicationBoundary(sources: ApplicationBoundarySources): Boundary
 
 async function checkApplicationBoundaryFiles(root: string): Promise<BoundaryDiagnostic[]> {
 	const entries = await Promise.all(
-		Object.keys(neutralEdges).map(
+		Array.from(neutralFiles).map(
 			async (file) => [file, await readFile(resolve(root, file), 'utf8')] as const,
 		),
 	);
@@ -1243,7 +977,7 @@ if (import.meta.main) {
 			process.exitCode = 1;
 		} else {
 			console.log(
-				'Application owner and migrated modules satisfy their explicit dependency boundaries.',
+				'Application owner and migrated modules satisfy their explicit layer boundaries.',
 			);
 		}
 	} catch (error) {

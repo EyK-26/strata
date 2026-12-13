@@ -747,3 +747,129 @@ describe('extracted private database module boundaries', () => {
 		expect(inspectModule(file, source).some((issue) => issue.rule === 'dependency')).toBe(true);
 	});
 });
+
+describe('semantic neutral layers', () => {
+	test.each([
+		[
+			'src/core/database/querySelect.ts',
+			'import { membership } from "./queryMembership";',
+		],
+		[
+			'src/core/database/repositoryWrites.ts',
+			'import { read } from "./repositoryReads";',
+		],
+		[
+			'src/core/database/relations/hasOne.ts',
+			'import { BelongsToQuery } from "./belongsTo";',
+		],
+	])('allows a static responsibility refactor within the layer in %s', (file, source) => {
+		expect(inspectModule(file, source)).toEqual([]);
+	});
+
+	test.each([
+		[
+			'src/core/database/querySelect.ts',
+			'import { read } from "./repositoryReads";',
+		],
+		[
+			'src/core/database/repositoryWrites.ts',
+			'import { createSession } from "./sessionFactory";',
+		],
+		[
+			'src/core/database/repositoryReads.ts',
+			'import { registry } from "./modelRegistry";',
+		],
+		[
+			'src/core/database/relations/hasOne.ts',
+			'import { createPool } from "../postgresNative";',
+		],
+		[
+			'src/core/database/modelRelationLoader.ts',
+			'import { ModelQuery } from "./modelQuery";',
+		],
+		[
+			'src/core/database/modelSerialization.ts',
+			'import { facade } from "./modelFacade";',
+		],
+		[
+			'src/core/config/configSnapshot.ts',
+			'import { validate } from "./envSchema";',
+		],
+		[
+			'src/core/runtime/serviceGraph.ts',
+			'import { ServiceContainer } from "@getstrata/core/contracts/container";',
+		],
+		[
+			'src/bootstrap/providers/cache.ts',
+			'import { DATABASE_SESSION_TOKEN } from "@getstrata/core/database/tokens";',
+		],
+	])('rejects a deep join across authority or erased-port layers in %s', (file, source) => {
+		expect(inspectModule(file, source).some((issue) => issue.rule === 'dependency')).toBe(true);
+	});
+
+	test('layer membership does not authorize private identities or noncanonical imports', () => {
+		expect(
+			inspectModule(
+				'src/core/database/querySql.ts',
+				'import { lineage } from "#strata-orm-internal";',
+			),
+		).toEqual([]);
+
+		for (const source of [
+			'import { lineage } from "#strata-orm-internal";',
+			'import { lineage } from "./ormInternal";',
+		]) {
+			expect(
+				inspectModule('src/core/database/querySelect.ts', source).some(
+					(issue) => issue.rule === 'dependency',
+				),
+			).toBe(true);
+		}
+
+		expect(
+			inspectModule(
+				'src/core/database/queryPlanSnapshot.ts',
+				'import { definition } from "./definitions";',
+			).some((issue) => issue.rule === 'dependency'),
+		).toBe(true);
+	});
+
+	test.each([
+		'const load = import("./queryMembership");',
+		'const path = "./queryMembership"; const load = import(path);',
+		'const load = require("./queryMembership");',
+	])('an allowed static layer edge does not admit executable loaders: %s', (source) => {
+		expect(
+			inspectModule('src/core/database/querySelect.ts', source).some(
+				(issue) => issue.rule === 'dependency' || issue.rule === 'ambient-capability',
+			),
+		).toBe(true);
+	});
+
+	test.each([
+		'src/core/database/newCompiler.ts',
+		'src/core/config/envSchema.ts',
+	])('requires explicit source classification, even for known dependency surfaces: %s', (file) => {
+		expect(inspectModule(file, 'export const value = 1;')).toEqual([
+			expect.objectContaining({
+				file,
+				rule: 'dependency',
+				message: 'No neutral layer classification exists for this module.',
+			}),
+		]);
+	});
+
+	test('same-layer code retains ambient capability and contract erasure checks', () => {
+		expect(
+			inspectModule('src/core/database/repositoryWrites.ts', 'const config = process.env;').some(
+				(issue) => issue.rule === 'ambient-capability',
+			),
+		).toBe(true);
+		expect(
+			inspect(
+				runtime,
+				'import { service } from "@getstrata/core/contracts/services"; export const make = service;',
+			).some((issue) => issue.rule === 'contract-value'),
+		).toBe(true);
+	});
+});

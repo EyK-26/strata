@@ -3,6 +3,6 @@
 import './helpers/fixtureDatabase';
 import { resetFixtureDatabase } from './helpers/resetFixtureDatabase';
 
-// `--isolate` reruns preloads for every file: isolated runners reset once beforehand
-// (scripts/reset-test-fixture.ts) and set SKIP_FIXTURE_TEST_BOOTSTRAP=1, which the reset honours.
+// `--isolate` reruns preloads for every file. Runners prepare each worker's fixture before
+// launching tests and explicitly set SKIP_FIXTURE_TEST_BOOTSTRAP=1, which the reset honours.
 await resetFixtureDatabase();

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { candidatePackage } from '../../scripts/candidate-packages';
 import { assertE2eFilesExecuted, e2eTestPlan, e2eTestSummary } from '../../scripts/e2e-test-plan';
-import { testWorkerCount } from '../../scripts/test-workers';
+import { prepareTestWorkerEnvironment, testWorkerCount } from '../../scripts/test-workers';
 import { testWorkerEnvironment, WORKER_ENVIRONMENT_KEYS } from '../helpers/testWorkerEnvironment';
 
 describe('test execution harness contracts', () => {
@@ -84,6 +84,35 @@ describe('test execution harness contracts', () => {
 			assertions: 4,
 		});
 		expect(() => e2eTestSummary(' 0 fail\n')).toThrow();
+	});
+	test('fixture preparation honours an explicit skip without mutating its caller', async () => {
+		const env = {
+			APP_ENV: 'production',
+			DATABASE_URL: 'postgres://fixture@127.0.0.1:1/production',
+			SKIP_FIXTURE_TEST_BOOTSTRAP: '1',
+		};
+
+		const prepared = await prepareTestWorkerEnvironment(env);
+
+		expect(prepared).toEqual(env);
+		expect(prepared).not.toBe(env);
+	});
+	test('fixture preparation never receipts an unset or refused target', async () => {
+		const env = { APP_ENV: 'test', DATABASE_URL: '' };
+
+		expect(await prepareTestWorkerEnvironment(env)).toEqual(env);
+		await expect(
+			prepareTestWorkerEnvironment({
+				APP_ENV: 'production',
+				DATABASE_URL: 'postgres://fixture@127.0.0.1:1/bun_testing_test',
+			}),
+		).rejects.toThrow('Framework fixture commands are disabled');
+		await expect(
+			prepareTestWorkerEnvironment({
+				APP_ENV: 'test',
+				DATABASE_URL: 'postgres://fixture@127.0.0.1:1/production',
+			}),
+		).rejects.toThrow('Refusing fixture database');
 	});
 	test('worker count is explicit and bounded without silent fallback', () => {
 		for (const count of ['1', '2', '3', '4']) {

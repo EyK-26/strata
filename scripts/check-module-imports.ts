@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * CI gate: fail if application code reaches framework sources via relative paths
- * instead of `@getstrata/core` / `@getstrata/bootstrap` subpaths.
+ * instead of concrete `@getstrata/core/*` / `@getstrata/bootstrap/*` subpaths.
  * Scan actual emitted source from every legacy profile; empty/missing input fails.
  */
 
@@ -76,7 +76,9 @@ try {
 
 if (violations.length > 0) {
 	console.error(
-		'Module import gate failed. Use @getstrata/core or @getstrata/bootstrap instead:\n',
+		'Module import gate failed. Use concrete @getstrata/core/* or @getstrata/bootstrap/* subpaths. ' +
+			'Root @getstrata/core and aggregate @getstrata/core/database or @getstrata/core/http ' +
+			'imports are forbidden:\n',
 	);
 	console.error(violations.join('\n'));
 	process.exit(1);

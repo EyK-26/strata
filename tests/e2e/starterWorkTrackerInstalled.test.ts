@@ -2,12 +2,12 @@ import { expect } from 'bun:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { createGeneratedSecurityApp } from '../../helpers/generatedSecurityApp.ts';
+import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp.ts';
 import {
 	postgresAdminReachable,
 	redisReachable,
 	testWithInfrastructure,
-} from '../../helpers/infrastructure.ts';
+} from '../helpers/infrastructure.ts';
 
 for (const [tenancy, transport, frontend] of [
 	['rls', 'cookie', 'react'],
@@ -43,7 +43,7 @@ for (const [tenancy, transport, frontend] of [
 				expect(types.exitCode, types.stdout.toString() + types.stderr.toString()).toBe(0);
 				await writeFile(
 					join(fixture.app, 'acceptance.ts'),
-					await readFile(join(import.meta.dir, '../../fixtures/work-tracker/acceptance.ts.txt')),
+					await readFile(join(import.meta.dir, '../fixtures/work-tracker/acceptance.ts.txt')),
 				);
 				const result = Bun.spawnSync([process.execPath, 'acceptance.ts'], {
 					cwd: fixture.app,

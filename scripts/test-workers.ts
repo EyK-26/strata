@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { SQL } from 'bun';
 
 import { removeOwnedDockerContainers } from '../tests/helpers/ownedDockerContainers';
+import { resetFixtureDatabase } from '../tests/helpers/resetFixtureDatabase';
 import { WORKER_ENVIRONMENT_KEYS } from '../tests/helpers/testWorkerEnvironment';
 
 import { collectSpawnOutput } from './bun-test-output';
@@ -52,8 +53,12 @@ async function withTestWorkers<T>(
 ): Promise<T> {
 	assert.ok(Number.isInteger(count) && count >= 1 && count <= 4);
 
+	// Preloads run again for every --isolate file. Prepare the primary fixture before
+	// starting test workers, then explicitly forward the completed reset to each isolate.
+	const environment = await prepareTestWorkerEnvironment(process.env);
+
 	if (count === 1) {
-		return work(process.env);
+		return work(environment);
 	}
 
 	const workers: Record<string, Record<string, string>> = {};
@@ -264,7 +269,7 @@ async function withTestWorkers<T>(
 
 		await writeFile(file, JSON.stringify({ version: 1, workers }), { mode: 0o600 });
 		assert.ok(!interrupted, 'Worker preparation interrupted');
-		result = { value: await work({ ...process.env, STRATA_TEST_WORKER_ENV_FILE: file }) };
+		result = { value: await work({ ...environment, STRATA_TEST_WORKER_ENV_FILE: file }) };
 	} catch (error) {
 		failures.push(error);
 	} finally {
@@ -323,4 +328,13 @@ async function withTestWorkers<T>(
 	return result.value;
 }
 
-export { testWorkerCount, withTestWorkers };
+/** A successful reset receipt belongs to this invocation, never to a later test run. */
+async function prepareTestWorkerEnvironment(env: NodeJS.ProcessEnv): Promise<NodeJS.ProcessEnv> {
+	const outcome = await resetFixtureDatabase(undefined, env);
+
+	return outcome === 'reset' || outcome === 'skipped'
+		? { ...env, SKIP_FIXTURE_TEST_BOOTSTRAP: '1' }
+		: { ...env };
+}
+
+export { prepareTestWorkerEnvironment, testWorkerCount, withTestWorkers };

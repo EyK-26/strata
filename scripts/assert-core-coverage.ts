@@ -59,6 +59,7 @@ const { output, exitCode } = await withTestWorkers(workers, async (workerEnv) =>
 			env: {
 				...env,
 				STRATA_TEST_WORKER_ENV_FILE: workerEnv.STRATA_TEST_WORKER_ENV_FILE,
+				SKIP_FIXTURE_TEST_BOOTSTRAP: workerEnv.SKIP_FIXTURE_TEST_BOOTSTRAP,
 				CACHE_DRIVER: process.env.CACHE_DRIVER ?? 'array',
 				QUEUE_DRIVER: process.env.QUEUE_DRIVER ?? 'sync',
 				APP_KEY_PREFIX: 'strata',

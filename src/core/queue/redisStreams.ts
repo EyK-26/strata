@@ -1,5 +1,7 @@
 import { RedisClient } from 'bun';
 
+import { currentTraceparent } from '../tracing/traceContext';
+
 import type { Job, Queue, QueueDispatchOptions } from './index';
 import type { JobRegistry } from './jobRegistry';
 import { defaultQueueKeys, queueKeyForPriority } from './redisQueueKeys';
@@ -85,6 +87,8 @@ class RedisStreamsQueue implements Queue {
 
 		const jobId = replayId ?? `${streamQueueKey(key)}/${crypto.randomUUID()}`;
 
+		const traceparent = currentTraceparent();
+
 		const deadlineAtMs =
 			options.timeoutMs === undefined
 				? undefined
@@ -94,6 +98,7 @@ class RedisStreamsQueue implements Queue {
 			name,
 			payload,
 			attempts: 0,
+			...(traceparent === undefined ? {} : { traceparent }),
 			...(handoff === undefined ? {} : { handoff }),
 			jobId,
 			deadlineAtMs,

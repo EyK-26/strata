@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import { createMetadataAuthManager } from '@getstrata/bootstrap/providers/auth';
-import { hasMinimumOrgRole as roleAllows } from '@getstrata/core/auth/accessControl';
+import { roleAllows } from '@getstrata/core/auth/accessControl';
 import {
 	absentAuth,
 	ApiTokenGuard,

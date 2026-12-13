@@ -17,6 +17,7 @@ export function generatedHandlerContracts(
   other: RouteRequest<{ slug: string }>,
 ): void {
   const controller = new TargetController(database, cachedJson, binding);
+  // @ts-expect-error The generated index reads pagination from its request.
   controller.index();
   controller.index(plain);
   controller.store(plain);
