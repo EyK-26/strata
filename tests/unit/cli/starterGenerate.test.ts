@@ -1821,9 +1821,7 @@ export default probeModule;
 				expect(await response.text()).toBe('ok');
 				await (await import(join(app, 'src/db/rollback.ts'))).rollback();
 				// Rollback invalidates schema readiness when the bounded probe cache expires.
-				const rolledBack = await waitForHealthDegradation(
-					`http://127.0.0.1:${server.port}/health`,
-				);
+				const rolledBack = await waitForHealthDegradation(`http://127.0.0.1:${server.port}/health`);
 
 				expect(rolledBack.status).toBe(503);
 				expect(await rolledBack.text()).toBe('degraded');

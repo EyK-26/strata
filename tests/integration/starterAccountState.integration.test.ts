@@ -898,7 +898,9 @@ for (const tenancy of ['rls'] as const) {
 				const resets: unknown[] = [];
 
 				const capture = (_message: string, context?: Record<string, unknown>) => {
-					if (context?.event === 'auth.password-reset') resets.push(context.outcome);
+					if (context?.event === 'auth.password-reset') {
+						resets.push(context.outcome);
+					}
 				};
 
 				const services = {
