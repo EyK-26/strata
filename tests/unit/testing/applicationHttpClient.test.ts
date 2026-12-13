@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 
 import { createTestApp, createTestClient } from '@getstrata/bootstrap/testing';
 import { createInProcessHandler, createWebServer } from '@getstrata/bootstrap/web/server';
@@ -369,6 +369,7 @@ test('client validation cannot send credentials to another authority', async () 
 			expect(() => app.get(path)).toThrow('absolute path');
 		}
 
+		expect(() => app.get('/\n/elsewhere.test/who')).toThrow('cannot cross');
 		expect(() => app.get('/who', { headers: { host: 'elsewhere.test' } })).toThrow('Host');
 		for (const bearer of [
 			'',
@@ -462,6 +463,12 @@ test('unsupported transports fail explicitly and a post-boot setup failure still
 			routes: { '/optional/:id?': () => new Response('invalid') },
 		}),
 	).toThrow('Invalid route path: /optional/:id? (routes)');
+	expect(() =>
+		createInProcessHandler({
+			environment,
+			routes: { '/optional/(id)': () => new Response('invalid') },
+		}),
+	).toThrow('Unsupported in-process route pattern');
 	const handle = createInProcessHandler({
 		environment,
 		routes: { '/native': (_request: Request, _server: unknown) => new Response('bad') },
@@ -748,5 +755,75 @@ test('a borrowed client refuses work if its original application stops before di
 	} finally {
 		await client.close();
 		await app.application.stop();
+	}
+});
+
+test('a bodyless response can set a scoped cookie that expires between requests', async () => {
+	const app = await createTestApp({
+		environment,
+		origin,
+		start: () =>
+			boot({
+				'/team/set': () => {
+					const headers = new Headers();
+
+					headers.append('set-cookie', 'malformed');
+					headers.append('set-cookie', 'team=active; Expires=Tue, 01 Jan 2030 00:00:00 GMT');
+
+					return new Response(null, { status: 204, headers });
+				},
+				'/*': (request: Request) => new Response(request.headers.get('cookie') ?? ''),
+			}),
+	});
+
+	const deadline = Date.parse('2030-01-01T00:00:00Z');
+
+	const clock = spyOn(Date, 'now').mockReturnValue(deadline - 1000);
+
+	try {
+		const response = await app.get('/team/set');
+
+		expect(response.status).toBe(204);
+		expect(response.body).toBeNull();
+		expect(await (await app.get('/team/today')).text()).toBe('team=active');
+		expect(await (await app.get('/teams')).text()).toBe('');
+		clock.mockReturnValue(deadline);
+		expect(await (await app.get('/team/today')).text()).toBe('');
+	} finally {
+		clock.mockRestore();
+		await app.stop();
+	}
+});
+
+test('invalid cookies preserve both the validation error and a failed body cancellation', async () => {
+	const failure = new Error('dispose failed');
+
+	const app = await createTestApp({
+		environment,
+		origin,
+		start: () =>
+			boot({
+				'/foreign': () =>
+					new Response(
+						new ReadableStream({
+							cancel() {
+								throw failure;
+							},
+						}),
+						{ headers: { 'set-cookie': 'foreign=no; Domain=other.test' } },
+					),
+			}),
+	});
+
+	try {
+		const error = await app.get('/foreign').catch((cause: unknown) => cause);
+
+		if (!(error instanceof AggregateError)) {
+			throw new Error('Expected both cookie and disposal errors.');
+		}
+
+		expect(error.errors).toEqual([expect.any(TypeError), failure]);
+	} finally {
+		await app.stop();
 	}
 });

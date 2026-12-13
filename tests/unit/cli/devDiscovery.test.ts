@@ -71,11 +71,13 @@ export async function close(){await appendFile("migration-events","close\\n");}
 			await writeFile(
 				join(root, 'server.ts'),
 				`
+import {appendFileSync} from "node:fs";
 import {appendFile,open,unlink} from "node:fs/promises";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 const lock=await open("active","wx");
 await lock.close();
+appendFileSync("events",JSON.stringify({kind:"acquired",pid:process.pid})+"\\n");
 const keepAlive=setInterval(()=>{},1000);
 const deadline=setTimeout(()=>process.exit(99),10000);
 let draining=false;
@@ -187,9 +189,16 @@ await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})
 			let previous: Event | undefined;
 
 			for (const event of history) {
-				if (event.kind === 'start' && previous) {
-					expect(previous.kind).toBe('exit');
-					expect(event.pid).not.toBe(previous.pid);
+				// Discovery may signal the same child while it is still importing modules.
+				// Exclusive ownership starts at lock acquisition, before those imports finish.
+				if (event.kind === 'acquired') {
+					if (previous) {
+						expect(previous.kind).toBe('exit');
+						expect(event.pid).not.toBe(previous.pid);
+					}
+				} else {
+					expect(event.pid).toBe(previous?.pid);
+					expect(previous?.kind).not.toBe('exit');
 				}
 
 				previous = event;
@@ -288,3 +297,71 @@ test('dev natural child completion preserves status and removes its signal relay
 		await rm(root, { recursive: true, force: true });
 	}
 });
+
+test('a stopped discovery owner never observes new files', async () => {
+	const controller = new AbortController();
+
+	controller.abort();
+	const watcher = await watchDevDiscovery(
+		{ root: tmpdir() },
+		() => {
+			throw new Error('an aborted discovery task cannot restart a child');
+		},
+		controller.signal,
+	);
+
+	await watcher.completion;
+	await watcher.close();
+});
+
+test('a failed restart callback rejects discovery and close still joins it', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-dev-change-'));
+
+	const failure = new Error('restart failed');
+
+	const watcher = await watchDevDiscovery(
+		{ root },
+		() => {
+			throw failure;
+		},
+		new AbortController().signal,
+	);
+
+	try {
+		await mkdir(join(root, 'src/jobs'), { recursive: true });
+		await writeFile(join(root, 'src/jobs/job.ts'), 'export const value = 1;');
+		await expect(watcher.completion).rejects.toBe(failure);
+	} finally {
+		await watcher.close();
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test('dev joins a discovery restart and returns the replacement child status', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-dev-join-'));
+
+	const script = `
+import {appendFileSync,existsSync} from "node:fs";
+const replacement=existsSync("src/jobs/new.ts");
+process.on("SIGTERM",()=>process.exit(0));
+appendFileSync("events",JSON.stringify({kind:"start",pid:process.pid})+"\\n");
+if(replacement)process.exit(23);
+setTimeout(()=>process.exit(99),4000);
+`;
+
+	await mkdir(join(root, 'src/jobs'), { recursive: true });
+	const running = runDevServer({ root }, ['--eval', script]);
+
+	try {
+		await until(async () => (await events(root)).length === 1);
+		await writeFile(join(root, 'src/jobs/new.ts'), 'export const value = 2;');
+		expect(await running).toBe(23);
+		const history = await events(root);
+
+		expect(history).toHaveLength(2);
+		expect(history[0]?.pid).not.toBe(history[1]?.pid);
+	} finally {
+		await running.catch(() => {});
+		await rm(root, { recursive: true, force: true });
+	}
+}, 12000);
