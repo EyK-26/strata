@@ -3,7 +3,7 @@ import {
 	defaultMigrationDatabaseUrl,
 	defaultOperationsDatabaseUrl,
 } from './databaseDefaults.ts';
-import type { StarterFeaturePlan } from './featurePlan.ts';
+import { type StarterFeaturePlan, starterCredentialTables } from './featurePlan.ts';
 
 function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 	const { layers, decisions } = plan;
@@ -97,12 +97,22 @@ export { listeners };
 `;
 }
 
-function renderScheduleTs(): string {
+function renderScheduleTs(plan: StarterFeaturePlan): string {
+	const tables = starterCredentialTables(plan);
+	const rls = plan.decisions.rls && tables.length > 0;
+	const pruning = tables.length
+		? `\n    authCredentialPruning: { invoke: app.${rls ? 'operations' : 'invoke'}, tables: ${JSON.stringify(tables)} },`
+		: '';
+
 	return `import { createAppSchedule } from "@getstrata/bootstrap/schedule";
 import type { BootstrappedApp } from "./createApp.ts";
 
-export function createSchedule(app:Pick<BootstrappedApp,"invoke"|"auditExport">,environment:Readonly<Record<string,string|undefined>>) {
-  return createAppSchedule({invoke:app.invoke,auditExport:app.auditExport,environment});
+export function createSchedule(app: Pick<BootstrappedApp, "invoke" | "auditExport"${rls ? ' | "operations"' : ''}>, environment: Readonly<Record<string, string | undefined>>) {
+  return createAppSchedule({
+    invoke: app.invoke,
+    auditExport: app.auditExport,
+    environment,${pruning}
+  });
 }
 `;
 }

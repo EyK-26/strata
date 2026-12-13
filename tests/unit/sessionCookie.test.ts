@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 
+import { purposeKey } from '../../src/core/security/purposeKey';
+
 import {
 	clearSessionCookie,
 	createSessionCookie,
@@ -509,7 +511,7 @@ test('session reader rejects invalid captured TTL and preserves valid configurat
 
 	const payload = `42.${issuedAt}`;
 
-	const signature = createHmac('sha256', secret).update(payload).digest('hex');
+	const signature = createHmac('sha256', purposeKey(secret, 'session')).update(payload).digest('hex');
 
 	const encoded = encodeURIComponent(`${payload}.${signature}`);
 

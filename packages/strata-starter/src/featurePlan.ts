@@ -306,6 +306,7 @@ export function compileStarterFeatures(
 			'src/db/factories/UserFactory.ts',
 			'src/models/AuthOneTimeToken.ts',
 			'src/db/migrations/0006_account_state.ts',
+			'src/db/migrations/0008_auth_credential_indexes.ts',
 		);
 	}
 
@@ -392,4 +393,15 @@ export function compileStarterFeatures(
 		}),
 		artifacts: Object.freeze(artifacts.sort()),
 	});
+}
+
+/** Credential tables installed by this starter's authentication schema. */
+export function starterCredentialTables(plan: StarterFeaturePlan): string[] {
+	const { users, cookie, token } = plan.decisions;
+
+	return [
+		...(users ? ['auth_one_time_tokens'] : []),
+		...(cookie ? ['sessions'] : []),
+		...(token ? ['api_tokens'] : []),
+	];
 }

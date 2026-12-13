@@ -31,6 +31,8 @@ import { createOperationsRole } from '../../helpers/operationsRole';
 
 import { installGeneratedAppDependencies, repoRoot } from './helpers';
 
+import { encryptionKeyring } from '../../helpers/encryptionKeyring';
+
 type FixtureUserRow = Record<string, unknown> & {
 	id: number;
 	name: string;
@@ -111,12 +113,12 @@ async function withApp(
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
 			MAIL_DRIVER: 'log',
-			KMS_ENCRYPTION_KEY: 'a'.repeat(64),
+			KMS_ENCRYPTION_KEYRING: encryptionKeyring('a'.repeat(64)),
 			FEATURE_MFA: 'true',
 			FEATURE_API_TOKENS: 'true',
 			FEATURE_REGISTRATION: 'true',
 		});
-		delete process.env.KMS_ENCRYPTION_KEYRING;
+		delete process.env.KMS_ENCRYPTION_KEY;
 		delete process.env.KMS_ENCRYPTION_ACTIVE_KEY;
 
 		if (!adminSource || !runtimeSource) {

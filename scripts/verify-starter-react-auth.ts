@@ -68,6 +68,15 @@ const env = {
 	SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 	JWT_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 	TOKEN_HASH_PEPPER: crypto.randomUUID(),
+	FEATURE_FIELD_ENCRYPTION: 'false',
+	...(mfa ? {
+		KMS_ENCRYPTION_KEYRING: JSON.stringify({
+			version: 2,
+			activeKeyId: 'fixture',
+			encryptionKeys: { fixture: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex') },
+			lookupKey: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('hex'),
+		}),
+	} : {}),
 	AUTH_DEV_HEADERS: 'true',
 	JWT_TTL_SECONDS: '3600',
 	TENANCY_DRIVER: tenancy,

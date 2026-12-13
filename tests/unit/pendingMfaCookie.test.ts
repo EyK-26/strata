@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 
+import { purposeKey } from '../../src/core/security/purposeKey';
+
 import { matchesAuthVersion } from '@getstrata/core/auth/accountState';
 import {
 	createPasswordConfirmCookie,
@@ -32,7 +34,7 @@ const request = (cookie: string) =>
 	});
 
 function signed(payload: string) {
-	return `strata_mfa_pending=${payload}.${createHmac('sha256', secret).update(`pending-mfa:${payload}`).digest('hex')}`;
+	return `strata_mfa_pending=${payload}.${createHmac('sha256', purposeKey(secret, 'pending-mfa')).update(`pending-mfa:${payload}`).digest('hex')}`;
 }
 
 test('pending MFA proof binds account version and expires without accepting legacy proofs', () => {

@@ -7,7 +7,6 @@ import {
 	createFieldEncryptionCodec,
 	createFieldEncryptionKeyring,
 	emailLookupForQuery,
-	encryptField,
 	revealEmail,
 } from '@getstrata/core/crypto/fieldEncryption';
 import {
@@ -67,8 +66,7 @@ const old = Buffer.alloc(32, 11),
 const source = createFieldEncryptionKeyring({
 	activeKeyId: 'old',
 	encryptionKeys: { old },
-	legacyV1Key: old,
-	lookupKey: old,
+	lookupKey: Buffer.alloc(32, 44),
 });
 
 const target = createFieldEncryptionKeyring({
@@ -119,9 +117,9 @@ async function fixture(
 
 					await repo.create({
 						id,
-						email: id === 2 ? source.encrypt(email, 'email') : encryptField(email, old),
+						email: source.encrypt(email, 'email'),
 						lookup: source.lookup(email),
-						mfa: id === 1 ? null : encryptField('JBSWY3DPEHPK3PXP', old),
+						mfa: id === 1 ? null : source.encrypt('JBSWY3DPEHPK3PXP', 'mfa'),
 						deleted_at: id === 4 ? '2020-01-01T00:00:00Z' : null,
 					});
 				}
@@ -225,7 +223,7 @@ test('bounded committed batches resume, preserve nulls/soft-deleted accounts and
 				activeKeyId: 'next',
 				encryptionKeys: { next: next.toString('hex') },
 				lookupKey: lookup.toString('hex'),
-				writeVersion: 2,
+				version: 2,
 			});
 			for (const row of await repo.query().withTrashed().get()) {
 				expect(revealEmail(row.email ?? '', createFieldEncryptionCodec(process.env))).toBe(
@@ -433,7 +431,7 @@ test('cancellation and compare-and-swap failures never advance a durable checkpo
 				spy.mockRestore();
 			}
 			expect(await db.unsafe('SELECT run_id FROM strata_encryption_rotation')).toEqual([]);
-			expect((await repo.firstOrNull({ id: 1 }))?.email?.startsWith('enc:v1:')).toBe(true);
+			expect((await repo.firstOrNull({ id: 1 }))?.email?.startsWith('enc:v2:old:')).toBe(true);
 		}
 
 		const cancel = new AbortController();
@@ -571,9 +569,9 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 					await tx.unsafe('INSERT INTO rotation_accounts VALUES($1,$2,$3,$4,$5,NULL)', [
 						id,
 						tenant,
-						encryptField(email, old),
+						source.encrypt(email, 'email'),
 						source.lookup(email),
-						encryptField('secret', old),
+						source.encrypt('secret', 'mfa'),
 					]);
 				}
 			}
@@ -651,7 +649,7 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 		expect(results.reduce((sum, row) => sum + row.changed, 0)).toBe(4);
 		expect(results.some((row) => row.completed)).toBe(true);
 		await scope(2, async (options, repo) => {
-			expect((await repo.firstOrNull({ id: 1 }))?.email?.startsWith('enc:v1:')).toBe(true);
+			expect((await repo.firstOrNull({ id: 1 }))?.email?.startsWith('enc:v2:old:')).toBe(true);
 			await expect(runFieldEncryptionRotationBatch(options)).rejects.toThrow(failure);
 		});
 		await scope(1, async (_options, repo) => {
@@ -721,7 +719,7 @@ test('Postgres published entrypoints resume and serialize maintenance batches ac
 
 						await repo.create({
 							id,
-							email: encryptField(email, old),
+							email: source.encrypt(email, 'email'),
 							lookup: source.lookup(email),
 							mfa: null,
 							deleted_at: null,
@@ -744,7 +742,7 @@ test('Postgres published entrypoints resume and serialize maintenance batches ac
 					expect((await runFieldEncryptionRotationBatch(options)).changed).toBe(1);
 					// A runner that loses the checkpoint claim fails closed and reruns from the
 					// persisted checkpoint; every successful batch must still advance it exactly once.
-					const program = `import{BaseRepository,defineTable,defineRepository,runFieldEncryptionRotationBatch}from ${JSON.stringify(resolve('packages/strata-core/dist/index.js'))};import{createApplication}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/runtime/application.js'))};import{createDatabaseBindings}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/bindings.js'))};import{DATABASE_SESSION_TOKEN}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/tokens.js'))};import{runFieldEncryptionRotationBatch as shared,fieldEncryptionRotationRepository}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryptionRotation.js'))};import{createFieldEncryptionKeyring}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryption.js'))};if(shared!==runFieldEncryptionRotationBatch)throw Error('Entry identity mismatch');const repository=defineRepository({name:'rotation.accounts',table:defineTable({name:'rotation_accounts',primaryKey:'id',columns:['id','email','lookup','mfa','deleted_at'],softDeletes:true}),dependencies:[],create:binding=>new BaseRepository(binding)});const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:{driver:'pgsql',url:process.env.ROTATION_DATABASE_URL}},repositories:[repository,fieldEncryptionRotationRepository]})});await app.start();const source=createFieldEncryptionKeyring({activeKeyId:'old',encryptionKeys:{old:Buffer.alloc(32,11)},legacyV1Key:Buffer.alloc(32,11),lookupKey:Buffer.alloc(32,11)});const target=createFieldEncryptionKeyring({activeKeyId:'next',encryptionKeys:{next:Buffer.alloc(32,22)},lookupKey:Buffer.alloc(32,33)});try{for(let attempt=1;;attempt++){try{console.log(JSON.stringify(await app.run(scope=>shared({session:scope.resolve(DATABASE_SESSION_TOKEN),tenantId:null,repository,runId:'pgsql',scopeId:'global',maintenanceMode:true,source,target,fields:[{column:'email',purpose:'email',lookupColumn:'lookup'}],batchSize:1}))));break;}catch(error){if(attempt>=10||!String(error?.message).includes('resume using its persisted checkpoint'))throw error;}}}finally{const result=await app.stop();if(!result.successful)throw Error('Application did not stop cleanly');}`;
+					const program = `import{BaseRepository,defineTable,defineRepository,runFieldEncryptionRotationBatch}from ${JSON.stringify(resolve('packages/strata-core/dist/index.js'))};import{createApplication}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/runtime/application.js'))};import{createDatabaseBindings}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/bindings.js'))};import{DATABASE_SESSION_TOKEN}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/database/tokens.js'))};import{runFieldEncryptionRotationBatch as shared,fieldEncryptionRotationRepository}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryptionRotation.js'))};import{createFieldEncryptionKeyring}from ${JSON.stringify(resolve('packages/strata-core/dist/entries/crypto/fieldEncryption.js'))};if(shared!==runFieldEncryptionRotationBatch)throw Error('Entry identity mismatch');const repository=defineRepository({name:'rotation.accounts',table:defineTable({name:'rotation_accounts',primaryKey:'id',columns:['id','email','lookup','mfa','deleted_at'],softDeletes:true}),dependencies:[],create:binding=>new BaseRepository(binding)});const app=createApplication({providers:[],services:createDatabaseBindings({default:'main',connections:{main:{driver:'pgsql',url:process.env.ROTATION_DATABASE_URL}},repositories:[repository,fieldEncryptionRotationRepository]})});await app.start();const source=createFieldEncryptionKeyring({activeKeyId:'old',encryptionKeys:{old:Buffer.alloc(32,11)},lookupKey:Buffer.alloc(32,44)});const target=createFieldEncryptionKeyring({activeKeyId:'next',encryptionKeys:{next:Buffer.alloc(32,22)},lookupKey:Buffer.alloc(32,33)});try{for(let attempt=1;;attempt++){try{console.log(JSON.stringify(await app.run(scope=>shared({session:scope.resolve(DATABASE_SESSION_TOKEN),tenantId:null,repository,runId:'pgsql',scopeId:'global',maintenanceMode:true,source,target,fields:[{column:'email',purpose:'email',lookupColumn:'lookup'}],batchSize:1}))));break;}catch(error){if(attempt>=10||!String(error?.message).includes('resume using its persisted checkpoint'))throw error;}}}finally{const result=await app.stop();if(!result.successful)throw Error('Application did not stop cleanly');}`;
 
 					const actors = await Promise.all(
 						Array.from({ length: 3 }, async () => {
@@ -840,3 +838,46 @@ test('explicit development fresh reset drops populated checkpoints while rollbac
 			}),
 		'b2_rotation_fresh',
 	));
+
+test('Postgres encryption-key rotation preserves account lookups and MFA', async () => {
+	await fixture(async (repo, _db, options) => {
+		const lookupKey = Buffer.alloc(32, 44);
+
+		const rotated = createFieldEncryptionKeyring({
+			activeKeyId: 'next',
+			encryptionKeys: { old, next },
+			lookupKey,
+		});
+
+		const before = await repo.query().withTrashed().orderBy({ column: 'id' }).get();
+
+		const result = await runFieldEncryptionRotationBatch({
+			...options,
+			runId: 'pinned_lookup',
+			target: rotated,
+			batchSize: 5,
+		});
+
+		expect(result).toEqual({ processed: 4, changed: 4, completed: true });
+		const after = await repo.query().withTrashed().orderBy({ column: 'id' }).get();
+
+		expect(after.map((row) => row.lookup)).toEqual(before.map((row) => row.lookup));
+		for (const row of after) {
+			const email = `user${row.id}@example.test`;
+
+			expect(row.email?.startsWith('enc:v2:next:')).toBe(true);
+			expect(rotated.decrypt(row.email ?? '', 'email')).toBe(email);
+			expect(
+				(await repo.firstOrNull({ lookup: source.lookup(email) }, { withTrashed: true }))?.id,
+			).toBe(row.id);
+			if (row.mfa) {
+				expect(rotated.decrypt(row.mfa, 'mfa')).toBe('JBSWY3DPEHPK3PXP');
+			}
+		}
+
+		// Retaining the old key permits unchanged rows/backups to be read after switching writers.
+		for (const row of before) {
+			expect(rotated.decrypt(row.email ?? '', 'email')).toBe(`user${row.id}@example.test`);
+		}
+	});
+});

@@ -5,11 +5,13 @@ import { createFieldEncryptionCodec } from '@getstrata/core/crypto/fieldEncrypti
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { generateTotp } from '@getstrata/core/security/totp';
 
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
+
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
-test('interleaved crypto owners retain captured keyrings, feature flags and production plaintext policy', () => {
+test('interleaved crypto owners retain keyrings and feature flags and reject plaintext MFA', () => {
 	const firstEnv = {
-		KMS_ENCRYPTION_KEY: '11'.repeat(32),
+		KMS_ENCRYPTION_KEYRING: encryptionKeyring('11'.repeat(32)),
 		FEATURE_FIELD_ENCRYPTION: 'true',
 		APP_ENV: 'production',
 	};
@@ -19,7 +21,7 @@ test('interleaved crypto owners retain captured keyrings, feature flags and prod
 			activeKeyId: 'second',
 			encryptionKeys: { second: '22'.repeat(32) },
 			lookupKey: '33'.repeat(32),
-			writeVersion: 2,
+			version: 2,
 		}),
 		FEATURE_FIELD_ENCRYPTION: 'true',
 		APP_ENV: 'test',
@@ -39,12 +41,12 @@ test('interleaved crypto owners retain captured keyrings, feature flags and prod
 
 	const developmentMfa = createMfaSecretCodec({ APP_ENV: 'test' });
 
-	firstEnv.KMS_ENCRYPTION_KEY = 'invalid';
+	firstEnv.KMS_ENCRYPTION_KEYRING = 'invalid';
 	firstEnv.FEATURE_FIELD_ENCRYPTION = 'false';
 	secondEnv.KMS_ENCRYPTION_KEYRING = 'invalid';
 	plaintextPolicy.APP_ENV = 'test';
 	for (const [fields, secrets, prefix] of [
-		[first, firstMfa, 'enc:v1:'],
+		[first, firstMfa, 'enc:v2:test:'],
 		[second, secondMfa, 'enc:v2:second:'],
 	] as const) {
 		const value = fields.protectEmail(' User@Example.test ');
@@ -56,7 +58,7 @@ test('interleaved crypto owners retain captured keyrings, feature flags and prod
 	}
 
 	expect(() => productionMfa.revealMfaSecret('legacy-plaintext')).toThrow('must be encrypted');
-	expect(developmentMfa.revealMfaSecret('legacy-plaintext')).toBe('legacy-plaintext');
+	expect(() => developmentMfa.revealMfaSecret('legacy-plaintext')).toThrow('must be encrypted');
 	expect(() => createFieldEncryptionCodec(firstEnv)).toThrow('KMS_ENCRYPTION_KEY');
 	expect(() => createMfaSecretCodec(secondEnv)).toThrow('KMS_ENCRYPTION_KEYRING');
 });
@@ -65,8 +67,8 @@ test("Basic authentication receives each application's captured MFA codec despit
 	const secret = 'JBSWY3DPEHPK3PXP';
 
 	const codecs = [
-		createMfaSecretCodec({ KMS_ENCRYPTION_KEY: '11'.repeat(32) }),
-		createMfaSecretCodec({ KMS_ENCRYPTION_KEY: '22'.repeat(32) }),
+		createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring('11'.repeat(32) })),
+		createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring('22'.repeat(32) })),
 	];
 
 	const guards = codecs.map((mfaSecrets, index) => {

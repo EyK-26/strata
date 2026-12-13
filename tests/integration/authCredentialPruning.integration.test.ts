@@ -1,0 +1,161 @@
+import { expect, test } from 'bun:test';
+
+import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
+import { createAppSchedule } from '@getstrata/bootstrap/schedule';
+import { runDueScheduledTasks } from '@getstrata/core/scheduler/schedule';
+import { SQL } from 'bun';
+
+import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
+import { exampleAppLayers } from '../../packages/strata-starter/src/presets';
+import {
+	renderAuthCredentialIndexesMigration,
+	renderStarterSchemaMigration,
+} from '../../packages/strata-starter/src/renderMigrations';
+import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
+import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
+import { createOperationsRole } from '../helpers/operationsRole';
+
+async function runGeneratedMigration(sql: SQL, source: string, direction: 'up' | 'down') {
+	const [up = '', down = ''] = source.split('async down(db)');
+
+	for (const match of (direction === 'up' ? up : down).matchAll(
+		/await db\.unsafe\(("(?:\\.|[^"\\])*")\);/g,
+	)) {
+		await sql.unsafe(JSON.parse(match[1] ?? '""'));
+	}
+}
+
+const tables = ['auth_one_time_tokens', 'sessions', 'api_tokens'] as const;
+
+test('generated credential pruning bounds and retries native RLS deletes', async () => {
+	const isolated = await createIsolatedPostgres('auth_pruning');
+	const admin = new SQL(isolated.url);
+	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
+	let owner: Awaited<ReturnType<typeof createNativePersistenceApplication>> | undefined;
+
+	try {
+		const plan = compileStarterFeatures(exampleAppLayers('hiroapp'));
+		const schema = renderStarterSchemaMigration(plan);
+		const indexes = renderAuthCredentialIndexesMigration(plan);
+
+		await runGeneratedMigration(admin, schema, 'up');
+		await runGeneratedMigration(admin, indexes, 'up');
+
+		const readIndexes = () =>
+			admin.unsafe<Array<{ indexname: string }>>(
+				"SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename IN ($1, $2, $3)",
+				[...tables],
+			);
+
+		expect((await readIndexes()).map(({ indexname }) => indexname)).toEqual(
+			expect.arrayContaining(
+				tables.flatMap((table) => [`idx_${table}_user_id`, `idx_${table}_expiry`]),
+			),
+		);
+
+		operations = await createOperationsRole(isolated.url);
+		owner = await createNativePersistenceApplication({
+			default: 'maintenance',
+			connections: { maintenance: { driver: 'pgsql', url: operations.url } },
+		});
+
+		const invoke = createPersistenceInvocation(owner.application, 'maintenance');
+
+		await invoke(
+			{ kind: 'command', actor: { kind: 'system', policy: 'fixture.verify-role' } },
+			async ({ database }) => {
+				const [role] = await database.execute<{ rolsuper: boolean; rolbypassrls: boolean }>({
+					text: 'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
+					params: [],
+				});
+
+				expect(role).toEqual({ rolsuper: false, rolbypassrls: true });
+			},
+		);
+
+		const quarterHour = 15 * 60 * 1_000;
+		const tick = new Date((Math.floor(Date.now() / quarterHour) - 3) * quarterHour);
+		const expired = new Date(tick.getTime() - 60_000);
+
+		await admin.unsafe("INSERT INTO tenant(id,slug) VALUES (1,'one'),(2,'two')");
+		await admin.unsafe(
+			"INSERT INTO users (id,name,email,password,tenant_id) VALUES (1,'One','one@test','fixture',1),(2,'Two','two@test','fixture',2)",
+		);
+		await admin.unsafe(
+			"INSERT INTO auth_one_time_tokens (purpose,user_id,token_hash,expires_at) VALUES ('reset',1,'expired',$1),('verify',2,'active',NOW()+interval '1 day')",
+			[expired],
+		);
+		await admin.unsafe(
+			"INSERT INTO sessions (id,user_id,expires_at) VALUES ('remove',1,$1),('locked',2,$1),('active',2,NOW()+interval '1 day')",
+			[expired],
+		);
+		await admin.unsafe(
+			"INSERT INTO api_tokens (user_id,name,token_hash,expires_at) SELECT 1+seq%2,'batch','expired-'||seq,$1 FROM generate_series(1,1001) AS seq",
+			[expired],
+		);
+		await admin.unsafe(
+			"INSERT INTO api_tokens (user_id,name,token_hash,expires_at) VALUES (1,'active','active',NOW()+interval '1 day'),(2,'permanent','permanent',NULL)",
+		);
+
+		const remaining = async () => {
+			const [counts] = await admin.unsafe<
+				Array<{ one_time: number; sessions: number; tokens: number }>
+			>(`SELECT
+				(SELECT count(*)::int FROM auth_one_time_tokens) AS one_time,
+				(SELECT count(*)::int FROM sessions) AS sessions,
+				(SELECT count(*)::int FROM api_tokens) AS tokens`);
+
+			return counts;
+		};
+
+		const schedule = createAppSchedule({
+			environment: {},
+			auditExport: async () => 0,
+			invoke: async (_envelope, work) => work(),
+			authCredentialPruning: { invoke, tables },
+		});
+		const run = (now: Date) => runDueScheduledTasks(schedule, now, { coordination: 'single-runner' });
+
+		await admin.unsafe(`REVOKE DELETE ON api_tokens FROM ${operations.role}`);
+		await expect(run(tick)).rejects.toThrow();
+		expect(await remaining()).toEqual({ one_time: 2, sessions: 3, tokens: 1003 });
+		await admin.unsafe(`GRANT DELETE ON api_tokens TO ${operations.role}`);
+
+		const lock = new SQL(isolated.url);
+
+		try {
+			await lock.begin(async (transaction) => {
+				await transaction.unsafe("SELECT id FROM sessions WHERE id = 'locked' FOR UPDATE");
+				expect(await run(tick)).toBe(1);
+				expect(await remaining()).toEqual({ one_time: 1, sessions: 2, tokens: 3 });
+			});
+		} finally {
+			await lock.close();
+		}
+
+		expect(await run(tick)).toBe(0);
+		expect(await run(new Date(tick.getTime() + quarterHour))).toBe(3);
+		expect(await remaining()).toEqual({ one_time: 1, sessions: 1, tokens: 2 });
+		expect(await run(new Date(tick.getTime() + 3 * 24 * 60 * 60 * 1_000))).toBe(3);
+		expect(await remaining()).toEqual({ one_time: 1, sessions: 1, tokens: 2 });
+
+		await runGeneratedMigration(admin, indexes, 'down');
+		const remainingIndexes = (await readIndexes()).map(({ indexname }) => indexname);
+
+		for (const table of tables) {
+			expect(remainingIndexes).not.toContain(`idx_${table}_user_id`);
+			expect(remainingIndexes).not.toContain(`idx_${table}_expiry`);
+		}
+	} finally {
+		try {
+			await owner?.close();
+		} finally {
+			try {
+				await admin.close();
+			} finally {
+				await isolated.drop();
+				await operations?.drop();
+			}
+		}
+	}
+}, 15_000);

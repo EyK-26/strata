@@ -137,7 +137,12 @@ try {
 		SESSION_SECRET: 'owned-combination-session-secret-at-least32',
 		TOKEN_HASH_PEPPER: 'owned-combination-pepper',
 		JWT_SECRET: 'owned-combination-jwt-secret-at-least32',
-		KMS_ENCRYPTION_KEY: Buffer.alloc(32, 19).toString('base64'),
+		KMS_ENCRYPTION_KEYRING: JSON.stringify({
+			version: 2,
+			activeKeyId: 'fixture',
+			encryptionKeys: { fixture: Buffer.alloc(32, 19).toString('base64') },
+			lookupKey: Buffer.alloc(32, 241).toString('hex'),
+		}),
 		OAUTH_STATE_SECRET: 'owned-combination-oauth-state-secret-at-least32',
 		FEATURE_REGISTRATION: 'true',
 		FEATURE_MFA: mode === 'sso' ? 'true' : 'false',

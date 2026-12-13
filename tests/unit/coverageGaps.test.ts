@@ -14,7 +14,7 @@ import {
 	isFieldEncryptionEnabled,
 	normalizeEmail,
 	protectEmail,
-	resolveEncryptionKey,
+	resolveFieldEncryptionKeyring,
 } from '@getstrata/core/crypto/fieldEncryption';
 import { defineFactory, Factory } from '@getstrata/core/database/factory';
 import { buildWhereClause } from '@getstrata/core/database/query';
@@ -46,6 +46,8 @@ import {
 	stringRule,
 	validateObject,
 } from '@getstrata/core/validation/rules';
+
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 
 const WidgetFactory = () =>
 	Factory.from(
@@ -193,10 +195,10 @@ describe('coverage gap helpers', () => {
 		expect(parseScimTenantTokens('   ')).toEqual(new Map());
 		expect(normalizeEmail('  A@B.COM ')).toBe('a@b.com');
 		expect(hashApiToken('token', resolveTokenPepper(process.env))).toMatch(/^[a-f0-9]{64}$/);
-		expect(isFieldEncryptionEnabled(createFieldEncryptionCodec(process.env))).toBeTypeOf('boolean');
-		expect(resolveEncryptionKey(process.env)).toBeNull();
+		expect(isFieldEncryptionEnabled(createFieldEncryptionCodec({}))).toBeTypeOf('boolean');
+		expect(resolveFieldEncryptionKeyring({})).toBeNull();
 		expect(
-			protectEmail('plain@example.com', createFieldEncryptionCodec(process.env)).storedEmail,
+			protectEmail('plain@example.com', createFieldEncryptionCodec({})).storedEmail,
 		).toBe('plain@example.com');
 	});
 
@@ -332,6 +334,11 @@ describe('coverage gap helpers', () => {
 		expect(isBlockedHostname('127.0.0.2')).toBe(true);
 
 		process.env.FEATURE_FIELD_ENCRYPTION = 'true';
-		expect(isFieldEncryptionEnabled(createFieldEncryptionCodec(process.env))).toBe(true);
+		expect(
+			isFieldEncryptionEnabled(createFieldEncryptionCodec({
+				FEATURE_FIELD_ENCRYPTION: 'true',
+				KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+			})),
+		).toBe(true);
 	});
 });

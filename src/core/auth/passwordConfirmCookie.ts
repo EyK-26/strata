@@ -4,6 +4,7 @@ import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
 import { readRequestCookie } from '../http/cookies';
 import { isProductionEnv } from '../runtime/appEnv';
+import { browserCookieName, purposeKey } from '../security/purposeKey';
 import { appCookieName, requireConfiguredSecret, requireSigningKey } from '../runtime/appKeyPrefix';
 
 import { matchesAuthVersion } from './accountState';
@@ -13,7 +14,7 @@ const PASSWORD_CONFIRM_COOKIE = 'strata_password_confirmed';
 const DEFAULT_PASSWORD_CONFIRM_TTL_SECONDS = 3 * 60 * 60;
 
 function passwordConfirmCookieName(env: Readonly<Record<string, string | undefined>>): string {
-	return env.PASSWORD_CONFIRM_COOKIE_NAME?.trim() || appCookieName('password_confirmed', env);
+	return appCookieName('password_confirmed', env, env.PASSWORD_CONFIRM_COOKIE_NAME);
 }
 
 /** The typed password-confirmation variables the framework reads, with their defaults. */
@@ -45,6 +46,7 @@ export function passwordConfirmOptionsFromEnvironment(
 }
 
 export interface PasswordConfirmReadOptions {
+	readonly production?: boolean;
 	readonly secret: string;
 	readonly cookieName: string;
 	readonly ttlSeconds: number;
@@ -65,7 +67,7 @@ function signPasswordConfirm(
 			? `${userId}.${confirmedAt}`
 			: `v2.${userId}.${confirmedAt}.${authVersion}`;
 
-	const signature = createHmac('sha256', requireSigningKey(secret, 'password confirmation'))
+	const signature = createHmac('sha256', purposeKey(requireSigningKey(secret, 'password confirmation'), 'password-confirm'))
 		// Session cookies can use the same key and legacy userId.timestamp payload.
 		// Bind the proof to confirmation so a session cannot satisfy this challenge.
 		.update(`password-confirm:${payload}`)
@@ -80,7 +82,7 @@ function hasFreshPasswordConfirmation(
 	authVersion: number | undefined,
 	options: PasswordConfirmReadOptions,
 ): boolean {
-	const cookieValue = readRequestCookie(request, options.cookieName);
+	const cookieValue = readRequestCookie(request, browserCookieName(options.cookieName, options.production === true));
 
 	if (!cookieValue) {
 		return false;
@@ -166,7 +168,7 @@ function createPasswordConfirmCookie(
 
 	const secure = options.production ? '; Secure' : '';
 
-	return `${options.cookieName}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${options.ttlSeconds}${secure}`;
+	return `${browserCookieName(options.cookieName, options.production)}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${options.ttlSeconds}${secure}`;
 }
 
 function clearPasswordConfirmCookie(
@@ -174,7 +176,7 @@ function clearPasswordConfirmCookie(
 ): string {
 	const secure = options.production ? '; Secure' : '';
 
-	return `${options.cookieName}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+	return `${browserCookieName(options.cookieName, options.production)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
 }
 
 export {

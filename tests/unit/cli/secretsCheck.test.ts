@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 
 import { secretsCheckCommand } from '../../../src/cli/commands/secretsCheck';
 
+import { encryptionKeyring } from '../../helpers/encryptionKeyring';
+
 const envKeys = [
 	'APP_ENV',
 	'APP_URL',
@@ -11,6 +13,7 @@ const envKeys = [
 	'MEMBER_API_TOKEN',
 	'SCIM_BEARER_TOKEN',
 	'KMS_ENCRYPTION_KEY',
+	'KMS_ENCRYPTION_KEYRING',
 	'STRIPE_WEBHOOK_SECRET',
 	'CORS_ALLOWED_ORIGINS',
 	'FEATURE_PUBLIC_READS',
@@ -50,7 +53,7 @@ describe('secretsCheckCommand', () => {
 		process.env.ADMIN_API_TOKEN = 'rotated-admin-token';
 		process.env.MEMBER_API_TOKEN = 'rotated-member-token';
 		process.env.SCIM_BEARER_TOKEN = 'rotated-scim-token';
-		process.env.KMS_ENCRYPTION_KEY = 'd'.repeat(64);
+		process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring('d'.repeat(64));
 		process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test';
 		process.env.CORS_ALLOWED_ORIGINS = 'https://app.example.com';
 		process.env.FEATURE_PUBLIC_READS = 'false';

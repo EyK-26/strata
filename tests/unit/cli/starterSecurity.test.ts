@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
+import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
 
 import {
@@ -17,6 +18,7 @@ import {
 } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
+import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { jsonCsrfHeaders } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
 
@@ -47,6 +49,9 @@ const ENV_KEYS = [
 	'SCIM_TENANT_TOKENS',
 	'FEATURE_API_TOKENS',
 	'TOKEN_HASH_PEPPER',
+	'FEATURE_MFA',
+	'FEATURE_FIELD_ENCRYPTION',
+	'KMS_ENCRYPTION_KEYRING',
 	'MAIL_DRIVER',
 ] as const;
 
@@ -242,6 +247,9 @@ describe('starter security flows', () => {
 		process.env.SCIM_TENANT_TOKENS = '1:tenant-one-scim-token';
 		process.env.MAIL_DRIVER = 'log';
 		process.env.FEATURE_REGISTRATION = 'true';
+		process.env.FEATURE_MFA = 'true';
+		process.env.FEATURE_FIELD_ENCRYPTION = 'false';
+		process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring();
 
 		const { bootstrapApp } = await import(`${join(app, 'src/bootstrap/createApp.ts')}`);
 
@@ -431,7 +439,7 @@ describe('starter security flows', () => {
 				({ database }: ExecutionPersistence) =>
 					database.execute({
 						text: 'UPDATE users SET mfa_enabled = TRUE, mfa_secret = $1 WHERE email = $2',
-						params: [secret, 'demo@example.com'],
+						params: [createMfaSecretCodec(process.env).protectMfaSecret(secret), 'demo@example.com'],
 					}),
 			);
 			const loginCsrf = await jsonCsrfHeaders(origin);

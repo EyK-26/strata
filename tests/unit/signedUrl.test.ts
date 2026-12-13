@@ -6,7 +6,6 @@ import {
 	assertValidSignature,
 	createValidateSignatureMiddleware,
 	hasValidSignature,
-	signedUrl,
 	temporarySignedUrl,
 } from '@getstrata/core/http/signedUrl';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
@@ -48,28 +47,14 @@ describe('signed URLs', () => {
 		).toBe(true);
 	});
 
-	test('signedUrl without expiry is rejected', () => {
-		process.env.SIGNED_URL_SECRET = 'test-signed-url-secret';
-		const path = signedUrl(
-			'/verify-email',
-			{ id: 4 },
-			requireConfiguredSecret(
-				['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
-				'signed-url-secret',
-				process.env,
-			),
-		);
+	test('removing the signed expiry invalidates the URL', () => {
+		const secret = 'test-signed-url-secret';
 
-		expect(
-			hasValidSignature(
-				new Request(`http://example.test${path}`),
-				requireConfiguredSecret(
-					['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
-					'signed-url-secret',
-					process.env,
-				),
-			),
-		).toBe(false);
+		const url = new URL(temporarySignedUrl('/verify-email', 60, { id: 4 }, secret), 'http://example.test');
+
+		expect(hasValidSignature(new Request(url), secret)).toBe(true);
+		url.searchParams.delete('expires');
+		expect(hasValidSignature(new Request(url), secret)).toBe(false);
 	});
 
 	test('rejects tampered query params and expired links', () => {
@@ -157,8 +142,9 @@ describe('signed URLs', () => {
 
 	test('rejects protocol-relative paths', () => {
 		expect(() =>
-			signedUrl(
+			temporarySignedUrl(
 				'//evil.test/phish',
+				60,
 				{},
 				requireConfiguredSecret(
 					['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],

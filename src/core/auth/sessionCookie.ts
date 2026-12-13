@@ -4,6 +4,7 @@ import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
 import { readRequestCookie } from '../http/cookies';
 import { isProductionEnv } from '../runtime/appEnv';
+import { browserCookieName, purposeKey } from '../security/purposeKey';
 import { appCookieName, requireConfiguredSecret } from '../runtime/appKeyPrefix';
 
 const SESSION_COOKIE = 'strata_session';
@@ -51,6 +52,7 @@ export function sessionCookieOptionsFromEnvironment(
 }
 
 export interface SessionReadOptions {
+	readonly production?: boolean;
 	readonly cookieName: string;
 	readonly secret: string;
 	readonly ttlSeconds: number;
@@ -74,7 +76,7 @@ export function createSessionReader(
 }
 
 function sessionCookieName(env: Readonly<Record<string, string | undefined>>): string {
-	return env.SESSION_COOKIE_NAME?.trim() || appCookieName('session', env);
+	return appCookieName('session', env, env.SESSION_COOKIE_NAME);
 }
 
 function sessionTtlSeconds(env: Readonly<Record<string, string | undefined>>): number {
@@ -107,7 +109,7 @@ function signSession(
 				? `${userId}.${issuedAt}`
 				: `${userId}.${issuedAt}.${ttlSeconds}`;
 
-	const signature = createHmac('sha256', secret ?? missingSessionSecret())
+	const signature = createHmac('sha256', purposeKey(secret ?? missingSessionSecret(), 'session'))
 		.update(payload)
 		.digest('hex');
 
@@ -169,7 +171,7 @@ function readSignedSession(
 }
 
 function readSession(request: Request, options: SessionReadOptions): SignedSession | null {
-	const cookieValue = readRequestCookie(request, options.cookieName);
+	const cookieValue = readRequestCookie(request, browserCookieName(options.cookieName, options.production === true));
 
 	if (!cookieValue) {
 		return null;
@@ -286,7 +288,7 @@ function createSessionCookieDetails(
 	const secure = config.production ? '; Secure' : '';
 
 	return {
-		header: `${config.cookieName}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ttlSeconds}${secure}`,
+		header: `${browserCookieName(config.cookieName, config.production)}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ttlSeconds}${secure}`,
 		userId,
 		issuedAt,
 		ttlSeconds,
@@ -307,7 +309,7 @@ function clearSessionCookie(
 ): string {
 	const secure = config.production ? '; Secure' : '';
 
-	return `${config.cookieName}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+	return `${browserCookieName(config.cookieName, config.production)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
 }
 
 export type { CreateSessionCookieOptions, SessionCookieDetails, SignedSession };

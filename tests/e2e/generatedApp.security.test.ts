@@ -49,6 +49,8 @@ function cookieHeader(response: Response, previous = ''): string {
 	return [...jar.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
 }
 
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
+
 const previousCwd = process.cwd();
 
 const previousEnv = { ...process.env };
@@ -208,8 +210,7 @@ beforeAll(async () => {
 	process.env.FEATURE_REGISTRATION = 'true';
 	process.env.FEATURE_SAML = 'false';
 	process.env.FEATURE_MFA = 'true';
-	process.env.KMS_ENCRYPTION_KEY =
-		'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+	process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
 	process.env.FEATURE_PUBLIC_READS = 'false';
 	process.env.MAIL_DRIVER = 'log';
 	process.env.APP_ENV_METRICS = 'local';
@@ -880,7 +881,7 @@ describe('Generated application security', () => {
 		expect(home.headers.get('x-tenant-region')).toBeNull();
 	});
 
-	test('MFA enroll stores enc:v1', async () => {
+	test('MFA enroll stores enc:v2', async () => {
 		const loginPage = await fetch(`${origin}/login`);
 
 		const html = await loginPage.text();
@@ -965,7 +966,7 @@ describe('Generated application security', () => {
 			'demo@example.com',
 		])) as Array<{ mfa_secret: string | null }>;
 
-		expect(stored[0]?.mfa_secret?.startsWith('enc:v1:')).toBe(true);
+		expect(stored[0]?.mfa_secret?.startsWith('enc:v2:')).toBe(true);
 
 		await sql.unsafe(
 			'UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_last_totp_step = NULL, mfa_recovery_codes = NULL, session_valid_after = NULL WHERE email = $1',
@@ -1275,7 +1276,7 @@ describe('Generated application security', () => {
 					STRIPE_WEBHOOK_SECRET: undefined,
 					SESSION_SECRET: 'a7bd4c015b82484ba27e06788fe79bd3451a',
 					TOKEN_HASH_PEPPER: 'security-owned-pepper-7a29c-0f3e5d9b14c2',
-					KMS_ENCRYPTION_KEY: Buffer.alloc(32, 29).toString('base64'),
+					KMS_ENCRYPTION_KEYRING: encryptionKeyring(Buffer.alloc(32, 29).toString('base64')),
 					MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 					JWT_SECRET: 'a7bd4c015b82484ba27e06788fe79bd3451b',
 					OAUTH_STATE_SECRET: 'a7bd4c015b82484ba27e06788fe79bd3451c',

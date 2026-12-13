@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { readRequestCookie } from '../http/cookies';
 import { isProductionEnv } from '../runtime/appEnv';
+import { browserCookieName, purposeKey } from '../security/purposeKey';
 
 const COOKIE = 'strata_mfa_pending';
 
@@ -17,11 +18,11 @@ function signature(payload: string, secret: string): string {
 		throw new Error('A pending MFA secret is required.');
 	}
 
-	return createHmac('sha256', secret).update(`pending-mfa:${payload}`).digest('hex');
+	return createHmac('sha256', purposeKey(secret, 'pending-mfa')).update(`pending-mfa:${payload}`).digest('hex');
 }
 
 function header(value: string, ttl: number, production: boolean): string {
-	return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ttl}${production ? '; Secure' : ''}`;
+	return `${browserCookieName(COOKIE, production)}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${ttl}${production ? '; Secure' : ''}`;
 }
 
 function createPendingMfaCookie(
@@ -44,8 +45,8 @@ function createPendingMfaCookie(
 	return header(`${payload}.${signature(payload, secret)}`, TTL, production);
 }
 
-function readPendingMfaCookie(request: Request, secret: string): PendingMfaChallenge | null {
-	const value = readRequestCookie(request, COOKIE);
+function readPendingMfaCookie(request: Request, secret: string, production = isProductionEnv()): PendingMfaChallenge | null {
+	const value = readRequestCookie(request, browserCookieName(COOKIE, production));
 
 	if (!value) {
 		return null;

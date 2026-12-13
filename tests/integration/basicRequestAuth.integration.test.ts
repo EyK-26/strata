@@ -18,13 +18,15 @@ import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp'
 
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
+
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 test('actual Basic HTTP middleware and controller resolve one recovery proof once per request', () =>
 	withIsolatedPostgres(async (database) => {
-		const encryptionBefore = process.env.KMS_ENCRYPTION_KEY;
+		const encryptionBefore = process.env.KMS_ENCRYPTION_KEYRING;
 
-		process.env.KMS_ENCRYPTION_KEY ??= 'a'.repeat(64);
+		process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring('a'.repeat(64));
 		const owner = await createNativePersistenceApplication({
 			default: 'main',
 			connections: { main: isolatedConnection(database) },
@@ -163,6 +165,6 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 		} finally {
 			await server?.stop(true);
 			await owner.close();
-			restoreEnvVar('KMS_ENCRYPTION_KEY', encryptionBefore);
+			restoreEnvVar('KMS_ENCRYPTION_KEYRING', encryptionBefore);
 		}
 	}, 'b2_basic_auth'));

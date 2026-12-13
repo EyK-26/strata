@@ -246,7 +246,12 @@ try {
 		SESSION_SECRET: session,
 		TOKEN_HASH_PEPPER: pepper,
 		API_TOKEN_DEFAULT_EXPIRY_DAYS: '30',
-		KMS_ENCRYPTION_KEY: encryptionKey,
+		KMS_ENCRYPTION_KEYRING: JSON.stringify({
+			version: 2,
+			activeKeyId: 'fixture',
+			encryptionKeys: { fixture: encryptionKey },
+			lookupKey: Buffer.alloc(32, 241).toString('hex'),
+		}),
 		JWT_SECRET: pepper,
 		METRICS_TOKEN: metrics,
 		FEATURE_METRICS: 'true',
