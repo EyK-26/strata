@@ -48,25 +48,19 @@ try {
 
 The owner must be authorized to grant/revoke the requested database/schema/object privileges. This grant-only helper does not create/alter roles, rotate passwords or lock `pg_authid`. Its default privileges apply to objects subsequently created **by that same migration identity**; another object creator needs its own default ACLs. Include all generated application migrations, including tenancy/RLS migrations. If administrators manage runtime ACLs independently, they can apply their chosen policy instead of calling the convenience grant helper.
 
-On published 2.2.54, the grant-only helper still adds schema `CREATE`. While using that version, retain an administrator-managed ACL policy or explicitly remove `CREATE` after grants; calling the old helper again restores its old grant. The migration runner itself does not grant schema privileges to runtime roles.
-
 The generated PostgreSQL `migrate`/`migrate:fresh` convenience commands explicitly request provisioning before running migrations. Setting `MIGRATION_DATABASE_URL` to a restricted owner does not turn off that step. For externally provisioned deployments, retain an explicit schema-only command like the above rather than editing installed packages or adding a second provisioning API. Generated rollback avoids role creation/rotation but retains post-operation runtime privilege repair and requires the appropriate object-owner rights. Explicit migrate, fresh and rollback remain administrative operations even when they have no pending migration changes.
 
 ### Read-only migration status
 
 `bun run src/db/status.ts` inspects existing migration history without provisioning, DDL, ownership changes or runtime privilege repair. Its PostgreSQL connection needs database CONNECT, schema USAGE and SELECT on `framework_migrations`; it does not need schema CREATE, role administration or the authority to grant runtime privileges. The public `getMigrationStatus()` likewise reads existing history. Missing history or insufficient SELECT access produces the database error without creating a replacement table or treating lost history as an empty migration set. An existing empty history table still reports pending migrations. Initialize a new database through an explicit migration command first; investigate unexpectedly missing history instead of recreating it through status.
 
-Earlier generated PostgreSQL status files call the same helper as mutations and can reapply the stock table/default grants, widening an operator's narrower ACLs. Existing apps must deliberately adopt both changes: upgrade the core status implementation, add the generated helper's optional `{ grantRuntimePrivileges?: boolean }` argument (defaulting to repair for existing mutation callers), and pass `{ grantRuntimePrivileges: false }` from `src/db/status.ts`. Package upgrades do not rewrite those application files. This flag controls the helper's post-operation privilege repair; it does not make an arbitrary callback read-only. Keep normal migrate/fresh/rollback repair unless the operator deliberately owns a different grant policy.
-
-The installed regression compares direct/default ACLs, ownership, role attributes, RLS policies and migration history before/after status under an owner and a restricted history reader. It also verifies honest missing/denied-history errors, explicit migration/rollback repair, forced RLS and sequence-backed runtime writes. The separate app's explicit schema-only migration command remains supported and is not replaced by this correction. Managed-provider behavior and adoption of an existing app's generated files still require separate verification.
-
 Boot an explicitly migrated generated app with `bootstrapApp({ migrate: false })`; this also disables automatic local provisioning. Production/staging runtime startup already resolves and validates the pre-existing runtime connection without provisioning. A custom migration requiring an extension, role, database or other privileged object still needs an administrator for that operation: the public runner cannot create privileges its connection lacks.
 
 ## Runtime schema CREATE
 
-The corrected shared grant renderer grants `USAGE` on `public`, without adding `CREATE`. The 2.2.54 renderer (also present before this correction in current source) explicitly granted both. Ordinary HTTP/ORM reads, updates/deletes and sequence-backed inserts, failed-job persistence and SQL outbox delivery do not need schema `CREATE`; their tables, sequences and RLS policies are installed by migrations. Runtime migrations or application-defined DDL do require a separate authorized identity.
+The shared grant renderer grants `USAGE` on `public`, without adding `CREATE`. Ordinary HTTP/ORM reads, updates/deletes and sequence-backed inserts, failed-job persistence and SQL outbox delivery do not need schema `CREATE`. Their tables, sequences and RLS policies are installed by migrations. Runtime migrations or application-defined DDL do require a separate authorized identity.
 
-The earlier schema correction only stopped adding the direct schema grant. It did not revoke existing schema grants, change ownership, remove role memberships or modify PUBLIC, and left table/sequence/function grants unchanged. Published 2.2.57 therefore still grants table `ALL`, including `TRUNCATE`, which PostgreSQL does not subject to RLS. The runtime-object correction below addresses that separate defect; it does not automatically remove an older schema `CREATE` grant.
+Review existing ownership, role memberships and grants to PUBLIC separately. These can confer schema creation privileges even when the application login has no direct grant.
 
 Fresh PostgreSQL 14 clusters normally grant schema `CREATE` to PUBLIC; fresh PostgreSQL 15+ databases normally do not and use `pg_database_owner` as the `public` schema owner. Upgrades/restores may retain the old ACL/ownership. `NOINHERIT` is not proof that a login cannot gain schema privileges: explicit membership inheritance options on newer PostgreSQL, `SET ROLE`, schema ownership, or database ownership through `pg_database_owner` can supply them.
 
@@ -109,30 +103,28 @@ For rollback, restore only the specific grant or membership actually removed, un
 
 The corrected shared renderer reserves table maintenance for the migration/administrator identity. It revokes the runtime role's existing direct table and sequence grants, then grants table `SELECT, INSERT, UPDATE, DELETE` and sequence `USAGE, SELECT`. It likewise replaces the executing migration identity's per-schema default grants for future tables/sequences. Full provisioning, the grant-only helper and generated init/repeatable SQL share this policy. Schema `USAGE` and function `EXECUTE` remain unchanged.
 
-This repairs the broad direct/default grants emitted by 2.2.57 and earlier; merely adding CRUD grants would leave existing `TRUNCATE` rights intact. It also removes `REFERENCES`, `TRIGGER`, PostgreSQL 17+ `MAINTAIN` and sequence `UPDATE` (`setval`). Ordinary ORM reads/writes, sequence-backed inserts and failed-job persistence work without those privileges. Custom runtime DDL, maintenance or sequence-reset operations must move to an explicitly authorized administrative command. Do not give the HTTP server or worker migration credentials to restore those capabilities.
-
-Real PostgreSQL 16/17 regressions cover fresh provisioning, repair of legacy current/default ACLs, and a restricted non-superuser database owner's grant-only path. Two-tenant FORCE RLS reads/writes and sequence-backed ORM inserts pass; runtime `TRUNCATE` of existing and subsequently migrated tables fails with `42501`; migration maintenance still succeeds. A late failed grant batch rolls back both current and default ACL changes. Existing database advisory and cross-database role-catalog locks are unchanged. This confirms an overbroad runtime privilege defect, not an unauthenticated HTTP exploit or a general sandbox for arbitrary SQL: application tenant-context selection and executable functions remain trusted boundaries.
+The grant helper also removes direct `TRUNCATE`, `REFERENCES`, `TRIGGER`, PostgreSQL 17+ `MAINTAIN` and sequence `UPDATE` (`setval`) privileges. Run schema changes, maintenance and sequence resets through a separate administrative command. Keep migration credentials out of HTTP servers and workers.
 
 ### Adopt the object-grant correction deliberately
 
-1. Upgrade to a release containing the #364 correction. Package installation alone does not update live ACLs or rewrite application-owned SQL files. Replace older `db/ensure-postgres-app-role.sql` and `docker/postgres-init/01-strata-app-role.sql` with the corrected generated policy, retaining your reviewed database/role/credential configuration. Old SQL or old helper versions can restore the unsafe `ALL` grants. Docker init SQL only runs automatically for an empty volume.
+1. Package installation alone does not update live ACLs or rewrite application-owned SQL files. Replace older `db/ensure-postgres-app-role.sql` and `docker/postgres-init/01-strata-app-role.sql` with the corrected generated policy, retaining your reviewed database/role/credential configuration. Old SQL or old helper versions can restore the unsafe `ALL` grants. Docker init SQL only runs automatically for an empty volume.
 2. As the authorized migration/object owner, run the corrected grant-only helper shown above after migrations, or apply the reviewed corrected SQL explicitly. Generated CLI migration commands also reapply grants, but still require full role-provisioning privileges. Externally provisioned deployments should retain their explicit schema-only migration command and invoke the grant-only helper if they want this policy; the catalog-administration constraint has not changed.
 3. Apply future-object policy for **each actual object creator**. Per-schema defaults add to global defaults: revoking a per-schema grant cannot cancel a global default grant. Review global/default ACLs separately before tightening them. This helper intentionally does not rewrite another creator's defaults, PUBLIC, memberships, ownership or shared policies. Dependent onward grants may cause revocation to fail; there is no silent skip or `CASCADE` removal.
 4. Verify effective privileges using a fresh runtime login, then run real application/worker CRUD and sequence inserts. Check both existing tables and a table created later by the actual migration identity. Verify tenant isolation, denied maintenance, and migration/admin operations separately.
 
-For example, inspect the effective runtime rights (the `MAINTAIN` privilege name is only available on PostgreSQL 17+):
+For an app with user accounts, inspect the effective rights on the `users` table and its ID sequence. Substitute the table and sequence names from your schema if they differ. PostgreSQL 17 and later also support the `MAINTAIN` privilege.
 
 ```sql
 SELECT current_user, session_user,
-       has_table_privilege(current_user, 'notes', 'SELECT') AS can_select,
-       has_table_privilege(current_user, 'notes', 'INSERT') AS can_insert,
-       has_table_privilege(current_user, 'notes', 'UPDATE') AS can_update,
-       has_table_privilege(current_user, 'notes', 'DELETE') AS can_delete,
-       has_table_privilege(current_user, 'notes', 'TRUNCATE') AS can_truncate,
-       has_table_privilege(current_user, 'notes', 'REFERENCES') AS can_reference,
-       has_table_privilege(current_user, 'notes', 'TRIGGER') AS can_trigger,
-       has_sequence_privilege(current_user, 'notes_id_seq', 'USAGE') AS sequence_usage,
-       has_sequence_privilege(current_user, 'notes_id_seq', 'UPDATE') AS can_reset_sequence;
+       has_table_privilege(current_user, 'users', 'SELECT') AS can_select,
+       has_table_privilege(current_user, 'users', 'INSERT') AS can_insert,
+       has_table_privilege(current_user, 'users', 'UPDATE') AS can_update,
+       has_table_privilege(current_user, 'users', 'DELETE') AS can_delete,
+       has_table_privilege(current_user, 'users', 'TRUNCATE') AS can_truncate,
+       has_table_privilege(current_user, 'users', 'REFERENCES') AS can_reference,
+       has_table_privilege(current_user, 'users', 'TRIGGER') AS can_trigger,
+       has_sequence_privilege(current_user, 'users_id_seq', 'USAGE') AS sequence_usage,
+       has_sequence_privilege(current_user, 'users_id_seq', 'UPDATE') AS can_reset_sequence;
 SELECT defaclrole::regrole AS creator, defaclnamespace::regnamespace AS schema,
        defaclobjtype, defaclacl
 FROM pg_default_acl;

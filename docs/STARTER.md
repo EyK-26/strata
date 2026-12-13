@@ -11,12 +11,15 @@ If Bun reuses an older cached generator, try `bunx create-strata@latest my-app` 
 ```sh
 bunx create-strata my-app --frontend react --auth cookie --docker --yes
 cd my-app
-cp .env.example .env
 docker compose up -d --wait --wait-timeout 180
 bun install
 bun run db:migrate
 bun run dev
 ```
+
+The CLI creates a private `.env` with fresh keys for the selected features. Keep
+that file out of version control. Use `.env.example` to look up variable names.
+Copying it over `.env` replaces your keys with development placeholders.
 
 Bun runs the application; generated projects use TypeScript for checking. Use the
 app's scripts or `bun strata <command>` from its directory. The CLI is local to
@@ -25,8 +28,9 @@ the application, not a required global installation.
 With only `--yes`, defaults are server-rendered React, cookie authentication and no tenancy.
 Select an appropriate real authentication mode for applications with user accounts.
 
-Every application uses PostgreSQL; there is no database option. With `--no-docker`,
-set `DATABASE_URL` and `MIGRATION_DATABASE_URL` to a PostgreSQL server you run.
+Every application uses PostgreSQL. With `--no-docker`, set `DATABASE_URL` and
+`MIGRATION_DATABASE_URL` to a PostgreSQL server you run. RLS applications also
+need a separate `OPERATIONS_DATABASE_URL`. See [tenancy](TENANCY.md).
 
 ## Layers
 
@@ -34,7 +38,7 @@ set `DATABASE_URL` and `MIGRATION_DATABASE_URL` to a PostgreSQL server you run.
 | ------------ | ----------------------------------------------------------------------- |
 | `--frontend` | `react` (default), `api`                                                |
 | `--auth`     | `headers`, `cookie`, `token`, `jwt`, `cookie-token`, `cookie-token-jwt` |
-| `--tenancy`  | `none`, `column`, `rls`                                                 |
+| `--tenancy`  | `none`, `rls`                                                           |
 | `--cache`    | `array`, `redis`                                                        |
 | `--queue`    | `sync`, `redis`                                                         |
 | `--mail`     | `log`, `smtp`                                                           |

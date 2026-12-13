@@ -141,7 +141,7 @@ and explicitly grant the `tasks:list`, `tasks:view`, `tasks:create`,
 if your app needs per-user filtering within a tenant. The handlers use the
 request's tenant scope and set ownership on creation from that scope. The
 `--rls` option supports new API resources. Use individual generators for web
-views, column tenancy or existing schemas.
+views or existing schemas.
 
 Edit `src/models/Task.ts`:
 
