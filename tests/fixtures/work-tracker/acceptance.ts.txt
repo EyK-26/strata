@@ -87,7 +87,7 @@ try {
       token=(await response.json() as {token:string}).token;
       assert.ok(token);
     }
-    const headers=()=>cookieMode?{cookie,origin,"x-csrf-token":csrf,"content-type":"application/json"}:{authorization:"Bearer "+token,"content-type":"application/json"};
+    const headers=()=>cookieMode?{"x-tenant-id":String(tenant),cookie,origin,"x-csrf-token":csrf,"content-type":"application/json"}:{"x-tenant-id":String(tenant),authorization:"Bearer "+token,"content-type":"application/json"};
     return {cookie,csrf,headers,
       async request(input:Record<string,unknown>,expected=200){
         const response=await fetch(origin+"/api/v1/work",{method:"POST",headers:headers(),body:JSON.stringify(input)});

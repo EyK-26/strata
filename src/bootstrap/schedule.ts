@@ -18,47 +18,29 @@ interface AppScheduleOptions {
 
 /** One schedule definition per application; actual tasks enter that owner's existing execution engine. */
 export function createAppSchedule(options: AppScheduleOptions): Schedule {
-	const enabled = options.environment.FEATURE_SIEM_EXPORT === 'true';
-
 	const schedule = new Schedule();
 
-	const owned =
-		(name: string, work: (signal: AbortSignal) => void | Promise<void>) =>
-		async (context: import('@getstrata/core/scheduler/schedule').ScheduledTaskContext) =>
+	if (options.environment.FEATURE_SIEM_EXPORT === 'true') {
+		schedule.command('* * * * *', 'audit-export', async ({ occurrenceId, signal }) =>
 			options.invoke(
 				{
 					kind: 'job',
-					externalId: context.occurrenceId,
-					signal: context.signal,
+					externalId: occurrenceId,
+					signal,
 					actor: { kind: 'system', policy: 'scheduler.task' },
-					metadata: { taskName: name },
+					metadata: { taskName: 'audit-export' },
 				},
-				() => work(context.signal),
-			);
-
-	schedule.command(
-		'* * * * *',
-		'heartbeat',
-		owned('heartbeat', () => {
-			appLogger.debug('Scheduler heartbeat');
-		}),
-	);
-	schedule.command(
-		'* * * * *',
-		'audit-export',
-		owned('audit-export', async (signal) => {
-			if (!enabled) {
-				return;
-			}
-
-			try {
-				await new ExportAuditLogsJob(() => options.auditExport(signal)).handle({});
-			} catch (error) {
-				signal.throwIfAborted();
-				appLogger.error('Audit export failed.', { error });
-			}
-		}),
-	);
+				async () => {
+					try {
+						await new ExportAuditLogsJob(() => options.auditExport(signal)).handle({});
+					} catch (error) {
+						signal.throwIfAborted();
+						appLogger.error('Audit export failed.', { error });
+					}
+				},
+			),
+		);
+	}
 
 	if (options.authCredentialPruning) {
 		schedule.command(

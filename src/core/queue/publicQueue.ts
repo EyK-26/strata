@@ -60,6 +60,7 @@ function createProductionQueue(
 		failedJobs,
 		options.registry,
 		snapshotQueueRetryPolicy(options.retryPolicy ?? DEFAULT_QUEUE_RETRY_POLICY),
+		options.runtime,
 	);
 }
 

@@ -144,7 +144,7 @@ describe('bootstrap schedule', () => {
 		expect(invoke).not.toHaveBeenCalled();
 	});
 
-	test('registers heartbeat and audit-export tasks', async () => {
+	test('registers only enabled audit exports and runs them in the owning application', async () => {
 		const previousSiemExport = process.env.FEATURE_SIEM_EXPORT;
 
 		const output = captureConsole();
@@ -182,22 +182,9 @@ describe('bootstrap schedule', () => {
 				});
 			};
 
-			const tasks = schedule(false).dueTasks();
+			const disabled = schedule(false);
 
-			const heartbeat = tasks.find((task) => task.name === 'heartbeat');
-
-			const auditExport = tasks.find((task) => task.name === 'audit-export');
-
-			expect(heartbeat).toBeDefined();
-			expect(auditExport).toBeDefined();
-
-			await heartbeat?.run(callbackContext);
-			expect(output.logs.some((line) => line.includes('Scheduler heartbeat'))).toBe(true);
-
-			process.env.FEATURE_SIEM_EXPORT = 'false';
-			await auditExport?.run(callbackContext);
-			expect(output.logs.some((line) => line.includes('Exported'))).toBe(false);
-
+			expect(disabled.tasksList()).toEqual([]);
 			process.env.FEATURE_SIEM_EXPORT = 'true';
 			process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-schedule';
 
@@ -207,9 +194,11 @@ describe('bootstrap schedule', () => {
 				Promise.resolve(new Response('accepted', { status: 200 })),
 			) as unknown as typeof fetch;
 
-			const enabledExport = schedule(true)
-				.dueTasks()
-				.find((task) => task.name === 'audit-export');
+			expect(disabled.dueTasks()).toEqual([]);
+			const tasks = schedule(true).dueTasks();
+
+			expect(tasks.map((task) => task.name)).toEqual(['audit-export']);
+			const [enabledExport] = tasks;
 
 			await enabledExport?.run(callbackContext);
 			expect(output.logs.some((line) => line.includes('Exported 3 audit log entries'))).toBe(true);

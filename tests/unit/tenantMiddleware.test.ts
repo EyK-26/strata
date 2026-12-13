@@ -161,17 +161,29 @@ describe('explicit tenant metadata admission', () => {
 			error: 'Tenant header does not match your account.',
 		});
 	});
-	test('global admins can select an existing header tenant but cannot fall back from a missing one', async () => {
+	test('platform administrators cannot use a header to select another account tenant', async () => {
+		const resolutions: number[] = [];
+
 		const configuration = options({
 			auth: { user: { id: 1, role: 'admin' }, credentialSource: 'bearer' },
-			resolveTenant: async (id) => (id === 7 ? { id, slug: 'selected' } : null),
+			config: { enabled: true, production: true, allowDevHeaders: false },
+			resolveTenant: async (id) => {
+				resolutions.push(id);
+
+				return id === 999 ? null : { id, slug: 'selected' };
+			},
 		});
 
-		expect((await run(configuration, { 'x-tenant-id': '7' })).tenant?.id).toBe(7);
-		const missing = await run(configuration, { 'x-tenant-id': '999' });
+		for (const header of ['7', '999']) {
+			const denied = await run(configuration, { 'x-tenant-id': header });
 
-		expect(missing.response.status).toBe(403);
-		expect(missing.tenant).toBeNull();
+			expect(denied.response.status).toBe(403);
+			expect(denied.tenant).toBeNull();
+		}
+
+		expect(resolutions).toEqual([]);
+		expect((await run(configuration, { 'x-tenant-id': '1' })).tenant?.id).toBe(1);
+		expect(resolutions).toEqual([1]);
 	});
 	test('explicit development headers require an existing tenant', async () => {
 		const configuration = options({
@@ -194,17 +206,23 @@ describe('explicit tenant metadata admission', () => {
 
 		expect(result.tenant).toEqual(DEFAULT_TENANT);
 	});
-	test('invalid principal ids never trigger a database lookup', async () => {
-		const result = await run(
-			options({
-				auth: { user: { id: 'invalid', role: 'member' }, credentialSource: 'bearer' },
-				userTenantId: async () => {
-					throw new Error('must not query');
-				},
-			}),
-		);
+	test('invalid principal ids never trigger a database lookup or establish a tenant', async () => {
+		for (const id of ['invalid', '01', '1.5', '12x', 0, Number.MAX_SAFE_INTEGER + 1]) {
+			const result = await run(
+				options({
+					auth: { user: { id, role: 'member' }, credentialSource: 'bearer' },
+					userTenantId: async () => {
+						throw new Error('must not query');
+					},
+					resolveTenant: async () => {
+						throw new Error('must not select a guest tenant');
+					},
+				}),
+			);
 
-		expect(result.tenant).toEqual(DEFAULT_TENANT);
+			expect(result.response.status).toBe(403);
+			expect(result.tenant).toBeNull();
+		}
 	});
 	test('audit checksum is a stable SHA256 digest', () => {
 		expect(auditChecksum({ action: 'login' })).toMatch(/^[a-f0-9]{64}$/);
@@ -243,7 +261,7 @@ for (const selected of ['member', 'admin', 'admin-header', 'anonymous-default'] 
 		});
 
 		const request = new Request('http://example.test/tasks', {
-			headers: selected === 'admin-header' ? { 'x-tenant-id': '9' } : {},
+			headers: selected === 'admin-header' ? { 'x-tenant-id': '7' } : {},
 		});
 
 		await expect(
@@ -257,9 +275,7 @@ for (const selected of ['member', 'admin', 'admin-header', 'anonymous-default'] 
 				return tenant;
 			}),
 		).rejects.toThrow('Tenant not found.');
-		expect(resolutions).toEqual([
-			selected === 'admin-header' ? 9 : selected === 'anonymous-default' ? 1 : 7,
-		]);
+		expect(resolutions).toEqual([selected === 'anonymous-default' ? 1 : 7]);
 		expect(accountLookups).toEqual(selected === 'anonymous-default' ? [] : [42]);
 		expect(consumers).toBe(0);
 		expect(currentTenant()).toBeNull();

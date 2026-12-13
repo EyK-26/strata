@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
 	type AuditExportSql,
-	exportPendingAuditLogs,
+	createAuditExporter,
 	writeAuditEvent,
 } from '@getstrata/core/audit/exportAuditLogs';
 import type { Application } from '@getstrata/core/contracts/application';
@@ -80,7 +80,7 @@ try {
 		},
 		{ preconnect: originalFetch.preconnect },
 	);
-	assert.equal(await exportPendingAuditLogs(runSql), 1);
+	assert.equal(await createAuditExporter({ runSql, environment: process.env })(), 1);
 	assert.ok((await exportedAt(first.id)) instanceof Date);
 	assert.ok(arriving);
 	assert.equal(await exportedAt(arriving.id), null);
@@ -88,7 +88,10 @@ try {
 	globalThis.fetch = Object.assign(async () => new Response(null, { status: 503 }), {
 		preconnect: originalFetch.preconnect,
 	});
-	await assert.rejects(exportPendingAuditLogs(runSql), /SIEM export failed with status 503/);
+	await assert.rejects(
+		createAuditExporter({ runSql, environment: process.env })(),
+		/SIEM export failed with status 503/,
+	);
 	assert.equal(await exportedAt(arriving.id), null);
 
 	let accepted = 0;
@@ -103,7 +106,10 @@ try {
 	const rollback = new Error('qualification caller rollback');
 	await assert.rejects(
 		runSql(async (selected) => {
-			assert.equal(await exportPendingAuditLogs((work) => work(selected)), 1);
+			assert.equal(
+				await createAuditExporter({ runSql: (work) => work(selected), environment: process.env })(),
+				1,
+			);
 			await selected.execute({ params: [], text: 'SELECT 1' });
 			throw rollback;
 		}),

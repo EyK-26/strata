@@ -10,11 +10,14 @@ import type { AppDependencies, AppRouteMap } from './contracts';
 import { mergeWebRoutes } from './createWebRoutes';
 import { createHealthRoutes } from './health';
 import { HTTP_PERSISTENCE_OPTIONS } from './httpPersistence';
-import { createMetricsRoutes } from './metricsRoutes';
+import { createMetricsRoutes, type MetricsRoutesOptions } from './metricsRoutes';
 import type { HttpPersistenceOptions } from './persistenceContracts';
 import { compileRoutePlan } from './routeCompiler';
 
-function createRoutes(dependencies: AppDependencies): AppRouteMap {
+function createRoutes(
+	dependencies: AppDependencies,
+	authorization?: MetricsRoutesOptions['authorization'],
+): AppRouteMap {
 	// Preserve the framework fixture route map; product prefixes belong to generated apps.
 	const apiPrefix = '';
 
@@ -44,7 +47,7 @@ function createRoutes(dependencies: AppDependencies): AppRouteMap {
 
 	const healthRoutes = { ...createHealthRoutes(dependencies) };
 
-	const metricsRoutes = createMetricsRoutes();
+	const metricsRoutes = createMetricsRoutes({ authorization });
 
 	const notFoundApiPath = `${apiPrefix || '/api'}/*`;
 

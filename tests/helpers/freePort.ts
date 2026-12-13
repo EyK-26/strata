@@ -1,18 +1,23 @@
+import { randomInt } from 'node:crypto';
+
+// Keep candidates below the common Linux ephemeral client port range.
+const firstCandidate = 10000;
+
+const endCandidate = 32768;
+
 /**
- * Boot a generated app on a free loopback port.
- *
- * The app reads APP_URL at boot, so the port must be chosen before binding: probe
- * port 0, release it, then bind. Another process can take the port in between
- * (common when test files run in parallel), so a listen conflict retries with a
- * fresh port. Anything derived from the origin belongs inside `boot`.
+ * APP_URL and provider redirects are frozen before the app starts listening.
+ * Let the app itself claim the port in one bind. A separate probe cannot
+ * reserve it through startup. Only a genuine listen conflict can retry.
  */
 export async function bootOnFreePort<T>(
 	boot: (port: number, origin: string) => Promise<T>,
 	attempts = 5,
+	firstPort = randomInt(firstCandidate, endCandidate),
 ): Promise<{ value: T; port: number; origin: string }> {
-	for (let attempt = 1; ; attempt += 1) {
-		const port = await probeFreePort();
+	let port = firstPort;
 
+	for (let attempt = 1; ; attempt += 1) {
 		const origin = `http://127.0.0.1:${port}`;
 
 		process.env.APP_URL = origin;
@@ -22,22 +27,10 @@ export async function bootOnFreePort<T>(
 			if (attempt >= attempts || !isListenConflict(error)) {
 				throw error;
 			}
+
+			port = port + 1 >= endCandidate ? firstCandidate : port + 1;
 		}
 	}
-}
-
-async function probeFreePort(): Promise<number> {
-	const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response(null) });
-
-	const port = probe.port;
-
-	await probe.stop(true);
-
-	if (!port) {
-		throw new Error('Missing fixture port');
-	}
-
-	return port;
 }
 
 export function isListenConflict(error: unknown): boolean {

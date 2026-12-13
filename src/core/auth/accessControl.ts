@@ -4,11 +4,11 @@ import type { OrganizationMemberRole } from '../contracts/membership';
 
 import { type AuthUser, currentAuthUser } from './authContext';
 
-const ROLE_RANK: Record<OrganizationMemberRole, number> = {
+const ROLE_RANK: Readonly<Record<OrganizationMemberRole, number>> = Object.freeze({
 	member: 1,
 	admin: 2,
 	owner: 3,
-};
+});
 
 function isGlobalAdmin(user: AuthUser | null): boolean {
 	return user?.role === 'admin';

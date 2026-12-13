@@ -1,5 +1,8 @@
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
+import { generateTotp } from '@getstrata/core/security/totp';
+
+import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
 function requiredServer<T>(server: T | undefined): T {
 	if (!server) {
@@ -152,9 +155,14 @@ async function isolatedRlsEnvironment(databaseUrl: string): Promise<Record<strin
 }
 
 const ENV_KEYS = [
+	'APP_KEY_PREFIX',
 	'APP_DATABASE_URL',
 	'MIGRATION_DATABASE_URL',
 	'OPERATIONS_DATABASE_URL',
+	'KMS_ENCRYPTION_KEYRING',
+	'FEATURE_MFA',
+	'FEATURE_EMAIL_VERIFICATION',
+	'FEATURE_REGISTRATION',
 	'FEATURE_SCIM',
 	'SCIM_BEARER_TOKEN',
 	'SCIM_TENANT_TOKENS',
@@ -164,9 +172,14 @@ const ENV_KEYS = [
 	'APP_ENV',
 	'FRONTEND_MODE',
 	'AUTH_DEV_HEADERS',
+	'TENANT_DEV_HEADERS',
 	'AUTH_BASIC_ENABLED',
 	'TENANCY_DRIVER',
 	'SESSION_SECRET',
+	'SIGNED_URL_SECRET',
+	'CSRF_SECRET',
+	'TOKEN_HASH_PEPPER',
+	'API_TOKEN_DEFAULT_EXPIRY_DAYS',
 	'CACHE_DRIVER',
 	'QUEUE_DRIVER',
 	'MAIL_DRIVER',
@@ -296,6 +309,7 @@ function generateFromArgs(directory: string, argv: string[]): string {
 function scriptedPrompter(script: {
 	select?: string[];
 	confirm?: boolean[];
+	registration?: boolean;
 	question?: string[];
 	multiSelect?: string[][];
 	onMultiSelect?: (message: string, values: string[]) => void;
@@ -319,6 +333,10 @@ function scriptedPrompter(script: {
 		},
 		async confirm(message) {
 			script.onConfirm?.(message);
+
+			if (message === 'Allow public registration?') {
+				return script.registration ?? false;
+			}
 
 			if (confirm.length === 0) {
 				throw new Error(`unexpected confirm: ${message}`);
@@ -377,6 +395,30 @@ describe('create-strata args', () => {
 		expect('database' in layers).toBe(false);
 		expect(layers.auth).toBe('cookie');
 		expect(layers.docker.enabled).toBe(false);
+	});
+
+	test.each(['--frontend=api', '--frontend=react'])('account defaults for %s', (frontend) => {
+		const layers = layersFromFlags(parseCreateStrataArgs(['demo', frontend, '--yes']));
+
+		expect(layers.registration).toBeFalsy();
+		expect(layers.extras.mfa).toBe(true);
+		expect(layers.extras.emailVerification).toBe(true);
+		const flags = parseCreateStrataArgs(['demo', frontend, '--registration', '--no-mfa']);
+
+		expect(layersFromFlags(flags)).toMatchObject({ registration: true, extras: { mfa: false } });
+	});
+
+	test('interactive public signup is a separate choice', async () => {
+		const layers = await promptLayers(
+			parseCreateStrataArgs(['demo']),
+			scriptedPrompter({
+				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
+				multiSelect: [['emailVerification', 'mfa']],
+				registration: true,
+			}),
+		);
+
+		expect(layers.registration).toBe(true);
 	});
 
 	test('API apps use tokens and React apps can add external clients', () => {
@@ -804,8 +846,9 @@ describe('create-strata generate', () => {
 		const auth = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
 
 		expect(auth).toContain('createCookieSessionAuthManager');
-		expect(auth).toContain('createMetadataAuthManager');
-		expect(auth).toContain('"jwt"');
+		expect(auth).toContain('createPersistentAuthManager');
+		expect(auth).toContain('authConfig.guards');
+		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('"jwt"');
 	});
 
 	test('postgres --no-docker skips compose and documents local installs', async () => {
@@ -940,6 +983,10 @@ describe('create-strata generate', () => {
 		expect(schema).toContain('ALTER TABLE users FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('ALTER TABLE sessions FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('ALTER TABLE api_tokens FORCE ROW LEVEL SECURITY');
+		expect(schema).toContain('ALTER TABLE workspace_memberships FORCE ROW LEVEL SECURITY');
+		expect(schema).toContain('PRIMARY KEY (tenant_id, user_id)');
+		expect(schema).toContain('LANGUAGE plpgsql AS $$');
+		expect(schema).toContain('REFERENCES workspace_memberships (tenant_id, user_id)');
 		expect(schema).toContain('ALTER TABLE auth_one_time_tokens FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('u.id = sessions.user_id');
 		expect(schema).toContain('u.id = auth_one_time_tokens.user_id');
@@ -965,7 +1012,7 @@ describe('create-strata generate', () => {
 		expect(authModule).toContain('runAuthWrite');
 		expect(authModule).toContain('createSamlStateCookie(authServices.config.oauth)');
 		expect(authModule).not.toContain('createOAuthStateCookie');
-		expect(authModule).toContain('JSON.stringify(authServices.roleAbilities(user.role))');
+		expect(authModule).toContain('grantTokenAbilities(abilities, grants)');
 		expect(authModule).toContain('abilities: authServices.roleAbilities(user.role)');
 		expect(authModule).toContain('const signing = authServices.config.jwt;');
 		expect(authModule).toContain('ports.database.model(User).create({');
@@ -977,7 +1024,7 @@ describe('create-strata generate', () => {
 
 		expect(authServices).toContain('const events = options.authEvents ?? new AuthEvents();');
 		expect(authServices).toContain(
-			'createMetadataAuthManager(directory, { ...snapshot, authEvents: events, jwt: config.jwt, tokenPepper: config.tokenPepper, credentialAdmission,',
+			'createPersistentAuthManager(directory, { ...snapshot, credentialCeiling: workspace.credentialCeiling, authEvents: events, jwt: config.jwt, tokenPepper: config.tokenPepper, credentialAdmission,',
 		);
 		expect(existsSync(join(app, 'src/bootstrap/ensureDatabase.ts'))).toBe(true);
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
@@ -1186,7 +1233,10 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('ports.database.model(User).create({');
 		expect(auth).toContain('database.model(ApiToken).create({');
 		expect(auth).toContain('ports.database.model(AuthOneTimeToken).create({');
-		expect(auth).toContain('JSON.stringify(authServices.roleAbilities(user.role))');
+		expect(auth).toContain(
+			'authServices.workspace.forIssuance(_ports.database, _ports.established.tenant.id, record)',
+		);
+		expect(auth).toContain('grantTokenAbilities(abilities, grants)');
 		expect(auth).toContain('parseJsonBody(request, parseRegisterCredentials)');
 		expect(auth).toContain('parseJsonBody(request, parseLoginCredentials)');
 		expect(auth).toContain('parseLoginCredentials');
@@ -1293,7 +1343,7 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('/api/v1/auth/register');
 		expect(auth).toContain('/api/v1/auth/forgot-password');
 		expect(auth).toContain('parseJsonBody(request, parseRegisterCredentials)');
-		expect(auth).toContain('parseJsonBody(request, parseLoginCredentials)');
+		expect(auth).toContain('parseJsonBody(request, parseTokenCredentials)');
 		expect(auth).toMatch(
 			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: true, identity: true \}\)/,
 		);
@@ -1554,7 +1604,14 @@ describe('create-strata CLI', () => {
 			}),
 		);
 
-		expect(extraValues).toEqual(['emailVerification', 'scim', 'metrics', 'billing', 'webhooks']);
+		expect(extraValues).toEqual([
+			'mfa',
+			'emailVerification',
+			'scim',
+			'metrics',
+			'billing',
+			'webhooks',
+		]);
 		expect(layers.extras.mfa).toBe(false);
 		expect(layers.extras.scim).toBe(false);
 		expect(layers.extras.emailVerification).toBe(false);
@@ -1575,7 +1632,7 @@ describe('create-strata CLI', () => {
 			}),
 		);
 
-		expect(extraValues).toEqual(['emailVerification', 'scim', 'billing', 'webhooks']);
+		expect(extraValues).toEqual(['mfa', 'emailVerification', 'scim', 'billing', 'webhooks']);
 		expect(layers.extras.metrics).toBe(false);
 		expect(layers.extras.billing).toBe(false);
 		expect(layers.extras.webhooks).toBe(false);
@@ -1649,7 +1706,7 @@ describe('create-strata CLI', () => {
 		});
 	});
 
-	test('token auth extras omit MFA pages but still offer SCIM and metrics', async () => {
+	test('token auth offers JSON MFA without browser pages', async () => {
 		let extraValues: string[] = [];
 
 		await promptLayers(
@@ -1662,7 +1719,14 @@ describe('create-strata CLI', () => {
 				},
 			}),
 		);
-		expect(extraValues).toEqual(['emailVerification', 'scim', 'metrics', 'billing', 'webhooks']);
+		expect(extraValues).toEqual([
+			'mfa',
+			'emailVerification',
+			'scim',
+			'metrics',
+			'billing',
+			'webhooks',
+		]);
 	});
 
 	appTest('generated bootstrap awaits module registration before starter boot', async () => {
@@ -2052,6 +2116,7 @@ export default probeModule;
 			TENANCY_DRIVER: 'rls',
 			AUTH_DEV_HEADERS: 'false',
 			AUTH_BASIC_ENABLED: 'true',
+			TENANT_DEV_HEADERS: 'true',
 			SESSION_SECRET: 'dev-tenant-secret-at-least-32-characters',
 			MAIL_DRIVER: 'log',
 			CACHE_DRIVER: 'array',
@@ -2159,12 +2224,38 @@ export default probeModule;
 				const protectedResponse = await fetch(`${origin}/api/user`, {
 					headers: {
 						authorization: `Basic ${btoa('tenant-second@example.test:Initial!Password123')}`,
+						'x-tenant-id': '2',
 					},
 				});
 
 				expect(protectedResponse.status).toBe(200);
 				expect(await protectedResponse.json()).toMatchObject({ id: second.get('id') });
 			}
+
+			const outside = await fetch(`${origin}/api/user`, {
+				headers: {
+					'x-tenant-id': '1',
+					authorization: `Basic ${btoa('tenant-second@example.test:Initial!Password123')}`,
+				},
+			});
+
+			expect(outside.status).toBe(403);
+			const csrf = await jsonCsrfHeaders(origin);
+
+			const refused = await fetch(`${origin}/api/v1/auth/tokens`, {
+				method: 'POST',
+				headers: { ...csrf.headers, 'x-tenant-id': '1' },
+				body: JSON.stringify({
+					email: 'tenant-second@example.test',
+					password: 'Initial!Password123',
+				}),
+			});
+
+			expect(refused.status).toBe(403);
+			expect(await refused.json()).toMatchObject({
+				error: 'Active workspace membership required.',
+			});
+			expect(await executeFixture(run, 'SELECT id FROM api_tokens')).toEqual([]);
 
 			const created = await scim('fixture-second', 'Users', 'POST', {
 				userName: 'tenant-created@example.test',
@@ -3064,9 +3155,25 @@ export default probeModule;
 						return response;
 					}
 
-					const login = await post('/api/v1/auth/login', { email: user.get('email'), password });
+					// Check the stored credentials independently of the response shape.
+					const credentialCounts = () =>
+						executeFixture(
+							run,
+							'SELECT (SELECT COUNT(*)::int FROM sessions WHERE user_id = $1) AS sessions, (SELECT COUNT(*)::int FROM api_tokens WHERE user_id = $1) AS tokens',
+							[id],
+						);
+
+					const credentials = { email: user.get('email'), password };
+
+					const session = await post('/api/v1/auth/login', credentials);
+
+					expect(session.status).toBe(200);
+					expect(await session.json()).toEqual({ ok: true });
+					expect(await credentialCounts()).toEqual([{ sessions: 1, tokens: 0 }]);
+					const login = await post('/api/v1/auth/tokens', credentials);
 
 					expect(login.status).toBe(200);
+					expect(await credentialCounts()).toEqual([{ sessions: 1, tokens: 1 }]);
 					const loginBody: unknown = await login.json();
 
 					if (
@@ -3265,6 +3372,7 @@ export default probeModule;
 		process.env.FRONTEND_MODE = 'react';
 		process.env.TENANCY_DRIVER = 'none';
 		process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
+		process.env.FEATURE_REGISTRATION = 'true';
 		process.env.AUTH_DEV_HEADERS = 'false';
 		process.env.MAIL_DRIVER = 'log';
 		process.env.CACHE_DRIVER = 'array';
@@ -3504,7 +3612,13 @@ export default probeModule;
 	appTest('token API app mints expiring tokens and rejects expired ones', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['token-app', '--frontend=api', '--yes']);
+		const app = generateFromArgs(root, [
+			'token-app',
+			'--frontend=api',
+			'--mfa',
+			'--email-verification',
+			'--yes',
+		]);
 
 		const repo = repoRoot;
 
@@ -3524,12 +3638,18 @@ export default probeModule;
 		process.env.DATABASE_URL = databaseUrl;
 		process.env.APP_DATABASE_URL = databaseUrl;
 		process.env.MIGRATION_DATABASE_URL = databaseUrl;
+		process.env.APP_KEY_PREFIX = `token-expiry-${crypto.randomUUID()}`;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
 		process.env.TENANCY_DRIVER = 'none';
 		process.env.AUTH_DEV_HEADERS = 'false';
 		process.env.FEATURE_API_TOKENS = 'true';
-		process.env.SESSION_SECRET = 'fixture-token-session-secret-at-least-32-characters';
+		delete process.env.SESSION_SECRET;
+		process.env.SIGNED_URL_SECRET = crypto.randomUUID();
+		process.env.CSRF_SECRET = crypto.randomUUID();
+		process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring('a'.repeat(64));
+		process.env.FEATURE_MFA = 'true';
+		process.env.FEATURE_EMAIL_VERIFICATION = 'true';
 		process.env.TOKEN_HASH_PEPPER = 'dev-token-pepper-change-me';
 		process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS = '30';
 		process.env.MAIL_DRIVER = 'log';
@@ -3585,7 +3705,12 @@ export default probeModule;
 				const login = await fetch(`${origin}/api/v1/auth/login`, {
 					method: 'POST',
 					headers: csrf.headers,
-					body: JSON.stringify({ email: 'demo@example.com', password: 'StrataDemo!ChangeMe' }),
+					body: JSON.stringify({
+						email: 'demo@example.com',
+						password: 'StrataDemo!ChangeMe',
+						token_name: 'Inventory sync',
+						abilities: [],
+					}),
 				});
 
 				expect(login.status).toBe(200);
@@ -3602,10 +3727,15 @@ export default probeModule;
 
 				const stored = (await executeFixture(
 					run,
-					'SELECT expires_at FROM api_tokens ORDER BY id DESC LIMIT 1',
+					'SELECT name, abilities, last_used_at, expires_at FROM api_tokens ORDER BY id DESC LIMIT 1',
 				)) as Array<{ expires_at: string | null }>;
 
 				expect(stored[0]?.expires_at).toBeTruthy();
+				expect(stored[0]).toMatchObject({
+					name: 'Inventory sync',
+					abilities: '[]',
+					last_used_at: null,
+				});
 
 				const me = await fetch(`${origin}/api/v1/auth/me`, {
 					headers: { authorization: `Bearer ${minted.token}` },
@@ -3616,6 +3746,28 @@ export default probeModule;
 					{ event: 'auth.login', outcome: 'denied', mechanism: 'password' },
 					{ event: 'auth.login', outcome: 'success', mechanism: 'password' },
 				]);
+
+				expect(
+					await executeFixture(run, 'SELECT last_used_at IS NOT NULL AS used FROM api_tokens'),
+				).toEqual([{ used: true }]);
+
+				const manage = (password: string) =>
+					fetch(`${origin}/api/v1/auth/credentials`, {
+						method: 'POST',
+						headers: { ...csrf.headers, authorization: `Bearer ${minted.token}` },
+						body: JSON.stringify({ password }),
+					});
+
+				expect((await manage('wrong')).status).toBe(403);
+				const inventory = await manage('StrataDemo!ChangeMe');
+
+				expect(inventory.status).toBe(200);
+				const details = await inventory.text();
+
+				expect(details).toContain('Inventory sync');
+				expect(details).not.toContain(minted.token);
+				expect(details).not.toContain('token_hash');
+				expect(details).not.toContain('devices');
 
 				// Backdate the stored expiry: the same token must now be unauthorized.
 				await executeFixture(
@@ -3628,6 +3780,41 @@ export default probeModule;
 				});
 
 				expect(expired.status).toBe(401);
+
+				const password = 'StrataDemo!ChangeMe';
+
+				const loginWith = (mfa_code?: string) =>
+					fetch(`${origin}/api/v1/auth/login`, {
+						method: 'POST',
+						headers: csrf.headers,
+						body: JSON.stringify({ email: 'demo@example.com', password, mfa_code }),
+					});
+
+				const fresh = (await (await loginWith()).json()) as { token: string };
+
+				const headers = { ...csrf.headers, authorization: `Bearer ${fresh.token}` };
+
+				const url = `${origin}/api/v1/auth/mfa`;
+
+				const setup = await fetch(url, { headers });
+
+				expect(setup.status).toBe(200);
+				const { secret } = (await setup.json()) as { secret: string };
+
+				const enrolled = await fetch(url, {
+					method: 'POST',
+					headers,
+					body: JSON.stringify({ secret, code: generateTotp(secret), password }),
+				});
+
+				expect(enrolled.status).toBe(200);
+				const { recoveryCodes } = (await enrolled.json()) as { recoveryCodes: string[] };
+
+				expect(recoveryCodes.length).toBeGreaterThan(0);
+				expect((await fetch(url, { headers })).status).toBe(401);
+				expect((await loginWith()).status).toBe(401);
+				expect((await loginWith(recoveryCodes[0])).status).toBe(200);
+				expect((await loginWith(recoveryCodes[0])).status).toBe(422);
 			} finally {
 				await boot.context.dispose();
 			}

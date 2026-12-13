@@ -89,10 +89,27 @@ test('killed owner expires and another process replays the same occurrence', asy
 			await Bun.sleep(10);
 		}
 
+		const digest = createHash('sha256')
+			.update(JSON.stringify([namespace, 'effect']))
+			.digest('hex');
+
+		const active = `scheduler:{${digest}}:active`;
+
+		expect(await client.get(active)).toBeTruthy();
 		child.kill('SIGKILL');
 		await child.exited;
-		await Bun.sleep(350);
-		expect((await result(worker(namespace, now))).completed).toBe(1);
+
+		while (await client.get(active)) {
+			if (Date.now() > deadline) {
+				throw new Error('Killed scheduler owner did not expire.');
+			}
+
+			await Bun.sleep(10);
+		}
+
+		// Slow periodic renewal is covered separately. Exercise takeover and completion here.
+		expect((await result(worker(namespace, now, 'replay'))).completed).toBe(1);
+		expect((await result(worker(namespace, now, 'replay'))).completed).toBe(0);
 		// A side effect performed before death can repeat: this is deliberately not exactly once.
 		expect(Number(await client.get(`${namespace}:effects`))).toBe(2);
 	} finally {

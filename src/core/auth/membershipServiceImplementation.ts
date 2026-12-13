@@ -2,7 +2,7 @@ import { ForbiddenError } from '@getstrata/core/errors/http';
 
 import type { MembershipLookup, OrganizationMemberRole } from '../contracts/membership';
 
-import { isGlobalAdmin, resolveUserId, roleAllows } from './accessControl';
+import { resolveUserId, roleAllows } from './accessControl';
 import { type AuthUser, currentAuthUser } from './authContext';
 
 type MembershipRepositoryLike = MembershipLookup;
@@ -31,10 +31,6 @@ class MembershipService {
 			throw new ForbiddenError('Authentication required.');
 		}
 
-		if (isGlobalAdmin(user)) {
-			return 'owner';
-		}
-
 		const role = await this.getOrgRole(resolveUserId(user), organizationId);
 
 		if (!role || !roleAllows(role, minimumRole)) {
@@ -50,10 +46,6 @@ class MembershipService {
 	): Promise<number[]> {
 		if (!user) {
 			return [];
-		}
-
-		if (isGlobalAdmin(user)) {
-			return organizationIds;
 		}
 
 		const allowed = new Set(await this.listOrganizationIdsForUser(resolveUserId(user)));

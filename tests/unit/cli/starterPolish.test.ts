@@ -74,6 +74,9 @@ test('default generation omits unused integration settings, providers, routes an
 
 	const env = readFileSync(join(directory, '.env.example'), 'utf8');
 
+	expect(env).toContain('FEATURE_MFA=true');
+	expect(env).toContain('FEATURE_EMAIL_VERIFICATION=true');
+
 	for (const name of [
 		'SAML_',
 		'OIDC_',
@@ -85,8 +88,6 @@ test('default generation omits unused integration settings, providers, routes an
 		'FEATURE_SAML',
 		'FEATURE_OAUTH',
 		'FEATURE_BILLING',
-		'FEATURE_MFA',
-		'FEATURE_EMAIL_VERIFICATION',
 		'FEATURE_SCIM',
 		'TENANCY_DRIVER',
 	]) {

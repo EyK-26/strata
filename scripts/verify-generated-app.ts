@@ -44,7 +44,7 @@ const PACKAGE_DIRS = [
 ];
 
 /** Compile public starter profiles against each supported TypeScript version. */
-const CASES: Array<{ name: string; flags: string[] }> = [
+const CASES: Array<{ name: string; flags: string[]; installers?: string[] }> = [
 	{
 		name: 'react-cookie-token-redis-smtp',
 		flags: [
@@ -69,6 +69,11 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 		flags: ['--frontend=react', '--tenancy=rls', '--mfa', '--email-verification'],
 	},
 	{ name: 'defaults', flags: [] },
+	{
+		name: 'react-rls-installed',
+		flags: ['--frontend=react', '--tenancy=rls'],
+		installers: ['install:api', 'install:oidc', 'install:saml', 'install:scim'],
+	},
 	{
 		name: 'api-rls-token',
 		flags: ['--frontend', 'api', '--tenancy', 'rls'],
@@ -256,6 +261,14 @@ try {
 		}
 
 		const appDir = join(workspace, testCase.name);
+
+		for (const command of testCase.installers ?? []) {
+			const result = await run(['bun', starterCli, command], appDir);
+
+			if (result.exitCode !== 0) {
+				throw new Error(`${testCase.name}: ${command} failed\n${result.output}`);
+			}
+		}
 
 		await useTarballs(appDir, tarballs);
 		await writeFile(
@@ -578,12 +591,12 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       });
       try {
         await listenerApp.start();
-        await eventBus.emit("packed.probe", "active");
+        await eventBus.dispatch("packed.probe", "active");
       } finally {
         const listenerStop = await listenerApp.stop();
         if (!listenerStop.successful) throw new Error("Packed listener cleanup failed");
       }
-      await eventBus.emit("packed.probe", "stopped");
+      await eventBus.dispatch("packed.probe", "stopped");
       if (JSON.stringify(received) !== '["active"]') throw new Error("Packed listener subscription lifetime differs");
       const { createDatabaseBindings } = await import("@getstrata/core/database/bindings");
       const { DATABASE_SESSION_TOKEN } = await import("@getstrata/core/database/tokens");

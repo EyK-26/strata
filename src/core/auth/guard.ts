@@ -162,6 +162,8 @@ class CompositeGuard implements AuthGuard {
 }
 
 interface AuthManagerOptions {
+	/** Optional pre-selection ceiling for stored token scopes in workspace applications. */
+	credentialCeiling?: () => readonly string[];
 	/** Current trusted role grants, captured once. Missing roles are passed as an empty string. */
 	roleAbilities?: RoleAbilityResolver;
 }
@@ -175,6 +177,7 @@ class AuthManager {
 	private dispatchGuards: readonly RegisteredAuthGuard[];
 	private readonly scopedGuards = new WeakMap<AuthGuard, AuthGuard>();
 	private readonly roleAbilities: RoleAbilityResolver | undefined;
+	private readonly credentialCeiling?: () => readonly string[];
 	constructor(guard: AuthGuard, options: AuthManagerOptions = {}) {
 		const registered = registerAuthGuard(guard);
 
@@ -183,6 +186,7 @@ class AuthManager {
 		}
 
 		this.roleAbilities = options.roleAbilities;
+		this.credentialCeiling = options.credentialCeiling;
 
 		this.namedGuards.set('default', registered);
 		this.dispatchGuards = [registered];
@@ -252,7 +256,10 @@ class AuthManager {
 				throw new TypeError('Invalid principal role.');
 			}
 
-			const granted = roleAbilities(user.role ?? '');
+			const granted =
+				user.tokenId !== undefined && this.credentialCeiling
+					? this.credentialCeiling()
+					: roleAbilities(user.role ?? '');
 
 			if (
 				!Array.isArray(granted) ||

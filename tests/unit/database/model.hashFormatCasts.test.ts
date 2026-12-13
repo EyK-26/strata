@@ -38,7 +38,7 @@ test('hashed casts preserve complete Bun bcrypt and Argon2 hashes without hashin
 	}
 });
 
-test('incomplete and malformed hash-shaped passwords are hashed with the existing bcrypt policy', async () => {
+test('incomplete and malformed hash-shaped passwords are hashed with Argon2id', async () => {
 	const replacement = await Bun.password.hash('replacement', { algorithm: 'bcrypt', cost: 4 });
 
 	const salt = Buffer.from('sixteen-byte-salt').toString('base64').replace(/=+$/, '');
@@ -74,7 +74,11 @@ test('incomplete and malformed hash-shaped passwords are hashed with the existin
 	try {
 		for (const value of invalid) {
 			expect(await dehydrateValue(value, 'hashed')).toBe(replacement);
-			expect(hash).toHaveBeenLastCalledWith(value, { algorithm: 'bcrypt', cost: 12 });
+			expect(hash).toHaveBeenLastCalledWith(value, {
+				algorithm: 'argon2id',
+				memoryCost: 19 * 1024,
+				timeCost: 2,
+			});
 		}
 
 		expect(hash).toHaveBeenCalledTimes(invalid.length);

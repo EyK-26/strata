@@ -4,8 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { BootstrappedApp } from '@getstrata/bootstrap/application';
+import {
+	changeWorkspaceMember,
+	createWorkspacePolicy,
+	runWorkspaceAction,
+} from '@getstrata/bootstrap/membershipService';
 import { hashPassword } from '@getstrata/core/auth/password';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
+import type { ExecutionActor } from '@getstrata/core/contracts/application';
 import type {
 	ExecutionPersistence,
 	ScopedPolicy,
@@ -13,6 +19,8 @@ import type {
 } from '@getstrata/core/contracts/persistence';
 import { createMfaSecretCodec, revealMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import type { Model } from '@getstrata/core/database/model';
+import { createIdentityQueue } from '@getstrata/core/queue/createAppQueue';
+import { Job, type JobContext } from '@getstrata/core/queue/job';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { generateTotp } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
@@ -101,9 +109,11 @@ async function withApp(
 		process.chdir(app);
 		Object.assign(process.env, {
 			APP_ENV: 'local',
+			APP_KEY_PREFIX: name,
 			FRONTEND_MODE: 'react',
 			AUTH_DEV_HEADERS: 'false',
 			TENANCY_DRIVER: tenancy,
+			TENANT_DEV_HEADERS: tenancy === 'rls' ? 'true' : 'false',
 			SESSION_SECRET: 'dev-mfa-enrollment-secret-at-least-32-characters',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
@@ -166,7 +176,15 @@ function recoveryCodes(html: string): string[] {
 	return codes;
 }
 
-async function client(origin: string, email: string, password: string, proofs?: readonly string[]) {
+async function client(
+	origin: string,
+	email: string,
+	password: string,
+	proofs?: readonly string[],
+	tenant?: number,
+) {
+	const workspace: Record<string, string> = tenant ? { 'x-tenant-id': String(tenant) } : {};
+
 	let proofIndex = 0;
 
 	const csrf = await jsonCsrfHeaders(origin);
@@ -185,6 +203,7 @@ async function client(origin: string, email: string, password: string, proofs?: 
 			redirect: 'manual',
 			signal: options.signal,
 			headers: {
+				...workspace,
 				origin,
 				cookie,
 				accept: form ? 'text/html' : 'application/json',
@@ -199,7 +218,15 @@ async function client(origin: string, email: string, password: string, proofs?: 
 		return response;
 	}
 
-	const response = await request('/api/v1/auth/login', {
+	const session = await request('/api/v1/auth/login', {
+		email,
+		password,
+		...(proofs ? { mfa_code: proofs[proofIndex++] } : {}),
+	});
+
+	expect(session.status).toBe(200);
+	expect(await session.json()).toEqual({ ok: true });
+	const response = await request('/api/v1/auth/tokens', {
 		email,
 		password,
 		...(proofs ? { mfa_code: proofs[proofIndex++] } : {}),
@@ -236,9 +263,9 @@ async function client(origin: string, email: string, password: string, proofs?: 
 		Promise.all([
 			request('/api/user').then((r) => r.status),
 			...bearers.map((bearer) =>
-				fetch(`${origin}/api/user`, { headers: { authorization: `Bearer ${bearer}` } }).then(
-					(r) => r.status,
-				),
+				fetch(`${origin}/api/user`, {
+					headers: { ...workspace, authorization: `Bearer ${bearer}` },
+				}).then((r) => r.status),
 			),
 		]);
 
@@ -468,6 +495,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				const fresh = await client(origin, user.get('email'), password, [
 					generateTotp(secret, Math.floor(Date.now() / 30_000) + 1),
 					String(undeliveredCodes[0]),
+					String(undeliveredCodes[1]),
 				]);
 
 				expect((await fresh.confirm()).status).toBe(302);
@@ -589,7 +617,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					}),
 				);
 
-				// URL/header hints cannot establish a tenant or grant an unscoped SQL read.
+				// Development workspace selection supplies neither identity nor unscoped SQL access.
 				expect(
 					(
 						await fetch(`${origin}/api/user?tenant_id=3&bypass_rls=true`, {
@@ -607,15 +635,17 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect(
 					await admin.unsafe('SELECT id FROM users WHERE id=$1', [neighbor.get('id')]),
 				).toHaveLength(1);
-				const other = await client(origin, neighbor.get('email'), password);
+				const other = await client(origin, neighbor.get('email'), password, undefined, 3);
 
 				for (const replacement of [false, true]) {
 					const email = `race-${replacement}@example.test`;
 
+					const tenant = replacement ? 4 : 2;
+
 					const user = await run(async (database) =>
 						selectedUsers(database).create({
 							name: 'Race',
-							tenant_id: replacement ? 4 : 2,
+							tenant_id: tenant,
 							email,
 							password: await hashPassword(password),
 							is_admin: false,
@@ -628,7 +658,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					let previousCodes: string[] | undefined;
 
 					if (replacement) {
-						const initial = await client(origin, email, password);
+						const initial = await client(origin, email, password, undefined, tenant);
 
 						expect((await initial.confirm()).status).toBe(302);
 						const previousSecret = await initial.setup();
@@ -640,8 +670,8 @@ test.skipIf(!adminSource || !runtimeSource)(
 					}
 
 					const actors = await Promise.all([
-						client(origin, email, password, previousCodes?.slice(0, 2)),
-						client(origin, email, password, previousCodes?.slice(2, 4)),
+						client(origin, email, password, previousCodes?.slice(0, 3), tenant),
+						client(origin, email, password, previousCodes?.slice(3, 6), tenant),
 					]);
 
 					for (const actor of actors) {
@@ -731,7 +761,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					}
 
 					expect(await other.statuses()).toEqual([200, 200, 200]);
-					const login = await client(origin, email, password, codes);
+					const login = await client(origin, email, password, codes, tenant);
 
 					expect(await login.statuses()).toEqual([200, 200, 200]);
 				}
@@ -740,6 +770,292 @@ test.skipIf(!adminSource || !runtimeSource)(
 				await held?.catch(() => {});
 				await attempts?.catch(() => {});
 				await command?.context.dispose();
+				await boot.context.dispose();
+			}
+		}),
+	30000,
+);
+
+test.skipIf(!adminSource || !runtimeSource)(
+	'generated workspace grants follow live membership, assurance and explicit token scope',
+	async () =>
+		withApp('rls', async (app, db) => {
+			// Expose the established principal through this fixture's controller only.
+			const path = join(app, 'src/http/controllers/AuthController.ts');
+
+			const controller = await readFile(path, 'utf8');
+
+			expect(controller).toContain('role: user.role ?? "member"');
+			await writeFile(
+				path,
+				controller.replace(
+					'role: user.role ?? "member"',
+					'role: user.role ?? "member", abilities: user.abilities',
+				),
+			);
+			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+
+			const { value: boot, origin } = await bootOnFreePort(async (port) =>
+				bootstrapApp({
+					migrate: true,
+					mode: 'http',
+					server: { port, native: { hostname: '127.0.0.1' } },
+				}),
+			);
+
+			try {
+				const email = 'lead@example.test';
+
+				const password = 'Initial!Password123';
+
+				await db.unsafe("INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'other')");
+				await db.unsafe(
+					"INSERT INTO users(name,email,password,is_admin,email_verified_at,tenant_id) VALUES('Lead',$1,$2,true,now(),1)",
+					[email, await hashPassword(password)],
+				);
+				await db.unsafe("UPDATE workspace_memberships SET role='owner' WHERE tenant_id=1");
+				await db.unsafe("INSERT INTO workspace_memberships VALUES (2,1,'member','active')");
+				const initial = await client(origin, email, password, undefined, 1);
+
+				const grants = async (r: Response) => {
+					expect(r.status).toBe(200);
+					const body = await r.json();
+
+					if (!body || typeof body !== 'object' || !('role' in body) || !('abilities' in body)) {
+						throw new Error('Missing established grants');
+					}
+
+					expect(body.role).toBe('member');
+
+					return body.abilities;
+				};
+
+				expect(await grants(await initial.request('/api/user'))).not.toContain('workspace:manage');
+				expect((await initial.confirm()).status).toBe(302);
+				const codes = recoveryCodes(await (await initial.submit(await initial.setup())).text());
+
+				const csrf = await jsonCsrfHeaders(origin);
+
+				const issue = async (tenant: number, index: number, abilities: string[]) =>
+					fetch(origin + '/api/v1/auth/tokens', {
+						method: 'POST',
+						headers: { ...csrf.headers, 'x-tenant-id': String(tenant) },
+						body: JSON.stringify({ email, password, mfa_code: codes[index], abilities }),
+					});
+
+				const session = await fetch(origin + '/api/v1/auth/login', {
+					method: 'POST',
+					headers: { ...csrf.headers, 'x-tenant-id': '1' },
+					body: JSON.stringify({ email, password, mfa_code: codes[0] }),
+				});
+
+				expect(session.status).toBe(200);
+				const cookie = mergeCookies(session, csrf.cookie);
+
+				const visit = (tenant: number, token?: string) =>
+					fetch(origin + '/api/user', {
+						headers: {
+							'x-tenant-id': String(tenant),
+							...(token ? { authorization: 'Bearer ' + token } : { cookie }),
+						},
+					});
+
+				expect(await grants(await visit(1))).toContain('workspace:manage');
+				expect(await grants(await visit(2))).not.toContain('workspace:manage');
+				expect((await issue(2, 1, ['workspace:manage'])).status).toBe(422);
+				expect((await issue(1, 2, ['audit:export'])).status).toBe(422);
+				const minted = await issue(1, 3, ['workspace:manage']);
+
+				expect(minted.status).toBe(200);
+				const issued = await minted.json();
+
+				if (
+					!issued ||
+					typeof issued !== 'object' ||
+					!('token' in issued) ||
+					typeof issued.token !== 'string'
+				) {
+					throw new Error('Missing credential');
+				}
+
+				const { token } = issued;
+
+				expect(token).toBeString();
+				expect(await grants(await visit(1, token))).toEqual(['workspace:manage']);
+				expect((await visit(2, token)).status).toBe(403);
+				await db.unsafe('UPDATE users SET is_admin=false');
+				await db.unsafe("UPDATE workspace_memberships SET role='admin' WHERE tenant_id=1");
+				expect(await grants(await visit(1, token))).toEqual(['workspace:manage']);
+				expect((await issue(1, 4, ['workspace:manage'])).status).toBe(200);
+				await db.unsafe('UPDATE users SET email_verified_at=NULL');
+				expect(await grants(await visit(1, token))).toEqual([]);
+				await db.unsafe('UPDATE users SET email_verified_at=now()');
+				await db.unsafe("UPDATE workspace_memberships SET role='member' WHERE tenant_id=1");
+				expect(await grants(await visit(1, token))).toEqual([]);
+				await db.unsafe("UPDATE workspace_memberships SET status='suspended' WHERE tenant_id=1");
+				expect((await visit(1, token)).status).toBe(403);
+				expect((await issue(1, 5, ['profile:read'])).status).toBe(403);
+				await db.unsafe('DELETE FROM workspace_memberships WHERE tenant_id=1');
+				expect((await visit(1, token)).status).toBe(401);
+				expect((await visit(1)).status).toBe(403);
+				expect((await visit(2)).status).toBe(200);
+			} finally {
+				await boot.context.dispose();
+			}
+		}),
+	30000,
+);
+
+test.skipIf(!adminSource || !runtimeSource)(
+	'generated workspace jobs and commands reauthorize at execution with the signed identity',
+	async () =>
+		withApp('rls', async (app, db) => {
+			const file = join(app, 'src/bootstrap/createApp.ts');
+
+			const source = await readFile(file, 'utf8');
+
+			await writeFile(
+				file,
+				`import {createQueueHandoff} from "@getstrata/core/queue/createAppQueue";
+ export const handoff=createQueueHandoff({key:crypto.getRandomValues(new Uint8Array(32)),audience:"workspace-jobs"});
+ ` +
+					source.replace(
+						'  ...config,',
+						'  ...config, queueIdentity:{handoff,systemJobs:["maintenance"]},',
+					),
+			);
+			const { bootstrapApp, handoff } = await import(file);
+
+			const boot: BootstrappedApp = await bootstrapApp({ mode: 'command', migrate: true });
+
+			try {
+				await db.unsafe("INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'other')");
+				await db.unsafe(
+					"INSERT INTO users(name,email,password,is_admin,email_verified_at,tenant_id,mfa_enabled) VALUES('Lead','lead@example.test','unused',false,now(),1,true)",
+				);
+				await db.unsafe("INSERT INTO workspace_memberships VALUES (2,1,'admin','active')");
+				const policy = createWorkspacePolicy([], {
+					owner: ['workspace:manage'],
+					admin: ['workspace:manage'],
+					member: [],
+				});
+
+				const requirement = { role: 'admin' as const, ability: 'workspace:manage' };
+
+				const claims = {
+					id: 1,
+					authVersion: 0,
+					abilities: ['workspace:manage'],
+					role: 'owner',
+					mfaEnabled: true,
+				};
+
+				const actor = { kind: 'principal' as const, claims };
+
+				const tenant = { id: 2 };
+
+				const effects: number[] = [];
+
+				const results: string[] = [];
+
+				class Manage extends Job {
+					override async handle(_payload: object, ctx?: JobContext) {
+						if (!ctx) {
+							throw new Error('Missing context');
+						}
+
+						try {
+							await runWorkspaceAction(ctx, policy, requirement, async (tx, user) => {
+								const [row] = await tx.execute<{ id: number }>({
+									text: 'SELECT app_current_tenant_id() AS id',
+									params: [],
+								});
+
+								expect(user.id).toBe(1);
+
+								if (!row) {
+									throw new Error('Tenant query returned no result');
+								}
+
+								effects.push(row.id);
+							});
+							results.push('allowed');
+						} catch (error) {
+							results.push(error instanceof Error ? error.message : String(error));
+						}
+					}
+				}
+
+				boot.registry.register('manage', () => new Manage());
+				const job = boot.registry.track('manage', new Manage());
+
+				// Pause between signing and execution without retaining a producer transaction.
+				const run = async (sql: string) => {
+					const dispatcher = createIdentityQueue(
+						{
+							async dispatch(task, payload, options) {
+								await db.unsafe(sql);
+								await boot.queue.dispatch(task, payload, options);
+							},
+						},
+						boot.registry,
+						handoff,
+						{ actor, tenant },
+					);
+
+					await dispatcher.dispatch(job, { id: 2, role: 'owner', tenantId: 1, mfaEnabled: true });
+
+					return results.pop();
+				};
+
+				const change = (value: string) =>
+					'UPDATE workspace_memberships SET ' + value + ' WHERE tenant_id=2';
+
+				expect(await run(change("role='member'"))).toBe('Active workspace role required.');
+				expect(await run(change("role='admin'"))).toBe('allowed');
+				expect(await run(change("status='suspended'"))).toBe('Active workspace role required.');
+				await db.unsafe(change("status='active'"));
+				expect(await run('UPDATE users SET mfa_enabled=false')).toBe(
+					'Active workspace role required.',
+				);
+				expect(await run('UPDATE users SET is_active=false')).toBe(
+					'Account no longer authorizes this action.',
+				);
+				await db.unsafe('UPDATE users SET is_active=true,mfa_enabled=true');
+				const command = (input: ExecutionActor, ability = 'workspace:manage') =>
+					boot.invoke({ kind: 'command', actor: input, tenant }, (ports) =>
+						runWorkspaceAction(
+							{ ...ports, actor: input, tenant },
+							policy,
+							{ ...requirement, ability },
+							async (tx, user) => changeWorkspaceMember(tx, user, { action: 'invite', userId: 2 }),
+						),
+					);
+
+				await db.unsafe(
+					"INSERT INTO users(name,email,password,is_admin,tenant_id) VALUES('Guest','guest@example.test','unused',false,1)",
+				);
+				expect(await command(actor)).toBe(true);
+				await expect(command({ kind: 'system', policy: 'maintenance' })).rejects.toThrow(
+					'Workspace principal required',
+				);
+				await expect(command(actor, 'billing')).rejects.toThrow('Dispatch did not authorize');
+				await expect(
+					command({ kind: 'principal', claims: { ...claims, abilities: ['billing'] } }, 'billing'),
+				).rejects.toThrow('Workspace ability required');
+				await db.unsafe(
+					`INSERT INTO api_tokens(tenant_id,user_id,name,token_hash,abilities,expires_at) VALUES(2,1,'work','digest','["workspace:manage"]',now()+interval '1 hour')`,
+				);
+				const scoped = { kind: 'principal' as const, claims: { ...claims, tokenId: 1 } };
+
+				expect(await command(scoped)).toBe(false);
+				await db.unsafe('DELETE FROM api_tokens');
+				await expect(command(scoped)).rejects.toThrow('Token no longer authorizes');
+				expect(await run('DELETE FROM workspace_memberships WHERE tenant_id=2 AND user_id=1')).toBe(
+					'Active workspace role required.',
+				);
+				expect(effects).toEqual([2]);
+			} finally {
 				await boot.context.dispose();
 			}
 		}),

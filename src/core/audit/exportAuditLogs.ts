@@ -160,22 +160,8 @@ function createAuditExporter(options: AuditExporterOptions): AuditExporter {
 	};
 }
 
-function exportPendingAuditLogs(
-	runSql: AuditExportSql,
-	environment: EnvRecord = process.env,
-	signal?: AbortSignal,
-): Promise<number> {
-	return createAuditExporter({ runSql, environment })(signal);
-}
-
 export type { AuditExportConfig, AuditExporter, AuditExporterOptions, AuditExportSql };
 export type { AuditEvent, AuditEventContext } from './writeAuditEvent';
 export { writeAuditEvent } from './writeAuditEvent';
 export { createAuditLogMigration } from './auditSchema';
-export {
-	auditExportEnvSchema,
-	createAuditExporter,
-	exportPendingAuditLogs,
-	resolveAuditExportConfig,
-	SIEM_EXPORT_FORMATS,
-};
+export { auditExportEnvSchema, createAuditExporter, resolveAuditExportConfig, SIEM_EXPORT_FORMATS };

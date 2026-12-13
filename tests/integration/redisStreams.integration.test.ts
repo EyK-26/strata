@@ -168,6 +168,71 @@ async function agePending(client: RedisClient, key: string) {
 }
 
 describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
+	test('inline failure replays on Streams only in its original namespace with the same logical ID', async () => {
+		await fixture(async (client, keys, service) => {
+			const seen: string[] = [];
+
+			const job = new (class extends Job {
+				override readonly maxAttempts = 1;
+				override readonly priority = 'high';
+				async handle(_payload: object, context?: JobContext) {
+					seen.push(required(context).jobId);
+
+					if (seen.length === 1) {
+						throw new Error('Expected inline failure');
+					}
+				}
+			})();
+
+			const name = tracked(job);
+
+			process.env.APP_KEY_PREFIX = `other-${crypto.randomUUID()}`;
+			const inline = createAppQueue('sync', undefined, service, jobRegistry, undefined, {
+				queueKeys: keys,
+				visibilityMs: FIXTURE_VISIBILITY_MS,
+			});
+
+			const foreign = new RedisStreamsQueue(redisUrl, jobRegistry);
+
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
+
+			const worker = createFixtureWorker(redisUrl, service, jobRegistry, 0, keys);
+
+			let recordId: number | string | undefined;
+
+			try {
+				await inline.dispatch(job, {});
+				const failed = required(
+					(await service.listRecent(1000)).find((row) => row.job_name === name),
+				);
+
+				recordId = failed.id;
+				const id = required(seen[0]);
+
+				expect(failed.job_id).toBe(id);
+				await expect(queue.replay(job, {}, crypto.randomUUID())).rejects.toThrow('namespace');
+				await expect(
+					service.retry(failed.id, (row) => foreign.replay(job, row.payload, row.job_id ?? '')),
+				).rejects.toThrow('namespace');
+				await service.retry(failed.id, (row) => queue.replay(job, row.payload, row.job_id ?? ''));
+				expect(id.startsWith(`${streamQueueKey(keys[0])}/`)).toBe(true);
+				expect(await entries(client, keys[0])).toHaveLength(1);
+				await worker.processNext();
+				expect(seen).toEqual([id, id]);
+				expect((await service.listRecent(1000)).some((row) => row.id === failed.id)).toBe(false);
+			} finally {
+				await inline.close?.();
+				worker.close();
+				queue.close();
+				foreign.close();
+
+				if (recordId !== undefined) {
+					await service.delete(recordId).catch(() => {});
+				}
+			}
+		});
+	});
+
 	test('SQL failed-job replay preserves identity, resets controls, and retains recovery on rejected admission', async () => {
 		await fixture(async (client, keys, failedJobs, _persistence) => {
 			const service = failedJobs;

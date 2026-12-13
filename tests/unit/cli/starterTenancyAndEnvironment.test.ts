@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import {
+	chmodSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
@@ -342,7 +343,8 @@ describe('starter tenancy and private environment contract', () => {
 
 		const directory = temporaryDirectory();
 
-		writeFileSync(join(directory, '.env'), 'EXISTING=keep\n', { mode: 0o640 });
+		writeFileSync(join(directory, '.env'), 'EXISTING=keep\n');
+		chmodSync(join(directory, '.env'), 0o640);
 		createProjectEnvironment(directory, 'app', plan);
 		expect(readFileSync(join(directory, '.env'), 'utf8')).toBe('EXISTING=keep\n');
 		expect(statSync(join(directory, '.env')).mode & 0o777).toBe(0o640);

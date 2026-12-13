@@ -1,7 +1,6 @@
 import { valueService } from '@getstrata/core/contracts/services';
 import {
 	type AnyServiceToken,
-	assertServiceToken,
 	createServiceToken,
 	eraseServiceToken,
 	resolveTokenValue,
@@ -22,8 +21,6 @@ interface ServiceContainerLike {
 }
 
 function identity(key: ServiceKey): Key {
-	assertServiceToken(key);
-
 	return serviceTokenKey(key);
 }
 

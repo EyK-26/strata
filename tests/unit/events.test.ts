@@ -82,50 +82,108 @@ describe('EventBus', () => {
 		await expect(bus.dispatch('missing.event', { id: 1 })).resolves.toBeUndefined();
 	});
 
-	test('on/emit are aliases for listen/dispatch', async () => {
+	test('exposes a single event API without aliases or unrelated transaction listeners', () => {
+		const bus = new EventBus();
+
+		for (const name of [
+			'on',
+			'emit',
+			'listenTransactional',
+			'hasTransactionalListeners',
+			'dispatchTransactional',
+		]) {
+			expect(name in bus).toBe(false);
+		}
+	});
+
+	test('delivers in order after synchronous and asynchronous failures and reports both causes', async () => {
+		const bus = new EventBus();
+
+		const first = new Error('first failure');
+
+		const second = new Error('second failure');
+
+		const seen: string[] = [];
+
+		bus.listen('mail.sent', () => {
+			seen.push('first');
+			throw first;
+		});
+		bus.listen('mail.sent', async () => {
+			await Promise.resolve();
+			seen.push('second');
+			throw second;
+		});
+		bus.listen('mail.sent', () => {
+			seen.push('third');
+		});
+
+		const failure: unknown = await bus.dispatch('mail.sent', {}).catch((error: unknown) => error);
+
+		expect(seen).toEqual(['first', 'second', 'third']);
+		expect(failure).toBeInstanceOf(AggregateError);
+		expect((failure as AggregateError).errors).toEqual([first, second]);
+	});
+
+	test('an old unsubscribe cannot remove a new subscription to the same event', async () => {
 		const bus = new EventBus();
 
 		const seen: unknown[] = [];
 
-		bus.on('mail.sent', (payload) => {
+		const off = bus.listen('mail.sent', () => {});
+
+		off();
+		bus.listen('mail.sent', (payload) => {
 			seen.push(payload);
 		});
-		await bus.emit('mail.sent', { to: 'ada@example.com' });
-		expect(seen).toEqual([{ to: 'ada@example.com' }]);
-	});
-});
-
-test('transactional unsubscribe removes the final listener without changing ordinary or unrelated listeners', async () => {
-	const bus = new EventBus();
-
-	const seen: string[] = [];
-
-	const first = bus.listenTransactional('row.created', () => {
-		seen.push('first');
+		off();
+		await bus.dispatch('mail.sent', 1);
+		expect(seen).toEqual([1]);
 	});
 
-	const last = bus.listenTransactional('row.created', () => {
-		seen.push('last');
+	test('repeated unsubscribe cannot remove a re-registered handler while other listeners remain', async () => {
+		const bus = new EventBus();
+
+		const seen: string[] = [];
+
+		const listener = () => {
+			seen.push('re-registered');
+		};
+
+		bus.listen('mail.sent', () => {
+			seen.push('permanent');
+		});
+		const off = bus.listen('mail.sent', listener);
+
+		off();
+		bus.listen('mail.sent', listener);
+		off();
+		await bus.dispatch('mail.sent', null);
+		expect(seen).toEqual(['permanent', 're-registered']);
 	});
 
-	bus.listenTransactional('row.updated', () => {
-		seen.push('updated');
+	test('subscription changes during dispatch apply to the next dispatch', async () => {
+		const bus = new EventBus();
+
+		const seen: string[] = [];
+
+		const replacement = () => {
+			seen.push('replacement');
+		};
+
+		bus.listen('mail.sent', () => {
+			unsubscribe();
+			bus.listen('mail.sent', replacement);
+		});
+		const unsubscribe = bus.listen('mail.sent', () => {
+			seen.push('original');
+		});
+
+		await bus.dispatch('mail.sent', 1);
+		expect(seen).toEqual(['original']);
+		await bus.dispatch('mail.sent', 2);
+		expect(seen).toEqual(['original', 'replacement']);
 	});
-	bus.listen('row.created', () => {
-		seen.push('ordinary');
-	});
-	await bus.dispatchTransactional('row.created', {});
-	first();
-	expect(bus.hasTransactionalListeners('row.created')).toBe(true);
-	await bus.dispatchTransactional('row.created', {});
-	last();
-	last();
-	expect(bus.hasTransactionalListeners('row.created')).toBe(false);
-	expect(bus.hasTransactionalListeners('row.updated')).toBe(true);
-	await bus.dispatchTransactional('row.created', {});
-	await bus.dispatchTransactional('row.updated', {});
-	await bus.dispatch('row.created', {});
-	expect(seen).toEqual(['first', 'last', 'last', 'updated', 'ordinary']);
 });
 
 test('events public surface retains caller-owned dispatch and excludes ambient ownership', async () => {

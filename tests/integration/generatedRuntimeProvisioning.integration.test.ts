@@ -15,6 +15,7 @@ import {
 } from '../../packages/strata-starter/src/generate.ts';
 import { collectSpawnOutput } from '../../scripts/bun-test-output.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { installQualificationNotes } from '../helpers/qualificationNotes';
 import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
@@ -27,7 +28,10 @@ for (const [frontend, auth, tenancy] of [
 	['react', 'jwt', 'rls'],
 	['api', 'cookie-token', 'none'],
 	['api', 'headers', 'rls'],
+	['api', 'token', 'none'],
 	['api', 'token', 'rls'],
+	['react', 'cookie-token', 'none'],
+	['react', 'cookie-token', 'rls'],
 	['react', 'cookie', 'rls'],
 	['react', 'cookie-token-jwt', 'rls'],
 ] as const) {
@@ -78,7 +82,12 @@ for (const [frontend, auth, tenancy] of [
 
 				const app = join(dir, 'app');
 
-				generateProject({
+				// Run all six public profiles through the shipping flags. Keep the extra
+				// guard-specific fixtures separate from those production defaults.
+				const standard =
+					frontend === 'react' ? auth === 'cookie' || auth === 'cookie-token' : auth === 'token';
+
+				const plan = generateProject({
 					projectName: 'runtime',
 					targetDir: app,
 					layers: fixtureLayers(
@@ -86,12 +95,25 @@ for (const [frontend, auth, tenancy] of [
 							'runtime',
 							`--tenancy=${tenancy}`,
 							`--frontend=${frontend}`,
-							`--auth=${auth}`,
+							...(standard
+								? auth === 'cookie-token'
+									? ['--api-tokens']
+									: []
+								: [`--auth=${auth}`]),
 							'--yes',
 						]),
 					),
 					templateRoot: resolveTemplateRoot(),
 				});
+
+				expect(plan.layers.auth).toBe(auth);
+
+				if (standard) {
+					expect(plan.decisions.mfa).toBe(true);
+					expect(plan.decisions.emailVerification).toBe(true);
+					expect(plan.layers.registration).not.toBe(true);
+				}
+
 				const manifest = await Bun.file(join(app, 'package.json')).json();
 
 				for (const part of ['core', 'bootstrap', 'cli'] as const) {
@@ -143,6 +165,7 @@ for (const [frontend, auth, tenancy] of [
 					...(auth !== 'headers' && !cookie ? ['SIGNED_URL_SECRET'] : []),
 					...(token ? ['API_TOKEN_DEFAULT_EXPIRY_DAYS'] : []),
 					...(jwt ? ['JWT_SECRET'] : []),
+					...(standard ? ['KMS_ENCRYPTION_KEYRING'] : []),
 				]) {
 					expect(productionDocs, key).toContain(`\`${key}\``);
 				}
@@ -243,6 +266,10 @@ try {
  const authServices=app.context.container.resolve(STARTER_AUTH_SERVICES);
  assert.equal("flash" in authServices,process.env.FRONTEND_MODE==="react");
  assert.ok(authServices.csrf.secret);
+ assert.equal(authServices.config.registrationEnabled,false);
+ assert.equal(authServices.config.samlEnabled,false);
+ assert.equal(authServices.config.oauthEnabled,false);
+ assert.equal(authServices.config.scimEnabled,false);
  const response=await fetch("http://127.0.0.1:"+server.port+"/ready"); assert.equal(response.status,200);
  const health=await fetch("http://127.0.0.1:"+server.port+"/health",{headers:{host:"untrusted.invalid","x-tenant-id":"9999"}});
  assert.equal(health.status,process.env.PROBE_SCHEMA_DENIED==="true"?503:200);
@@ -292,11 +319,14 @@ try {
 						FEATURE_PUBLIC_READS: 'false',
 						FEATURE_API_TOKENS: String(token),
 						FEATURE_SCIM: 'false',
-						FEATURE_MFA: 'false',
+						FEATURE_MFA: String(standard),
+						...(standard
+							? { KMS_ENCRYPTION_KEYRING: encryptionKeyring(randomBytes(32).toString('hex')) }
+							: {}),
 						FEATURE_OAUTH: 'false',
 						FEATURE_BILLING: 'false',
 						FEATURE_SAML: 'false',
-						FEATURE_EMAIL_VERIFICATION: 'false',
+						FEATURE_EMAIL_VERIFICATION: String(standard),
 					};
 
 					for (const key of ['APP_DATABASE_URL', 'MIGRATION_DATABASE_URL', 'STRATA_APP_PASSWORD']) {

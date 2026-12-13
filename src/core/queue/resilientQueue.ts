@@ -3,10 +3,14 @@ import type { JobRegistry } from './jobRegistry';
 import { runQueueJob, snapshotQueueJobEnvelope } from './jobRunner';
 import {
 	DEFAULT_QUEUE_RETRY_POLICY,
+	DEFAULT_QUEUE_RUNTIME_CONFIG,
 	type QueueRetryPolicy,
+	type QueueRuntimeConfig,
 	snapshotQueueRetryPolicy,
+	snapshotQueueRuntimeConfig,
 } from './queueConfig';
 import type { QueueServices } from './queueServices';
+import { createQueueJobId, queueKeyForPriority } from './redisQueueKeys';
 import type { FailedJobRecord } from './types';
 
 class ResilientQueue implements Queue {
@@ -14,13 +18,16 @@ class ResilientQueue implements Queue {
 	private closing?: Promise<void>;
 	private closed = false;
 	private readonly retryPolicy: QueueRetryPolicy;
+	private readonly queueKeys: QueueRuntimeConfig['queueKeys'];
 	constructor(
 		private readonly failedJobs: Pick<QueueServices, 'recordFailure' | 'runAttempt'> &
 			Partial<Pick<QueueServices, 'recordRetryFailure'>>,
 		private readonly registry: JobRegistry,
 		retryPolicy: QueueRetryPolicy = DEFAULT_QUEUE_RETRY_POLICY,
+		runtime: QueueRuntimeConfig = DEFAULT_QUEUE_RUNTIME_CONFIG,
 	) {
 		this.retryPolicy = snapshotQueueRetryPolicy(retryPolicy);
+		this.queueKeys = snapshotQueueRuntimeConfig(runtime).queueKeys;
 	}
 
 	async dispatch<TPayload extends object>(
@@ -83,7 +90,7 @@ class ResilientQueue implements Queue {
 
 		const envelope = snapshotQueueJobEnvelope({
 			name,
-			jobId: jobId ?? crypto.randomUUID(),
+			jobId: jobId ?? createQueueJobId(queueKeyForPriority(job.priority, this.queueKeys)),
 			payload,
 			attempts: 0,
 			...(options?.handoff === undefined ? {} : { handoff: options.handoff }),

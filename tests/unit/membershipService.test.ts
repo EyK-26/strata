@@ -100,11 +100,17 @@ describe('MembershipService', () => {
 		await expect(service.requireOrgAccess(5, 'member', null)).rejects.toThrow(ForbiddenError);
 	});
 
-	test('requireOrgAccess grants global admins owner access', async () => {
+	test('platform administrators require explicit membership and retain their actual role', async () => {
 		const service = createService();
 
-		await expect(service.requireOrgAccess(5, 'owner', { id: 1, role: 'admin' })).resolves.toBe(
-			'owner',
+		await expect(service.requireOrgAccess(5, 'member', { id: 1, role: 'admin' })).rejects.toThrow(
+			'Organization membership required.',
+		);
+		const administrator = { id: 2, role: 'admin' } as const;
+
+		await expect(service.requireOrgAccess(5, 'member', administrator)).resolves.toBe('admin');
+		await expect(service.requireOrgAccess(5, 'owner', administrator)).rejects.toThrow(
+			'Organization membership required.',
 		);
 	});
 
@@ -130,7 +136,10 @@ describe('MembershipService', () => {
 		await expect(service.filterAccessibleOrganizationIds([5, 6, 7], null)).resolves.toEqual([]);
 		await expect(
 			service.filterAccessibleOrganizationIds([5, 6, 7], { id: 1, role: 'admin' }),
-		).resolves.toEqual([5, 6, 7]);
+		).resolves.toEqual([]);
+		await expect(
+			service.filterAccessibleOrganizationIds([5, 6, 7], { id: 2, role: 'admin' }),
+		).resolves.toEqual([5, 6]);
 		await expect(
 			service.filterAccessibleOrganizationIds([5, 6, 7], { id: 2, role: 'member' }),
 		).resolves.toEqual([5, 6]);

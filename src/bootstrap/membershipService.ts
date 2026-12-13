@@ -1,1 +1,288 @@
+import { resolveUserId, roleAllows } from '@getstrata/core/auth/accessControl';
+import type { AuthUser } from '@getstrata/core/auth/authContext';
+import type { OrganizationMemberRole } from '@getstrata/core/contracts/membership';
+import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
+import type { TransactionSession } from '@getstrata/core/database/session';
+import { ForbiddenError } from '@getstrata/core/errors/http';
+
+import type { MetadataPorts } from './persistenceContracts';
+
 export { resolveMembershipService } from '@getstrata/core/auth/membershipService';
+
+type ActiveMembership = { organization_id: number; role: OrganizationMemberRole };
+
+/** Read the account's live grants once, before business database access begins. */
+export function workspaceMetadata(
+	ports: ExecutionPersistence,
+	workspaceAbilities: NonNullable<MetadataPorts['workspaceAbilities']>,
+) {
+	return {
+		workspaceAbilities,
+		// Host selection replaces the single-account resolver in workspace mode.
+		userTenantId: async () => {
+			throw new Error('Workspace access requires host selection.');
+		},
+		memberships(user: AuthUser) {
+			const userId = resolveUserId(user);
+
+			const tokenId = user.tokenId;
+
+			return ports.policy.run(ports.database, { kind: 'identifier', identifier: userId }, (db) =>
+				db.execute<ActiveMembership>({
+					text: `SELECT m.tenant_id AS organization_id, m.role
+						FROM workspace_memberships m
+						WHERE m.user_id = $1 AND m.status = 'active'${
+							tokenId === undefined
+								? ''
+								: ` AND EXISTS (
+									SELECT 1 FROM api_tokens t
+									WHERE t.id = $2 AND t.user_id = m.user_id AND t.tenant_id = m.tenant_id
+										AND t.expires_at > NOW()
+								)`
+						}`,
+					params: tokenId === undefined ? [userId] : [userId, tokenId],
+				}),
+			);
+		},
+	};
+}
+
+/** Use inside a tenant transaction. The actor comes from the authenticated
+ * request or a trusted command/job envelope, never the action payload. */
+export async function requireWorkspaceRole(
+	db: TransactionSession,
+	actor: AuthUser,
+	minimum: OrganizationMemberRole = 'member',
+) {
+	if (actor.isActive !== true) {
+		throw new ForbiddenError('Active account required.');
+	}
+
+	const [row] = await db.execute<{ role: OrganizationMemberRole }>({
+		text: `SELECT role FROM workspace_memberships
+			WHERE tenant_id = app_current_tenant_id() AND user_id = $1 AND status = 'active'
+			FOR SHARE`,
+		params: [resolveUserId(actor)],
+	});
+
+	const assured = actor.mfaEnabled === true && Boolean(actor.emailVerifiedAt);
+
+	const role = assured ? row?.role : row && 'member';
+
+	if (!role || !roleAllows(role, minimum)) {
+		throw new ForbiddenError('Active workspace role required.');
+	}
+
+	return role;
+}
+
+type WorkspaceChange =
+	| { action: 'invite'; userId: number }
+	| { action: 'role'; userId: number; role: 'admin' | 'member' }
+	| { action: 'remove' | 'suspend' | 'resume'; userId: number };
+
+/** Only an owner can grant or withdraw administrator rights. Owner transfer
+ * is a separate operation. Repeating an invitation never restores access. */
+export async function changeWorkspaceMember(
+	db: TransactionSession,
+	actor: AuthUser,
+	change: WorkspaceChange,
+) {
+	const role = await requireWorkspaceRole(db, actor, 'admin');
+
+	if (actor.tokenId !== undefined && !actor.abilities?.includes('workspace:manage')) {
+		throw new ForbiddenError('Workspace management ability required.');
+	}
+
+	if (resolveUserId(actor) === change.userId || (change.action === 'role' && role !== 'owner')) {
+		throw new ForbiddenError('Workspace change is not permitted.');
+	}
+
+	if (change.action === 'invite') {
+		const rows = await db.execute({
+			text: `INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+				VALUES (app_current_tenant_id(), $1, 'member', 'invited')
+				ON CONFLICT DO NOTHING RETURNING user_id`,
+			params: [change.userId],
+		});
+
+		return rows.length === 1;
+	}
+
+	const target = `tenant_id = app_current_tenant_id() AND user_id = $1
+		AND (role = 'member' OR (role = 'admin' AND $2 = 'owner'))`;
+
+	let text: string;
+
+	const params = [change.userId, role];
+
+	switch (change.action) {
+		case 'role':
+			text = `UPDATE workspace_memberships SET role = $3 WHERE ${target}
+				AND status = 'active' AND $3 IN ('admin', 'member')`;
+			params.push(change.role);
+			break;
+		case 'suspend':
+			text = `UPDATE workspace_memberships SET status = 'suspended'
+				WHERE ${target} AND status = 'active'`;
+			break;
+		case 'resume':
+			text = `UPDATE workspace_memberships SET status = 'active'
+				WHERE ${target} AND status = 'suspended'`;
+			break;
+		case 'remove':
+			text = `DELETE FROM workspace_memberships WHERE ${target}`;
+			break;
+		default:
+			throw new TypeError('Unknown workspace change.');
+	}
+
+	const rows = await db.execute({ text: `${text} RETURNING user_id`, params });
+
+	return rows.length === 1;
+}
+
+/** The accepting principal must already be signed in to the shared account. */
+export async function acceptWorkspaceInvite(db: TransactionSession, user: AuthUser) {
+	if (!user.emailVerifiedAt || user.isActive !== true) {
+		throw new ForbiddenError('Verify your account before joining a workspace.');
+	}
+
+	const rows = await db.execute({
+		text: `UPDATE workspace_memberships SET status = 'active'
+			WHERE tenant_id = app_current_tenant_id() AND user_id = $1 AND status = 'invited'
+			RETURNING user_id`,
+		params: [resolveUserId(user)],
+	});
+
+	return rows.length === 1;
+}
+
+/** Explicit application grants, independent of the platform administrator role. */
+export type WorkspaceGrants = Readonly<Record<OrganizationMemberRole, readonly string[]>>;
+
+export function createWorkspacePolicy(base: readonly string[], extra: WorkspaceGrants) {
+	const snapshot = (additional: readonly string[]) => {
+		const values = [...new Set([...base, ...additional])];
+
+		if (values.some((value) => typeof value !== 'string' || !/^[\w][\w.:-]{0,99}$/.test(value))) {
+			throw new TypeError('Workspace grants must name individual abilities.');
+		}
+
+		return Object.freeze(values);
+	};
+
+	const grants = Object.freeze({
+		member: snapshot(extra.member),
+		admin: snapshot(extra.admin),
+		owner: snapshot(extra.owner),
+	});
+
+	// Before host selection an opaque credential can retain its explicit scopes.
+	// workspaceAccess intersects them with just the selected live membership.
+	const ceiling = [...new Set([...grants.member, ...grants.admin, ...grants.owner])];
+
+	return Object.freeze({
+		credentialCeiling: () => [...ceiling],
+		abilities: (role: OrganizationMemberRole) => grants[role],
+		async forIssuance(
+			database: import('@getstrata/core/contracts/persistence').SelectedSession,
+			tenantId: number,
+			account: import('@getstrata/core/contracts/authUserDirectory').AuthUserRecord,
+		) {
+			const [membership] = await database.execute<{ role: OrganizationMemberRole }>({
+				text: "SELECT role FROM workspace_memberships WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'",
+				params: [tenantId, account.id],
+			});
+
+			if (!membership) {
+				return null;
+			}
+
+			return grants[
+				account.mfa_enabled === true && account.email_verified_at ? membership.role : 'member'
+			];
+		},
+	});
+}
+
+type WorkspaceExecution = { readonly tenant?: { readonly id: number } } & Pick<
+	import('@getstrata/core/queue/job').JobContext,
+	'actor' | 'database' | 'policy'
+>;
+
+/** Call with the verified job context or trusted command envelope and its ports.
+ * Only identity and the dispatch-time ceiling cross the execution boundary.
+ * Hold the account, membership and optional token locks through the business write. */
+export async function runWorkspaceAction<T>(
+	context: WorkspaceExecution,
+	policy: ReturnType<typeof createWorkspacePolicy>,
+	required: { role: OrganizationMemberRole; ability: string },
+	work: (db: TransactionSession, user: AuthUser) => Promise<T>,
+): Promise<T> {
+	const { actor, tenant, database, policy: scope } = context;
+
+	if (!database || !scope || !tenant || actor?.kind !== 'principal') {
+		throw new ForbiddenError('Workspace principal required.');
+	}
+
+	const { id, authVersion, abilities, tokenId } = actor.claims;
+
+	if (
+		typeof id !== 'number' ||
+		!Number.isSafeInteger(id) ||
+		id <= 0 ||
+		typeof authVersion !== 'number' ||
+		!Number.isSafeInteger(authVersion) ||
+		authVersion < 0 ||
+		(tokenId !== undefined &&
+			(typeof tokenId !== 'number' || !Number.isSafeInteger(tokenId) || tokenId <= 0)) ||
+		!Array.isArray(abilities) ||
+		!abilities.includes(required.ability)
+	) {
+		throw new ForbiddenError('Dispatch did not authorize this action.');
+	}
+
+	return scope.run(database, { kind: 'tenant', tenantId: tenant.id }, async (tx) => {
+		const user = await scope.run(tx, { kind: 'identifier', identifier: id }, async (account) => {
+			const [row] = await account.execute<{ verified: Date | null; enrolled: boolean }>({
+				text: `SELECT email_verified_at AS verified, (to_jsonb(u)->>'mfa_enabled')::boolean AS enrolled
+       FROM users u WHERE id=$1 AND is_active AND auth_version=$2 FOR SHARE`,
+				params: [id, authVersion],
+			});
+
+			if (!row) {
+				throw new ForbiddenError('Account no longer authorizes this action.');
+			}
+
+			if (tokenId !== undefined) {
+				const [token] = await account.execute({
+					text: `SELECT 1 FROM api_tokens WHERE id=$1 AND tenant_id=$2 AND user_id=$3
+        AND expires_at>clock_timestamp() AND abilities::jsonb ? $4 FOR SHARE`,
+					params: [tokenId, tenant.id, id, required.ability],
+				});
+
+				if (!token) {
+					throw new ForbiddenError('Token no longer authorizes this action.');
+				}
+			}
+
+			return {
+				id,
+				isActive: true,
+				mfaEnabled: row.enrolled === true,
+				emailVerifiedAt: row.verified,
+				...(typeof tokenId === 'number' ? { tokenId } : {}),
+				abilities: [required.ability],
+			};
+		});
+
+		const role = await requireWorkspaceRole(tx, user, required.role);
+
+		if (!policy.abilities(role).includes(required.ability)) {
+			throw new ForbiddenError('Workspace ability required.');
+		}
+
+		return work(tx, user);
+	});
+}

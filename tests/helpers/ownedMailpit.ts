@@ -47,6 +47,9 @@ async function startOwnedMailpit(
 			'--publish',
 			`127.0.0.1:${ports.httpPort}:8025`,
 			MAILPIT_IMAGE,
+			// A Docker peer has no meaningful public hostname. PTR retries can
+			// otherwise delay the greeting beyond the application's HTTP budget.
+			'--smtp-disable-rdns',
 		]);
 
 		let closed = false;

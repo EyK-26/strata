@@ -289,6 +289,7 @@ async function completeBrowserSsoLogin(
   services: StarterAuthServices,
   profile: { email: string; name: string },
   label: "SAML" | "GitHub" | "OIDC",
+  request: Request,
 ): Promise<Response> {
   const mechanism = ({ SAML: "saml", GitHub: "github", OIDC: "oidc" } as const)[label];
 
@@ -351,7 +352,7 @@ async function completeBrowserSsoLogin(
 			: ''
 	}  const auth = services.session(ports);
 
-  const signed = await auth.signInRedirect(sessionUser(record), "/");
+  const signed = await auth.signInRedirect(sessionUser(record), "/", 302, { request });
 
   recordAuthSuccess(ports, services, "login", mechanism);
 

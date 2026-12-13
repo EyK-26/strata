@@ -6,9 +6,12 @@ import {
 } from '@getstrata/core/auth/passwordLogin';
 import type { AuthUserRecord } from '@getstrata/core/contracts/authUserDirectory';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
+import { ValidationError } from '@getstrata/core/errors/http';
 import {
 	emailRule,
+	maxLength,
 	minLength,
+	pattern,
 	required,
 	stringRule,
 	validateObject,
@@ -27,6 +30,53 @@ export function parseLoginCredentials(payload: unknown) {
 		email: body.email.toLowerCase(),
 		password: body.password,
 		mfa_code: body.mfa_code,
+	};
+}
+
+/** Omitted abilities issue an identity-only credential. Never infer a wildcard. */
+export function parseTokenCredentials(payload: unknown) {
+	const login = parseLoginCredentials(payload);
+
+	const { token_name, abilities = [] } = validateObject(payload, {
+		token_name: [stringRule(), minLength(1), maxLength(80), pattern(/^[^\p{Cc}]+$/u)],
+		abilities: [],
+	});
+
+	if (!Array.isArray(abilities) || abilities.length > 64) {
+		throw new ValidationError('Expected an array of up to 64 token abilities.');
+	}
+
+	const requested = new Set<string>();
+
+	for (const item of abilities) {
+		if (typeof item !== 'string' || !/^[\w][\w.:-]{0,99}$/.test(item)) {
+			throw new ValidationError('Expected a named token ability.');
+		}
+
+		requested.add(item);
+	}
+
+	return { ...login, tokenName: token_name ?? 'api', abilities: [...requested] };
+}
+
+export function grantTokenAbilities(requested: readonly string[], granted: readonly string[]) {
+	if (!granted.includes('*') && requested.some((ability) => !granted.includes(ability))) {
+		throw new ValidationError('Requested token abilities are unavailable.');
+	}
+
+	return requested;
+}
+
+export function parseCredentialManagement(payload: unknown) {
+	const { password, revoke } = validateObject(payload, {
+		password: [required(), stringRule()],
+		revoke: [stringRule(), pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/)],
+	});
+
+	return {
+		password,
+		device: revoke?.startsWith('device:') ? revoke.slice(7) : undefined,
+		tokenId: revoke?.startsWith('token:') ? Number(revoke.slice(6)) : undefined,
 	};
 }
 

@@ -33,12 +33,12 @@ export function renderApiAuthRoutes(
 ) {
 	const tokenLogin = plan.decisions.token
 		? `
-        "/api/v1/auth/login": {
+        "${plan.decisions.tokenLoginPath}": {
           POST: kernel.route(${renderAction(
 						actions,
 						'loginWithToken',
 						`async (request, _ports) => {
-            const { email, password, mfa_code } = await parseJsonBody(request, parseLoginCredentials);
+            const { email, password, mfa_code, tokenName, abilities } = await parseJsonBody(request, parseTokenCredentials);
 
             const refused = await authServices.credentialAdmission(request, email);
 
@@ -65,36 +65,39 @@ export function renderApiAuthRoutes(
 
             const user = { id: record.id, role: record.role };
 
-            const plain = \`strp_\${randomBytes(24).toString("hex")}\`;
+${
+	plan.decisions.tenantTable
+		? `            const grants = await authServices.workspace.forIssuance(_ports.database, _ports.established.tenant.id, record);
 
-            // API_TOKEN_DEFAULT_EXPIRY_DAYS bounds every minted token; unset means no expiry.
+            if (!grants) {
+              authServices.events.record("login", "denied", "password");
+
+              return privateJsonResponse({ error: "Active workspace membership required." }, { status: 403 });
+            }
+
+`
+		: ''
+}            const plain = \`strp_\${randomBytes(24).toString("hex")}\`;
+
             const expiryDays = authServices.config.tokenExpiryDays;
 
-            const expiresAt = expiryDays
-              ? new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000)
-              : null;
+            if (expiryDays === null) {
+              throw new Error("Missing API token expiry policy.");
+            }
+
+            const expiresAt = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000);
 
             await runAuthWrite(_ports, user.id, async (_ports) => {
               await _ports.database.model(ApiToken).create({
-                user_id: user.id,
-                name: "api",
+                user_id: user.id,${plan.decisions.tenantTable ? '\n                tenant_id: _ports.established.tenant.id,' : ''}
+                name: tokenName,
                 token_hash: hashApiToken(plain, authServices.config.tokenPepper),
-                abilities: JSON.stringify(authServices.roleAbilities(user.role)),
-                expires_at: expiresAt ? authTimestamp(_ports, expiresAt) : null,
+                abilities: JSON.stringify(grantTokenAbilities(abilities, ${plan.decisions.tenantTable ? 'grants' : 'authServices.roleAbilities(user.role)'})),
+                expires_at: authTimestamp(_ports, expiresAt),
               });
             });
-            const payload = privateJsonResponse({ token: plain, expires_at: expiresAt?.toISOString() ?? null });
+            const payload = privateJsonResponse({ token: plain, expires_at: expiresAt.toISOString() });
 
-            ${
-							cookie
-								? `const sessionAuth = authServices.session(_ports);
-
-            const { setCookie } = await sessionAuth.signIn(sessionUser(record));
-
-            payload.headers.append("set-cookie", setCookie);
-            `
-								: ''
-						}
             recordAuthSuccess(_ports, authServices, "login", "password");
 
             return payload;
@@ -115,7 +118,7 @@ export function renderApiAuthRoutes(
               id: record.id,
               name: record.name ?? record.email,
               email: record.email,
-              role: record.role,
+              role: user.role,
             });
           }`,
 					)}, { auth: "required", identity: true }),
@@ -346,8 +349,9 @@ export function renderApiAuthRoutes(
         },`
 		: '';
 
-	const jsonAccountManagement = jsonCookieAccounts
-		? `
+	const jsonAccountManagement =
+		jsonCookieAccounts || (plan.decisions.token && (mfa || verify))
+			? `
         ${
 					verify
 						? `"/api/v1/auth/verification-notification": {
@@ -375,7 +379,9 @@ export function renderApiAuthRoutes(
 				}
         ${
 					mfa
-						? `"/api/v1/auth/confirm-password": {
+						? `${
+								cookie
+									? `"/api/v1/auth/confirm-password": {
           POST: kernel.route(${renderAction(
 						actions,
 						'confirmPassword',
@@ -408,7 +414,9 @@ export function renderApiAuthRoutes(
           }`,
 					)}, { auth: "verified", identity: true }),
         },
-        "/api/v1/auth/mfa": {
+`
+									: ''
+							}        "/api/v1/auth/mfa": {
           GET: kernel.route(${renderAction(
 						actions,
 						'showMfaSetup',
@@ -428,7 +436,7 @@ export function renderApiAuthRoutes(
 						`async (request, _ports) => {
             const user = await _ports.auth.requireUser(request);
 
-            const fields = await parseJsonBody(request, (payload) => validateObject(payload, { secret: [required(), stringRule()], code: [required(), stringRule()] }));
+            const fields = await parseJsonBody(request, (payload) => validateObject(payload, { secret: [required(), stringRule()], code: [required(), stringRule()]${cookie ? '' : ', password: [required(), stringRule()]'} }));
 
             const secret = String(fields.secret).trim();
 
@@ -440,7 +448,15 @@ export function renderApiAuthRoutes(
               return refused;
             }
 
-            const step = findTotpStep(secret, String(fields.code).trim());
+${
+	cookie
+		? ''
+		: `            if (user.tokenId === undefined || !record.password || !(await verifyPassword(fields.password, record.password))) {
+              return privateJsonResponse({ error: "Confirm your password." }, { status: 403 });
+            }
+
+`
+}            const step = findTotpStep(secret, String(fields.code).trim());
 
             if (step === null) {
               return privateJsonResponse({ error: "Could not confirm that code." }, { status: 422 });
@@ -450,11 +466,85 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse({ recoveryCodes });
           }`,
-					)}, { auth: "verified", passwordConfirm: true, identity: true }),
+					)}, { auth: "verified", ${cookie ? 'passwordConfirm: true, ' : ''}identity: true }),
         },`
 						: ''
 				}`
-		: '';
+			: '';
+
+	const credentials =
+		cookie || plan.decisions.token
+			? `
+        "/api/v1/auth/credentials": {
+          POST: kernel.route(${renderAction(
+						actions,
+						'manageCredentials',
+						`async (request, _ports) => {
+            const { user, credentialSource } = await _ports.auth.resolveWithSource(request);
+
+            if (!user || ${cookie ? 'credentialSource !== "session"' : 'credentialSource !== "bearer" || user.tokenId === undefined'}) {
+              return privateJsonResponse({ error: "Unsupported credential." }, { status: 403 });
+            }
+
+            const command = await parseJsonBody(request, parseCredentialManagement);
+
+            const userId = Number(user.id);
+
+            const { email } = await authServices.directory(_ports).findByIdOrThrow(userId);
+
+            const refused = await authServices.credentialAdmission(request, email ?? null);
+
+            if (refused) {
+              return refused;
+            }
+
+            return runWithLoginUser(_ports, email ?? "", command.password, async (account, ports, verified) => {
+              if (!account?.is_active || account.id !== userId || account.auth_version !== user.authVersion || !verified(account.password)) {
+                return privateJsonResponse({ error: "Confirm your password." }, { status: 403 });
+              }
+${
+	cookie
+		? `
+              const store = authServices.session(ports).store;
+
+              if (command.device) {
+                await store.revokeDevice(userId, command.device);
+              }
+
+              const devices = await store.devices(userId, request);
+`
+		: ''
+}
+${
+	plan.decisions.token
+		? `
+              const tokens = ports.database.model(ApiToken);
+
+              const scope = { user_id: userId${plan.decisions.tenantTable ? ', tenant_id: ports.established.tenant.id' : ''} };
+
+              if (command.tokenId) {
+                await tokens.repository().deleteWhere({ where: { ...scope, id: command.tokenId } });
+              }
+
+              const personalTokens = await tokens.where(scope).get();
+`
+		: ''
+}
+              return privateJsonResponse({${cookie ? '\n                devices: devices.map(item => ({ ...item, device: "device:" + item.device })),' : ''}${
+								plan.decisions.token
+									? `
+                tokens: personalTokens.map(item => ({
+                  token: "token:" + item.get("id"), name: item.get("name"),
+                  lastUsedAt: item.get("last_used_at"), expiresAt: item.get("expires_at"),
+                })),`
+									: ''
+							}
+              });
+            });
+          }`,
+					)}, { auth: "required", identity: true }),
+        },`
+			: '';
 
 	const csrfRoute = `
         "/api/v1/auth/csrf": {
@@ -467,7 +557,7 @@ export function renderApiAuthRoutes(
 					)}),
         },`;
 
-	const cookieJsonAuth = plan.decisions.cookieJsonLogin
+	const sessionLogin = cookie
 		? `
         "/api/v1/auth/login": {
           POST: kernel.route(${renderAction(
@@ -501,7 +591,7 @@ export function renderApiAuthRoutes(
 
             const sessionAuth = authServices.session(_ports);
 
-            const { setCookie } = await sessionAuth.signIn(sessionUser(record));
+            const { setCookie } = await sessionAuth.signIn(sessionUser(record), { request });
 
             const payload = privateJsonResponse({ ok: true });
 
@@ -513,7 +603,13 @@ export function renderApiAuthRoutes(
             });
           }`,
 					)}, { identity: true }),
-        },
+        },`
+		: '';
+
+	const sessionOnly = cookie && !bearerApi;
+
+	const sessionAccount = sessionOnly
+		? `
         "/api/v1/auth/me": {
           GET: kernel.route(${renderAction(
 						actions,
@@ -527,7 +623,7 @@ export function renderApiAuthRoutes(
               id: record.id,
               name: record.name ?? record.email,
               email: record.email,
-              role: record.role,
+              role: user.role,
             });
           }`,
 					)}, { auth: "required", identity: true }),
@@ -605,7 +701,7 @@ export function renderApiAuthRoutes(
               return failed;
             }
 
-            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "SAML");
+            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "SAML", request);
 
             login.headers.append("set-cookie", clearSamlStateCookie(authServices.config.oauth));
 
@@ -690,7 +786,7 @@ export function renderApiAuthRoutes(
               return failed;
             }
 
-            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "GitHub");
+            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "GitHub", request);
 
             login.headers.append("set-cookie", clearOAuthStateCookie(authServices.config.oauth));
 
@@ -790,7 +886,7 @@ export function renderApiAuthRoutes(
               return failed;
             }
 
-            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "OIDC");
+            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "OIDC", request);
 
             login.headers.append("set-cookie", clearOidcPkceCookie(authServices.config.oauth));
 
@@ -814,7 +910,7 @@ ${
       const authServices = dependencies.container.resolve(STARTER_AUTH_SERVICES);`
 }
 
-      return {${csrfRoute}${samlRoutes}${githubRoutes}${oidcRoutes}${cookieJsonAuth}${tokenLogin}${jsonRegister}${jwtLogin}${apiUser}${jsonPassword}${jsonVerify}${jsonAccountManagement}
+      return {${csrfRoute}${credentials}${samlRoutes}${githubRoutes}${oidcRoutes}${sessionLogin}${sessionAccount}${tokenLogin}${jsonRegister}${jwtLogin}${apiUser}${jsonPassword}${jsonVerify}${jsonAccountManagement}
       };
     }${actions ? '' : ','}`
 		: '';

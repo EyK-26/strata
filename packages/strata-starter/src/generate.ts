@@ -1,15 +1,21 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { copyTree, removeIfExists, writeText } from './copy.ts';
+import { copyTree, formatGeneratedTree, removeIfExists, writeText } from './copy.ts';
 import { createProjectEnvironment } from './createEnvironment.ts';
 import { usesComposePostgres } from './databaseDefaults.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
+import { installCapability } from './installCapability.ts';
 import type { ParsedFlags } from './parseArgs.ts';
 import { parseCreateStrataArgs, usage } from './parseArgs.ts';
 import { resolveStarterPlan } from './prompt.ts';
 import { renderAgentInstructions } from './renderAgentInstructions.ts';
-import { renderAuthDirectory, renderAuthProvider, renderPendingMfaTs } from './renderAuth.ts';
+import {
+	renderAuthConfig,
+	renderAuthDirectory,
+	renderAuthProvider,
+	renderPendingMfaTs,
+} from './renderAuth.ts';
 import { renderReactPages, renderSiteCss } from './renderAuthViews.ts';
 import {
 	renderConfigTs,
@@ -169,6 +175,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	}
 
 	writeText(join(src, 'config/app.ts'), renderConfigTs(plan, projectName));
+	writeText(join(src, 'config/auth.ts'), renderAuthConfig(plan));
 	writeText(join(src, 'bootstrap/server.ts'), renderServerTs());
 	writeText(join(targetDir, 'strata.config.ts'), renderStrataConfigTs());
 	writeText(join(src, 'bootstrap/database.ts'), renderDatabaseTs(projectName, plan));
@@ -204,7 +211,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	}
 
 	if (decisions.token) {
-		writeText(join(src, 'models/ApiToken.ts'), renderApiTokenModel());
+		writeText(join(src, 'models/ApiToken.ts'), renderApiTokenModel(plan));
 	} else {
 		removeIfExists(join(src, 'models/ApiToken.ts'));
 	}
@@ -353,7 +360,7 @@ function printNextSteps(
 	console.log('Run it directly with bun strata <command> from inside the app directory.\n');
 }
 
-function generateProject(options: GenerateOptions): StarterFeaturePlan {
+function generateProject(options: GenerateOptions, formatter?: 'bun'): StarterFeaturePlan {
 	assertProjectName(options.projectName);
 	const plan = compileStarterFeatures(options.layers, options.reference);
 
@@ -399,6 +406,7 @@ function generateProject(options: GenerateOptions): StarterFeaturePlan {
 			JSON.stringify(
 				{
 					version: plan.version,
+					formatter,
 					emittedArtifacts: [
 						...new Set([...inventory(options.targetDir), '.strata/generator.json']),
 					].sort(),
@@ -407,6 +415,10 @@ function generateProject(options: GenerateOptions): StarterFeaturePlan {
 				2,
 			),
 		);
+
+		if (formatter) {
+			formatGeneratedTree(options.targetDir);
+		}
 	} catch (error) {
 		// Never remove a path replaced by another owner while rendering.
 		try {
@@ -433,6 +445,25 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 	let flags: ParsedFlags;
 
 	try {
+		const [command] = argv;
+
+		if (command?.startsWith('install:')) {
+			if (argv.length !== 1) {
+				throw new Error('Run the installer without options in the project directory.');
+			}
+
+			const files = installCapability(cwd, command, resolveTemplateRoot(), generateProject);
+
+			if (files.length === 0) {
+				console.log('Capability already installed.');
+			} else {
+				console.log(files.join('\n'));
+				console.log('Review .env.example, configure .env, run bun install and bun run db:migrate.');
+			}
+
+			return 0;
+		}
+
 		flags = parseCreateStrataArgs(argv);
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : error);
@@ -451,12 +482,15 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 
 		const { projectName, targetDir } = resolveProjectTarget(plan.projectName, cwd);
 
-		const features = generateProject({
-			projectName,
-			targetDir,
-			layers: plan.layers,
-			templateRoot: resolveTemplateRoot(),
-		});
+		const features = generateProject(
+			{
+				projectName,
+				targetDir,
+				layers: plan.layers,
+				templateRoot: resolveTemplateRoot(),
+			},
+			'bun',
+		);
 
 		createProjectEnvironment(targetDir, projectName, features);
 

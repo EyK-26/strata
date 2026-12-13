@@ -218,6 +218,10 @@ for (const tenancy of ['rls'] as const) {
 		`generated postgres ${tenancy} suspension fences every credential, replay and concurrent issuance without losing tenant isolation`,
 		async () =>
 			withApp(tenancy, async (app, admin) => {
+				// Exercise the real local tenant selector for the account in workspace two.
+				process.env.TENANT_DEV_HEADERS = 'true';
+				const workspace = { 'x-tenant-id': '2' };
+
 				const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
@@ -473,6 +477,18 @@ for (const tenancy of ['rls'] as const) {
 					const id = Number(target.get('id'));
 
 					observedUserId = id;
+					const memberships = await boot.invoke(
+						{ kind: 'command', actor: { kind: 'system', policy: 'fixture.account-memberships' } },
+						({ database, policy }: ExecutionPersistence) =>
+							policy.run(database, { kind: 'identifier', identifier: id }, (db) =>
+								db.execute({
+									text: "SELECT tenant_id FROM workspace_memberships WHERE user_id = $1 AND status = 'active'",
+									params: [id],
+								}),
+							),
+					);
+
+					expect(memberships).toEqual([{ tenant_id: 2 }]);
 					const csrf = await jsonCsrfHeaders(origin);
 
 					async function post(path: string, body: object | URLSearchParams, cookie = csrf.cookie) {
@@ -483,6 +499,7 @@ for (const tenancy of ['rls'] as const) {
 							redirect: 'manual',
 							headers: {
 								...csrf.headers,
+								...workspace,
 								cookie,
 								'content-type': form ? 'application/x-www-form-urlencoded' : 'application/json',
 								accept: form ? 'text/html' : 'application/json',
@@ -494,6 +511,7 @@ for (const tenancy of ['rls'] as const) {
 					async function authStatus(cookie?: string, bearer?: string, basic = false) {
 						const response = await fetch(`${origin}/api/user`, {
 							headers: {
+								...workspace,
 								...(cookie ? { cookie } : {}),
 								...(bearer
 									? { authorization: `Bearer ${bearer}` }
@@ -512,7 +530,15 @@ for (const tenancy of ['rls'] as const) {
 					}
 
 					async function credentials() {
-						const response = await post('/api/v1/auth/login', {
+						const session = await post('/api/v1/auth/login', {
+							email: 'target@example.test',
+							password,
+							mfa_code: nextProof(),
+						});
+
+						expect(session.status).toBe(200);
+						expect(await session.json()).toEqual({ ok: true });
+						const response = await post('/api/v1/auth/tokens', {
 							email: 'target@example.test',
 							password,
 							mfa_code: nextProof(),
@@ -521,7 +547,7 @@ for (const tenancy of ['rls'] as const) {
 						expect(response.status).toBe(200);
 						const token = await responseToken(response);
 
-						const cookie = mergeCookies(response, csrf.cookie);
+						const cookie = mergeCookies(session, csrf.cookie);
 
 						const jwtResponse = await post('/api/auth/token', {
 							email: 'target@example.test',
@@ -564,7 +590,10 @@ for (const tenancy of ['rls'] as const) {
 					const read = () => run((database) => selectedUsers(database).findOrFail(id));
 
 					async function sso() {
-						const begin = await fetch(`${origin}/auth/oidc`, { redirect: 'manual' });
+						const begin = await fetch(`${origin}/auth/oidc`, {
+							redirect: 'manual',
+							headers: workspace,
+						});
 
 						expect(begin.status).toBe(302);
 						const location = new URL(begin.headers.get('location') ?? '');
@@ -578,7 +607,7 @@ for (const tenancy of ['rls'] as const) {
 
 						return fetch(
 							`${origin}/auth/oidc/callback?code=${nonce}&state=${encodeURIComponent(location.searchParams.get('state') ?? '')}`,
-							{ redirect: 'manual', headers: { cookie } },
+							{ redirect: 'manual', headers: { ...workspace, cookie } },
 						);
 					}
 
@@ -659,6 +688,15 @@ for (const tenancy of ['rls'] as const) {
 					expect(
 						(
 							await post('/api/v1/auth/login', {
+								email: 'target@example.test',
+								password,
+								mfa_code: generateTotp(secret),
+							})
+						).status,
+					).toBe(422);
+					expect(
+						(
+							await post('/api/v1/auth/tokens', {
 								email: 'target@example.test',
 								password,
 								mfa_code: generateTotp(secret),
@@ -767,7 +805,7 @@ for (const tenancy of ['rls'] as const) {
 					expect(waiting).toBe(true);
 
 					expect(completed).toBe(false);
-					const racingLogin = post('/api/v1/auth/login', {
+					const racingLogin = post('/api/v1/auth/tokens', {
 						email: 'target@example.test',
 						password,
 						mfa_code: generateTotp(secret),
@@ -959,7 +997,7 @@ for (const tenancy of ['rls'] as const) {
 							),
 						);
 
-					// The actual bcrypt boundary must hold neither the lookup transaction nor its row.
+					// The actual password verification boundary must hold neither the lookup transaction nor its row.
 					const verify = Bun.password.verify.bind(Bun.password);
 
 					for (const mutation of [

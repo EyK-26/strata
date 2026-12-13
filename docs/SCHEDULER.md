@@ -4,6 +4,8 @@
 
 `runDueScheduledTasks(schedule, now, options)` returns the number of tasks it successfully ran and completed. A task claimed/completed by another runner, or blocked by overlap, is skipped. A handler exception or coordination failure rejects the run; it does not silently fall back to local execution. Zero-argument callbacks remain valid. The public `ScheduledTask.run` contract now takes a context: code invoking callbacks directly must supply one; normal applications should use the runner, which establishes ownership.
 
+The application registers `audit-export` every minute only when `FEATURE_SIEM_EXPORT=true` at schedule creation. Credential pruning runs independently every 15 minutes when configured. There is no default heartbeat. An idle schedule acquires no leases and opens no job scopes.
+
 ## Redis coordination
 
 Production defaults to `SCHEDULER_COORDINATION=redis`, requiring `REDIS_URL` when there is due work. You can configure `coordination`, `redisUrl` and `namespace` through runner options. Namespaces are trimmed, nonempty and at most 512 characters. The default namespace derives from `APP_KEY_PREFIX`. A run owns and closes its Redis connection after all admitted tasks settle. Injected `leaseStore` implementations retain caller ownership; they must implement the same atomic acquire/renew/complete/release contract and their own bounded command deadlines.

@@ -76,3 +76,78 @@ test('core retires test-state modules while bootstrap keeps application testing 
 		expect(await Bun.file(new URL(path, import.meta.url)).exists()).toBe(false);
 	}
 });
+
+test('adapter internals remain available only on their dedicated subpaths', async () => {
+	const core = await import('../../src/framework/public-api.ts');
+
+	const moved: Array<[object, string[]]> = [
+		[await import('@getstrata/core/auth/authContext'), ['authContext']],
+		[await import('@getstrata/core/auth/membershipContext'), ['membershipContext']],
+		[await import('@getstrata/core/http/requestMetaContext'), ['requestMetaContext']],
+		[await import('@getstrata/core/tenant/tenantContext'), ['tenantContext']],
+		[await import('@getstrata/core/tracing/traceContext'), ['traceContextStorage']],
+		[await import('@getstrata/core/auth/scimAuthMiddleware'), ['createScimAuthMiddleware']],
+		[
+			await import('@getstrata/core/runtime/appKeyPrefix'),
+			[
+				'namespacedRedisKey',
+				'otelServiceName',
+				'sdkClientClassName',
+				'siemEventType',
+				'smtpEhloHost',
+			],
+		],
+		[
+			await import('@getstrata/core/database/query'),
+			[
+				'buildAdvancedWhereClause',
+				'buildJoinClause',
+				'buildOrderByClause',
+				'buildQueryWhereClause',
+				'buildWhereClause',
+				'parseQualifiedColumn',
+				'qualifyColumn',
+				'resolveQualifiedColumn',
+				'resolveSoftDeleteColumn',
+			],
+		],
+		[
+			await import('@getstrata/core/lifecycle/gracefulShutdown'),
+			['lifecycleEnvSchema', 'shutdownTimeoutWithMargin'],
+		],
+		[await import('@getstrata/core/scheduler/schedule'), ['schedulerEnvSchema']],
+		[
+			await import('@getstrata/core/storage/storage'),
+			['storageEnvSchema', 'snapshotStorageConfig'],
+		],
+		[await import('@getstrata/core/mail/mailer'), ['snapshotSmtpConfig', 'buildSmtpPayload']],
+		[
+			await import('@getstrata/core/tenant/enableTenantRls'),
+			['generatedRlsBootstrapSql', 'RLS_HELPER_SQL'],
+		],
+	];
+
+	for (const [module, names] of moved) {
+		for (const name of names) {
+			expect(name in core, name).toBe(false);
+			expect(name in module, name).toBe(true);
+		}
+	}
+
+	const scim = await import('@getstrata/core/auth/scimAuthMiddleware');
+
+	expect(scim.createScimAuthMiddleware).toBe(scim.createScimAuthenticator);
+});
+
+test('bootstrap exposes one root name per queue token and database health check', async () => {
+	const bootstrap = await import('../../src/bootstrap/public-api.ts');
+
+	const config = await import('@getstrata/bootstrap/config');
+
+	const health = await import('@getstrata/bootstrap/health');
+
+	expect('CORE_QUEUE_TOKEN' in bootstrap).toBe(false);
+	expect('checkDatabase' in bootstrap).toBe(false);
+	expect(bootstrap.APPLICATION_QUEUE).toBe(config.CORE_QUEUE_TOKEN);
+	expect(bootstrap.pingDatabase).toBe(health.checkDatabase);
+});

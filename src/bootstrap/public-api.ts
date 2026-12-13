@@ -44,7 +44,6 @@ export {
 	CORE_EVENT_BUS_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
-	CORE_QUEUE_TOKEN,
 	CSRF_TARGET_ORIGIN_CONFIG_KEY,
 	DATABASE_URL_CONFIG_KEY,
 	DEFAULT_APP_PORT,
@@ -83,7 +82,7 @@ export { discoverModels } from './discoverModels.ts';
 export type { DiscoverModulesOptions } from './discoverModules.ts';
 export { createModuleDiscovery, ensureModulesLoaded } from './discoverModules.ts';
 export type { CreateHealthRoutesOptions } from './health.ts';
-export { checkDatabase, checkRedis, createHealthRoutes, pingDatabase } from './health.ts';
+export { checkRedis, createHealthRoutes, pingDatabase } from './health.ts';
 export {
 	type RouteModelAuthorization,
 	type RouteModelBindingPorts,

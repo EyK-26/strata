@@ -11,6 +11,8 @@ import type { GenerateOptions } from './types.ts';
 function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 	const layers = plan.layers;
 
+	const tokenPath = plan.decisions.tokenLoginPath;
+
 	const rows = ['| Method | Path | Notes |', '| --- | --- | --- |'];
 
 	rows.push(
@@ -20,8 +22,10 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 
 	if (plan.decisions.token) {
 		rows.push(
-			'| `POST` | `/api/v1/auth/login` | `{ email, password }` returns `{ token }`. Requires `GET /api/v1/auth/csrf` then `X-CSRF-Token`. |',
-			'| `GET` | `/api/v1/auth/me` | Requires `Authorization: Bearer <token>`. |',
+			`| \`POST\` | \`${tokenPath}\` | \`{ email, password, token_name?, abilities?, mfa_code? }\` returns \`{ token, expires_at }\`. Requires \`GET /api/v1/auth/csrf\` then \`X-CSRF-Token\`. |`,
+			plan.decisions.cookie
+				? '| `GET` | `/api/v1/auth/me` | Current user from the session or bearer token. |'
+				: '| `GET` | `/api/v1/auth/me` | Requires `Authorization: Bearer <token>`. |',
 		);
 	}
 
@@ -33,7 +37,7 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 
 	if (plan.decisions.users) {
 		rows.push(
-			'| `POST` | `/api/v1/auth/register` | Returns neutral `{ ok: true }` (201); sign in separately. |',
+			'| `POST` | `/api/v1/auth/register` | When `FEATURE_REGISTRATION=true`, returns neutral `{ ok: true }` (201). Sign in separately. |',
 			'| `POST` | `/api/v1/auth/forgot-password` | Sends a signed reset link through the mail driver. |',
 			'| `POST` | `/api/v1/auth/reset-password` | Consumes the signed link. |',
 			...(plan.decisions.bearerApi
@@ -49,11 +53,12 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 	}
 
 	if (plan.decisions.cookie) {
+		rows.push(
+			'| `POST` | `/api/v1/auth/login` | `{ email, password }` sets the session cookie and returns `{ ok: true }`. Requires CSRF. |',
+		);
+
 		if (!plan.decisions.token) {
-			rows.push(
-				'| `POST` | `/api/v1/auth/login` | `{ email, password }` sets the session cookie and returns `{ ok: true }`. Requires CSRF. |',
-				'| `GET` | `/api/v1/auth/me` | Current user from the session cookie. |',
-			);
+			rows.push('| `GET` | `/api/v1/auth/me` | Current user from the session cookie. |');
 		}
 	}
 
@@ -63,7 +68,16 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		);
 	}
 
-	if (plan.decisions.cookieVerification) {
+	if (plan.decisions.cookie || plan.decisions.token) {
+		rows.push(
+			'| `POST` | `/api/v1/auth/credentials` | Confirm with `{ password }` to list credentials. Include a returned handle as `revoke` to revoke it. |',
+		);
+	}
+
+	if (
+		plan.decisions.cookieVerification ||
+		(plan.decisions.token && plan.decisions.emailVerification)
+	) {
 		rows.push(
 			'| `POST` | `/api/v1/auth/verification-notification` | Authenticated owner resend; verification is not required. Requires CSRF. |',
 		);
@@ -74,6 +88,13 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 			'| `POST` | `/api/v1/auth/confirm-password` | Verify the current password and set an epoch-bound confirmation cookie. Requires verified session and CSRF. |',
 			'| `GET` | `/api/v1/auth/mfa` | Returns a fresh proposed `{ secret, otpauth }`; requires verified session. Does not enable MFA. |',
 			'| `POST` | `/api/v1/auth/mfa` | `{ secret, code }` enables MFA and returns `{ recoveryCodes }` once. Requires verified session, password confirmation and CSRF; revokes prior credentials. Login again with `mfa_code`. |',
+		);
+	}
+
+	if (plan.decisions.token && !plan.decisions.cookie && plan.decisions.mfa) {
+		rows.push(
+			'| `GET` | `/api/v1/auth/mfa` | Request a proposed secret and enrollment URI with a verified bearer account. |',
+			'| `POST` | `/api/v1/auth/mfa` | Submit `{ password, secret, code }`. Save the returned recovery codes and sign in again with `mfa_code`. |',
 		);
 	}
 
@@ -113,7 +134,7 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 	const authNote = !plan.decisions.users
 		? `Auth is \`headers\`. Send \`x-authenticated-user-id\` (and optional \`x-authenticated-user-role\`) for local work and tests. There are no login endpoints and no \`users\` table. Production must set \`AUTH_DEV_HEADERS=false\`, which turns those headers off and leaves you without a guard, so pick another auth layer before you ship.`
 		: plan.decisions.token
-			? `Sign in with \`GET /api/v1/auth/csrf\` then \`POST /api/v1/auth/login\` (send \`X-CSRF-Token\`), then send \`Authorization: Bearer <token>\` on every request. Tokens are stored hashed in \`api_tokens\` and expire after \`API_TOKEN_DEFAULT_EXPIRY_DAYS\` (30 in \`.env.example\`). The response includes \`expires_at\`.`
+			? `Sign in with \`GET /api/v1/auth/csrf\` then \`POST ${tokenPath}\` (send \`X-CSRF-Token\`), then send \`Authorization: Bearer <token>\` on every request. Tokens are stored hashed in \`api_tokens\` and expire after \`API_TOKEN_DEFAULT_EXPIRY_DAYS\` (30 in \`.env.example\`). The response includes \`expires_at\`.`
 			: plan.decisions.cookie
 				? `Sign in with \`GET /api/v1/auth/csrf\` then \`POST /api/v1/auth/login\`; preserve the session and CSRF cookies. The response sets a cookie and returns \`{ ok: true }\`. API mode does not serve HTML login or registration forms.`
 				: `Mint a JWT with \`POST /api/auth/token\`, then send \`Authorization: Bearer <jwt>\`. JWTs expire; re-mint rather than refreshing in place.`;
@@ -341,7 +362,20 @@ The starter schema includes \`audit_log\`, with tenant RLS when selected. Write 
 ${renderSupportingToolsReadme(projectName, plan)}${
 		plan.decisions.users
 			? `
-For the first production admin, apply migrations and run \`bun strata auth:provision-admin --email operator@example.test --name "Initial Operator" --password-stdin${plan.decisions.tenantTable ? ' --tenant 1' : ''} < /run/secrets/initial_admin_password\` before admitting traffic. Supply your own private secret-manager-mounted file, not a demo password. Passwords require at least 16 characters and at most 72 UTF-8 bytes. Tenant-enabled applications require an existing tenant ID; this command does not create tenants. It refuses existing admins/accounts, records a transactional one-time claim, and does not mark email verified or enroll MFA. Additional admins and recovery remain explicit application administration. The command does not migrate or seed automatically.
+See \`src/config/auth.ts\` for installed guards. Public registration starts ${layers.registration ? 'enabled' : 'disabled'}. Set \`FEATURE_REGISTRATION\` to change it. ${plan.decisions.mfa && plan.decisions.emailVerification ? 'Verify the email address and enroll MFA before using administrator privileges.' : 'Privileged access requires a verified email and MFA. Provide both before enabling administrator access.'}
+
+Use \`POST /api/v1/auth/credentials\` with \`{ password }\` to list credentials${plan.decisions.cookie ? ' from a signed-in session with CSRF' : ' with the current API token'}. Send a listed handle in \`revoke\` to remove it.${plan.decisions.rls ? ' The host selects the workspace. Access requires an active membership there.' : ''}
+
+From the app root, use \`bunx create-strata install:scim\` for provisioning${plan.decisions.serverViews ? ', `install:oidc` or `install:saml` for browser sign-in, and `install:api` for external API tokens' : ''}. Review changes and copy required settings from \`.env.example\` with your own secrets. Run \`bun install\` and \`bun run db:migrate\`.
+
+For the first production admin, apply migrations and run \`bun strata auth:provision-admin --email operator@example.test --name "Initial Operator" --password-stdin${plan.decisions.tenantTable ? ' --tenant 1' : ''} < /run/secrets/initial_admin_password\` before admitting traffic. Supply your own private secret-manager-mounted file, not a demo password. Passwords require at least 16 characters and at most 256 UTF-8 bytes. Tenant-enabled applications require an existing tenant ID; this command does not create tenants. It refuses existing admins/accounts, records a transactional one-time claim, and does not mark email verified or enroll MFA. Additional admins and recovery remain explicit application administration. The command does not migrate or seed automatically.
+${
+	plan.decisions.mfa && plan.decisions.emailVerification
+		? `
+Sign in with the provisioned email and password at \`POST /api/v1/auth/login\`. First fetch \`GET /api/v1/auth/csrf\`, retain the cookie and send \`X-CSRF-Token\` on writes. ${plan.decisions.cookie ? 'Keep the session cookie. Send a verification message with `POST /api/v1/auth/verification-notification`, open the signed email link and confirm verification. Confirm the password at `POST /api/v1/auth/confirm-password`.' : 'Use the returned bearer token for `POST /api/v1/auth/verification-notification`. POST to the exact signed URL in the email to verify the address.'} Request a secret with \`GET /api/v1/auth/mfa\`, scan its URI in an authenticator and submit ${plan.decisions.cookie ? '`{ secret, code }`' : '`{ password, secret, code }`'} to \`POST /api/v1/auth/mfa\`. Store the recovery codes securely. Enrollment revokes prior credentials. Sign in again with a fresh \`mfa_code\`.
+`
+		: ''
+}${plan.decisions.tenantUsers ? 'The first administrator owns the selected workspace. Define named workspace abilities in `workspaceGrants` in `src/config/auth.ts`. A verified owner or administrator with MFA receives `workspace:manage` there. Platform privileges never replace active membership.\n' : ''}
 
 Optional development demo accounts: run \`bun run db:seed:demo\` explicitly after migrations. This command refuses production and staging. It creates these accounts with password \`StrataDemo!ChangeMe\`:
 
@@ -358,11 +392,11 @@ Edit the account pages in \`resources/js/Pages/Auth\` and the stylesheet in \`pu
 
 - Welcome: \`/\`
 - Sign in: \`/login\`
-- Register: \`/register\`
+- Register when enabled: \`/register\`
 - Forgot password: \`/forgot-password\`
 - Reset password: signed \`/reset-password\` (mail log when \`MAIL_DRIVER=log\`)
 ${layers.extras.emailVerification ? '- Verify email: `/email/verify`\n' : ''}${layers.extras.mfa ? '- MFA challenge: `/login/mfa` and setup: `/account/mfa`\n' : ''}${layers.extras.oauthGithub ? '- GitHub: `/auth/github` (needs `FEATURE_OAUTH=true`). Failures on the callback are JSON, not the login page. State is signed and bound to the browser by the HttpOnly `oauth_state` cookie from `createOAuthStateCookie()`. The callback requires the matching cookie and clears it.\n' : ''}${layers.extras.oidc ? '- OIDC: `/auth/oidc` (needs `FEATURE_OAUTH=true` plus `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`; otherwise the login link stays hidden and the route is 404). AES-256-GCM encrypted PKCE cookie `oidc_pkce`. Callback failures are JSON, not the login page.\n' : ''}
-Cookie name is \`strata_session\`. Forms send CSRF as \`_token\`.
+The cookie defaults to \`<APP_KEY_PREFIX>_session\`. Forms send CSRF as \`_token\`.
 
 ${plan.decisions.saml ? 'SAML start/ACS bind RelayState to a dedicated HttpOnly `saml_state` cookie with `SameSite=None; Secure`. Configure the selected provider and set `FEATURE_SAML=true`; HTTPS is required even in development.\n' : ''}
 ${plan.decisions.saml || plan.decisions.github || plan.decisions.oidc ? 'Browser state cookies use `__Host-` names in production for issue, verification and clearing. Each provider uses a separate purpose key.\n' : ''}
@@ -372,15 +406,15 @@ ${plan.decisions.oidc ? 'The PKCE cookie encrypts the bound state, nonce, verifi
 	}${
 		plan.decisions.jsonCookieAccounts
 			? `
-JSON cookie account flows: fetch \`GET /api/v1/auth/csrf\`, retain the cookie and send \`X-CSRF-Token\` on writes (browser clients use credentials). Register through \`POST /api/v1/auth/register\` (neutral 201), login through \`POST /api/v1/auth/login\` (session cookie), and read \`GET /api/v1/auth/me\`. Reset through \`POST /api/v1/auth/forgot-password\` then signed \`POST /api/v1/auth/reset-password\` with \`{ password }\`.
+JSON cookie account flows: fetch \`GET /api/v1/auth/csrf\`, retain the cookie and send \`X-CSRF-Token\` on writes (browser clients use credentials). When enabled, register through \`POST /api/v1/auth/register\` (neutral 201), login through \`POST /api/v1/auth/login\` (session cookie), and read \`GET /api/v1/auth/me\`. Reset through \`POST /api/v1/auth/forgot-password\` then signed \`POST /api/v1/auth/reset-password\` with \`{ password }\`. Signed account links require POST because opening the URL with GET does not consume a token.
 ${layers.extras.emailVerification ? 'Verify through signed `POST /api/v1/auth/verify-email`; authenticated unverified owners resend through `POST /api/v1/auth/verification-notification`.\n' : ''}${layers.extras.mfa ? 'MFA setup: `GET /api/v1/auth/mfa`, confirm the current password through `POST /api/v1/auth/confirm-password`, then submit `{ secret, code }` to `POST /api/v1/auth/mfa`. Store the returned recovery codes safely; enrollment revokes credentials. Login again with `{ email, password, mfa_code }` using a TOTP or one-use recovery code. Missing code returns JSON 401 `mfa_required`.\n' : ''}
-These routes return JSON, not account pages. The client owns account forms and handling the signed mail URL: submit to its unchanged path/query, with CSRF; opening the URL with GET does not consume a token. No HTML registration/reset page or automatic login is generated for these modes. All auth JSON is private/no-store. API docs list routes; the SPA scaffold is an example client, not a complete account-management UI.
+The JSON endpoints return private, non-cacheable responses. Submit signed JSON reset links to the original path and query with CSRF.
 `
 			: ''
 	}${
 		plan.decisions.token
 			? `
-Opaque token login: \`POST /api/v1/auth/login\` with \`{ "email", "password" }\`. Register: \`POST /api/v1/auth/register\`. Forgot/reset: \`POST /api/v1/auth/forgot-password\` and signed \`POST /api/v1/auth/reset-password\`. Send \`Authorization: Bearer\` after login.
+Opaque token login: \`POST ${plan.decisions.tokenLoginPath}\` with \`{ "email", "password" }\`. Optional fields include \`token_name\`, \`abilities\` and \`mfa_code\`. Omitted abilities grant identity only. Register when enabled with \`POST /api/v1/auth/register\`. Forgot/reset: \`POST /api/v1/auth/forgot-password\` and signed \`POST /api/v1/auth/reset-password\`. Send \`Authorization: Bearer <token>\` after login.${plan.decisions.mfa && !plan.decisions.cookie ? ' Request setup with `GET /api/v1/auth/mfa`, then send `{ password, secret, code }` to `POST /api/v1/auth/mfa`. Save the recovery codes and sign in again.' : ''}
 `
 			: ''
 	}${

@@ -109,11 +109,11 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 			[expired],
 		);
 		await admin.unsafe(
-			"INSERT INTO api_tokens (user_id,name,token_hash,expires_at) SELECT 1+seq%2,'batch','expired-'||seq,$1 FROM generate_series(1,1001) AS seq",
+			"INSERT INTO api_tokens (user_id,tenant_id,name,token_hash,expires_at) SELECT 1+seq%2,1+seq%2,'batch','expired-'||seq,$1 FROM generate_series(1,1001) AS seq",
 			[expired],
 		);
 		await admin.unsafe(
-			"INSERT INTO api_tokens (user_id,name,token_hash,expires_at) VALUES (1,'active','active',NOW()+interval '1 day'),(2,'permanent','permanent',NULL)",
+			"INSERT INTO api_tokens (user_id,tenant_id,name,token_hash,expires_at) VALUES (1,1,'active','active',NOW()+interval '1 day'),(2,2,'permanent','permanent',NULL)",
 		);
 
 		const remaining = async () => {
@@ -130,7 +130,9 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 		const schedule = createAppSchedule({
 			environment: {},
 			auditExport: async () => 0,
-			invoke: async (_envelope, work) => work(),
+			invoke: async () => {
+				throw new Error('Disabled schedule must not start a system job');
+			},
 			authCredentialPruning: { invoke, tables },
 		});
 
@@ -155,9 +157,10 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 		}
 
 		expect(await run(tick)).toBe(0);
-		expect(await run(new Date(tick.getTime() + quarterHour))).toBe(3);
+		// Only credential pruning is enabled. No heartbeat or disabled export may claim a slot.
+		expect(await run(new Date(tick.getTime() + quarterHour))).toBe(1);
 		expect(await remaining()).toEqual({ one_time: 1, sessions: 1, tokens: 2 });
-		expect(await run(new Date(tick.getTime() + 3 * 24 * 60 * 60 * 1_000))).toBe(3);
+		expect(await run(new Date(tick.getTime() + 3 * 24 * 60 * 60 * 1_000))).toBe(1);
 		expect(await remaining()).toEqual({ one_time: 1, sessions: 1, tokens: 2 });
 
 		await runGeneratedMigration(admin, indexes, 'down');

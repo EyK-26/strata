@@ -56,6 +56,43 @@ function addedListeners(signal: NodeJS.Signals, before: readonly unknown[]) {
 }
 
 describe('bootstrap App', () => {
+	test('metrics authorization uses each app’s environment at construction', async () => {
+		const token = crypto.randomUUID();
+
+		const environment = {
+			APP_ENV: 'test',
+			DATABASE_URL: UNOPENED_POSTGRES.url,
+			METRICS_TOKEN: token,
+		};
+
+		const port = await unusedPort();
+
+		const first = track(new App(appOptions(port, { environment })));
+
+		environment.METRICS_TOKEN = crypto.randomUUID();
+		await first.serve();
+		const secondPort = await unusedPort();
+
+		const second = track(new App(appOptions(secondPort, { environment })));
+
+		await second.serve();
+		const scrape = async (target: number, bearer?: string) => {
+			const response = await fetch(`http://127.0.0.1:${target}/metrics`, {
+				headers: bearer ? { authorization: `Bearer ${bearer}` } : {},
+			});
+
+			await response.text();
+
+			return response.status;
+		};
+
+		expect(await scrape(port)).toBe(404);
+		expect(await scrape(port, token)).toBe(200);
+		expect(await scrape(port, environment.METRICS_TOKEN)).toBe(404);
+		expect(await scrape(secondPort, token)).toBe(404);
+		expect(await scrape(secondPort, environment.METRICS_TOKEN)).toBe(200);
+	});
+
 	test('serve assembles framework routes behind the HTTP transport and stop releases the port', async () => {
 		const port = await unusedPort();
 

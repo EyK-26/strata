@@ -63,7 +63,7 @@ export interface StarterFeaturePlan {
 		tenantUsers: boolean;
 		cookieVerification: boolean;
 		jsonVerification: boolean;
-		cookieJsonLogin: boolean;
+		tokenLoginPath: '/api/v1/auth/login' | '/api/v1/auth/tokens';
 		htmlCookieAccounts: boolean;
 		signedUrls: boolean;
 		dedicatedSigningSecret: boolean;
@@ -171,9 +171,7 @@ export function compileStarterFeatures(
 		if (!['metrics', 'billing', 'webhooks'].includes(key)) {
 			requirements.push({
 				feature: key,
-				capability: ['mfa', 'oauthGithub', 'oidc', 'saml'].includes(key)
-					? 'auth:cookie'
-					: 'auth:users',
+				capability: ['oauthGithub', 'oidc', 'saml'].includes(key) ? 'auth:cookie' : 'auth:users',
 			});
 		}
 
@@ -205,7 +203,12 @@ export function compileStarterFeatures(
 		throw new Error(`Invalid starter feature plan: ${conflicts.join(' ')}`);
 	}
 
+	if (input.registration !== undefined && typeof input.registration !== 'boolean') {
+		throw new Error('Invalid public registration setting.');
+	}
+
 	const layers = Object.freeze({
+		...(input.registration === true ? { registration: true } : {}),
 		frontend: input.frontend,
 		auth: input.auth,
 		tenancy: input.tenancy,
@@ -263,7 +266,7 @@ export function compileStarterFeatures(
 		tenantUsers: tenantTable && users,
 		cookieVerification: cookie && layers.extras.emailVerification,
 		jsonVerification: (bearerApi || jsonCookieAccounts) && layers.extras.emailVerification,
-		cookieJsonLogin: cookie && !bearerApi,
+		tokenLoginPath: cookie ? ('/api/v1/auth/tokens' as const) : ('/api/v1/auth/login' as const),
 		htmlCookieAccounts: cookie && serverViews,
 		signedUrls: users,
 		dedicatedSigningSecret: users && !cookie,
@@ -299,6 +302,7 @@ export function compileStarterFeatures(
 		'AGENTS.md',
 		'package.json',
 		'src/bootstrap/createApp.ts',
+		'src/config/auth.ts',
 		'src/routes/api.ts',
 		'src/routes/web.ts',
 		'src/routes/index.ts',

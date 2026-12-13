@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 
-import { hashApiToken, resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
+import { hashApiToken, readApiToken, resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 
 describe('hashApiToken', () => {
 	test('hashes with the explicit pepper and rejects an absent key', () => {
@@ -29,4 +29,24 @@ describe('hashApiToken', () => {
 		);
 		expect(() => resolveTokenPepper({ APP_ENV: 'production' })).toThrow('TOKEN_HASH_PEPPER');
 	});
+});
+
+test('stored API claims fail closed and coalesce timestamp writes for one minute', () => {
+	const now = Date.now();
+
+	const read = (
+		abilities: string,
+		last_used_at: Date | null = null,
+		expires_at: Date | string = new Date(now + 1),
+	) => readApiToken({ get: (key) => ({ abilities, last_used_at, expires_at })[key] }, now);
+
+	for (const invalid of ['{', '{}', '[1]', '["*"]', '[""]']) {
+		expect(read(invalid)).toBeNull();
+	}
+
+	expect(read('[]', null, 'bad')).toBeNull();
+	expect(read('[]', null, new Date(now))).toBeNull();
+	expect(read('["read"]')).toEqual({ abilities: ['read'], touch: true });
+	expect(read('[]', new Date(now - 59999))?.touch).toBe(false);
+	expect(read('[]', new Date(now - 60000))?.touch).toBe(true);
 });

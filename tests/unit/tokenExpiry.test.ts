@@ -15,16 +15,16 @@ describe('resolveDefaultTokenExpiryDays', () => {
 		}
 	});
 
-	test('returns null when the env var is unset', () => {
+	test('uses 30 days when the env var is unset', () => {
 		delete process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS;
 
-		expect(resolveDefaultTokenExpiryDays(process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS)).toBeNull();
+		expect(resolveDefaultTokenExpiryDays(process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS)).toBe(30);
 	});
 
-	test('returns null for blank values', () => {
+	test('uses 30 days for blank values', () => {
 		process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS = '   ';
 
-		expect(resolveDefaultTokenExpiryDays(process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS)).toBeNull();
+		expect(resolveDefaultTokenExpiryDays(process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS)).toBe(30);
 	});
 
 	test('rejects invalid integers', () => {
@@ -40,8 +40,8 @@ describe('resolveDefaultTokenExpiryDays', () => {
 	});
 
 	test('returns positive integer day counts', () => {
-		process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS = '30';
+		process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS = '7';
 
-		expect(resolveDefaultTokenExpiryDays(process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS)).toBe(30);
+		expect(resolveDefaultTokenExpiryDays(process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS)).toBe(7);
 	});
 });

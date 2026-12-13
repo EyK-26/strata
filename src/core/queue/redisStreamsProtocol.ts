@@ -3,6 +3,7 @@ import type { RedisClient } from 'bun';
 import type { QueueJobEnvelope } from './jobRunner';
 import { DEFAULT_QUEUE_VISIBILITY_MS } from './queueConfig';
 import type { QueueReservationAction } from './queueQuarantine';
+import { streamQueueKey } from './redisQueueKeys';
 import {
 	CANCEL_STREAM,
 	CLAIM_STREAM,
@@ -14,10 +15,6 @@ import {
 } from './redisStreamsScripts.ts';
 
 const STREAM_GROUP = 'strata-workers-v1';
-
-function streamQueueKey(queueKey: string): string {
-	return `${queueKey}:stream`;
-}
 
 function streamDeadLetterKey(queueKey: string): string {
 	return `${streamQueueKey(queueKey)}:invalid`;

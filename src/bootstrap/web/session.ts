@@ -63,6 +63,7 @@ export interface SessionUser {
 	is_admin?: boolean;
 	is_active?: boolean;
 	auth_version?: number;
+	mfa_enabled?: boolean;
 	email_verified_at?: Date | string | null;
 }
 
@@ -77,6 +78,7 @@ interface SessionRow {
 	is_admin?: boolean | null;
 	is_active?: boolean | number | string | null;
 	auth_version?: number;
+	mfa_enabled?: boolean;
 	email_verified_at?: Date | string | null;
 	session_valid_after?: Date | string | null;
 	expires_at?: Date;
@@ -90,9 +92,12 @@ export type LoadSessionUser = (
 	policy: ScopedPolicy,
 	rls: boolean,
 	sessionId: string,
+	idleSeconds: number,
 ) => Promise<SessionUser | null>;
 
 export interface SessionCreateMeta {
+	/** The browser signing in again. Its previous same-account cookie is retired on successful login. */
+	request?: Request;
 	userAgent?: string | null;
 	ipAddress?: string | null;
 }
@@ -141,6 +146,7 @@ function mapSessionUserRow(row: SessionRow): SessionUser {
 		...(row.auth_version !== undefined ? { auth_version: row.auth_version } : {}),
 		learn_subscriber: Boolean(row.learn_subscriber),
 		is_admin: Boolean(row.is_admin),
+		...(row.mfa_enabled !== undefined ? { mfa_enabled: row.mfa_enabled === true } : {}),
 		...(row.is_active !== undefined
 			? { is_active: row.is_active === true || row.is_active === 1 || row.is_active === '1' }
 			: {}),
@@ -148,19 +154,35 @@ function mapSessionUserRow(row: SessionRow): SessionUser {
 	};
 }
 
+const DEFAULT_IDLE_SECONDS = 2 * 60 * 60;
+
+function liveSession(sql: Selected): string {
+	return `expires_at > ${sqlNow(sql)}
+       AND COALESCE(last_active_at, created_at) > ${sqlNow(sql)} - make_interval(secs => $2::double precision)`;
+}
+
 async function defaultLoadSessionUser(
 	sql: Selected,
 	policy: ScopedPolicy,
 	rls: boolean,
 	sessionId: string,
+	idleSeconds: number,
 ): Promise<SessionUser | null> {
 	const sessionRows = await identifier(sql, policy, rls, sessionId, async (sql) => {
+		// PostgreSQL executes the data-modifying CTE even when the outer query only
+		// reads live. The second predicate prevents concurrent touches going backwards.
 		return await executeSql<SessionRow>(
 			sql,
-			`SELECT *, created_at AS session_created_at
-     FROM sessions
-     WHERE id = ${sqlPlaceholder(sql, 1)} AND expires_at > ${sqlNow(sql)}`,
-			[sessionId],
+			`WITH live AS MATERIALIZED (
+       SELECT *, created_at AS session_created_at FROM sessions
+       WHERE id = $1 AND ${liveSession(sql)}
+     ), touched AS (
+       UPDATE sessions AS s SET last_active_at = NOW()
+       FROM live WHERE s.id = live.id
+       AND COALESCE(s.last_active_at, s.created_at) <= NOW() - make_interval(secs => LEAST(60, $2::double precision / 4))
+     )
+     SELECT * FROM live`,
+			[sessionId, idleSeconds],
 		);
 	});
 
@@ -229,7 +251,14 @@ export class CookieSessionStore {
 		private readonly cookieName = 'strata_session',
 		private readonly maxAgeSeconds = 60 * 60 * 24 * 14,
 		private readonly loadSessionUser: LoadSessionUser = defaultLoadSessionUser,
-	) {}
+		private readonly idleSeconds = DEFAULT_IDLE_SECONDS,
+	) {
+		for (const seconds of [maxAgeSeconds, idleSeconds]) {
+			if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 2_147_483_647) {
+				throw new TypeError('Session lifetimes must be positive whole seconds.');
+			}
+		}
+	}
 
 	cookieHeader(_user: SessionUser, sessionId: string): string {
 		const payload = `${sessionId}.${this.sign(sessionId)}`;
@@ -269,7 +298,13 @@ export class CookieSessionStore {
 			return null;
 		}
 
-		const [sessionId, signature] = raw.split('.');
+		const parts = raw.split('.');
+
+		if (parts.length !== 2) {
+			return null;
+		}
+
+		const [sessionId, signature] = parts;
 
 		if (!sessionId || !signature || !timingSafeCompareString(signature, this.sign(sessionId))) {
 			return null;
@@ -283,7 +318,7 @@ export class CookieSessionStore {
 			return header;
 		}
 
-		return header.includes('Secure') ? header : `${header}; Secure`;
+		return `${header}; Secure`;
 	}
 
 	async create(user: SessionUser, meta: SessionCreateMeta = {}): Promise<string> {
@@ -299,6 +334,15 @@ export class CookieSessionStore {
 		const expires = new Date(Date.now() + this.maxAgeSeconds * 1000);
 
 		await identifier(this.selected, this.policy, this.config.rls, user.id, async (sql) => {
+			const previous = meta.request && this.sessionIdFromRequest(meta.request);
+
+			if (previous) {
+				await executeSql(sql, 'DELETE FROM sessions WHERE user_id = $1 AND id = $2', [
+					user.id,
+					previous,
+				]);
+			}
+
 			await executeSql(
 				sql,
 				`INSERT INTO sessions (id, user_id, expires_at, user_agent, ip_address, last_active_at, created_at${user.auth_version !== undefined ? ', auth_version' : ''})
@@ -359,19 +403,55 @@ export class CookieSessionStore {
 				sql,
 				`SELECT id, user_id, user_agent, ip_address, last_active_at, expires_at
        FROM sessions
-       WHERE user_id = ${dialect.placeholder(1)} AND expires_at > ${dialect.nowExpression()}
+       WHERE user_id = ${dialect.placeholder(1)} AND ${liveSession(sql)}
        ORDER BY last_active_at DESC${dialect.nullsLastSuffix()}, expires_at DESC`,
-				[userId],
+				[userId, this.idleSeconds],
 			),
 		);
+	}
+
+	/** Display handles are purpose-bound and cannot be used as cookies. */
+	async devices(userId: number, request: Request) {
+		const current = this.sessionIdFromRequest(request);
+
+		const rows = await this.listForUser(userId);
+
+		return rows.map((row) => ({
+			device: this.sign(`device:${userId}:${row.id}`),
+			current: row.id === current,
+			userAgent: row.user_agent,
+			ipAddress: row.ip_address,
+			lastActiveAt: row.last_active_at,
+			expiresAt: row.expires_at,
+		}));
+	}
+
+	async revokeDevice(userId: number, device: string): Promise<boolean> {
+		const rows = await this.listForUser(userId);
+
+		const match = rows.find((row) => this.sign(`device:${userId}:${row.id}`) === device);
+
+		if (!match) {
+			return false;
+		}
+
+		return identifier(this.selected, this.policy, this.config.rls, userId, async (sql) => {
+			const removed = await executeSql(
+				sql,
+				'DELETE FROM sessions WHERE user_id = $1 AND id = $2 RETURNING id',
+				[userId, match.id],
+			);
+
+			return removed.length === 1;
+		});
 	}
 
 	async touch(sessionId: string): Promise<void> {
 		await identifier(this.selected, this.policy, this.config.rls, sessionId, async (sql) => {
 			await executeSql(
 				sql,
-				`UPDATE sessions SET last_active_at = ${sqlNow(sql)} WHERE id = ${sqlPlaceholder(sql, 1)}`,
-				[sessionId],
+				`UPDATE sessions SET last_active_at = ${sqlNow(sql)} WHERE id = $1 AND ${liveSession(sql)}`,
+				[sessionId, this.idleSeconds],
 			);
 		});
 	}
@@ -383,7 +463,13 @@ export class CookieSessionStore {
 			return null;
 		}
 
-		const user = await this.loadSessionUser(this.selected, this.policy, this.config.rls, sessionId);
+		const user = await this.loadSessionUser(
+			this.selected,
+			this.policy,
+			this.config.rls,
+			sessionId,
+			this.idleSeconds,
+		);
 
 		return user && isAccountActive(user) ? user : null;
 	}
@@ -443,6 +529,7 @@ export class CookieSessionAuthManager extends AuthManager {
 		const current = currentRequestMeta();
 
 		const sessionId = await this.store.create(user, {
+			...meta,
 			userAgent: meta.userAgent ?? current.userAgent ?? null,
 			ipAddress: meta.ipAddress ?? current.ipAddress ?? null,
 		});
@@ -487,6 +574,7 @@ export interface CreateCookieSessionAuthManagerOptions extends AuthManagerOption
 	rls: boolean;
 	cookieName?: string;
 	maxAgeSeconds?: number;
+	idleSeconds?: number;
 	mapUser?: MapSessionUser;
 	loadSessionUser?: LoadSessionUser;
 }
@@ -506,6 +594,7 @@ export function createCookieSessionAuthManager(
 		options.cookieName,
 		options.maxAgeSeconds,
 		options.loadSessionUser,
+		options.idleSeconds,
 	);
 
 	return new CookieSessionAuthManager(store, options.mapUser ?? defaultMapSessionUser, options);

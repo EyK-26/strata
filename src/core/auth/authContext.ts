@@ -10,6 +10,8 @@ type AuthUser = {
 	/** Current state from a trusted directory/guard, never an unverified client claim. */
 	isActive?: boolean;
 	authVersion?: number;
+	/** The current credential was admitted for an account with MFA enabled. */
+	mfaEnabled?: boolean;
 	abilities?: readonly string[];
 	tokenId?: number;
 	emailVerifiedAt?: Date | string | null;

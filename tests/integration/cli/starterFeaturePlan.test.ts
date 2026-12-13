@@ -19,6 +19,7 @@ import {
 } from '../../../packages/strata-starter/src/generate.ts';
 import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
 import {
+	renderAuthConfig,
 	renderAuthModule,
 	renderAuthProvider,
 } from '../../../packages/strata-starter/src/renderAuth.ts';
@@ -95,7 +96,7 @@ describe('starter feature compilation', () => {
 			tenantTable: true,
 			pendingMfa: true,
 		});
-		expect(plan.requirements).toContainEqual({ feature: 'mfa', capability: 'auth:cookie' });
+		expect(plan.requirements).toContainEqual({ feature: 'mfa', capability: 'auth:users' });
 		expect(plan.conflicts).toEqual([]);
 		expect(plan.artifacts).toContain('src/bootstrap/pendingMfa.ts');
 		input.extras.mfa = false;
@@ -109,6 +110,15 @@ describe('starter feature compilation', () => {
 		expect('unvalidated' in compileStarterFeatures(unknown).layers).toBe(false);
 	});
 
+	test('rejects missing layers and unknown references from untyped callers', () => {
+		// @ts-expect-error Runtime callers can omit the required layer manifest.
+		expect(() => compileStarterFeatures()).toThrow('Starter layers are required.');
+		// @ts-expect-error An unknown reference must not silently select a default domain.
+		expect(() => compileStarterFeatures(defaultLayers(), 'unknown')).toThrow(
+			'Unknown reference domain.',
+		);
+	});
+
 	test.each([
 		{ tenancy: 'rls', database: 'sqlite' },
 		{ database: 'mysql' },
@@ -116,6 +126,10 @@ describe('starter feature compilation', () => {
 		{ tenancy: 'column' },
 		{ auth: 'invalid' },
 		{ frontend: 'removed' },
+		{ extras: null },
+		{ extras: { ...defaultLayers().extras, mfa: 'true' } },
+		{ docker: { ...defaultLayers().docker, enabled: 1 } },
+		{ registration: 'false' },
 		{ auth: 'headers', extras: { ...defaultLayers().extras, mfa: true } },
 	])('rejects invalid inputs before acquiring output: %j', (invalid) => {
 		const options = fixture();
@@ -267,7 +281,8 @@ describe('compiled decision consumption', () => {
 			expect(models).toContain('User');
 			expect(models).not.toContain('UserRepository');
 			expect(migration).toContain('CREATE TABLE IF NOT EXISTS users');
-			expect(provider).toContain(JSON.stringify(plan.decisions.authMechanisms));
+			expect(provider).toContain('authConfig.guards');
+			expect(renderAuthConfig(plan)).toContain(JSON.stringify(plan.decisions.authMechanisms));
 			expect(auth.includes('"/api/v1/auth/register"')).toBe(plan.decisions.jsonAccounts);
 			expect(auth.includes('"/login"')).toBe(plan.decisions.htmlAuth);
 			expect(env.includes('\nSESSION_SECRET=')).toBe(plan.decisions.sessionSecret);

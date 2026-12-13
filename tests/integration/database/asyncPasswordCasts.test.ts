@@ -159,7 +159,7 @@ describe('awaited password write casts', () => {
 					expect(ticks).toBeGreaterThan(0);
 					expect(syncHash).not.toHaveBeenCalled();
 					expect(observations).toHaveLength(2);
-					expect(observations.every((value) => value.startsWith('$2'))).toBe(true);
+					expect(observations.every((value) => value.startsWith('$argon2id$'))).toBe(true);
 					const stored = await query<AccountRecord>(
 						'SELECT * FROM async_password_accounts ORDER BY id',
 					);

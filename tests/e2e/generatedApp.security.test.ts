@@ -745,7 +745,7 @@ describe('Generated application security', () => {
 		);
 	});
 
-	test('API login requires CSRF and MFA when enabled', async () => {
+	test('opaque token issuance requires CSRF and MFA when enabled', async () => {
 		const secret = generateTotpSecret();
 
 		await sql.unsafe(
@@ -753,7 +753,7 @@ describe('Generated application security', () => {
 			[protectMfaSecret(secret, createMfaSecretCodec(process.env)), 'demo@example.com'],
 		);
 		try {
-			const unauthenticated = await fetch(`${origin}/api/v1/auth/login`, {
+			const unauthenticated = await fetch(`${origin}/api/v1/auth/tokens`, {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ email: 'demo@example.com', password: 'StrataDemo!ChangeMe' }),
@@ -763,7 +763,7 @@ describe('Generated application security', () => {
 
 			const csrf = await jsonCsrfHeaders(origin);
 
-			const missing = await fetch(`${origin}/api/v1/auth/login`, {
+			const missing = await fetch(`${origin}/api/v1/auth/tokens`, {
 				method: 'POST',
 				headers: csrf.headers,
 				body: JSON.stringify({ email: 'demo@example.com', password: 'StrataDemo!ChangeMe' }),
@@ -771,7 +771,7 @@ describe('Generated application security', () => {
 
 			expect(missing.status).toBe(401);
 
-			const ok = await fetch(`${origin}/api/v1/auth/login`, {
+			const ok = await fetch(`${origin}/api/v1/auth/tokens`, {
 				method: 'POST',
 				headers: csrf.headers,
 				body: JSON.stringify({
@@ -785,6 +785,9 @@ describe('Generated application security', () => {
 			const minted = (await ok.json()) as { token?: string };
 
 			expect(minted.token?.startsWith('strp_')).toBe(true);
+			expect(ok.headers.getSetCookie().some((item) => item.startsWith('strata_session='))).toBe(
+				false,
+			);
 		} finally {
 			await sql.unsafe(
 				'UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_last_totp_step = NULL WHERE email = $1',
@@ -1843,12 +1846,12 @@ describe('Generated application security', () => {
 				['rls-same-session', sameUserId, new Date(Date.now() + 3600_000).toISOString()],
 			);
 			await sql.unsafe(
-				'INSERT INTO api_tokens (user_id, name, token_hash) VALUES ($1, $2, $3) ON CONFLICT (token_hash) DO UPDATE SET user_id = $1',
-				[otherUserId, 'rls-other-token', 'rls-other-token-hash'],
+				'INSERT INTO api_tokens (user_id, name, token_hash, tenant_id) VALUES ($1, $2, $3, $4) ON CONFLICT (token_hash) DO UPDATE SET user_id = $1, tenant_id = $4',
+				[otherUserId, 'rls-other-token', 'rls-other-token-hash', otherTenantId],
 			);
 			await sql.unsafe(
-				'INSERT INTO api_tokens (user_id, name, token_hash) VALUES ($1, $2, $3) ON CONFLICT (token_hash) DO UPDATE SET user_id = $1',
-				[sameUserId, 'rls-same-token', 'rls-same-token-hash'],
+				'INSERT INTO api_tokens (user_id, name, token_hash, tenant_id) VALUES ($1, $2, $3, $4) ON CONFLICT (token_hash) DO UPDATE SET user_id = $1, tenant_id = $4',
+				[sameUserId, 'rls-same-token', 'rls-same-token-hash', 1],
 			);
 
 			const asSuperuserUsers = (await sql.unsafe('SELECT email FROM users WHERE email = $1', [

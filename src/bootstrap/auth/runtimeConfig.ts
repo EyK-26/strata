@@ -4,13 +4,13 @@ import {
 	passwordConfirmTtlSeconds,
 	type PasswordConfirmWriteOptions,
 } from '@getstrata/core/auth/passwordConfirmCookie';
-import { readSamlEnvOptions } from '@getstrata/core/auth/saml/samlServiceProvider';
+import type { readSamlEnvOptions } from '@getstrata/core/auth/saml/samlServiceProvider';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { resolveEnv } from '@getstrata/core/config/envSchema';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
-import { tokenExpiryEnvSchema } from '@getstrata/core/security/tokenExpiry';
+import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
 export interface AuthRuntimeOptions {
 	readonly environment: Readonly<Record<string, string | undefined>>;
@@ -28,6 +28,10 @@ export interface AuthRuntimeFeatures {
 	readonly token: boolean;
 	readonly jwt: boolean;
 	readonly signedUrls: boolean;
+	readonly github?: boolean;
+	readonly oidc?: boolean;
+	readonly saml?: typeof readSamlEnvOptions;
+	readonly scim?: boolean;
 }
 
 /** Resolve security options once at composition, before any request can observe them. */
@@ -38,7 +42,9 @@ export function createAuthRuntimeConfig(
 	const env = Object.freeze({ ...options.environment });
 
 	// Validated whether or not the feature is on, as boot validates every framework variable.
-	const numeric = resolveEnv({ ...tokenExpiryEnvSchema, ...jwtEnvSchema }, env);
+	const tokenExpiryDays = resolveDefaultTokenExpiryDays(env.API_TOKEN_DEFAULT_EXPIRY_DAYS);
+
+	const numeric = resolveEnv(jwtEnvSchema, env);
 
 	if (features.jwt && !options.jwtSecret.trim()) {
 		throw new TypeError('Set JWT_SECRET (32+ characters) for JWT authentication.');
@@ -69,6 +75,14 @@ export function createAuthRuntimeConfig(
 			? requireConfiguredSecret([...keys], developmentKind, secretsEnv)
 			: '';
 
+	const github = features.github && features.cookie ? env : undefined;
+
+	const oidc = features.oidc && features.cookie ? env : undefined;
+
+	const saml = features.cookie && env.FEATURE_SAML === 'true' ? features.saml : undefined;
+
+	const scim = features.scim === true && env.FEATURE_SCIM === 'true';
+
 	return Object.freeze({
 		sessionCookie: Object.freeze({
 			cookieName:
@@ -78,36 +92,36 @@ export function createAuthRuntimeConfig(
 		tokenPepper: features.users
 			? resolveTokenPepper({ ...env, ...(production ? { APP_ENV: 'production' } : {}) })
 			: '',
-		registrationEnabled: (env.FEATURE_REGISTRATION ?? 'true') !== 'false',
-		scimEnabled: (env.FEATURE_SCIM ?? 'false') === 'true',
+		registrationEnabled: env.FEATURE_REGISTRATION === 'true',
+		scimEnabled: scim,
 		redisUrl: env.REDIS_URL,
-		samlEnabled: env.FEATURE_SAML === 'true',
-		oauthEnabled: env.FEATURE_OAUTH === 'true',
+		samlEnabled: Boolean(saml),
+		oauthEnabled: Boolean(github || oidc) && env.FEATURE_OAUTH === 'true',
 		appName: env.APP_NAME ?? 'Strata',
 		appUrl,
-		saml:
-			features.cookie && env.FEATURE_SAML === 'true'
-				? Object.freeze(readSamlEnvOptions(env))
-				: undefined,
+		saml: saml ? Object.freeze(saml(env)) : undefined,
 		github: Object.freeze({
-			clientId: env.GITHUB_CLIENT_ID?.trim() ?? '',
-			clientSecret: env.GITHUB_CLIENT_SECRET?.trim() ?? '',
-			redirectUri: env.GITHUB_REDIRECT_URI?.trim() || `${appUrl}/auth/github/callback`,
+			clientId: github?.GITHUB_CLIENT_ID?.trim() ?? '',
+			clientSecret: github?.GITHUB_CLIENT_SECRET?.trim() ?? '',
+			redirectUri: github?.GITHUB_REDIRECT_URI?.trim() || `${appUrl}/auth/github/callback`,
 			production,
-			userAgent: env.APP_USER_AGENT?.trim() || env.APP_KEY_PREFIX?.trim() || 'strata',
+			userAgent: github?.APP_USER_AGENT?.trim() || env.APP_KEY_PREFIX?.trim() || 'strata',
 		}),
 		oidc: Object.freeze({
-			issuer: env.OIDC_ISSUER?.trim() ?? '',
-			clientId: env.OIDC_CLIENT_ID?.trim() ?? '',
-			clientSecret: env.OIDC_CLIENT_SECRET?.trim() ?? '',
-			redirectUri: env.OIDC_REDIRECT_URI?.trim() || `${appUrl}/auth/oidc/callback`,
-			networkPolicy: Object.freeze({ production, allowPrivate: env.OIDC_ALLOW_PRIVATE === 'true' }),
+			issuer: oidc?.OIDC_ISSUER?.trim() ?? '',
+			clientId: oidc?.OIDC_CLIENT_ID?.trim() ?? '',
+			clientSecret: oidc?.OIDC_CLIENT_SECRET?.trim() ?? '',
+			redirectUri: oidc?.OIDC_REDIRECT_URI?.trim() || `${appUrl}/auth/oidc/callback`,
+			networkPolicy: Object.freeze({
+				production,
+				allowPrivate: oidc?.OIDC_ALLOW_PRIVATE === 'true',
+			}),
 		}),
 		throttleNamespace: env.APP_KEY_PREFIX?.trim() || 'strata',
-		scimTenantForToken: createScimTokenResolver(env),
-		tokenExpiryDays: features.token ? (numeric.API_TOKEN_DEFAULT_EXPIRY_DAYS ?? null) : null,
+		scimTenantForToken: scim ? createScimTokenResolver(env) : () => null,
+		tokenExpiryDays: features.token ? tokenExpiryDays : null,
 		jwtTtlSeconds: features.jwt ? (numeric.JWT_TTL_SECONDS ?? 3600) : 3600,
-		jwtSecret: options.jwtSecret,
+		jwtSecret: features.jwt ? options.jwtSecret : '',
 		jwt: features.jwt
 			? jwtOptionsFromEnvironment({ ...env, JWT_SECRET: options.jwtSecret })
 			: undefined,

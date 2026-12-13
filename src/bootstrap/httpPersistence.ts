@@ -3,7 +3,11 @@ import { CredentialAdmissionError } from '@getstrata/core/auth/basicAuthGuard';
 import { type AuthOutcome, validatedAuthOutcome } from '@getstrata/core/auth/guard';
 import { runWithMembershipSnapshot } from '@getstrata/core/auth/membershipContext';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { InternalServerError, InvalidCredentialsError } from '@getstrata/core/errors/http';
+import {
+	ForbiddenError,
+	InternalServerError,
+	InvalidCredentialsError,
+} from '@getstrata/core/errors/http';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { errorResponse } from '@getstrata/core/http/response';
 import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
@@ -23,6 +27,7 @@ import type {
 	EstablishedRequest,
 	HttpPersistenceOptions,
 	IdentityPolicyMode,
+	MetadataPorts,
 } from './persistenceContracts';
 
 export { HTTP_PERSISTENCE_OPTIONS } from '#strata-http-route';
@@ -54,6 +59,7 @@ function snapshotAuth(input: AuthOutcome): EstablishedRequest['auth'] {
 					...(user.role !== undefined ? { role: user.role } : {}),
 					...(user.isActive !== undefined ? { isActive: user.isActive } : {}),
 					...(user.authVersion !== undefined ? { authVersion: user.authVersion } : {}),
+					...(user.mfaEnabled === true ? { mfaEnabled: true } : {}),
 					...(user.tokenId !== undefined ? { tokenId: user.tokenId } : {}),
 					...(user.abilities ? { abilities: Object.freeze([...user.abilities]) } : {}),
 					...(user.emailVerifiedAt !== undefined
@@ -66,6 +72,42 @@ function snapshotAuth(input: AuthOutcome): EstablishedRequest['auth'] {
 						: {}),
 				})
 			: null,
+	});
+}
+
+function workspaceAccess(
+	auth: EstablishedRequest['auth'],
+	tenant: TenantContext,
+	memberships: EstablishedRequest['memberships'],
+	grants: NonNullable<MetadataPorts['workspaceAbilities']>,
+): EstablishedRequest {
+	const user = auth.user;
+
+	const current = memberships.find((row) => row.organization_id === tenant.id);
+
+	if (!user || !current || !['owner', 'admin', 'member'].includes(current.role)) {
+		throw new ForbiddenError('Active workspace membership required.');
+	}
+
+	const role = user.mfaEnabled && user.emailVerifiedAt ? current.role : 'member';
+
+	const allowed = grants(role);
+
+	const claims = user.abilities ?? [];
+
+	const abilities =
+		auth.credentialSource === 'bearer' || user.tokenId !== undefined
+			? allowed.filter((ability) => claims.includes(ability))
+			: [...allowed];
+
+	// A platform role must never become an organization grant. Tenant policies
+	// use the selected membership snapshot, including for platform staff.
+	const principal = Object.freeze({ ...user, role: 'member', abilities: Object.freeze(abilities) });
+
+	return Object.freeze({
+		auth: Object.freeze({ ...auth, user: principal }),
+		tenant,
+		memberships: Object.freeze([Object.freeze({ ...current, role })]),
 	});
 }
 
@@ -165,7 +207,7 @@ export function createHttpPersistence(
 
 				const auth = snapshotAuth(outcome);
 
-				const memberships = auth.user ? await lookup.memberships(auth.user) : [];
+				const workspace = options.tenancy === 'rls' && lookup.workspaceAbilities;
 
 				const resolveTenant = async (id: number) => {
 					const result = await lookup.tenant(id);
@@ -189,7 +231,8 @@ export function createHttpPersistence(
 						: await resolveTenantForRequest(
 								request,
 								{
-									auth,
+									// Resolve the approved host before consulting workspace permissions.
+									auth: workspace ? { user: null, credentialSource: null } : auth,
 									config: {
 										enabled: true,
 										production: options.production,
@@ -201,6 +244,18 @@ export function createHttpPersistence(
 								resolveTenant,
 								selectPublic,
 							);
+
+				const memberships = auth.user ? await lookup.memberships(auth.user) : [];
+
+				if (workspace && auth.user) {
+					const header = request.headers.get('x-tenant-id')?.trim();
+
+					if (header && Number(header) !== tenant.id) {
+						throw new ForbiddenError('Tenant header does not match the selected workspace.');
+					}
+
+					return workspaceAccess(auth, tenant, memberships, workspace);
+				}
 
 				return Object.freeze({
 					auth,

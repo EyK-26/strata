@@ -299,6 +299,32 @@
         }
       }
     },
+    "/api/v1/auth/credentials": {
+      "post": {
+        "summary": "POST /api/v1/auth/credentials",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf",
+          "authenticated",
+          "identity"
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
     "/api/v1/auth/csrf": {
       "get": {
         "summary": "GET /api/v1/auth/csrf",
@@ -531,6 +557,23 @@
         "x-strata-middleware": [
           "csrf",
           "signed",
+          "identity"
+        ],
+        "responses": {
+          "403": {
+            "description": "Forbidden"
+          },
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/tokens": {
+      "post": {
+        "summary": "POST /api/v1/auth/tokens",
+        "x-strata-middleware": [
+          "csrf",
           "identity"
         ],
         "responses": {

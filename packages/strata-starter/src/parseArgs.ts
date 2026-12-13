@@ -28,6 +28,7 @@ interface ParsedFlags {
 	projectName?: string;
 	frontend?: FrontendMode;
 	apiTokens?: boolean;
+	registration?: boolean;
 	tenancy?: TenancyLayer;
 	cache?: CacheLayer;
 	queue?: QueueLayer;
@@ -43,6 +44,12 @@ function usage(): string {
 Scaffold a PostgreSQL app. React uses browser sessions. API-only apps use
 opaque bearer tokens. Pass --yes to accept defaults without the wizard.
 
+Inside a generated project:
+  bunx create-strata install:api     Add external API tokens
+  bunx create-strata install:oidc    Add OpenID Connect to React
+  bunx create-strata install:saml    Add SAML to React
+  bunx create-strata install:scim    Add account provisioning
+
 Options:
   --frontend          react | api
   --api-tokens        Add tokens for external clients to a React app
@@ -50,8 +57,9 @@ Options:
   --cache             array | redis
   --queue             sync | redis
   --mail              log | smtp
-  --mfa / --no-mfa
-  --email-verification / --no-email-verification
+  --registration      Allow public signup (off by default)
+  --mfa / --no-mfa    Offer two-factor authentication (on by default)
+  --email-verification / --no-email-verification (on by default)
   --scim / --no-scim
   --metrics / --no-metrics
   --oauth-github / --no-oauth-github
@@ -146,6 +154,11 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 			throw new Error(
 				'--auth was removed. Use React sessions by default, --frontend=api for tokens, or --api-tokens to add tokens to React.',
 			);
+		}
+
+		if (arg === '--registration' || arg === '--no-registration') {
+			flags.registration = arg === '--registration';
+			continue;
 		}
 
 		if (arg === '--api-tokens') {
@@ -366,6 +379,7 @@ function dropInapplicableExtras(layers: StarterLayers, flags: ParsedFlags): void
 function applyFlagOverrides(base: StarterLayers, flags: ParsedFlags): StarterLayers {
 	const next: StarterLayers = {
 		...base,
+		...(flags.registration !== undefined ? { registration: flags.registration } : {}),
 		tenancy: flags.tenancy ?? base.tenancy,
 		cache: flags.cache ?? base.cache,
 		queue: flags.queue ?? base.queue,
@@ -381,6 +395,8 @@ function applyFlagOverrides(base: StarterLayers, flags: ParsedFlags): StarterLay
 function layersFromFlags(flags: ParsedFlags): StarterLayers {
 	const layers = defaultLayers();
 
+	layers.extras.mfa = true;
+	layers.extras.emailVerification = true;
 	layers.frontend = flags.frontend ?? layers.frontend;
 	layers.auth = layers.frontend === 'api' ? 'token' : flags.apiTokens ? 'cookie-token' : 'cookie';
 

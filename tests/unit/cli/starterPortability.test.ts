@@ -235,12 +235,12 @@ describe('extras flags match the wizard', () => {
 		expect(existsSync(join(app, 'src/bootstrap/pendingMfa.ts'))).toBe(false);
 	});
 
-	test('token auth keeps SCIM but still drops MFA', () => {
+	test('token auth supports SCIM and authenticator enrollment', () => {
 		const layers = fixtureLayers(
 			parseFixtureArgs(['app', '--auth=token', '--mfa', '--scim', '--yes']),
 		);
 
-		expect(layers.extras.mfa).toBe(false);
+		expect(layers.extras.mfa).toBe(true);
 		expect(layers.extras.scim).toBe(true);
 	});
 

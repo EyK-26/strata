@@ -103,6 +103,11 @@ test('owned Mailpit retries a real Docker port collision and preserves fixed end
 		});
 		expect(mail.attempts).toBeGreaterThanOrEqual(2);
 		expect(mail.attempts).toBe(allocations);
+		const command = JSON.parse(
+			await docker(['inspect', mail.id, '--format', '{{json .Config.Cmd}}']),
+		);
+
+		expect(command).toContain('--smtp-disable-rdns');
 		expect(await docker(['inspect', occupier.id, '--format', '{{.State.Running}}'])).toBe('true');
 		const initial = await docker([
 			'inspect',

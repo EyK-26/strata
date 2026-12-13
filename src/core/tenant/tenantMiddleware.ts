@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { isGlobalAdmin } from '@getstrata/core/auth/accessControl';
+import { resolveUserId } from '@getstrata/core/auth/accessControl';
 import { ForbiddenError } from '@getstrata/core/errors/http';
 
 import type { AuthUser, CredentialSource } from '../auth/authContext';
@@ -45,47 +45,21 @@ async function resolveTenantForRequest(
 
 	// GuestGuard identities are development principals, not persisted account rows.
 	if (user && options.auth.credentialSource !== 'guest') {
-		const userId = typeof user.id === 'number' ? user.id : Number.parseInt(String(user.id), 10);
+		const userId = resolveUserId(user);
 
-		if (Number.isInteger(userId) && userId > 0) {
-			const userTenantId = await options.userTenantId(userId);
+		const userTenantId = await options.userTenantId(userId);
 
-			if (!isGlobalAdmin(user)) {
-				if (
-					Number.isSafeInteger(parsedHeader) &&
-					parsedHeader > 0 &&
-					parsedHeader !== userTenantId
-				) {
-					throw new ForbiddenError('Tenant header does not match your account.');
-				}
-
-				const memberTenant = await resolver(userTenantId);
-
-				if (memberTenant) {
-					return memberTenant;
-				}
-
-				throw new ForbiddenError('Tenant not found.');
-			}
-
-			if (Number.isSafeInteger(parsedHeader) && parsedHeader > 0) {
-				const headerTenant = await resolver(parsedHeader);
-
-				if (headerTenant) {
-					return headerTenant;
-				}
-
-				throw new ForbiddenError('Tenant not found.');
-			}
-
-			const adminTenant = await resolver(userTenantId);
-
-			if (adminTenant) {
-				return adminTenant;
-			}
-
-			throw new ForbiddenError('Tenant not found.');
+		if (Number.isSafeInteger(parsedHeader) && parsedHeader > 0 && parsedHeader !== userTenantId) {
+			throw new ForbiddenError('Tenant header does not match your account.');
 		}
+
+		const accountTenant = await resolver(userTenantId);
+
+		if (accountTenant) {
+			return accountTenant;
+		}
+
+		throw new ForbiddenError('Tenant not found.');
 	}
 
 	const headerTenantId =

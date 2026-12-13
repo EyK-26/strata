@@ -209,8 +209,8 @@ test('public upload, token expiry and public-read helpers consume explicit polic
 	expect(
 		(await validateUploadFile(binary, 'file', { maxBytes: 8, allowUnknownMime: true })).size,
 	).toBe(5);
-	expect(resolveDefaultTokenExpiryDays('30')).toBe(30);
-	expect(resolveDefaultTokenExpiryDays()).toBeNull();
+	expect(resolveDefaultTokenExpiryDays('7')).toBe(7);
+	expect(resolveDefaultTokenExpiryDays()).toBe(30);
 	expect(isPublicReadsEnabled(true)).toBe(true);
 	expect(isPublicReadsEnabled()).toBe(false);
 });

@@ -186,7 +186,6 @@ export type { AbilityChecker } from '../core/auth/abilityChecker.ts';
 export { isGlobalAdmin, resolveUserId } from '../core/auth/accessControl.ts';
 export type { AuthUser, CredentialSource } from '../core/auth/authContext.ts';
 export {
-	authContext,
 	currentAuthUser,
 	currentCredentialSource,
 	runWithAuthContext,
@@ -218,7 +217,6 @@ export {
 	hasMinimumOrgRole,
 	hasOrgMembership,
 	loadMembershipSnapshot,
-	membershipContext,
 	runWithMembershipContext,
 	runWithMembershipSnapshot,
 } from '../core/auth/membershipContext.ts';
@@ -246,7 +244,6 @@ export {
 	readSamlEnvOptions,
 	SamlServiceProvider,
 } from '../core/auth/saml/samlServiceProvider.ts';
-export { createScimAuthMiddleware } from '../core/auth/scimAuthMiddleware.ts';
 export { createTokenAbilityChecker } from '../core/auth/tokenAbilityChecker.ts';
 export {
 	type CacheDriver,
@@ -324,25 +321,16 @@ export type {
 	ModelFields,
 } from '../core/database/modelAuthoring';
 export {
-	buildAdvancedWhereClause,
 	buildCountQuery,
 	buildDeleteByIdQuery,
 	buildGroupedCountQuery,
 	buildInsertQuery,
-	buildJoinClause,
-	buildOrderByClause,
 	buildProjectionQuery,
-	buildQueryWhereClause,
 	buildRestoreByIdQuery,
 	buildSelectQuery,
 	buildSoftDeleteByIdQuery,
 	buildUpdateQuery,
-	buildWhereClause,
-	parseQualifiedColumn,
-	qualifyColumn,
 	quoteIdentifier,
-	resolveQualifiedColumn,
-	resolveSoftDeleteColumn,
 } from '../core/database/query.ts';
 export { createDatabaseQueryProxy } from '../core/database/queryProxy.ts';
 export type {
@@ -549,7 +537,6 @@ export type { Middleware, RouteHandler } from '../core/http/middleware.ts';
 export type { RequestMeta } from '../core/http/requestMetaContext.ts';
 export {
 	currentRequestMeta,
-	requestMetaContext,
 	resolveRequestId,
 	runWithRequestMeta,
 } from '../core/http/requestMetaContext.ts';
@@ -623,11 +610,9 @@ export { WebFormRequest } from '../core/http/webFormRequest.ts';
 export {
 	installGracefulShutdownSignals,
 	LifecycleCoordinator,
-	lifecycleEnvSchema,
 	resolveShutdownTimeoutMs,
 	type ShutdownContext,
 	type ShutdownResult,
-	shutdownTimeoutWithMargin,
 } from '../core/lifecycle/gracefulShutdown.ts';
 export { createRequestLoggingMiddleware } from '../core/logging/requestLoggingMiddleware.ts';
 export type {
@@ -638,13 +623,11 @@ export type {
 	SmtpTransport,
 } from '../core/mail/mailer.ts';
 export {
-	buildSmtpPayload,
 	createMailDriver,
 	LogMailDriver,
 	Mailer,
 	resolveSmtpConfig,
 	SmtpMailDriver,
-	snapshotSmtpConfig,
 } from '../core/mail/mailer.ts';
 export type { MarkdownMailLayoutOptions, RenderedMarkdownMail } from '../core/mail/markdownMail.ts';
 export {
@@ -729,13 +712,8 @@ export {
 	appKeyPrefix,
 	appUrl,
 	appUserAgent,
-	namespacedRedisKey,
-	otelServiceName,
 	requireConfiguredSecret,
 	requireSigningKey,
-	sdkClientClassName,
-	siemEventType,
-	smtpEhloHost,
 	webhookSignatureHeader,
 } from '../core/runtime/appKeyPrefix.ts';
 export type {
@@ -752,7 +730,6 @@ export {
 	Schedule,
 	SchedulerLeaseLostError,
 	schedulerCoordination,
-	schedulerEnvSchema,
 } from '../core/scheduler/schedule.ts';
 export { guestCanViewResource, isPublicReadsEnabled } from '../core/security/publicReads.ts';
 export { assertPathUnderRoot, assertUrlPathUnderRoot } from '../core/security/safePath.ts';
@@ -793,15 +770,8 @@ export {
 	S3StorageDriver,
 	StorageManager,
 	STORAGE_DRIVERS,
-	snapshotStorageConfig,
-	storageEnvSchema,
 } from '../core/storage/storage.ts';
-export {
-	enableTenantRlsSql,
-	enableUserOwnedRlsSql,
-	generatedRlsBootstrapSql,
-	RLS_HELPER_SQL,
-} from '../core/tenant/enableTenantRls.ts';
+export { enableTenantRlsSql, enableUserOwnedRlsSql } from '../core/tenant/enableTenantRls.ts';
 export type { TenancyDriver } from '../core/tenant/tenancyConfig.ts';
 export { isRlsTenancy, isTenancyEnabled, readTenancyDriver } from '../core/tenant/tenancyConfig.ts';
 export type { TenantContext } from '../core/tenant/tenantContext.ts';
@@ -810,7 +780,6 @@ export {
 	currentTenantId,
 	runWithTenant,
 	snapshotTenantContext,
-	tenantContext,
 } from '../core/tenant/tenantContext.ts';
 export { runWithTenantDatabase } from '../core/tenant/tenantDatabaseScope.ts';
 export type {
@@ -833,7 +802,6 @@ export {
 	currentTraceparent,
 	runWithTraceContext,
 	runWithTraceparent,
-	traceContextStorage,
 	validTraceparent,
 } from '../core/tracing/traceContext.ts';
 export type { TracingOptions, TracingRuntime } from '../core/tracing/tracingMiddleware.ts';
