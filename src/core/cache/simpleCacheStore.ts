@@ -25,7 +25,7 @@ class SimpleCacheStore implements CacheStore {
 		return this.cache.getOrSetTagged(key, loader, tags, ttlMs);
 	}
 
-	flushTags(tags: string[]): Promise<number> {
+	flushTags(tags: string[]): Promise<void> {
 		return Promise.resolve(this.cache.flushTags(tags));
 	}
 
@@ -33,7 +33,7 @@ class SimpleCacheStore implements CacheStore {
 		return Promise.resolve(this.cache.invalidate(key));
 	}
 
-	invalidateByPrefix(prefix: string): Promise<number> {
+	invalidateByPrefix(prefix: string): Promise<void> {
 		return Promise.resolve(this.cache.invalidateByPrefix(prefix));
 	}
 

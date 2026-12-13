@@ -93,7 +93,7 @@ class ScopedCacheStore implements CacheStore {
 	}
 
 	/** Within a scope, flushes that partition; without one, the tags in every partition. */
-	flushTags(tags: string[]): Promise<number> {
+	flushTags(tags: string[]): Promise<void> {
 		const scope = this.scope();
 
 		return this.inner.flushTags(
@@ -107,7 +107,7 @@ class ScopedCacheStore implements CacheStore {
 		return this.inner.invalidate(scope === null ? globalKey(key) : scopedKey(scope, key));
 	}
 
-	invalidateByPrefix(prefix: string): Promise<number> {
+	invalidateByPrefix(prefix: string): Promise<void> {
 		const scope = this.scope();
 
 		return this.inner.invalidateByPrefix(

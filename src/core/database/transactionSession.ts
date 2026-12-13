@@ -28,16 +28,29 @@ import type { AttachedSession, BoundRegistry, SessionAuthority } from './modelRe
 import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';
 
+/**
+ * Adjacent registrations with one key collect into a shared identity after commit, then
+ * only their first work callback runs. Ordinary callbacks separate batches. Rolled-back
+ * savepoints contribute neither collection nor work.
+ */
+interface AfterCommitBatch {
+	readonly key: object;
+	readonly collect: (identity: object) => void;
+}
+
 interface TransactionSession extends BoundRegistry {
 	readonly dialect: SqlDialect;
 	readonly capabilities: DatabaseCapabilities;
 	execute<Row>(statement: SqlStatement): Promise<readonly Row[]>;
 	transaction<T>(work: (tx: TransactionSession) => T | Promise<T>): Promise<T>;
-	afterCommit(work: () => void | Promise<void>): void;
+	afterCommit(work: () => void | Promise<void>, batch?: AfterCommitBatch): void;
 	requestRollback(): void;
 }
 
-type Observer = () => void | Promise<void>;
+type Observer = {
+	readonly work: () => void | Promise<void>;
+	readonly batch: AfterCommitBatch | undefined;
+};
 
 type Business<T> =
 	| Readonly<{ kind: 'not-admitted'; error: unknown }>
@@ -362,14 +375,27 @@ class TransactionRuntime {
 					return rejected(error);
 				}
 			},
-			afterCommit: (work) => {
+			afterCommit: (work, batch) => {
 				assertActive();
 
 				if (typeof work !== 'function') {
 					throw new TypeError('After-commit callback must be a function.');
 				}
 
-				branch.observers.push(work);
+				if (
+					batch !== undefined &&
+					(!batch ||
+						typeof batch.key !== 'object' ||
+						batch.key === null ||
+						typeof batch.collect !== 'function')
+				) {
+					throw new TypeError('Invalid after-commit batch.');
+				}
+
+				branch.observers.push({
+					work,
+					batch: batch ? Object.freeze({ key: batch.key, collect: batch.collect }) : undefined,
+				});
 			},
 			requestRollback: () => {
 				assertActive();
@@ -847,12 +873,38 @@ class TransactionRuntime {
 					attempt.releaseAcknowledged &&
 					attempt.business?.kind === 'joined'
 				) {
-					for (const observer of attempt.business.observers) {
+					const observers = attempt.business.observers;
+
+					let index = 0;
+
+					for (let current = observers[index]; current; current = observers[++index]) {
+						const observer = current;
+
+						const collected = [observer];
+
+						if (observer.batch) {
+							let next = observers[index + 1];
+
+							while (next?.batch?.key === observer.batch.key) {
+								collected.push(next);
+								index++;
+								next = observers[index + 1];
+							}
+						}
+
 						let observed: Joined<void>;
 
 						try {
 							observed = await this.ownership.joined(
-								() => observer(),
+								async () => {
+									const identity = Object.freeze({});
+
+									for (const entry of collected) {
+										entry.batch?.collect(identity);
+									}
+
+									await observer.work();
+								},
 								(invoke) => this.storage.run(undefined, invoke),
 							);
 						} catch (error) {
@@ -891,5 +943,5 @@ class TransactionRuntime {
 	}
 }
 
-export type { TransactionSession };
+export type { AfterCommitBatch, TransactionSession };
 export { snapshotStatement, TransactionRuntime };
