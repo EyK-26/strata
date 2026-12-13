@@ -14,7 +14,7 @@ function isGlobalAdmin(user: AuthUser | null): boolean {
 	return user?.role === 'admin';
 }
 
-function hasMinimumOrgRole(
+function roleAllows(
 	role: OrganizationMemberRole | null | undefined,
 	minimum: OrganizationMemberRole,
 ): boolean {
@@ -55,4 +55,4 @@ function resolveUserId(user: AuthUser | null | undefined): number {
 	return userId;
 }
 
-export { hasMinimumOrgRole, isGlobalAdmin, ROLE_RANK, requireAuthenticatedUser, resolveUserId };
+export { isGlobalAdmin, requireAuthenticatedUser, resolveUserId, ROLE_RANK, roleAllows };

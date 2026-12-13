@@ -1,14 +1,7 @@
 /**
- * Subpaths that re-export the main @getstrata/core bundle (dist/index.js).
- *
- * Use shared shims for canonical execution carriers (AsyncLocalStorage) or when
- * consumers rely on `instanceof` across import paths (Notification base class).
- * Application resources remain explicitly owned; shims do not establish a default owner.
- *
- * Synced by: scripts/sync-package-subpaths.ts, scripts/write-core-shared-shims.ts
- * Verified by: scripts/verify-core-shared-subpaths.ts
+ * Public entry groups retained for bootstrap external edges and focused ABI verification.
+ * Core builds all entries together; neither group re-exports the package root.
  */
-/** Canonical standalone artifacts: externalize these edges even from the root bundle. */
 export const CORE_STANDALONE_SUBPATHS = [
 	'auth/authOutcome',
 	'auth/policy',
@@ -78,19 +71,6 @@ export const CORE_SHARED_SUBPATHS = [
 ] as const;
 
 export type CoreSharedSubpath = (typeof CORE_SHARED_SUBPATHS)[number];
-
-/** Existing declaration defaults must alias the canonical bundle value, never a second class. */
-export const CORE_SHARED_DEFAULT_EXPORTS: Readonly<Record<string, string>> = {
-	'database/baseRepository': 'BaseRepository',
-};
-
-export function renderCoreSharedShim(subpath: string): string {
-	const importPath = `${'../'.repeat(subpath.split('/').length)}index.js`;
-
-	const name = CORE_SHARED_DEFAULT_EXPORTS[subpath];
-
-	return `export * from "${importPath}";\n${name ? `export { ${name} as default } from "${importPath}";\n` : ''}`;
-}
 
 export const CORE_SHARED_SUBPATH_SET = new Set<string>(CORE_SHARED_SUBPATHS);
 

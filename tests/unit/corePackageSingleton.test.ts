@@ -150,23 +150,50 @@ describe('@getstrata/core published bundle singletons', () => {
 	});
 });
 
-test('published queue registry token uses canonical opaque token ownership', async () => {
-	const registry = await import(join(CORE_DIST, 'entries/queue/jobRegistry.js'));
+test('workspace queue registry token belongs to the source token owner', async () => {
+	const registry = await import('@getstrata/core/queue/jobRegistry');
 
 	const tokens = await import('@getstrata/core/contracts/token');
 
 	const services = await import('@getstrata/core/contracts/services');
 
+	expect(tokens.isServiceToken(registry.QUEUE_JOB_REGISTRY_TOKEN)).toBe(true);
+	expect(() =>
+		services.valueService(registry.QUEUE_JOB_REGISTRY_TOKEN, new registry.JobRegistry()),
+	).not.toThrow();
+});
+
+test('published queue registry token uses canonical opaque token ownership', async () => {
+	const registry = await import(join(CORE_DIST, 'entries/queue/jobRegistry.js'));
+
+	const tokens = await import('@getstrata/core/contracts/token');
+
+	const services = await import(join(CORE_DIST, 'entries/contracts/services.js'));
+
 	const value = new registry.JobRegistry();
 
 	expect(tokens.isServiceToken(registry.QUEUE_JOB_REGISTRY_TOKEN)).toBe(true);
-	expect(() =>
-		services.valueService(registry.QUEUE_JOB_REGISTRY_TOKEN as ServiceToken<unknown>, value),
-	).not.toThrow();
+	expect(() => services.valueService(registry.QUEUE_JOB_REGISTRY_TOKEN, value)).not.toThrow();
 	const forged = { name: 'core.queueJobRegistry' };
 
 	expect(tokens.isServiceToken(forged)).toBe(false);
 	expect(() => services.valueService(forged as unknown as ServiceToken<unknown>, value)).toThrow(
 		'Expected an opaque service token',
 	);
+});
+
+test('compiled leaf surfaces omit unrelated root names and private ORM construction', async () => {
+	for (const [subpath, omitted] of [
+		['auth/authContext', ['Model', 'signJwt', 'SqlOutbox']],
+		['database/baseRepository', ['signJwt', 'getRepositoryBinding']],
+		['database/model', ['signJwt', 'SqlOutbox', 'createBoundModel', 'getModelBinding']],
+		['database/repositoryQuery', ['signJwt', 'snapshotRepositoryQuery']],
+		['view', ['Model', 'signJwt', 'SqlOutbox']],
+	] as const) {
+		const module = await import(join(CORE_DIST, 'entries', subpath + '.js'));
+
+		for (const name of omitted) {
+			expect(name in module).toBe(false);
+		}
+	}
 });

@@ -1,7 +1,7 @@
 import type { MembershipLookup, OrganizationMemberRole } from '../contracts/membership';
 import { createAsyncContextStore } from '../runtime/asyncContextStore';
 
-import { hasMinimumOrgRole as roleAllows, isGlobalAdmin, resolveUserId } from './accessControl';
+import { isGlobalAdmin, resolveUserId, roleAllows } from './accessControl';
 import type { AuthUser } from './authContext';
 
 type MembershipSnapshot = readonly Readonly<{

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-/** Ensure shared subpath shims re-export the main @getstrata/core bundle. */
+/** Verify supported subpath names without broad root re-exports. */
 
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -166,19 +166,10 @@ for (const subpath of CORE_SHARED_SUBPATHS) {
 		continue;
 	}
 
-	const depth = subpath.split('/').length;
-
-	const expectedImport = `${'../'.repeat(depth)}index.js`;
-
-	if (!shimSource.includes(`export * from "${expectedImport}"`)) {
-		errors.push(`Shim dist/entries/${subpath}.js does not re-export ${expectedImport}`);
-	}
-
-	if (shimSource.includes('class ValidationError')) {
-		errors.push(
-			`Shim dist/entries/${subpath}.js bundles ValidationError instead of re-exporting index`,
-		);
-	}
+	assert(
+		!shimSource.includes('index.js'),
+		'Public leaf entry must not re-export the root: ' + subpath,
+	);
 
 	const required = new Set<string>([
 		...(requiredExports.get(subpath) ?? []),
@@ -190,6 +181,8 @@ for (const subpath of CORE_SHARED_SUBPATHS) {
 	}
 
 	const shimModule = await import(shimPath);
+
+	assert(!('signJwt' in shimModule), subpath + ' must not expose unrelated root JWT helpers');
 
 	for (const exportName of required) {
 		if (!(exportName in shimModule) || shimModule[exportName] === undefined) {
