@@ -4,7 +4,7 @@
  * is checked against every suite that exercises it before CI runs the whole set.
  *
  *   bun scripts/related-tests.ts [base]         list tests affected since `base` (origin/main)
- *   bun scripts/related-tests.ts [base] --run   run them: unit, then CLI isolated, then integration
+ *   bun scripts/related-tests.ts [base] --run   run isolated unit and integration suites
  *
  * Changed files are the commits since `base` plus uncommitted and untracked files. A changed test
  * file counts as related to itself. Dynamic imports with a literal specifier count as edges.
@@ -181,6 +181,38 @@ export function changedFiles(base: string, git: GitRunner = runGit): string[] {
 		.filter((file) => existsSync(file));
 }
 
+/** Isolate every suite and prepare a database only for the integration process. */
+export async function runRelatedTests(
+	tests: readonly string[],
+	env: NodeJS.ProcessEnv,
+	prepare: (env: NodeJS.ProcessEnv) => Promise<NodeJS.ProcessEnv>,
+	run: (args: string[], env: NodeJS.ProcessEnv) => number,
+): Promise<number> {
+	const unit = tests.filter((file) => file.startsWith('tests/unit/'));
+
+	const integration = tests.filter((file) => file.startsWith('tests/integration/'));
+
+	if (unit.length) {
+		const code = run(['test', '--isolate', ...unit], { ...env, SKIP_FIXTURE_TEST_BOOTSTRAP: '1' });
+
+		if (code !== 0) {
+			return code;
+		}
+	}
+
+	if (!integration.length) {
+		return 0;
+	}
+
+	const prepared = await prepare(env);
+
+	if (prepared.SKIP_FIXTURE_TEST_BOOTSTRAP !== '1') {
+		throw new Error('Related integration tests need a reachable PostgreSQL test fixture.');
+	}
+
+	return run(['test', '--isolate', ...integration], prepared);
+}
+
 if (import.meta.main) {
 	const args = Bun.argv.slice(2);
 
@@ -208,27 +240,19 @@ if (import.meta.main) {
 		process.exit(0);
 	}
 
-	const groups = [
-		tests.filter((file) => file.startsWith('tests/unit/') && !file.startsWith('tests/unit/cli/')),
-		tests.filter((file) => file.startsWith('tests/unit/cli/')),
-		tests.filter((file) => file.startsWith('tests/integration/')),
-	];
+	const { prepareTestWorkerEnvironment } = await import('./test-workers');
 
-	let failed = false;
+	const result = await runRelatedTests(
+		tests,
+		process.env,
+		prepareTestWorkerEnvironment,
+		(argv, env) =>
+			Bun.spawnSync([process.execPath, ...argv], {
+				cwd: repository,
+				env,
+				stdio: ['inherit', 'inherit', 'inherit'],
+			}).exitCode,
+	);
 
-	for (const [index, group] of groups.entries()) {
-		if (!group.length) {
-			continue;
-		}
-
-		console.log(`\n# ${group.length} related ${['unit', 'CLI', 'integration'][index]} test files`);
-		const run = Bun.spawnSync(['bun', 'test', ...(index === 1 ? ['--isolate'] : []), ...group], {
-			cwd: repository,
-			stdio: ['inherit', 'inherit', 'inherit'],
-		});
-
-		failed ||= run.exitCode !== 0;
-	}
-
-	process.exit(failed ? 1 : 0);
+	process.exit(result);
 }

@@ -121,8 +121,12 @@ bunx playwright install chromium
 bun run validate:host
 ```
 
-The test suite exercises real PostgreSQL behavior and generated
-applications installed from candidate packages.
+With those services running, `bun run validate:focused` builds the packages, runs
+static checks, runs the unit and integration suites affected since `origin/main`,
+and checks a generated Docker app through a Redis restart. Fetch `origin/main`
+before comparing branches. The focused run needs a disposable test database
+when integration tests are selected. Run `bun run validate:host` for full coverage,
+generated package checks and all end-to-end tests.
 
 Without Docker, `bun run validate:static` runs the type, format, lint, import-boundary
 and version checks, and `bun run test:tooling` runs the release, bump and tooling script

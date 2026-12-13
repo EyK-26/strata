@@ -17,6 +17,8 @@ Product code belongs in a generated app, not here (see `README.md`, "Contributin
 - `bun run verify:framework` / `bun run verify:bootstrap`: build the packages and check
   exports, canonical modules, cold imports of the compiled package and class identity
   (every class compared with `instanceof` and every exported error class).
+- `bun run validate:focused`: build, static checks, affected tests and the generated
+  Docker runtime. Start the same test services as for `validate:host`.
 - `bun run test:related`: the unit, CLI and integration tests that import a file changed since
   `origin/main`, directly or not. Run it before opening a PR; integration tests are where a
   change to one entrypoint breaks another.

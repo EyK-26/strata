@@ -40,6 +40,7 @@
 		"verify:starter": "bun run build:starter && bun run verify:starter:built",
 		"verify:cli": "bun packages/strata-cli/cli.ts help",
 		"validate:static": "bun run check && bun run format:check && bun run lint:ci && bun run check:module-imports && bun run check:type-casts && bun run check:ambient-env && bun run verify:versions",
+		"validate:focused": "bun run build:packages && bun run validate:static && CI=true scripts/with-host-env.sh bun run test:related && SKIP_FIXTURE_TEST_BOOTSTRAP=1 bun run verify:docker-runtime",
 		"validate:host": "scripts/with-host-env.sh sh -c 'bun run build:packages && STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed && SKIP_FIXTURE_TEST_BOOTSTRAP=1 bun run validate:ci:built'",
 		"test:host": "scripts/with-host-env.sh sh -c 'bun run build:framework && bun run build:bootstrap && STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed && SKIP_FIXTURE_TEST_BOOTSTRAP=1 QUEUE_DRIVER=sync bun run test:coverage'",
 		"fixture:fresh": "APP_ENV=${APP_ENV:-test} STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed",
