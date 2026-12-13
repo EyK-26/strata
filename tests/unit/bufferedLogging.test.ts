@@ -676,6 +676,7 @@ test('a write between an empty drain and its finalizer starts a new drain', asyn
 	const output = new BufferedLogSink({
 		write(line) {
 			lines.push(line);
+
 			if (line === 'first') {
 				queueMicrotask(() => queueMicrotask(() => output.write('second', 'info')));
 			}
@@ -702,7 +703,10 @@ test('the logger bounds wide records and still emits a message for invalid conte
 	});
 
 	const wide = Object.fromEntries(
-		Array.from({ length: 10 }, (_, index) => [`group${index}`, Array.from({ length: 32 }, () => 1)]),
+		Array.from({ length: 10 }, (_, index) => [
+			`group${index}`,
+			Array.from({ length: 32 }, () => 1),
+		]),
 	);
 
 	logger.info('bounded', wide);
