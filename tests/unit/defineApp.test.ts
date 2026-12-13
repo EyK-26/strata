@@ -62,6 +62,7 @@ import type { ApplicationAuthOptions } from '../../src/bootstrap/application';
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { defined } from '../helpers/defined';
+import { waitForHealthDegradation } from '../helpers/healthProbeExpiry';
 import { redisTest } from '../helpers/infrastructure';
 import {
 	createIsolatedPostgres,
@@ -1352,9 +1353,17 @@ test('native HTTP owns health/metrics, public routes and cleanup independently o
 	expect(boot.context.container.resolve(outboxToken)).toBe(boot.outbox);
 	const url = defined(boot.server).url;
 
-	expect(await (await fetch(new URL('/health', url))).text()).toBe('ok');
+	const healthyResponse = await fetch(new URL('/health', url));
+
+	expect(healthyResponse.status).toBe(200);
+	expect(await healthyResponse.text()).toBe('ok');
 	healthy = false;
-	expect((await fetch(new URL('/health', url))).status).toBe(503);
+	// Schema probes retain their bounded application cache; HTTP clients never cache them.
+	const degraded = await waitForHealthDegradation(new URL('/health', url));
+
+	expect(degraded.status).toBe(503);
+	expect(await degraded.text()).toBe('degraded');
+	expect((await fetch(new URL('/ready', url))).status).toBe(200);
 	process.env.METRICS_TOKEN = 'different-after-start';
 	expect((await fetch(new URL('/metrics', url))).status).toBe(200);
 	expect((await boot.application.stop({ reason: 'TEST_DONE' })).successful).toBe(true);
