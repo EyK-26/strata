@@ -13,8 +13,6 @@ import { createNativePersistenceApplication } from '../helpers/nativePersistence
 
 const originalFetch = globalThis.fetch;
 
-function mockPublicDns(): void {}
-
 let owner: Awaited<ReturnType<typeof createNativePersistenceApplication>> | undefined;
 
 let runSql: AuditExportSql;
@@ -191,7 +189,6 @@ describe('exportPendingAuditLogs', () => {
 		const observer = new SQL(databaseUrl);
 
 		try {
-			mockPublicDns();
 			process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-transaction-boundary';
 			await createPendingAudit('transaction.boundary');
 
@@ -233,7 +230,6 @@ describe('exportPendingAuditLogs', () => {
 	});
 
 	test('acknowledges only the accepted snapshot when another row arrives during HTTP', async () => {
-		mockPublicDns();
 		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-snapshot';
 		const selected = await createPendingAudit('snapshot.selected');
 
@@ -257,7 +253,6 @@ describe('exportPendingAuditLogs', () => {
 	});
 
 	test('leaves an unaccepted snapshot pending when the HTTP sink fails', async () => {
-		mockPublicDns();
 		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-pending';
 		const selected = await createPendingAudit('sink.failed');
 
@@ -272,7 +267,6 @@ describe('exportPendingAuditLogs', () => {
 	});
 
 	test('does not commit or release a caller-owned transaction', async () => {
-		mockPublicDns();
 		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-caller-transaction';
 		const selected = await createPendingAudit('caller.owned');
 
@@ -309,7 +303,6 @@ describe('exportPendingAuditLogs', () => {
 	});
 
 	test('exports pending audit logs as json without an auth token', async () => {
-		mockPublicDns();
 		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-json-no-token';
 
 		await createPendingAudit('task.created', 13, 'No token export');
@@ -329,7 +322,6 @@ describe('exportPendingAuditLogs', () => {
 	});
 
 	test('exports pending audit logs as json and marks them exported', async () => {
-		mockPublicDns();
 		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-json';
 		process.env.SIEM_EXPORT_TOKEN = 'export-token';
 
@@ -359,7 +351,6 @@ describe('exportPendingAuditLogs', () => {
 	});
 
 	test('exports pending audit logs as cef', async () => {
-		mockPublicDns();
 		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-cef-export';
 		process.env.SIEM_EXPORT_FORMAT = 'cef';
 
@@ -380,7 +371,6 @@ describe('exportPendingAuditLogs', () => {
 	});
 
 	test('throws when the SIEM endpoint returns a non-success status', async () => {
-		mockPublicDns();
 		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-failure';
 
 		await createPendingAudit('task.deleted', 12, 'Failure export');

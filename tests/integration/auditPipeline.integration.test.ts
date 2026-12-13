@@ -13,7 +13,6 @@ import type { Migration } from '@getstrata/core/database/migrations/types';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { grantPostgresAppRolePrivileges } from '@getstrata/core/tenant/enableTenantRls';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 import { runWithTraceContext } from '@getstrata/core/tracing/traceContext';
 import { SQL } from 'bun';
 
@@ -503,7 +502,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 				});
 				const endpoint = receiver.url;
 
-				setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
 				globalThis.fetch = Object.assign(
 					async (_input: string | URL | Request, init?: RequestInit) =>
 						originalFetch(endpoint, init),
@@ -512,7 +510,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				const environment = {
 					APP_ENV: 'test',
 					APP_KEY_PREFIX: 'audit-fixture',
-					SIEM_EXPORT_URL: 'http://siem.example.test/ingest',
+					SIEM_EXPORT_URL: 'http://1.1.1.1/ingest',
 					SIEM_EXPORT_BATCH_SIZE: '2',
 					SIEM_EXPORT_MAX_EVENTS: '5',
 					SIEM_EXPORT_MAX_DURATION_MS: '10000',
@@ -612,7 +610,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 			}
 
 			globalThis.fetch = originalFetch;
-			resetDnsLookupForTests();
 			const cleanupErrors: unknown[] = [];
 
 			for (const cleanup of [

@@ -33,6 +33,7 @@ import { resolveHttpResponsePolicy } from '../providers/config';
 import { compileRouteMap } from '../routePlan';
 
 import { createRequestBudgets, type RequestBudget, runWithRequestBudget } from './requestBudget';
+import { staticFileResponse } from './staticFileResponse';
 
 export type NativeServerOptions<T = unknown> = Omit<Serve.HostnamePortServeOptions<T>, 'port'> & {
 	websocket?: Bun.WebSocketHandler<T>;
@@ -485,7 +486,7 @@ function openWebServer<T>(
 						const file = Bun.file(filePath);
 
 						if (await file.exists()) {
-							return respond(request, () => new Response(file));
+							return respond(request, () => staticFileResponse(request, file));
 						}
 					} catch {
 						return respond(request, missingHtmlResponse);

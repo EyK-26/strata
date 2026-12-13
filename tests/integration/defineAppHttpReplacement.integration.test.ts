@@ -90,24 +90,24 @@ async function fixture(
 			discovery: {
 				jobs: [],
 				listeners: [],
-				modules: [{
-					name: 'plain-web-fixture',
-					webRoutes: () => ({
-						'/module-form': {
-							GET: form,
-							POST: () => {
-								counters.module++;
+				modules: [
+					{
+						name: 'plain-web-fixture',
+						webRoutes: () => ({
+							'/module-form': {
+								GET: form,
+								POST: () => {
+									counters.module++;
 
-								return Response.json({ accepted: 'module' });
+									return Response.json({ accepted: 'module' });
+								},
 							},
-						},
-					}),
-				}],
+						}),
+					},
+				],
 			},
-			routes: (dependencies, modules, options) => composeRouteMaps(
-				raw,
-				buildApplicationRoutes(dependencies, modules, options),
-			),
+			routes: (dependencies, modules, options) =>
+				composeRouteMaps(raw, buildApplicationRoutes(dependencies, modules, options)),
 		});
 
 		try {
@@ -144,7 +144,9 @@ async function fixture(
 		} finally {
 			try {
 				if (owner) {
-					expect((await owner.stop({ reason: 'HTTP_REPLACEMENT_TEST_DONE' })).successful).toBe(true);
+					expect((await owner.stop({ reason: 'HTTP_REPLACEMENT_TEST_DONE' })).successful).toBe(
+						true,
+					);
 				}
 			} finally {
 				await rm(root, { recursive: true, force: true });
@@ -219,8 +221,7 @@ test('defineApp protects plain application and unwrapped web-module POSTs before
 			expect(await accepted.json()).toEqual({ accepted: counter });
 			expect(counters[counter]).toBe(1);
 		}
-	}),
-);
+	}));
 
 test('defineApp native assets retain security policy and request identity on GET, HEAD and 304', () =>
 	fixture(async (app, counters) => {
@@ -286,5 +287,4 @@ test('defineApp native assets retain security policy and request identity on GET
 		expect(counters.authentication).toBe(0);
 		expect(counters.raw).toBe(0);
 		expect(counters.module).toBe(0);
-	}),
-);
+	}));
