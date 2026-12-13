@@ -108,7 +108,11 @@ export async function buildCorePackage(
 			entrypoints.push(path);
 
 			if (special) {
-				const declaration = ormEntry(subpath, `../../core/${subpath}`, '../../core/database/definitions');
+				const declaration = ormEntry(
+					subpath,
+					`../../core/${subpath}`,
+					'../../core/database/definitions',
+				);
 
 				if (!declaration) {
 					throw new Error(`Missing model declaration for ${subpath}`);

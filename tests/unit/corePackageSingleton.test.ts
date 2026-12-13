@@ -158,7 +158,9 @@ test('workspace queue registry token belongs to the source token owner', async (
 	const services = await import('@getstrata/core/contracts/services');
 
 	expect(tokens.isServiceToken(registry.QUEUE_JOB_REGISTRY_TOKEN)).toBe(true);
-	expect(() => services.valueService(registry.QUEUE_JOB_REGISTRY_TOKEN, new registry.JobRegistry())).not.toThrow();
+	expect(() =>
+		services.valueService(registry.QUEUE_JOB_REGISTRY_TOKEN, new registry.JobRegistry()),
+	).not.toThrow();
 });
 
 test('published queue registry token uses canonical opaque token ownership', async () => {
@@ -171,9 +173,7 @@ test('published queue registry token uses canonical opaque token ownership', asy
 	const value = new registry.JobRegistry();
 
 	expect(tokens.isServiceToken(registry.QUEUE_JOB_REGISTRY_TOKEN)).toBe(true);
-	expect(() =>
-		services.valueService(registry.QUEUE_JOB_REGISTRY_TOKEN, value),
-	).not.toThrow();
+	expect(() => services.valueService(registry.QUEUE_JOB_REGISTRY_TOKEN, value)).not.toThrow();
 	const forged = { name: 'core.queueJobRegistry' };
 
 	expect(tokens.isServiceToken(forged)).toBe(false);

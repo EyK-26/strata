@@ -442,17 +442,22 @@ async function updatePackageJson(
 		for (const script of ['build:internal', 'build:shims', 'build:subpaths']) {
 			delete packageJson.scripts[script];
 		}
+
 		await writeFile(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`, 'utf8');
+
 		return;
 	}
 
 	const relativeEntries = buildEntries.map((entry) => relative(packageDir, entry)).join(' ');
 
 	const optionalPeerExternals = ' --external @getstrata/core';
+
 	const standaloneExternal = CORE_STANDALONE_SUBPATHS.map(
 		(subpath) => ` --external @getstrata/core/${subpath}`,
 	).join('');
+
 	const privateExternal = " --external '#strata-http-route' --external '#strata-job-discovery'";
+
 	packageJson.scripts['build:bundle'] =
 		`bun build index.ts --outdir dist --target bun --external bun${optionalPeerExternals}${standaloneExternal}${privateExternal}`;
 	packageJson.scripts['build:shims'] = 'bun ../../scripts/write-bootstrap-shared-shims.ts';
