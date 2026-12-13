@@ -478,27 +478,49 @@ class SqlOutbox {
 		);
 	}
 
+	// A lock wait can consume the rest of the lease. Sample database time only after
+	// the row is ours, under the same transaction that will renew or finish it.
+	private async lockLiveLease(db: TransactionSession, claim: Claim): Promise<number | null> {
+		const p = placeholders(db, 4);
+
+		const [owner] = await sql<{ lease_until: number | string | null }>(
+			db,
+			`SELECT lease_until FROM strata_outbox_delivery WHERE event_id = ${p[0]}
+        AND listener_name = ${p[1]} AND lease_token = ${p[2]} AND attempts = ${p[3]}
+        AND status = 'processing'${db.dialect.rowLockClause()}`,
+			[claim.id, claim.listener_name, claim.lease_token, claim.attempts],
+		);
+
+		if (!owner) {
+			return null;
+		}
+
+		const now = await clock(db);
+
+		return Number(owner.lease_until) > now ? now : null;
+	}
+
 	private async renew(claim: Claim): Promise<boolean> {
 		return this.privileged('renew', async (db) => {
-			const now = await clock(db);
+			const now = await this.lockLiveLease(db, claim);
+
+			if (now === null) {
+				return false;
+			}
 
 			const p = placeholders(db, 5);
 
-			await sql(
+			const until = now + this.leaseMs;
+
+			const [renewed] = await sql<{ lease_until: number | string }>(
 				db,
 				`UPDATE strata_outbox_delivery SET lease_until = ${p[0]} WHERE event_id = ${p[1]}
-        AND listener_name = ${p[2]} AND lease_token = ${p[3]} AND status = 'processing' AND lease_until > ${p[4]}`,
-				[now + this.leaseMs, claim.id, claim.listener_name, claim.lease_token, now],
-			);
-			const q = placeholders(db, 3);
-
-			const [owner] = await sql<{ lease_until: number }>(
-				db,
-				`SELECT lease_until FROM strata_outbox_delivery WHERE event_id = ${q[0]} AND listener_name = ${q[1]} AND lease_token = ${q[2]} AND status = 'processing'${db.dialect.rowLockClause()}`,
-				[claim.id, claim.listener_name, claim.lease_token],
+        AND listener_name = ${p[2]} AND lease_token = ${p[3]} AND status = 'processing' AND lease_until > ${p[4]}
+        RETURNING lease_until`,
+				[until, claim.id, claim.listener_name, claim.lease_token, now],
 			);
 
-			return Number(owner?.lease_until) > now;
+			return Number(renewed?.lease_until) === until;
 		});
 	}
 
@@ -516,23 +538,9 @@ class SqlOutbox {
 					return;
 				}
 
-				const lease = placeholders(db, 4);
+				const now = await this.lockLiveLease(db, claim);
 
-				const [owner] = await sql<{ lease_until: number | null }>(
-					db,
-					`SELECT lease_until FROM strata_outbox_delivery WHERE event_id = ${lease[0]}
-        AND listener_name = ${lease[1]} AND lease_token = ${lease[2]} AND attempts = ${lease[3]}
-        AND status = 'processing'${db.dialect.rowLockClause()}`,
-					[claim.id, claim.listener_name, claim.lease_token, claim.attempts],
-				);
-
-				if (!owner) {
-					return;
-				}
-
-				const now = await clock(db);
-
-				if (Number(owner.lease_until) <= now) {
+				if (now === null) {
 					return;
 				}
 

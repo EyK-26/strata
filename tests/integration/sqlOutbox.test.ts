@@ -815,45 +815,94 @@ describe('durable SQL outbox', () => {
 			},
 		);
 	});
-	test('renewal keeps a slow listener owned while another worker polls', async () => {
-		let enter!: () => void;
+	for (const expires of [false, true]) {
+		const name = expires
+			? 'renewal cannot revive a lease that expired while waiting for the row lock'
+			: 'renewal keeps a slow listener owned while another worker polls';
 
-		const entered = new Promise<void>((resolve) => {
-			enter = resolve;
-		});
+		test(name, async () => {
+			const leaseMs = 1200;
 
-		await withOutboxes(
-			[
-				{
-					leaseMs: 150,
-					listeners: [
-						listener(async () => {
-							enter();
-							await Bun.sleep(350);
-						}),
-					],
+			const entered = deferred();
+
+			const release = deferred();
+
+			const locked = deferred();
+
+			await withOutboxes(
+				[
+					{
+						leaseMs,
+						listeners: [
+							listener(async () => {
+								entered.resolve();
+								await release.promise;
+							}),
+						],
+					},
+					{ listeners: [listener(async () => {})] },
+				],
+				async ({ outboxes, db, faults, publish, delivery }) => {
+					const [owner, contender] = outboxes;
+
+					if (!owner || !contender) {
+						throw Error('Missing fixture coordinator');
+					}
+
+					await publish(owner);
+					const [published] = await db.unsafe<{ available_at: number | string }>(
+						'SELECT available_at FROM strata_outbox_delivery',
+					);
+
+					const start = Number(published?.available_at);
+
+					const deadline = start + leaseMs;
+
+					let now = start;
+
+					// Run the real heartbeat and PostgreSQL writes. Advance only the clock reply
+					// to model a lock acquired halfway through the lease or exactly at expiry.
+					faults.afterExecute = (policy, { text }, rows) => {
+						if (policy === 'outbox.renew') {
+							now = Math.max(now, start + leaseMs / 2);
+
+							if (text.includes('FOR UPDATE')) {
+								if (expires) {
+									now = deadline;
+								}
+
+								locked.resolve();
+							}
+						}
+
+						return text.includes('AS now_ms') ? [{ now_ms: now }] : rows;
+					};
+					const running = owner.processNext();
+
+					try {
+						await bounded(entered.promise, 'listener admission');
+						await bounded(locked.promise, 'outbox heartbeat');
+						// This read waits for the renewal transaction to release its row lock.
+						const [row] = await db.unsafe<{ lease_until: number | string }>(
+							'SELECT lease_until FROM strata_outbox_delivery FOR UPDATE',
+						);
+
+						expect(Number(row?.lease_until)).toBe(expires ? deadline : now + leaseMs);
+						now = deadline + 1;
+						expect(await contender.processNext()).toBe(expires);
+					} finally {
+						release.resolve();
+						await running;
+					}
+					expect((await delivery())[0]).toMatchObject({
+						status: 'completed',
+						attempts: expires ? 2 : 1,
+					});
 				},
-			],
-			async (fixture) => {
-				const [outbox] = fixture.outboxes;
+			);
+		});
+	}
 
-				if (!outbox) {
-					throw Error('Missing fixture coordinator');
-				}
-
-				const { publish, delivery } = fixture;
-
-				await publish(outbox);
-				const running = outbox.processNext();
-
-				await entered;
-				await Bun.sleep(220);
-				expect(await outbox.processNext()).toBe(false);
-				await running;
-				expect((await delivery())[0]?.status).toBe('completed');
-			},
-		);
-	});
 	test('lost ownership aborts the old handler and fences its acknowledgement', async () => {
 		let entered!: () => void;
 
