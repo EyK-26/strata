@@ -95,6 +95,7 @@ try {
 	};
 	const services: QueueServices = {
 		recordFailure: (input) => selected().recordFailure(input),
+		recordRetryFailure: (...args) => selected().recordRetryFailure(...args),
 		listRecent: (limit) => selected().listRecent(limit),
 		retry: (...args) => selected().retry(...args),
 		delete: (id) => selected().delete(id),

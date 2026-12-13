@@ -203,7 +203,7 @@ async function promptExtras(
 			choices.map((choice) => ({
 				value: choice.value,
 				label: choice.label,
-				enabled: extras[choice.value],
+				enabled: extras[choice.value] ?? false,
 			})),
 		),
 	);

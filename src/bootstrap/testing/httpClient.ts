@@ -124,7 +124,7 @@ function cookieJar() {
 					maxAge !== undefined && /^-?\d+$/.test(maxAge)
 						? Date.now() + Number(maxAge) * 1000
 						: attributes.has('expires')
-							? Date.parse(attributes.get('expires')!)
+							? Date.parse(attributes.get('expires') ?? '')
 							: undefined;
 
 				const key = `${path}\0${name}`;
@@ -201,6 +201,8 @@ function createTestClient(app: TestApplication, options: TestClientOptions): Tes
 		if (host !== null && host !== url.host) {
 			throw new TypeError('Test request Host must match the application origin.');
 		}
+
+		headers.set('host', url.host);
 
 		if (!headers.has('cookie')) {
 			const cookies = jar.header(url);

@@ -224,7 +224,7 @@ for (const fail of [true, false]) {
 		}
 		expect(finished).toBe(true);
 		expect(failures).toBe(fail ? 1 : 0);
-		expect(await outcome).toBe(fail ? failure : null);
+		expect(await outcome).toBe(null);
 		await expect(queue.dispatch(job, {})).rejects.toThrow('closed');
 	});
 }

@@ -125,7 +125,9 @@ describe('database portability', () => {
 		for (const file of ['migrate', 'fresh']) {
 			const source = await readFile(join(app, `src/db/${file}.ts`), 'utf8');
 
-			expect(source).toContain(`${file === 'fresh' ? 'await' : 'return'} withMigrationDatabase(async (db)`);
+			expect(source).toContain(
+				`${file === 'fresh' ? 'await' : 'return'} withMigrationDatabase(async (db)`,
+			);
 			expect(source).not.toContain('closeDatabase');
 		}
 	});

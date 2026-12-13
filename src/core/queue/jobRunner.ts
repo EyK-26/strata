@@ -270,6 +270,8 @@ async function runQueueJob(
 	registry: JobRegistry,
 	options: {
 		retryPolicy?: QueueRetryPolicy;
+		/** Inline dispatch keeps request resources alive, without sleeping between attempts. */
+		inline?: boolean;
 		onFailureRecorded?: () => void;
 		/** Admission rejection is reported before entering factory or handler code. */
 		onAdmissionRejected?: (reason: QueueQuarantineReason) => void;
@@ -297,10 +299,14 @@ async function runQueueJob(
 
 	let attemptStarted = false;
 
+	let handlerFailed = false;
+
+	let handlerError: unknown;
+
 	try {
 		// An unknown job still goes through admission first: its identity is verified (an
 		// invalid handoff is quarantined, never recorded) and its tenant resolved.
-		await failedJobs.runAttempt(envelope, { ...context, attempt: attempts + 1 }, (scoped) => {
+		await failedJobs.runAttempt(envelope, { ...context, attempt: attempts + 1 }, async (scoped) => {
 			scoped.signal.throwIfAborted();
 			attemptStarted = true;
 			job = registry.create(envelope.name);
@@ -310,7 +316,13 @@ async function runQueueJob(
 				throw new Error(`Unknown job "${envelope.name}".`);
 			}
 
-			return handleAttempt(job, envelope, scoped);
+			try {
+				await handleAttempt(job, envelope, scoped);
+			} catch (error) {
+				handlerFailed = true;
+				handlerError = error;
+				throw error;
+			}
 		});
 	} catch (error) {
 		options.context?.signal.throwIfAborted();
@@ -339,6 +351,11 @@ async function runQueueJob(
 			throw error;
 		}
 
+		// Execution teardown/commit failures must remain visible to inline callers.
+		if (options.inline && job && (!handlerFailed || error !== handlerError)) {
+			throw error;
+		}
+
 		const nextAttempt = attempts + 1;
 
 		const maxAttempts = job
@@ -359,7 +376,10 @@ async function runQueueJob(
 				return;
 			}
 
-			await delay(backoffMs * nextAttempt, undefined, { signal: options.context?.signal });
+			if (!options.inline) {
+				await delay(backoffMs * nextAttempt, undefined, { signal: options.context?.signal });
+			}
+
 			await runQueueJob(
 				{
 					...envelope,

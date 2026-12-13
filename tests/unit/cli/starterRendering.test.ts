@@ -107,16 +107,6 @@ for (const { name, args, files: expected } of baselines) {
 							}
 
 							for (const message of result.messages) {
-								console.log(
-									'Template-spacing',
-									relative,
-									JSON.stringify(
-										contents
-											.toString()
-											.split('\n')
-											.slice(message.line - 2, message.line),
-									),
-								);
 								lintDiagnostics.push(
 									`${relative}:${message.line}:${message.column} ${message.message}`,
 								);
@@ -127,7 +117,6 @@ for (const { name, args, files: expected } of baselines) {
 			}
 
 			await visit(directory);
-			console.log('Inventory-starter', name, JSON.stringify(actual));
 			expect(lintDiagnostics).toEqual([]);
 			expect(actual).toEqual(expected);
 			expect(lintedFiles).toBeGreaterThan(0);

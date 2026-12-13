@@ -21,6 +21,18 @@ class FailedJobService {
 		});
 	}
 
+	/** Refresh an inline retry's recovery record without replacing its row identity or payload. */
+	async recordRetryFailure(
+		id: FailedJobRecord['id'],
+		input: Parameters<FailedJobService['recordFailure']>[0],
+	): Promise<FailedJobRecord> {
+		return this.repository.updateByIdOrThrow(id, {
+			...(input.jobId === undefined ? {} : { job_id: input.jobId }),
+			exception: input.exception,
+			failed_at: new Date(),
+		});
+	}
+
 	listRecent(limit = 50): Promise<FailedJobRecord[]> {
 		return this.repository.findAll({
 			limit,
@@ -28,10 +40,10 @@ class FailedJobService {
 		});
 	}
 
-	/** Admit the replay before deleting its recovery record. Delivery remains at least once. */
+	/** Delete only after admission succeeds; false retains a failed inline replay's record. */
 	async retry(
 		id: number,
-		enqueue: (record: FailedJobRecord) => Promise<void>,
+		enqueue: (record: FailedJobRecord) => Promise<void> | Promise<boolean>,
 	): Promise<FailedJobRecord> {
 		if (typeof enqueue !== 'function') {
 			throw new Error('Failed-job retry requires an admission callback.');
@@ -42,8 +54,9 @@ class FailedJobService {
 			(jobId) => new Error(`Failed job ${jobId} not found.`),
 		);
 
-		await enqueue(failedJob);
-		await this.repository.deleteById(id);
+		if ((await enqueue(failedJob)) !== false) {
+			await this.repository.deleteById(id);
+		}
 
 		return failedJob;
 	}

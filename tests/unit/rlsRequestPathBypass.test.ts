@@ -355,7 +355,9 @@ describe('request-path RLS bypass fence', () => {
 		expect(unboundedPolicies(providers)).toHaveLength(0);
 		expect(providers).toMatch(/policy:\s*(["'])audit\.export\1/);
 		expect(providers).toContain('const operations = options.operations ?? invoke');
-		expect(providers).toContain('database.transaction(work)');
+		expect(providers).toContain('database.transaction(work, { acquisitionSignal: signal })');
+		expect(providers).toMatch(/runSql:\s*\(work, signal\)\s*=>\s*operations\(/);
+		expect(providers).toMatch(/policy:\s*(['"])audit\.export\1\s*\},\s*signal\s*\}/);
 		expect(bootstrap).toMatch(
 			/createOwnedReadOnlyObservation\(\s*handle\.application,\s*isolated\?\.connection \?\? (["'])main\1,\s*privileged \?\? dbOptions,\s*isolated \? \{ session: isolated\.token \} : undefined,?\s*\)/,
 		);

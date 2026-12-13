@@ -94,6 +94,7 @@ import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starte
 import { type Prompter, promptLayers } from '../../../packages/strata-starter/src/prompt.ts';
 import { candidatePackage } from '../../../scripts/candidate-packages.ts';
 import { bootstrapOnFreePort } from '../../helpers/freePort.ts';
+import { waitForHealthDegradation } from '../../helpers/healthProbeExpiry';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
@@ -917,8 +918,11 @@ describe('create-strata generate', () => {
 		expect(authModule).not.toContain('FROM users');
 		expect(authModule).not.toContain('INTO users');
 		expect(authModule).not.toContain('INTO api_tokens');
-		expect(await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8')).toContain(
-			'createMetadataAuthManager(directory, { ...snapshot, jwt: config.jwt, tokenPepper: config.tokenPepper, credentialAdmission,',
+		const authServices = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
+
+		expect(authServices).toContain('const events = options.authEvents ?? new AuthEvents();');
+		expect(authServices).toContain(
+			'createMetadataAuthManager(directory, { ...snapshot, authEvents: events, jwt: config.jwt, tokenPepper: config.tokenPepper, credentialAdmission,',
 		);
 		expect(existsSync(join(app, 'src/bootstrap/ensureDatabase.ts'))).toBe(true);
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
@@ -1816,10 +1820,14 @@ export default probeModule;
 				expect(response.status).toBe(200);
 				expect(await response.text()).toBe('ok');
 				await (await import(join(app, 'src/db/rollback.ts'))).rollback();
-				const rolledBack = await fetch(`http://127.0.0.1:${server.port}/health`);
+				// Rollback invalidates schema readiness when the bounded probe cache expires.
+				const rolledBack = await waitForHealthDegradation(
+					`http://127.0.0.1:${server.port}/health`,
+				);
 
 				expect(rolledBack.status).toBe(503);
 				expect(await rolledBack.text()).toBe('degraded');
+				expect((await fetch(`http://127.0.0.1:${server.port}/ready`)).status).toBe(200);
 			} finally {
 				await boot.context.dispose();
 			}

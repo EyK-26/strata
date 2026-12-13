@@ -9,6 +9,7 @@ import {
 import { mapDatabaseHttpError } from '@getstrata/core/http/databaseError';
 import { errorResponse } from '@getstrata/core/http/response';
 import { webErrorResponse } from '@getstrata/core/http/webErrorResponse';
+import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 
 const native = (errno: string) =>
 	Object.assign(new Error('private SQL and credentials'), {
@@ -66,15 +67,35 @@ test('a non-Error rejection stays out of the production error page', async () =>
 	const logs = spyOn(console, 'error').mockImplementation(() => {});
 
 	try {
-		const response = await webErrorResponse(
-			'private failure',
-			new Request('https://example.test/', { headers: { accept: 'text/html' } }),
-			{ enabled: true, production: true },
-		);
+		for (const errorDetails of [false, true]) {
+			logs.mockClear();
+			const response = await runWithLogger(
+				new Logger('boundary', { errorDetails }),
+				() =>
+					webErrorResponse(
+						'private failure',
+						new Request('https://example.test/', { headers: { accept: 'text/html' } }),
+						{ enabled: true, production: true },
+					),
+			);
 
-		expect(response?.status).toBe(500);
-		expect(await response?.text()).not.toContain('private failure');
-		expect(JSON.stringify(logs.mock.calls)).toContain('private failure');
+			expect(response?.status).toBe(500);
+			expect(await response?.text()).not.toContain('private failure');
+			expect(logs).toHaveBeenCalledTimes(1);
+			expect(JSON.parse(String(logs.mock.calls[0]?.[0]))).toMatchObject({
+				level: 'error',
+				channel: 'boundary',
+				message: 'Unhandled request error',
+				status: 500,
+				error: errorDetails ? 'private failure' : '[redacted]',
+				timestamp: expect.any(String),
+			});
+			if (errorDetails) {
+				expect(JSON.stringify(logs.mock.calls)).toContain('private failure');
+			} else {
+				expect(JSON.stringify(logs.mock.calls)).not.toContain('private failure');
+			}
+		}
 	} finally {
 		logs.mockRestore();
 	}

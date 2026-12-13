@@ -9,8 +9,8 @@ import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
 import { ValidationError } from '@getstrata/core/errors/http';
 import { createAuthMiddleware } from '@getstrata/core/http/authMiddleware';
 import { createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';
-import { resolveCsrfTokenForRequest } from '@getstrata/core/http/csrfToken';
 import { composeMiddleware } from '@getstrata/core/http/middleware';
+import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createJsonErrorMiddleware } from '@getstrata/core/http/response';
 import { createApplication } from '@getstrata/core/runtime/application';
 
@@ -79,11 +79,15 @@ function authRoutes(bearer = 'synthetic-bearer') {
 	);
 
 	return {
-		'/csrf': wrap((request) =>
-			Response.json({
-				token: resolveCsrfTokenForRequest(request, token),
-			}),
-		),
+		'/csrf': wrap(() => {
+			const issued = currentRequestMeta().resolveCsrfToken?.();
+
+			if (!issued) {
+				throw new Error('CSRF token demand was not installed.');
+			}
+
+			return Response.json({ token: issued });
+		}),
 		'/who': wrap(() => {
 			const user = currentAuthUser();
 
@@ -91,9 +95,12 @@ function authRoutes(bearer = 'synthetic-bearer') {
 		}),
 		'/login': {
 			POST: wrap(async (request) => {
-				const body = await request.json();
+				const body: unknown = await request.json();
 
-				if (body.password !== 'synthetic-password') {
+				const password: unknown =
+					body && typeof body === 'object' ? Reflect.get(body, 'password') : undefined;
+
+				if (password !== 'synthetic-password') {
 					return new Response(null, { status: 401 });
 				}
 
@@ -107,13 +114,16 @@ function authRoutes(bearer = 'synthetic-bearer') {
 		},
 		'/validate': {
 			POST: wrap(async (request) => {
-				const body = await request.json();
+				const body: unknown = await request.json();
 
-				if (typeof body.name !== 'string' || !body.name.trim()) {
+				const name: unknown =
+					body && typeof body === 'object' ? Reflect.get(body, 'name') : undefined;
+
+				if (typeof name !== 'string' || !name.trim()) {
 					throw new ValidationError('Name is required.', { name: ['Required.'] });
 				}
 
-				return Response.json({ name: body.name });
+				return Response.json({ name });
 			}),
 		},
 	};
@@ -165,6 +175,14 @@ test('real CSRF, login cookies and bearer guards stay isolated per app and per c
 
 	try {
 		expect((await browser.postJson('/login', { password: 'synthetic-password' })).status).toBe(403);
+		const issued = await browser.get('/csrf');
+
+		expect(issued.status).toBe(200);
+		expect(await issued.json()).toMatchObject({ token: expect.any(String) });
+		expect(issued.headers.getSetCookie()).toHaveLength(1);
+		expect(issued.headers.getSetCookie()[0]).toContain('__Host-test_csrf=');
+		expect(issued.headers.getSetCookie()[0]).toContain('; Path=/; HttpOnly; SameSite=Lax;');
+		expect(issued.headers.getSetCookie()[0]).toContain('; Secure');
 		await browser.withCsrf('/csrf');
 		expect((await browser.postJson('/login', { password: 'synthetic-password' })).status).toBe(200);
 		expect(await (await browser.get('/who')).json()).toEqual({ id: 1 });
@@ -352,7 +370,16 @@ test('client validation cannot send credentials to another authority', async () 
 		}
 
 		expect(() => app.get('/who', { headers: { host: 'elsewhere.test' } })).toThrow('Host');
-		expect(() => app.actingAs({ bearer: 'invalid\ncredential' })).toThrow('actual bearer');
+		for (const bearer of [
+			'',
+			'invalid\ncredential',
+			'invalid\u0000credential',
+			'invalid\u001fcredential',
+			'invalid\u007fcredential',
+		]) {
+			expect(() => app.actingAs({ bearer })).toThrow('actual bearer');
+		}
+
 		for (const invalid of [
 			'file:///tmp/',
 			'https://user:pass@test.local/',
@@ -397,10 +424,10 @@ test('in-process routing shares native method, parameter, priority and preflight
 			['/items/7', 'OPTIONS'],
 			['/wild/nested/path', 'GET'],
 			['/missing', 'HEAD'],
-		]) {
+		] as const) {
 			const direct = await handle(new Request(`http://test.local${path}`, { method }));
 
-			const native = await fetch(new URL(path!, server.url), { method });
+			const native = await fetch(new URL(path, server.url), { method });
 
 			expect(direct.status).toBe(native.status);
 			expect(direct.headers.get('allow')).toBe(native.headers.get('allow'));
@@ -566,7 +593,7 @@ test('a response deadline does not acknowledge the actual in-process producer', 
 	});
 
 	try {
-		const response = handler(new Request(origin + '/slow'));
+		const response = handler(new Request(`${origin}/slow`));
 
 		await bounded(entered.promise);
 		expect((await bounded(response)).status).toBe(504);
