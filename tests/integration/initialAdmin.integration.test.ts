@@ -37,8 +37,6 @@ async function exercise(
 	const layers = layersFromFlags(
 		parseCreateStrataArgs([
 			'admin-app',
-			'--auth',
-			'cookie',
 			...(rls ? ['--tenancy', 'rls'] : []),
 			'--mfa',
 			'--email-verification',
@@ -46,6 +44,8 @@ async function exercise(
 		]),
 	);
 
+	expect(layers.auth).toBe('cookie');
+	expect(layers.tenancy).toBe(tenancy);
 	const app = join(directory, 'app');
 
 	generateProject({

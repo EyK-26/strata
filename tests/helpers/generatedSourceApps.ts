@@ -6,10 +6,11 @@ import {
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
 import { exampleAppLayers } from '../../packages/strata-starter/src/presets.ts';
+import type { AuthStack } from '../../packages/strata-starter/src/types.ts';
 import requiredFiles from '../fixtures/generated-source-files.json';
 
 /** Source inspection only; packed-package execution is covered by generated-app E2E. */
-export function createGeneratedSourceApps() {
+export function createGeneratedSourceApps(options: { rlsAuth?: AuthStack } = {}) {
 	const parent = join(import.meta.dir, '../../node_modules/.cache');
 
 	mkdirSync(parent, { recursive: true });
@@ -29,10 +30,16 @@ export function createGeneratedSourceApps() {
 			[team, 'hiroapp-team'],
 			[hobby, 'hiroapp-hobby'],
 		] as const) {
+			const layers = exampleAppLayers(preset);
+
+			if (preset === 'hiroapp' && options.rlsAuth) {
+				layers.auth = options.rlsAuth;
+			}
+
 			generateProject({
 				projectName: `source-${preset}`,
 				targetDir,
-				layers: exampleAppLayers(preset),
+				layers,
 				templateRoot: resolveTemplateRoot(),
 			});
 		}

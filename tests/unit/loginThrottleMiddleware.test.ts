@@ -10,7 +10,7 @@ import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
 import { createGeneratedSourceApps } from '../helpers/generatedSourceApps';
 
-const generated = createGeneratedSourceApps();
+const generated = createGeneratedSourceApps({ rlsAuth: 'cookie-token-jwt' });
 
 afterAll(generated.close);
 

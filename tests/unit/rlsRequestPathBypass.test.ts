@@ -9,12 +9,9 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../packages/strata-starter/src/parseArgs.ts';
 import profiles from '../fixtures/scaffolds/starter-rendering-canonical.sha256.json';
 import { createGeneratedSourceApps } from '../helpers/generatedSourceApps';
+import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
 
 const generated = createGeneratedSourceApps();
 
@@ -31,7 +28,7 @@ if (!integrationProfile) {
 generateProject({
 	projectName: 'rls-fence',
 	targetDir: integrations,
-	layers: layersFromFlags(parseCreateStrataArgs(integrationProfile.args)),
+	layers: fixtureLayers(parseFixtureArgs(integrationProfile.args)),
 	templateRoot: resolveTemplateRoot(),
 });
 afterAll(async () => {

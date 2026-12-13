@@ -1,8 +1,8 @@
 import {
 	applyFlagOverrides,
 	layersFromFlags,
-	type ParsedFlags,
 	parseCreateStrataArgs,
+	type ParsedFlags,
 } from '../../packages/strata-starter/src/parseArgs.ts';
 import { defaultLayers } from '../../packages/strata-starter/src/presets.ts';
 import { AUTH_STACKS, type AuthStack } from '../../packages/strata-starter/src/types.ts';
@@ -36,6 +36,7 @@ function parseFixtureArgs(args: string[]): FixtureFlags {
 		}
 
 		fixtureAuth = AUTH_STACKS.find((stack) => stack === value);
+
 		if (!fixtureAuth) {
 			throw new Error(`Invalid fixture auth: ${value}`);
 		}

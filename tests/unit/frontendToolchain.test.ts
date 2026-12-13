@@ -16,7 +16,7 @@ describe('frontend toolchain', () => {
 
 			const directory = join(root, 'app');
 
-			const args = ['frontend-contract', '--yes', '--auth', 'cookie', '--no-docker'];
+			const args = ['frontend-contract', '--yes', '--no-docker'];
 
 			if (mode === 'api') {
 				args.push('--frontend', 'api');
@@ -25,6 +25,7 @@ describe('frontend toolchain', () => {
 			const layers = layersFromFlags(parseCreateStrataArgs(args));
 
 			expect(layers.frontend).toBe(mode);
+			expect(layers.auth).toBe(mode === 'api' ? 'token' : 'cookie');
 			try {
 				generateProject({
 					projectName: 'frontend-contract',

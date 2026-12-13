@@ -228,7 +228,7 @@ async function promptExtras(
 async function promptLayers(flags: ParsedFlags, prompter: Prompter): Promise<StarterLayers> {
 	const frontend =
 		flags.frontend ??
-		(await prompter.select(
+		(await prompter.select<StarterLayers['frontend']>(
 			'Frontend',
 			[
 				{ value: 'react', label: 'react: server-rendered React with browser sessions' },
