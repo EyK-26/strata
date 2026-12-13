@@ -66,6 +66,7 @@ test('core retires test-state modules while bootstrap keeps application testing 
 
 		expect(Object.hasOwn(config.compilerOptions.paths, '#strata-test-state')).toBe(false);
 	}
+
 	for (const path of [
 		'../../src/core/testing.ts',
 		'../../src/core/testingState.ts',

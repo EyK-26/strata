@@ -285,9 +285,10 @@ describe('safeFetch lifecycle', () => {
 		let finishDns: ((value: Array<{ address: string; family: number }>) => void) | undefined;
 
 		lookup = () =>
-				new Promise((resolve) => {
-					finishDns = resolve;
-				}),;
+			new Promise((resolve) => {
+				finishDns = resolve;
+			});
+
 		const fetchMock = mock(() => Promise.resolve(new Response('unused')));
 
 		globalThis.fetch = fetchMock as unknown as typeof fetch;

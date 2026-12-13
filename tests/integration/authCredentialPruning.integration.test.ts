@@ -27,6 +27,18 @@ async function runGeneratedMigration(sql: SQL, source: string, direction: 'up' |
 
 const tables = ['auth_one_time_tokens', 'sessions', 'api_tokens'] as const;
 
+test('credential pruning rejects an unknown table at schedule creation', () => {
+	expect(() =>
+		createAppSchedule({
+			environment: {},
+			auditExport: async () => 0,
+			invoke: async (_envelope, work) => work(),
+			// @ts-expect-error JavaScript callers must also be restricted to credential tables.
+			authCredentialPruning: { tables: ['users'] },
+		}),
+	).toThrow('Unknown authentication credential table');
+});
+
 test('generated credential pruning bounds and retries native RLS deletes', async () => {
 	const isolated = await createIsolatedPostgres('auth_pruning');
 

@@ -79,6 +79,7 @@ test('native HTTP applications own independent counters even with shared service
 			expect(metrics).not.toContain('private');
 			expect(metrics).not.toContain('/work/one');
 		}
+
 		const firstApplication = applications[0];
 
 		assert.ok(firstApplication);
@@ -97,9 +98,11 @@ test('parallel DNS owners cannot select each other resolver or bypass production
 		production: true,
 		lookup: async () => {
 			await Promise.resolve();
+
 			return [{ address: '93.184.216.34', family: 4 }];
 		},
 	});
+
 	const second = resolveSafeOutboundTarget('https://owner.invalid/hook', {
 		production: true,
 		allowPrivate: true,
@@ -117,6 +120,7 @@ test('SAML providers capture distinct optional module loaders without process st
 	const loader = (label: string): (() => Promise<NodeSamlModule>) => async () => {
 		loads++;
 		await Promise.resolve();
+
 		return {
 			SAML: class {
 				async getAuthorizeUrlAsync() { return label; }
@@ -163,6 +167,7 @@ test('injected throttle clocks remain local and cannot clear another owner locko
 			expect(await store.attempt('same-user', policy)).toBe('allowed');
 			expect(await store.attempt('same-user', policy)).toBe('limited');
 		}
+
 		now = 60_000;
 		expect(await first.attempt('same-user', policy)).toBe('allowed');
 		expect(await second.attempt('same-user', policy)).toBe('limited');

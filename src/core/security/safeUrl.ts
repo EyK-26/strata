@@ -363,7 +363,9 @@ async function resolveSafeOutboundTarget(
 	let results: DnsLookupResult[];
 
 	try {
-		results = await (resolvedOptions.lookup ?? dnsLookupImpl)(hostname, {
+		const lookup: DnsLookup = resolvedOptions.lookup ?? dnsLookupImpl;
+
+		results = await lookup(hostname, {
 			all: true,
 			verbatim: true,
 		});

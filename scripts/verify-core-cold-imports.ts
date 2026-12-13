@@ -31,6 +31,7 @@ for (const path of [
 		path + ' must be retired',
 	);
 }
+
 const root = await mkdtemp(join(tmpdir(), 'strata-core-cold-imports-'));
 
 const failures: unknown[] = [];
