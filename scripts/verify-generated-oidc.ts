@@ -284,7 +284,12 @@ try {
 		SESSION_SECRET: 'q01-oidc-fixture-session-secret-at-least-32',
 		TOKEN_HASH_PEPPER: 'q01-oidc-pepper',
 		JWT_SECRET: 'q01-oidc-fixture-jwt-secret-at-least-32',
-		KMS_ENCRYPTION_KEY: Buffer.alloc(32, 17).toString('base64'),
+		KMS_ENCRYPTION_KEYRING: JSON.stringify({
+			version: 2,
+			activeKeyId: 'fixture',
+			encryptionKeys: { fixture: Buffer.alloc(32, 17).toString('base64') },
+			lookupKey: Buffer.alloc(32, 241).toString('hex'),
+		}),
 		FEATURE_OAUTH: 'true',
 		FEATURE_SAML: 'false',
 		FEATURE_SCIM: 'false',
@@ -423,6 +428,21 @@ try {
 		const sealed = start.headers.getSetCookie().find((value) => value.startsWith('oidc_pkce='));
 
 		assert.ok(sealed?.includes('HttpOnly'));
+		assert.match(sealed ?? '', /^oidc_pkce=v1\.[A-Za-z0-9_-]+;/);
+		const authorization = new URL(start.headers.get('location') ?? '');
+
+		const encrypted = Buffer.from(
+			(sealed?.split(';')[0] ?? '').slice('oidc_pkce=v1.'.length),
+			'base64url',
+		).toString('utf8');
+
+		for (const name of ['state', 'nonce']) {
+			const value = authorization.searchParams.get(name);
+
+			assert.ok(value);
+			assert.ok(!encrypted.includes(value), `PKCE cookie disclosed ${name}`);
+		}
+
 		const authorize = await request(start.headers.get('location') ?? '');
 
 		assert.equal(authorize.status, 302);

@@ -1,67 +1,40 @@
-import { isProductionEnv } from '../runtime/appEnv';
-
-import {
-	decryptField,
-	encryptField,
-	resolveEncryptionKey,
-	resolveFieldEncryptionKeyring,
-} from './fieldEncryption';
+import { resolveFieldEncryptionKeyring } from './fieldEncryption';
 
 interface MfaSecretCodec {
 	protectMfaSecret(secret: string): string;
-	revealMfaSecret(stored: string | null | undefined): string | null;
+	revealMfaSecret(secret: string | null | undefined): string | null;
 }
 
-/** Capture the application's keyring and plaintext policy before request execution. */
+/** Capture owner-local key material; MFA never stores or accepts plaintext secrets. */
 function createMfaSecretCodec(env: Readonly<Record<string, string | undefined>>): MfaSecretCodec {
 	const configured = resolveFieldEncryptionKeyring(env);
 
-	const key = resolveEncryptionKey(env);
-
-	const production = isProductionEnv(env);
+	if (env.FEATURE_MFA === 'true' && !configured) {
+		throw new Error('MFA secrets require KMS_ENCRYPTION_KEYRING.');
+	}
 
 	return Object.freeze({
 		protectMfaSecret(secret: string): string {
-			if (configured) {
-				return configured.encrypt(secret, 'mfa');
+			if (!configured) {
+				throw new Error('MFA secrets require KMS_ENCRYPTION_KEYRING.');
 			}
 
-			if (!key) {
-				throw new Error('MFA secrets require KMS_ENCRYPTION_KEY.');
-			}
-
-			return encryptField(secret, key);
+			return configured.encrypt(secret, 'mfa');
 		},
-		revealMfaSecret(stored: string | null | undefined): string | null {
-			if (!stored) {
+		revealMfaSecret(secret: string | null | undefined): string | null {
+			if (!secret) {
 				return null;
 			}
 
-			if (configured) {
-				if (!stored.startsWith('enc:')) {
-					throw new Error('MFA secrets must be encrypted.');
-				}
-
-				return configured.keyring.decrypt(stored, 'mfa');
+			if (!secret.startsWith('enc:')) {
+				throw new Error('MFA secrets must be encrypted.');
 			}
 
-			if (stored.startsWith('enc:') && !stored.startsWith('enc:v1:')) {
-				throw new Error('Identified MFA secrets require KMS_ENCRYPTION_KEYRING.');
+			if (!configured) {
+				throw new Error('MFA secrets require KMS_ENCRYPTION_KEYRING.');
 			}
 
-			if (!stored.startsWith('enc:v1:')) {
-				if (production || key) {
-					throw new Error('MFA secrets must be encrypted.');
-				}
-
-				return stored;
-			}
-
-			if (!key) {
-				throw new Error('MFA secrets require KMS_ENCRYPTION_KEY.');
-			}
-
-			return decryptField(stored, key);
+			return configured.keyring.decrypt(secret, 'mfa');
 		},
 	});
 }
@@ -70,8 +43,8 @@ function protectMfaSecret(secret: string, codec: MfaSecretCodec): string {
 	return codec.protectMfaSecret(secret);
 }
 
-function revealMfaSecret(stored: string | null | undefined, codec: MfaSecretCodec): string | null {
-	return codec.revealMfaSecret(stored);
+function revealMfaSecret(secret: string | null | undefined, codec: MfaSecretCodec): string | null {
+	return codec.revealMfaSecret(secret);
 }
 
 export type { MfaSecretCodec };

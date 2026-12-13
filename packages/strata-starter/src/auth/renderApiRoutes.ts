@@ -570,7 +570,7 @@ export function renderApiAuthRoutes(
             if (!verifySamlState(request, relayState, authServices.config.oauth)) {
               const denied = privateJsonResponse({ error: "Invalid SAML state." }, { status: 403 });
 
-              denied.headers.append("set-cookie", clearSamlStateCookie());
+              denied.headers.append("set-cookie", clearSamlStateCookie(authServices.config.oauth));
 
               return denied;
             }
@@ -582,14 +582,14 @@ export function renderApiAuthRoutes(
             if (!profile) {
               const failed = privateJsonResponse({ error: "Invalid SAML response." }, { status: 400 });
 
-              failed.headers.append("set-cookie", clearSamlStateCookie());
+              failed.headers.append("set-cookie", clearSamlStateCookie(authServices.config.oauth));
 
               return failed;
             }
 
             const login = await completeBrowserSsoLogin(_ports, authServices, profile, "SAML");
 
-            login.headers.append("set-cookie", clearSamlStateCookie());
+            login.headers.append("set-cookie", clearSamlStateCookie(authServices.config.oauth));
 
             return login;
           }`,

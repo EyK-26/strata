@@ -31,7 +31,7 @@ function validConfirmation(): Confirmation {
 	return {
 		$: { Method: 'urn:oasis:names:tc:SAML:2.0:cm:bearer' },
 		SubjectConfirmationData: [
-			{ $: { Recipient: ACS, NotOnOrAfter: new Date(Date.now() + 3600000).toISOString() } },
+			{ $: { Recipient: ACS, NotOnOrAfter: new Date(Date.now() + 300000).toISOString() } },
 		],
 	};
 }
@@ -379,7 +379,17 @@ describe('SamlServiceProvider', () => {
 		});
 
 		await expect(provider.consumePost('Zg==')).rejects.toThrow('bearer recipient');
+		const longLived: Confirmation = {
+			$: validConfirmation().$,
+			SubjectConfirmationData: [
+				{ $: { Recipient: ACS, NotOnOrAfter: new Date(Date.now() + 3600000).toISOString() } },
+			],
+		};
+
 		const invalid: Confirmation[][] = [
+			[longLived],
+			[validConfirmation(), longLived],
+			[longLived, validConfirmation()],
 			[],
 			[{}],
 			[{ $: { Method: 'other' } }],

@@ -1,13 +1,18 @@
 import { randomBytes } from 'node:crypto';
 
+import { browserCookieName } from '../security/purposeKey';
+
 import { effectiveAppEnv, type EnvRecord, isProductionEnv } from './appEnv';
 
 function appKeyPrefix(env: EnvRecord = process.env): string {
 	return env.APP_KEY_PREFIX?.trim() || 'strata';
 }
 
-function appCookieName(kind: string, env: EnvRecord = process.env): string {
-	return `${appKeyPrefix(env)}_${kind}`;
+function appCookieName(kind: string, env: EnvRecord = process.env, override?: string): string {
+	return browserCookieName(
+		override?.trim() || `${appKeyPrefix(env)}_${kind}`,
+		isProductionEnv(env),
+	);
 }
 
 const DEVELOPMENT_SECRETS = Symbol.for('strata.developmentSecrets');

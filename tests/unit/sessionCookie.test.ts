@@ -19,6 +19,8 @@ import {
 } from '@getstrata/core/auth/sessionCookie';
 import { appCookieName } from '@getstrata/core/runtime/appKeyPrefix';
 
+import { purposeKey } from '../../src/core/security/purposeKey';
+
 describe('sessionCookie', () => {
 	const originalAppEnv = process.env.APP_ENV;
 
@@ -509,7 +511,9 @@ test('session reader rejects invalid captured TTL and preserves valid configurat
 
 	const payload = `42.${issuedAt}`;
 
-	const signature = createHmac('sha256', secret).update(payload).digest('hex');
+	const signature = createHmac('sha256', purposeKey(secret, 'session'))
+		.update(payload)
+		.digest('hex');
 
 	const encoded = encodeURIComponent(`${payload}.${signature}`);
 

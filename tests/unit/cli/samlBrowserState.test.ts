@@ -120,21 +120,24 @@ test('generated SAML ACS binds a fresh signed assertion to the initiating browse
 
 		expect(denied.status).toBe(403);
 		expect(consumes).toBe(0);
+		expect(denied.headers.get('set-cookie')).toContain('__Host-saml_state=;');
 		expect(denied.headers.get('set-cookie')).toContain('Max-Age=0');
 	}
 
 	const cookie = attackerStart.headers.get('set-cookie') ?? '';
 
-	expect(cookie).toContain('saml_state=');
+	expect(cookie.startsWith('__Host-saml_state=')).toBe(true);
 	expect(cookie).toContain('HttpOnly; SameSite=None; Max-Age=600; Secure');
 	const accepted = await post(cookie.split(';')[0] ?? '');
 
 	expect(accepted.status).toBe(200);
 	expect(await accepted.text()).toBe('signed in attacker@example.test');
+	expect(accepted.headers.get('set-cookie')).toContain('__Host-saml_state=;');
 	expect(accepted.headers.get('set-cookie')).toContain('Max-Age=0');
 	const replay = await post(cookie.split(';')[0] ?? '');
 
 	expect(replay.status).toBe(400);
+	expect(replay.headers.get('set-cookie')).toContain('__Host-saml_state=;');
 	expect(await replay.json()).toEqual({ error: 'Invalid SAML response.' });
 	expect(consumes).toBe(2);
 });

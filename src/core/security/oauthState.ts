@@ -1,8 +1,16 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import {
+	createCipheriv,
+	createDecipheriv,
+	createHmac,
+	randomBytes,
+	timingSafeEqual,
+} from 'node:crypto';
 
 import { readRequestCookie } from '../http/cookies';
 import { isProductionEnv } from '../runtime/appEnv';
 import { requireConfiguredSecret, requireSigningKey } from '../runtime/appKeyPrefix';
+
+import { browserCookieName, purposeKey } from './purposeKey';
 
 const OAUTH_STATE_COOKIE = 'oauth_state';
 
@@ -12,6 +20,14 @@ const OIDC_PKCE_COOKIE = 'oidc_pkce';
 
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 
+const MAX_CLOCK_SKEW_MS = 60 * 1000;
+
+const PKCE_AAD = Buffer.from('strata:oidc-pkce:v1');
+
+const IV_LENGTH = 12;
+
+const TAG_LENGTH = 16;
+
 interface OAuthStateOptions {
 	readonly secret: string;
 	readonly production: boolean;
@@ -20,26 +36,87 @@ interface OAuthStateOptions {
 interface OidcPkceSeal {
 	state: string;
 	nonce: string;
+	/** RFC 7636: 43–128 unreserved ASCII characters. */
 	codeVerifier: string;
 }
 
-/** Explicit options must carry a real key; only an omitted one falls back to the environment. */
+type StatePurpose = 'oauth-state' | 'saml-state';
+
+/** Explicit options must carry a real key; omitted options resolve bootstrap configuration. */
 function oauthStateKey(options?: OAuthStateOptions): string {
 	return options
 		? requireSigningKey(options.secret, 'OAuth state')
 		: requireConfiguredSecret(['OAUTH_STATE_SECRET', 'SESSION_SECRET'], 'oauth-state-secret');
 }
 
-function signOAuthState(state: string, issuedAt: number, options?: OAuthStateOptions): string {
+function production(options?: OAuthStateOptions): boolean {
+	return options?.production ?? isProductionEnv();
+}
+
+function cookieName(name: string, options?: OAuthStateOptions): string {
+	return browserCookieName(name, production(options));
+}
+
+/** Our values use only URL-safe characters. Do not accept alternate percent encodings or duplicates. */
+function readStateCookie(request: Request, name: string): string | null {
+	const header = request.headers.get('cookie');
+
+	if (!header) {
+		return readRequestCookie(request, name);
+	}
+
+	const values = header.split(';').flatMap((part) => {
+		const separator = part.indexOf('=');
+
+		return separator >= 0 && part.slice(0, separator).trim() === name
+			? [part.slice(separator + 1).trim()]
+			: [];
+	});
+
+	const value = values[0];
+
+	return values.length === 1 && value && value.length <= 4096 && encodeURIComponent(value) === value
+		? value
+		: null;
+}
+
+function validLifetime(iat: unknown, exp: unknown, now = Date.now()): boolean {
+	return (
+		typeof iat === 'number' &&
+		Number.isSafeInteger(iat) &&
+		iat > 0 &&
+		typeof exp === 'number' &&
+		Number.isSafeInteger(exp) &&
+		exp === iat + OAUTH_STATE_TTL_MS &&
+		iat <= now + MAX_CLOCK_SKEW_MS &&
+		now < exp
+	);
+}
+
+function signState(
+	state: string,
+	issuedAt: number,
+	purpose: StatePurpose,
+	options?: OAuthStateOptions,
+): string {
 	const payload = `${state}.${issuedAt}`;
 
-	const signature = createHmac('sha256', oauthStateKey(options)).update(payload).digest('hex');
+	const signature = createHmac('sha256', purposeKey(oauthStateKey(options), purpose))
+		.update(payload)
+		.digest('hex');
 
 	return `${payload}.${signature}`;
 }
 
-/** Validate the signature and lifetime only; browser binding must be supplied separately. */
-function verifySignedOAuthStateValue(value: string, options?: OAuthStateOptions): boolean {
+function verifySignedState(
+	value: string,
+	purpose: StatePurpose,
+	options?: OAuthStateOptions,
+): boolean {
+	if (value.length > 160) {
+		return false;
+	}
+
 	const parts = value.split('.');
 
 	if (parts.length !== 3) {
@@ -48,39 +125,41 @@ function verifySignedOAuthStateValue(value: string, options?: OAuthStateOptions)
 
 	const [nonce, issuedAtRaw, signature] = parts;
 
-	if (!nonce || !issuedAtRaw || !signature) {
+	if (
+		!nonce ||
+		!/^[0-9a-f]{48}$/.test(nonce) ||
+		!issuedAtRaw ||
+		!/^[1-9][0-9]*$/.test(issuedAtRaw) ||
+		!signature ||
+		!/^[0-9a-f]{64}$/.test(signature)
+	) {
 		return false;
 	}
 
-	const issuedAt = Number.parseInt(issuedAtRaw, 10);
+	const issuedAt = Number(issuedAtRaw);
 
-	if (!Number.isFinite(issuedAt)) {
+	if (!validLifetime(issuedAt, issuedAt + OAUTH_STATE_TTL_MS)) {
 		return false;
 	}
 
-	if (Date.now() - issuedAt > OAUTH_STATE_TTL_MS) {
-		return false;
-	}
+	const expected = createHmac('sha256', purposeKey(oauthStateKey(options), purpose))
+		.update(`${nonce}.${issuedAtRaw}`)
+		.digest();
 
-	const expectedSignature = signOAuthState(nonce, issuedAt, options).split('.').at(-1) ?? '';
+	return timingSafeEqual(expected, Buffer.from(signature, 'hex'));
+}
 
-	const expectedBuffer = Buffer.from(expectedSignature);
+/** Validate the OAuth signature and lifetime; browser binding must be supplied separately. */
+function verifySignedOAuthStateValue(value: string, options?: OAuthStateOptions): boolean {
+	return verifySignedState(value, 'oauth-state', options);
+}
 
-	const actualBuffer = Buffer.from(signature);
-
-	if (expectedBuffer.length !== actualBuffer.length) {
-		return false;
-	}
-
-	return timingSafeEqual(expectedBuffer, actualBuffer);
+function createState(purpose: StatePurpose, options?: OAuthStateOptions): { state: string } {
+	return { state: signState(randomBytes(24).toString('hex'), Date.now(), purpose, options) };
 }
 
 function createOAuthState(options?: OAuthStateOptions): { state: string } {
-	const nonce = randomBytes(24).toString('hex');
-
-	const issuedAt = Date.now();
-
-	return { state: signOAuthState(nonce, issuedAt, options) };
+	return createState('oauth-state', options);
 }
 
 function createOAuthStateCookie(options?: OAuthStateOptions): { state: string; cookie: string } {
@@ -88,7 +167,7 @@ function createOAuthStateCookie(options?: OAuthStateOptions): { state: string; c
 
 	return {
 		state,
-		cookie: `${OAUTH_STATE_COOKIE}=${encodeURIComponent(state)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${(options?.production ?? isProductionEnv()) ? '; Secure' : ''}`,
+		cookie: `${cookieName(OAUTH_STATE_COOKIE, options)}=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${production(options) ? '; Secure' : ''}`,
 	};
 }
 
@@ -98,45 +177,44 @@ function verifyOAuthState(
 	returnedState: string | null,
 	options?: OAuthStateOptions,
 ): boolean {
-	return verifyBrowserState(request, returnedState, OAUTH_STATE_COOKIE, options);
+	return verifyBrowserState(request, returnedState, OAUTH_STATE_COOKIE, 'oauth-state', options);
 }
 
 function verifyBrowserState(
 	request: Request,
 	returnedState: string | null,
-	cookieName: string,
+	name: string,
+	purpose: StatePurpose,
 	options?: OAuthStateOptions,
 ): boolean {
-	if (!returnedState || returnedState.trim().length === 0) {
+	if (!returnedState || returnedState.length > 160) {
 		return false;
 	}
 
-	const state = returnedState.trim();
+	const cookie = readStateCookie(request, cookieName(name, options));
 
-	const cookie = readRequestCookie(request, cookieName);
-
-	if (!cookie) {
+	if (!cookie || cookie.length > 160) {
 		return false;
 	}
 
 	const expected = Buffer.from(cookie);
 
-	const actual = Buffer.from(state);
+	const actual = Buffer.from(returnedState);
 
 	return (
 		expected.length === actual.length &&
 		timingSafeEqual(expected, actual) &&
-		verifySignedOAuthStateValue(state, options)
+		verifySignedState(returnedState, purpose, options)
 	);
 }
 
 /** Cross-site IdP POSTs require SameSite=None; browsers require Secure and HTTPS. */
 function createSamlStateCookie(options?: OAuthStateOptions): { state: string; cookie: string } {
-	const { state } = createOAuthState(options);
+	const { state } = createState('saml-state', options);
 
 	return {
 		state,
-		cookie: `${SAML_STATE_COOKIE}=${encodeURIComponent(state)}; Path=/; HttpOnly; SameSite=None; Max-Age=600; Secure`,
+		cookie: `${cookieName(SAML_STATE_COOKIE, options)}=${state}; Path=/; HttpOnly; SameSite=None; Max-Age=600; Secure`,
 	};
 }
 
@@ -145,40 +223,75 @@ function verifySamlState(
 	returnedState: string | null,
 	options?: OAuthStateOptions,
 ): boolean {
-	return verifyBrowserState(request, returnedState, SAML_STATE_COOKIE, options);
+	return verifyBrowserState(request, returnedState, SAML_STATE_COOKIE, 'saml-state', options);
 }
 
-function clearSamlStateCookie(): string {
-	return `${SAML_STATE_COOKIE}=; Path=/; HttpOnly; SameSite=None; Max-Age=0; Secure`;
+function clearSamlStateCookie(options?: OAuthStateOptions): string {
+	return `${cookieName(SAML_STATE_COOKIE, options)}=; Path=/; HttpOnly; SameSite=None; Max-Age=0; Secure`;
 }
 
 function clearOAuthStateCookie(options?: OAuthStateOptions): string {
-	return `${OAUTH_STATE_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${(options?.production ?? isProductionEnv()) ? '; Secure' : ''}`;
+	return `${cookieName(OAUTH_STATE_COOKIE, options)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${production(options) ? '; Secure' : ''}`;
 }
 
 function oauthCookieSuffix(options?: OAuthStateOptions): string {
-	return `Path=/; HttpOnly; SameSite=Lax${(options?.production ?? isProductionEnv()) ? '; Secure' : ''}`;
+	return `Path=/; HttpOnly; SameSite=Lax${production(options) ? '; Secure' : ''}`;
+}
+
+function validState(value: unknown): value is string {
+	return typeof value === 'string' && /^[A-Za-z0-9._~-]{1,512}$/.test(value);
+}
+
+function validPkceValues(state: unknown, nonce: unknown, codeVerifier: unknown): boolean {
+	return (
+		validState(state) &&
+		typeof nonce === 'string' &&
+		/^[A-Za-z0-9_-]{1,256}$/.test(nonce) &&
+		typeof codeVerifier === 'string' &&
+		/^[A-Za-z0-9._~-]{43,128}$/.test(codeVerifier)
+	);
 }
 
 function sealOidcPkceCookie(payload: OidcPkceSeal, options?: OAuthStateOptions): string {
-	const body = Buffer.from(
-		JSON.stringify({
-			state: payload.state,
-			nonce: payload.nonce,
-			codeVerifier: payload.codeVerifier,
-			iat: Date.now(),
-		}),
-	).toString('base64url');
+	if (!validPkceValues(payload.state, payload.nonce, payload.codeVerifier)) {
+		throw new TypeError('Invalid OIDC PKCE payload.');
+	}
 
-	const signature = createHmac('sha256', oauthStateKey(options)).update(body).digest('base64url');
+	const iat = Date.now();
 
-	const value = encodeURIComponent(`${body}.${signature}`);
+	const iv = randomBytes(IV_LENGTH);
 
-	return `${OIDC_PKCE_COOKIE}=${value}; ${oauthCookieSuffix(options)}; Max-Age=600`;
+	const cipher = createCipheriv(
+		'aes-256-gcm',
+		purposeKey(oauthStateKey(options), 'oidc-pkce'),
+		iv,
+		{
+			authTagLength: TAG_LENGTH,
+		},
+	);
+
+	cipher.setAAD(PKCE_AAD);
+	const ciphertext = Buffer.concat([
+		cipher.update(
+			JSON.stringify({
+				state: payload.state,
+				nonce: payload.nonce,
+				codeVerifier: payload.codeVerifier,
+				iat,
+				exp: iat + OAUTH_STATE_TTL_MS,
+			}),
+			'utf8',
+		),
+		cipher.final(),
+	]);
+
+	const body = Buffer.concat([iv, ciphertext, cipher.getAuthTag()]).toString('base64url');
+
+	return `${cookieName(OIDC_PKCE_COOKIE, options)}=v1.${body}; ${oauthCookieSuffix(options)}; Max-Age=600`;
 }
 
 function clearOidcPkceCookie(options?: OAuthStateOptions): string {
-	return `${OIDC_PKCE_COOKIE}=; ${oauthCookieSuffix(options)}; Max-Age=0`;
+	return `${cookieName(OIDC_PKCE_COOKIE, options)}=; ${oauthCookieSuffix(options)}; Max-Age=0`;
 }
 
 function readOidcPkceCookie(
@@ -186,106 +299,84 @@ function readOidcPkceCookie(
 	returnedState: string | null,
 	options?: OAuthStateOptions,
 ): { nonce: string; codeVerifier: string } | null {
-	const state = returnedState?.trim() ?? '';
-
-	if (!state) {
+	if (!validState(returnedState)) {
 		return null;
 	}
 
-	const header = request.headers.get('cookie') ?? '';
+	const value = readStateCookie(request, cookieName(OIDC_PKCE_COOKIE, options));
 
-	for (const part of header.split(';')) {
-		const [name, ...rest] = part.trim().split('=');
-
-		if (name !== OIDC_PKCE_COOKIE) {
-			continue;
-		}
-
-		return unsealOidcPkceValue(rest.join('='), state, options);
-	}
-
-	return null;
+	return value ? unsealOidcPkceValue(value, returnedState, options) : null;
 }
 
 function unsealOidcPkceValue(
-	rawValue: string,
+	value: string,
 	returnedState: string,
 	options?: OAuthStateOptions,
 ): { nonce: string; codeVerifier: string } | null {
-	let decoded = rawValue;
-
-	try {
-		decoded = decodeURIComponent(rawValue);
-	} catch {
+	if (value.length > 4096 || !/^v1\.[A-Za-z0-9_-]+$/.test(value)) {
 		return null;
 	}
 
-	const splitAt = decoded.lastIndexOf('.');
+	const encoded = value.slice(3);
 
-	if (splitAt <= 0) {
+	const body = Buffer.from(encoded, 'base64url');
+
+	if (body.length < IV_LENGTH + TAG_LENGTH || body.toString('base64url') !== encoded) {
 		return null;
 	}
 
-	const body = decoded.slice(0, splitAt);
-
-	const signature = decoded.slice(splitAt + 1);
-
-	const expected = createHmac('sha256', oauthStateKey(options)).update(body).digest('base64url');
-
-	const expectedBuffer = Buffer.from(expected);
-
-	const actualBuffer = Buffer.from(signature);
-
-	if (
-		expectedBuffer.length !== actualBuffer.length ||
-		!timingSafeEqual(expectedBuffer, actualBuffer)
-	) {
-		return null;
-	}
+	// Resolve configuration outside the catch: a missing application key is a boot error.
+	const key = purposeKey(oauthStateKey(options), 'oidc-pkce');
 
 	let parsed: unknown;
 
 	try {
-		parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+		const decipher = createDecipheriv('aes-256-gcm', key, body.subarray(0, IV_LENGTH), {
+			authTagLength: TAG_LENGTH,
+		});
+
+		decipher.setAAD(PKCE_AAD);
+		decipher.setAuthTag(body.subarray(body.length - TAG_LENGTH));
+		const plaintext = Buffer.concat([
+			decipher.update(body.subarray(IV_LENGTH, body.length - TAG_LENGTH)),
+			decipher.final(),
+		]);
+
+		parsed = JSON.parse(plaintext.toString('utf8'));
 	} catch {
 		return null;
 	}
 
-	// A signed payload is always an object; anything else fails closed below.
-	const payload: object = parsed !== null && typeof parsed === 'object' ? parsed : {};
+	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+		return null;
+	}
 
-	const state = 'state' in payload ? payload.state : undefined;
-
-	const nonce = 'nonce' in payload ? payload.nonce : undefined;
-
-	const codeVerifier = 'codeVerifier' in payload ? payload.codeVerifier : undefined;
-
-	const iat = 'iat' in payload ? payload.iat : undefined;
+	const payload: Record<string, unknown> = Object.fromEntries(Object.entries(parsed));
 
 	if (
-		typeof state !== 'string' ||
-		typeof nonce !== 'string' ||
-		typeof codeVerifier !== 'string' ||
-		typeof iat !== 'number' ||
-		!nonce.trim() ||
-		!codeVerifier.trim()
+		Object.keys(payload).length !== 5 ||
+		Object.keys(payload).some(
+			(key) => !['state', 'nonce', 'codeVerifier', 'iat', 'exp'].includes(key),
+		) ||
+		!validPkceValues(payload.state, payload.nonce, payload.codeVerifier) ||
+		!validLifetime(payload.iat, payload.exp)
 	) {
 		return null;
 	}
 
-	if (Date.now() - iat > OAUTH_STATE_TTL_MS) {
-		return null;
-	}
+	const state = typeof payload.state === 'string' ? payload.state : '';
+
+	const nonce = typeof payload.nonce === 'string' ? payload.nonce : '';
+
+	const codeVerifier = typeof payload.codeVerifier === 'string' ? payload.codeVerifier : '';
 
 	const left = Buffer.from(state);
 
 	const right = Buffer.from(returnedState);
 
-	if (left.length !== right.length || !timingSafeEqual(left, right)) {
-		return null;
-	}
-
-	return { nonce, codeVerifier };
+	return left.length === right.length && timingSafeEqual(left, right)
+		? { nonce, codeVerifier }
+		: null;
 }
 
 export type { OAuthStateOptions, OidcPkceSeal };

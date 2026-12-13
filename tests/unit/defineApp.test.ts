@@ -2029,6 +2029,7 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		'JWT_SECRET',
 		'OAUTH_STATE_SECRET',
 		'KMS_ENCRYPTION_KEY',
+		'KMS_ENCRYPTION_KEYRING',
 		'STRIPE_WEBHOOK_SECRET',
 		'METRICS_TOKEN',
 	]) {

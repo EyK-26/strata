@@ -106,7 +106,12 @@ try {
 		JWT_SECRET: 'generated-runtime-fixture-jwt-secret-32-characters',
 		TOKEN_HASH_PEPPER: 'generated-runtime-fixture-pepper',
 		API_TOKEN_DEFAULT_EXPIRY_DAYS: '30',
-		KMS_ENCRYPTION_KEY: Buffer.alloc(32, 17).toString('base64'),
+		KMS_ENCRYPTION_KEYRING: JSON.stringify({
+			version: 2,
+			activeKeyId: 'fixture',
+			encryptionKeys: { fixture: Buffer.alloc(32, 17).toString('base64') },
+			lookupKey: Buffer.alloc(32, 241).toString('hex'),
+		}),
 		METRICS_TOKEN: crypto.randomUUID(),
 		PORT: '0',
 		HOST: '127.0.0.1',

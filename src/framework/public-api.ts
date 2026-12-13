@@ -591,7 +591,6 @@ export {
 	assertValidSignature,
 	createValidateSignatureMiddleware,
 	hasValidSignature,
-	signedUrl,
 	temporarySignedUrl,
 } from '../core/http/signedUrl.ts';
 export type {

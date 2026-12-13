@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { isProductionEnv } from '../runtime/appEnv';
 import { appCookieName, requireConfiguredSecret } from '../runtime/appKeyPrefix';
+import { browserCookieName, purposeKey } from '../security/purposeKey';
 
 import { readRequestCookie } from './cookies';
 
@@ -26,7 +27,7 @@ export function flashSessionOptionsFromEnvironment(
 }
 
 function flashCookieName(env: Readonly<Record<string, string | undefined>>): string {
-	return env.FLASH_COOKIE_NAME?.trim() || appCookieName('flash', env);
+	return appCookieName('flash', env, env.FLASH_COOKIE_NAME);
 }
 
 type FlashLevel = 'success' | 'error' | 'info';
@@ -37,7 +38,9 @@ interface FlashMessage {
 }
 
 function flashSignature(payload: string, issuedAt: number, options: FlashSessionOptions): string {
-	return createHmac('sha256', options.secret).update(`${payload}.${issuedAt}`).digest('hex');
+	return createHmac('sha256', purposeKey(options.secret, 'flash'))
+		.update(`${payload}.${issuedAt}`)
+		.digest('hex');
 }
 
 function signFlashPayload(payload: string, issuedAt: number, options: FlashSessionOptions): string {
@@ -109,17 +112,20 @@ function createFlashCookie(message: FlashMessage, options: FlashSessionOptions):
 
 	const secure = options.production ? '; Secure' : '';
 
-	return `${options.cookieName}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=60${secure}`;
+	return `${browserCookieName(options.cookieName, options.production)}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=60${secure}`;
 }
 
 function clearFlashCookie(options: FlashSessionOptions): string {
 	const secure = options.production ? '; Secure' : '';
 
-	return `${options.cookieName}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+	return `${browserCookieName(options.cookieName, options.production)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
 }
 
 function pullFlash(request: Request, options: FlashSessionOptions): FlashMessage | null {
-	const cookieValue = readRequestCookie(request, options.cookieName);
+	const cookieValue = readRequestCookie(
+		request,
+		browserCookieName(options.cookieName, options.production),
+	);
 
 	if (!cookieValue) {
 		return null;

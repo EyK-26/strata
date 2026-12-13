@@ -35,25 +35,22 @@ afterEach(() => {
 const original = '11'.repeat(32),
 	next = '22'.repeat(32);
 
-const configuration = (writeVersion: 1 | 2 = 2) => ({
-	activeKeyId: 'next',
+const configuration = (activeKeyId: string = 'next') => ({
+	version: 2,
+	activeKeyId,
 	encryptionKeys: { old: original, next },
-	legacyV1Key: original,
-	lookupKey: original,
-	writeVersion,
+	lookupKey: '33'.repeat(32),
 });
 
-function configure(writeVersion: 1 | 2 = 2) {
+function configure(activeKeyId: string = 'next') {
 	delete process.env.KMS_ENCRYPTION_KEY;
-	process.env.KMS_ENCRYPTION_KEYRING = JSON.stringify(configuration(writeVersion));
+	process.env.KMS_ENCRYPTION_KEYRING = JSON.stringify(configuration(activeKeyId));
 	delete process.env.FEATURE_FIELD_ENCRYPTION;
 	process.env.APP_ENV = 'production';
 }
 
-test('reader-first adoption preserves existing email lookups and MFA, then enables identified writes', () => {
-	delete process.env.KMS_ENCRYPTION_KEYRING;
-	process.env.KMS_ENCRYPTION_KEY = original;
-	process.env.FEATURE_FIELD_ENCRYPTION = 'true';
+test('active encryption-key rotation preserves existing email lookups and MFA', () => {
+	configure('old');
 	const previousEmail = protectEmail(
 		' User@Example.test ',
 		createFieldEncryptionCodec(process.env),
@@ -61,8 +58,8 @@ test('reader-first adoption preserves existing email lookups and MFA, then enabl
 
 	const previousMfa = protectMfaSecret('JBSWY3DPEHPK3PXP', createMfaSecretCodec(process.env));
 
-	configure(1);
-	expect(resolveFieldEncryptionKeyring(process.env)?.writeVersion).toBe(1);
+	configure('old');
+	expect(resolveFieldEncryptionKeyring(process.env)?.version).toBe(2);
 	expect(isFieldEncryptionEnabled(createFieldEncryptionCodec(process.env))).toBe(true);
 	expect(revealEmail(previousEmail.storedEmail, createFieldEncryptionCodec(process.env))).toBe(
 		'user@example.test',
@@ -72,15 +69,15 @@ test('reader-first adoption preserves existing email lookups and MFA, then enabl
 		protectEmail(
 			'USER@example.test',
 			createFieldEncryptionCodec(process.env),
-		).storedEmail.startsWith('enc:v1:'),
+		).storedEmail.startsWith('enc:v2:old:'),
 	).toBe(true);
-	expect(protectMfaSecret('secret', createMfaSecretCodec(process.env)).startsWith('enc:v1:')).toBe(
-		true,
-	);
+	expect(
+		protectMfaSecret('secret', createMfaSecretCodec(process.env)).startsWith('enc:v2:old:'),
+	).toBe(true);
 	expect(emailLookupForQuery(' user@example.test ', createFieldEncryptionCodec(process.env))).toBe(
 		previousEmail.emailLookup,
 	);
-	configure(2);
+	configure('next');
 	const current = protectEmail('User@example.test', createFieldEncryptionCodec(process.env));
 
 	const mfa = protectMfaSecret('secret', createMfaSecretCodec(process.env));
@@ -101,7 +98,7 @@ test('reader-first adoption preserves existing email lookups and MFA, then enabl
 	expect(() => revealEmail(mfa, createFieldEncryptionCodec(process.env))).toThrow(
 		'Unable to decrypt',
 	);
-	configure(1);
+	configure('old');
 	expect(revealEmail(current.storedEmail, createFieldEncryptionCodec(process.env))).toBe(
 		'user@example.test',
 	);
@@ -170,13 +167,16 @@ test('missing or malformed configuration never treats identified ciphertext as p
 		'x'.repeat(16385),
 		JSON.stringify({ ...configuration(), other: 'private' }),
 		JSON.stringify({ ...configuration(), activeKeyId: 1 }),
-		JSON.stringify({ ...configuration(), writeVersion: 3 }),
+		JSON.stringify({ ...configuration(), version: 3 }),
 		JSON.stringify({ ...configuration(), encryptionKeys: [] }),
 		JSON.stringify({ ...configuration(), encryptionKeys: null }),
 		JSON.stringify({ ...configuration(), encryptionKeys: { next: 3 } }),
 		JSON.stringify({ ...configuration(), lookupKey: 'bad' }),
 		JSON.stringify({ ...configuration(), lookupKey: '22'.repeat(32) }),
-		JSON.stringify({ ...configuration(1), legacyV1Key: undefined }),
+		JSON.stringify({ ...configuration(), version: undefined }),
+		JSON.stringify({ ...configuration(), lookupKey: original }),
+		JSON.stringify({ ...configuration(), legacyV1Key: original }),
+		JSON.stringify({ ...configuration(), writeVersion: 2 }),
 	]) {
 		process.env.KMS_ENCRYPTION_KEYRING = config;
 		expect(() =>
@@ -200,11 +200,8 @@ test('missing or malformed configuration never treats identified ciphertext as p
 	expect(protectMfaSecret('secret', createMfaSecretCodec(process.env)).startsWith('enc:v2:')).toBe(
 		true,
 	);
-	process.env.KMS_ENCRYPTION_KEYRING = JSON.stringify({
-		...configuration(),
-		legacyV1Key: undefined,
-	});
-	expect(resolveFieldEncryptionKeyring(process.env)?.writeVersion).toBe(2);
+	process.env.KMS_ENCRYPTION_KEYRING = JSON.stringify(configuration());
+	expect(resolveFieldEncryptionKeyring(process.env)?.version).toBe(2);
 });
 test('separately bundled email and MFA entrypoints use the same configuration in three processes', async () => {
 	configure();
@@ -257,6 +254,25 @@ test('startup and secrets checks validate the supplied keyring environment witho
 		assertProductionSecrets({ APP_ENV: 'local', KMS_ENCRYPTION_KEYRING: 'broken' }),
 	).toThrow('Invalid KMS_ENCRYPTION_KEYRING configuration.');
 	expect(() => assertProductionSecrets({ ...env, KMS_ENCRYPTION_KEY: original })).toThrow(
+		'Invalid KMS_ENCRYPTION_KEYRING configuration.',
+	);
+});
+
+test('feature requirements align in local boots without making unrelated apps configure encryption', () => {
+	for (const feature of ['FEATURE_MFA', 'FEATURE_FIELD_ENCRYPTION']) {
+		expect(() => assertProductionSecrets({ APP_ENV: 'local', [feature]: 'true' })).toThrow(
+			'Set KMS_ENCRYPTION_KEYRING',
+		);
+	}
+
+	expect(() =>
+		assertProductionSecrets({
+			APP_ENV: 'local',
+			FEATURE_MFA: 'false',
+			FEATURE_FIELD_ENCRYPTION: 'false',
+		}),
+	).not.toThrow();
+	expect(() => resolveFieldEncryptionKeyring({ KMS_ENCRYPTION_KEY: original })).toThrow(
 		'Invalid KMS_ENCRYPTION_KEYRING configuration.',
 	);
 });

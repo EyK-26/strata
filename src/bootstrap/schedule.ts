@@ -4,9 +4,15 @@ import { appLogger } from '@getstrata/core/logging/logger';
 import { appKeyPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 import { Schedule, schedulerCoordination } from '@getstrata/core/scheduler/schedule';
 
+import {
+	type AuthCredentialPruningOptions,
+	createAuthCredentialPruner,
+} from './authCredentialPruning';
+
 interface AppScheduleOptions {
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly auditExport: () => Promise<number>;
+	readonly authCredentialPruning?: AuthCredentialPruningOptions;
 	readonly invoke: <T>(envelope: ExecutionEnvelope, work: () => T | Promise<T>) => Promise<T>;
 }
 
@@ -52,6 +58,14 @@ export function createAppSchedule(options: AppScheduleOptions): Schedule {
 			}
 		}),
 	);
+
+	if (options.authCredentialPruning) {
+		schedule.command(
+			'*/15 * * * *',
+			'auth-credential-prune',
+			createAuthCredentialPruner(options.authCredentialPruning),
+		);
+	}
 
 	return schedule;
 }

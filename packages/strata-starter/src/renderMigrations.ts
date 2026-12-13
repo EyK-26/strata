@@ -1,6 +1,6 @@
 import { generatedRlsBootstrapSql } from '../../../src/core/tenant/enableTenantRls.ts';
 
-import type { StarterFeaturePlan } from './featurePlan.ts';
+import { starterCredentialTables, type StarterFeaturePlan } from './featurePlan.ts';
 
 const ENSURE_IMPORT = `import { ensureAppDatabase } from "../bootstrap/ensureDatabase.ts";\n`;
 
@@ -416,6 +416,40 @@ export default createAccountStateMigration("0006_account_state", "pgsql", { sess
 `;
 }
 
+function renderAuthCredentialIndexesMigration(plan: StarterFeaturePlan): string {
+	const indexes = starterCredentialTables(plan).flatMap((table) => [
+		{ name: `idx_${table}_user_id`, table, columns: 'user_id' },
+		{ name: `idx_${table}_expiry`, table, columns: 'expires_at, id' },
+	]);
+
+	const upCalls = indexes.map(({ name, table, columns }) => {
+		const predicate = columns === 'user_id' ? '' : ' WHERE expires_at IS NOT NULL';
+
+		const sql = `CREATE INDEX IF NOT EXISTS ${name} ON ${table} (${columns})${predicate}`;
+
+		return `    await db.unsafe(${JSON.stringify(sql)});`;
+	});
+
+	const downCalls = indexes
+		.toReversed()
+		.map(({ name }) => `    await db.unsafe("DROP INDEX IF EXISTS ${name}");`);
+
+	return `import type { Migration } from "@getstrata/core/database/migrations/types";
+
+const migration: Migration = {
+  name: "0008_auth_credential_indexes",
+  async up(db) {
+${upCalls.join('\n')}
+  },
+  async down(db) {
+${downCalls.join('\n')}
+  },
+};
+
+export default migration;
+`;
+}
+
 function renderOutboxMigration(plan: StarterFeaturePlan): string {
 	const rls = plan.decisions.rls;
 
@@ -428,6 +462,7 @@ export default createOutboxMigration("0005_outbox", "pgsql", { rls: ${rls} });
 export {
 	SQL_COLUMNS,
 	renderAccountStateMigration,
+	renderAuthCredentialIndexesMigration,
 	renderFreshTs,
 	renderMigrateTs,
 	renderMigrationRuntimeTs,

@@ -8,11 +8,7 @@ interface SamlAssertionReplayStore {
 	consume(assertionId: string): Promise<void>;
 }
 
-/**
- * Drop stored IDs only after SAML NotOnOrAfter would already reject them.
- * 1 hour is longer than typical assertion lifetimes (minutes) plus
- * SamlServiceProvider acceptedClockSkewMs (5000).
- */
+/** Also caps the validity of accepted bearer confirmations, including clock skew. */
 const REPLAY_RETENTION_MS = 60 * 60 * 1000;
 
 class InMemorySamlAssertionReplayStore implements SamlAssertionReplayStore {

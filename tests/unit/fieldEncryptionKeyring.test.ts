@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
+import { createCipheriv } from 'node:crypto';
 
 import {
 	createFieldEncryptionKeyring,
-	encryptField,
 	type FieldEncryptionKeyringOptions,
 	hashLookupValue,
 } from '@getstrata/core/crypto/fieldEncryption';
@@ -14,8 +14,7 @@ const next = Buffer.alloc(32, 22);
 const config = (): FieldEncryptionKeyringOptions => ({
 	activeKeyId: 'old',
 	encryptionKeys: { old: original, next },
-	legacyV1Key: original,
-	lookupKey: original,
+	lookupKey: Buffer.alloc(32, 33),
 });
 
 test('identified writes, retained reads and pinned lookups survive write-key rotation', () => {
@@ -24,20 +23,18 @@ test('identified writes, retained reads and pinned lookups survive write-key rot
 	const rotated = createFieldEncryptionKeyring({ ...config(), activeKeyId: 'next' });
 
 	for (const value of ['', 'user@example.test', 'JBSWY3DPEHPK3PXP', 'é🙂']) {
-		const legacy = encryptField(value, original);
-
 		const existing = old.encrypt(value, 'email');
 
 		const current = rotated.encrypt(value, 'email');
 
 		expect(existing.startsWith('enc:v2:old:')).toBe(true);
 		expect(current.startsWith('enc:v2:next:')).toBe(true);
-		for (const encrypted of [legacy, existing, current]) {
+		for (const encrypted of [existing, current]) {
 			expect(rotated.decrypt(encrypted, 'email')).toBe(value);
 		}
 
 		expect(rotated.lookup(value)).toBe(old.lookup(value));
-		expect(rotated.lookup(value)).toBe(hashLookupValue(value, original));
+		expect(rotated.lookup(value)).toBe(hashLookupValue(value, Buffer.alloc(32, 33)));
 		expect(rotated.encrypt(value, 'email')).not.toBe(current);
 	}
 
@@ -47,15 +44,13 @@ test('identified writes, retained reads and pinned lookups survive write-key rot
 	const retired = createFieldEncryptionKeyring({
 		activeKeyId: 'next',
 		encryptionKeys: { next },
-		lookupKey: original,
+		lookupKey: Buffer.alloc(32, 33),
 	});
 
 	expect(() => retired.decrypt(old.encrypt('private', 'email'), 'email')).toThrow(
 		'Unable to decrypt',
 	);
-	expect(() => retired.decrypt(encryptField('private', original), 'email')).toThrow(
-		'Unable to decrypt',
-	);
+	expect(() => retired.decrypt('enc:v1:unsupported', 'email')).toThrow('Unable to decrypt');
 });
 test('GCM authenticates key identifier, purpose, ciphertext, IV and full tag', () => {
 	const ring = createFieldEncryptionKeyring({
@@ -107,7 +102,8 @@ test('keyring configuration fails closed and takes immutable copies', () => {
 		{ ...config(), encryptionKeys: { 'bad:id': original } },
 		{ ...config(), activeKeyId: 'missing' },
 		{ ...config(), lookupKey: Buffer.alloc(31) },
-		{ ...config(), legacyV1Key: Buffer.alloc(31) },
+		{ ...config(), lookupKey: original },
+		{ ...config(), lookupKey: next },
 		{ ...config(), encryptionKeys: { old: Buffer.alloc(31) } },
 		{ ...config(), lookupKey: 'not bytes' as unknown as Uint8Array },
 	]) {
@@ -116,26 +112,40 @@ test('keyring configuration fails closed and takes immutable copies', () => {
 
 	const mutable = Buffer.alloc(32, 7);
 
+	const mutableLookup = Buffer.alloc(32, 33);
+
 	const options = {
 		activeKeyId: 'old',
 		encryptionKeys: { old: mutable },
-		legacyV1Key: mutable,
-		lookupKey: mutable,
+		lookupKey: mutableLookup,
 	};
 
 	const ring = createFieldEncryptionKeyring(options);
 
 	const ciphertext = ring.encrypt('private', 'email');
 
-	const legacy = encryptField('legacy', mutable);
-
 	const hash = ring.lookup('private');
 
 	mutable.fill(9);
+	mutableLookup.fill(10);
 	options.activeKeyId = 'other';
 	options.encryptionKeys.old = next;
 	expect(ring.decrypt(ciphertext, 'email')).toBe('private');
-	expect(ring.decrypt(legacy, 'mfa')).toBe('legacy');
 	expect(ring.lookup('private')).toBe(hash);
 	expect(Object.isFrozen(ring)).toBe(true);
+});
+
+test('previous secure v2 envelopes remain readable under the versioned configuration', () => {
+	const iv = Buffer.alloc(12, 9);
+
+	const cipher = createCipheriv('aes-256-gcm', original, iv, { authTagLength: 16 });
+
+	cipher.setAAD(Buffer.from('strata:field:v2:old:email'));
+	const encrypted = Buffer.concat([cipher.update('existing@example.test', 'utf8'), cipher.final()]);
+
+	const payload = Buffer.concat([iv, encrypted, cipher.getAuthTag()]).toString('base64');
+
+	const rotated = createFieldEncryptionKeyring({ ...config(), activeKeyId: 'next' });
+
+	expect(rotated.decrypt(`enc:v2:old:${payload}`, 'email')).toBe('existing@example.test');
 });
