@@ -358,66 +358,110 @@ test.each([
 const failedJobSchema =
 	'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())';
 
-test('defineApp queue retry preserves the recorded job identity only in command mode', async () => {
-	const received: string[] = [];
+test.each([false, true])(
+	'defineApp inline retry preserves original recovery state (fails: %s)',
+	async (fails) => {
+		const received: string[] = [];
 
-	class RetryJob extends Job {
-		static override readonly jobName = 'define-app.retry';
+		class RetryJob extends Job {
+			static override readonly jobName = 'define-app.retry';
+			override readonly maxAttempts = 1;
 
-		async handle(_payload: object, context?: JobContext) {
-			ok(context);
-			received.push(context.jobId);
+			async handle(_payload: object, context?: JobContext) {
+				ok(context);
+				received.push(context.jobId);
+
+				if (fails) {
+					throw new Error('retried handler failed');
+				}
+			}
 		}
-	}
 
-	const { app, database } = await fixture({
-		createContextProviders: () => [
-			{
-				name: 'fixture.retry',
-				register({ container }) {
-					container
-						.resolve(QUEUE_JOB_REGISTRY_TOKEN)
-						.register(RetryJob.jobName, () => new RetryJob());
+		const { app, database } = await fixture({
+			routes: (dependencies) => ({
+				'/dispatch': createHttpKernel(dependencies).wrapPublicRead(
+					async () => {
+						await dependencies.container.resolve(CORE_QUEUE_TOKEN).dispatch(new RetryJob(), {});
+
+						return new Response('accepted');
+					},
+					{ allowAnonymous: true },
+				),
+			}),
+			createContextProviders: () => [
+				{
+					name: 'fixture.retry',
+					register({ container }) {
+						container
+							.resolve(QUEUE_JOB_REGISTRY_TOKEN)
+							.register(RetryJob.jobName, () => new RetryJob());
+					},
 				},
+			],
+		});
+
+		const native = connect(database);
+
+		await native.unsafe(failedJobSchema);
+
+		const http = await app.createAppServer({
+			migrate: false,
+			server: { port: 0, native: { hostname: '127.0.0.1' } },
+			onConstructed(owner) {
+				owners.push(owner);
 			},
-		],
-	});
+		});
 
-	const native = connect(database);
+		expect(Object.keys(http.queue)).toEqual(['dispatch']);
+		expect('queueReplay' in http).toBe(false);
+		expect('queueRetryFailedJob' in http).toBe(false);
+		ok(http.server);
+		const response = await fetch(new URL('/dispatch', http.server.url));
 
-	await native.unsafe(failedJobSchema);
+		expect(response.status).toBe(200);
+		expect(await response.text()).toBe('accepted');
+		expect(received).toHaveLength(1);
+		const httpFailures = await native.unsafe('SELECT exception FROM failed_job');
 
-	const http = await app.createAppServer({
-		migrate: false,
-		server: { port: 0, native: { hostname: '127.0.0.1' } },
-		onConstructed(owner) {
-			owners.push(owner);
-		},
-	});
+		expect(httpFailures).toEqual(
+			fails ? [{ exception: expect.stringContaining('retried handler failed') }] : [],
+		);
+		await native.unsafe('DELETE FROM failed_job');
+		received.length = 0;
 
-	expect(Object.keys(http.queue)).toEqual(['dispatch']);
-	expect('queueReplay' in http).toBe(false);
+		const boot = await app.bootstrapApp({
+			migrate: false,
+			mode: 'command',
+			onConstructed(owner) {
+				owners.push(owner);
+			},
+		});
 
-	const boot = await app.bootstrapApp({
-		migrate: false,
-		mode: 'command',
-		onConstructed(owner) {
-			owners.push(owner);
-		},
-	});
+		const failed = await boot.queueServices.recordFailure({
+			jobName: RetryJob.jobName,
+			jobId: 'original-identity',
+			payload: {},
+			exception: 'fixture failure',
+		});
 
-	const failed = await boot.queueServices.recordFailure({
-		jobName: RetryJob.jobName,
-		jobId: 'original-identity',
-		payload: {},
-		exception: 'fixture failure',
-	});
-
-	expect(Object.keys(boot.context.container.resolve(CORE_QUEUE_TOKEN))).toEqual(['dispatch']);
-	await queueRetryCommand(String(failed.id), () => boot);
-	expect(received).toEqual(['original-identity']);
-	expect(await native.unsafe('SELECT id::int AS id FROM failed_job')).toEqual([]);
-});
+		expect(Object.keys(boot.context.container.resolve(CORE_QUEUE_TOKEN))).toEqual(['dispatch']);
+		await queueRetryCommand(String(failed.id), () => boot);
+		expect(received).toEqual(['original-identity']);
+		if (fails) {
+			expect(
+				await native.unsafe('SELECT id::text AS id, job_id, exception FROM failed_job'),
+			).toEqual([
+				{
+					id: String(failed.id),
+					job_id: 'original-identity',
+					exception: expect.stringContaining('retried handler failed'),
+				},
+			]);
+		} else {
+			expect(await native.unsafe('SELECT id::int AS id FROM failed_job')).toEqual([]);
+		}
+	},
+);
 
 test.each(['replay', 'dispatch-only'] as const)(
 	'defineApp queue retry uses the effective %s queue',

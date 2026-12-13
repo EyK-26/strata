@@ -151,6 +151,7 @@ export interface BootstrappedApp {
 	queue: QueueDispatcher;
 	/** Bound replay operation for the configured queue in command boots. */
 	readonly queueReplay?: NonNullable<Queue['replay']>;
+	readonly queueRetryFailedJob?: NonNullable<Queue['retryFailedJob']>;
 	queueServices: import('@getstrata/core/queue/createAppQueue').QueueServices;
 	registry: JobRegistry;
 	server?: Server<unknown>;
@@ -913,10 +914,13 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 			let queueReplay: BootstrappedApp['queueReplay'];
 
+			let queueRetryFailedJob: BootstrappedApp['queueRetryFailedJob'];
+
 			if (commandQueue) {
 				const replayOwner = queue === commandQueue.dispatcher ? commandQueue.owner : queue;
 
 				queueReplay = replayOwner.replay?.bind(replayOwner);
+				queueRetryFailedJob = replayOwner.retryFailedJob?.bind(replayOwner);
 			}
 
 			return {
@@ -931,6 +935,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				config,
 				queue,
 				...(queueReplay ? { queueReplay } : {}),
+				...(queueRetryFailedJob ? { queueRetryFailedJob } : {}),
 				queueServices: readyQueueServices,
 				registry: readyRegistry,
 				...(server ? { server } : {}),

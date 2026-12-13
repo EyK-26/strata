@@ -3,6 +3,7 @@ import type { JobRegistry } from './jobRegistry';
 import { runQueueJob, snapshotQueueJobEnvelope } from './jobRunner';
 import { type QueueRetryPolicy, resolveQueueConfig, snapshotQueueRetryPolicy } from './queueConfig';
 import type { QueueServices } from './queueServices';
+import type { FailedJobRecord } from './types';
 
 class ResilientQueue implements Queue {
 	private readonly active = new Set<Promise<void>>();
@@ -10,7 +11,8 @@ class ResilientQueue implements Queue {
 	private closed = false;
 	private readonly retryPolicy: QueueRetryPolicy;
 	constructor(
-		private readonly failedJobs: Pick<QueueServices, 'recordFailure' | 'runAttempt'>,
+		private readonly failedJobs: Pick<QueueServices, 'recordFailure' | 'runAttempt'> &
+			Partial<Pick<QueueServices, 'recordRetryFailure'>>,
 		private readonly registry: JobRegistry,
 		retryPolicy: QueueRetryPolicy = resolveQueueConfig(),
 	) {
@@ -38,12 +40,36 @@ class ResilientQueue implements Queue {
 		await this.admit(job, payload, options, jobId);
 	}
 
+	async retryFailedJob<TPayload extends object>(
+		job: Job<TPayload>,
+		record: FailedJobRecord,
+	): Promise<boolean> {
+		const recordRetryFailure = this.failedJobs.recordRetryFailure?.bind(this.failedJobs);
+
+		if (!recordRetryFailure) {
+			throw new Error('Inline failed-job recovery requires a recovery recorder.');
+		}
+
+		if (this.registry.resolveName(job) !== record.job_name) {
+			throw new Error('Replay job does not match the failed-job record.');
+		}
+
+		return this.admit(
+			job,
+			record.payload,
+			record.handoff == null ? undefined : { handoff: record.handoff },
+			record.job_id ?? undefined,
+			(input) => recordRetryFailure(record.id, input),
+		);
+	}
+
 	private async admit<TPayload extends object>(
 		job: Job<TPayload>,
 		payload: TPayload,
 		options?: QueueDispatchOptions,
 		jobId?: string,
-	): Promise<void> {
+		recordFailure = this.failedJobs.recordFailure.bind(this.failedJobs),
+	): Promise<boolean> {
 		this.assertOpen();
 		const name = this.registry.requireName(job);
 
@@ -55,11 +81,33 @@ class ResilientQueue implements Queue {
 			...(options?.handoff === undefined ? {} : { handoff: options.handoff }),
 		});
 
+		let failed = false;
+
 		await this.track(
-			Promise.resolve().then(() =>
-				runQueueJob(envelope, this.failedJobs, this.registry, { retryPolicy: this.retryPolicy }),
-			),
+			Promise.resolve().then(async () => {
+				try {
+					await runQueueJob(
+						envelope,
+						{ runAttempt: this.failedJobs.runAttempt.bind(this.failedJobs), recordFailure },
+						this.registry,
+						{
+							retryPolicy: this.retryPolicy,
+							inline: true,
+							recordFactoryFailure: true,
+							onFailureRecorded: () => {
+								failed = true;
+							},
+						},
+					);
+				} catch (error) {
+					if (!failed) {
+						throw error;
+					}
+				}
+			}),
 		);
+
+		return !failed;
 	}
 
 	private assertOpen(): void {

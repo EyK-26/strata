@@ -27,6 +27,7 @@ type QueueInvocation = <T>(
 	options?: ExecutionOptions,
 ) => Promise<T>;
 
+type RecoveryId = Parameters<FailedJobService['recordRetryFailure']>[0];
 type FailureInput = Parameters<FailedJobService['recordFailure']>[0];
 
 type QueueAttemptAdmission =
@@ -34,7 +35,7 @@ type QueueAttemptAdmission =
 
 interface QueueServices extends Pick<
 	FailedJobService,
-	'recordFailure' | 'listRecent' | 'retry' | 'delete' | 'flush'
+	'recordFailure' | 'recordRetryFailure' | 'listRecent' | 'retry' | 'delete' | 'flush'
 > {
 	/** Verify identity and execution shape without opening an execution or resolving a tenant. */
 	admit(job: QueueJobEnvelope, context: JobContext): QueueAttemptAdmission;
@@ -143,12 +144,14 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 	return Object.freeze({
 		recordFailure: (input: FailureInput) =>
 			operate((service) => service.recordFailure(input), input),
+		recordRetryFailure: (id: RecoveryId, input: FailureInput) =>
+			operate((service) => service.recordRetryFailure(id, input), input),
 		listRecent: (limit?: number) => operate((service) => service.listRecent(limit)),
 		retry: (id: number, enqueue: Parameters<FailedJobService['retry']>[1]) =>
 			operate((service) =>
 				service.retry(id, async (record) => {
 					validateReplay?.(record);
-					await enqueue(record);
+					return enqueue(record);
 				}),
 			),
 		delete: (id: number) => operate((service) => service.delete(id)),
