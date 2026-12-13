@@ -218,6 +218,16 @@ for (const tenancy of ['rls'] as const) {
 		`generated postgres ${tenancy} suspension fences every credential, replay and concurrent issuance without losing tenant isolation`,
 		async () =>
 			withApp(tenancy, async (app, admin) => {
+				// This fixture signs in the account provisioned in the second workspace.
+				const entry = join(app, 'src/bootstrap/createApp.ts');
+
+				await writeFile(
+					entry,
+					(await readFile(entry, 'utf8')).replace(
+						'  ...config,',
+						'  ...config, publicTenancy: { resolveTenantId: async () => 2 },',
+					),
+				);
 				const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));

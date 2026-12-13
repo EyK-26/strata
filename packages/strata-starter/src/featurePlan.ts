@@ -304,6 +304,7 @@ export function compileStarterFeatures(
 		'AGENTS.md',
 		'package.json',
 		'src/bootstrap/createApp.ts',
+		'src/config/auth.ts',
 		'src/routes/api.ts',
 		'src/routes/web.ts',
 		'src/routes/index.ts',

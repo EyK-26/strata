@@ -9,7 +9,7 @@ import type { ParsedFlags } from './parseArgs.ts';
 import { parseCreateStrataArgs, usage } from './parseArgs.ts';
 import { resolveStarterPlan } from './prompt.ts';
 import { renderAgentInstructions } from './renderAgentInstructions.ts';
-import { renderAuthDirectory, renderAuthProvider, renderPendingMfaTs } from './renderAuth.ts';
+import { renderAuthConfig, renderAuthDirectory, renderAuthProvider, renderPendingMfaTs } from './renderAuth.ts';
 import { renderReactPages, renderSiteCss } from './renderAuthViews.ts';
 import {
 	renderConfigTs,
@@ -169,6 +169,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	}
 
 	writeText(join(src, 'config/app.ts'), renderConfigTs(plan, projectName));
+	writeText(join(src, 'config/auth.ts'), renderAuthConfig(plan));
 	writeText(join(src, 'bootstrap/server.ts'), renderServerTs());
 	writeText(join(targetDir, 'strata.config.ts'), renderStrataConfigTs());
 	writeText(join(src, 'bootstrap/database.ts'), renderDatabaseTs(projectName, plan));

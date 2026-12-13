@@ -171,6 +171,7 @@ const ENV_KEYS = [
 	'APP_ENV',
 	'FRONTEND_MODE',
 	'AUTH_DEV_HEADERS',
+	'TENANT_DEV_HEADERS',
 	'AUTH_BASIC_ENABLED',
 	'TENANCY_DRIVER',
 	'SESSION_SECRET',
@@ -2106,6 +2107,7 @@ export default probeModule;
 			TENANCY_DRIVER: 'rls',
 			AUTH_DEV_HEADERS: 'false',
 			AUTH_BASIC_ENABLED: 'true',
+			TENANT_DEV_HEADERS: 'true',
 			SESSION_SECRET: 'dev-tenant-secret-at-least-32-characters',
 			MAIL_DRIVER: 'log',
 			CACHE_DRIVER: 'array',
@@ -2213,12 +2215,22 @@ export default probeModule;
 				const protectedResponse = await fetch(`${origin}/api/user`, {
 					headers: {
 						authorization: `Basic ${btoa('tenant-second@example.test:Initial!Password123')}`,
+						'x-tenant-id': '2',
 					},
 				});
 
 				expect(protectedResponse.status).toBe(200);
 				expect(await protectedResponse.json()).toMatchObject({ id: second.get('id') });
 			}
+
+			const outside = await fetch(`${origin}/api/user`, {
+				headers: {
+					'x-tenant-id': '1',
+					authorization: `Basic ${btoa('tenant-second@example.test:Initial!Password123')}`,
+				},
+			});
+
+			expect(outside.status).toBe(403);
 
 			const created = await scim('fixture-second', 'Users', 'POST', {
 				userName: 'tenant-created@example.test',

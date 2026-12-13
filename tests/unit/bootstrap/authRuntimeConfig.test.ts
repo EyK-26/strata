@@ -7,6 +7,7 @@ import {
 	createPasswordConfirmCookie,
 	passwordConfirmTtlSeconds,
 } from '@getstrata/core/auth/passwordConfirmCookie';
+import { readSamlEnvOptions } from '@getstrata/core/auth/saml/samlServiceProvider';
 import { sessionTtlSeconds } from '@getstrata/core/auth/sessionCookie';
 import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
 import { createOAuthState } from '@getstrata/core/security/oauthState';
@@ -124,6 +125,34 @@ test('enabled auth transports require explicit composition secrets', () => {
 	).toThrow('SESSION_SECRET');
 });
 
+test('provider credentials are ignored until the provider is registered', () => {
+	const config = createAuthRuntimeConfig(
+		{
+			environment: {
+				FEATURE_OAUTH: 'true',
+				FEATURE_SAML: 'true',
+				FEATURE_SCIM: 'true',
+				OIDC_CLIENT_SECRET: 'unused',
+				GITHUB_CLIENT_SECRET: 'unused',
+				SCIM_TENANT_TOKENS: 'invalid',
+				TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
+			},
+			production: false,
+			jwtSecret: 'unused',
+			sessionSecret: 'session-secret-for-runtime-tests',
+		},
+		{ ...features, cookie: true, jwt: false },
+	);
+
+	expect(config.saml).toBeUndefined();
+	expect(config.scimEnabled).toBe(false);
+	expect(config.scimTenantForToken('unused')).toBeNull();
+	expect(config.oauthEnabled).toBe(false);
+	expect(config.oidc.clientSecret).toBe('');
+	expect(config.github.clientSecret).toBe('');
+	expect(config.jwtSecret).toBe('');
+});
+
 test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and tenant options', () => {
 	const environment = {
 		APP_URL: 'https://app.example.test/',
@@ -158,7 +187,15 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 			jwtSecret: 'j'.repeat(40),
 			sessionSecret: 'session-secret-for-runtime-tests',
 		},
-		{ ...features, cookie: true, signedUrls: true },
+		{
+			...features,
+			cookie: true,
+			signedUrls: true,
+			saml: readSamlEnvOptions,
+			oidc: true,
+			github: true,
+			scim: true,
+		},
 	);
 
 	environment.SCIM_TENANT_TOKENS = '9:replacement';

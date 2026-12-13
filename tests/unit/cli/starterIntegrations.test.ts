@@ -138,7 +138,7 @@ describe('create-strata integration extras', () => {
 					jwtSecret: '',
 					sessionSecret: 'oidc-fixture-session-secret-of-sufficient-length',
 				},
-				{ users: true, cookie: true, token: false, jwt: false, signedUrls: true },
+				{ users: true, cookie: true, token: false, jwt: false, signedUrls: true, oidc: true },
 			);
 
 			expect(config.oidc.networkPolicy).toEqual({ production, allowPrivate: true });

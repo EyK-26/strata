@@ -233,6 +233,23 @@ export async function runWithLockedAuthUser<T>(ports: StarterAuthPersistence, id
 `;
 }
 
+function renderAuthConfig(plan: StarterFeaturePlan): string {
+	const d = plan.decisions;
+
+	return `import type { AuthRuntimeFeatures } from "@getstrata/bootstrap/auth/runtimeConfig";
+import type { MetadataAuthOptions } from "@getstrata/bootstrap/providers/auth";
+${d.saml ? 'import { readSamlEnvOptions } from "@getstrata/core/auth/saml/samlServiceProvider";\n' : ''}
+export default {
+  guards: ${JSON.stringify(d.authMechanisms)},
+  users: ${d.users},
+  cookie: ${d.cookie},
+  token: ${d.token},
+  jwt: ${d.jwt},
+  signedUrls: ${d.signedUrls},${d.github ? '\n  github: true,' : ''}${d.oidc ? '\n  oidc: true,' : ''}${d.saml ? '\n  saml: readSamlEnvOptions,' : ''}${d.scim ? '\n  scim: true,' : ''}
+} as const satisfies AuthRuntimeFeatures & { guards: MetadataAuthOptions["mechanisms"] };
+`;
+}
+
 function renderAuthProvider(plan: StarterFeaturePlan): string {
 	const views = plan.decisions.serverViews;
 
@@ -242,9 +259,8 @@ function renderAuthProvider(plan: StarterFeaturePlan): string {
 
 	const saml = plan.decisions.saml;
 
-	const mechanisms = plan.decisions.authMechanisms;
-
-	return `import { createAuthRuntimeConfig } from "@getstrata/bootstrap/auth/runtimeConfig";
+	return `import authConfig from "../config/auth.ts";
+import { createAuthRuntimeConfig } from "@getstrata/bootstrap/auth/runtimeConfig";
 import { AuthEvents } from "@getstrata/core/security/securityEvents";
 import type { MetadataFactory } from "@getstrata/bootstrap/persistenceContracts";
 ${users ? 'import { createMetadataAuthManager, type MetadataAuthOptions } from "@getstrata/bootstrap/providers/auth";' : 'import type { MetadataAuthOptions } from "@getstrata/bootstrap/providers/auth";'}
@@ -281,7 +297,7 @@ ${saml ? '' : '\n  if (env.FEATURE_SAML === "true") {\n    throw new Error("SAML
 
   const snapshot = Object.freeze({ ...options, abilities: Object.freeze({ admin: Object.freeze([...options.abilities.admin]), member: Object.freeze([...options.abilities.member]) }) });
 
-  const config: StarterAuthRuntime = createAuthRuntimeConfig(options, ${JSON.stringify({ users, cookie, token: plan.decisions.token, jwt: plan.decisions.jwt, signedUrls: plan.decisions.signedUrls })});
+  const config: StarterAuthRuntime = createAuthRuntimeConfig(options, authConfig);
 
   ${
 		cookie
@@ -300,7 +316,7 @@ ${saml ? '' : '\n  if (env.FEATURE_SAML === "true") {\n    throw new Error("SAML
 			users
 				? `const directory = createStarterAuthDirectory(ports${plan.decisions.token ? ', config.tokenPepper' : ''});
 
-    const auth = createMetadataAuthManager(directory, { ...snapshot, authEvents: events, jwt: config.jwt, tokenPepper: config.tokenPepper, credentialAdmission, mfaSecrets, mechanisms: ${plan.decisions.bearerApi ? `env.AUTH_BASIC_ENABLED === "true" ? ${JSON.stringify([...mechanisms, 'basic'])} : ${JSON.stringify(mechanisms)}` : JSON.stringify(mechanisms)}${cookie ? ', sessionGuard: session(ports)' : ''} }, async (record, hash) => {
+    const auth = createMetadataAuthManager(directory, { ...snapshot, authEvents: events, jwt: config.jwt, tokenPepper: config.tokenPepper, credentialAdmission, mfaSecrets, mechanisms: ${plan.decisions.bearerApi ? 'env.AUTH_BASIC_ENABLED === "true" ? [...authConfig.guards, "basic"] : authConfig.guards' : 'authConfig.guards'}${cookie ? ', sessionGuard: session(ports)' : ''} }, async (record, hash) => {
       await withAuthIdentifier(ports, record.id, database => persistConsumedRecoveryHash(database, record.id, record.mfa_recovery_codes, hash));
 
       return true;
@@ -340,4 +356,4 @@ ${saml ? '' : '\n  if (env.FEATURE_SAML === "true") {\n    throw new Error("SAML
 
 export { renderAuthModule, renderPendingMfaTs, renderSiteModule } from './renderAuthFlows.ts';
 export { renderReactPages, renderSiteCss } from './renderAuthViews.ts';
-export { renderAuthDirectory, renderAuthProvider };
+export { renderAuthConfig, renderAuthDirectory, renderAuthProvider };
