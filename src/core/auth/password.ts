@@ -1,15 +1,18 @@
-const BCRYPT_COST = 12;
+// Bun uses KiB for Argon2 memoryCost. Keep the missing-account verification
+// on the same parameters without doing an extra hash on the first request.
+const MEMORY_KIB = 19 * 1024;
 
-/**
- * Bcrypt hash of a discarded random secret at {@link BCRYPT_COST}. Verifying against it
- * costs the same as a real check, so a missing account is indistinguishable by timing.
- */
-const UNMATCHABLE_PASSWORD_HASH = '$2b$12$kR78U2NfUlsWjoMbk4q/7.LtEmC1V94a6Y0hQAlqj1ZfND2pxANkW';
+const PASSES = 2;
+
+const ABSENT_ACCOUNT_HASH =
+	`$argon2id$v=19$m=${MEMORY_KIB},t=${PASSES},p=1$` +
+	'AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
 async function hashPassword(password: string): Promise<string> {
 	return await Bun.password.hash(password, {
-		algorithm: 'bcrypt',
-		cost: BCRYPT_COST,
+		algorithm: 'argon2id',
+		memoryCost: MEMORY_KIB,
+		timeCost: PASSES,
 	});
 }
 
@@ -27,7 +30,7 @@ async function verifyAccountPassword(
 	storedHash: string | null | undefined,
 ): Promise<boolean> {
 	if (!storedHash) {
-		await verifyPassword(password, UNMATCHABLE_PASSWORD_HASH);
+		await verifyPassword(password, ABSENT_ACCOUNT_HASH);
 
 		return false;
 	}

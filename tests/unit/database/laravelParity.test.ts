@@ -136,7 +136,7 @@ describe('hashed cast', async () => {
 		const stored = (await dehydrateValue('secret', 'hashed')) as string;
 
 		expect(stored).not.toBe('secret');
-		expect(stored.startsWith('$2')).toBe(true);
+		expect(stored.startsWith('$argon2id$')).toBe(true);
 		expect(await Bun.password.verify('secret', stored)).toBe(true);
 	});
 

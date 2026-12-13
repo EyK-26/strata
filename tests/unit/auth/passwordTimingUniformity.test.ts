@@ -15,8 +15,8 @@ afterEach(() => {
 	verify.mockClear();
 });
 
-function bcryptCost(hash: unknown): number {
-	return Number(String(hash).split('$')[2]);
+function passwordParameters(hash: unknown) {
+	return String(hash).split('$').slice(1, 4);
 }
 
 function basicRequest(username: string, password: string): Request {
@@ -43,13 +43,23 @@ function basicGuardFor(record: AuthUserRecord | null): BasicAuthGuard {
 }
 
 describe('password checks do equal work whether or not an account exists', () => {
-	test('a missing hash is still verified at the production bcrypt cost', async () => {
-		const realCost = bcryptCost(await hashPassword('correct horse'));
+	test('a missing hash is still verified at the production Argon2id cost', async () => {
+		const realCost = passwordParameters(await hashPassword('correct horse'));
 
 		expect(await verifyAccountPassword('guess', null)).toBe(false);
 		expect(await verifyAccountPassword('guess', undefined)).toBe(false);
 		expect(verify).toHaveBeenCalledTimes(2);
-		expect(bcryptCost(verify.mock.calls[0]?.[1])).toBe(realCost);
+		expect(realCost).toEqual(['argon2id', 'v=19', 'm=19456,t=2,p=1']);
+		expect(passwordParameters(verify.mock.calls[0]?.[1])).toEqual(realCost);
+	});
+
+	test('long shared prefixes do not make different passwords equivalent', async () => {
+		const prefix = 'é'.repeat(48);
+
+		const hash = await hashPassword(`${prefix}a`);
+
+		expect(await verifyAccountPassword(`${prefix}b`, hash)).toBe(false);
+		expect(await verifyAccountPassword(`${prefix}a`, hash)).toBe(true);
 	});
 
 	test('a stored hash is verified normally', async () => {

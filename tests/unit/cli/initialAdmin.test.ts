@@ -52,7 +52,7 @@ test('invalid options and secrets fail before any provisioning callback', async 
 		[args, 'StrataDemo!ChangeMe', false],
 		[args, 'short', false],
 		[args, `${secret}\nsecond-line`, false],
-		[args, 'é'.repeat(37), false],
+		[args, 'é'.repeat(129), false],
 		[args, secret, true],
 		[[...args, '--tenant', '1e2'], secret, true],
 		[[...args, '--tenant', '9007199254740992'], secret, true],
@@ -77,7 +77,7 @@ test('oversized or malformed UTF-8 input is bounded and rejected', async () => {
 	let calls = 0;
 
 	async function* huge() {
-		yield new Uint8Array(75);
+		yield new Uint8Array(259);
 		throw new Error('must not keep reading');
 	}
 

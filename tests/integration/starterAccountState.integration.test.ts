@@ -976,7 +976,7 @@ for (const tenancy of ['rls'] as const) {
 							),
 						);
 
-					// The actual bcrypt boundary must hold neither the lookup transaction nor its row.
+					// The actual password verification boundary must hold neither the lookup transaction nor its row.
 					const verify = Bun.password.verify.bind(Bun.password);
 
 					for (const mutation of [
