@@ -87,9 +87,9 @@ test('CORS guidance stays outside slim env and preserves explicit safe policy', 
 	expect(resolveCorsConfig(configured.cors).allowedHeaders).toContain('X-CSRF-Token');
 	expect(resolveCorsConfig(configured.cors).allowedHeaders).toContain('Idempotency-Key');
 	expect(resolveCorsConfig(configured.cors).allowedHeaders).toContain('X-Correlation-Id');
-	expect(() =>
-		resolveHttpResponsePolicy({ CORS_ADDITIONAL_ALLOWED_HEADERS: '*' }),
-	).toThrow('CORS additional headers must be explicit valid HTTP header names');
+	expect(() => resolveHttpResponsePolicy({ CORS_ADDITIONAL_ALLOWED_HEADERS: '*' })).toThrow(
+		'CORS additional headers must be explicit valid HTTP header names',
+	);
 	const { assertProductionSecrets } = await import('@getstrata/bootstrap/secretsGuard');
 
 	expect(() =>
