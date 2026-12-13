@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
-	hasMinimumOrgRole,
 	isGlobalAdmin,
 	requireAuthenticatedUser,
 	resolveUserId,
 	ROLE_RANK,
+	roleAllows,
 } from '@getstrata/core/auth/accessControl';
 import { runWithAuthUser } from '@getstrata/core/auth/authContext';
 import { ForbiddenError } from '@getstrata/core/errors/http';
@@ -17,12 +17,12 @@ describe('accessControl', () => {
 		expect(isGlobalAdmin({ id: 1, role: 'admin' })).toBe(true);
 	});
 
-	test('hasMinimumOrgRole compares organization role ranks', () => {
-		expect(hasMinimumOrgRole(null, 'member')).toBe(false);
-		expect(hasMinimumOrgRole(undefined, 'member')).toBe(false);
-		expect(hasMinimumOrgRole('member', 'admin')).toBe(false);
-		expect(hasMinimumOrgRole('admin', 'member')).toBe(true);
-		expect(hasMinimumOrgRole('owner', 'admin')).toBe(true);
+	test('roleAllows compares organization role ranks', () => {
+		expect(roleAllows(null, 'member')).toBe(false);
+		expect(roleAllows(undefined, 'member')).toBe(false);
+		expect(roleAllows('member', 'admin')).toBe(false);
+		expect(roleAllows('admin', 'member')).toBe(true);
+		expect(roleAllows('owner', 'admin')).toBe(true);
 		expect(ROLE_RANK.owner).toBeGreaterThan(ROLE_RANK.admin);
 	});
 

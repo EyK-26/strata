@@ -7,6 +7,8 @@ import {
 	pullFlash,
 } from '@getstrata/core/http/flashSession';
 
+import { purposeKey } from '../../src/core/security/purposeKey';
+
 const options: FlashSessionOptions = {
 	cookieName: 'test_flash',
 	secret: 'flash-integrity-secret',
@@ -31,7 +33,7 @@ function cookieValue(setCookie: string): string {
 function signedValue(payloadJson: string, issuedAt = Date.now()): string {
 	const payload = Buffer.from(payloadJson, 'utf8').toString('base64url');
 
-	const signature = createHmac('sha256', options.secret)
+	const signature = createHmac('sha256', purposeKey(options.secret, 'flash'))
 		.update(`${payload}.${issuedAt}`)
 		.digest('hex');
 
@@ -96,4 +98,14 @@ describe('flash cookie integrity', () => {
 			expect(pullFlash(requestWithFlash(signedValue(payload)), options)).toBeNull();
 		}
 	});
+});
+
+test('a flash signed directly with the master secret cannot replace the purpose-bound proof', () => {
+	const payload = Buffer.from('{"level":"success","message":"forged"}').toString('base64url');
+	const issuedAt = Date.now();
+	const signature = createHmac('sha256', options.secret)
+		.update(payload + '.' + issuedAt)
+		.digest('hex');
+
+	expect(pullFlash(requestWithFlash(payload + '.' + issuedAt + '.' + signature), options)).toBeNull();
 });

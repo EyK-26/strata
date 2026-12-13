@@ -106,7 +106,6 @@ function createOwnedReadOnlyObservation(
 							text: "SELECT set_config('statement_timeout', $1, true)",
 							params: [`${remaining()}ms`],
 						});
-						await child.execute({ text: 'SET TRANSACTION READ ONLY', params: [] });
 						const result = await work(
 							Object.freeze({ dialect: child.dialect, execute: child.execute }),
 							remaining,
@@ -116,7 +115,7 @@ function createOwnedReadOnlyObservation(
 
 						return result;
 					},
-					{ acquisitionSignal: scope.context.signal },
+					{ acquisitionSignal: scope.context.signal, readOnly: true },
 				);
 			},
 		);

@@ -327,6 +327,11 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 		);
 
 		await writeFile(
+			join(appDir, 'src/core-leaf-surfaces.contract.ts'),
+			await readFile(join(ROOT, 'tests/types/coreLeafSurfaces.contract.ts'), 'utf8'),
+		);
+
+		await writeFile(
 			join(appDir, 'src/model-results.contract.ts'),
 			await readFile(join(ROOT, 'tests/types/modelResults.contract.ts'), 'utf8'),
 		);

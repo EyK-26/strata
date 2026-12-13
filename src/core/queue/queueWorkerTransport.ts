@@ -7,6 +7,7 @@ import {
 	type QueueRuntimeConfig,
 	resolveQueueConfig,
 	resolveQueueRuntimeConfig,
+	snapshotQueueConcurrency,
 	snapshotQueueRetryPolicy,
 	snapshotQueueRuntimeConfig,
 } from './queueConfig';
@@ -34,6 +35,7 @@ function createQueueWorkerTransport(options: {
 	readonly name?: string;
 	readonly runtime?: QueueRuntimeConfig;
 	readonly retryPolicy?: QueueRetryPolicy;
+	readonly concurrency?: number;
 	readonly createWorker?: (
 		redisUrl: string,
 		services: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'>,
@@ -44,6 +46,10 @@ function createQueueWorkerTransport(options: {
 
 	const retryPolicy = snapshotQueueRetryPolicy(options.retryPolicy ?? resolveQueueConfig());
 
+	const concurrency = snapshotQueueConcurrency(
+		options.concurrency === undefined ? (runtime.concurrency ?? 1) : options.concurrency,
+	);
+
 	const { redisUrl, queueServices } = options;
 
 	const registrySource = options.registry;
@@ -51,7 +57,7 @@ function createQueueWorkerTransport(options: {
 	const createWorker =
 		options.createWorker ??
 		((url, services, registry) =>
-			createQueueWorker(url, services, registry, { runtime, retryPolicy }));
+			createQueueWorker(url, services, registry, { runtime, retryPolicy, concurrency }));
 
 	const name = options.name ?? 'queue.worker';
 

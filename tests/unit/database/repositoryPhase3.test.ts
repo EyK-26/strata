@@ -112,7 +112,7 @@ describe('Phase 3 BaseRepository chunk and cursorPaginate', () => {
 				expect(result.meta).toEqual({
 					per_page: 2,
 					next_cursor: 12,
-					prev_cursor: 10,
+					current_cursor: 10,
 					has_more: true,
 				});
 				expect(connection.calls[0]?.query).toContain('"post"."id" > $1');
