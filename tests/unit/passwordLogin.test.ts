@@ -101,7 +101,11 @@ describe('completePasswordLogin', () => {
 	test('rejects an invalid MFA code', () => {
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: true, mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()), mfa_recovery_codes: 'not-json' },
+				{
+					mfa_enabled: true,
+					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
+					mfa_recovery_codes: 'not-json',
+				},
 				{ mfaCode: 'invalid' },
 				mfaSecrets,
 				resolveTokenPepper(process.env),
@@ -109,7 +113,11 @@ describe('completePasswordLogin', () => {
 		).toEqual({ ok: false, error: 'mfa_invalid' });
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: true, mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()), mfa_recovery_codes: '[]' },
+				{
+					mfa_enabled: true,
+					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
+					mfa_recovery_codes: '[]',
+				},
 				{ mfaCode: 'invalid' },
 				mfaSecrets,
 				resolveTokenPepper(process.env),
@@ -117,7 +125,11 @@ describe('completePasswordLogin', () => {
 		).toEqual({ ok: false, error: 'mfa_invalid' });
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: true, mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()), mfa_recovery_codes: '[1,2]' },
+				{
+					mfa_enabled: true,
+					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
+					mfa_recovery_codes: '[1,2]',
+				},
 				{ mfaCode: 'invalid' },
 				mfaSecrets,
 				resolveTokenPepper(process.env),
@@ -125,7 +137,11 @@ describe('completePasswordLogin', () => {
 		).toEqual({ ok: false, error: 'mfa_invalid' });
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: true, mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()), mfa_recovery_codes: '' },
+				{
+					mfa_enabled: true,
+					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
+					mfa_recovery_codes: '',
+				},
 				{ mfaCode: 'invalid' },
 				mfaSecrets,
 				resolveTokenPepper(process.env),
@@ -215,7 +231,11 @@ test('non-array recovery-code JSON cannot authorize an MFA login', () => {
 	for (const input of ['null', '{}', '"not-a-list"']) {
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: true, mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()), mfa_recovery_codes: input },
+				{
+					mfa_enabled: true,
+					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
+					mfa_recovery_codes: input,
+				},
 				{ mfaCode: 'invalid' },
 				mfaSecrets,
 				resolveTokenPepper(process.env),

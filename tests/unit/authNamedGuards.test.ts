@@ -441,7 +441,13 @@ describe('HTTP Basic guard', () => {
 			async findByEmail(email) {
 				const row = await directory.findByEmail?.(email);
 
-				return row ? { ...row, mfa_enabled: true, mfa_secret: mfaSecrets.protectMfaSecret('JBSWY3DPEHPK3PXP') } : null;
+				return row
+					? {
+							...row,
+							mfa_enabled: true,
+							mfa_secret: mfaSecrets.protectMfaSecret('JBSWY3DPEHPK3PXP'),
+						}
+					: null;
 			},
 		};
 
@@ -604,7 +610,12 @@ describe('HTTP Basic guard', () => {
 		const mfaDirectory: AuthUserDirectory = {
 			...directory,
 			async findByIdOrThrow(id) {
-				return { id, role: 'recruiter', mfa_enabled: true, mfa_secret: mfaSecrets.protectMfaSecret('JBSWY3DPEHPK3PXP') };
+				return {
+					id,
+					role: 'recruiter',
+					mfa_enabled: true,
+					mfa_secret: mfaSecrets.protectMfaSecret('JBSWY3DPEHPK3PXP'),
+				};
 			},
 		};
 
