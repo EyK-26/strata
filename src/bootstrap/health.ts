@@ -205,6 +205,18 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 		}
 	}
 
+	// A disconnected Bun client may keep its old endpoint after a container restart.
+	// Retain healthy connections and resolve the URL again on the next scheduled probe.
+	function retireTransport(): void {
+		if (!stopped && ownsClient && !options.createRedisClient && client instanceof RedisClient) {
+			const disconnected = client;
+
+			client = undefined;
+			ownsClient = false;
+			disconnected.close();
+		}
+	}
+
 	const failed: DependencyChecks = {
 		checks: { database: 'error', redis: redisExpected ? 'error' : 'skipped' },
 		ready: false,
@@ -221,7 +233,7 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 							? options.createRedisClient(redisUrl)
 							: new RedisClient(redisUrl, {
 									connectionTimeout: timeoutMs,
-									autoReconnect: true,
+									autoReconnect: false,
 								});
 						ownsClient = true;
 
@@ -236,9 +248,19 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 						return 'skipped';
 					}
 
-					return (await checkRedis(client)) ? 'ok' : 'error';
+					signal.addEventListener('abort', retireTransport, { once: true });
+
+					if (await checkRedis(client)) {
+						return 'ok';
+					}
+
+					retireTransport();
+
+					return 'error';
 				} catch {
 					return 'error';
+				} finally {
+					signal.removeEventListener('abort', retireTransport);
 				}
 			})();
 

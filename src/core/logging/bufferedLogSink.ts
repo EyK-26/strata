@@ -18,6 +18,9 @@ function positive(value: number, name: string): number {
 	return value;
 }
 
+// Observe background rejections while preserving the original promise for flush and close.
+const observeFailure = () => {};
+
 /** A per-owner bounded queue. Newest lines are dropped while the output is saturated. */
 class BufferedLogSink implements LogSink {
 	private readonly maxEntries: number;
@@ -127,7 +130,7 @@ class BufferedLogSink implements LogSink {
 					this.pump();
 				}
 			});
-		void this.pumping.catch(() => {});
+		void this.pumping.catch(observeFailure);
 	}
 
 	private bounded(work: Promise<void>): Promise<void> {
@@ -170,8 +173,8 @@ class BufferedLogSink implements LogSink {
 					this.flushing = undefined;
 				}
 			})
-			.catch(() => {});
-		void flushing.catch(() => {});
+			.catch(observeFailure);
+		void flushing.catch(observeFailure);
 
 		return flushing;
 	}
@@ -204,7 +207,7 @@ class BufferedLogSink implements LogSink {
 				throw new AggregateError(errors, 'Log sink shutdown failed.');
 			}
 		})();
-		void this.closing.catch(() => {});
+		void this.closing.catch(observeFailure);
 
 		return this.closing;
 	}
