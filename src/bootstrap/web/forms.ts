@@ -1,3 +1,5 @@
+import { parseFormBody as parseCoreFormBody } from '@getstrata/core/http/parseFormBody';
+
 export {
 	type CsrfProtectionOptions,
 	createCsrfProtection,
@@ -8,44 +10,23 @@ export interface ParsedForm {
 	files: Record<string, File>;
 }
 
+/** Compatibility shape; decoding and malformed-body handling belong to the core parser. */
 export async function parseFormBody(request: Request): Promise<ParsedForm> {
-	const contentType = request.headers.get('content-type') ?? '';
+	const entries = await parseCoreFormBody(request, { preserveRepeated: true });
 
-	const fields: Record<string, string> = {};
+	const fields = new Map<string, string>();
 
-	const files: Record<string, File> = {};
+	const files = new Map<string, File>();
 
-	if (contentType.includes('application/x-www-form-urlencoded')) {
-		const text = await request.text();
-
-		for (const pair of text.split('&')) {
-			const idx = pair.indexOf('=');
-
-			if (idx === -1) {
-				continue;
-			}
-
-			const key = decodeURIComponent(pair.slice(0, idx).replace(/\+/g, ' '));
-
-			const value = decodeURIComponent(pair.slice(idx + 1).replace(/\+/g, ' '));
-
-			fields[key] = value;
-		}
-
-		return { fields, files };
-	}
-
-	if (contentType.includes('multipart/form-data')) {
-		const form = await request.formData();
-
-		for (const [key, value] of form.entries()) {
-			if (value instanceof File) {
-				files[key] = value;
+	for (const [key, values] of Object.entries(entries)) {
+		for (const value of values) {
+			if (typeof value === 'string') {
+				fields.set(key, value);
 			} else {
-				fields[key] = String(value);
+				files.set(key, value);
 			}
 		}
 	}
 
-	return { fields, files };
+	return { fields: Object.fromEntries(fields), files: Object.fromEntries(files) };
 }

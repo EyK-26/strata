@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import type { BootstrappedApp } from '@getstrata/bootstrap/application';
 import { hashPassword } from '@getstrata/core/auth/password';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import type {
 	ExecutionPersistence,
 	ScopedPolicy,
@@ -485,7 +486,9 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect(revealMfaSecret(final.get('mfa_secret'), createMfaSecretCodec(process.env))).toBe(
 					replacementSecret,
 				);
-				expect(JSON.parse(final.get('mfa_recovery_codes'))).toEqual(codes.map(hashRecoveryCode));
+				expect(JSON.parse(final.get('mfa_recovery_codes'))).toEqual(
+					codes.map((code) => hashRecoveryCode(code, resolveTokenPepper(process.env))),
+				);
 				expect(final.get('mfa_recovery_codes')).not.toBe(committed.get('mfa_recovery_codes'));
 				expect(await fresh.statuses()).toEqual([401, 401, 401]);
 				expect(await other.statuses()).toEqual([200, 200, 200]);
@@ -723,7 +726,9 @@ test.skipIf(!adminSource || !runtimeSource)(
 					expect(revealMfaSecret(row.get('mfa_secret'), createMfaSecretCodec(process.env))).toBe(
 						winningSecret,
 					);
-					expect(JSON.parse(row.get('mfa_recovery_codes'))).toEqual(codes.map(hashRecoveryCode));
+					expect(JSON.parse(row.get('mfa_recovery_codes'))).toEqual(
+						codes.map((code) => hashRecoveryCode(code, resolveTokenPepper(process.env))),
+					);
 					for (const actor of actors) {
 						expect(await actor.statuses()).toEqual([401, 401, 401]);
 					}

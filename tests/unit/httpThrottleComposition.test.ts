@@ -24,6 +24,10 @@ import {
 } from '@getstrata/core/contracts/serviceTokens';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { throttleAddressIdentity } from '@getstrata/core/http/clientIp';
+import {
+	createCsrfTokenCookie,
+	csrfTokenOptionsFromEnvironment,
+} from '@getstrata/core/http/csrfToken';
 import { createLoginThrottleMiddleware } from '@getstrata/core/http/loginThrottleMiddleware';
 import {
 	assertMemoryThrottleStoreOptions,
@@ -146,13 +150,7 @@ describe('API throttle composition', () => {
 		const kernel = createHttpKernel(throttledDependencies());
 
 		try {
-			const nested = kernel.wrap(
-				'api',
-				kernel.wrap(
-					'api',
-					kernel.wrap('api', async () => new Response('ok')),
-				),
-			);
+			const nested = kernel.route(kernel.route(kernel.route(async () => new Response('ok'))));
 
 			// Counting per wrapper would refuse the second request of a two-per-minute limit.
 			expect(await statuses(nested, 3)).toEqual([200, 200, 429]);
@@ -170,7 +168,7 @@ describe('API throttle composition', () => {
 			name: 'reports',
 			routes: ({ kernel }) => ({
 				'/reports/plain': async () => Response.json({ ok: true }),
-				'/reports/wrapped': kernel.wrap('api', async () => Response.json({ ok: true })),
+				'/reports/wrapped': kernel.route(async () => Response.json({ ok: true })),
 			}),
 		};
 
@@ -195,10 +193,9 @@ describe('API throttle composition', () => {
 		const kernel = createHttpKernel(throttledDependencies());
 
 		try {
-			const routes = kernel.wrapRouteMap(
-				{ '/mfa/status': { GET: async () => Response.json({ ok: true }) } },
-				kernel.group('api'),
-			);
+			const routes = kernel.routes({
+				'/mfa/status': { GET: async () => Response.json({ ok: true }) },
+			});
 
 			const methods = routes['/mfa/status'];
 
@@ -275,7 +272,7 @@ describe('API throttle composition', () => {
 			const kernel = createHttpKernel(throttledDependencies(container));
 
 			try {
-				const route = kernel.wrap('api', async () => new Response('ok'));
+				const route = kernel.route(async () => new Response('ok'));
 
 				expect(await statuses(route, 2)).toEqual([503, 503]);
 			} finally {
@@ -293,16 +290,23 @@ describe('API throttle composition', () => {
 
 		const kernel = createHttpKernel(throttledDependencies(container));
 
-		const login = kernel.wrapLogin(async () => new Response('ok'));
+		const login = kernel.route(async () => new Response('ok'), { throttle: 'login' });
 
-		const register = kernel.wrapRegister(async () => new Response('ok'));
+		const register = kernel.route(async () => new Response('ok'), { throttle: 'register' });
+
+		const issued = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
 
 		const post = (route: typeof login) => () =>
 			fromClient(async () =>
 				route(
 					new Request('https://api.test/login', {
 						method: 'POST',
-						headers: { 'content-type': 'application/json' },
+						headers: {
+							'content-type': 'application/json',
+							origin: 'https://api.test',
+							cookie: issued.cookie.split(';')[0] ?? '',
+							'x-csrf-token': issued.token,
+						},
 						body: JSON.stringify({ email: 'member@example.test' }),
 					}),
 				),
@@ -325,7 +329,7 @@ describe('API throttle composition', () => {
 		let handled = 0;
 
 		try {
-			const api = kernel.wrap('api', async () => {
+			const api = kernel.route(async () => {
 				handled += 1;
 
 				return new Response('ok');
@@ -366,9 +370,9 @@ describe('API throttle composition', () => {
 		const second = createHttpKernel(dependencies);
 
 		try {
-			const a = first.wrap('api', async () => new Response('a'));
+			const a = first.route(async () => new Response('a'));
 
-			const b = second.wrap('api', async () => new Response('b'));
+			const b = second.route(async () => new Response('b'));
 
 			expect(await statuses(a, 2)).toEqual([200, 200]);
 			expect(await statuses(b, 1)).toEqual([429]);

@@ -232,7 +232,7 @@ test('all existing token requirements remain active with a configured target', a
 	).rejects.toBeInstanceOf(ForbiddenError);
 });
 
-test('host admission is not bypassed by verified non-cookie credentials or a CSRF-exempt path', async () => {
+test('host admission still applies to verified credentials and exempt routes', async () => {
 	for (const source of ['bearer', 'basic'] as const) {
 		await expect(
 			runWithAuthContext({ id: 1 }, source, () =>
@@ -245,7 +245,11 @@ test('host admission is not bypassed by verified non-cookie credentials or a CSR
 	}
 
 	await expect(
-		createCsrfMiddleware({ ...csrfMiddlewareOptionsFromEnvironment(process.env), targetOrigin })(
+		createCsrfMiddleware({
+			...csrfMiddlewareOptionsFromEnvironment(process.env),
+			targetOrigin,
+			exempt: true,
+		})(
 			new Request('http://evil.example.test/billing/webhooks/test'),
 			async () => new Response('bad'),
 		),
@@ -286,7 +290,7 @@ test('HttpKernel uses explicit config for web and cookie API routes without an a
 	try {
 		const handler = async () => new Response('validation', { status: 422 });
 
-		for (const route of [kernel.wrapWeb(handler), kernel.wrap('api', handler)]) {
+		for (const route of [kernel.route(handler, { surface: 'web' }), kernel.route(handler)]) {
 			const response = await route(submission());
 
 			expect(response.status).toBe(422);

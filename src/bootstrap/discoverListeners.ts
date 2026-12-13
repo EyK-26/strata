@@ -27,6 +27,7 @@ import {
 	importInfrastructure,
 	type InfrastructureDiscoveryOptions,
 	infrastructureFiles,
+	infrastructureManifest,
 } from './infrastructureDiscovery';
 
 /** Inert graph declarations, collected before application construction and pool effects. */
@@ -35,9 +36,7 @@ export interface ListenerDeclarations {
 	readonly repositoryEffects: readonly RepositoryEffectsDeclaration[];
 }
 
-export interface DiscoverListenersOptions extends InfrastructureDiscoveryOptions {
-	readonly manifest?: readonly ListenerDeclarations[];
-}
+export type DiscoverListenersOptions = InfrastructureDiscoveryOptions<ListenerDeclarations>;
 
 function snapshot(value: unknown, location: string): ListenerDeclarations {
 	if (!value || typeof value !== 'object') {
@@ -73,6 +72,8 @@ export async function discoverListeners(
 ): Promise<readonly ListenerDeclarations[]> {
 	const result: ListenerDeclarations[] = [];
 
+	const manifest = infrastructureManifest(options);
+
 	const seen = new Set<object>();
 
 	const add = (input: unknown, location: string) => {
@@ -92,8 +93,8 @@ export async function discoverListeners(
 		result.push(snapshot(value, location));
 	};
 
-	if (options.manifest) {
-		for (const [index, value] of options.manifest.entries()) {
+	if (manifest !== undefined) {
+		for (const [index, value] of manifest.entries()) {
 			add(value, `manifest[${index}]`);
 		}
 	} else {

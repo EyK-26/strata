@@ -37,7 +37,7 @@ class ${className} extends FormRequest<${className}Data> {
       name: [required(), stringRule(), minLength(1), maxLength(120)],
     });
 
-    return { name: data.name as string };
+    return data;
   }
 }
 

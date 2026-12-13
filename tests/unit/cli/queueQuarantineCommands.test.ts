@@ -157,3 +157,37 @@ describe('environment quarantine', () => {
 		);
 	});
 });
+
+test('quarantine rejects invalid queue settings and URLs before opening Redis', () => {
+	for (const environment of [
+		{ QUEUE_DRIVER: 'unknown' },
+		{ QUEUE_MAX_ATTEMPTS: '0' },
+		{ QUEUE_BACKOFF_MS: '-1' },
+		{ QUEUE_VISIBILITY_MS: '29' },
+	]) {
+		expect(() =>
+			openEnvironmentQuarantine({
+				REDIS_URL: 'redis://localhost:6379',
+				...environment,
+			}),
+		).toThrow('Invalid environment');
+	}
+
+	for (const url of ['invalid', 'http://localhost', 'redis:///']) {
+		expect(() => openEnvironmentQuarantine({ REDIS_URL: url })).toThrow(
+			'require a valid redis:// or rediss:// REDIS_URL',
+		);
+	}
+});
+
+test('quarantine commands capture their owning environment before invocation', async () => {
+	const environment = { REDIS_URL: 'redis://localhost:6379', QUEUE_DRIVER: 'wrong-owner' };
+
+	const commands = createQueueQuarantineCommands(environment);
+
+	environment.QUEUE_DRIVER = 'sync';
+	await expect(commands.queueQuarantinedCommand()).rejects.toThrow('QUEUE_DRIVER="wrong-owner"');
+	const other = createQueueQuarantineCommands({ REDIS_URL: 'invalid' });
+
+	await expect(other.queueFlushQuarantinedCommand()).rejects.toThrow('valid redis:// or rediss://');
+});

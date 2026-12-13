@@ -10,6 +10,8 @@ type RequestMeta = {
 	forwardedHostTrusted?: boolean;
 	userAgent: string | null;
 	request?: Request;
+	/** The web transport is enforcing the selected route's body limit. */
+	transportBodyLimitEnforced?: boolean;
 	/** Canonical correlation identity shared by response policies and logging. */
 	requestId?: string;
 	/** Registered route template; never a URL supplied by the client. */
@@ -22,6 +24,8 @@ type RequestMeta = {
 	webErrorsProduction?: boolean;
 	flash?: { level: string; message: string } | null;
 	csrfToken?: string;
+	/** Request-owned demand accessor; only a form or token response consumes it. */
+	resolveCsrfToken?: () => string;
 	cspNonce?: string;
 };
 

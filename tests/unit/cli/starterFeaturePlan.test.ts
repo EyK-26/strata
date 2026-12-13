@@ -82,6 +82,7 @@ describe('starter feature compilation', () => {
 		{ tenancy: 'rls', database: 'sqlite' },
 		{ database: 'mysql' },
 		{ tenancy: 'invalid' },
+		{ tenancy: 'column' },
 		{ auth: 'invalid' },
 		{ frontend: 'removed' },
 		{ auth: 'headers', extras: { ...defaultLayers().extras, mfa: true } },
@@ -239,6 +240,7 @@ describe('compiled decision consumption', () => {
 			expect(auth.includes('"/api/v1/auth/register"')).toBe(plan.decisions.jsonAccounts);
 			expect(auth.includes('"/login"')).toBe(plan.decisions.htmlAuth);
 			expect(env.includes('\nSESSION_SECRET=')).toBe(plan.decisions.sessionSecret);
+			expect(env.includes('\nCSRF_SECRET=')).toBe(plan.decisions.users && !plan.decisions.cookie);
 			expect(manifest.scripts['frontend:build']).toBeUndefined();
 			expect(plan.decisions.pendingMfa).toBe(true);
 			expect(plan.decisions.htmlAuth).toBe(frontend === 'react');
@@ -266,6 +268,7 @@ describe('compiled decision consumption', () => {
 			expect(plan.decisions.dedicatedSigningSecret).toBe(true);
 			expect(env).toContain('SIGNED_URL_SECRET=dev-signed-url-secret-change-me-please-32ch');
 			expect(env).not.toContain('\nSESSION_SECRET=');
+			expect(env).toContain('\nCSRF_SECRET=');
 			expect(renderAuthProvider(plan)).toContain('createAuthRuntimeConfig(options,');
 			const { createAuthRuntimeConfig } = await import('../../../src/bootstrap/auth/runtimeConfig');
 
@@ -278,7 +281,11 @@ describe('compiled decision consumption', () => {
 			};
 
 			const options = {
-				environment: { APP_ENV: 'production', API_TOKEN_DEFAULT_EXPIRY_DAYS: '30' },
+				environment: {
+					APP_ENV: 'production',
+					API_TOKEN_DEFAULT_EXPIRY_DAYS: '30',
+					TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
+				},
 				production: true,
 				jwtSecret: 'production-jwt-secret-dedicated-fixture',
 			};

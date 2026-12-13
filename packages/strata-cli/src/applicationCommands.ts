@@ -48,7 +48,7 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 
 	const outboxFailed = createOutboxFailedCommands(boot);
 
-	const quarantine = createQueueQuarantineCommands();
+	const quarantine = createQueueQuarantineCommands(process.env);
 
 	const commands: StrataCommandMap = {
 		'queue:work': async () => () =>

@@ -157,16 +157,19 @@ Quarantine never writes a failed job, so an untrusted message can never be retri
 
 ### Application-wide and tenant cache entries no longer share names
 
-With tenant scoping on (`tenancy: 'rls'` or `'column'`), application-wide entries used to
+With tenant scoping on (`tenancy: 'rls'`), application-wide entries used to
 be stored under their own key, and tenant entries under `tenant:<id>:<key>`. A global
 write to `tenant:5:report` was therefore tenant 5's `report`. The same applied to global
 tags spelling a tenant tag, the cross-tenant alias or a tenant's membership tag.
 Application-wide keys and tags now live in their own `global:` namespace, so neither side
-can reach the other. The redis cache namespace moves from `APP_KEY_PREFIX:cache:v3:` to
-`APP_KEY_PREFIX:cache:v4:` to keep the two layouts apart.
+can reach the other. The Redis namespace is now `APP_KEY_PREFIX:cache:v5:`.
+Entries have independent expiry times. Prefix and tag invalidations advance generations and
+return `Promise<void>`. Use `redis.maxConcurrentLoads` to bound local loader work and
+`redis.generationRetentionMs` for the physical lifetime of Redis entries without an explicit TTL.
+The former metadata limits are removed. `maxEntries` applies to the array store.
 
 - **Expect a cold cache after the upgrade.** Old entries are never read again; they expire
-  by TTL, or you can remove `cache:v3:` keys with the bounded SCAN procedure in
+  by TTL, or you can remove `cache:v3:` and `cache:v4:` keys with the bounded SCAN procedure in
   [REDIS-CACHE.md](./REDIS-CACHE.md).
 - **Don't run 6.x and 7.0 processes against the same cache.** Their invalidations
   wouldn't reach each other. Drain old HTTP and worker processes before starting new ones,
@@ -538,7 +541,7 @@ that names PostgreSQL:
   records any other database is refused. Every generated app now gets the restricted
   `strata_app` runtime role, its provisioning in `src/bootstrap/ensureDatabase.ts` and
   `db/ensure-postgres-app-role.sql`, and `--docker` always includes the `postgres` service.
-  `--tenancy=column` and `--tenancy=none` work as before, and `--yes` still selects no tenancy.
+  Choose `--tenancy=rls` for tenant isolation. The default `--tenancy=none` creates a single-tenant app.
   Generated Dockerfiles no longer declare a storage volume for a database file.
 - **PostgreSQL 19 images.** The repository's Compose files and the generated
   `docker-compose.yml` pin `postgres:19.0` (generated apps used `postgres:16-alpine`, the
@@ -809,7 +812,7 @@ plan the cache rollout before deploying.
 
 ### Cache: partitioned by tenant (tenancy enabled)
 
-With `tenancy: 'rls'` or `'column'`, the application cache is now partitioned by tenant.
+With `tenancy: 'rls'`, the application cache is now partitioned by tenant.
 Keys and tags written inside a tenant are visible only to that tenant. See
 [tenant-scoped cache](./TENANCY.md#tenant-scoped-cache).
 

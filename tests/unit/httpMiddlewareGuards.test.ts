@@ -46,13 +46,29 @@ describe('csrfMiddleware token configuration', () => {
 
 		let reached = false;
 
+		const missing = new TypeError('Explicit CSRF token configuration is required.');
+
+		const read = await middleware(
+			new Request('http://example.test/about'),
+			async () => new Response('no form'),
+		);
+
+		expect(read.headers.has('set-cookie')).toBe(false);
 		await expect(
 			middleware(new Request('http://example.test/login'), async () => {
+				currentRequestMeta().resolveCsrfToken?.();
 				reached = true;
 
 				return new Response('form');
 			}),
-		).rejects.toThrow(new TypeError('Explicit CSRF token configuration is required.'));
+		).rejects.toThrow(missing);
+		await expect(
+			middleware(new Request('http://example.test/login', { method: 'POST' }), async () => {
+				reached = true;
+
+				return new Response('accepted');
+			}),
+		).rejects.toThrow(missing);
 		expect(reached).toBe(false);
 	});
 

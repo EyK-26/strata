@@ -2,9 +2,10 @@ import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInv
 import { runOutboxWorkerCommand } from '@getstrata/cli/outboxWorker';
 import type { ResourceSpec } from '@getstrata/core/contracts/application';
 import { resourceService } from '@getstrata/core/contracts/services';
-import type { ServiceToken } from '@getstrata/core/contracts/token';
+import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import type { RawPool } from '@getstrata/core/database/driverPorts';
+import type { DatabaseSession } from '@getstrata/core/database/session';
 import {
 	createOutboxMigration,
 	createOutboxWorkerTransport,
@@ -28,16 +29,21 @@ if (process.argv.includes('--boot-failure')) {
 	throw new Error('Rejected boot unexpectedly completed');
 }
 
-// The database is dropped when its native pool closes; a killed worker's database is swept by
+// The database is dropped after both native pools close; a killed worker's database is swept by
 // the next process that creates one.
 const isolated = await createIsolatedPostgres('b2_outbox_sig');
 const tenant = { id: 42, slug: 'configured', metadata: { plan: 'custom', region: 'test' } };
 let settled = false;
 let app!: ReturnType<typeof createApplication>;
+const operations = createServiceToken<DatabaseSession>('fixture.shutdown.operations');
 const bindings = createSqlOutboxBindings({
 	invoke: (input, work) => createPersistenceInvocation(app, 'main')(input, work),
 	connection: 'main',
-	tenancy: 'column',
+	tenancy: 'rls',
+	operations: {
+		connection: 'operations',
+		invoke: (input, work) => createPersistenceInvocation(app, operations)(input, work),
+	},
 	leaseMs: 500,
 	resolveTenant: async () => tenant,
 	listeners: [
@@ -62,11 +68,13 @@ const bindings = createSqlOutboxBindings({
 const worker = createOutboxWorkerTransport(bindings.token);
 const database = createDatabaseBindings({
 	default: 'main',
-	connections: { main: isolatedConnection(isolated) },
+	connections: { main: isolatedConnection(isolated), operations: isolatedConnection(isolated) },
+	isolated: { connection: 'operations', token: operations },
 	preparation: [bindings.token],
 });
-const pool = database.find((declaration) => declaration.kind === 'resource');
-if (pool?.kind !== 'resource') throw new Error('Missing native pool');
+const pools = database.filter((declaration) => declaration.kind === 'resource');
+if (pools.length !== 2) throw new Error('Expected main and operations pools');
+let remaining = pools.length;
 app = createApplication({
 	services: [...bindings.services, ...database],
 	transports: [worker.transport],
@@ -99,7 +107,7 @@ app = createApplication({
 			},
 		},
 	],
-	overrides: [
+	overrides: pools.map((pool) =>
 		resourceService(pool.token as ServiceToken<RawPool>, {
 			lifetime: 'application',
 			dependencies: pool.dependencies,
@@ -117,6 +125,7 @@ app = createApplication({
 								...native,
 								async close() {
 									await native.close();
+									if (--remaining > 0) return;
 									await isolated.drop();
 									console.log('CLOSED');
 								},
@@ -126,19 +135,19 @@ app = createApplication({
 				};
 			},
 		}),
-	],
+	),
 });
 await runOutboxWorkerCommand({
 	boot: async () => {
 		await app.start();
 		const invoke = createPersistenceInvocation(app, 'main');
 		const outbox = await app.run((scope) => scope.resolve(bindings.token));
-		await invoke({ kind: 'command', tenant: { id: tenant.id } }, async ({ database }) => {
+		await invoke({ kind: 'command', tenant: { id: tenant.id } }, async ({ database, policy }) => {
 			await createOutboxMigration('outbox', 'pgsql').up({
 				unsafe: async <T>(text: string, params: readonly unknown[] = []) =>
 					Array.from(await database.execute<T>({ text, params })),
 			});
-			await database.transaction((selected) =>
+			await policy.run(database, { kind: 'tenant', tenantId: tenant.id }, (selected) =>
 				outbox.publish(selected, 'test.created', {}, { tenantId: tenant.id }),
 			);
 		});

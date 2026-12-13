@@ -8,7 +8,7 @@ import {
 	readSessionUserId,
 	sessionCookieOptionsFromEnvironment,
 } from '@getstrata/core/auth/sessionCookie';
-import { hashApiToken } from '@getstrata/core/auth/tokenHash';
+import { hashApiToken, resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import {
 	createFieldEncryptionCodec,
 	isFieldEncryptionEnabled,
@@ -40,9 +40,11 @@ import {
 	integerRule,
 	maxLength,
 	minLength,
+	optional,
 	pattern,
 	positiveIntegerRule,
 	stringRule,
+	validateObject,
 } from '@getstrata/core/validation/rules';
 
 const WidgetFactory = () =>
@@ -190,7 +192,7 @@ describe('coverage gap helpers', () => {
 		expect(parseScimTenantTokens('1:token-a')).toEqual(new Map([[1, 'token-a']]));
 		expect(parseScimTenantTokens('   ')).toEqual(new Map());
 		expect(normalizeEmail('  A@B.COM ')).toBe('a@b.com');
-		expect(hashApiToken('token')).toMatch(/^[a-f0-9]{64}$/);
+		expect(hashApiToken('token', resolveTokenPepper(process.env))).toMatch(/^[a-f0-9]{64}$/);
 		expect(isFieldEncryptionEnabled(createFieldEncryptionCodec(process.env))).toBeTypeOf('boolean');
 		expect(resolveEncryptionKey(process.env)).toBeNull();
 		expect(
@@ -302,9 +304,10 @@ describe('coverage gap helpers', () => {
 		expect(new DefaultPolicy().view()).toBe(false);
 		expect(new DefaultPolicy().update()).toBe(false);
 
-		expect(enumRule(['a'])('field', 1, {})).toBeUndefined();
+		expect(enumRule(['a'])('field', 1, {})).toContain('must be one of');
 		expect(enumRule(['a'])('field', 'a', {})).toBeUndefined();
-		expect(emailRule()('field', 1, {})).toBeUndefined();
+		expect(emailRule()('field', 1, {})).toContain('valid email');
+		expect(emailRule()('field', undefined, {})).toBeUndefined();
 		expect(integerRule()('field', '', {})).toBeUndefined();
 		expect(stringRule()('name', null, {})).toBeUndefined();
 		expect(minLength(2)('name', 1, {})).toBeUndefined();
@@ -312,6 +315,9 @@ describe('coverage gap helpers', () => {
 		expect(integerRange(1, 3)('count', 2, {})).toBeUndefined();
 		expect(positiveIntegerRule()('count', 3, {})).toBeUndefined();
 
+		expect(validateObject({ amount: 42, other: 1 }, { amount: [optional()] })).toEqual({
+			amount: 42,
+		});
 		expect(isPublicReadsEnabled()).toBeTypeOf('boolean');
 		expect(guestCanViewResource()).toBe(isPublicReadsEnabled());
 		logSecurityEvent('coverage.ping', { ok: true });

@@ -1,0 +1,249 @@
+import { expect, test } from 'bun:test';
+
+import { buildModuleRoutes } from '@getstrata/bootstrap/buildModuleRoutes';
+import { CORE_AUTH_TOKEN } from '@getstrata/bootstrap/config';
+import { ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
+import { withRouteRequestPolicy } from '@getstrata/bootstrap/routePlan';
+import { createWebServer } from '@getstrata/bootstrap/web/server';
+import { establishedAuthReader } from '@getstrata/core/auth/authReader';
+import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
+
+import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
+
+import { createMockDependencies } from './testHelpers';
+
+test('body ceilings account for per-method limits through module wrapping', async () => {
+	const env = { MAX_REQUEST_BODY_BYTES: '8', MAX_UPLOAD_BYTES: '32' };
+
+	const container = new ServiceContainer();
+
+	const user = { id: 1, role: 'admin' };
+
+	const credentialSource = 'bearer' as const;
+
+	container.set(CORE_AUTH_TOKEN, {
+		...establishedAuthReader,
+		authenticate: async () => ({ status: 'authenticated', user, credentialSource }),
+		resolveWithSource: async () => ({ user, credentialSource }),
+	});
+
+	const dependencies = createMockDependencies(container, undefined, undefined, undefined, {
+		responsePolicy: { maxBodyBytes: 8 },
+	});
+
+	const kernel = createHttpKernel(dependencies);
+
+	const read = async (request: Request) => new Response(await request.text());
+
+	const routes = buildModuleRoutes(dependencies, {
+		modules: [
+			{
+				name: 'uploads',
+				routes: () => ({
+					'/body': {
+						POST: read,
+						PUT: withRouteRequestPolicy(async (request: Request) => read(request), {
+							maxBodyBytes: 'upload',
+						}),
+						PATCH: withRouteRequestPolicy(async (request: Request) => read(request), {
+							maxBodyBytes: 4,
+						}),
+					},
+					'/large': withRouteRequestPolicy(async (request: Request) => read(request), {
+						maxBodyBytes: 64,
+					}),
+				}),
+			},
+		],
+	});
+
+	const server = createWebServer({
+		port: 0,
+		env,
+		native: { hostname: '127.0.0.1' },
+		respond: (request, work) => kernel.runPublic(request, work),
+		routes,
+	});
+
+	const send = (path: string, method: string, bytes: number) =>
+		fetch(new URL(path, server.url), { method, body: 'x'.repeat(bytes) });
+
+	try {
+		const plain = await send('/body', 'POST', 8);
+
+		expect(await plain.text()).toBe('x'.repeat(8));
+
+		for (const [path, method, bytes] of [
+			['/body', 'POST', 9],
+			['/body', 'PUT', 33],
+			['/body', 'PATCH', 5],
+			['/large', 'POST', 65],
+		] as const) {
+			const denied = await send(path, method, bytes);
+
+			expect(denied.status).toBe(413);
+			await denied.body?.cancel();
+		}
+
+		const limited = await send('/body', 'PATCH', 4);
+
+		const upload = await send('/body', 'PUT', 32);
+
+		const largest = await send('/large', 'POST', 64);
+
+		expect(await limited.text()).toBe('xxxx');
+		expect(await upload.text()).toBe('x'.repeat(32));
+		expect(await largest.text()).toBe('x'.repeat(64));
+
+		const streamed = await fetch(new URL('/body', server.url), {
+			method: 'POST',
+			body: new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(new TextEncoder().encode('abcde'));
+					controller.enqueue(new TextEncoder().encode('fghij'));
+					controller.close();
+				},
+			}),
+		});
+
+		expect(streamed.status).toBe(413);
+		expect(streamed.headers.get('x-request-id')).toBeTruthy();
+		await streamed.body?.cancel();
+	} finally {
+		await server.stop(true);
+	}
+});
+
+test('rejects invalid route and server limits before serving', () => {
+	const handler = () => new Response();
+
+	expect(() => withRouteRequestPolicy(handler, { maxBodyBytes: 0 })).toThrow('Body limit');
+	expect(() => withRouteRequestPolicy(handler, { deadlineMs: -1 })).toThrow('Request deadline');
+	expect(() => withRouteRequestPolicy(handler, { deadlineMs: 2_147_483_648 })).toThrow(
+		'Request deadline',
+	);
+	expect(() => withRouteRequestPolicy(handler, { idleTimeoutSeconds: 256 })).toThrow(
+		'Route idle timeout',
+	);
+	expect(() => createWebServer({ port: 0, requestDeadlineMs: Number.NaN })).toThrow(
+		'Request deadline',
+	);
+	expect(() => createWebServer({ port: 0, env: { MAX_REQUEST_BODY_BYTES: '0' } })).toThrow();
+});
+
+test('a timed-out request returns 504, aborts work, and drains before cleanup', async () => {
+	const lifecycle = new LifecycleCoordinator({ timeoutMs: 1_000 });
+
+	const release = deferred();
+
+	const aborted = deferred<unknown>();
+
+	const cancelled = deferred<unknown>();
+
+	const server = createWebServer({
+		port: 0,
+		lifecycle,
+		requestDeadlineMs: false,
+		native: { hostname: '127.0.0.1' },
+		respond: async (_request, work) => {
+			const response = await work();
+
+			response.headers.set('x-policy', 'public');
+
+			return response;
+		},
+		routes: {
+			'/slow': withRouteRequestPolicy(
+				async (request: Request) => {
+					request.signal.addEventListener('abort', () => aborted.resolve(request.signal.reason), {
+						once: true,
+					});
+					await release.promise;
+
+					return new Response(new ReadableStream({ cancel: cancelled.resolve }));
+				},
+				{ deadlineMs: 30 },
+			),
+		},
+	});
+
+	try {
+		const response = await bounded(fetch(new URL('/slow', server.url)), 'deadline response');
+
+		expect(response.status).toBe(504);
+		expect(response.headers.get('x-policy')).toBe('public');
+		expect(await response.text()).toBe('Gateway Timeout');
+		const reason = await bounded(aborted.promise, 'handler abort');
+
+		expect(reason).toBeInstanceOf(DOMException);
+		expect((reason as DOMException).name).toBe('TimeoutError');
+
+		const shutdown = lifecycle.shutdown('DEADLINE_DRAIN');
+
+		await pending(shutdown);
+		release.resolve();
+		expect(await bounded(cancelled.promise, 'unclaimed stream cancellation')).toBe(reason);
+		expect((await bounded(shutdown, 'deadline shutdown')).successful).toBe(true);
+	} finally {
+		release.resolve();
+		await server.stop(true);
+	}
+});
+
+test('the fallback uses the default deadline and an event stream can opt out', async () => {
+	const entered = deferred();
+
+	const release = deferred();
+
+	const server = createWebServer({
+		port: 0,
+		requestDeadlineMs: 30,
+		native: { hostname: '127.0.0.1' },
+		handle: async (request) => {
+			request.signal.throwIfAborted();
+			await release.promise;
+			request.signal.throwIfAborted();
+
+			return new Response('fallback');
+		},
+		routes: {
+			'/events': withRouteRequestPolicy(
+				async (request: Request) => {
+					entered.resolve();
+					await release.promise;
+					request.signal.throwIfAborted();
+
+					return new Response('data: ready\n\n', {
+						headers: { 'content-type': 'text/event-stream' },
+					});
+				},
+				{ deadlineMs: false, idleTimeoutSeconds: 0 },
+			),
+		},
+	});
+
+	const events = fetch(new URL('/events', server.url));
+
+	void events.catch(() => undefined);
+
+	try {
+		await bounded(entered.promise, 'event stream admission');
+		const fallback = await bounded(fetch(new URL('/slow', server.url)), 'fallback deadline');
+
+		expect(fallback.status).toBe(504);
+		await fallback.text();
+		await pending(events);
+
+		release.resolve();
+		const response = await bounded(events, 'event stream response');
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get('content-type')).toBe('text/event-stream');
+		expect(await response.text()).toBe('data: ready\n\n');
+	} finally {
+		release.resolve();
+		await server.stop(true);
+		await Promise.allSettled([events]);
+	}
+});

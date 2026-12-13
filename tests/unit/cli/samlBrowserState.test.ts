@@ -50,6 +50,8 @@ test('generated SAML ACS binds a fresh signed assertion to the initiating browse
 
 	let consumes = 0;
 
+	const declarations: Record<string, unknown>[] = [];
+
 	const routes = new Function(
 		'kernel',
 		'authServices',
@@ -61,8 +63,11 @@ test('generated SAML ACS binds a fresh signed assertion to the initiating browse
 		`${javascript}\nreturn getRoutes();`,
 	)(
 		{
-			wrap: (_name: string, handler: unknown) => handler,
-			wrapIdentity: (handler: unknown) => handler,
+			route: (handler: unknown, options: Record<string, unknown> = {}) => {
+				declarations.push(options);
+
+				return handler;
+			},
 		},
 		{
 			config: {
@@ -88,6 +93,8 @@ test('generated SAML ACS binds a fresh signed assertion to the initiating browse
 		'/auth/saml': { GET: (request: Request, ports: object) => Promise<Response> };
 		'/auth/saml/acs': { POST: (request: Request, ports: object) => Promise<Response> };
 	};
+
+	expect(declarations).toEqual([{}, { identity: true, csrf: 'exempt' }]);
 
 	const initiate = () =>
 		routes['/auth/saml'].GET(new Request('https://app.example.test/auth/saml'), {});

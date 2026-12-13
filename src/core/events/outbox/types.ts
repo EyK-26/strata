@@ -53,7 +53,7 @@ interface SqlOutboxBindingOptions {
 	readonly connection: string;
 	/** Separately configured operator pool in the same application's canonical graph. */
 	readonly operations?: Readonly<{ connection: string; invoke: PersistenceInvocation }>;
-	readonly tenancy: 'none' | 'column' | 'rls';
+	readonly tenancy: 'none' | 'rls';
 	readonly listeners: readonly DurableListener[];
 	readonly leaseMs?: number;
 	readonly maxAttempts?: number;

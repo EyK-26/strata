@@ -1,6 +1,5 @@
 import { resolve } from 'node:path';
 
-import { resolveMaxBodyBytes } from '@getstrata/core/http/bodySizeLimitMiddleware';
 import {
 	type CorsOptions,
 	createCorsMiddleware,
@@ -10,8 +9,10 @@ import { NO_PROXY_TRUST, type ProxyTrust } from '@getstrata/core/http/proxyTrust
 import {
 	currentRequestMeta,
 	type RequestMeta,
+	resolveRequestId,
 	runWithRequestMeta,
 } from '@getstrata/core/http/requestMetaContext';
+import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
 import type {
 	LifecycleCoordinator,
 	ShutdownHandler,
@@ -30,6 +31,8 @@ import type { AppRouteMap } from '../contracts.ts';
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
 import { resolveHttpResponsePolicy } from '../providers/config';
 
+import { createRequestBudgets, type RequestBudget, runWithRequestBudget } from './requestBudget';
+
 export type NativeServerOptions<T = unknown> = Omit<Serve.HostnamePortServeOptions<T>, 'port'> & {
 	websocket?: Bun.WebSocketHandler<T>;
 };
@@ -39,10 +42,12 @@ type RequestInterception = Response | void;
 
 export interface WebServerOptions<T = unknown> {
 	port: number;
+	/** Default time to produce response headers. Defaults to 9 seconds. */
+	requestDeadlineMs?: number | false;
 	/** Environment adapter input captured before transport acquisition. */
 	env?: Readonly<Record<string, string | undefined>>;
 	enter?: (request: Request, handler: BusinessRouteHandler) => Promise<Response>;
-	/** Response policy for public assets and unmatched routes. */
+	/** Response policy for public assets and transport responses. */
 	respond?: (request: Request, handler: () => Response | Promise<Response>) => Promise<Response>;
 	handle?: (
 		request: Request,
@@ -143,57 +148,77 @@ function unhandledErrorResponse(error: unknown): Response {
 	});
 }
 
+async function enterTransportRequest<T, Result extends Response | undefined>(
+	request: Request,
+	server: Server<T>,
+	track: TrackRequest,
+	transport: TransportEntry<T>,
+	budget: RequestBudget,
+	work: () => Promise<Result>,
+	path?: string,
+): Promise<Response | Result> {
+	return await runWithRequestMeta(
+		{
+			...currentRequestMeta(),
+			...transport.meta(request, server),
+			request,
+			requestId: resolveRequestId(request),
+			routeTemplate: path,
+			transportBodyLimitEnforced: true,
+			userAgent: request.headers.get('user-agent'),
+		},
+		() =>
+			runWithRequestBudget(request, server, budget, () =>
+				track(async () => {
+					const invalid = transport.validate(request, server);
+
+					return invalid ?? budget.limitBody(request, work);
+				}),
+			),
+	);
+}
+
 function wrapRouteHandler<T>(
 	handler: NativeRouteCallback<T>,
 	path: string,
+	budget: RequestBudget,
 	onRequest?: WebServerOptions<T>['onRequest'],
 	track: TrackRequest = (work) => work(),
 	enter?: WebServerOptions<T>['enter'],
 	transport: TransportEntry<T> = directTransport(),
 ): BunRouteHandler<T> {
-	return async (request, server) => {
-		return await track(
-			async () =>
-				await runWithRequestMeta(
-					{
-						...currentRequestMeta(),
-						...transport.meta(request, server),
-						request,
-						routeTemplate: path,
-						userAgent: request.headers.get('user-agent'),
-					},
-					async () => {
-						const invalid = transport.validate(request, server);
+	return (request, server) =>
+		enterTransportRequest(
+			request,
+			server,
+			track,
+			transport,
+			budget,
+			async () => {
+				const owned = await dispatchOwnedRoute(handler, request, (ports) =>
+					onRequest?.(request, server, ports),
+				);
 
-						if (invalid) {
-							return invalid;
-						}
+				if (owned) {
+					return owned;
+				}
 
-						const owned = await dispatchOwnedRoute(handler, request, (ports) =>
-							onRequest?.(request, server, ports),
-						);
+				const work = async (_request: Request, ports?: BusinessRequestPorts) => {
+					const intercepted = await onRequest?.(request, server, ports);
 
-						if (owned) {
-							return owned;
-						}
+					if (intercepted instanceof Response) {
+						return intercepted;
+					}
 
-						const work = async (_request: Request, ports?: BusinessRequestPorts) => {
-							const intercepted = await onRequest?.(request, server, ports);
+					const response = await handler(request, server, ports);
 
-							if (intercepted instanceof Response) {
-								return intercepted;
-							}
+					return (response as Response | null | undefined) ?? (await missingHtmlResponse());
+				};
 
-							const response = await handler(request, server, ports);
-
-							return (response as Response | null | undefined) ?? (await missingHtmlResponse());
-						};
-
-						return enter ? enter(request, work) : work(request);
-					},
-				),
+				return enter ? enter(request, work) : work(request);
+			},
+			path,
 		);
-	};
 }
 
 function convertAppRoutesToBunRoutes<T = unknown>(
@@ -203,84 +228,111 @@ function convertAppRoutesToBunRoutes<T = unknown>(
 	track?: TrackRequest,
 	enter?: WebServerOptions<T>['enter'],
 	transport: TransportEntry<T> = directTransport(),
-): Record<string, Record<string, BunRouteHandler<T>>> {
-	const bunRoutes: Record<string, Record<string, BunRouteHandler<T>>> = {};
+	budgets = createRequestBudgets(),
+): Record<string, BunRouteHandler<T>> {
+	const bunRoutes: Record<string, BunRouteHandler<T>> = Object.create(null);
 
 	const middleware = createCorsMiddleware(cors);
 
-	const preflight = (request: Request) =>
-		middleware(request, async () => new Response(null, { status: 405 }));
+	const defaultBudget = budgets.resolve();
 
 	for (const [path, handler] of Object.entries(routes)) {
-		if (handler instanceof Response) {
-			const methods: Record<string, BunRouteHandler<T>> = {};
-
-			for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH']) {
-				methods[method] = wrapRouteHandler(
-					() => handler.clone(),
-					path,
-					onRequest,
-					track,
-					enter,
-					transport,
-				);
-			}
-
-			methods.OPTIONS = wrapRouteHandler(preflight, path, onRequest, track, enter, transport);
-			bunRoutes[path] = methods;
-			continue;
-		}
+		const preflight = wrapRouteHandler<T>(
+			(request) => budgets.present(request, () => middleware(request, missingHtmlResponse)),
+			path,
+			defaultBudget,
+			onRequest,
+			track,
+			undefined,
+			transport,
+		);
 
 		if (typeof handler === 'function') {
-			bunRoutes[path] = {
-				GET: wrapRouteHandler(
-					handler as NativeRouteCallback<T>,
-					path,
-					onRequest,
-					track,
-					enter,
-					transport,
-				),
-				OPTIONS: wrapRouteHandler(preflight, path, onRequest, track, enter, transport),
-			};
+			const dispatch = wrapRouteHandler(
+				handler as NativeRouteCallback<T>,
+				path,
+				budgets.resolve(handler),
+				onRequest,
+				track,
+				enter,
+				transport,
+			);
+
+			bunRoutes[path] = (request, server) =>
+				request.method === 'OPTIONS' &&
+				request.headers.has('origin') &&
+				request.headers.has('access-control-request-method')
+					? preflight(request, server)
+					: dispatch(request, server);
+
 			continue;
 		}
 
-		if (handler && typeof handler === 'object' && !Array.isArray(handler)) {
-			const methods: Record<string, BunRouteHandler<T>> = {};
+		const methods = new Map<string, BunRouteHandler<T>>();
 
-			for (const [method, methodHandler] of Object.entries(handler as Record<string, unknown>)) {
-				if (methodHandler instanceof Response) {
-					methods[method.toUpperCase()] = wrapRouteHandler(
-						() => methodHandler.clone(),
+		const addMethod = (method: string, methodHandler: unknown) => {
+			const callback =
+				methodHandler instanceof Response ? () => methodHandler.clone() : methodHandler;
+
+			if (typeof callback === 'function') {
+				methods.set(
+					method.toUpperCase(),
+					wrapRouteHandler(
+						callback as NativeRouteCallback<T>,
 						path,
+						budgets.resolve(callback),
 						onRequest,
 						track,
 						enter,
 						transport,
-					);
-					continue;
-				}
-
-				if (typeof methodHandler !== 'function') {
-					continue;
-				}
-
-				methods[method.toUpperCase()] = wrapRouteHandler(
-					methodHandler as NativeRouteCallback<T>,
-					path,
-					onRequest,
-					track,
-					enter,
-					transport,
+					),
 				);
 			}
+		};
 
-			if (Object.keys(methods).length > 0) {
-				methods.OPTIONS ??= wrapRouteHandler(preflight, path, onRequest, track, enter, transport);
-				bunRoutes[path] = methods;
+		if (handler instanceof Response) {
+			for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH']) {
+				addMethod(method, handler);
+			}
+		} else if (handler && typeof handler === 'object' && !Array.isArray(handler)) {
+			for (const [method, methodHandler] of Object.entries(handler)) {
+				addMethod(method, methodHandler);
 			}
 		}
+
+		if (!methods.size) {
+			continue;
+		}
+
+		const get = methods.get('GET');
+
+		if (get && !methods.has('HEAD')) {
+			methods.set('HEAD', get);
+		}
+
+		if (!methods.has('OPTIONS')) {
+			methods.set('OPTIONS', preflight);
+		}
+
+		const allow = [...methods.keys()].join(', ');
+
+		const methodNotAllowed = wrapRouteHandler<T>(
+			(request) =>
+				budgets.present(
+					request,
+					() => new Response(null, { status: 405, headers: { Allow: allow } }),
+				),
+			path,
+			defaultBudget,
+			undefined,
+			track,
+			undefined,
+			transport,
+		);
+
+		// Let Bun select the path and populate params before checking its allowed methods.
+		bunRoutes[path] = (request, server) =>
+			(methods.get(request.method) ?? methodNotAllowed)(request, server);
 	}
 
 	return bunRoutes;
@@ -340,12 +392,18 @@ function openWebServer<T>(
 		],
 	};
 
-	const maxRequestBodySize =
-		options.native?.maxRequestBodySize ?? responsePolicy.maxBodyBytes ?? resolveMaxBodyBytes();
+	const budgets = createRequestBudgets({
+		maxBodyBytes: responsePolicy.maxBodyBytes,
+		maxUploadBytes: resolveMaxUploadBytes(
+			environment.MAX_UPLOAD_BYTES?.trim() || environment.MAX_REQUEST_BODY_BYTES?.trim(),
+		),
+		nativeMaxBodyBytes: options.native?.maxRequestBodySize,
+		nativeIdleTimeoutSeconds: options.native?.idleTimeout,
+		deadlineMs: options.requestDeadlineMs,
+		respond: options.respond,
+	});
 
-	if (!Number.isSafeInteger(maxRequestBodySize) || maxRequestBodySize <= 0) {
-		throw new RangeError('maxRequestBodySize must be a positive safe integer.');
-	}
+	const fallbackBudget = budgets.resolve(options.handle);
 
 	const renderError = options.errorView;
 
@@ -378,11 +436,18 @@ function openWebServer<T>(
 
 	const publicDir = resolve(options.publicDir ?? './public');
 
-	const respond = (request: Request, handler: () => Response | Promise<Response>) =>
-		options.respond ? options.respond(request, handler) : handler();
+	const respond = budgets.present;
 
 	const bunRoutes = options.routes
-		? convertAppRoutesToBunRoutes(options.routes, cors, onRequest, track, options.enter, transport)
+		? convertAppRoutesToBunRoutes(
+				options.routes,
+				cors,
+				onRequest,
+				track,
+				options.enter,
+				transport,
+				budgets,
+			)
 		: undefined;
 
 	const { websocket, ...native } = options.native ?? {};
@@ -392,98 +457,78 @@ function openWebServer<T>(
 		development: !isProductionEnv(environment),
 		...native,
 		error: native.error ?? unhandledErrorResponse,
-		maxRequestBodySize,
+		maxRequestBodySize: budgets.maxRequestBodySize(),
 		port: options.port,
 		...(bunRoutes ? { routes: bunRoutes } : {}),
 		async fetch(request: Request, server: Server<T>) {
-			return await track(
-				async () =>
-					await runWithRequestMeta(
-						{
-							...currentRequestMeta(),
-							...transport.meta(request, server),
-							request,
-							userAgent: request.headers.get('user-agent'),
-						},
-						async () => {
-							const invalid = transport.validate(request, server);
+			return enterTransportRequest(request, server, track, transport, fallbackBudget, async () => {
+				const url = new URL(request.url);
 
-							if (invalid) {
-								return invalid;
-							}
+				let assetAdmission = false;
 
-							const url = new URL(request.url);
+				if (url.pathname.startsWith('/assets/')) {
+					const intercepted = await onRequest?.(request, server);
 
-							let assetAdmission = false;
+					if (intercepted instanceof Response) {
+						return respond(request, () => intercepted);
+					}
 
-							if (url.pathname.startsWith('/assets/')) {
-								const intercepted = await onRequest?.(request, server);
+					assetAdmission = true;
+					try {
+						const filePath = assertUrlPathUnderRoot(publicDir, url.pathname);
 
-								if (intercepted instanceof Response) {
-									return respond(request, () => intercepted);
-								}
+						const file = Bun.file(filePath);
 
-								assetAdmission = true;
-								try {
-									const filePath = assertUrlPathUnderRoot(publicDir, url.pathname);
+						if (await file.exists()) {
+							return respond(request, () => new Response(file));
+						}
+					} catch {
+						return respond(request, missingHtmlResponse);
+					}
+				}
 
-									const file = Bun.file(filePath);
+				if (options.handle) {
+					const owned = await dispatchOwnedRoute(options.handle, request, (ports) =>
+						assetAdmission ? undefined : onRequest?.(request, server, ports),
+					);
 
-									if (await file.exists()) {
-										return respond(request, () => new Response(file));
-									}
-								} catch {
-									return respond(request, missingHtmlResponse);
-								}
-							}
+					if (owned) {
+						return owned;
+					}
 
-							if (options.handle) {
-								const owned = await dispatchOwnedRoute(options.handle, request, (ports) =>
-									assetAdmission ? undefined : onRequest?.(request, server, ports),
-								);
+					if (websocket && !options.enter) {
+						const intercepted = assetAdmission ? undefined : await onRequest?.(request, server);
 
-								if (owned) {
-									return owned;
-								}
+						if (intercepted instanceof Response) {
+							return intercepted;
+						}
 
-								if (websocket && !options.enter) {
-									const intercepted = assetAdmission
-										? undefined
-										: await onRequest?.(request, server);
+						return (await options.handle(request, server)) ?? undefined;
+					}
 
-									if (intercepted instanceof Response) {
-										return intercepted;
-									}
+					const work = async (_request: Request, ports?: BusinessRequestPorts) => {
+						const intercepted = assetAdmission
+							? undefined
+							: await onRequest?.(request, server, ports);
 
-									return (await options.handle(request, server)) ?? undefined;
-								}
+						if (intercepted instanceof Response) {
+							return intercepted;
+						}
 
-								const work = async (_request: Request, ports?: BusinessRequestPorts) => {
-									const intercepted = assetAdmission
-										? undefined
-										: await onRequest?.(request, server, ports);
+						return (
+							(await options.handle?.(request, server, ports)) ?? (await missingHtmlResponse())
+						);
+					};
 
-									if (intercepted instanceof Response) {
-										return intercepted;
-									}
+					if (options.enter) {
+						return options.enter(request, work);
+					}
 
-									return (
-										(await options.handle?.(request, server, ports)) ??
-										(await missingHtmlResponse())
-									);
-								};
+					return await work(request);
+				}
 
-								if (options.enter) {
-									return options.enter(request, work);
-								}
-
-								return await work(request);
-							}
-
-							return respond(request, missingHtmlResponse);
-						},
-					),
-			);
+				return respond(request, missingHtmlResponse);
+			});
 		},
 	};
 

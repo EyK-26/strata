@@ -13,7 +13,7 @@ assert.ok(
 	!process.argv.some((arg) => arg.startsWith('--database')),
 	'PostgreSQL is the only database; drop the --database argument.',
 );
-assert.ok(tenancy === 'column' || tenancy === 'rls');
+assert.ok(tenancy === 'rls');
 const publishedVersion = process.argv.find((a) => a.startsWith('--published='))?.slice(12);
 
 const fixture = await createGeneratedSecurityApp(
@@ -378,17 +378,17 @@ import {parseJsonBody} from '@getstrata/core/http/validation';
 import {required,stringRule,validateObject} from '@getstrata/core/validation/rules';
 import {Note} from '../../models/Note.ts';
 export default {name:'guest-notes',routes({kernel}){return {'/api/v1/guest-notes':{
- GET:kernel.wrapApi(async(request,ports)=>{
+ GET:kernel.route(async(request,ports)=>{
   const user=await ports.auth.requireUser(request);const tenantId=ports.established.tenant.id;
   const notes=await ports.database.model(Note).where({tenant_id:tenantId}).get();
   return jsonResponse({userId:user.id,source:ports.established.auth.credentialSource,tenantId,notes:notes.map(note=>note.toObject())});
- }),
- POST:kernel.wrapApi(async(request,ports)=>{
+ }, { auth: "required" }),
+ POST:kernel.route(async(request,ports)=>{
   await ports.auth.requireUser(request);
   const fields=await parseJsonBody(request,input=>validateObject(input,{body:[required(),stringRule()]}));
   const note=await ports.database.model(Note).create({body:String(fields.body),tenant_id:ports.established.tenant.id});
   return jsonResponse(note.toObject(),{status:201});
- })
+ }, { auth: "required" })
 }};}} satisfies AppModule;
 `,
 	);
@@ -419,7 +419,8 @@ function missingUsers(error:unknown):boolean{
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
  const app=await bootstrapApp({migrate:false,mode:'command',persistence:{repositories:[tenants,users]},onConstructed:application=>{owner=application;return undefined;}});
- const other=await app.invoke(envelope,async({database})=>{
+ const operations=app.operations;assert.ok(operations,'RLS fixture setup requires command operations');
+ const other=await operations(envelope,async({database})=>{
   const tenant=await database.repository(tenants).create({slug:'guest-other'});assert.equal(Number(tenant.id),2);return tenant;
  });
  // A new trusted command establishes the tenant before its matching scoped policy runs.
@@ -434,7 +435,7 @@ try{
  });
  // Bootstrap succeeds first; only this separate command invocation may fail for native absence.
  await assert.rejects(()=>app.invoke(envelope,({database})=>database.repository(users).count()),missingUsers,'Header apps must not contain a fake users table');
- await app.invoke(envelope,async({database})=>{const other=await database.repository(tenants).findById(2);assert.equal(other?.slug,'guest-other');});
+ await operations(envelope,async({database})=>{const other=await database.repository(tenants).findById(2);assert.equal(other?.slug,'guest-other');});
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'Guest tenancy data probe complete'});if(!stopped.successful)throw new Error('Guest tenancy data owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
 if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'Guest tenancy data probe and cleanup failed.');

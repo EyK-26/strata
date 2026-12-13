@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
-const fixture = await createGeneratedSecurityApp('column', [
+const fixture = await createGeneratedSecurityApp('none', [
 	'--frontend=api',
 	'--auth=headers',
 	'--tenancy=none',

@@ -110,9 +110,9 @@ test('two HTTP owners retain origins, headers, body limits and late-created API 
 		expect(
 			(await respondB(new Request('https://api.test', { method: 'POST', body: '12345' }))).status,
 		).toBe(200);
-		const apiA = kernelA.wrap('api', async () => new Response('a'));
+		const apiA = kernelA.route(async () => new Response('a'));
 
-		const apiB = kernelB.wrap('api', async () => new Response('b'));
+		const apiB = kernelB.route(async () => new Response('b'));
 
 		await runWithRequestMeta({ ipAddress: '203.0.113.15', userAgent: null }, async () => {
 			for (const [api, expected] of [
@@ -241,7 +241,7 @@ test('native HTTP preflights retain independent owner policies after ambient env
 			for (const origin of [own, foreign]) {
 				const response = await fetch(`http://127.0.0.1:${server.port}/read`, {
 					method: 'OPTIONS',
-					headers: { origin },
+					headers: { origin, 'access-control-request-method': 'GET' },
 				});
 
 				expect(response.status).toBe(204);

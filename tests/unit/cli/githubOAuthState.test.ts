@@ -38,6 +38,8 @@ function githubRoutes(exchange: () => Promise<unknown>) {
 
 	const oauth = { secret: 'generated-github-state-regression-secret', production: true };
 
+	const declarations: Record<string, unknown>[] = [];
+
 	const routes = new Function(
 		'kernel',
 		'authServices',
@@ -51,8 +53,11 @@ function githubRoutes(exchange: () => Promise<unknown>) {
 		`${javascript}\nreturn getRoutes();`,
 	)(
 		{
-			wrap: (_name: string, handler: unknown) => handler,
-			wrapIdentity: (handler: unknown) => handler,
+			route: (handler: unknown, options: Record<string, unknown> = {}) => {
+				declarations.push(options);
+
+				return handler;
+			},
 		},
 		{
 			config: {
@@ -82,6 +87,8 @@ function githubRoutes(exchange: () => Promise<unknown>) {
 		'/auth/github' | '/auth/github/callback',
 		{ GET: (request: Request, ports: object) => Promise<Response> }
 	>;
+
+	expect(declarations).toEqual([{}, { identity: true }]);
 
 	return { routes, oauth };
 }

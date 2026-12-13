@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-for (const tenancy of ['rls', 'column']) {
+for (const tenancy of ['rls']) {
 	test(`generated SAML ${tenancy}: installed ACS persists sessions and SQL replay`, async () => {
 		const child = Bun.spawn(
 			[process.execPath, join(import.meta.dir, '../../scripts/verify-generated-saml.ts'), tenancy],

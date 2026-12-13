@@ -12,7 +12,7 @@ const FIXTURE_MODULES = join(import.meta.dir, '../fixtures/discover-modules');
 
 const EMPTY_MODULES = join(import.meta.dir, '../fixtures/empty-modules');
 
-const modules = await ensureModulesLoaded({ modulesDir: FIXTURE_MODULES });
+const modules = await ensureModulesLoaded({ directory: FIXTURE_MODULES });
 
 describe('cacheTagsForModelWrite', () => {
 	test('maps organization writes to organization and report tags', () => {
@@ -47,7 +47,7 @@ describe('discoverModelTableNames', () => {
 
 	test('returns an empty list when no modules expose tableName', async () => {
 		expect(
-			discoverModelTableNames(await ensureModulesLoaded({ modulesDir: EMPTY_MODULES })),
+			discoverModelTableNames(await ensureModulesLoaded({ directory: EMPTY_MODULES })),
 		).toEqual([]);
 	});
 });

@@ -34,11 +34,14 @@ describe('bootstrap auth context', () => {
 
 		const auth = dependencies.container.resolve(CORE_AUTH_TOKEN);
 
-		const handler = kernel.wrapWebGlobalAdmin(async () => {
-			expect(currentAuthUser()?.role).toBe('admin');
+		const handler = kernel.route(
+			async () => {
+				expect(currentAuthUser()?.role).toBe('admin');
 
-			return new Response('ok');
-		});
+				return new Response('ok');
+			},
+			{ surface: 'web', auth: 'verified', admin: true },
+		);
 
 		const request = new Request('http://example.test/admin');
 

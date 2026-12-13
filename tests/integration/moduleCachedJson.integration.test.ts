@@ -124,7 +124,7 @@ for (const mode of ['api', 'web'] as const) {
 				expect(loads).toBe(1);
 
 				if (tagged) {
-					expect(await cache.tags('reports').flush()).toBe(1);
+					expect(await cache.tags('reports').flush()).toBeUndefined();
 				} else {
 					expect(await cache.forget('module-json')).toBe(true);
 				}

@@ -1,6 +1,7 @@
 import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -34,6 +35,10 @@ import { createSystemQueueServices } from '@getstrata/core/queue/createAppQueue'
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { defineProvider } from '@getstrata/core/runtime/application';
+import {
+	ensurePostgresAppRole,
+	POSTGRES_APP_ROLE_PASSWORD,
+} from '@getstrata/core/tenant/enableTenantRls';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { currentTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
 import {
@@ -63,6 +68,7 @@ import {
 	type IsolatedPostgres,
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
+import { createOperationsRole } from '../helpers/operationsRole';
 
 const roots: string[] = [];
 
@@ -71,6 +77,41 @@ const owners: Application[] = [];
 const databases: IsolatedPostgres[] = [];
 
 const connections: SQL[] = [];
+
+const operationsRoles: Awaited<ReturnType<typeof createOperationsRole>>[] = [];
+
+const tenancyConnections = new WeakMap<
+	IsolatedPostgres,
+	{
+		connection: ReturnType<typeof isolatedConnection>;
+		operationsUrl: string;
+	}
+>();
+
+async function rlsConfiguration(database: IsolatedPostgres) {
+	const cached = tenancyConnections.get(database);
+
+	if (cached) {
+		return cached;
+	}
+
+	await ensurePostgresAppRole(connect(database), { database: database.name });
+	const operations = await createOperationsRole(database.url);
+
+	operationsRoles.push(operations);
+	const url = new URL(database.url);
+
+	url.username = 'strata_app';
+	url.password = POSTGRES_APP_ROLE_PASSWORD;
+	const configuration = {
+		connection: { ...isolatedConnection(database), url: url.href },
+		operationsUrl: operations.url,
+	};
+
+	tenancyConnections.set(database, configuration);
+
+	return configuration;
+}
 
 const original = { ...process.env };
 
@@ -116,6 +157,10 @@ afterEach(async () => {
 		await database.drop();
 	}
 
+	for (const role of operationsRoles.splice(0)) {
+		await role.drop();
+	}
+
 	for (const root of roots.splice(0)) {
 		await rm(root, { recursive: true, force: true });
 	}
@@ -132,6 +177,8 @@ afterEach(async () => {
 async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>> = {}) {
 	const database = await provision();
 
+	const rls = overrides.tenancy === 'rls' ? await rlsConfiguration(database) : undefined;
+
 	const root = await mkdtemp(join(tmpdir(), 'strata-app-definition-'));
 
 	roots.push(root);
@@ -139,6 +186,7 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 		'APP_DATABASE_URL',
 		'DATABASE_URL',
 		'MIGRATION_DATABASE_URL',
+		'OPERATIONS_DATABASE_URL',
 		'FRONTEND_MODE',
 		'TENANCY_DRIVER',
 		'REDIS_URL',
@@ -156,14 +204,17 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 	});
 	const definition: AppDefinition<ApplicationAuthServices> = {
 		root,
-		database: () => isolatedConnection(database),
+		database: () => rls?.connection ?? isolatedConnection(database),
 		models: [],
 		repositories: [],
 		migrate: async () => {},
 		outbox: { listeners: [] },
 		tenancy: 'none',
 		frontend: 'api',
-		defaults: { DATABASE_URL: database.url },
+		defaults: {
+			DATABASE_URL: rls?.connection.url ?? database.url,
+			...(rls ? { OPERATIONS_DATABASE_URL: rls.operationsUrl } : {}),
+		},
 		auth: {
 			token: createServiceToken<ApplicationAuthServices>('test.auth'),
 			create: () => ({
@@ -192,14 +243,14 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 }
 
 /** Creates the outbox tables in the database, through the migration database the CLI uses. */
-async function createOutboxTables(database: IsolatedPostgres) {
+async function createOutboxTables(database: IsolatedPostgres, rls = false) {
 	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
 
 	const { createOutboxMigration } = await import('@getstrata/core/events/outbox');
 
 	await withMigrationDatabase(
 		isolatedConnection(database),
-		(db) => createOutboxMigration('test', 'pgsql').up(db),
+		(db) => createOutboxMigration('test', 'pgsql', { rls }).up(db),
 		{ environment: { MIGRATION_DATABASE_URL: database.url }, grantRuntimePrivileges: false },
 	);
 }
@@ -531,7 +582,7 @@ test('explicit boot environments isolate concurrent apps and discard later input
 			return { driver: 'pgsql', url: databaseUrl, max: 2 };
 		},
 		routes: (dependencies) => ({
-			'/owner': createHttpKernel(dependencies).wrapPublicRead(
+			'/owner': createHttpKernel(dependencies).route(
 				async (_request, { database }) => {
 					const rows = await database.execute<{ name: string }>({
 						text: 'SELECT name FROM boot_owner',
@@ -540,7 +591,7 @@ test('explicit boot environments isolate concurrent apps and discard later input
 
 					return Response.json(rows[0]);
 				},
-				{ allowAnonymous: true },
+				{ auth: 'public-read', allowAnonymous: true },
 			),
 		}),
 	});
@@ -552,18 +603,25 @@ test('explicit boot environments isolate concurrent apps and discard later input
 		await native.unsafe('INSERT INTO boot_owner VALUES ($1)', [name]);
 	}
 
+	// The HTTP kernel also uses this Redis connection for admission.
+	const redis = original.REDIS_URL ?? 'redis://127.0.0.1:6379';
+
+	const firstRedis = new URL('/1', redis).href;
+
+	const secondRedis = new URL('/2', redis).href;
+
 	const first = {
 		APP_ENV: 'test',
 		APP_URL: 'http://first.example.test',
 		DATABASE_URL: owned.first.url,
-		REDIS_URL: 'redis://127.0.0.1:6101',
+		REDIS_URL: firstRedis,
 	};
 
 	const second = {
 		APP_ENV: 'test',
 		APP_URL: 'http://second.example.test',
 		DATABASE_URL: owned.second.url,
-		REDIS_URL: 'redis://127.0.0.1:6102',
+		REDIS_URL: secondRedis,
 	};
 
 	const start = (environment: NonNullable<BootstrapOptions['environment']>) =>
@@ -588,8 +646,8 @@ test('explicit boot environments isolate concurrent apps and discard later input
 	ok(b.server);
 	expect(a.config.appUrl).toBe('http://first.example.test');
 	expect(b.config.appUrl).toBe('http://second.example.test');
-	expect(a.context.config.get(REDIS_URL_CONFIG_KEY)).toBe('redis://127.0.0.1:6101');
-	expect(b.context.config.get(REDIS_URL_CONFIG_KEY)).toBe('redis://127.0.0.1:6102');
+	expect(a.context.config.get(REDIS_URL_CONFIG_KEY)).toBe(firstRedis);
+	expect(b.context.config.get(REDIS_URL_CONFIG_KEY)).toBe(secondRedis);
 
 	for (const snapshot of snapshots) {
 		expect(Object.isFrozen(snapshot)).toBe(true);
@@ -706,11 +764,33 @@ test('a blank or undefined variable falls back to the application default, and c
 	expect(boot.config.appUrl).toBe('http://localhost:3000');
 });
 
+test('Redis entries are independent of the array store capacity', async () => {
+	const {
+		app: { bootstrapApp },
+	} = await fixture();
+
+	const boot = await bootstrapApp({
+		environment: {
+			...process.env,
+			DATABASE_URL: UNOPENED_POSTGRES.url,
+			CACHE_DRIVER: 'redis',
+			REDIS_URL: 'redis://127.0.0.1:1',
+			CACHE_MAX_ENTRIES: '10001',
+		},
+		migrate: false,
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	});
+
+	expect(boot.context.config.get('cache.driver')).toBe('redis');
+});
+
 test.each([
 	[
-		'a Redis cache limit',
-		{ CACHE_DRIVER: 'redis', REDIS_URL: 'redis://127.0.0.1:1', CACHE_MAX_ENTRIES: '10001' },
-		new RangeError('maxEntries must be between 1 and 10000.'),
+		'a Redis cache without REDIS_URL',
+		{ CACHE_DRIVER: 'redis', REDIS_URL: undefined },
+		new Error('CACHE_DRIVER="redis" requires REDIS_URL to be set.'),
 	],
 	[
 		'a Redis queue without REDIS_URL',
@@ -901,7 +981,7 @@ test('defineApp registers one custom view provider per boot and renders its page
 			const renderer = dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN);
 
 			return {
-				'/home': createHttpKernel(dependencies).wrapPublicDocument((request) =>
+				'/home': createHttpKernel(dependencies).document((request) =>
 					renderer.render('home', {}, { request }),
 				),
 			};
@@ -992,9 +1072,9 @@ test('per-boot context providers register after framework bindings and boot befo
 			const owner = dependencies.container.resolve(label);
 
 			return {
-				'/context-owner': createHttpKernel(dependencies).wrapPublicRead(
+				'/context-owner': createHttpKernel(dependencies).route(
 					async () => Response.json({ owner }),
-					{ allowAnonymous: true },
+					{ auth: 'public-read', allowAnonymous: true },
 				),
 			};
 		},
@@ -1123,9 +1203,9 @@ test('context providers share selected application services and their owner life
 			expect(consumed.has(resource)).toBe(true);
 
 			return {
-				'/context-service': createHttpKernel(dependencies).wrapPublicRead(
+				'/context-service': createHttpKernel(dependencies).route(
 					async () => Response.json(resource),
-					{ allowAnonymous: true },
+					{ auth: 'public-read', allowAnonymous: true },
 				),
 			};
 		},
@@ -1312,7 +1392,7 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 	const expected = { id: 7, slug: 'fixture', metadata: { locale: 'fr' } };
 
 	const { app, database } = await fixture({
-		tenancy: 'column',
+		tenancy: 'rls',
 		scim: true,
 		async resolveTenant(database, id) {
 			const [row] = await database.execute<{ id: number; slug: string; locale: string }>({
@@ -1334,13 +1414,14 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 			],
 		},
 		routes: (dependencies) => ({
-			'/directory': createHttpKernel(dependencies).wrapScim(async (_request, { established }) =>
-				Response.json(established.tenant),
+			'/directory': createHttpKernel(dependencies).route(
+				async (_request, { established }) => Response.json(established.tenant),
+				{ scim: [] },
 			),
 		}),
 	});
 
-	await createOutboxTables(database);
+	await createOutboxTables(database, true);
 	const seed = connect(database);
 
 	await seed.unsafe('CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT, locale TEXT)');
@@ -1379,8 +1460,8 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 	).toBe(401);
 	await boot.invoke(
 		{ kind: 'command', actor: { kind: 'system', policy: 'fixture' }, tenant: { id: expected.id } },
-		({ database }) =>
-			database.transaction((tx) =>
+		({ database, policy }) =>
+			policy.run(database, { kind: 'tenant', tenantId: expected.id }, (tx) =>
 				boot.outbox.publish(tx, 'fixture.created', {}, { tenantId: expected.id }),
 			),
 	);
@@ -1516,11 +1597,11 @@ async function startPublicTenantServer(
 	createPublicTenancy?: PublicTenancyFactory,
 ) {
 	const { definition } = await fixture({
-		tenancy: 'column',
+		tenancy: 'rls',
 		routes: (dependencies) => ({
-			'/tenant': createHttpKernel(dependencies).wrapPublicRead(
+			'/tenant': createHttpKernel(dependencies).route(
 				async (_request, { established }) => Response.json({ tenant: established.tenant.id }),
-				{ allowAnonymous: true },
+				{ auth: 'public-read', allowAnonymous: true },
 			),
 		}),
 	});
@@ -1536,6 +1617,7 @@ async function startPublicTenantServer(
 		TENANT_DEV_HEADERS: 'false',
 		FEATURE_SCIM: 'false',
 	});
+	process.env.OPERATIONS_DATABASE_URL = defined(definition.defaults?.OPERATIONS_DATABASE_URL);
 	delete process.env.ADMIN_API_TOKEN;
 	delete process.env.MEMBER_API_TOKEN;
 	delete process.env.CSRF_TARGET_ORIGIN;
@@ -1607,10 +1689,15 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 		]);
 	}
 
+	const configured = {
+		one: await rlsConfiguration(owned.one),
+		two: await rlsConfiguration(owned.two),
+	};
+
 	const app = defineApp({
 		...definition,
-		tenancy: 'column',
-		database: (env) => isolatedConnection(owned[env.FIXTURE_NAME === 'two' ? 'two' : 'one']),
+		tenancy: 'rls',
+		database: (env) => configured[env.FIXTURE_NAME === 'two' ? 'two' : 'one'].connection,
 		createPublicTenancy({ environment, invoke }) {
 			expect(Object.isFrozen(environment)).toBe(true);
 
@@ -1649,14 +1736,14 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 			},
 		},
 		routes: (dependencies) => ({
-			'/tenant': createHttpKernel(dependencies).wrapPublicRead(
+			'/tenant': createHttpKernel(dependencies).route(
 				async (_request, { established }) => Response.json({ tenant: established.tenant.id }),
-				{ allowAnonymous: true },
+				{ auth: 'public-read', allowAnonymous: true },
 			),
 		}),
 	});
 
-	const start = (name: string, trustProxy: boolean, devHeaders = false) =>
+	const start = (name: 'one' | 'two', trustProxy: boolean, devHeaders = false) =>
 		app.createAppServer({
 			migrate: false,
 			environment: {
@@ -1664,6 +1751,8 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				FIXTURE_NAME: name,
+				DATABASE_URL: configured[name].connection.url,
+				OPERATIONS_DATABASE_URL: configured[name].operationsUrl,
 				...(trustProxy ? { TRUSTED_PROXIES: '127.0.0.1', TRUST_FORWARDED_HOST: 'true' } : {}),
 				TENANT_DEV_HEADERS: String(devHeaders),
 			},
@@ -2383,13 +2472,16 @@ test.each(['default', 'replacement'] as const)(
 				const controller = new DispatchController(context.services);
 
 				return {
-					'/queued': context.kernel.wrapPublicRead(controller.submit, { allowAnonymous: true }),
+					'/queued': context.kernel.route(controller.submit, {
+						auth: 'public-read',
+						allowAnonymous: true,
+					}),
 				};
 			},
 			webRoutes(context) {
 				const controller = new DispatchController(context.services);
 
-				return { '/queued-web': context.kernel.wrapWeb(controller.submit) };
+				return { '/queued-web': context.kernel.route(controller.submit, { surface: 'web' }) };
 			},
 		};
 
@@ -2565,13 +2657,15 @@ test('application policy registration snapshots its map and shares authorization
 			const kernel = createHttpKernel(dependencies);
 
 			return {
-				'/notes': kernel.wrapPolicy(
-					policyResource(policies, 'notes'),
-					'view',
-					async () => new Response('visible'),
-				),
-				'/denied': kernel.wrapPolicy('notes', 'create', async () => new Response('unreachable')),
-				'/module': kernel.wrapPolicy('module', 'view', async () => new Response('module')),
+				'/notes': kernel.route(async () => new Response('visible'), {
+					policy: { resource: policyResource(policies, 'notes'), action: 'view' },
+				}),
+				'/denied': kernel.route(async () => new Response('unreachable'), {
+					policy: { resource: 'notes', action: 'create' },
+				}),
+				'/module': kernel.route(async () => new Response('module'), {
+					policy: { resource: 'module', action: 'view' },
+				}),
 			};
 		},
 	});
@@ -2647,3 +2741,39 @@ export default {name:"${name}",policies:{notes:new class extends Policy {}()}};`
 		expect(transported).toBe(false);
 	},
 );
+
+test('explicit empty discovery lists admit an application without directory scans', async () => {
+	const discovery: NonNullable<AppDefinition<ApplicationAuthServices>['discovery']> = {
+		modules: [],
+		jobs: [],
+		listeners: [],
+	};
+
+	const { root, app } = await fixture({ discovery });
+
+	for (const [directory, name] of [
+		['src/modules/poison', 'index.ts'],
+		['src/jobs', 'poison.ts'],
+		['src/listeners', 'poison.ts'],
+	] as const) {
+		await mkdir(join(root, directory), { recursive: true });
+		await writeFile(join(root, directory, name), 'throw new Error("discovery must not run");');
+	}
+
+	const scanner = spyOn(fs, 'readdir');
+
+	try {
+		const boot = await app.bootstrapApp({
+			mode: 'command',
+			onConstructed(owner) {
+				owners.push(owner);
+			},
+		});
+
+		expect(scanner).not.toHaveBeenCalled();
+		expect(boot.registry.names()).not.toContain('poison');
+		expect((await boot.application.stop()).successful).toBe(true);
+	} finally {
+		scanner.mockRestore();
+	}
+});

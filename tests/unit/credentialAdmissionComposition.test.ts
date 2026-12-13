@@ -217,7 +217,7 @@ describe('Basic credential denial through composed API routes', () => {
 			dependencies.container.set(CORE_AUTH_TOKEN, new AuthManager(guard));
 			const business = mock(async () => new Response('Must not run.'));
 
-			const route = kernel.wrapApi(business);
+			const route = kernel.route(business, { auth: 'required' });
 
 			try {
 				const response = await fromAddress('203.0.113.90', async () =>

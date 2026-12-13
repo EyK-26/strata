@@ -88,7 +88,7 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 				},
 			},
 			routes: (dependencies) => ({
-				'/basic': createHttpKernel(dependencies).wrapApi(business),
+				'/basic': createHttpKernel(dependencies).route(business, { auth: 'required' }),
 			}),
 		};
 

@@ -8,7 +8,7 @@ import { createStarterPairwiseInventory } from '../../helpers/starterPairwisePro
 const axes: Record<string, readonly (string | boolean)[]> = {
 	frontend: ['react', 'api'],
 	auth: ['headers', 'cookie', 'token', 'jwt', 'cookie-token', 'cookie-token-jwt'],
-	tenancy: ['none', 'column', 'rls'],
+	tenancy: ['none', 'rls'],
 	cache: ['array', 'redis'],
 	queue: ['sync', 'redis'],
 	mail: ['log', 'smtp'],
@@ -135,7 +135,7 @@ describe('starter constrained pairwise planning inventory', () => {
 			feasible: inventory.feasiblePairs,
 			covered: inventory.coveredPairs,
 			impossible: impossible.size,
-		}).toEqual({ total: 868, feasible: 855, covered: 855, impossible: 13 });
+		}).toEqual({ total: 828, feasible: 815, covered: 815, impossible: 13 });
 		for (const [axis, values] of entries) {
 			expect(new Set(inventory.profiles.map(({ layers }) => valueAt(layers, axis)))).toEqual(
 				new Set(values),
@@ -188,13 +188,13 @@ describe('starter constrained pairwise planning inventory', () => {
 		).toEqual([
 			'rls-cookie-all-extras',
 			'rls-api-token-local',
-			'column-react-combined-redis-smtp',
-			'cookie-column-no-docker',
+			'rls-react-combined-redis-smtp',
+			'cookie-rls-no-docker',
 		]);
 		expect(inventory.profiles).toHaveLength(19);
 		expect(
 			new Bun.CryptoHasher('sha256').update(JSON.stringify(inventory.profiles)).digest('hex'),
-		).toBe('9882864e6b221b6240dc0b395ba8cba0a5810befe77279dd012b266023dc7cc3');
+		).toBe('133465e4048c223e535636b3e1896524434c42412e7221b93318bac37e88cd17');
 		expect(createStarterPairwiseInventory()).toEqual(inventory);
 		expect(inventory.kind).toBe('compiler-valid-planning-inventory');
 	});

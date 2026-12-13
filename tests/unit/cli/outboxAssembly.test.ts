@@ -25,7 +25,7 @@ import {
 	type IsolatedPostgres,
 } from '../../helpers/isolatedPostgres';
 
-for (const tenancy of ['none', 'column', 'rls'] as const) {
+for (const tenancy of ['none', 'rls'] as const) {
 	test(`generated ${tenancy} outbox delegates ownership with explicit tenancy and listeners`, () => {
 		const plan = compileStarterFeatures({
 			...defaultLayers(),

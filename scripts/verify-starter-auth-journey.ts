@@ -31,7 +31,7 @@ const publishedVersion = process.argv.find((arg) => arg.startsWith('--published=
 const resetRace = process.argv.includes('--reset-race');
 
 const fixture = await createGeneratedSecurityApp(
-	profile.tenancy === 'rls' ? 'rls' : 'column',
+	profile.tenancy,
 	[
 		`--frontend=${profile.frontend}`,
 		`--auth=${profile.auth}`,
@@ -355,6 +355,7 @@ try {
 				throw new Error('Journey application cleanup was not confirmed', { cause: result });
 			}
 		};
+		assert.equal('operations' in boot, false, 'HTTP boot must not expose command operations');
 		invoke = boot.invoke;
 		assert.ok(boot.server);
 		assert.equal(boot.server.url.origin, origin);

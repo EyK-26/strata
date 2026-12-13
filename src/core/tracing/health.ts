@@ -1,11 +1,7 @@
-import {
-	createNoopMeter,
-	type Meter,
-	type MeterProvider,
-	type ObservableCallback,
-} from '@opentelemetry/api';
-import { ExportResultCode } from '@opentelemetry/core';
+import type { Meter, MeterProvider, ObservableCallback } from '@opentelemetry/api';
 import type { SpanExporter } from '@opentelemetry/sdk-trace';
+
+import { requireTelemetry } from './packages';
 
 interface TracingMetricsSnapshot {
 	enabled: boolean;
@@ -55,6 +51,12 @@ function createTracingHealth(enabled: boolean, exporterConfigured: boolean, time
 	let exportQueueFullSpans = 0;
 
 	let queueCallback: ObservableCallback | undefined;
+
+	const { createNoopMeter }: typeof import('@opentelemetry/api') =
+		requireTelemetry('@opentelemetry/api');
+
+	const { ExportResultCode }: typeof import('@opentelemetry/core') =
+		requireTelemetry('@opentelemetry/core');
 
 	const noop = createNoopMeter();
 

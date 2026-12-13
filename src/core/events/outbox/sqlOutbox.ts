@@ -79,9 +79,13 @@ class SqlOutbox {
 	private readonly owner: SqlOutboxOwner;
 	private readonly operationsOwner: SqlOutboxOwner | undefined;
 	private readonly coordinator: SqlOutboxOwner;
-	private readonly tenancy: 'none' | 'column' | 'rls';
+	private readonly tenancy: 'none' | 'rls';
 
 	constructor(options: SqlOutboxOptions) {
+		if (!['none', 'rls'].includes(options.tenancy)) {
+			throw new TypeError('Outbox tenancy must be none or rls.');
+		}
+
 		const owners = options.operationsOwner
 			? [options.owner, options.operationsOwner]
 			: [options.owner];

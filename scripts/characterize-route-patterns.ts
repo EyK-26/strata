@@ -156,7 +156,7 @@ try {
 		'Use Bun >=1.4.4; do not change the global Bun install.',
 	);
 	fixture = await createGeneratedSecurityApp(
-		'column',
+		'none',
 		[
 			'--frontend=api',
 			'--tenancy=none',

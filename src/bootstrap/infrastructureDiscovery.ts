@@ -2,10 +2,35 @@ import { readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-interface InfrastructureDiscoveryOptions {
-	directory?: string;
+interface InfrastructureDiscoveryOptions<T = never> {
+	readonly directory?: string;
+	/** Explicit entries, including an empty list, disable filesystem discovery. */
+	readonly manifest?: readonly T[];
 	/** Relative paths or basenames; exclusions apply before importing. */
-	exclude?: readonly string[];
+	readonly exclude?: readonly string[];
+}
+
+/** All discoverers give an explicit list precedence over the filesystem, including []. */
+function infrastructureManifest<T>(
+	options: InfrastructureDiscoveryOptions<T>,
+): readonly T[] | undefined {
+	if (options.manifest !== undefined && !Array.isArray(options.manifest)) {
+		throw new TypeError('Discovery manifest must be an array.');
+	}
+
+	const manifest = options.manifest;
+
+	if (manifest !== undefined) {
+		for (let index = 0; index < manifest.length; index++) {
+			const entry = Object.getOwnPropertyDescriptor(manifest, String(index));
+
+			if (!entry || !('value' in entry)) {
+				throw new TypeError('Discovery manifests must be dense data arrays.');
+			}
+		}
+	}
+
+	return manifest;
 }
 
 /** Any thrown object may carry Node's system-error fields; reading them proves nothing else. */
@@ -81,4 +106,4 @@ async function importInfrastructure(file: string): Promise<Record<string, unknow
 }
 
 export type { InfrastructureDiscoveryOptions };
-export { importInfrastructure, infrastructureFiles, isSystemError };
+export { importInfrastructure, infrastructureFiles, infrastructureManifest, isSystemError };

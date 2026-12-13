@@ -28,6 +28,7 @@ import { assertDatabaseUrlNamesDriver } from '../databaseCommands';
 import { appConfigKeys, frameworkEnvSchema } from '../env';
 import type { HttpPersistenceOptions } from '../persistenceContracts';
 import {
+	rateLimitEnvSchema,
 	resolveApiRateLimitPerMinute,
 	resolveLoginRateLimit,
 	resolveRegisterRateLimit,
@@ -67,6 +68,9 @@ function resolveHttpResponsePolicy(
 		}),
 		maxBodyBytes: resolveMaxBodyBytes(source.MAX_REQUEST_BODY_BYTES),
 		rateLimitPerMinute: resolveApiRateLimitPerMinute(source),
+		memoryThrottle: Object.freeze({
+			maxBuckets: resolveEnv(rateLimitEnvSchema, source).THROTTLE_MAX_BUCKETS,
+		}),
 		namespace: source.APP_KEY_PREFIX?.trim() || 'strata',
 		proxyTrust: proxyTrustFromEnvironment(source),
 		loginRateLimit: Object.freeze(resolveLoginRateLimit(source)),

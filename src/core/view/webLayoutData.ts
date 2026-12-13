@@ -117,7 +117,7 @@ async function loadWebLayoutData(
 		? resolved.csrf
 			? resolveCsrfTokenForRequest(request, resolved.csrf)
 			: established
-				? (meta.csrfToken ?? '')
+				? (meta.resolveCsrfToken?.() ?? meta.csrfToken ?? '')
 				: ''
 		: '';
 

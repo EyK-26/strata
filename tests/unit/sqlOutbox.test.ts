@@ -1110,7 +1110,7 @@ describe('durable SQL outbox', () => {
 			[
 				{
 					maxAttempts: 1,
-					leaseMs: 90,
+					leaseMs: 900,
 					listeners: [
 						listener(async (_, { signal }) => {
 							await new Promise<void>((resolve) =>
@@ -1661,7 +1661,7 @@ test('public selected publication rejects malformed immutable origin and option 
 		const binding = createSqlOutboxBindings({
 			invoke: (input, work) => canonical(input, work),
 			connection: 'main',
-			tenancy: 'column',
+			tenancy: 'none',
 			listeners: [listener(async () => {})],
 		});
 

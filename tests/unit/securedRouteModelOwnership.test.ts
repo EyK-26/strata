@@ -16,7 +16,7 @@ import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineTable } from '@getstrata/core/database/table';
-import { BadRequestError, ForbiddenError } from '@getstrata/core/errors/http';
+import { BadRequestError, ForbiddenError, ValidationError } from '@getstrata/core/errors/http';
 import { etagFromResource } from '@getstrata/core/http/etag';
 import type { RouteRequest } from '@getstrata/core/http/route';
 import {
@@ -268,7 +268,7 @@ for (const kind of ['numeric', 'key'] as const) {
 
 		await assert.rejects(
 			() => invalid(request('GET', {}, kind === 'numeric' ? 'invalid' : ' ')),
-			BadRequestError,
+			kind === 'numeric' ? ValidationError : BadRequestError,
 		);
 		assert.equal(calls, 0);
 		const missing =
@@ -460,7 +460,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 
 		const http: HttpPersistenceOptions = {
 			features,
-			tenancy: 'column',
+			tenancy: 'rls',
 			production: false,
 			allowTenantDevHeaders: false,
 			metadata: () => ({
@@ -487,33 +487,36 @@ test('two actual composed applications retain their own gate, selected tenant an
 
 		kernel = selectedKernel;
 		const route = (action: 'view' | 'update') =>
-			selectedKernel.wrapApi<RouteRequest<Params>>(async (req, ports) => {
-				const repository = ports.database.repository(widgets);
+			selectedKernel.route<RouteRequest<Params>>(
+				async (req, ports) => {
+					const repository = ports.database.repository(widgets);
 
-				return securedBindRouteModel(
-					'id',
-					async (id) => {
-						const record = (
-							await repository.findAll({ where: { id, tenant_id: ports.established.tenant.id } })
-						)[0];
+					return securedBindRouteModel(
+						'id',
+						async (id) => {
+							const record = (
+								await repository.findAll({ where: { id, tenant_id: ports.established.tenant.id } })
+							)[0];
 
-						assert.ok(record);
+							assert.ok(record);
 
-						return record;
-					},
-					{ resource: 'widget', action },
-					async (_request, record) => {
-						handlers++;
+							return record;
+						},
+						{ resource: 'widget', action },
+						async (_request, record) => {
+							handlers++;
 
-						if (action === 'update') {
-							await repository.updateById(record.id, { name: `${name} updated` });
-						}
+							if (action === 'update') {
+								await repository.updateById(record.id, { name: `${name} updated` });
+							}
 
-						return Response.json(record);
-					},
-					selectedKernel.routeModelBindingPorts(ports.auth),
-				)(req);
-			});
+							return Response.json(record);
+						},
+						selectedKernel.routeModelBindingPorts(ports.auth),
+					)(req);
+				},
+				{ auth: 'required' },
+			);
 
 		return {
 			route,

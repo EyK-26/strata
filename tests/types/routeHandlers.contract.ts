@@ -1,6 +1,5 @@
 /** Compiled against both source and packed public declarations; not executed. */
 import type { HttpKernel } from '@getstrata/bootstrap/httpKernel';
-import { wrapWebLogin, wrapWebRegister } from '@getstrata/bootstrap/web/routing';
 import {
 	composeMiddleware,
 	type Middleware,
@@ -20,15 +19,12 @@ export function routeHandlerContracts(
 	server: Bun.Server<{ session: string }>,
 	ports: import('@getstrata/bootstrap/contracts').BusinessRequestPorts,
 ): void {
-	kernel.wrapLogin(withJsonErrorHandling(async (req) => new Response(req.url)));
-	kernel.wrap(
-		'api',
+	kernel.route(
 		withJsonErrorHandling(async (req) => new Response(req.url)),
+		{ throttle: 'login' },
 	);
-	kernel.wrap(
-		'api',
-		withErrorHandling(async (req) => new Response(req.url)),
-	);
+	kernel.route(withJsonErrorHandling(async (req) => new Response(req.url)));
+	kernel.route(withErrorHandling(async (req) => new Response(req.url)));
 	const noArgs = withErrorHandling(() => new Response('ok'));
 
 	noArgs();
@@ -50,29 +46,29 @@ export function routeHandlerContracts(
 	const wrapped = [
 		composeMiddleware(middleware)(handler),
 		withMiddleware(middleware)(handler),
-		kernel.wrap('api', handler),
-		kernel.wrapApi(handler),
-		kernel.wrapWeb(handler),
-		kernel.wrapWebGuest(handler),
-		kernel.wrapWebPublicRead(handler),
-		kernel.wrapWebAuthenticated(handler),
-		kernel.wrapWebAuthenticatedAllowUnverified(handler),
-		kernel.wrapWebVerified(handler),
-		kernel.wrapWebPasswordConfirm(handler),
-		kernel.wrapWebAbility('items:read', handler),
-		kernel.wrapWebGlobalAdmin(handler),
-		kernel.wrapAuthenticated(handler),
-		kernel.wrapVerified(handler),
-		kernel.wrapPublicRead(handler),
-		kernel.wrapGlobalAdmin(handler),
-		kernel.wrapAbility('items:read', handler),
-		kernel.wrapPolicy('item', 'view', handler),
-		kernel.wrapLogin(handler),
-		kernel.wrapSigned(handler),
-		kernel.wrapRegister(handler),
-		wrapWebLogin(kernel, handler, handler),
-		wrapWebRegister(kernel, handler, handler),
-		kernel.wrapPublicRead(withJsonErrorHandling(bound)),
+		kernel.route(handler),
+		kernel.route(handler, { auth: 'required' }),
+		kernel.route(handler, { surface: 'web' }),
+		kernel.route(handler, { surface: 'web', auth: 'guest' }),
+		kernel.route(handler, { surface: 'web', auth: 'public-read' }),
+		kernel.route(handler, { surface: 'web', auth: 'verified' }),
+		kernel.route(handler, { surface: 'web', auth: 'required' }),
+		kernel.route(handler, { surface: 'web', auth: 'verified' }),
+		kernel.route(handler, { surface: 'web', auth: 'verified', passwordConfirm: true }),
+		kernel.route(handler, { surface: 'web', auth: 'verified', ability: 'items:read' }),
+		kernel.route(handler, { surface: 'web', auth: 'verified', admin: true }),
+		kernel.route(handler, { auth: 'required' }),
+		kernel.route(handler, { auth: 'verified' }),
+		kernel.route(handler, { auth: 'public-read' }),
+		kernel.route(handler, { auth: 'required', admin: true }),
+		kernel.route(handler, { auth: 'required', ability: 'items:read' }),
+		kernel.route(handler, { policy: { resource: 'item', action: 'view' } }),
+		kernel.route(handler, { throttle: 'login' }),
+		kernel.route(handler, { signed: true }),
+		kernel.route(handler, { throttle: 'register' }),
+		kernel.route(handler, { surface: 'web', throttle: 'login', onThrottled: handler }),
+		kernel.route(handler, { surface: 'web', throttle: 'register', onThrottled: handler }),
+		kernel.route(withJsonErrorHandling(bound), { auth: 'public-read' }),
 	] as const;
 
 	const noWidening: Extract<(typeof wrapped)[number], RouteHandler> extends never ? true : false =
@@ -88,11 +84,11 @@ export function routeHandlerContracts(
 	// @ts-expect-error Composition cannot erase required route parameters.
 	composed(plain);
 	// @ts-expect-error Kernel wrappers cannot erase required route parameters.
-	kernel.wrapWeb(handler)(plain);
+	kernel.route(handler, { surface: 'web' })(plain);
 	// @ts-expect-error Narrow handlers cannot be widened through an explicit type argument.
-	kernel.wrap<Request>('api', handler);
+	kernel.route<Request>(handler);
 	// @ts-expect-error A response handler must return a Response.
-	kernel.wrapWeb((req: ItemRequest) => req.params.id);
+	kernel.route((req: ItemRequest) => req.params.id, { surface: 'web' });
 	bindRouteModel(
 		// @ts-expect-error The parameter name must match the request contract.
 		'slug',
@@ -100,16 +96,21 @@ export function routeHandlerContracts(
 		(req: ItemRequest) => new Response(req.params.id),
 	);
 	// Plain Request handlers remain supported.
-	const legacy: RouteHandler = kernel.wrapWeb((req: Request) => new Response(req.url));
+	const legacy: RouteHandler = kernel.route((req: Request) => new Response(req.url), {
+		surface: 'web',
+	});
 
 	legacy(plain);
-	const native = kernel.wrapWeb((req: Request, selected) => {
-		const samePorts: typeof ports = selected;
+	const native = kernel.route(
+		(req: Request, selected) => {
+			const samePorts: typeof ports = selected;
 
-		void samePorts;
+			void samePorts;
 
-		return new Response(req.url);
-	});
+			return new Response(req.url);
+		},
+		{ surface: 'web' },
+	);
 
 	native(plain, server);
 	native(plain, ports);
@@ -128,5 +129,5 @@ export function routeHandlerContracts(
 	// @ts-expect-error Native compatibility must not admit arbitrary second arguments.
 	native(plain, { database: ports.database });
 	// @ts-expect-error Native compatibility must preserve required route parameters.
-	kernel.wrapWeb(handler)(plain, server);
+	kernel.route(handler, { surface: 'web' })(plain, server);
 }

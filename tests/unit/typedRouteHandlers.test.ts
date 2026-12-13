@@ -51,7 +51,7 @@ test('typed composition retains native Bun params, request identity, order and s
 		},
 	);
 
-	const route = kernel.wrap([], withJsonErrorHandling(composeMiddleware(outer, inner)(handler)));
+	const route = kernel.route(withJsonErrorHandling(composeMiddleware(outer, inner)(handler)));
 
 	const denied = withMiddleware(async () => new Response('denied', { status: 403 }))(handler);
 
@@ -72,7 +72,7 @@ test('typed composition retains native Bun params, request identity, order and s
 		calls.length = 0;
 		const invalid = await fetch(`http://localhost:${server.port}/items/no-number`);
 
-		expect(invalid.status).toBe(400);
+		expect(invalid.status).toBe(422);
 		expect(calls).toEqual(['outer-before', 'inner-before']);
 		calls.length = 0;
 		expect((await fetch(`http://localhost:${server.port}/denied/42`)).status).toBe(403);

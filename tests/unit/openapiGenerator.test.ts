@@ -11,6 +11,7 @@ import { restoreEnvVar } from '../helpers/restoreEnv';
 interface OpenApiOperation {
 	summary?: string;
 	security?: Array<Record<string, unknown[]>>;
+	responses?: Record<string, { description: string }>;
 }
 
 test('independent API documentation owners retain naming, public auth and SDK paths', () => {
@@ -39,7 +40,7 @@ test('independent API documentation owners retain naming, public auth and SDK pa
 	expect(a.info.title).toBe('One API');
 	expect(a.servers[0]?.url).toBe('https://one.test/one');
 	expect(operation(a, '/one/auth/login', 'post')?.security).toBeUndefined();
-	expect(operation(b, '/one/auth/login', 'post')?.security).toEqual([{ bearerAuth: [] }]);
+	expect(operation(b, '/one/auth/login', 'post')?.security).toBeUndefined();
 	expect(renderTypeScriptSdk(a, first.apiPrefix, first.sdkClassName)).toContain(
 		'export class OneSdk',
 	);
@@ -79,107 +80,119 @@ describe('generateOpenApiSpec', () => {
 		}
 	});
 
-	test('marks login and register as public OpenAPI operations', () => {
+	test('uses the operation policy independently of route names and HTTP verbs', () => {
 		const spec = generateOpenApiSpec([
-			{ method: 'POST', path: '/auth/login', middleware: ['global', 'api'] },
-			{ method: 'POST', path: '/auth/register', middleware: ['global', 'api'] },
-			{ method: 'GET', path: '/auth/me', middleware: ['global', 'api'] },
+			{ method: 'POST', path: '/auth/login', middleware: ['global', 'api', 'authenticated'] },
+			{ method: 'POST', path: '/auth/me', middleware: ['global', 'api', 'guest', 'login'] },
+			{ method: 'GET', path: '/private', middleware: ['global', 'api', 'identity'] },
 		]);
 
-		expect(operation(spec, '/auth/login', 'post')?.summary).toBe('Login with email and password');
-		expect(operation(spec, '/auth/register', 'post')?.summary).toBe(
-			'Register with name, email, and password',
-		);
-		expect(operation(spec, '/auth/login', 'post')?.security).toBeUndefined();
-		expect(operation(spec, '/auth/register', 'post')?.security).toBeUndefined();
-		expect(operation(spec, '/auth/me', 'get')?.security).toEqual([{ bearerAuth: [] }]);
+		const protectedLogin = operation(spec, '/auth/login', 'post');
+
+		const publicProfile = operation(spec, '/auth/me', 'post');
+
+		expect(protectedLogin?.summary).toBe('POST /auth/login');
+		expect(protectedLogin?.security).toEqual([{ bearerAuth: [] }]);
+		expect(protectedLogin?.responses).toHaveProperty('401');
+		expect(publicProfile?.security).toBeUndefined();
+		expect(publicProfile?.responses).toHaveProperty('429');
+		expect(publicProfile?.responses).not.toHaveProperty('401');
+		expect(operation(spec, '/private', 'get')?.security).toBeUndefined();
 	});
 
-	test('leaves the API root, SCIM and billing webhooks without bearer auth', () => {
-		const config = resolveOpenApiConfig({ API_PREFIX: '/api' });
-
-		const spec = generateOpenApiSpec(
-			[
-				{ method: 'POST', path: '/api', middleware: [] },
-				{ method: 'POST', path: '/api/scim/v2/Users', middleware: [] },
-				{ method: 'POST', path: '/billing/webhooks/stripe', middleware: [] },
-				{ method: 'POST', path: '/api/projects', middleware: [] },
-			],
-			config,
-		);
-
-		expect(operation(spec, '/api', 'post')?.security).toBeUndefined();
-		expect(operation(spec, '/api/scim/v2/Users', 'post')?.security).toBeUndefined();
-		expect(operation(spec, '/billing/webhooks/stripe', 'post')?.security).toBeUndefined();
-		expect(operation(spec, '/api/projects', 'post')?.security).toEqual([{ bearerAuth: [] }]);
-	});
-
-	test('marks GET /users/me/sessions as bearer-authenticated', () => {
+	test('expresses enforced credentials, permissions, and throttles as operation contracts', () => {
 		const spec = generateOpenApiSpec([
-			{ method: 'GET', path: '/api/v1/users/me/sessions', middleware: ['global', 'api'] },
-			{ method: 'GET', path: '/api/v1/organizations', middleware: ['global', 'api'] },
-		]);
-
-		expect(operation(spec, '/api/v1/users/me/sessions', 'get')?.security).toEqual([
-			{ bearerAuth: [] },
-		]);
-		expect(operation(spec, '/api/v1/organizations', 'get')?.security).toBeUndefined();
-	});
-
-	test('marks the JSON two-factor challenge as a public OpenAPI operation', () => {
-		const spec = generateOpenApiSpec([
-			{ method: 'POST', path: '/api/v1/auth/two-factor-challenge', middleware: ['global', 'api'] },
-		]);
-
-		expect(operation(spec, '/api/v1/auth/two-factor-challenge', 'post')?.summary).toBe(
-			'Complete two-factor login challenge',
-		);
-		expect(operation(spec, '/api/v1/auth/two-factor-challenge', 'post')?.security).toBeUndefined();
-	});
-
-	test('marks password reset and email verification routes as public OpenAPI operations', () => {
-		const spec = generateOpenApiSpec([
-			{ method: 'POST', path: '/api/v1/auth/forgot-password', middleware: ['global', 'api'] },
-			{ method: 'POST', path: '/api/v1/auth/reset-password', middleware: ['global', 'api'] },
 			{
 				method: 'POST',
-				path: '/api/v1/auth/email/verification-notification',
-				middleware: ['global', 'api'],
+				path: '/critical',
+				middleware: ['global', 'api', 'signed', 'password-confirm', 'ability:notes.write', 'csrf'],
+			},
+			{ method: 'GET', path: '/directory', middleware: ['global', 'api', 'scim'] },
+			{ method: 'POST', path: '/registration', middleware: ['api', 'register'] },
+			{
+				method: 'POST',
+				path: '/signed-webhook',
+				middleware: ['api', 'policy:webhook.receive', 'csrf', 'csrf-exempt'],
+			},
+			{ method: 'POST', path: '/csrf-exempt', middleware: ['api', 'csrf', 'csrf-exempt'] },
+		]);
+
+		const critical = operation(spec, '/critical', 'post');
+
+		const directory = operation(spec, '/directory', 'get');
+
+		expect(critical?.security).toEqual([{ bearerAuth: [], signedUrlAuth: [] }]);
+		expect(critical?.responses).toEqual({
+			'401': { description: 'Unauthorized' },
+			'403': { description: 'Forbidden' },
+			'423': { description: 'Password confirmation required' },
+			default: { description: 'Response from the handler' },
+		});
+		expect(critical).toHaveProperty('x-strata-middleware', [
+			'signed',
+			'password-confirm',
+			'ability:notes.write',
+			'csrf',
+		]);
+		expect(directory?.security).toEqual([{ scimBearerAuth: [] }]);
+		expect(directory?.responses).toHaveProperty('401');
+		expect(operation(spec, '/registration', 'post')?.responses).toHaveProperty('429');
+		expect(operation(spec, '/signed-webhook', 'post')?.security).toBeUndefined();
+		expect(operation(spec, '/signed-webhook', 'post')?.responses).toHaveProperty('403');
+		expect(operation(spec, '/csrf-exempt', 'post')?.responses).not.toHaveProperty('403');
+		expect(renderTypeScriptSdk(spec)).toContain('"scimBearerAuth":[]');
+	});
+
+	test('preserves declared contracts and distinguishes JSON syntax from validation', () => {
+		const spec = generateOpenApiSpec([
+			{
+				method: 'POST',
+				path: '/orders',
+				middleware: ['authenticated'],
+				openApi: {
+					summary: 'Submit an order',
+					requestBody: {
+						content: { 'application/order+json': { schema: { type: 'object' } } },
+					},
+					responses: {
+						'201': { description: 'Accepted' },
+						'422': { description: 'Invalid order' },
+					},
+					security: [{ bearerAuth: [] }, {}],
+				},
+			},
+			{
+				method: 'GET',
+				path: '/orders',
+				middleware: [],
+				openApi: {
+					parameters: [{ name: 'page', in: 'query', schema: { type: 'integer' } }],
+					security: [],
+				},
+			},
+			{
+				method: 'GET',
+				path: '/private',
+				middleware: ['authenticated'],
+				openApi: { security: [] },
 			},
 		]);
 
-		expect(operation(spec, '/api/v1/auth/forgot-password', 'post')?.summary).toBe(
-			'Request a password reset email',
-		);
-		expect(operation(spec, '/api/v1/auth/reset-password', 'post')?.summary).toBe(
-			'Reset password with email and token',
-		);
-		expect(operation(spec, '/api/v1/auth/email/verification-notification', 'post')?.summary).toBe(
-			'Resend email verification link',
-		);
-		expect(operation(spec, '/api/v1/auth/forgot-password', 'post')?.security).toBeUndefined();
-		expect(operation(spec, '/api/v1/auth/reset-password', 'post')?.security).toBeUndefined();
-		expect(
-			operation(spec, '/api/v1/auth/email/verification-notification', 'post')?.security,
-		).toBeUndefined();
-	});
-
-	test('strips API_PREFIX when classifying public auth operations', () => {
-		const spec = generateOpenApiSpec([
-			{ method: 'POST', path: '/api/v1/auth/login', middleware: ['global', 'api'] },
-			{ method: 'POST', path: '/api/v1/auth/register', middleware: ['global', 'api'] },
-			{ method: 'GET', path: '/api/v1/auth/me', middleware: ['global', 'api'] },
-		]);
-
-		expect(operation(spec, '/api/v1/auth/login', 'post')?.summary).toBe(
-			'Login with email and password',
-		);
-		expect(operation(spec, '/api/v1/auth/register', 'post')?.summary).toBe(
-			'Register with name, email, and password',
-		);
-		expect(operation(spec, '/api/v1/auth/login', 'post')?.security).toBeUndefined();
-		expect(operation(spec, '/api/v1/auth/register', 'post')?.security).toBeUndefined();
-		expect(operation(spec, '/api/v1/auth/me', 'get')?.security).toEqual([{ bearerAuth: [] }]);
+		expect(operation(spec, '/orders', 'post')).toMatchObject({
+			summary: 'Submit an order',
+			responses: {
+				'201': { description: 'Accepted' },
+				'400': { description: 'Malformed JSON request' },
+				'401': { description: 'Unauthorized' },
+				'422': { description: 'Invalid order' },
+			},
+			security: [{ bearerAuth: [] }],
+		});
+		expect(operation(spec, '/orders', 'post')?.responses).not.toHaveProperty('204');
+		expect(operation(spec, '/orders', 'get')?.security).toEqual([]);
+		expect(operation(spec, '/orders', 'get')?.responses).toHaveProperty('422');
+		expect(operation(spec, '/orders', 'get')?.responses).not.toHaveProperty('400');
+		expect(operation(spec, '/private', 'get')?.security).toEqual([{ bearerAuth: [] }]);
 	});
 
 	test('renders valid TypeScript SDK method names', () => {
@@ -203,49 +216,6 @@ describe('generateOpenApiSpec', () => {
 		} finally {
 			restoreEnvVar('APP_SDK_CLASS', previousClass);
 			restoreEnvVar('APP_NAME', previousName);
-		}
-	});
-
-	test('marks HiroApp login, JWT mint, and public careers as unauthenticated', () => {
-		const previousPrefix = process.env.API_PREFIX;
-
-		process.env.API_PREFIX = '/api';
-
-		try {
-			const spec = generateOpenApiSpec(
-				[
-					{ method: 'POST', path: '/api/login', middleware: ['global', 'api'] },
-					{ method: 'POST', path: '/api/auth/token', middleware: ['global', 'api'] },
-					{ method: 'GET', path: '/api/careers', middleware: ['global'] },
-					{ method: 'GET', path: '/api/careers/:id', middleware: ['global'] },
-					{ method: 'POST', path: '/api/apply/login', middleware: ['global', 'api'] },
-					{ method: 'GET', path: '/api/integrations/ping', middleware: ['global', 'api'] },
-					{ method: 'POST', path: '/api/auth/tokens', middleware: ['global', 'api'] },
-				],
-				resolveOpenApiConfig({ API_PREFIX: '/api' }),
-			);
-
-			expect(operation(spec, '/api/login', 'post')?.summary).toBe('Login with email and password');
-			expect(operation(spec, '/api/login', 'post')?.security).toBeUndefined();
-			expect(operation(spec, '/api/auth/token', 'post')?.summary).toBe(
-				'Mint a short-lived JWT with email and password',
-			);
-			expect(operation(spec, '/api/auth/token', 'post')?.security).toBeUndefined();
-			expect(operation(spec, '/api/apply/login', 'post')?.summary).toBe(
-				'Candidate portal login (opaque token)',
-			);
-			expect(operation(spec, '/api/apply/login', 'post')?.security).toBeUndefined();
-			expect(operation(spec, '/api/careers', 'get')?.security).toBeUndefined();
-			expect(operation(spec, '/api/careers/{id}', 'get')?.security).toBeUndefined();
-			expect(operation(spec, '/api/integrations/ping', 'get')?.summary).toBe(
-				'Partner heartbeat (requires integrations:ping)',
-			);
-			expect(operation(spec, '/api/integrations/ping', 'get')?.security).toEqual([
-				{ bearerAuth: [] },
-			]);
-			expect(operation(spec, '/api/auth/tokens', 'post')?.security).toEqual([{ bearerAuth: [] }]);
-		} finally {
-			restoreEnvVar('API_PREFIX', previousPrefix);
 		}
 	});
 

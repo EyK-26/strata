@@ -1,7 +1,7 @@
 import { CORE_TRACING_RUNTIME_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import {
 	captureTracingOptions,
-	createTracingRuntime,
+	createTracingRuntimeIfEnabled,
 	type TracingOptions,
 } from '@getstrata/core/tracing/tracingMiddleware';
 
@@ -23,7 +23,11 @@ function createTracingProvider(options: TracingOptions = {}): ServiceProvider {
 			}
 
 			registered = true;
-			const runtime = createTracingRuntime(configured);
+			const runtime = createTracingRuntimeIfEnabled(configured);
+
+			if (!runtime) {
+				return;
+			}
 
 			onCleanup(() => runtime.shutdown(), 'close');
 			onCleanup(() => runtime.forceFlush(), 'flush');

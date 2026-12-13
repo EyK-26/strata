@@ -72,7 +72,7 @@ test('public document policies do not require auth, membership or tenant service
 	const kernel = new HttpKernel(createMockDependencies(new ServiceContainer()));
 
 	try {
-		const handler = kernel.wrapPublicDocument(
+		const handler = kernel.document(
 			async () => new Response('shell', { headers: { 'content-type': 'text/html' } }),
 		);
 

@@ -20,7 +20,7 @@ async function scenario(
 
 	const queries: string[] = [];
 
-	Object.assign(process.env, { APP_ENV: mode, TENANCY_DRIVER: 'column', TENANT_DEV_HEADERS: flag });
+	Object.assign(process.env, { APP_ENV: mode, TENANCY_DRIVER: 'rls', TENANT_DEV_HEADERS: flag });
 	let tenantId: number | null = null;
 
 	let nextCalls = 0;

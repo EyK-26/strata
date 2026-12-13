@@ -143,7 +143,6 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 			...csrfMiddlewareOptionsFromEnvironment(process.env),
 			token: csrfOne,
 			allowDevelopmentHeaders: true,
-			samlAcsUrl: 'https://one.test/explicit-acs',
 		});
 
 		const middlewareTwo = createCsrfMiddleware({
@@ -197,7 +196,10 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 					'A foreign app metadata token must not be reused under explicit options',
 				);
 				assert.equal(verifyCsrfTokenValue(token, csrfTwo), true);
-				const response = await middlewareTwo(publicRequest, async () => new Response('two form'));
+				const response = await middlewareTwo(
+					publicRequest,
+					async () => new Response(resolveCsrfTokenForRequest(publicRequest, csrfTwo)),
+				);
 
 				assert.equal(response.headers.getSetCookie().length, 1);
 				assert.match(response.headers.getSetCookie()[0] ?? '', /^csrf_two=/);
