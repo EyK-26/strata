@@ -91,7 +91,7 @@ test('generated migrations connect native progress and return the applied count'
 
 	expect(source).toContain('return withMigrationDatabase(async (db) => {');
 	expect(source).toContain('return migrateDatabase(db, await loadStarterMigrations(), {');
-	expect(source).toContain('onMigration: (name) => console.log(`Migrating \x24{name}...`)');
+	expect(source).toMatch(/onMigration: \(name\) => console\.log\(`Migrating \$\{name\}\.\.\.`\)/);
 	expect(source).toContain('const applied = await migrate();');
 	expect(source).toContain('No pending migrations.');
 	expect(source).not.toContain('Database migrated.');

@@ -73,6 +73,7 @@ describe('oauth browser state', () => {
 
 		expect(verifySignedOAuthStateValue(issued.state, options)).toBe(true);
 		expect(verifySignedOAuthStateValue('wrong-state', options)).toBe(false);
+		expect(verifySignedOAuthStateValue('x'.repeat(161), options)).toBe(false);
 		expect(verifyOAuthState(request(), issued.state, options)).toBe(false);
 		expect(verifyOAuthState(request(pair(other.cookie)), issued.state, options)).toBe(false);
 		expect(verifyOAuthState(request(pair(issued.cookie)), issued.state, options)).toBe(true);
