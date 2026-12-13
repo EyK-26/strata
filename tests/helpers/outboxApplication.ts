@@ -146,7 +146,9 @@ async function withOutboxes<T>(
 				invoke,
 				connection: 'main',
 				tenancy,
-				...(operations ? { operations: { connection: 'operations', invoke: invokeOperations } } : {}),
+				...(operations
+					? { operations: { connection: 'operations', invoke: invokeOperations } }
+					: {}),
 			}),
 		);
 
