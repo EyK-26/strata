@@ -1,6 +1,7 @@
 import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 import { ok } from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -2727,3 +2728,39 @@ export default {name:"${name}",policies:{notes:new class extends Policy {}()}};`
 		expect(transported).toBe(false);
 	},
 );
+
+test('explicit empty discovery lists admit an application without directory scans', async () => {
+	const discovery: NonNullable<AppDefinition<ApplicationAuthServices>['discovery']> = {
+		modules: [],
+		jobs: [],
+		listeners: [],
+	};
+
+	const { root, app } = await fixture({ discovery });
+
+	for (const [directory, name] of [
+		['src/modules/poison', 'index.ts'],
+		['src/jobs', 'poison.ts'],
+		['src/listeners', 'poison.ts'],
+	] as const) {
+		await mkdir(join(root, directory), { recursive: true });
+		await writeFile(join(root, directory, name), 'throw new Error("discovery must not run");');
+	}
+
+	const scanner = spyOn(fs, 'readdir');
+
+	try {
+		const boot = await app.bootstrapApp({
+			mode: 'command',
+			onConstructed(owner) {
+				owners.push(owner);
+			},
+		});
+
+		expect(scanner).not.toHaveBeenCalled();
+		expect(boot.registry.names()).not.toContain('poison');
+		expect((await boot.application.stop()).successful).toBe(true);
+	} finally {
+		scanner.mockRestore();
+	}
+});

@@ -130,6 +130,13 @@ interface RegistrySnapshot {
 	readonly repositoryEffects: readonly RepositoryEffectsDeclaration[];
 }
 
+/** Model classes and immutable definitions expose their declared name as own data. */
+function declarationName(value: object): string {
+	const name = Object.getOwnPropertyDescriptor(value, 'name')?.value;
+
+	return JSON.stringify(typeof name === 'string' && name ? name : '<anonymous>');
+}
+
 function definitionArray<T>(values: readonly T[]): readonly T[] {
 	if (!Array.isArray(values)) {
 		throw new TypeError('Database definitions must be arrays.');
@@ -484,7 +491,9 @@ function createBoundRegistryFactory(
 					const template = prepared.repositories.get(erased);
 
 					if (!template) {
-						throw new TypeError('Repository is not registered in this application.');
+						throw new TypeError(
+							`Repository is not registered in this application. Repository: ${declarationName(erased)}.`,
+						);
 					}
 
 					const cached = repositories.get<T>(erased);
@@ -532,7 +541,10 @@ function createBoundRegistryFactory(
 					typeof definition === 'function' ? prepared.classes.get(definition) : definition;
 
 				if (!resolved) {
-					throw new TypeError('Model is not registered in this application.');
+					throw new TypeError(
+						`Model is not registered in this application. Model: ${declarationName(definition)}. ` +
+							'Add this model to the application database definitions.',
+					);
 				}
 
 				assertDefinition(resolved, 'model');
@@ -544,7 +556,10 @@ function createBoundRegistryFactory(
 				const repository = prepared.repositories.get(erased.repository);
 
 				if (!template || !repository) {
-					throw new TypeError('Model is not registered in this application.');
+					throw new TypeError(
+						`Model is not registered in this application. Model: ${declarationName(definition)}. ` +
+							'Add this model to the application database definitions.',
+					);
 				}
 
 				const cached = models.get<BoundModel<R, K, M>>(erased);
@@ -621,7 +636,10 @@ function createBoundRegistryFactory(
 						const def = typeof value === 'string' ? prepared.names.get(value) : value;
 
 						if (!def) {
-							throw new TypeError('Unknown related model.');
+							throw new TypeError(
+								`Unknown related model ${JSON.stringify(value)} on ` +
+									`${declarationName(model?.definition ?? template.definition)}.`,
+							);
 						}
 
 						return bindModel<R, K, M>(def);

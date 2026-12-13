@@ -119,7 +119,12 @@ describe('HttpKernel', () => {
 				async () => new Response(),
 			);
 
-			expect((await untraced(new Request('http://untraced'))).headers.get('x-trace-id')).toBeNull();
+			const untracedResponse = await untraced(
+				new Request('http://untraced', { headers: { 'x-request-id': 'local-correlation' } }),
+			);
+
+			expect(untracedResponse.headers.get('x-trace-id')).toBeNull();
+			expect(untracedResponse.headers.get('x-request-id')).toBe('local-correlation');
 		} finally {
 			await Promise.allSettled([runtimeA.shutdown(), runtimeB.shutdown()]);
 		}

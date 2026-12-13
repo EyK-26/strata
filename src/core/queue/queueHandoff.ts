@@ -181,11 +181,7 @@ function createIdentityQueue(
 
 	return Object.freeze({
 		async dispatch<TPayload extends object>(job: Job<TPayload>, payload: TPayload): Promise<void> {
-			const name = registry.resolveName(job);
-
-			if (!name) {
-				throw new Error('Job is not registered with the queue worker registry.');
-			}
+			const name = registry.requireName(job);
 
 			const snapshot = copyApplicationConfig(payload) as TPayload;
 

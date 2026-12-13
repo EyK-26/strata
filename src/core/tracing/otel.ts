@@ -1,22 +1,12 @@
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
-import { type Context, context, type Tracer } from '@opentelemetry/api';
-import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
-import { W3CTraceContextPropagator } from '@opentelemetry/core';
-import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
-import { resourceFromAttributes } from '@opentelemetry/resources';
-import {
-	AlwaysOffSampler,
-	AlwaysOnSampler,
-	BatchSpanProcessor,
-	ParentBasedSampler,
-	type SpanExporter,
-	TraceIdRatioBasedSampler,
-	TracerProvider,
-} from '@opentelemetry/sdk-trace';
+import type { Context, Tracer } from '@opentelemetry/api';
+import type { W3CTraceContextPropagator } from '@opentelemetry/core';
+import type { SpanExporter } from '@opentelemetry/sdk-trace';
 
 import { otelServiceName } from '../runtime/appKeyPrefix';
 
 import { createTracingHealth, type TracingMetricsSnapshot } from './health';
+import { requireTelemetry } from './packages';
 
 type TracingOptions = {
 	env?: Readonly<Record<string, string | undefined>>;
@@ -55,7 +45,7 @@ function numberOption(
 }
 
 // Share API context across package entrypoints; do not replace an application's installed manager.
-function ensureContextManager(): void {
+function ensureContextManager(context: (typeof import('@opentelemetry/api'))['context']): void {
 	const key = Symbol.for('@getstrata/otel-context-installed');
 
 	const state: { [key: symbol]: boolean | undefined } = globalThis;
@@ -63,6 +53,9 @@ function ensureContextManager(): void {
 	if (state[key]) {
 		return;
 	}
+
+	const { AsyncLocalStorageContextManager }: typeof import('@opentelemetry/context-async-hooks') =
+		requireTelemetry('@opentelemetry/context-async-hooks');
 
 	const manager = new AsyncLocalStorageContextManager().enable();
 
@@ -134,6 +127,13 @@ function resolveTracingEndpoint(
 	return endpoint;
 }
 
+function createHttpExporter(endpoint: string, timeout: number): SpanExporter {
+	const { OTLPTraceExporter }: typeof import('@opentelemetry/exporter-trace-otlp-http') =
+		requireTelemetry('@opentelemetry/exporter-trace-otlp-http');
+
+	return new OTLPTraceExporter({ url: endpoint, timeoutMillis: timeout, concurrencyLimit: 1 });
+}
+
 /** Prepare SDK transport configuration for one runtime owner; do not reuse the exporter. */
 function captureTracingOptions(options: TracingOptions = {}): TracingOptions {
 	const env = Object.freeze({ ...(options.env ?? process.env) });
@@ -148,16 +148,12 @@ function captureTracingOptions(options: TracingOptions = {}): TracingOptions {
 
 	const exporter = disabled
 		? undefined
-		: (options.exporter ??
-			(endpoint
-				? new OTLPTraceExporter({ url: endpoint, timeoutMillis: timeout, concurrencyLimit: 1 })
-				: undefined));
+		: (options.exporter ?? (endpoint ? createHttpExporter(endpoint, timeout) : undefined));
 
 	return Object.freeze({ ...options, env, exporter });
 }
 
-function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
-	ensureContextManager();
+function tracingRuntimeOptions(options: TracingOptions) {
 	const env = options.env ?? process.env;
 
 	const values = resolveEnv(tracingEnvSchema, env);
@@ -175,19 +171,6 @@ function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
 		throw new TypeError('Invalid tracing sampleRatio.');
 	}
 
-	const rootSampler =
-		rootName === 'always_on'
-			? new AlwaysOnSampler()
-			: rootName === 'always_off'
-				? new AlwaysOffSampler()
-				: new TraceIdRatioBasedSampler(ratio);
-
-	const sampler = disabled
-		? new AlwaysOffSampler()
-		: samplerName.startsWith('parentbased_')
-			? new ParentBasedSampler({ root: rootSampler })
-			: rootSampler;
-
 	const queueSize = numberOption(options.maxQueueSize, 2048, 'maxQueueSize');
 
 	const batchSize = numberOption(
@@ -201,7 +184,61 @@ function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
 
 	const delay = numberOption(options.scheduledDelayMillis, 5000, 'scheduledDelayMillis', 60_000);
 
-	const exporter = captureTracingOptions(options).exporter;
+	return { env, disabled, samplerName, rootName, ratio, queueSize, batchSize, timeout, delay };
+}
+
+function createTracingRuntime(options: TracingOptions = {}): TracingRuntime {
+	return createSdkRuntime(options, tracingRuntimeOptions(options));
+}
+
+/** The application provider never acquires the SDK when tracing is disabled. */
+function createTracingRuntimeIfEnabled(options: TracingOptions): TracingRuntime | undefined {
+	const configured = tracingRuntimeOptions(options);
+
+	return configured.disabled ? undefined : createSdkRuntime(options, configured);
+}
+
+function createSdkRuntime(
+	options: TracingOptions,
+	configured: ReturnType<typeof tracingRuntimeOptions>,
+): TracingRuntime {
+	const { env, disabled, samplerName, rootName, ratio, queueSize, batchSize, timeout, delay } =
+		configured;
+
+	const { context }: typeof import('@opentelemetry/api') = requireTelemetry('@opentelemetry/api');
+
+	const { W3CTraceContextPropagator }: typeof import('@opentelemetry/core') =
+		requireTelemetry('@opentelemetry/core');
+
+	const { resourceFromAttributes }: typeof import('@opentelemetry/resources') = requireTelemetry(
+		'@opentelemetry/resources',
+	);
+
+	const {
+		AlwaysOffSampler,
+		AlwaysOnSampler,
+		BatchSpanProcessor,
+		ParentBasedSampler,
+		TraceIdRatioBasedSampler,
+		TracerProvider,
+	}: typeof import('@opentelemetry/sdk-trace') = requireTelemetry('@opentelemetry/sdk-trace');
+
+	ensureContextManager(context);
+
+	const rootSampler =
+		rootName === 'always_on'
+			? new AlwaysOnSampler()
+			: rootName === 'always_off'
+				? new AlwaysOffSampler()
+				: new TraceIdRatioBasedSampler(ratio);
+
+	const sampler = disabled
+		? new AlwaysOffSampler()
+		: samplerName.startsWith('parentbased_')
+			? new ParentBasedSampler({ root: rootSampler })
+			: rootSampler;
+
+	const exporter = captureTracingOptions({ ...options, env }).exporter;
 
 	const health = createTracingHealth(!disabled, exporter !== undefined, timeout);
 
@@ -262,6 +299,7 @@ export type { TracingOptions, TracingRuntime };
 export {
 	captureTracingOptions,
 	createTracingRuntime,
+	createTracingRuntimeIfEnabled,
 	resolveTracingEndpoint,
 	TRACES_SAMPLERS,
 	tracingEnvSchema,

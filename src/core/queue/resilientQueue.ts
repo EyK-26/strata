@@ -45,11 +45,7 @@ class ResilientQueue implements Queue {
 		jobId?: string,
 	): Promise<void> {
 		this.assertOpen();
-		const name = this.registry.resolveName(job);
-
-		if (!name) {
-			throw new Error('Job is not registered with the queue worker registry.');
-		}
+		const name = this.registry.requireName(job);
 
 		const envelope = snapshotQueueJobEnvelope({
 			name,

@@ -539,6 +539,10 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 
 	// Independent runtime inventory from the owned executable route map.
 	// Keep the route baseline assertion separate from OpenAPI rendering below.
+	assert.match(
+		(await run([cli, 'help'], { env: { ...env, OTEL_SDK_DISABLED: 'true' } })).output,
+		/Available commands/,
+	);
 	const probe = join(fixture.app, 'acceptance-routes.ts');
 
 	await Bun.write(
@@ -546,10 +550,14 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 		`import assert from 'node:assert/strict';
 import {bootstrapApp} from './src/bootstrap/createApp.ts';
 import {compileRouteMap,getRouteInventory} from '@getstrata/bootstrap/routePlan';
+import {CORE_TRACING_RUNTIME_TOKEN} from '@getstrata/core/contracts/serviceTokens';
+import {createRequire} from 'node:module';
 let app:Awaited<ReturnType<typeof bootstrapApp>>|undefined;const failures:unknown[]=[];
 try{
   for(const mode of ['command',...(${productionRls} ? ['http' as const] : [])] as const){
     app=await bootstrapApp({migrate:false,mode});
+    assert.equal(app.context.container.has(CORE_TRACING_RUNTIME_TOKEN),false);
+    assert.ok(!Object.keys(createRequire(import.meta.url).cache).some(path=>path.includes('/@opentelemetry/')));
     if(mode==='http'){
       assert.equal('operations' in app,false,'HTTP boot must not expose command operations');
     }else{
@@ -566,7 +574,7 @@ try{
 if(app)try{const stopped=await app.application.stop({reason:'runtime inventory complete'});if(!stopped.successful)throw new Error('Runtime inventory owner did not stop cleanly',{cause:stopped});}catch(error){failures.push(error);}
 if(failures.length===1)throw failures[0];if(failures.length>1)throw new AggregateError(failures,'Runtime inventory and cleanup failed.');`,
 	);
-	await run([probe]);
+	await run([probe], { env: { ...env, OTEL_SDK_DISABLED: 'true' } });
 
 	if (productionRls) {
 		const data = join(fixture.app, 'acceptance-tenants.ts');
