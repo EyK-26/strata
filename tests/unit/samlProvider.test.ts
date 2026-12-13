@@ -4,10 +4,10 @@ import { SamlProvider } from '@getstrata/core/auth/oauth/samlProvider';
 import {
 	createSamlServiceProvider,
 	InMemorySamlAssertionReplayStore,
+	type NodeSamlModule,
 	readSamlEnvOptions,
 	SamlServiceProvider,
 	type SamlServiceProviderOptions,
-	type NodeSamlModule,
 } from '@getstrata/core/auth/saml/samlServiceProvider';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
@@ -753,16 +753,15 @@ describe('SamlServiceProvider', () => {
 	});
 
 	test('rejects a missing IdP issuer', () => {
-		expect(
-			() =>
-				samlProvider({
-					replayStore,
-					idpSsoUrl: SSO,
-					idpIssuer: '  ',
-					idpCert: 'cert',
-					spEntityId: SP_ENTITY,
-					acsUrl: ACS,
-				}),
+		expect(() =>
+			samlProvider({
+				replayStore,
+				idpSsoUrl: SSO,
+				idpIssuer: '  ',
+				idpCert: 'cert',
+				spEntityId: SP_ENTITY,
+				acsUrl: ACS,
+			}),
 		).toThrow('idpIssuer is required');
 	});
 

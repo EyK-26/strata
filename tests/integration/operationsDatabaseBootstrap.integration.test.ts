@@ -211,7 +211,6 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 			},
 		});
 
-
 		let exports = 0;
 
 		fetchSpy.mockImplementation(

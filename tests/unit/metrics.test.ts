@@ -4,10 +4,7 @@ import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
 import { applyMiddlewareToRoutes, composeMiddleware } from '@getstrata/core/http/middleware';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import {
-	HTTP_DURATION_BUCKETS_MS,
-	PrometheusRegistry,
-} from '@getstrata/core/metrics/prometheus';
+import { HTTP_DURATION_BUCKETS_MS, PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 
 const prometheusRegistry = new PrometheusRegistry();
 

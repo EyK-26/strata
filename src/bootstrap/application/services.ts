@@ -11,17 +11,19 @@ import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { resolveEnv } from '@getstrata/core/config/envSchema';
 import type { ServiceProvider } from '@getstrata/core/contracts/di';
-import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import {
+	CORE_HTTP_METRICS_TOKEN,
+	CORE_LOGGER_TOKEN,
+} from '@getstrata/core/contracts/serviceTokens';
 import {
 	resourceService,
 	service,
 	type ServiceDeclaration,
 	valueService,
 } from '@getstrata/core/contracts/services';
-import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { appLogger, type LogWriter } from '@getstrata/core/logging/logger';
+import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
 import {
 	createAppQueue,

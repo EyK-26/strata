@@ -4,10 +4,10 @@ import {
 	assertSafeOutboundUrl,
 	assertSafeOutboundUrlResolved as resolveNativeUrl,
 	type DnsLookup,
-	type SafeOutboundOptions,
 	isBlockedHostname,
 	pinUrlToAddress,
 	resolveSafeOutboundTarget as resolveNativeTarget,
+	type SafeOutboundOptions,
 } from '@getstrata/core/security/safeUrl';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';

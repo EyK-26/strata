@@ -200,7 +200,6 @@ describe('bootstrap schedule', () => {
 			process.env.FEATURE_SIEM_EXPORT = 'true';
 			process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-schedule';
 
-
 			await insertPendingAuditLogs(3);
 
 			globalThis.fetch = mock(() =>

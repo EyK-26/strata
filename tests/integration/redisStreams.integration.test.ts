@@ -489,13 +489,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					keys,
 				);
 
-				const competitor = createFixtureWorker(
-					redisUrl,
-					failedJobs as never,
-					jobRegistry,
-					0,
-					keys,
-				);
+				const competitor = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, keys);
 
 				try {
 					const id = await queue.enqueue(job, {}, { cancellable: true });
@@ -1834,9 +1828,7 @@ const jobRegistry = new JobRegistry();
 				worker.close();
 			}
 			await client.set(streamQueueKey(keys[1]), 'wrongtype');
-			const invalid = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, [
-				keys[1],
-			]);
+			const invalid = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, [keys[1]]);
 
 			try {
 				await expect(invalid.run()).rejects.toThrow('WRONGTYPE');

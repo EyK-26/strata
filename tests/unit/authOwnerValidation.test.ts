@@ -7,10 +7,9 @@ import {
 	hasFreshPasswordConfirmation,
 } from '@getstrata/core/auth/passwordConfirmCookie';
 import { createSessionCookie, readSession } from '@getstrata/core/auth/sessionCookie';
+import type { DnsLookup } from '@getstrata/core/security/safeUrl';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
-
-import type { DnsLookup } from '@getstrata/core/security/safeUrl';
 
 let lookup: DnsLookup | undefined;
 
@@ -118,9 +117,9 @@ test('OIDC discovery rejects malformed endpoints and exposes an immutable valida
 			{ ...valid, jwks_uri: 7 },
 		]) {
 			globalThis.fetch = mock(async () => Response.json(document)) as unknown as typeof fetch;
-			await expect(createOidcClient({ production: true, lookup }).loadDiscovery(issuer)).rejects.toThrow(
-				'OIDC discovery document did not include',
-			);
+			await expect(
+				createOidcClient({ production: true, lookup }).loadDiscovery(issuer),
+			).rejects.toThrow('OIDC discovery document did not include');
 		}
 
 		let requests = 0;

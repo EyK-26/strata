@@ -694,9 +694,7 @@ const storageEnvSchema = defineEnvSchema({
 	STORAGE_DRIVER: { oneOf: STORAGE_DRIVERS, default: 'local' },
 });
 
-function resolveStorageConfig(
-	env: Readonly<Record<string, string | undefined>>,
-): StorageConfig {
+function resolveStorageConfig(env: Readonly<Record<string, string | undefined>>): StorageConfig {
 	if (resolveEnv(storageEnvSchema, env).STORAGE_DRIVER === 's3') {
 		return snapshotStorageConfig({ driver: 's3', s3: resolveS3Config(env) });
 	}

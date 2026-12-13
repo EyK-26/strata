@@ -54,7 +54,6 @@ describe('resolveLoginEmail', () => {
 });
 
 describe('createMemoryLoginThrottleMiddleware', () => {
-
 	test('distinct login emails saturate safely and disposal releases local state', async () => {
 		const middleware = createMemoryLoginThrottleMiddleware({
 			maxAttempts: 1,

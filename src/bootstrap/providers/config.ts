@@ -176,8 +176,15 @@ function resolveCoreProviderConfig(
 	return Object.freeze({ provider, cache, queue });
 }
 
-function createConfigProvider(input: Readonly<Record<string, string | undefined>>): ServiceProvider {
+function createConfigProvider(
+	input: Readonly<Record<string, string | undefined>>,
+): ServiceProvider {
 	return resolveCoreProviderConfig(input).provider;
 }
 
-export { appConfigKeys, createConfigProvider, resolveCoreProviderConfig, resolveHttpResponsePolicy };
+export {
+	appConfigKeys,
+	createConfigProvider,
+	resolveCoreProviderConfig,
+	resolveHttpResponsePolicy,
+};

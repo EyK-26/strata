@@ -7,7 +7,6 @@ import {
 	safeFetch as nativeSafeFetch,
 	type SafeFetchOptions,
 } from '@getstrata/core/security/safeFetch';
-
 import type { DnsLookup } from '@getstrata/core/security/safeUrl';
 
 let lookup: DnsLookup | undefined;

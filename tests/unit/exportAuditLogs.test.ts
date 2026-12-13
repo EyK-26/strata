@@ -13,9 +13,7 @@ import { createNativePersistenceApplication } from '../helpers/nativePersistence
 
 const originalFetch = globalThis.fetch;
 
-function mockPublicDns(): void {
-
-}
+function mockPublicDns(): void {}
 
 let owner: Awaited<ReturnType<typeof createNativePersistenceApplication>> | undefined;
 

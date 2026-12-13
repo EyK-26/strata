@@ -1,5 +1,5 @@
-import type { DnsLookup } from '../../security/safeUrl';
 import { safeFetch } from '../../security/safeFetch';
+import type { DnsLookup } from '../../security/safeUrl';
 
 import type { OAuthProfile, OAuthProvider } from './types';
 
@@ -134,7 +134,12 @@ class GitHubOAuthProvider implements OAuthProvider {
 					'user-agent': this.options.userAgent,
 				},
 			},
-			{ timeoutMs: 10_000, maxRedirects: 0, production: this.options.production, lookup: this.options.lookup },
+			{
+				timeoutMs: 10_000,
+				maxRedirects: 0,
+				production: this.options.production,
+				lookup: this.options.lookup,
+			},
 		);
 
 		const profile: unknown = await profileResponse.json();
