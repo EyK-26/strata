@@ -1,6 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 
 import {
+	type DatabasePoolMetrics,
+	renderDatabasePoolMetrics,
 	renderTransactionAcquisitionMetrics,
 	type TransactionAcquisitionMetrics,
 } from '@getstrata/core/database/acquisitionMetrics';
@@ -65,6 +67,8 @@ interface MetricsRoutesOptions {
 	tracing?: Pick<TracingRuntime, 'metrics'>;
 	/** Fixed process-local observations; scrape does not reserve a database connection. */
 	transactionAcquisition?: Pick<TransactionAcquisitionMetrics, 'snapshot'>;
+	/** Borrowed process-local pool observations; scraping never acquires SQL authority. */
+	databasePools?: Pick<DatabasePoolMetrics, 'snapshot'>;
 	/** Explicit global failed-job observation; caller owns collector shutdown. */
 	failedJobs?: Pick<FailedJobMetricsCollector, 'collect'>;
 }
@@ -87,17 +91,24 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 			!options.outbox &&
 			!options.tracing &&
 			!options.transactionAcquisition &&
+			!options.databasePools &&
 			!options.failedJobs
 		) {
 			return Promise.resolve('');
 		}
 
 		const failure = (
-			name: 'queue' | 'outbox' | 'tracing' | 'database_acquisition' | 'queue_failed_job',
+			name:
+				| 'queue'
+				| 'outbox'
+				| 'tracing'
+				| 'database_acquisition'
+				| 'database_pool'
+				| 'queue_failed_job',
 		) =>
 			`# HELP strata_${name}_collector_success Whether the configured ${name} collection succeeded.\n# TYPE strata_${name}_collector_success gauge\nstrata_${name}_collector_success 0\n`;
 
-		const { tracing, transactionAcquisition } = options;
+		const { tracing, transactionAcquisition, databasePools } = options;
 
 		collection ??= Promise.all([
 			options.queue
@@ -120,6 +131,11 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 				? Promise.resolve()
 						.then(() => renderTransactionAcquisitionMetrics(transactionAcquisition.snapshot()))
 						.catch(() => failure('database_acquisition'))
+				: Promise.resolve(''),
+			databasePools
+				? Promise.resolve()
+						.then(() => renderDatabasePoolMetrics(databasePools.snapshot()))
+						.catch(() => failure('database_pool'))
 				: Promise.resolve(''),
 			options.failedJobs
 				? Promise.resolve()

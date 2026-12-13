@@ -71,8 +71,11 @@ export function databaseSessionContracts(
 	db.dialect = named.dialect;
 	// @ts-expect-error Capabilities are driver proof, never mutable caller assertions.
 	db.capabilities.savepoints = false;
-	// @ts-expect-error Unsupported isolation option is not silently accepted.
-	db.transaction(() => 1, { isolation: 'serializable' });
+	db.transaction(() => 1, { isolation: 'serializable', readOnly: true });
+	// @ts-expect-error Only PostgreSQL transaction isolation levels are accepted.
+	db.transaction(() => 1, { isolation: 'snapshot' });
+	// @ts-expect-error String flags cannot change the transaction mode.
+	db.transaction(() => 1, { readOnly: 'false' });
 	// @ts-expect-error Named binding definitions require explicit default selection.
 	createDatabaseBindings({
 		connections: { main: { driver: 'pgsql', url: 'postgres://strata@127.0.0.1:1/unopened_test' } },

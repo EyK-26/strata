@@ -388,7 +388,7 @@ test('outbox metrics run on owned, bounded read-only platform sessions', async (
 	expect(owner).toContain('scope.resolve(session)');
 	expect(collector).toContain('options.observeReadOnly(timeoutMs');
 	expect(owner).toContain('assertNoOwnedTransaction(');
-	expect(owner).toContain('SET TRANSACTION READ ONLY');
+	expect(owner).toContain('readOnly: true');
 	expect(owner).toContain('statement_timeout');
 	expect(owner).toContain('acquisitionSignal: scope.context.signal');
 	expect(collector).toContain('LIMIT $1');
@@ -400,7 +400,7 @@ test('outbox metrics run on owned, bounded read-only platform sessions', async (
 	expect(admission).toBeGreaterThanOrEqual(0);
 	expect(admission).toBeLessThan(routes.indexOf('(await collect())'));
 	expect(routes).toMatch(
-		/!options\.queue\s*&&\s*!options\.outbox\s*&&\s*!options\.tracing\s*&&\s*!options\.transactionAcquisition\s*&&\s*!options\.failedJobs/,
+		/!options\.queue\s*&&\s*!options\.outbox\s*&&\s*!options\.tracing\s*&&\s*!options\.transactionAcquisition\s*&&\s*!options\.databasePools\s*&&\s*!options\.failedJobs/,
 	);
 });
 

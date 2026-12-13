@@ -5,6 +5,7 @@ import { QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
 import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
+import { validTraceparent } from '../tracing/traceContext';
 
 import type { Job, JobContext } from './index';
 import type { JobRegistry } from './jobRegistry';
@@ -14,6 +15,7 @@ import type { QueueServices } from './queueServices';
 
 interface QueueJobEnvelope {
 	name: string;
+	traceparent?: string;
 	handoff?: string;
 	payload: Record<string, unknown>;
 	attempts?: number;
@@ -45,9 +47,16 @@ function snapshotQueueJobEnvelope(input: OutgoingQueueJobEnvelope): QueueJobEnve
 	for (const key of Reflect.ownKeys(input)) {
 		if (
 			typeof key !== 'string' ||
-			!['name', 'payload', 'attempts', 'jobId', 'deadlineAtMs', 'cancellable', 'handoff'].includes(
-				key,
-			)
+			![
+				'name',
+				'payload',
+				'attempts',
+				'jobId',
+				'deadlineAtMs',
+				'cancellable',
+				'handoff',
+				'traceparent',
+			].includes(key)
 		) {
 			throw new TypeError('Unknown queue envelope field.');
 		}
@@ -58,7 +67,10 @@ function snapshotQueueJobEnvelope(input: OutgoingQueueJobEnvelope): QueueJobEnve
 			throw new TypeError('Queue envelope must contain own data fields.');
 		}
 
-		if (descriptor.value !== undefined) {
+		if (
+			descriptor.value !== undefined &&
+			(key !== 'traceparent' || validTraceparent(descriptor.value))
+		) {
 			Object.defineProperty(data, key, { value: descriptor.value, enumerable: true });
 		}
 	}
@@ -127,11 +139,14 @@ function parseQueueJobEnvelope(rawPayload: string): QueueJobEnvelope | null {
 					'deadlineAtMs',
 					'cancellable',
 					'handoff',
+					'traceparent',
 				].includes(key),
 		)
 	) {
 		return null;
 	}
+
+	const traceparent = 'traceparent' in parsed ? parsed.traceparent : undefined;
 
 	const handoff = 'handoff' in parsed ? parsed.handoff : undefined;
 
@@ -189,6 +204,7 @@ function parseQueueJobEnvelope(rawPayload: string): QueueJobEnvelope | null {
 	}
 
 	return {
+		...(validTraceparent(traceparent) ? { traceparent } : {}),
 		...(cancellable ? { cancellable: true } : {}),
 		...(deadlineAtMs === undefined ? {} : { deadlineAtMs }),
 		...(handoff === undefined ? {} : { handoff }),

@@ -25,17 +25,17 @@ assert(
 );
 
 for (const subpath of canonical) {
-	assert.equal(core.exports['./' + subpath].import, './dist/entries/' + subpath + '.js');
+	assert.equal(core.exports[`./${subpath}`].import, `./dist/entries/${subpath}.js`);
 }
 
 for (const [name, entry] of Object.entries(core.exports)) {
 	assert(entry && typeof entry === 'object');
 	const target = Reflect.get(entry, 'import');
 
-	assert.equal(typeof target, 'string', 'Missing runtime target: ' + name);
+	assert.equal(typeof target, 'string', `Missing runtime target: ${name}`);
 	assert(
-		graph.some((file) => './dist/' + file.path === target),
-		'Missing public entry: ' + name,
+		graph.some((file) => `./dist/${file.path}` === target),
+		`Missing public entry: ${name}`,
 	);
 }
 
@@ -43,17 +43,19 @@ for (const file of graph) {
 	for (const dependency of file.imports) {
 		assert(
 			!dependency.path.startsWith('@getstrata/core') && !dependency.path.startsWith('#strata-'),
-			'Unresolved framework identity edge in ' + file.path + ': ' + dependency.path,
+			`Unresolved framework identity edge in ${file.path}: ${dependency.path}`,
 		);
 	}
 }
 
 // Every public token must use the canonical opaque brand, including tokens defined in the root bundle.
-const rootExports = await import(join(root, 'packages/strata-core/dist/index.js'));
+const dist = join(root, 'packages/strata-core/dist');
 
-const canonicalTokens = await import('@getstrata/core/contracts/token');
+const rootExports = await import(join(dist, 'index.js'));
 
-const canonicalServices = await import('@getstrata/core/contracts/services');
+const canonicalTokens = await import(join(dist, 'entries/contracts/token.js'));
+
+const canonicalServices = await import(join(dist, 'entries/contracts/services.js'));
 
 for (const [name, value] of Object.entries(rootExports)) {
 	if (!name.endsWith('_TOKEN')) {
@@ -71,9 +73,7 @@ for (const [name, value] of Object.entries(rootExports)) {
 }
 
 // The policy adapter is consumed by installed bootstrap; source aliases must not hide missing exports.
-const queuePolicy = await import(
-	join(root, 'packages/strata-core/dist/entries/queue/queueConfig.js')
-);
+const queuePolicy = await import(join(dist, 'entries/queue/queueConfig.js'));
 
 for (const name of ['resolveQueueConfig', 'snapshotQueueRetryPolicy', 'readQueueVisibilityMs']) {
 	assert.equal(typeof queuePolicy[name], 'function', `Queue policy artifact is missing ${name}`);

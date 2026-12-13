@@ -27,6 +27,7 @@ import type {
 import type { AttachedSession, BoundRegistry, SessionAuthority } from './modelRegistry';
 import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';
+import { assertBusinessTransactionSql, transactionBeginSql } from './transactionSql';
 
 /**
  * Adjacent registrations with one key collect into a shared identity after commit, then
@@ -149,10 +150,17 @@ function snapshotTransactionOptions(input: TransactionOptions): TransactionOptio
 	const result: {
 		acquisitionSignal?: AbortSignal;
 		acquisitionMetrics?: TransactionOptions['acquisitionMetrics'];
+		isolation?: TransactionOptions['isolation'];
+		readOnly?: boolean;
 	} = {};
 
 	for (const key of Reflect.ownKeys(input)) {
-		if (key !== 'acquisitionSignal' && key !== 'acquisitionMetrics') {
+		if (
+			key !== 'acquisitionSignal' &&
+			key !== 'acquisitionMetrics' &&
+			key !== 'isolation' &&
+			key !== 'readOnly'
+		) {
 			throw new PersistenceError('DATABASE_CONFIG_INVALID');
 		}
 
@@ -169,6 +177,12 @@ function snapshotTransactionOptions(input: TransactionOptions): TransactionOptio
 
 	if (result.acquisitionSignal !== undefined) {
 		signalAborted.call(result.acquisitionSignal);
+	}
+
+	try {
+		transactionBeginSql(result);
+	} catch {
+		throw new PersistenceError('DATABASE_CONFIG_INVALID');
 	}
 
 	return Object.freeze(result);
@@ -325,6 +339,8 @@ class TransactionRuntime {
 				try {
 					assertActive();
 					const statement = snapshotStatement(input);
+
+					assertBusinessTransactionSql(statement.text);
 
 					return this.operations.operation(() => {
 						assertActive();
@@ -856,7 +872,7 @@ class TransactionRuntime {
 						task,
 						attempt,
 						pool,
-						(callback) => pin.begin(callback),
+						(callback) => pin.begin(callback, settings),
 						work,
 						admission,
 					);

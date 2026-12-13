@@ -6,6 +6,7 @@ import { defineModel, Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
 import type { KeysetCursor } from '@getstrata/core/pagination';
 
+import type { SqlStatement } from '../../../src/core/database/driverPorts';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 
 type Row = {
@@ -98,12 +99,16 @@ async function withFixture(
 		db: { unsafe: <T>(text: string, params?: readonly unknown[]) => Promise<readonly T[]> };
 		Visible: import('@getstrata/core/database/definitions').BoundModel<Row, 'id', VisibleModel>;
 		Parent: import('@getstrata/core/database/definitions').BoundModel<Row, 'id', ParentModel>;
+		statements: SqlStatement[];
 		collisionRepository: BaseRepository<{ id: number; __STRATA_KEYSET_0: string }, 'id'>;
 	}) => unknown,
 ) {
+	const statements: SqlStatement[] = [];
+
 	return withIsolatedBoundDatabase(
 		'b1_keysetpage',
 		{
+			observe: (statement) => statements.push(statement),
 			definition: {
 				default: 'test',
 				repositories: [repositoryDefinition, collisionDefinition],
@@ -123,6 +128,7 @@ async function withFixture(
 				"INSERT INTO keyset_rows VALUES (10,'2030-01-01 00:00:00.000001',1,'a',1.0000000000000002,NULL),(2,'2030-01-01 00:00:00.000002',1,'b',1.0000000000000004,NULL),(8,'2030-01-01 00:00:00.000002',1,'c',2,NULL),(1,'2030-01-02',0,'hidden',3,NULL),(3,'2030-01-03',1,'deleted',4,'2030-01-04')",
 			);
 			await work({
+				statements,
 				repo: database.repository(repositoryDefinition),
 				db,
 				Visible: database.model(visibleDefinition),
@@ -379,4 +385,102 @@ test('three-column mixed ordering compares every equal prefix', async ({ repo, d
 	} while (cursor);
 
 	expect(ids).toEqual([1, 10, 2, 12, 8]);
+});
+
+test('offset bounds reject before SQL through repository and model entry points', async ({
+	repo,
+	Visible,
+	statements,
+}) => {
+	for (const value of [0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '2', null]) {
+		for (const options of [
+			{ page: value, perPage: 1 },
+			{ page: 1, perPage: value },
+		]) {
+			for (const run of [
+				() => repo.paginate(options as never),
+				() => repo.query().paginate(options as never),
+				() => Visible.query().paginate(options as never),
+			]) {
+				statements.length = 0;
+				await expect(run()).rejects.toBeInstanceOf(RangeError);
+				expect(statements).toEqual([]);
+			}
+		}
+	}
+
+	for (const options of [
+		{ page: 1, perPage: 1001 },
+		{ page: Number.MAX_SAFE_INTEGER, perPage: 2 },
+		{ page: Number.MAX_SAFE_INTEGER, perPage: 1000 },
+	]) {
+		statements.length = 0;
+		await expect(repo.paginate(options)).rejects.toBeInstanceOf(RangeError);
+		expect(statements).toEqual([]);
+	}
+});
+
+test('offset page bounds retain scoped results, empty metadata and explicit SQL offsets', async ({
+	repo,
+	Visible,
+	statements,
+}) => {
+	statements.length = 0;
+	const result = await Visible.query().orderBy({ id: 'asc' }).paginate({ page: 2, perPage: 1 });
+
+	expect(result.data.map((row) => row.get('id'))).toEqual([8]);
+	expect(result.meta).toEqual({ page: 2, per_page: 1, total: 3, last_page: 3 });
+	expect(statements).toHaveLength(2);
+	expect(statements[0]?.text).toContain('COUNT(');
+	expect(statements[1]?.text).toContain('LIMIT 1 OFFSET 1');
+	expect(statements[1]?.text).toContain('IS NULL');
+	expect(statements[1]?.params).toContain(1);
+
+	statements.length = 0;
+	const empty = await repo.query().where({ id: -1 }).paginate({ page: 4, perPage: 1000 });
+
+	expect(empty).toEqual({
+		data: [],
+		meta: { page: 4, per_page: 1000, total: 0, last_page: 1 },
+	});
+	expect(statements).toHaveLength(1);
+});
+
+test('cursor metadata names scalar, compound and projected input boundaries', async ({
+	repo,
+	Visible,
+}) => {
+	const first = await repo.query().orderBy({ id: 'asc' }).cursorPaginate({ perPage: 1 });
+
+	expect(first.meta.current_cursor).toBeNull();
+	expect(first.meta).not.toHaveProperty('prev_cursor');
+	const scalar = await Visible.cursorPaginate({ perPage: 1, cursor: 2 });
+
+	expect(scalar.meta.current_cursor).toBe(2);
+	expect(scalar.data.map((row) => row.get('id'))).toEqual([8]);
+	const compoundFirst = await repo.keysetPaginate({ perPage: 1, orderBy: order });
+
+	const cursor = requireCursor(compoundFirst.meta.next_cursor);
+
+	const compound = await repo.keysetPaginate({ perPage: 1, orderBy: order, cursor });
+
+	expect(compound.meta.current_cursor).toEqual(cursor);
+	expect(compound.meta).not.toHaveProperty('prev_cursor');
+	expect(compound.data.map((row) => row.id)).toEqual([8]);
+	const projected = await repo.query().projectKeyset(['label'], {
+		perPage: 1,
+		orderBy: order,
+		cursor,
+	});
+
+	expect(projected.meta.current_cursor).toEqual(cursor);
+	expect(projected.data).toEqual([{ label: 'c' }]);
+	const empty = await repo.query().where({ id: -1 }).keysetPaginate({
+		perPage: 1,
+		orderBy: order,
+		cursor,
+	});
+
+	expect(empty.meta.current_cursor).toEqual(cursor);
+	expect(empty.meta.next_cursor).toBeNull();
 });

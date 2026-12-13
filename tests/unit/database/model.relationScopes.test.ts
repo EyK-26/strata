@@ -99,6 +99,9 @@ class ParentEntity extends Model<P, 'id'> {
 	firstChild() {
 		return this.hasOne(ChildDefinition, 'parent_id');
 	}
+	lastChild() {
+		return this.hasOne(ChildDefinition, 'parent_id').orderBy({ id: 'desc' });
+	}
 	child() {
 		return this.belongsTo(ChildDefinition, 'child_id');
 	}
@@ -379,6 +382,52 @@ async function withModels(work: (models: ReturnType<typeof graph>) => Promise<vo
 }
 
 describe('related target model scopes', () => {
+	test('hasOne eager bounds retain scope and ordering for every owner', async () => {
+		await withModels(async ({ database, Parent, trace }) => {
+			await database.execute({
+				text: "INSERT INTO scope_children VALUES(10,1,1,NULL),(11,1,1,NULL),(12,2,1,NULL),(13,2,1,NULL),(98,1,0,NULL),(99,2,1,'deleted')",
+				params: [],
+			});
+			trace.calls = 0;
+			trace.sqlLog = [];
+			const rows = await Parent.query()
+				.orderBy({ id: 'asc' })
+				.with('firstChild', 'lastChild')
+				.get();
+
+			expect(rows.map((row) => row.loaded<{ id: number }>('firstChild')?.id)).toEqual([
+				1,
+				3,
+				undefined,
+				undefined,
+			]);
+			expect(rows.map((row) => row.loaded<{ id: number }>('lastChild')?.id)).toEqual([
+				11,
+				13,
+				undefined,
+				undefined,
+			]);
+			expect(trace.calls).toBe(3);
+			const windows = trace.sqlLog.filter((sql) => sql.includes('ROW_NUMBER()'));
+
+			expect(windows).toHaveLength(2);
+			for (const sql of windows) {
+				expect(sql).toContain('PARTITION BY "scope_children"."parent_id"');
+				expect(sql).toContain('"__strata_eager_row_number" <= 1');
+				expect(sql).toContain('IS NULL');
+				expect(sql).toContain('"scope_children"."active" =');
+			}
+
+			expect(windows.some((sql) => sql.includes('"scope_children"."id" DESC'))).toBe(true);
+			const parent = await Parent.findOrFail(1);
+
+			expect((await parent.lastChild().get())?.id).toBe(11);
+			expect(await parent.firstChild().count()).toBe(3);
+			await parent.load('lastChild');
+			expect(parent.loaded<{ id: number }>('lastChild')?.id).toBe(11);
+		});
+	});
+
 	test('resolving relations rejects persistence methods, accessors and lookalikes before SQL', async () => {
 		await withModels(async ({ Parent, trace }) => {
 			const parent = await Parent.findOrFail(1);
