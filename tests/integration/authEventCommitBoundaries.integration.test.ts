@@ -159,6 +159,10 @@ test('database sessions rotate, isolate devices and never renew past either dead
 				const browser = (cookie: string) =>
 					new Request('https://example.test', { headers: { cookie: cookie.split(';')[0] ?? '' } });
 
+				const named = new CookieSessionStore(database, policy, 'secret', config, 'SecureShop');
+
+				expect(named.cookieHeader(user, 'fixture')).toEndWith('; Secure');
+				expect(named.clearCookieHeader()).toEndWith('; Secure');
 				const first = await auth.signIn(user);
 
 				expect(first.setCookie).toContain('HttpOnly; SameSite=Lax; Max-Age=7200; Secure');

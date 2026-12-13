@@ -318,7 +318,7 @@ export class CookieSessionStore {
 			return header;
 		}
 
-		return header.includes('Secure') ? header : `${header}; Secure`;
+		return `${header}; Secure`;
 	}
 
 	async create(user: SessionUser, meta: SessionCreateMeta = {}): Promise<string> {
