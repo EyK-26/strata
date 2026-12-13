@@ -7,11 +7,8 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const root = resolve(import.meta.dir, '../../..');
 
@@ -44,8 +41,8 @@ test.each(['headers', 'token'] as const)(
 		generateProject({
 			projectName: 'snapshot',
 			targetDir: directory,
-			layers: layersFromFlags(
-				parseCreateStrataArgs(['snapshot', `--auth=${auth}`, '--tenancy=none', '--yes']),
+			layers: fixtureLayers(
+				parseFixtureArgs(['snapshot', `--auth=${auth}`, '--tenancy=none', '--yes']),
 			),
 			templateRoot: resolveTemplateRoot(),
 		});

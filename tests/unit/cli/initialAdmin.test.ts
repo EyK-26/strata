@@ -3,15 +3,12 @@ import { expect, test } from 'bun:test';
 import { type InitialAdminInput, runInitialAdminCommand } from '@getstrata/cli/initialAdmin';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
 import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli.ts';
 import {
 	renderInitialAdminCommand,
 	renderInitialAdminMigration,
 } from '../../../packages/strata-starter/src/renderInitialAdmin.ts';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const args = [
 	'--email',
@@ -130,7 +127,7 @@ test('tenant selection is explicit and credential-bearing provider errors are re
 
 test('only user-auth starters generate the explicit admin command and claim migration', () => {
 	for (const auth of ['headers', 'cookie', 'token', 'jwt', 'cookie-token-jwt']) {
-		const layers = layersFromFlags(parseCreateStrataArgs(['admin-test', '--auth', auth, '--yes']));
+		const layers = fixtureLayers(parseFixtureArgs(['admin-test', '--auth', auth, '--yes']));
 
 		const generated = renderInitialAdminCommand(compileStarterFeatures(layers));
 

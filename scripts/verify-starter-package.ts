@@ -57,18 +57,31 @@ try {
 	await run([process.execPath, 'install', '--ignore-scripts']);
 	const cli = join(root, 'node_modules/.bin/create-strata');
 
-	assert.match(await run([process.execPath, cli, '--help']), /create-strata/);
-	for (const frontend of ['api', 'react']) {
+	const help = await run([process.execPath, cli, '--help']);
+
+	assert.match(help, /create-strata/);
+	assert.match(help, /--api-tokens/);
+	assert.doesNotMatch(help, /--auth/);
+	await assert.rejects(
+		run([process.execPath, cli, 'old', '--auth=headers', '--yes']),
+		/--api-tokens/,
+	);
+	assert.ok(!existsSync(join(root, 'old')));
+	for (const [name, frontend, auth] of [
+		['api', 'api', 'token'],
+		['react', 'react', 'cookie'],
+		['combined', 'react', 'cookie-token'],
+	] as const) {
 		await run([
 			process.execPath,
 			cli,
-			frontend,
+			name,
 			`--frontend=${frontend}`,
-			'--auth=cookie-token',
+			...(auth === 'cookie-token' ? ['--api-tokens'] : []),
 			'--yes',
 			'--no-docker',
 		]);
-		const app = join(root, frontend);
+		const app = join(root, name);
 
 		assert.ok(existsSync(join(app, 'tsconfig.json')), 'Base templates must be copied');
 		assert.ok(existsSync(join(app, 'src/bootstrap/createApp.ts')), 'Application must be generated');
@@ -77,7 +90,15 @@ try {
 		assert.equal(generated.dependencies['@getstrata/core'], `^${manifest.version}`);
 		const agents = await readFile(join(app, 'AGENTS.md'), 'utf8');
 
-		assert.ok(agents.includes(`frontend=${frontend}; database=postgres; auth=cookie-token;`));
+		assert.ok(agents.includes(`frontend=${frontend}; database=postgres; auth=${auth};`));
+		const layers = JSON.parse(await readFile(join(app, 'strata.layers.json'), 'utf8'));
+
+		assert.equal(layers.layers.auth, auth);
+		const env = await readFile(join(app, '.env'), 'utf8');
+
+		assert.doesNotMatch(env, /^AUTH_DEV_HEADERS=true|^JWT_SECRET=/m);
+		assert.equal(/^SESSION_SECRET=.+/m.test(env), frontend === 'react');
+		assert.match(env, /^TOKEN_HASH_PEPPER=.+/m);
 		assert.ok(agents.includes('src/models/register.ts'));
 		assert.ok(agents.includes('database.model(Product)'));
 		assert.ok(!agents.includes('validate:host'));

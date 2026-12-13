@@ -9,13 +9,10 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../packages/strata-starter/src/parseArgs.ts';
 import { candidatePackage } from '../../scripts/candidate-packages';
 
 import { GeneratedSecurityAppOwner } from './generatedSecurityAppOwner';
+import { fixtureLayers, parseFixtureArgs, publishedStarterArgs } from './starterFixture.ts';
 
 const repoRoot = join(import.meta.dir, '../..');
 
@@ -94,7 +91,7 @@ export async function createGeneratedSecurityApp(
 		'--yes',
 	];
 
-	const layers = layersFromFlags(parseCreateStrataArgs(['security-acceptance', ...flags]));
+	const layers = fixtureLayers(parseFixtureArgs(['security-acceptance', ...flags]));
 
 	if (!['none', 'rls'].includes(layers.tenancy)) {
 		throw new Error('Invalid generated fixture tenancy override.');
@@ -125,10 +122,6 @@ export async function createGeneratedSecurityApp(
 				throw new Error('Exact published version required.');
 			}
 
-			// Generators before 7.0 need PostgreSQL selected explicitly.
-			const published =
-				Number(options.publishedVersion.split('.')[0]) < 7 ? ['--database=postgres'] : [];
-
 			await owner.runChild(
 				[
 					'bun',
@@ -136,8 +129,7 @@ export async function createGeneratedSecurityApp(
 					'--bun',
 					`create-strata@${options.publishedVersion}`,
 					'app',
-					...published,
-					...flags,
+					...publishedStarterArgs(flags, options.publishedVersion),
 				],
 				root,
 				60000,

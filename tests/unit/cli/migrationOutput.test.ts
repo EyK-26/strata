@@ -5,11 +5,8 @@ import { join } from 'node:path';
 
 import { migrateCommand } from '../../../packages/strata-cli/src/commands/migrate.ts';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
 import { renderMigrateTs } from '../../../packages/strata-starter/src/renderMigrations.ts';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 import { captureConsole } from './helpers';
 
@@ -84,7 +81,7 @@ export function close(){console.log("closed");}
 
 test('generated migrations connect native progress and return the applied count', () => {
 	const plan = compileStarterFeatures(
-		layersFromFlags(parseCreateStrataArgs(['--frontend=api', '--auth=headers', '--yes'])),
+		fixtureLayers(parseFixtureArgs(['--frontend=api', '--auth=headers', '--yes'])),
 	);
 
 	const source = renderMigrateTs(plan);

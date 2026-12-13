@@ -10,12 +10,9 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
 import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli.ts';
 import { createGeneratedSourceApps } from '../../helpers/generatedSourceApps.ts';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 import { captureConsole, repoRoot } from './helpers';
 
@@ -41,14 +38,14 @@ async function tempDir(): Promise<string> {
 }
 
 function generateFromArgs(directory: string, argv: string[]): string {
-	const flags = parseCreateStrataArgs(argv);
+	const flags = parseFixtureArgs(argv);
 
 	const name = flags.projectName ?? 'app';
 
 	generateProject({
 		projectName: name,
 		targetDir: join(directory, name),
-		layers: layersFromFlags(flags),
+		layers: fixtureLayers(flags),
 		templateRoot: resolveTemplateRoot(),
 	});
 
@@ -160,7 +157,12 @@ describe('generated src/cli/register.ts', () => {
 	test('loadAppCommands sees product CLI commands and help lists them', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['cli-register-help', '--frontend=api', '--yes']);
+		const app = generateFromArgs(root, [
+			'cli-register-help',
+			'--frontend=api',
+			'--auth=headers',
+			'--yes',
+		]);
 
 		const resolved = await resolveApp(app);
 

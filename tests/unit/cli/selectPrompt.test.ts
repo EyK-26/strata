@@ -136,6 +136,24 @@ describe('raw TTY detection', () => {
 });
 
 describe('createReadlinePrompter', () => {
+	test('external API tokens require an affirmative answer in line mode', async () => {
+		for (const answer of ['', 'no', 'yes']) {
+			const input = new PassThrough();
+
+			const output = new PassThrough();
+
+			output.resume();
+			const prompter = createReadlinePrompter({ input, output });
+
+			const pending = prompter.confirm('Add external API tokens?', false);
+
+			await Promise.resolve();
+			await Promise.resolve();
+			input.write(`${answer}\n`);
+			await expect(pending).resolves.toBe(answer === 'yes');
+		}
+	});
+
 	test('uses the arrow list when setRawMode exists', async () => {
 		const input = new PassThrough() as PassThrough & {
 			isTTY: boolean;

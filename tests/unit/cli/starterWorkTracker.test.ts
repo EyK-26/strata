@@ -8,12 +8,9 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
 import { defaultLayers } from '../../../packages/strata-starter/src/presets.ts';
 import { renderWorkTrackerMigration } from '../../../packages/strata-starter/src/renderWorkTracker.ts';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const owned: string[] = [];
 
@@ -49,8 +46,8 @@ for (const [frontend, auth] of [
 		owned.push(root);
 		const targetDir = join(root, 'app');
 
-		const layers = layersFromFlags(
-			parseCreateStrataArgs([
+		const layers = fixtureLayers(
+			parseFixtureArgs([
 				'app',
 				'--yes',
 				`--frontend=${frontend}`,
@@ -116,7 +113,7 @@ for (const [frontend, auth] of [
 }
 
 test('the RLS work tracker checks tenant ownership without a session bypass', () => {
-	const layers = layersFromFlags(parseCreateStrataArgs(['--yes', '--auth=token', '--tenancy=rls']));
+	const layers = fixtureLayers(parseFixtureArgs(['--yes', '--auth=token', '--tenancy=rls']));
 
 	const sql = renderWorkTrackerMigration(compileStarterFeatures(layers, 'work-tracker'));
 

@@ -1,10 +1,6 @@
 import { expect, test } from 'bun:test';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
 import { renderAuthProvider } from '../../../packages/strata-starter/src/renderAuth.ts';
 import { renderAuthHttp } from '../../../packages/strata-starter/src/renderAuthFlows.ts';
 import { renderStarterSchemaMigration } from '../../../packages/strata-starter/src/renderMigrations.ts';
@@ -12,6 +8,7 @@ import {
 	renderUserFactory,
 	renderUserModel,
 } from '../../../packages/strata-starter/src/renderModels.ts';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 for (const tenancy of ['none', 'rls']) {
 	for (const enabled of [false, true]) {
@@ -22,7 +19,7 @@ for (const tenancy of ['none', 'rls']) {
 				args.push('--mfa');
 			}
 
-			const plan = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(args)));
+			const plan = compileStarterFeatures(fixtureLayers(parseFixtureArgs(args)));
 
 			const schema = renderStarterSchemaMigration(plan);
 

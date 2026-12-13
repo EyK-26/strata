@@ -157,7 +157,7 @@ describe('starter security flows', () => {
 		const app = generateFromArgs(root, [
 			'sec-sql',
 			'--frontend=react',
-			'--auth=cookie-token',
+			'--api-tokens',
 			'--tenancy=rls',
 			'--scim',
 			'--mfa',
@@ -203,7 +203,7 @@ describe('starter security flows', () => {
 		const app = generateFromArgs(root, [
 			'sec-boot',
 			'--frontend=react',
-			'--auth=cookie-token',
+			'--api-tokens',
 			'--tenancy=rls',
 			'--scim',
 			'--mfa',

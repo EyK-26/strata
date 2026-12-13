@@ -173,7 +173,6 @@ try {
 			'--frontend=react',
 			// Generators before 7.0 need PostgreSQL selected explicitly.
 			...(published && Number(published.split('.')[0]) < 7 ? ['--database=postgres'] : []),
-			'--auth=cookie',
 			'--tenancy=none',
 			'--cache=redis',
 			'--queue=redis',

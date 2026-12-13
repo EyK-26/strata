@@ -13,14 +13,11 @@ import {
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
 import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
-import {
 	ensureLocalPostgresOperationsRole,
 	postgresOperationsRoleSql,
 	resolveLocalOperationsRole,
 } from '../../../src/bootstrap/postgresOperationsRole.ts';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const roots: string[] = [];
 
@@ -38,8 +35,8 @@ for (const tenancy of ['rls', 'none'] as const) {
 		generateProject({
 			projectName: 'local-ops',
 			targetDir: app,
-			layers: layersFromFlags(
-				parseCreateStrataArgs([
+			layers: fixtureLayers(
+				parseFixtureArgs([
 					'local-ops',
 					'--yes',
 					`--tenancy=${tenancy}`,

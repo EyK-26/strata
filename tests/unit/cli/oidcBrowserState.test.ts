@@ -12,9 +12,7 @@ import {
 } from '../../../packages/strata-starter/src/parseArgs.ts';
 
 function oidcRoutes(succeeds = true) {
-	const plan = compileStarterFeatures(
-		layersFromFlags(parseCreateStrataArgs(['--auth=cookie', '--oidc'])),
-	);
+	const plan = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['--oidc'])));
 
 	const source = renderApiAuthRoutes(createAuthRenderingContext(plan));
 

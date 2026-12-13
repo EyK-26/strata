@@ -14,10 +14,10 @@ This scoped package provides the same generator and also works directly:
 bunx @getstrata/starter my-app
 ```
 
-The wizard selects a frontend, authentication, tenancy, cache, queue, mail, and optional integrations. For unattended generation:
+React apps use browser sessions. Add `--api-tokens` for external clients. Choose `--frontend=api` for a JSON API with opaque tokens. Use `--yes` for unattended generation.
 
 ```bash
-bunx @getstrata/starter my-app --yes --frontend=react --auth=cookie --docker
+bunx @getstrata/starter my-app --yes --frontend=react --docker
 ```
 
 Use `--help` for supported flags. A target can be a project name or directory path. Existing output paths are refused, including with `--force`.

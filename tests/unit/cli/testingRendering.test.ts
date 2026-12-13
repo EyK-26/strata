@@ -1,11 +1,8 @@
 import { expect, test } from 'bun:test';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs';
 import { renderHttpTest } from '../../../packages/strata-starter/src/renderTesting';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 for (const args of [
 	['--frontend=api', '--auth=headers', '--tenancy=none'],
@@ -14,7 +11,7 @@ for (const args of [
 	['--frontend=react', '--auth=cookie', '--tenancy=rls'],
 ]) {
 	test('HTTP test example uses the real composition for ' + args.join(' '), () => {
-		const layers = layersFromFlags(parseCreateStrataArgs(['test-app', ...args]));
+		const layers = fixtureLayers(parseFixtureArgs(['test-app', ...args]));
 
 		const plan = compileStarterFeatures(layers);
 

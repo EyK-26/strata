@@ -13,14 +13,11 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../packages/strata-starter/src/parseArgs.ts';
 import { collectSpawnOutput } from '../../scripts/bun-test-output.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { installQualificationNotes } from '../helpers/qualificationNotes';
+import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
 import { installGeneratedAppDependencies } from '../unit/cli/helpers';
 
 for (const [frontend, auth, tenancy] of [
@@ -84,8 +81,8 @@ for (const [frontend, auth, tenancy] of [
 				generateProject({
 					projectName: 'runtime',
 					targetDir: app,
-					layers: layersFromFlags(
-						parseCreateStrataArgs([
+					layers: fixtureLayers(
+						parseFixtureArgs([
 							'runtime',
 							`--tenancy=${tenancy}`,
 							`--frontend=${frontend}`,

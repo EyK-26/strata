@@ -1,8 +1,8 @@
 # Authentication and authorization
 
-You choose the frontend. You also choose how clients prove who they are. Register the guards you need. Do not enable every option "just in case."
-
-Generated acceptance exercises one supported mix: cookie sessions for HTML, opaque tokens for JSON, and short-lived JWTs. Copy those patterns, not every class in `@getstrata/core/auth`.
+React apps use cookie sessions. Add `--api-tokens` for external clients. The
+API-only starter uses opaque bearer tokens. Other guards, including JWT, are
+available to applications through explicit framework configuration.
 
 ## Strength ladder
 

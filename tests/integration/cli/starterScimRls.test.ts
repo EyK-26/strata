@@ -17,13 +17,10 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { postgresAdminTest } from '../../helpers/infrastructure';
 import { createOperationsRole } from '../../helpers/operationsRole';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 import { installGeneratedAppDependencies, repoRoot } from '../../unit/cli/helpers';
 
 type FixtureUserRow = Record<string, unknown> & {
@@ -100,7 +97,7 @@ postgresAdminTest(
 		try {
 			const app = join(root, 'app');
 
-			const flags = parseCreateStrataArgs([
+			const flags = parseFixtureArgs([
 				'app',
 				'--frontend=api',
 				'--tenancy=rls',
@@ -112,7 +109,7 @@ postgresAdminTest(
 			generateProject({
 				projectName: 'app',
 				targetDir: app,
-				layers: layersFromFlags(flags),
+				layers: fixtureLayers(flags),
 				templateRoot: resolveTemplateRoot(),
 			});
 			await installObserverFixture(app);

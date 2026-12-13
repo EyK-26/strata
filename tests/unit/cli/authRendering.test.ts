@@ -6,18 +6,15 @@ import { isUniqueConstraintError, PersistenceError } from '@getstrata/core/datab
 import { ConflictError } from '@getstrata/core/errors/http';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
 import * as auth from '../../../packages/strata-starter/src/renderAuth.ts';
 import baselines from '../../fixtures/scaffolds/auth-rendering-canonical.sha256.json';
 import profiles from '../../fixtures/scaffolds/auth-rendering-profiles.json';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 // Hash the complete emitted artifact without normalization.
 for (const { name, args, hashes } of baselines) {
 	test(`auth rendering matches canonical full artifacts: ${name}`, () => {
-		const layers = layersFromFlags(parseCreateStrataArgs(args));
+		const layers = fixtureLayers(parseFixtureArgs(args));
 
 		const artifacts = {
 			module: auth.renderAuthModule(compileStarterFeatures(layers)),
@@ -44,8 +41,8 @@ test('canonical auth artifact inventory covers the 30 supported profiles', () =>
 });
 
 function renderedSignup() {
-	const layers = layersFromFlags(
-		parseCreateStrataArgs(['--frontend=api', '--auth=token', '--tenancy=none']),
+	const layers = fixtureLayers(
+		parseFixtureArgs(['--frontend=api', '--auth=token', '--tenancy=none']),
 	);
 
 	const source = auth.renderAuthModule(compileStarterFeatures(layers));
@@ -74,9 +71,7 @@ test('generated signup imports the neutral unique classifier and preserves domai
 	}
 
 	expect(
-		auth.renderAuthModule(
-			compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(profile.args))),
-		),
+		auth.renderAuthModule(compileStarterFeatures(fixtureLayers(parseFixtureArgs(profile.args)))),
 	).toContain('throw new ConflictError("MFA configuration changed. Reload and confirm again.")');
 });
 

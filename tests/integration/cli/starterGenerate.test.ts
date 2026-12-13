@@ -91,13 +91,22 @@ import {
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
-import { type Prompter, promptLayers } from '../../../packages/strata-starter/src/prompt.ts';
+import {
+	type Prompter,
+	promptLayers,
+	resolveStarterPlan,
+} from '../../../packages/strata-starter/src/prompt.ts';
 import { candidatePackage } from '../../../scripts/candidate-packages.ts';
 import { bootstrapOnFreePort } from '../../helpers/freePort.ts';
 import { waitForHealthDegradation } from '../../helpers/healthProbeExpiry';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
+import {
+	fixtureLayers,
+	parseFixtureArgs,
+	publishedStarterArgs,
+} from '../../helpers/starterFixture.ts';
 import { appTest, installGeneratedAppDependencies, repoRoot } from '../../unit/cli/helpers';
 
 const tempDirectories: string[] = [];
@@ -270,14 +279,14 @@ async function generatedScimSource(app: string): Promise<string> {
 }
 
 function generateFromArgs(directory: string, argv: string[]): string {
-	const flags = parseCreateStrataArgs(argv);
+	const flags = parseFixtureArgs(argv);
 
 	const name = flags.projectName ?? 'app';
 
 	generateProject({
 		projectName: name,
 		targetDir: join(directory, name),
-		layers: layersFromFlags(flags),
+		layers: fixtureLayers(flags),
 		templateRoot: resolveTemplateRoot(),
 	});
 
@@ -370,14 +379,43 @@ describe('create-strata args', () => {
 		expect(layers.docker.enabled).toBe(false);
 	});
 
-	test('API defaults to headers and preserves explicitly selected cookie auth', () => {
+	test('API apps use tokens and React apps can add external clients', () => {
 		expect(layersFromFlags(parseCreateStrataArgs(['api', '--frontend=api', '--yes'])).auth).toBe(
-			'headers',
+			'token',
 		);
-		expect(
-			layersFromFlags(parseCreateStrataArgs(['api', '--frontend=api', '--auth=cookie', '--yes']))
-				.auth,
-		).toBe('cookie');
+		const flags = parseCreateStrataArgs(['demo', '--api-tokens', '--no-interactive']);
+
+		expect(layersFromFlags(flags).auth).toBe('cookie-token');
+	});
+
+	test('unattended API creation derives tokens without prompting', async () => {
+		const flags = parseCreateStrataArgs(['--frontend', 'api', '--no-interactive']);
+
+		const plan = await resolveStarterPlan(flags, scriptedPrompter({}));
+
+		expect(plan.projectName).toBe('strata-app');
+		expect(plan.layers.auth).toBe('token');
+		expect(plan.layers.frontend).toBe('api');
+	});
+
+	test('rejects both spellings of the old selector with migration guidance', () => {
+		for (const args of [['--auth=headers'], ['--auth', 'cookie'], ['--auth=jwt']]) {
+			expect(() => parseCreateStrataArgs(args)).toThrow(/--frontend=api.*--api-tokens/);
+		}
+	});
+
+	test('published smoke tests use real starter choices and refuse unsupported profiles', () => {
+		const flags = ['--frontend=react', '--auth=cookie-token-jwt'];
+
+		expect(publishedStarterArgs(flags, '6.0.0')).toEqual(['--database=postgres', ...flags]);
+		expect(() => publishedStarterArgs(flags, '7.0.0')).toThrow('react/cookie-token-jwt');
+		expect(publishedStarterArgs([...flags, '--auth', 'cookie-token'], '7.0.0')).toEqual([
+			'--frontend=react',
+			'--api-tokens',
+		]);
+		expect(publishedStarterArgs(['--frontend=api', '--auth=token'], '7.0.0')).toEqual([
+			'--frontend=api',
+		]);
 	});
 
 	test.each(['server-htmx', 'spa-react', 'hybrid'])('rejects removed frontend %s', (frontend) => {
@@ -390,7 +428,7 @@ describe('create-strata args', () => {
 		const flags = parseCreateStrataArgs([
 			'acme',
 			'--frontend=react',
-			'--auth=cookie-token',
+			'--api-tokens',
 			'--cache=redis',
 			'--queue=redis',
 			'--docker',
@@ -526,10 +564,10 @@ describe('create-strata generate', () => {
 		expect(manifest.scripts['frontend:build']).toBeUndefined();
 	});
 
-	test('explicit API defaults to headers without docker compose', async () => {
+	test('the header guard fixture runs without accounts or docker compose', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['hobby-app', '--frontend=api', '--yes']);
+		const app = generateFromArgs(root, ['hobby-app', '--frontend=api', '--auth=headers', '--yes']);
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
@@ -856,6 +894,7 @@ describe('create-strata generate', () => {
 		expect(exampleAppLayers('hiroapp-team').frontend).toBe('react');
 		expect(exampleAppLayers('hiroapp').frontend).toBe('react');
 		expect(exampleAppLayers('hiroapp').tenancy).toBe('rls');
+		expect(exampleAppLayers('hiroapp').auth).toBe('cookie-token');
 		expect(exampleAppLayers('hiroapp-hobby').docker.services.adminer).toBe(false);
 		expect(exampleAppLayers('hiroapp-team').docker.services.adminer).toBe(false);
 		expect(exampleAppLayers('hiroapp').docker.services.adminer).toBe(false);
@@ -1240,7 +1279,14 @@ describe('create-strata generate', () => {
 	test('token API apps write JSON register and password reset', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['token-app', '--frontend=api', '--auth=token', '--yes']);
+		const app = generateFromArgs(root, ['token-app', '--frontend=api', '--yes']);
+
+		const env = await readFile(join(app, '.env.example'), 'utf8');
+
+		expect(env).toContain('TOKEN_HASH_PEPPER=');
+		expect(env).not.toContain('AUTH_DEV_HEADERS=true');
+		expect(env).not.toContain('SESSION_SECRET=');
+		expect(env).not.toContain('JWT_SECRET=');
 
 		const auth = await generatedAuthSource(app);
 
@@ -1276,6 +1322,8 @@ describe('create-strata CLI', () => {
 
 		expect(out).toContain('create-strata');
 		expect(out).toContain('--frontend');
+		expect(out).toContain('--api-tokens');
+		expect(out).not.toContain('--auth');
 		expect(out).toContain('--docker');
 		expect(out).toContain('adminer');
 		expect(out).not.toContain('--kit');
@@ -1312,8 +1360,6 @@ describe('create-strata CLI', () => {
 				'cli-team-local',
 				'--frontend',
 				'react',
-				'--auth',
-				'cookie',
 				'--cache',
 				'redis',
 				'--queue',
@@ -1334,16 +1380,17 @@ describe('create-strata CLI', () => {
 		expect(existsSync(join(root, 'cli-team-local/docker-compose.yml'))).toBe(false);
 	});
 
-	test('wizard always asks each layer', async () => {
+	test('wizard derives API tokens without asking for credentials', async () => {
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['api', 'headers', 'none', 'array', 'sync', 'log', 'local'],
+				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
 				multiSelect: [[]],
 			}),
 		);
 
 		expect(layers.frontend).toBe('api');
+		expect(layers.auth).toBe('token');
 		expect(layers.docker.enabled).toBe(false);
 		expect(layers.extras).toEqual({
 			mfa: false,
@@ -1358,6 +1405,19 @@ describe('create-strata CLI', () => {
 		});
 	});
 
+	test.each([false, true])('React wizard supports external API clients: %s', async (enabled) => {
+		const layers = await promptLayers(
+			parseCreateStrataArgs(['demo']),
+			scriptedPrompter({
+				select: ['react', 'none', 'array', 'sync', 'log', 'local'],
+				confirm: [enabled],
+				multiSelect: [[]],
+			}),
+		);
+
+		expect(layers.auth).toBe(enabled ? 'cookie-token' : 'cookie');
+	});
+
 	for (const mode of ['docker', 'mix'] as const) {
 		for (const adminer of [false, true]) {
 			test(`Adminer is offered once for postgres/${mode}, accepted=${adminer}`, async () => {
@@ -1366,9 +1426,9 @@ describe('create-strata CLI', () => {
 				const layers = await promptLayers(
 					parseCreateStrataArgs(['adminer-choice']),
 					scriptedPrompter({
-						select: ['react', 'cookie', 'none', 'array', 'sync', 'smtp', mode],
+						select: ['react', 'none', 'array', 'sync', 'smtp', mode],
 						multiSelect: [['mfa', 'emailVerification']],
-						confirm: mode === 'docker' ? [adminer] : [true, false, adminer],
+						confirm: mode === 'docker' ? [false, adminer] : [false, true, false, adminer],
 						onConfirm: (message) => confirmations.push(message),
 					}),
 				);
@@ -1388,9 +1448,9 @@ describe('create-strata CLI', () => {
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['adminer-local']),
 			scriptedPrompter({
-				select: ['react', 'cookie', 'none', 'array', 'sync', 'smtp', 'mix'],
+				select: ['react', 'none', 'array', 'sync', 'smtp', 'mix'],
 				multiSelect: [[]],
-				confirm: [false, true],
+				confirm: [false, false, true],
 				onConfirm: (message) => confirmations.push(message),
 			}),
 		);
@@ -1429,7 +1489,8 @@ describe('create-strata CLI', () => {
 		const local = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['react', 'cookie', 'none', 'redis', 'redis', 'log', 'local'],
+				select: ['react', 'none', 'redis', 'redis', 'log', 'local'],
+				confirm: [false],
 				multiSelect: [[]],
 			}),
 		);
@@ -1439,9 +1500,9 @@ describe('create-strata CLI', () => {
 		const mix = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['react', 'cookie', 'none', 'redis', 'redis', 'log', 'mix'],
+				select: ['react', 'none', 'redis', 'redis', 'log', 'mix'],
 				multiSelect: [[]],
-				confirm: [true, false, true],
+				confirm: [false, true, false, true],
 			}),
 		);
 
@@ -1452,9 +1513,9 @@ describe('create-strata CLI', () => {
 		const dbLocal = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['react', 'cookie', 'none', 'redis', 'redis', 'log', 'mix'],
+				select: ['react', 'none', 'redis', 'redis', 'log', 'mix'],
 				multiSelect: [[]],
-				confirm: [false, true],
+				confirm: [false, false, true],
 			}),
 		);
 
@@ -1467,7 +1528,8 @@ describe('create-strata CLI', () => {
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['api', 'cookie', 'none', 'array', 'sync', 'log', 'local'],
+				select: ['react', 'none', 'array', 'sync', 'log', 'local'],
+				confirm: [false],
 				multiSelect: [['mfa', 'scim']],
 			}),
 		);
@@ -1478,13 +1540,13 @@ describe('create-strata CLI', () => {
 		expect(layers.extras.metrics).toBe(false);
 	});
 
-	test('wizard extras omit MFA and SCIM when auth has no users', async () => {
+	test('API extras include account services and omit browser features', async () => {
 		let extraValues: string[] = [];
 
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['api', 'headers', 'none', 'array', 'sync', 'log', 'local'],
+				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
 				multiSelect: [['metrics']],
 				onMultiSelect: (_message, values) => {
 					extraValues = values;
@@ -1492,7 +1554,7 @@ describe('create-strata CLI', () => {
 			}),
 		);
 
-		expect(extraValues).toEqual(['metrics', 'billing', 'webhooks']);
+		expect(extraValues).toEqual(['emailVerification', 'scim', 'metrics', 'billing', 'webhooks']);
 		expect(layers.extras.mfa).toBe(false);
 		expect(layers.extras.scim).toBe(false);
 		expect(layers.extras.emailVerification).toBe(false);
@@ -1505,7 +1567,7 @@ describe('create-strata CLI', () => {
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['demo', '--no-metrics']),
 			scriptedPrompter({
-				select: ['api', 'headers', 'none', 'array', 'sync', 'log', 'local'],
+				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
 				multiSelect: [[]],
 				onMultiSelect: (_message, values) => {
 					extraValues = values;
@@ -1513,16 +1575,16 @@ describe('create-strata CLI', () => {
 			}),
 		);
 
-		expect(extraValues).toEqual(['billing', 'webhooks']);
+		expect(extraValues).toEqual(['emailVerification', 'scim', 'billing', 'webhooks']);
 		expect(layers.extras.metrics).toBe(false);
 		expect(layers.extras.billing).toBe(false);
 		expect(layers.extras.webhooks).toBe(false);
 
 		extraValues = [];
 		const cookie = await promptLayers(
-			parseCreateStrataArgs(['demo', '--no-metrics']),
+			parseCreateStrataArgs(['demo', '--no-metrics', '--api-tokens']),
 			scriptedPrompter({
-				select: ['api', 'cookie', 'none', 'array', 'sync', 'log', 'local'],
+				select: ['react', 'none', 'array', 'sync', 'log', 'local'],
 				multiSelect: [[]],
 				onMultiSelect: (_message, values) => {
 					extraValues = values;
@@ -1530,13 +1592,24 @@ describe('create-strata CLI', () => {
 			}),
 		);
 
-		expect(extraValues).toEqual(['mfa', 'emailVerification', 'scim', 'billing', 'webhooks']);
+		expect(cookie.auth).toBe('cookie-token');
+		expect(extraValues).toEqual([
+			'mfa',
+			'emailVerification',
+			'scim',
+			'oauthGithub',
+			'oidc',
+			'saml',
+			'billing',
+			'webhooks',
+		]);
 		expect(cookie.extras.metrics).toBe(false);
 
 		await promptLayers(
 			parseCreateStrataArgs(['demo', '--no-metrics']),
 			scriptedPrompter({
-				select: ['react', 'cookie', 'none', 'array', 'sync', 'log', 'local'],
+				select: ['react', 'none', 'array', 'sync', 'log', 'local'],
+				confirm: [false],
 				multiSelect: [[]],
 				onMultiSelect: (_message, values) => {
 					extraValues = values;
@@ -1557,7 +1630,8 @@ describe('create-strata CLI', () => {
 		const allFlagged = await promptLayers(
 			parseCreateStrataArgs(['demo', '--mfa', '--email-verification', '--scim', '--metrics']),
 			scriptedPrompter({
-				select: ['api', 'cookie', 'none', 'array', 'sync', 'log', 'local'],
+				select: ['react', 'none', 'array', 'sync', 'log', 'local'],
+				confirm: [false],
 				multiSelect: [[]],
 			}),
 		);
@@ -1581,7 +1655,7 @@ describe('create-strata CLI', () => {
 		await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
-				select: ['api', 'token', 'none', 'array', 'sync', 'log', 'local'],
+				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
 				multiSelect: [[]],
 				onMultiSelect: (_message, values) => {
 					extraValues = values;
@@ -1594,7 +1668,12 @@ describe('create-strata CLI', () => {
 	appTest('generated bootstrap awaits module registration before starter boot', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['probe-providers', '--frontend=api', '--yes']);
+		const app = generateFromArgs(root, [
+			'probe-providers',
+			'--frontend=api',
+			'--auth=headers',
+			'--yes',
+		]);
 
 		const repo = repoRoot;
 
@@ -1717,6 +1796,7 @@ export default probeModule;
 		const app = generateFromArgs(root, [
 			'metrics-runtime-boot',
 			'--frontend=api',
+			'--auth=headers',
 			'--metrics',
 			'--yes',
 		]);
@@ -1802,7 +1882,7 @@ export default probeModule;
 	appTest('API app boots and answers GET /health', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['boot-hobby', '--frontend=api', '--yes']);
+		const app = generateFromArgs(root, ['boot-hobby', '--frontend=api', '--auth=headers', '--yes']);
 
 		const repo = repoRoot;
 
@@ -3424,7 +3504,7 @@ export default probeModule;
 	appTest('token API app mints expiring tokens and rejects expired ones', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['token-app', '--frontend=api', '--auth=token', '--yes']);
+		const app = generateFromArgs(root, ['token-app', '--frontend=api', '--yes']);
 
 		const repo = repoRoot;
 
@@ -3587,7 +3667,12 @@ appTest(
 	async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['policy-registry', '--frontend=api', '--yes']);
+		const app = generateFromArgs(root, [
+			'policy-registry',
+			'--frontend=api',
+			'--auth=headers',
+			'--yes',
+		]);
 
 		const registry = join(app, 'src/policies/register.ts');
 

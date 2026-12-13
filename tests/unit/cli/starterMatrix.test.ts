@@ -10,11 +10,8 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
 import { frameworkEnvSchema } from '../../../src/bootstrap/env.ts';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 /** The assignments a generated .env.example sets, as boot would read them. */
 function envAssignments(text: string): Record<string, string> {
@@ -23,7 +20,7 @@ function envAssignments(text: string): Record<string, string> {
 	);
 }
 
-test('all 384 supported starter core/infrastructure shapes generate consistent, parseable output', async () => {
+test('384 renderer fixtures produce consistent, parseable output', async () => {
 	const root = await mkdtemp(join(tmpdir(), 'strata-sanity-matrix-')),
 		app = join(root, 'app');
 
@@ -96,10 +93,10 @@ test('all 384 supported starter core/infrastructure shapes generate consistent, 
 										const warn = console.warn;
 
 										console.warn = () => {};
-										let layers: ReturnType<typeof layersFromFlags>;
+										let layers: ReturnType<typeof fixtureLayers>;
 
 										try {
-											layers = layersFromFlags(parseCreateStrataArgs(flags));
+											layers = fixtureLayers(parseFixtureArgs(flags));
 										} finally {
 											console.warn = warn;
 										}

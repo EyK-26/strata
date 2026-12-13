@@ -5,6 +5,11 @@ Read every section between your current version and the target before deploying.
 
 ## 6.x → 7.0
 
+Remove `--auth` from starter commands. Use the default React starter for browser
+sessions, add `--api-tokens` for external clients, or select `--frontend=api`
+for an API with opaque bearer tokens. Configure JWT explicitly when needed.
+Development identity headers are no longer a starter option.
+
 Keep failed-job IDs as returned. A PostgreSQL `BIGSERIAL` identity can be decimal
 text. Converting it to a JavaScript number can select the wrong job. Review code
 that calculates with [aggregate results](DATABASE.md#postgresql-aggregates).

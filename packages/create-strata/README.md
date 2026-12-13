@@ -6,22 +6,23 @@ Create a Laravel-inspired Bun and TypeScript application with [Strata](https://g
 bunx create-strata my-app
 ```
 
-The wizard asks for each layer. Use `--yes` with flags for unattended generation:
+The wizard derives sign-in from the frontend. Use `--yes` for unattended generation.
 
 ```bash
-bunx create-strata my-app --yes --frontend=react --auth=cookie --docker
+bunx create-strata my-app --yes --frontend=react --docker
+bunx create-strata service --yes --frontend=api
 ```
 
 A target can be a project name or directory path. Existing output paths are refused.
 
-| Layer          | Choices                                                                 |
-| -------------- | ----------------------------------------------------------------------- |
-| Frontend       | `react` (default), `api`                                                |
-| Authentication | `headers`, `cookie`, `token`, `jwt`, `cookie-token`, `cookie-token-jwt` |
-| Tenancy        | `none`, `rls`                                                           |
-| Cache          | `array`, `redis`                                                        |
-| Queue          | `sync`, `redis`                                                         |
-| Mail           | `log`, `smtp`                                                           |
+| Layer          | Choices                                                            |
+| -------------- | ------------------------------------------------------------------ |
+| Frontend       | `react` (default), `api`                                           |
+| Authentication | React sessions, optional `--api-tokens`, or API-only opaque tokens |
+| Tenancy        | `none`, `rls`                                                      |
+| Cache          | `array`, `redis`                                                   |
+| Queue          | `sync`, `redis`                                                    |
+| Mail           | `log`, `smtp`                                                      |
 
 Every app uses PostgreSQL. Optional features include MFA, email verification, SCIM, metrics, OAuth, billing, and webhooks. Availability depends on the selected layers. Docker Compose is optional: without it, point the generated database URLs at a PostgreSQL server you run. Adminer is an explicit selection. Run `bunx create-strata --help` for flags and defaults.
 

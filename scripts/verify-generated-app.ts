@@ -43,13 +43,13 @@ const PACKAGE_DIRS = [
 	'packages/strata-starter',
 ];
 
-/** One case per code path the generator can emit. Keep every auth kit covered. */
+/** Compile public starter profiles against each supported TypeScript version. */
 const CASES: Array<{ name: string; flags: string[] }> = [
 	{
 		name: 'react-cookie-token-redis-smtp',
 		flags: [
 			'--frontend=react',
-			'--auth=cookie-token',
+			'--api-tokens',
 			'--tenancy=none',
 			'--cache=redis',
 			'--queue=redis',
@@ -61,29 +61,28 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 		],
 	},
 	{
-		name: 'api-cookie-security-extras',
-		flags: ['--frontend=api', '--auth=cookie', '--tenancy=none', '--mfa', '--email-verification'],
+		name: 'api-token-security-extras',
+		flags: ['--frontend=api', '--tenancy=none', '--scim', '--email-verification'],
 	},
 	{
 		name: 'react-rls-cookie-security-extras',
-		flags: ['--frontend=react', '--auth=cookie', '--tenancy=rls', '--mfa', '--email-verification'],
+		flags: ['--frontend=react', '--tenancy=rls', '--mfa', '--email-verification'],
 	},
 	{ name: 'defaults', flags: [] },
 	{
-		name: 'react-rls-token',
-		flags: ['--frontend', 'react', '--tenancy', 'rls', '--auth', 'token'],
+		name: 'api-rls-token',
+		flags: ['--frontend', 'api', '--tenancy', 'rls'],
 	},
 	{
 		name: 'react-rls-cookie',
-		flags: ['--frontend', 'react', '--tenancy', 'rls', '--auth', 'cookie'],
+		flags: ['--frontend', 'react', '--tenancy', 'rls'],
 	},
 	{
 		name: 'react-rls-cookie-all-extras',
 		flags: [
 			'--frontend',
 			'react',
-			'--auth',
-			'cookie-token-jwt',
+			'--api-tokens',
 			'--tenancy',
 			'rls',
 			'--mfa',
@@ -98,19 +97,19 @@ const CASES: Array<{ name: string; flags: string[] }> = [
 	},
 	{
 		name: 'api-token',
-		flags: ['--frontend', 'api', '--auth', 'token'],
+		flags: ['--frontend', 'api'],
 	},
 	{
 		name: 'react-cookie-security-extras',
-		flags: ['--frontend=react', '--auth=cookie', '--tenancy=none', '--mfa', '--email-verification'],
+		flags: ['--frontend=react', '--tenancy=none', '--mfa', '--email-verification'],
 	},
 	{
-		name: 'api-jwt-no-tenancy',
-		flags: ['--frontend=api', '--auth=jwt', '--tenancy=none', '--email-verification'],
+		name: 'api-token-redis',
+		flags: ['--frontend=api', '--queue=redis', '--cache=redis', '--email-verification'],
 	},
 	{
 		name: 'react-rls-cookie-token',
-		flags: ['--frontend', 'react', '--tenancy', 'rls', '--auth', 'cookie-token'],
+		flags: ['--frontend', 'react', '--tenancy', 'rls', '--api-tokens'],
 	},
 ];
 

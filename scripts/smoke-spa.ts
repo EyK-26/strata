@@ -5,13 +5,10 @@ import { join } from 'node:path';
 
 import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate.ts';
 import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../packages/strata-starter/src/parseArgs.ts';
-import {
 	createIsolatedPostgres,
 	type IsolatedPostgres,
 } from '../tests/helpers/isolatedPostgres.ts';
+import { fixtureLayers, parseFixtureArgs } from '../tests/helpers/starterFixture.ts';
 
 const repoRoot = join(import.meta.dir, '..');
 
@@ -75,7 +72,7 @@ async function main(): Promise<void> {
 	let database: IsolatedPostgres | undefined;
 
 	try {
-		const flags = parseCreateStrataArgs([
+		const flags = parseFixtureArgs([
 			'react-smoke',
 			'--frontend=react',
 			'--tenancy=none',
@@ -88,7 +85,7 @@ async function main(): Promise<void> {
 		generateProject({
 			projectName: 'react-smoke',
 			targetDir: app,
-			layers: layersFromFlags(flags),
+			layers: fixtureLayers(flags),
 			templateRoot: resolveTemplateRoot(),
 		});
 

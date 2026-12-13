@@ -1,7 +1,5 @@
 import { defaultLayers } from './presets.ts';
 import {
-	AUTH_STACKS,
-	type AuthStack,
 	CACHE_DRIVERS,
 	type CacheLayer,
 	DOCKER_SERVICE_NAMES,
@@ -29,7 +27,7 @@ interface ParsedFlags {
 	extrasPrompt: boolean;
 	projectName?: string;
 	frontend?: FrontendMode;
-	auth?: AuthStack;
+	apiTokens?: boolean;
 	tenancy?: TenancyLayer;
 	cache?: CacheLayer;
 	queue?: QueueLayer;
@@ -42,13 +40,12 @@ interface ParsedFlags {
 function usage(): string {
 	return `Usage: create-strata [project-name] [options]
 
-Scaffold a runnable Strata app. The wizard always asks each layer. For CI, pass --yes
-and the layer flags you want (defaults are server-rendered React, cookie auth).
-PostgreSQL is the database.
+Scaffold a PostgreSQL app. React uses browser sessions. API-only apps use
+opaque bearer tokens. Pass --yes to accept defaults without the wizard.
 
 Options:
   --frontend          react | api
-  --auth              headers | cookie | token | jwt | cookie-token | cookie-token-jwt
+  --api-tokens        Add tokens for external clients to a React app
   --tenancy           none | rls (rls is PostgreSQL row-level security)
   --cache             array | redis
   --queue             sync | redis
@@ -72,8 +69,8 @@ Options:
 Examples:
   bunx create-strata my-app
   bunx create-strata my-app --yes
-  bunx create-strata html --frontend react --auth cookie --cache redis --queue redis --docker --yes
-  bunx create-strata html --frontend react --no-docker --yes
+  bunx create-strata html --frontend react --api-tokens --cache redis --queue redis --docker --yes
+  bunx create-strata service --frontend api --no-docker --yes
 `;
 }
 
@@ -143,6 +140,17 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 			throw new Error(
 				'--database is no longer an option: PostgreSQL is the only database Strata supports.',
 			);
+		}
+
+		if (arg === '--auth' || arg.startsWith('--auth=')) {
+			throw new Error(
+				'--auth was removed. Use React sessions by default, --frontend=api for tokens, or --api-tokens to add tokens to React.',
+			);
+		}
+
+		if (arg === '--api-tokens') {
+			flags.apiTokens = true;
+			continue;
 		}
 
 		if (arg === '--yes' || arg === '-y') {
@@ -220,12 +228,6 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 				'--frontend',
 				(value) => {
 					flags.frontend = parseEnum(value, FRONTENDS, 'frontend');
-				},
-			],
-			[
-				'--auth',
-				(value) => {
-					flags.auth = parseEnum(value, AUTH_STACKS, 'auth');
 				},
 			],
 			[
@@ -329,11 +331,6 @@ function applyDockerFlags(layers: StarterLayers, flags: ParsedFlags): StarterLay
 	return layers;
 }
 
-/**
- * The wizard only offers extras that apply to the chosen auth stack. Flags have
- * to agree, otherwise `--auth headers --mfa` writes FEATURE_MFA=true into an app
- * that has no MFA code.
- */
 function extraFlagName(extra: keyof StarterLayers['extras']): string {
 	if (extra === 'emailVerification') {
 		return 'email-verification';
@@ -369,14 +366,6 @@ function dropInapplicableExtras(layers: StarterLayers, flags: ParsedFlags): void
 function applyFlagOverrides(base: StarterLayers, flags: ParsedFlags): StarterLayers {
 	const next: StarterLayers = {
 		...base,
-		frontend: flags.frontend ?? base.frontend,
-		auth:
-			flags.auth ??
-			(flags.frontend !== undefined && flags.frontend !== base.frontend
-				? flags.frontend === 'api'
-					? 'headers'
-					: 'cookie'
-				: base.auth),
 		tenancy: flags.tenancy ?? base.tenancy,
 		cache: flags.cache ?? base.cache,
 		queue: flags.queue ?? base.queue,
@@ -390,7 +379,12 @@ function applyFlagOverrides(base: StarterLayers, flags: ParsedFlags): StarterLay
 }
 
 function layersFromFlags(flags: ParsedFlags): StarterLayers {
-	return applyFlagOverrides(defaultLayers(), flags);
+	const layers = defaultLayers();
+
+	layers.frontend = flags.frontend ?? layers.frontend;
+	layers.auth = layers.frontend === 'api' ? 'token' : flags.apiTokens ? 'cookie-token' : 'cookie';
+
+	return applyFlagOverrides(layers, flags);
 }
 
 export type { ParsedFlags };

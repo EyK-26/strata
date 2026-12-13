@@ -2,10 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
-import {
 	renderAuthModule,
 	renderSiteModule,
 } from '../../../packages/strata-starter/src/renderAuthFlows.ts';
@@ -14,6 +10,7 @@ import { renderBillingModule } from '../../../packages/strata-starter/src/render
 import { renderScimModule } from '../../../packages/strata-starter/src/renderScim.ts';
 import { renderWorkTrackerModule } from '../../../packages/strata-starter/src/renderWorkTracker.ts';
 import profiles from '../../fixtures/scaffolds/auth-rendering-canonical.sha256.json';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 function controllerAction(source: string, method: string): string {
 	const start = `  readonly ${method}: BusinessRouteHandler =`;
@@ -39,7 +36,7 @@ function boundaries(source: string): string[] {
 
 for (const { name, args } of profiles) {
 	test(`controller separation preserves every HTTP boundary: ${name}`, () => {
-		const plan = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(args)));
+		const plan = compileStarterFeatures(fixtureLayers(parseFixtureArgs(args)));
 
 		const files = renderHttpFiles(plan);
 
@@ -80,8 +77,8 @@ for (const { name, args } of profiles) {
 
 test('optional integration and work controllers retain their admission and transaction declarations', () => {
 	const plan = compileStarterFeatures(
-		layersFromFlags(
-			parseCreateStrataArgs([
+		fixtureLayers(
+			parseFixtureArgs([
 				'--frontend=react',
 				'--auth=cookie-token-jwt',
 				'--tenancy=rls',
@@ -118,8 +115,8 @@ test('optional integration and work controllers retain their admission and trans
 test('controllers accept concrete capabilities and keep service resolution in route composition', () => {
 	for (const frontend of ['api', 'react'] as const) {
 		const plan = compileStarterFeatures(
-			layersFromFlags(
-				parseCreateStrataArgs([
+			fixtureLayers(
+				parseFixtureArgs([
 					`--frontend=${frontend}`,
 					'--auth=cookie-token-jwt',
 					'--tenancy=rls',
@@ -173,9 +170,7 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 
 test('generated credential checks share admission without a route-local login wrapper', () => {
 	const plan = compileStarterFeatures(
-		layersFromFlags(
-			parseCreateStrataArgs(['--frontend=react', '--auth=cookie-token-jwt', '--mfa']),
-		),
+		fixtureLayers(parseFixtureArgs(['--frontend=react', '--auth=cookie-token-jwt', '--mfa'])),
 	);
 
 	const files = renderHttpFiles(plan);

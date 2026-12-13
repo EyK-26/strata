@@ -9,10 +9,7 @@ import {
 	resolveProjectTarget,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const tempDirectories: string[] = [];
 
@@ -35,14 +32,14 @@ async function tempDir(): Promise<string> {
 }
 
 function generateFromArgs(directory: string, argv: string[]): string {
-	const flags = parseCreateStrataArgs(argv);
+	const flags = parseFixtureArgs(argv);
 
 	const name = flags.projectName ?? 'app';
 
 	generateProject({
 		projectName: name,
 		targetDir: join(directory, name),
-		layers: layersFromFlags(flags),
+		layers: fixtureLayers(flags),
 		templateRoot: resolveTemplateRoot(),
 	});
 
@@ -180,7 +177,7 @@ describe('PostgreSQL is the only database', () => {
 			['demo', '--database=postgres', '--yes'],
 			['demo', '--database', 'postgres', '--yes'],
 		]) {
-			expect(() => parseCreateStrataArgs(argv)).toThrow(
+			expect(() => parseFixtureArgs(argv)).toThrow(
 				'--database is no longer an option: PostgreSQL is the only database Strata supports.',
 			);
 		}
@@ -190,7 +187,7 @@ describe('PostgreSQL is the only database', () => {
 		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
 
 		try {
-			const layers = layersFromFlags(parseCreateStrataArgs(['demo', '--tenancy=rls', '--yes']));
+			const layers = fixtureLayers(parseFixtureArgs(['demo', '--tenancy=rls', '--yes']));
 
 			expect(layers.tenancy).toBe('rls');
 			expect(warn.mock.calls.some((call) => String(call[0]).includes('tenancy'))).toBe(false);
@@ -202,8 +199,8 @@ describe('PostgreSQL is the only database', () => {
 
 describe('extras flags match the wizard', () => {
 	test('header auth drops MFA, email verification, and SCIM flags', () => {
-		const layers = layersFromFlags(
-			parseCreateStrataArgs([
+		const layers = fixtureLayers(
+			parseFixtureArgs([
 				'app',
 				'--auth=headers',
 				'--mfa',
@@ -239,8 +236,8 @@ describe('extras flags match the wizard', () => {
 	});
 
 	test('token auth keeps SCIM but still drops MFA', () => {
-		const layers = layersFromFlags(
-			parseCreateStrataArgs(['app', '--auth=token', '--mfa', '--scim', '--yes']),
+		const layers = fixtureLayers(
+			parseFixtureArgs(['app', '--auth=token', '--mfa', '--scim', '--yes']),
 		);
 
 		expect(layers.extras.mfa).toBe(false);
@@ -248,8 +245,8 @@ describe('extras flags match the wizard', () => {
 	});
 
 	test('API cookies keep JSON extras and omit browser SSO', () => {
-		const layers = layersFromFlags(
-			parseCreateStrataArgs([
+		const layers = fixtureLayers(
+			parseFixtureArgs([
 				'api-cookie',
 				'--frontend=api',
 				'--auth=cookie',
@@ -270,8 +267,8 @@ describe('extras flags match the wizard', () => {
 	});
 
 	test('cookie auth keeps every extra', () => {
-		const layers = layersFromFlags(
-			parseCreateStrataArgs([
+		const layers = fixtureLayers(
+			parseFixtureArgs([
 				'app',
 				'--frontend=react',
 				'--auth=cookie',

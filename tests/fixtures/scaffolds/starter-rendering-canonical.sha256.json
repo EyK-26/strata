@@ -1,7 +1,7 @@
 [
 	{
 		"name": "api-headers-local",
-		"args": ["--frontend=api", "--yes"],
+		"args": ["--frontend=api", "--auth=headers", "--yes"],
 		"files": {
 			".bun-version": "f43a0292c674542a2d676a0f4f588a7ffbe1cbac25090df344b12ff1279f7820",
 			".dockerignore": "24b5e39e7ba518a13b812c5ef45880b58acc5a2d64d41469aa51de899553d554",

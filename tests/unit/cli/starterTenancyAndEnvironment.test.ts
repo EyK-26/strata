@@ -125,10 +125,7 @@ describe('starter tenancy and private environment contract', () => {
 		try {
 			for (const parent of parents) {
 				expect(
-					await runCreateStrata(
-						['app', '--yes', '--frontend=api', '--auth=token', '--tenancy=rls'],
-						parent,
-					),
+					await runCreateStrata(['app', '--yes', '--frontend=api', '--tenancy=rls'], parent),
 				).toBe(0);
 			}
 
@@ -215,6 +212,7 @@ describe('starter tenancy and private environment contract', () => {
 	test('active optional keys use accepted formats and service credentials remain matched', () => {
 		const layers = exampleAppLayers('hiroapp');
 
+		layers.auth = 'cookie-token-jwt';
 		layers.extras.oauthGithub = true;
 		layers.extras.billing = true;
 		const plan = compileStarterFeatures(layers);
@@ -260,7 +258,7 @@ describe('starter tenancy and private environment contract', () => {
 
 	test('private MFA keyrings are independent, usable and kept out of source and output', () => {
 		const plan = compileStarterFeatures(
-			layersFromFlags(parseCreateStrataArgs(['app', '--yes', '--auth=cookie', '--mfa'])),
+			layersFromFlags(parseCreateStrataArgs(['app', '--yes', '--mfa'])),
 		);
 
 		const first = temporaryDirectory();

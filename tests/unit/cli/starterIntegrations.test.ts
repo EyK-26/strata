@@ -8,11 +8,8 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-	usage,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
+import { usage } from '../../../packages/strata-starter/src/parseArgs.ts';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const tempDirectories: string[] = [];
 
@@ -35,14 +32,14 @@ async function tempDir(): Promise<string> {
 }
 
 function generateFromArgs(directory: string, argv: string[]): string {
-	const flags = parseCreateStrataArgs(argv);
+	const flags = parseFixtureArgs(argv);
 
 	const name = flags.projectName ?? 'app';
 
 	generateProject({
 		projectName: name,
 		targetDir: join(directory, name),
-		layers: layersFromFlags(flags),
+		layers: fixtureLayers(flags),
 		templateRoot: resolveTemplateRoot(),
 	});
 
@@ -60,8 +57,8 @@ describe('create-strata integration extras', () => {
 	});
 
 	test('header auth keeps billing and webhooks and drops GitHub OAuth', () => {
-		const layers = layersFromFlags(
-			parseCreateStrataArgs([
+		const layers = fixtureLayers(
+			parseFixtureArgs([
 				'app',
 				'--auth=headers',
 				'--oauth-github',
@@ -180,9 +177,7 @@ describe('create-strata integration extras', () => {
 	});
 
 	test('header auth drops --oidc', () => {
-		const layers = layersFromFlags(
-			parseCreateStrataArgs(['app', '--auth=headers', '--oidc', '--yes']),
-		);
+		const layers = fixtureLayers(parseFixtureArgs(['app', '--auth=headers', '--oidc', '--yes']));
 
 		expect(layers.extras.oidc).toBe(false);
 	});

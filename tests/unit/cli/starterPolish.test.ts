@@ -9,17 +9,14 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-	usage,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
+import { usage } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { defaultLayers } from '../../../packages/strata-starter/src/presets.ts';
 import { renderAuthProvider } from '../../../packages/strata-starter/src/renderAuth.ts';
 import { renderConfigTs } from '../../../packages/strata-starter/src/renderBootstrap.ts';
 import { renderDatabaseTs } from '../../../packages/strata-starter/src/renderDatabase.ts';
 import { renderHttpFiles } from '../../../packages/strata-starter/src/renderHttp.ts';
 import { renderStarterSchemaMigration } from '../../../packages/strata-starter/src/renderMigrations.ts';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const owned: string[] = [];
 
@@ -35,7 +32,7 @@ function generate(args: string[] = []) {
 	owned.push(root);
 	const directory = join(root, 'app');
 
-	const layers = layersFromFlags(parseCreateStrataArgs(['app', '--yes', ...args]));
+	const layers = fixtureLayers(parseFixtureArgs(['app', '--yes', ...args]));
 
 	const plan = generateProject({
 		projectName: 'app',
@@ -139,7 +136,7 @@ test('SAML is an explicit complete React-cookie feature and honors negative flag
 		expect(env).toContain('OAUTH_STATE_SECRET=');
 		expect(manifest.dependencies['@node-saml/node-saml']).toBe('^5.2.0');
 		const disabled = compileStarterFeatures(
-			layersFromFlags(parseCreateStrataArgs([`--auth=${auth}`, '--saml', '--no-saml'])),
+			fixtureLayers(parseFixtureArgs([`--auth=${auth}`, '--saml', '--no-saml'])),
 		);
 
 		expect(disabled.decisions.saml).toBe(false);
@@ -193,7 +190,7 @@ test('generation is deterministic, starts no formatter processes and pins native
 	} finally {
 		subprocess.mockRestore();
 	}
-	expect(() => parseCreateStrataArgs(['app', '--force'])).toThrow();
+	expect(() => parseFixtureArgs(['app', '--force'])).toThrow();
 	expect(usage()).not.toContain('--force');
 });
 

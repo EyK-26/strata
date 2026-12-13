@@ -71,7 +71,7 @@ const EXAMPLE_APPS: Record<ExampleAppId, StarterLayers> = {
 	hiroapp: withDocker(
 		{
 			frontend: 'react',
-			auth: 'cookie-token-jwt',
+			auth: 'cookie-token',
 			tenancy: 'rls',
 			cache: 'redis',
 			queue: 'redis',

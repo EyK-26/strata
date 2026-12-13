@@ -25,14 +25,11 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../packages/strata-starter/src/parseArgs.ts';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../helpers/freePort.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../helpers/jsonCsrf';
 import { createOperationsRole } from '../helpers/operationsRole';
+import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture.ts';
 import { installGeneratedAppDependencies, repoRoot } from '../unit/cli/helpers';
 
 type FixtureUserRow = Record<string, unknown> & {
@@ -104,7 +101,7 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 	try {
-		const flags = parseCreateStrataArgs([
+		const flags = parseFixtureArgs([
 			'app',
 			'--frontend=react',
 			`--tenancy=${tenancy}`,
@@ -121,7 +118,7 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 		generateProject({
 			projectName: 'app',
 			targetDir: app,
-			layers: layersFromFlags(flags),
+			layers: fixtureLayers(flags),
 			templateRoot: resolveTemplateRoot(),
 		});
 		await installObserverFixture(app);

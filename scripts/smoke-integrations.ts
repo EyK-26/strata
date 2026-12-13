@@ -97,7 +97,6 @@ async function main(): Promise<void> {
 			'integrations-smoke',
 			'--frontend=react',
 			'--tenancy=none',
-			'--auth=cookie',
 			'--oauth-github',
 			'--oidc',
 			'--billing',

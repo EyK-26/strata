@@ -1,7 +1,7 @@
 [
 	{
 		"name": "api-headers-local",
-		"args": ["--frontend=api", "--yes"]
+		"args": ["--frontend=api", "--auth=headers", "--yes"]
 	},
 	{
 		"name": "react-cookie-tools",

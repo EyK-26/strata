@@ -9,7 +9,7 @@ If Bun reuses an older cached generator, try `bunx create-strata@latest my-app` 
 ## Quick start
 
 ```sh
-bunx create-strata my-app --frontend react --auth cookie --docker --yes
+bunx create-strata my-app --frontend react --docker --yes
 cd my-app
 docker compose up -d --wait --wait-timeout 180
 bun install
@@ -26,7 +26,7 @@ app's scripts or `bun strata <command>` from its directory. The CLI is local to
 the application, not a required global installation.
 
 With only `--yes`, defaults are server-rendered React, cookie authentication and no tenancy.
-Select an appropriate real authentication mode for applications with user accounts.
+Use `--api-tokens` to include tokens for external clients in a React application.
 
 Every application uses PostgreSQL. With `--no-docker`, set `DATABASE_URL` and
 `MIGRATION_DATABASE_URL` to a PostgreSQL server you run. RLS applications also
@@ -34,20 +34,19 @@ need a separate `OPERATIONS_DATABASE_URL`. See [tenancy](TENANCY.md).
 
 ## Layers
 
-| Flag         | Values                                                                  |
-| ------------ | ----------------------------------------------------------------------- |
-| `--frontend` | `react` (default), `api`                                                |
-| `--auth`     | `headers`, `cookie`, `token`, `jwt`, `cookie-token`, `cookie-token-jwt` |
-| `--tenancy`  | `none`, `rls`                                                           |
-| `--cache`    | `array`, `redis`                                                        |
-| `--queue`    | `sync`, `redis`                                                         |
-| `--mail`     | `log`, `smtp`                                                           |
+| Flag           | Values                           |
+| -------------- | -------------------------------- |
+| `--frontend`   | `react` (default), `api`         |
+| `--api-tokens` | Add external API tokens to React |
+| `--tenancy`    | `none`, `rls`                    |
+| `--cache`      | `array`, `redis`                 |
+| `--queue`      | `sync`, `redis`                  |
+| `--mail`       | `log`, `smtp`                    |
 
 Extras: `--mfa`, `--email-verification`, `--scim`, `--metrics`, `--oauth-github`,
 `--oidc`, `--saml`, `--billing`, `--webhooks`; use the corresponding `--no-*` flag to disable
-one. Compatibility depends on the selected auth/frontend layers. Header auth has
-no persisted account or password flow. MFA and browser OAuth handshakes need a
-cookie stack; SCIM and email verification need persisted users. Consult
+one. MFA and browser sign-in integrations require React. SCIM and email verification
+are available with either frontend. Consult
 `bunx create-strata --help` and [integrations](INTEGRATIONS.md).
 
 Generated configuration and dependencies match the selection. Adding a different
@@ -134,8 +133,7 @@ no repository declaration or forwarding service. Larger features can use
 - `/health` checks dependency and schema readiness; `/ready` checks dependencies.
   Neither endpoint returns application data. Run migrations before expecting health.
 
-Keep authentication, resource permissions and tenant filters explicit. Development
-header auth is not a production login method. See [auth](AUTH.md) and
+Keep authentication, resource permissions and tenant filters explicit. See [auth](AUTH.md) and
 [tenancy](TENANCY.md).
 
 ## React pages and JSON APIs
@@ -150,9 +148,8 @@ Use `bun strata make:view orders/index` to add a page. A controller can return
 with JavaScript disabled. Cookie authentication uses HttpOnly sessions and CSRF
 tokens for writes.
 
-Choose `--frontend=api` for JSON endpoints without React dependencies. With
-`--frontend=api --yes`, development header authentication is the default.
-Choose a production authentication method before deploying.
+Choose `--frontend=api` for JSON endpoints with opaque bearer tokens. The API
+starter omits React dependencies and the browser session secret.
 
 Generated configuration keeps local database defaults in `src/config/app.ts`; database commands reuse that configuration. Tenancy is selected there rather than through `TENANCY_DRIVER` in `.env`. The environment example contains selected integrations only. SAML requires React with cookie authentication and `--saml`; configure its IdP settings and then enable `FEATURE_SAML=true`.
 

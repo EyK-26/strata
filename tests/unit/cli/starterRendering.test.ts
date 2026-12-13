@@ -10,12 +10,9 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
 import baselines from '../../fixtures/scaffolds/starter-rendering-canonical.sha256.json';
 import profiles from '../../fixtures/scaffolds/starter-rendering-profiles.json';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 const repoRoot = join(import.meta.dir, '../../..');
 
@@ -23,7 +20,7 @@ const eslint = new ESLint({ cwd: repoRoot, fix: false });
 
 for (const { name, args, files: expected } of baselines) {
 	test(`starter rendering matches the canonical file inventory and every byte: ${name}`, async () => {
-		const layers = layersFromFlags(parseCreateStrataArgs(args));
+		const layers = fixtureLayers(parseFixtureArgs(args));
 
 		const root = await mkdtemp(join(tmpdir(), 'strata-starter-rendering-'));
 

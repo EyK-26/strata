@@ -7,7 +7,6 @@ import {
 	layersFromFlags,
 	type ParsedFlags,
 } from './parseArgs.ts';
-import { defaultLayers } from './presets.ts';
 import {
 	hasRawMode,
 	promptConfirm,
@@ -227,35 +226,23 @@ async function promptExtras(
 }
 
 async function promptLayers(flags: ParsedFlags, prompter: Prompter): Promise<StarterLayers> {
-	const layers: StarterLayers = applyFlagOverrides(defaultLayers(), flags);
+	const frontend =
+		flags.frontend ??
+		(await prompter.select(
+			'Frontend',
+			[
+				{ value: 'react', label: 'react: server-rendered React with browser sessions' },
+				{ value: 'api', label: 'api: JSON only with bearer tokens' },
+			],
+			'react',
+		));
 
-	const previousFrontend = layers.frontend;
+	const apiTokens =
+		flags.apiTokens ??
+		(frontend === 'react' && (await prompter.confirm('Add external API tokens?', false)));
 
-	layers.frontend = await prompter.select(
-		'Frontend',
-		[
-			{ value: 'react', label: 'react: server-rendered React' },
-			{ value: 'api', label: 'api: JSON only' },
-		],
-		layers.frontend,
-	);
+	const layers = layersFromFlags({ ...flags, frontend, apiTokens, extras: {} });
 
-	if (flags.auth === undefined && layers.frontend !== previousFrontend) {
-		layers.auth = layers.frontend === 'api' ? 'headers' : 'cookie';
-	}
-
-	layers.auth = await prompter.select(
-		'Auth',
-		[
-			{ value: 'headers', label: 'headers: x-authenticated-user-id (local/tests)' },
-			{ value: 'cookie', label: 'cookie: sessions table + CSRF' },
-			{ value: 'token', label: 'token: opaque hashed Bearer' },
-			{ value: 'jwt', label: 'jwt: short-lived HS256' },
-			{ value: 'cookie-token', label: 'cookie-token: HTML cookies + API tokens' },
-			{ value: 'cookie-token-jwt', label: 'cookie-token-jwt: cookies, tokens, and JWT' },
-		],
-		layers.auth,
-	);
 	layers.tenancy = await prompter.select(
 		'Tenancy',
 		[

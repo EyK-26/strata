@@ -21,14 +21,11 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
-import {
-	layersFromFlags,
-	parseCreateStrataArgs,
-} from '../../../packages/strata-starter/src/parseArgs.ts';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 import { installGeneratedAppDependencies, repoRoot } from '../../unit/cli/helpers';
 
 type FixtureUserRow = Record<string, unknown> & {
@@ -75,7 +72,7 @@ async function withApp(
 	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 	try {
-		const flags = parseCreateStrataArgs([
+		const flags = parseFixtureArgs([
 			'app',
 			'--frontend=react',
 			`--tenancy=${tenancy}`,
@@ -90,7 +87,7 @@ async function withApp(
 		generateProject({
 			projectName: 'app',
 			targetDir: app,
-			layers: layersFromFlags(flags),
+			layers: fixtureLayers(flags),
 			templateRoot: resolveTemplateRoot(),
 		});
 		const pkg = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));

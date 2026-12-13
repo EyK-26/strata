@@ -13,7 +13,7 @@ and Docker pins. Use the generated project’s pinned version for its scripts.
 Strata apps use PostgreSQL. The following command creates a server-rendered React application and starts PostgreSQL with Docker Compose.
 
 ```sh
-bunx create-strata my-app --frontend react --auth cookie --docker --yes
+bunx create-strata my-app --frontend react --docker --yes
 cd my-app
 docker compose up -d --wait --wait-timeout 180
 bun install
@@ -27,7 +27,8 @@ development secrets before deployment.
 
 Run `bunx create-strata my-app` for the interactive wizard. The default starter
 renders React pages on the server and includes cookie authentication. Choose
-`--frontend=api` for a JSON API. Both options support tenancy, cache, queue, mail
+`--frontend=api` for a JSON API with opaque tokens. Add `--api-tokens` to a React
+app for external clients. Both options support tenancy, cache, queue, mail
 and optional integrations. To run without Docker, point `DATABASE_URL` at your
 PostgreSQL server.
 See [starter options](docs/STARTER.md).
