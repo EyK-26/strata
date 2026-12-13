@@ -34,6 +34,7 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 
 const message = 'HTTP route handler must be a function.';
@@ -51,7 +52,7 @@ async function fixture() {
 		}),
 	});
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, [database]);
 	const counts = { service: 0, config: 0, invoke: 0, metadata: 0, option: 0, property: 0 };
 
 	class ObservedConfig extends ConfigStore {

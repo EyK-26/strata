@@ -16,6 +16,8 @@ import { assertBusinessTransactionSql, transactionBeginSql } from './transaction
 type NativeControl = {
 	execute<Row>(statement: SqlStatement): Promise<readonly Row[]>;
 	control(sql: string): Promise<{ command?: string | null }>;
+	/** An authoritative native COMMIT rejection that ended the transaction. */
+	commitRolledBack?(error: unknown): boolean;
 	/** Physically close this pin; acknowledgement proves no uncommitted writes can survive. */
 	abort?(): Promise<void>;
 	/** Local native evidence only; never derive this from an error's payload. */
@@ -84,6 +86,8 @@ function nativeTransaction(control: NativeControl) {
 
 		let childActive = false;
 
+		let rolledBackAtCommit = false;
+
 		const phase = async (name: ControlPhase, sql: string) => {
 			try {
 				const reply = await control.control(sql);
@@ -96,12 +100,19 @@ function nativeTransaction(control: NativeControl) {
 			} catch (error) {
 				const proof = knownState();
 
+				const commitRollback = name === 'commit' && control.commitRolledBack?.(error) === true;
+
+				const notApplied =
+					(name === 'commit' && proof === 'transaction-active') ||
+					(name === 'begin' && proof === 'idle');
+
+				rolledBackAtCommit ||= commitRollback;
 				phases.push(
 					Object.freeze({
 						phase: name,
-						acknowledgement:
-							(name === 'commit' && proof === 'transaction-active') ||
-							(name === 'begin' && proof === 'idle')
+						acknowledgement: commitRollback
+							? 'confirmed-reply'
+							: notApplied
 								? 'proven-not-applied'
 								: 'unknown',
 						failure: failure(error),
@@ -202,8 +213,9 @@ function nativeTransaction(control: NativeControl) {
 				const commitNotApplied =
 					!savepoint && state === 'transaction-active' && control.state !== undefined;
 
-				data = 'unknown';
+				data = rolledBackAtCommit ? 'rolled-back' : 'unknown';
 				try {
+					// Even when the data outcome is known, prove the pin is idle before reuse.
 					await rollback();
 
 					// A later rollback ACK proves idle, not that an uncertain COMMIT was undone.

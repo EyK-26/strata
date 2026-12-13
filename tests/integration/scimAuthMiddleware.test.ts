@@ -10,6 +10,7 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 
 let app: ReturnType<typeof createApplication>;
@@ -24,7 +25,7 @@ beforeEach(async () => {
 			connections: { main: isolatedConnection(database) },
 		}),
 	});
-	await app.start();
+	await startIsolatedPostgresApplication(app, [database]);
 	await app.run(async (scope) => {
 		const session = scope.resolve(DATABASE_SESSION_TOKEN).connection('main');
 

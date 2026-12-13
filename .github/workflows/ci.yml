@@ -103,7 +103,6 @@ jobs:
           bun run unit
 
       - name: Static and release-readiness checks
-        if: ${{ !cancelled() }}
         run: |
           bun run validate:static
           bun run release:check

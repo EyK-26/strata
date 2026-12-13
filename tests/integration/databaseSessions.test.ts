@@ -32,9 +32,10 @@ import {
 } from '../../src/core/database/modelRegistry';
 import { bounded, deferred, pending, rejected } from '../fixtures/applicationOwnershipSupport';
 import {
-	createIsolatedPostgres,
+	createIsolatedPostgresDatabases,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
 
@@ -53,12 +54,10 @@ const declared = () =>
  * pools are wider than a single connection.
  */
 async function isolatedBindings() {
-	const [main, other] = await Promise.all([
-		createIsolatedPostgres('b3_sessions'),
-		createIsolatedPostgres('b3_sessions'),
-	]);
+	const [main, other] = await createIsolatedPostgresDatabases(['b3_sessions', 'b3_sessions']);
 
 	return {
+		databases: [main, other],
 		providers: [isolatedPostgresProvider(main), isolatedPostgresProvider(other)],
 		services: createDatabaseBindings({
 			default: 'main',
@@ -86,10 +85,7 @@ const attempt = async <T>(work: () => T) => {
 
 // These cases use real PostgreSQL databases; synthetic protocol faults are labeled below.
 test('database named bindings copy explicit config and isolate pools between applications', async () => {
-	const databases = await Promise.all([
-		createIsolatedPostgres('b3_sessions'),
-		createIsolatedPostgres('b3_sessions'),
-	]);
+	const databases = await createIsolatedPostgresDatabases(['b3_sessions', 'b3_sessions']);
 
 	const config = {
 		default: 'main',
@@ -119,8 +115,8 @@ test('database named bindings copy explicit config and isolate pools between app
 	const second = createApplication({ providers: isolated.providers, services: isolated.services });
 
 	try {
-		await first.start();
-		await second.start();
+		await startIsolatedPostgresApplication(first, [...databases, ...isolated.databases]);
+		await startIsolatedPostgresApplication(second, isolated.databases);
 		const one = await first.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
@@ -191,7 +187,7 @@ test('explicit rollback preserves undefined and falsy results and SQL failure is
 
 	const app = createApplication({ providers: isolated.providers, services: isolated.services });
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, isolated.databases);
 	try {
 		const result = await app.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
@@ -269,7 +265,7 @@ test('savepoint rollback recovers parent and exact branch guards all parent meth
 
 	const app = createApplication({ providers: isolated.providers, services: isolated.services });
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, isolated.databases);
 	let stale!: TransactionSession;
 
 	let saved!: DatabaseSession;
@@ -357,7 +353,7 @@ test('joins actual transaction descendants before COMMIT and observer descendant
 
 	let transaction!: Promise<unknown>;
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, isolated.databases);
 	const run = app.run(async (scope) => {
 		const db = scope.resolve(DATABASE_SESSION_TOKEN);
 
@@ -844,7 +840,7 @@ test('captured outer spawn is not transaction J and live legitimate descendants 
 
 	const app = createApplication({ providers: isolated.providers, services: isolated.services });
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, isolated.databases);
 	try {
 		const result = await app.run(async (outer) => {
 			const db = outer.resolve(DATABASE_SESSION_TOKEN);
@@ -1705,7 +1701,7 @@ test('nested explicit rollback preserves value and successful savepoints promote
 
 	const observers: number[] = [];
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, isolated.databases);
 	try {
 		const result = await app.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);

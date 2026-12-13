@@ -33,6 +33,7 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 
 type Params = { id: string };
@@ -406,7 +407,7 @@ test('two actual composed applications retain their own gate, selected tenant an
 				throw new AggregateError(errors, 'Owned test application cleanup failed.');
 			}
 		});
-		await app.start();
+		await startIsolatedPostgresApplication(app, [isolated]);
 		const invoke = createPersistenceInvocation(app, 'main');
 
 		await invoke({ kind: 'command' }, async ({ database }) => {

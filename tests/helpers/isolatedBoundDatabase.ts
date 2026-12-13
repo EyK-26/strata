@@ -8,7 +8,11 @@ import {
 	withBoundDatabase,
 } from './boundRepositoryHarness';
 import { defined } from './defined';
-import { createIsolatedPostgres, isolatedConnection } from './isolatedPostgres';
+import {
+	cleanupIsolatedPostgres,
+	createIsolatedPostgresDatabases,
+	isolatedConnection,
+} from './isolatedPostgres';
 
 type IsolatedBoundFixture = Omit<BoundDatabaseFixture, 'definition'> & {
 	/**
@@ -37,10 +41,14 @@ async function withIsolatedBoundDatabase<T>(
 ): Promise<T> {
 	const names = [fixture.definition.default, ...(fixture.extraConnections ?? [])];
 
-	const databases = await Promise.all(names.map(() => createIsolatedPostgres(label)));
+	const databases = await createIsolatedPostgresDatabases(names.map(() => label));
+
+	let result!: T;
+
+	let primary: { error: unknown } | undefined;
 
 	try {
-		return await withBoundDatabase(
+		result = await withBoundDatabase(
 			{
 				...fixture,
 				definition: {
@@ -52,9 +60,12 @@ async function withIsolatedBoundDatabase<T>(
 			},
 			work,
 		);
-	} finally {
-		await Promise.all(databases.map((database) => database.drop()));
+	} catch (error) {
+		primary = { error };
 	}
+	await cleanupIsolatedPostgres(databases, primary);
+
+	return result;
 }
 
 export { withIsolatedBoundDatabase };

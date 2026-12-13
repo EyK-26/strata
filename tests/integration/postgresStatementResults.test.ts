@@ -9,6 +9,7 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 
 type Execute = (sql: string, params?: readonly unknown[]) => Promise<readonly unknown[]>;
@@ -25,7 +26,7 @@ async function withDatabase(work: (execute: Execute, session: DatabaseSession) =
 		}),
 	});
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, [database]);
 	try {
 		await app.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);

@@ -1,3 +1,4 @@
+import { fullTextVector, textSearchQuery } from './fullText.ts';
 import { buildInClause } from './queryMembership.ts';
 import { pushParam, qualifyColumn, resolveQualifiedColumn } from './querySql.ts';
 import type { SqlDialect } from './sqlDialects.ts';
@@ -131,9 +132,9 @@ function buildOperatorClauses(
 	}
 
 	if (operator.tsMatch !== undefined) {
-		clauses.push(
-			`${column} @@ plainto_tsquery('english', ${pushParam(dialect, params, operator.tsMatch)})`,
-		);
+		const { query, config } = textSearchQuery(operator.tsMatch);
+
+		clauses.push(`${column} @@ plainto_tsquery('${config}', ${pushParam(dialect, params, query)})`);
 	}
 
 	return clauses;
@@ -205,6 +206,19 @@ function buildWhereNodeClause<TEntity extends object>(
 	node: WhereNode<TEntity>,
 	params: unknown[],
 ): string {
+	if ('fullText' in node) {
+		const { query, config } = textSearchQuery({
+			query: node.fullText.query,
+			config: node.fullText.config,
+		});
+
+		const vector = fullTextVector(node.fullText.columns, config, (column) =>
+			qualifyColumn(dialect, tableName, column),
+		);
+
+		return `${vector} @@ plainto_tsquery('${config}', ${pushParam(dialect, params, query)})`;
+	}
+
 	if ('compareRow' in node) {
 		const { columns, operator, values } = node.compareRow;
 

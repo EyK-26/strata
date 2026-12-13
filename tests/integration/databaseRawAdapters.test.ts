@@ -157,3 +157,58 @@ test('actual PostgreSQL premature release retains an active logical slot and doe
 			await native.close({ timeout: 0 });
 		}
 	}, 'b3_raw'));
+
+test('unverified commit errors stay unknown even after a rollback acknowledgement', async () => {
+	const impostor = Object.assign(new Error('unverified constraint error'), {
+		code: 'ERR_POSTGRES_SERVER_ERROR',
+		errno: '23503',
+	});
+
+	for (const rejection of [
+		impostor,
+		new SQL.PostgresError('constructed PostgreSQL error', {
+			code: 'ERR_POSTGRES_SERVER_ERROR',
+			errno: '23505',
+		}),
+		new Error('socket disconnected before commit acknowledgement'),
+		Object.assign(new Error('commit timed out'), { code: 'ERR_POSTGRES_CONNECTION_TIMEOUT' }),
+	]) {
+		const reserved = {
+			async unsafe(sql: string) {
+				if (sql === 'COMMIT') {
+					throw rejection;
+				}
+
+				return Object.assign([], { command: sql });
+			},
+			release() {},
+			close() {},
+		};
+
+		const pool = createRawPostgresPoolFromNative({
+			unsafe: reserved.unsafe,
+			reserve: async () => reserved,
+			close() {},
+		});
+
+		try {
+			const pin = await pool.checkout();
+
+			assert.equal(pin.ok, true);
+			const terminal = await pin.value.begin(async () => ({ finish: 'commit', result: 1 }));
+
+			expect(terminal.data).toBe('unknown');
+			expect(terminal.failure?.error).toBe(rejection);
+			expect(terminal.phases.map(({ phase, acknowledgement }) => [phase, acknowledgement])).toEqual(
+				[
+					['begin', 'confirmed-reply'],
+					['commit', 'unknown'],
+					['rollback', 'confirmed-reply'],
+				],
+			);
+			expect(await pin.value.release()).toEqual({ ok: true });
+		} finally {
+			await pool.close();
+		}
+	}
+});

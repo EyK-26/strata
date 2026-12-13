@@ -5,7 +5,6 @@ import type { Mailer } from '@getstrata/core/mail/mailer';
 import type { StorageManager } from '@getstrata/core/storage/storage';
 
 import { restoreEnvVar } from '../../helpers/restoreEnv';
-
 import { cliTestEnv, formatCliResult, mockProcessExit, repoRoot } from '../../unit/cli/helpers';
 
 const contexts: Array<{ stop(): Promise<void> }> = [];

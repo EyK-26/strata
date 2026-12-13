@@ -882,3 +882,36 @@ test('Postgres encryption-key rotation preserves account lookups and MFA', async
 		}
 	});
 });
+
+test('PostgreSQL checkpoint completion is BOOLEAN NOT NULL with a native false default', () =>
+	withIsolatedPostgres(async (fixture) => {
+		const database = new SQL(fixture.url);
+
+		try {
+			await createFieldEncryptionRotationMigration('boolean-contract', 'pgsql').up(database);
+			const [column] = await database.unsafe(
+				"SELECT a.atttypid::regtype::text AS type,a.attnotnull AS required FROM pg_attribute a WHERE a.attrelid='strata_encryption_rotation'::regclass AND a.attname='completed'",
+			);
+
+			expect(column).toEqual({ type: 'boolean', required: true });
+			const [initial] = await database.unsafe(
+				"INSERT INTO strata_encryption_rotation(run_id,definition_hash,probe,lookup_probe,claim_token) VALUES('primitive','hash','probe','lookup','claim') RETURNING completed",
+			);
+
+			expect(initial).toEqual({ completed: false });
+			expect(typeof initial.completed).toBe('boolean');
+			await expect(
+				database.unsafe(
+					"UPDATE strata_encryption_rotation SET completed=NULL WHERE run_id='primitive'",
+				),
+			).rejects.toMatchObject({ errno: '23502' });
+			const [finished] = await database.unsafe(
+				"UPDATE strata_encryption_rotation SET completed=TRUE WHERE run_id='primitive' RETURNING completed",
+			);
+
+			expect(finished).toEqual({ completed: true });
+			expect(typeof finished.completed).toBe('boolean');
+		} finally {
+			await database.close();
+		}
+	}, 'rotation_boolean'));

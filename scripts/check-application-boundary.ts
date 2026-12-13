@@ -39,6 +39,7 @@ const layerModules: Readonly<Record<string, readonly string[]>> = {
 	persistenceTypesPort: ['database/session', 'database/driverPorts'],
 	sqlTypes: ['database/table', 'database/types', 'database/keyset'],
 	sqlCompiler: [
+		'database/fullText',
 		'database/query',
 		'database/querySql',
 		'database/queryMembership',
@@ -79,6 +80,7 @@ const layerModules: Readonly<Record<string, readonly string[]>> = {
 		'database/modelObservers',
 	],
 	repositoryOperations: [
+		'database/aggregateValues',
 		'database/baseRepository',
 		'database/repositoryPorts',
 		'database/repositoryReads',

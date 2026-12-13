@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from 'bun:test';
 
 import { migrateStatusCommand } from '../../../src/cli/commands/migrateStatus';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
-
 import { captureConsole } from '../../unit/cli/helpers';
 
 describe('migrateStatusCommand', () => {

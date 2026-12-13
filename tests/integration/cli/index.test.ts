@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { restoreEnvVar } from '../../helpers/restoreEnv';
-
 import { formatCliResult, repoRoot, runCli } from '../../unit/cli/helpers';
 
 describe('cli index', () => {

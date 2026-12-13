@@ -20,6 +20,7 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -426,7 +427,7 @@ test('public module route composition wraps actual native callbacks and static R
 		}),
 	});
 
-	await application.start();
+	await startIsolatedPostgresApplication(application, [isolated]);
 
 	const base = createMockDependencies(
 		new ServiceContainer(),

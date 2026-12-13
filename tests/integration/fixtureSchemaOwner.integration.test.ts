@@ -130,6 +130,45 @@ test('the reachability probe connects to the checked database, whatever PGDATABA
 	}
 });
 
+test('both pool entrypoints ignore ambient fixture credentials', async () => {
+	const target = fixtureDatabaseTarget();
+
+	const expected = decodeURIComponent(new URL(target.url).username);
+
+	const core = JSON.stringify(`${root}src/core/database/bunSql.ts`);
+
+	const privateConnection = JSON.stringify(`${root}src/db/connection/createConnection.ts`);
+
+	const result = await child(
+		target.url,
+		`const {createBunSqlPool}=await import(${core});
+const {createDatabaseConnection}=await import(${privateConnection});
+const url=process.env.DATABASE_URL;
+const pools=[
+ createBunSqlPool({url,max:1,connectionTimeout:5}),
+ createDatabaseConnection({
+  url,poolMax:1,idleTimeoutSeconds:30,maxLifetimeSeconds:3600,connectionTimeoutSeconds:5
+ })
+];
+try {
+ for(const pool of pools) {
+  const [row]=await pool.unsafe(
+   'SELECT session_user, current_user, current_database() AS database'
+  );
+  if(row.session_user!==${JSON.stringify(expected)}||
+     row.current_user!==${JSON.stringify(expected)}||
+     row.database!==${JSON.stringify(target.database)}) {
+   throw Error('Configured PostgreSQL identity was replaced');
+  }
+ }
+ console.log('Both configured identities retained');
+} finally { await Promise.all(pools.map(pool=>pool.close())); }`,
+		{ PGUSER: 'strata_absent_ambient_user', PGPASSWORD: 'unused-ambient-password' },
+	).finish();
+
+	expect(result.stdout).toContain('Both configured identities retained');
+});
+
 test('private PostgreSQL commands retain 40 migrations, 3 seeders, command rollback and restricted RLS', async () => {
 	if (!process.env.MIGRATION_DATABASE_URL) {
 		throw new Error('MIGRATION_DATABASE_URL required');

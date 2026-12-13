@@ -11,8 +11,10 @@ import { createApplication } from '@getstrata/core/runtime/application';
 
 import {
 	createIsolatedPostgres,
+	createIsolatedPostgresDatabases,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 
 /** PostgreSQL results are arrays with result metadata; compare only the rows. */
@@ -22,10 +24,7 @@ const REPLAY_TABLE =
 	'CREATE TABLE auth_saml_assertions (assertion_id TEXT PRIMARY KEY, consumed_at TIMESTAMPTZ)';
 
 test('BP7 explicit SQL SAML replay stores isolate the same assertion between apps and reject expired authority', async () => {
-	const databases = await Promise.all([
-		createIsolatedPostgres('b3_saml'),
-		createIsolatedPostgres('b3_saml'),
-	]);
+	const databases = await createIsolatedPostgresDatabases(['b3_saml', 'b3_saml']);
 
 	const apps = databases.map((database) =>
 		createApplication({
@@ -40,7 +39,11 @@ test('BP7 explicit SQL SAML replay stores isolate the same assertion between app
 	const stores: SamlAssertionReplayStore[] = [];
 
 	try {
-		await Promise.all(apps.map((app) => app.start()));
+		await Promise.all(
+			apps.map((app, index) =>
+				startIsolatedPostgresApplication(app, databases.slice(index, index + 1)),
+			),
+		);
 		await Promise.all(
 			apps.map((app, index) =>
 				app.run(async (scope) => {
@@ -124,7 +127,7 @@ test('selected SQL replay retention is atomic with consume, including a failing 
 	});
 
 	try {
-		await app.start();
+		await startIsolatedPostgresApplication(app, [database]);
 		await app.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
 

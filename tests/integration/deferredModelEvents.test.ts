@@ -18,6 +18,7 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 
 type Item = { id: number; name: string };
@@ -116,7 +117,7 @@ test('repository effects promote successful children in order and discard failed
 	const failures: unknown[] = [];
 
 	try {
-		await app.start();
+		await startIsolatedPostgresApplication(app, [isolated]);
 		await app.run(async (scope) => {
 			const database = scope.resolve(DATABASE_SESSION_TOKEN);
 

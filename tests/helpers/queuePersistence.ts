@@ -5,9 +5,11 @@ import { createSystemQueueServices } from '@getstrata/core/queue/queueServices';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import {
+	cleanupIsolatedPostgres,
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 } from './isolatedPostgres';
 
 /**
@@ -17,44 +19,70 @@ import {
 async function createQueuePersistenceFixture() {
 	const database = await createIsolatedPostgres('queue');
 
-	const application = createApplication({
-		providers: [isolatedPostgresProvider(database)],
-		services: createDatabaseBindings({
-			default: 'test',
-			connections: { test: isolatedConnection(database) },
-			repositories: [failedJobRepository],
-		}),
-	});
+	let application: ReturnType<typeof createApplication> | undefined;
 
-	await application.start();
-	const run = <T>(
-		work: (database: import('@getstrata/core/database/session').DatabaseSession) => T | Promise<T>,
-	) => application.run((scope) => work(scope.resolve(DATABASE_SESSION_TOKEN)));
+	try {
+		const owner = createApplication({
+			providers: [isolatedPostgresProvider(database)],
+			services: createDatabaseBindings({
+				default: 'test',
+				connections: { test: isolatedConnection(database) },
+				repositories: [failedJobRepository],
+			}),
+		});
 
-	await run((db) =>
-		db.execute({
-			// The shape of migrations 0008, 0038 and 0039.
-			text: 'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
-			params: [],
-		}),
-	);
-	const invoke: import('@getstrata/core/queue/queueServices').QueueInvocation = (
-		envelope,
-		work,
-		options,
-	) =>
-		application.run(
-			envelope,
-			(scope) => work({ database: scope.resolve(DATABASE_SESSION_TOKEN) }),
-			options,
+		application = owner;
+		await startIsolatedPostgresApplication(owner, [database]);
+		const run = <T>(
+			work: (
+				database: import('@getstrata/core/database/session').DatabaseSession,
+			) => T | Promise<T>,
+		) => owner.run((scope) => work(scope.resolve(DATABASE_SESSION_TOKEN)));
+
+		await run((db) =>
+			db.execute({
+				// The shape of migrations 0008, 0038 and 0039.
+				text: 'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
+				params: [],
+			}),
 		);
+		const invoke: import('@getstrata/core/queue/queueServices').QueueInvocation = (
+			envelope,
+			work,
+			options,
+		) =>
+			owner.run(
+				envelope,
+				(scope) => work({ database: scope.resolve(DATABASE_SESSION_TOKEN) }),
+				options,
+			);
 
-	const services = createSystemQueueServices(invoke);
+		const services = createSystemQueueServices(invoke);
 
-	/** Stops the application, which drops the database. */
-	const close = () => application.stop();
+		/** Stops the application, which drops the database. */
+		const close = () => owner.stop();
 
-	return { application, run, services, invoke, close };
+		return { application: owner, run, services, invoke, close };
+	} catch (error) {
+		const failures: unknown[] = [error];
+
+		if (application) {
+			try {
+				const stopped = await application.stop();
+
+				if (!stopped.successful) {
+					failures.push(new Error('Queue fixture setup cleanup was not confirmed.'));
+				}
+			} catch (cleanup) {
+				failures.push(cleanup);
+			}
+		}
+
+		return cleanupIsolatedPostgres([database], {
+			error:
+				failures.length === 1 ? error : new AggregateError(failures, 'Queue fixture setup failed.'),
+		});
+	}
 }
 
 export { createQueuePersistenceFixture };

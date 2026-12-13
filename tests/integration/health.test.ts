@@ -18,6 +18,7 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies as createBaseDependencies } from '../unit/testHelpers';
@@ -54,7 +55,7 @@ beforeAll(async () => {
 			connections: { main: isolatedConnection(isolated) },
 		}),
 	});
-	await database.start();
+	await startIsolatedPostgresApplication(database, [isolated]);
 });
 
 afterAll(async () => {

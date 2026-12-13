@@ -416,3 +416,29 @@ test('availability overrides cached readiness without rechecking dependencies', 
 		await probes.close();
 	}
 });
+
+test('a failed Redis acquisition leaves the next scheduled check able to open a client', async () => {
+	let attempts = 0;
+
+	const probes = createHealthProbeRuntime({
+		invoke: invocation(async () => {}),
+		redisUrl: 'redis://fixture.test',
+		intervalMs: 5,
+		createRedisClient: () => {
+			if (++attempts === 1) {
+				throw new Error('unavailable');
+			}
+
+			return { ping: async () => 'PONG', close: () => {} };
+		},
+	});
+
+	try {
+		expect((await probes.check()).ready).toBe(false);
+		await Bun.sleep(15);
+		expect((await probes.check()).ready).toBe(true);
+		expect(attempts).toBe(2);
+	} finally {
+		await probes.close();
+	}
+});

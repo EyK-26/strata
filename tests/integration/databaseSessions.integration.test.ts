@@ -247,8 +247,8 @@ for (const driver of drivers) {
 							await query(tx, `INSERT INTO ${table}_deferred VALUES (42)`);
 							bodyCompleted = true;
 						}),
-						// A failed COMMIT is never proven not applied on PostgreSQL: the outcome stays unknown.
-						{ code: 'DATABASE_TRANSACTION_UNKNOWN', data: 'unknown' },
+						// PostgreSQL rejected the deferred constraint in its COMMIT reply.
+						{ code: 'DATABASE_TRANSACTION_FAILED', data: 'rolled-back' },
 					);
 					expect(bodyCompleted).toBe(true);
 					expect(await query(db, `SELECT * FROM ${table}_deferred`)).toEqual([]);

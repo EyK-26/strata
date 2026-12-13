@@ -1,4 +1,4 @@
-import type { ProviderDefinition } from '@getstrata/core/contracts/application';
+import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
 /**
  * A throwaway PostgreSQL database per test, the PostgreSQL counterpart of `:memory:`.
  *
@@ -118,18 +118,114 @@ async function createIsolatedPostgres(label = 'isolated'): Promise<IsolatedPostg
 	};
 }
 
-/** Runs `work` with a fresh database and drops it afterwards, whether `work` fails or not. */
+/** Observe every cleanup receipt, retaining the exact primary failure when cleanup succeeds. */
+function cleanupIsolatedPostgres(
+	databases: readonly IsolatedPostgres[],
+	primary: { readonly error: unknown },
+): Promise<never>;
+function cleanupIsolatedPostgres(
+	databases: readonly IsolatedPostgres[],
+	primary?: { readonly error: unknown },
+): Promise<void>;
+async function cleanupIsolatedPostgres(
+	databases: readonly IsolatedPostgres[],
+	primary?: { readonly error: unknown },
+): Promise<void> {
+	const outcomes = await Promise.allSettled(
+		[...new Set(databases)].map((database) => Promise.resolve().then(() => database.drop())),
+	);
+
+	const failures: unknown[] = primary ? [primary.error] : [];
+
+	for (const outcome of outcomes) {
+		if (outcome.status === 'rejected') {
+			failures.push(outcome.reason);
+		}
+	}
+
+	if (failures.length === 1) {
+		throw failures[0];
+	}
+
+	if (failures.length > 1) {
+		throw new AggregateError(failures, 'Isolated PostgreSQL work and cleanup failed.');
+	}
+}
+
+/** Wait for every allocation before releasing successful siblings after an allocation failure. */
+async function createIsolatedPostgresDatabases<const Labels extends readonly string[]>(
+	labels: Labels,
+): Promise<{ [Index in keyof Labels]: IsolatedPostgres }> {
+	const outcomes = await Promise.allSettled(labels.map((label) => createIsolatedPostgres(label)));
+
+	const databases: IsolatedPostgres[] = [];
+
+	const failures: unknown[] = [];
+
+	for (const outcome of outcomes) {
+		if (outcome.status === 'fulfilled') {
+			databases.push(outcome.value);
+		} else {
+			failures.push(outcome.reason);
+		}
+	}
+
+	if (failures.length) {
+		await cleanupIsolatedPostgres(databases, {
+			error:
+				failures.length === 1
+					? failures[0]
+					: new AggregateError(failures, 'Isolated PostgreSQL allocation failed.'),
+		});
+	}
+
+	return databases as { [Index in keyof Labels]: IsolatedPostgres };
+}
+
+/** Startup may fail before the database provider ever acquires its cleanup receipt. */
+async function startIsolatedPostgresApplication(
+	application: Pick<Application, 'start'>,
+	databases: readonly IsolatedPostgres[],
+): Promise<void> {
+	try {
+		await application.start();
+	} catch (error) {
+		await cleanupIsolatedPostgres(databases, { error });
+	}
+}
+
+/** A setup factory retains its database receipts until it returns a usable owner. */
+async function withIsolatedPostgresSetup<T>(
+	databases: readonly IsolatedPostgres[],
+	setup: () => T | Promise<T>,
+): Promise<T> {
+	try {
+		return await setup();
+	} catch (error) {
+		return cleanupIsolatedPostgres(databases, { error });
+	}
+}
+
+/** Runs work with a fresh database and observes cleanup without replacing its primary error. */
 async function withIsolatedPostgres<T>(
 	work: (database: IsolatedPostgres) => Promise<T>,
 	label?: string,
 ): Promise<T> {
 	const database = await createIsolatedPostgres(label);
 
+	let result!: T;
+
+	let primary: { error: unknown } | undefined;
+
 	try {
-		return await work(database);
-	} finally {
-		await database.drop();
+		result = await work(database);
+	} catch (error) {
+		primary = { error };
 	}
+
+	await cleanupIsolatedPostgres([database], primary);
+
+	return result;
 }
 
 /**
@@ -165,9 +261,13 @@ const UNOPENED_POSTGRES = Object.freeze({
 
 export type { IsolatedPostgres };
 export {
+	cleanupIsolatedPostgres,
 	createIsolatedPostgres,
+	createIsolatedPostgresDatabases,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 	UNOPENED_POSTGRES,
 	withIsolatedPostgres,
+	withIsolatedPostgresSetup,
 };

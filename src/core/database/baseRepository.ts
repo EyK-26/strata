@@ -80,7 +80,14 @@ import {
 } from './repositoryWrites.ts';
 import type { SqlDialect } from './sqlDialects';
 import type { TableDefinition } from './table.ts';
-import type { MutationValues, QueryOptions, QueryWhere, UpdateValues } from './types.ts';
+import type {
+	MutationValues,
+	NumericAggregateValue,
+	QueryOptions,
+	QueryWhere,
+	ScalarAggregateValue,
+	UpdateValues,
+} from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
 
 /**
@@ -534,7 +541,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 	protected averageColumn(
 		column: keyof TEntity & string,
 		where: QueryWhere<TEntity> = {},
-	): Promise<number> {
+	): Promise<NumericAggregateValue> {
 		return this.runTerminal([column, where], (column, where) =>
 			aggregateColumn(this.#ports, 'AVG', column, where),
 		);
@@ -545,7 +552,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		alias: string,
 		where: QueryWhere<TEntity> = {},
 		dialect: SqlDialect = this.#binding.dialect,
-	): Promise<number> {
+	): Promise<ScalarAggregateValue> {
 		return this.runTerminal(
 			[expression, alias, where, dialect],
 			(expression, alias, where, dialect) =>
@@ -564,25 +571,37 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		);
 	}
 
-	sum(column: keyof TEntity & string, where: QueryWhere<TEntity> = {}): Promise<number> {
+	sum(
+		column: keyof TEntity & string,
+		where: QueryWhere<TEntity> = {},
+	): Promise<NumericAggregateValue> {
 		return this.runTerminal([column, where], (column, where) =>
 			aggregateColumn(this.#ports, 'SUM', column, where),
 		);
 	}
 
-	avg(column: keyof TEntity & string, where: QueryWhere<TEntity> = {}): Promise<number> {
+	avg(
+		column: keyof TEntity & string,
+		where: QueryWhere<TEntity> = {},
+	): Promise<NumericAggregateValue> {
 		return this.runTerminal([column, where], (column, where) =>
 			aggregateColumn(this.#ports, 'AVG', column, where),
 		);
 	}
 
-	min(column: keyof TEntity & string, where: QueryWhere<TEntity> = {}): Promise<number> {
+	min(
+		column: keyof TEntity & string,
+		where: QueryWhere<TEntity> = {},
+	): Promise<ScalarAggregateValue> {
 		return this.runTerminal([column, where], (column, where) =>
 			aggregateColumn(this.#ports, 'MIN', column, where),
 		);
 	}
 
-	max(column: keyof TEntity & string, where: QueryWhere<TEntity> = {}): Promise<number> {
+	max(
+		column: keyof TEntity & string,
+		where: QueryWhere<TEntity> = {},
+	): Promise<ScalarAggregateValue> {
 		return this.runTerminal([column, where], (column, where) =>
 			aggregateColumn(this.#ports, 'MAX', column, where),
 		);
@@ -592,7 +611,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		expression: string,
 		alias: string,
 		options: QueryOptions<TEntity> = {},
-	): Promise<number[]> {
+	): Promise<NumericAggregateValue[]> {
 		return this.runTerminal([expression, alias, options], (expression, alias, options) =>
 			pluckNumbers(this.#ports, expression, alias, options),
 		);
@@ -784,5 +803,6 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 	}
 }
 
+export type { NumericAggregateValue, ScalarAggregateValue } from './types';
 export { BaseRepository, getRepositoryBinding };
 export default BaseRepository;

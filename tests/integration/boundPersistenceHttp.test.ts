@@ -37,12 +37,13 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 
 test('BP7 actual API and web wrappers roll back writes before error conversion and Basic recovery authenticates once', async () => {
-	const app = await isolatedApplication();
+	const { app, database } = await isolatedApplication();
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, [database]);
 	const canonical = createPersistenceInvocation(app, 'main');
 
 	// Explicit unit policy injection: real canonical transactions, no PostgreSQL GUC claim.
@@ -416,7 +417,7 @@ test('BP7 actual API and web wrappers roll back writes before error conversion a
 async function isolatedApplication() {
 	const database = await createIsolatedPostgres('b3_http');
 
-	return createApplication({
+	const app = createApplication({
 		providers: [isolatedPostgresProvider(database)],
 		// Nested routes hold a second connection while their enclosing transaction is open.
 		services: createDatabaseBindings({
@@ -424,6 +425,8 @@ async function isolatedApplication() {
 			connections: { main: isolatedConnection(database, 6) },
 		}),
 	});
+
+	return { app, database };
 }
 
 /** PostgreSQL results are arrays with result metadata; compare only the rows. */
@@ -438,9 +441,9 @@ function present<T>(value: T | undefined | null): T {
 }
 
 test('HTTP identity snapshot preserves profile and security fields without retaining mutable directory records', async () => {
-	const app = await isolatedApplication();
+	const { app, database } = await isolatedApplication();
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, [database]);
 	const verifiedAt = new Date('2026-01-02T03:04:05Z');
 
 	let name = 'Profile Name';
@@ -539,9 +542,9 @@ test('HTTP identity snapshot preserves profile and security fields without retai
 });
 
 async function compositionFixture(options: HttpPersistenceOptions, afterMetadata?: () => void) {
-	const app = await isolatedApplication();
+	const { app, database } = await isolatedApplication();
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, [database]);
 	const envelopes: ExecutionEnvelope[] = [];
 
 	const canonical = createPersistenceInvocation(app, 'main');
@@ -972,9 +975,9 @@ test('established auth user and membership snapshots restore through nested and 
 });
 
 test('owned HTTP business admission carries detached principal claims and never elevates a guest', async () => {
-	const app = await isolatedApplication();
+	const { app, database } = await isolatedApplication();
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, [database]);
 	const envelopes: ExecutionEnvelope[] = [];
 
 	const canonical = createPersistenceInvocation(app, 'main');

@@ -77,6 +77,25 @@ function canonicalUrl(parsed: URL, name: string): string {
 		throw new Error('Fixture DATABASE_URL accepts no query parameters other than sslmode.');
 	}
 
+	let username: string;
+
+	let password: string;
+
+	try {
+		username = decodeURIComponent(parsed.username);
+		password = decodeURIComponent(parsed.password);
+	} catch {
+		throw invalidUrl();
+	}
+
+	if (!username.trim()) {
+		throw new Error('Fixture DATABASE_URL must name an explicit login.');
+	}
+
+	if (!password && !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname.toLowerCase())) {
+		throw new Error('Fixture DATABASE_URL must name an explicit password for a remote host.');
+	}
+
 	const canonical = new URL(parsed.href);
 
 	// Without a port in the URL, the driver takes PGPORT: name the default so it cannot.

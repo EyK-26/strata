@@ -37,7 +37,8 @@ function hydrateFailure(row: FailedJobRecord): FailedJobRecord {
 	const result = { ...row };
 
 	// A payload a writer serialized itself is stored as a JSONB string; read the object it
-	// encodes. PostgreSQL returns failed_at as a Date already.
+	// encodes. PostgreSQL returns failed_at as a Date already. INT8 ids stay decimal text;
+	// converting them to Number here would round identities above Number.MAX_SAFE_INTEGER.
 	if (typeof row.payload === 'string') {
 		result.payload = JSON.parse(row.payload);
 	}

@@ -8,7 +8,7 @@ compiled SQL and native adapters remain available for specialized data access.
 
 Strata supports PostgreSQL only, through Bun's native `SQL` client (application
 driver `pgsql`). Development Compose files and generated apps pin the
-`postgres:19.0` image. RLS tenancy, `ILIKE`, full-text `tsMatch`, `RETURNING` and
+`postgres:19.0` image used in CI. RLS tenancy, `ILIKE`, full-text `tsMatch`, `RETURNING` and
 row locks are available everywhere.
 
 A generated application's definition captures connection configuration from the
@@ -324,6 +324,36 @@ For `create()`, provide persistence from the current execution, such as
 Await creation before leaving that scope. Parent/child factory work is atomic only
 when explicitly bound to the same transaction. See the
 [factory reference](ORM-REFERENCE.md#factories) for states, sequences and associations.
+
+## PostgreSQL aggregates
+
+Counts, pagination totals and `withCount` results are numbers. Strata rejects
+counts outside the safe integer range. Sums and averages can return strings
+when PostgreSQL returns decimal text or integers beyond that range. Pass those
+strings directly to your decimal library for exact calculations. Minimum and
+maximum values can also be text or dates. Grouped sums retain decimal text or
+`null`.
+
+## Full-text search
+
+Create a GIN index in a migration, then use the same columns in the same order
+and the same search configuration when querying.
+
+```ts
+table.fullText(['title', 'body'], { name: 'articles_search', config: 'english' });
+```
+
+```ts
+const matches = await articles
+	.query()
+	.whereFullText(['title', 'body'], search, { config: 'english' })
+	.get();
+```
+
+The default configuration is `english`. Use `simple` for text where stemming
+is unwanted. An index with `concurrently: true` requires a migration with
+`transactional: false`. Use `tsMatch` and `tsRank` for an existing `tsvector`
+column.
 
 ## PostgreSQL poolers and read replicas
 

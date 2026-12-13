@@ -1,5 +1,6 @@
 import { withDatabaseErrorHandling } from '@getstrata/core/database/errors';
 
+import { numericAggregateValue, safeAggregateCount, scalarAggregateValue } from './aggregateValues';
 import {
 	buildCountQuery,
 	buildGroupedCountQuery,
@@ -9,14 +10,19 @@ import {
 } from './query.ts';
 import type { ExtendedQueryOptions, RepositoryPorts } from './repositoryPorts.ts';
 import type { SqlDialect } from './sqlDialects';
-import type { QueryOptions, QueryWhere } from './types.ts';
+import type {
+	NumericAggregateValue,
+	QueryOptions,
+	QueryWhere,
+	ScalarAggregateValue,
+} from './types.ts';
 import type { WhereNode } from './whereBuilder.ts';
 
 /** Scalar and grouped aggregates: counts, SUM/AVG/MIN/MAX, projections and grouped totals. */
 
-type CountRow = { count: number | string };
+type CountRow = { count: unknown };
 
-type ValueCountRow<TValue> = { value: TValue | null; count: number | string };
+type ValueCountRow<TValue> = { value: TValue | null; count: unknown };
 
 export async function countRowsWhere<
 	TEntity extends object,
@@ -36,8 +42,22 @@ export async function countRowsWhere<
 
 	const [row] = await ports.unsafe<CountRow>(text, params);
 
-	return Number(row?.count ?? 0);
+	return safeAggregateCount(row?.count);
 }
+
+export function aggregateColumn<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	fn: 'SUM' | 'AVG',
+	column: keyof TEntity & string,
+	where: QueryWhere<TEntity>,
+): Promise<NumericAggregateValue>;
+
+export function aggregateColumn<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	fn: 'MIN' | 'MAX',
+	column: keyof TEntity & string,
+	where: QueryWhere<TEntity>,
+): Promise<ScalarAggregateValue>;
 
 export async function aggregateColumn<
 	TEntity extends object,
@@ -47,12 +67,14 @@ export async function aggregateColumn<
 	fn: 'SUM' | 'AVG' | 'MIN' | 'MAX',
 	column: keyof TEntity & string,
 	where: QueryWhere<TEntity>,
-): Promise<number> {
+): Promise<ScalarAggregateValue> {
 	const dialect = ports.dialect;
 
 	const qualifiedColumn = qualifyColumn(dialect, ports.table.name, column);
 
-	return await ports.averageExpression(`${fn}(${qualifiedColumn})`, 'value', where, dialect);
+	const value = await ports.averageExpression(`${fn}(${qualifiedColumn})`, 'value', where, dialect);
+
+	return fn === 'SUM' || fn === 'AVG' ? numericAggregateValue(value) : scalarAggregateValue(value);
 }
 
 export async function projectAverage<
@@ -64,12 +86,12 @@ export async function projectAverage<
 	alias: string,
 	where: QueryWhere<TEntity>,
 	dialect: SqlDialect,
-): Promise<number> {
+): Promise<ScalarAggregateValue> {
 	const { text, params } = buildProjectionQuery(dialect, ports.table, expression, alias, { where });
 
-	const [row] = await ports.unsafe<Record<string, number | string | null>>(text, params);
+	const [row] = await ports.unsafe<Record<string, unknown>>(text, params);
 
-	return Number(row?.[alias] ?? 0);
+	return scalarAggregateValue(row?.[alias]);
 }
 
 export async function sumRowsBy<
@@ -111,17 +133,17 @@ export async function pluckNumbers<
 	expression: string,
 	alias: string,
 	options: QueryOptions<TEntity>,
-): Promise<number[]> {
+): Promise<NumericAggregateValue[]> {
 	const dialect = ports.dialect;
 
 	const { text, params } = buildProjectionQuery(dialect, ports.table, expression, alias, options);
 
-	const rows = await ports.unsafe<Record<string, number | string | null>>(text, params);
+	const rows = await ports.unsafe<Record<string, unknown>>(text, params);
 
 	return rows.flatMap((row) => {
 		const value = row[alias];
 
-		return value === null || value === undefined ? [] : [Number(value)];
+		return value === null || value === undefined ? [] : [numericAggregateValue(value)];
 	});
 }
 
@@ -142,6 +164,6 @@ export async function countRowsGroupedBy<
 
 	return rows.map(({ value, count }) => ({
 		value,
-		count: Number(count),
+		count: safeAggregateCount(count),
 	}));
 }

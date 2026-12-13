@@ -107,9 +107,9 @@ export async function modelResultContracts(
 	const counted = await products.query().withCount('reviews').withCount('orders', 'sales').first();
 
 	if (counted) {
-		const reviews: unknown = counted.toObject().reviews_count;
+		const reviews: number = counted.toObject().reviews_count;
 
-		const sales: unknown = counted.get('sales');
+		const sales: number = counted.get('sales');
 
 		counted.label();
 		const title: string = counted.toObject().title;
@@ -117,10 +117,10 @@ export async function modelResultContracts(
 		const concrete: Product = counted;
 
 		void [title, concrete];
-		// @ts-expect-error SQL count scalar representations depend on the driver and model casts.
-		const assumedNumber: number = counted.toObject().reviews_count;
+		// @ts-expect-error Count aliases are normalized safe numbers, not driver strings.
+		const assumedString: string = counted.toObject().reviews_count;
 
-		void assumedNumber;
+		void assumedString;
 		// @ts-expect-error Only the declared count alias is added.
 		counted.toObject().orders_count;
 		void [reviews, sales];

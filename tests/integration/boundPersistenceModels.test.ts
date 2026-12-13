@@ -22,8 +22,10 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import {
 	createIsolatedPostgres,
+	createIsolatedPostgresDatabases,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
 
@@ -88,12 +90,10 @@ function declarations(
 
 /** Declarations whose two connections are fresh databases that stopping the application drops. */
 async function isolatedDeclarations(note: ReturnType<typeof model>) {
-	const [main, other] = await Promise.all([
-		createIsolatedPostgres('b3_models'),
-		createIsolatedPostgres('b3_models'),
-	]);
+	const [main, other] = await createIsolatedPostgresDatabases(['b3_models', 'b3_models']);
 
 	return {
+		databases: [main, other],
 		providers: [isolatedPostgresProvider(main), isolatedPostgresProvider(other)],
 		services: declarations(note, [], {
 			main: isolatedConnection(main),
@@ -213,7 +213,7 @@ test('BP3 entity latch admits owned observer edits and rejects recursive, siblin
 		],
 	});
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, isolated.databases);
 	try {
 		await app.run(async (scope) => {
 			const db = scope.resolve(DATABASE_SESSION_TOKEN);
@@ -289,7 +289,7 @@ test('BP5 confirmed outer rollback restores released child creates without calli
 		],
 	});
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, isolated.databases);
 	const created: Note[] = [];
 
 	try {
@@ -451,7 +451,7 @@ test('BP5 rollback attempts every LIFO restore after a strict falsy failure and 
 
 	let entity!: Note;
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, isolated.databases);
 	try {
 		const outcome = await app
 			.run(async (scope) => {
@@ -631,7 +631,7 @@ test('public root and transaction bindings always return rejected Promises after
 		return promise;
 	};
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, [database]);
 	try {
 		await app.run(async (scope) => {
 			const database = scope.resolve(DATABASE_SESSION_TOKEN);
@@ -769,7 +769,7 @@ test('model mutation failure and a real deadline release the latch for same-enti
 		],
 	});
 
-	await app.start();
+	await startIsolatedPostgresApplication(app, isolated.databases);
 	let source: Note | undefined;
 
 	try {

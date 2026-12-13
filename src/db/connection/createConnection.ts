@@ -1,7 +1,7 @@
-import { SQL } from 'bun';
+import type { SQL } from 'bun';
 
 import type { DatabaseConfig } from '../../config/database';
-import { postgresUrlOptions } from '../../core/database/postgresNative';
+import { createNativePostgresPool } from '../../core/database/postgresNative';
 
 type DatabaseConnection = InstanceType<typeof SQL>;
 
@@ -12,8 +12,8 @@ function createDatabaseConnection(config: DatabaseConfig): DatabaseConnection {
 		);
 	}
 
-	return new SQL({
-		...postgresUrlOptions(config.url),
+	return createNativePostgresPool({
+		url: config.url,
 		max: config.poolMax,
 		idleTimeout: config.idleTimeoutSeconds,
 		maxLifetime: config.maxLifetimeSeconds,

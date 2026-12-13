@@ -12,6 +12,7 @@ import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown
 import { Job, type Queue } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { runQueueJob } from '@getstrata/core/queue/jobRunner';
+import type { FailedJobId } from '@getstrata/core/queue/types';
 
 const jobRegistry = new JobRegistry();
 
@@ -294,7 +295,7 @@ describe('queueRetryCommand', () => {
 			...(await refused.boot()),
 			queueServices: {
 				...refused.services,
-				retry: async (id: number, admit: Parameters<typeof refused.services.retry>[1]) => {
+				retry: async (id: FailedJobId, admit: Parameters<typeof refused.services.retry>[1]) => {
 					try {
 						return await refused.services.retry(id, admit);
 					} finally {
@@ -417,7 +418,7 @@ describe('queueRetryCommand', () => {
 			...(await fixture.boot()),
 			queueServices: {
 				...fixture.services,
-				retry: async (id: number, admit: Parameters<typeof fixture.services.retry>[1]) => {
+				retry: async (id: FailedJobId, admit: Parameters<typeof fixture.services.retry>[1]) => {
 					try {
 						return await fixture.services.retry(id, admit);
 					} finally {
@@ -461,7 +462,7 @@ describe('queueRetryCommand', () => {
 			...(await fixture.boot()),
 			queueServices: {
 				...fixture.services,
-				retry: async (id: number, admit: Parameters<typeof fixture.services.retry>[1]) => {
+				retry: async (id: FailedJobId, admit: Parameters<typeof fixture.services.retry>[1]) => {
 					try {
 						return await fixture.services.retry(id, admit);
 					} finally {

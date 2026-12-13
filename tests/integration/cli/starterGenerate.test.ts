@@ -98,7 +98,6 @@ import { waitForHealthDegradation } from '../../helpers/healthProbeExpiry';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
-
 import { appTest, installGeneratedAppDependencies, repoRoot } from '../../unit/cli/helpers';
 
 const tempDirectories: string[] = [];

@@ -19,7 +19,11 @@ type Step = Readonly<{
 	state?: NativeState;
 }>;
 
-function scripted(steps: readonly Step[], initialProof?: NativeState) {
+function scripted(
+	steps: readonly Step[],
+	initialProof?: NativeState,
+	commitRolledBack?: NativeControl['commitRolledBack'],
+) {
 	const pending = [...steps];
 
 	const calls: string[] = [];
@@ -52,6 +56,7 @@ function scripted(steps: readonly Step[], initialProof?: NativeState) {
 			return { command: next.command };
 		},
 		...(initialProof === undefined ? {} : { state: () => proof ?? 'unknown' }),
+		commitRolledBack,
 	};
 
 	return {
@@ -180,6 +185,34 @@ test('active proof without actual rollback ACK remains unknown and keeps both fa
 	expect(result.failure?.error).toBe(first);
 	expect(result.phases[1]?.failure?.error).toBe(first);
 	expect(result.phases[2]?.failure?.error).toBe(second);
+	native.done();
+});
+
+test('an authoritative COMMIT rejection keeps data rollback separate from pin cleanup', async () => {
+	const rejection = new Error('authoritative commit rejection');
+
+	const disconnected = new Error('connection lost during cleanup');
+
+	const native = scripted(
+		[
+			{ sql: 'BEGIN' },
+			{ sql: 'COMMIT', reject: { error: rejection } },
+			{ sql: 'ROLLBACK', reject: { error: disconnected } },
+		],
+		undefined,
+		(error) => error === rejection,
+	);
+
+	const result = await native.protocol.begin(async () => commit('business finished'));
+
+	expect(result.data).toBe('rolled-back');
+	expect(result.nativeState).toBe('unknown');
+	expect(result.failure?.error).toBe(rejection);
+	expect(result.phases).toEqual([
+		{ phase: 'begin', acknowledgement: 'confirmed-reply', failure: null },
+		{ phase: 'commit', acknowledgement: 'confirmed-reply', failure: { error: rejection } },
+		{ phase: 'rollback', acknowledgement: 'unknown', failure: { error: disconnected } },
+	]);
 	native.done();
 });
 

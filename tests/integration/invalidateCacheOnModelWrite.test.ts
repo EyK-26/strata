@@ -24,6 +24,7 @@ import {
 	createIsolatedPostgres,
 	isolatedConnection,
 	isolatedPostgresProvider,
+	startIsolatedPostgresApplication,
 } from '../helpers/isolatedPostgres';
 
 const FIXTURE_MODULES = join(import.meta.dir, '../fixtures/discover-modules');
@@ -112,7 +113,7 @@ describe('createModelCacheInvalidationEffects', () => {
 			],
 		});
 
-		await app.start();
+		await startIsolatedPostgresApplication(app, [isolated]);
 		try {
 			await app.run(
 				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.class-cache' } },
@@ -186,7 +187,7 @@ describe('createModelCacheInvalidationEffects', () => {
 			],
 		});
 
-		await app.start();
+		await startIsolatedPostgresApplication(app, [isolated]);
 		try {
 			await app.run(
 				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.scoped-cache' } },

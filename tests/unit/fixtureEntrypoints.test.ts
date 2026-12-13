@@ -101,6 +101,39 @@ describe('the shared test connection', () => {
 		}
 	});
 
+	test('pins a local non-password login instead of ambient PGUSER and PGPASSWORD', async () => {
+		const previousUser = process.env.PGUSER;
+
+		const previousPassword = process.env.PGPASSWORD;
+
+		process.env.PGUSER = 'ambient_user';
+		process.env.PGPASSWORD = 'ambient_password';
+		try {
+			const connection = fixtureConnection({
+				APP_ENV: 'test',
+				DATABASE_URL: 'postgres://fixture_user@127.0.0.1:1/app_test',
+			});
+
+			try {
+				expect(connection.options.username).toBe('fixture_user');
+				const password = connection.options.password;
+
+				expect(typeof password).toBe('function');
+
+				if (typeof password !== 'function') {
+					throw new Error('Expected an explicit empty password provider.');
+				}
+
+				expect(await password()).toBe('');
+			} finally {
+				await connection.close();
+			}
+		} finally {
+			restoreEnvVar('PGUSER', previousUser);
+			restoreEnvVar('PGPASSWORD', previousPassword);
+		}
+	});
+
 	test('is refused for a database the reset would refuse', () => {
 		expect(() =>
 			fixtureConnection({ APP_ENV: 'test', DATABASE_URL: 'postgres://h:5432/production' }),
