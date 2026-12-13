@@ -17,15 +17,24 @@ test('auth events follow real commits, rollback and session deletion outcomes', 
 		const app = createApplication({
 			providers: [],
 			services: createDatabaseBindings({
-				default: 'main', connections: { main: isolatedConnection(isolated) },
+				default: 'main',
+				connections: { main: isolatedConnection(isolated) },
 			}),
 		});
 
 		const recorded: LogContext[] = [];
 
 		const events = new AuthEvents({
-			info(_message, context) { if (context) recorded.push(context); },
-			warn(_message, context) { if (context) recorded.push(context); },
+			info(_message, context) {
+				if (context) {
+					recorded.push(context);
+				}
+			},
+			warn(_message, context) {
+				if (context) {
+					recorded.push(context);
+				}
+			},
 		});
 
 		await app.start();
@@ -34,7 +43,7 @@ test('auth events follow real commits, rollback and session deletion outcomes', 
 
 			await invoke({ kind: 'command' }, async ({ database, policy }) => {
 				await database.execute({
-					text: "CREATE TABLE sessions (id TEXT PRIMARY KEY)",
+					text: 'CREATE TABLE sessions (id TEXT PRIMARY KEY)',
 					params: [],
 				});
 				await database.execute({
@@ -50,40 +59,52 @@ test('auth events follow real commits, rollback and session deletion outcomes', 
 				expect(recorded).toHaveLength(2);
 				const rollback = new Error('rollback event');
 
-				await expect(database.transaction(async (tx) => {
-					recordAuthEventAfterCommit(tx, events, 'login', 'success', 'password');
-					throw rollback;
-				})).rejects.toBe(rollback);
+				await expect(
+					database.transaction(async (tx) => {
+						recordAuthEventAfterCommit(tx, events, 'login', 'success', 'password');
+						throw rollback;
+					}),
+				).rejects.toBe(rollback);
 				expect(recorded).toHaveLength(2);
 				await database.transaction(async (tx) => {
 					const store = new CookieSessionStore(tx, policy, 'fixture-secret', {
-						production: false, rls: false,
+						production: false,
+						rls: false,
 					});
 
 					await store.destroy('committed', events);
 					expect(recorded).toHaveLength(2);
 				});
 				expect(recorded).toHaveLength(3);
-				await expect(database.transaction(async (tx) => {
-					const store = new CookieSessionStore(tx, policy, 'fixture-secret', {
-						production: false, rls: false,
-					});
+				await expect(
+					database.transaction(async (tx) => {
+						const store = new CookieSessionStore(tx, policy, 'fixture-secret', {
+							production: false,
+							rls: false,
+						});
 
-					await store.destroy('rolled-back', events);
-					throw rollback;
-				})).rejects.toBe(rollback);
+						await store.destroy('rolled-back', events);
+						throw rollback;
+					}),
+				).rejects.toBe(rollback);
 				const store = new CookieSessionStore(database, policy, 'fixture-secret', {
-					production: false, rls: false,
+					production: false,
+					rls: false,
 				});
 
 				await store.destroy('missing', events);
 				expect(recorded).toHaveLength(3);
-				expect(await database.execute<{ id: string }>({
-					text: 'SELECT id FROM sessions ORDER BY id', params: [],
-				})).toEqual([{ id: 'rolled-back' }]);
+				expect(
+					await database.execute<{ id: string }>({
+						text: 'SELECT id FROM sessions ORDER BY id',
+						params: [],
+					}),
+				).toEqual([{ id: 'rolled-back' }]);
 				let completed: TransactionSession | undefined;
 
-				await database.transaction(async (tx) => { completed = tx; });
+				await database.transaction(async (tx) => {
+					completed = tx;
+				});
 				assert.ok(completed);
 				recordAuthEventAfterCommit(completed, events, 'logout', 'success', 'session');
 				expect(recorded).toEqual([

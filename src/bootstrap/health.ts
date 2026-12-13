@@ -224,8 +224,10 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 									autoReconnect: true,
 								});
 						ownsClient = true;
+
 						if (stopped) {
 							closeOwnedClient();
+
 							return 'error';
 						}
 					}

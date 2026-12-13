@@ -1,10 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
 import { redactAuditPayload } from '../../src/core/audit/auditPayload';
-import {
-	type AuditExportSql,
-	createAuditExporter,
-} from '../../src/core/audit/exportAuditLogs';
+import { type AuditExportSql, createAuditExporter } from '../../src/core/audit/exportAuditLogs';
 import { writeAuditEvent } from '../../src/core/audit/writeAuditEvent';
 import { runWithAuthUser } from '../../src/core/auth/authContext';
 import type { DatabaseSession, SqlStatement } from '../../src/core/database/session';
@@ -56,6 +53,7 @@ describe('audit boundary validation without a database', () => {
 
 	test('rejects absent required action and subject type before executing SQL', async () => {
 		let executions = 0;
+
 		const selected = rejectingSession(() => {
 			executions++;
 			throw new Error('Unexpected SQL.');
@@ -74,11 +72,14 @@ describe('audit boundary validation without a database', () => {
 
 	test('validates explicit actor IDs and gives them precedence over ambient authentication', async () => {
 		const statements: SqlStatement[] = [];
+
 		const boundary = new Error('SQL boundary reached');
+
 		const selected = rejectingSession((statement) => {
 			statements.push(statement);
 			throw boundary;
 		});
+
 		const event = { action: 'task.updated', subjectType: 'task' };
 
 		await runWithAuthUser({ id: 91 }, async () => {
@@ -108,10 +109,12 @@ describe('audit export time budget without external services', () => {
 
 	test('stops before SQL when the monotonic deadline has already elapsed', async () => {
 		let executions = 0;
+
 		const runSql: AuditExportSql = async () => {
 			executions++;
 			throw new Error('Unexpected SQL.');
 		};
+
 		const now = spyOn(performance, 'now').mockReturnValueOnce(100).mockReturnValueOnce(110);
 
 		try {
@@ -125,11 +128,10 @@ describe('audit export time budget without external services', () => {
 	});
 
 	test('aborts pending SQL with a timeout reason and clears its budget timer', async () => {
-		const originalSetTimeout = globalThis.setTimeout;
-		const timer = originalSetTimeout(() => {}, 60000);
-		let expire: (() => void) | undefined;
 		let observedSignal: AbortSignal | undefined;
+
 		let executions = 0;
+
 		const runSql: AuditExportSql = async (_work, signal) => {
 			executions++;
 			observedSignal = signal;
@@ -142,36 +144,31 @@ describe('audit export time budget without external services', () => {
 				signal.addEventListener('abort', () => reject(signal.reason), { once: true });
 			});
 		};
-		const schedule = spyOn(globalThis, 'setTimeout').mockImplementationOnce((callback) => {
-			expire = () => callback();
 
-			return timer;
-		});
+		const schedule = spyOn(globalThis, 'setTimeout');
+
 		const clear = spyOn(globalThis, 'clearTimeout');
+
 		const now = spyOn(performance, 'now').mockReturnValue(100);
 
 		try {
 			const pending = createAuditExporter({ runSql, environment })();
-			const rejection = expect(pending).rejects.toMatchObject({
-				name: 'TimeoutError',
-				message: 'Audit export time budget expired.',
-			});
 
 			expect(executions).toBe(1);
 			expect(observedSignal?.aborted).toBe(false);
 			expect(schedule).toHaveBeenCalledWith(expect.any(Function), 10);
 
-			if (!expire) {
-				throw new Error('The exporter must schedule its budget timer.');
-			}
+			const timer = schedule.mock.results[0]?.value;
 
-			expire();
-			await rejection;
+			expect(timer).toBeDefined();
+			await expect(pending).rejects.toMatchObject({
+				name: 'TimeoutError',
+				message: 'Audit export time budget expired.',
+			});
 			expect(observedSignal?.aborted).toBe(true);
 			expect(observedSignal?.reason).toBeInstanceOf(DOMException);
 			expect(clear).toHaveBeenCalledWith(timer);
 		} finally {
-			clearTimeout(timer);
 			now.mockRestore();
 			clear.mockRestore();
 			schedule.mockRestore();
