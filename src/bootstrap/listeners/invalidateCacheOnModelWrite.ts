@@ -4,7 +4,8 @@ import { service, type ServiceDeclaration } from '@getstrata/core/contracts/serv
 import { createServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
 import type { BaseRepository } from '@getstrata/core/database/baseRepository';
 import {
-	type AfterCommitRepositoryListener,
+	type AfterCommitRepositoryRegistration,
+	type AfterCommitRepositoryScheduler,
 	type AnyModelDefinition,
 	type AnyRepositoryDefinition,
 	type ForceDeletedRow,
@@ -36,6 +37,12 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 	const services: ServiceDeclaration[] = [];
 
 	const effects: RepositoryEffectsDeclaration[] = [];
+
+	// The transaction journal promotes only successful savepoints and separates batches
+	// at ordinary commit callbacks, which may refill the cache between invalidations.
+	const batchKey = Object.freeze({});
+
+	const pending = new WeakMap<object, Map<string | null, Set<string>>>();
 
 	const classes = models.filter((model): model is AnyModelClass => typeof model === 'function');
 
@@ -73,29 +80,77 @@ export function createModelCacheInvalidationEffects<C extends CacheLike>(
 
 			const name = `cache.${table.name}.${action}`;
 
-			const invalidate = (cache: C, queue: Queue) => async (): Promise<void> => {
-				await queue.dispatch(new InvalidateCacheTagsJob(cache), {
-					tags: [...tags],
-					scope: resolveTenantCacheScope(),
-				});
-			};
+			const invalidate = (cache: C, queue: Queue) => ({
+				register(_row: Readonly<object>, schedule: AfterCommitRepositoryScheduler) {
+					const scope = resolveTenantCacheScope();
+
+					let collected: Map<string | null, Set<string>>;
+
+					let identity: object;
+
+					return schedule(
+						async () => {
+							try {
+								const errors: unknown[] = [];
+
+								for (const [scope, tags] of collected) {
+									try {
+										await queue.dispatch(new InvalidateCacheTagsJob(cache), {
+											tags: [...tags],
+											scope,
+										});
+									} catch (error) {
+										errors.push(error);
+									}
+								}
+
+								if (errors.length === 1) {
+									throw errors[0];
+								}
+
+								if (errors.length > 1) {
+									throw new AggregateError(errors, 'Cache invalidation failed.');
+								}
+							} finally {
+								pending.delete(identity);
+							}
+						},
+						{
+							key: batchKey,
+							collect: (owner) => {
+								identity = owner;
+								collected = pending.get(owner) ?? new Map();
+								pending.set(owner, collected);
+								const batch = collected.get(scope) ?? new Set<string>();
+
+								for (const tag of tags) {
+									batch.add(tag);
+								}
+
+								collected.set(scope, batch);
+							},
+						},
+					);
+				},
+			});
 
 			const dependencies = [tokens.cache, tokens.queue] as const;
 
 			let effect: TypedRepositoryEffect<object, never>;
 
-			// The listener ignores the row, but its token still names the payload it is registered
-			// for: force-deleted listeners receive only the deleted key.
+			// Keep the action-specific row type, including the key-only force-deleted payload.
 			if (action === 'force-deleted') {
 				const listener =
-					createServiceToken<AfterCommitRepositoryListener<ForceDeletedRow<object, never>>>(name);
+					createServiceToken<AfterCommitRepositoryRegistration<ForceDeletedRow<object, never>>>(
+						name,
+					);
 
 				services.push(
 					service(listener, { lifetime: 'application', dependencies, create: invalidate }),
 				);
 				effect = { action, afterCommit: listener };
 			} else {
-				const listener = createServiceToken<AfterCommitRepositoryListener<object>>(name);
+				const listener = createServiceToken<AfterCommitRepositoryRegistration<object>>(name);
 
 				services.push(
 					service(listener, { lifetime: 'application', dependencies, create: invalidate }),

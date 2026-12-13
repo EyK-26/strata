@@ -162,11 +162,14 @@ be stored under their own key, and tenant entries under `tenant:<id>:<key>`. A g
 write to `tenant:5:report` was therefore tenant 5's `report`. The same applied to global
 tags spelling a tenant tag, the cross-tenant alias or a tenant's membership tag.
 Application-wide keys and tags now live in their own `global:` namespace, so neither side
-can reach the other. The redis cache namespace moves from `APP_KEY_PREFIX:cache:v3:` to
-`APP_KEY_PREFIX:cache:v4:` to keep the two layouts apart.
+can reach the other. The Redis namespace is now `APP_KEY_PREFIX:cache:v5:`.
+Entries have independent expiry times. Prefix and tag invalidations advance generations and
+return `Promise<void>`. Use `redis.maxConcurrentLoads` to bound local loader work and
+`redis.generationRetentionMs` for the physical lifetime of Redis entries without an explicit TTL.
+The former metadata limits are removed. `maxEntries` applies to the array store.
 
 - **Expect a cold cache after the upgrade.** Old entries are never read again; they expire
-  by TTL, or you can remove `cache:v3:` keys with the bounded SCAN procedure in
+  by TTL, or you can remove `cache:v3:` and `cache:v4:` keys with the bounded SCAN procedure in
   [REDIS-CACHE.md](./REDIS-CACHE.md).
 - **Don't run 6.x and 7.0 processes against the same cache.** Their invalidations
   wouldn't reach each other. Drain old HTTP and worker processes before starting new ones,

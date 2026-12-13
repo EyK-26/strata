@@ -1,4 +1,4 @@
-import { CACHE_ENTRY_MAX_TAGS, carriesTags, entryTags } from './entryTags';
+import { CACHE_ENTRY_MAX_TAGS, carriesTags, entryTags, invalidationTags } from './entryTags';
 import { resolveCacheTtl } from './expiration';
 
 type CacheEntry<T> = {
@@ -13,6 +13,7 @@ type CacheEntry<T> = {
 type Fill = {
 	readonly promise: Promise<unknown>;
 	readonly tags: Set<string>;
+	readonly epoch: bigint;
 };
 
 function validateSimpleCacheOptions(ttlMs: number | null, maxEntries: number): void {
@@ -26,6 +27,9 @@ function validateSimpleCacheOptions(ttlMs: number | null, maxEntries: number): v
 class SimpleCache {
 	private readonly cache = new Map<string, CacheEntry<unknown>>();
 	private readonly inflight = new Map<string, Fill>();
+	private invalidationEpoch = 0n;
+	/** Only retained while a fill could predate a newly requested tag's invalidation. */
+	private readonly tagInvalidations = new Map<string, bigint>();
 	/** Tag to the keys whose entry or fill carries it. */
 	private readonly tagIndex = new Map<string, Set<string>>();
 	/** Key to the tags it is indexed under: its entry's tags and its fill's. */
@@ -75,7 +79,7 @@ class SimpleCache {
 
 		const fill = this.inflight.get(key);
 
-		if (fill) {
+		if (fill && !requested.some((tag) => (this.tagInvalidations.get(tag) ?? 0n) > fill.epoch)) {
 			if (new Set([...fill.tags, ...requested]).size > CACHE_ENTRY_MAX_TAGS) {
 				// Joining would give the shared result more tags than an entry may hold.
 				// This caller loads for itself and publishes nothing.
@@ -109,15 +113,34 @@ class SimpleCache {
 				}
 			});
 
-		this.inflight.set(key, { promise, tags: fillTags });
+		this.inflight.set(key, { promise, tags: fillTags, epoch: this.invalidationEpoch });
 		this.reindex(key);
 
 		return promise;
 	}
 
 	/** Removes entries, and fences fills, that carry any of these tags. */
-	flushTags(tags: string[]): number {
-		const flushed = new Set(tags);
+	flushTags(tags: string[]): void {
+		const flushed = new Set(invalidationTags(tags));
+
+		this.invalidationEpoch++;
+
+		if (this.inflight.size > 0) {
+			for (const tag of flushed) {
+				this.tagInvalidations.set(tag, this.invalidationEpoch);
+			}
+
+			// A stalled loader must not retain an unbounded history of unrelated flushes.
+			if (this.tagInvalidations.size > this.maxEntries * CACHE_ENTRY_MAX_TAGS) {
+				const pending = [...this.inflight.keys()];
+
+				this.inflight.clear();
+				this.tagInvalidations.clear();
+				for (const key of pending) {
+					this.reindex(key);
+				}
+			}
+		}
 
 		const keys = new Set<string>();
 
@@ -130,14 +153,11 @@ class SimpleCache {
 		const carriesFlushed = (stored: ReadonlySet<string>) =>
 			[...stored].some((tag) => flushed.has(tag));
 
-		let removed = 0;
-
 		for (const key of keys) {
 			const entry = this.cache.get(key);
 
 			if (entry && carriesFlushed(entry.tags)) {
 				this.cache.delete(key);
-				removed += 1;
 			}
 
 			const fill = this.inflight.get(key);
@@ -148,8 +168,6 @@ class SimpleCache {
 
 			this.reindex(key);
 		}
-
-		return removed;
 	}
 
 	invalidate(key: string): boolean {
@@ -161,18 +179,12 @@ class SimpleCache {
 		return removed;
 	}
 
-	invalidateByPrefix(prefix: string): number {
-		let removed = 0;
-
+	invalidateByPrefix(prefix: string): void {
 		for (const key of new Set([...this.cache.keys(), ...this.inflight.keys()])) {
 			if (key === prefix || key.startsWith(`${prefix}?`)) {
-				if (this.invalidate(key)) {
-					removed += 1;
-				}
+				this.invalidate(key);
 			}
 		}
-
-		return removed;
 	}
 
 	clear(): void {
@@ -180,6 +192,7 @@ class SimpleCache {
 		this.inflight.clear();
 		this.tagIndex.clear();
 		this.indexedTags.clear();
+		this.tagInvalidations.clear();
 	}
 
 	size(): number {
@@ -226,6 +239,10 @@ class SimpleCache {
 
 	/** Brings the tag index in line with the key's current entry and fill. */
 	private reindex(key: string): void {
+		if (this.inflight.size === 0) {
+			this.tagInvalidations.clear();
+		}
+
 		const current = new Set([
 			...(this.cache.get(key)?.tags ?? []),
 			...(this.inflight.get(key)?.tags ?? []),
