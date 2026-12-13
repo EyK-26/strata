@@ -230,7 +230,7 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 	readonly repositories?: NonNullable<DatabaseDefinition['repositories']>;
 	readonly migrate: (
 		environment?: Readonly<Record<string, string | undefined>>,
-	) => Promise<void | number>;
+	) => Promise<void> | Promise<number>;
 	readonly ensureDatabase?: (options: {
 		provision: boolean;
 		environment?: Readonly<Record<string, string | undefined>>;
