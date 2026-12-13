@@ -118,6 +118,7 @@ for (const { name, args, files: expected } of baselines) {
 
 			await visit(directory);
 			expect(lintDiagnostics).toEqual([]);
+			console.log('Inventory-starter', name, JSON.stringify(actual));
 			expect(actual).toEqual(expected);
 			expect(lintedFiles).toBeGreaterThan(0);
 		} finally {

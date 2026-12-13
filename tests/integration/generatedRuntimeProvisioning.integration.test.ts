@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -21,14 +22,16 @@ import { createOperationsRole } from '../helpers/operationsRole';
 import { installQualificationNotes } from '../helpers/qualificationNotes';
 import { installGeneratedAppDependencies } from '../unit/cli/helpers';
 
-for (const [frontend, auth] of [
-	['api', 'headers'],
-	['api', 'token'],
-	['react', 'cookie'],
-	['react', 'cookie-token-jwt'],
-]) {
+for (const [frontend, auth, tenancy] of [
+	['api', 'headers', 'none'],
+	['react', 'cookie', 'none'],
+	['api', 'headers', 'rls'],
+	['api', 'token', 'rls'],
+	['react', 'cookie', 'rls'],
+	['react', 'cookie-token-jwt', 'rls'],
+] as const) {
 	test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
-		`generated ${frontend}/${auth} production/staging HTTP uses restricted credentials and independent health probes`,
+		`generated ${frontend}/${auth}/${tenancy} production/staging HTTP uses restricted credentials and independent health probes`,
 		async () => {
 			const dir = await mkdtemp(join(tmpdir(), 'strata-runtime-'));
 
@@ -67,7 +70,9 @@ for (const [frontend, auth] of [
 
 				url.pathname = `/${name}`;
 				owner = new SQL(url.href);
-				operations = await createOperationsRole(url.href);
+				if (tenancy === 'rls') {
+					operations = await createOperationsRole(url.href);
+				}
 				const app = join(dir, 'app');
 
 				generateProject({
@@ -76,7 +81,7 @@ for (const [frontend, auth] of [
 					layers: layersFromFlags(
 						parseCreateStrataArgs([
 							'runtime',
-							'--tenancy=rls',
+							`--tenancy=${tenancy}`,
 							`--frontend=${frontend}`,
 							`--auth=${auth}`,
 							'--yes',
@@ -92,6 +97,54 @@ for (const [frontend, auth] of [
 
 				await Bun.write(join(app, 'package.json'), JSON.stringify(manifest));
 				installGeneratedAppDependencies(app);
+				const checked = await collectSpawnOutput(
+					Bun.spawn([process.execPath, '--no-env-file', 'run', 'check'], {
+						cwd: app,
+						stdout: 'pipe',
+						stderr: 'pipe',
+						timeout: 10000,
+						killSignal: 'SIGKILL',
+					}),
+				);
+
+				expect({
+					exit: checked.exitCode,
+					output: checked.exitCode === 0 ? '' : checked.output,
+				}).toEqual({ exit: 0, output: '' });
+
+				const readme = await readFile(join(app, 'README.md'), 'utf8');
+
+				const productionDocs = readme.slice(readme.indexOf('## Production'));
+
+				const cookie = auth.includes('cookie');
+
+				const token = auth.includes('token');
+
+				const jwt = auth.includes('jwt');
+
+				for (const key of [
+					'DATABASE_URL',
+					...(tenancy === 'rls' ? ['OPERATIONS_DATABASE_URL'] : []),
+					'APP_URL',
+					'AUTH_DEV_HEADERS',
+					'MAIL_DRIVER',
+					'TOKEN_HASH_PEPPER',
+					...(cookie ? ['SESSION_SECRET'] : ['CSRF_SECRET']),
+					...(auth !== 'headers' && !cookie ? ['SIGNED_URL_SECRET'] : []),
+					...(token ? ['API_TOKEN_DEFAULT_EXPIRY_DAYS'] : []),
+					...(jwt ? ['JWT_SECRET'] : []),
+				]) {
+					expect(productionDocs, key).toContain(`\`${key}\``);
+				}
+
+				// Prove that a private development file cannot supply hidden production keys.
+				await Bun.write(
+					join(app, '.env'),
+					[
+						'SESSION_SECRET=dev-session-secret-change-me-please-32ch',
+						'PRODUCTION_ENV_FILE_SENTINEL=must-not-load',
+					].join('\n'),
+				);
 				const evidence = process.env.STRATA_GENERATED_RUNTIME_EVIDENCE_DIR;
 
 				const provenance = evidence
@@ -127,7 +180,7 @@ for (const [frontend, auth] of [
 				const schema = (await import(join(app, 'src/db/migrations/0001_starter_schema.ts')))
 					.default;
 
-				const qualificationMigration = await installQualificationNotes(app, 'rls');
+				const qualificationMigration = await installQualificationNotes(app, tenancy);
 
 				const qualification = (await import(qualificationMigration)).default;
 
@@ -136,10 +189,10 @@ for (const [frontend, auth] of [
 				await runWithSqlDialect('pgsql', () =>
 					migrateDatabase(migrationDatabase, [schema, qualification]),
 				);
-				await owner.unsafe('INSERT INTO notes (body, tenant_id) VALUES ($1, 1), ($2, 2)', [
-					'private tenant one',
-					'private tenant two',
-				]);
+				await owner.unsafe(
+					`INSERT INTO notes (body${tenancy === 'rls' ? ', tenant_id' : ''}) VALUES ($1${tenancy === 'rls' ? ', 1' : ''}), ($2${tenancy === 'rls' ? ', 2' : ''})`,
+					['private tenant one', 'private tenant two'],
+				);
 				await owner.unsafe(
 					`GRANT CONNECT ON DATABASE ${name} TO ${role}; GRANT USAGE ON SCHEMA public TO ${role}; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${role}; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`,
 				);
@@ -161,11 +214,22 @@ for (const [frontend, auth] of [
 					join(app, 'probe.ts'),
 					`import {strict as assert} from "node:assert";
 import {bootstrapApp} from "./src/bootstrap/createApp.ts";
+import {STARTER_AUTH_SERVICES} from "./src/bootstrap/auth.ts";
+assert.equal(process.env.PRODUCTION_ENV_FILE_SENTINEL,undefined,"Production proof must not load development env files");
+if(process.env.FRONTEND_MODE==="api"){
+ assert.equal(process.env.SESSION_SECRET,undefined,"API-only boot must not require a cookie key");
+ assert.equal(process.env.OAUTH_STATE_SECRET,undefined,"API-only boot must not borrow a browser-state key");
+ assert.ok(process.env.CSRF_SECRET,"Cookieless unsafe requests retain their explicit CSRF key");
+}
 assert.equal(process.env.MIGRATION_DATABASE_URL,undefined,"No admin credential defaults");
 assert.equal(process.env.STRATA_APP_PASSWORD,undefined);
+if(process.env.TENANCY_DRIVER==="none")assert.equal(process.env.OPERATIONS_DATABASE_URL,undefined);
 const app=await bootstrapApp({mode:"http",server:{port:0,native:{hostname:"127.0.0.1"}}}); const server=app.server; assert.ok(server); assert.equal(app.operations,undefined);
 const query=(text)=>app.invoke({kind:"command",actor:{kind:"system",policy:"fixture.restricted-runtime-observation"}},({database})=>database.execute({text,params:[]}));
 try {
+ const authServices=app.context.container.resolve(STARTER_AUTH_SERVICES);
+ assert.equal("flash" in authServices,process.env.FRONTEND_MODE==="react");
+ assert.ok(authServices.csrf.secret);
  const response=await fetch("http://127.0.0.1:"+server.port+"/ready"); assert.equal(response.status,200);
  const health=await fetch("http://127.0.0.1:"+server.port+"/health",{headers:{host:"untrusted.invalid","x-tenant-id":"9999"}});
  assert.equal(health.status,process.env.PROBE_SCHEMA_DENIED==="true"?503:200);
@@ -173,7 +237,7 @@ try {
  assert.equal(health.headers.get("cache-control"),"no-store");
  const head=await fetch("http://127.0.0.1:"+server.port+"/health",{method:"HEAD"}); assert.equal(head.status,health.status); assert.equal(await head.text(),"");
  const post=await fetch("http://127.0.0.1:"+server.port+"/health",{method:"POST"}); assert.equal(post.status,405); assert.match(post.headers.get('allow')??'',/\\bGET\\b/);
- if (process.env.PROBE_SCHEMA_DENIED!=="true") { const [visible]=await query("SELECT count(*)::int AS count FROM notes"); assert.equal(visible.count,0); }
+ if (process.env.PROBE_SCHEMA_DENIED!=="true") { const [visible]=await query("SELECT count(*)::int AS count FROM notes"); assert.equal(visible.count,process.env.TENANCY_DRIVER==="rls"?0:2); }
  if (process.env.PROBE_AUTH!=="headers") { const protectedResponse=await fetch("http://127.0.0.1:"+server.port+"/api/v1/auth/me"); assert.ok([401,403].includes(protectedResponse.status)); }
  const [role]=await query("SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user"); assert.equal(role.rolsuper,false); assert.equal(role.rolbypassrls,false);
 } finally {
@@ -186,24 +250,31 @@ try {
 					const env: Record<string, string | undefined> = {
 						PATH: process.env.PATH,
 						PROBE_AUTH: auth,
-						SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
-						JWT_SECRET: crypto.randomUUID() + crypto.randomUUID(),
-						TOKEN_HASH_PEPPER: crypto.randomUUID(),
+						...(cookie
+							? { SESSION_SECRET: randomBytes(48).toString('base64') }
+							: { CSRF_SECRET: randomBytes(48).toString('base64') }),
+						...(auth !== 'headers' && !cookie
+							? { SIGNED_URL_SECRET: randomBytes(48).toString('base64') }
+							: {}),
+						...(jwt ? { JWT_SECRET: randomBytes(48).toString('base64') } : {}),
+						...(token ? { API_TOKEN_DEFAULT_EXPIRY_DAYS: '30' } : {}),
+						TOKEN_HASH_PEPPER: randomBytes(48).toString('base64'),
+						FRONTEND_MODE: frontend,
 						APP_ENV: mode,
 						NODE_ENV: mode,
 						DATABASE_URL: url.href,
-						OPERATIONS_DATABASE_URL: operations.url,
+						...(operations ? { OPERATIONS_DATABASE_URL: operations.url } : {}),
 						APP_URL: 'https://runtime.example.test',
 						AUTH_DEV_HEADERS: 'false',
 						TENANT_DEV_HEADERS: 'false',
-						TENANCY_DRIVER: 'rls',
+						TENANCY_DRIVER: tenancy,
 						CACHE_DRIVER: 'array',
 						QUEUE_DRIVER: 'sync',
 						MAIL_DRIVER: 'log',
 						// The probe app sends no mail; production refuses the log driver without this.
 						MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 						FEATURE_PUBLIC_READS: 'false',
-						FEATURE_API_TOKENS: 'false',
+						FEATURE_API_TOKENS: String(token),
 						FEATURE_SCIM: 'false',
 						FEATURE_MFA: 'false',
 						FEATURE_OAUTH: 'false',
@@ -230,7 +301,7 @@ try {
 						}
 
 						env.PROBE_SCHEMA_DENIED = String(denied);
-						const child = Bun.spawn(['bun', join(app, 'probe.ts')], {
+						const child = Bun.spawn([process.execPath, '--no-env-file', join(app, 'probe.ts')], {
 							cwd: app,
 							env,
 							stdout: 'pipe',

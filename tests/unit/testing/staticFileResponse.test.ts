@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { staticFileResponse } from '../../../src/bootstrap/web/staticFileResponse';
 
 const contents = 'Metadata validators: Žluťoučký kůň.\n';
+
 const time = new Date('2026-02-03T04:05:06.789Z');
 
 async function fixture(work: (path: string) => Promise<void>): Promise<void> {
@@ -22,13 +23,14 @@ async function fixture(work: (path: string) => Promise<void>): Promise<void> {
 	}
 }
 
-function request(method = 'GET', headers?: HeadersInit): Request {
+function request(method = 'GET', headers?: Record<string, string>): Request {
 	return new Request('http://static.test/assets/fixture.txt', { method, headers });
 }
 
 test('Bun file metadata produces stable GET/HEAD validators and a byte-accurate length', () =>
 	fixture(async (path) => {
 		const response = staticFileResponse(request(), Bun.file(path));
+
 		const head = staticFileResponse(request('HEAD'), Bun.file(path));
 
 		expect(response.status).toBe(200);
@@ -40,15 +42,16 @@ test('Bun file metadata produces stable GET/HEAD validators and a byte-accurate 
 		expect(head.headers.get('content-type')).toContain('text/plain');
 		expect(await response.text()).toBe(contents);
 		expect(await head.text()).toBe('');
-	}),
-);
+	}));
 
 test('If-None-Match uses weak comparison, lists and wildcard on both safe methods', () =>
 	fixture(async (path) => {
 		const first = staticFileResponse(request('HEAD'), Bun.file(path));
+
 		const etag = first.headers.get('etag');
 
 		expect(typeof etag).toBe('string');
+
 		if (!etag) {
 			throw new Error('Missing fixture validator.');
 		}
@@ -57,9 +60,12 @@ test('If-None-Match uses weak comparison, lists and wildcard on both safe method
 
 		for (const method of ['GET', 'HEAD']) {
 			for (const condition of [etag, strong, '*', ` "other", ${strong} `]) {
-				const response = staticFileResponse(request(method, {
-					'if-none-match': condition,
-				}), Bun.file(path));
+				const response = staticFileResponse(
+					request(method, {
+						'if-none-match': condition,
+					}),
+					Bun.file(path),
+				);
 
 				expect(response.status).toBe(304);
 				expect(response.headers.get('etag')).toBe(etag);
@@ -68,12 +74,12 @@ test('If-None-Match uses weak comparison, lists and wildcard on both safe method
 				expect(await response.text()).toBe('');
 			}
 		}
-	}),
-);
+	}));
 
 test('nonmatching and empty entity tags override a matching modification date', () =>
 	fixture(async (path) => {
 		const first = staticFileResponse(request('HEAD'), Bun.file(path));
+
 		const etag = first.headers.get('etag');
 
 		if (!etag) {
@@ -81,62 +87,69 @@ test('nonmatching and empty entity tags override a matching modification date', 
 		}
 
 		for (const condition of ['', '"different"', `w/${etag.slice(2)}`]) {
-			const response = staticFileResponse(request('GET', {
-				'if-none-match': condition,
-				'if-modified-since': 'Tue, 03 Feb 2026 04:05:06 GMT',
-			}), Bun.file(path));
+			const response = staticFileResponse(
+				request('GET', {
+					'if-none-match': condition,
+					'if-modified-since': 'Tue, 03 Feb 2026 04:05:06 GMT',
+				}),
+				Bun.file(path),
+			);
 
 			expect(response.status).toBe(200);
 			expect(response.headers.get('etag')).toBe(etag);
 			expect(await response.text()).toBe(contents);
 		}
-	}),
-);
+	}));
 
 test('modification dates compare at HTTP second precision and invalid or older dates are ignored', () =>
 	fixture(async (path) => {
 		for (const method of ['GET', 'HEAD']) {
-			for (const since of [
-				'Tue, 03 Feb 2026 04:05:06 GMT',
-				'Wed, 04 Feb 2026 04:05:06 GMT',
-			]) {
-				const response = staticFileResponse(request(method, {
-					'if-modified-since': since,
-				}), Bun.file(path));
+			for (const since of ['Tue, 03 Feb 2026 04:05:06 GMT', 'Wed, 04 Feb 2026 04:05:06 GMT']) {
+				const response = staticFileResponse(
+					request(method, {
+						'if-modified-since': since,
+					}),
+					Bun.file(path),
+				);
 
 				expect(response.status).toBe(304);
 				expect(await response.text()).toBe('');
 			}
 
 			for (const since of ['', 'not a date', 'Tue, 03 Feb 2026 04:05:05 GMT']) {
-				const response = staticFileResponse(request(method, {
-					'if-modified-since': since,
-				}), Bun.file(path));
+				const response = staticFileResponse(
+					request(method, {
+						'if-modified-since': since,
+					}),
+					Bun.file(path),
+				);
 
 				expect(response.status).toBe(200);
 				expect(await response.text()).toBe(method === 'HEAD' ? '' : contents);
 			}
 		}
-	}),
-);
+	}));
 
 test('metadata validators change after a same-size modification without hashing contents', () =>
 	fixture(async (path) => {
 		const first = staticFileResponse(request('HEAD'), Bun.file(path));
+
 		const nextTime = new Date(time.getTime() + 2000);
 
 		await writeFile(path, contents.replace('Metadata', 'Changed!'));
 		await utimes(path, nextTime, nextTime);
-		const changed = staticFileResponse(request('HEAD', {
-			'if-none-match': first.headers.get('etag') ?? '',
-		}), Bun.file(path));
+		const changed = staticFileResponse(
+			request('HEAD', {
+				'if-none-match': first.headers.get('etag') ?? '',
+			}),
+			Bun.file(path),
+		);
 
 		expect(changed.status).toBe(200);
 		expect(changed.headers.get('etag')).not.toBe(first.headers.get('etag'));
 		expect(changed.headers.get('content-length')).toBe(first.headers.get('content-length'));
 		expect(changed.headers.get('last-modified')).not.toBe(first.headers.get('last-modified'));
-	}),
-);
+	}));
 
 test('other methods retain their existing file response without conditional revalidation', () =>
 	fixture(async (path) => {
@@ -145,5 +158,4 @@ test('other methods retain their existing file response without conditional reva
 		expect(response.status).toBe(200);
 		expect(response.headers.has('etag')).toBe(false);
 		expect(await response.text()).toBe(contents);
-	}),
-);
+	}));

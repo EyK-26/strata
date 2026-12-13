@@ -230,7 +230,7 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 	readonly repositories?: NonNullable<DatabaseDefinition['repositories']>;
 	readonly migrate: (
 		environment?: Readonly<Record<string, string | undefined>>,
-	) => Promise<void | number>;
+	) => Promise<void> | Promise<number>;
 	readonly ensureDatabase?: (options: {
 		provision: boolean;
 		environment?: Readonly<Record<string, string | undefined>>;
@@ -396,7 +396,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const intendedUrl = intendedUrlCookieOptionsFromEnvironment(env);
 
-		const flash = flashSessionOptionsFromEnvironment(env);
+		const flash = isViewsMode(frontendMode) ? flashSessionOptionsFromEnvironment(env) : undefined;
 
 		// Exporters are created when the application starts; their endpoints are checked now.
 		resolveTracingEndpoint(env);
