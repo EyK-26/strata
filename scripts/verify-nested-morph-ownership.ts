@@ -35,7 +35,7 @@ assert.equal(
 );
 await writeFile(join(output, 'consumer.test.ts'), consumer);
 const fixture = await createGeneratedSecurityApp(
-	'column',
+	'none',
 	[
 		'--frontend=api',
 		'--auth=headers',

@@ -6,6 +6,10 @@ Create an application-owned `JobRegistry`, pass it to `registerDefaultJobs(regis
 
 Type injected workers with `ReturnType<typeof createQueueWorker>`. Jobs can implement `handle(payload)` or accept a second argument for the execution context.
 
+## Worker concurrency
+
+Set `QUEUE_CONCURRENCY` to an integer from 1 to 256. Each process runs one job at a time by default. A single poller reserves work in priority order, and each active slot has its own consumer identity. Allow database capacity for each concurrent handler. Increasing concurrency means jobs can finish in a different order from their admission order.
+
 ## Streams delivery contract
 
 Streams requires Redis 6.2 or newer for [`XAUTOCLAIM`](https://redis.io/docs/latest/commands/xautoclaim/). Each existing priority namespace gets a `:stream` key and the framework's `strata-workers-v1` group. Producers use `XADD`. An idle worker promotes due retries, reclaims one pending entry, and reads one new entry for every priority inside a single script, still in high/default/low order. High priority can starve lower priority; bound high-priority traffic accordingly. Group creation starts at `0`, preserving entries produced before workers start.
@@ -135,3 +139,9 @@ Direct callers of `FailedJobService.retry(id, callback)` receive `record.job_id`
 ## Operational observations
 
 See [runtime metrics](RUNTIME-METRICS.md) for opt-in bounded Redis queue snapshots and authenticated scrape wiring. Shared gauges, capped inflight samples, omitted unavailable values and stream-residence age have explicit semantics; they are not end-to-end delivery guarantees.
+
+## Recovering failed outbox deliveries
+
+Run `bun strata outbox:failed` to inspect up to 50 failed deliveries. Supply a limit up to 100 to change the page size. The command displays identifiers, attempts, and an error code. Run `bun strata outbox:replay <event-id> <listener>` to schedule a specific failed listener again. Confirm the listener is safe to repeat before replaying it.
+
+With tracing enabled, a Streams message or outbox event can carry the publishing trace identity across retries. The outbox migration includes a nullable `traceparent VARCHAR(55)` column on `strata_outbox_event`. Add that column in an application migration before starting these workers against an existing table.

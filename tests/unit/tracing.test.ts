@@ -17,7 +17,7 @@ import {
 	trace,
 } from '@opentelemetry/api';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
-import { InMemorySpanExporter, type SpanExporter } from '@opentelemetry/sdk-trace-base';
+import { InMemorySpanExporter, type SpanExporter } from '@opentelemetry/sdk-trace';
 
 import { ConfigStore, type ProviderContext, ServiceContainer } from '../../src/bootstrap/contracts';
 import { createTracingProvider } from '../../src/bootstrap/providers/tracing';
@@ -279,6 +279,30 @@ test('shutdown flushes queued spans before resource close through the lifecycle 
 	);
 	lifecycle.register('telemetry-close', () => runtime.shutdown(), 'close');
 	expect((await lifecycle.shutdown()).successful).toBe(true);
+});
+
+test('a disabled tracing provider keeps the captured setting and acquires no runtime', async () => {
+	const env = { OTEL_SDK_DISABLED: 'true' };
+
+	const provider = createTracingProvider({ env });
+
+	env.OTEL_SDK_DISABLED = 'false';
+	const container = new ServiceContainer();
+
+	const context: ProviderContext = {
+		container,
+		config: new ConfigStore(),
+		dependencies: { container },
+		invoke: () => {
+			throw new Error('No persistence in telemetry test.');
+		},
+		onCleanup() {
+			throw new Error('Disabled tracing must not acquire cleanup hooks.');
+		},
+	};
+
+	await provider.register?.(context);
+	expect(container.has(CORE_TRACING_RUNTIME_TOKEN)).toBe(false);
 });
 
 test('interleaved application tracing providers own exporters, config, flush and shutdown', async () => {

@@ -5,7 +5,7 @@ function publishRoutePlan(
 	plan: CompiledRoutePlan,
 	routes: Record<string, unknown> = plan.routes,
 ): Record<string, unknown> {
-	return attachRouteInventory(routes, plan.inventory);
+	return attachRouteInventory(routes, plan.routes);
 }
 
 export { publishRoutePlan };

@@ -5,6 +5,7 @@ import {
 	type PasswordConfirmWriteOptions,
 } from '@getstrata/core/auth/passwordConfirmCookie';
 import { readSamlEnvOptions } from '@getstrata/core/auth/saml/samlServiceProvider';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { resolveEnv } from '@getstrata/core/config/envSchema';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
@@ -74,6 +75,9 @@ export function createAuthRuntimeConfig(
 				env.SESSION_COOKIE_NAME?.trim() || `${env.APP_KEY_PREFIX?.trim() || 'strata'}_session`,
 			production,
 		}),
+		tokenPepper: features.users
+			? resolveTokenPepper({ ...env, ...(production ? { APP_ENV: 'production' } : {}) })
+			: '',
 		registrationEnabled: (env.FEATURE_REGISTRATION ?? 'true') !== 'false',
 		scimEnabled: (env.FEATURE_SCIM ?? 'false') === 'true',
 		redisUrl: env.REDIS_URL,

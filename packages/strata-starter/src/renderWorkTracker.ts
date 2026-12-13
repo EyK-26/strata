@@ -219,7 +219,7 @@ export function renderWorkTrackerMigration(plan: StarterFeaturePlan): string {
 			statements.push(
 				`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
 				`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
-				`CREATE POLICY work_tenant_scope ON ${table} USING (current_setting('app.bypass_rls',true)='true' OR tenant_id=NULLIF(current_setting('app.tenant_id',true),'')::integer)`,
+				`CREATE POLICY work_tenant_scope ON ${table} USING (tenant_id = app_current_tenant_id()) WITH CHECK (tenant_id = app_current_tenant_id())`,
 			);
 		}
 	}
@@ -328,7 +328,7 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 	}
 
     return {"/api/v1/work":{
-      GET:kernel.wrapApi(${renderAction(
+      GET:kernel.route(${renderAction(
 				actions,
 				'index',
 				`async(request,ports)=>{
@@ -338,8 +338,8 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 
         return jsonResponse(organization?await service.tasks(organization):await service.organizations());
       }`,
-			)}),
-      POST:kernel.wrapApi(${renderAction(actions, 'store', `async(request,ports)=>jsonResponse(await mutate(await fields(request),ports,publisher))`)}),
+			)}, { auth: "required" }),
+      POST:kernel.route(${renderAction(actions, 'store', `async(request,ports)=>jsonResponse(await mutate(await fields(request),ports,publisher))`)}, { auth: "required" }),
     }};
   }${actions ? '' : ','}
 `;
@@ -357,7 +357,7 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 	}
 
     return {"/work":{
-      GET:kernel.wrapWebAuthenticated(${renderAction(
+      GET:kernel.route(${renderAction(
 				actions,
 				'showPage',
 				`async(request,ports)=>{
@@ -371,7 +371,7 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 
         const projects=organization?await service.projects(organization):[];
 
-        const hidden='<input type="hidden" name="_token" value="'+escape(currentRequestMeta().csrfToken??"")+'"><input type="hidden" name="organization" value="'+escape(organization)+'">';
+        const hidden='<input type="hidden" name="_token" value="'+escape(currentRequestMeta().resolveCsrfToken?.()??"")+'"><input type="hidden" name="organization" value="'+escape(organization)+'">';
 
         const form=(content:string)=>'<form method="post" action="/work">'+hidden+content+'</form>';
 
@@ -379,8 +379,8 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 
         return new Response(html,{headers:{"content-type":"text/html; charset=utf-8","cache-control":"private, no-store"}});
       }`,
-			)}),
-      POST:kernel.wrapWebAuthenticated(${renderAction(
+			)}, { surface: "web", auth: "verified" }),
+      POST:kernel.route(${renderAction(
 				actions,
 				'storeFromPage',
 				`async(request,ports)=>{
@@ -392,7 +392,7 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 
         return new Response(null,{status:303,headers:{location:"/work?organization="+encodeURIComponent(organization)}});
       }`,
-			)}),
+			)}, { surface: "web", auth: "verified" }),
     }};
   }${actions ? '' : ',\n};\nexport default module;'}
 `;
@@ -463,7 +463,7 @@ work_notifications records each event once even when the listener receives it ag
 If audit or outbox persistence fails, the organization/project/task mutation rolls back.
 
 PostgreSQL/RLS uses a restricted runtime role and adds RLS policies to every work table.
-Column-tenancy drivers use explicit tenant/organization predicates and composite foreign keys.
+Tenant-aware models preserve automatic ownership; explicit organization predicates and composite foreign keys also enforce membership boundaries.
 Schema commands use the migration connection; keep privileged credentials out of the runtime.
 `;
 }

@@ -29,7 +29,7 @@ import {
 
 const FIXTURE_MODULES = join(import.meta.dir, '../fixtures/discover-modules');
 
-const modules = await ensureModulesLoaded({ modulesDir: FIXTURE_MODULES });
+const modules = await ensureModulesLoaded({ directory: FIXTURE_MODULES });
 
 describe('createModelCacheInvalidationEffects', () => {
 	test('registers organization write listeners', () => {

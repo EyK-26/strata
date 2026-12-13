@@ -20,7 +20,7 @@ const state: {
 	starts: number;
 	stops: number;
 	invocations: number;
-	policyRuns: number;
+	transactions: number;
 	statements: Array<{ text: string; params: readonly unknown[] }>;
 	stopMode: 'success' | 'throw' | 'report';
 	currentDatabase: string;
@@ -31,7 +31,7 @@ const state: {
 	starts: 0,
 	stops: 0,
 	invocations: 0,
-	policyRuns: 0,
+	transactions: 0,
 	statements: [],
 	stopMode: 'success',
 	currentDatabase: 'db_test',
@@ -40,7 +40,14 @@ const state: {
 	report: { successful: false },
 };
 
-const root = {};
+const root = {
+	async transaction(body: (database: typeof selected) => Promise<unknown>) {
+		expect(this).toBe(root);
+		state.transactions++;
+
+		return body(selected);
+	},
+};
 
 const selected = {
 	async execute(statement: { text: string; params: readonly unknown[] }) {
@@ -77,16 +84,7 @@ mock.module(invocationPath, () => ({
 
 		return async (
 			envelope: unknown,
-			work: (ports: {
-				database: object;
-				policy: {
-					run: (
-						database: object,
-						policy: unknown,
-						body: (database: typeof selected) => Promise<unknown>,
-					) => Promise<unknown>;
-				};
-			}) => Promise<unknown>,
+			work: (ports: { database: typeof root }) => Promise<unknown>,
 		) => {
 			state.invocations++;
 			expect(envelope).toEqual({
@@ -94,18 +92,7 @@ mock.module(invocationPath, () => ({
 				actor: { kind: 'system', policy: 'fixture.schema-command' },
 			});
 
-			return work({
-				database: root,
-				policy: {
-					async run(database, policy, body) {
-						state.policyRuns++;
-						expect(database).toBe(root);
-						expect(policy).toEqual({ kind: 'bypass' });
-
-						return body(selected);
-					},
-				},
-			});
+			return work({ database: root });
 		};
 	},
 }));
@@ -124,7 +111,7 @@ function reset() {
 		starts: 0,
 		stops: 0,
 		invocations: 0,
-		policyRuns: 0,
+		transactions: 0,
 		statements: [],
 		stopMode: 'success',
 		currentDatabase: 'db_test',
@@ -140,7 +127,7 @@ function assertOwnedWork() {
 	expect(state.starts).toBe(1);
 	expect(state.stops).toBe(1);
 	expect(state.invocations).toBe(1);
-	expect(state.policyRuns).toBe(1);
+	expect(state.transactions).toBe(1);
 	expect(state.statements).toEqual([
 		{ text: 'SELECT pg_advisory_xact_lock($1)', params: [FIXTURE_SCHEMA_LOCK_KEY] },
 		{ text: FIXTURE_CONNECTION_CHECK, params: [] },

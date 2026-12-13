@@ -17,769 +17,237 @@
   "paths": {
     "/health": {
       "get": {
-        "summary": "Liveness probe",
+        "summary": "GET /health",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "head": {
         "summary": "HEAD /health",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "post": {
         "summary": "POST /health",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "put": {
         "summary": "PUT /health",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "delete": {
         "summary": "DELETE /health",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "patch": {
         "summary": "PATCH /health",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "options": {
         "summary": "OPTIONS /health",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "trace": {
         "summary": "TRACE /health",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
     },
     "/metrics": {
       "get": {
-        "summary": "Prometheus metrics",
+        "summary": "GET /metrics",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "head": {
         "summary": "HEAD /metrics",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "post": {
         "summary": "POST /metrics",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "put": {
         "summary": "PUT /metrics",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "delete": {
         "summary": "DELETE /metrics",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "patch": {
         "summary": "PATCH /metrics",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "options": {
         "summary": "OPTIONS /metrics",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "trace": {
         "summary": "TRACE /metrics",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
     },
     "/ready": {
       "get": {
-        "summary": "Readiness probe",
+        "summary": "GET /ready",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "head": {
         "summary": "HEAD /ready",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "post": {
         "summary": "POST /ready",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "put": {
         "summary": "PUT /ready",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "delete": {
         "summary": "DELETE /ready",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "patch": {
         "summary": "PATCH /ready",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "options": {
         "summary": "OPTIONS /ready",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "trace": {
         "summary": "TRACE /ready",
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
     },
     "/api/auth/token": {
       "post": {
-        "summary": "Mint a short-lived JWT with email and password",
+        "summary": "POST /api/auth/token",
+        "x-strata-middleware": [
+          "csrf",
+          "identity"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
           "403": {
             "description": "Forbidden"
           },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
     },
     "/api/user": {
       "get": {
-        "summary": "Current authenticated user",
+        "summary": "GET /api/user",
         "security": [
           {
             "bearerAuth": []
           }
         ],
+        "x-strata-middleware": [
+          "csrf",
+          "authenticated"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
@@ -790,30 +258,16 @@
             "bearerAuth": []
           }
         ],
+        "x-strata-middleware": [
+          "csrf",
+          "authenticated"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -826,30 +280,21 @@
             "bearerAuth": []
           }
         ],
+        "x-strata-middleware": [
+          "csrf",
+          "authenticated",
+          "verified",
+          "identity"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
           },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -857,59 +302,23 @@
     "/api/v1/auth/csrf": {
       "get": {
         "summary": "GET /api/v1/auth/csrf",
+        "x-strata-middleware": [
+          "csrf"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "head": {
         "summary": "HEAD /api/v1/auth/csrf",
+        "x-strata-middleware": [
+          "csrf"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -917,35 +326,16 @@
     "/api/v1/auth/forgot-password": {
       "post": {
         "summary": "POST /api/v1/auth/forgot-password",
-        "security": [
-          {
-            "bearerAuth": []
-          }
+        "x-strata-middleware": [
+          "csrf",
+          "identity"
         ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
           "403": {
             "description": "Forbidden"
           },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -953,35 +343,16 @@
     "/api/v1/auth/login": {
       "post": {
         "summary": "POST /api/v1/auth/login",
-        "security": [
-          {
-            "bearerAuth": []
-          }
+        "x-strata-middleware": [
+          "csrf",
+          "identity"
         ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
           "403": {
             "description": "Forbidden"
           },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -989,35 +360,16 @@
     "/api/v1/auth/logout": {
       "post": {
         "summary": "POST /api/v1/auth/logout",
-        "security": [
-          {
-            "bearerAuth": []
-          }
+        "x-strata-middleware": [
+          "csrf",
+          "identity"
         ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
           "403": {
             "description": "Forbidden"
           },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -1025,59 +377,43 @@
     "/api/v1/auth/me": {
       "get": {
         "summary": "GET /api/v1/auth/me",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf",
+          "authenticated",
+          "identity"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "head": {
         "summary": "HEAD /api/v1/auth/me",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf",
+          "authenticated",
+          "identity"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -1085,30 +421,26 @@
     "/api/v1/auth/mfa": {
       "get": {
         "summary": "GET /api/v1/auth/mfa",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf",
+          "authenticated",
+          "verified",
+          "identity"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
           },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
@@ -1119,59 +451,50 @@
             "bearerAuth": []
           }
         ],
+        "x-strata-middleware": [
+          "csrf",
+          "authenticated",
+          "verified",
+          "password-confirm",
+          "identity"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
           },
-          "404": {
-            "description": "Not Found"
+          "423": {
+            "description": "Password confirmation required"
           },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "head": {
         "summary": "HEAD /api/v1/auth/mfa",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf",
+          "authenticated",
+          "verified",
+          "identity"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
           },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -1179,35 +502,20 @@
     "/api/v1/auth/register": {
       "post": {
         "summary": "POST /api/v1/auth/register",
-        "security": [
-          {
-            "bearerAuth": []
-          }
+        "x-strata-middleware": [
+          "csrf",
+          "identity",
+          "register"
         ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
           "403": {
             "description": "Forbidden"
           },
-          "404": {
-            "description": "Not Found"
+          "429": {
+            "description": "Too many requests"
           },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -1217,33 +525,20 @@
         "summary": "POST /api/v1/auth/reset-password",
         "security": [
           {
-            "bearerAuth": []
+            "signedUrlAuth": []
           }
         ],
+        "x-strata-middleware": [
+          "csrf",
+          "signed",
+          "identity"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
           "403": {
             "description": "Forbidden"
           },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -1256,30 +551,20 @@
             "bearerAuth": []
           }
         ],
+        "x-strata-middleware": [
+          "csrf",
+          "authenticated",
+          "identity"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
           "403": {
             "description": "Forbidden"
           },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -1289,33 +574,20 @@
         "summary": "POST /api/v1/auth/verify-email",
         "security": [
           {
-            "bearerAuth": []
+            "signedUrlAuth": []
           }
         ],
+        "x-strata-middleware": [
+          "csrf",
+          "signed",
+          "identity"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
           "403": {
             "description": "Forbidden"
           },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -1323,69 +595,23 @@
     "/auth/saml": {
       "get": {
         "summary": "GET /auth/saml",
-        "security": [
-          {
-            "bearerAuth": []
-          }
+        "x-strata-middleware": [
+          "csrf"
         ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "head": {
         "summary": "HEAD /auth/saml",
-        "security": [
-          {
-            "bearerAuth": []
-          }
+        "x-strata-middleware": [
+          "csrf"
         ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -1393,35 +619,13 @@
     "/auth/saml/acs": {
       "post": {
         "summary": "POST /auth/saml/acs",
-        "security": [
-          {
-            "bearerAuth": []
-          }
+        "x-strata-middleware": [
+          "csrf-exempt",
+          "identity"
         ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -1429,148 +633,103 @@
     "/scim/v2/ServiceProviderConfig": {
       "get": {
         "summary": "GET /scim/v2/ServiceProviderConfig",
+        "security": [
+          {
+            "scimBearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf-exempt",
+          "scim"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "head": {
         "summary": "HEAD /scim/v2/ServiceProviderConfig",
+        "security": [
+          {
+            "scimBearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf-exempt",
+          "scim"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
     },
     "/scim/v2/Users": {
       "get": {
-        "summary": "SCIM list users",
+        "summary": "GET /scim/v2/Users",
+        "security": [
+          {
+            "scimBearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf-exempt",
+          "scim"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "post": {
-        "summary": "SCIM create user",
+        "summary": "POST /scim/v2/Users",
+        "security": [
+          {
+            "scimBearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf-exempt",
+          "scim"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "head": {
         "summary": "HEAD /scim/v2/Users",
+        "security": [
+          {
+            "scimBearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf-exempt",
+          "scim"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -1578,146 +737,101 @@
     "/scim/v2/Users/{id}": {
       "get": {
         "summary": "GET /scim/v2/Users/:id",
+        "security": [
+          {
+            "scimBearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf-exempt",
+          "scim"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "put": {
         "summary": "PUT /scim/v2/Users/:id",
+        "security": [
+          {
+            "scimBearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf-exempt",
+          "scim"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "patch": {
         "summary": "PATCH /scim/v2/Users/:id",
+        "security": [
+          {
+            "scimBearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf-exempt",
+          "scim"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "delete": {
         "summary": "DELETE /scim/v2/Users/:id",
+        "security": [
+          {
+            "scimBearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf-exempt",
+          "scim"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       },
       "head": {
         "summary": "HEAD /scim/v2/Users/:id",
+        "security": [
+          {
+            "scimBearerAuth": []
+          }
+        ],
+        "x-strata-middleware": [
+          "csrf-exempt",
+          "scim"
+        ],
         "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "201": {
-            "description": "Created"
-          },
-          "204": {
-            "description": "No Content"
-          },
-          "400": {
-            "description": "Bad Request"
-          },
           "401": {
             "description": "Unauthorized"
           },
-          "403": {
-            "description": "Forbidden"
-          },
-          "404": {
-            "description": "Not Found"
-          },
-          "422": {
-            "description": "Validation Error"
+          "default": {
+            "description": "Response from the handler"
           }
         }
       }
@@ -1728,6 +842,15 @@
       "bearerAuth": {
         "type": "http",
         "scheme": "bearer"
+      },
+      "scimBearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "signedUrlAuth": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "signature"
       }
     },
     "schemas": {

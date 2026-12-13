@@ -29,7 +29,7 @@ if (engine !== 'postgres') {
 assert.ok(['api', 'react'].includes(frontend));
 assert.ok(mode !== 'sso' || frontend === 'react', 'Browser SSO requires React server views.');
 const fixture = await createGeneratedSecurityApp(
-	'rls',
+	'none',
 	[
 		`--frontend=${frontend}`,
 		'--auth=cookie',

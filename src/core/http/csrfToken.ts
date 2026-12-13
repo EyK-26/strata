@@ -10,6 +10,8 @@ const CSRF_COOKIE = 'strata_csrf';
 
 const CSRF_TTL_MS = 60 * 60 * 1000;
 
+const CSRF_REFRESH_AGE_MS = 45 * 60 * 1000;
+
 interface CsrfTokenOptions {
 	readonly secret: string;
 	readonly cookieName: string;
@@ -66,7 +68,10 @@ function resolveCsrfToken(
 ): { token: string; cookie?: string } {
 	const cookieValue = readRequestCookie(request, csrfCookieName(options));
 
-	if (cookieValue && verifyCsrfTokenValue(cookieValue, options)) {
+	if (
+		cookieValue &&
+		Bun.CSRF.verify(cookieValue, { secret: options.secret, maxAge: CSRF_REFRESH_AGE_MS })
+	) {
 		return { token: cookieValue };
 	}
 
@@ -139,7 +144,9 @@ function verifyCsrfToken(
 function resolveCsrfTokenForRequest(request: Request, options: CsrfTokenOptions): string {
 	const meta = currentRequestMeta();
 
-	const metaToken = meta.request === request ? meta.csrfToken : undefined;
+	const demanded = meta.request === request ? meta.resolveCsrfToken?.() : undefined;
+
+	const metaToken = demanded ?? (meta.request === request ? meta.csrfToken : undefined);
 
 	if (metaToken && verifyCsrfTokenValue(metaToken, options)) {
 		return metaToken;

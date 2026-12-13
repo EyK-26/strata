@@ -1,11 +1,15 @@
+import { postgresOperationsRoleSql } from '@getstrata/bootstrap/databaseCommands';
 import { postgresAppRoleSql } from '@getstrata/core/tenant/enableTenantRls';
 
 import {
 	appDatabaseName,
 	defaultDatabaseUrl,
 	defaultMigrationDatabaseUrl,
+	defaultOperationsDatabaseUrl,
 	GENERATED_POSTGRES_APP_PASSWORD,
 	GENERATED_POSTGRES_APP_ROLE,
+	GENERATED_POSTGRES_OPERATIONS_PASSWORD,
+	operationsRoleName,
 } from './databaseDefaults.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
@@ -26,13 +30,21 @@ function postgresAppRoleEnvNotes(plan: StarterFeaturePlan): string[] {
 	];
 }
 
-function renderPostgresAppRoleInitSql(projectName: string): string {
+function renderPostgresAppRoleInitSql(projectName: string, plan?: StarterFeaturePlan): string {
+	const operations = plan?.decisions.rls
+		? postgresOperationsRoleSql({
+				database: appDatabaseName(projectName),
+				role: operationsRoleName(projectName),
+				password: GENERATED_POSTGRES_OPERATIONS_PASSWORD,
+			})
+		: '';
+
 	return `BEGIN;
 ${postgresAppRoleSql({
 	database: appDatabaseName(projectName),
 	role: GENERATED_POSTGRES_APP_ROLE,
 	password: GENERATED_POSTGRES_APP_PASSWORD,
-})}COMMIT;
+})}${operations}COMMIT;
 `;
 }
 
@@ -54,6 +66,13 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		`DATABASE_URL=${defaultDatabaseUrl(projectName)}`,
 		...postgresAppRoleEnvNotes(plan),
 		`MIGRATION_DATABASE_URL=${defaultMigrationDatabaseUrl(projectName)}`,
+		...(plan.decisions.rls
+			? [
+					'# Dedicated local RLS operations login: BYPASSRLS, DML only; never use for request traffic.',
+					`OPERATIONS_DATABASE_URL=${defaultOperationsDatabaseUrl(projectName)}`,
+					'# Production/staging operations credentials and grants must be managed externally.',
+				]
+			: []),
 		'# Optional. Point runtime at a different database than DATABASE_URL.',
 		'# APP_DATABASE_URL=',
 		`FRONTEND_MODE=${layers.frontend}`,
@@ -78,9 +97,7 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	lines.push('TENANT_DEV_HEADERS=false');
 	lines.push('# Development-only anonymous x-tenant-id selection; never enable in production.');
 	lines.push('FEATURE_PUBLIC_READS=false');
-	lines.push(
-		'# wrapWebPublicRead / wrapPublicRead require login when false (production-safe default).',
-	);
+	lines.push('# kernel.route(handler, { auth: "public-read" }) requires login when false.');
 	lines.push(
 		'# Public reads do not enable tenant headers. Production guest tenancy requires CORE_PUBLIC_TENANCY_TOKEN.',
 	);
@@ -170,6 +187,10 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		lines.push('SESSION_SECRET=dev-session-secret-change-me-please-32ch');
 	} else {
 		lines.push('# SESSION_SECRET=');
+	}
+
+	if (plan.decisions.users && !plan.decisions.cookie) {
+		lines.push('CSRF_SECRET=dev-csrf-secret-change-me-please-32chars');
 	}
 
 	if (plan.decisions.dedicatedSigningSecret) {

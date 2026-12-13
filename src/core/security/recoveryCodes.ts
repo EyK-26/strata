@@ -31,12 +31,12 @@ function generateRecoveryCodes(count = DEFAULT_RECOVERY_CODE_COUNT): string[] {
 	return [...codes];
 }
 
-function hashRecoveryCode(code: string): string {
-	return hashApiToken(normalizeRecoveryCode(code));
+function hashRecoveryCode(code: string, pepper: string): string {
+	return hashApiToken(normalizeRecoveryCode(code), pepper);
 }
 
-function recoveryCodeMatches(code: string, hash: string): boolean {
-	return timingSafeCompareString(hashRecoveryCode(code), hash);
+function recoveryCodeMatches(code: string, hash: string, pepper: string): boolean {
+	return timingSafeCompareString(hashRecoveryCode(code, pepper), hash);
 }
 
 export {

@@ -32,6 +32,7 @@ import {
 	createApplicationProviders,
 	createApplicationServices,
 	createConfigProvider,
+	resolveApplicationServiceConfig,
 } from '../../src/bootstrap/application/services';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
@@ -448,6 +449,9 @@ for (const tenancy of ['none', 'rls'] as const) {
 				},
 				createPersistenceInvocation(fixture.application, 'test'),
 				root,
+				tenancy === 'rls'
+					? { operations: createPersistenceInvocation(fixture.application, 'test') }
+					: {},
 			),
 			providers: [
 				defineProvider({
@@ -466,7 +470,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 				throw new Error('Audit exporter was not assembled.');
 			}
 
-			// Under `rls` the export runs inside the established bypass policy, which PostgreSQL honours.
+			// RLS exports use the explicitly supplied operations invocation.
 			expect(await exportLogs()).toBe(1);
 			expect(await exportLogs()).toBe(0);
 			expect(outgoing).toHaveLength(1);
@@ -630,3 +634,42 @@ for (const { name, env, options, partitioned } of [
 		}
 	});
 }
+
+test('config publishes the settings used to build services without resolving them again', async () => {
+	const settings = resolveApplicationServiceConfig(
+		{ CACHE_DRIVER: 'array', CACHE_TTL_MS: '321', CACHE_MAX_ENTRIES: '17', QUEUE_DRIVER: 'sync' },
+		'/tmp',
+	);
+
+	const provider = createConfigProvider(
+		{
+			port: 8080,
+			appUrl: 'https://fixture.example',
+			databaseUrl: 'postgres://fixture/app',
+			shutdownTimeoutMs: 30000,
+		},
+		{ CACHE_DRIVER: 'invalid-after-resolution', QUEUE_DRIVER: 'invalid-after-resolution' },
+		undefined,
+		settings,
+	);
+
+	const context = providerContext();
+
+	await provider.register?.(context);
+	expect(context.config.get('cache.driver')).toBe('array');
+	expect(context.config.get('cache.ttlMs')).toBe(321);
+	expect(context.config.get('cache.maxEntries')).toBe(17);
+	expect(context.config.get('queue.driver')).toBe('sync');
+});
+
+test('standalone config rejects cache and queue settings during declaration', () => {
+	const config = {
+		port: 8080,
+		appUrl: 'https://fixture.example',
+		databaseUrl: 'postgres://fixture/app',
+		shutdownTimeoutMs: 30000,
+	};
+
+	expect(() => createConfigProvider(config, { CACHE_DRIVER: 'invalid' })).toThrow('CACHE_DRIVER');
+	expect(() => createConfigProvider(config, { QUEUE_DRIVER: 'invalid' })).toThrow('QUEUE_DRIVER');
+});

@@ -16,6 +16,7 @@ const features = { users: true, cookie: false, token: true, jwt: true, signedUrl
 
 test('auth runtime snapshots feature policy and resolves documented blank defaults', () => {
 	const environment = {
+		TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
 		FEATURE_REGISTRATION: 'false',
 		JWT_TTL_SECONDS: ' ',
 		API_TOKEN_DEFAULT_EXPIRY_DAYS: ' ',
@@ -27,6 +28,8 @@ test('auth runtime snapshots feature policy and resolves documented blank defaul
 	);
 
 	environment.FEATURE_REGISTRATION = 'true';
+	environment.TOKEN_HASH_PEPPER = 'changed-after-boot';
+	expect(config.tokenPepper).toBe('fixture-owned-pepper');
 	expect(config.registrationEnabled).toBe(false);
 	expect(config.jwtTtlSeconds).toBe(3600);
 	expect(config.tokenExpiryDays).toBeNull();
@@ -60,7 +63,11 @@ test('auth configuration exposes numeric expiry contracts for every enabled tran
 		for (const jwt of [true, false]) {
 			const config = createAuthRuntimeConfig(
 				{
-					environment: { API_TOKEN_DEFAULT_EXPIRY_DAYS: '7', JWT_TTL_SECONDS: '120' },
+					environment: {
+						TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
+						API_TOKEN_DEFAULT_EXPIRY_DAYS: '7',
+						JWT_TTL_SECONDS: '120',
+					},
 					production: false,
 					jwtSecret: 'j'.repeat(40),
 				},
@@ -105,6 +112,7 @@ test('enabled auth transports require explicit composition secrets', () => {
 test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and tenant options', () => {
 	const environment = {
 		APP_URL: 'https://app.example.test/',
+		TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
 		APP_KEY_PREFIX: 'acme',
 		APP_NAME: 'Acme',
 		FEATURE_REGISTRATION: 'true',
@@ -161,7 +169,7 @@ test('explicit runtime security options are captured without sharing mutable con
 
 	const config = createAuthRuntimeConfig(
 		{
-			environment: {},
+			environment: { TOKEN_HASH_PEPPER: 'fixture-owned-pepper' },
 			production: false,
 			jwtSecret: 'j'.repeat(40),
 			signatureSecret: 'signature-secret',
@@ -181,7 +189,11 @@ test('explicit runtime security options are captured without sharing mutable con
 test('positive short JWT lifetimes remain supported for expiry-sensitive consumers', () => {
 	for (const ttl of ['1', '2']) {
 		const config = createAuthRuntimeConfig(
-			{ environment: { JWT_TTL_SECONDS: ttl }, production: false, jwtSecret: 'j'.repeat(40) },
+			{
+				environment: { JWT_TTL_SECONDS: ttl, TOKEN_HASH_PEPPER: 'fixture-owned-pepper' },
+				production: false,
+				jwtSecret: 'j'.repeat(40),
+			},
 			features,
 		);
 
@@ -198,7 +210,11 @@ test('a production app never signs with its JWT key, and an unconfigured key sta
 	const jwtSecret = 'j'.repeat(40);
 
 	const unconfigured = createAuthRuntimeConfig(
-		{ environment: { APP_ENV: 'production' }, production: true, jwtSecret },
+		{
+			environment: { APP_ENV: 'production', TOKEN_HASH_PEPPER: 'fixture-owned-pepper' },
+			production: true,
+			jwtSecret,
+		},
 		tokenOnly,
 	);
 
@@ -217,7 +233,11 @@ test('a production app never signs with its JWT key, and an unconfigured key sta
 
 	const configured = createAuthRuntimeConfig(
 		{
-			environment: { APP_ENV: 'production', SESSION_SECRET: sessionSecret },
+			environment: {
+				APP_ENV: 'production',
+				SESSION_SECRET: sessionSecret,
+				TOKEN_HASH_PEPPER: 'fixture-owned-pepper',
+			},
 			production: true,
 			jwtSecret,
 		},

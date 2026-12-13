@@ -7,6 +7,7 @@ import {
 	persistAcceptedTotpStep,
 	persistConsumedRecoveryHash,
 } from '@getstrata/core/auth/passwordLogin';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
@@ -162,7 +163,7 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
    GRANT SELECT,UPDATE ON users TO "${role.role}"`);
 			const [code] = generateRecoveryCodes(1);
 
-			const raw = JSON.stringify([hashRecoveryCode(String(code))]);
+			const raw = JSON.stringify([hashRecoveryCode(String(code), resolveTokenPepper(process.env))]);
 
 			const secret = 'JBSWY3DPEHPK3PXP';
 
@@ -184,6 +185,7 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 					policy.run(database, { kind: 'tenant', tenantId: 102 }, async (selected) => {
 						const guard = new BasicAuthGuard({
 							mfaSecrets: createMfaSecretCodec({ APP_ENV: 'local' }),
+							tokenPepper: resolveTokenPepper(process.env),
 							accounts: { findByIdOrThrow: async (id) => ({ id, role: 'member' }) },
 							emailLookup: {
 								findByEmail: async () => ({

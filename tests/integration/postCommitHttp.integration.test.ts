@@ -221,14 +221,14 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 									kernel: ReturnType<
 										typeof import('@getstrata/bootstrap/httpKernel').createHttpKernel
 									>;
-								}) => ({ [path]: { GET: kernel.wrap('api', effect) } }),
+								}) => ({ [path]: { GET: kernel.route(effect) } }),
 								webRoutes: ({
 									kernel,
 								}: {
 									kernel: ReturnType<
 										typeof import('@getstrata/bootstrap/httpKernel').createHttpKernel
 									>;
-								}) => ({ [path]: { GET: kernel.wrapWeb(effect) } }),
+								}) => ({ [path]: { GET: kernel.route(effect, { surface: 'web' }) } }),
 							},
 						];
 

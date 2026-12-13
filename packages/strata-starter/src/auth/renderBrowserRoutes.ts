@@ -4,7 +4,7 @@ import type { AuthRenderingContext } from './renderingContext.ts';
 
 export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
 	return `        "/login/mfa": {
-          GET: kernel.wrapWebGuest(kernel.wrapIdentity(${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'showMfaChallenge',
 						`async (request, _ports) => {
@@ -18,8 +18,8 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
 
             return views.render("mfa-challenge", { layout: { title: "MFA" }, errors: {}, code: "" }, { request });
           }`,
-					)})),
-          POST: kernel.wrapWeb(kernel.wrapIdentity(${renderAction(
+					)}, { surface: "web", auth: "guest", identity: true }),
+          POST: kernel.route(${renderAction(
 						actions,
 						'completeMfaChallenge',
 						`async (request, _ports) => {
@@ -48,7 +48,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
               return refused;
             }
 
-            const mfaResult = completePasswordLogin(record, { mfaCode: submitted }, authServices.mfaSecrets);
+            const mfaResult = completePasswordLogin(record, { mfaCode: submitted }, authServices.mfaSecrets, authServices.config.tokenPepper);
 
             if (!mfaResult.ok) {
               return views.render("mfa-challenge", { layout: { title: "MFA" }, errors: { code: "That code is not valid." }, code: "" }, { request });
@@ -63,7 +63,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
             return signed;
             });
           }`,
-					)})),
+					)}, { surface: "web", identity: true }),
         },
 `;
 }
@@ -118,14 +118,13 @@ ${
 
       return {
         "/login": {
-          GET: kernel.wrapWebGuest(${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'showLogin',
 						`async (request) =>
             views.render("login", { layout: { title: "Sign in" }, errors: {}, email: "", password: "" }, { request })`,
-					)},
-          ),
-          POST: kernel.wrapWeb(kernel.wrapIdentity(${renderAction(
+					)}, { surface: "web", auth: "guest" }),
+          POST: kernel.route(${renderAction(
 						actions,
 						'login',
 						`async (request, _ports) => {
@@ -149,10 +148,10 @@ ${
               return authServices.session(_ports).signInRedirect(sessionUser(user), "/");
               });
             }`,
-					)})),
+					)}, { surface: "web", identity: true }),
         },
         "/register": {
-          GET: kernel.wrapWebGuest(${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'showRegistration',
 						`async (request, _ports) => {
@@ -162,13 +161,11 @@ ${
 
             return views.render("register", { layout: { title: "Create account" }, errors: {}, name: "", email: "", password: "" }, { request });
           }`,
-					)}),
-          POST: wrapWebRegister(
-            kernel,
-            kernel.wrapIdentity(${renderAction(
-							actions,
-							'register',
-							`async (request, _ports) => {
+					)}, { surface: "web", auth: "guest" }),
+          POST: kernel.route(${renderAction(
+						actions,
+						'register',
+						`async (request, _ports) => {
               if (!authServices.config.registrationEnabled) {
                 return new Response("Not found", { status: 404 });
               }
@@ -200,24 +197,21 @@ ${
 
               ${verifyRegisterBranch}
             }`,
-						)}),
-            ${renderAction(
-							actions,
-							'registrationThrottled',
-							`async (request) =>
+					)}, { surface: "web", throttle: "register", onThrottled: ${renderAction(
+						actions,
+						'registrationThrottled',
+						`async (request) =>
               views.render("register", { layout: { title: "Create account" }, errors: { form: "Too many registration attempts. Try again shortly." }, name: "", email: "", password: "" }, { request, status: 429 })`,
-						)},
-          ),
+					)}, identity: true }),
         },
         "/forgot-password": {
-          GET: kernel.wrapWebGuest(${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'showForgotPassword',
 						`async (request) =>
             views.render("forgot-password", { layout: { title: "Forgot password" }, errors: {}, email: "" }, { request })`,
-					)},
-          ),
-          POST: kernel.wrapWeb(kernel.wrapIdentity(${renderAction(
+					)}, { surface: "web", auth: "guest" }),
+          POST: kernel.route(${renderAction(
 						actions,
 						'forgotPassword',
 						`async (request, _ports) => {
@@ -242,10 +236,10 @@ ${
               message: "If that account exists, a reset link is on its way.",
             }, authServices.flash);
           }`,
-					)})),
+					)}, { surface: "web", identity: true }),
         },
         "/reset-password": {
-          GET: kernel.wrapWeb(kernel.wrapSigned(${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'showResetPassword',
 						`async (request, _ports) => {
@@ -253,8 +247,8 @@ ${
 
             return views.render("reset-password", { layout: { title: "Reset password" }, errors: {}, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request });
           }`,
-					)})),
-          POST: kernel.wrapWeb(kernel.wrapSigned(kernel.wrapIdentity(${renderAction(
+					)}, { surface: "web", signed: true }),
+          POST: kernel.route(${renderAction(
 						actions,
 						'resetPassword',
 						`async (request, _ports) => {
@@ -270,16 +264,16 @@ ${
               return refused;
             }
 
-            if (!email || !(await completeSignedPasswordReset(_ports, request, password))) {
+            if (!email || !(await completeSignedPasswordReset(_ports, authServices, request, password))) {
               return views.render("reset-password", { layout: { title: "Reset password" }, errors: { password: "Invalid or expired reset link." }, password: "", email, action: \`\${new URL(request.url).pathname}\${new URL(request.url).search}\` }, { request });
             }
 
             return flashResponse(redirectTo("/login"), { level: "success", message: "Password updated. Sign in." }, authServices.flash);
           }`,
-					)}))),
+					)}, { surface: "web", signed: true, identity: true }),
         },
         "/logout": {
-          POST: kernel.wrapWebAuthenticatedAllowUnverified(kernel.wrapIdentity(${renderAction(
+          POST: kernel.route(${renderAction(
 						actions,
 						'logout',
 						`async (request, _ports) => {
@@ -291,12 +285,12 @@ ${
 
             return authServices.session(_ports).signOutRedirect(request, "/");
           }`,
-					)})),
+					)}, { surface: "web", auth: "required", identity: true }),
         },${
 					verify
 						? `
         "/email/verify": {
-          GET: kernel.wrapWeb(kernel.wrapIdentity(${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'verifyEmail',
 						`async (request, _ports) => {
@@ -305,7 +299,7 @@ ${
             if (url.searchParams.get("signature")) {
               assertValidSignature(request, authServices.config.signatureSecret);
 
-              if (await completeSignedEmailVerification(_ports, request)) {
+              if (await completeSignedEmailVerification(_ports, authServices, request)) {
                 return flashResponse(
                   redirectTo("/login"),
                   { level: "success", message: "Email verified. Sign in." }, authServices.flash,
@@ -320,10 +314,10 @@ ${
 
             return views.render("verify-email", { layout: { title: "Verify email" } }, { request });
           }`,
-					)})),
+					)}, { surface: "web", identity: true }),
         },
         "/email/verification-notification": {
-          POST: kernel.wrapWebAuthenticatedAllowUnverified(kernel.wrapIdentity(${renderAction(
+          POST: kernel.route(${renderAction(
 						actions,
 						'sendVerification',
 						`async (request, _ports) => {
@@ -337,21 +331,20 @@ ${
 
             return flashResponse(redirectTo("/email/verify"), { level: "info", message: "Verification link sent." }, authServices.flash);
           }`,
-					)})),
+					)}, { surface: "web", auth: "required", identity: true }),
         },`
 						: ''
 				}${
 					mfa
 						? `
 ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
-          GET: kernel.wrapWebAuthenticated(${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'showPasswordConfirmation',
 						`async (request) =>
             views.render("confirm-password", { layout: { title: "Confirm password" }, errors: {}, password: "" }, { request })`,
-					)},
-          ),
-          POST: kernel.wrapWebAuthenticated(kernel.wrapIdentity(${renderAction(
+					)}, { surface: "web", auth: "verified" }),
+          POST: kernel.route(${renderAction(
 						actions,
 						'confirmPassword',
 						`async (request, _ports) => {
@@ -389,10 +382,10 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
             return confirmed;
             });
           }`,
-					)})),
+					)}, { surface: "web", auth: "verified", identity: true }),
         },
         "/account/mfa": {
-          GET: kernel.wrapWebAuthenticated(kernel.wrapIdentity(${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'showMfaSetup',
 						`async (request, _ports) => {
@@ -410,8 +403,8 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
 
             return views.render("mfa-setup", { layout: { title: "MFA" }, errors: {}, code: "", secret, otpauth }, { request });
           }`,
-					)})),
-          POST: kernel.wrapWebPasswordConfirm(kernel.wrapIdentity(${renderAction(
+					)}, { surface: "web", auth: "verified", identity: true }),
+          POST: kernel.route(${renderAction(
 						actions,
 						'enrollMfa',
 						`async (request, _ports) => {
@@ -458,7 +451,7 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
                 recoveryCodes,
               }, { request });
           }`,
-					)})),
+					)}, { surface: "web", auth: "verified", passwordConfirm: true, identity: true }),
         },`
 						: ''
 				}

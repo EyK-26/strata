@@ -12,6 +12,7 @@ import {
 	SqlOutbox,
 } from '@getstrata/core/events/outbox';
 
+import { ownerBrand } from '../../src/core/events/outbox/types';
 import { workerApplicationShutdown } from '../../src/core/events/outbox/workerTransport';
 import { currentTenant } from '../../src/core/tenant/tenantContext';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
@@ -1109,7 +1110,7 @@ describe('durable SQL outbox', () => {
 			[
 				{
 					maxAttempts: 1,
-					leaseMs: 90,
+					leaseMs: 900,
 					listeners: [
 						listener(async (_, { signal }) => {
 							await new Promise<void>((resolve) =>
@@ -1591,6 +1592,13 @@ test('public outbox declarations refuse incomplete owners and inert malformed li
 	}
 
 	expect(effects).toBe(0);
+	const branded = {};
+
+	Object.defineProperty(branded, ownerBrand, { value: branded });
+	Object.freeze(branded);
+	expect(() => new SqlOutbox({ owner: branded, tenancy: 'rls', listeners: [] } as never)).toThrow(
+		'RLS outbox requires a distinct operations connection.',
+	);
 	for (const owner of [undefined, null, {}, Object.freeze({})]) {
 		expect(() => new SqlOutbox({ owner, tenancy: 'none', listeners: [] } as never)).toThrow(
 			'Outbox requires its original graph-owned identity.',
@@ -1653,7 +1661,7 @@ test('public selected publication rejects malformed immutable origin and option 
 		const binding = createSqlOutboxBindings({
 			invoke: (input, work) => canonical(input, work),
 			connection: 'main',
-			tenancy: 'column',
+			tenancy: 'none',
 			listeners: [listener(async () => {})],
 		});
 

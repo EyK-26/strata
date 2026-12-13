@@ -220,8 +220,8 @@ export async function withFixtureSchema<T>(
 		result = await runWithSqlDialect('pgsql', () =>
 			invoke(
 				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.schema-command' } },
-				({ database, policy }) =>
-					policy.run(database, { kind: 'bypass' }, async (selected) => {
+				({ database }) =>
+					database.transaction(async (selected) => {
 						await selected.execute({
 							text: 'SELECT pg_advisory_xact_lock($1)',
 							params: [FIXTURE_SCHEMA_LOCK_KEY],

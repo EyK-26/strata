@@ -18,11 +18,10 @@ import { createScopedPolicy } from '../../src/core/tenant/scopedDatabasePolicy';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
-type Settings = { tenant: string; bypass: string; identifier: string; pid: number };
+type Settings = { tenant: string; identifier: string; pid: number };
 
 const settings = {
 	text: `SELECT current_setting('app.tenant_id', true) AS tenant,
-  current_setting('app.bypass_rls', true) AS bypass,
   current_setting('app.bypass_identifier', true) AS identifier, pg_backend_pid() AS pid`,
 	params: [],
 };
@@ -90,7 +89,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 		await db.transaction(async (outer) => {
 			await outer.execute({
 				text: `SELECT set_config('app.tenant_id','7',true),
-        set_config('app.bypass_rls','true',true), set_config('app.bypass_identifier','prior',true)`,
+        set_config('app.bypass_identifier','prior',true)`,
 				params: [],
 			});
 			const rows = await outer.execute<Settings>(settings);
@@ -165,10 +164,9 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 		assert.deepEqual(
 			{
 				tenant: inDescendant.tenant,
-				bypass: inDescendant.bypass,
 				identifier: inDescendant.identifier,
 			},
-			{ tenant: '1', bypass: 'false', identifier: 'prior' },
+			{ tenant: '1', identifier: 'prior' },
 		);
 		assert.equal(inDescendant.pid, before.pid);
 		assert.deepEqual(
@@ -608,14 +606,19 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 					/Invalid established database policy/,
 				);
 				await assert.rejects(
-					runWithScopedTenantTransaction(database, policy, { kind: 'bypass' }, null as never),
+					runWithScopedTenantTransaction(
+						database,
+						policy,
+						{ kind: 'identifier', identifier: 1 },
+						null as never,
+					),
 					/Policy callback must be a function/,
 				);
 				assert.equal(callbacks, 0);
 				assert.deepEqual(calls, [], 'Neither malformed public policy nor callback may issue SQL');
 				await database.transaction(async (outer) => {
 					await outer.execute({
-						text: "SELECT set_config('app.tenant_id','7',true),set_config('app.bypass_rls','true',true),set_config('app.bypass_identifier','prior',true)",
+						text: "SELECT set_config('app.tenant_id','7',true),set_config('app.bypass_identifier','prior',true)",
 						params: [],
 					});
 					const [initial] = await outer.execute<Settings>(settings);
@@ -640,10 +643,9 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 							assert.deepEqual(
 								{
 									tenant: observed.tenant,
-									bypass: observed.bypass,
 									identifier: observed.identifier,
 								},
-								{ tenant: '1', bypass: 'false', identifier: 'prior' },
+								{ tenant: '1', identifier: 'prior' },
 							);
 							assert.equal(
 								observed.pid,
@@ -684,9 +686,9 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 		const restored = await native.run((database) => database.execute<Settings>(settings));
 
 		assert.notEqual(
-			restored[0]?.bypass,
-			'true',
-			'Policy bypass never leaks beyond committed outer scope',
+			restored[0]?.identifier,
+			'prior',
+			'Policy identifier never leaks beyond committed outer scope',
 		);
 	} finally {
 		await native.close();

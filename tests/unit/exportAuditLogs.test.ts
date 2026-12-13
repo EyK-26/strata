@@ -144,8 +144,8 @@ describe('exportPendingAuditLogs', () => {
 		runSql = (work) =>
 			invoke(
 				{ kind: 'command', actor: { kind: 'system', policy: 'audit.export' } },
-				({ database, policy }) =>
-					policy.run(database, { kind: 'bypass' }, async (selected) => {
+				({ database }) =>
+					database.transaction(async (selected) => {
 						activeScopes++;
 						try {
 							const [backend] = await selected.execute<{ pid: number }>({

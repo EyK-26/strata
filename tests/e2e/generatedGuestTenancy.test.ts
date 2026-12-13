@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-for (const tenancy of ['column', 'rls']) {
+for (const tenancy of ['rls']) {
 	test(`generated ${tenancy} header identities respect tenant policy without account tables`, async () => {
 		const child = Bun.spawn(
 			[process.execPath, 'scripts/verify-starter-guest-tenancy.ts', `--tenancy=${tenancy}`],

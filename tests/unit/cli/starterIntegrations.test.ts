@@ -156,7 +156,7 @@ describe('create-strata integration extras', () => {
 			'bill-app',
 			'--frontend=api',
 			'--auth=headers',
-			'--tenancy=column',
+			'--tenancy=rls',
 			'--billing',
 			'--yes',
 		]);
@@ -170,7 +170,10 @@ describe('create-strata integration extras', () => {
 		expect(billing).toContain('/billing/webhooks/stripe');
 		expect(billing).toContain('/api/v1/billing/subscription');
 		expect(billing).toContain('verifyStripeWebhookSignature');
-		expect(billing).toContain('kernel.wrapApi');
+		expect(billing).toContain('kernel.route(controller.subscription, { auth: "required" })');
+		expect(billing).toContain(
+			'kernel.route(controller.stripeWebhook, { identity: true, csrf: "exempt" })',
+		);
 		expect(billing).not.toContain('withErrorHandling');
 		expect(billing).toContain('applyStripeWebhook');
 		expect(billing).not.toContain('runWithMigrationBypass(');
@@ -232,7 +235,7 @@ describe('create-strata integration extras', () => {
 
 		const app = generateFromArgs(root, [
 			'pg-app',
-			'--tenancy=column',
+			'--tenancy=rls',
 			'--webhooks',
 			'--billing',
 			'--yes',

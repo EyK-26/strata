@@ -26,11 +26,11 @@ assert.ok(
 	!process.argv.some((arg) => arg.startsWith('--database')),
 	'PostgreSQL is the only database; drop the --database argument.',
 );
-assert.ok(tenancy === 'none' || tenancy === 'column' || tenancy === 'rls');
+assert.ok(tenancy === 'none' || tenancy === 'rls');
 const publishedVersion = process.argv.find((a) => a.startsWith('--published='))?.slice(12);
 
 const fixture = await createGeneratedSecurityApp(
-	tenancy === 'rls' ? 'rls' : 'column',
+	tenancy,
 	[
 		`--frontend=${frontend}`,
 		`--auth=${auth}`,
@@ -63,6 +63,7 @@ const env = {
 	HOST: '127.0.0.1',
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
+	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	MIGRATION_DATABASE_URL: '',
 	SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 	JWT_SECRET: crypto.randomUUID() + crypto.randomUUID(),
@@ -595,8 +596,8 @@ import {jsonResponse} from '@getstrata/core/http/response';
 import {parseJsonBody} from '@getstrata/core/http/validation';
 import {Note} from '../../models/Note.ts';
 export default {name:'acceptance',routes({kernel}){return {
-'/api/v1/acceptance-identity':{GET:kernel.wrapApi(async(request,ports)=>{const user=await ports.auth.requireUser(request);return jsonResponse({id:user.id,role:user.role},{headers:{etag:'identity-v1'}});})},
-'/api/v1/acceptance-notes':{POST:kernel.wrapApi(async(request,ports)=>{await ports.auth.requireUser(request);const input=await parseJsonBody(request,value=>value as {body:string});const note=await ports.database.model(Note).create({body:input.body${tenancy !== 'none' ? ',tenant_id:ports.established.tenant.id' : ''}});return jsonResponse(note.toObject(),{status:201});})}
+'/api/v1/acceptance-identity':{GET:kernel.route(async(request,ports)=>{const user=await ports.auth.requireUser(request);return jsonResponse({id:user.id,role:user.role},{headers:{etag:'identity-v1'}});}, { auth: "required" })},
+'/api/v1/acceptance-notes':{POST:kernel.route(async(request,ports)=>{await ports.auth.requireUser(request);const input=await parseJsonBody(request,value=>value as {body:string});const note=await ports.database.model(Note).create({body:input.body${tenancy !== 'none' ? ',tenant_id:ports.established.tenant.id' : ''}});return jsonResponse(note.toObject(),{status:201});}, { auth: "required" })}
 };}} satisfies AppModule;`,
 	);
 	await installQualificationNotes(fixture.app, tenancy);
@@ -609,8 +610,6 @@ export default {name:'acceptance',routes({kernel}){return {
 	await command(['run', 'check']);
 	await command(['run', 'db:migrate', '--seed'], {
 		...env,
-		DATABASE_URL: fixture.migrationUrl,
-		APP_DATABASE_URL: fixture.migrationUrl,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	});
 
@@ -651,7 +650,8 @@ const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fi
 let owner:Application|undefined;const errors:unknown[]=[];
 try{
  const app=await bootstrapApp({migrate:false,mode:'command',persistence:{repositories:[tenants]},onConstructed:application=>{owner=application;return undefined;}});
- const other=await app.invoke(envelope,async({database})=>{const tenant=await database.repository(tenants).create({slug:'browser-other'});assert.equal(tenant.id,2);return tenant;});
+ const operations=app.operations;assert.ok(operations,'RLS fixture setup requires command operations');
+ const other=await operations(envelope,async({database})=>{const tenant=await database.repository(tenants).create({slug:'browser-other'});assert.equal(tenant.id,2);return tenant;});
  await app.invoke({...envelope,tenant:{id:other.id}},async({database${tenancy === 'rls' ? ',policy' : ''}})=>{
   const create=async(selected:SelectedSession)=>{
    const note=await selected.model(Note).create({body:'other-tenant-note',tenant_id:other.id});assert.equal(note.get('tenant_id'),2);
@@ -783,7 +783,10 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			.fill(generateTotp(confirmedSecret));
 		await browserPage.getByRole('button', { name: 'Enable MFA', exact: true }).click();
 		await browserPage.getByRole('heading', { name: 'Recovery codes', exact: true }).waitFor();
-		const recovery = await browserPage.locator('li code').first().innerText();
+		const firstCode = browserPage.locator('li code').first();
+
+		await firstCode.waitFor({ state: 'visible' });
+		const recovery = await firstCode.textContent();
 
 		assert.ok(recovery);
 		assert.equal(

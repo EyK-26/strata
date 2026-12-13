@@ -63,11 +63,11 @@ function createMockCache(overrides: Partial<CacheLike> = {}): CacheLike {
 			put: async () => undefined,
 			forever: async () => undefined,
 			remember: async (_key, callback) => callback(),
-			flush: async () => 0,
+			flush: async () => undefined,
 		}),
 		getOrSet: async (_key, loader) => loader(),
 		invalidate: async () => true,
-		invalidateByPrefix: async () => 0,
+		invalidateByPrefix: async () => undefined,
 		clear: async () => undefined,
 		size: async () => 0,
 		...overrides,
@@ -113,7 +113,7 @@ function createMockDependencies(
 		createStorageDriver({ driver: 'local', rootDirectory: 'storage' }),
 	),
 	explicitInvoke?: PersistenceInvocation,
-	http?: HttpPersistenceOptions,
+	http?: Partial<HttpPersistenceOptions>,
 ): AppDependencies {
 	const owner: {
 		application?: Application;

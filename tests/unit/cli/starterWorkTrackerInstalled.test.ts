@@ -11,7 +11,7 @@ import {
 
 for (const [tenancy, transport, frontend] of [
 	['rls', 'cookie', 'react'],
-	['column', 'token', 'api'],
+	['rls', 'token', 'api'],
 ] as const) {
 	testWithInfrastructure(
 		redisReachable && postgresAdminReachable,
@@ -51,13 +51,17 @@ for (const [tenancy, transport, frontend] of [
 						...process.env,
 						DATABASE_URL: fixture.runtimeUrl,
 						APP_DATABASE_URL: fixture.runtimeUrl,
+						OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 						MIGRATION_DATABASE_URL: fixture.migrationUrl,
 						APP_ENV: 'local',
 						FRONTEND_MODE: frontend,
 						TENANCY_DRIVER: tenancy,
 						AUTH_DEV_HEADERS: 'false',
 						TENANT_DEV_HEADERS: 'true',
-						SESSION_SECRET: 'reference-acceptance-session-secret-1234567890',
+						...(transport === 'cookie'
+							? { SESSION_SECRET: 'reference-acceptance-session-secret-1234567890' }
+							: { SESSION_SECRET: '', CSRF_SECRET: 'reference-acceptance-csrf-secret-1234567890' }),
+						TOKEN_HASH_PEPPER: 'reference-acceptance-pepper-secret-1234567890',
 						SIGNED_URL_SECRET: 'reference-acceptance-signature-secret-1234567890',
 						CACHE_DRIVER: 'array',
 						QUEUE_DRIVER: 'sync',
@@ -78,7 +82,7 @@ for (const [tenancy, transport, frontend] of [
 				expect(result.stdout.toString()).toContain('"workerDelivery":true');
 				expect(result.stdout.toString()).toContain('"idempotentRetry":true');
 
-				expect(result.stdout.toString()).toContain(`"rls":${tenancy === 'rls'}`);
+				expect(result.stdout.toString()).toContain('"rls":true');
 			} finally {
 				await fixture.close();
 			}

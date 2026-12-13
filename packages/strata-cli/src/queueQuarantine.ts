@@ -1,4 +1,5 @@
-import { resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
+import { validateEnv } from '@getstrata/core/config/envSchema';
+import { queueEnvSchema, resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
 import {
 	createRedisQueueQuarantine,
 	type QuarantinedQueueMessage,
@@ -11,18 +12,38 @@ type QueueQuarantineOpener = () => QueueQuarantine;
 
 /** The quarantine of the Redis Streams queue that REDIS_URL configures. */
 function openEnvironmentQuarantine(
-	environment: Readonly<Record<string, string | undefined>> = process.env,
+	environment: Readonly<Record<string, string | undefined>>,
 ): QueueQuarantine {
+	validateEnv(queueEnvSchema, environment);
+
 	const redisUrl = environment.REDIS_URL?.trim();
 
 	if (!redisUrl) {
 		throw new Error('Queue quarantine commands require REDIS_URL.');
 	}
 
+	let url: URL;
+
+	try {
+		url = new URL(redisUrl);
+	} catch {
+		throw new Error('Queue quarantine commands require a valid redis:// or rediss:// REDIS_URL.');
+	}
+
+	if (!['redis:', 'rediss:'].includes(url.protocol) || !url.hostname) {
+		throw new Error('Queue quarantine commands require a valid redis:// or rediss:// REDIS_URL.');
+	}
+
 	return createRedisQueueQuarantine({
 		redisUrl,
 		keys: resolveQueueRuntimeConfig(environment).queueKeys,
 	});
+}
+
+function environmentOpener(environment: Readonly<Record<string, string | undefined>>) {
+	const snapshot = Object.freeze({ ...environment });
+
+	return () => openEnvironmentQuarantine(snapshot);
 }
 
 async function withQuarantine<T>(
@@ -95,11 +116,15 @@ async function queueFlushQuarantinedCommand(open: QueueQuarantineOpener): Promis
 }
 
 /** Quarantine can be reviewed and deleted; it is never replayed. */
-function createQueueQuarantineCommands(open: QueueQuarantineOpener = openEnvironmentQuarantine): {
+function createQueueQuarantineCommands(
+	input: QueueQuarantineOpener | Readonly<Record<string, string | undefined>>,
+): {
 	queueQuarantinedCommand: StrataCommand;
 	queueForgetQuarantinedCommand: StrataCommand;
 	queueFlushQuarantinedCommand: StrataCommand;
 } {
+	const open = typeof input === 'function' ? input : environmentOpener(input);
+
 	return {
 		queueQuarantinedCommand: (limit?: string) => queueQuarantinedCommand(open, limit),
 		queueForgetQuarantinedCommand: (id?: string) => queueForgetQuarantinedCommand(open, id),

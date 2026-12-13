@@ -1,0 +1,236 @@
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import {
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
+import { resolveEncryptionKey } from '@getstrata/core/crypto/fieldEncryption';
+import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
+
+import { createProjectEnvironment } from '../../../packages/strata-starter/src/createEnvironment.ts';
+import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
+import {
+	generateProject,
+	resolveTemplateRoot,
+	runCreateStrata,
+} from '../../../packages/strata-starter/src/generate.ts';
+import {
+	layersFromFlags,
+	parseCreateStrataArgs,
+} from '../../../packages/strata-starter/src/parseArgs.ts';
+import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
+import { renderEnvExample } from '../../../packages/strata-starter/src/renderEnvironment.ts';
+import { TENANCY_DRIVERS } from '../../../packages/strata-starter/src/types.ts';
+
+const directories: string[] = [];
+
+function temporaryDirectory(): string {
+	const directory = mkdtempSync(join(tmpdir(), 'starter-private-env-'));
+
+	directories.push(directory);
+
+	return directory;
+}
+
+function readEnvironment(directory: string): Record<string, string> {
+	return Object.fromEntries(
+		readFileSync(join(directory, '.env'), 'utf8')
+			.split('\n')
+			.filter((line) => /^[A-Z_]+=/.test(line))
+			.map((line) => {
+				const separator = line.indexOf('=');
+
+				return [line.slice(0, separator), line.slice(separator + 1)];
+			}),
+	);
+}
+
+function sourceFiles(directory: string, prefix = ''): Record<string, string> {
+	return Object.fromEntries(
+		readdirSync(directory, { withFileTypes: true }).flatMap((entry): [string, string][] => {
+			const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+
+			if (entry.isDirectory()) {
+				return Object.entries(sourceFiles(join(directory, entry.name), path));
+			}
+
+			return path === '.env' ? [] : [[path, readFileSync(join(directory, entry.name), 'utf8')]];
+		}),
+	);
+}
+
+afterEach(() => {
+	for (const directory of directories.splice(0)) {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
+describe('starter tenancy and private environment contract', () => {
+	test('accepts only none and RLS while retaining tenant-aware ownership', () => {
+		expect(TENANCY_DRIVERS).toEqual(['none', 'rls']);
+		expect(() => parseCreateStrataArgs(['app', '--yes', '--tenancy=column'])).toThrow();
+		expect(() =>
+			compileStarterFeatures({ ...defaultLayers(), tenancy: 'column' } as never),
+		).toThrow();
+
+		const rls = compileStarterFeatures({ ...defaultLayers(), tenancy: 'rls' });
+
+		expect(rls.decisions.tenantTable).toBe(true);
+		expect(rls.decisions.tenantUsers).toBe(true);
+		expect(rls.decisions.schemaTenants).toBe(true);
+		expect(compileStarterFeatures(defaultLayers()).decisions.tenantTable).toBe(false);
+
+		const directory = join(temporaryDirectory(), 'app');
+
+		generateProject({
+			projectName: 'app',
+			targetDir: directory,
+			layers: rls.layers,
+			templateRoot: resolveTemplateRoot(),
+		});
+		expect(readFileSync(join(directory, 'src/models/User.ts'), 'utf8')).toContain('tenant_id');
+		expect(readFileSync(join(directory, 'AGENTS.md'), 'utf8')).toContain('automatic ownership');
+		expect(readFileSync(join(directory, 'AGENTS.md'), 'utf8')).not.toContain('Column tenancy');
+	});
+
+	test('CLI creates private API keys and preserves reproducible artifacts', async () => {
+		const firstParent = temporaryDirectory();
+
+		const secondParent = temporaryDirectory();
+
+		const parents = [firstParent, secondParent];
+
+		const log = spyOn(console, 'log').mockImplementation(() => {});
+
+		const error = spyOn(console, 'error').mockImplementation(() => {});
+
+		try {
+			for (const parent of parents) {
+				expect(
+					await runCreateStrata(
+						['app', '--yes', '--frontend=api', '--auth=token', '--tenancy=rls'],
+						parent,
+					),
+				).toBe(0);
+			}
+
+			const first = join(firstParent, 'app');
+
+			const second = join(secondParent, 'app');
+
+			const env = readEnvironment(first);
+
+			const other = readEnvironment(second);
+
+			const keys = ['CSRF_SECRET', 'SIGNED_URL_SECRET', 'TOKEN_HASH_PEPPER'];
+
+			const output = JSON.stringify([...log.mock.calls, ...error.mock.calls]);
+
+			const sources = sourceFiles(first);
+
+			const source = JSON.stringify(sources);
+
+			for (const key of keys) {
+				const value = env[key] ?? '';
+
+				expect(/^[0-9a-f]{64}$/.test(value)).toBe(true);
+				expect(value !== other[key]).toBe(true);
+				expect(output.includes(value)).toBe(false);
+				expect(source.includes(value)).toBe(false);
+			}
+
+			expect(new Set(keys.map((key) => env[key])).size).toBe(keys.length);
+			expect(env.SESSION_SECRET).toBeUndefined();
+			expect(csrfTokenOptionsFromEnvironment(env).secret === env.CSRF_SECRET).toBe(true);
+			expect(statSync(join(first, '.env')).mode & 0o777).toBe(0o600);
+			expect(sources).toEqual(sourceFiles(second));
+			expect(sources['.env.example']).toContain('TOKEN_HASH_PEPPER=dev-token-pepper-change-me');
+			expect(sources['.strata/generator.json']).not.toContain('".env"');
+			expect(() =>
+				assertProductionSecrets({
+					...env,
+					APP_ENV: 'production',
+					APP_URL: 'https://app.example.test',
+					DATABASE_URL: 'postgres://runtime:private@localhost/app',
+					MAIL_DRIVER: 'smtp',
+				}),
+			).not.toThrow();
+		} finally {
+			log.mockRestore();
+			error.mockRestore();
+		}
+	});
+
+	test('active optional keys use accepted formats and service credentials remain matched', () => {
+		const layers = exampleAppLayers('hiroapp');
+
+		layers.extras.oauthGithub = true;
+		layers.extras.billing = true;
+		const plan = compileStarterFeatures(layers);
+
+		const directory = temporaryDirectory();
+
+		const example = renderEnvExample('app', plan);
+
+		createProjectEnvironment(directory, 'app', plan);
+		const env = readEnvironment(directory);
+
+		const keys = [
+			'SESSION_SECRET',
+			'JWT_SECRET',
+			'TOKEN_HASH_PEPPER',
+			'OAUTH_STATE_SECRET',
+			'KMS_ENCRYPTION_KEY',
+			'METRICS_TOKEN',
+			'SCIM_BEARER_TOKEN',
+		];
+
+		for (const key of keys) {
+			expect(/^[0-9a-f]{64}$/.test(env[key] ?? '')).toBe(true);
+		}
+
+		expect(new Set(keys.map((key) => env[key])).size).toBe(keys.length);
+		expect(resolveEncryptionKey(env)?.byteLength).toBe(32);
+		expect(env.CSRF_SECRET).toBeUndefined();
+		expect(env.SIGNED_URL_SECRET).toBeUndefined();
+		expect(env.STRIPE_WEBHOOK_SECRET).toBe('whsec_change-me');
+		expect(env.GITHUB_CLIENT_SECRET).toBe('');
+		for (const key of [
+			'DATABASE_URL',
+			'MIGRATION_DATABASE_URL',
+			'OPERATIONS_DATABASE_URL',
+			'REDIS_URL',
+			'REDIS_PASSWORD',
+		]) {
+			expect(example.split('\n').includes(`${key}=${env[key]}`)).toBe(true);
+		}
+	});
+
+	test('exclusive creation preserves an existing environment and symlink target', () => {
+		const plan = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['app', '--yes'])));
+
+		const directory = temporaryDirectory();
+
+		writeFileSync(join(directory, '.env'), 'EXISTING=keep\n', { mode: 0o640 });
+		createProjectEnvironment(directory, 'app', plan);
+		expect(readFileSync(join(directory, '.env'), 'utf8')).toBe('EXISTING=keep\n');
+		expect(statSync(join(directory, '.env')).mode & 0o777).toBe(0o640);
+
+		const linked = temporaryDirectory();
+
+		const target = join(directory, 'private.env');
+
+		writeFileSync(target, 'PRIVATE=keep\n');
+		symlinkSync(target, join(linked, '.env'));
+		createProjectEnvironment(linked, 'app', plan);
+		expect(readFileSync(target, 'utf8')).toBe('PRIVATE=keep\n');
+	});
+});

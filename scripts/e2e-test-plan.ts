@@ -12,7 +12,7 @@ interface ReportElement {
 }
 
 const { DOMParser } = createRequire(import.meta.url)('@xmldom/xmldom') as {
-	DOMParser: new (options: { errorHandler: Record<string, (message: string) => void> }) => {
+	DOMParser: new (options: { onError: (level: string, message: string) => void }) => {
 		parseFromString(
 			text: string,
 			type: string,
@@ -73,16 +73,8 @@ function e2eTestPlan(files: readonly string[]) {
 
 function assertE2eFilesExecuted(report: string, selected: readonly string[], root = process.cwd()) {
 	const document = new DOMParser({
-		errorHandler: {
-			warning(message) {
-				throw new Error(message);
-			},
-			error(message) {
-				throw new Error(message);
-			},
-			fatalError(message) {
-				throw new Error(message);
-			},
+		onError(_level, message) {
+			throw new Error(message);
 		},
 	}).parseFromString(report, 'application/xml');
 

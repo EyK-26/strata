@@ -3,6 +3,7 @@ import type { AnyServiceToken } from '@getstrata/core/contracts/token';
 import { serviceTokenKey } from '@getstrata/core/contracts/token';
 import type {
 	AfterCommitRepositoryContext,
+	AfterCommitRepositoryScheduler,
 	AnyModelDefinition,
 	AnyRepositoryDefinition,
 	BoundModel,
@@ -71,7 +72,8 @@ type TransactionalPublication = Readonly<{
 /** What the registry's after-commit wrapper receives before calling the declared listener. */
 type AfterCommitPublication = Readonly<{
 	row: Readonly<Row>;
-	context: AfterCommitRepositoryContext;
+	context: () => AfterCommitRepositoryContext;
+	schedule: AfterCommitRepositoryScheduler;
 }>;
 
 /** Ordered async listeners per repository action; a dispatch awaits each in registration order. */
@@ -126,6 +128,13 @@ interface RegistrySnapshot {
 	readonly models: readonly AnyModelDefinition[];
 	readonly dependencies: readonly AnyServiceToken[];
 	readonly repositoryEffects: readonly RepositoryEffectsDeclaration[];
+}
+
+/** Model classes and immutable definitions expose their declared name as own data. */
+function declarationName(value: object): string {
+	const name = Object.getOwnPropertyDescriptor(value, 'name')?.value;
+
+	return JSON.stringify(typeof name === 'string' && name ? name : '<anonymous>');
 }
 
 function definitionArray<T>(values: readonly T[]): readonly T[] {
@@ -343,13 +352,24 @@ function prepareRegistry(
 			if (effect.afterCommit) {
 				const listener = resolve(effect.afterCommit);
 
-				if (typeof listener !== 'function') {
-					throw new TypeError('After-commit listener must be a function.');
-				}
+				if (typeof listener === 'function') {
+					afterCommit.add(effect.action, async ({ row, context, schedule }) => {
+						await schedule(() => listener(row, context()));
+					});
+				} else if (
+					listener &&
+					typeof listener === 'object' &&
+					'register' in listener &&
+					typeof listener.register === 'function'
+				) {
+					const register = listener.register.bind(listener);
 
-				afterCommit.add(effect.action, async ({ row, context }) => {
-					await listener(row, context);
-				});
+					afterCommit.add(effect.action, async ({ row, schedule }) => {
+						await register(row, schedule);
+					});
+				} else {
+					throw new TypeError('After-commit listener must be a function or registration.');
+				}
 			}
 		}
 
@@ -471,7 +491,9 @@ function createBoundRegistryFactory(
 					const template = prepared.repositories.get(erased);
 
 					if (!template) {
-						throw new TypeError('Repository is not registered in this application.');
+						throw new TypeError(
+							`Repository is not registered in this application. Repository: ${declarationName(erased)}.`,
+						);
 					}
 
 					const cached = repositories.get<T>(erased);
@@ -519,7 +541,10 @@ function createBoundRegistryFactory(
 					typeof definition === 'function' ? prepared.classes.get(definition) : definition;
 
 				if (!resolved) {
-					throw new TypeError('Model is not registered in this application.');
+					throw new TypeError(
+						`Model is not registered in this application. Model: ${declarationName(definition)}. ` +
+							'Add this model to the application database definitions.',
+					);
 				}
 
 				assertDefinition(resolved, 'model');
@@ -531,7 +556,10 @@ function createBoundRegistryFactory(
 				const repository = prepared.repositories.get(erased.repository);
 
 				if (!template || !repository) {
-					throw new TypeError('Model is not registered in this application.');
+					throw new TypeError(
+						`Model is not registered in this application. Model: ${declarationName(definition)}. ` +
+							'Add this model to the application database definitions.',
+					);
 				}
 
 				const cached = models.get<BoundModel<R, K, M>>(erased);
@@ -608,7 +636,10 @@ function createBoundRegistryFactory(
 						const def = typeof value === 'string' ? prepared.names.get(value) : value;
 
 						if (!def) {
-							throw new TypeError('Unknown related model.');
+							throw new TypeError(
+								`Unknown related model ${JSON.stringify(value)} on ` +
+									`${declarationName(model?.definition ?? template.definition)}.`,
+							);
 						}
 
 						return bindModel<R, K, M>(def);
@@ -654,27 +685,34 @@ function createBoundRegistryFactory(
 							);
 						}
 
-						// Dispatching an action without after-commit listeners is a no-op.
-						const after = () => {
-							const database = authority.root();
-
-							const publicationContext: AfterCommitRepositoryContext = Object.freeze({
-								database,
-								execution: context,
-								policy: createScopedPolicy(ownership, context, database),
-							});
-
-							return template.afterCommit.dispatch(action, {
-								row: copied,
-								context: publicationContext,
-							});
-						};
-
-						if (transaction) {
-							transaction.afterCommit(after);
-						} else {
-							await after();
+						if (!template.afterCommit.has(action)) {
+							return;
 						}
+
+						let publicationContext: AfterCommitRepositoryContext | undefined;
+
+						await template.afterCommit.dispatch(action, {
+							row: copied,
+							context: () => {
+								const database = authority.root();
+
+								publicationContext ??= Object.freeze({
+									database,
+									execution: context,
+									policy: createScopedPolicy(ownership, context, database),
+								});
+
+								return publicationContext;
+							},
+							schedule: async (work, batch) => {
+								if (transaction) {
+									transaction.afterCommit(work, batch);
+								} else {
+									batch?.collect(Object.freeze({}));
+									await work();
+								}
+							},
+						});
 					},
 					registerRestore: authority.registerRestore,
 					mutate: <V>(entity: object, work: () => V | Promise<V>) =>

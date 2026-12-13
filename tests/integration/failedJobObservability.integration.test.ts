@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 import { createMetricsRoutes, createMetricsRuntime } from '@getstrata/bootstrap/metricsRoutes';
+import { createServiceToken } from '@getstrata/core/contracts/token';
 import { PersistenceError } from '@getstrata/core/database/errors';
 import {
 	createOwnedReadOnlyObservation,
@@ -8,6 +9,7 @@ import {
 } from '@getstrata/core/database/ownedReadOnlyObservation';
 import { buildSelectQuery } from '@getstrata/core/database/query';
 import { Schema } from '@getstrata/core/database/schema';
+import type { DatabaseSession } from '@getstrata/core/database/session';
 import { dialectFor } from '@getstrata/core/database/sqlDialects';
 import { createOutboxMetricsCollector, createOutboxMigration } from '@getstrata/core/events/outbox';
 import {
@@ -18,6 +20,7 @@ import { SQL } from 'bun';
 
 import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
+import { createOperationsRole } from '../helpers/operationsRole';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 const adminUrl = process.env.MIGRATION_DATABASE_URL;
@@ -34,6 +37,12 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 	let pool: SQL;
 
 	let workerUrl: string;
+
+	let operations: Awaited<ReturnType<typeof createOperationsRole>>;
+
+	const operationsSession = createServiceToken<DatabaseSession>(
+		'fixture.failed-metrics.operations',
+	);
 
 	let native: Awaited<ReturnType<typeof createNativePersistenceApplication>>;
 
@@ -57,6 +66,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 		r.pathname = `/${database}`;
 		workerUrl = r.toString();
 		admin = new SQL(a.toString());
+		operations = await createOperationsRole(a.href);
 		pool = new SQL({ url: workerUrl, max: 2 });
 		const [role] = await pool.unsafe<{ role: string; rolsuper: boolean; rolbypassrls: boolean }[]>(
 			'SELECT current_user AS role, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user',
@@ -83,7 +93,11 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 
 		native = await createNativePersistenceApplication({
 			default: 'test',
-			connections: { test: configured },
+			connections: {
+				test: configured,
+				operations: { driver: 'pgsql', url: operations.url, max: 2 },
+			},
+			isolated: { connection: 'operations', token: operationsSession },
 		});
 		observeReadOnly = createOwnedReadOnlyObservation(native.application, 'test', configured);
 	});
@@ -96,6 +110,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			await control.unsafe(`DROP DATABASE ${database} WITH (FORCE)`);
 		}
 
+		await operations?.drop();
 		await control?.close();
 	});
 
@@ -613,13 +628,13 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			`GRANT SELECT ON strata_outbox_event,strata_outbox_delivery TO "${role.role}";GRANT DELETE ON strata_outbox_delivery TO "${role.role}"`,
 		);
 		await admin.unsafe(
-			"INSERT INTO strata_outbox_event VALUES('tenant-1','private',1,1,'private',1,'one'),('tenant-2','private',1,2,'private',1,'two');INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at)VALUES('tenant-1','listener','pending',3,1),('tenant-2','listener','pending',3,1)",
+			"INSERT INTO strata_outbox_event (id, name, version, tenant_id, payload, created_at, publication_token) VALUES('tenant-1','private',1,1,'private',1,'one'),('tenant-2','private',1,2,'private',1,'two');INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at)VALUES('tenant-1','listener','pending',3,1),('tenant-2','listener','pending',3,1)",
 		);
 		const platform = createOwnedReadOnlyObservation(
 			native.application,
-			'test',
-			{ driver: 'pgsql', url: workerUrl, max: 2 },
-			{ postgresPolicy: 'bypass' },
+			'operations',
+			{ driver: 'pgsql', url: operations.url, max: 2 },
+			{ session: operationsSession },
 		);
 
 		const collector = createOutboxMetricsCollector({ observeReadOnly: platform });
@@ -633,14 +648,41 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			);
 
 			expect(hidden[0]?.n).toBe(0);
+			await native.run(async (database) => {
+				expect(() => database.connection('operations')).toThrow();
+				await database.transaction(async (selected) => {
+					await selected.execute({
+						text: "SELECT set_config('app.bypass_rls','true',true)",
+						params: [],
+					});
+					expect(
+						await selected.execute({
+							text: 'SELECT count(*)::integer AS n FROM strata_outbox_delivery',
+							params: [],
+						}),
+					).toEqual([{ n: 0 }]);
+				});
+			});
 			const settings = await platform(1000, (executor) =>
-				executor.execute<{ bypass: string; readonly: string }>({
-					text: "SELECT current_setting('app.bypass_rls',true) AS bypass,current_setting('transaction_read_only') AS readonly",
+				executor.execute<{
+					role: string;
+					bypass: string | null;
+					readonly: string;
+					rolbypassrls: boolean;
+					rolsuper: boolean;
+				}>({
+					text: "SELECT current_user AS role,rolbypassrls,rolsuper,current_setting('app.bypass_rls',true) AS bypass,current_setting('transaction_read_only') AS readonly FROM pg_roles WHERE rolname=current_user",
 					params: [],
 				}),
 			);
 
-			expect(settings[0]).toEqual({ bypass: 'true', readonly: 'on' });
+			expect(settings[0]).toMatchObject({
+				role: operations.role,
+				rolbypassrls: true,
+				rolsuper: false,
+				readonly: 'on',
+			});
+			expect(settings[0]?.bypass).not.toBe('true');
 			const snapshot = await collector.collect();
 
 			expect(snapshot.states.find((state) => state.state === 'pending_due')?.count).toBe(2);

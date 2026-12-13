@@ -353,7 +353,7 @@ import { APPLICATION_BILLING as STARTER_BILLING_OPTIONS_TOKEN } from "@getstrata
 
     return {
       "/billing/webhooks/stripe": {
-        POST: kernel.wrap("api", kernel.wrapIdentity(${renderAction(
+        POST: kernel.route(${renderAction(
 					actions,
 					'stripeWebhook',
 					`async (request, ports) => {
@@ -379,10 +379,10 @@ import { APPLICATION_BILLING as STARTER_BILLING_OPTIONS_TOKEN } from "@getstrata
 
           return jsonResponse({ received: true, id: event.id ?? null, type: event.type ?? null });
         }`,
-				)})),
+				)}, { identity: true, csrf: "exempt" }),
       },
       "/api/v1/billing/subscription": {
-        GET: kernel.wrapApi(${renderAction(
+        GET: kernel.route(${renderAction(
 					actions,
 					'subscription',
 					`async (_request, ports) => {
@@ -405,7 +405,7 @@ ${subscriptionQuery}
             current_period_end: row.current_period_end ?? null,
           });
         }`,
-				)}),
+				)}, { auth: "required" }),
       },
     };
   }${actions ? '' : ',\n};\n\nexport default billingModule;'}

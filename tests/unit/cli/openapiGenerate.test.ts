@@ -106,6 +106,7 @@ describe('registerAppOpenApiRoutes', () => {
 				{
 					'/app': () => new Response(),
 					'/*': () => new Response(),
+					'/api/*': () => new Response(),
 					'/health': () => new Response(),
 				},
 			),
@@ -120,7 +121,7 @@ describe('registerAppOpenApiRoutes', () => {
 		expect(Object.isFrozen(inventory[0]?.middleware)).toBe(true);
 	});
 
-	test('keeps a path shared by explicit web and api operations', async () => {
+	test('keeps API methods on a shared path and omits the web methods', async () => {
 		const inventory = await registerAppOpenApiRoutes(async () => ({
 			routes: composeRouteMaps(
 				compileRouteMap(
@@ -137,8 +138,7 @@ describe('registerAppOpenApiRoutes', () => {
 		const spec = generateOpenApiSpec(inventory);
 
 		expect(Object.keys(spec.paths)).toEqual(['/notes']);
-		expect(spec.paths['/notes']?.get).toBeDefined();
-		expect(spec.paths['/notes']?.post).toBeDefined();
+		expect(Object.keys(spec.paths['/notes'] ?? {})).toEqual(['post']);
 	});
 
 	test('keeps application paths isolated across concurrent CLI bootstraps', async () => {

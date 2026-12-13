@@ -11,11 +11,11 @@ assert.ok(
 	!process.argv.some((arg) => arg.startsWith('--database')),
 	'PostgreSQL is the only database; drop the --database argument.',
 );
-assert.ok(tenancy === 'none' || tenancy === 'column' || tenancy === 'rls');
+assert.ok(tenancy === 'none' || tenancy === 'rls');
 const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
 
 const fixture = await createGeneratedSecurityApp(
-	tenancy === 'rls' ? 'rls' : 'column',
+	tenancy,
 	[
 		'--frontend=api',
 		'--auth=cookie',
@@ -41,6 +41,7 @@ const env = {
 	APP_ENV: 'local',
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
+	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
 	TENANCY_DRIVER: tenancy,
 	OTEL_SDK_DISABLED: 'true',
@@ -115,9 +116,6 @@ async function run(
 			...env,
 			// An empty runtime migration URL also prevents generated development preload fallback.
 			MIGRATION_DATABASE_URL: options.admin ? fixture.migrationUrl : '',
-			...(options.admin
-				? { DATABASE_URL: fixture.migrationUrl, APP_DATABASE_URL: fixture.migrationUrl }
-				: {}),
 			...(options.mode ? { APP_ENV: options.mode } : {}),
 		},
 		stdin: options.input ? new TextEncoder().encode(options.input) : 'ignore',
@@ -189,7 +187,11 @@ const tenants=defineRepository({name:'FixtureAdminTenants',table:defineTable<{id
 let owner:Application|undefined;const errors:unknown[]=[];let result:unknown;
 try{
  const app=await bootstrapApp({migrate:false,mode:'command',persistence:{repositories:[claims${tenancy === 'none' ? '' : ',tenants'}]},onConstructed:application=>{owner=application;return undefined;}});
- result=await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.admin-account-inventory'}},async({database,policy})=>{
+ const [mainRole]=await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.main-role'}},({database})=>database.execute<{rolsuper:boolean;rolbypassrls:boolean}>({text:'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',params:[]}));
+ assert.deepEqual(mainRole,{rolsuper:false,rolbypassrls:false});
+ const invoke=${tenancy === 'rls' ? 'app.operations' : 'app.invoke'};assert.ok(invoke,'A separately validated operations invocation is required for RLS command inventory.');
+ ${tenancy === 'rls' ? `const [operationsRole]=await invoke({kind:'command',actor:{kind:'system',policy:'fixture.operations-role'}},({database})=>database.execute<{rolsuper:boolean;rolbypassrls:boolean}>({text:'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',params:[]}));assert.deepEqual(operationsRole,{rolsuper:false,rolbypassrls:true});` : ''}
+ result=await invoke({kind:'command',actor:{kind:'system',policy:'fixture.admin-account-inventory'}},async({database})=>{
   const inspect=async(selected:import('@getstrata/core/contracts/persistence').SelectedSession)=>{
    if(process.argv[2]==='prepare'){
     const tenant=await selected.repository(tenants).create({slug:'owned-test'});assert.equal(tenant.id,1);return null;
@@ -203,7 +205,7 @@ try{
    }
    return {users:userCount,claims:claimCount};
   };
-  return policy.run(database,{kind:'bypass'},inspect);
+  return inspect(database);
  });
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'Admin data probe complete'});if(!stopped.successful)throw new Error('Admin data owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}

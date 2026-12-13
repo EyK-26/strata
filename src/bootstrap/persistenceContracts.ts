@@ -80,7 +80,7 @@ export interface HttpPersistenceOptions {
 		request: Request,
 		database: DatabaseSession,
 	) => Promise<TenantContext | Response>;
-	readonly tenancy: 'none' | 'column' | 'rls';
+	readonly tenancy: 'none' | 'rls';
 	readonly production: boolean;
 	readonly allowTenantDevHeaders: boolean;
 	readonly publicTenancy?: PublicTenancyOptions;
@@ -88,4 +88,4 @@ export interface HttpPersistenceOptions {
 	readonly passwordConfirmation?: import('@getstrata/core/auth/passwordConfirmCookie').PasswordConfirmReadOptions;
 }
 
-export type IdentityPolicyMode = 'identifier' | 'bypass';
+export type IdentityPolicyMode = 'identifier';

@@ -1,9 +1,14 @@
 import { expect, test } from 'bun:test';
 
+import { buildModuleRoutes } from '../../src/bootstrap/buildModuleRoutes';
+import { ServiceContainer } from '../../src/bootstrap/contracts';
 import { compileRoutePlan, getRouteInventory } from '../../src/bootstrap/routeCompiler';
 import { publishRoutePlan } from '../../src/bootstrap/routeMetadata';
+import { compileRouteMap, composeRouteMaps } from '../../src/bootstrap/routePlan';
 import { generateOpenApiSpec } from '../../src/core/openapi/generator';
 import { validateOpenApiSpec } from '../../src/core/openapi/validate';
+
+import { createMockDependencies } from './testHelpers';
 
 const handler = () => new Response('ok');
 
@@ -46,6 +51,103 @@ test('normalizes prefix, path and methods and merges disjoint operations in decl
 	expect(Object.keys(plan.routes)).toEqual(['/api/items']);
 	expect(Object.keys(plan.routes['/api/items'] as object)).toEqual(['GET', 'POST']);
 	expect(plan.inventory.map(({ method }) => method)).toEqual(['GET', 'POST', 'HEAD']);
+});
+
+test('uses the effective kernel policy for each method and the implicit HEAD', () => {
+	const routes = buildModuleRoutes(createMockDependencies(new ServiceContainer()), {
+		modules: [
+			{
+				name: 'notes',
+				routes: ({ kernel }) => ({
+					'/notes': { GET: kernel.route(handler, { auth: 'required' }), POST: handler },
+					'/accepted': { GET: new Response('accepted', { status: 202 }) },
+				}),
+				openApi: {
+					'/notes': {
+						GET: {
+							operationId: 'readNotes',
+							responses: {
+								'200': {
+									description: 'Notes',
+									content: { 'application/json': { schema: { type: 'array' } } },
+								},
+							},
+						},
+					},
+				},
+			},
+		],
+	});
+
+	const inventory = getRouteInventory(composeRouteMaps(routes, { '/health': { GET: handler } }));
+
+	const notes = inventory.filter(({ path }) => path === '/notes');
+
+	expect(notes.map(({ method, middleware }) => [method, middleware])).toEqual([
+		['GET', ['global', 'api', 'csrf', 'authenticated']],
+		['POST', ['global', 'api']],
+		['HEAD', ['global', 'api', 'csrf', 'authenticated']],
+	]);
+	expect(Object.isFrozen(notes[0]?.middleware)).toBe(true);
+
+	const paths = generateOpenApiSpec(inventory).paths;
+
+	expect(paths['/notes']?.get).toMatchObject({
+		operationId: 'readNotes',
+		security: [{ bearerAuth: [] }],
+		responses: { '200': { description: 'Notes' }, '401': { description: 'Unauthorized' } },
+	});
+	expect(paths['/notes']?.head).toMatchObject({
+		security: [{ bearerAuth: [] }],
+		responses: { '200': { description: 'Notes' }, '401': { description: 'Unauthorized' } },
+	});
+	expect(paths['/notes']?.head).not.toHaveProperty('operationId');
+	expect(paths['/notes']?.head).not.toHaveProperty('responses.200.content');
+	expect(paths['/notes']?.post).not.toHaveProperty('security');
+	expect(paths['/accepted']?.head).toHaveProperty('responses.202');
+});
+
+test('classifies a route once across preparation, publishing and composition', () => {
+	let classifications = 0;
+
+	const bundle = {
+		get [Symbol.toStringTag]() {
+			classifications++;
+
+			return 'HTMLBundle';
+		},
+	};
+
+	const plan = compileRoutePlan([
+		{ name: 'bundle', routes: { '/bundle': bundle } },
+		{ name: 'read', routes: { '/read': { GET: handler } } },
+	]);
+
+	const published = publishRoutePlan(plan, { ...plan.routes });
+
+	const compiled = compileRouteMap(published);
+
+	const merged = composeRouteMaps(compiled, { '/read': { PUT: handler } });
+
+	const prefixed = compileRoutePlan([{ name: 'merged', routes: merged }], 'api');
+
+	expect(classifications).toBe(1);
+	expect(compiled).toBe(published);
+	expect(composeRouteMaps(merged)).toBe(merged);
+	expect(prefixed.routes['/api/bundle']).toBe(bundle);
+	expect(prefixed.inventory.map(({ path, method }) => [path, method])).toEqual([
+		['/api/bundle', 'GET'],
+		['/api/bundle', 'HEAD'],
+		['/api/read', 'GET'],
+		['/api/read', 'PUT'],
+		['/api/read', 'HEAD'],
+	]);
+});
+
+test('reports the declared route and module when rejecting a method handler', () => {
+	expect(() =>
+		compileRoutePlan([{ name: 'orders', routes: { '/items/:id': { PATCH: 7 } } }], 'api'),
+	).toThrow('Invalid route handler: PATCH /api/items/:id (orders)');
 });
 
 test('rejects duplicate aliases, method aliases, parameter shapes, invalid handlers and orphan metadata before publication', () => {

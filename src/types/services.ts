@@ -17,7 +17,7 @@ interface CacheLike {
 			callback: (signal?: AbortSignal) => Promise<T>,
 			ttlMs?: number,
 		): Promise<T>;
-		flush(): Promise<number>;
+		flush(): Promise<void>;
 	};
 	getOrSet<T>(
 		key: string,
@@ -25,7 +25,7 @@ interface CacheLike {
 		ttlMs?: number,
 	): Promise<T>;
 	invalidate(key: string): Promise<boolean>;
-	invalidateByPrefix(prefix: string): Promise<number>;
+	invalidateByPrefix(prefix: string): Promise<void>;
 	clear(): Promise<void>;
 	size(): Promise<number>;
 }

@@ -241,6 +241,7 @@ const neutralEdges: Readonly<
 		values: [],
 		types: [
 			'contracts/application',
+			'database/session',
 			'database/acquisitionMetrics',
 			'database/sqlDialects',
 			'database/definitions',

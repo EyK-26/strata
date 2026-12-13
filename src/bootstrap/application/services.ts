@@ -7,9 +7,8 @@ import { registerDefaultJobs } from '@getstrata/bootstrap/queue/defaultJobs';
 import { createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
-import { cacheEnvSchema, createCacheStore } from '@getstrata/core/cache/createCacheStore';
+import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
-import { resolveEnv } from '@getstrata/core/config/envSchema';
 import type { ServiceProvider } from '@getstrata/core/contracts/di';
 import {
 	resourceService,
@@ -37,6 +36,7 @@ import {
 } from '@getstrata/core/storage/storage';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
+import { readTenancyDriver } from '@getstrata/core/tenant/tenancyConfig';
 
 import type { AppDefinition, ApplicationAuthServices } from '../application';
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
@@ -127,11 +127,24 @@ export function createApplicationServices(
 	options: Readonly<{
 		tenantScopedCache?: boolean;
 		resolveTenant?: DatabaseTenantResolver;
+		operations?: import('@getstrata/core/contracts/persistence').PersistenceInvocation;
 		/** Settings already resolved from the same environment; resolved here when absent. */
 		config?: ApplicationServiceConfig;
 	}> = {},
 ): readonly ServiceDeclaration[] {
 	env = Object.freeze({ ...env });
+	readTenancyDriver(env);
+
+	if (env.TENANCY_DRIVER === 'rls' && (!options.operations || options.operations === invoke)) {
+		throw new TypeError('RLS application services require an isolated operations invocation.');
+	}
+
+	if (env.TENANCY_DRIVER !== 'rls' && (options.operations || env.OPERATIONS_DATABASE_URL?.trim())) {
+		throw new TypeError('Operations database authority is only supported by RLS applications.');
+	}
+
+	const operations = options.operations ?? invoke;
+
 	const { retryPolicy, runtime, storageConfig, cacheOptions, redisUrl } =
 		options.config ?? resolveApplicationServiceConfig(env, root, options);
 
@@ -164,12 +177,9 @@ export function createApplicationServices(
 				createAuditExporter({
 					environment: env,
 					runSql: (work) =>
-						invoke(
+						operations(
 							{ kind: 'command', actor: { kind: 'system', policy: 'audit.export' } },
-							({ database, policy }) =>
-								env.TENANCY_DRIVER === 'rls'
-									? policy.run(database, { kind: 'bypass' }, work)
-									: database.transaction(work),
+							({ database }) => database.transaction(work),
 						),
 				}),
 		}),
@@ -178,10 +188,10 @@ export function createApplicationServices(
 			dependencies: [APPLICATION_CACHE, APPLICATION_AUDIT_EXPORT] as const,
 			create: (cache, auditExport) =>
 				createSystemQueueServices(invoke, {
+					invokeRecovery: operations,
 					jobContext: { cache, auditExport },
 					resolveTenant: createPrivilegedTenantResolver(
-						invoke,
-						env.TENANCY_DRIVER,
+						operations,
 						options.resolveTenant ?? resolveTenant,
 					),
 				}),
@@ -232,11 +242,12 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 	registry: JobRegistry,
 	appConfig: ReturnType<typeof loadApplicationConfig> = loadApplicationConfig(env),
 	publicTenancy?: PublicTenancyOptions,
+	serviceConfig?: ApplicationServiceConfig,
 ): readonly ServiceProvider[] {
 	env = Object.freeze({ ...env });
 
 	return Object.freeze([
-		createConfigProvider(appConfig, env, publicTenancy),
+		createConfigProvider(appConfig, env, publicTenancy, serviceConfig),
 		{
 			name: 'starter.billing-config',
 			register({ container }) {
@@ -264,7 +275,10 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 				container.set(FAILED_JOB_SERVICE_TOKEN, queueServices);
 				container.set(QUEUE_JOB_REGISTRY_TOKEN, registry);
 				registerDefaultJobs(registry);
-				await discoverJobs(registry, { directory: join(definition.root, 'src/jobs') });
+				await discoverJobs(registry, {
+					directory: join(definition.root, 'src/jobs'),
+					manifest: definition.discovery?.jobs,
+				});
 			},
 		},
 		{
@@ -314,9 +328,23 @@ export function createConfigProvider(
 	appConfig: ReturnType<typeof loadApplicationConfig>,
 	env: Readonly<Record<string, string | undefined>>,
 	publicTenancy?: PublicTenancyOptions,
+	settings?: Pick<ApplicationServiceConfig, 'cacheOptions' | 'retryPolicy'>,
 ): ServiceProvider {
 	env = Object.freeze({ ...env });
 	appConfig = Object.freeze({ ...appConfig });
+
+	// Publish the same resolved settings that constructed the stores. Standalone callers
+	// resolve during declaration as well, before provider registration can acquire resources.
+	const cache = settings?.cacheOptions ?? cacheStoreOptionsFromEnvironment(env);
+
+	const queue = settings?.retryPolicy ?? resolveQueueConfig(env);
+
+	const values = Object.freeze({
+		'cache.driver': cache.driver,
+		'cache.ttlMs': cache.ttlMs,
+		'cache.maxEntries': cache.maxEntries,
+		'queue.driver': queue.driver,
+	});
 
 	return {
 		name: 'application.config',
@@ -340,13 +368,9 @@ export function createConfigProvider(
 			config.set(REDIS_URL_CONFIG_KEY, env.REDIS_URL ?? '');
 			config.set('app.url', appConfig.appUrl);
 			config.set('app.debug', env.APP_DEBUG === 'true');
-			// The values the stores were built from, not separate defaults of their own.
-			const cache = resolveEnv(cacheEnvSchema, env);
-
-			config.set('cache.driver', cache.CACHE_DRIVER);
-			config.set('cache.ttlMs', cache.CACHE_TTL_MS);
-			config.set('cache.maxEntries', cache.CACHE_MAX_ENTRIES);
-			config.set('queue.driver', resolveQueueConfig(env).driver);
+			for (const [key, value] of Object.entries(values)) {
+				config.set(key, value);
+			}
 		},
 	};
 }

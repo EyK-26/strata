@@ -4,9 +4,11 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { BootstrappedApp } from '@getstrata/bootstrap/application';
 import { jwtOptionsFromEnvironment, signJwt } from '@getstrata/core/auth/jwt';
 import { oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
 import { hashPassword } from '@getstrata/core/auth/password';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import type {
 	ExecutionPersistence,
 	ScopedPolicy,
@@ -28,6 +30,7 @@ import {
 } from '../../packages/strata-starter/src/parseArgs.ts';
 import { bootOnFreePort } from '../helpers/freePort.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../helpers/jsonCsrf';
+import { createOperationsRole } from '../helpers/operationsRole';
 import { installGeneratedAppDependencies, repoRoot } from '../unit/cli/helpers';
 
 type FixtureUserRow = Record<string, unknown> & {
@@ -87,10 +90,7 @@ afterEach(() => {
 	Object.assign(process.env, original);
 });
 
-async function withApp(
-	tenancy: 'column' | 'rls',
-	verify: (app: string, admin: SQL) => Promise<void>,
-) {
+async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Promise<void>) {
 	const root = await mkdtemp(join(tmpdir(), 'strata-account-state-'));
 
 	const name = `account_state_${crypto.randomUUID().replaceAll('-', '')}`;
@@ -98,6 +98,8 @@ async function withApp(
 	let control: SQL | undefined, admin: SQL | undefined;
 
 	let created = false;
+
+	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
 	try {
 		const flags = parseCreateStrataArgs([
@@ -167,6 +169,12 @@ async function withApp(
 		process.env.DATABASE_URL = r.href;
 		process.env.APP_DATABASE_URL = r.href;
 		process.env.MIGRATION_DATABASE_URL = a.href;
+
+		if (tenancy === 'rls') {
+			operations = await createOperationsRole(a.href);
+			process.env.OPERATIONS_DATABASE_URL = operations.url;
+		}
+
 		admin = new SQL(a.href);
 		const { migrate } = await import(join(app, 'src/db/migrate.ts'));
 
@@ -180,6 +188,7 @@ async function withApp(
 			await control?.unsafe(`DROP DATABASE ${name} WITH (FORCE)`);
 		}
 
+		await operations?.drop();
 		await control?.close();
 		await rm(root, { recursive: true, force: true });
 	}
@@ -205,7 +214,7 @@ async function responseToken(response: Response): Promise<string> {
 	return token;
 }
 
-for (const tenancy of ['column', 'rls'] as const) {
+for (const tenancy of ['rls'] as const) {
 	test(
 		`generated postgres ${tenancy} suspension fences every credential, replay and concurrent issuance without losing tenant isolation`,
 		async () =>
@@ -308,6 +317,14 @@ for (const tenancy of ['column', 'rls'] as const) {
 				process.env.OIDC_ISSUER = idp.url.origin;
 				process.env.OIDC_CLIENT_ID = 'fixture';
 				process.env.OIDC_CLIENT_SECRET = 'fixture-secret';
+				const observer = fixtureObserverService({
+					updated(model: { get(key: string): unknown }) {
+						if (reject && model.get('id') === observedUserId) {
+							throw new Error('injected account-state observer failure');
+						}
+					},
+				});
+
 				const { value: boot, origin } = await bootOnFreePort(async (port, origin) => {
 					process.env.OIDC_REDIRECT_URI = `${origin}/auth/oidc/callback`;
 
@@ -315,15 +332,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 						migrate: false,
 						mode: 'http',
 						server: { port, native: { hostname: '127.0.0.1' } },
-						services: [
-							fixtureObserverService({
-								updated(model: { get(key: string): unknown }) {
-									if (reject && model.get('id') === observedUserId) {
-										throw new Error('injected account-state observer failure');
-									}
-								},
-							}),
-						],
+						services: [observer],
 					});
 				});
 
@@ -334,18 +343,19 @@ for (const tenancy of ['column', 'rls'] as const) {
 				}
 
 				expect(`http://127.0.0.1:${server.port}`).toBe(origin);
+				let command: BootstrappedApp | undefined;
+
+				let invokeFixture = boot.invoke;
+
 				const selectedUsers = (database: SelectedSession) =>
 					database.model<FixtureUserRow, 'id', Model<FixtureUserRow, 'id'>>(User);
 
 				const run = <T>(
 					work: (database: SelectedSession, policy: ScopedPolicy) => T | Promise<T>,
 				): Promise<T> =>
-					boot.invoke(
+					invokeFixture(
 						{ kind: 'command', actor: { kind: 'system', policy: 'fixture.account-state' } },
-						({ database, policy }: ExecutionPersistence) =>
-							tenancy === 'rls'
-								? policy.run(database, { kind: 'bypass' }, (child) => work(child, policy))
-								: work(database, policy),
+						({ database, policy }: ExecutionPersistence) => work(database, policy),
 					);
 
 				const password = 'Initial!Password123',
@@ -372,15 +382,32 @@ for (const tenancy of ['column', 'rls'] as const) {
 				const concurrent: Promise<unknown>[] = [];
 
 				try {
-					const [role] = await run((database) =>
-						database.execute<{
-							rolsuper: boolean;
-							rolbypassrls: boolean;
-							relforcerowsecurity: boolean;
-						}>({
-							text: 'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
-							params: [],
-						}),
+					expect(boot.operations).toBeUndefined();
+
+					if (tenancy === 'rls') {
+						command = await bootstrapApp({ migrate: false, mode: 'command', services: [observer] });
+
+						if (!command?.operations) {
+							throw new Error('Missing fixture operations invocation.');
+						}
+
+						invokeFixture = command.operations;
+					}
+
+					const [role] = await boot.invoke(
+						{
+							kind: 'command',
+							actor: { kind: 'system', policy: 'fixture.account-state-main-role' },
+						},
+						({ database }: ExecutionPersistence) =>
+							database.execute<{
+								rolsuper: boolean;
+								rolbypassrls: boolean;
+								relforcerowsecurity: boolean;
+							}>({
+								text: 'SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
+								params: [],
+							}),
 					);
 
 					if (!role) {
@@ -425,7 +452,11 @@ for (const tenancy of ['column', 'rls'] as const) {
 							is_admin: false,
 							tenant_id: 2,
 							mfa_enabled: true,
-							mfa_recovery_codes: JSON.stringify(recoveryCodes.map(hashRecoveryCode)),
+							mfa_recovery_codes: JSON.stringify(
+								recoveryCodes.map((code) =>
+									hashRecoveryCode(code, resolveTokenPepper(process.env)),
+								),
+							),
 							mfa_secret: protectMfaSecret(secret, createMfaSecretCodec(process.env)),
 						});
 
@@ -819,6 +850,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 					await blocked?.catch(() => {});
 					await Promise.allSettled(concurrent);
 					idp?.stop(true);
+					await command?.context.dispose();
 					await boot.context.dispose();
 				}
 			}),
@@ -826,7 +858,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 	);
 }
 
-for (const tenancy of ['column', 'rls'] as const) {
+for (const tenancy of ['rls'] as const) {
 	test(
 		`generated postgres ${tenancy} password verification releases reads and resets invalidate all sibling tokens atomically`,
 		async () =>
@@ -850,8 +882,9 @@ for (const tenancy of ['column', 'rls'] as const) {
 					);
 
 				const setup = <T>(work: (database: SelectedSession) => T | Promise<T>): Promise<T> =>
-					invoke(({ database, policy }) =>
-						tenancy === 'rls' ? policy.run(database, { kind: 'bypass' }, work) : work(database),
+					(tenancy === 'rls' ? boot.operations : boot.invoke)(
+						{ kind: 'command', actor: { kind: 'system', policy: 'fixture.password-setup' } },
+						({ database }: ExecutionPersistence) => work(database),
 					);
 
 				const password = 'Workflow!Password123';
@@ -863,6 +896,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 				const services = {
 					mfaSecrets: createMfaSecretCodec(process.env),
 					config: {
+						tokenPepper: resolveTokenPepper(process.env),
 						appUrl: 'http://app.test',
 						signatureSecret: 'workflow-signature-secret-at-least-32-characters',
 					},
@@ -930,7 +964,8 @@ for (const tenancy of ['column', 'rls'] as const) {
 							if (plain === password) {
 								checked = true;
 								const [open] = await admin.unsafe(
-									'SELECT count(*) AS count FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND xact_start IS NOT NULL',
+									"SELECT count(*) AS count FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND usename=$1 AND pid<>pg_backend_pid() AND xact_start IS NOT NULL",
+									[decodeURIComponent(new URL(runtimeSource ?? '').username)],
 								);
 
 								expect(Number(open?.count)).toBe(0);
@@ -972,7 +1007,12 @@ for (const tenancy of ['column', 'rls'] as const) {
 
 					const reset = (request: Request) =>
 						invoke((ports) =>
-							workflows.completeSignedPasswordReset(ports, request, 'Replacement!Password123'),
+							workflows.completeSignedPasswordReset(
+								ports,
+								services,
+								request,
+								'Replacement!Password123',
+							),
 						);
 
 					const request = () => {

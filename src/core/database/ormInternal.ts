@@ -209,7 +209,12 @@ function attachSessionIdentity(session: Session, identity: Omit<SessionIdentity,
 	sessionIdentities.set(session, Object.freeze({ ...identity, self: session }));
 }
 
-function assertSameSessionSelection(expected: Session, selected: Session): void {
+/** Validate the selected facade and return whether it owns transaction authority. */
+function assertSameSessionSelection(
+	expected: Session,
+	selected: Session,
+	checkActive = false,
+): boolean {
 	const owner = sessionIdentities.get(expected);
 
 	const candidate = sessionIdentities.get(selected);
@@ -227,6 +232,12 @@ function assertSameSessionSelection(expected: Session, selected: Session): void 
 			'Database policy selection belongs to a different application, execution or pool.',
 		);
 	}
+
+	if (checkActive) {
+		candidate.assertActive();
+	}
+
+	return candidate.transactional;
 }
 
 export { assertSameSessionSelection, attachSessionIdentity };

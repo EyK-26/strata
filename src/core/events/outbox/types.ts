@@ -7,6 +7,7 @@ import type { PersistenceInvocation, SelectedSession } from '../../contracts/per
 import type { TransactionSession } from '../../database/session';
 import type { TenantContext } from '../../tenant/tenantContext';
 
+import type { DeliveryFailureCode } from './diagnostics';
 import type { SqlOutbox } from './sqlOutbox';
 
 interface DurableEvent {
@@ -34,6 +35,12 @@ interface OutboxDeliverySnapshot {
 	readonly maxAttempts: number;
 }
 
+interface FailedOutboxDelivery extends Pick<OutboxDeliverySnapshot, 'attempts' | 'maxAttempts'> {
+	readonly eventId: string;
+	readonly listenerName: string;
+	readonly errorCode: DeliveryFailureCode | null;
+}
+
 const ownerBrand: unique symbol = Symbol('sql.outbox.owner');
 
 interface SqlOutboxOwner extends SessionOwnerIdentity {
@@ -44,7 +51,9 @@ interface SqlOutboxOwner extends SessionOwnerIdentity {
 interface SqlOutboxBindingOptions {
 	readonly invoke: PersistenceInvocation;
 	readonly connection: string;
-	readonly tenancy: 'none' | 'column' | 'rls';
+	/** Separately configured operator pool in the same application's canonical graph. */
+	readonly operations?: Readonly<{ connection: string; invoke: PersistenceInvocation }>;
+	readonly tenancy: 'none' | 'rls';
 	readonly listeners: readonly DurableListener[];
 	readonly leaseMs?: number;
 	readonly maxAttempts?: number;
@@ -56,8 +65,12 @@ interface SqlOutboxBindingOptions {
 	) => Promise<TenantContext | null>;
 }
 
-interface SqlOutboxOptions extends Omit<SqlOutboxBindingOptions, 'invoke' | 'connection'> {
+interface SqlOutboxOptions extends Omit<
+	SqlOutboxBindingOptions,
+	'invoke' | 'connection' | 'operations'
+> {
 	readonly owner: SqlOutboxOwner;
+	readonly operationsOwner?: SqlOutboxOwner;
 }
 
 interface SqlOutboxBindings {
@@ -71,6 +84,7 @@ interface EventRow {
 	version: number;
 	tenant_id: number | null;
 	payload: string;
+	traceparent: string | null;
 	created_at: number;
 	publication_token: string;
 }
@@ -88,6 +102,7 @@ export type {
 	DurableEvent,
 	DurableListener,
 	EventRow,
+	FailedOutboxDelivery,
 	OutboxDeliverySnapshot,
 	OutboxDeliveryStatus,
 	SqlOutboxBindingOptions,

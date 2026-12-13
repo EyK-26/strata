@@ -140,7 +140,7 @@ describe('ScopedCacheStore', () => {
 
 		await asTenant(1, () => store.set('/report', 'r1', undefined, ['reports']));
 
-		expect(await store.flushTags(['reports'])).toBe(1);
+		expect(await store.flushTags(['reports'])).toBeUndefined();
 		expect(await asTenant(1, () => store.get('/report'))).toBeUndefined();
 	});
 
@@ -150,7 +150,7 @@ describe('ScopedCacheStore', () => {
 		await asTenant(1, () => store.set('/report', 'r1', undefined, ['reports']));
 		await asTenant(2, () => store.set('/report', 'r2', undefined, ['reports']));
 
-		expect(await asTenant(2, () => store.flushTags(['reports']))).toBe(1);
+		expect(await asTenant(2, () => store.flushTags(['reports']))).toBeUndefined();
 		expect(await asTenant(1, () => store.get('/report'))).toBe('r1');
 		expect(await asTenant(2, () => store.get('/report'))).toBeUndefined();
 	});
@@ -166,7 +166,7 @@ describe('ScopedCacheStore', () => {
 			});
 		}
 
-		expect(await asTenant(1, () => store.invalidateByPrefix('/orgs'))).toBe(2);
+		expect(await asTenant(1, () => store.invalidateByPrefix('/orgs'))).toBeUndefined();
 		expect(await asTenant(1, () => store.invalidate('/users'))).toBe(true);
 
 		for (const key of ['/orgs', '/orgs?page=2', '/users']) {
@@ -258,7 +258,8 @@ describe('ScopedCacheStore tag capacity', () => {
 		const store = limited();
 
 		await store.set('/global', 'ok', null, tags(32));
-		expect(await store.flushTags(['tag-31'])).toBe(1);
+		expect(await store.flushTags(['tag-31'])).toBeUndefined();
+		expect(await store.get('/global')).toBeUndefined();
 		await expect(store.set('/global', 'x', null, tags(33))).rejects.toThrow(
 			'Cache entries support at most 32 tags of 1024 bytes each.',
 		);
@@ -361,7 +362,7 @@ const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 			ttlMs: 60_000,
 			maxEntries: 100,
 			redisUrl,
-			namespace: `tenant-scope-${crypto.randomUUID()}:cache:v3:`,
+			namespace: `tenant-scope-${crypto.randomUUID()}:cache:v5:`,
 		});
 
 		const cache = new CacheRepository(store);
@@ -417,7 +418,7 @@ async function assertNoGlobalTenantCollision(store: CacheStore): Promise<void> {
 
 	// Global key and prefix invalidations stay in the application-wide cache.
 	await asTenant(5, () => store.set('report?page=2', 'tenant page two'));
-	expect(await store.invalidateByPrefix('tenant:5:report')).toBe(1);
+	expect(await store.invalidateByPrefix('tenant:5:report')).toBeUndefined();
 	expect(await store.invalidate('tenant:5:report?page=2')).toBe(false);
 	expect(await asTenant(5, () => store.get('report'))).toBe('tenant five');
 	expect(await asTenant(5, () => store.get('report?page=2'))).toBe('tenant page two');
@@ -425,7 +426,7 @@ async function assertNoGlobalTenantCollision(store: CacheStore): Promise<void> {
 	// Global tags that spell a tenant tag, the cross-partition alias or the membership tag.
 	await asTenant(5, () => store.set('tagged', 'tenant tagged', null, ['orders']));
 	for (const tag of ['tenant:5:tag:orders', 'scope:*:tag:orders', 'tenant:5:all']) {
-		expect(await store.flushTags([tag])).toBe(0);
+		expect(await store.flushTags([tag])).toBeUndefined();
 	}
 
 	expect(await asTenant(5, () => store.get('tagged'))).toBe('tenant tagged');
@@ -449,7 +450,7 @@ describe('global and tenant cache names never collide', () => {
 			ttlMs: 60_000,
 			maxEntries: 100,
 			redisUrl,
-			namespace: `tenant-collision-${crypto.randomUUID()}:cache:v4:`,
+			namespace: `tenant-collision-${crypto.randomUUID()}:cache:v5:`,
 		});
 
 		try {

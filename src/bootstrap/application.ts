@@ -7,7 +7,11 @@ import {
 	type ServiceProvider,
 } from '@getstrata/bootstrap/contracts';
 import { createDatabaseReadinessBindings } from '@getstrata/bootstrap/databaseReadiness';
-import { discoverListeners } from '@getstrata/bootstrap/discoverListeners';
+import type { JobManifestEntry } from '@getstrata/bootstrap/discoverJobs';
+import {
+	discoverListeners,
+	type ListenerDeclarations,
+} from '@getstrata/bootstrap/discoverListeners';
 import { ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
 import { createHealthRoutes } from '@getstrata/bootstrap/health';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
@@ -42,6 +46,7 @@ import {
 } from '@getstrata/core/contracts/serviceTokens';
 import {
 	type AnyServiceToken,
+	createServiceToken,
 	eraseServiceToken,
 	type ServiceToken,
 	serviceTokenName,
@@ -49,7 +54,7 @@ import {
 import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { createOwnedReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
-import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
+import type { DatabaseConnectionOptions, DatabaseSession } from '@getstrata/core/database/session';
 import type { DurableListener } from '@getstrata/core/events/outbox';
 import {
 	createOutboxWorkerTransport,
@@ -104,7 +109,9 @@ import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
+import { assertOperationsDatabase, resolveOperationsDatabase } from './operationsDatabase';
 import type { HttpPersistenceOptions } from './persistenceContracts';
+import { createPersistenceInvocation } from './persistenceInvocation';
 import type { MetadataAuthOptions } from './providers/auth';
 
 export interface BootstrapOptions {
@@ -120,7 +127,7 @@ export interface BootstrapOptions {
 		'repositories' | 'models' | 'repositoryEffects'
 	>;
 	mode?: 'http' | 'command' | 'worker' | 'outbox-worker';
-	server?: { port?: number; native?: NativeServerOptions };
+	server?: { port?: number; native?: NativeServerOptions; requestDeadlineMs?: number | false };
 	onConstructed?: (application: Application) => undefined;
 	runtimeMetrics?: Omit<MetricsRuntimeOptions, 'failedJobs' | 'outbox'> & {
 		failedJobs?: Omit<NonNullable<MetricsRuntimeOptions['failedJobs']>, 'observeReadOnly'>;
@@ -132,7 +139,11 @@ export interface BootstrappedApp {
 	application: Application;
 	auditExport: () => Promise<number>;
 	invoke: PersistenceInvocation;
+	/** Separately validated operations authority, available only in command boots. */
+	readonly operations?: PersistenceInvocation;
 	readonly outbox: Readonly<Pick<SqlOutbox, 'publish'>>;
+	/** Failed delivery inspection and replay are available only in command boots. */
+	readonly outboxOperations?: OutboxCommandOperations;
 	context: InitializedAppContext;
 	routes: AppRouteMap;
 	config: ReturnType<typeof loadApplicationConfig>;
@@ -171,6 +182,8 @@ export type PublicTenancyFactory = (options: {
 	/** HTTP lookups inherit request cancellation alongside any caller-supplied signal. */
 	readonly invoke: PersistenceInvocation;
 }) => PublicTenancyOptions | undefined;
+
+export type OutboxCommandOperations = Readonly<Pick<SqlOutbox, 'listFailed' | 'replay'>>;
 
 export type OutboxOperations = Readonly<Pick<SqlOutbox, 'getDelivery' | 'replay'>>;
 
@@ -212,7 +225,7 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 		/** Registered only for command boots. */
 		readonly operationsToken?: ServiceToken<OutboxOperations>;
 	};
-	readonly tenancy: 'none' | 'column' | 'rls';
+	readonly tenancy: 'none' | 'rls';
 	readonly publicTenancy?: PublicTenancyOptions;
 	/** Supply per-boot public tenancy, falling back to the static options when omitted. */
 	readonly createPublicTenancy?: PublicTenancyFactory;
@@ -232,6 +245,12 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 		database: import('@getstrata/core/database/session').DatabaseSession,
 	) => Promise<boolean>;
 	readonly modulesDirectory?: string;
+	/** Explicit lists skip directory discovery, including when a list is empty. */
+	readonly discovery?: Readonly<{
+		modules?: readonly AppModule[];
+		jobs?: readonly JobManifestEntry[];
+		listeners?: readonly ListenerDeclarations[];
+	}>;
 	readonly defaults?: Readonly<Record<string, string | undefined>>;
 	readonly providers?: readonly ProviderDefinition[];
 	/** Application services made available in the bootstrap context. */
@@ -243,12 +262,28 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 }
 
 export function defineApp<A extends ApplicationAuthServices>(input: AppDefinition<A>) {
+	if (!['none', 'rls'].includes(input.tenancy)) {
+		throw new TypeError('Application tenancy must be none or rls.');
+	}
+
 	const definition = Object.freeze({
 		...input,
 		root: resolve(input.root),
 		auth: Object.freeze({ ...input.auth }),
 		publicTenancy: snapshotPublicTenancy(input.publicTenancy),
 		models: Object.freeze([...input.models]),
+		discovery: Object.freeze({
+			modules:
+				input.discovery?.modules === undefined
+					? undefined
+					: Object.freeze([...input.discovery.modules]),
+			jobs:
+				input.discovery?.jobs === undefined ? undefined : Object.freeze([...input.discovery.jobs]),
+			listeners:
+				input.discovery?.listeners === undefined
+					? undefined
+					: Object.freeze([...input.discovery.listeners]),
+		}),
 		policies: definePolicies(input.policies ?? {}),
 		repositories: Object.freeze([...(input.repositories ?? [])]),
 		outbox: Object.freeze({
@@ -291,12 +326,14 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		if (supplied.APP_DATABASE_URL || supplied.DATABASE_URL) {
 			delete defaults.MIGRATION_DATABASE_URL;
+			delete defaults.OPERATIONS_DATABASE_URL;
 		}
 
 		if (production) {
 			delete defaults.APP_DATABASE_URL;
 			delete defaults.DATABASE_URL;
 			delete defaults.MIGRATION_DATABASE_URL;
+			delete defaults.OPERATIONS_DATABASE_URL;
 		}
 
 		// Trimming only decides whether the default is blank; a padded one is validated as written.
@@ -362,11 +399,16 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			return invoke(...args);
 		};
 
+		// Platform services and explicit command boots receive the dedicated connection.
+		let invokeOperations: PersistenceInvocation = run;
+
+		const operations: PersistenceInvocation = (...args) => invokeOperations(...args);
+
 		const invokePublicTenancy: PersistenceInvocation = (envelope, work, options) => {
 			const requestSignal = currentRequestMeta().request?.signal;
 
 			if (!requestSignal) {
-				return run(envelope, work, options);
+				return operations(envelope, work, options);
 			}
 
 			const execution = normalizeExecutionEnvelope(envelope);
@@ -375,7 +417,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				? AbortSignal.any([requestSignal, execution.signal])
 				: requestSignal;
 
-			return run({ ...execution, signal }, work, options);
+			return operations({ ...execution, signal }, work, options);
 		};
 
 		const configuredTenancy =
@@ -392,6 +434,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		);
 
 		const dbOptions = databaseOptions(env);
+
+		const privileged = resolveOperationsDatabase(env, dbOptions, definition.tenancy);
+
+		const isolated = privileged
+			? { connection: 'operations', token: createServiceToken<DatabaseSession>('app.operations') }
+			: undefined;
 
 		const mode = options.mode ?? 'command';
 
@@ -445,12 +493,18 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			await migrate(env);
 		}
 
+		if (privileged) {
+			await assertOperationsDatabase(privileged, undefined, dbOptions);
+		}
+
 		const modules = await ensureModulesLoaded({
-			modulesDir: resolve(definition.root, definition.modulesDirectory ?? 'src/modules'),
+			directory: resolve(definition.root, definition.modulesDirectory ?? 'src/modules'),
+			manifest: definition.discovery.modules,
 		});
 
 		const listenerDeclarations = await discoverListeners({
 			directory: join(definition.root, 'src/listeners'),
+			manifest: definition.discovery.listeners,
 		});
 
 		const catalog =
@@ -484,6 +538,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const outbox = createSqlOutboxBindings({
 			invoke: run,
+			operations: isolated && { connection: isolated.connection, invoke: operations },
 			connection: 'main',
 			tenancy: definition.tenancy,
 			listeners: durableListeners,
@@ -495,6 +550,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const operationsToken = mode === 'command' ? definition.outbox.operationsToken : undefined;
 
 		let publisher!: BootstrappedApp['outbox'];
+
+		let outboxOperations: OutboxCommandOperations | undefined;
 
 		const worker =
 			mode === 'worker'
@@ -537,8 +594,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 										...failedJobs,
 										observeReadOnly: createOwnedReadOnlyObservation(
 											handle.application,
-											'main',
-											dbOptions,
+											isolated?.connection ?? 'main',
+											privileged ?? dbOptions,
+											isolated ? { session: isolated.token } : undefined,
 										),
 									},
 								}
@@ -549,9 +607,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 										...outbox,
 										observeReadOnly: createOwnedReadOnlyObservation(
 											handle.application,
-											'main',
-											dbOptions,
-											{ postgresPolicy: 'bypass' },
+											isolated?.connection ?? 'main',
+											privileged ?? dbOptions,
+											isolated ? { session: isolated.token } : undefined,
 										),
 									},
 								}
@@ -583,7 +641,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 										},
 									),
 							}),
-						).map(([path, handler]) => [path, kernel.wrapPublicDocument(handler)]),
+						).map(([path, handler]) => [path, kernel.document(handler)]),
 					),
 					buildRoutes(dependencies, modules, { frontend: frontendMode }),
 					...(definition.metrics
@@ -594,7 +652,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 											...metrics?.options,
 											authorization: { token: env.METRICS_TOKEN, production },
 										}),
-									).map(([path, handler]) => [path, kernel.wrapPublicDocument(handler)]),
+									).map(([path, handler]) => [path, kernel.document(handler)]),
 								),
 							]
 						: []),
@@ -622,7 +680,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				csrf: {
 					token: csrfTokenOptionsFromEnvironment(env),
 					allowDevelopmentHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
-					samlAcsUrl: env.SAML_ACS_URL ?? '',
 				},
 				tenancy: definition.tenancy,
 				production,
@@ -639,6 +696,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			},
 			onConstructed: (owner) => {
 				invoke = owner.invoke;
+
+				if (isolated) {
+					invokeOperations = createPersistenceInvocation(owner.application, isolated.token);
+				}
+
 				options.onConstructed?.(owner.application);
 
 				return undefined;
@@ -656,6 +718,13 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				const coordinator = scope.resolve(outbox.token);
 
 				const publish = coordinator.publish;
+
+				if (mode === 'command') {
+					outboxOperations = Object.freeze({
+						listFailed: coordinator.listFailed.bind(coordinator),
+						replay: coordinator.replay.bind(coordinator),
+					});
+				}
 
 				publisher = Object.freeze({
 					publish: (...args: Parameters<SqlOutbox['publish']>) =>
@@ -676,6 +745,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						readyRegistry,
 						config,
 						tenantHosts,
+						serviceConfig,
 					),
 					...modules.flatMap((module) => module.providers ?? []),
 					...(publisherToken || operationsToken
@@ -758,14 +828,21 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							...(options.services ?? []),
 							...outbox.services,
 							...createApplicationServices(env, run, definition.root, {
+								operations: isolated && operations,
 								resolveTenant: tenantResolver,
 								config: serviceConfig,
 							}),
-							...createDatabaseReadinessBindings('main', env),
+							...createDatabaseReadinessBindings('main', {
+								...env,
+								APP_DATABASE_URL: dbOptions.url,
+							}),
 							...catalog.flatMap((declaration) => declaration.services),
 							...createDatabaseBindings({
 								default: 'main',
-								connections: { main: dbOptions },
+								connections: privileged
+									? { main: dbOptions, operations: privileged }
+									: { main: dbOptions },
+								isolated,
 								preparation: [outbox.token],
 								repositories: [
 									...repositoryDefinitions,
@@ -797,6 +874,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 											webServerResource({
 												env,
 												port: options.server?.port ?? config.port,
+												requestDeadlineMs: options.server?.requestDeadlineMs,
 												native: {
 													maxRequestBodySize: responsePolicy.maxBodyBytes,
 													...(config.hostname ? { hostname: config.hostname } : {}),
@@ -836,7 +914,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				application: handle.application,
 				auditExport,
 				invoke: handle.invoke,
+				...(isolated && mode === 'command' ? { operations } : {}),
 				outbox: publisher,
+				...(outboxOperations ? { outboxOperations } : {}),
 				context,
 				routes,
 				config,

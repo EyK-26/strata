@@ -67,7 +67,8 @@ describe('bootstrap re-export modules', () => {
 		expect(publicApi.createWebServer).toBe(web.createWebServer);
 		expect(publicApi.parseFormBody).toBe(web.parseFormBody);
 		expect(publicApi.slugify).toBe(web.slugify);
-		expect(publicApi.wrapWebRegister).toBe(web.wrapWebRegister);
+		expect('wrapWebRegister' in publicApi).toBe(false);
+		expect('wrapWebRegister' in web).toBe(false);
 	});
 });
 

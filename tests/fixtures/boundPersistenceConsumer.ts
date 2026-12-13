@@ -21,6 +21,7 @@ import {
 import * as Models from '@getstrata/core/database/model';
 import { Model } from '@getstrata/core/database/model';
 import { defineTable } from '@getstrata/core/database/table';
+import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { absoluteTemporarySignedUrl } from '@getstrata/core/http/signedUrl';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
@@ -165,7 +166,7 @@ try {
 					],
 				},
 				http: {
-					tenancy: 'column',
+					tenancy: 'rls',
 					signatureSecret: `installed-${label}-signing-secret`,
 					csrf: {
 						token: {
@@ -241,13 +242,17 @@ try {
 			});
 			const kernel = kernels[index];
 			assert.ok(kernel);
-			const response = await kernel.wrapApi(async (_request, ports) => {
-				const repository = ports.database.repository(notes);
-				const entity = await ports.database
-					.model(note)
-					.create({ title: `${repository.label()}:http` });
-				return Response.json({ label: repository.label(), memo: entity.memo() });
-			})(new Request('http://installed.test/notes', { headers: { accept: 'application/json' } }));
+			const response = await kernel.route(
+				async (_request, ports) => {
+					assert.ok(currentRequestMeta().resolveCsrfToken?.());
+					const repository = ports.database.repository(notes);
+					const entity = await ports.database
+						.model(note)
+						.create({ title: `${repository.label()}:http` });
+					return Response.json({ label: repository.label(), memo: entity.memo() });
+				},
+				{ auth: 'required' },
+			)(new Request('http://installed.test/notes', { headers: { accept: 'application/json' } }));
 			assert.equal(response.status, 200);
 			assert.ok(
 				response.headers
@@ -279,19 +284,22 @@ try {
 					'https://installed.test',
 					`installed-${label}-signing-secret`,
 				);
-				return kernel.wrapSigned(async (_request, ports) => {
-					assert.equal((await ports.auth.requireUser()).id, index + 1);
-					assert.equal(ports.established.tenant?.slug, label);
-					const own = entered[index];
-					const other = entered[1 - index];
-					assert.ok(own && other);
-					own.resolve();
-					await other.promise;
-					return Response.json({
-						label: ports.database.repository(notes).label(),
-						titles: (await ports.database.repository(notes).findAll()).map((row) => row.title),
-					});
-				})(new Request(signed, { headers: { accept: 'application/json' } }));
+				return kernel.route(
+					async (_request, ports) => {
+						assert.equal((await ports.auth.requireUser()).id, index + 1);
+						assert.equal(ports.established.tenant?.slug, label);
+						const own = entered[index];
+						const other = entered[1 - index];
+						assert.ok(own && other);
+						own.resolve();
+						await other.promise;
+						return Response.json({
+							label: ports.database.repository(notes).label(),
+							titles: (await ports.database.repository(notes).findAll()).map((row) => row.title),
+						});
+					},
+					{ signed: true },
+				)(new Request(signed, { headers: { accept: 'application/json' } }));
 			}),
 		);
 		for (const [index, response] of overlap.entries()) {
@@ -312,9 +320,12 @@ try {
 				'https://installed.test',
 				`installed-${index === 0 ? 'two' : 'one'}-signing-secret`,
 			);
-			const denied = await kernel.wrapSigned(async () => {
-				throw new Error('Foreign application signature must not enter handler');
-			})(new Request(wrong, { headers: { accept: 'application/json' } }));
+			const denied = await kernel.route(
+				async () => {
+					throw new Error('Foreign application signature must not enter handler');
+				},
+				{ signed: true },
+			)(new Request(wrong, { headers: { accept: 'application/json' } }));
 			assert.equal(denied.status, 403);
 		}
 		// Root workers must catch the same canonical admission error thrown by granular services.

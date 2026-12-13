@@ -27,22 +27,11 @@ async function registerAppOpenApiRoutes(
 
 	const registered = getRouteInventory(compileRouteMap(routes));
 
-	const web = new Set<string>();
-
-	const api = new Set<string>();
-
-	for (const route of registered) {
-		if (route.middleware.includes('web')) {
-			web.add(route.path);
-		}
-
-		if (route.middleware.includes('api')) {
-			api.add(route.path);
-		}
-	}
-
 	return Object.freeze(
-		registered.filter(({ path }) => path !== '/*' && (!web.has(path) || api.has(path))),
+		registered.filter(
+			({ path, middleware }) =>
+				!path.includes('*') && (!middleware.includes('web') || middleware.includes('api')),
+		),
 	);
 }
 

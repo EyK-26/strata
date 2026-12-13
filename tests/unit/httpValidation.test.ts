@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { BadRequestError } from '@getstrata/core/errors/http';
+import { ValidationError } from '@getstrata/core/errors/http';
 import {
 	buildRequestCacheKey,
 	expectObject,
@@ -43,7 +43,7 @@ describe('parseOptionalPositiveIntQueryParam', () => {
 
 	test('rejects invalid integers', () => {
 		expect(() => parseOptionalPositiveIntQueryParam(new URLSearchParams('page=0'), 'page')).toThrow(
-			BadRequestError,
+			ValidationError,
 		);
 	});
 });
@@ -59,7 +59,7 @@ describe('parseOptionalBooleanQueryParam', () => {
 	test('rejects invalid booleans', () => {
 		expect(() =>
 			parseOptionalBooleanQueryParam(new URLSearchParams('enabled=maybe'), 'enabled'),
-		).toThrow(BadRequestError);
+		).toThrow(ValidationError);
 	});
 });
 
@@ -70,7 +70,7 @@ describe('parseOptionalEnumQueryParam', () => {
 				'draft',
 				'active',
 			]),
-		).toThrow(BadRequestError);
+		).toThrow(ValidationError);
 	});
 });
 
@@ -90,7 +90,7 @@ describe('parseJsonBody', () => {
 
 describe('expectObject', () => {
 	test('rejects non-object payloads', () => {
-		expect(() => expectObject(null)).toThrow(BadRequestError);
+		expect(() => expectObject(null)).toThrow(ValidationError);
 		expect(() => expectObject([])).toThrow('request body must be a JSON object.');
 	});
 });
@@ -185,6 +185,14 @@ describe('readOptionalPositiveInt', () => {
 	});
 
 	test('rejects invalid optional integers', () => {
-		expect(() => readOptionalPositiveInt({ count: -1 }, 'count')).toThrow(BadRequestError);
+		expect(() => readOptionalPositiveInt({ count: -1 }, 'count')).toThrow(ValidationError);
 	});
+});
+
+test('positive integer readers coerce form values and reject unsafe integers with 422', () => {
+	expect(readRequiredPositiveInt({ count: ' +02 ' }, 'count')).toBe(2);
+	expect(readOptionalPositiveInt({ count: '3' }, 'count')).toBe(3);
+	for (const value of ['2oops', '2e3', ' ', Number.MAX_SAFE_INTEGER + 1, '9007199254740993']) {
+		expect(() => readRequiredPositiveInt({ count: value }, 'count')).toThrow(ValidationError);
+	}
 });

@@ -1,8 +1,9 @@
 import { pathToFileURL } from 'node:url';
 
+import type { OutboxCommandApplication } from './outboxFailed';
 import type { QueueCommandApplication } from './queueFailed';
 
-interface CommandApp extends QueueCommandApplication {
+interface CommandApp extends QueueCommandApplication, OutboxCommandApplication {
 	readonly outboxWorker: import('@getstrata/core/events/outbox').OutboxWorkerTransport;
 	readonly routes: Record<string, unknown>;
 	readonly context: { dispose(): Promise<void> };
@@ -20,6 +21,7 @@ import {
 	createOpenApiGenerateCommand,
 	createOpenApiValidateCommand,
 } from './openapi';
+import { createOutboxFailedCommands } from './outboxFailed';
 import { runOutboxWorkerCommand } from './outboxWorker';
 import { createQueueFailedCommands } from './queueFailed';
 import { createQueueQuarantineCommands } from './queueQuarantine';
@@ -44,7 +46,9 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 
 	const failed = createQueueFailedCommands(boot);
 
-	const quarantine = createQueueQuarantineCommands();
+	const outboxFailed = createOutboxFailedCommands(boot);
+
+	const quarantine = createQueueQuarantineCommands(process.env);
 
 	const commands: StrataCommandMap = {
 		'queue:work': async () => () =>
@@ -55,6 +59,8 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 			runOutboxWorkerCommand({
 				boot: async () => (await load()).bootstrapApp({ migrate: false, mode: 'outbox-worker' }),
 			}),
+		'outbox:failed': async () => outboxFailed.outboxFailedCommand,
+		'outbox:replay': async () => outboxFailed.outboxReplayCommand,
 		'queue:failed': async () => failed.queueFailedCommand,
 		'queue:retry': async () => failed.queueRetryCommand,
 		'queue:flush-failed': async () => failed.queueFlushFailedCommand,

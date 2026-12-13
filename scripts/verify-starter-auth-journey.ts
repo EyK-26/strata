@@ -31,7 +31,7 @@ const publishedVersion = process.argv.find((arg) => arg.startsWith('--published=
 const resetRace = process.argv.includes('--reset-race');
 
 const fixture = await createGeneratedSecurityApp(
-	profile.tenancy === 'rls' ? 'rls' : 'column',
+	profile.tenancy,
 	[
 		`--frontend=${profile.frontend}`,
 		`--auth=${profile.auth}`,
@@ -231,6 +231,7 @@ try {
 	Object.assign(process.env, {
 		DATABASE_URL: fixture.runtimeUrl,
 		APP_DATABASE_URL: fixture.runtimeUrl,
+		OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 		DB_CONNECTION: 'pgsql',
 		APP_ENV: 'local',
@@ -279,11 +280,7 @@ try {
 		],
 		{
 			cwd: fixture.app,
-			env: {
-				...process.env,
-				DATABASE_URL: fixture.migrationUrl,
-				APP_DATABASE_URL: fixture.migrationUrl,
-			},
+			env: process.env,
 			stdout: 'pipe',
 			stderr: 'pipe',
 			timeout: 60000,
@@ -358,6 +355,7 @@ try {
 				throw new Error('Journey application cleanup was not confirmed', { cause: result });
 			}
 		};
+		assert.equal('operations' in boot, false, 'HTTP boot must not expose command operations');
 		invoke = boot.invoke;
 		assert.ok(boot.server);
 		assert.equal(boot.server.url.origin, origin);

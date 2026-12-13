@@ -68,7 +68,7 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 		throw new Error('make:module --rls requires an app configured for PostgreSQL RLS.');
 	}
 
-	if (!withRls && (choices?.tenancy === 'column' || choices?.tenancy === 'rls')) {
+	if (!withRls && choices?.tenancy !== undefined && choices.tenancy !== 'none') {
 		throw new Error(
 			`make:module CRUD does not implement ${choices.tenancy} tenancy. Use make:model, make:controller and make:request to implement trusted tenant scoping and schema explicitly.`,
 		);

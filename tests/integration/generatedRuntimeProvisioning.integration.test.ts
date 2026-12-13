@@ -17,6 +17,7 @@ import {
 	parseCreateStrataArgs,
 } from '../../packages/strata-starter/src/parseArgs.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
+import { createOperationsRole } from '../helpers/operationsRole';
 import { installQualificationNotes } from '../helpers/qualificationNotes';
 import { installGeneratedAppDependencies } from '../unit/cli/helpers';
 
@@ -53,6 +54,8 @@ for (const [frontend, auth] of [
 
 			let roleCreated = false;
 
+			let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
+
 			try {
 				await control.unsafe(
 					`CREATE ROLE ${role} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS LOGIN PASSWORD '${password}'`,
@@ -64,6 +67,7 @@ for (const [frontend, auth] of [
 
 				url.pathname = `/${name}`;
 				owner = new SQL(url.href);
+				operations = await createOperationsRole(url.href);
 				const app = join(dir, 'app');
 
 				generateProject({
@@ -159,7 +163,7 @@ for (const [frontend, auth] of [
 import {bootstrapApp} from "./src/bootstrap/createApp.ts";
 assert.equal(process.env.MIGRATION_DATABASE_URL,undefined,"No admin credential defaults");
 assert.equal(process.env.STRATA_APP_PASSWORD,undefined);
-const app=await bootstrapApp({mode:"http",server:{port:0,native:{hostname:"127.0.0.1"}}}); const server=app.server; assert.ok(server);
+const app=await bootstrapApp({mode:"http",server:{port:0,native:{hostname:"127.0.0.1"}}}); const server=app.server; assert.ok(server); assert.equal(app.operations,undefined);
 const query=(text)=>app.invoke({kind:"command",actor:{kind:"system",policy:"fixture.restricted-runtime-observation"}},({database})=>database.execute({text,params:[]}));
 try {
  const response=await fetch("http://127.0.0.1:"+server.port+"/ready"); assert.equal(response.status,200);
@@ -168,7 +172,7 @@ try {
  assert.equal(await health.text(),process.env.PROBE_SCHEMA_DENIED==="true"?"degraded":"ok");
  assert.equal(health.headers.get("cache-control"),"no-store");
  const head=await fetch("http://127.0.0.1:"+server.port+"/health",{method:"HEAD"}); assert.equal(head.status,health.status); assert.equal(await head.text(),"");
- const post=await fetch("http://127.0.0.1:"+server.port+"/health",{method:"POST"}); assert.equal(post.status,404);
+ const post=await fetch("http://127.0.0.1:"+server.port+"/health",{method:"POST"}); assert.equal(post.status,405); assert.match(post.headers.get('allow')??'',/\\bGET\\b/);
  if (process.env.PROBE_SCHEMA_DENIED!=="true") { const [visible]=await query("SELECT count(*)::int AS count FROM notes"); assert.equal(visible.count,0); }
  if (process.env.PROBE_AUTH!=="headers") { const protectedResponse=await fetch("http://127.0.0.1:"+server.port+"/api/v1/auth/me"); assert.ok([401,403].includes(protectedResponse.status)); }
  const [role]=await query("SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user"); assert.equal(role.rolsuper,false); assert.equal(role.rolbypassrls,false);
@@ -188,6 +192,7 @@ try {
 						APP_ENV: mode,
 						NODE_ENV: mode,
 						DATABASE_URL: url.href,
+						OPERATIONS_DATABASE_URL: operations.url,
 						APP_URL: 'https://runtime.example.test',
 						AUTH_DEV_HEADERS: 'false',
 						TENANT_DEV_HEADERS: 'false',
@@ -278,6 +283,7 @@ try {
 					await control.unsafe(`DROP ROLE ${role}`);
 				}
 
+				await operations?.drop();
 				await control.close();
 				await rm(dir, { recursive: true, force: true });
 			}

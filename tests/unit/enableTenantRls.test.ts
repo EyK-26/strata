@@ -20,7 +20,8 @@ describe('enableTenantRls', () => {
 		expect(sql).toContain('ALTER TABLE notes FORCE ROW LEVEL SECURITY');
 		expect(sql).toContain('CREATE POLICY tenant_isolation ON notes');
 		expect(sql).toContain('tenant_id = app_current_tenant_id()');
-		expect(sql).toContain('app_bypass_rls()');
+		expect(sql).not.toContain('app_bypass_rls');
+		expect(sql).not.toContain('app.bypass_rls');
 		expect(sql).not.toContain('app_bypass_identifier()');
 	});
 
@@ -29,6 +30,8 @@ describe('enableTenantRls', () => {
 
 		expect(sql).toContain(RLS_HELPER_SQL.trim().slice(0, 40));
 		expect(sql).toContain('app_current_tenant_id');
+		expect(sql).not.toContain('app_bypass_rls');
+		expect(sql).not.toContain('app.bypass_rls');
 		expect(sql).toContain('app.bypass_identifier');
 		expect(sql).toContain('app_bypass_identifier()');
 		expect(sql).toContain('ALTER TABLE notes ENABLE ROW LEVEL SECURITY');

@@ -4,7 +4,7 @@ import { hashPassword } from "@getstrata/core/auth/password";
 import { withMigrationDatabase } from "./src/db/migrationRuntime.ts";
 import { createWorkTracker, workTrackerListener } from "./src/domain/workTracker.ts";
 
-const rls=process.env.WORK_TRACKER_TENANCY==="rls";
+assert.equal(process.env.WORK_TRACKER_TENANCY,"rls","supported work tracker profiles use RLS");
 const cookieMode=process.env.WORK_TRACKER_TRANSPORT==="cookie";
 // APP_URL is read at boot, so pick the port first. Another process can take it between the
 // probe and the bind when tests run in parallel; retry that listen conflict with a fresh port.
@@ -27,10 +27,17 @@ function merge(response:Response,previous=""){
   return [...jar].map(([key,value])=>key+"="+value).join("; ");
 }
 type Selected=import("@getstrata/core/contracts/persistence").SelectedSession;
-const invoke=<T>(work:(db:Selected)=>Promise<T>)=>app.invoke({kind:"command",actor:{kind:"system",policy:"reference.acceptance"}},({database,policy})=>rls?policy.run(database,{kind:"bypass"},work):work(database));
+let maintenance:Awaited<ReturnType<typeof bootstrapApp>>|undefined;
+const invoke=<T>(work:(db:Selected)=>Promise<T>)=>{
+  const run=maintenance?.operations;
+  assert.ok(run,"RLS fixture setup requires the command owner's operations connection");
+  return run({kind:"command",actor:{kind:"system",policy:"reference.acceptance"}},({database})=>work(database));
+};
 const execute=<T>(db:Selected,text:string,params:readonly unknown[]=[])=>{let index=0;return db.execute<T>({text:text.replace(/\?/g,()=>db.dialect.placeholder(++index)),params});};
 const count=(table:string)=>invoke(async db=>Number((await db.execute<{n:number}>({text:`SELECT COUNT(*) AS n FROM ${table}`,params:[]}))[0]!.n));
 try {
+  assert.equal(app.operations,undefined,"HTTP has no operations capability");
+  maintenance=await bootstrapApp({mode:"command",migrate:false});
   const password=await hashPassword("Reference-password-2026!");
   await invoke(async db=>{
     await execute(db,"INSERT INTO tenant(id,slug) VALUES(1,'alpha'),(2,'beta')");
@@ -101,6 +108,7 @@ try {
     const html=await page.text();
     assert.ok(html.includes("Ship &lt;safe&gt;"),"HTML escapes task titles");
     const formToken=html.match(/name="_token"\s+value="([^"]+)"/)?.[1]??"";
+    assert.ok(formToken,"work page includes the CSRF token for form submissions");
     const cookie=merge(page,member.cookie);
     const denied=await fetch(origin+"/work",{method:"POST",redirect:"manual",headers:{cookie,origin},body:new URLSearchParams({action:"complete",organization:organization.id,task:task.id})});
     assert.equal(denied.status,403,"cookie form requires CSRF");
@@ -146,7 +154,7 @@ try {
       await workTrackerListener.handle(duplicate,{database:selected,signal:new AbortController().signal});
       await workTrackerListener.handle(duplicate,{database:selected,signal:new AbortController().signal});
     };
-    if(rls)await policy.run(database,{kind:"tenant",tenantId:1},deliver);else await database.transaction(deliver);
+    await policy.run(database,{kind:"tenant",tenantId:1},deliver);
   });
   assert.equal(await count("work_notifications"),before.events,"repeated durable delivery is idempotent");
   // The same domain service works in a deliberately owned command execution.
@@ -154,19 +162,18 @@ try {
     const read=async(selected:Selected)=>{
       const records=await createWorkTracker(selected,app.outbox,{tenantId:1,userId:2}).tasks(organization.id);
       assert.equal(records.length,1);
-      if(rls){
-        const visible=await selected.execute<{tenant_id:number}>({text:"SELECT DISTINCT tenant_id FROM work_tasks",params:[]});
-        assert.deepEqual(visible.map(row=>row.tenant_id),[1],"restricted raw SQL enforces RLS");
-      }
+      const visible=await selected.execute<{tenant_id:number}>({text:"SELECT DISTINCT tenant_id FROM work_tasks",params:[]});
+      assert.deepEqual(visible.map(row=>row.tenant_id),[1],"restricted raw SQL enforces RLS");
     };
-    if(rls)await policy.run(database,{kind:"tenant",tenantId:1},read);else await read(database);
+    await policy.run(database,{kind:"tenant",tenantId:1},read);
   });
   await invoke(db=>db.execute({text:"UPDATE users SET is_active=FALSE,auth_version=auth_version+1 WHERE id=2",params:[]}));
   const revoked=await fetch(origin+"/api/v1/work?organization="+organization.id,{headers:member.headers()});
   assert.equal(revoked.status,401,"revoked credential cannot reuse established membership");
   assert.ok(before.events>=7&&before.events===before.deliveries&&before.events===before.audit,"one durable audit/event/delivery per accepted mutation");
-  console.log(JSON.stringify({transport:cookieMode?"cookie":"token",domain:"work-tracker",tenancy:rls?"rls":"column",rls,twoTenants:true,roles:["owner","member","viewer"],rollback:true,revocation:true,workerDelivery:true,idempotentRetry:true,durableEvents:before.events}));
+  console.log(JSON.stringify({transport:cookieMode?"cookie":"token",domain:"work-tracker",tenancy:"rls",rls:true,twoTenants:true,roles:["owner","member","viewer"],rollback:true,revocation:true,workerDelivery:true,idempotentRetry:true,durableEvents:before.events}));
 } finally {
-  const result=await app.application.stop();
+  const [result,maintenanceResult]=await Promise.all([app.application.stop(),maintenance?.application.stop()]);
+  if(maintenance)assert.equal(maintenanceResult?.successful,true,"fixture command cleanup completes");
   assert.equal(result.successful,true,"owned application cleanup completes");
 }

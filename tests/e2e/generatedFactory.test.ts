@@ -8,7 +8,7 @@ import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolat
 import { STARTUP_PROBE_OPTIONS } from '../helpers/startupProbe.ts';
 
 test('shipped Factory scaffold preserves selected PostgreSQL scopes through public package exports', async () => {
-	const fixture = await createGeneratedSecurityApp('column', STARTUP_PROBE_OPTIONS);
+	const fixture = await createGeneratedSecurityApp('none', STARTUP_PROBE_OPTIONS);
 
 	// Reuse the fixture owner's joined child/stream/termination protocol without
 	// giving this child-only owner authority to delete the generated app root.

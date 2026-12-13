@@ -1,6 +1,6 @@
-type TenancyDriver = 'rls' | 'column' | 'none';
+type TenancyDriver = 'rls' | 'none';
 
-const TENANCY_DRIVERS: readonly TenancyDriver[] = ['rls', 'column', 'none'];
+const TENANCY_DRIVERS: readonly TenancyDriver[] = ['rls', 'none'];
 
 /** Unset means rls (the Postgres example). Anything else must be an exact driver name. */
 function readTenancyDriver(env: Record<string, string | undefined> = process.env): TenancyDriver {

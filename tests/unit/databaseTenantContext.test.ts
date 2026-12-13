@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
-	runWithMigrationBypass,
 	runWithMigrationBypassForIdentifier,
 	runWithScopedTenantTransaction,
 } from '@getstrata/core/tenant/databaseTenantContext';
@@ -11,7 +10,7 @@ import { withPolicyPersistence } from '../helpers/policyPersistence';
 
 function sqlFixture(
 	calls: Array<{ text: string; params: readonly unknown[] }>,
-	previous = { tenant_id: '7', bypass_rls: 'false', bypass_identifier: 'old' },
+	previous = { tenant_id: '7', bypass_identifier: 'old' },
 ): SqlFixture {
 	return {
 		async unsafe<T>(text: string, params: readonly unknown[] = []): Promise<T[]> {
@@ -23,26 +22,30 @@ function sqlFixture(
 }
 
 describe('explicit PostgreSQL policy helpers', () => {
-	test('bypass sets a local flag and restores every prior setting before completion', async () => {
+	test('root identifier scope sets a transaction-local identifier without reading or restoring prior settings', async () => {
 		const calls: Array<{ text: string; params: readonly unknown[] }> = [];
 
 		await withPolicyPersistence(sqlFixture(calls), async ({ database, policy }) => {
 			expect(
-				await runWithMigrationBypass(database, policy, async (child) => {
-					expect(child).not.toBe(database);
-					await child.execute({ text: 'SELECT 1', params: [] });
+				await runWithMigrationBypassForIdentifier(
+					database,
+					policy,
+					' user@example.test ',
+					async (child) => {
+						expect(child).not.toBe(database);
+						await child.execute({ text: 'SELECT 1', params: [] });
 
-					return 'ok';
-				}),
+						return 'ok';
+					},
+				),
 			).toBe('ok');
 		});
-		expect(calls[0]?.text).toContain('current_setting');
-		expect(calls[1]).toEqual({
-			text: "SELECT set_config('app.bypass_rls', $1, true)",
-			params: ['true'],
+		expect(calls[0]).toEqual({
+			text: "SELECT set_config('app.bypass_identifier', $1, true)",
+			params: ['user@example.test'],
 		});
-		expect(calls[2]?.text).toBe('SELECT 1');
-		expect(calls.at(-1)?.params).toEqual(['7', 'false', 'old']);
+		expect(calls[1]?.text).toBe('SELECT 1');
+		expect(calls).toHaveLength(2);
 	});
 	test('nested identifier scope uses the selected child and restores the outer domain', async () => {
 		const calls: Array<{ text: string; params: readonly unknown[] }> = [];
@@ -70,7 +73,7 @@ describe('explicit PostgreSQL policy helpers', () => {
 			params: ['user@example.test'],
 		});
 		expect(calls.filter((call) => call.params.includes('true'))).toEqual([]);
-		expect(calls.at(-2)?.params).toEqual(['7', 'false', 'old']);
+		expect(calls.at(-2)?.params).toEqual(['7', 'old']);
 		expect(calls.at(-1)?.text).toBe('SELECT outer_work');
 	});
 	test('empty and non-positive identifiers fail before any database effect', async () => {
@@ -87,7 +90,7 @@ describe('explicit PostgreSQL policy helpers', () => {
 			expect(await runWithMigrationBypassForIdentifier(database, policy, 1, async () => 'ok')).toBe(
 				'ok',
 			);
-			expect(calls[1]?.params).toEqual(['1']);
+			expect(calls[0]?.params).toEqual(['1']);
 		});
 	});
 	test('callback failure remains a rollback failure instead of a successful restoration', async () => {
@@ -95,20 +98,39 @@ describe('explicit PostgreSQL policy helpers', () => {
 
 		await withPolicyPersistence(sqlFixture(calls), async ({ database, policy }) => {
 			await expect(
-				runWithMigrationBypass(database, policy, async () => {
+				runWithMigrationBypassForIdentifier(database, policy, 'user@example.test', async () => {
 					throw new Error('operation failed');
 				}),
 			).rejects.toThrow('operation failed');
 		});
-		expect(calls).toHaveLength(2);
+		expect(calls).toHaveLength(1);
+	});
+	test('retired unbounded policies reject JavaScript callers before SQL or callback admission', async () => {
+		const calls: Array<{ text: string; params: readonly unknown[] }> = [];
+
+		await withPolicyPersistence(sqlFixture(calls), async ({ database, policy }) => {
+			let callbacks = 0;
+
+			await expect(
+				policy.run(database, { kind: 'bypass' } as never, () => {
+					callbacks++;
+				}),
+			).rejects.toThrow('Invalid established database policy.');
+			expect(callbacks).toBe(0);
+			expect(calls).toEqual([]);
+		});
 	});
 	test('a missing policy rejects the returned promise instead of throwing', async () => {
 		await withPolicyPersistence(sqlFixture([]), async ({ database }) => {
 			const none = undefined as never;
 
 			const pending = [
-				runWithScopedTenantTransaction(database, none, { kind: 'bypass' }, () => 1),
-				runWithMigrationBypass(database, none, () => 1),
+				runWithScopedTenantTransaction(
+					database,
+					none,
+					{ kind: 'identifier', identifier: 1 },
+					() => 1,
+				),
 				runWithMigrationBypassForIdentifier(database, none, 'user@example.test', () => 1),
 			];
 

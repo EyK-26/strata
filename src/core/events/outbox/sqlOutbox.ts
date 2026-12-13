@@ -1,3 +1,5 @@
+import { PersistenceError } from '@getstrata/core/database/errors';
+
 import {
 	assertNoOwnedTransaction,
 	assertOwnedSession,
@@ -13,8 +15,14 @@ import {
 	snapshotTenantContext,
 	type TenantContext,
 } from '../../tenant/tenantContext';
+import { currentTraceparent, runWithTraceparent } from '../../tracing/traceContext';
 
-import { type DeliveryFailure, deliveryFailure, PermanentOutboxFailure } from './diagnostics';
+import {
+	type DeliveryFailure,
+	deliveryFailure,
+	isDeliveryFailureCode,
+	PermanentOutboxFailure,
+} from './diagnostics';
 import {
 	clock,
 	identifier,
@@ -31,6 +39,7 @@ import type {
 	DurableEvent,
 	DurableListener,
 	EventRow,
+	FailedOutboxDelivery,
 	OutboxDeliverySnapshot,
 	SqlOutboxOptions,
 	SqlOutboxOwner,
@@ -38,6 +47,25 @@ import type {
 import { workerApplicationShutdown } from './workerTransport';
 
 /** Opt-in SQL effects. Publishing writes only; workers execute listeners at least once. */
+const MAX_FAILED_OUTBOX_DELIVERIES = 100;
+
+function deliveryAttempts(row: { attempts: number | string; max_attempts: number | string }) {
+	const attempts = Number(row.attempts);
+
+	const maxAttempts = Number(row.max_attempts);
+
+	if (
+		!Number.isSafeInteger(attempts) ||
+		attempts < 0 ||
+		!Number.isSafeInteger(maxAttempts) ||
+		maxAttempts < 1
+	) {
+		throw new Error('Invalid outbox delivery snapshot.');
+	}
+
+	return { attempts, maxAttempts };
+}
+
 class SqlOutbox {
 	private readonly listeners = new Map<string, DurableListener>();
 	private readonly leaseMs: number;
@@ -49,18 +77,37 @@ class SqlOutbox {
 		id: number,
 	) => Promise<TenantContext | null>;
 	private readonly owner: SqlOutboxOwner;
-	private readonly tenancy: 'none' | 'column' | 'rls';
+	private readonly operationsOwner: SqlOutboxOwner | undefined;
+	private readonly coordinator: SqlOutboxOwner;
+	private readonly tenancy: 'none' | 'rls';
 
 	constructor(options: SqlOutboxOptions) {
-		if (
-			!options.owner ||
-			Object.getOwnPropertyDescriptor(options.owner, ownerBrand)?.value !== options.owner ||
-			!Object.isFrozen(options.owner)
-		) {
-			throw new TypeError('Outbox requires its original graph-owned identity.');
+		if (!['none', 'rls'].includes(options.tenancy)) {
+			throw new TypeError('Outbox tenancy must be none or rls.');
+		}
+
+		const owners = options.operationsOwner
+			? [options.owner, options.operationsOwner]
+			: [options.owner];
+
+		for (const owner of owners) {
+			if (
+				!owner ||
+				Object.getOwnPropertyDescriptor(owner, ownerBrand)?.value !== owner ||
+				!Object.isFrozen(owner) ||
+				owner.app !== options.owner.app
+			) {
+				throw new TypeError('Outbox requires its original graph-owned identity.');
+			}
+		}
+
+		if (options.tenancy === 'rls' && !options.operationsOwner) {
+			throw new TypeError('RLS outbox requires a distinct operations connection.');
 		}
 
 		this.owner = options.owner;
+		this.operationsOwner = options.operationsOwner;
+		this.coordinator = options.operationsOwner ?? options.owner;
 		this.tenancy = options.tenancy;
 		this.leaseMs = positiveInteger(options.leaseMs ?? 60_000, 'leaseMs');
 		this.maxAttempts = positiveInteger(options.maxAttempts ?? 5, 'maxAttempts');
@@ -81,14 +128,19 @@ class SqlOutbox {
 	): Promise<T> {
 		for (let attempt = 0; ; attempt++) {
 			try {
-				return await this.owner.invoke(
+				return await this.coordinator.invoke(
 					{ kind: 'command', actor: { kind: 'system', policy: `outbox.${phase}` } },
 					(ports) => {
-						assertOwnedSession(this.owner, ports.database);
+						assertOwnedSession(this.coordinator, ports.database);
 
-						return this.tenancy === 'rls'
-							? ports.policy.run(ports.database, { kind: 'bypass' }, work)
-							: ports.database.transaction(work);
+						return ports.database.transaction(async (selected) => {
+							const result = await work(selected);
+
+							// A lock wait can outlive the admitted execution's shutdown deadline.
+							assertOwnedSession(this.coordinator, selected, true);
+
+							return result;
+						});
 					},
 					options?.execution,
 				);
@@ -119,15 +171,36 @@ class SqlOutbox {
 		listenerName: string,
 	): Promise<OutboxDeliverySnapshot | null> {
 		try {
-			assertOwnedSession(this.owner, db);
+			const owner = this.observationOwner(db);
+
 			identifier(eventId, 64);
 			identifier(listenerName, 128);
 
-			return runOwnedSession(this.owner, db, () => this.readDelivery(db, eventId, listenerName));
+			return runOwnedSession(owner, db, () => this.readDelivery(db, eventId, listenerName));
 		} catch (error) {
 			return rejected(error);
 		}
 	}
+	private observationOwner(db: SelectedSession): SqlOutboxOwner {
+		try {
+			assertOwnedSession(this.owner, db);
+
+			return this.owner;
+		} catch (error) {
+			if (
+				!this.operationsOwner ||
+				!(error instanceof PersistenceError) ||
+				error.code !== 'DATABASE_TRANSACTION_SCOPE'
+			) {
+				throw error;
+			}
+
+			assertOwnedSession(this.operationsOwner, db);
+
+			return this.operationsOwner;
+		}
+	}
+
 	private async readDelivery(
 		db: SelectedSession,
 		eventId: string,
@@ -149,18 +222,7 @@ class SqlOutbox {
 			return null;
 		}
 
-		const attempts = Number(row.attempts);
-
-		const maxAttempts = Number(row.max_attempts);
-
-		if (
-			!Number.isSafeInteger(attempts) ||
-			attempts < 0 ||
-			!Number.isSafeInteger(maxAttempts) ||
-			maxAttempts < 1
-		) {
-			throw new Error('Invalid outbox delivery snapshot.');
-		}
+		const { attempts, maxAttempts } = deliveryAttempts(row);
 
 		const status = row.status;
 
@@ -198,6 +260,7 @@ class SqlOutbox {
 				tenantId,
 				id: options.id,
 				version: options.version,
+				traceparent: currentTraceparent() ?? null,
 			};
 
 			return db.transaction((child) => this.persist(child, name, payload, copied));
@@ -210,7 +273,7 @@ class SqlOutbox {
 		db: TransactionSession,
 		name: string,
 		payload: unknown,
-		options: { tenantId: number | null; id?: string; version?: number },
+		options: { tenantId: number | null; id?: string; version?: number; traceparent: string | null },
 	): Promise<string> {
 		assertOwnedSession(this.owner, db, true);
 		identifier(name, 128);
@@ -245,9 +308,9 @@ class SqlOutbox {
 
 		await sql(
 			db,
-			`INSERT INTO strata_outbox_event (id, name, version, tenant_id, payload, created_at, publication_token)
-      VALUES (${placeholders(db, 7).join(', ')})${db.dialect.upsertSuffix(['id'], [])}`,
-			[id, name, version, tenantId, serialized, now, token],
+			`INSERT INTO strata_outbox_event (id, name, version, tenant_id, payload, traceparent, created_at, publication_token)
+      VALUES (${placeholders(db, 8).join(', ')})${db.dialect.upsertSuffix(['id'], [])}`,
+			[id, name, version, tenantId, serialized, options.traceparent, now, token],
 		);
 		const [existing] = await sql<EventRow>(
 			db,
@@ -517,18 +580,19 @@ class SqlOutbox {
 		try {
 			applicationShutdown?.throwIfAborted();
 			assertNoOwnedTransaction(this.owner);
+			assertNoOwnedTransaction(this.coordinator);
 		} catch (error) {
 			return rejected(error);
 		}
 
-		return this.owner.invoke(
+		return this.coordinator.invoke(
 			{
 				kind: 'command',
 				actor: { kind: 'system', policy: 'outbox.process' },
 				...(options.signal ? { signal: options.signal } : {}),
 			},
 			(ports) => {
-				const scope = assertOwnedSession(this.owner, ports.database);
+				const scope = assertOwnedSession(this.coordinator, ports.database);
 
 				return this.processSelected(
 					{ signal: scope.signal, poll: options.poll === true },
@@ -688,7 +752,9 @@ class SqlOutbox {
 				throw new PermanentOutboxFailure('tenant_unresolved');
 			}
 
-			await this.owner.invoke(
+			const listenerOwner = tenant ? this.owner : this.coordinator;
+
+			await listenerOwner.invoke(
 				{
 					kind: 'job',
 					actor: { kind: 'system', policy: 'outbox.listener' },
@@ -696,26 +762,27 @@ class SqlOutbox {
 					signal: controller.signal,
 				},
 				(ports) => {
-					assertOwnedSession(this.owner, ports.database);
+					assertOwnedSession(listenerOwner, ports.database);
 					const handle = async (database: SelectedSession) => {
-						const scope = assertOwnedSession(this.owner, database);
+						const scope = assertOwnedSession(listenerOwner, database);
 
 						scope.signal.throwIfAborted();
-						const invoke = () => listener.handle(event, { signal: scope.signal, database });
+						const invoke = () =>
+							runWithTraceparent(claim.traceparent, () =>
+								listener.handle(event, { signal: scope.signal, database }),
+							);
 
 						await (tenant ? runWithTenant(tenant, invoke) : invoke());
 						scope.signal.throwIfAborted();
 					};
 
-					if (this.tenancy === 'rls') {
-						return ports.policy.run(
-							ports.database,
-							tenant ? { kind: 'tenant', tenantId: tenant.id } : { kind: 'bypass' },
-							handle,
-						);
+					if (this.tenancy !== 'rls') {
+						return handle(ports.database);
 					}
 
-					return handle(ports.database);
+					return tenant
+						? ports.policy.run(ports.database, { kind: 'tenant', tenantId: tenant.id }, handle)
+						: ports.database.transaction(handle);
 				},
 			);
 			success = true;
@@ -785,6 +852,7 @@ class SqlOutbox {
 	work(options: { signal: AbortSignal; pollMs?: number }): Promise<void> {
 		try {
 			assertNoOwnedTransaction(this.owner);
+			assertNoOwnedTransaction(this.coordinator);
 
 			const shutdownPort = Object.getOwnPropertyDescriptor(options, workerApplicationShutdown);
 
@@ -795,14 +863,14 @@ class SqlOutbox {
 
 			const pollMs = positiveInteger(options.pollMs ?? 1000, 'pollMs');
 
-			return this.owner.invoke(
+			return this.coordinator.invoke(
 				{
 					kind: 'command',
 					actor: { kind: 'system', policy: 'outbox.worker' },
 					signal: options.signal,
 				},
 				async (ports) => {
-					const { signal } = assertOwnedSession(this.owner, ports.database);
+					const { signal } = assertOwnedSession(this.coordinator, ports.database);
 
 					while (!signal.aborted) {
 						if (await this.processOwned({ signal, poll: true }, applicationShutdown)) {
@@ -832,20 +900,61 @@ class SqlOutbox {
 		}
 	}
 
+	/** Bounded operator view over the configured operations scope, with safe diagnostics only. */
+	listFailed(limit = 50): Promise<readonly FailedOutboxDelivery[]> {
+		try {
+			assertNoOwnedTransaction(this.owner);
+			assertNoOwnedTransaction(this.coordinator);
+
+			if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_FAILED_OUTBOX_DELIVERIES) {
+				throw new RangeError(
+					`Failed outbox limit must be between 1 and ${MAX_FAILED_OUTBOX_DELIVERIES}.`,
+				);
+			}
+		} catch (error) {
+			return rejected(error);
+		}
+
+		return this.privileged('failed', async (db) => {
+			const rows = await sql<{
+				event_id: string;
+				listener_name: string;
+				attempts: number | string;
+				max_attempts: number | string;
+				error_code: string | null;
+			}>(
+				db,
+				`SELECT event_id, listener_name, attempts, max_attempts, error_code
+        FROM strata_outbox_delivery WHERE status = 'failed'
+        ORDER BY available_at DESC, event_id DESC, listener_name DESC
+        LIMIT ${db.dialect.placeholder(1)}`,
+				[limit],
+			);
+
+			return rows.map((row) => ({
+				eventId: identifier(row.event_id, 64),
+				listenerName: identifier(row.listener_name, 128),
+				...deliveryAttempts(row),
+				errorCode: isDeliveryFailureCode(row.error_code) ? row.error_code : null,
+			}));
+		});
+	}
+
 	/** Operator operation: retains the event and atomically makes one failed delivery eligible. */
 	replay(eventId: string, listenerName: string): Promise<boolean> {
 		try {
 			assertNoOwnedTransaction(this.owner);
+			assertNoOwnedTransaction(this.coordinator);
 			identifier(eventId, 64);
 			identifier(listenerName, 128);
 		} catch (error) {
 			return rejected(error);
 		}
 
-		return this.owner.invoke(
+		return this.coordinator.invoke(
 			{ kind: 'command', actor: { kind: 'system', policy: 'outbox.replay-operation' } },
 			(ports) => {
-				assertOwnedSession(this.owner, ports.database);
+				assertOwnedSession(this.coordinator, ports.database);
 				identifier(eventId, 64);
 				identifier(listenerName, 128);
 
@@ -869,4 +978,4 @@ class SqlOutbox {
 	}
 }
 
-export { SqlOutbox };
+export { MAX_FAILED_OUTBOX_DELIVERIES, SqlOutbox };

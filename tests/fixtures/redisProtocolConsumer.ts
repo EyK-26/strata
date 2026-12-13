@@ -233,7 +233,7 @@ try {
 			redisUrl: url,
 			ttlMs: 60_000,
 			maxEntries: 10,
-			namespace: `${scope}:cache:v3:`,
+			namespace: `${scope}:cache:v5:`,
 		}),
 	);
 	cacheB = new CacheRepository(
@@ -242,7 +242,7 @@ try {
 			redisUrl: url,
 			ttlMs: 60_000,
 			maxEntries: 10,
-			namespace: `${scope}:cache:v3:`,
+			namespace: `${scope}:cache:v5:`,
 		}),
 	);
 	let fills = 0;
@@ -255,11 +255,11 @@ try {
 		{ value: 1 },
 	);
 	assert.equal(fills, 1);
-	assert.equal(await cacheB.tags('group').flush(), 1);
+	assert.equal(await cacheB.tags('group').flush(), undefined);
 	assert.equal(await cacheA.get('filled'), undefined);
 	await cacheA.getOrSet('owned?item=one', async () => 1);
 	await cacheA.getOrSet('owned?item=two', async () => 2);
-	assert.equal(await cacheB.invalidateByPrefix('owned'), 2);
+	assert.equal(await cacheB.invalidateByPrefix('owned'), undefined);
 	assert.equal(await cacheA.size(), 0);
 
 	leases = new RedisSchedulerLeaseStore({ redisUrl: url, namespace: scope });

@@ -14,7 +14,7 @@ const databases = ['postgres'] as const;
 const passed: string[] = [];
 
 for (const database of databases) {
-	const fixture = await createGeneratedSecurityApp('column', [
+	const fixture = await createGeneratedSecurityApp('none', [
 		'--frontend=react',
 		'--auth=headers',
 		'--tenancy=none',

@@ -9,7 +9,7 @@ const AUTH_STACKS = [
 	'cookie-token-jwt',
 ] as const;
 
-const TENANCY_DRIVERS = ['none', 'column', 'rls'] as const;
+const TENANCY_DRIVERS = ['none', 'rls'] as const;
 
 const CACHE_DRIVERS = ['array', 'redis'] as const;
 
@@ -109,7 +109,7 @@ function authNeedsUsers(auth: AuthStack): boolean {
 }
 
 function usesTenantTable(tenancy: TenancyLayer): boolean {
-	return tenancy === 'rls' || tenancy === 'column';
+	return tenancy === 'rls';
 }
 
 function htmlAuthKit(auth: AuthStack, frontend: FrontendMode = 'react'): boolean {

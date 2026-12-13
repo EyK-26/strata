@@ -8,8 +8,6 @@ export {
 	routeParams,
 	toRouteRequest,
 	wrapSecuredRouteModelByKey,
-	wrapWebLogin,
-	wrapWebRegister,
 } from './routing.ts';
 export {
 	convertAppRoutesToBunRoutes,

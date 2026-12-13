@@ -1,4 +1,5 @@
 import { createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
+import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import {
 	createAppQueue,
 	createSystemQueueServices,
@@ -17,7 +18,11 @@ import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../
 
 function createQueueProvider(
 	env: Readonly<Record<string, string | undefined>> = process.env,
-	options: Readonly<{ handoff?: QueueHandoff; resolveTenant?: DatabaseTenantResolver }> = {},
+	options: Readonly<{
+		handoff?: QueueHandoff;
+		resolveTenant?: DatabaseTenantResolver;
+		operations?: PersistenceInvocation;
+	}> = {},
 ): ServiceProvider {
 	const environment = Object.freeze({ ...env });
 
@@ -25,33 +30,44 @@ function createQueueProvider(
 
 	const runtime = resolveQueueRuntimeConfig(environment);
 
+	const operations = options.operations;
+
+	const rls = environment.TENANCY_DRIVER === 'rls';
+
 	return {
 		name: 'core.queue',
 		async register({ container, config, onCleanup, invoke }) {
+			if (rls && !operations) {
+				throw new Error('RLS queue providers require an operations invocation.');
+			}
+
+			if (!rls && (operations || environment.OPERATIONS_DATABASE_URL?.trim())) {
+				throw new Error('Queue operations require RLS tenancy.');
+			}
+
+			const systemInvoke = operations ?? invoke;
+
 			// resolveQueueConfig already rejected unknown drivers and applied the sync default.
 			const driver = retryPolicy.driver;
 
 			config.set('queue.driver', driver);
 			const failedJobs = createSystemQueueServices(invoke, {
+				invokeRecovery: systemInvoke,
 				jobContext: {
 					cache: container.resolve(CORE_CACHE_TOKEN),
 					auditExport: createAuditExporter({
 						environment,
 						runSql: (work) =>
-							invoke(
+							systemInvoke(
 								{ kind: 'command', actor: { kind: 'system', policy: 'audit.export' } },
-								({ database, policy }) =>
-									environment.TENANCY_DRIVER === 'rls'
-										? policy.run(database, { kind: 'bypass' }, work)
-										: database.transaction(work),
+								({ database }) => database.transaction(work),
 							),
 					}),
 				},
 				...(options.handoff ? { handoff: options.handoff } : {}),
 				systemJobs: SYSTEM_JOB_NAMES,
 				resolveTenant: createPrivilegedTenantResolver(
-					invoke,
-					environment.TENANCY_DRIVER,
+					systemInvoke,
 					options.resolveTenant ?? resolveTenant,
 				),
 			});

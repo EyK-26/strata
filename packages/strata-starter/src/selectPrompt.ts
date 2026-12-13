@@ -360,7 +360,7 @@ async function promptSelect<T extends string>(
 
 	const found = choices.findIndex((choice) => choice.value === defaultValue);
 
-	let index = found >= 0 ? found : 0;
+	let index = Math.max(found, 0);
 
 	return runRawPrompt(
 		io,

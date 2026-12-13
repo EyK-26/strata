@@ -2,31 +2,56 @@
 
 `TENANCY_DRIVER` chooses how tenant context is stored:
 
-| Driver   | What it does                                                                                                                          |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `none`   | No `tenant` table. Middleware still sets an async-local default tenant (`id` 1). It does not query `tenant` or run `SET LOCAL`.       |
-| `column` | Creates a `tenant` table and `users.tenant_id`. Requests resolve the tenant in application code (ALS). No `SET LOCAL` / `set_config`. |
-| `rls`    | Same tenant table plus `SET LOCAL` / `set_config('app.tenant_id')` on the connection that runs queries.                               |
+| Driver | What it does                                                                                                                    |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `none` | No `tenant` table. Middleware still sets an async-local default tenant (`id` 1). It does not query `tenant` or run `SET LOCAL`. |
+| `rls`  | Same tenant table plus `SET LOCAL` / `set_config('app.tenant_id')` on the connection that runs queries.                         |
 
 The default in core (unset env) is `rls`. Generated apps write the driver you picked into `.env.example`. The starter's `--yes` default is `none`.
 
-HTTP and jobs establish an owned execution with an explicit tenant, then run its
-selected `DatabaseSession` through `ScopedPolicy.run(database, { kind: "tenant",
-tenantId }, work)`. This installs transaction-local RLS settings. Trusted migration,
-seed and audit operations request the explicit bypass policy; auth lookups request
-an identifier-limited policy. The application supplies these capabilities; no
-ambient tenant helper selects a default connection. Column tenancy remains an
-application constraint, while PostgreSQL RLS provides database enforcement.
+HTTP handlers and jobs run inside an owned execution. Use
+`policy.run(database, { kind: "tenant", tenantId }, work)` with its selected
+database session. The tenant scope lasts for the transaction. A nested scope
+restores the previous settings when it finishes.
+
+## PostgreSQL connections for RLS
+
+Use separate logins for request traffic, cross-tenant operations and schema changes.
+
+| Setting                              | Purpose                                                                                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL` or `APP_DATABASE_URL` | Ordinary requests, event publication and tenant listeners. Use a restricted login with `NOSUPERUSER NOBYPASSRLS`.                                       |
+| `OPERATIONS_DATABASE_URL`            | Tenant discovery, outbox coordination, audit export and explicit operator commands. Use a distinct `NOSUPERUSER BYPASSRLS` login for the same database. |
+| `MIGRATION_DATABASE_URL`             | Schema creation, migrations and local provisioning. Keep this credential out of application processes.                                                  |
+
+RLS apps require the operations URL. Leave it unset for other tenancy modes.
+In development the generated Compose initializer creates the operations role.
+For other deployments provision it before startup. Grant connection and schema
+usage, DML on the required tables, and usage and select on the corresponding
+sequences. Apply equivalent default privileges for objects created by migrations.
+Keep schema ownership and administrative privileges separate. The ordinary login
+must have no membership path into an elevated role.
+
+A command boot exposes `app.operations` for explicitly authorized system work.
+Ordinary application code uses `app.invoke`. HTTP handlers and workers have no
+public operations invocation. A tenant-scoped job uses the ordinary connection
+even if a system process scheduled it.
 
 ## Generated applications
 
-The Postgres RLS acceptance profile sets `TENANCY_DRIVER=rls`. The generated schema creates a `tenant` table, seeds slug `default` (id `1`), stores `users.tenant_id`, and keeps application data tables for you to define with their tenant columns and policies. Postgres RLS apps emit `app_current_tenant_id` / `app_bypass_rls` / `app_bypass_identifier` helpers and `ENABLE` + `FORCE ROW LEVEL SECURITY` on `users` via `generatedRlsBootstrapSql`. Cookie `sessions`, `api_tokens`, and `auth_one_time_tokens` get a join policy (`users.tenant_id = app_current_tenant_id()`) plus the identifier pin on the real key columns. Auth directory lookups, cookie session reads and writes, token mint, password reset, email verify, and one-time token consume/insert use their owned session's identifier-limited scoped policy, which sets `app.bypass_identifier` and does not set unbounded `app.bypass_rls`. Session and token loads select the auth row first, then the user by id, because a JOIN cannot match both policies at once. One-time consume passes `hashOneTimeToken(token)` so the policy can match `token_hash`. Those policies apply to non-superuser, non-`BYPASSRLS` roles. Generated Compose still creates a `postgres` superuser for volume init, GRANT, migrate, and `migrate:fresh` DROP. Runtime `DATABASE_URL` uses `strata_app` (`NOSUPERUSER` `NOBYPASSRLS`), including `--no-docker`. `db/ensure-postgres-app-role.sql` is repeatable on an existing volume; docker-entrypoint-initdb.d still runs only on first empty volume. Live `pg_roles` inspection runs on each owned RLS runtime connection after it opens. Username `postgres` or `root` is the URL denylist fast path. Named superuser (`deploy`) is the live inspect. The generated security E2E denylist test is the postgres URL fast path. The live inspect e2e is `assertRlsLiveDatabaseRole()` on the `strata_app` pool. It inspects `APP_DATABASE_URL` if set, else `DATABASE_URL`, and never `MIGRATION_DATABASE_URL`. `hiroapp-team` is `TENANCY_DRIVER=none`, so FORCE RLS and the live rls role check are not the control there. SCIM isolation is tenant GUC plus `WHERE tenant_id`. `currentTenantId()` throws if ALS is missing. `createHealthRoutes` without `pingOnHealth` is always 200 JSON and does not inspect application tables. Generated `/health` checks infrastructure/schema outside tenant admission without returning rows or bypassing RLS (recorded starter migration 200, missing migration or unreadable history 503). Docker HEALTHCHECK fetches `/health`.
+With `--tenancy=rls` the generated schema creates a tenant directory and
+`users.tenant_id`. The development seed creates the default tenant. Generated
+user and credential tables enable and force row-level security. Add a tenant key
+and a policy to each tenant-owned application table. The framework checks the
+live login when it opens the runtime pool. Health checks read schema readiness
+without returning tenant data.
 
-The retained example layer presets `hiroapp-hobby` and `hiroapp-team` set `TENANCY_DRIVER=none`. An app that wants tenant rows without RLS should pass `--tenancy=column`.
+## Authentication before tenant resolution
 
-## Auth lookups before tenant GUC
-
-Auth middleware runs before tenant middleware. Lookups that must succeed before `app.tenant_id` is set either bypass RLS or stay off RLS.
+The framework resolves the credential before it can establish a tenant. The
+authentication directory uses an identifier-scoped lookup for the relevant
+session, token or account. It then loads the user by ID. Keep the explicit
+identifier predicates on those queries.
 
 | Table                                             | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -83,7 +108,7 @@ tenant row. HTTP keeps only these three fields when it snapshots the resolved te
 
 ## Tenant-scoped cache
 
-When tenancy is enabled (`rls` or `column`), the cache is partitioned by tenant by default. A `tenancy: 'none'` application keeps one shared cache: HTTP runs as its single tenant while commands and jobs run outside it, and partitions would hide their invalidations from each other. `createCacheStore` wraps every driver
+When RLS is enabled, the cache is partitioned by tenant by default. A `tenancy: 'none'` application keeps one shared cache: HTTP runs as its single tenant while commands and jobs run outside it, and partitions would hide their invalidations from each other. `createCacheStore` wraps every driver
 (array or Redis) in a `ScopedCacheStore`. On each call it resolves the active tenant
 from the tenant context that middleware, owned executions and the outbox worker set.
 Keys, tags and prefix invalidations are qualified as `tenant:<id>:…`, so one tenant

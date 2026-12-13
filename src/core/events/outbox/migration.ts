@@ -18,7 +18,7 @@ function createOutboxMigration(
 			await db.unsafe(`CREATE TABLE IF NOT EXISTS strata_outbox_event (
         id VARCHAR(64) PRIMARY KEY, name VARCHAR(128) NOT NULL, version INTEGER NOT NULL CHECK (version > 0),
         tenant_id BIGINT, payload TEXT NOT NULL, created_at BIGINT NOT NULL,
-        publication_token VARCHAR(64) NOT NULL)`);
+        publication_token VARCHAR(64) NOT NULL, traceparent VARCHAR(55))`);
 			await db.unsafe(`CREATE TABLE IF NOT EXISTS strata_outbox_delivery (
         event_id VARCHAR(64) NOT NULL,
         listener_name VARCHAR(128) NOT NULL, status VARCHAR(16) NOT NULL CHECK (status IN ('pending', 'processing', 'failed', 'completed')),
@@ -39,15 +39,13 @@ function createOutboxMigration(
 				await db.unsafe(`ALTER TABLE strata_outbox_event FORCE ROW LEVEL SECURITY`);
 				await db.unsafe(`DROP POLICY IF EXISTS strata_outbox_scope ON strata_outbox_event`);
 				await db.unsafe(`CREATE POLICY strata_outbox_scope ON strata_outbox_event USING (
-          current_setting('app.bypass_rls', true) = 'true' OR
           tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::bigint OR
           (tenant_id IS NULL AND NULLIF(current_setting('app.tenant_id', true), '') IS NULL))`);
 				await db.unsafe(`ALTER TABLE strata_outbox_delivery ENABLE ROW LEVEL SECURITY`);
 				await db.unsafe(`ALTER TABLE strata_outbox_delivery FORCE ROW LEVEL SECURITY`);
 				await db.unsafe(`DROP POLICY IF EXISTS strata_outbox_scope ON strata_outbox_delivery`);
 				await db.unsafe(`CREATE POLICY strata_outbox_scope ON strata_outbox_delivery USING (
-          current_setting('app.bypass_rls', true) = 'true' OR EXISTS (
-          SELECT 1 FROM strata_outbox_event WHERE id = strata_outbox_delivery.event_id))`);
+          EXISTS (SELECT 1 FROM strata_outbox_event WHERE id = strata_outbox_delivery.event_id))`);
 			}
 		},
 		async down(db, context) {

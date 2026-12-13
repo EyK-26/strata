@@ -69,14 +69,14 @@
 	},
 	{
 		"name": "react-headers-bare",
-		"args": ["--frontend=react", "--auth=headers", "--tenancy=column"]
+		"args": ["--frontend=react", "--auth=headers", "--tenancy=rls"]
 	},
 	{
 		"name": "react-headers-all",
 		"args": [
 			"--frontend=react",
 			"--auth=headers",
-			"--tenancy=column",
+			"--tenancy=rls",
 			"--mfa",
 			"--email-verification",
 			"--oauth-github",
@@ -85,14 +85,14 @@
 	},
 	{
 		"name": "react-cookie-bare",
-		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column"]
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls"]
 	},
 	{
 		"name": "react-cookie-all",
 		"args": [
 			"--frontend=react",
 			"--auth=cookie",
-			"--tenancy=column",
+			"--tenancy=rls",
 			"--mfa",
 			"--email-verification",
 			"--oauth-github",
@@ -101,30 +101,30 @@
 	},
 	{
 		"name": "react-cookie-mfa",
-		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column", "--mfa"]
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--mfa"]
 	},
 	{
 		"name": "react-cookie-verification",
-		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column", "--email-verification"]
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--email-verification"]
 	},
 	{
 		"name": "react-cookie-github",
-		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column", "--oauth-github"]
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--oauth-github"]
 	},
 	{
 		"name": "react-cookie-oidc",
-		"args": ["--frontend=react", "--auth=cookie", "--tenancy=column", "--oidc"]
+		"args": ["--frontend=react", "--auth=cookie", "--tenancy=rls", "--oidc"]
 	},
 	{
 		"name": "react-token-bare",
-		"args": ["--frontend=react", "--auth=token", "--tenancy=column"]
+		"args": ["--frontend=react", "--auth=token", "--tenancy=rls"]
 	},
 	{
 		"name": "react-token-all",
 		"args": [
 			"--frontend=react",
 			"--auth=token",
-			"--tenancy=column",
+			"--tenancy=rls",
 			"--mfa",
 			"--email-verification",
 			"--oauth-github",
@@ -133,14 +133,14 @@
 	},
 	{
 		"name": "react-jwt-bare",
-		"args": ["--frontend=react", "--auth=jwt", "--tenancy=column"]
+		"args": ["--frontend=react", "--auth=jwt", "--tenancy=rls"]
 	},
 	{
 		"name": "react-jwt-all",
 		"args": [
 			"--frontend=react",
 			"--auth=jwt",
-			"--tenancy=column",
+			"--tenancy=rls",
 			"--mfa",
 			"--email-verification",
 			"--oauth-github",
@@ -149,14 +149,14 @@
 	},
 	{
 		"name": "react-cookie-token-bare",
-		"args": ["--frontend=react", "--auth=cookie-token", "--tenancy=column"]
+		"args": ["--frontend=react", "--auth=cookie-token", "--tenancy=rls"]
 	},
 	{
 		"name": "react-cookie-token-all",
 		"args": [
 			"--frontend=react",
 			"--auth=cookie-token",
-			"--tenancy=column",
+			"--tenancy=rls",
 			"--mfa",
 			"--email-verification",
 			"--oauth-github",
@@ -165,14 +165,14 @@
 	},
 	{
 		"name": "react-cookie-token-jwt-bare",
-		"args": ["--frontend=react", "--auth=cookie-token-jwt", "--tenancy=column"]
+		"args": ["--frontend=react", "--auth=cookie-token-jwt", "--tenancy=rls"]
 	},
 	{
 		"name": "react-cookie-token-jwt-all",
 		"args": [
 			"--frontend=react",
 			"--auth=cookie-token-jwt",
-			"--tenancy=column",
+			"--tenancy=rls",
 			"--mfa",
 			"--email-verification",
 			"--oauth-github",

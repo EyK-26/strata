@@ -55,7 +55,7 @@ class CacheRepository {
 		return this.forget(key);
 	}
 
-	async invalidateByPrefix(prefix: string): Promise<number> {
+	async invalidateByPrefix(prefix: string): Promise<void> {
 		return this.store.invalidateByPrefix(prefix);
 	}
 

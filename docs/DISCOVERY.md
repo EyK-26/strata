@@ -4,6 +4,11 @@ Discovery loads trusted application code at startup. Jobs and listeners now use 
 
 ## Files and exports
 
+All discoverers accept an options object with `directory`, `exclude` and a typed `manifest`.
+An explicit list, including `[]`, takes precedence and disables filesystem scanning. Non-array
+manifests reject. Module discovery requires an explicit source; job, listener and low-level model
+helpers retain their documented default directories.
+
 Job and listener directories default to `process.cwd()/src/jobs` and `process.cwd()/src/listeners`. An absent root is optional. Other filesystem and import failures propagate. Scanning is recursive, follows deterministic lexical filename order, and ignores symlinks. Extensions are `.ts`, `.js`, `.mts` and `.mjs`; declaration, test and spec files are excluded. `index` and `register` files with these extensions are excluded to avoid importing startup orchestrators that await discovery themselves. Use `exclude` for other helper files or folders: basenames apply at any depth, relative paths apply from the selected root and use `/` separators. Imports retain their native ESM caching semantics.
 
 A job file exports a class with a nonempty static `jobName` and a `handle` method. Framework `Job` subclasses may implement `handle` as an instance arrow field. Default and named job-class exports are supported, including re-exports. Aliases of the same class are registered once. Unrelated named helper exports are ignored when the file has a valid job export. A malformed default, a malformed named export declaring `jobName`, or a file with no job exports fails visibly. Legacy Bun CommonJS `{ default: JobClass }` remains accepted. For custom constructors or injected dependencies, use a factory manifest or register an explicit factory in the application-owned `JobRegistry` before discovery.
@@ -16,7 +21,7 @@ and dependency typing without requiring a handwritten service/effect pair.
 
 Listener files default-export a `ListenerDeclarations` object with own array-valued `services` and `repositoryEffects` fields. Default re-exports and legacy CommonJS wrappers are supported; use an explicit manifest for declarations without a default export. Aliases of the same object are returned once. Discovery freezes copies of the declaration arrays and result array. Registrar callbacks and malformed exports are rejected. Assemble the returned services and repository effects into the application's database bindings before opening runtime resources; discovery itself does not register listeners or own their cleanup.
 
-Module discovery requires an explicit `ensureModulesLoaded({ modulesDir: directory })` or `ensureModulesLoaded({ manifest: modules })` call. Retain its immutable result and pass it to route builders and `collectProviders(modules)`; no process-global module projection or configuration exists. A filesystem module occupies one immediate child folder with exactly one `index.ts`, `index.js`, `index.mts` or `index.mjs`. That entrypoint must default-export its `AppModule`; a named declaration re-exported as default is supported. `exclude` skips child folder names. Missing or ambiguous entrypoints, malformed names/order/routes/provider hooks and duplicate module names fail startup. Module `order` sorts ascending (default 100), with lexical folder order breaking ties. Manifest order breaks equal-priority ties. Module providers retain their register-all/boot-all lifecycle; discovery does not run them.
+Module discovery requires an explicit `ensureModulesLoaded({ directory: directory })` or `ensureModulesLoaded({ manifest: modules })` call. Retain its immutable result and pass it to route builders and `collectProviders(modules)`; no process-global module projection or configuration exists. A filesystem module occupies one immediate child folder with exactly one `index.ts`, `index.js`, `index.mts` or `index.mjs`. That entrypoint must default-export its `AppModule`; a named declaration re-exported as default is supported. `exclude` skips child folder names. Missing or ambiguous entrypoints, malformed names/order/routes/provider hooks and duplicate module names fail startup. Module `order` sorts ascending (default 100), with lexical folder order breaking ties. Manifest order breaks equal-priority ties. Module providers retain their register-all/boot-all lifecycle; discovery does not run them.
 
 ## Awaited startup
 
@@ -28,7 +33,7 @@ import { createAppQueue, type QueueServices } from '@getstrata/core/queue/create
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
 async function assembleQueue(
-	driver: 'sync' | 'async' | 'redis',
+	driver: 'sync' | 'redis',
 	redisUrl: string | undefined,
 	failedJobs: QueueServices,
 ) {
@@ -70,12 +75,43 @@ const declarations = await discoverListeners({ manifest: [notificationDeclaratio
 
 Use static imports so the bundler includes modules. Factory closures retain application DI decisions and are not invoked during discovery. A factory must return a valid job when the worker invokes it. For custom composition, pass the collected providers to `createApplicationContext(providers, { definition, connection, ... })`; generated apps assemble their own provider list. Pass job manifests to discovery with the owned registry and assemble listener declarations once into the application graph. A manifest bypasses filesystem scanning. For repeated module loads within one application, use `const discovery = createModuleDiscovery(options)` and `await discovery.load()`. This owner captures the source directory, manifest array and exclusions, shares one pending/successful result, and evicts failed attempts for retry. Independent owners never mutate each other’s results. One-shot `ensureModulesLoaded(options)` has no shared cache.
 
+## Application-owned discovery
+
+`defineApp` accepts typed lists through `discovery`:
+
+```ts
+defineApp({
+	// Other application choices, including the explicit models list.
+	...application,
+	discovery: {
+		modules: [commerceModule],
+		jobs: [NotificationJob],
+		listeners: [notificationDeclarations],
+	},
+});
+```
+
+Statically import these entries in the application so a bundler includes them. Each supplied
+list independently replaces that category's directory scan. Use all three empty arrays for
+an application with no discovered business modules, jobs or listeners; framework default jobs
+remain registered. The arrays are copied when the application is defined. Omitted categories
+continue to scan their configured directories, so a fully bundled application must specify
+each category. The starter's ordinary filesystem-based defaults remain available; applications
+choosing bundled delivery supply their own static lists.
+
 ## Public signatures
 
-`discoverJobs(registry, options)` returns `Promise<string[]>` and
-`discoverListeners(options)` returns `Promise<readonly ListenerDeclarations[]>`.
+`discoverJobs(registry, options)` returns `Promise<string[]>`;
+`discoverListeners(options)` returns `Promise<readonly ListenerDeclarations[]>`;
+`discoverModels(options)` returns `Promise<AnyModelDefinition[]>`.
 Await discovery during startup; malformed declarations fail startup.
 
-Models are registered explicitly in the application's model list. Use named model
-classes for ordinary code; low-level definitions remain available for custom
-repositories and dependencies. See [database authoring](DATABASE.md).
+The low-level model helper now takes `{ directory, exclude, manifest }` rather than positional
+directory/options arguments. It uses the same deterministic scanner as jobs and listeners,
+skipping test/spec/declaration/orchestration files and treating an absent root as empty.
+Imported modules expose immutable model definitions; definitions supplied explicitly are
+validated and deduplicated by identity. Import failures name the file and retain their cause.
+Module discovery uses `directory` instead of `modulesDir`.
+
+Ordinary authored model classes remain explicit in the application's `models` list.
+See [database authoring](DATABASE.md).

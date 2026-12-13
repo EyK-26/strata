@@ -33,7 +33,7 @@ const redisProtocolContracts = process.argv.includes('--redis-protocol-contracts
 
 // The tenancy flag below selects the profile; audit export qualification needs RLS.
 const fixture = await createGeneratedSecurityApp(
-	auditExportContracts ? 'rls' : 'column',
+	auditExportContracts ? 'rls' : 'none',
 	[
 		'--frontend=api',
 		'--auth=headers',
@@ -58,6 +58,7 @@ const env = {
 	),
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
+	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 	DB_CONNECTION: 'pgsql',
 	APP_ENV: 'local',
 	APP_URL: 'http://127.0.0.1:3000',
@@ -206,8 +207,6 @@ export default migration;
 
 	await run([join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'), 'migrate'], {
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
-		DATABASE_URL: fixture.migrationUrl,
-		APP_DATABASE_URL: fixture.migrationUrl,
 	});
 	const consumer = join(fixture.app, 'src/qualification/repositoryRebinding.ts');
 

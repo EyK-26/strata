@@ -18,7 +18,9 @@ function cacheStoreOptionsFromEnvironment(
 	overrides: Readonly<{ tenantScoped?: boolean }> = {},
 ): Readonly<CreateCacheStoreOptions> {
 	// Read first: an invalid tenancy driver is reported before an unknown cache driver.
-	const tenantScoped = overrides.tenantScoped ?? isTenancyEnabled(env);
+	const tenancyEnabled = isTenancyEnabled(env);
+
+	const tenantScoped = overrides.tenantScoped ?? tenancyEnabled;
 
 	const values = resolveEnv(cacheEnvSchema, env);
 
@@ -27,7 +29,7 @@ function cacheStoreOptionsFromEnvironment(
 		ttlMs: values.CACHE_TTL_MS,
 		maxEntries: values.CACHE_MAX_ENTRIES,
 		redisUrl: env.REDIS_URL || undefined,
-		namespace: `${env.APP_KEY_PREFIX?.trim() || 'strata'}:cache:v4:`,
+		namespace: `${env.APP_KEY_PREFIX?.trim() || 'strata'}:cache:v5:`,
 		tenantScoped,
 	});
 }
