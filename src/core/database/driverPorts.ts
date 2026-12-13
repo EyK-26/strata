@@ -1,7 +1,11 @@
 import type { OpenOutcome } from '../contracts/application';
 import type { ServiceToken } from '../contracts/token';
 
-import type { TransactionAcquisitionMetrics } from './acquisitionMetrics';
+import type {
+	DatabasePoolMetrics,
+	DatabasePoolSnapshot,
+	TransactionAcquisitionMetrics,
+} from './acquisitionMetrics';
 import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';
 
@@ -46,10 +50,16 @@ type DatabaseDefinition = Readonly<{
 	preparation?: readonly import('../contracts/token').AnyServiceToken[];
 }>;
 
-type TransactionOptions = Readonly<{
-	acquisitionSignal?: AbortSignal;
-	acquisitionMetrics?: TransactionAcquisitionMetrics;
+type TransactionCharacteristics = Readonly<{
+	isolation?: 'read uncommitted' | 'read committed' | 'repeatable read' | 'serializable';
+	readOnly?: boolean;
 }>;
+
+type TransactionOptions = TransactionCharacteristics &
+	Readonly<{
+		acquisitionSignal?: AbortSignal;
+		acquisitionMetrics?: TransactionAcquisitionMetrics;
+	}>;
 
 type CheckoutOptions = Readonly<{
 	signal?: AbortSignal;
@@ -107,12 +117,17 @@ interface RawTransaction {
 }
 
 interface RawPin {
-	begin<R>(work: (tx: RawTransaction) => Promise<Decision<R>>): Promise<Terminal<R>>;
+	begin<R>(
+		work: (tx: RawTransaction) => Promise<Decision<R>>,
+		options?: TransactionCharacteristics,
+	): Promise<Terminal<R>>;
 	release(): Promise<DisposeAck>;
 	discard(): Promise<DisposeAck>;
 }
 
 interface RawPool {
+	/** Native framework observations; custom pools may omit this capability. */
+	readonly metrics?: { snapshot(): DatabasePoolSnapshot };
 	readonly dialect: SqlDialect;
 	readonly capabilities: DatabaseCapabilities;
 	execute<Row>(
@@ -124,6 +139,8 @@ interface RawPool {
 }
 
 export type {
+	DatabasePoolMetrics,
+	DatabasePoolSnapshot,
 	CheckoutOptions,
 	ControlEvidence,
 	ControlPhase,
@@ -144,5 +161,6 @@ export type {
 	SavepointTerminal,
 	SqlStatement,
 	Terminal,
+	TransactionCharacteristics,
 	TransactionOptions,
 };

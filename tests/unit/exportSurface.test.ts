@@ -65,11 +65,23 @@ test('subpath generation preserves runtime defaults and omits erased type defaul
 	);
 });
 
-test('shared default exports alias the canonical bundle without duplicating class definitions', async () => {
-	const { renderCoreSharedShim } = await import('../../scripts/core-shared-subpaths.ts');
+test('public ORM facades retain defaults and omit unrelated or private capabilities', async () => {
+	const { ormEntry } = await import('../../scripts/build-core');
 
-	expect(renderCoreSharedShim('database/baseRepository')).toBe(
-		'export * from "../../index.js";\nexport { BaseRepository as default } from "../../index.js";\n',
+	expect(ormEntry('database/baseRepository', './base', './definitions')).toBe(
+		'export { BaseRepository, default } from "./base";\n',
 	);
-	expect(renderCoreSharedShim('database/model')).toBe('export * from "../../index.js";\n');
+	const model = ormEntry('database/model', './model', './definitions');
+
+	expect(model).toContain('defineModel');
+	expect(model).toContain('defineRepository');
+	expect(model).toContain('repositoryEffects');
+	for (const name of ['signJwt', 'createBoundModel', 'getModelBinding', 'modelFacade']) {
+		expect(model).not.toContain(name);
+	}
+
+	expect(ormEntry('database/repositoryQuery', './query', './definitions')).toBe(
+		'export { RepositoryQuery, projectPluck, uniqueColumnSelect } from "./query";\n',
+	);
+	expect(ormEntry('http/response', './response', './definitions')).toBeUndefined();
 });

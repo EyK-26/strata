@@ -64,6 +64,7 @@ import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { createOwnedReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
 import type { DatabaseConnectionOptions, DatabaseSession } from '@getstrata/core/database/session';
+import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
 import type { DurableListener } from '@getstrata/core/events/outbox';
 import {
 	createOutboxWorkerTransport,
@@ -158,6 +159,8 @@ export interface BootstrappedApp {
 	/** Separately validated operations authority, available only in command boots. */
 	readonly operations?: PersistenceInvocation;
 	readonly outbox: Readonly<Pick<SqlOutbox, 'publish'>>;
+	/** Failed delivery inspection and replay are available only in command boots. */
+	readonly outboxOperations?: OutboxCommandOperations;
 	context: InitializedAppContext;
 	routes: AppRouteMap;
 	config: ReturnType<typeof loadApplicationConfig>;
@@ -196,6 +199,8 @@ export type PublicTenancyFactory = (options: {
 	/** HTTP lookups inherit request cancellation alongside any caller-supplied signal. */
 	readonly invoke: PersistenceInvocation;
 }) => PublicTenancyOptions | undefined;
+
+export type OutboxCommandOperations = Readonly<Pick<SqlOutbox, 'listFailed' | 'replay'>>;
 
 export type OutboxOperations = Readonly<Pick<SqlOutbox, 'getDelivery' | 'replay'>>;
 
@@ -573,6 +578,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		let publisher!: BootstrappedApp['outbox'];
 
+		let outboxOperations: OutboxCommandOperations | undefined;
+
 		const worker =
 			mode === 'worker'
 				? createQueueWorkerTransport({
@@ -596,6 +603,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		let metrics: MetricsRuntime | undefined;
 
+		let databasePools!: NonNullable<MetricsRuntimeOptions['databasePools']>;
+
 		const assembly: ServiceProvider = {
 			name: 'starter.routes',
 			async boot({ dependencies, onCleanup }) {
@@ -609,6 +618,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				if (definition.metrics) {
 					metrics = createMetricsRuntime({
 						...runtime,
+						databasePools,
 						...(failedJobs
 							? {
 									failedJobs: {
@@ -721,6 +731,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			providersFromScope: (scope) => {
 				scope.resolve(CORE_LOGGER_TOKEN);
 				healthProbes = scope.resolve(HEALTH_PROBES_TOKEN);
+
+				if (definition.metrics) {
+					databasePools =
+						options.runtimeMetrics?.databasePools ?? scope.resolve(DATABASE_POOL_METRICS_TOKEN);
+				}
+
 				readyRegistry = scope.resolve(QUEUE_JOB_REGISTRY_TOKEN);
 				auditExport = scope.resolve(APPLICATION_AUDIT_EXPORT);
 				readyQueueServices = scope.resolve(APPLICATION_QUEUE_SERVICES);
@@ -733,6 +749,13 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				const coordinator = scope.resolve(outbox.token);
 
 				const publish = coordinator.publish;
+
+				if (mode === 'command') {
+					outboxOperations = Object.freeze({
+						listFailed: coordinator.listFailed.bind(coordinator),
+						replay: coordinator.replay.bind(coordinator),
+					});
+				}
 
 				publisher = Object.freeze({
 					publish: (...args: Parameters<SqlOutbox['publish']>) =>
@@ -942,6 +965,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				invoke: handle.invoke,
 				...(isolated && mode === 'command' ? { operations } : {}),
 				outbox: publisher,
+				...(outboxOperations ? { outboxOperations } : {}),
 				context,
 				routes,
 				config,

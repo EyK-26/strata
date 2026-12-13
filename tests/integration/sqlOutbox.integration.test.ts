@@ -385,7 +385,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 			expect(empty.states.every((row) => row.count === 0)).toBe(true);
 			await admin.unsafe(
-				`INSERT INTO strata_outbox_event VALUES ('metrics', 'private-name', 1, 999, 'private-payload', 1, 'private-token')`,
+				`INSERT INTO strata_outbox_event (id, name, version, tenant_id, payload, created_at, publication_token) VALUES ('metrics', 'private-name', 1, 999, 'private-payload', 1, 'private-token')`,
 			);
 			for (const [listener, status, available, lease] of [
 				['due1', 'pending', 1, null],
@@ -564,7 +564,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 	test('operations on RLS tables seek indexes instead of scanning completed history', async () => {
 		await admin.unsafe(
-			`INSERT INTO strata_outbox_event VALUES ('metrics-plan', 'private', 1, 999, 'private', 1, 'private')`,
+			`INSERT INTO strata_outbox_event (id, name, version, tenant_id, payload, created_at, publication_token) VALUES ('metrics-plan', 'private', 1, 999, 'private', 1, 'private')`,
 		);
 		try {
 			await admin.unsafe(`INSERT INTO strata_outbox_delivery (event_id, listener_name, status, max_attempts, available_at)

@@ -2,7 +2,7 @@ import { ForbiddenError } from '@getstrata/core/errors/http';
 
 import type { MembershipLookup, OrganizationMemberRole } from '../contracts/membership';
 
-import { hasMinimumOrgRole, isGlobalAdmin, resolveUserId } from './accessControl';
+import { isGlobalAdmin, resolveUserId, roleAllows } from './accessControl';
 import { type AuthUser, currentAuthUser } from './authContext';
 
 type MembershipRepositoryLike = MembershipLookup;
@@ -37,7 +37,7 @@ class MembershipService {
 
 		const role = await this.getOrgRole(resolveUserId(user), organizationId);
 
-		if (!role || !hasMinimumOrgRole(role, minimumRole)) {
+		if (!role || !roleAllows(role, minimumRole)) {
 			throw new ForbiddenError('Organization membership required.');
 		}
 

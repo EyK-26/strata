@@ -105,8 +105,23 @@ See [application ownership](APPLICATION-OWNERSHIP.md).
 `toObject()` returns attributes for internal use. `toArray()`/`toJSON()` apply
 serialization visibility such as `$hidden` and `$visible`, appended accessors and
 loaded relationships. Avoid returning `toObject()` for records containing secrets.
-Casts and asynchronous dehydration run on instance writes; observers and declared
-repository effects follow their owning transaction's outcome.
+Casts and asynchronous dehydration run on instance writes. Model observers run immediately
+inside the current operation or transaction; an observer can therefore run for a write that
+later rolls back. They are not commit notifications.
+
+Instance `forceDelete()` runs `forceDeleting` before the repository write and `forceDeleted`
+after a row is deleted. Instance `restore()` runs `restoring` before its write and `restored`
+after accepting the restored attributes. Returning `false` from either before hook cancels
+the write (`false` for force delete, `null` for restore). After hooks run only when a row was
+affected. Ordinary `delete()` keeps its `deleting`/`deleted` hooks; these operations do not
+also emit save/update hooks. Repository and bulk-query writes do not run per-model observers.
+
+For commit-aware effects, declare `defineModelListener(Model, 'restored', handler)` or
+`defineModelListener(Model, 'force-deleted', handler)` from
+`@getstrata/bootstrap/discoverListeners`, and include the returned declarations in application
+discovery. These listeners run after commit and are discarded on rollback. A force-deleted
+listener receives only the deleted primary key as `{ id }`. Transactional repository listeners
+remain inside the explicit transaction, before the model's after observer.
 
 ## Query and project
 
@@ -285,3 +300,54 @@ For `create()`, provide persistence from the current execution, such as
 Await creation before leaving that scope. Parent/child factory work is atomic only
 when explicitly bound to the same transaction. See the
 [factory API](../src/core/database/factory.ts) for states, sequences and associations.
+
+## PostgreSQL poolers and read replicas
+
+The native adapter preserves PostgreSQL URL query parameters while pinning the database
+named in the URL path. Transport and supported native-client settings can therefore be
+supplied in the owning application's URL. Use your provider's Bun-compatible TLS settings
+and validate them against that deployment.
+
+For PgBouncer transaction pooling without compatible prepared-statement tracking,
+disable named prepared statements with prepare=false:
+
+    DATABASE_URL=postgres://strata_app:password@pgbouncer:6432/strata?prepare=false
+
+Append &prepare=false when the URL already has query parameters. Prepared-statement
+support depends on the PgBouncer version and configuration; verify it through the actual
+pooler before enabling it. Disabling preparation trades statement caching for compatibility.
+The native PostgreSQL regression checks this URL setting on a reserved connection; it does
+not provision or certify an external PgBouncer deployment.
+
+A reserved frontend connection is not a permanent PostgreSQL backend under transaction
+pooling. Keep tenant context and temporary statement/lock deadlines transaction-local
+(SET LOCAL) inside the owned transaction. Session-level advisory locks, LISTEN,
+session-dependent temporary tables and other state spanning transactions need a compatible
+pooling mode or a direct connection. Role defaults must apply to the backend identity the
+pooler actually uses. Refresh existing backend sessions after changing those defaults.
+
+Framework pool gauges describe the application's frontend reservations and waiters, not
+PgBouncer backend utilization or PostgreSQL's max_connections. Observe the pooler's
+administrative statistics separately. See [pool admission and observations](DATABASE-SESSIONS.md)
+for connection limits, deadlines, ownership and metric definitions.
+
+Named connections provide explicit read-replica selection:
+
+    const connections = {
+        primary: { driver: 'pgsql' as const, url: primaryUrl, max: 5 },
+        read: { driver: 'pgsql' as const, url: replicaUrl, max: 5 },
+    };
+
+    // Declare both in createDatabaseBindings, with default: 'primary'.
+    const rows = await db.connection('read').execute({
+        text: 'SELECT id, title FROM notes WHERE category_id = $1',
+        params: [categoryId],
+    });
+
+Strata does not automatically route reads, promote replicas or provide cross-pool atomic
+transactions. Select the connection before opening a transaction; that transaction stays
+on its one pool. Use the primary for writes, authorization state requiring current data,
+and read-after-write consistency unless the application explicitly tolerates replication
+lag. Configure replica roles and server read-only enforcement; naming a connection read
+does not itself prevent writes. Each named connection has its own pool and observations,
+and each counts toward the deployment's connection budget.

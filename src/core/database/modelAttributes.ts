@@ -16,7 +16,13 @@ function snapshotAttributes(values: object): LoadedAttributes {
 	return Object.fromEntries(
 		Object.entries(values).map(([key, value]) => [
 			key,
-			Buffer.isBuffer(value) ? Buffer.from(value) : structuredClone(value),
+			Buffer.isBuffer(value)
+				? Buffer.from(value)
+				: value instanceof Date
+					? new Date(Date.prototype.getTime.call(value))
+					: value !== null && (typeof value === 'object' || typeof value === 'function')
+						? structuredClone(value)
+						: value,
 		]),
 	);
 }

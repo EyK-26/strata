@@ -22,6 +22,11 @@ import { createAuthMiddleware } from '@getstrata/core/http/authMiddleware';
 import { withJsonErrorHandling } from '@getstrata/core/http/response';
 
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
+
+const mfaSecrets = createMfaSecretCodec({
+	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+});
 
 const request = (authorization?: string) =>
 	new Request('http://example.test/', {
@@ -268,14 +273,14 @@ test('session and recovery adapters must return exact true before authentication
 	const code = '1111-2222-3333-4444-5555-6666-7777-8888';
 
 	const basic = new BasicAuthGuard({
-		mfaSecrets: createMfaSecretCodec(process.env),
+		mfaSecrets,
 		tokenPepper: resolveTokenPepper(process.env),
 		accounts: {
 			findByIdOrThrow: async () => ({
 				id: 1,
 				role: 'member',
 				mfa_enabled: true,
-				mfa_secret: 'unused',
+				mfa_secret: mfaSecrets.protectMfaSecret('JBSWY3DPEHPK3PXP'),
 				mfa_recovery_codes: JSON.stringify([
 					hashRecoveryCode(code, resolveTokenPepper(process.env)),
 				]),

@@ -73,4 +73,4 @@ function buildInClause(
 	return `${column}${negated ? ' NOT' : ''} IN (${placeholders})`;
 }
 
-export { buildInClause, IN_ARRAY_THRESHOLD };
+export { buildInClause, IN_ARRAY_THRESHOLD, POSTGRES_MAX_PARAMETERS };

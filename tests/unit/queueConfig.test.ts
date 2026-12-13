@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+	MAX_QUEUE_CONCURRENCY,
+	readQueueConcurrency,
 	readQueueVisibilityMs,
 	resolveQueueConfig,
 	resolveQueueRuntimeConfig,
+	snapshotQueueConcurrency,
 	snapshotQueueRetryPolicy,
 	snapshotQueueRuntimeConfig,
 } from '../../src/core/queue/queueConfig';
@@ -66,13 +69,16 @@ describe('queue configuration snapshots', () => {
 		const environment = {
 			APP_KEY_PREFIX: 'owner-a',
 			QUEUE_VISIBILITY_MS: '300',
+			QUEUE_CONCURRENCY: '4',
 		};
 
 		const captured = resolveQueueRuntimeConfig(environment);
 
 		environment.APP_KEY_PREFIX = 'owner-b';
 		environment.QUEUE_VISIBILITY_MS = 'bad';
+		environment.QUEUE_CONCURRENCY = 'bad';
 		expect(captured).toEqual({
+			concurrency: 4,
 			visibilityMs: 300,
 			queueKeys: ['owner-a:queue:high', 'owner-a:queue:default', 'owner-a:queue:low'],
 		});
@@ -92,12 +98,43 @@ describe('queue configuration snapshots', () => {
 
 		keys[0] = 'changed';
 		expect(snapshot.queueKeys[0]).toBe('high');
+		expect(snapshot.concurrency).toBe(1);
 		expect(() =>
 			snapshotQueueRuntimeConfig({
 				visibilityMs: 300,
 				queueKeys: ['same', 'same', 'low'],
 			}),
 		).toThrow();
+	});
+	test('concurrency defaults to one and rejects invalid environment and programmatic bounds', () => {
+		expect(readQueueConcurrency({})).toBe(1);
+		expect(readQueueConcurrency({ QUEUE_CONCURRENCY: '8' })).toBe(8);
+		expect(readQueueConcurrency({ QUEUE_CONCURRENCY: String(MAX_QUEUE_CONCURRENCY) })).toBe(256);
+		for (const value of ['0', '-1', '1.5', 'oops', 'Infinity', '257']) {
+			expect(() => readQueueConcurrency({ QUEUE_CONCURRENCY: value })).toThrow('QUEUE_CONCURRENCY');
+		}
+
+		for (const concurrency of [0, -1, 1.5, Number.NaN, Infinity, 257, '2', null]) {
+			expect(() => snapshotQueueConcurrency(concurrency as never)).toThrow('concurrency');
+			expect(() =>
+				snapshotQueueRuntimeConfig({
+					visibilityMs: 300,
+					queueKeys: ['high', 'default', 'low'],
+					concurrency: concurrency as never,
+				}),
+			).toThrow('concurrency');
+		}
+
+		const input = { visibilityMs: 300, queueKeys: ['h', 'd', 'l'], concurrency: 3 };
+
+		const captured = snapshotQueueRuntimeConfig({
+			...input,
+			queueKeys: ['h', 'd', 'l'],
+		});
+
+		input.concurrency = 9;
+		expect(captured.concurrency).toBe(3);
+		expect(Object.isFrozen(captured)).toBe(true);
 	});
 	test('visibility settings validate explicit sources', () => {
 		expect(readQueueVisibilityMs({})).toBe(60000);

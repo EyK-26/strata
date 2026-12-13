@@ -176,8 +176,10 @@ const neutralEdges: Readonly<
 			'database/modelRegistry',
 		],
 	},
+	[PATH('database/transactionSql')]: { values: [], types: ['database/driverPorts'] },
+	[PATH('database/modelHydration')]: { values: [], types: [] },
 	[PATH('database/transactionSession')]: {
-		values: ['database/errors', 'database/ormInternal'],
+		values: ['database/transactionSql', 'database/errors', 'database/ormInternal'],
 		types: [
 			'contracts/application',
 			'contracts/executionOperations',
@@ -225,8 +227,13 @@ const neutralEdges: Readonly<
 		types: ['database/sqlDialects', 'database/table', 'database/types', 'database/whereBuilder'],
 	},
 	[PATH('database/queryWrite')]: {
-		values: ['database/queryClauses', 'database/querySql', 'database/queryWhere'],
-		types: ['database/sqlDialects', 'database/table', 'database/types'],
+		values: [
+			'database/queryMembership',
+			'database/queryClauses',
+			'database/querySql',
+			'database/queryWhere',
+		],
+		types: ['database/whereBuilder', 'database/sqlDialects', 'database/table', 'database/types'],
 	},
 	[PATH('database/relationQueries')]: {
 		values: ['database/query', 'database/queryMembership'],
@@ -253,7 +260,10 @@ const neutralEdges: Readonly<
 		],
 		types: ['contracts/application', 'database/driverPorts'],
 	},
-	[PATH('database/nativeTransactions')]: { values: [], types: ['database/driverPorts'] },
+	[PATH('database/nativeTransactions')]: {
+		values: ['database/transactionSql'],
+		types: ['database/driverPorts'],
+	},
 	[PATH('database/postgresNative')]: { values: [], types: [] },
 	[PATH('database/acquisitionMetrics')]: { values: [], types: [] },
 	[PATH('http/databaseError')]: { values: ['database/errors', 'errors/http'], types: [] },
@@ -346,7 +356,7 @@ const neutralEdges: Readonly<
 		],
 	},
 	[PATH('database/ormInternal')]: {
-		values: ['contracts/token', 'database/errors'],
+		values: ['database/modelHydration', 'contracts/token', 'database/errors'],
 		types: [
 			'contracts/executionOwnership',
 			'database/baseRepository',
@@ -391,6 +401,8 @@ const neutralEdges: Readonly<
 	},
 	[PATH('database/baseRepository')]: {
 		values: [
+			'database/errors',
+			'database/queryWrite',
 			'database/ormInternal',
 			'database/queryPlanSnapshot',
 			'database/repositoryAggregates',
@@ -519,6 +531,7 @@ const neutralEdges: Readonly<
 	},
 	[PATH('database/modelDeclaration')]: {
 		values: [
+			'database/ormInternal',
 			'database/definitions',
 			'database/baseRepository',
 			'database/model',
@@ -528,6 +541,10 @@ const neutralEdges: Readonly<
 	},
 	[PATH('database/modelPersistence')]: {
 		values: [
+			'database/errors',
+			'database/baseRepository',
+			'database/queryPlanSnapshot',
+			'database/repositoryPorts',
 			'database/ormInternal',
 			'database/modelAccess',
 			'database/modelAttributes',
@@ -577,6 +594,7 @@ const neutralEdges: Readonly<
 	},
 	[PATH('database/modelQuery')]: {
 		values: [
+			'database/modelPersistence',
 			'database/modelRelationLoader',
 			'database/errors',
 			'database/ormInternal',
@@ -717,6 +735,7 @@ const neutralEdges: Readonly<
 	},
 	[PATH('database/repositoryQuery')]: {
 		values: [
+			'database/queryWrite',
 			'database/ormInternal',
 			'database/baseRepository',
 			'database/pluck',
@@ -988,6 +1007,7 @@ function allows(file: string, edge: DependencyEdge): boolean {
 			PATH('database/modelRegistry'),
 			PATH('database/modelFacade'),
 			PATH('database/modelAttributes'),
+			PATH('database/model'),
 		].includes(file) &&
 		edge.path === 'node:util'
 	) {

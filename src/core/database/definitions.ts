@@ -87,7 +87,11 @@ type ModelObserver<M> = Partial<
 		| 'saving'
 		| 'saved'
 		| 'deleting'
-		| 'deleted',
+		| 'deleted'
+		| 'forceDeleting'
+		| 'forceDeleted'
+		| 'restoring'
+		| 'restored',
 		(model: M) => unknown
 	>
 >;
@@ -279,6 +283,7 @@ interface BoundModel<R extends object, K extends keyof R & string, M extends Mod
 	newFromTrustedRecord(record: object, exists?: boolean): M;
 
 	create(values: ModelWriteValues<R>, forced?: ModelWriteValues<R>): Promise<M>;
+	insertMany(values: readonly ModelWriteValues<R>[]): Promise<number>;
 	find(id: R[K]): Promise<M | null>;
 	findOrFail(id: R[K], errorFactory?: (id: unknown) => Error): Promise<M>;
 	all(options?: Omit<QueryOptions<R>, 'where' | 'select'>): Promise<M[]>;

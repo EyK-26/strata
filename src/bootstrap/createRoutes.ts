@@ -27,7 +27,7 @@ function createRoutes(dependencies: AppDependencies): AppRouteMap {
 		modules: [],
 	});
 
-	const healthRoutes = createHealthRoutes(dependencies);
+	const healthRoutes = { ...createHealthRoutes(dependencies) };
 
 	const metricsRoutes = createMetricsRoutes();
 

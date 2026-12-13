@@ -11,7 +11,6 @@ import {
 	bootstrapSubpathExternalFlags,
 	CORE_SHARED_SUBPATH_SET,
 	CORE_STANDALONE_SUBPATHS,
-	coreSubpathExternalFlags,
 } from './core-shared-subpaths.ts';
 import { renderSubpathEntry } from './subpath-entry.ts';
 
@@ -436,83 +435,54 @@ async function updatePackageJson(
 
 	packageJson.exports = exports;
 
+	if (packageDir.endsWith('strata-core')) {
+		packageJson.scripts.build = 'bun run build:bundle && bun run build:types';
+		packageJson.scripts['build:bundle'] = 'bun ../../scripts/build-core.ts';
+		packageJson.scripts['build:types'] = 'tsc -p tsconfig.types.json';
+		for (const script of ['build:internal', 'build:shims', 'build:subpaths']) {
+			delete packageJson.scripts[script];
+		}
+
+		await writeFile(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`, 'utf8');
+
+		return;
+	}
+
 	const relativeEntries = buildEntries.map((entry) => relative(packageDir, entry)).join(' ');
 
-	const optionalPeerExternals = packageDir.includes('bootstrap')
-		? ' --external @getstrata/core'
-		: ' --external @node-saml/node-saml';
+	const optionalPeerExternals = ' --external @getstrata/core';
 
-	const telemetryExternals = packageDir.includes('strata-core')
-		? " --external '@opentelemetry/*'"
-		: '';
-
-	// Unlike subpath bundles, the core root must retain every legacy shared owner.
-	// Externalizing the package root also externalizes all subpaths in Bun.
 	const standaloneExternal = CORE_STANDALONE_SUBPATHS.map(
 		(subpath) => ` --external @getstrata/core/${subpath}`,
 	).join('');
 
-	const privateExternal = packageDir.includes('strata-core')
-		? " --external '#strata-orm-internal' --external '#strata-orm-runtime' --external '#strata-test-state'"
-		: " --external '#strata-http-route' --external '#strata-job-discovery'";
+	const privateExternal = " --external '#strata-http-route' --external '#strata-job-discovery'";
 
 	packageJson.scripts['build:bundle'] =
-		`bun build index.ts --outdir dist --target bun --external bun${telemetryExternals}${optionalPeerExternals}${standaloneExternal}${privateExternal}`;
-	packageJson.scripts['build:shims'] = packageDir.includes('strata-core')
-		? 'bun ../../scripts/write-core-shared-shims.ts'
-		: 'bun ../../scripts/write-bootstrap-shared-shims.ts';
-	const coreExternal = packageDir.includes('strata-core')
-		? ` ${coreSubpathExternalFlags(CORE_SUBPATHS)}`
-		: '';
-
+		`bun build index.ts --outdir dist --target bun --external bun${optionalPeerExternals}${standaloneExternal}${privateExternal}`;
+	packageJson.scripts['build:shims'] = 'bun ../../scripts/write-bootstrap-shared-shims.ts';
 	const bootstrapExternal = packageDir.includes('bootstrap')
 		? ` ${bootstrapSubpathExternalFlags(BOOTSTRAP_SUBPATHS, CORE_SUBPATHS)}`
 		: '';
 
 	packageJson.scripts['build:subpaths'] = relativeEntries
-		? `bun build ${relativeEntries} --outdir dist --root . --target bun --external bun${telemetryExternals}${packageDir.includes('strata-core') ? ' --external @node-saml/node-saml' : ''}${coreExternal}${bootstrapExternal}${privateExternal}`
+		? `bun build ${relativeEntries} --outdir dist --root . --target bun --external bun${bootstrapExternal}${privateExternal}`
 		: 'true';
-	packageJson.scripts['build:types'] = packageDir.includes('bootstrap')
-		? 'tsc -p tsconfig.types.json && bun ../../scripts/prune-bootstrap-dist-types.ts'
-		: 'tsc -p tsconfig.types.json';
-
-	if (packageDir.includes('strata-core')) {
-		// Package-private identity shared by root and subpath bundles, never exported.
-		packageJson.imports = {
-			...packageJson.imports,
-			'#strata-test-state': {
-				types: './dist/core/testingState.d.ts',
-				default: './dist/internal/testingState.js',
-			},
-			'#strata-orm-internal': {
-				types: './dist/core/database/ormInternal.d.ts',
-				default: './dist/internal/ormInternal.js',
-			},
-			'#strata-orm-runtime': {
-				types: './dist/core/database/ormRuntime.d.ts',
-				default: './dist/internal/ormRuntime.js',
-			},
-		};
-		packageJson.scripts['build:internal'] =
-			`bun build internal/testingState.ts internal/ormInternal.ts internal/ormRuntime.ts --outdir dist/internal --target bun${coreExternal}${privateExternal}`;
-		packageJson.scripts['build:verify-standalone'] =
-			'bun ../../scripts/verify-core-standalone-subpaths.ts';
-	} else {
-		packageJson.imports = {
-			...packageJson.imports,
-			'#strata-job-discovery': {
-				types: './dist/bootstrap/jobDiscoveryState.d.ts',
-				default: './dist/internal/jobDiscoveryState.js',
-			},
-			'#strata-http-route': {
-				types: './dist/bootstrap/ownedHttpRoute.d.ts',
-				default: './dist/internal/ownedHttpRoute.js',
-			},
-		};
-		packageJson.scripts['build:internal'] =
-			`bun build internal/ownedHttpRoute.ts internal/jobDiscoveryState.ts --outdir dist/internal --target bun${bootstrapExternal}${privateExternal}`;
-	}
-
+	packageJson.scripts['build:types'] =
+		'tsc -p tsconfig.types.json && bun ../../scripts/prune-bootstrap-dist-types.ts';
+	packageJson.imports = {
+		...packageJson.imports,
+		'#strata-job-discovery': {
+			types: './dist/bootstrap/jobDiscoveryState.d.ts',
+			default: './dist/internal/jobDiscoveryState.js',
+		},
+		'#strata-http-route': {
+			types: './dist/bootstrap/ownedHttpRoute.d.ts',
+			default: './dist/internal/ownedHttpRoute.js',
+		},
+	};
+	packageJson.scripts['build:internal'] =
+		`bun build internal/ownedHttpRoute.ts internal/jobDiscoveryState.ts --outdir dist/internal --target bun${bootstrapExternal}${privateExternal}`;
 	// Clear dist so removed subpaths do not linger in the tarball.
 	packageJson.scripts.build =
 		'rm -rf dist && bun run build:internal && bun run build:bundle && bun run build:shims && bun run build:subpaths && bun run build:types';

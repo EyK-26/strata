@@ -1,12 +1,13 @@
 import { RecordNotFoundError } from '@getstrata/core/database/errors';
 
-import { getBindingPorts } from '#strata-orm-internal';
+import { delegateOrmTerminal, getBindingPorts, ormTerminalRun } from '#strata-orm-internal';
 
 import type { CursorPaginatedResult, KeysetCursor, KeysetOptions } from '../pagination/index.ts';
 
 import type BaseRepository from './baseRepository.ts';
 import { BoundModelFacade, getModelBinding, type Model, runObservers } from './model.ts';
 import { applyCasts, hydrateValue } from './modelAttributes.ts';
+import { prepareModelUpdate } from './modelPersistence.ts';
 import {
 	eagerLoadOnModels,
 	flattenRelationNames,
@@ -27,8 +28,14 @@ import type {
 	MorphOneRelation,
 	MorphToRelation,
 } from './relationships.ts';
-import { type RepositoryQuery, snapshotRepositoryQuery } from './repositoryQuery.ts';
-import type { ModelWhere, QueryLockOptions, QueryOptions, QueryWhere } from './types.ts';
+import { RepositoryQuery, snapshotRepositoryQuery } from './repositoryQuery.ts';
+import type {
+	ModelWhere,
+	ModelWriteValues,
+	QueryLockOptions,
+	QueryOptions,
+	QueryWhere,
+} from './types.ts';
 
 /** The facade a query was built from, checked at use; row and key types are erased. */
 function modelStatics(model: object): BoundModelFacade<Record<string, unknown>, 'id', AnyModel> {
@@ -165,6 +172,12 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	): Promise<V> {
 		const facade = modelStatics(this.modelClass);
 
+		const run = ormTerminalRun(
+			this,
+			facade.binding.run,
+			getBindingPorts(facade.binding).assertActive,
+		);
+
 		let plan: ModelQuery<TModel, TCounts>;
 
 		let captured: A | undefined;
@@ -174,12 +187,12 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			captured = snapshotQueryPlan(input);
 			plan = this.snapshot();
 		} catch (error) {
-			return facade.binding.run(() => {
+			return run(() => {
 				throw error;
 			});
 		}
 
-		return facade.binding.run(() => work(plan, captured));
+		return run(() => work(plan, captured));
 	}
 
 	with(...relations: RelationNameInput[]): this {
@@ -233,7 +246,13 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			(limit) =>
 				this.terminal(
 					async (plan, captured) => {
-						const rows = await plan.query.project(captured.columns, captured.limit);
+						const rows = await delegateOrmTerminal(
+							plan.query,
+							plan.query.project,
+							RepositoryQuery.prototype.project,
+							captured.columns,
+							captured.limit,
+						);
 
 						return rows.map((row) => hydrate(plan, row));
 					},
@@ -242,7 +261,10 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			(options) =>
 				this.terminal(
 					async (plan, captured) => {
-						const page = await plan.query.projectKeyset(
+						const page = await delegateOrmTerminal(
+							plan.query,
+							plan.query.projectKeyset,
+							RepositoryQuery.prototype.projectKeyset,
 							captured.columns,
 							erasedKeysetOptions(captured.options),
 						);
@@ -257,7 +279,15 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			() =>
 				this.terminal(
 					async (plan, captured) => {
-						const row = (await plan.query.project(captured.columns, 1))[0];
+						const row = (
+							await delegateOrmTerminal(
+								plan.query,
+								plan.query.project,
+								RepositoryQuery.prototype.project,
+								captured.columns,
+								1,
+							)
+						)[0];
 
 						return row ? hydrate(plan, row) : null;
 					},
@@ -357,7 +387,12 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this.terminal(async (plan, captured) => {
 			const eager = [...plan.eager];
 
-			const { data, meta } = await plan.query.paginate(captured);
+			const { data, meta } = await delegateOrmTerminal(
+				plan.query,
+				plan.query.paginate,
+				RepositoryQuery.prototype.paginate,
+				captured,
+			);
 
 			return { data: await plan.hydrateRows(data, eager), meta };
 		}, options);
@@ -564,11 +599,40 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this;
 	}
 
+	/** Set-based writes apply assignment, casts and scopes without per-model observers or effects. */
+	update(changes: ModelWriteValues<ModelAttributes<TModel>>): Promise<number> {
+		return this.terminal(async (plan, values) => {
+			plan.assertNoWriteEagerLoads();
+
+			const payload = await prepareModelUpdate(modelStatics(plan.modelClass), values);
+
+			return plan.query.update(payload);
+		}, changes);
+	}
+
+	/** Set-based delete applies the query scopes and the table's soft-delete policy. */
+	delete(): Promise<number> {
+		return this.terminal((plan) => {
+			plan.assertNoWriteEagerLoads();
+
+			return plan.query.delete();
+		});
+	}
+
+	private assertNoWriteEagerLoads(): void {
+		if (this.eager.length) {
+			throw new Error('Conditional writes do not support eager loading.');
+		}
+	}
+
 	get(): Promise<ModelQueryResult<TModel, TCounts>[]> {
 		return this.terminal(async (plan) => {
 			const eager = [...plan.eager];
 
-			return await plan.hydrateRows(await plan.query.get(), eager);
+			return await plan.hydrateRows(
+				await delegateOrmTerminal(plan.query, plan.query.get, RepositoryQuery.prototype.get),
+				eager,
+			);
 		});
 	}
 
@@ -580,7 +644,13 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		) => boolean | void | Promise<boolean | void>,
 	): Promise<void> {
 		return this.terminal(async (plan) =>
-			plan.query.chunk(count, async (rows) => callback(await plan.hydrateRows(rows))),
+			delegateOrmTerminal(
+				plan.query,
+				plan.query.chunk,
+				RepositoryQuery.prototype.chunk,
+				count,
+				async (rows) => callback(await plan.hydrateRows(rows)),
+			),
 		);
 	}
 
@@ -592,7 +662,13 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		) => boolean | void | Promise<boolean | void>,
 	): Promise<void> {
 		return this.terminal(async (plan) =>
-			plan.query.chunkById(count, async (rows) => callback(await plan.hydrateRows(rows))),
+			delegateOrmTerminal(
+				plan.query,
+				plan.query.chunkById,
+				RepositoryQuery.prototype.chunkById,
+				count,
+				async (rows) => callback(await plan.hydrateRows(rows)),
+			),
 		);
 	}
 
@@ -625,7 +701,12 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this.terminal(async (plan, captured) => {
 			const eager = [...plan.eager];
 
-			const page = await plan.query.keysetPaginate(erasedKeysetOptions(captured));
+			const page = await delegateOrmTerminal(
+				plan.query,
+				plan.query.keysetPaginate,
+				RepositoryQuery.prototype.keysetPaginate,
+				erasedKeysetOptions(captured),
+			);
 
 			return { ...page, data: await plan.hydrateRows(page.data, eager) };
 		}, options);
@@ -693,7 +774,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	first(): Promise<ModelQueryResult<TModel, TCounts> | null> {
 		return this.terminal(async (plan) => {
 			plan.query.limit(1);
-			const models = await plan.get();
+			const models = await delegateOrmTerminal(plan, plan.get, ModelQuery.prototype.get);
 
 			return models[0] ?? null;
 		});
@@ -701,7 +782,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	count(): Promise<number> {
 		return this.terminal(async (plan) => {
-			return plan.query.count();
+			return delegateOrmTerminal(plan.query, plan.query.count, RepositoryQuery.prototype.count);
 		});
 	}
 
@@ -732,7 +813,12 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	value(column: string): Promise<unknown> {
 		return this.terminal(async (plan) => {
-			const value = await plan.query.value(column);
+			const value = await delegateOrmTerminal(
+				plan.query,
+				plan.query.value,
+				RepositoryQuery.prototype.value,
+				column,
+			);
 
 			return castPluckedValue(plan.modelClass, column, value);
 		});
@@ -742,7 +828,9 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this.terminal(async (plan, captured) => {
 			const primaryKey = modelStatics(plan.modelClass).repository().getTable().primaryKey;
 
-			return plan.whereDynamic(primaryKeyWhere(primaryKey, captured)).first();
+			plan.whereDynamic(primaryKeyWhere(primaryKey, captured));
+
+			return delegateOrmTerminal(plan, plan.first, ModelQuery.prototype.first);
 		}, id);
 	}
 
@@ -752,7 +840,12 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	): Promise<ModelQueryResult<TModel, TCounts>> {
 		return this.terminal(
 			async (plan, captured) => {
-				const model = await plan.find(captured.id);
+				const model = await delegateOrmTerminal(
+					plan,
+					plan.find,
+					ModelQuery.prototype.find,
+					captured.id,
+				);
 
 				if (model) {
 					return model;

@@ -152,7 +152,7 @@ test('cookie runtime captures signed URL, OAuth, password confirmation, SAML and
 	expect(config.signatureSecret).toBe('session-secret-for-runtime-tests');
 	expect(config.oauth.secret).toBe(config.signatureSecret);
 	expect(config.passwordConfirmation.ttlSeconds).toBe(90);
-	expect(config.passwordConfirmation.cookieName).toBe('acme_password_confirmed');
+	expect(config.passwordConfirmation.cookieName).toBe('__Host-acme_password_confirmed');
 	expect(config.saml?.spEntityId).toBe('acme');
 	expect(config.scimTenantForToken('tenant-secret')).toBe(7);
 	expect(config.scimTenantForToken('replacement')).toBeNull();

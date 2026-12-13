@@ -516,7 +516,7 @@ function createHealthRoutes(
 	dependencies: AppDependencies,
 	options: CreateHealthRoutesOptions = {},
 ) {
-	return { ...new HealthRoutes(dependencies, options) };
+	return new HealthRoutes(dependencies, options);
 }
 
 const checkDatabase = pingDatabase;
