@@ -965,7 +965,7 @@ describe('create-strata generate', () => {
 		expect(authModule).toContain('runAuthWrite');
 		expect(authModule).toContain('createSamlStateCookie(authServices.config.oauth)');
 		expect(authModule).not.toContain('createOAuthStateCookie');
-		expect(authModule).toContain('JSON.stringify(authServices.roleAbilities(user.role))');
+		expect(authModule).toContain('grantTokenAbilities(abilities, authServices.roleAbilities(user.role))');
 		expect(authModule).toContain('abilities: authServices.roleAbilities(user.role)');
 		expect(authModule).toContain('const signing = authServices.config.jwt;');
 		expect(authModule).toContain('ports.database.model(User).create({');
@@ -1186,7 +1186,7 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('ports.database.model(User).create({');
 		expect(auth).toContain('database.model(ApiToken).create({');
 		expect(auth).toContain('ports.database.model(AuthOneTimeToken).create({');
-		expect(auth).toContain('JSON.stringify(authServices.roleAbilities(user.role))');
+		expect(auth).toContain('grantTokenAbilities(abilities, authServices.roleAbilities(user.role))');
 		expect(auth).toContain('parseJsonBody(request, parseRegisterCredentials)');
 		expect(auth).toContain('parseJsonBody(request, parseLoginCredentials)');
 		expect(auth).toContain('parseLoginCredentials');
@@ -1293,7 +1293,7 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('/api/v1/auth/register');
 		expect(auth).toContain('/api/v1/auth/forgot-password');
 		expect(auth).toContain('parseJsonBody(request, parseRegisterCredentials)');
-		expect(auth).toContain('parseJsonBody(request, parseLoginCredentials)');
+		expect(auth).toContain('parseJsonBody(request, parseTokenCredentials)');
 		expect(auth).toMatch(
 			/"\/api\/v1\/auth\/reset-password":\s*\{\s*POST:\s*kernel\.route\(controller\.resetPassword,\s*\{ signed: true, identity: true \}\)/,
 		);
@@ -3601,7 +3601,12 @@ export default probeModule;
 				const login = await fetch(`${origin}/api/v1/auth/login`, {
 					method: 'POST',
 					headers: csrf.headers,
-					body: JSON.stringify({ email: 'demo@example.com', password: 'StrataDemo!ChangeMe' }),
+					body: JSON.stringify({
+						email: 'demo@example.com',
+						password: 'StrataDemo!ChangeMe',
+						token_name: 'Inventory sync',
+						abilities: [],
+					}),
 				});
 
 				expect(login.status).toBe(200);
@@ -3618,10 +3623,15 @@ export default probeModule;
 
 				const stored = (await executeFixture(
 					run,
-					'SELECT expires_at FROM api_tokens ORDER BY id DESC LIMIT 1',
+					'SELECT name, abilities, last_used_at, expires_at FROM api_tokens ORDER BY id DESC LIMIT 1',
 				)) as Array<{ expires_at: string | null }>;
 
 				expect(stored[0]?.expires_at).toBeTruthy();
+				expect(stored[0]).toMatchObject({
+					name: 'Inventory sync',
+					abilities: '[]',
+					last_used_at: null,
+				});
 
 				const me = await fetch(`${origin}/api/v1/auth/me`, {
 					headers: { authorization: `Bearer ${minted.token}` },
@@ -3632,6 +3642,10 @@ export default probeModule;
 					{ event: 'auth.login', outcome: 'denied', mechanism: 'password' },
 					{ event: 'auth.login', outcome: 'success', mechanism: 'password' },
 				]);
+
+				expect(
+					await executeFixture(run, 'SELECT last_used_at IS NOT NULL AS used FROM api_tokens'),
+				).toEqual([{ used: true }]);
 
 				// Backdate the stored expiry: the same token must now be unauthorized.
 				await executeFixture(

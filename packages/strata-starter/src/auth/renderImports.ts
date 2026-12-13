@@ -20,7 +20,7 @@ export function renderAuthImports({
 	| 'jsonCookieAccounts'
 >) {
 	const imports: string[] = [
-		`import { recordAuthEventAfterCommit, prepareAccountMail, registerAccount, completeAccountToken, authenticatePasswordAccount, withLoginAccount, parseLoginCredentials, parseRegisterCredentials, parseForgotPasswordEmail } from "@getstrata/bootstrap/auth/accountWorkflows";`,
+		`import { recordAuthEventAfterCommit, prepareAccountMail, registerAccount, completeAccountToken, authenticatePasswordAccount, withLoginAccount, parseLoginCredentials,${plan.decisions.token ? ' parseTokenCredentials, grantTokenAbilities,' : ''} parseRegisterCredentials, parseForgotPasswordEmail } from "@getstrata/bootstrap/auth/accountWorkflows";`,
 	];
 
 	if (plan.decisions.token || saml || github || oidc) {

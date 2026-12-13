@@ -26,14 +26,45 @@ function renderAuthDirectory(plan: StarterFeaturePlan): string | null {
 
     const expiresAt = tokenRow.get("expires_at");
 
-    if (expiresAt && new Date(String(expiresAt)).getTime() <= Date.now()) {
+    const expiry = expiresAt instanceof Date ? expiresAt.getTime() : Date.parse(String(expiresAt));
+
+    if (!Number.isFinite(expiry) || expiry <= Date.now()) {
+      return null;
+    }
+
+    let abilities: string[];
+
+    try {
+      const claims: unknown = JSON.parse(String(tokenRow.get("abilities")));
+
+      if (!Array.isArray(claims) || claims.some((item) => typeof item !== "string" || !item || item === "*")) {
+        return null;
+      }
+
+      abilities = claims;
+    } catch {
       return null;
     }
 
     const user_id = Number(tokenRow.get("user_id"));
 
     const user = await withAuthIdentifier(ports, user_id, async (database) => {
-      return await database.model(User).find(user_id);
+      const account = await database.model(User).find(user_id);
+
+      if (!account || !mapUserRow(account).is_active) {
+        return null;
+      }
+
+      // Coalesce writes during bursts. A concurrent touch must never move the timestamp backwards.
+      const last = tokenRow.get("last_used_at");
+
+      if (!last || Date.now() - (last instanceof Date ? last.getTime() : Date.parse(String(last))) >= 60_000) {
+        await database.model(ApiToken).repository().updateWhere({
+          last_used_at: database.dialect.timestampValue(new Date()),
+        }, { where: { id: tokenRow.get("id"), user_id, token_hash: hashed, last_used_at: last } });
+      }
+
+      return account;
     });
 
     if (!user) {
@@ -41,18 +72,6 @@ function renderAuthDirectory(plan: StarterFeaturePlan): string | null {
     }
 
     const record = mapUserRow(user);
-
-    if (!record.is_active) {
-      return null;
-    }
-
-    let abilities: string[] = [];
-
-    try {
-      abilities = JSON.parse(String(tokenRow.get("abilities") ?? "[]")) as string[];
-    } catch {
-      abilities = [];
-    }
 
     return {
       id: user_id,

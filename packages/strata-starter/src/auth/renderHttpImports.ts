@@ -55,7 +55,9 @@ export function renderAuthHttpImports(
 			add('ConflictError', 'generateRecoveryCodes', 'hashRecoveryCode');
 		}
 	} else {
-		add('parseLoginCredentials');
+		if (target === 'web' || cookie || plan.decisions.jwt) {
+			add('parseLoginCredentials');
+		}
 
 		if (target === 'web' || jsonAccounts) {
 			add(
@@ -89,6 +91,7 @@ export function renderAuthHttpImports(
 
 			if (plan.decisions.token) {
 				add('randomBytes', 'hashApiToken', 'ApiToken');
+				add('parseTokenCredentials', 'grantTokenAbilities');
 			}
 
 			if (plan.decisions.jwt) {

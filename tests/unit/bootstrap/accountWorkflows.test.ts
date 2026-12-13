@@ -3,9 +3,11 @@ import { expect, test } from 'bun:test';
 import {
 	authenticatePasswordAccount,
 	completeAccountToken,
+	grantTokenAbilities,
 	parseForgotPasswordEmail,
 	parseLoginCredentials,
 	parseRegisterCredentials,
+	parseTokenCredentials,
 	prepareAccountMail,
 	registerAccount,
 	withLoginAccount,
@@ -74,6 +76,32 @@ test('credential parsing normalizes email and enforces registration password pol
 	expect(() =>
 		parseRegisterCredentials({ name: 'Member', email: 'member@example.com', password: 'short' }),
 	).toThrow();
+});
+
+test('personal tokens default to identity only and cannot exceed current grants', () => {
+	const login = { email: 'member@example.com', password: 'secret' };
+
+	expect(parseTokenCredentials(login)).toEqual({ ...login, tokenName: 'api', abilities: [] });
+
+	const request = parseTokenCredentials({
+		...login,
+		token_name: '  Mobile  ',
+		abilities: ['orders:read', 'orders:read'],
+	});
+
+	expect(request.tokenName).toBe('Mobile');
+	expect(request.abilities).toEqual(['orders:read']);
+	expect(grantTokenAbilities(request.abilities, ['*'])).toEqual(['orders:read']);
+	expect(grantTokenAbilities(request.abilities, ['orders:read'])).toEqual(['orders:read']);
+	expect(() => grantTokenAbilities(request.abilities, ['orders:write'])).toThrow();
+
+	for (const abilities of [null, 'read', ['*'], [1], [''], Array(65).fill('read')]) {
+		expect(() => parseTokenCredentials({ ...login, abilities })).toThrow();
+	}
+
+	for (const token_name of [' ', 'two\nlines', 'x'.repeat(81)]) {
+		expect(() => parseTokenCredentials({ ...login, token_name })).toThrow();
+	}
 });
 
 test('registration only neutralizes verified uniqueness races after transaction unwind', async () => {

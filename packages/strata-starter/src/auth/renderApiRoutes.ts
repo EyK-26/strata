@@ -38,7 +38,7 @@ export function renderApiAuthRoutes(
 						actions,
 						'loginWithToken',
 						`async (request, _ports) => {
-            const { email, password, mfa_code } = await parseJsonBody(request, parseLoginCredentials);
+            const { email, password, mfa_code, tokenName, abilities } = await parseJsonBody(request, parseTokenCredentials);
 
             const refused = await authServices.credentialAdmission(request, email);
 
@@ -78,9 +78,9 @@ export function renderApiAuthRoutes(
             await runAuthWrite(_ports, user.id, async (_ports) => {
               await _ports.database.model(ApiToken).create({
                 user_id: user.id,
-                name: "api",
+                name: tokenName,
                 token_hash: hashApiToken(plain, authServices.config.tokenPepper),
-                abilities: JSON.stringify(authServices.roleAbilities(user.role)),
+                abilities: JSON.stringify(grantTokenAbilities(abilities, authServices.roleAbilities(user.role))),
                 expires_at: authTimestamp(_ports, expiresAt),
               });
             });
