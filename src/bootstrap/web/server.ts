@@ -730,6 +730,18 @@ export function createInProcessHandler(options: {
 }): ((request: Request) => Promise<Response>) & { drain(): Promise<void> } {
 	const declarations = compileRouteMap(options.routes);
 
+	for (const [path, value] of Object.entries(declarations)) {
+		if (
+			value instanceof Blob ||
+			(value &&
+				typeof value === 'object' &&
+				!(value instanceof Response) &&
+				('dir' in value || Object.prototype.toString.call(value) === '[object HTMLBundle]'))
+		) {
+			throw new TypeError('In-process requests do not support native asset routes: ' + path);
+		}
+	}
+
 	const active = new Set<Promise<unknown>>();
 
 	const track: TrackRequest = (work) => {
@@ -766,18 +778,6 @@ export function createInProcessHandler(options: {
 
 	const patterns = Object.entries(routes)
 		.map(([path, handler]) => {
-			const value = declarations[path];
-
-			if (
-				value instanceof Blob ||
-				(value &&
-					typeof value === 'object' &&
-					!(value instanceof Response) &&
-					('dir' in value || Object.prototype.toString.call(value) === '[object HTMLBundle]'))
-			) {
-				throw new TypeError('In-process requests do not support native asset routes: ' + path);
-			}
-
 			const names: string[] = [];
 
 			const rank: number[] = [];

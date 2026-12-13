@@ -81,7 +81,12 @@ for (const tenancy of ['rls', 'none'] as const) {
 			expect(sql).not.toContain('NOINHERIT BYPASSRLS');
 		}
 
-		await Bun.write(join(app, 'commands.ts'), 'export const resolveDatabaseOptions=()=>{};');
+		const probeDirectory = join(app, 'src/bootstrap');
+
+		await Bun.write(
+			join(probeDirectory, 'commands.ts'),
+			'export const resolveDatabaseOptions=()=>{};',
+		);
 		const probe = database
 			.replace('"@getstrata/bootstrap/databaseCommands"', '"./commands.ts"')
 			.replace(
@@ -89,12 +94,17 @@ for (const tenancy of ['rls', 'none'] as const) {
 				JSON.stringify(join(import.meta.dir, '../../../src/core/runtime/appEnv.ts')),
 			);
 
-		await Bun.write(join(app, 'database-probe.ts'), probe);
-		const { databaseEnvironment } = await import(join(app, 'database-probe.ts'));
+		await Bun.write(join(probeDirectory, 'database-probe.ts'), probe);
+		const { databaseEnvironment } = await import(join(probeDirectory, 'database-probe.ts'));
+
+		const { default: config } = await import(join(app, 'src/config/app.ts'));
+
+		expect(config.tenancy).toBe(tenancy);
 
 		const local = databaseEnvironment({ APP_ENV: 'local' });
 
 		expect(local.DATABASE_URL).toBe(defaultDatabaseUrl('local-ops'));
+		expect(local.DATABASE_URL).toBe(config.defaults.DATABASE_URL);
 		expect(local.OPERATIONS_DATABASE_URL).toBe(
 			tenancy === 'rls' ? defaultOperationsDatabaseUrl('local-ops') : undefined,
 		);
