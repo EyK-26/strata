@@ -5,6 +5,7 @@ import { copyTree, removeIfExists, writeText } from './copy.ts';
 import { createProjectEnvironment } from './createEnvironment.ts';
 import { usesComposePostgres } from './databaseDefaults.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
+import { installCapability } from './installCapability.ts';
 import type { ParsedFlags } from './parseArgs.ts';
 import { parseCreateStrataArgs, usage } from './parseArgs.ts';
 import { resolveStarterPlan } from './prompt.ts';
@@ -434,6 +435,25 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 	let flags: ParsedFlags;
 
 	try {
+		const [command] = argv;
+
+		if (command?.startsWith('install:')) {
+			if (argv.length !== 1) {
+				throw new Error('Run the installer without options in the project directory.');
+			}
+
+			const files = installCapability(cwd, command, resolveTemplateRoot(), generateProject);
+
+			if (files.length === 0) {
+				console.log('Capability already installed.');
+			} else {
+				console.log(files.join('\n'));
+				console.log('Review .env.example, configure .env, run bun install and bun run db:migrate.');
+			}
+
+			return 0;
+		}
+
 		flags = parseCreateStrataArgs(argv);
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : error);

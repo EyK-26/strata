@@ -1,5 +1,5 @@
 import { auditLogStatements } from '../../../src/core/audit/auditSchema.ts';
-import { generatedRlsBootstrapSql } from '../../../src/core/tenant/enableTenantRls.ts';
+import { enableTenantRlsSql, generatedRlsBootstrapSql } from '../../../src/core/tenant/enableTenantRls.ts';
 
 import { starterCredentialTables, type StarterFeaturePlan } from './featurePlan.ts';
 
@@ -19,6 +19,51 @@ const SQL_COLUMNS = Object.freeze({
 	timestampNull: 'TIMESTAMPTZ',
 	bool: 'BOOLEAN NOT NULL DEFAULT FALSE',
 });
+
+function samlTable(): string {
+	const d = SQL_COLUMNS;
+
+	return `CREATE TABLE IF NOT EXISTS auth_saml_assertions (
+    assertion_id ${d.keyText} PRIMARY KEY,
+    consumed_at ${d.timestamp}
+  )`;
+}
+
+function tokenTable(plan: StarterFeaturePlan): string {
+	const d = SQL_COLUMNS;
+
+	return `CREATE TABLE IF NOT EXISTS api_tokens (
+    id ${d.id},
+    user_id INTEGER NOT NULL,${plan.decisions.rls ? '\n    tenant_id INTEGER NOT NULL REFERENCES tenant(id),' : ''}
+    name ${d.text} NOT NULL,
+    token_hash ${d.keyText} NOT NULL UNIQUE,
+    abilities ${d.defaultText} NOT NULL DEFAULT '[]',
+    expires_at ${d.timestampNull},
+    last_used_at ${d.timestampNull},
+    created_at ${d.timestamp}
+  )`;
+}
+
+function tenantTable(): string {
+	const d = SQL_COLUMNS;
+
+	return `CREATE TABLE IF NOT EXISTS tenant (
+    id ${d.id},
+    slug ${d.keyText} NOT NULL UNIQUE
+  )`;
+}
+
+function tokenPolicies(): string[] {
+	return [
+		'DROP POLICY IF EXISTS token_owner ON api_tokens',
+		`CREATE POLICY token_owner ON api_tokens
+    USING (token_hash = app_bypass_identifier() OR user_id::text = app_bypass_identifier())
+    WITH CHECK (user_id::text = app_bypass_identifier())`,
+		'ALTER TABLE api_tokens DROP CONSTRAINT IF EXISTS token_membership',
+		`ALTER TABLE api_tokens ADD CONSTRAINT token_membership FOREIGN KEY (tenant_id, user_id)
+    REFERENCES workspace_memberships (tenant_id, user_id) ON DELETE CASCADE`,
+	];
+}
 
 function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	const d = SQL_COLUMNS;
@@ -42,10 +87,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	statements.push(...auditLogStatements());
 
 	if (plan.decisions.schemaTenants) {
-		statements.push(`CREATE TABLE IF NOT EXISTS tenant (
-    id ${d.id},
-    slug ${d.keyText} NOT NULL UNIQUE
-  )`);
+		statements.push(tenantTable());
 	}
 
 	if (plan.decisions.users) {
@@ -94,23 +136,11 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	}
 
 	if (plan.decisions.saml) {
-		statements.push(`CREATE TABLE IF NOT EXISTS auth_saml_assertions (
-    assertion_id ${d.keyText} PRIMARY KEY,
-    consumed_at ${d.timestamp}
-  )`);
+		statements.push(samlTable());
 	}
 
 	if (plan.decisions.token) {
-		statements.push(`CREATE TABLE IF NOT EXISTS api_tokens (
-    id ${d.id},
-    user_id INTEGER NOT NULL,${plan.decisions.rls ? '\n    tenant_id INTEGER NOT NULL REFERENCES tenant(id),' : ''}
-    name ${d.text} NOT NULL,
-    token_hash ${d.keyText} NOT NULL UNIQUE,
-    abilities ${d.defaultText} NOT NULL DEFAULT '[]',
-    expires_at ${d.timestampNull},
-    last_used_at ${d.timestampNull},
-    created_at ${d.timestamp}
-  )`);
+		statements.push(tokenTable(plan));
 	}
 
 	const rlsOn = plan.decisions.rls;
@@ -174,15 +204,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 			);
 
 			if (plan.decisions.token) {
-				statements.push(
-					'DROP POLICY IF EXISTS token_owner ON api_tokens',
-					`CREATE POLICY token_owner ON api_tokens
-    USING (token_hash = app_bypass_identifier() OR user_id::text = app_bypass_identifier())
-    WITH CHECK (user_id::text = app_bypass_identifier())`,
-					'ALTER TABLE api_tokens DROP CONSTRAINT IF EXISTS token_membership',
-					`ALTER TABLE api_tokens ADD CONSTRAINT token_membership FOREIGN KEY (tenant_id, user_id)
-    REFERENCES workspace_memberships (tenant_id, user_id) ON DELETE CASCADE`,
-				);
+				statements.push(...tokenPolicies());
 			}
 		}
 	}
@@ -483,19 +505,27 @@ export default createAccountStateMigration("0006_account_state", "pgsql", { sess
 `;
 }
 
-function renderAuthCredentialIndexesMigration(plan: StarterFeaturePlan): string {
-	const indexes = starterCredentialTables(plan).flatMap((table) => [
+function credentialIndexes(tables: readonly string[]) {
+	const indexes = tables.flatMap((table) => [
 		{ name: `idx_${table}_user_id`, table, columns: 'user_id' },
 		{ name: `idx_${table}_expiry`, table, columns: 'expires_at, id' },
 	]);
 
-	const upCalls = indexes.map(({ name, table, columns }) => {
+	const statements = indexes.map(({ name, table, columns }) => {
 		const predicate = columns === 'user_id' ? '' : ' WHERE expires_at IS NOT NULL';
 
 		const sql = `CREATE INDEX IF NOT EXISTS ${name} ON ${table} (${columns})${predicate}`;
 
-		return `    await db.unsafe(${JSON.stringify(sql)});`;
+		return sql;
 	});
+
+	return { indexes, statements };
+}
+
+function renderAuthCredentialIndexesMigration(plan: StarterFeaturePlan): string {
+	const { indexes, statements } = credentialIndexes(starterCredentialTables(plan));
+
+	const upCalls = statements.map((sql) => `    await db.unsafe(${JSON.stringify(sql)});`);
 
 	const downCalls = indexes
 		.toReversed()
@@ -517,6 +547,65 @@ export default migration;
 `;
 }
 
+/** Append changes only. Installed projects may already have applied their starter migrations. */
+function renderCapabilityMigration(
+	name: string,
+	before: StarterFeaturePlan,
+	after: StarterFeaturePlan,
+): string | undefined {
+	const up: string[] = [];
+
+	const down: string[] = [];
+
+	if (after.decisions.token && !before.decisions.token) {
+		up.push(tokenTable(after));
+
+		if (after.decisions.rls) {
+			up.push(enableTenantRlsSql('api_tokens'), ...tokenPolicies());
+		}
+
+		up.push(...credentialIndexes(['api_tokens']).statements);
+		down.push('DROP TABLE api_tokens');
+	}
+
+	if (after.decisions.saml && !before.decisions.saml) {
+		up.push(samlTable());
+		down.push('DROP TABLE auth_saml_assertions');
+	}
+
+	if (after.decisions.schemaTenants && !before.decisions.schemaTenants) {
+		up.push(
+			tenantTable(),
+			"INSERT INTO tenant (slug) VALUES ('default')",
+			'ALTER TABLE users ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1',
+		);
+		down.push('ALTER TABLE users DROP COLUMN tenant_id', 'DROP TABLE tenant');
+	}
+
+	if (!up.length) {
+		return;
+	}
+
+	// An existing table belongs to the application. Fail before claiming ownership of it.
+	const calls = (statements: string[]) =>
+		statements
+			.map((sql) => `    await db.unsafe(${JSON.stringify(sql.replace('CREATE TABLE IF NOT EXISTS ', 'CREATE TABLE '))});`)
+			.join('\n');
+
+	return `import type { Migration } from "@getstrata/core/database/migrations/types";
+
+export default {
+  name: ${JSON.stringify(name)},
+  async up(db) {
+${calls(up)}
+  },
+  async down(db) {
+${calls(down)}
+  },
+} satisfies Migration;
+`;
+}
+
 function renderOutboxMigration(plan: StarterFeaturePlan): string {
 	const rls = plan.decisions.rls;
 
@@ -530,6 +619,7 @@ export {
 	SQL_COLUMNS,
 	renderAccountStateMigration,
 	renderAuthCredentialIndexesMigration,
+	renderCapabilityMigration,
 	renderFreshTs,
 	renderMigrateTs,
 	renderMigrationRuntimeTs,

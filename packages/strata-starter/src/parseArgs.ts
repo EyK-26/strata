@@ -44,6 +44,12 @@ function usage(): string {
 Scaffold a PostgreSQL app. React uses browser sessions. API-only apps use
 opaque bearer tokens. Pass --yes to accept defaults without the wizard.
 
+Inside a generated project:
+  bunx create-strata install:api     Add external API tokens
+  bunx create-strata install:oidc    Add OpenID Connect to React
+  bunx create-strata install:saml    Add SAML to React
+  bunx create-strata install:scim    Add account provisioning
+
 Options:
   --frontend          react | api
   --api-tokens        Add tokens for external clients to a React app
