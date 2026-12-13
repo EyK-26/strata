@@ -182,8 +182,7 @@ test('a metered PostgreSQL pin confirms a deferred constraint rejection at commi
 		expect(await pin.value.release()).toEqual({ ok: true });
 		expect(pool.metrics?.snapshot().inflight).toBe(0);
 		expect(plain(await pool.execute({ text: 'SELECT id FROM sample', params: [] }))).toEqual([]);
-	}),
-);
+	}));
 
 test('unverified commit errors stay unknown even after a rollback acknowledgement', async () => {
 	const impostor = Object.assign(new Error('unverified constraint error'), {

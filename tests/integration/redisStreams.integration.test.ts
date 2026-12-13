@@ -23,6 +23,7 @@ import { RedisClient } from 'bun';
 import {
 	cancelStreamJob,
 	promoteStreamRetries,
+	readStreamTime,
 	reserveStreamJob,
 	scheduleStreamRetry,
 	streamControlKey,
@@ -750,6 +751,40 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					'boolean',
 				);
 			} finally {
+				queue.close();
+			}
+		});
+	});
+	test('a job completed before its Redis deadline is acknowledged once', async () => {
+		await fixture(async (client, keys, failedJobs) => {
+			const handled: string[] = [];
+
+			const job = new (class extends Job {
+				async handle(_payload: object, context?: JobContext) {
+					const { jobId, signal, deadlineAtMs } = required(context);
+
+					signal.throwIfAborted();
+					expect(required(deadlineAtMs)).toBeGreaterThan(await readStreamTime(client));
+					handled.push(jobId);
+				}
+			})();
+
+			tracked(job);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+
+			const worker = createFixtureWorker(redisUrl, failedJobs, jobRegistry, 0, keys);
+
+			try {
+				const id = await queue.enqueue(job, {}, { timeoutMs: 60_000 });
+
+				expect(await worker.processNext()).toBe(true);
+				expect(handled).toEqual([id]);
+				expect(await entries(client, keys[1])).toEqual([]);
+				expect(await client.send('ZCARD', [streamRetryKey(keys[1])])).toBe(0);
+				expect(await failedJobs.listRecent(1)).toEqual([]);
+				expect(await worker.processNext()).toBe(false);
+			} finally {
+				worker.close();
 				queue.close();
 			}
 		});

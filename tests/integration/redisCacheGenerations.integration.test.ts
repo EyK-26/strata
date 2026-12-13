@@ -31,10 +31,10 @@ function gate() {
 	return { open, promise };
 }
 
-function fixture() {
+function fixture(settings: RedisCacheOptions = options) {
 	const namespace = `cache-generations-${crypto.randomUUID()}:cache:v5:`;
 
-	const store = new RedisCacheStore(redisUrl, 10_000, options, namespace);
+	const store = new RedisCacheStore(redisUrl, 10_000, settings, namespace);
 
 	const redis = new RedisClient(redisUrl);
 
@@ -143,7 +143,8 @@ suite('Redis cache generation protocol', () => {
 	test.each(['deadline', 'close'] as const)(
 		'a bypass shares loader capacity, signal and %s cancellation',
 		async (stop) => {
-			const f = fixture();
+			// The owner must survive the bypass deadline even when the event loop delays renewal.
+			const f = fixture({ ...options, leaseMs: options.fillTimeoutMs });
 
 			const bypass = new RedisCacheStore(
 				redisUrl,
