@@ -150,9 +150,9 @@ export const starterHighRiskSeeds = Object.freeze([
 		overrides: { tenancy: 'rls', frontend: 'api', auth: 'token' },
 	},
 	{
-		name: 'column-react-combined-redis-smtp',
+		name: 'rls-react-combined-redis-smtp',
 		overrides: {
-			tenancy: 'column',
+			tenancy: 'rls',
 			frontend: 'react',
 			auth: 'cookie-token-jwt',
 			cache: 'redis',
@@ -169,9 +169,9 @@ export const starterHighRiskSeeds = Object.freeze([
 		},
 	},
 	{
-		name: 'cookie-column-no-docker',
+		name: 'cookie-rls-no-docker',
 		overrides: {
-			tenancy: 'column',
+			tenancy: 'rls',
 			frontend: 'react',
 			auth: 'cookie',
 			'extras.mfa': true,

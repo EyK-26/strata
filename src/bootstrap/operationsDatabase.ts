@@ -57,7 +57,7 @@ function connectionIdentity(raw: string): ConnectionIdentity {
 	}
 }
 
-/** RLS always requires an isolated login; other tenancy modes cannot select one. */
+/** RLS requires an isolated login; none cannot select one. */
 export function resolveOperationsDatabase(
 	env: Environment,
 	main: DatabaseConnectionOptions,
@@ -67,14 +67,18 @@ export function resolveOperationsDatabase(
 export function resolveOperationsDatabase(
 	env: Environment,
 	main: DatabaseConnectionOptions,
-	tenancy: 'none' | 'column' | 'rls',
+	tenancy: 'none' | 'rls',
 ): DatabaseConnectionOptions | undefined;
 
 export function resolveOperationsDatabase(
 	env: Environment,
 	main: DatabaseConnectionOptions,
-	tenancy: 'none' | 'column' | 'rls' = 'rls',
+	tenancy: 'none' | 'rls' = 'rls',
 ): DatabaseConnectionOptions | undefined {
+	if (!['none', 'rls'].includes(tenancy)) {
+		throw new TypeError('Application tenancy must be none or rls.');
+	}
+
 	const url = env.OPERATIONS_DATABASE_URL?.trim();
 
 	if (tenancy !== 'rls') {

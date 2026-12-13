@@ -24,12 +24,12 @@ const repoRoot = join(import.meta.dir, '../..');
  * Every fixture is a PostgreSQL app with its own database. A `--tenancy` entry in
  * `extraFlags` comes later and overrides `tenancy` (for example `--tenancy=none`).
  *
- * `runtimeRole: 'dedicated'` gives the fixture its own login role with a random password, a
- * member of the configured runtime role (so it inherits that role's grants and nothing
- * else). Production profiles need it: they refuse the development placeholder password.
+ * `runtimeRole: 'dedicated'` gives the fixture its own login role with a random password and
+ * directly granted DML rights in this database, without membership in a shared runtime
+ * role. Production profiles need it: they refuse the development placeholder password.
  */
 export async function createGeneratedSecurityApp(
-	tenancy: 'rls' | 'column' = 'rls',
+	tenancy: 'rls' | 'none' = 'rls',
 	extraFlags: readonly string[] = [],
 	options: {
 		publishedVersion?: string;
@@ -54,7 +54,7 @@ export async function createGeneratedSecurityApp(
 		);
 	}
 
-	if (!['rls', 'column'].includes(tenancy)) {
+	if (!['rls', 'none'].includes(tenancy)) {
 		throw new Error('Invalid generated fixture tenancy.');
 	}
 
@@ -94,6 +94,10 @@ export async function createGeneratedSecurityApp(
 	];
 
 	const layers = layersFromFlags(parseCreateStrataArgs(['security-acceptance', ...flags]));
+
+	if (!['none', 'rls'].includes(layers.tenancy)) {
+		throw new Error('Invalid generated fixture tenancy override.');
+	}
 
 	const databaseName = `generated_security_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -198,12 +202,6 @@ export async function createGeneratedSecurityApp(
 		admin.pathname = runtime.pathname = `/${databaseName}`;
 
 		if (options.runtimeRole === 'dedicated') {
-			const member = decodeURIComponent(runtime.username);
-
-			if (!/^[a-z_][a-z0-9_]*$/.test(member)) {
-				throw new Error('Invalid generated fixture runtime role name.');
-			}
-
 			const role = `q01_${crypto.randomUUID().replaceAll('-', '').slice(0, 18)}`;
 
 			const password = crypto.randomUUID().replaceAll('-', '');
@@ -212,10 +210,29 @@ export async function createGeneratedSecurityApp(
 			owner.admit();
 			owner.roleState = 'attempted';
 			await control.unsafe(
-				`CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS`,
+				`CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`,
 			);
 			owner.roleState = 'acquired';
-			await control.unsafe(`GRANT ${member} TO ${role}`);
+			const target = new SQL(admin.href, { max: 1 });
+
+			try {
+				const migrationRole = `"${decodeURIComponent(admin.username).replaceAll('"', '""')}"`;
+
+				await target.begin(async (transaction) => {
+					for (const text of [
+						`GRANT CONNECT ON DATABASE ${databaseName} TO ${role}`,
+						`GRANT USAGE ON SCHEMA public TO ${role}`,
+						`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`,
+						`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`,
+						`ALTER DEFAULT PRIVILEGES FOR ROLE ${migrationRole} IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role}`,
+						`ALTER DEFAULT PRIVILEGES FOR ROLE ${migrationRole} IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${role}`,
+					]) {
+						await transaction.unsafe(text);
+					}
+				});
+			} finally {
+				await target.close();
+			}
 			runtime.username = role;
 			runtime.password = password;
 		}

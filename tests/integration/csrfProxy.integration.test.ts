@@ -91,7 +91,7 @@ beforeEach(() => {
 		APP_KEY_PREFIX: 'proxy_fixture',
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
-		TENANCY_DRIVER: 'column',
+		TENANCY_DRIVER: 'rls',
 		FRONTEND_MODE: 'react',
 	});
 	delete process.env.CSRF_COOKIE_NAME;

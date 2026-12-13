@@ -4,18 +4,21 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
+import { SQL } from 'bun';
+
 import {
 	verifyGeneratedAuthHttp,
 	verifyGeneratedScimHttp,
 } from '../tests/helpers/generatedAuthHttp.ts';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp.ts';
+import { withIsolatedPostgres } from '../tests/helpers/isolatedPostgres.ts';
 
 const repoRoot = join(import.meta.dir, '..');
 
 const args = process.argv.slice(2);
 
 assert.ok(
-	args.every((arg) => ['--http', '--openapi', '--column'].includes(arg)),
+	args.every((arg) => ['--http', '--openapi', '--production-rls'].includes(arg)),
 	'Unknown generated-runtime verification option.',
 );
 const selectedChecks = args.includes('--openapi') || args.includes('--http');
@@ -31,12 +34,12 @@ if (checkHttp) {
 	);
 }
 
-// --column is the production profile: column tenancy, an https APP_URL with host-header tenant
-// routing, migrations through the migration URL and a restricted, DML-only runtime role.
-const column = args.includes('--column');
+// Production RLS exercises https host routing, explicit migration/operations authority,
+// and a restricted runtime login with grants confined to this fixture database.
+const productionRls = args.includes('--production-rls');
 
-const fixture = await createGeneratedSecurityApp(column ? 'column' : 'rls', ['--frontend=react'], {
-	runtimeRole: column ? 'dedicated' : undefined,
+const fixture = await createGeneratedSecurityApp('rls', ['--frontend=react'], {
+	runtimeRole: productionRls ? 'dedicated' : undefined,
 });
 
 const runtimeRole = decodeURIComponent(new URL(fixture.runtimeUrl).username);
@@ -60,22 +63,27 @@ function throwFailures(errors: unknown[], message: string): void {
 }
 
 try {
+	const operationsUrl = fixture.operationsUrl;
+
+	assert.ok(operationsUrl, 'RLS verification requires separate operations credentials.');
+	const operationsRole = decodeURIComponent(new URL(operationsUrl).username);
+
 	const cli = join(fixture.app, 'node_modules/@getstrata/cli/cli.ts');
 
 	const env: Record<string, string | undefined> = {
 		...process.env,
 		DATABASE_URL: fixture.runtimeUrl,
 		APP_DATABASE_URL: fixture.runtimeUrl,
-		OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
+		OPERATIONS_DATABASE_URL: operationsUrl,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
-		APP_ENV: column ? 'production' : 'local',
+		APP_ENV: productionRls ? 'production' : 'local',
 		APP_DEBUG: 'false',
 		APP_NAME: 'HiroApp',
 		APP_KEY_PREFIX: `runtime_${crypto.randomUUID()}`,
-		APP_URL: column ? 'https://q01.example.test' : 'http://localhost:3000',
+		APP_URL: productionRls ? 'https://q01.example.test' : 'http://localhost:3000',
 		API_PREFIX: '/api',
 		FRONTEND_MODE: 'react',
-		TENANCY_DRIVER: column ? 'column' : 'rls',
+		TENANCY_DRIVER: 'rls',
 		AUTH_DEV_HEADERS: 'false',
 		AUTH_BASIC_ENABLED: 'true',
 		// The mixed credential journey consumes six slots on the same client.
@@ -84,7 +92,7 @@ try {
 		FEATURE_MFA: 'true',
 		FEATURE_EMAIL_VERIFICATION: 'true',
 		FEATURE_SCIM: 'true',
-		SCIM_BEARER_TOKEN: column ? 'q01-scim-tenant-1' : '',
+		SCIM_BEARER_TOKEN: '',
 		SCIM_TENANT_TOKENS: '1:q01-scim-tenant-1,2:q01-scim-tenant-2',
 		FEATURE_SAML: 'false',
 		FEATURE_OAUTH: 'false',
@@ -108,7 +116,7 @@ try {
 	delete env.HIROAPP_TEST;
 	delete env.STRATA_SCHEMA;
 
-	if (column) {
+	if (productionRls) {
 		// The production runtime sees only its own restricted URL; migrations get theirs below.
 		for (const name of [
 			'MIGRATION_DATABASE_URL',
@@ -434,10 +442,101 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 	await run([admissionProbe]);
 	await run(
 		[cli, 'migrate', '--seed'],
-		column
+		productionRls
 			? { env: { ...env, APP_ENV: 'local', MIGRATION_DATABASE_URL: fixture.migrationUrl } }
 			: {},
 	);
+
+	if (productionRls) {
+		// A second database grants the shared fixture login access. Neither this app's
+		// dedicated runtime nor its operations login may acquire those inherited rights.
+		await withIsolatedPostgres(async (other) => {
+			const clients: SQL[] = [];
+
+			const errors: unknown[] = [];
+
+			const connect = (raw: string) => {
+				const url = new URL(raw);
+
+				url.pathname = new URL(other.url).pathname;
+				const client = new SQL(url.href, { max: 1 });
+
+				clients.push(client);
+
+				return client;
+			};
+
+			try {
+				const admin = connect(other.url);
+
+				const sharedUrl = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
+
+				assert.ok(sharedUrl);
+				const sharedRole = decodeURIComponent(new URL(sharedUrl).username);
+
+				const quotedSharedRole = `"${sharedRole.replaceAll('"', '""')}"`;
+
+				await admin.unsafe('CREATE TABLE runtime_isolation_probe (id INTEGER PRIMARY KEY)');
+				await admin.unsafe('INSERT INTO runtime_isolation_probe VALUES (7)');
+				await admin.unsafe(`GRANT USAGE ON SCHEMA public TO ${quotedSharedRole}`);
+				await admin.unsafe(`GRANT SELECT ON runtime_isolation_probe TO ${quotedSharedRole}`);
+				const sharedRows = await connect(sharedUrl).unsafe(
+					'SELECT id FROM runtime_isolation_probe',
+				);
+
+				assert.deepEqual([...sharedRows], [{ id: 7 }]);
+
+				for (const [url, bypass] of [
+					[fixture.runtimeUrl, false],
+					[operationsUrl, true],
+				] as const) {
+					const client = connect(url);
+
+					const roles = await client.unsafe(
+						`SELECT rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls
+							FROM pg_roles WHERE rolname = current_user`,
+					);
+
+					assert.deepEqual(
+						[...roles],
+						[
+							{
+								rolsuper: false,
+								rolcreatedb: false,
+								rolcreaterole: false,
+								rolinherit: false,
+								rolbypassrls: bypass,
+							},
+						],
+					);
+					const memberships = await client.unsafe(
+						`SELECT 1 FROM pg_auth_members m
+							JOIN pg_roles r ON r.oid IN (m.roleid, m.member)
+							WHERE r.rolname = current_user`,
+					);
+
+					assert.deepEqual([...memberships], []);
+					await assert.rejects(
+						() => client.unsafe('SELECT id FROM runtime_isolation_probe'),
+						(error: unknown) =>
+							error !== null &&
+							typeof error === 'object' &&
+							(('errno' in error && error.errno === '42501') ||
+								('code' in error && error.code === '42501')),
+					);
+				}
+			} catch (error) {
+				errors.push(error);
+			}
+			const closed = await Promise.allSettled(clients.map((client) => client.close()));
+
+			errors.push(
+				...closed.flatMap((result) => (result.status === 'rejected' ? [result.reason] : [])),
+			);
+			throwFailures(errors, 'Cross-database role isolation and cleanup failed.');
+		}, 'runtime_role_isolation');
+	}
+
 	// Independent runtime inventory from the owned executable route map.
 	// Keep the route baseline assertion separate from OpenAPI rendering below.
 	const probe = join(fixture.app, 'acceptance-routes.ts');
@@ -449,17 +548,27 @@ import {bootstrapApp} from './src/bootstrap/createApp.ts';
 import {compileRouteMap,getRouteInventory} from '@getstrata/bootstrap/routePlan';
 let app:Awaited<ReturnType<typeof bootstrapApp>>|undefined;const failures:unknown[]=[];
 try{
-  app=await bootstrapApp({migrate:false,mode:'command'});
-  const inventory=getRouteInventory(compileRouteMap(app.routes));
-  const routes=[...new Set(inventory.filter(r=>!r.path.includes('*')).map(r=>r.method+' '+r.path.replace(/:([A-Za-z0-9_]+)/g,'{$1}')))].sort();
-  await Bun.write('acceptance-routes.json',JSON.stringify(routes));
+  for(const mode of ['command',...(${productionRls} ? ['http' as const] : [])] as const){
+    app=await bootstrapApp({migrate:false,mode});
+    if(mode==='http'){
+      assert.equal('operations' in app,false,'HTTP boot must not expose command operations');
+    }else{
+      assert.ok(app.operations,'RLS command boot must expose explicit operations authority');
+      const inventory=getRouteInventory(compileRouteMap(app.routes));
+      const routes=[...new Set(inventory.filter(r=>!r.path.includes('*')).map(r=>r.method+' '+r.path.replace(/:([A-Za-z0-9_]+)/g,'{$1}')))].sort();
+      await Bun.write('acceptance-routes.json',JSON.stringify(routes));
+    }
+    const stopped=await app.application.stop({reason:'runtime authority complete'});
+    if(!stopped.successful)throw new Error('Runtime authority owner did not stop cleanly',{cause:stopped});
+    app=undefined;
+  }
 }catch(error){failures.push(error);}
 if(app)try{const stopped=await app.application.stop({reason:'runtime inventory complete'});if(!stopped.successful)throw new Error('Runtime inventory owner did not stop cleanly',{cause:stopped});}catch(error){failures.push(error);}
 if(failures.length===1)throw failures[0];if(failures.length>1)throw new AggregateError(failures,'Runtime inventory and cleanup failed.');`,
 	);
 	await run([probe]);
 
-	if (column) {
+	if (productionRls) {
 		const data = join(fixture.app, 'acceptance-tenants.ts');
 
 		await Bun.write(
@@ -484,7 +593,11 @@ try{
   const invoke=app.invoke;const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.runtime-data'}};
   await invoke(envelope,async({database})=>{const [identity]=await database.execute<{account:string}>({text:'SELECT current_user AS account',params:[]});assert.equal(identity?.account,${JSON.stringify(runtimeRole)});});
   await assert.rejects(()=>invoke(envelope,({database})=>database.execute({text:'CREATE TABLE q01_forbidden_ddl (id INTEGER)',params:[]})),nativeDdlDenial);
-  await invoke(envelope,async({database})=>{
+  await assert.rejects(()=>invoke(envelope,({database})=>database.connection('operations').execute({text:'SELECT current_user',params:[]})),(error:unknown)=>error instanceof PersistenceError&&error.code==='DATABASE_CONNECTION_UNKNOWN');
+  const operations=app.operations;assert.ok(operations,'RLS command boot must expose explicit operations authority');
+  await assert.rejects(()=>operations(envelope,({database})=>database.execute({text:'CREATE TABLE q01_forbidden_operations_ddl (id INTEGER)',params:[]})),nativeDdlDenial);
+  await operations(envelope,async({database})=>{
+    const [identity]=await database.execute<{account:string}>({text:'SELECT current_user AS account',params:[]});assert.equal(identity?.account,${JSON.stringify(operationsRole)});
     const repository=database.repository(tenants);const row=await repository.create({slug:'q01-other'});assert.equal(row.id,2);
     const durable=await repository.findById(row.id);assert.equal(durable?.id,2);assert.equal(durable?.slug,'q01-other');
   });
@@ -516,7 +629,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		// only the independently asserted server origins in the expected fixture.
 		const expected = JSON.parse(snapshot);
 
-		if (column) {
+		if (productionRls) {
 			const servers = [
 				{ url: `${env.APP_URL}/api`, description: 'HiroApp API' },
 				{ url: env.APP_URL, description: 'Root (health, metrics, SCIM)' },
@@ -528,12 +641,12 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 		assert.equal(
 			actual,
-			column ? `${JSON.stringify(expected, null, 2)}\n` : snapshot,
+			productionRls ? `${JSON.stringify(expected, null, 2)}\n` : snapshot,
 			'Generated API-only OpenAPI differs from the committed snapshot.',
 		);
 		await run([cli, 'openapi:check']);
 
-		if (column) {
+		if (productionRls) {
 			const listed = await run([cli, 'queue:failed']);
 
 			assert.match(listed.output, /No failed jobs/);
@@ -568,13 +681,13 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 		const defaultOrigin = 'private readonly baseUrl = "http://localhost:3000/api"';
 
-		if (column) {
+		if (productionRls) {
 			assert.equal(sdkSnapshot.split(defaultOrigin).length, 2);
 		}
 
 		assert.equal(
 			renderTypeScriptSdk(spec, '/api', sdkConfig.sdkClassName),
-			column
+			productionRls
 				? sdkSnapshot.replace(
 						defaultOrigin,
 						`private readonly baseUrl = ${JSON.stringify(`${env.APP_URL}/api`)}`,
@@ -646,9 +759,9 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		);
 		// Owned loopback transport sends the configured public virtual host. This
 		// exercises production host selection; it does not qualify deployed TLS.
-		const requestHost = column ? new URL(env.APP_URL ?? '').host : undefined;
+		const requestHost = productionRls ? new URL(env.APP_URL ?? '').host : undefined;
 
-		if (column) {
+		if (productionRls) {
 			const unknownHost = await fetch(`${origin}/api/v1/auth/csrf`);
 
 			assert.equal(unknownHost.status, 403);
@@ -697,7 +810,7 @@ assert.equal(prometheusRegistry.getHttpRequestSummary().totalRequests,1);
 		]);
 		await verifyGeneratedAuthHttp(origin, requestHost);
 
-		if (column) {
+		if (productionRls) {
 			await verifyGeneratedScimHttp(origin, requestHost);
 		}
 
@@ -705,9 +818,9 @@ assert.equal(prometheusRegistry.getHttpRequestSummary().totalRequests,1);
 			'Generated HTTP cookie/token/JWT admission, CSRF, provider gates and credential-specific logout passed.',
 		);
 
-		if (column) {
+		if (productionRls) {
 			console.log(
-				'PostgreSQL column-tenancy SCIM repeated cross-tenant CRUD/read isolation passed (DML-only production runtime).',
+				'PostgreSQL RLS SCIM cross-tenant CRUD/read isolation passed (DML-only production runtime).',
 			);
 		}
 

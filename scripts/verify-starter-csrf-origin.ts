@@ -13,7 +13,7 @@ import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityAp
 const publishedVersion = process.argv.find((value) => value.startsWith('--published='))?.slice(12);
 
 const fixture = await createGeneratedSecurityApp(
-	'column',
+	'none',
 	[
 		'--frontend=react',
 		'--auth=headers',

@@ -1,5 +1,5 @@
 import { hashPassword } from '../../core/auth/password';
-import { hashApiToken } from '../../core/auth/tokenHash';
+import { hashApiToken, resolveTokenPepper } from '../../core/auth/tokenHash';
 import { TEST_ADMIN_API_TOKEN, TEST_MEMBER_API_TOKEN } from '../../domain/auth';
 
 import type { Seeder } from './types';
@@ -7,6 +7,8 @@ import type { Seeder } from './types';
 const seeder: Seeder = {
 	name: '0002_seed_users',
 	async run(db) {
+		const pepper = resolveTokenPepper(process.env);
+
 		const adminPasswordHash = await hashPassword('password');
 
 		const memberPasswordHash = await hashPassword('password');
@@ -48,7 +50,7 @@ const seeder: Seeder = {
         (2, 'member', $2, '["profile:read","auth:tokens:read","auth:tokens:write","auth:tokens:delete"]'::jsonb)
       ON CONFLICT (token_hash) DO NOTHING
     `,
-			[hashApiToken(adminToken), hashApiToken(memberToken)],
+			[hashApiToken(adminToken, pepper), hashApiToken(memberToken, pepper)],
 		);
 
 		await db.unsafe(

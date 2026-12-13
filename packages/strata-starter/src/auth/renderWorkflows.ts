@@ -54,7 +54,7 @@ ${
 function authenticatePasswordUser(ports: BusinessRequestPorts, services: StarterAuthServices, user: StarterAuthUserRecord | null, password: string, mfaCode: string | undefined, verification: (hash: string | null | undefined) => boolean) {
   return authenticatePasswordAccount(user, password, mfaCode, services.mfaSecrets,
     (account, hash) => persistAuthRecovery(ports, account.id, account.mfa_recovery_codes, hash),
-    { verification, persistTotp: (account, step) => persistAuthTotp(ports, account.id, account.mfa_secret, step) });
+    { tokenPepper: services.config.tokenPepper, verification, persistTotp: (account, step) => persistAuthTotp(ports, account.id, account.mfa_secret, step) });
 }
 
 function runWithLoginUser<T>(ports: BusinessRequestPorts, email: string, password: string, operation: (record: StarterAuthUserRecord | null, child: BusinessRequestPorts, verification: (hash: string | null | undefined) => boolean) => Promise<T>): Promise<T> {
@@ -73,7 +73,7 @@ async function runAuthWrite<T>(ports: BusinessRequestPorts, identifier: string |
 
 async function prepareSignedAuthMail(ports: BusinessRequestPorts, services: StarterAuthServices, to: string, subject: string, path: string, purpose: string, userId: number, extra: Record<string, string> = {}) {
   return prepareAccountMail(ports, { to, subject, path, purpose, userId, extra }, {
-    issue: generateOneTimeToken,
+    issue: () => generateOneTimeToken(services.config.tokenPepper),
     store: (ports, token) => runAuthWrite(ports, token.userId, async (ports) => {
       const persist = (ports: BusinessRequestPorts) => ports.database.model(AuthOneTimeToken).create({ purpose: token.purpose, user_id: token.userId, token_hash: token.hash, expires_at: authTimestamp(ports, token.expiresAt) });
 
@@ -120,19 +120,19 @@ async function createRegistration(ports: BusinessRequestPorts, ${verify ? 'servi
   });
 }
 
-async function consumeSignedAuthToken(ports: BusinessRequestPorts, request: Request, purpose: string): Promise<number | null> {
+async function consumeSignedAuthToken(ports: BusinessRequestPorts, services: StarterAuthServices, request: Request, purpose: string): Promise<number | null> {
   const token = new URL(request.url).searchParams.get("token") ?? "";
 
   if (!token) {
     return null;
   }
 
-  return runAuthWrite(ports, hashOneTimeToken(token), async (ports) => {
+  return runAuthWrite(ports, hashOneTimeToken(token, services.config.tokenPepper), async (ports) => {
     if (purpose !== AUTH_ONE_TIME_PURPOSES.passwordReset) {
-      return consumeOneTimeToken(ports.database, purpose, token);
+      return consumeOneTimeToken(ports.database, purpose, token, services.config.tokenPepper);
     }
 
-    const candidate = await ports.database.model(AuthOneTimeToken).where({ purpose, token_hash: hashOneTimeToken(token) }).first();
+    const candidate = await ports.database.model(AuthOneTimeToken).where({ purpose, token_hash: hashOneTimeToken(token, services.config.tokenPepper) }).first();
 
     if (!candidate) {
       return null;
@@ -143,7 +143,7 @@ async function consumeSignedAuthToken(ports: BusinessRequestPorts, request: Requ
         return null;
       }
 
-      const userId = await consumeOneTimeToken(ports.database, purpose, token);
+      const userId = await consumeOneTimeToken(ports.database, purpose, token, services.config.tokenPepper);
 
       if (userId !== null) {
         await ports.database.model(AuthOneTimeToken).repository().deleteWhere({ where: { purpose, user_id: userId } });
@@ -167,9 +167,9 @@ ${
 ${
 	verify
 		? `
-async function completeSignedEmailVerification(ports: BusinessRequestPorts, request: Request): Promise<boolean> {
+async function completeSignedEmailVerification(ports: BusinessRequestPorts, services: StarterAuthServices, request: Request): Promise<boolean> {
   return completeAccountToken(ports, request, AUTH_ONE_TIME_PURPOSES.emailVerify, {
-    transaction: runAuthTransaction, consume: consumeSignedAuthToken,
+    transaction: runAuthTransaction, consume: (ports, request, purpose) => consumeSignedAuthToken(ports, services, request, purpose),
     update: (ports, userId) => runAuthWrite(ports, userId, async (ports) => {
       const user = await ports.database.model(User).find(userId);
 
@@ -185,13 +185,13 @@ async function completeSignedEmailVerification(ports: BusinessRequestPorts, requ
 		: ''
 }
 
-async function completeSignedPasswordReset(ports: BusinessRequestPorts, request: Request, password: unknown): Promise<boolean> {
+async function completeSignedPasswordReset(ports: BusinessRequestPorts, services: StarterAuthServices, request: Request, password: unknown): Promise<boolean> {
   if (typeof password !== "string" || password.length < 8) {
     return false;
   }
 
   return completeAccountToken(ports, request, AUTH_ONE_TIME_PURPOSES.passwordReset, {
-    transaction: runAuthTransaction, consume: consumeSignedAuthToken,
+    transaction: runAuthTransaction, consume: (ports, request, purpose) => consumeSignedAuthToken(ports, services, request, purpose),
     update: (ports, userId) => runAuthWrite(ports, userId, async (ports) => {
       const user = await ports.database.model(User).where({ id: userId }).lockForUpdate().first();
 
@@ -337,7 +337,7 @@ async function enrollMfa(ports: BusinessRequestPorts, services: StarterAuthServi
         mfa_secret: stored,
         mfa_last_totp_step: String(step),
         mfa_enabled: true,
-        mfa_recovery_codes: JSON.stringify(recoveryCodes.map((item) => hashRecoveryCode(item))),
+        mfa_recovery_codes: JSON.stringify(recoveryCodes.map((item) => hashRecoveryCode(item, services.config.tokenPepper))),
       }, { where: {
         id: Number(user.id),
         is_active: previous.get("is_active"),

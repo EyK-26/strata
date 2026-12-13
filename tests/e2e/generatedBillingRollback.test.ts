@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
-for (const tenancy of ['none', 'column', 'rls']) {
+for (const tenancy of ['none', 'rls']) {
 	for (const webhooks of [false, true]) {
 		test(`generated later-batch billing rollback ${tenancy}/webhooks=${webhooks} preserves unrelated data`, async () => {
 			const child = Bun.spawn(

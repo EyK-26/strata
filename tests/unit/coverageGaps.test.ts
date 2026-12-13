@@ -8,7 +8,7 @@ import {
 	readSessionUserId,
 	sessionCookieOptionsFromEnvironment,
 } from '@getstrata/core/auth/sessionCookie';
-import { hashApiToken } from '@getstrata/core/auth/tokenHash';
+import { hashApiToken, resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import {
 	createFieldEncryptionCodec,
 	isFieldEncryptionEnabled,
@@ -190,7 +190,7 @@ describe('coverage gap helpers', () => {
 		expect(parseScimTenantTokens('1:token-a')).toEqual(new Map([[1, 'token-a']]));
 		expect(parseScimTenantTokens('   ')).toEqual(new Map());
 		expect(normalizeEmail('  A@B.COM ')).toBe('a@b.com');
-		expect(hashApiToken('token')).toMatch(/^[a-f0-9]{64}$/);
+		expect(hashApiToken('token', resolveTokenPepper(process.env))).toMatch(/^[a-f0-9]{64}$/);
 		expect(isFieldEncryptionEnabled(createFieldEncryptionCodec(process.env))).toBeTypeOf('boolean');
 		expect(resolveEncryptionKey(process.env)).toBeNull();
 		expect(

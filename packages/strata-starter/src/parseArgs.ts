@@ -50,7 +50,7 @@ PostgreSQL is the database.
 Options:
   --frontend          react | api
   --auth              headers | cookie | token | jwt | cookie-token | cookie-token-jwt
-  --tenancy           none | column | rls (rls is PostgreSQL row-level security)
+  --tenancy           none | rls (rls is PostgreSQL row-level security)
   --cache             array | redis
   --queue             sync | redis
   --mail              log | smtp

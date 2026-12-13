@@ -35,6 +35,7 @@ export interface MetadataAuthOptions {
 	readonly jwtSecret: string;
 	readonly jwt?: VerifyJwtOptions;
 	readonly mfaSecrets: MfaSecretCodec;
+	readonly tokenPepper?: string;
 	readonly credentialAdmission?: CredentialAdmission;
 	readonly hasSessionCredential?: (request: Request) => boolean;
 	readonly readSession: (request: Request) => ReturnType<typeof readSession>;
@@ -124,6 +125,7 @@ export function createMetadataAuthManager(
 				persistRecovery,
 				persistTotp,
 				mfaSecrets: options.mfaSecrets,
+				tokenPepper: options.tokenPepper,
 			};
 		} else if (credentials) {
 			basic = {
@@ -132,6 +134,7 @@ export function createMetadataAuthManager(
 				persistRecovery,
 				persistTotp,
 				mfaSecrets: options.mfaSecrets,
+				tokenPepper: options.tokenPepper,
 			};
 		} else {
 			throw new TypeError('Basic authentication requires an email lookup or credential verifier.');

@@ -28,7 +28,7 @@ afterEach(async () => {
 	await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-for (const tenancy of ['rls', 'column', 'none'] as const) {
+for (const tenancy of ['rls', 'none'] as const) {
 	test(`generated ${tenancy} operations settings and Docker init are explicit`, async () => {
 		const root = await mkdtemp(join(tmpdir(), 'strata-local-operations-'));
 

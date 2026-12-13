@@ -33,7 +33,7 @@ const redisProtocolContracts = process.argv.includes('--redis-protocol-contracts
 
 // The tenancy flag below selects the profile; audit export qualification needs RLS.
 const fixture = await createGeneratedSecurityApp(
-	auditExportContracts ? 'rls' : 'column',
+	auditExportContracts ? 'rls' : 'none',
 	[
 		'--frontend=api',
 		'--auth=headers',

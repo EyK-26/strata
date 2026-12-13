@@ -1,53 +1,32 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
+import { createHmac } from 'node:crypto';
 
 import { hashApiToken, resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 
-import { TEST_ADMIN_API_TOKEN } from '../../src/domain/auth';
-
 describe('hashApiToken', () => {
-	const originalPepper = process.env.TOKEN_HASH_PEPPER;
+	test('hashes with the explicit pepper and rejects an absent key', () => {
+		const pepper = 'fixture-owned-pepper';
 
-	afterEach(() => {
-		if (originalPepper === undefined) {
-			delete process.env.TOKEN_HASH_PEPPER;
-		} else {
-			process.env.TOKEN_HASH_PEPPER = originalPepper;
-		}
+		expect(hashApiToken('token-value', pepper)).toBe(
+			createHmac('sha256', pepper).update('token-value').digest('hex'),
+		);
+		expect(hashApiToken('token-value', pepper)).toMatch(/^[a-f0-9]{64}$/);
+		expect(hashApiToken('token-value', 'other-owner')).not.toBe(
+			hashApiToken('token-value', pepper),
+		);
+		expect(() => hashApiToken('token-value', '')).toThrow('Explicit token pepper secret');
 	});
 
-	test('returns a stable sha256 hex digest', () => {
-		expect(hashApiToken(TEST_ADMIN_API_TOKEN)).toBe(hashApiToken(TEST_ADMIN_API_TOKEN));
-		expect(hashApiToken(TEST_ADMIN_API_TOKEN)).toMatch(/^[a-f0-9]{64}$/);
-	});
+	test('resolves only the supplied environment and keeps development owners separate', () => {
+		const owner = { TOKEN_HASH_PEPPER: 'custom-pepper-value' };
 
-	test('uses HMAC when a custom pepper is configured', () => {
-		process.env.TOKEN_HASH_PEPPER = 'custom-pepper-value';
-
-		expect(resolveTokenPepper()).toBe('custom-pepper-value');
-		expect(hashApiToken('token-value')).toMatch(/^[a-f0-9]{64}$/);
-	});
-
-	test('falls back to a random pepper per app prefix outside production, never one named after the app', () => {
-		const previousPrefix = process.env.APP_KEY_PREFIX;
-
-		delete process.env.TOKEN_HASH_PEPPER;
-		delete process.env.APP_KEY_PREFIX;
-
-		try {
-			const pepper = resolveTokenPepper();
-
-			expect(pepper).not.toContain('strata');
-			expect(resolveTokenPepper()).toBe(pepper);
-			// Two apps in one process never share a development pepper.
-			process.env.APP_KEY_PREFIX = 'forum';
-			expect(resolveTokenPepper()).not.toBe(pepper);
-			expect(resolveTokenPepper()).not.toContain('forum');
-		} finally {
-			if (previousPrefix === undefined) {
-				delete process.env.APP_KEY_PREFIX;
-			} else {
-				process.env.APP_KEY_PREFIX = previousPrefix;
-			}
-		}
+		expect(resolveTokenPepper(owner)).toBe('custom-pepper-value');
+		expect(resolveTokenPepper({ APP_ENV: 'local', APP_KEY_PREFIX: 'pepper-owner-a' })).toBe(
+			resolveTokenPepper({ APP_ENV: 'local', APP_KEY_PREFIX: 'pepper-owner-a' }),
+		);
+		expect(resolveTokenPepper({ APP_ENV: 'local', APP_KEY_PREFIX: 'pepper-owner-a' })).not.toBe(
+			resolveTokenPepper({ APP_ENV: 'local', APP_KEY_PREFIX: 'pepper-owner-b' }),
+		);
+		expect(() => resolveTokenPepper({ APP_ENV: 'production' })).toThrow('TOKEN_HASH_PEPPER');
 	});
 });

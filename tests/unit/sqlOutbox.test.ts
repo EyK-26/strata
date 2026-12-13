@@ -1661,7 +1661,7 @@ test('public selected publication rejects malformed immutable origin and option 
 		const binding = createSqlOutboxBindings({
 			invoke: (input, work) => canonical(input, work),
 			connection: 'main',
-			tenancy: 'column',
+			tenancy: 'none',
 			listeners: [listener(async () => {})],
 		});
 

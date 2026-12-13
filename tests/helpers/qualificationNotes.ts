@@ -6,7 +6,7 @@ import { enableTenantRlsSql } from '../../src/core/tenant/enableTenantRls.ts';
 /** Business data belongs to qualification fixtures, never the generated starter. */
 export async function installQualificationNotes(
 	app: string,
-	tenancy: 'none' | 'column' | 'rls',
+	tenancy: 'none' | 'rls',
 	options: { seed?: boolean; webhook?: boolean } = {},
 ): Promise<string> {
 	const tenant = tenancy !== 'none';

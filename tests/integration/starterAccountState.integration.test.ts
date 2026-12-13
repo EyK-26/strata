@@ -8,6 +8,7 @@ import type { BootstrappedApp } from '@getstrata/bootstrap/application';
 import { jwtOptionsFromEnvironment, signJwt } from '@getstrata/core/auth/jwt';
 import { oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
 import { hashPassword } from '@getstrata/core/auth/password';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import type {
 	ExecutionPersistence,
 	ScopedPolicy,
@@ -89,10 +90,7 @@ afterEach(() => {
 	Object.assign(process.env, original);
 });
 
-async function withApp(
-	tenancy: 'column' | 'rls',
-	verify: (app: string, admin: SQL) => Promise<void>,
-) {
+async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Promise<void>) {
 	const root = await mkdtemp(join(tmpdir(), 'strata-account-state-'));
 
 	const name = `account_state_${crypto.randomUUID().replaceAll('-', '')}`;
@@ -216,7 +214,7 @@ async function responseToken(response: Response): Promise<string> {
 	return token;
 }
 
-for (const tenancy of ['column', 'rls'] as const) {
+for (const tenancy of ['rls'] as const) {
 	test(
 		`generated postgres ${tenancy} suspension fences every credential, replay and concurrent issuance without losing tenant isolation`,
 		async () =>
@@ -454,7 +452,11 @@ for (const tenancy of ['column', 'rls'] as const) {
 							is_admin: false,
 							tenant_id: 2,
 							mfa_enabled: true,
-							mfa_recovery_codes: JSON.stringify(recoveryCodes.map(hashRecoveryCode)),
+							mfa_recovery_codes: JSON.stringify(
+								recoveryCodes.map((code) =>
+									hashRecoveryCode(code, resolveTokenPepper(process.env)),
+								),
+							),
 							mfa_secret: protectMfaSecret(secret, createMfaSecretCodec(process.env)),
 						});
 
@@ -856,7 +858,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 	);
 }
 
-for (const tenancy of ['column', 'rls'] as const) {
+for (const tenancy of ['rls'] as const) {
 	test(
 		`generated postgres ${tenancy} password verification releases reads and resets invalidate all sibling tokens atomically`,
 		async () =>
@@ -894,6 +896,7 @@ for (const tenancy of ['column', 'rls'] as const) {
 				const services = {
 					mfaSecrets: createMfaSecretCodec(process.env),
 					config: {
+						tokenPepper: resolveTokenPepper(process.env),
 						appUrl: 'http://app.test',
 						signatureSecret: 'workflow-signature-secret-at-least-32-characters',
 					},
@@ -1004,7 +1007,12 @@ for (const tenancy of ['column', 'rls'] as const) {
 
 					const reset = (request: Request) =>
 						invoke((ports) =>
-							workflows.completeSignedPasswordReset(ports, request, 'Replacement!Password123'),
+							workflows.completeSignedPasswordReset(
+								ports,
+								services,
+								request,
+								'Replacement!Password123',
+							),
 						);
 
 					const request = () => {

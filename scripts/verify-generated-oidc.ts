@@ -15,7 +15,7 @@ import { mergeCookies } from '../tests/helpers/jsonCsrf.ts';
 
 const tenancy = process.argv[2];
 
-assert.ok(tenancy === 'rls' || tenancy === 'column');
+assert.ok(tenancy === 'rls');
 const fixture = await createGeneratedSecurityApp(tenancy, ['--oidc']);
 
 const failures: unknown[] = [];
@@ -372,6 +372,7 @@ try {
 				throw new Error('OIDC application cleanup was not confirmed', { cause: result });
 			}
 		};
+		assert.equal('operations' in boot, false, 'HTTP boot must not expose command operations');
 		invoke = boot.invoke;
 		assert.ok(boot.server);
 		assert.equal(boot.server.url.origin, origin);

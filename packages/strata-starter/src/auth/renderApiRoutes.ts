@@ -72,7 +72,7 @@ export function renderApiAuthRoutes(
               await _ports.database.model(ApiToken).create({
                 user_id: user.id,
                 name: "api",
-                token_hash: hashApiToken(plain),
+                token_hash: hashApiToken(plain, authServices.config.tokenPepper),
                 abilities: JSON.stringify(authServices.roleAbilities(user.role)),
                 expires_at: expiresAt ? authTimestamp(_ports, expiresAt) : null,
               });
@@ -307,7 +307,7 @@ export function renderApiAuthRoutes(
               return refused;
             }
 
-            if (!(await completeSignedPasswordReset(_ports, request, password))) {
+            if (!(await completeSignedPasswordReset(_ports, authServices, request, password))) {
               return privateJsonResponse({ error: "Invalid or expired reset link." }, { status: 403 });
             }
 
@@ -324,7 +324,7 @@ export function renderApiAuthRoutes(
 						actions,
 						'verifyEmail',
 						`async (request, _ports) => {
-            if (!(await completeSignedEmailVerification(_ports, request))) {
+            if (!(await completeSignedEmailVerification(_ports, authServices, request))) {
               return privateJsonResponse({ error: "Invalid or expired verification link." }, { status: 403 });
             }
 

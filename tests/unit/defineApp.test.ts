@@ -34,6 +34,10 @@ import { createSystemQueueServices } from '@getstrata/core/queue/createAppQueue'
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { defineProvider } from '@getstrata/core/runtime/application';
+import {
+	ensurePostgresAppRole,
+	POSTGRES_APP_ROLE_PASSWORD,
+} from '@getstrata/core/tenant/enableTenantRls';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { currentTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
 import {
@@ -63,6 +67,7 @@ import {
 	type IsolatedPostgres,
 	UNOPENED_POSTGRES,
 } from '../helpers/isolatedPostgres';
+import { createOperationsRole } from '../helpers/operationsRole';
 
 const roots: string[] = [];
 
@@ -71,6 +76,41 @@ const owners: Application[] = [];
 const databases: IsolatedPostgres[] = [];
 
 const connections: SQL[] = [];
+
+const operationsRoles: Awaited<ReturnType<typeof createOperationsRole>>[] = [];
+
+const tenancyConnections = new WeakMap<
+	IsolatedPostgres,
+	{
+		connection: ReturnType<typeof isolatedConnection>;
+		operationsUrl: string;
+	}
+>();
+
+async function rlsConfiguration(database: IsolatedPostgres) {
+	const cached = tenancyConnections.get(database);
+
+	if (cached) {
+		return cached;
+	}
+
+	await ensurePostgresAppRole(connect(database), { database: database.name });
+	const operations = await createOperationsRole(database.url);
+
+	operationsRoles.push(operations);
+	const url = new URL(database.url);
+
+	url.username = 'strata_app';
+	url.password = POSTGRES_APP_ROLE_PASSWORD;
+	const configuration = {
+		connection: { ...isolatedConnection(database), url: url.href },
+		operationsUrl: operations.url,
+	};
+
+	tenancyConnections.set(database, configuration);
+
+	return configuration;
+}
 
 const original = { ...process.env };
 
@@ -116,6 +156,10 @@ afterEach(async () => {
 		await database.drop();
 	}
 
+	for (const role of operationsRoles.splice(0)) {
+		await role.drop();
+	}
+
 	for (const root of roots.splice(0)) {
 		await rm(root, { recursive: true, force: true });
 	}
@@ -132,6 +176,8 @@ afterEach(async () => {
 async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>> = {}) {
 	const database = await provision();
 
+	const rls = overrides.tenancy === 'rls' ? await rlsConfiguration(database) : undefined;
+
 	const root = await mkdtemp(join(tmpdir(), 'strata-app-definition-'));
 
 	roots.push(root);
@@ -139,6 +185,7 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 		'APP_DATABASE_URL',
 		'DATABASE_URL',
 		'MIGRATION_DATABASE_URL',
+		'OPERATIONS_DATABASE_URL',
 		'FRONTEND_MODE',
 		'TENANCY_DRIVER',
 		'REDIS_URL',
@@ -156,14 +203,17 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 	});
 	const definition: AppDefinition<ApplicationAuthServices> = {
 		root,
-		database: () => isolatedConnection(database),
+		database: () => rls?.connection ?? isolatedConnection(database),
 		models: [],
 		repositories: [],
 		migrate: async () => {},
 		outbox: { listeners: [] },
 		tenancy: 'none',
 		frontend: 'api',
-		defaults: { DATABASE_URL: database.url },
+		defaults: {
+			DATABASE_URL: rls?.connection.url ?? database.url,
+			...(rls ? { OPERATIONS_DATABASE_URL: rls.operationsUrl } : {}),
+		},
 		auth: {
 			token: createServiceToken<ApplicationAuthServices>('test.auth'),
 			create: () => ({
@@ -192,14 +242,14 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 }
 
 /** Creates the outbox tables in the database, through the migration database the CLI uses. */
-async function createOutboxTables(database: IsolatedPostgres) {
+async function createOutboxTables(database: IsolatedPostgres, rls = false) {
 	const { withMigrationDatabase } = await import('../../src/bootstrap/databaseCommands');
 
 	const { createOutboxMigration } = await import('@getstrata/core/events/outbox');
 
 	await withMigrationDatabase(
 		isolatedConnection(database),
-		(db) => createOutboxMigration('test', 'pgsql').up(db),
+		(db) => createOutboxMigration('test', 'pgsql', { rls }).up(db),
 		{ environment: { MIGRATION_DATABASE_URL: database.url }, grantRuntimePrivileges: false },
 	);
 }
@@ -1334,7 +1384,7 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 	const expected = { id: 7, slug: 'fixture', metadata: { locale: 'fr' } };
 
 	const { app, database } = await fixture({
-		tenancy: 'column',
+		tenancy: 'rls',
 		scim: true,
 		async resolveTenant(database, id) {
 			const [row] = await database.execute<{ id: number; slug: string; locale: string }>({
@@ -1362,7 +1412,7 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 		}),
 	});
 
-	await createOutboxTables(database);
+	await createOutboxTables(database, true);
 	const seed = connect(database);
 
 	await seed.unsafe('CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT, locale TEXT)');
@@ -1401,8 +1451,8 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 	).toBe(401);
 	await boot.invoke(
 		{ kind: 'command', actor: { kind: 'system', policy: 'fixture' }, tenant: { id: expected.id } },
-		({ database }) =>
-			database.transaction((tx) =>
+		({ database, policy }) =>
+			policy.run(database, { kind: 'tenant', tenantId: expected.id }, (tx) =>
 				boot.outbox.publish(tx, 'fixture.created', {}, { tenantId: expected.id }),
 			),
 	);
@@ -1538,7 +1588,7 @@ async function startPublicTenantServer(
 	createPublicTenancy?: PublicTenancyFactory,
 ) {
 	const { definition } = await fixture({
-		tenancy: 'column',
+		tenancy: 'rls',
 		routes: (dependencies) => ({
 			'/tenant': createHttpKernel(dependencies).wrapPublicRead(
 				async (_request, { established }) => Response.json({ tenant: established.tenant.id }),
@@ -1558,6 +1608,7 @@ async function startPublicTenantServer(
 		TENANT_DEV_HEADERS: 'false',
 		FEATURE_SCIM: 'false',
 	});
+	process.env.OPERATIONS_DATABASE_URL = defined(definition.defaults?.OPERATIONS_DATABASE_URL);
 	delete process.env.ADMIN_API_TOKEN;
 	delete process.env.MEMBER_API_TOKEN;
 	delete process.env.CSRF_TARGET_ORIGIN;
@@ -1629,10 +1680,15 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 		]);
 	}
 
+	const configured = {
+		one: await rlsConfiguration(owned.one),
+		two: await rlsConfiguration(owned.two),
+	};
+
 	const app = defineApp({
 		...definition,
-		tenancy: 'column',
-		database: (env) => isolatedConnection(owned[env.FIXTURE_NAME === 'two' ? 'two' : 'one']),
+		tenancy: 'rls',
+		database: (env) => configured[env.FIXTURE_NAME === 'two' ? 'two' : 'one'].connection,
 		createPublicTenancy({ environment, invoke }) {
 			expect(Object.isFrozen(environment)).toBe(true);
 
@@ -1678,7 +1734,7 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 		}),
 	});
 
-	const start = (name: string, trustProxy: boolean, devHeaders = false) =>
+	const start = (name: 'one' | 'two', trustProxy: boolean, devHeaders = false) =>
 		app.createAppServer({
 			migrate: false,
 			environment: {
@@ -1686,6 +1742,8 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 				CACHE_DRIVER: 'array',
 				QUEUE_DRIVER: 'sync',
 				FIXTURE_NAME: name,
+				DATABASE_URL: configured[name].connection.url,
+				OPERATIONS_DATABASE_URL: configured[name].operationsUrl,
 				...(trustProxy ? { TRUSTED_PROXIES: '127.0.0.1', TRUST_FORWARDED_HOST: 'true' } : {}),
 				TENANT_DEV_HEADERS: String(devHeaders),
 			},
