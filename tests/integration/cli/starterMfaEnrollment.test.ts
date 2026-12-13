@@ -199,7 +199,15 @@ async function client(origin: string, email: string, password: string, proofs?: 
 		return response;
 	}
 
-	const response = await request('/api/v1/auth/login', {
+	const session = await request('/api/v1/auth/login', {
+		email,
+		password,
+		...(proofs ? { mfa_code: proofs[proofIndex++] } : {}),
+	});
+
+	expect(session.status).toBe(200);
+	expect(await session.json()).toEqual({ ok: true });
+	const response = await request('/api/v1/auth/tokens', {
 		email,
 		password,
 		...(proofs ? { mfa_code: proofs[proofIndex++] } : {}),
@@ -468,6 +476,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 				const fresh = await client(origin, user.get('email'), password, [
 					generateTotp(secret, Math.floor(Date.now() / 30_000) + 1),
 					String(undeliveredCodes[0]),
+					String(undeliveredCodes[1]),
 				]);
 
 				expect((await fresh.confirm()).status).toBe(302);
@@ -640,8 +649,8 @@ test.skipIf(!adminSource || !runtimeSource)(
 					}
 
 					const actors = await Promise.all([
-						client(origin, email, password, previousCodes?.slice(0, 2)),
-						client(origin, email, password, previousCodes?.slice(2, 4)),
+						client(origin, email, password, previousCodes?.slice(0, 3)),
+						client(origin, email, password, previousCodes?.slice(3, 6)),
 					]);
 
 					for (const actor of actors) {

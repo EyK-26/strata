@@ -33,7 +33,7 @@ export function renderApiAuthRoutes(
 ) {
 	const tokenLogin = plan.decisions.token
 		? `
-        "/api/v1/auth/login": {
+        "${plan.decisions.tokenLoginPath}": {
           POST: kernel.route(${renderAction(
 						actions,
 						'loginWithToken',
@@ -67,12 +67,13 @@ export function renderApiAuthRoutes(
 
             const plain = \`strp_\${randomBytes(24).toString("hex")}\`;
 
-            // API_TOKEN_DEFAULT_EXPIRY_DAYS bounds every minted token; unset means no expiry.
             const expiryDays = authServices.config.tokenExpiryDays;
 
-            const expiresAt = expiryDays
-              ? new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000)
-              : null;
+            if (expiryDays === null) {
+              throw new Error("Missing API token expiry policy.");
+            }
+
+            const expiresAt = new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000);
 
             await runAuthWrite(_ports, user.id, async (_ports) => {
               await _ports.database.model(ApiToken).create({
@@ -80,21 +81,11 @@ export function renderApiAuthRoutes(
                 name: "api",
                 token_hash: hashApiToken(plain, authServices.config.tokenPepper),
                 abilities: JSON.stringify(authServices.roleAbilities(user.role)),
-                expires_at: expiresAt ? authTimestamp(_ports, expiresAt) : null,
+                expires_at: authTimestamp(_ports, expiresAt),
               });
             });
-            const payload = privateJsonResponse({ token: plain, expires_at: expiresAt?.toISOString() ?? null });
+            const payload = privateJsonResponse({ token: plain, expires_at: expiresAt.toISOString() });
 
-            ${
-							cookie
-								? `const sessionAuth = authServices.session(_ports);
-
-            const { setCookie } = await sessionAuth.signIn(sessionUser(record));
-
-            payload.headers.append("set-cookie", setCookie);
-            `
-								: ''
-						}
             recordAuthSuccess(_ports, authServices, "login", "password");
 
             return payload;
@@ -467,7 +458,7 @@ export function renderApiAuthRoutes(
 					)}),
         },`;
 
-	const cookieJsonAuth = plan.decisions.cookieJsonLogin
+	const sessionLogin = cookie
 		? `
         "/api/v1/auth/login": {
           POST: kernel.route(${renderAction(
@@ -513,7 +504,13 @@ export function renderApiAuthRoutes(
             });
           }`,
 					)}, { identity: true }),
-        },
+        },`
+		: '';
+
+	const sessionOnly = cookie && !bearerApi;
+
+	const sessionAccount = sessionOnly
+		? `
         "/api/v1/auth/me": {
           GET: kernel.route(${renderAction(
 						actions,
@@ -814,7 +811,7 @@ ${
       const authServices = dependencies.container.resolve(STARTER_AUTH_SERVICES);`
 }
 
-      return {${csrfRoute}${samlRoutes}${githubRoutes}${oidcRoutes}${cookieJsonAuth}${tokenLogin}${jsonRegister}${jwtLogin}${apiUser}${jsonPassword}${jsonVerify}${jsonAccountManagement}
+      return {${csrfRoute}${samlRoutes}${githubRoutes}${oidcRoutes}${sessionLogin}${sessionAccount}${tokenLogin}${jsonRegister}${jwtLogin}${apiUser}${jsonPassword}${jsonVerify}${jsonAccountManagement}
       };
     }${actions ? '' : ','}`
 		: '';

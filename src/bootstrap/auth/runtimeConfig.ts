@@ -10,7 +10,7 @@ import { resolveEnv } from '@getstrata/core/config/envSchema';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
-import { tokenExpiryEnvSchema } from '@getstrata/core/security/tokenExpiry';
+import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
 export interface AuthRuntimeOptions {
 	readonly environment: Readonly<Record<string, string | undefined>>;
@@ -38,7 +38,9 @@ export function createAuthRuntimeConfig(
 	const env = Object.freeze({ ...options.environment });
 
 	// Validated whether or not the feature is on, as boot validates every framework variable.
-	const numeric = resolveEnv({ ...tokenExpiryEnvSchema, ...jwtEnvSchema }, env);
+	const tokenExpiryDays = resolveDefaultTokenExpiryDays(env.API_TOKEN_DEFAULT_EXPIRY_DAYS);
+
+	const numeric = resolveEnv(jwtEnvSchema, env);
 
 	if (features.jwt && !options.jwtSecret.trim()) {
 		throw new TypeError('Set JWT_SECRET (32+ characters) for JWT authentication.');
@@ -105,7 +107,7 @@ export function createAuthRuntimeConfig(
 		}),
 		throttleNamespace: env.APP_KEY_PREFIX?.trim() || 'strata',
 		scimTenantForToken: createScimTokenResolver(env),
-		tokenExpiryDays: features.token ? (numeric.API_TOKEN_DEFAULT_EXPIRY_DAYS ?? null) : null,
+		tokenExpiryDays: features.token ? tokenExpiryDays : null,
 		jwtTtlSeconds: features.jwt ? (numeric.JWT_TTL_SECONDS ?? 3600) : 3600,
 		jwtSecret: options.jwtSecret,
 		jwt: features.jwt

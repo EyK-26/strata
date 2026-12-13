@@ -50,7 +50,23 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 	assert.equal(wrong.status, 422);
 	assert.equal(wrong.headers.get('cache-control'), 'private, no-store');
 	await wrong.text();
-	const login = await request('/api/v1/auth/login', {
+	async function browserSession(email: string) {
+		const response = await request('/api/v1/auth/login', {
+			method: 'POST',
+			headers: csrf.headers,
+			body: JSON.stringify({ ...credentials, email }),
+		});
+
+		assert.equal(response.status, 200);
+		assert.equal(response.headers.get('cache-control'), 'private, no-store');
+		assert.deepEqual(await response.json(), { ok: true });
+
+		return mergeCookies(response, csrf.cookie);
+	}
+
+	const cookie = await browserSession(credentials.email);
+
+	const login = await request('/api/v1/auth/tokens', {
 		method: 'POST',
 		headers: csrf.headers,
 		body: JSON.stringify(credentials),
@@ -63,7 +79,8 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 	assertObject(body);
 	assert.ok(typeof body.token === 'string');
 	assert.ok(body.token.startsWith('strp_'));
-	const cookie = mergeCookies(login, csrf.cookie);
+	assert.ok(typeof body.expires_at === 'string' && Date.parse(body.expires_at) > Date.now());
+	assert.ok(!login.headers.getSetCookie().some((value) => /_session=/.test(value)));
 
 	async function me(
 		headers: Record<string, string>,
@@ -92,6 +109,7 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 	}
 
 	await me({}, 401);
+	await me({ cookie: mergeCookies(login, csrf.cookie) }, 401);
 	await me({ cookie }, 200);
 	await me({ authorization: `Bearer ${body.token}` }, 200);
 	await me({ authorization: `Basic ${btoa(`${credentials.email}:${credentials.password}`)}` }, 200);
@@ -112,7 +130,7 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 	await me({ authorization: 'Bearer invalid', cookie }, 401);
 
 	async function issue(email: string) {
-		const response = await request('/api/v1/auth/login', {
+		const response = await request('/api/v1/auth/tokens', {
 			method: 'POST',
 			headers: csrf.headers,
 			body: JSON.stringify({ ...credentials, email }),
@@ -124,7 +142,7 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 		assertObject(issued);
 		assert.ok(typeof issued.token === 'string' && issued.token.startsWith('strp_'));
 
-		return { token: issued.token, cookie: mergeCookies(response, csrf.cookie) };
+		return { token: issued.token, cookie: await browserSession(email) };
 	}
 
 	const sibling = await issue(credentials.email);

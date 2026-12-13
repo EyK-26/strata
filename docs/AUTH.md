@@ -4,6 +4,20 @@ React apps use cookie sessions. Add `--api-tokens` for external clients. The
 API-only starter uses opaque bearer tokens. Other guards, including JWT, are
 available to applications through explicit framework configuration.
 
+## Signing in
+
+| Application               | Session login                              | Opaque token issuance      |
+| ------------------------- | ------------------------------------------ | -------------------------- |
+| React                     | `POST /login` or `POST /api/v1/auth/login` | Unavailable                |
+| React with `--api-tokens` | `POST /login` or `POST /api/v1/auth/login` | `POST /api/v1/auth/tokens` |
+| API only                  | Unavailable                                | `POST /api/v1/auth/login`  |
+
+For JSON requests, fetch `GET /api/v1/auth/csrf` first. Retain the CSRF cookie
+and send the returned value in `X-CSRF-Token`. Submit the email, password and
+any required MFA proof. Session login sets an HttpOnly cookie. Token issuance
+returns the bearer credential in the response body and leaves sessions alone.
+Each operation requires its own MFA proof when MFA is enabled.
+
 ## Strength ladder
 
 From most locked down for browsers, to weaker or narrower tools:
@@ -11,7 +25,7 @@ From most locked down for browsers, to weaker or narrower tools:
 | Rank | Mechanism                                      | Good for                                            | Revoke?                                                                                       | Notes                                                                                                                                                                                                                                                                                                                                      |
 | ---- | ---------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 1    | Cookie session stored in `sessions` + CSRF     | HTML apps, same-site browsers                       | Yes. Delete the row.                                                                          | Generated HTML login. Cookie name is `strata_session`. `SameSite=Lax`, `HttpOnly`.                                                                                                                                                                                                                                                         |
-| 2    | Opaque access token (hashed in `api_tokens`)   | SPA, mobile, machine clients                        | Yes. Delete or expire the row.                                                                | Send `Authorization: Bearer`. Skip CSRF. Scope with abilities. `POST /api/v1/auth/login`.                                                                                                                                                                                                                                                  |
+| 2    | Opaque access token (hashed in `api_tokens`)   | SPA, mobile, machine clients                        | Yes. Delete or expire the row.                                                                | Send `Authorization: Bearer`. Scope with abilities. See the sign-in table above.                                                                                                                                                                                                                                                           |
 | 3    | HMAC signed session cookie (no `sessions` row) | JSON APIs that want a signed cookie without a table | Partial. `session_valid_after` or a custom directory check.                                   | Not generated HTML login.                                                                                                                                                                                                                                                                                                                  |
 | 4    | JWT HS256                                      | Service-to-service, short-lived scripts             | Password reset sets `session_valid_after`; JwtGuard rejects older `iat`. Also wait for `exp`. | Generated `POST /api/auth/token`.                                                                                                                                                                                                                                                                                                          |
 | 5    | HTTP Basic over TLS                            | Private scripts, health cron, first-party tools     | Change the password.                                                                          | Generated `GET /api/user` accepts Basic when that guard is registered. Never on the public internet without TLS.                                                                                                                                                                                                                           |

@@ -3064,9 +3064,25 @@ export default probeModule;
 						return response;
 					}
 
-					const login = await post('/api/v1/auth/login', { email: user.get('email'), password });
+					// Check the stored credentials independently of the response shape.
+					const credentialCounts = () =>
+						executeFixture(
+							run,
+							'SELECT (SELECT COUNT(*)::int FROM sessions WHERE user_id = $1) AS sessions, (SELECT COUNT(*)::int FROM api_tokens WHERE user_id = $1) AS tokens',
+							[id],
+						);
+
+					const credentials = { email: user.get('email'), password };
+
+					const session = await post('/api/v1/auth/login', credentials);
+
+					expect(session.status).toBe(200);
+					expect(await session.json()).toEqual({ ok: true });
+					expect(await credentialCounts()).toEqual([{ sessions: 1, tokens: 0 }]);
+					const login = await post('/api/v1/auth/tokens', credentials);
 
 					expect(login.status).toBe(200);
+					expect(await credentialCounts()).toEqual([{ sessions: 1, tokens: 1 }]);
 					const loginBody: unknown = await login.json();
 
 					if (

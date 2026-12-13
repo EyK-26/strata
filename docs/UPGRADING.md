@@ -10,6 +10,15 @@ sessions, add `--api-tokens` for external clients, or select `--frontend=api`
 for an API with opaque bearer tokens. Configure JWT explicitly when needed.
 Development identity headers are no longer a starter option.
 
+In React projects with API tokens, move token clients to `POST /api/v1/auth/tokens`.
+The JSON login at `POST /api/v1/auth/login` creates a session and returns
+`{ ok: true }`. Token issuance requires its own credentials and creates no
+session. API-only projects keep `POST /api/v1/auth/login` for token issuance.
+
+New opaque tokens expire after 30 days when a local project leaves
+`API_TOKEN_DEFAULT_EXPIRY_DAYS` blank. Production still requires an explicit
+positive lifetime. Review any existing tokens without an expiry separately.
+
 Keep failed-job IDs as returned. A PostgreSQL `BIGSERIAL` identity can be decimal
 text. Converting it to a JavaScript number can select the wrong job. Review code
 that calculates with [aggregate results](DATABASE.md#postgresql-aggregates).

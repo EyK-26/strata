@@ -101,9 +101,10 @@ describe('shared credential admission', () => {
 		);
 
 		expect(routes).toContain('"/api/v1/auth/login"');
+		expect(routes).toContain('"/api/v1/auth/tokens"');
 		expect(routes).toContain('"/api/auth/token"');
 		expect(routes).not.toContain('wrapLogin(');
-		for (const name of ['loginWithToken', 'loginWithJwt']) {
+		for (const name of ['loginWithCookie', 'loginWithToken', 'loginWithJwt']) {
 			const action = auth.split(`${name}: BusinessRouteHandler =`)[1]?.split(/^ {2}\w+:/m)[0];
 
 			expect(action).toMatch(/credentialAdmission\(request, email\)[\s\S]*runWithLoginUser\(/);

@@ -168,6 +168,43 @@ test('controllers accept concrete capabilities and keep service resolution in ro
 	}
 });
 
+test('single credential starters expose only their own login action', () => {
+	for (const frontend of ['react', 'api']) {
+		const layers = fixtureLayers(parseFixtureArgs([`--frontend=${frontend}`]));
+
+		const files = renderHttpFiles(compileStarterFeatures(layers));
+
+		const api = files['routes/api.ts'] ?? '';
+
+		expect(api).toContain('"/api/v1/auth/login"');
+		expect(api).not.toContain('"/api/v1/auth/tokens"');
+		expect(api.includes('controller.loginWithCookie')).toBe(frontend === 'react');
+		expect(api.includes('controller.loginWithToken')).toBe(frontend === 'api');
+	}
+});
+
+test('combined applications issue one credential per login route', () => {
+	const layers = fixtureLayers(parseFixtureArgs(['--api-tokens']));
+
+	const files = renderHttpFiles(compileStarterFeatures(layers));
+
+	const api = files['routes/api.ts'] ?? '';
+
+	const controller = files['http/controllers/AuthController.ts'] ?? '';
+
+	const session = controllerAction(controller, 'loginWithCookie');
+
+	const token = controllerAction(controller, 'loginWithToken');
+
+	expect(api).toContain('"/api/v1/auth/login"');
+	expect(api).toContain('"/api/v1/auth/tokens"');
+	expect(session).toContain('sessionAuth.signIn(');
+	expect(session).not.toContain('model(ApiToken)');
+	expect(token).toContain('model(ApiToken)');
+	expect(token).not.toContain('sessionAuth.signIn(');
+	expect(token).not.toContain('set-cookie');
+});
+
 test('generated credential checks share admission without a route-local login wrapper', () => {
 	const plan = compileStarterFeatures(
 		fixtureLayers(parseFixtureArgs(['--frontend=react', '--auth=cookie-token-jwt', '--mfa'])),
@@ -179,6 +216,7 @@ test('generated credential checks share admission without a route-local login wr
 		[
 			'http/controllers/AuthController.ts',
 			[
+				['loginWithCookie', 'runWithLoginUser'],
 				['loginWithToken', 'runWithLoginUser'],
 				['loginWithJwt', 'runWithLoginUser'],
 				['forgotPassword', 'findByEmail'],

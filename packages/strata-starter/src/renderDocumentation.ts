@@ -11,6 +11,8 @@ import type { GenerateOptions } from './types.ts';
 function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 	const layers = plan.layers;
 
+	const tokenPath = plan.decisions.tokenLoginPath;
+
 	const rows = ['| Method | Path | Notes |', '| --- | --- | --- |'];
 
 	rows.push(
@@ -20,8 +22,10 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 
 	if (plan.decisions.token) {
 		rows.push(
-			'| `POST` | `/api/v1/auth/login` | `{ email, password }` returns `{ token }`. Requires `GET /api/v1/auth/csrf` then `X-CSRF-Token`. |',
-			'| `GET` | `/api/v1/auth/me` | Requires `Authorization: Bearer <token>`. |',
+			`| \`POST\` | \`${tokenPath}\` | \`{ email, password }\` returns \`{ token }\`. Requires \`GET /api/v1/auth/csrf\` then \`X-CSRF-Token\`. |`,
+			plan.decisions.cookie
+				? '| `GET` | `/api/v1/auth/me` | Current user from the session or bearer token. |'
+				: '| `GET` | `/api/v1/auth/me` | Requires `Authorization: Bearer <token>`. |',
 		);
 	}
 
@@ -49,11 +53,11 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 	}
 
 	if (plan.decisions.cookie) {
+		rows.push(
+			'| `POST` | `/api/v1/auth/login` | `{ email, password }` sets the session cookie and returns `{ ok: true }`. Requires CSRF. |',
+		);
 		if (!plan.decisions.token) {
-			rows.push(
-				'| `POST` | `/api/v1/auth/login` | `{ email, password }` sets the session cookie and returns `{ ok: true }`. Requires CSRF. |',
-				'| `GET` | `/api/v1/auth/me` | Current user from the session cookie. |',
-			);
+			rows.push('| `GET` | `/api/v1/auth/me` | Current user from the session cookie. |');
 		}
 	}
 
@@ -113,7 +117,7 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 	const authNote = !plan.decisions.users
 		? `Auth is \`headers\`. Send \`x-authenticated-user-id\` (and optional \`x-authenticated-user-role\`) for local work and tests. There are no login endpoints and no \`users\` table. Production must set \`AUTH_DEV_HEADERS=false\`, which turns those headers off and leaves you without a guard, so pick another auth layer before you ship.`
 		: plan.decisions.token
-			? `Sign in with \`GET /api/v1/auth/csrf\` then \`POST /api/v1/auth/login\` (send \`X-CSRF-Token\`), then send \`Authorization: Bearer <token>\` on every request. Tokens are stored hashed in \`api_tokens\` and expire after \`API_TOKEN_DEFAULT_EXPIRY_DAYS\` (30 in \`.env.example\`). The response includes \`expires_at\`.`
+			? `Sign in with \`GET /api/v1/auth/csrf\` then \`POST ${tokenPath}\` (send \`X-CSRF-Token\`), then send \`Authorization: Bearer <token>\` on every request. Tokens are stored hashed in \`api_tokens\` and expire after \`API_TOKEN_DEFAULT_EXPIRY_DAYS\` (30 in \`.env.example\`). The response includes \`expires_at\`.`
 			: plan.decisions.cookie
 				? `Sign in with \`GET /api/v1/auth/csrf\` then \`POST /api/v1/auth/login\`; preserve the session and CSRF cookies. The response sets a cookie and returns \`{ ok: true }\`. API mode does not serve HTML login or registration forms.`
 				: `Mint a JWT with \`POST /api/auth/token\`, then send \`Authorization: Bearer <jwt>\`. JWTs expire; re-mint rather than refreshing in place.`;
@@ -380,7 +384,7 @@ These routes return JSON, not account pages. The client owns account forms and h
 	}${
 		plan.decisions.token
 			? `
-Opaque token login: \`POST /api/v1/auth/login\` with \`{ "email", "password" }\`. Register: \`POST /api/v1/auth/register\`. Forgot/reset: \`POST /api/v1/auth/forgot-password\` and signed \`POST /api/v1/auth/reset-password\`. Send \`Authorization: Bearer\` after login.
+Opaque token login: \`POST ${plan.decisions.tokenLoginPath}\` with \`{ "email", "password" }\`. Register: \`POST /api/v1/auth/register\`. Forgot/reset: \`POST /api/v1/auth/forgot-password\` and signed \`POST /api/v1/auth/reset-password\`. Send \`Authorization: Bearer\` after login.
 `
 			: ''
 	}${

@@ -86,8 +86,8 @@ try {
 		TENANCY_DRIVER: 'rls',
 		AUTH_DEV_HEADERS: 'false',
 		AUTH_BASIC_ENABLED: 'true',
-		// The mixed credential journey consumes six slots on the same client.
-		LOGIN_RATE_LIMIT_PER_WINDOW: '6',
+		// One failed login, three sessions, three tokens, Basic and JWT share nine slots.
+		LOGIN_RATE_LIMIT_PER_WINDOW: '9',
 		FEATURE_API_TOKENS: 'true',
 		FEATURE_MFA: 'true',
 		FEATURE_EMAIL_VERIFICATION: 'true',
@@ -685,6 +685,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		const scimUsers = spec.paths['/scim/v2/Users']?.get;
 
 		assert.ok(login, 'OpenAPI must retain the JSON login operation.');
+		assert.ok(spec.paths['/api/v1/auth/tokens']?.post, 'Explicit token issuance is missing.');
 		assert.equal(login.security, undefined, 'JSON login is a public operation.');
 		assert.deepEqual(scimUsers?.security, [{ scimBearerAuth: [] }]);
 		assert.ok(scimUsers.responses['401'], 'OpenAPI must describe an invalid SCIM credential.');

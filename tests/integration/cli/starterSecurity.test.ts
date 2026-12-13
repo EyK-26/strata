@@ -446,7 +446,7 @@ describe('starter security flows', () => {
 			);
 			const loginCsrf = await jsonCsrfHeaders(origin);
 
-			const withoutMfa = await fetch(`${origin}/api/v1/auth/login`, {
+			const withoutMfa = await fetch(`${origin}/api/v1/auth/tokens`, {
 				method: 'POST',
 				headers: loginCsrf.headers,
 				body: JSON.stringify({ email: 'demo@example.com', password: 'StrataDemo!ChangeMe' }),
@@ -455,7 +455,7 @@ describe('starter security flows', () => {
 			expect(withoutMfa.status).toBe(401);
 			expect(await withoutMfa.json()).toMatchObject({ error: 'mfa_required' });
 
-			const withMfa = await fetch(`${origin}/api/v1/auth/login`, {
+			const withMfa = await fetch(`${origin}/api/v1/auth/tokens`, {
 				method: 'POST',
 				headers: loginCsrf.headers,
 				body: JSON.stringify({

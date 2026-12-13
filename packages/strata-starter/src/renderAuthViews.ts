@@ -333,7 +333,7 @@ ${
       <p className="muted">Auth stack: <code>{${JSON.stringify(plan.layers.auth)}}</code>.</p>
 `
 }      <p>Health check: <a href="/health"><code>/health</code></a>.</p>
-${plan.decisions.token ? '      <p className="muted">API token: <code>POST /api/v1/auth/login</code> with email and password.</p>\n' : ''}${plan.decisions.jwt ? '      <p className="muted">JWT: <code>POST /api/auth/token</code> with email and password.</p>\n' : ''}    </section>
+${plan.decisions.token ? `      <p className="muted">API token: <code>POST ${plan.decisions.tokenLoginPath}</code> with email and password.</p>\n` : ''}${plan.decisions.jwt ? '      <p className="muted">JWT: <code>POST /api/auth/token</code> with email and password.</p>\n' : ''}    </section>
   );
 }
 `,

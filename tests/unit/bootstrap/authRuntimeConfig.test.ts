@@ -32,7 +32,7 @@ test('auth runtime snapshots feature policy and resolves documented blank defaul
 	expect(config.tokenPepper).toBe('fixture-owned-pepper');
 	expect(config.registrationEnabled).toBe(false);
 	expect(config.jwtTtlSeconds).toBe(3600);
-	expect(config.tokenExpiryDays).toBeNull();
+	expect(config.tokenExpiryDays).toBe(30);
 	expect(Object.isFrozen(config)).toBe(true);
 });
 test.each(['12junk', '1.5', '1e3', '9007199254740992', '0'])(

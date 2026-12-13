@@ -512,7 +512,15 @@ for (const tenancy of ['rls'] as const) {
 					}
 
 					async function credentials() {
-						const response = await post('/api/v1/auth/login', {
+						const session = await post('/api/v1/auth/login', {
+							email: 'target@example.test',
+							password,
+							mfa_code: nextProof(),
+						});
+
+						expect(session.status).toBe(200);
+						expect(await session.json()).toEqual({ ok: true });
+						const response = await post('/api/v1/auth/tokens', {
 							email: 'target@example.test',
 							password,
 							mfa_code: nextProof(),
@@ -521,7 +529,7 @@ for (const tenancy of ['rls'] as const) {
 						expect(response.status).toBe(200);
 						const token = await responseToken(response);
 
-						const cookie = mergeCookies(response, csrf.cookie);
+						const cookie = mergeCookies(session, csrf.cookie);
 
 						const jwtResponse = await post('/api/auth/token', {
 							email: 'target@example.test',
@@ -667,6 +675,15 @@ for (const tenancy of ['rls'] as const) {
 					).toBe(422);
 					expect(
 						(
+							await post('/api/v1/auth/tokens', {
+								email: 'target@example.test',
+								password,
+								mfa_code: generateTotp(secret),
+							})
+						).status,
+					).toBe(422);
+					expect(
+						(
 							await post('/api/auth/token', {
 								email: 'target@example.test',
 								password,
@@ -767,7 +784,7 @@ for (const tenancy of ['rls'] as const) {
 					expect(waiting).toBe(true);
 
 					expect(completed).toBe(false);
-					const racingLogin = post('/api/v1/auth/login', {
+					const racingLogin = post('/api/v1/auth/tokens', {
 						email: 'target@example.test',
 						password,
 						mfa_code: generateTotp(secret),

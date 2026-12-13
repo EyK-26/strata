@@ -543,6 +543,23 @@
         }
       }
     },
+    "/api/v1/auth/tokens": {
+      "post": {
+        "summary": "POST /api/v1/auth/tokens",
+        "x-strata-middleware": [
+          "csrf",
+          "identity"
+        ],
+        "responses": {
+          "403": {
+            "description": "Forbidden"
+          },
+          "default": {
+            "description": "Response from the handler"
+          }
+        }
+      }
+    },
     "/api/v1/auth/verification-notification": {
       "post": {
         "summary": "POST /api/v1/auth/verification-notification",

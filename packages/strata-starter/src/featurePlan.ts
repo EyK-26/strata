@@ -63,7 +63,7 @@ export interface StarterFeaturePlan {
 		tenantUsers: boolean;
 		cookieVerification: boolean;
 		jsonVerification: boolean;
-		cookieJsonLogin: boolean;
+		tokenLoginPath: '/api/v1/auth/login' | '/api/v1/auth/tokens';
 		htmlCookieAccounts: boolean;
 		signedUrls: boolean;
 		dedicatedSigningSecret: boolean;
@@ -263,7 +263,7 @@ export function compileStarterFeatures(
 		tenantUsers: tenantTable && users,
 		cookieVerification: cookie && layers.extras.emailVerification,
 		jsonVerification: (bearerApi || jsonCookieAccounts) && layers.extras.emailVerification,
-		cookieJsonLogin: cookie && !bearerApi,
+		tokenLoginPath: cookie ? ('/api/v1/auth/tokens' as const) : ('/api/v1/auth/login' as const),
 		htmlCookieAccounts: cookie && serverViews,
 		signedUrls: users,
 		dedicatedSigningSecret: users && !cookie,
