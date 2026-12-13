@@ -3,10 +3,11 @@ import { expect, test } from 'bun:test';
 import {
 	acceptWorkspaceInvite,
 	changeWorkspaceMember,
+	createWorkspacePolicy,
 	requireWorkspaceRole,
 	workspaceMetadata,
 } from '@getstrata/bootstrap/membershipService';
-import { authenticatedAuth } from '@getstrata/core/auth/guard';
+import { authenticatedAuth, AuthManager } from '@getstrata/core/auth/guard';
 import { currentOrgRole } from '@getstrata/core/auth/membershipContext';
 
 import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
@@ -44,6 +45,39 @@ test('workspace selection reads live, scoped grants for HTTP and membership admi
 			await invoke(
 				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.workspace-selection' } },
 				async (ports) => {
+					const policy = createWorkspacePolicy(['read'], {
+						member: [],
+						admin: ['edit'],
+						owner: ['edit'],
+					});
+
+					const account = {
+						id: 1,
+						role: 'admin',
+						mfa_enabled: true,
+						email_verified_at: new Date(),
+					};
+
+					expect(await policy.forIssuance(ports.database, 1, account)).toEqual(['read', 'edit']);
+					expect(await policy.forIssuance(ports.database, 2, account)).toBeNull();
+					expect(
+						await policy.forIssuance(ports.database, 1, { ...account, mfa_enabled: false }),
+					).toEqual(['read']);
+					const auth = new AuthManager(
+						{
+							authenticate: () =>
+								authenticatedAuth(
+									{ id: 1, tokenId: 7, role: 'admin', abilities: ['edit', 'platform:write'] },
+									'bearer',
+								),
+						},
+						{ roleAbilities: () => ['*'], credentialCeiling: policy.credentialCeiling },
+					);
+
+					expect((await auth.resolve(new Request('https://one.test')))?.abilities).toEqual([
+						'edit',
+					]);
+
 					const metadata = workspaceMetadata(ports, () => []);
 
 					await expect(metadata.userTenantId()).rejects.toThrow('requires host selection');

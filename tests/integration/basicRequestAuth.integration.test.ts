@@ -1,13 +1,8 @@
 import { expect, test } from 'bun:test';
 
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
-import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
-import { AuthManager } from '@getstrata/core/auth/guard';
+import { createPersistentAuthManager } from '@getstrata/bootstrap/providers/auth';
 import { hashPassword } from '@getstrata/core/auth/password';
-import {
-	persistAcceptedTotpStep,
-	persistConsumedRecoveryHash,
-} from '@getstrata/core/auth/passwordLogin';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import { createAuthMiddleware } from '@getstrata/core/http/authMiddleware';
@@ -66,11 +61,9 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 			// authentication/controller failure into a successful persistence callback.
 			const handler = withErrorHandling((request) =>
 				invoke({ kind: 'request' }, async ({ database }) => {
-					const guard = new BasicAuthGuard({
-						mfaSecrets: createMfaSecretCodec(process.env),
-						tokenPepper: resolveTokenPepper(process.env),
-						accounts: { findByIdOrThrow: async (id) => ({ id, role: 'member' }) },
-						emailLookup: {
+					const auth = createPersistentAuthManager(
+						{
+							findByIdOrThrow: async (id) => ({ id, role: 'member' }),
 							findByEmail: async (email) => {
 								if (email !== 'fixture@example.test') {
 									return null;
@@ -91,24 +84,22 @@ test('actual Basic HTTP middleware and controller resolve one recovery proof onc
 								};
 							},
 						},
-						persistTotp: async (record, step) => {
-							await persistAcceptedTotpStep(database, record.id, record.mfa_secret, step);
-
-							return true;
+						{
+							mechanisms: ['basic'],
+							production: true,
+							allowDevHeaders: false,
+							jwtSecret: '',
+							readSession: () => null,
+							abilities: { member: [], admin: [] },
+							roleAbilities: () => [],
+							mfaSecrets: createMfaSecretCodec(process.env),
+							tokenPepper: resolveTokenPepper(process.env),
 						},
-						persistRecovery: async (record, hash) => {
-							await persistConsumedRecoveryHash(
-								database,
-								record.id,
-								record.mfa_recovery_codes,
-								hash,
-							);
-
-							return true;
+						async (id, write) => {
+							expect(id).toBe(1);
+							await database.transaction(write);
 						},
-					});
-
-					const auth = new AuthManager(guard);
+					);
 
 					const controller = composeMiddleware(createAuthMiddleware(auth))(async (request) => {
 						const [user, allowed, again] = await Promise.all([
