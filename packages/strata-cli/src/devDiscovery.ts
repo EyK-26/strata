@@ -7,7 +7,19 @@ interface DevDiscoveryWatcher {
 	close(): Promise<void>;
 }
 
-async function discoverySnapshot(roots: readonly string[], signal: AbortSignal): Promise<string> {
+type ScanDirectory = (root: string) => AsyncIterable<string>;
+
+function scanDirectory(root: string): AsyncIterable<string> {
+	const glob = new Bun.Glob('**/*.{ts,tsx,js,jsx,mjs,cjs}');
+
+	return glob.scan({ cwd: root, onlyFiles: true, followSymlinks: false });
+}
+
+async function discoverySnapshot(
+	roots: readonly string[],
+	signal: AbortSignal,
+	scan: ScanDirectory,
+): Promise<string> {
 	const files: string[] = [];
 
 	for (const root of roots) {
@@ -16,9 +28,7 @@ async function discoverySnapshot(roots: readonly string[], signal: AbortSignal):
 		}
 
 		try {
-			const glob = new Bun.Glob('**/*.{ts,tsx,js,jsx,mjs,cjs}');
-
-			for await (const file of glob.scan({ cwd: root, onlyFiles: true, followSymlinks: false })) {
+			for await (const file of scan(root)) {
 				if (signal.aborted) {
 					break;
 				}
@@ -42,10 +52,6 @@ async function discoverySnapshot(roots: readonly string[], signal: AbortSignal):
 }
 
 function pause(signal: AbortSignal): Promise<void> {
-	if (signal.aborted) {
-		return Promise.resolve();
-	}
-
 	return new Promise((done) => {
 		const finish = () => {
 			clearTimeout(timer);
@@ -64,6 +70,7 @@ async function watchDevDiscovery(
 	app: StrataAppConfig,
 	onChange: () => void,
 	signal: AbortSignal,
+	scan: ScanDirectory = scanDirectory,
 ): Promise<DevDiscoveryWatcher> {
 	const roots = [
 		...new Set([
@@ -78,7 +85,7 @@ async function watchDevDiscovery(
 
 	const stopping = AbortSignal.any([signal, controller.signal]);
 
-	let previous = await discoverySnapshot(roots, stopping);
+	let previous = await discoverySnapshot(roots, stopping, scan);
 
 	const completion = (async () => {
 		while (!stopping.aborted) {
@@ -88,7 +95,7 @@ async function watchDevDiscovery(
 				break;
 			}
 
-			const current = await discoverySnapshot(roots, stopping);
+			const current = await discoverySnapshot(roots, stopping, scan);
 
 			if (!stopping.aborted && current !== previous) {
 				previous = current;

@@ -365,3 +365,48 @@ setTimeout(()=>process.exit(99),4000);
 		await rm(root, { recursive: true, force: true });
 	}
 }, 12000);
+
+test('an aborted scan closes its iterator before advancing to another directory', async () => {
+	const controller = new AbortController();
+
+	let visits = 0;
+
+	let closed = false;
+
+	const watcher = await watchDevDiscovery(
+		{ root: tmpdir() },
+		() => {
+			throw new Error('an incomplete scan cannot publish');
+		},
+		controller.signal,
+		async function* () {
+			visits++;
+			try {
+				controller.abort();
+				yield 'ignored.ts';
+				throw new Error('iterator advanced after cancellation');
+			} finally {
+				closed = true;
+			}
+		},
+	);
+
+	await watcher.close();
+	expect(visits).toBe(1);
+	expect(closed).toBe(true);
+});
+
+test('unexpected discovery errors reach the owner during the initial scan', async () => {
+	const failure = new Error('directory inaccessible');
+
+	await expect(
+		watchDevDiscovery(
+			{ root: tmpdir() },
+			() => {},
+			new AbortController().signal,
+			() => {
+				throw failure;
+			},
+		),
+	).rejects.toBe(failure);
+});

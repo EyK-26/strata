@@ -1,13 +1,29 @@
 import {
 	type BunChildSupervisor,
 	createBunChildSupervisor,
+	type NativeHost,
 	type ParentSignal,
+	type SignalHost,
 } from './bunChildResource.ts';
 import { type DevDiscoveryWatcher, watchDevDiscovery } from './devDiscovery.ts';
 import type { StrataAppConfig } from './types.ts';
 
+interface DevHost extends NativeHost {
+	readonly watch?: typeof watchDevDiscovery;
+}
+
 /** Restart only after the previous child's resources and signal relays have joined. */
-async function runDevServer(app: StrataAppConfig, args: readonly string[]): Promise<number> {
+async function runDevServer(
+	app: StrataAppConfig,
+	args: readonly string[],
+	host: DevHost = {},
+): Promise<number> {
+	const signals: SignalHost = host.signals ?? process;
+
+	const watch = host.watch ?? watchDevDiscovery;
+
+	const exit = host.exit ?? process.exit.bind(process);
+
 	const controller = new AbortController();
 
 	let watcher: DevDiscoveryWatcher | undefined;
@@ -36,7 +52,7 @@ async function runDevServer(app: StrataAppConfig, args: readonly string[]): Prom
 		if (firstSignal) {
 			// An active child's supervisor owns forced delivery. There is no child in a gap.
 			if (!child || child.application.state.phase === 'stopped') {
-				process.exit(1);
+				exit(1);
 			}
 
 			return;
@@ -55,11 +71,11 @@ async function runDevServer(app: StrataAppConfig, args: readonly string[]): Prom
 
 	const sigterm = () => signal('SIGTERM');
 
-	process.on('SIGINT', sigint);
-	process.on('SIGTERM', sigterm);
-
 	try {
-		watcher = await watchDevDiscovery(
+		signals.on('SIGINT', sigint);
+		signals.on('SIGTERM', sigterm);
+
+		watcher = await watch(
 			app,
 			() => {
 				generation++;
@@ -77,7 +93,7 @@ async function runDevServer(app: StrataAppConfig, args: readonly string[]): Prom
 		while (!stopping) {
 			const observed = generation;
 
-			const owned = createBunChildSupervisor(app, args);
+			const owned = createBunChildSupervisor(app, args, host);
 
 			child = owned;
 			const running = owned.run();
@@ -104,9 +120,12 @@ async function runDevServer(app: StrataAppConfig, args: readonly string[]): Prom
 	} finally {
 		stopping = true;
 		controller.abort();
-		await watcher?.close();
-		process.off('SIGTERM', sigterm);
-		process.off('SIGINT', sigint);
+		try {
+			await watcher?.close();
+		} finally {
+			signals.off('SIGTERM', sigterm);
+			signals.off('SIGINT', sigint);
+		}
 	}
 
 	if (primary && discoveryFailure && primary.error !== discoveryFailure.error) {

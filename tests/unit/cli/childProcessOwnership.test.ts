@@ -13,6 +13,7 @@ import {
 	type ParentSignal,
 	type SignalHost,
 } from '../../../packages/strata-cli/src/bunChildResource';
+import { runDevServer } from '../../../packages/strata-cli/src/devServer';
 import { bounded, deferred, pending, rejected } from '../../fixtures/applicationOwnershipSupport';
 
 class Signals implements SignalHost {
@@ -720,3 +721,135 @@ test('two same-process supervisors retain separate native PIDs and exact signal 
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+test('dev removes both listeners after a partially installed signal relay', async () => {
+	const signals = new Signals();
+
+	const failure = new Error('registration failed');
+
+	signals.onHook = (signal) => {
+		if (signal === 'SIGTERM') {
+			throw failure;
+		}
+	};
+
+	const app = { root: process.cwd() };
+
+	assert.equal(await rejected(runDevServer(app, [], { signals })), failure);
+	assert.equal(signals.count, 0);
+});
+
+test('dev handles a repeat signal before discovery has acquired a child', async () => {
+	const signals = new Signals();
+
+	const exits: number[] = [];
+
+	const app = { root: process.cwd() };
+
+	const result = runDevServer(app, [], {
+		signals,
+		exit: (code) => exits.push(code),
+		watch: async () => {
+			signals.emit('SIGTERM');
+			signals.emit('SIGINT');
+
+			return { completion: Promise.resolve(), close: async () => {} };
+		},
+		spawn: () => {
+			throw new Error('unexpected child');
+		},
+	});
+
+	assert.equal(await bounded(result), 0);
+	assert.deepEqual(exits, [1]);
+	assert.equal(signals.count, 0);
+});
+
+test('dev delegates repeated signals to the active child supervisor exactly once', async () => {
+	const signals = new Signals();
+
+	const child = new Child();
+
+	const exits: number[] = [];
+
+	const installed = deferred();
+
+	signals.onHook = () => {
+		if (signals.count === 4) {
+			installed.resolve();
+		}
+	};
+	const app = { root: process.cwd() };
+
+	const result = runDevServer(app, [], {
+		signals,
+		spawn: () => child,
+		exit: (code) => exits.push(code),
+		watch: async () => ({ completion: Promise.resolve(), close: async () => {} }),
+	});
+
+	try {
+		await bounded(installed.promise);
+		await pending(result);
+		signals.emit('SIGINT');
+		await pending(result);
+		assert.deepEqual(child.kills, ['SIGINT']);
+		signals.emit('SIGTERM');
+		assert.deepEqual(child.kills, ['SIGINT', 'SIGKILL']);
+		assert.deepEqual(exits, [1]);
+	} finally {
+		child.exit(7);
+		assert.equal(await bounded(result), 7);
+	}
+	assert.equal(signals.count, 0);
+});
+
+for (const failSpawn of [false, true]) {
+	test(`dev preserves discovery failure during startup with failSpawn=${failSpawn}`, async () => {
+		const signals = new Signals();
+
+		const child = new Child();
+
+		const watcher = deferred();
+
+		const discovery = new Error('discovery failed');
+
+		const spawn = new Error('spawn failed');
+
+		child.onKill = () => child.exit(0);
+		const app = { root: process.cwd() };
+
+		const result = runDevServer(app, [], {
+			signals,
+			watch: async () => ({
+				completion: watcher.promise,
+				close: async () => {},
+			}),
+			spawn() {
+				watcher.reject(discovery);
+
+				if (failSpawn) {
+					throw spawn;
+				}
+
+				return child;
+			},
+		});
+
+		const error = await rejected(result);
+
+		if (failSpawn) {
+			assert.ok(error instanceof AggregateError);
+			const [primary, secondary] = error.errors;
+
+			assert.ok(primary instanceof ChildSupervisorError);
+			assert.equal(primary.primary?.error, spawn);
+			assert.equal(secondary, discovery);
+		} else {
+			assert.equal(error, discovery);
+			assert.deepEqual(child.kills, ['SIGTERM']);
+		}
+
+		assert.equal(signals.count, 0);
+	});
+}
