@@ -145,7 +145,9 @@ describe('native registered-route preflights', () => {
 				'/read': (request: Request) => {
 					calls++;
 
-					return new Response(request.method, { headers: { 'x-example': 'read', 'x-dispatched': request.method } });
+					return new Response(request.method, {
+						headers: { 'x-example': 'read', 'x-dispatched': request.method },
+					});
 				},
 				'/things/:id': {
 					PATCH: () => {
@@ -190,6 +192,7 @@ describe('native registered-route preflights', () => {
 
 				expect(response.status).toBe(200);
 				expect(response.headers.get('x-dispatched')).toBe(method);
+
 				// Bun can suppress the TRACE body. Check dispatch independently of the body.
 				if (method !== 'TRACE') {
 					expect(await response.text()).toBe(method);
