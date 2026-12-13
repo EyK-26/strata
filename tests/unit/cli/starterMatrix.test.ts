@@ -133,7 +133,7 @@ test('384 renderer fixtures produce consistent, parseable output', async () => {
 											frontend === 'react' && cookie,
 										);
 										expect(envAssignments(env).FEATURE_MFA).toBe(
-											extras && cookie ? 'true' : undefined,
+											extras && (cookie || auth === 'token') ? 'true' : undefined,
 										);
 										expect(envAssignments(env).FEATURE_EMAIL_VERIFICATION).toBe(
 											extras && users ? 'true' : undefined,

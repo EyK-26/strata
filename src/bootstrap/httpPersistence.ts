@@ -248,6 +248,12 @@ export function createHttpPersistence(
 				const memberships = auth.user ? await lookup.memberships(auth.user) : [];
 
 				if (workspace && auth.user) {
+					const header = request.headers.get('x-tenant-id')?.trim();
+
+					if (header && Number(header) !== tenant.id) {
+						throw new ForbiddenError('Tenant header does not match the selected workspace.');
+					}
+
 					return workspaceAccess(auth, tenant, memberships, workspace);
 				}
 

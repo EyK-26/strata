@@ -392,6 +392,7 @@ function dropTables(plan: StarterFeaturePlan): string[] {
 
 	if (plan.decisions.users) {
 		ordered.push('auth_one_time_tokens');
+
 		if (plan.decisions.rls) {
 			ordered.push('workspace_memberships');
 		}

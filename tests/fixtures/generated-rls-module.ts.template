@@ -23,6 +23,7 @@ try {
 			method,
 			headers: {
 				accept: 'application/json',
+				'x-tenant-id': token === second ? '2' : '1',
 				...(token ? { authorization: `Bearer ${token}` } : {}),
 				...(body ? { 'content-type': 'application/json' } : {}),
 			},

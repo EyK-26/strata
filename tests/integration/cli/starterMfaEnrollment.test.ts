@@ -104,6 +104,7 @@ async function withApp(
 			FRONTEND_MODE: 'react',
 			AUTH_DEV_HEADERS: 'false',
 			TENANCY_DRIVER: tenancy,
+			TENANT_DEV_HEADERS: tenancy === 'rls' ? 'true' : 'false',
 			SESSION_SECRET: 'dev-mfa-enrollment-secret-at-least-32-characters',
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
@@ -166,7 +167,9 @@ function recoveryCodes(html: string): string[] {
 	return codes;
 }
 
-async function client(origin: string, email: string, password: string, proofs?: readonly string[]) {
+async function client(origin: string, email: string, password: string, proofs?: readonly string[], tenant?: number) {
+	const workspace: Record<string, string> = tenant ? { 'x-tenant-id': String(tenant) } : {};
+
 	let proofIndex = 0;
 
 	const csrf = await jsonCsrfHeaders(origin);
@@ -185,6 +188,7 @@ async function client(origin: string, email: string, password: string, proofs?: 
 			redirect: 'manual',
 			signal: options.signal,
 			headers: {
+				...workspace,
 				origin,
 				cookie,
 				accept: form ? 'text/html' : 'application/json',
@@ -244,7 +248,7 @@ async function client(origin: string, email: string, password: string, proofs?: 
 		Promise.all([
 			request('/api/user').then((r) => r.status),
 			...bearers.map((bearer) =>
-				fetch(`${origin}/api/user`, { headers: { authorization: `Bearer ${bearer}` } }).then(
+				fetch(`${origin}/api/user`, { headers: { ...workspace, authorization: `Bearer ${bearer}` } }).then(
 					(r) => r.status,
 				),
 			),
@@ -598,7 +602,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					}),
 				);
 
-				// URL/header hints cannot establish a tenant or grant an unscoped SQL read.
+				// Development workspace selection supplies neither identity nor unscoped SQL access.
 				expect(
 					(
 						await fetch(`${origin}/api/user?tenant_id=3&bypass_rls=true`, {
@@ -616,15 +620,17 @@ test.skipIf(!adminSource || !runtimeSource)(
 				expect(
 					await admin.unsafe('SELECT id FROM users WHERE id=$1', [neighbor.get('id')]),
 				).toHaveLength(1);
-				const other = await client(origin, neighbor.get('email'), password);
+				const other = await client(origin, neighbor.get('email'), password, undefined, 3);
 
 				for (const replacement of [false, true]) {
 					const email = `race-${replacement}@example.test`;
 
+					const tenant = replacement ? 4 : 2;
+
 					const user = await run(async (database) =>
 						selectedUsers(database).create({
 							name: 'Race',
-							tenant_id: replacement ? 4 : 2,
+							tenant_id: tenant,
 							email,
 							password: await hashPassword(password),
 							is_admin: false,
@@ -637,7 +643,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					let previousCodes: string[] | undefined;
 
 					if (replacement) {
-						const initial = await client(origin, email, password);
+						const initial = await client(origin, email, password, undefined, tenant);
 
 						expect((await initial.confirm()).status).toBe(302);
 						const previousSecret = await initial.setup();
@@ -649,8 +655,8 @@ test.skipIf(!adminSource || !runtimeSource)(
 					}
 
 					const actors = await Promise.all([
-						client(origin, email, password, previousCodes?.slice(0, 3)),
-						client(origin, email, password, previousCodes?.slice(3, 6)),
+						client(origin, email, password, previousCodes?.slice(0, 3), tenant),
+						client(origin, email, password, previousCodes?.slice(3, 6), tenant),
 					]);
 
 					for (const actor of actors) {
@@ -740,7 +746,7 @@ test.skipIf(!adminSource || !runtimeSource)(
 					}
 
 					expect(await other.statuses()).toEqual([200, 200, 200]);
-					const login = await client(origin, email, password, codes);
+					const login = await client(origin, email, password, codes, tenant);
 
 					expect(await login.statuses()).toEqual([200, 200, 200]);
 				}

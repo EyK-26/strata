@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { configureGeneratedModuleAbilities } from '../helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 
@@ -19,8 +20,8 @@ test('installed generated modules enforce create policy and use their boot API p
 		'--mail=log',
 		'--no-docker',
 		'--no-scim',
-		'--no-mfa',
-		'--no-email-verification',
+		'--mfa',
+		'--email-verification',
 		'--no-metrics',
 	]);
 
@@ -35,6 +36,9 @@ test('installed generated modules enforce create policy and use their boot API p
 		DATABASE_URL: fixture.runtimeUrl,
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 		TOKEN_HASH_PEPPER: pepper,
+		FEATURE_MFA: 'true',
+		FEATURE_EMAIL_VERIFICATION: 'true',
+		KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 		SESSION_SECRET: 'generated-module-session-secret-for-this-fixture',
 		SIGNED_URL_SECRET: 'generated-module-signed-secret-for-this-fixture',
 		AUTH_DEV_HEADERS: 'false',
@@ -121,13 +125,13 @@ test('installed generated modules enforce create policy and use their boot API p
 			const token = crypto.randomUUID();
 
 			const [row]: Array<{ id: number }> = await admin.unsafe(
-				"INSERT INTO users (name, email, password, is_admin) VALUES ($1, $2, 'unused-password', $3) RETURNING id",
+				"INSERT INTO users (name, email, password, is_admin, mfa_enabled, email_verified_at) VALUES ($1, $2, 'unused-password', $3, $3, NOW()) RETURNING id",
 				[name, `${token}@example.test`, isAdmin],
 			);
 
 			ok(row);
 			await admin.unsafe(
-				'INSERT INTO api_tokens (user_id, name, token_hash, abilities) VALUES ($1, $2, $3, $4)',
+				"INSERT INTO api_tokens (user_id, name, token_hash, abilities, expires_at) VALUES ($1, $2, $3, $4, NOW() + INTERVAL '1 hour')",
 				[
 					row.id,
 					'module fixture',

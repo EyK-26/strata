@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { configureGeneratedModuleAbilities } from '../helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 import { postgresAdminTest } from '../helpers/infrastructure';
@@ -22,8 +23,8 @@ postgresAdminTest(
 			'--mail=log',
 			'--no-docker',
 			'--no-scim',
-			'--no-mfa',
-			'--no-email-verification',
+			'--mfa',
+			'--email-verification',
 			'--no-metrics',
 		]);
 
@@ -44,11 +45,14 @@ postgresAdminTest(
 			OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 			MIGRATION_DATABASE_URL: '',
 			TOKEN_HASH_PEPPER: pepper,
+			FEATURE_MFA: 'true',
+			FEATURE_EMAIL_VERIFICATION: 'true',
+			KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 			SESSION_SECRET: 'owned-module-session-secret-at-least-32-characters',
 			SIGNED_URL_SECRET: 'owned-module-signing-secret-at-least-32-characters',
 			TENANCY_DRIVER: 'rls',
 			AUTH_DEV_HEADERS: 'false',
-			TENANT_DEV_HEADERS: 'false',
+			TENANT_DEV_HEADERS: 'true',
 			OTEL_SDK_DISABLED: 'true',
 		};
 
@@ -152,8 +156,8 @@ postgresAdminTest(
 				const token = crypto.randomUUID();
 
 				const [user] = await admin<{ id: number }[]>`
-				INSERT INTO users (name, email, password, tenant_id, is_admin)
-				VALUES ('Test user', ${`${token}@example.test`}, 'unused-password', ${tenant}, ${isAdmin})
+				INSERT INTO users (name, email, password, tenant_id, is_admin, mfa_enabled, email_verified_at)
+				VALUES ('Test user', ${`${token}@example.test`}, 'unused-password', ${tenant}, ${isAdmin}, ${isAdmin}, NOW())
 				RETURNING id
 			`;
 
@@ -161,8 +165,8 @@ postgresAdminTest(
 				const hash = createHmac('sha256', pepper).update(token).digest('hex');
 
 				await admin`
-				INSERT INTO api_tokens (user_id, name, token_hash, abilities)
-				VALUES (${user.id}, 'module test', ${hash}, ${JSON.stringify(permitted)})
+				INSERT INTO api_tokens (user_id, tenant_id, name, token_hash, abilities, expires_at)
+				VALUES (${user.id}, ${tenant}, 'module test', ${hash}, ${JSON.stringify(permitted)}, NOW() + INTERVAL '1 hour')
 			`;
 
 				return token;

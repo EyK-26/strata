@@ -218,16 +218,10 @@ for (const tenancy of ['rls'] as const) {
 		`generated postgres ${tenancy} suspension fences every credential, replay and concurrent issuance without losing tenant isolation`,
 		async () =>
 			withApp(tenancy, async (app, admin) => {
-				// This fixture signs in the account provisioned in the second workspace.
-				const entry = join(app, 'src/bootstrap/createApp.ts');
+				// Exercise the real local tenant selector for the account in workspace two.
+				process.env.TENANT_DEV_HEADERS = 'true';
+				const workspace = { 'x-tenant-id': '2' };
 
-				await writeFile(
-					entry,
-					(await readFile(entry, 'utf8')).replace(
-						'  ...config,',
-						'  ...config, publicTenancy: { resolveTenantId: async () => 2 },',
-					),
-				);
 				const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
 
 				const { User, fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
@@ -483,6 +477,18 @@ for (const tenancy of ['rls'] as const) {
 					const id = Number(target.get('id'));
 
 					observedUserId = id;
+					const memberships = await boot.invoke(
+						{ kind: 'command', actor: { kind: 'system', policy: 'fixture.account-memberships' } },
+						({ database, policy }: ExecutionPersistence) =>
+							policy.run(database, { kind: 'identifier', identifier: id }, (db) =>
+								db.execute({
+									text: "SELECT tenant_id FROM workspace_memberships WHERE user_id = $1 AND status = 'active'",
+									params: [id],
+								}),
+							),
+					);
+
+					expect(memberships).toEqual([{ tenant_id: 2 }]);
 					const csrf = await jsonCsrfHeaders(origin);
 
 					async function post(path: string, body: object | URLSearchParams, cookie = csrf.cookie) {
@@ -493,6 +499,7 @@ for (const tenancy of ['rls'] as const) {
 							redirect: 'manual',
 							headers: {
 								...csrf.headers,
+								...workspace,
 								cookie,
 								'content-type': form ? 'application/x-www-form-urlencoded' : 'application/json',
 								accept: form ? 'text/html' : 'application/json',
@@ -504,6 +511,7 @@ for (const tenancy of ['rls'] as const) {
 					async function authStatus(cookie?: string, bearer?: string, basic = false) {
 						const response = await fetch(`${origin}/api/user`, {
 							headers: {
+								...workspace,
 								...(cookie ? { cookie } : {}),
 								...(bearer
 									? { authorization: `Bearer ${bearer}` }
@@ -582,7 +590,7 @@ for (const tenancy of ['rls'] as const) {
 					const read = () => run((database) => selectedUsers(database).findOrFail(id));
 
 					async function sso() {
-						const begin = await fetch(`${origin}/auth/oidc`, { redirect: 'manual' });
+						const begin = await fetch(`${origin}/auth/oidc`, { redirect: 'manual', headers: workspace });
 
 						expect(begin.status).toBe(302);
 						const location = new URL(begin.headers.get('location') ?? '');
@@ -596,7 +604,7 @@ for (const tenancy of ['rls'] as const) {
 
 						return fetch(
 							`${origin}/auth/oidc/callback?code=${nonce}&state=${encodeURIComponent(location.searchParams.get('state') ?? '')}`,
-							{ redirect: 'manual', headers: { cookie } },
+							{ redirect: 'manual', headers: { ...workspace, cookie } },
 						);
 					}
 

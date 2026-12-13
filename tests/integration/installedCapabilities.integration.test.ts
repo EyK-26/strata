@@ -5,7 +5,6 @@ import { join } from 'node:path';
 
 import { runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { migrateDatabase } from '@getstrata/core/database/migrations';
-import type { Migration } from '@getstrata/core/database/migrations/types';
 import { SQL } from 'bun';
 
 import {
@@ -15,6 +14,8 @@ import {
 import { installCapability } from '../../packages/strata-starter/src/installCapability.ts';
 import { layersFromFlags, parseCreateStrataArgs } from '../../packages/strata-starter/src/parseArgs.ts';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
+
+type Migration = Parameters<typeof migrateDatabase>[1][number];
 
 for (const tenancy of ['none', 'rls']) {
 	test(`installed capabilities migrate existing ${tenancy} users without rebuilding the app`, async () => {

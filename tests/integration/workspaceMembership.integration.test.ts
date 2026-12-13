@@ -41,7 +41,16 @@ test('workspace selection reads live, scoped grants for HTTP and queued work', a
 
 			const invoke = createPersistenceInvocation(app.application, 'main');
 
-			const visit = (host: string, token = false, assured = true) => {
+			await invoke(
+				{ kind: 'command', actor: { kind: 'system', policy: 'fixture.workspace-selection' } },
+				async (ports) => {
+					const metadata = workspaceMetadata(ports, () => []);
+
+					await expect(metadata.userTenantId()).rejects.toThrow('requires host selection');
+				},
+			);
+
+			const visit = (host: string, token = false, assured = true, header?: string) => {
 				const run = createHttpPersistence(invoke, {
 					tenancy: 'rls',
 					production: true,
@@ -64,7 +73,11 @@ test('workspace selection reads live, scoped grants for HTTP and queued work', a
 					}),
 				});
 
-				return run(new Request(`https://${host}/`), async (request, ports) => {
+				const target = new Request(`https://${host}/`, {
+					headers: header ? { 'x-tenant-id': header } : {},
+				});
+
+				return run(target, async (request, ports) => {
 					const user = await ports.auth.requireUser(request);
 
 					const { tenant, memberships } = ports.established;
@@ -91,6 +104,7 @@ test('workspace selection reads live, scoped grants for HTTP and queued work', a
 				abilities: ['read', 'edit'],
 			});
 			await expect(visit(other)).rejects.toThrow('Active workspace membership required');
+			await expect(visit('one.test', false, true, '2')).rejects.toThrow('Tenant header');
 			await app.tenant(2, async (db) => {
 				const invite = (extra: object) =>
 					changeWorkspaceMember(db, { ...owner, ...extra }, { action: 'invite', userId: 1 });
@@ -99,6 +113,14 @@ test('workspace selection reads live, scoped grants for HTTP and queued work', a
 				await expect(invite({ mfaEnabled: false })).rejects.toThrow('Active workspace role');
 				await expect(invite({ emailVerifiedAt: null })).rejects.toThrow('Active workspace role');
 				await expect(invite({ tokenId: 7, abilities: [] })).rejects.toThrow('management ability');
+				await expect(changeWorkspaceMember(db, owner, { action: 'remove', userId: 2 })).rejects.toThrow(
+					'Workspace change is not permitted',
+				);
+				const unknown = JSON.parse('{"action":"archive","userId":1}');
+
+				await expect(changeWorkspaceMember(db, owner, unknown)).rejects.toThrow(
+					'Unknown workspace change',
+				);
 				expect(await invite({})).toBe(true);
 				expect(await changeWorkspaceMember(db, owner, { action: 'invite', userId: 1 })).toBe(false);
 			});

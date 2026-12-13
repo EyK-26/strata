@@ -160,7 +160,7 @@ test('installer refuses incomplete projects, unsupported guards and invalid prov
 
 		writeFileSync(file, '{}');
 		expect(() => install('install:api')).toThrow('generated Strata project');
-		writeFileSync(file, original.replace('"auth": "cookie"', '"auth": "jwt"'));
+		writeFileSync(file, original.replace('"auth": "cookie"', '"auth": "token"'));
 		expect(() => install('install:api')).toThrow('current React or API');
 		writeFileSync(file, original);
 		writeFileSync(join(root, '.strata/generator.json'), '{}');

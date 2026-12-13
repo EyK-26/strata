@@ -358,6 +358,7 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 	expect(admins[0]?.email_verified_at).toBeNull();
 	expect(Number(admins[0]?.mfa_enabled)).toBe(0);
 	expect(await db.unsafe(`SELECT id FROM ${claims}`)).toEqual([{ id: 1 }]);
+
 	if (rls) {
 		expect(
 			await db.unsafe(`SELECT m.tenant_id, m.role, m.status FROM workspace_memberships m

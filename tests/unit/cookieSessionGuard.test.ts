@@ -862,8 +862,13 @@ describe('CookieSessionStore boundaries', () => {
 					'Secure_session',
 				);
 
+				const invalid = new Request('https://example.test', {
+					headers: { cookie: 'Secure_session=sid.invalid' },
+				});
+
+				expect(named.sessionIdFromRequest(invalid)).toBeNull();
 				expect(named.clearCookieHeader()).toBe(
-					'Secure_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0',
+					'Secure_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure',
 				);
 			},
 			{ driver: 'pgsql' },

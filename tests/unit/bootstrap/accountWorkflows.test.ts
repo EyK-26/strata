@@ -97,7 +97,7 @@ test('credential management requires a password and an unambiguous revocation ha
 test('personal tokens default to identity only and cannot exceed current grants', () => {
 	const login = { email: 'member@example.com', password: 'secret' };
 
-	expect(parseTokenCredentials(login)).toEqual({ ...login, tokenName: 'api', abilities: [] });
+	expect(parseTokenCredentials(login)).toEqual({ ...login, mfa_code: undefined, tokenName: 'api', abilities: [] });
 
 	const request = parseTokenCredentials({
 		...login,

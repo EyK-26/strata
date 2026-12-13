@@ -117,6 +117,10 @@ describe('starter feature compilation', () => {
 		{ tenancy: 'column' },
 		{ auth: 'invalid' },
 		{ frontend: 'removed' },
+		{ extras: null },
+		{ extras: { ...defaultLayers().extras, mfa: 'true' } },
+		{ docker: { ...defaultLayers().docker, enabled: 1 } },
+		{ registration: 'false' },
 		{ auth: 'headers', extras: { ...defaultLayers().extras, mfa: true } },
 	])('rejects invalid inputs before acquiring output: %j', (invalid) => {
 		const options = fixture();

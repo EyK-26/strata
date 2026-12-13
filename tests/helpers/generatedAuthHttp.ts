@@ -147,6 +147,7 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 
 	const sibling = await issue(credentials.email);
 
+	// The seed's platform flag alone grants no workspace role, even on a fresh login.
 	const other = await issue('admin@example.test');
 
 	const limited = await request('/api/v1/auth/login', {
@@ -163,7 +164,7 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 		{ authorization: `Bearer ${other.token}` },
 		200,
 		'admin@example.test',
-		'admin',
+		'member',
 	);
 
 	for (const incidentalCookie of ['', other.cookie]) {
@@ -179,7 +180,7 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 		assert.equal(browserLogout.status, 401, 'Browser logout requires the selected session proof.');
 		await browserLogout.text();
 		await me({ authorization: `Bearer ${body.token}` }, 200);
-		await me({ cookie: other.cookie }, 200, 'admin@example.test', 'admin');
+		await me({ cookie: other.cookie }, 200, 'admin@example.test', 'member');
 	}
 
 	const mismatchedTenant = await request('/api/v1/auth/logout', {
@@ -215,9 +216,9 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 	);
 	await me({ authorization: `Bearer ${body.token}` }, 401);
 	await me({ cookie }, 200);
-	await me({ cookie: other.cookie }, 200, 'admin@example.test', 'admin');
+	await me({ cookie: other.cookie }, 200, 'admin@example.test', 'member');
 	await me({ authorization: `Bearer ${sibling.token}` }, 200);
-	await me({ authorization: `Bearer ${other.token}` }, 200, 'admin@example.test', 'admin');
+	await me({ authorization: `Bearer ${other.token}` }, 200, 'admin@example.test', 'member');
 	await me({ authorization: `Bearer ${jwt.token}` }, 200);
 
 	const replay = await request('/api/v1/auth/logout', {
@@ -248,7 +249,7 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 	await me({ authorization: `Bearer ${body.token}` }, 401);
 	await me({ authorization: `Bearer ${sibling.token}` }, 200);
 	await me({ cookie: sibling.cookie }, 200);
-	await me({ authorization: `Bearer ${other.token}` }, 200, 'admin@example.test', 'admin');
+	await me({ authorization: `Bearer ${other.token}` }, 200, 'admin@example.test', 'member');
 	await me({ authorization: `Bearer ${jwt.token}` }, 200);
 	const browserLogout = await request('/logout', {
 		method: 'POST',
@@ -261,7 +262,7 @@ export async function verifyGeneratedAuthHttp(origin: string, requestHost?: stri
 	await browserLogout.text();
 	await me({ cookie: sibling.cookie }, 401);
 	await me({ authorization: `Bearer ${sibling.token}` }, 200);
-	await me({ cookie: other.cookie }, 200, 'admin@example.test', 'admin');
+	await me({ cookie: other.cookie }, 200, 'admin@example.test', 'member');
 	for (const path of ['/auth/github', '/auth/oidc', '/auth/saml']) {
 		const response = await request(path);
 

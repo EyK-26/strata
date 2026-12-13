@@ -109,11 +109,11 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 			[expired],
 		);
 		await admin.unsafe(
-			"INSERT INTO api_tokens (user_id,name,token_hash,expires_at) SELECT 1+seq%2,'batch','expired-'||seq,$1 FROM generate_series(1,1001) AS seq",
+			"INSERT INTO api_tokens (user_id,tenant_id,name,token_hash,expires_at) SELECT 1+seq%2,1+seq%2,'batch','expired-'||seq,$1 FROM generate_series(1,1001) AS seq",
 			[expired],
 		);
 		await admin.unsafe(
-			"INSERT INTO api_tokens (user_id,name,token_hash,expires_at) VALUES (1,'active','active',NOW()+interval '1 day'),(2,'permanent','permanent',NULL)",
+			"INSERT INTO api_tokens (user_id,tenant_id,name,token_hash,expires_at) VALUES (1,1,'active','active',NOW()+interval '1 day'),(2,2,'permanent','permanent',NULL)",
 		);
 
 		const remaining = async () => {

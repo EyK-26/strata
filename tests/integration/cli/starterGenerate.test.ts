@@ -175,6 +175,10 @@ const ENV_KEYS = [
 	'AUTH_BASIC_ENABLED',
 	'TENANCY_DRIVER',
 	'SESSION_SECRET',
+	'SIGNED_URL_SECRET',
+	'CSRF_SECRET',
+	'TOKEN_HASH_PEPPER',
+	'API_TOKEN_DEFAULT_EXPIRY_DAYS',
 	'CACHE_DRIVER',
 	'QUEUE_DRIVER',
 	'MAIL_DRIVER',
@@ -3634,6 +3638,8 @@ export default probeModule;
 		process.env.AUTH_DEV_HEADERS = 'false';
 		process.env.FEATURE_API_TOKENS = 'true';
 		delete process.env.SESSION_SECRET;
+		process.env.SIGNED_URL_SECRET = crypto.randomUUID();
+		process.env.CSRF_SECRET = crypto.randomUUID();
 		process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring('a'.repeat(64));
 		process.env.FEATURE_MFA = 'true';
 		process.env.FEATURE_EMAIL_VERIFICATION = 'true';

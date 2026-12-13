@@ -103,6 +103,7 @@ for (const [frontend, auth, tenancy] of [
 					),
 					templateRoot: resolveTemplateRoot(),
 				});
+
 				expect(plan.layers.auth).toBe(auth);
 
 				if (standard) {

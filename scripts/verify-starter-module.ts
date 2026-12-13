@@ -644,7 +644,11 @@ export default migration;
 						email: 'demo@example.com',
 						password: 'StrataDemo!ChangeMe',
 					})
-				: JSON.stringify({ email: 'demo@example.com', password: 'StrataDemo!ChangeMe' }),
+				: JSON.stringify({
+					email: 'demo@example.com',
+					password: 'StrataDemo!ChangeMe',
+					...(crud ? { abilities: ['targets:create', 'targets:update', 'targets:delete'] } : {}),
+					}),
 			redirect: 'manual',
 		});
 
@@ -686,21 +690,22 @@ try {
   const targets=['targets:create','targets:update','targets:delete'];
   if(process.env.MODULE_QUALIFICATION_ROLE==='unscoped'){
    const granted=JSON.parse(String(token.get('abilities')));
-   for(const ability of targets)assert.ok(granted.includes(ability),'Login must issue current role grants.');
+   assert.deepEqual([...granted].sort(), [...targets].sort(), 'Login must issue only the requested role grants.');
    await token.update({abilities:'[]'});
    return;
   }
   await token.update({abilities:JSON.stringify(targets)});
   const user=await database.model(User).where({id:Number(token.get('user_id'))}).first();assert.ok(user);
   assert.equal(user.get('email'),'demo@example.com');
-  await user.update({is_admin:process.env.MODULE_QUALIFICATION_ROLE==='admin'});
+  const admin=process.env.MODULE_QUALIFICATION_ROLE==='admin';
+await user.update({is_admin:admin,mfa_enabled:admin,email_verified_at:new Date().toISOString()});
  });
 }catch(error){errors.push(error);}
 if(owner)try{const stopped=await owner.stop({reason:'Issued module token grant complete'});if(!stopped.successful)throw new Error('Module token grant owner did not stop cleanly',{cause:stopped});}catch(error){errors.push(error);}
 if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'Module token grant and cleanup failed.');
 `,
 		);
-		// The login now carries the application's current member grants. Narrow the
+		// The login now carries the requested member grants. Narrow the
 		// token explicitly before testing that the role alone cannot authorize a write.
 		await run([grantFile], {
 			MODULE_QUALIFICATION_TOKEN: issuedToken,
