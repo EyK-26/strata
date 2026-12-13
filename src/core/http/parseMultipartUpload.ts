@@ -1,7 +1,6 @@
 import { BadRequestError, PayloadTooLargeError } from '@getstrata/core/errors/http';
 
 import { normalizeMimeType } from './mimeType';
-
 import { parseMultipartUploadStream } from './streamingUpload';
 import { assertUploadContentType, uploadTextDecoder, validateUploadText } from './uploadContent';
 import { DEFAULT_UPLOAD_POLICY, isAllowedMimeType, type UploadPolicy } from './uploads';

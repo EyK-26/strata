@@ -223,7 +223,6 @@ describe('monorepo schedule:run command', () => {
 			expect(await db.runtimeAll('SELECT id FROM audit_log')).toEqual([]);
 		}
 
-
 		const delivered = mock(
 			async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
 				expect(init?.method).toBe('POST');

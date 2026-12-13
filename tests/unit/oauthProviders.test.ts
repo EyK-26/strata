@@ -5,10 +5,9 @@ import {
 	GitHubOAuthProvider,
 	MockOAuthProvider,
 } from '@getstrata/core/auth/oauth/providers';
+import type { DnsLookup } from '@getstrata/core/security/safeUrl';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
-
-import type { DnsLookup } from '@getstrata/core/security/safeUrl';
 
 let lookup: DnsLookup | undefined;
 
@@ -410,15 +409,14 @@ test('a malformed GitHub email response cannot supply a verified identity', asyn
 });
 
 test('GitHub OAuth snapshots explicit outbound policy and refuses incomplete configuration', async () => {
-	expect(
-		() =>
-			githubProvider({
-				clientId: 'id',
-				clientSecret: 'secret',
-				redirectUri: 'https://app.test/callback',
-				production: undefined as unknown as boolean,
-				userAgent: 'owned',
-			}),
+	expect(() =>
+		githubProvider({
+			clientId: 'id',
+			clientSecret: 'secret',
+			redirectUri: 'https://app.test/callback',
+			production: undefined as unknown as boolean,
+			userAgent: 'owned',
+		}),
 	).toThrow('Explicit GitHub OAuth');
 	const options = {
 		clientId: 'id',

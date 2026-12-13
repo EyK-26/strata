@@ -2,10 +2,9 @@ import { afterEach, describe, expect, mock, test } from 'bun:test';
 import { createSign, generateKeyPairSync } from 'node:crypto';
 
 import { createOidcClient, oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
+import type { DnsLookup } from '@getstrata/core/security/safeUrl';
 
 import { isProductionEnv } from '../../src/core/runtime/appEnv';
-
-import type { DnsLookup } from '@getstrata/core/security/safeUrl';
 
 let lookup: DnsLookup | undefined;
 

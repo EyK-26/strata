@@ -56,7 +56,6 @@ async function exportedAt(id: number) {
 }
 const originalFetch = globalThis.fetch;
 try {
-
 	process.env.SIEM_EXPORT_URL = 'https://1.1.1.1/qualification';
 	process.env.SIEM_EXPORT_TOKEN = 'qualification-only-token';
 	const first = await createPending('snapshot.selected');

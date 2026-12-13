@@ -19,7 +19,7 @@
 import { parseForESLint } from 'eslint-parser-oxc';
 
 /** Exact number of ambient environment reads allowed under src/core and src/bootstrap. */
-export const AMBIENT_ENV_LIMIT = 39;
+export const AMBIENT_ENV_LIMIT = 38;
 
 type AstNode = { type: string; [key: string]: unknown };
 

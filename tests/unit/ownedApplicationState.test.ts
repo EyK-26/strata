@@ -1,18 +1,18 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
-import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
-import type { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
-import { createApplication } from '@getstrata/core/runtime/application';
-import { runDueScheduledTasks, Schedule } from '@getstrata/core/scheduler/schedule';
-import { resolveSafeOutboundTarget } from '@getstrata/core/security/safeUrl';
 import {
 	InMemorySamlAssertionReplayStore,
 	type NodeSamlModule,
 	SamlServiceProvider,
 } from '@getstrata/core/auth/saml/samlServiceProvider';
+import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { createMemoryThrottleStore } from '@getstrata/core/http/memoryThrottleMiddleware';
+import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
+import type { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
+import { createApplication } from '@getstrata/core/runtime/application';
+import { runDueScheduledTasks, Schedule } from '@getstrata/core/scheduler/schedule';
+import { resolveSafeOutboundTarget } from '@getstrata/core/security/safeUrl';
 import type { Server } from 'bun';
 
 import { createApplicationServices } from '../../src/bootstrap/application/services';
@@ -22,7 +22,9 @@ import { webServerResource } from '../../src/bootstrap/web/server';
 test('native HTTP applications own independent counters even with shared service declarations', async () => {
 	const services = createApplicationServices(
 		{ CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync' },
-		async () => { throw new Error('No persistence expected'); },
+		async () => {
+			throw new Error('No persistence expected');
+		},
 		'/tmp',
 	);
 
@@ -30,34 +32,41 @@ test('native HTTP applications own independent counters even with shared service
 
 	const registries: PrometheusRegistry[] = [];
 
-	const applications = [0, 1].map((index) => createApplication({
-		services,
-		providers: [],
-		transports: [{
-			name: 'http',
-			async setup(scope) {
-				const registry = scope.resolve(CORE_HTTP_METRICS_TOKEN);
+	const applications = [0, 1].map((index) =>
+		createApplication({
+			services,
+			providers: [],
+			transports: [
+				{
+					name: 'http',
+					async setup(scope) {
+						const registry = scope.resolve(CORE_HTTP_METRICS_TOKEN);
 
-				registries[index] = registry;
-				const observe = createMetricsMiddleware(registry);
+						registries[index] = registry;
+						const observe = createMetricsMiddleware(registry);
 
-				const metrics = createMetricsRoutes({
-					registry,
-					authorization: { production: false },
-				});
+						const metrics = createMetricsRoutes({
+							registry,
+							authorization: { production: false },
+						});
 
-				servers[index] = await scope.acquire(webServerResource({
-					env: { APP_ENV: 'test' },
-					port: 0,
-					native: { hostname: '127.0.0.1' },
-					routes: {
-						'/work/:id': (request: Request) => observe(request, async () => new Response('ok')),
-						...metrics,
+						servers[index] = await scope.acquire(
+							webServerResource({
+								env: { APP_ENV: 'test' },
+								port: 0,
+								native: { hostname: '127.0.0.1' },
+								routes: {
+									'/work/:id': (request: Request) =>
+										observe(request, async () => new Response('ok')),
+									...metrics,
+								},
+							}),
+						);
 					},
-				}));
-			},
-		}],
-	}));
+				},
+			],
+		}),
+	);
 
 	try {
 		await Promise.all(applications.map((application) => application.start()));
@@ -70,9 +79,13 @@ test('native HTTP applications own independent counters even with shared service
 			fetch(new URL('/work/three', second.url)).then((response) => response.text()),
 		]);
 		expect(registries[0]).not.toBe(registries[1]);
-		expect(registries.map((registry) => registry.getHttpRequestSummary().totalRequests))
-			.toEqual([2, 1]);
-		for (const [server, count] of [[first, 2], [second, 1]] as const) {
+		expect(registries.map((registry) => registry.getHttpRequestSummary().totalRequests)).toEqual([
+			2, 1,
+		]);
+		for (const [server, count] of [
+			[first, 2],
+			[second, 1],
+		] as const) {
 			const metrics = await (await fetch(new URL('/metrics', server.url))).text();
 
 			expect(metrics).toContain(`path="/work/:id",status="200"} ${count}`);
@@ -117,17 +130,23 @@ test('parallel DNS owners cannot select each other resolver or bypass production
 test('SAML providers capture distinct optional module loaders without process state', async () => {
 	let loads = 0;
 
-	const loader = (label: string): (() => Promise<NodeSamlModule>) => async () => {
-		loads++;
-		await Promise.resolve();
+	const loader =
+		(label: string): (() => Promise<NodeSamlModule>) =>
+		async () => {
+			loads++;
+			await Promise.resolve();
 
-		return {
-			SAML: class {
-				async getAuthorizeUrlAsync() { return label; }
-				async validatePostResponseAsync() { return { profile: null, loggedOut: true }; }
-			},
+			return {
+				SAML: class {
+					async getAuthorizeUrlAsync() {
+						return label;
+					}
+					async validatePostResponseAsync() {
+						return { profile: null, loggedOut: true };
+					}
+				},
+			};
 		};
-	};
 
 	const options = {
 		idpSsoUrl: 'https://idp.invalid/sso',
@@ -144,13 +163,15 @@ test('SAML providers capture distinct optional module loaders without process st
 	options.loadNodeSaml = loader('second');
 	const second = new SamlServiceProvider(options);
 
-	expect(await Promise.all([first.authorizationUrl('state'), second.authorizationUrl('state')]))
-		.toEqual(['first', 'second']);
+	expect(
+		await Promise.all([first.authorizationUrl('state'), second.authorizationUrl('state')]),
+	).toEqual(['first', 'second']);
 	expect(loads).toBe(2);
 	expect(await first.authorizationUrl('again')).toBe('first');
 	expect(loads).toBe(2);
-	expect(() => Reflect.construct(SamlServiceProvider, [{ ...options, loadNodeSaml: true }]))
-		.toThrow('module loader');
+	expect(() =>
+		Reflect.construct(SamlServiceProvider, [{ ...options, loadNodeSaml: true }]),
+	).toThrow('module loader');
 });
 
 test('injected throttle clocks remain local and cannot clear another owner lockout', async () => {
@@ -171,8 +192,9 @@ test('injected throttle clocks remain local and cannot clear another owner locko
 		now = 60_000;
 		expect(await first.attempt('same-user', policy)).toBe('allowed');
 		expect(await second.attempt('same-user', policy)).toBe('limited');
-		expect(() => Reflect.apply(createMemoryThrottleStore, undefined, [{ now: true }]))
-			.toThrow('clock');
+		expect(() => Reflect.apply(createMemoryThrottleStore, undefined, [{ now: true }])).toThrow(
+			'clock',
+		);
 	} finally {
 		first.dispose();
 		second.dispose();
@@ -188,8 +210,12 @@ test('schedules are explicit and preserve independent per-owner completion state
 
 	let secondCalls = 0;
 
-	first.command('* * * * *', 'same-name', async () => { firstCalls++; });
-	second.command('* * * * *', 'same-name', async () => { secondCalls++; });
+	first.command('* * * * *', 'same-name', async () => {
+		firstCalls++;
+	});
+	second.command('* * * * *', 'same-name', async () => {
+		secondCalls++;
+	});
 	const now = new Date('2026-01-01T12:00:00Z');
 
 	const options = { coordination: 'single-runner' as const };

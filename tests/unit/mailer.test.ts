@@ -153,9 +153,13 @@ describe('Mailer', () => {
 		delete process.env.MAIL_FROM;
 
 		try {
-			expect(() => resolveSmtpConfig(process.env)).toThrow('MAIL_DRIVER="smtp" requires MAIL_HOST to be set.');
+			expect(() => resolveSmtpConfig(process.env)).toThrow(
+				'MAIL_DRIVER="smtp" requires MAIL_HOST to be set.',
+			);
 			process.env.MAIL_HOST = 'smtp.mail.test';
-			expect(() => resolveSmtpConfig(process.env)).toThrow('MAIL_DRIVER="smtp" requires MAIL_FROM to be set.');
+			expect(() => resolveSmtpConfig(process.env)).toThrow(
+				'MAIL_DRIVER="smtp" requires MAIL_FROM to be set.',
+			);
 		} finally {
 			for (const [key, value] of Object.entries(previous)) {
 				if (value === undefined) {

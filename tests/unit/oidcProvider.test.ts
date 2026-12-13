@@ -8,7 +8,6 @@ import {
 	OidcProvider,
 	type OidcProviderOptions,
 } from '@getstrata/core/auth/oauth/oidcProvider';
-
 import type { DnsLookup } from '@getstrata/core/security/safeUrl';
 
 let lookup: DnsLookup | undefined;

@@ -13,15 +13,15 @@ request counters or histograms. Root and subpath exports retain the same
 Standalone composition passes one explicit registry to both consumers:
 
 ```ts
-import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
-import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
 import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
+import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
+import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 
 const registry = new PrometheusRegistry();
 const observeRequests = createMetricsMiddleware(registry);
 const routes = createMetricsRoutes({
-  registry,
-  authorization: { production: true, token: environment.METRICS_TOKEN },
+	registry,
+	authorization: { production: true, token: environment.METRICS_TOKEN },
 });
 ```
 

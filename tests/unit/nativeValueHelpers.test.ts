@@ -28,9 +28,11 @@ test('MIME consumers agree on normalization while preserving explicit missing-ty
 
 	expect(accepted.mimeType).toBe('application/octet-stream');
 	expect(new TextDecoder().decode(accepted.contents)).toBe('synthetic contents');
-	const text = await validateUploadFile(new File(['hello'], 'plain.txt', {
-		type: 'text/plain; charset=utf-8',
-	}));
+	const text = await validateUploadFile(
+		new File(['hello'], 'plain.txt', {
+			type: 'text/plain; charset=utf-8',
+		}),
+	);
 
 	expect(text.mimeType).toBe('text/plain');
 });

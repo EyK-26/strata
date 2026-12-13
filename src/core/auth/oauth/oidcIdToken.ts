@@ -1,7 +1,7 @@
 import { createHash, createPublicKey, createVerify, type KeyObject } from 'node:crypto';
 
-import type { DnsLookup } from '../../security/safeUrl';
 import { safeFetch } from '../../security/safeFetch';
+import type { DnsLookup } from '../../security/safeUrl';
 import { timingSafeCompareString } from '../../security/timingSafeCompare';
 import { decodeJwtClaims, decodeJwtHeader, type JwtPayload } from '../jwt';
 
