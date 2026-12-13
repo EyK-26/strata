@@ -807,7 +807,7 @@ export function createInProcessHandler(options: {
 					return part.replace(/[.*+?^{}()|[\]\\$]/g, '\\$&');
 				});
 
-			return { handler, expression: new RegExp('^/' + parts.join('/') + '
+			return { handler, expression: new RegExp('^/' + parts.join('/') + '$'), names, rank };
 		})
 		.sort((left, right) => {
 			for (let index = 0; index < Math.max(left.rank.length, right.rank.length); index++) {
@@ -843,77 +843,6 @@ export function createInProcessHandler(options: {
 			Object.defineProperty(request, 'params', { value: params, configurable: true });
 
 			const response = await handler(request);
-
-			if (request.method !== 'HEAD') {
-				return response;
-			}
-
-			await response.body?.cancel();
-
-			return new Response(null, {
-				status: response.status,
-				statusText: response.statusText,
-				headers: response.headers,
-			});
-		}
-
-		const missing = await missingHtmlResponse();
-
-		if (request.method !== 'HEAD') {
-			return missing;
-		}
-
-		await missing.body?.cancel();
-
-		return new Response(null, {
-			status: missing.status,
-			statusText: missing.statusText,
-			headers: missing.headers,
-		});
-	};
-
-	return Object.assign(handle, {
-		async drain() {
-			await Promise.allSettled([...active]);
-		},
-	});
-}
-), names, rank };
-		})
-		.sort((left, right) => {
-			for (let index = 0; index < Math.max(left.rank.length, right.rank.length); index++) {
-				const difference = (right.rank[index] ?? -1) - (left.rank[index] ?? -1);
-
-				if (difference) {
-					return difference;
-				}
-			}
-
-			return 0;
-		});
-
-	const handle = async (request: Request): Promise<Response> => {
-		const pathname = new URL(request.url).pathname;
-
-		for (const { path, expression, names } of patterns) {
-			const match = expression.exec(pathname);
-
-			if (!match) {
-				continue;
-			}
-
-			const params: Record<string, string> = Object.create(null);
-
-			try {
-				names.forEach((name, index) => {
-					params[name] = decodeURIComponent(match[index + 1]!);
-				});
-			} catch {
-				return new Response('Bad Request', { status: 400 });
-			}
-			Object.defineProperty(request, 'params', { value: params, configurable: true });
-
-			const response = await routes[path]!(request);
 
 			if (request.method !== 'HEAD') {
 				return response;
