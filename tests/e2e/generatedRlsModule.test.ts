@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import { SQL } from 'bun';
 
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
-import { configureGeneratedModuleAbilities } from '../helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 import { postgresAdminTest } from '../helpers/infrastructure';
 
@@ -152,16 +151,25 @@ postgresAdminTest(
 				(action) => `tickets:${action}`,
 			);
 
-			async function issue(tenant: number, permitted: string[], isAdmin = false) {
+			async function issue(
+				tenant: number,
+				permitted: string[],
+				role: 'member' | 'admin',
+				platformAdmin = false,
+			) {
 				const token = crypto.randomUUID();
 
 				const [user] = await admin<{ id: number }[]>`
 				INSERT INTO users (name, email, password, tenant_id, is_admin, mfa_enabled, email_verified_at)
-				VALUES ('Test user', ${`${token}@example.test`}, 'unused-password', ${tenant}, ${isAdmin}, ${isAdmin}, NOW())
+				VALUES ('Test user', ${`${token}@example.test`}, 'unused-password', ${tenant}, ${platformAdmin}, TRUE, NOW())
 				RETURNING id
 			`;
 
 				ok(user, 'Expected the fixture account to be created');
+				const memberships = await admin`UPDATE workspace_memberships SET role=${role}
+                    WHERE tenant_id=${tenant} AND user_id=${user.id} AND status='active' RETURNING role`;
+
+				expect(memberships).toEqual([{ role }]);
 				const hash = createHmac('sha256', pepper).update(token).digest('hex');
 
 				await admin`
@@ -172,15 +180,28 @@ postgresAdminTest(
 				return token;
 			}
 
-			const firstToken = await issue(1, abilities);
+			const firstToken = await issue(1, abilities, 'admin');
 
-			const secondToken = await issue(2, abilities);
+			const secondToken = await issue(2, abilities, 'admin');
 
-			const ungrantedToken = await issue(1, []);
+			const ungrantedToken = await issue(1, [], 'admin');
 
-			const excessiveToken = await issue(1, abilities, true);
+			const excessiveToken = await issue(1, abilities, 'member', true);
 
-			await configureGeneratedModuleAbilities(fixture.app, abilities);
+			// A platform administrator whose token overclaims ticket scopes is
+			// still an ordinary workspace member. Give only assured workspace
+			// administrators these grants, independent of the platform flag.
+			const config = join(fixture.app, 'src/config/auth.ts');
+
+			const source = await readFile(config, 'utf8');
+
+			const defaults = 'admin: ["workspace:manage"]';
+
+			expect(source.split(defaults)).toHaveLength(2);
+			await writeFile(
+				config,
+				source.replace(defaults, `admin: ${JSON.stringify(['workspace:manage', ...abilities])}`),
+			);
 
 			const probe = join(fixture.app, 'src/rlsModuleProbe.ts');
 
