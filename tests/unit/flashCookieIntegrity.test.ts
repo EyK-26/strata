@@ -102,10 +102,14 @@ describe('flash cookie integrity', () => {
 
 test('a flash signed directly with the master secret cannot replace the purpose-bound proof', () => {
 	const payload = Buffer.from('{"level":"success","message":"forged"}').toString('base64url');
+
 	const issuedAt = Date.now();
+
 	const signature = createHmac('sha256', options.secret)
 		.update(payload + '.' + issuedAt)
 		.digest('hex');
 
-	expect(pullFlash(requestWithFlash(payload + '.' + issuedAt + '.' + signature), options)).toBeNull();
+	expect(
+		pullFlash(requestWithFlash(payload + '.' + issuedAt + '.' + signature), options),
+	).toBeNull();
 });
