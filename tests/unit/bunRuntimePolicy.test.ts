@@ -8,7 +8,7 @@ const manifests = [
 	'packages/create-strata/package.json',
 ];
 
-test('all active package requirements reject Bun 1.4.3 and allow 1.4.4 plus future 1.4 patches', async () => {
+test('published package requirements reject Bun 1.4.3 and allow 1.4.4 plus future 1.4 patches', async () => {
 	const inputs = await Promise.all(
 		manifests.map(async (path) => ({
 			path,
@@ -16,10 +16,6 @@ test('all active package requirements reject Bun 1.4.3 and allow 1.4.4 plus futu
 		})),
 	);
 
-	inputs.push({
-		path: 'generated package.json',
-		manifest: JSON.parse(renderPackageJson('runtime-policy')),
-	});
 	for (const { path, manifest } of inputs) {
 		expect(Bun.semver.satisfies('1.4.3', manifest.engines.bun), path).toBe(false);
 		expect(Bun.semver.satisfies('1.4.4', manifest.engines.bun), path).toBe(true);
@@ -34,6 +30,26 @@ test('all active package requirements reject Bun 1.4.3 and allow 1.4.4 plus futu
 			);
 			expect(Bun.semver.satisfies('1.4.3', manifest.overrides['bun-types']), path).toBe(false);
 			expect(Bun.semver.satisfies('1.4.4', manifest.overrides['bun-types']), path).toBe(true);
+		}
+	}
+});
+
+test('generated applications require Bun 1.4.5 for their formatter and matching type packages', () => {
+	const manifest = JSON.parse(renderPackageJson('runtime-policy'));
+
+	expect(manifest.scripts.format).toBe('bun fmt');
+	expect(manifest.scripts['format:check']).toBe('bun fmt --check');
+	for (const range of [
+		manifest.engines.bun,
+		manifest.devDependencies['@types/bun'],
+		manifest.overrides['bun-types'],
+	]) {
+		for (const version of ['1.4.3', '1.4.4']) {
+			expect(Bun.semver.satisfies(version, range)).toBe(false);
+		}
+
+		for (const version of ['1.4.5', '1.4.999']) {
+			expect(Bun.semver.satisfies(version, range)).toBe(true);
 		}
 	}
 });

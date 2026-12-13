@@ -721,7 +721,23 @@ describe('create-strata generate', () => {
 		expect(env).toContain('NOSUPERUSER NOBYPASSRLS');
 		expect(env).toContain('MAIL_TIMEOUT_MS=10000');
 		expect(env).toContain('MAIL_SECURE=false');
-		expect(env).toContain('SMTP uses STARTTLS by default');
+		const { resolveSmtpConfig } = await import('@getstrata/core/mail/mailer');
+
+		const productionMail = {
+			APP_ENV: 'production',
+			MAIL_HOST: 'smtp.example.test',
+			MAIL_FROM: 'noreply@example.test',
+		};
+
+		// With neither implicit TLS nor the local plaintext exception, SMTP requires STARTTLS.
+		expect(resolveSmtpConfig(productionMail)).toMatchObject({
+			port: 587,
+			secure: false,
+			allowInsecureLocal: false,
+		});
+		expect(() =>
+			resolveSmtpConfig({ ...productionMail, MAIL_ALLOW_INSECURE_LOCAL: 'true' }),
+		).toThrow('MAIL_ALLOW_INSECURE_LOCAL is not allowed in production.');
 		expect(env).toContain('MAIL_ALLOW_INSECURE_LOCAL=true');
 		const init = await readFile(join(app, 'docker/postgres-init/01-strata-app-role.sql'), 'utf8');
 
@@ -928,7 +944,41 @@ describe('create-strata generate', () => {
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
 
 		// The database name must come from DATABASE_URL, never a hardcoded rename.
-		expect(ensure).toContain('resolveDatabaseOptions(environment');
+		expect(ensure).toContain('databaseEnvironment(options.environment ?? process.env)');
+		expect(ensure).toContain('const connection = databaseOptions(environment)');
+		expect(ensure).toContain('runtimeUrl: connection.url');
+		const databaseSource = await readFile(join(app, 'src/bootstrap/database.ts'), 'utf8');
+
+		const probe = join(app, 'src/bootstrap/database.contract.ts');
+
+		// Bind the generated resolver to the real workspace implementations without installing an app.
+		await writeFile(
+			probe,
+			databaseSource
+				.replace(
+					'"@getstrata/bootstrap/databaseCommands"',
+					JSON.stringify(join(repoRoot, 'src/bootstrap/databaseCommands.ts')),
+				)
+				.replace(
+					'"@getstrata/core/runtime/appEnv"',
+					JSON.stringify(join(repoRoot, 'src/core/runtime/appEnv.ts')),
+				),
+		);
+		const { databaseOptions } = await import(probe);
+
+		const selectedUrl = 'postgresql://runtime:fixture@127.0.0.1:1/explicit_runtime';
+
+		expect(databaseOptions({ APP_ENV: 'production', DATABASE_URL: selectedUrl })).toMatchObject({
+			driver: 'pgsql',
+			url: selectedUrl,
+		});
+		expect(
+			databaseOptions({
+				APP_ENV: 'production',
+				DATABASE_URL: 'postgresql://runtime:fixture@127.0.0.1:1/other_database',
+				APP_DATABASE_URL: selectedUrl,
+			}),
+		).toMatchObject({ driver: 'pgsql', url: selectedUrl });
 		expect(ensure).not.toContain('acme_test');
 		expect(ensure).not.toMatch(/url\.pathname\s*=/);
 		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
@@ -1029,8 +1079,11 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('/register');
 		expect(auth).toContain('/forgot-password');
 		expect(auth).toContain('/email/verify');
-		expect(auth).toContain('if (record.mfa_enabled)');
-		expect(auth).toContain('services.pendingMfa.setCookie(record.id, record.auth_version)');
+		expect(auth).toContain('if (mfaResult.error === "mfa_required")');
+		expect(auth).toContain(
+			'authServices.pendingMfa.setCookie(mfaResult.user.id, mfaResult.user.auth_version)',
+		);
+		expect(auth).toContain('authServices.events.record("login", "challenge", "password")');
 		expect(auth).toContain('await revokeUserSessions(ports, Number(user.id))');
 		expect(auth).toContain(
 			'kernel.route(controller.enrollMfa, { surface: "web", auth: "verified", passwordConfirm: true, identity: true })',
@@ -1299,6 +1352,7 @@ describe('create-strata CLI', () => {
 			metrics: false,
 			oauthGithub: false,
 			oidc: false,
+			saml: false,
 			billing: false,
 			webhooks: false,
 		});
@@ -1495,6 +1549,7 @@ describe('create-strata CLI', () => {
 			'scim',
 			'oauthGithub',
 			'oidc',
+			'saml',
 			'billing',
 			'webhooks',
 		]);
@@ -1514,6 +1569,7 @@ describe('create-strata CLI', () => {
 			metrics: true,
 			oauthGithub: false,
 			oidc: false,
+			saml: false,
 			billing: false,
 			webhooks: false,
 		});

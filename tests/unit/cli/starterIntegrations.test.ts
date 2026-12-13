@@ -119,7 +119,41 @@ describe('create-strata integration extras', () => {
 		expect(env).toContain('FEATURE_OAUTH=true');
 		expect(env).toContain('OIDC_ISSUER=http://127.0.0.1:8080');
 		expect(env).toContain('OIDC_REDIRECT_URI=http://localhost:3000/auth/oidc/callback');
-		expect(env).toContain('# OIDC_ALLOW_PRIVATE=true');
+		expect(env.split('\n').some((line) => line.startsWith('OIDC_ALLOW_PRIVATE='))).toBe(false);
+		const readme = await readFile(join(app, 'README.md'), 'utf8');
+
+		expect(readme).toContain('OIDC_ALLOW_PRIVATE=true');
+		expect(readme).toContain('Loopback issuers work outside production');
+		const { createAuthRuntimeConfig } = await import('@getstrata/bootstrap/auth/runtimeConfig');
+
+		const { assertSafeOutboundUrl } = await import('@getstrata/core/security/safeUrl');
+
+		for (const production of [false, true]) {
+			const config = createAuthRuntimeConfig({
+				environment: {
+					APP_ENV: production ? 'production' : 'local',
+					SESSION_SECRET: 'oidc-fixture-session-secret-of-sufficient-length',
+					TOKEN_HASH_PEPPER: 'oidc-fixture-token-pepper-of-sufficient-length',
+					OIDC_ALLOW_PRIVATE: 'true',
+				},
+				production,
+				jwtSecret: '',
+				sessionSecret: 'oidc-fixture-session-secret-of-sufficient-length',
+			}, { users: true, cookie: true, token: false, jwt: false, signedUrls: true });
+
+			expect(config.oidc.networkPolicy).toEqual({ production, allowPrivate: true });
+			const privateIssuer = 'https://10.1.2.3/oidc';
+
+			if (production) {
+				expect(() => assertSafeOutboundUrl(privateIssuer, config.oidc.networkPolicy)).toThrow(
+					'Webhook URL targets a blocked host.',
+				);
+			} else {
+				expect(assertSafeOutboundUrl(privateIssuer, config.oidc.networkPolicy).href).toBe(
+					privateIssuer,
+				);
+			}
+		}
 		const auth = await readAuthSources(app);
 
 		expect(auth).toContain('"/auth/oidc"');

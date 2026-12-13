@@ -15,6 +15,7 @@ test('auth events use the injected logger with only fixed labels', () => {
 
 	events.record('login', 'success', 'password');
 	Reflect.apply(events.record, events, ['login', 'denied', 'private@example.test']);
+	logSecurityEvent('invalid event', {}, logger);
 	logSecurityEvent(
 		'custom.audit',
 		{ user_id: 7, token: 'private', path: '/private/record' },
