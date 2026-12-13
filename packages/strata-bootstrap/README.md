@@ -1,6 +1,6 @@
 # @getstrata/bootstrap
 
-Application startup, HTTP route composition, service configuration, and resource cleanup for [Strata](https://github.com/EyK-26/strata/blob/main/README.md). Requires Bun >=1.4.4; tested on Bun 1.4.4.
+Application startup, HTTP route composition, service configuration, and resource cleanup for [Strata](https://github.com/EyK-26/strata/blob/main/README.md). Requires Bun >=1.4.4; tested on Bun 1.4.5.
 
 The generator configures this package for you:
 

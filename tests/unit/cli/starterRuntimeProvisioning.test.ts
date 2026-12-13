@@ -78,6 +78,10 @@ test('postgres runtime resolution never provisions production/staging', async ()
 		await readFile(join(import.meta.dir, '../../../src/bootstrap/databaseCommands.ts'), 'utf8'),
 		{
 			'@getstrata/core/runtime/appEnv': appEnv,
+			'@getstrata/core/config/envSchema': join(
+				import.meta.dir,
+				'../../../src/core/config/envSchema.ts',
+			),
 			'@getstrata/core/database/dialect': join(
 				import.meta.dir,
 				'../../../src/core/database/dialect.ts',
@@ -157,7 +161,8 @@ process.env.APP_ENV="local"; delete process.env.APP_DATABASE_URL; process.env.DA
 await ensureAppDatabase(); assert.equal(calls.length,0);
 await ensureAppDatabase({provision:true}); assert.ok(calls.length>0);`,
 	);
-	const child = Bun.spawn(['bun', join(probeDirectory, 'probe.ts')], {
+	// A release candidate must exercise the local sources even before publication.
+	const child = Bun.spawn(['bun', '--no-install', join(probeDirectory, 'probe.ts')], {
 		cwd: dir,
 		stdout: 'pipe',
 		timeout: 10000,

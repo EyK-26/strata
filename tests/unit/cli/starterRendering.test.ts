@@ -62,9 +62,13 @@ for (const { name, args, files: expected } of baselines) {
 				layers.auth === 'headers',
 			);
 			expect(agents.includes('Redis queued work needs')).toBe(layers.queue === 'redis');
-			expect(await readFile(join(directory, 'README.md'), 'utf8')).toContain(
-				'[AGENTS.md](AGENTS.md)',
-			);
+			const readme = await readFile(join(directory, 'README.md'), 'utf8');
+
+			expect(readme).toContain('[AGENTS.md](AGENTS.md)');
+			const runtime = (await readFile(join(directory, '.bun-version'), 'utf8')).trim();
+
+			expect(readme).toContain(`Bun >=${runtime} is required`);
+			expect(manifest.engines.bun).toBe(`>=${runtime}`);
 			const register = await readFile(join(directory, 'src/models/register.ts'), 'utf8');
 
 			expect(register).not.toContain('repositoryDefinitions');

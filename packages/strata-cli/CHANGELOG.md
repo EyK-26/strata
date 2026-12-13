@@ -1,5 +1,13 @@
 # @getstrata/cli changelog
 
+## 7.0.0
+
+- Run the local CLI with `bun strata`. Generate controllers, typed requests, model relationships, policies and modules for the installed application.
+- Use PostgreSQL migration commands and explicit operations credentials for privileged RLS work. Provision the first administrator with `auth:provision-admin` and password input on stdin.
+- Use Streams worker and quarantine commands for distributed queues. Drain old jobs before upgrading.
+
+Review the [7.0 upgrade guide](https://github.com/EyK-26/strata/blob/main/docs/UPGRADING.md) before deploying.
+
 ## 6.0.0
 
 Force-deleted listeners are typed with the { id } key they receive; smaller type tightenings; see docs/UPGRADING.md

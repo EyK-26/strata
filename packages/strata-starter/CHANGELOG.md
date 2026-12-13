@@ -1,5 +1,13 @@
 # create-strata changelog
 
+## 7.0.0
+
+- Both `create-strata` and `@getstrata/starter` generate React session apps by default. Add `--api-tokens` for external clients or use `--frontend=api` for a token-only API. Remove the old `--auth` option.
+- Keep email verification and MFA enrollment available by default. Public signup is opt-in. Browser login and API token issuance are separate operations.
+- Add API tokens, OIDC, SAML or SCIM with the matching installer. Review conflicts and apply new migrations. Fresh CLI projects include formatting, checks and application testing instructions.
+
+Review the [7.0 upgrade guide](https://github.com/EyK-26/strata/blob/main/docs/UPGRADING.md) before deploying.
+
 ## 6.0.0
 
 Force-deleted listeners are typed with the { id } key they receive; smaller type tightenings; see docs/UPGRADING.md
