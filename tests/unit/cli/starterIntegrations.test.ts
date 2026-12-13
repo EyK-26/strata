@@ -129,17 +129,20 @@ describe('create-strata integration extras', () => {
 		const { assertSafeOutboundUrl } = await import('@getstrata/core/security/safeUrl');
 
 		for (const production of [false, true]) {
-			const config = createAuthRuntimeConfig({
-				environment: {
-					APP_ENV: production ? 'production' : 'local',
-					SESSION_SECRET: 'oidc-fixture-session-secret-of-sufficient-length',
-					TOKEN_HASH_PEPPER: 'oidc-fixture-token-pepper-of-sufficient-length',
-					OIDC_ALLOW_PRIVATE: 'true',
+			const config = createAuthRuntimeConfig(
+				{
+					environment: {
+						APP_ENV: production ? 'production' : 'local',
+						SESSION_SECRET: 'oidc-fixture-session-secret-of-sufficient-length',
+						TOKEN_HASH_PEPPER: 'oidc-fixture-token-pepper-of-sufficient-length',
+						OIDC_ALLOW_PRIVATE: 'true',
+					},
+					production,
+					jwtSecret: '',
+					sessionSecret: 'oidc-fixture-session-secret-of-sufficient-length',
 				},
-				production,
-				jwtSecret: '',
-				sessionSecret: 'oidc-fixture-session-secret-of-sufficient-length',
-			}, { users: true, cookie: true, token: false, jwt: false, signedUrls: true });
+				{ users: true, cookie: true, token: false, jwt: false, signedUrls: true },
+			);
 
 			expect(config.oidc.networkPolicy).toEqual({ production, allowPrivate: true });
 			const privateIssuer = 'https://10.1.2.3/oidc';
@@ -154,6 +157,7 @@ describe('create-strata integration extras', () => {
 				);
 			}
 		}
+
 		const auth = await readAuthSources(app);
 
 		expect(auth).toContain('"/auth/oidc"');
