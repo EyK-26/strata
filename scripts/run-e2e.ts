@@ -5,20 +5,27 @@ import { join, resolve } from 'node:path';
 
 import { bunTestsFailed, collectSpawnOutput } from './bun-test-output';
 import { prepareCandidatePackages } from './candidate-packages';
-import { assertE2eFilesExecuted, e2eTestPlan, e2eTestSummary } from './e2e-test-plan';
+import {
+	assertE2eFilesExecuted,
+	e2eTestPlan,
+	e2eTestSummary,
+	selectE2ePhase,
+} from './e2e-test-plan';
 import { testWorkerCount, withTestWorkers } from './test-workers';
 
 const ROOT = resolve(import.meta.dir, '..');
 
-const directory = await mkdtemp(join(tmpdir(), 'strata-e2e-run-'));
-
-const cache = join(directory, 'packages');
-
-const files = Array.from(new Bun.Glob('tests/e2e/**/*').scanSync(ROOT))
+const discovered = Array.from(new Bun.Glob('tests/e2e/**/*').scanSync(ROOT))
 	.filter((file) => /(?:\.|_)(?:test|spec)\.[cm]?[jt]sx?$/.test(file))
 	.sort();
 
-const plan = e2eTestPlan(files);
+const plan = selectE2ePhase(e2eTestPlan(discovered), process.argv.slice(2));
+
+const files = [...plan.serial, ...plan.parallel].sort();
+
+const directory = await mkdtemp(join(tmpdir(), 'strata-e2e-run-'));
+
+const cache = join(directory, 'packages');
 
 const workers = testWorkerCount();
 
@@ -110,10 +117,12 @@ try {
 	} catch (error) {
 		errors.push(error);
 	}
-	try {
-		await withTestWorkers(workers, (env) => run('parallel', plan.parallel, env, true));
-	} catch (error) {
-		errors.push(error);
+	if (plan.parallel.length) {
+		try {
+			await withTestWorkers(workers, (env) => run('parallel', plan.parallel, env, true));
+		} catch (error) {
+			errors.push(error);
+		}
 	}
 
 	if (errors.length) {

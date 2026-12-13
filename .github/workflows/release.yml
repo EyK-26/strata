@@ -98,7 +98,7 @@ jobs:
 
   # Publication admits only a commit that main-branch CI (and Security) already proved,
   # instead of repeating CI's suite here. CI also covers what this workflow never ran:
-  # the Docker install stage, the parallel unit run and SAST. A tag pushed while CI is
+  # the Docker install stage, complete coverage, E2E, native qualification and SAST. A tag pushed while CI is
   # still running waits; a failed run stops the release before anything is published.
   main-ci:
     if: ${{ github.event_name == 'push' || inputs.tag != '' }}

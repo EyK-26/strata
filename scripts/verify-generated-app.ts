@@ -233,10 +233,12 @@ const failures: string[] = [];
 try {
 	// The generated source is bundled into dist/cli.js. A standalone invocation
 	// must validate the current generator rather than a previous successful build.
-	const built = await run(['bun', 'run', 'build:starter'], ROOT);
+	if (!process.argv.includes('--built')) {
+		const built = await run(['bun', 'run', 'build:starter'], ROOT);
 
-	if (built.exitCode !== 0) {
-		throw new Error(`Starter build failed:\n${built.output}`);
+		if (built.exitCode !== 0) {
+			throw new Error(`Starter build failed:\n${built.output}`);
+		}
 	}
 
 	const tarballs = await packPackages(workspace);

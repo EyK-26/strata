@@ -46,7 +46,8 @@ describe('Bun 1.4 dependency tooling scripts', () => {
 		expect(pkg.scripts['deps:dedupe']).toBe('bun dedupe');
 		expect(pkg.scripts['deps:audit']).toBe('bun audit');
 		expect(pkg.scripts['deps:audit-fix']).toBe('bun audit fix');
-		expect(pkg.scripts['test:parallel']).toBe('scripts/test-parallel.sh');
+		expect(pkg.scripts['unit:parallel']).toContain('bun test --isolate --parallel tests/unit');
+		expect(pkg.scripts['test:parallel']).toBeUndefined();
 	});
 });
 
