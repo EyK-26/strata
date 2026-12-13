@@ -44,14 +44,14 @@ describe('createCacheStore', () => {
 			ttlMs: 1_000,
 			maxEntries: 10,
 			redisUrl,
-			namespace: `cache-factory-${crypto.randomUUID()}:cache:v3:`,
+			namespace: `cache-factory-${crypto.randomUUID()}:cache:v5:`,
 		});
 
 		try {
 			await store.set('redis-key', { ok: true }, undefined, ['demo']);
 			expect(await store.get<{ ok: boolean }>('redis-key')).toEqual({ ok: true });
 
-			expect(await store.flushTags(['demo'])).toBe(1);
+			expect(await store.flushTags(['demo'])).toBeUndefined();
 			expect(await store.get('redis-key')).toBeUndefined();
 		} finally {
 			try {

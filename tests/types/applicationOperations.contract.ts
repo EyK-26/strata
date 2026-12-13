@@ -119,7 +119,7 @@ export function operationContracts(
 
 	const remembered: Promise<number> = tagged.remember('key', async () => 7);
 
-	const flushed: Promise<number> = tagged.flush();
+	const flushed: Promise<void> = tagged.flush();
 
 	void [remembered, flushed];
 	// @ts-expect-error Scoped cache facade exposes no backend close authority.

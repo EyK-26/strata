@@ -593,7 +593,7 @@ try{
   const invoke=app.invoke;const envelope={kind:'command' as const,actor:{kind:'system' as const,policy:'fixture.runtime-data'}};
   await invoke(envelope,async({database})=>{const [identity]=await database.execute<{account:string}>({text:'SELECT current_user AS account',params:[]});assert.equal(identity?.account,${JSON.stringify(runtimeRole)});});
   await assert.rejects(()=>invoke(envelope,({database})=>database.execute({text:'CREATE TABLE q01_forbidden_ddl (id INTEGER)',params:[]})),nativeDdlDenial);
-  await assert.rejects(()=>invoke(envelope,({database})=>database.connection('operations').execute({text:'SELECT current_user',params:[]})),/operations|isolated/i);
+  await assert.rejects(()=>invoke(envelope,({database})=>database.connection('operations').execute({text:'SELECT current_user',params:[]})),(error:unknown)=>error instanceof PersistenceError&&error.code==='DATABASE_CONNECTION_UNKNOWN');
   const operations=app.operations;assert.ok(operations,'RLS command boot must expose explicit operations authority');
   await assert.rejects(()=>operations(envelope,({database})=>database.execute({text:'CREATE TABLE q01_forbidden_operations_ddl (id INTEGER)',params:[]})),nativeDdlDenial);
   await operations(envelope,async({database})=>{

@@ -42,7 +42,7 @@ for (const driver of ['array', 'redis'] as const) {
 				ttlMs: 60_000,
 				maxEntries: 100,
 				redisUrl,
-				namespace: `tag-ownership-${crypto.randomUUID()}:cache:v4:`,
+				namespace: `tag-ownership-${crypto.randomUUID()}:cache:v5:`,
 				tenantScoped,
 			});
 
@@ -67,9 +67,9 @@ for (const driver of ['array', 'redis'] as const) {
 						await cache.set('report', 'first', null, ['projects']);
 						await cache.set('report', 'second', null, ['tasks']);
 
-						expect(await cache.flushTags(['projects'])).toBe(0);
+						expect(await cache.flushTags(['projects'])).toBeUndefined();
 						expect(await cache.get('report')).toBe('second');
-						expect(await cache.flushTags(['tasks'])).toBe(1);
+						expect(await cache.flushTags(['tasks'])).toBeUndefined();
 						expect(await cache.get('report')).toBeUndefined();
 					}),
 				);
@@ -99,9 +99,9 @@ for (const driver of ['array', 'redis'] as const) {
 							'loaded',
 						);
 						expect(loads).toBe(1);
-						expect(await cache.flushTags(['projects', 'tasks'])).toBe(0);
+						expect(await cache.flushTags(['projects', 'tasks'])).toBeUndefined();
 						expect(await cache.get('dashboard')).toBe('loaded');
-						expect(await cache.flushTags(['users'])).toBe(1);
+						expect(await cache.flushTags(['users'])).toBeUndefined();
 					}),
 				);
 			});
@@ -114,8 +114,8 @@ for (const driver of ['array', 'redis'] as const) {
 						}
 
 						expect(await cache.getOrSetTagged('feed', async () => -1, ['user:39'])).toBe(39);
-						expect(await cache.flushTags(['user:0'])).toBe(0);
-						expect(await cache.flushTags(['user:39'])).toBe(1);
+						expect(await cache.flushTags(['user:0'])).toBeUndefined();
+						expect(await cache.flushTags(['user:39'])).toBeUndefined();
 					}),
 				);
 			});
@@ -195,8 +195,8 @@ for (const driver of ['array', 'redis'] as const) {
 				release.resolve('shared');
 				expect(await first).toBe('shared');
 				expect(await cache.get('catalog')).toBe('shared');
-				expect(await cache.flushTags(['b0'])).toBe(0);
-				expect(await cache.flushTags(['a0'])).toBe(1);
+				expect(await cache.flushTags(['b0'])).toBeUndefined();
+				expect(await cache.flushTags(['a0'])).toBeUndefined();
 			}, false);
 		});
 	});

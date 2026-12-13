@@ -211,7 +211,7 @@ test('guarded cache owns every async method once while hits and aliases do not e
 		return 10;
 	});
 	assert.equal(admissions, beforeTags + 1);
-	assert.equal(await tagged.flush(), 1);
+	assert.equal(await tagged.flush(), undefined);
 	assert.equal(admissions, beforeTags + 2);
 	assert.equal(unexpected, 0);
 	const beforeMiss = admissions;
@@ -654,7 +654,7 @@ test('canonical cachedJson uses overridden backend and copied explicit policy th
 			return {};
 		});
 
-		const removed = await cache.tags('tag').flush();
+		await cache.tags('tag').flush();
 
 		const reloaded = await helper(
 			'json',
@@ -675,7 +675,7 @@ test('canonical cachedJson uses overridden backend and copied explicit policy th
 			(error: unknown) => ({ ok: false as const, error }),
 		);
 
-		return { response, conditional, plain, removed, reloaded, failed };
+		return { response, conditional, plain, reloaded, failed };
 	});
 
 	try {
@@ -699,7 +699,6 @@ test('canonical cachedJson uses overridden backend and copied explicit policy th
 		assert.equal(await result.conditional.text(), '');
 		assert.equal(result.plain.status, 200);
 		assert.equal(result.plain.headers.get('etag'), null);
-		assert.equal(result.removed, 1);
 		assert.deepEqual(await result.reloaded.json(), { version: 2 });
 		assert.equal(result.failed.ok, false);
 

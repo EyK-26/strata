@@ -7,6 +7,7 @@ import type { CacheStore } from '@getstrata/core/cache/store';
 import { resolveTenantCacheScope } from '@getstrata/core/cache/tenantCacheScope';
 import { runWithTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
 
+import { DEFAULT_CACHE_NAMESPACE } from '../../src/core/cache/redisCacheStore';
 import { ScopedCacheStore } from '../../src/core/cache/scopedCacheStore';
 
 /**
@@ -222,24 +223,13 @@ async function exercise(store: CacheStore, seed: number, steps: number): Promise
 		} else if (roll < 0.8) {
 			const prefix = key.replace(/\?.*/, '');
 
-			const removed = await within(partition, () => store.invalidateByPrefix(prefix));
-
-			expect({ ...context, op: 'invalidateByPrefix', removed }).toEqual({
-				...context,
-				op: 'invalidateByPrefix',
-				removed: model.invalidateByPrefix(partition, prefix),
-			});
+			expect(await within(partition, () => store.invalidateByPrefix(prefix))).toBeUndefined();
+			model.invalidateByPrefix(partition, prefix);
 		} else if (roll < 0.97) {
 			const chosen = [pick(tags)];
 
-			const removed = await within(partition, () => store.flushTags(chosen));
-
-			expect({ ...context, op: 'flushTags', tags: chosen, removed }).toEqual({
-				...context,
-				op: 'flushTags',
-				tags: chosen,
-				removed: model.flushTags(partition, chosen),
-			});
+			expect(await within(partition, () => store.flushTags(chosen))).toBeUndefined();
+			model.flushTags(partition, chosen);
 		} else {
 			await within(partition, () => store.clear());
 			model.clear(partition);
@@ -278,7 +268,7 @@ describe('cache partitions stay isolated under generated operations', () => {
 					ttlMs: 60_000,
 					maxEntries: 10_000,
 					redisUrl,
-					namespace: `namespace-isolation-${crypto.randomUUID()}:cache:v4:`,
+					namespace: `namespace-isolation-${crypto.randomUUID()}:cache:v5:`,
 				});
 
 				try {
@@ -291,4 +281,8 @@ describe('cache partitions stay isolated under generated operations', () => {
 			30_000,
 		);
 	}
+});
+
+test('the default cache namespace selects the per-entry stored format', () => {
+	expect(DEFAULT_CACHE_NAMESPACE).toBe('strata:cache:v5:');
 });
