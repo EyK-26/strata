@@ -196,9 +196,11 @@ await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})
 						expect(previous.kind).toBe('exit');
 						expect(event.pid).not.toBe(previous.pid);
 					}
+				} else if (!previous) {
+					throw new Error('Expected the child to acquire ownership before emitting events.');
 				} else {
-					expect(event.pid).toBe(previous?.pid);
-					expect(previous?.kind).not.toBe('exit');
+					expect(event.pid).toBe(previous.pid);
+					expect(previous.kind).not.toBe('exit');
 				}
 
 				previous = event;

@@ -130,6 +130,11 @@ for (const [frontend, auth, tenancy] of [
 
 				const jwt = auth.includes('jwt');
 
+				const protectedPaths = [
+					...(cookie || token ? ['/api/v1/auth/me'] : []),
+					...(token || jwt ? ['/api/user'] : []),
+				];
+
 				for (const key of [
 					'DATABASE_URL',
 					...(tenancy === 'rls' ? ['OPERATIONS_DATABASE_URL'] : []),
@@ -249,7 +254,10 @@ try {
  const head=await fetch("http://127.0.0.1:"+server.port+"/health",{method:"HEAD"}); assert.equal(head.status,health.status); assert.equal(await head.text(),"");
  const post=await fetch("http://127.0.0.1:"+server.port+"/health",{method:"POST"}); assert.equal(post.status,405); assert.match(post.headers.get('allow')??'',/\\bGET\\b/);
  if (process.env.PROBE_SCHEMA_DENIED!=="true") { const [visible]=await query("SELECT count(*)::int AS count FROM notes"); assert.equal(visible.count,process.env.TENANCY_DRIVER==="rls"?0:2); }
- if (process.env.PROBE_AUTH!=="headers") { const protectedResponse=await fetch("http://127.0.0.1:"+server.port+"/api/v1/auth/me"); assert.ok([401,403].includes(protectedResponse.status)); }
+ for (const path of ${JSON.stringify(protectedPaths)}) {
+  const response=await fetch("http://127.0.0.1:"+server.port+path);
+  assert.ok([401,403].includes(response.status),path+" returned "+response.status+" for an anonymous request");
+ }
  const [role]=await query("SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user"); assert.equal(role.rolsuper,false); assert.equal(role.rolbypassrls,false);
 } finally {
  const stopped=await app.application.stop({reason:"fixture complete"}); assert.equal(stopped.successful,true); assert.equal(app.application.state.phase,"stopped");
