@@ -9,3 +9,12 @@ function resetDiscoverJobsForTests(registry: JobRegistry): void {
 }
 
 export { resetDiscoverJobsForTests };
+
+export type {
+	ActingAsOptions,
+	TestApplication,
+	TestApp,
+	TestClient,
+	TestClientOptions,
+} from './testing/httpClient';
+export { createTestApp, createTestClient } from './testing/httpClient';

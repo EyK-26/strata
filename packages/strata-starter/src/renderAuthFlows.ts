@@ -99,7 +99,8 @@ export function renderAuthHttp(plan: StarterFeaturePlan): RenderedHttpFeature | 
 		'persistAuthTotp',
 		...(context.verify ? ['completeSignedEmailVerification'] : []),
 		...(context.cookie ? ['sessionUser'] : []),
-		...(context.htmlAuth ? ['redirectTo', 'completeBrowserSsoLogin'] : []),
+		...(context.htmlAuth ? ['redirectTo'] : []),
+		...(context.saml || context.github || context.oidc ? ['completeBrowserSsoLogin'] : []),
 		...(context.mfa ? ['enrollMfa'] : []),
 	];
 

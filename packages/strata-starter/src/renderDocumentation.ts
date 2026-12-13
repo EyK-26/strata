@@ -165,6 +165,7 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 	const enabled = [
 		layers.extras.oauthGithub ? 'GitHub OAuth cookie login (`/auth/github`)' : null,
 		layers.extras.oidc ? 'OIDC cookie login (`/auth/oidc`, PKCE in `oidc_pkce`)' : null,
+		plan.decisions.saml ? 'SAML cookie login (`/auth/saml`, HTTPS required)' : null,
 		layers.extras.billing
 			? 'Stripe billing stub (`POST /billing/webhooks/stripe`, `GET /api/v1/billing/subscription`)'
 			: null,
@@ -176,9 +177,9 @@ function renderIntegrationsReadme(plan: StarterFeaturePlan): string {
 	const lines = [
 		'## Integrations',
 		'',
-		'OAuth, billing, outbound webhooks, SIEM, and SAML are **off by default**. Commented placeholders live in `.env.example`. Framework map: [INTEGRATIONS.md](https://github.com/EyK-26/strata/blob/main/docs/INTEGRATIONS.md).',
+		'Only selected integrations appear in `.env.example`. Add `--saml`, `--oidc`, `--oauth-github`, `--billing` or `--webhooks` when generating the corresponding feature. Framework map: [INTEGRATIONS.md](https://github.com/EyK-26/strata/blob/main/docs/INTEGRATIONS.md).',
 		'',
-		'Wizard flags (any stack unless noted): `--oauth-github` and `--oidc` (cookie HTML), `--billing`, `--webhooks`. They emit controllers, routes, migrations, jobs, or listeners. Startup discovers the application’s declared listeners and jobs.',
+		'Wizard flags (any stack unless noted): `--oauth-github`, `--oidc` and `--saml` (React with cookie auth), `--billing`, `--webhooks`. They emit controllers, routes, migrations, jobs, or listeners. Startup discovers the application’s declared listeners and jobs.',
 		'',
 	];
 
@@ -281,6 +282,22 @@ The CLI creates a private \`.env\` with fresh application keys. Review service a
 AI coding agents: read [AGENTS.md](AGENTS.md) for this application's structure,
 selected stack, feature workflow and validation commands. Keep it current as the app evolves.
 
+
+## HTTP tests
+
+Run bun test with TEST_DATABASE_URL pointing at a dedicated, already migrated test
+database. The generated tests/http.test.ts skips its example when this variable is
+absent. RLS presets also need TEST_OPERATIONS_DATABASE_URL for the same database under
+the operations role. Keep application secrets in your private test environment.
+
+The example boots createApp with migrations disabled and makes socket-free requests
+through @getstrata/bootstrap/testing. It explicitly uses memory cache, synchronous queue
+and log mail. Each app.client() has independent cookies and credentials. withCsrf()
+fetches the real token endpoint; cookie authentication uses the real login route.
+actingAs({ bearer: token }) mutates that client and uses the application's real guard.
+asGuest() clears all its cookies, bearer credential and CSRF token. Always await
+app.stop() in finally; no test database, user, migration or listener is created for you.
+
 ## Layers
 
 | Layer | Choice |
@@ -346,7 +363,10 @@ Edit the account pages in \`resources/js/Pages/Auth\` and the stylesheet in \`pu
 - Reset password: signed \`/reset-password\` (mail log when \`MAIL_DRIVER=log\`)
 ${layers.extras.emailVerification ? '- Verify email: `/email/verify`\n' : ''}${layers.extras.mfa ? '- MFA challenge: `/login/mfa` and setup: `/account/mfa`\n' : ''}${layers.extras.oauthGithub ? '- GitHub: `/auth/github` (needs `FEATURE_OAUTH=true`). Failures on the callback are JSON, not the login page. State is signed and bound to the browser by the HttpOnly `oauth_state` cookie from `createOAuthStateCookie()`. The callback requires the matching cookie and clears it.\n' : ''}${layers.extras.oidc ? '- OIDC: `/auth/oidc` (needs `FEATURE_OAUTH=true` plus `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`; otherwise the login link stays hidden and the route is 404). AES-256-GCM encrypted PKCE cookie `oidc_pkce`. Callback failures are JSON, not the login page.\n' : ''}
 Cookie name is \`strata_session\`. Forms send CSRF as \`_token\`.
-SAML start/ACS bind RelayState to a dedicated HttpOnly \`saml_state\` cookie with \`SameSite=None; Secure\`. Browser SAML login requires HTTPS, including development. OAuth, SAML and OIDC browser-state cookies use \`__Host-\` names in production for issue, verification and clearing. State signatures use separate OAuth/SAML keys; PKCE encrypts the bound state, nonce, verifier and ten-minute lifetime under a separate purpose key.
+
+${plan.decisions.saml ? "SAML start/ACS bind RelayState to a dedicated HttpOnly `saml_state` cookie with `SameSite=None; Secure`. Configure the selected provider and set `FEATURE_SAML=true`; HTTPS is required even in development.\n" : ""}
+${plan.decisions.saml || plan.decisions.github || plan.decisions.oidc ? "Browser state cookies use `__Host-` names in production for issue, verification and clearing. Each provider uses a separate purpose key.\n" : ""}
+${plan.decisions.oidc ? "The PKCE cookie encrypts the bound state, nonce, verifier and ten-minute lifetime.\n" : ""}
 `
 			: ''
 	}${

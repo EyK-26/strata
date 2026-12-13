@@ -278,7 +278,12 @@ ${
 function redirectTo(path: string, status = 302): Response {
   return new Response(null, { status, headers: { location: path } });
 }
-
+`
+		: ''
+}
+${
+	plan.decisions.saml || plan.decisions.github || plan.decisions.oidc
+		? `
 async function completeBrowserSsoLogin(
   ports: BusinessRequestPorts,
   services: StarterAuthServices,

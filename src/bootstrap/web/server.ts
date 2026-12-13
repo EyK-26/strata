@@ -23,13 +23,14 @@ import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { assertUrlPathUnderRoot } from '@getstrata/core/security/safePath';
 import type { WebErrorView } from '@getstrata/core/view';
 import { notFoundHtmlResponse } from '@getstrata/core/view';
-import type { BunRequest, Serve, Server } from 'bun';
+import type { Serve, Server } from 'bun';
 
 import { dispatchOwnedRoute } from '#strata-http-route';
 
 import type { AppRouteMap } from '../contracts.ts';
 import type { BusinessRequestPorts, BusinessRouteHandler } from '../persistenceContracts';
 import { resolveHttpResponsePolicy } from '../providers/config';
+import { compileRouteMap } from '../routePlan';
 
 import { createRequestBudgets, type RequestBudget, runWithRequestBudget } from './requestBudget';
 
@@ -80,20 +81,20 @@ type LifecycleHooks = {
 type TrackRequest = <T>(work: () => Promise<T>) => Promise<T>;
 
 type BunRouteHandler<T = unknown> = (
-	request: BunRequest,
-	server: Server<T>,
+	request: Request,
+	server?: Server<T>,
 ) => Response | Promise<Response>;
 
 type NativeRouteCallback<T> = (
 	request: Request,
-	server: Server<T>,
+	server: Server<T> | undefined,
 	ports?: BusinessRequestPorts,
 ) => unknown;
 
 /** What every entry path applies before application code: admission and transport metadata. */
 type TransportEntry<T> = {
-	validate(request: Request, server: Server<T>): Response | undefined;
-	meta(request: Request, server: Server<T>): Partial<RequestMeta>;
+	validate(request: Request, server: Server<T> | undefined): Response | undefined;
+	meta(request: Request, server: Server<T> | undefined): Partial<RequestMeta>;
 };
 
 function socketAddress<T>(server: Server<T> | undefined, request: Request): string | null {
@@ -105,7 +106,7 @@ function socketAddress<T>(server: Server<T> | undefined, request: Request): stri
 /** The client address is resolved once, here, from the socket peer and the trusted proxies. */
 function transportMeta<T>(
 	proxyTrust: ProxyTrust,
-	server: Server<T>,
+	server: Server<T> | undefined,
 	request: Request,
 ): Partial<RequestMeta> {
 	const peer = socketAddress(server, request);
@@ -148,7 +149,7 @@ function unhandledErrorResponse(error: unknown, logger: LogWriter = appLogger): 
 
 async function enterTransportRequest<T, Result extends Response | undefined>(
 	request: Request,
-	server: Server<T>,
+	server: Server<T> | undefined,
 	track: TrackRequest,
 	transport: TransportEntry<T>,
 	budget: RequestBudget,
@@ -162,7 +163,7 @@ async function enterTransportRequest<T, Result extends Response | undefined>(
 			request,
 			requestId: resolveRequestId(request),
 			routeTemplate: path,
-			transportBodyLimitEnforced: true,
+			transportBodyLimitEnforced: server !== undefined,
 			userAgent: request.headers.get('user-agent'),
 		},
 		() =>
@@ -194,15 +195,19 @@ function wrapRouteHandler<T>(
 			budget,
 			async () => {
 				const owned = await dispatchOwnedRoute(handler, request, (ports) =>
-					onRequest?.(request, server, ports),
+					server ? onRequest?.(request, server, ports) : undefined,
 				);
 
 				if (owned) {
 					return owned;
 				}
 
+				if (!server && handler.length > 1) {
+					throw new TypeError('In-process requests do not support native server callbacks.');
+				}
+
 				const work = async (_request: Request, ports?: BusinessRequestPorts) => {
-					const intercepted = await onRequest?.(request, server, ports);
+					const intercepted = server ? await onRequest?.(request, server, ports) : undefined;
 
 					if (intercepted instanceof Response) {
 						return intercepted;
@@ -349,7 +354,7 @@ function openWebServer<T>(
 		throw new Error('Cannot start HTTP during shutdown.');
 	}
 
-	const validate = (request: Request, _server: Server<T>): Response | undefined => {
+	const validate = (request: Request, _server: Server<T> | undefined): Response | undefined => {
 		if (options.lifecycle?.isShuttingDown) {
 			return new Response('Service Unavailable', { status: 503 });
 		}
@@ -711,4 +716,123 @@ export function webServerResource<T = unknown>(
 		drain: (_server, context) => run('drain', context),
 		close: (_server, context) => run('close', context),
 	};
+}
+
+
+/**
+ * Socket-free application dispatch shares the native transport's route/method wrappers.
+ * File, directory, HTML bundle, WebSocket and server-dependent callbacks need native HTTP tests.
+ */
+export function createInProcessHandler(options: {
+	readonly routes: AppRouteMap;
+	readonly environment: Readonly<Record<string, string | undefined>>;
+	readonly requestDeadlineMs?: number | false;
+}): ((request: Request) => Promise<Response>) & { drain(): Promise<void> } {
+	const declarations = compileRouteMap(options.routes);
+	const active = new Set<Promise<unknown>>();
+	const track: TrackRequest = (work) => {
+		const running = work();
+
+		active.add(running);
+
+		return running.finally(() => active.delete(running));
+	};
+	const policy = resolveHttpResponsePolicy(Object.freeze({ ...options.environment }));
+	const budgets = createRequestBudgets({
+		maxBodyBytes: policy.maxBodyBytes,
+		maxUploadBytes: resolveMaxUploadBytes(
+			options.environment.MAX_UPLOAD_BYTES?.trim() ||
+				options.environment.MAX_REQUEST_BODY_BYTES?.trim(),
+		),
+		deadlineMs: options.requestDeadlineMs,
+	});
+	const routes = convertAppRoutesToBunRoutes(declarations, policy.cors, undefined, track,
+		undefined, {
+			validate: () => undefined,
+			meta: () => ({ peerAddress: null, ipAddress: null, forwardedHostTrusted: false }),
+		}, budgets);
+	const patterns = Object.entries(declarations).map(([path, value]) => {
+		if (
+			value instanceof Blob ||
+			(value && typeof value === 'object' && !(value instanceof Response) &&
+				('dir' in value || Object.prototype.toString.call(value) === '[object HTMLBundle]'))
+		) {
+			throw new TypeError('In-process requests do not support native asset routes: ' + path);
+		}
+		const names: string[] = [];
+		const rank: number[] = [];
+		const parts = path.split('/').slice(1).map((part, index, all) => {
+			if (part === '*' && index === all.length - 1) {
+				rank.push(0);
+
+				return '.*';
+			}
+			if (/^:[A-Za-z_]\w*$/.test(part)) {
+				names.push(part.slice(1));
+				rank.push(1);
+
+				return '([^/]+)';
+			}
+			if (/[:*?()[\]{}\\]/.test(part)) {
+				throw new TypeError('Unsupported in-process route pattern: ' + path);
+			}
+			rank.push(2);
+
+			return part.replace(/[.*+?^{}()|[\]\\$]/g, '\\$&');
+		});
+
+		return { path, expression: new RegExp('^/' + parts.join('/') + '$'), names, rank };
+	}).sort((left, right) => {
+		for (let index = 0; index < Math.max(left.rank.length, right.rank.length); index++) {
+			const difference = (right.rank[index] ?? -1) - (left.rank[index] ?? -1);
+
+			if (difference) return difference;
+		}
+
+		return 0;
+	});
+
+	const handle = async (request: Request): Promise<Response> => {
+		const pathname = new URL(request.url).pathname;
+
+		for (const { path, expression, names } of patterns) {
+			const match = expression.exec(pathname);
+
+			if (!match) continue;
+			const params: Record<string, string> = Object.create(null);
+
+			try {
+				names.forEach((name, index) => {
+					params[name] = decodeURIComponent(match[index + 1]!);
+				});
+			} catch {
+				return new Response('Bad Request', { status: 400 });
+			}
+			Object.defineProperty(request, 'params', { value: params, configurable: true });
+
+			const response = await routes[path]!(request);
+
+			if (request.method !== 'HEAD') return response;
+			await response.body?.cancel();
+
+			return new Response(null, {
+				status: response.status, statusText: response.statusText, headers: response.headers,
+			});
+		}
+
+		const missing = await missingHtmlResponse();
+
+		if (request.method !== 'HEAD') return missing;
+		await missing.body?.cancel();
+
+		return new Response(null, {
+			status: missing.status, statusText: missing.statusText, headers: missing.headers,
+		});
+	};
+
+	return Object.assign(handle, {
+		async drain() {
+			await Promise.allSettled([...active]);
+		},
+	});
 }

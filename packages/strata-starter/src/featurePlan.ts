@@ -48,6 +48,7 @@ export interface StarterFeaturePlan {
 		scim: boolean;
 		github: boolean;
 		oidc: boolean;
+		saml: boolean;
 		bearerApi: boolean;
 		jsonCookieAccounts: boolean;
 		jsonAccounts: boolean;
@@ -91,6 +92,7 @@ const EXTRA_KEYS: readonly (keyof CorporateExtras)[] = [
 	'metrics',
 	'oauthGithub',
 	'oidc',
+	'saml',
 	'billing',
 	'webhooks',
 ];
@@ -135,7 +137,7 @@ export function compileStarterFeatures(
 	}
 
 	for (const key of EXTRA_KEYS) {
-		if (typeof input.extras[key] !== 'boolean') {
+		if (typeof input.extras[key] !== 'boolean' && !(key === 'saml' && input.extras[key] === undefined)) {
 			throw new Error(`Invalid starter extra ${key}.`);
 		}
 	}
@@ -166,17 +168,17 @@ export function compileStarterFeatures(
 		if (!['metrics', 'billing', 'webhooks'].includes(key)) {
 			requirements.push({
 				feature: key,
-				capability: ['mfa', 'oauthGithub', 'oidc'].includes(key) ? 'auth:cookie' : 'auth:users',
+				capability: ['mfa', 'oauthGithub', 'oidc', 'saml'].includes(key) ? 'auth:cookie' : 'auth:users',
 			});
 		}
 
-		if (key === 'oauthGithub' || key === 'oidc') {
+		if (key === 'oauthGithub' || key === 'oidc' || key === 'saml') {
 			requirements.push({ feature: key, capability: 'frontend:react' });
 		}
 
 		if (!extraApplies(key, input.auth, input.frontend)) {
 			conflicts.push(
-				key === 'oauthGithub' || key === 'oidc'
+				key === 'oauthGithub' || key === 'oidc' || key === 'saml'
 					? `${key} requires React with cookie authentication.`
 					: `${key} is unsupported with ${input.auth} authentication.`,
 			);
@@ -207,7 +209,7 @@ export function compileStarterFeatures(
 		mail: input.mail,
 		extras: Object.freeze(
 			Object.fromEntries(
-				EXTRA_KEYS.map((key) => [key, input.extras[key]]),
+				EXTRA_KEYS.map((key) => [key, input.extras[key] ?? false]),
 			) as unknown as CorporateExtras,
 		),
 		docker: Object.freeze({
@@ -266,6 +268,7 @@ export function compileStarterFeatures(
 		scim: layers.extras.scim && users,
 		github: layers.extras.oauthGithub && cookie && serverViews,
 		oidc: layers.extras.oidc && cookie && serverViews,
+		saml: Boolean(layers.extras.saml && cookie && serverViews),
 		bearerApi,
 		jsonCookieAccounts,
 		jsonAccounts: bearerApi || jsonCookieAccounts,

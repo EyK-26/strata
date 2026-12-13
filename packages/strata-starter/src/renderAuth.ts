@@ -218,6 +218,8 @@ function renderAuthProvider(plan: StarterFeaturePlan): string {
 
 	const cookie = plan.decisions.cookie;
 
+	const saml = plan.decisions.saml;
+
 	const mechanisms = plan.decisions.authMechanisms;
 
 	return `import { createAuthRuntimeConfig } from "@getstrata/bootstrap/auth/runtimeConfig";
@@ -229,7 +231,7 @@ import { intendedUrlCookieOptionsFromEnvironment } from "@getstrata/core/auth/in
 import { flashSessionOptionsFromEnvironment } from "@getstrata/core/http/flashSession";
 ${users ? 'import { throttleUnavailableResponse } from "@getstrata/core/http/throttleMiddleware";\n' : ''}
 ${users ? 'import { createFieldEncryptionCodec } from "@getstrata/core/crypto/fieldEncryption";\nimport { createMfaSecretCodec } from "@getstrata/core/crypto/mfaSecret";\n' : ''}
-${cookie ? 'import { createSamlServiceProvider, createSqlSamlAssertionReplayStore, type SamlServiceProvider } from "@getstrata/core/auth/saml/samlServiceProvider";\n' : ''}${users ? 'import { Mailer, createMailDriver } from "@getstrata/core/mail/mailer";\n' : ''}
+${saml ? 'import { createSamlServiceProvider, createSqlSamlAssertionReplayStore, type SamlServiceProvider } from "@getstrata/core/auth/saml/samlServiceProvider";\n' : ''}${users ? 'import { Mailer, createMailDriver } from "@getstrata/core/mail/mailer";\n' : ''}
 import { type PasswordConfirmWriteOptions } from "@getstrata/core/auth/passwordConfirmCookie";
 ${plan.decisions.pendingMfa ? 'import { createPendingMfaHelpers } from "./pendingMfa.ts";\n' : ''}import { createServiceToken } from "@getstrata/core/contracts/token";
 import type { ExecutionPersistence } from "@getstrata/core/contracts/persistence";
@@ -242,7 +244,7 @@ export type StarterAuthRuntime = ReturnType<typeof createAuthRuntimeConfig>;
 export interface StarterAuthServices {
   readonly roleAbilities: StarterAuthServicesOptions["roleAbilities"];
   readonly events: AuthEvents;
-  readonly config: StarterAuthRuntime;${users ? '\n  readonly mail: Mailer;\n  readonly credentialAdmission: NonNullable<MetadataAuthOptions["credentialAdmission"]>;' : ''}${cookie ? '\n  readonly saml: (ports:StarterAuthPersistence) => SamlServiceProvider;' : ''}${plan.decisions.pendingMfa ? '\n  readonly pendingMfa: ReturnType<typeof createPendingMfaHelpers>;' : ''}
+  readonly config: StarterAuthRuntime;${users ? '\n  readonly mail: Mailer;\n  readonly credentialAdmission: NonNullable<MetadataAuthOptions["credentialAdmission"]>;' : ''}${saml ? '\n  readonly saml: (ports:StarterAuthPersistence) => SamlServiceProvider;' : ''}${plan.decisions.pendingMfa ? '\n  readonly pendingMfa: ReturnType<typeof createPendingMfaHelpers>;' : ''}
   readonly csrf: ReturnType<typeof csrfTokenOptionsFromEnvironment>;
   readonly intendedUrl: ReturnType<typeof intendedUrlCookieOptionsFromEnvironment>;
   readonly flash: ReturnType<typeof flashSessionOptionsFromEnvironment>;${users ? '\n  readonly fieldEncryption: ReturnType<typeof createFieldEncryptionCodec>;\n  readonly mfaSecrets: ReturnType<typeof createMfaSecretCodec>;' : ''}
@@ -253,6 +255,7 @@ export const STARTER_AUTH_SERVICES = createServiceToken<StarterAuthServices>("st
 
 export function createStarterAuthServices(options: StarterAuthServicesOptions): StarterAuthServices {
   const env = Object.freeze({...options.environment});
+${saml ? '' : '\n  if (env.FEATURE_SAML === "true") {\n    throw new Error("SAML was not selected. Generate this feature with --saml before enabling it.");\n  }\n'}
 
   const events = options.authEvents ?? new AuthEvents();
 
@@ -313,7 +316,7 @@ export function createStarterAuthServices(options: StarterAuthServicesOptions): 
   };
 
   return Object.freeze({ config, events, roleAbilities: snapshot.roleAbilities, metadata, csrf:csrfTokenOptionsFromEnvironment(env), intendedUrl:intendedUrlCookieOptionsFromEnvironment(env),flash:flashSessionOptionsFromEnvironment(env)${users ? ',fieldEncryption,mfaSecrets,credentialAdmission' : ''}${users ? ', mail: new Mailer(createMailDriver(env))' : ''}${
-		cookie
+		saml
 			? `, saml: (ports:StarterAuthPersistence) => {
     if (!config.saml) {
       throw new Error("SAML is not configured.");

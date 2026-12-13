@@ -6,7 +6,7 @@ export function renderAuthHttpImports(
 	context: AuthRenderingContext,
 	target: 'account' | 'api' | 'web',
 ): string {
-	const { plan, cookie, htmlAuth, mfa, verify, github, oidc, jsonAccounts, jsonCookieAccounts } =
+	const { plan, cookie, htmlAuth, mfa, verify, github, oidc, saml, jsonAccounts, jsonCookieAccounts } =
 		context;
 
 	const apiMfa = jsonCookieAccounts && mfa;
@@ -47,7 +47,7 @@ export function renderAuthHttpImports(
 			'AuthOneTimeToken',
 		);
 
-		if (htmlAuth) {
+		if (saml || github || oidc) {
 			add('randomBytes', 'privateJsonResponse');
 		}
 
@@ -95,7 +95,7 @@ export function renderAuthHttpImports(
 				add('signJwt');
 			}
 
-			if (htmlAuth) {
+			if (saml) {
 				add('createSamlStateCookie', 'verifySamlState', 'clearSamlStateCookie');
 			}
 
@@ -198,7 +198,7 @@ export function renderAuthHttpImports(
 				helpers.push('sessionUser');
 			}
 
-			if (htmlAuth) {
+			if (saml || github || oidc) {
 				helpers.push('completeBrowserSsoLogin');
 			}
 

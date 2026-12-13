@@ -24,7 +24,7 @@ Use `--help` for supported flags. A target can be a project name or directory pa
 
 Generated apps contain model classes in `src/models`, named controllers in `src/http/controllers`, and explicit browser/API routes in `src/routes/web.ts` and `src/routes/api.ts`. Application configuration lives in `src/config/app.ts` and `src/bootstrap/createApp.ts`. Selected features determine the authentication routes, views, migrations, and integrations included.
 
-Follow the generated README to configure the environment, start selected services, install dependencies, migrate, and run the app. Choices are recorded in `strata.layers.json`; the generated file inventory is in `.strata/generator.json`.
+Follow the generated README to configure the environment, start selected services, install dependencies, migrate, and run the app. Choices are recorded in `strata.layers.json`; `.strata/generator.json` contains only its version and generated file inventory. SAML is opt-in with `--saml` for React/cookie apps. Generated scripts include `test`, `format` and `format:check`; use the project’s pinned Bun version.
 
 See the [project README](https://github.com/EyK-26/strata/blob/main/README.md), [starter and layer options](https://github.com/EyK-26/strata/blob/main/docs/STARTER.md), [authentication](https://github.com/EyK-26/strata/blob/main/docs/AUTH.md), [integrations](https://github.com/EyK-26/strata/blob/main/docs/INTEGRATIONS.md), and [production](https://github.com/EyK-26/strata/blob/main/docs/PRODUCTION.md).
 

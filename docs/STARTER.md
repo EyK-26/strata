@@ -40,7 +40,7 @@ set `DATABASE_URL` and `MIGRATION_DATABASE_URL` to a PostgreSQL server you run.
 | `--mail`     | `log`, `smtp`                                                           |
 
 Extras: `--mfa`, `--email-verification`, `--scim`, `--metrics`, `--oauth-github`,
-`--oidc`, `--billing`, `--webhooks`; use the corresponding `--no-*` flag to disable
+`--oidc`, `--saml`, `--billing`, `--webhooks`; use the corresponding `--no-*` flag to disable
 one. Compatibility depends on the selected auth/frontend layers. Header auth has
 no persisted account or password flow. MFA and browser OAuth handshakes need a
 cookie stack; SCIM and email verification need persisted users. Consult
@@ -149,3 +149,7 @@ tokens for writes.
 Choose `--frontend=api` for JSON endpoints without React dependencies. With
 `--frontend=api --yes`, development header authentication is the default.
 Choose a production authentication method before deploying.
+
+Generated configuration keeps local database defaults in `src/config/app.ts`; database commands reuse that configuration. Tenancy is selected there rather than through `TENANCY_DRIVER` in `.env`. The environment example contains selected integrations only. SAML requires React with cookie authentication and `--saml`; configure its IdP settings and then enable `FEATURE_SAML=true`.
+
+Use `bun run format` or `bun run format:check` with the generated Bun version. Templates render deterministically without launching a formatter or stripping TypeScript types. `.editorconfig` fixes basic whitespace locally; generation choices remain in `strata.layers.json`, while `.strata/generator.json` contains only its version and emitted file inventory.

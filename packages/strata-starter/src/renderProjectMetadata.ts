@@ -27,7 +27,7 @@ function renderPackageJson(
 			};
 
 	const devDependencies: Record<string, string> = {
-		'@types/bun': '>=1.4.4',
+		'@types/bun': '>=1.4.5',
 		typescript: '^7.0.2',
 	};
 
@@ -36,6 +36,10 @@ function renderPackageJson(
 		coreDeps['react-dom'] = '^19.1.1';
 		devDependencies['@types/react'] = '^19.1.10';
 		devDependencies['@types/react-dom'] = '^19.1.7';
+	}
+
+	if (options.plan?.decisions.saml) {
+		coreDeps['@node-saml/node-saml'] = '^5.2.0';
 	}
 
 	const scripts: Record<string, string> = {
@@ -47,6 +51,9 @@ function renderPackageJson(
 		'queue:work': 'strata queue:work',
 		'outbox:work': 'strata outbox:work',
 		check: 'tsc --noEmit',
+		test: 'bun test',
+		format: 'bun fmt',
+		'format:check': 'bun fmt --check',
 	};
 
 	return `${JSON.stringify(
@@ -56,8 +63,8 @@ function renderPackageJson(
 			private: true,
 			type: 'module',
 			scripts,
-			engines: { bun: '>=1.4.4' },
-			overrides: { 'bun-types': '>=1.4.4' },
+			engines: { bun: '>=1.4.5' },
+			overrides: { 'bun-types': '>=1.4.5' },
 			dependencies: coreDeps,
 			devDependencies,
 		},

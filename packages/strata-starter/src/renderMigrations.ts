@@ -91,7 +91,9 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 		statements.push(
 			'ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
 		);
+	}
 
+	if (plan.decisions.saml) {
 		statements.push(`CREATE TABLE IF NOT EXISTS auth_saml_assertions (
     assertion_id ${d.keyText} PRIMARY KEY,
     consumed_at ${d.timestamp}
@@ -284,14 +286,17 @@ ${invocation}
 
 export async function migrate(input: Readonly<Record<string, string | undefined>> = process.env) {
   const environment = databaseEnvironment(input);
-${ensureCall()}  await withMigrationDatabase(async (db) => {
-    await migrateDatabase(db, await loadStarterMigrations());
+${ensureCall()}  return withMigrationDatabase(async (db) => {
+    return migrateDatabase(db, await loadStarterMigrations(), {
+      onMigration: (name) => console.log(\`Migrating \${name}...\`),
+    });
   }, { environment });
 }
 
 if (import.meta.main) {
-  await migrate();
-  console.log("Database migrated.");
+  const applied = await migrate();
+
+  console.log(applied ? \`Applied \${applied} migration(s).\` : "No pending migrations.");
 }
 `;
 }
@@ -305,6 +310,9 @@ function dropTables(plan: StarterFeaturePlan): string[] {
 
 	if (plan.decisions.cookie) {
 		ordered.push('sessions');
+	}
+
+	if (plan.decisions.saml) {
 		ordered.push('auth_saml_assertions');
 	}
 

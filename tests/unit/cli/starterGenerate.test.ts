@@ -861,7 +861,8 @@ describe('create-strata generate', () => {
 		expect(seed).not.toContain('slug, plan, region');
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
-		expect(env).toContain('TENANCY_DRIVER=rls');
+		expect(env).not.toContain('TENANCY_DRIVER=');
+		expect(await readFile(join(app, 'src/config/app.ts'), 'utf8')).toContain('"tenancy": "rls"');
 	});
 
 	test('postgres rls writes a tenant table and keeps the database name from DATABASE_URL', async () => {
@@ -872,6 +873,7 @@ describe('create-strata generate', () => {
 			'--frontend=react',
 			'--auth=cookie-token-jwt',
 			'--tenancy=rls',
+			'--saml',
 			'--yes',
 		]);
 

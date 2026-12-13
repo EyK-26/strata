@@ -477,5 +477,5 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
     }${actions ? '' : ','}`
 		: '';
 
-	return cookieRoutes;
+	return actions ? cookieRoutes.replace(/^ {4}/gm, '') : cookieRoutes;
 }

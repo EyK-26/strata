@@ -75,6 +75,7 @@ test('all 384 supported starter core/infrastructure shapes generate consistent, 
 													'--metrics',
 													'--oauth-github',
 													'--oidc',
+													'--saml',
 													'--billing',
 													'--webhooks',
 												]
@@ -116,7 +117,9 @@ test('all 384 supported starter core/infrastructure shapes generate consistent, 
 										expect(env).not.toContain('DB_CONNECTION');
 										// Every generated environment boots past the framework's validation.
 										validateEnv(frameworkEnvSchema, envAssignments(env));
-										expect(env).toContain(`TENANCY_DRIVER=${tenancy}`);
+										expect(env).not.toContain('TENANCY_DRIVER=');
+										expect(await readFile(join(app, 'src/config/app.ts'), 'utf8'))
+											.toContain(`"tenancy": "${tenancy}"`);
 										const cookie = auth.startsWith('cookie'),
 											users = auth !== 'headers';
 
@@ -131,8 +134,9 @@ test('all 384 supported starter core/infrastructure shapes generate consistent, 
 										expect(existsSync(join(app, 'resources/js/Pages/Auth/Login.tsx'))).toBe(
 											frontend === 'react' && cookie,
 										);
-										expect(env).toContain(`FEATURE_MFA=${extras && cookie}`);
-										expect(env).toContain(`FEATURE_EMAIL_VERIFICATION=${extras && users}`);
+										expect(envAssignments(env).FEATURE_MFA).toBe(extras && cookie ? 'true' : undefined);
+										expect(envAssignments(env).FEATURE_EMAIL_VERIFICATION)
+											.toBe(extras && users ? 'true' : undefined);
 
 										// Parse representative generated source per distinct core/extras shape. Infrastructure cross-product still checks env/Compose consistency.
 										if (cache === 'array' && queue === 'sync' && mail === 'log') {

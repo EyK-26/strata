@@ -368,3 +368,10 @@ Configure entrypoints in `strata.config.ts`.
 - [Databases](DATABASE.md): models, relationships, transactions and SQL limits.
 - [Authentication](AUTH.md) and [tenancy](TENANCY.md): identity and data access.
 - [Uploads and images](MEDIA.md) and [storage](STORAGE.md): streamed files and Bun transforms.
+
+## Testing application requests
+
+Use [the application testing helpers](TESTING.md) to boot your real composition and make
+in-process requests with isolated cookie jars, explicit CSRF and real bearer credentials.
+Generated React SSR and API presets include a small HTTP example. Supply a dedicated test
+database explicitly and always await application shutdown.

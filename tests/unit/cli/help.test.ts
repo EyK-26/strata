@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import { printHelp } from '../../../packages/strata-cli/src/commands/help';
+import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
 import { helpCommand } from '../../../src/cli/commands/help';
+import { commands } from '../../../src/cli/register';
 
 import { captureConsole } from './helpers';
 
@@ -65,4 +67,31 @@ describe('published CLI worker discovery', () => {
 			output.restore();
 		}
 	});
+});
+
+test('every shipped command has a description and custom commands remain visible', () => {
+	const names = [
+		'help', 'dev', 'start', 'run', 'migrate', 'migrate:fresh', 'migrate:status',
+		'migrate:rollback', 'outbox:work', 'auth:provision-admin',
+		...Object.keys(scaffoldCommands), ...Object.keys(commands),
+	];
+
+	const output = captureConsole();
+
+	try {
+		printHelp(names);
+		const lines = (output.logs[0] ?? '').split('\n');
+
+		for (const name of new Set(names)) {
+			const line = lines.find((candidate) => candidate.startsWith(`- ${name} — `));
+
+			expect(line).toBeDefined();
+			expect(line).not.toContain('Application-defined command');
+		}
+
+		printHelp(['custom:command']);
+		expect(output.logs[1]).toContain('- custom:command — Application-defined command');
+	} finally {
+		output.restore();
+	}
 });

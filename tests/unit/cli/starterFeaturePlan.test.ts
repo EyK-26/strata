@@ -140,7 +140,7 @@ describe('starter feature compilation', () => {
 		});
 		expect(plan.artifacts).toContain('src/bootstrap/pendingMfa.ts');
 		expect(plan.artifacts).not.toContain('src/http/controllers/AuthWebController.ts');
-		for (const extra of ['oauthGithub', 'oidc'] as const) {
+		for (const extra of ['oauthGithub', 'oidc', 'saml'] as const) {
 			const selected = { ...layers, extras: { ...layers.extras, [extra]: true } };
 
 			expect(() => compileStarterFeatures(selected)).toThrow(
@@ -177,7 +177,7 @@ describe('starter feature compilation', () => {
 		mkdirSync(options.targetDir);
 		writeFileSync(join(options.targetDir, 'sentinel'), 'user data');
 		expect(() => generateProject({ ...options, force: true })).toThrow(
-			'--force does not overwrite',
+			'existing projects are never overwritten',
 		);
 		expect(readFileSync(join(options.targetDir, 'sentinel'), 'utf8')).toBe('user data');
 	});
@@ -353,7 +353,7 @@ describe('compiled decision consumption', () => {
 		).toBeUndefined();
 	});
 
-	test.each(['mfa', 'oauthGithub', 'oidc', 'emailVerification', 'scim'] as const)(
+	test.each(['mfa', 'oauthGithub', 'oidc', 'saml', 'emailVerification', 'scim'] as const)(
 		'rejects unsupported %s before creating even the output parent',
 		(extra) => {
 			const options = fixture();
@@ -362,7 +362,7 @@ describe('compiled decision consumption', () => {
 			options.layers.auth = 'headers';
 			options.layers.extras[extra] = true;
 			expect(() => generateProject(options)).toThrow(
-				extra === 'oauthGithub' || extra === 'oidc'
+				extra === 'oauthGithub' || extra === 'oidc' || extra === 'saml'
 					? 'requires React with cookie authentication'
 					: 'unsupported with headers',
 			);

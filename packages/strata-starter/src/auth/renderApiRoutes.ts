@@ -9,6 +9,7 @@ export function renderApiAuthRoutes(
 		htmlAuth,
 		github,
 		oidc,
+		saml,
 		mfa,
 		verify,
 		bearerApi,
@@ -21,6 +22,7 @@ export function renderApiAuthRoutes(
 		| 'htmlAuth'
 		| 'github'
 		| 'oidc'
+		| 'saml'
 		| 'mfa'
 		| 'verify'
 		| 'bearerApi'
@@ -551,7 +553,7 @@ export function renderApiAuthRoutes(
         },`
 		: '';
 
-	const samlRoutes = htmlAuth
+	const samlRoutes = saml
 		? `
         "/auth/saml": {
           GET: kernel.route(${renderAction(
@@ -819,5 +821,5 @@ ${
     }${actions ? '' : ','}`
 		: '';
 
-	return apiRoutes;
+	return actions ? apiRoutes.replace(/^ {4}/gm, '') : apiRoutes;
 }

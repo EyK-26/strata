@@ -31,7 +31,7 @@ test('generated SAML ACS binds a fresh signed assertion to the initiating browse
 	const source = renderApiAuthRoutes(
 		createAuthRenderingContext(
 			compileStarterFeatures(
-				layersFromFlags(parseCreateStrataArgs(['--auth=cookie', '--oauth-github'])),
+				layersFromFlags(parseCreateStrataArgs(['--auth=cookie', '--oauth-github', '--saml'])),
 			),
 		),
 	);

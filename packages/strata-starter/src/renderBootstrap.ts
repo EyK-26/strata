@@ -14,11 +14,9 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 		...(decisions.rls
 			? { OPERATIONS_DATABASE_URL: defaultOperationsDatabaseUrl(projectName) }
 			: {}),
-		FRONTEND_MODE: layers.frontend,
 		CACHE_DRIVER: layers.cache,
 		QUEUE_DRIVER: layers.queue,
 		MAIL_DRIVER: layers.mail,
-		TENANCY_DRIVER: layers.tenancy,
 	};
 
 	return `/** Application choices; secrets and deployment values belong in the environment. */
