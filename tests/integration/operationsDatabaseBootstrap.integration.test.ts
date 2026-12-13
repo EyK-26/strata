@@ -9,7 +9,6 @@ import type { Application } from '@getstrata/core/contracts/application';
 import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 import { SQL } from 'bun';
 
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -212,7 +211,7 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 			},
 		});
 
-		setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
+
 		let exports = 0;
 
 		fetchSpy.mockImplementation(
@@ -251,7 +250,7 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 			OTEL_SDK_DISABLED: 'true',
 			SESSION_SECRET: 'operations-fixture-session-secret-of-sufficient-length',
 			SIGNED_URL_SECRET: 'operations-fixture-signing-secret-of-sufficient-length',
-			SIEM_EXPORT_URL: 'https://operations.example.test/ingest',
+			SIEM_EXPORT_URL: 'https://1.1.1.1/ingest',
 		};
 
 		let rejectedConstructed = false;
@@ -365,7 +364,6 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 		cleanupErrors.push(error);
 	} finally {
 		fetchSpy.mockRestore();
-		resetDnsLookupForTests();
 
 		for (const cleanup of [
 			() => owner?.stop(),

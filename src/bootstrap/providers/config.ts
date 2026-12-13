@@ -1,6 +1,6 @@
-import { cacheEnvSchema } from '@getstrata/core/cache/createCacheStore';
 import { resolveEnv, validateEnv } from '@getstrata/core/config/envSchema';
 import {
+	CORE_HTTP_METRICS_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
 	CORE_LOGGER_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
@@ -8,14 +8,16 @@ import { resolveMaxBodyBytes } from '@getstrata/core/http/bodySizeLimitMiddlewar
 import { type CorsOptions, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
 import { type ProxyTrust, proxyTrustFromEnvironment } from '@getstrata/core/http/proxyTrust';
 import { resolveMaxUploadBytes } from '@getstrata/core/http/uploads';
+import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { effectiveAppEnv, envFlagEnabled, isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 import { parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
-import { resolveQueueConfig } from '../../config/queue';
+import { type QueueConfig, resolveQueueConfig } from '../../config/queue';
 import { loadApplicationConfig } from '../application/config';
 import { createApplicationLogging } from '../application/logging';
+import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
 import {
 	APP_API_PREFIX_CONFIG_KEY,
 	APP_PORT_CONFIG_KEY,
@@ -82,10 +84,11 @@ function resolveHttpResponsePolicy(
 	});
 }
 
-/** Validate and capture all settings before any provider can acquire resources. */
-function createConfigProvider(
+/** Validate once and share the resolved settings with the providers that construct stores. */
+function resolveCoreProviderConfig(
 	input: Readonly<Record<string, string | undefined>>,
-): ServiceProvider {
+	resolvedQueue?: Readonly<QueueConfig>,
+) {
 	const source = Object.freeze({ ...input });
 
 	validateEnv(frameworkEnvSchema, source);
@@ -97,16 +100,16 @@ function createConfigProvider(
 		source.APP_DATABASE_URL?.trim() ? 'APP_DATABASE_URL' : 'DATABASE_URL',
 	);
 
-	const cache = resolveEnv(cacheEnvSchema, source);
+	const cache = cacheStoreOptionsFromEnvironment(source);
 
-	const queue = resolveQueueConfig(source);
+	const queue = resolvedQueue ? Object.freeze({ ...resolvedQueue }) : resolveQueueConfig(source);
 
 	const values = Object.freeze({
 		[DATABASE_URL_CONFIG_KEY]: app.databaseUrl,
 		[APP_PORT_CONFIG_KEY]: app.port,
-		[CACHE_TTL_MS_CONFIG_KEY]: cache.CACHE_TTL_MS,
-		[CACHE_MAX_ENTRIES_CONFIG_KEY]: cache.CACHE_MAX_ENTRIES,
-		[CACHE_DRIVER_CONFIG_KEY]: cache.CACHE_DRIVER,
+		[CACHE_TTL_MS_CONFIG_KEY]: cache.ttlMs,
+		[CACHE_MAX_ENTRIES_CONFIG_KEY]: cache.maxEntries,
+		[CACHE_DRIVER_CONFIG_KEY]: cache.driver,
 		[REDIS_URL_CONFIG_KEY]: source.REDIS_URL ?? '',
 		'http.responsePolicy': resolveHttpResponsePolicy({ ...source, APP_URL: app.appUrl }),
 		'http.features': Object.freeze({
@@ -139,7 +142,7 @@ function createConfigProvider(
 			: {}),
 	});
 
-	return Object.freeze({
+	const provider: ServiceProvider = Object.freeze({
 		name: 'core.config',
 		register({
 			container,
@@ -155,6 +158,10 @@ function createConfigProvider(
 				container.set(CORE_LOGGER_TOKEN, logging.logger);
 			}
 
+			if (!container.has(CORE_HTTP_METRICS_TOKEN)) {
+				container.set(CORE_HTTP_METRICS_TOKEN, new PrometheusRegistry());
+			}
+
 			container.set(CORE_CONFIG_TOKEN, config);
 			container.set(
 				CORE_JSON_RESPONSE_POLICY_TOKEN,
@@ -165,6 +172,12 @@ function createConfigProvider(
 			}
 		},
 	});
+
+	return Object.freeze({ provider, cache, queue });
 }
 
-export { appConfigKeys, createConfigProvider, resolveHttpResponsePolicy };
+function createConfigProvider(input: Readonly<Record<string, string | undefined>>): ServiceProvider {
+	return resolveCoreProviderConfig(input).provider;
+}
+
+export { appConfigKeys, createConfigProvider, resolveCoreProviderConfig, resolveHttpResponsePolicy };

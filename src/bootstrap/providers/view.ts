@@ -32,7 +32,7 @@ interface ViewProviderOptions {
 
 /** Captures the page renderer and shared data once, before registration or request execution. */
 function createViewProvider(options: ViewProviderOptions = {}): ServiceProvider {
-	const env = { ...(options.env ?? process.env) };
+	const env = { ...options.env };
 
 	const enabled = options.enabled ?? isViewsMode(parseFrontendMode(env.FRONTEND_MODE));
 

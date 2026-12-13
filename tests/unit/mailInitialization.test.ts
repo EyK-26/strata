@@ -46,7 +46,7 @@ test('custom MailDriver can import and send without configuring unused SMTP', as
 test('explicit SMTP selection still rejects missing host and missing sender', async () => {
 	expect(
 		await fresh(
-			`assert.throws(()=>createMailDriver(),/requires MAIL_HOST/);process.env.MAIL_HOST="smtp.example.test";assert.throws(()=>createMailDriver(),/requires MAIL_FROM/);`,
+			`assert.throws(()=>createMailDriver(process.env),/requires MAIL_HOST/);process.env.MAIL_HOST="smtp.example.test";assert.throws(()=>createMailDriver(process.env),/requires MAIL_FROM/);`,
 		),
 	).toMatchObject({ exit: 0, stderr: '' });
 });

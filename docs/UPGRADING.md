@@ -5,6 +5,25 @@ Read every section between your current version and the target before deploying.
 
 ## 6.x → 7.0
 
+HTTP counters now belong to each application. Replace imports of `prometheusRegistry`
+with an explicitly owned `new PrometheusRegistry()` and pass it to
+`createMetricsMiddleware(registry)` and `createMetricsRoutes({ registry })`.
+`defineApp` wires this automatically. Create a `Schedule` and pass it to
+`runDueScheduledTasks`; `appSchedule` and its implicit default are removed.
+
+Process-wide DNS, throttle-reset and SAML-loader controls are removed from the testing
+entrypoint. Inject `lookup` into `safeFetch`/outbound URL options, GitHub OAuth options
+or the OIDC network policy; returned addresses still pass the normal production checks.
+Inject `loadNodeSaml` into a SAML provider and `now` into a memory throttle for
+deterministic isolated tests. Context propagation stores retain their existing behavior.
+
+The unused `AdminResourceRegistry` and its subpath are removed. Live cache/mail bindings,
+admin value formatting and discovery remain available. Retired application-local
+`config/features` helpers are replaced by the application's captured environment and
+feature declaration. MIME parsing now shares one normalizer; blank upload types still
+become `application/octet-stream` at the upload boundary. Mail and error-page escaping
+uses Bun's native HTML escaping, including apostrophes.
+
 ### Browser credentials, links and encryption
 
 Production browser cookies now use the `__Host-` prefix with Secure and Path=/. Use HTTPS,

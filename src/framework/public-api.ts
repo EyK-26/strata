@@ -181,7 +181,7 @@ export type {
 	AdminResourceDefinition,
 	AdminResourceHandlers,
 } from '../core/admin/index.ts';
-export { AdminResourceRegistry, formatAdminValue } from '../core/admin/index.ts';
+export { formatAdminValue } from '../core/admin/index.ts';
 export type { AbilityChecker } from '../core/auth/abilityChecker.ts';
 export { isGlobalAdmin, resolveUserId } from '../core/auth/accessControl.ts';
 export type { AuthUser, CredentialSource } from '../core/auth/authContext.ts';
@@ -660,7 +660,6 @@ export type { MetricLabels } from '../core/metrics/prometheus.ts';
 export {
 	HTTP_DURATION_BUCKETS_MS,
 	PrometheusRegistry,
-	prometheusRegistry,
 } from '../core/metrics/prometheus.ts';
 export type {
 	DatabaseNotificationPayload,
@@ -750,7 +749,6 @@ export type {
 	SchedulerRunOptions,
 } from '../core/scheduler/schedule.ts';
 export {
-	appSchedule,
 	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
 	SCHEDULER_COORDINATIONS,

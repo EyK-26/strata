@@ -49,6 +49,7 @@ import { displayableValue, validateEnv } from '@getstrata/core/config/envSchema'
 import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import {
+	CORE_HTTP_METRICS_TOKEN,
 	CORE_LOGGER_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
 	CORE_QUEUE_TOKEN,
@@ -672,6 +673,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 									Object.entries(
 										createMetricsRoutes({
 											...metrics?.options,
+											registry: dependencies.container.resolve(CORE_HTTP_METRICS_TOKEN),
 											authorization: { token: env.METRICS_TOKEN, production },
 										}),
 									).map(([path, handler]) => [path, kernel.document(handler)]),
@@ -780,6 +782,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						serviceConfig,
 						logger,
 					),
+					{
+						name: 'application.http-metrics',
+						register({ container }) {
+							container.set(CORE_HTTP_METRICS_TOKEN, scope.resolve(CORE_HTTP_METRICS_TOKEN));
+						},
+					},
 					...modules.flatMap((module) => module.providers ?? []),
 					...(publisherToken || operationsToken
 						? ([

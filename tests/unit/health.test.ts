@@ -105,6 +105,23 @@ describe('createHealthRoutes', () => {
 		restoreEnvVar('APP_DEBUG', previousAppDebug);
 	});
 
+	test('/ready does not use ambient probe settings when no owner config is registered', async () => {
+		const previousRedisUrl = process.env.REDIS_URL;
+
+		process.env.APP_DEBUG = 'true';
+		process.env.REDIS_URL = 'redis://127.0.0.1:1';
+		try {
+			const routes = createHealthRoutes(createMockDependencies(new ServiceContainer()));
+
+			const response = await routes['/ready']();
+
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({ status: 'ready' });
+		} finally {
+			restoreEnvVar('REDIS_URL', previousRedisUrl);
+		}
+	});
+
 	test('returns ok from /health without touching dependencies', async () => {
 		const routes = createHealthRoutes(
 			createMockDependencies(

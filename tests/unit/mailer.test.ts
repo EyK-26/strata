@@ -121,7 +121,7 @@ describe('Mailer', () => {
 		process.env.MAIL_SECURE = 'true';
 
 		try {
-			expect(resolveSmtpConfig()).toEqual({
+			expect(resolveSmtpConfig(process.env)).toEqual({
 				host: 'smtp.mail.test',
 				ehloHost: expect.any(String),
 				timeoutMs: 10000,
@@ -153,9 +153,9 @@ describe('Mailer', () => {
 		delete process.env.MAIL_FROM;
 
 		try {
-			expect(() => resolveSmtpConfig()).toThrow('MAIL_DRIVER="smtp" requires MAIL_HOST to be set.');
+			expect(() => resolveSmtpConfig(process.env)).toThrow('MAIL_DRIVER="smtp" requires MAIL_HOST to be set.');
 			process.env.MAIL_HOST = 'smtp.mail.test';
-			expect(() => resolveSmtpConfig()).toThrow('MAIL_DRIVER="smtp" requires MAIL_FROM to be set.');
+			expect(() => resolveSmtpConfig(process.env)).toThrow('MAIL_DRIVER="smtp" requires MAIL_FROM to be set.');
 		} finally {
 			for (const [key, value] of Object.entries(previous)) {
 				if (value === undefined) {
@@ -453,11 +453,11 @@ describe('Mailer', () => {
 			process.env.MAIL_HOST = 'localhost';
 			process.env.MAIL_FROM = 'sender@example.test';
 			process.env.MAIL_TIMEOUT_MS = '125';
-			const smtp = resolveSmtpConfig();
+			const smtp = resolveSmtpConfig(process.env);
 
 			expect(smtp.timeoutMs).toBe(125);
 			process.env.MAIL_TIMEOUT_MS = '125bad';
-			expect(() => resolveSmtpConfig()).toThrow(
+			expect(() => resolveSmtpConfig(process.env)).toThrow(
 				'MAIL_TIMEOUT_MS="125bad": expected an integer between 1 and 2147483647',
 			);
 		} finally {

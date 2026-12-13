@@ -1,4 +1,5 @@
 import {
+	CORE_HTTP_METRICS_TOKEN,
 	CORE_LOGGER_TOKEN,
 	CORE_TRACING_RUNTIME_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
@@ -111,7 +112,11 @@ function createHttpResponseMiddleware(
 		...(dependencies.container.has(CORE_TRACING_RUNTIME_TOKEN)
 			? [createTracingMiddleware(dependencies.container.resolve(CORE_TRACING_RUNTIME_TOKEN))]
 			: []),
-		createMetricsMiddleware(),
+		createMetricsMiddleware(
+			dependencies.container.has(CORE_HTTP_METRICS_TOKEN)
+				? dependencies.container.resolve(CORE_HTTP_METRICS_TOKEN)
+				: undefined,
+		),
 		createRequestLoggingMiddleware(
 			dependencies.container.has(CORE_LOGGER_TOKEN)
 				? dependencies.container.resolve(CORE_LOGGER_TOKEN)

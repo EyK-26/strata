@@ -2,14 +2,18 @@ import { afterEach, describe, expect, mock, test } from 'bun:test';
 import { createSign, generateKeyPairSync } from 'node:crypto';
 
 import { createOidcClient, oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 
 import { isProductionEnv } from '../../src/core/runtime/appEnv';
+
+import type { DnsLookup } from '@getstrata/core/security/safeUrl';
+
+let lookup: DnsLookup | undefined;
 
 let client: ReturnType<typeof createOidcClient> | undefined;
 
 function ownedClient() {
 	client ??= createOidcClient({
+		lookup,
 		production: isProductionEnv(),
 		allowPrivate: process.env.OIDC_ALLOW_PRIVATE === 'true',
 	});
@@ -29,7 +33,7 @@ const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 20
 const rsaJwk = publicKey.export({ format: 'jwk' });
 
 function mockPublicDns() {
-	setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
+	lookup = async () => [{ address: '1.1.1.1', family: 4 }];
 }
 
 function signRs256IdToken(
@@ -79,7 +83,7 @@ function mockOidcDocuments(jwks: unknown, discovery: Record<string, unknown> = {
 
 afterEach(() => {
 	globalThis.fetch = originalFetch;
-	resetDnsLookupForTests();
+	lookup = undefined;
 	client = undefined;
 });
 

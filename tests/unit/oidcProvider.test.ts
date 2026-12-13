@@ -3,8 +3,22 @@ import { createSign, generateKeyPairSync } from 'node:crypto';
 
 import { signJwt } from '@getstrata/core/auth/jwt';
 import { oidcAccessTokenHash } from '@getstrata/core/auth/oauth/oidcIdToken';
-import { createOidcHandshake, OidcProvider } from '@getstrata/core/auth/oauth/oidcProvider';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
+import {
+	createOidcHandshake,
+	OidcProvider,
+	type OidcProviderOptions,
+} from '@getstrata/core/auth/oauth/oidcProvider';
+
+import type { DnsLookup } from '@getstrata/core/security/safeUrl';
+
+let lookup: DnsLookup | undefined;
+
+function oidcProvider(options: OidcProviderOptions) {
+	return new OidcProvider({
+		...options,
+		networkPolicy: { production: true, lookup, ...options.networkPolicy },
+	});
+}
 
 const originalFetch = globalThis.fetch;
 
@@ -17,7 +31,7 @@ const JWKS = {
 };
 
 function mockPublicDns() {
-	setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
+	lookup = async () => [{ address: '1.1.1.1', family: 4 }];
 }
 
 function signRs256IdToken(payload: Record<string, unknown>, kid = 'test-key'): string {
@@ -77,7 +91,7 @@ function mockOidcNetwork(idToken?: string, tokenBody?: unknown) {
 
 afterEach(() => {
 	globalThis.fetch = originalFetch;
-	resetDnsLookupForTests();
+	lookup = undefined;
 });
 
 describe('OidcProvider', () => {
@@ -90,7 +104,7 @@ describe('OidcProvider', () => {
 	};
 
 	test('refuses getAuthorizationUrl so PKCE cannot be discarded', () => {
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		expect(() => provider.getAuthorizationUrl('state-123')).toThrow('createAuthorization');
 	});
@@ -98,7 +112,7 @@ describe('OidcProvider', () => {
 	test('builds an authorization url from discovery', async () => {
 		mockPublicDns();
 		mockOidcNetwork();
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		const url = new URL((await provider.createAuthorization('state-123')).url);
 
@@ -129,7 +143,7 @@ describe('OidcProvider', () => {
 	test('builds an authorization url with custom scopes', async () => {
 		mockPublicDns();
 		mockOidcNetwork();
-		const provider = new OidcProvider({
+		const provider = oidcProvider({
 			...options,
 			scopes: ['openid', 'groups'],
 		});
@@ -142,7 +156,7 @@ describe('OidcProvider', () => {
 	test('createAuthorization returns a handshake with PKCE and nonce', async () => {
 		mockPublicDns();
 		mockOidcNetwork();
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		const { url, handshake } = await provider.createAuthorization('fixed-state');
 
@@ -194,7 +208,7 @@ describe('OidcProvider', () => {
 			return Promise.resolve(Response.json({ access_token: 'access-token', id_token: idToken }));
 		}) as unknown as typeof fetch;
 
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await provider.exchangeCode(
 			'auth-code',
@@ -221,7 +235,7 @@ describe('OidcProvider', () => {
 
 		mockOidcNetwork(idToken);
 
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		const profile = await provider.exchangeCode('auth-code', options.redirectUri, handshake);
 
@@ -247,7 +261,7 @@ describe('OidcProvider', () => {
 			}),
 		);
 		await expect(
-			new OidcProvider(options).exchangeCode('code', options.redirectUri, handshake),
+			oidcProvider(options).exchangeCode('code', options.redirectUri, handshake),
 		).resolves.toMatchObject({ email: 'no-hash@example.test' });
 	});
 
@@ -265,7 +279,7 @@ describe('OidcProvider', () => {
 
 		mockOidcNetwork(idToken);
 
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
@@ -288,7 +302,7 @@ describe('OidcProvider', () => {
 		});
 
 		mockOidcNetwork(idToken);
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
@@ -309,7 +323,7 @@ describe('OidcProvider', () => {
 		});
 
 		mockOidcNetwork(idToken);
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
@@ -320,7 +334,7 @@ describe('OidcProvider', () => {
 		mockPublicDns();
 		mockOidcNetwork(undefined, { access_token: 'access-token' });
 
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(provider.exchangeCode('auth-code')).rejects.toThrow('PKCE handshake');
 	});
@@ -340,7 +354,7 @@ describe('OidcProvider', () => {
 
 		mockOidcNetwork(idToken);
 
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
@@ -357,7 +371,7 @@ describe('OidcProvider', () => {
 
 		mockOidcNetwork(undefined, { access_token: 'access-token' });
 
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
@@ -370,7 +384,7 @@ describe('OidcProvider', () => {
 
 		mockOidcNetwork('not-a-jwt');
 
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
@@ -393,7 +407,7 @@ describe('OidcProvider', () => {
 		);
 
 		mockOidcNetwork(idToken);
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
@@ -404,7 +418,7 @@ describe('OidcProvider', () => {
 		mockPublicDns();
 		const handshake = createOidcHandshake();
 
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		const cases = [
 			{
@@ -459,7 +473,7 @@ describe('OidcProvider', () => {
 		});
 
 		mockOidcNetwork(noNonce);
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
@@ -475,7 +489,7 @@ describe('OidcProvider', () => {
 		});
 
 		mockOidcNetwork(noNonce);
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(provider.exchangeCode('auth-code')).rejects.toThrow('PKCE handshake');
 	});
@@ -484,7 +498,7 @@ describe('OidcProvider', () => {
 		mockPublicDns();
 		mockOidcNetwork(undefined, { error: 'invalid_grant' });
 
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(provider.exchangeCode('bad-code')).rejects.toThrow('PKCE handshake');
 	});
@@ -502,7 +516,7 @@ describe('OidcProvider', () => {
 		});
 
 		mockOidcNetwork(idToken);
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
@@ -523,7 +537,7 @@ describe('OidcProvider', () => {
 		});
 
 		mockOidcNetwork(idToken);
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
@@ -544,7 +558,7 @@ describe('OidcProvider', () => {
 		});
 
 		mockOidcNetwork(idToken);
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
@@ -566,7 +580,7 @@ describe('OidcProvider', () => {
 		});
 
 		mockOidcNetwork(idToken);
-		const provider = new OidcProvider(options);
+		const provider = oidcProvider(options);
 
 		await expect(
 			provider.exchangeCode('auth-code', options.redirectUri, handshake),
@@ -584,7 +598,7 @@ test('OIDC discovery rejects missing endpoint configuration before exchanging a 
 		mock(() => Promise.resolve(Response.json({ issuer: 'https://issuer.example.com' }))),
 		{ preconnect: originalFetch.preconnect },
 	);
-	const provider = new OidcProvider({
+	const provider = oidcProvider({
 		name: 'missing-endpoint',
 		issuer: 'https://issuer.example.com',
 		clientId: 'client',
@@ -600,7 +614,7 @@ test('OIDC discovery rejects missing endpoint configuration before exchanging a 
 test('OIDC token exchange rejects a response with no access token', async () => {
 	mockPublicDns();
 	mockOidcNetwork(undefined, {});
-	const provider = new OidcProvider({
+	const provider = oidcProvider({
 		name: 'missing-token',
 		issuer: 'https://issuer.example.com',
 		clientId: 'client',
@@ -615,7 +629,7 @@ test('OIDC token exchange rejects a response with no access token', async () => 
 
 test('OIDC token exchange treats non-object and non-string token members as absent', async () => {
 	mockPublicDns();
-	const provider = new OidcProvider({
+	const provider = oidcProvider({
 		name: 'malformed-token',
 		issuer: 'https://issuer.example.com',
 		clientId: 'client',
@@ -647,7 +661,7 @@ test('provider discovery caches are private to their owner', async () => {
 		redirectUri: 'https://app.example.com/callback',
 	};
 
-	const first = new OidcProvider(options);
+	const first = oidcProvider(options);
 
 	await first.createAuthorization('state');
 	globalThis.fetch = Object.assign(
@@ -655,7 +669,7 @@ test('provider discovery caches are private to their owner', async () => {
 		{ preconnect: originalFetch.preconnect },
 	);
 	await first.createAuthorization('state');
-	await expect(new OidcProvider(options).createAuthorization('state')).rejects.toThrow(
+	await expect(oidcProvider(options).createAuthorization('state')).rejects.toThrow(
 		'did not include',
 	);
 });

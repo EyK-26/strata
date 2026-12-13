@@ -31,7 +31,6 @@ import {
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { temporarySignedUrl } from '@getstrata/core/http/signedUrl';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
-import { resetMemoryLoginThrottleForTests } from '@getstrata/core/testing';
 import { createTracingRuntime } from '@getstrata/core/tracing/tracingMiddleware';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 
@@ -381,7 +380,6 @@ describe('HttpKernel', () => {
 
 		process.env.LOGIN_RATE_LIMIT_PER_WINDOW = '1';
 		process.env.LOGIN_RATE_LIMIT_WINDOW_SECONDS = '60';
-		resetMemoryLoginThrottleForTests();
 
 		try {
 			const kernel = createHttpKernel(createKernelDependencies());
@@ -441,7 +439,6 @@ describe('HttpKernel', () => {
 		} finally {
 			restoreEnvVar('LOGIN_RATE_LIMIT_PER_WINDOW', previousMax);
 			restoreEnvVar('LOGIN_RATE_LIMIT_WINDOW_SECONDS', previousWindow);
-			resetMemoryLoginThrottleForTests();
 		}
 	});
 

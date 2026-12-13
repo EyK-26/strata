@@ -34,6 +34,8 @@ class App {
 	private readonly shutdownTimeoutMs: number;
 	private uninstallSignals?: () => void;
 	constructor(options: AppOptions) {
+		const environment = Object.freeze({ ...(options.environment ?? process.env) });
+
 		// Provider boot (which assigns this) always completes before any transport setup runs.
 		let routes!: AppRouteMap;
 
@@ -54,10 +56,12 @@ class App {
 
 		const fromScope = options.providersFromScope;
 
-		this.shutdownTimeoutMs = options.definition.shutdownTimeoutMs ?? resolveShutdownTimeoutMs({});
+		this.shutdownTimeoutMs =
+			options.definition.shutdownTimeoutMs ?? resolveShutdownTimeoutMs(environment);
 
-		this.owner = createApplicationContext(options.providers ?? collectProviders(), {
+		this.owner = createApplicationContext(options.providers ?? collectProviders([], environment), {
 			...options,
+			environment,
 			providersFromScope: (scope) => [...(fromScope?.(scope) ?? []), finalProvider],
 			definition: {
 				...options.definition,
@@ -80,7 +84,13 @@ class App {
 						name: 'http',
 						setup: async (scope) => {
 							await scope.acquire(
-								webServerResource({ port: options.port, native: options.native, routes, logger }),
+								webServerResource({
+									env: environment,
+									port: options.port,
+									native: options.native,
+									routes,
+									logger,
+								}),
 							);
 						},
 					},

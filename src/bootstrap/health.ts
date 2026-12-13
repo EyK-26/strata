@@ -4,7 +4,6 @@ import { resourceService, type ServiceDeclaration } from '@getstrata/core/contra
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
 import { jsonResponse } from '@getstrata/core/http/response';
-import { envFlagEnabled } from '@getstrata/core/runtime/appEnv';
 import { RedisClient } from 'bun';
 
 import { CORE_CONFIG_TOKEN, REDIS_URL_CONFIG_KEY } from './config';
@@ -352,17 +351,6 @@ interface CreateHealthRoutesOptions {
 	intervalMs?: number;
 }
 
-function resolveRedisUrl(dependencies: AppDependencies): string | undefined {
-	if (!dependencies.container.has(CORE_CONFIG_TOKEN)) {
-		return process.env.REDIS_URL?.trim() || undefined;
-	}
-
-	return (
-		dependencies.container.resolve(CORE_CONFIG_TOKEN).get<string>(REDIS_URL_CONFIG_KEY)?.trim() ||
-		undefined
-	);
-}
-
 /** Cancelling one HTTP waiter never cancels the shared application probe. */
 async function observe<T>(
 	actual: Promise<T>,
@@ -399,23 +387,22 @@ class HealthRoutes {
 
 	constructor(dependencies: AppDependencies, options: CreateHealthRoutesOptions) {
 		this.#options = Object.freeze({ ...options });
+
+		const config = dependencies.container.has(CORE_CONFIG_TOKEN)
+			? dependencies.container.resolve(CORE_CONFIG_TOKEN)
+			: undefined;
+
 		this.#probes =
 			options.probes ??
 			createHealthProbeRuntime({
 				invoke: dependencies.invoke,
-				redisUrl: resolveRedisUrl(dependencies),
+				redisUrl: config?.get<string>(REDIS_URL_CONFIG_KEY)?.trim() || undefined,
 				schemaCheck: options.schemaCheck,
 				extra: options.extra,
 				timeoutMs: options.timeoutMs,
 				intervalMs: options.intervalMs,
 			});
-		const config = dependencies.container.has(CORE_CONFIG_TOKEN)
-			? dependencies.container.resolve(CORE_CONFIG_TOKEN)
-			: undefined;
-
-		this.#debug = config
-			? config.get<boolean>('app.debug') === true
-			: envFlagEnabled(process.env.APP_DEBUG);
+		this.#debug = config?.get<boolean>('app.debug') === true;
 
 		if (!options.probes && dependencies.container.has(CORE_HTTP_CLEANUP_TOKEN)) {
 			dependencies.container.resolve(CORE_HTTP_CLEANUP_TOKEN)(() => this.close());

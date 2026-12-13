@@ -1,7 +1,11 @@
 import type { Job, Queue, QueueDispatchOptions } from './index';
 import type { JobRegistry } from './jobRegistry';
 import { runQueueJob, snapshotQueueJobEnvelope } from './jobRunner';
-import { type QueueRetryPolicy, resolveQueueConfig, snapshotQueueRetryPolicy } from './queueConfig';
+import {
+	DEFAULT_QUEUE_RETRY_POLICY,
+	type QueueRetryPolicy,
+	snapshotQueueRetryPolicy,
+} from './queueConfig';
 import type { QueueServices } from './queueServices';
 import type { FailedJobRecord } from './types';
 
@@ -14,7 +18,7 @@ class ResilientQueue implements Queue {
 		private readonly failedJobs: Pick<QueueServices, 'recordFailure' | 'runAttempt'> &
 			Partial<Pick<QueueServices, 'recordRetryFailure'>>,
 		private readonly registry: JobRegistry,
-		retryPolicy: QueueRetryPolicy = resolveQueueConfig(),
+		retryPolicy: QueueRetryPolicy = DEFAULT_QUEUE_RETRY_POLICY,
 	) {
 		this.retryPolicy = snapshotQueueRetryPolicy(retryPolicy);
 	}

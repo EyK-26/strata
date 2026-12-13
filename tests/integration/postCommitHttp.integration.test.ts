@@ -7,6 +7,7 @@ import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import type { BusinessRequestPorts } from '@getstrata/bootstrap/persistenceContracts';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
+import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { valueService } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
@@ -17,7 +18,7 @@ import {
 import { Schema } from '@getstrata/core/database/schema';
 import { defineTable } from '@getstrata/core/database/table';
 import { appLogger } from '@getstrata/core/logging/logger';
-import { prometheusRegistry } from '@getstrata/core/metrics/prometheus';
+import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { SQL } from 'bun';
 
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
@@ -161,6 +162,10 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 					},
 					async (_database, invoke) => {
 						const container = new ServiceContainer();
+
+						const prometheusRegistry = new PrometheusRegistry();
+
+						container.set(CORE_HTTP_METRICS_TOKEN, prometheusRegistry);
 
 						container.set(
 							CORE_AUTH_TOKEN,

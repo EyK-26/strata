@@ -6,9 +6,10 @@ import { runWithTraceparent } from '../tracing/traceContext';
 import type { JobRegistry } from './jobRegistry';
 import { admitQueueMessage, runQueueJob } from './jobRunner';
 import {
+	DEFAULT_QUEUE_RETRY_POLICY,
+	DEFAULT_QUEUE_VISIBILITY_MS,
 	type QueueRetryPolicy,
 	readQueueVisibilityMs,
-	resolveQueueConfig,
 	snapshotQueueConcurrency,
 	snapshotQueueRetryPolicy,
 } from './queueConfig';
@@ -46,8 +47,8 @@ class RedisStreamsWorker {
 		private readonly registry: JobRegistry,
 		private readonly timeoutSeconds = 5,
 		private readonly queueKeys: readonly string[] = defaultQueueKeys(),
-		retryPolicy: QueueRetryPolicy = resolveQueueConfig(),
-		private readonly visibilityMs = readQueueVisibilityMs(),
+		retryPolicy: QueueRetryPolicy = DEFAULT_QUEUE_RETRY_POLICY,
+		private readonly visibilityMs = DEFAULT_QUEUE_VISIBILITY_MS,
 		private readonly concurrency = 1,
 	) {
 		this.queueKeys = Object.freeze([...queueKeys]);

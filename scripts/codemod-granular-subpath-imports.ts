@@ -16,7 +16,6 @@ const TARGET_DIRS = [
 ];
 
 const SYMBOL_TARGETS: Record<string, string> = {
-	AdminResourceRegistry: 'admin/registry',
 	formatAdminValue: 'admin/formatValue',
 	AuthUser: 'auth/authContext',
 	BaseRepository: 'database/baseRepository',
@@ -162,7 +161,6 @@ const SYMBOL_TARGETS: Record<string, string> = {
 };
 
 const TYPE_SYMBOLS = new Set([
-	'AdminResourceRegistry',
 	'AuthUser',
 	'DatabaseConnection',
 	'EtagVersioned',

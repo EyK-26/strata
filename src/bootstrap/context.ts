@@ -58,6 +58,8 @@ export type InitializedAppContext = AppContext & {
 
 export interface AppContextOptions {
 	readonly definition: ApplicationDefinition;
+	/** Optional environment for the default providers. The legacy boot adapter captures it once. */
+	readonly environment?: Readonly<Record<string, string | undefined>>;
 	readonly logger?: LogWriter;
 	readonly connection: string;
 	readonly http?: HttpPersistenceOptions;
@@ -69,8 +71,14 @@ export interface AppContextOptions {
 	) => undefined;
 }
 
-export function collectProviders(modules: readonly AppModule[] = []): ServiceProvider[] {
-	return [...createCoreProviders(), ...modules.flatMap((module) => module.providers ?? [])];
+export function collectProviders(
+	modules: readonly AppModule[] = [],
+	environment: Readonly<Record<string, string | undefined>> = process.env,
+): ServiceProvider[] {
+	return [
+		...createCoreProviders(environment),
+		...modules.flatMap((module) => module.providers ?? []),
+	];
 }
 
 export async function runProviderPhase(
@@ -255,7 +263,7 @@ export async function createAppContext(
 	providers: readonly ServiceProvider[] | undefined,
 	options: AppContextOptions,
 ): Promise<InitializedAppContext> {
-	const selected = providers ?? collectProviders();
+	const selected = providers ?? collectProviders([], options.environment);
 
 	return createApplicationContext(selected, options).start();
 }

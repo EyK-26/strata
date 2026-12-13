@@ -1,5 +1,3 @@
-import { testState } from '#strata-test-state';
-
 import { missingOptionalPeer } from '../../runtime/optionalPeer';
 import { timingSafeCompareString } from '../../security/timingSafeCompare';
 import type { OAuthProfile } from '../oauth/types';
@@ -24,6 +22,8 @@ interface SamlServiceProviderConfig {
 
 interface SamlServiceProviderOptions extends SamlServiceProviderConfig {
 	readonly replayStore: SamlAssertionReplayStore;
+	/** Per-provider optional dependency loader; never shared with other applications. */
+	readonly loadNodeSaml?: () => Promise<NodeSamlModule>;
 }
 
 interface VerifiedSamlAssertion {
@@ -247,9 +247,9 @@ async function defaultLoadNodeSaml(): Promise<NodeSamlModule> {
 	return await import('@node-saml/node-saml');
 }
 
-async function loadNodeSaml(): Promise<NodeSamlModule> {
+async function loadNodeSaml(loader = defaultLoadNodeSaml): Promise<NodeSamlModule> {
 	try {
-		return await (testState.nodeSamlLoader ?? defaultLoadNodeSaml)();
+		return await loader();
 	} catch (error) {
 		throw missingOptionalPeer('@node-saml/node-saml', 'to verify SAML assertions', error);
 	}
@@ -257,6 +257,7 @@ async function loadNodeSaml(): Promise<NodeSamlModule> {
 
 class SamlServiceProvider {
 	private client: NodeSamlClient | null = null;
+	private readonly loader: () => Promise<NodeSamlModule>;
 
 	private readonly options: Readonly<SamlServiceProviderConfig>;
 	private readonly consumeAssertion: (assertionId: string) => Promise<void>;
@@ -270,6 +271,11 @@ class SamlServiceProvider {
 			throw new TypeError('SAML requires an explicit replayStore with consume().');
 		}
 
+		if (options.loadNodeSaml !== undefined && typeof options.loadNodeSaml !== 'function') {
+			throw new TypeError('SAML module loader must be a function.');
+		}
+
+		this.loader = options.loadNodeSaml ?? defaultLoadNodeSaml;
 		this.consumeAssertion = consume.bind(store);
 		const config = {
 			idpSsoUrl: options.idpSsoUrl,
@@ -295,7 +301,7 @@ class SamlServiceProvider {
 			return this.client;
 		}
 
-		const { SAML } = await loadNodeSaml();
+		const { SAML } = await loadNodeSaml(this.loader);
 
 		this.client = new SAML({
 			callbackUrl: this.options.acsUrl,

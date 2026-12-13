@@ -657,7 +657,7 @@ function snapshotS3Config(s3: Readonly<S3StorageConfig>): Readonly<S3StorageConf
 
 /** Configuration adapter: read environment only during assembly. */
 function resolveS3Config(
-	env: Readonly<Record<string, string | undefined>> = process.env,
+	env: Readonly<Record<string, string | undefined>>,
 ): Readonly<S3StorageConfig> {
 	const accessKeyId = env.AWS_ACCESS_KEY_ID?.trim();
 
@@ -695,7 +695,7 @@ const storageEnvSchema = defineEnvSchema({
 });
 
 function resolveStorageConfig(
-	env: Readonly<Record<string, string | undefined>> = process.env,
+	env: Readonly<Record<string, string | undefined>>,
 ): StorageConfig {
 	if (resolveEnv(storageEnvSchema, env).STORAGE_DRIVER === 's3') {
 		return snapshotStorageConfig({ driver: 's3', s3: resolveS3Config(env) });

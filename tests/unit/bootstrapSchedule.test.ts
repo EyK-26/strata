@@ -5,7 +5,6 @@ import { type AuditExportSql, createAuditExporter } from '@getstrata/core/audit/
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 
 import {
 	createIsolatedPostgres,
@@ -80,7 +79,6 @@ async function insertPendingAuditLogs(count: number): Promise<void> {
 
 afterEach(async () => {
 	globalThis.fetch = originalFetch;
-	resetDnsLookupForTests();
 	delete process.env.SIEM_EXPORT_URL;
 	delete process.env.SIEM_EXPORT_FORMAT;
 	delete process.env.SIEM_EXPORT_BATCH_SIZE;
@@ -200,8 +198,8 @@ describe('bootstrap schedule', () => {
 			expect(output.logs.some((line) => line.includes('Exported'))).toBe(false);
 
 			process.env.FEATURE_SIEM_EXPORT = 'true';
-			process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-schedule';
-			setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
+			process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-schedule';
+
 
 			await insertPendingAuditLogs(3);
 

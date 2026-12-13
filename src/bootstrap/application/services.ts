@@ -18,6 +18,8 @@ import {
 	type ServiceDeclaration,
 	valueService,
 } from '@getstrata/core/contracts/services';
+import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { appLogger, type LogWriter } from '@getstrata/core/logging/logger';
 import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
@@ -157,6 +159,11 @@ export function createApplicationServices(
 	resolveEnv(loggingEnvSchema, env);
 
 	return Object.freeze([
+		service(CORE_HTTP_METRICS_TOKEN, {
+			lifetime: 'application',
+			dependencies: [] as const,
+			create: () => new PrometheusRegistry(),
+		}),
 		resourceService(CORE_LOGGER_TOKEN, {
 			lifetime: 'application',
 			dependencies: [] as const,

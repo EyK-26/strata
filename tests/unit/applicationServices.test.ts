@@ -18,7 +18,6 @@ import { Job } from '@getstrata/core/queue';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { createApplication, defineProvider } from '@getstrata/core/runtime/application';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 import { CORE_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
 import type { AppDefinition, ApplicationAuthServices } from '../../src/bootstrap/application';
@@ -439,7 +438,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 			return new Response(null, { status: 204 });
 		}) as typeof fetch;
-		setDnsLookupForTests(async () => [{ address: '93.184.216.34', family: 4 }]);
+
 		let exportLogs: (() => Promise<number>) | undefined;
 
 		const app = createApplication({
@@ -448,7 +447,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
 					TENANCY_DRIVER: tenancy,
-					SIEM_EXPORT_URL: 'https://audit.example/ingest',
+					SIEM_EXPORT_URL: 'https://93.184.216.34/ingest',
 				},
 				createPersistenceInvocation(fixture.application, 'test'),
 				root,
@@ -489,7 +488,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 			expect(row?.exported).toBe(true);
 		} finally {
 			globalThis.fetch = originalFetch;
-			resetDnsLookupForTests();
 			await app.stop();
 			await fixture.application.stop();
 			await rm(root, { recursive: true, force: true });

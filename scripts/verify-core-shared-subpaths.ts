@@ -32,12 +32,11 @@ const REQUIRED_SHARED_RUNTIME_EXPORTS: Record<string, readonly string[]> = {
 		'runWithMembershipContext',
 		'currentOrganizationIds',
 	],
-	'metrics/prometheus': ['PrometheusRegistry', 'prometheusRegistry', 'HTTP_DURATION_BUCKETS_MS'],
+	'metrics/prometheus': ['PrometheusRegistry', 'HTTP_DURATION_BUCKETS_MS'],
 	'queue/queueMetrics': ['createFailedJobMetricsCollector', 'renderFailedJobMetrics'],
 	'tracing/tracingMiddleware': ['createTracingRuntime', 'renderTracingMetrics'],
 	'database/model': ['Model', 'ModelQuery', 'defineModel', 'defineRepository', 'repositoryEffects'],
 	'scheduler/schedule': [
-		'appSchedule',
 		'Schedule',
 		'runDueScheduledTasks',
 		'RedisSchedulerLeaseStore',
@@ -193,21 +192,18 @@ for (const subpath of CORE_SHARED_SUBPATHS) {
 	}
 }
 
-// Test controls are available only through the explicit testing surface.
-const testing = await import(join(ENTRIES_DIR, 'testing.js'));
-
-for (const name of [
-	'setNodeSamlLoaderForTests',
-	'resetMemoryThrottleForTests',
-	'resetMemoryLoginThrottleForTests',
-	'resetDnsLookupForTests',
-	'setDnsLookupForTests',
-]) {
-	assert.equal(typeof testing[name], 'function', `${name} must remain available to test fixtures`);
+// No public or private test-state module remains in the published package.
+assert.equal(Object.hasOwn(manifest.exports, './testing'), false);
+for (const path of ['testing.js', '../internal/testingState.js']) {
+	assert.equal(
+		await Bun.file(join(ENTRIES_DIR, path)).exists(),
+		false,
+		path + ' must be retired',
+	);
 }
 
 for (const [subpath, entry] of Object.entries(manifest.exports)) {
-	if (subpath === './testing' || !entry || typeof entry !== 'object') {
+	if (!entry || typeof entry !== 'object') {
 		continue;
 	}
 

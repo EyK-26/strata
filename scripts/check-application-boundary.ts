@@ -771,6 +771,7 @@ const neutralEdges: Readonly<
 			'events/eventBusClass',
 			'logging/logger',
 			'mail/mailer',
+			'metrics/prometheus',
 			'storage/storage',
 			'tracing/otel',
 			'queue/index',

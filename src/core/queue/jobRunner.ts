@@ -10,7 +10,11 @@ import { validTraceparent } from '../tracing/traceContext';
 
 import type { Job, JobContext } from './index';
 import type { JobRegistry } from './jobRegistry';
-import { type QueueRetryPolicy, resolveQueueConfig, snapshotQueueRetryPolicy } from './queueConfig';
+import {
+	DEFAULT_QUEUE_RETRY_POLICY,
+	type QueueRetryPolicy,
+	snapshotQueueRetryPolicy,
+} from './queueConfig';
 import type { QueueQuarantineReason } from './queueQuarantine';
 import type { QueueServices } from './queueServices';
 
@@ -282,7 +286,7 @@ async function runQueueJob(
 	} = {},
 ): Promise<void> {
 	envelope = snapshotQueueJobEnvelope(envelope);
-	const retryPolicy = snapshotQueueRetryPolicy(options.retryPolicy ?? resolveQueueConfig());
+	const retryPolicy = snapshotQueueRetryPolicy(options.retryPolicy ?? DEFAULT_QUEUE_RETRY_POLICY);
 
 	options.context?.signal.throwIfAborted();
 

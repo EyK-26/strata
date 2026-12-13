@@ -1,5 +1,7 @@
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
+import { normalizeMimeType } from './mimeType';
+
 const DEFAULT_MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 const ALLOWED_UPLOAD_MIME_TYPES = new Set([
@@ -36,10 +38,6 @@ function resolveMaxUploadBytes(value?: string): number {
 	const { MAX_UPLOAD_BYTES } = uploadEnvSchema;
 
 	return resolveEnv({ MAX_UPLOAD_BYTES }, { MAX_UPLOAD_BYTES: value }).MAX_UPLOAD_BYTES;
-}
-
-function normalizeMimeType(mimeType: string): string {
-	return mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
 }
 
 function isAllowedMimeType(mimeType: string, allowUnknownMime = false): boolean {

@@ -11,6 +11,14 @@ import {
 import { FRONTEND_MODE_PATTERN } from '@getstrata/core/runtime/frontendMode';
 
 describe('validateEnv', () => {
+	test('requires the caller to supply environment values', () => {
+		const schema = defineEnvSchema({ PATH: { default: 'schema-default' } });
+
+		expect(validateEnv(schema).PATH).toBe('schema-default');
+		expect(resolveEnv(schema).PATH).toBe('schema-default');
+		expect(resolveEnv(schema, { PATH: 'caller-path' }).PATH).toBe('caller-path');
+	});
+
 	test('accepts a valid environment map', () => {
 		expect(() =>
 			validateEnv(

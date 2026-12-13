@@ -8,7 +8,6 @@ import {
 } from '@getstrata/core/audit/exportAuditLogs';
 import type { Application } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 
 const application: {
 	bootstrapApp(options: { migrate: false; mode: 'command' }): Promise<{
@@ -57,8 +56,8 @@ async function exportedAt(id: number) {
 }
 const originalFetch = globalThis.fetch;
 try {
-	setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
-	process.env.SIEM_EXPORT_URL = 'https://siem.example.test/qualification';
+
+	process.env.SIEM_EXPORT_URL = 'https://1.1.1.1/qualification';
 	process.env.SIEM_EXPORT_TOKEN = 'qualification-only-token';
 	const first = await createPending('snapshot.selected');
 	let arriving: { id: number } | undefined;
@@ -118,7 +117,6 @@ try {
 	);
 } finally {
 	globalThis.fetch = originalFetch;
-	resetDnsLookupForTests();
 	delete process.env.SIEM_EXPORT_URL;
 	delete process.env.SIEM_EXPORT_TOKEN;
 	const outcome = await app.application.stop();

@@ -22,7 +22,6 @@ export const tokenOwners = new Set([
 const privateSources: Readonly<Record<string, string>> = {
 	'#strata-orm-internal': 'database/ormInternal',
 	'#strata-orm-runtime': 'database/ormRuntime',
-	'#strata-test-state': 'testingState',
 };
 
 /** These public facades deliberately omit private ORM construction capabilities. */

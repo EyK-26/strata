@@ -4,10 +4,10 @@ import { appLogger, type LogWriter, runWithLogger } from '../logging/logger';
 import type { JobRegistry } from './jobRegistry';
 import { createQueueWorker } from './publicQueue';
 import {
+	DEFAULT_QUEUE_RETRY_POLICY,
+	DEFAULT_QUEUE_RUNTIME_CONFIG,
 	type QueueRetryPolicy,
 	type QueueRuntimeConfig,
-	resolveQueueConfig,
-	resolveQueueRuntimeConfig,
 	snapshotQueueConcurrency,
 	snapshotQueueRetryPolicy,
 	snapshotQueueRuntimeConfig,
@@ -44,9 +44,9 @@ function createQueueWorkerTransport(options: {
 		registry: JobRegistry,
 	) => QueueWorkerAdapter;
 }): QueueWorkerTransport {
-	const runtime = snapshotQueueRuntimeConfig(options.runtime ?? resolveQueueRuntimeConfig());
+	const runtime = snapshotQueueRuntimeConfig(options.runtime ?? DEFAULT_QUEUE_RUNTIME_CONFIG);
 
-	const retryPolicy = snapshotQueueRetryPolicy(options.retryPolicy ?? resolveQueueConfig());
+	const retryPolicy = snapshotQueueRetryPolicy(options.retryPolicy ?? DEFAULT_QUEUE_RETRY_POLICY);
 
 	const concurrency = snapshotQueueConcurrency(
 		options.concurrency === undefined ? (runtime.concurrency ?? 1) : options.concurrency,

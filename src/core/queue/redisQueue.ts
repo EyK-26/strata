@@ -1,15 +1,15 @@
 import { RedisClient } from 'bun';
 
 import {
+	DEFAULT_QUEUE_RUNTIME_CONFIG,
 	type QueueRuntimeConfig,
-	resolveQueueRuntimeConfig,
 	snapshotQueueRuntimeConfig,
 } from './queueConfig';
 import { readStreamQueueDepth } from './redisStreams';
 
 async function countPendingQueueJobs(
 	redisUrl: string,
-	config: QueueRuntimeConfig = resolveQueueRuntimeConfig({}),
+	config: QueueRuntimeConfig = DEFAULT_QUEUE_RUNTIME_CONFIG,
 ): Promise<number> {
 	const { queueKeys } = snapshotQueueRuntimeConfig(config);
 
