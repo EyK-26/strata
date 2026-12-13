@@ -19,7 +19,7 @@ const output = outputArgument;
 
 await mkdir(output);
 const source = await readFile(
-	join(import.meta.dir, '../tests/unit/database/nestedMorphOwnership.test.ts'),
+	join(import.meta.dir, '../tests/integration/database/nestedMorphOwnership.test.ts'),
 	'utf8',
 );
 

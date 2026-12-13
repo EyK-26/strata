@@ -3,7 +3,10 @@
 This checkout develops the Strata framework (a Laravel-inspired, multi-tenant TypeScript
 framework on Bun; version in `.bun-version`). Framework code lives in `src/core` and
 `src/bootstrap`; `src/framework/public-api.ts` is the root `@getstrata/core` export. The
-publishable packages under `packages/` are built from `src` through their `entries/` shims.
+core and bootstrap packages build `src` through their `entries/` shims. The CLI
+ships `packages/strata-cli/cli.ts` and its own `src` TypeScript; starter and
+create-strata build the generator under `packages/strata-starter`. Read each
+package’s manifest for its build and shipped files.
 Product code belongs in a generated app, not here (see `README.md`, "Contributing").
 
 ## Validate
@@ -18,14 +21,26 @@ Product code belongs in a generated app, not here (see `README.md`, "Contributin
   `origin/main`, directly or not. Run it before opening a PR; integration tests are where a
   change to one entrypoint breaks another.
 - `bun run validate:host` (Docker: `docker compose up -d postgres redis --wait`): the
-  full suite. Locally, tests whose services are missing are skipped with a reason; CI runs all.
-- Coverage gate (`scripts/assert-core-coverage.ts`): 100% functions and lines for
-  `src/core` and `src/bootstrap`.
+  full suite with its required services and credentials. Do not assume missing
+  services cause every test to skip.
+- Coverage checks require 100% of lines and functions for non-exempt runtime files
+  under `src/**/*.ts`. Pure type modules and declarations need no runtime row.
+  CLI and starter runtime sources have separate per-file baselines in
+  `scripts/coverage-baseline.ts`. Check measured changes with
+  `bun scripts/assert-core-coverage.ts --report-baselines` and add tests for any gaps.
 - Cast ratchet (`scripts/check-type-casts.ts`): the limits must equal the counts. Lower
   them when you remove casts; never raise them.
-- Ambient-env ratchet (`scripts/check-ambient-env.ts`): counts `process.env` reads in
-  `src/core` and `src/bootstrap`, and calls that leave out an argument defaulting to it.
+- Ambient-env ratchet (`scripts/check-ambient-env.ts`): counts ambient reads and
+  calls that omit an environment argument in its configured source scope.
   Same rule: the limit equals the count.
+
+The unit suite runs without database services. Keep service-backed tests under
+`tests/integration`. The integration runner resets the fixture once for its process.
+Coverage prepares each worker before starting isolated tests. Both set
+`SKIP_FIXTURE_TEST_BOOTSTRAP=1` to avoid per-file resets. Direct isolated runs must
+prepare their own fixtures. Coverage defaults to two workers. Set
+`STRATA_TEST_WORKERS=1` to use only the configured fixture URLs. Additional
+workers need Docker. See `tests/globalSetup.ts` and `scripts/test-workers.ts`.
 
 Check that Postgres and Redis are up before a full run: a dead server turns the run into
 hundreds of "Failed to connect" failures that hide real ones. Read a check's exit code;
@@ -33,9 +48,13 @@ never pipe a check through `grep` in the same command that commits.
 
 ## Package rules
 
-Each bundled subpath carries its own copy of what it inlines. Lists live in
-`scripts/core-shared-subpaths.ts`; run `bun scripts/sync-package-subpaths.ts` after
-changing them.
+`scripts/sync-package-subpaths.ts` owns the complete core/bootstrap subpath lists
+and special entry-to-source rules. `scripts/core-shared-subpaths.ts` classifies
+shared/canonical standalone bundling and external flags; `scripts/subpath-entry.ts`
+preserves default exports in shims. Synchronize after changing that contract with
+`bun scripts/sync-package-subpaths.ts`, build, and run export verification.
+The package manifests are the published import maps. Regenerate their consumer
+catalog with `bun scripts/generate-api-reference.ts`.
 
 - A class compared with `instanceof` across import paths (errors caught by another module,
   base classes, guards) must ship from one module: a shared shim of the root bundle or a
@@ -44,10 +63,17 @@ changing them.
 - Test identity-sensitive behaviour against the compiled package
   (`scripts/verify-core-cold-imports.ts`), not only through the repository's path aliases.
 
+Framework implementation imports must follow the value/type edges in
+`scripts/check-application-boundary.ts`; do not blanket-rewrite self-imports or
+relative imports. Canonical public values, private `#strata-*` identities and
+relative implementation helpers have different roles. Generated applications use
+public package subpaths, never checkout paths; `scripts/check-module-imports.ts`
+and the boundary checks enforce their respective scopes. Preserve approved edges
+rather than expanding allowlists to suppress a failure.
+
 ## Change checklist
 
-These come from defects that reviews found after merge. Go through them before handing a
-change over.
+Check these invariants before handing a change over.
 
 1. **Follow every new failure to its end state.** A new throw on a queue, outbox or HTTP
    path must end handled, recorded, retried within a bound, quarantined or rejected, on
@@ -88,8 +114,8 @@ change over.
 
 ## Working agreements
 
-- There are no external consumers yet, so breaking changes are acceptable when they
-  apply best practice. Document each one in `docs/UPGRADING.md` under the upcoming major.
+- Discuss public breaking changes and document the resulting consumer contract in
+  `docs/UPGRADING.md`. Avoid relying on assumptions about who consumes a release.
 - Maintainers bump versions and changelogs (`bun run bump`); do not edit package
   versions or `CHANGELOG.md`.
 - Do not poll CI or schedule checks; the maintainer reports CI results.

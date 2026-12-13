@@ -30,7 +30,7 @@ import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
 
-import { installGeneratedAppDependencies, repoRoot } from './helpers';
+import { installGeneratedAppDependencies, repoRoot } from '../../unit/cli/helpers';
 
 type FixtureUserRow = Record<string, unknown> & {
 	id: number;

@@ -6,24 +6,22 @@ migrations and jobs with Bun's native HTTP, SQL, file, image and build capabilit
 
 ## Create an application
 
-Install [Bun](https://bun.sh) **1.4.4 or later**. The framework repository and its
-Docker stages use the version in [.bun-version](.bun-version). Generated apps
-carry their own runtime and Docker pins.
+Install [Bun](https://bun.sh). The framework repository and its Docker stages use
+the version in [.bun-version](.bun-version). Generated apps carry their own runtime
+and Docker pins. Use the generated project’s pinned version for its scripts.
 
-Strata apps use PostgreSQL. This HTML starter runs PostgreSQL in a Docker Compose
-container:
+Strata apps use PostgreSQL. The following command creates a server-rendered React application and starts PostgreSQL with Docker Compose.
 
 ```sh
 bunx create-strata my-app --frontend react --auth cookie --docker --yes
 cd my-app
-cp .env.example .env
 docker compose up -d --wait --wait-timeout 180
 bun install
 bun run db:migrate
 bun run dev
 ```
 
-Read the generated README for your selected configuration. Demo data is opt-in via
+Review the private `.env` created by the CLI and the generated README for your selected configuration. Demo data is opt-in via
 `bun run db:seed:demo` and is restricted to development/test environments. Replace
 development secrets before deployment.
 
@@ -78,12 +76,15 @@ imports such as `@getstrata/core/database/model` over the root barrel.
 | Task                                 | Guide                                                                                    |
 | ------------------------------------ | ---------------------------------------------------------------------------------------- |
 | Generate an app or feature           | [Starter](docs/STARTER.md), [application workflow](docs/BUILDING-APPS.md)                |
-| Models, relationships and migrations | [Database](docs/DATABASE.md)                                                             |
+| Models, relationships and migrations | [Database](docs/DATABASE.md), [ORM reference](docs/ORM-REFERENCE.md)                                                             |
 | Authentication and access control    | [Auth](docs/AUTH.md), [tenancy](docs/TENANCY.md), [initial admin](docs/INITIAL-ADMIN.md) |
 | Uploads, images and storage          | [Media](docs/MEDIA.md), [storage](docs/STORAGE.md)                                       |
 | Background work                      | [Queues](docs/QUEUES.md), [scheduler](docs/SCHEDULER.md)                                 |
 | External services and deployment     | [Integrations](docs/INTEGRATIONS.md), [production](docs/PRODUCTION.md)                   |
 | Upgrading between major versions     | [Upgrading](docs/UPGRADING.md)                                                           |
+
+The [public API catalog](docs/API-REFERENCE.md) lists the supported package import
+paths. Installed TypeScript declarations provide complete type signatures.
 
 ## Packages
 
@@ -125,28 +126,35 @@ applications installed from candidate packages.
 
 Without Docker, `bun run validate:static` runs the type, format, lint, import-boundary
 and version checks, and `bun run test:tooling` runs the release, bump and tooling script
-tests (about a second, no database needed). `bun run verify:exports` builds the core
-package and checks that every declared export exists in the built JavaScript (a few
-seconds). The pre-push hook always runs all three and adds `validate:host` when Docker is
-reachable. Locally, tests whose services are missing are skipped with a
-reason; CI (`CI=true`) always runs them.
+tests without database services. `bun run verify:exports` builds the core
+package and checks declared exports against the built JavaScript. The pre-push
+hook always runs those checks and adds `validate:host` when Docker is
+reachable. Database and Redis suites require running services and test credentials.
 
 To release, run `bun run bump <version> --notes "..."`, push the commit to `main`, then
 push the matching `v<version>` tag (`bun run release:check v<version>` checks it first).
-The tag can be pushed right away: the release waits for the `CI` and `Security` runs on
+The release waits for the `CI` and `Security` runs on
 `main` at that exact commit and publishes only if both pass, without repeating the suite.
 
-`bun run unit` runs the unit suite in one process; `bun run unit:parallel` uses one worker
-per CPU core (about 1.5× faster on four cores). The unit, integration and tooling commands
-pass `--isolate`, which gives each file a fresh module registry: some tests replace modules
-with `mock.module()`, and Bun's `mock.restore()` does not undo that. Isolation reruns the
-test preloads for every file, so these commands reset the fixture database once
-(`scripts/reset-test-fixture.ts`) and set `SKIP_FIXTURE_TEST_BOOTSTRAP=1`. The reset runs
-with your `APP_ENV` (`test` when unset), never in production, and only on a database whose
-name is `test` or `testing` or ends in `_test` or `_testing`
-(`STRATA_ALLOW_TEST_DB_RESET=1` lifts the name rule). It checks this before connecting, and
-`SKIP_FIXTURE_TEST_BOOTSTRAP=1` set by you skips it. CI runs
-`bun run test:coverage`, which isolates as well and uses two workers. The end-to-end
-runners do not isolate.
+`bun run unit` runs the service-free unit suite. Use `bun run unit:parallel` to
+run those files concurrently. `bun run integration` exercises the service-backed
+tests. It resets the fixture once before running the isolated test files.
+
+Use disposable test databases. Each reset checks the environment and target
+database name. See `scripts/reset-test-fixture.ts` and `src/db/fixtureSchemaOwner.ts`
+for the complete checks.
+
+`bun run test:coverage` runs both suites in isolated workers. Set
+`STRATA_TEST_WORKERS` to a number from 1 to 4. The default is 2. The first worker
+uses your PostgreSQL and Redis fixtures. Additional workers use disposable
+Docker services with their own fixtures.
+
+The coverage check requires full function and line coverage of non-exempt runtime
+code in `src`. Declaration files and pure type modules need no runtime coverage.
+The CLI and starter have separate per-file coverage checks. Installed application
+tests also exercise generated code against the built packages.
+
+Regenerate the public import catalog offline with
+`bun scripts/generate-api-reference.ts`, or compare it with `--check`.
 
 MIT licensed.

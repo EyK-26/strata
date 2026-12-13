@@ -21,7 +21,7 @@ import {
 } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
-import { createMockDependencies as createBaseDependencies } from './testHelpers';
+import { createMockDependencies as createBaseDependencies } from '../unit/testHelpers';
 
 const healthRoutes = new Set<ReturnType<typeof buildHealthRoutes>>();
 

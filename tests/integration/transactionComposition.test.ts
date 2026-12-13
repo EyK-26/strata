@@ -17,7 +17,7 @@ import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundRepo
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
-import { createMockDependencies } from './testHelpers';
+import { createMockDependencies } from '../unit/testHelpers';
 
 const listener =
 	createServiceToken<AfterCommitRepositoryListener<{ value: number }>>('composition.created');

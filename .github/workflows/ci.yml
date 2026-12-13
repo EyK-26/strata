@@ -97,7 +97,13 @@ jobs:
       - name: Restore package builds
         run: tar -xzf .ci-build/packages.tgz
 
+      - name: Check that the unit suite can run without services
+        run: |
+          unset DATABASE_URL MIGRATION_DATABASE_URL APP_DATABASE_URL RLS_TEST_DATABASE_URL OPERATIONS_DATABASE_URL REDIS_URL
+          bun run unit
+
       - name: Static and release-readiness checks
+        if: ${{ !cancelled() }}
         run: |
           bun run validate:static
           bun run release:check

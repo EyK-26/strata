@@ -25,7 +25,7 @@ import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { postgresAdminTest } from '../../helpers/infrastructure';
 import { createOperationsRole } from '../../helpers/operationsRole';
 
-import { installGeneratedAppDependencies, repoRoot } from './helpers';
+import { installGeneratedAppDependencies, repoRoot } from '../../unit/cli/helpers';
 
 type FixtureUserRow = Record<string, unknown> & {
 	id: number;

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { ensureDirectory } from '../../../src/cli/commands/utils';
 
-import { captureConsole, repoRoot } from './helpers';
+import { captureConsole, repoRoot } from '../../unit/cli/helpers';
 
 const tempDirectories: string[] = [];
 

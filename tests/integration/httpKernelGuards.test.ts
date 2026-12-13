@@ -25,7 +25,7 @@ import {
 } from '../helpers/devAuthHeaders';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
-import { createMockDependencies } from './testHelpers';
+import { createMockDependencies } from '../unit/testHelpers';
 
 function dependencies(
 	http?: Partial<HttpPersistenceOptions>,

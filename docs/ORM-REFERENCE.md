@@ -1,0 +1,235 @@
+# ORM API reference
+
+Import model APIs from `@getstrata/core/database/model`, schema APIs from
+`@getstrata/core/database/schema`, and factories from
+`@getstrata/core/database/factory`. Use the [database guide](DATABASE.md) for a
+complete model/migration example and the [public API catalog](API-REFERENCE.md)
+for other import paths. The installed declarations provide precise generic types.
+
+## Models and writes
+
+Select a registered class with `database.model(Note)` or `tx.model(Note)`.
+The selected facade, its models and its queries belong to that execution.
+
+| Operation | Contract |
+| --- | --- |
+| `newRecord(values)` | Build an unsaved model; mass-assignment rules apply. |
+| `create(values)` | Build and save one model; returns the persisted instance. |
+| `find(id)`, `findOrFail(id)` | Return one model or null; the latter throws when absent. |
+| `model.fill(values)` | Apply mass assignment without writing. |
+| `model.set(column, value)` | Explicit trusted assignment, including non-fillable fields; persists on save. |
+| `model.save()`, `model.update(values)` | Save pending attributes, or fill and save immediately. |
+| `model.refresh()` | Reload the persisted row and discard pending edits/loaded relations. |
+| `model.is(other)` | Compare persisted identity within the same model definition, application, pool, tenant and key. |
+| `model.increment(column, amount?)` | Atomic stored increment; ordinary single-model update observers apply. |
+| `insertMany(rows)` | Atomic model batch; applies assignment/casts/timestamps without per-row observers/effects. |
+| `firstOrCreate(where, values?)`, `updateOrCreate(where, values)` | Match before writing; database uniqueness constraints must enforce the intended identity. |
+
+Declare `$fillable` or `$guarded` before using mass assignment. Explicit
+`set` is a trusted application operation, not a way to accept arbitrary request
+fields. Casts include `integer`, `boolean`, `date`, `datetime`, `json`,
+`json-text` and `hashed`. PostgreSQL JSON/JSONB uses `json`: native scalar
+strings remain strings. Use `json-text` only for JSON serialized into a TEXT
+column. `json` delegates native parameter encoding to Bun SQL; `json-text` serializes
+JSON into a string on writes. `hashed` hashes new plaintext with Bun's
+password API and recognizes supported complete encoded hashes.
+
+`toObject()` exposes attributes for internal code. `toArray()` and `toJSON()`
+apply visibility/accessors/loaded relations. Instance observers run during the
+operation, before commit; use model listeners or `afterCommit` for commit-aware
+effects. See [observer ordering](DATABASE.md#select-models-from-the-current-session).
+
+## Query builder
+
+Obtain a builder with `database.model(Note).query()`. Add filters before a
+terminal operation. Builders are mutable; use separate builders for separate
+plans. Each terminal captures its inputs when called.
+
+| Builder | Meaning |
+| --- | --- |
+| `where({ column: value })`, `orWhere(...)` | Equality/predicate filters; object entries are ANDed. |
+| `where(builder => { ... })` | Explicit grouped predicates with `where`/`orWhere`. |
+| `whereNull(column)`, `whereNotNull(column)` | SQL null predicates. |
+| `whereIn(column, values)`, `whereNotIn(column, values)` | Membership; an empty IN matches none, empty NOT IN adds no restriction. |
+| `orderBy({ id: 'desc' })` | Shorthand ordering. |
+| `orderBy([{ column: 'id', direction: 'ASC', nulls: 'last' }])` | Ordered items with explicit null placement. |
+| `limit(n)`, `offset(n)` | Bound the result; use cursor traversal for changing batches. |
+| `select('id', 'body')` | Plain projected records with casts, not model instances; supports `get`, `first`, `keysetPaginate`. |
+| `with('category', 'category.owner')`, `withCount('comments')` | Eager relations/counts. |
+| `has(name)`, `doesntHave(name)`, `whereHas(name, constrain?)` | Relation existence; relation constraints remain scoped. |
+| `lockForUpdate({ wait: 'skipLocked', of: ['notes'] })` | Row lock in an owned transaction. `sharedLock` uses a share lock. |
+| `whereDynamic(...)`, `whereExists(sql, params)` | Explicit advanced escape hatches; validate names and bind values. |
+
+Filter operators are `eq`, `ne`, `in`, `notIn`, `gt`, `gte`, `lt`,
+`lte`, `isNull`, PostgreSQL `ilike` and `tsMatch` (English
+`plainto_tsquery`). A scalar `null` or `{ eq: null }` means IS NULL;
+`{ ne: null }` means IS NOT NULL. A scalar array is an IN filter.
+
+**Undefined is an error, never an omitted predicate.** This includes object values,
+operator operands, array members, sparse arrays and row-comparison values.
+`where({ owner_id: undefined })` throws `TypeError` before SQL execution.
+Build optional filters explicitly:
+
+```ts
+const query = database.model(Note).query();
+if (categoryId !== undefined) query.where({ category_id: categoryId });
+const rows = await query.get();
+```
+
+Omit an absent filter only when broadening the query is intended. A missing
+authorization/tenant identifier should reject the request. Use null explicitly
+when the intended predicate is SQL null.
+
+| Terminal | Result |
+| --- | --- |
+| `get()` | Model array, with requested relations. |
+| `first()`, `find(id)`, `findOrFail(id)` | One model/null, or a not-found error for `findOrFail`. |
+| `count()` | Count without loading models. |
+| `value(column)`, `pluck(column, keyBy?)` | Scalar/null, value array, or keyed Map. |
+| `update(values)`, `delete()` | Set-based write, returns affected-row count; no per-model observers/effects. |
+| `paginate({ page, perPage })` | Offset page with count metadata. |
+| `keysetPaginate({ perPage, orderBy, cursor? })` | Compound ordering ending in the unique primary key; non-null scalar keys. |
+
+The bound model facade also has `cursorPaginate({ perPage, cursor? })` for primary-key
+pages. Repository queries expose `cursorPaginate`, `project(columns, limit?)`,
+`projectKeyset(columns, options)` and `sumBy(groupColumn, valueColumn)`; grouped sums
+return `{ value, sum }` records with sum as database text/null. Reapply explicit
+ownership predicates when choosing a raw repository query.
+
+Model-query updates apply assignment, casts, timestamps and registered query
+scopes. Raw repository writes have a separate contract and bypass model assignment,
+casts and instance observers. Eager-loaded model queries cannot perform conditional
+writes. Explicit projections are not filtered by `$hidden`.
+
+## Batches and scopes
+
+```ts
+await database.model(Note).query().chunkById(200, async (batch) => {
+	for (const note of batch) await note.update({ body: normalize(note.get('body')) });
+	// Return false to stop; void/true continues.
+});
+```
+
+`chunkById(count, callback)` seeks forward by the primary key. It avoids offset
+skips when processing changes the matched rows. Keep the primary key unchanged;
+grouped queries and projections without the primary key reject. Existing limits
+bound total rows, and an offset applies only to the initial page. It is not a
+database snapshot or one transaction across batches. `chunk` uses offset pages;
+`lazy(count?)` yields models asynchronously using bounded batches. Await all work
+before the owning execution ends.
+
+For class models, reusable query functions provide local scopes:
+
+```ts
+import type { ModelQuery } from '@getstrata/core/database/model';
+
+function inCategory(query: ModelQuery<Note>, categoryId: number) {
+	return query.where({ category_id: categoryId });
+}
+
+const rows = await inCategory(database.model(Note).query(), categoryId).get();
+```
+
+Class authoring does not discover Laravel-style `scopeX` methods or static
+`$scopes`. Lower-level `createModel` / model definitions accept explicit
+`scopes: [query => query.where(...)]`. Those registered predicates compose as
+protected AND groups; later OR conditions cannot escape them. Query scopes are
+not database RLS. A qualified read does not authorize a later instance/by-id write.
+Use predicates on the actual write or lock and mutate the qualified row inside
+one transaction. Direct `repository()` access bypasses model global scopes.
+
+## Soft deletes
+
+Declare a nullable deletion field and `softDeletes: true` in `defineModel`
+options; the default column is `deleted_at`. For another declared field use
+`softDeletes: { column: 'archived_at' }`. Add the corresponding column in the
+migration (`table.softDeletes()` creates nullable `deleted_at`).
+
+Ordinary reads and relations hide deleted rows. `withTrashed()` includes them;
+`onlyTrashed()` selects only deleted rows. Instance `delete()` and model-query
+`delete()` mark the configured column. Load a trashed model with
+`withTrashed().findOrFail(id)` and call `restore()` to clear it.
+`forceDelete()` permanently removes an instance. Restore and force-delete hooks
+follow the [model lifecycle](DATABASE.md#select-models-from-the-current-session);
+bulk-query/repository writes do not fire per-instance observers.
+
+## Relationship methods
+
+Define these on the model class and register every target. A target may be a class
+or a lazy `() => Class` reference for circular imports.
+
+| Method | Key arguments after target |
+| --- | --- |
+| `hasMany(Target, foreignKey?, localKey?)` | Foreign key on children, local parent key; returns a collection. |
+| `hasOne(Target, foreignKey?, localKey?)` | Same key direction; returns one child/null. |
+| `belongsTo(Target, foreignKey?, ownerKey?)` | Foreign key on this model, referenced target key; returns parent/null. |
+| `belongsToMany(Target, pivotTable?, foreignPivotKey?, relatedPivotKey?)` | Pivot table and its two foreign keys. |
+| `hasManyThrough(Target, Through, firstKey?, secondKey?, localKey?, secondLocalKey?)` | Through-to-parent FK, target-to-through FK, parent key, through key. |
+| `morphMany(Target, morphName, typeKey?, idKey?, morphType?)` | Collection with polymorphic type/id columns. |
+| `morphOne(Target, morphName, typeKey?, idKey?, morphType?)` | Single polymorphic child/null. |
+| `morphTo(typeMap, morphName, typeKey?, idKey?)` | Explicit allowed type-to-model map; morphName is required. |
+
+Defaults derive keys from the declared tables/primary keys. Specify keys explicitly
+for a differing schema. Morph type strings must match the configured map.
+Relationship reads support filters/order and remain in the selected execution.
+Many-to-many writes include `attach(ids)`, `detach(ids?)`, `toggle(ids)`,
+`sync(ids)` and `withPivotValues(values)` for extra
+pivot write columns. `sync` replaces this parent’s memberships; use `attach` to add memberships.
+`detach()` removes this parent's pivot rows; it does not
+delete related records. Declare pivot uniqueness/foreign keys in a migration.
+Relation writes and application authorization are separate concerns.
+
+## Schema and migrations
+
+Use `defineMigration` from `@getstrata/core/database/migrations`.
+Its `up(schema)` and `down(schema)` callbacks build a plan, which executes after
+the callback completes. The runner defaults to one PostgreSQL transaction per
+migration, with a transaction advisory lock and a state recheck before applying.
+Set `transactional: false` for commands such as CREATE INDEX CONCURRENTLY; the
+opt-out applies to both directions. Keep names/applied files stable.
+
+| Blueprint column method | PostgreSQL shape |
+| --- | --- |
+| `id(name = 'id')` | SERIAL (generated 32-bit sequence), primary key. |
+| `bigId(name = 'id')` | BIGSERIAL (generated 64-bit sequence), primary key. |
+| `integer(name)`, `bigInteger(name)` | Integer columns without generated values. |
+| `uuid(name)` | Native UUID; supply its value in application code. |
+| `string(name, length?)`, `text(name)` | VARCHAR(length), or TEXT when length is omitted; positive length when supplied. |
+| `boolean(name)` | Native BOOLEAN. |
+| `timestamp(name)` | TIMESTAMPTZ. |
+| `json(name)`, `jsonb(name)` | Both compile to native JSONB. |
+| `foreignId(name)` | Foreign-key integer column; specify its referenced table. |
+| `timestamps()` | created_at and updated_at with NOW() defaults. |
+| `softDeletes()` | Nullable deleted_at; enable the model policy separately. |
+
+Columns are non-null by default. Chain `nullable()`, `notNullable()`,
+`primary()`, `unique()`, `default(value)`, `defaultRaw(sql)` and
+`check(sql)`. Raw SQL expressions are trusted migration code, never request input.
+Use `foreignId('category_id').constrained('categories').cascadeOnDelete()`, or
+`references(table, column)`; pass the table explicitly rather than assuming
+pluralization. `nullOnDelete()` also needs a nullable column.
+
+Table methods include `unique(columns, name?)`,
+`index(columns, { name?, order?, concurrently? })`,
+`partialIndex(columns, where, nameOrOptions?)` (options: name/unique),
+`ginIndex(column, name?)`,
+`foreignKey(columns, table, referencedColumns, { name?, onDelete? })` and
+`check(expression, name?)`. Foreign-key actions are cascade, set null or restrict.
+Use `dropColumn`, `dropIndex`, `dropSoftDeletes` in alter plans.
+`schema.create`, `schema.table`, `schema.drop` enqueue table operations.
+Drop uses CASCADE. Review dependent data before rollback. Unsupported alteration
+plans reject. For raw DDL, await `Schema.run(db, 'pgsql', callback)` before data
+changes that depend on the new schema.
+
+## Factories
+
+`defineFactory` declares construction; `Factory.from(definition, dependencies?)`
+binds it. Builders support `count(n)`, `state(valuesOrFunction)`,
+`sequence(...items)`, `for(parent, foreignKey?)`, `has(childFactory, foreignKey?)`,
+`afterMaking` and `afterCreating`.
+
+`make(overrides?)` performs no persistence; `create(overrides?)` calls the
+provided persistence function and awaits child creation/callbacks. Bind that
+function to the current session. A count builder returns arrays; an uncounted
+builder returns one record. Factory graphs are atomic only when all persistence
+uses the same explicit transaction.

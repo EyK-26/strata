@@ -9,13 +9,13 @@ own project. Models describe attributes; migrations describe the database schema
 ```bash
 bunx create-strata my-app
 cd my-app
-cp .env.example .env
 bun install
 bun run db:migrate
 bun run dev
 ```
 
-Configure database settings and secrets in `.env` before migrating. The generated
+Review the private `.env` created by the CLI before migrating; do not overwrite
+its generated secrets with the example file. The generated
 README covers Docker services and how to run your app.
 Migrations do not create demo accounts; `bun run db:seed:demo` is an explicit local
 option. For a production administrator, use [initial-admin provisioning](INITIAL-ADMIN.md).
@@ -122,7 +122,8 @@ bun strata make:migration create_tasks
 
 Generators never overwrite existing files or register routes/models automatically.
 They do not apply migrations. `make:module Task` is an optional grouped scaffold;
-use `--help` for each command's options.
+run `bun strata help` for the command list and `bun strata <command> --help`
+for the usage that command supports.
 
 For a PostgreSQL RLS app, run `bun strata make:module Task --rls` to generate
 an API module and a migration for a new `module_task` table. Review the migration,
@@ -176,6 +177,9 @@ down(schema) {
 
 Run `bun run db:migrate`. For a tenant-owned feature, add its tenant column,
 constraints and access rules before exposing endpoints; see [tenancy](TENANCY.md).
+
+For method signatures, column builders and relationship keys, use the
+[ORM reference](ORM-REFERENCE.md) and [public import catalog](API-REFERENCE.md).
 
 ## Constrain rows explicitly
 

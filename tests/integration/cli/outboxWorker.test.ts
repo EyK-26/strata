@@ -18,7 +18,7 @@ import {
 	type IsolatedPostgres,
 } from '../../helpers/isolatedPostgres';
 
-import { captureConsole } from './helpers';
+import { captureConsole } from '../../unit/cli/helpers';
 
 /** Each owned worker gets its own database; dropped after the test, whether or not it booted. */
 const databases: IsolatedPostgres[] = [];

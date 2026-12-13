@@ -146,21 +146,44 @@ does not remove explicitly selected columns: projection is SQL selection, not
 serialization. Column names and ordinary scalar inputs are checked by TypeScript;
 runtime validation and database constraints remain necessary.
 
-Filters include `eq`, `ne`, `in`, `notIn`, comparisons and `isNull`. PostgreSQL
-supports `ilike` and `tsMatch`; other engines use their `LIKE` behavior for `ilike`
-and reject `tsMatch`. Order items accept `nulls: "first" | "last"`.
+Filters include `eq`, `ne`, `in`, `notIn`, comparisons and `isNull`. PostgreSQL supports `ilike` and `tsMatch` (English full-text matching).
+Order items accept `nulls: "first" | "last"`.
 
-`paginate` uses a count and an offset page. `cursorPaginate` walks the primary
-key. `keysetPaginate` supports compound orderings ending in the unique primary key,
+Undefined predicate values reject with `TypeError`, including undefined operator
+operands and sparse/undefined array entries. Omit an optional filter deliberately
+or use null explicitly; reject missing ownership identifiers rather than broadening
+the query. See [filter rules](ORM-REFERENCE.md#query-builder).
+
+`paginate` uses a count and an offset page. The bound model facade’s
+`cursorPaginate` walks the primary key. `keysetPaginate` supports compound
+orderings ending in the unique primary key,
 with non-null scalar ordering fields and a bounded page size. Pass its returned
 cursor unchanged; do not reconstruct precise timestamps from JavaScript `Date`.
 Cursors are not authorization tokens: reapply the same authorized filters on every
 request. Pages are continuations, not snapshots. Use stable ordering and indexes.
 
-For background batches use `chunkById`, especially when processing changes the
-rows being read. For advanced predicates, projections and cursor limits, consult
-[model query types](../src/core/database/modelQuery.ts) and
-[pagination types](../src/core/pagination/index.ts).
+For background batches use `query().chunkById(count, callback)`, especially when
+processing changes the rows being read. It seeks by primary key, awaits each batch,
+and stops when the callback returns false; it is not one snapshot/transaction.
+Do not change primary keys while traversing. For advanced predicates, projections
+and cursor limits, consult
+[query and batch reference](ORM-REFERENCE.md#query-builder).
+
+## Soft deletes and scopes
+
+Declare `softDeletes: true` and a nullable `deleted_at` field/column, or choose
+`softDeletes: { column: "archived_at" }`. Reads hide deleted rows by default;
+`withTrashed()` includes them and `onlyTrashed()` selects them. Instance `delete()`
+marks the deletion column, `restore()` clears it, and `forceDelete()` permanently
+removes the row. Bulk deletes follow the table’s soft-delete policy without
+per-instance observers.
+
+Class models use reusable query functions for local scopes; Laravel-style
+`scopeX` methods and static `$scopes` are not discovered. Explicit lower-level
+model definitions accept `scopes` callbacks. Those global predicates form protected
+AND groups, including relation queries. Direct repository access bypasses model
+scopes, and a scoped read does not authorize a later by-id write. See the
+[scope and batching reference](ORM-REFERENCE.md#batches-and-scopes).
 
 ## Relationships
 
@@ -181,7 +204,7 @@ const sameCategory = await database
 Use eager loading (`with`) for lists to avoid a query per row. `withCount` adds
 relation counts without loading the related rows. Other builders include
 `hasMany`, `hasOne`, `belongsToMany`, through and polymorphic relationships;
-[model methods](../src/core/database/model.ts) specify their keys and pivot options.
+[relationship reference](ORM-REFERENCE.md#relationship-methods) specifies their keys and pivot options.
 Class-reference relationships preserve the related subclass. Heterogeneous
 `morphTo` maps retain less specific typing. Eager child queries do not inherit a
 parent row lock. Relationships do not replace ownership checks or database RLS.
@@ -209,8 +232,8 @@ atomically commit an email, object upload or another database connection.
 For cancellation, checkout metrics, cleanup and outcome rules, see
 [database sessions](DATABASE-SESSIONS.md).
 
-PostgreSQL supports RLS tenancy with a restricted runtime role, and application
-column tenancy without RLS. Tenant-owned reads and writes must retain the
+PostgreSQL supports RLS tenancy with a restricted runtime role. Tenant-owned reads
+and writes must retain the
 selected policy and authorized tenant predicates; a `tenant_id` column alone does
 not isolate rows. Cross-owner or cross-tenant nesting rejects. Runtime credentials
 must not provision roles or perform migrations. See [tenancy](TENANCY.md).
@@ -245,8 +268,9 @@ reset, not a production upgrade. Restore missing historical files before rollbac
 
 `defineMigration` executes the accumulated schema plan after its callback resolves.
 Raw `db.unsafe(...)` calls run immediately: use a later migration or explicit
-`Schema.run` before data changes that depend on newly created tables. The helper
-does not make DDL transactional.
+`Schema.run` before data changes that depend on newly created tables. The migration runner defaults to a transaction for each migration; use
+`transactional: false` for operations that PostgreSQL requires outside transactions.
+The setting applies to rollback too.
 
 Schema details worth deciding before migration:
 
@@ -259,8 +283,7 @@ Schema details worth deciding before migration:
   data must prevent a rollback.
 
 For supported constraints and explicit engine selection, see the
-[schema API](../src/core/database/schema/schema.ts) and
-[blueprint methods](../src/core/database/schema/blueprint.ts).
+[schema reference](ORM-REFERENCE.md#schema-and-migrations).
 
 ## Custom data access and engine limits
 
@@ -285,9 +308,10 @@ cross-pool transaction switches reject.
 Use UTC timestamps consistently; `timestamptz` columns store instants and read back
 as `Date`. Use explicit domain conversion and JSON encoding.
 
-Advanced construction is documented by the public [definitions](../src/core/database/definitions.ts),
-[repository query](../src/core/database/repositoryQuery.ts) and
-[connection contracts](../src/core/database/driverPorts.ts). Existing `createModel`
+Use the public `@getstrata/core/database/definitions`,
+`@getstrata/core/database/repositoryQuery` and `@getstrata/core/database/connection`
+imports for advanced construction; consult their installed TypeScript declarations
+and the [public API catalog](API-REFERENCE.md). Existing `createModel`
 definitions and custom repositories remain supported without changing ordinary
 class-model authoring. Explicit native clients own their connection cleanup.
 
@@ -299,7 +323,7 @@ For `create()`, provide persistence from the current execution, such as
 `async values => (await database.model(Note).create(values)).toObject()`.
 Await creation before leaving that scope. Parent/child factory work is atomic only
 when explicitly bound to the same transaction. See the
-[factory API](../src/core/database/factory.ts) for states, sequences and associations.
+[factory reference](ORM-REFERENCE.md#factories) for states, sequences and associations.
 
 ## PostgreSQL poolers and read replicas
 

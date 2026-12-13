@@ -32,7 +32,7 @@ import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPos
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
-import { createMockDependencies } from './testHelpers';
+import { createMockDependencies } from '../unit/testHelpers';
 
 /** Test composition supplies trusted metadata/config; the tested selector stays unchanged. */
 function fixtureTenantMiddleware(overrides: Partial<TenantMiddlewareOptions> = {}) {

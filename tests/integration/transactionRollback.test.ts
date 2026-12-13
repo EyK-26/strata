@@ -20,7 +20,7 @@ import type {
 import { dialectFor } from '../../src/core/database/sqlDialects';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
-import { defaultTestTenant } from './testHelpers';
+import { defaultTestTenant } from '../unit/testHelpers';
 
 type SqlCall = { query: string; params: readonly unknown[] };
 

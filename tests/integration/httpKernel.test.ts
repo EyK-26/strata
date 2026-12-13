@@ -41,7 +41,7 @@ import {
 } from '../helpers/devAuthHeaders';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
-import { createMockDependencies } from './testHelpers';
+import { createMockDependencies } from '../unit/testHelpers';
 
 function createKernelDependencies(config?: ConfigStore): AppDependencies {
 	const container = new ServiceContainer();

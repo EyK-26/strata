@@ -22,7 +22,7 @@ import { SQL } from 'bun';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createQueuePersistenceFixture } from '../../helpers/queuePersistence';
 
-import { captureConsole } from './helpers';
+import { captureConsole } from '../../unit/cli/helpers';
 
 async function failedFixture(queue: Queue = { dispatch: async () => {} }) {
 	const fixture = await createQueuePersistenceFixture();

@@ -142,8 +142,6 @@ describe('fixture entrypoints run with a hostile environment', () => {
 			'fixture:fresh',
 			'integration',
 			'test:host',
-			'unit',
-			'unit:parallel',
 			'validate:host',
 		]);
 
@@ -155,7 +153,7 @@ describe('fixture entrypoints run with a hostile environment', () => {
 		}
 	});
 
-	test.each(['unit', 'fixture:fresh'])(
+	test.each(['integration', 'fixture:fresh'])(
 		'`bun run %s` keeps a caller APP_ENV=production and refuses',
 		async (script) => {
 			const { exitCode, output } = await run([process.execPath, 'run', script], {

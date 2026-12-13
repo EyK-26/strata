@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { databaseConfig } from '../../src/config/database';
 import { FixtureDatabase, fixtureDatabase } from '../helpers/fixtureDatabase';
 
-import { createMockDatabaseConnection } from './testHelpers';
+import { createMockDatabaseConnection } from '../unit/testHelpers';
 
 describe('databaseConfig', () => {
 	test('reads pool settings from environment variables', () => {

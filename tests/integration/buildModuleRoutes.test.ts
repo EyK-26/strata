@@ -31,7 +31,7 @@ import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
-import { createMockDependencies } from './testHelpers';
+import { createMockDependencies } from '../unit/testHelpers';
 
 const fixtureModule: AppModule = {
 	name: 'reports',
