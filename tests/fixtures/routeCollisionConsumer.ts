@@ -112,6 +112,10 @@ try {
 		assert.equal(await response.text(), body);
 		assert.ok(response.headers.get('x-request-id'));
 	}
+	const head = await fetch(new URL('/contracts/shared', server.url), { method: 'HEAD' });
+	assert.equal(head.status, 200);
+	assert.equal(await head.text(), '');
+	assert.ok(head.headers.get('x-request-id'));
 	assert.deepEqual(getRouteInventory(apiRoutes), [
 		{
 			method: 'GET',
@@ -125,7 +129,12 @@ try {
 			middleware: ['global', 'api'],
 			openApi: { summary: 'Write contract' },
 		},
-		{ method: 'HEAD', path: '/contracts/shared', middleware: ['global', 'api'] },
+		{
+			method: 'HEAD',
+			path: '/contracts/shared',
+			middleware: ['global', 'api'],
+			openApi: { summary: 'Read contract' },
+		},
 	]);
 	assert.equal(await (await fetch(new URL('/owned-web', server.url))).text(), 'web');
 	const page = await fetch(new URL('/owned-page', server.url));

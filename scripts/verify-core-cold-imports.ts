@@ -137,6 +137,9 @@ for (const name of ['setNodeSamlLoaderForTests','resetMemoryThrottleForTests','r
 for (const subpath of ${JSON.stringify(Object.keys(JSON.parse(manifest).exports).filter((name) => name !== './testing'))}) {
  const specifier = subpath === '.' ? '@getstrata/core' : '@getstrata/core/'+subpath.slice(2);
  const normal=await import(specifier);
+ for (const [name,value] of Object.entries(normal)) {
+  if(name !== 'default' && name in root) assert.strictEqual(value,root[name],specifier+' must share '+name);
+ }
  for(const name of Object.keys(normal))assert.equal(name.endsWith('ForTests'),false,specifier+' must not expose '+name);
 }
 // Development secrets and their carriers retain identity across public entry paths.
@@ -170,6 +173,12 @@ assert.strictEqual(root.BaseRepository,base.BaseRepository);
 assert.strictEqual(base.default,base.BaseRepository);
 assert.strictEqual(root.Model,model.Model);
 assert.strictEqual(model.defineModel,root.defineModel);
+const tokens = await import('@getstrata/core/contracts/token');
+const registry = await import('@getstrata/core/queue/jobRegistry');
+const services = await import('@getstrata/core/contracts/services');
+assert(tokens.isServiceToken(registry.QUEUE_JOB_REGISTRY_TOKEN));
+services.valueService(registry.QUEUE_JOB_REGISTRY_TOKEN,new registry.JobRegistry());
+assert.throws(()=>services.valueService({name:'core.queueJobRegistry'},new registry.JobRegistry()));
 assert.strictEqual(definitions.defineModel,root.defineModel);
 // Exercise construction too: identical class exports alone cannot detect duplicated definition brands.
 const bindings = await import('@getstrata/core/database/bindings');
