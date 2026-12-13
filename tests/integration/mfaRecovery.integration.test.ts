@@ -14,7 +14,12 @@ import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/securit
 import { generateTotp } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
 
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
+
+const mfaSecrets = createMfaSecretCodec({
+	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+});
 
 async function verify(database: DatabaseSession) {
 	await database.execute({
@@ -167,9 +172,13 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 
 			const secret = 'JBSWY3DPEHPK3PXP';
 
+			const storedSecret = mfaSecrets.protectMfaSecret(secret);
+
+			expect(storedSecret.startsWith('enc:v2:test:')).toBe(true);
+
 			await admin.unsafe(
 				'INSERT INTO users VALUES(1,101,$1,$2,TRUE,NULL),(2,102,$1,$2,TRUE,NULL)',
-				[raw, secret],
+				[raw, storedSecret],
 			);
 			const password = await hashPassword('fixture-password');
 
@@ -184,7 +193,7 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 				({ database, policy }) =>
 					policy.run(database, { kind: 'tenant', tenantId: 102 }, async (selected) => {
 						const guard = new BasicAuthGuard({
-							mfaSecrets: createMfaSecretCodec({ APP_ENV: 'local' }),
+							mfaSecrets,
 							tokenPepper: resolveTokenPepper(process.env),
 							accounts: { findByIdOrThrow: async (id) => ({ id, role: 'member' }) },
 							emailLookup: {
@@ -193,7 +202,7 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 									role: 'member',
 									password,
 									mfa_enabled: true,
-									mfa_secret: secret,
+									mfa_secret: storedSecret,
 									mfa_recovery_codes: raw,
 								}),
 							},
@@ -239,6 +248,10 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 			expect(await admin.unsafe('SELECT id,mfa_recovery_codes FROM users ORDER BY id')).toEqual([
 				{ id: 1, mfa_recovery_codes: '[]' },
 				{ id: 2, mfa_recovery_codes: raw },
+			]);
+			expect(await admin.unsafe('SELECT id,mfa_secret FROM users ORDER BY id')).toEqual([
+				{ id: 1, mfa_secret: storedSecret },
+				{ id: 2, mfa_secret: storedSecret },
 			]);
 		} finally {
 			await close();

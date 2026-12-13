@@ -2,6 +2,8 @@ import { describe, expect, spyOn, test } from 'bun:test';
 
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
+
 const TEST_ADMIN_API_TOKEN = 'strata-admin-test-token';
 
 /** Values every production fixture needs so the checks under test are reached. */
@@ -31,7 +33,7 @@ describe('assertProductionSecrets', () => {
 				ADMIN_API_TOKEN: TEST_ADMIN_API_TOKEN,
 				MEMBER_API_TOKEN: 'rotated-member-token',
 				SCIM_BEARER_TOKEN: 'rotated-scim-token',
-				KMS_ENCRYPTION_KEY: 'c'.repeat(64),
+				KMS_ENCRYPTION_KEYRING: encryptionKeyring('c'.repeat(64)),
 			}),
 		).toThrow(/Production startup blocked/);
 	});
@@ -851,9 +853,9 @@ describe('production feature and token checks', () => {
 		).not.toThrow();
 	});
 
-	test('FEATURE_MFA requires a KMS key or keyring', () => {
+	test('FEATURE_MFA requires a keyring', () => {
 		expect(() => assertProductionSecrets({ ...base, FEATURE_MFA: 'true' })).toThrow(
-			/KMS_ENCRYPTION_KEY or KMS_ENCRYPTION_KEYRING/,
+			/KMS_ENCRYPTION_KEYRING/,
 		);
 	});
 
@@ -929,7 +931,7 @@ describe('production key strength, pepper and mail', () => {
 		SIGNED_URL_SECRET: 'u'.repeat(32),
 		OAUTH_STATE_SECRET: 'o'.repeat(32),
 		CSRF_SECRET: 'c'.repeat(32),
-		KMS_ENCRYPTION_KEY: 'k'.repeat(64),
+		KMS_ENCRYPTION_KEYRING: encryptionKeyring('a'.repeat(64)),
 	};
 
 	test('passes with a fully valid production fixture', () => {
@@ -958,31 +960,30 @@ describe('production key strength, pepper and mail', () => {
 		);
 	});
 
-	test('rejects the published KMS key in hex, uppercase and base64', () => {
+	test('rejects published encryption keys in hex, uppercase and base64', () => {
 		const hex = '0123456789abcdef'.repeat(4);
 
-		for (const KMS_ENCRYPTION_KEY of [
-			hex,
-			hex.toUpperCase(),
-			Buffer.from(hex, 'hex').toString('base64'),
-		]) {
-			expect(() => assertProductionSecrets({ ...valid, KMS_ENCRYPTION_KEY })).toThrow(
-				/KMS_ENCRYPTION_KEY uses the published example key/,
-			);
+		for (const key of [hex, hex.toUpperCase(), Buffer.from(hex, 'hex').toString('base64')]) {
+			expect(() =>
+				assertProductionSecrets({
+					...valid,
+					KMS_ENCRYPTION_KEYRING: encryptionKeyring(key),
+				}),
+			).toThrow(/active KMS_ENCRYPTION_KEYRING key is the published example key/);
 		}
 	});
 
-	test('rejects the published key as the active keyring key and warns when it is the lookup key', () => {
+	test('rejects published lookup keys and key reuse without warning or exposing material', () => {
 		const published = '0123456789abcdef'.repeat(4);
 
 		const generated = 'a'.repeat(64);
 
-		const keyring = (active: string, lookup: string) =>
+		const keyring = (lookupKey: string) =>
 			JSON.stringify({
+				version: 2,
 				activeKeyId: 'k1',
-				writeVersion: 2,
-				encryptionKeys: { k1: active },
-				lookupKey: lookup,
+				encryptionKeys: { k1: generated },
+				lookupKey,
 			});
 
 		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -991,37 +992,19 @@ describe('production key strength, pepper and mail', () => {
 			expect(() =>
 				assertProductionSecrets({
 					...valid,
-					KMS_ENCRYPTION_KEY: undefined,
-					KMS_ENCRYPTION_KEYRING: keyring(published, generated),
+					KMS_ENCRYPTION_KEYRING: keyring(published),
 				}),
-			).toThrow(/active KMS_ENCRYPTION_KEYRING key is the published example key/);
+			).toThrow(/uses a published lookup key/);
 			expect(() =>
 				assertProductionSecrets({
 					...valid,
-					KMS_ENCRYPTION_KEY: undefined,
-					KMS_ENCRYPTION_KEYRING: keyring(generated, published),
+					KMS_ENCRYPTION_KEYRING: keyring('b'.repeat(64)),
 				}),
 			).not.toThrow();
-			expect(warn.mock.calls.map(([message]) => String(message))).toContainEqual(
-				expect.stringContaining('keeps the published example key as its lookup key'),
-			);
-			warn.mockClear();
-			expect(() =>
-				assertProductionSecrets({
-					...valid,
-					KMS_ENCRYPTION_KEY: undefined,
-					KMS_ENCRYPTION_KEYRING: keyring(generated, generated),
-				}),
-			).not.toThrow();
-			// The keyring resolver rejects a malformed keyring before the published-key check runs.
-			for (const KMS_ENCRYPTION_KEYRING of ['not json', 'null']) {
-				expect(() =>
-					assertProductionSecrets({
-						...valid,
-						KMS_ENCRYPTION_KEY: undefined,
-						KMS_ENCRYPTION_KEYRING,
-					}),
-				).toThrow('Invalid KMS_ENCRYPTION_KEYRING configuration.');
+			for (const KMS_ENCRYPTION_KEYRING of ['not json', 'null', keyring(generated)]) {
+				expect(() => assertProductionSecrets({ ...valid, KMS_ENCRYPTION_KEYRING })).toThrow(
+					'Invalid KMS_ENCRYPTION_KEYRING configuration.',
+				);
 			}
 
 			expect(warn).not.toHaveBeenCalled();

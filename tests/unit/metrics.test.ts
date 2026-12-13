@@ -4,11 +4,9 @@ import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
 import { applyMiddlewareToRoutes, composeMiddleware } from '@getstrata/core/http/middleware';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import {
-	HTTP_DURATION_BUCKETS_MS,
-	PrometheusRegistry,
-	prometheusRegistry,
-} from '@getstrata/core/metrics/prometheus';
+import { HTTP_DURATION_BUCKETS_MS, PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
+
+const prometheusRegistry = new PrometheusRegistry();
 
 describe('prometheusRegistry', () => {
 	test('renders counter metrics', () => {
@@ -102,7 +100,7 @@ describe('bounded route metrics', () => {
 
 	test('unknown URLs share one series and thrown errors are observed', async () => {
 		prometheusRegistry.resetForTests();
-		const handler = composeMiddleware(createMetricsMiddleware())(
+		const handler = composeMiddleware(createMetricsMiddleware(prometheusRegistry))(
 			() => new Response(null, { status: 404 }),
 		);
 
@@ -110,7 +108,7 @@ describe('bounded route metrics', () => {
 			await handler(new Request(`http://example.test/arbitrary-slug-${index}?token=secret`));
 		}
 
-		const failure = composeMiddleware(createMetricsMiddleware())(() => {
+		const failure = composeMiddleware(createMetricsMiddleware(prometheusRegistry))(() => {
 			throw new Error('failure');
 		});
 
@@ -141,10 +139,10 @@ describe('bounded route metrics', () => {
 					return new Response(currentRequestMeta().routeTemplate);
 				},
 			},
-			[createMetricsMiddleware()],
+			[createMetricsMiddleware(prometheusRegistry)],
 		);
 
-		const unmatched = composeMiddleware(createMetricsMiddleware())(
+		const unmatched = composeMiddleware(createMetricsMiddleware(prometheusRegistry))(
 			() => new Response(null, { status: 404 }),
 		);
 

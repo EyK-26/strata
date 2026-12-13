@@ -1,6 +1,5 @@
 import { resolve } from 'node:path';
 
-import { isViewsEnabled } from '@getstrata/core/runtime/frontendMode';
 import { assertUrlPathUnderRoot } from '@getstrata/core/security/safePath';
 import { notFoundHtmlResponse } from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
@@ -58,9 +57,9 @@ function createWebRoutes(
 function mergeWebRoutes(
 	dependencies: AppDependencies,
 	routes: AppRouteMap,
-	options: CreateWebRoutesOptions = {},
+	options: CreateWebRoutesOptions & { viewsEnabled?: boolean } = {},
 ): AppRouteMap {
-	if (!isViewsEnabled()) {
+	if (!options.viewsEnabled) {
 		return routes;
 	}
 

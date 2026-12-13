@@ -73,3 +73,56 @@ Runtime tests cover real native/fallback requests, chunked overflow, multipart, 
 The generated `createAppServer(routes, port, lifecycle?, native?)` forwards the typed native options of `createWebServer`. Existing three-argument calls retain their behavior. For example, an owned local test uses `{ hostname: "127.0.0.1" }` and requests paths against `server.url`; do not combine a numeric ephemeral port from an unspecified/wildcard listener with a guessed IPv4 authority. Different interfaces can host different services on the same numeric port. The native bind must reserve the exact address the client will contact. An existing listener on that exact address/port must cause admission failure, not a fallback request to another service.
 
 Generated CLI startup accepts optional `HOST` as the TCP listen address and reports `server.url.origin`. It is independent of `APP_URL` and tenant-domain trust: binding to an interface never approves a request host. With `HOST` unset the existing Bun/default listen behavior remains. Production can deliberately choose `HOST=0.0.0.0`; local owned fixtures choose `HOST=127.0.0.1`. Port, request composition and lifecycle ownership stay with the framework. See [Bun's typed listener configuration](https://bun.sh/docs/runtime/http/server).
+
+## Health probe ownership and deadlines
+
+Generated application routes use one application-owned health runtime. It shares dependency
+checks between concurrent /health and /ready requests, and reuses their settled results
+for one second. A slow or timed-out producer stays in its one in-flight slot until its
+actual work settles; repeated probes cannot start overlapping producers.
+
+The default response deadline is one second. Database and schema invocations receive the
+probe's AbortSignal. Framework root SQL passes that signal to native pool acquisition,
+so an expired queued probe cannot execute SQL after a connection becomes available.
+Cancellation does not interrupt an already executing query. PostgreSQL ownership and pool
+cleanup still follow the actual operation, including late native reservations.
+
+Each runtime lazily creates at most one owned Redis client and reuses it across checks.
+It closes that client during application stop rather than connecting and disconnecting
+on every request. An explicitly supplied redisClient is borrowed and is never closed by
+the health runtime. Custom owned adapters can be supplied through createRedisClient.
+
+Application cancellation makes readiness unavailable synchronously, before HTTP transport
+stop. This overrides cached healthy results. Teardown drains the real probe work before
+releasing its resource and its database dependencies. A Redis close failure remains an
+actual shutdown failure; a response deadline does not acknowledge disposal.
+
+Existing response contracts remain:
+
+- /health without pingOnHealth is liveness and does not ping dependencies.
+- Dependency-checked /health returns 200 with ok when healthy, or 503 when degraded.
+  Text mode emits only ok/degraded; JSON mode includes the existing check names.
+- Optional schema checks apply to dependency-checked /health.
+- /ready retains its database/Redis readiness contract and hides details outside debug mode.
+- Probe responses use Cache-Control: no-store; internal result reuse is not HTTP caching.
+- Cancelling one HTTP waiter does not cancel the shared probe used by another caller.
+
+Low-level compositions can declare createHealthProbeBindings with their explicit
+PersistenceInvocation and Redis URL, resolve HEALTH_PROBES_TOKEN during assembly, and
+pass that value as createHealthRoutes' probes option. The resource uses the application's
+cancellation signal and has its own stop, drain and close hooks. Its dependency on the
+database manager keeps the pool owner alive through probe cleanup.
+
+A standalone createHealthProbeRuntime exposes stop, drain and idempotent close methods.
+Pass its probes value to createHealthRoutes and close the runtime with its owner.
+createHealthRoutes without an explicit runtime registers its cleanup with the existing
+HTTP cleanup capability when available; other standalone callers must await routes.close().
+Lifecycle methods are not enumerated as routes.
+
+Low-level timeoutMs accepts integers from 1 to 5000; intervalMs accepts integers from
+1 to 60000. Both default to 1000. Schema and dynamic extra-data callbacks receive a
+signal and share the same bounded/coalesced treatment. Forward that signal to any
+additional acquisitions they start. Callbacks that ignore cancellation still remain owned
+until they settle, and can delay shutdown completion. Optional extra-data failure omits
+that metadata rather than exposing the error. A non-debug /ready does not evaluate extra
+data, and text liveness never evaluates it.

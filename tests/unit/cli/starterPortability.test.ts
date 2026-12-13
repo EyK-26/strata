@@ -125,7 +125,9 @@ describe('database portability', () => {
 		for (const file of ['migrate', 'fresh']) {
 			const source = await readFile(join(app, `src/db/${file}.ts`), 'utf8');
 
-			expect(source).toContain('await withMigrationDatabase(async (db)');
+			expect(source).toContain(
+				`${file === 'fresh' ? 'await' : 'return'} withMigrationDatabase(async (db)`,
+			);
 			expect(source).not.toContain('closeDatabase');
 		}
 	});
@@ -153,8 +155,12 @@ describe('database name resolution', () => {
 
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
 
-		expect(ensure).toContain('resolveDatabaseOptions(environment');
-		expect(ensure).toContain('DATABASE_URL');
+		expect(ensure).toContain('databaseOptions(environment)');
+		const database = await readFile(join(app, 'src/bootstrap/database.ts'), 'utf8');
+
+		expect(database).toContain('resolveDatabaseOptions(databaseEnvironment(environment)');
+		expect(database).toContain('!environment.APP_DATABASE_URL?.trim()');
+		expect(database).toContain('!environment.DATABASE_URL?.trim()');
 
 		// The override is discoverable from the app itself, not only from source.
 		const env = await readFile(join(app, '.env.example'), 'utf8');
@@ -226,7 +232,7 @@ describe('extras flags match the wizard', () => {
 
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
-		expect(env).toContain('FEATURE_MFA=false');
+		expect(env).not.toContain('FEATURE_MFA=');
 		expect(env).not.toContain('FEATURE_SCIM=true');
 		expect(existsSync(join(app, 'src/http/controllers/ScimController.ts'))).toBe(false);
 		expect(existsSync(join(app, 'src/bootstrap/pendingMfa.ts'))).toBe(false);
@@ -578,12 +584,12 @@ describe('production defaults', () => {
 
 		expect(env).toContain('FEATURE_PUBLIC_READS=false');
 		expect(env).toContain('TENANT_DEV_HEADERS=false');
-		expect(env).toContain('FEATURE_SAML=false');
-		expect(env).toContain('FEATURE_OAUTH=false');
-		expect(env).toContain('FEATURE_BILLING=false');
-		expect(env).toContain('# GITHUB_CLIENT_ID=');
-		expect(env).toContain('# STRIPE_WEBHOOK_SECRET=');
-		expect(env).toContain('# WEBHOOK_ALLOW_PRIVATE=true');
+		expect(env).not.toContain('FEATURE_SAML=false');
+		expect(env).not.toContain('FEATURE_OAUTH=false');
+		expect(env).not.toContain('FEATURE_BILLING=false');
+		expect(env).not.toContain('# GITHUB_CLIENT_ID=');
+		expect(env).not.toContain('# STRIPE_WEBHOOK_SECRET=');
+		expect(env).not.toContain('# WEBHOOK_ALLOW_PRIVATE=true');
 		expect(env).toContain('auth: "public-read"');
 		expect(readme).toContain('FEATURE_PUBLIC_READS');
 		expect(readme).toContain('default requires login');
@@ -650,12 +656,12 @@ describe('generated deploy files', () => {
 
 		const dockerfile = await readFile(join(app, 'Dockerfile'), 'utf8');
 
-		expect(dockerfile).toContain('FROM oven/bun:1.4.4 AS deps');
-		expect(await readFile(join(app, '.bun-version'), 'utf8')).toBe('1.4.4\n');
+		expect(dockerfile).toContain('FROM oven/bun:1.4.5 AS deps');
+		expect(await readFile(join(app, '.bun-version'), 'utf8')).toBe('1.4.5\n');
 		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
-		expect(manifest.engines.bun).toBe('>=1.4.4');
-		expect(manifest.overrides['bun-types']).toBe('>=1.4.4');
+		expect(manifest.engines.bun).toBe('>=1.4.5');
+		expect(manifest.overrides['bun-types']).toBe('>=1.4.5');
 		expect(dockerfile).toContain('bun install --frozen-lockfile --production');
 		expect(dockerfile).toContain('ENV APP_ENV=production');
 		expect(dockerfile).toContain('ENV AUTH_DEV_HEADERS=false');
@@ -699,9 +705,9 @@ describe('generated deploy files', () => {
 
 		const manifest = JSON.parse(await readFile(join(app, 'package.json'), 'utf8'));
 
-		expect(manifest.engines.bun).toBe('>=1.4.4');
-		expect(manifest.devDependencies['@types/bun']).toBe('>=1.4.4');
-		expect(manifest.overrides['bun-types']).toBe('>=1.4.4');
+		expect(manifest.engines.bun).toBe('>=1.4.5');
+		expect(manifest.devDependencies['@types/bun']).toBe('>=1.4.5');
+		expect(manifest.overrides['bun-types']).toBe('>=1.4.5');
 		expect(manifest.dependencies.react).toBeDefined();
 		expect(manifest.dependencies['react-dom']).toBeDefined();
 		expect(existsSync(join(app, 'frontend'))).toBe(false);
@@ -734,7 +740,7 @@ describe('generated deploy files', () => {
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
 		expect(env).toContain('# TRUSTED_PROXIES=10.0.0.0/8');
-		expect(env).toContain('# TRUSTED_PROXY_HOPS=1');
+		expect(env).toContain('TRUSTED_PROXY_HOPS=1');
 		expect(env).not.toContain('TRUST_FORWARDED_FOR');
 	});
 });

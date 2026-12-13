@@ -11,7 +11,12 @@ import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/securit
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
 
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+
+const mfaSecrets = createMfaSecretCodec({
+	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+});
 
 async function withSql<T>(
 	connection: { unsafe: <R>(query: string, params?: readonly unknown[]) => Promise<R[]> },
@@ -37,7 +42,7 @@ describe('completePasswordLogin', () => {
 			completePasswordLogin(
 				{ mfa_enabled: false },
 				{},
-				createMfaSecretCodec(process.env),
+				mfaSecrets,
 				resolveTokenPepper(process.env),
 			),
 		).toEqual({ ok: true });
@@ -46,9 +51,9 @@ describe('completePasswordLogin', () => {
 	test('requires an MFA code when enabled', () => {
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: true, mfa_secret: generateTotpSecret() },
+				{ mfa_enabled: true, mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()) },
 				{},
-				createMfaSecretCodec(process.env),
+				mfaSecrets,
 				resolveTokenPepper(process.env),
 			),
 		).toEqual({
@@ -66,9 +71,9 @@ describe('completePasswordLogin', () => {
 
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: true, mfa_secret: secret },
+				{ mfa_enabled: true, mfa_secret: mfaSecrets.protectMfaSecret(secret) },
 				{ mfaCode: code },
-				createMfaSecretCodec(process.env),
+				mfaSecrets,
 				resolveTokenPepper(process.env),
 			),
 		).toEqual({ ok: true, consumedTotpStep: step });
@@ -82,11 +87,11 @@ describe('completePasswordLogin', () => {
 		const result = completePasswordLogin(
 			{
 				mfa_enabled: true,
-				mfa_secret: generateTotpSecret(),
+				mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
 				mfa_recovery_codes: JSON.stringify([hash]),
 			},
 			{ mfaCode: code },
-			createMfaSecretCodec(process.env),
+			mfaSecrets,
 			resolveTokenPepper(process.env),
 		);
 
@@ -96,33 +101,49 @@ describe('completePasswordLogin', () => {
 	test('rejects an invalid MFA code', () => {
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: true, mfa_secret: generateTotpSecret(), mfa_recovery_codes: 'not-json' },
-				{ mfaCode: '000000' },
-				createMfaSecretCodec(process.env),
+				{
+					mfa_enabled: true,
+					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
+					mfa_recovery_codes: 'not-json',
+				},
+				{ mfaCode: 'invalid' },
+				mfaSecrets,
 				resolveTokenPepper(process.env),
 			),
 		).toEqual({ ok: false, error: 'mfa_invalid' });
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: true, mfa_secret: generateTotpSecret(), mfa_recovery_codes: '[]' },
-				{ mfaCode: '000000' },
-				createMfaSecretCodec(process.env),
+				{
+					mfa_enabled: true,
+					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
+					mfa_recovery_codes: '[]',
+				},
+				{ mfaCode: 'invalid' },
+				mfaSecrets,
 				resolveTokenPepper(process.env),
 			),
 		).toEqual({ ok: false, error: 'mfa_invalid' });
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: true, mfa_secret: generateTotpSecret(), mfa_recovery_codes: '[1,2]' },
-				{ mfaCode: '000000' },
-				createMfaSecretCodec(process.env),
+				{
+					mfa_enabled: true,
+					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
+					mfa_recovery_codes: '[1,2]',
+				},
+				{ mfaCode: 'invalid' },
+				mfaSecrets,
 				resolveTokenPepper(process.env),
 			),
 		).toEqual({ ok: false, error: 'mfa_invalid' });
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: true, mfa_secret: generateTotpSecret(), mfa_recovery_codes: '' },
-				{ mfaCode: '000000' },
-				createMfaSecretCodec(process.env),
+				{
+					mfa_enabled: true,
+					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
+					mfa_recovery_codes: '',
+				},
+				{ mfaCode: 'invalid' },
+				mfaSecrets,
 				resolveTokenPepper(process.env),
 			),
 		).toEqual({ ok: false, error: 'mfa_invalid' });
@@ -210,9 +231,13 @@ test('non-array recovery-code JSON cannot authorize an MFA login', () => {
 	for (const input of ['null', '{}', '"not-a-list"']) {
 		expect(
 			completePasswordLogin(
-				{ mfa_enabled: true, mfa_secret: generateTotpSecret(), mfa_recovery_codes: input },
+				{
+					mfa_enabled: true,
+					mfa_secret: mfaSecrets.protectMfaSecret(generateTotpSecret()),
+					mfa_recovery_codes: input,
+				},
 				{ mfaCode: 'invalid' },
-				createMfaSecretCodec(process.env),
+				mfaSecrets,
 				resolveTokenPepper(process.env),
 			),
 		).toEqual({ ok: false, error: 'mfa_invalid' });

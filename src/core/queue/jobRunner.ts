@@ -4,12 +4,17 @@ import { QueueJobTenantError } from '@getstrata/core/queue/jobTenantError';
 import { QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
+import { appLogger } from '../logging/logger';
 import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
 import { validTraceparent } from '../tracing/traceContext';
 
 import type { Job, JobContext } from './index';
 import type { JobRegistry } from './jobRegistry';
-import { type QueueRetryPolicy, resolveQueueConfig, snapshotQueueRetryPolicy } from './queueConfig';
+import {
+	DEFAULT_QUEUE_RETRY_POLICY,
+	type QueueRetryPolicy,
+	snapshotQueueRetryPolicy,
+} from './queueConfig';
 import type { QueueQuarantineReason } from './queueQuarantine';
 import type { QueueServices } from './queueServices';
 
@@ -117,13 +122,13 @@ function parseQueueJobEnvelope(rawPayload: string): QueueJobEnvelope | null {
 	try {
 		parsed = JSON.parse(rawPayload);
 	} catch {
-		console.error('[QueueWorker] Ignoring malformed queue payload');
+		appLogger.warn('[QueueWorker] Ignoring malformed queue payload');
 
 		return null;
 	}
 
 	if (!parsed || typeof parsed !== 'object') {
-		console.error('[QueueWorker] Ignoring non-object queue payload');
+		appLogger.warn('[QueueWorker] Ignoring non-object queue payload');
 
 		return null;
 	}
@@ -160,7 +165,7 @@ function parseQueueJobEnvelope(rawPayload: string): QueueJobEnvelope | null {
 	const name = 'name' in parsed ? parsed.name : undefined;
 
 	if (typeof name !== 'string' || name.trim().length === 0) {
-		console.error('[QueueWorker] Ignoring queue payload without job name');
+		appLogger.warn('[QueueWorker] Ignoring queue payload without job name');
 
 		return null;
 	}
@@ -168,7 +173,7 @@ function parseQueueJobEnvelope(rawPayload: string): QueueJobEnvelope | null {
 	const payload = 'payload' in parsed ? parsed.payload : undefined;
 
 	if (payload !== undefined && !isPayloadRecord(payload)) {
-		console.error('[QueueWorker] Ignoring queue payload with invalid payload object');
+		appLogger.warn('[QueueWorker] Ignoring queue payload with invalid payload object');
 
 		return null;
 	}
@@ -269,6 +274,8 @@ async function runQueueJob(
 	registry: JobRegistry,
 	options: {
 		retryPolicy?: QueueRetryPolicy;
+		/** Inline dispatch keeps request resources alive, without sleeping between attempts. */
+		inline?: boolean;
 		onFailureRecorded?: () => void;
 		/** Admission rejection is reported before entering factory or handler code. */
 		onAdmissionRejected?: (reason: QueueQuarantineReason) => void;
@@ -279,7 +286,7 @@ async function runQueueJob(
 	} = {},
 ): Promise<void> {
 	envelope = snapshotQueueJobEnvelope(envelope);
-	const retryPolicy = snapshotQueueRetryPolicy(options.retryPolicy ?? resolveQueueConfig());
+	const retryPolicy = snapshotQueueRetryPolicy(options.retryPolicy ?? DEFAULT_QUEUE_RETRY_POLICY);
 
 	options.context?.signal.throwIfAborted();
 
@@ -296,10 +303,14 @@ async function runQueueJob(
 
 	let attemptStarted = false;
 
+	let handlerFailed = false;
+
+	let handlerError: unknown;
+
 	try {
 		// An unknown job still goes through admission first: its identity is verified (an
 		// invalid handoff is quarantined, never recorded) and its tenant resolved.
-		await failedJobs.runAttempt(envelope, { ...context, attempt: attempts + 1 }, (scoped) => {
+		await failedJobs.runAttempt(envelope, { ...context, attempt: attempts + 1 }, async (scoped) => {
 			scoped.signal.throwIfAborted();
 			attemptStarted = true;
 			job = registry.create(envelope.name);
@@ -309,7 +320,13 @@ async function runQueueJob(
 				throw new Error(`Unknown job "${envelope.name}".`);
 			}
 
-			return handleAttempt(job, envelope, scoped);
+			try {
+				await handleAttempt(job, envelope, scoped);
+			} catch (error) {
+				handlerFailed = true;
+				handlerError = error;
+				throw error;
+			}
 		});
 	} catch (error) {
 		options.context?.signal.throwIfAborted();
@@ -338,6 +355,11 @@ async function runQueueJob(
 			throw error;
 		}
 
+		// Execution teardown/commit failures must remain visible to inline callers.
+		if (options.inline && job && (!handlerFailed || error !== handlerError)) {
+			throw error;
+		}
+
 		const nextAttempt = attempts + 1;
 
 		const maxAttempts = job
@@ -358,7 +380,10 @@ async function runQueueJob(
 				return;
 			}
 
-			await delay(backoffMs * nextAttempt, undefined, { signal: options.context?.signal });
+			if (!options.inline) {
+				await delay(backoffMs * nextAttempt, undefined, { signal: options.context?.signal });
+			}
+
 			await runQueueJob(
 				{
 					...envelope,

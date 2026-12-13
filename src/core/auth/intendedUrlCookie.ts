@@ -4,6 +4,7 @@ import { readRequestCookie } from '../http/cookies';
 import { safeInternalRedirectPath, sanitizeInternalPath } from '../http/safeInternalPath';
 import { isProductionEnv } from '../runtime/appEnv';
 import { appCookieName } from '../runtime/appKeyPrefix';
+import { browserCookieName } from '../security/purposeKey';
 
 const INTENDED_URL_COOKIE = 'strata_intended';
 
@@ -48,7 +49,7 @@ export function intendedUrlCookieOptionsFromEnvironment(
 }
 
 function intendedUrlCookieName(env: Readonly<Record<string, string | undefined>>): string {
-	return env.INTENDED_URL_COOKIE_NAME?.trim() || appCookieName('intended', env);
+	return appCookieName('intended', env, env.INTENDED_URL_COOKIE_NAME);
 }
 
 function intendedUrlTtlSeconds(env: Readonly<Record<string, string | undefined>>): number {
@@ -92,7 +93,7 @@ function createIntendedUrlCookie(path: string, options: IntendedUrlCookieOptions
 		return null;
 	}
 
-	return `${options.cookieName}=${encodeURIComponent(sanitized)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${options.ttlSeconds}${cookieSecureFlag(options)}`;
+	return `${browserCookieName(options.cookieName, options.production)}=${encodeURIComponent(sanitized)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${options.ttlSeconds}${cookieSecureFlag(options)}`;
 }
 
 function createIntendedUrlCookieFromRequest(
@@ -107,7 +108,10 @@ function createIntendedUrlCookieFromRequest(
 }
 
 function readIntendedUrl(request: Request, options: IntendedUrlCookieOptions): string | null {
-	const cookieValue = readRequestCookie(request, options.cookieName);
+	const cookieValue = readRequestCookie(
+		request,
+		browserCookieName(options.cookieName, options.production),
+	);
 
 	if (!cookieValue) {
 		return null;
@@ -119,7 +123,7 @@ function readIntendedUrl(request: Request, options: IntendedUrlCookieOptions): s
 }
 
 function clearIntendedUrlCookie(options: IntendedUrlCookieOptions): string {
-	return `${options.cookieName}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${cookieSecureFlag(options)}`;
+	return `${browserCookieName(options.cookieName, options.production)}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${cookieSecureFlag(options)}`;
 }
 
 export {

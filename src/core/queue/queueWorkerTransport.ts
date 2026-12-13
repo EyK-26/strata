@@ -1,12 +1,13 @@
 import type { TransportDefinition } from '../contracts/application';
+import { appLogger, type LogWriter, runWithLogger } from '../logging/logger';
 
 import type { JobRegistry } from './jobRegistry';
 import { createQueueWorker } from './publicQueue';
 import {
+	DEFAULT_QUEUE_RETRY_POLICY,
+	DEFAULT_QUEUE_RUNTIME_CONFIG,
 	type QueueRetryPolicy,
 	type QueueRuntimeConfig,
-	resolveQueueConfig,
-	resolveQueueRuntimeConfig,
 	snapshotQueueConcurrency,
 	snapshotQueueRetryPolicy,
 	snapshotQueueRuntimeConfig,
@@ -30,6 +31,7 @@ interface QueueWorkerTransport {
 
 function createQueueWorkerTransport(options: {
 	readonly redisUrl: string;
+	readonly logger?: LogWriter;
 	readonly registry: JobRegistry | (() => JobRegistry);
 	readonly queueServices: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'>;
 	readonly name?: string;
@@ -42,9 +44,9 @@ function createQueueWorkerTransport(options: {
 		registry: JobRegistry,
 	) => QueueWorkerAdapter;
 }): QueueWorkerTransport {
-	const runtime = snapshotQueueRuntimeConfig(options.runtime ?? resolveQueueRuntimeConfig());
+	const runtime = snapshotQueueRuntimeConfig(options.runtime ?? DEFAULT_QUEUE_RUNTIME_CONFIG);
 
-	const retryPolicy = snapshotQueueRetryPolicy(options.retryPolicy ?? resolveQueueConfig());
+	const retryPolicy = snapshotQueueRetryPolicy(options.retryPolicy ?? DEFAULT_QUEUE_RETRY_POLICY);
 
 	const concurrency = snapshotQueueConcurrency(
 		options.concurrency === undefined ? (runtime.concurrency ?? 1) : options.concurrency,
@@ -126,7 +128,11 @@ function createQueueWorkerTransport(options: {
 
 			const selected = worker;
 
-			running = track(Promise.resolve().then(() => selected.run()));
+			running = track(
+				Promise.resolve().then(() =>
+					runWithLogger(options.logger ?? appLogger, () => selected.run()),
+				),
+			);
 			void running.catch(() => {});
 
 			return running;
@@ -144,7 +150,9 @@ function createQueueWorkerTransport(options: {
 
 			const poll = selected.processNext.bind(selected);
 
-			return track(Promise.resolve().then(() => poll()));
+			return track(
+				Promise.resolve().then(() => runWithLogger(options.logger ?? appLogger, () => poll())),
+			);
 		},
 	});
 }

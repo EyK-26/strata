@@ -88,6 +88,7 @@ const appConfig = {
 	databaseUrl: 'postgres://strata@127.0.0.1:1/unopened_test',
 	port: 3000,
 	shutdownTimeoutMs: 30000,
+	logLevel: 'info' as const,
 };
 
 async function registerConfig(provider: ServiceProvider): Promise<ConfigStore> {

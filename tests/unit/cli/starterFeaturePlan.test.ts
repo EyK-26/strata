@@ -22,12 +22,18 @@ import {
 	renderAuthModule,
 	renderAuthProvider,
 } from '../../../packages/strata-starter/src/renderAuth.ts';
-import { renderCreateAppTs } from '../../../packages/strata-starter/src/renderBootstrap.ts';
+import {
+	renderCreateAppTs,
+	renderScheduleTs,
+} from '../../../packages/strata-starter/src/renderBootstrap.ts';
 import {
 	renderEnvExample,
 	renderPackageJson,
 } from '../../../packages/strata-starter/src/renderEnv.ts';
-import { renderStarterSchemaMigration } from '../../../packages/strata-starter/src/renderMigrations.ts';
+import {
+	renderAuthCredentialIndexesMigration,
+	renderStarterSchemaMigration,
+} from '../../../packages/strata-starter/src/renderMigrations.ts';
 import { renderModelsRegister } from '../../../packages/strata-starter/src/renderModels.ts';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 
@@ -53,6 +59,31 @@ afterEach(() => {
 });
 
 describe('starter feature compilation', () => {
+	test('ships credential indexes and pruning only for the installed authentication tables', () => {
+		const cookie = compileStarterFeatures(defaultLayers());
+
+		const rls = compileStarterFeatures(exampleAppLayers('hiroapp'));
+
+		const guest = compileStarterFeatures({ ...defaultLayers(), auth: 'headers', frontend: 'api' });
+
+		expect(renderScheduleTs(cookie)).toContain(
+			'authCredentialPruning: { invoke: app.invoke, tables: ["auth_one_time_tokens","sessions"] }',
+		);
+		expect(renderAuthCredentialIndexesMigration(cookie)).toContain('ON sessions (user_id)');
+		expect(renderAuthCredentialIndexesMigration(cookie)).not.toContain('api_tokens');
+
+		const indexed = renderAuthCredentialIndexesMigration(rls);
+
+		expect(renderScheduleTs(rls)).toContain(
+			'authCredentialPruning: { invoke: app.operations, tables: ["auth_one_time_tokens","sessions","api_tokens"] }',
+		);
+		expect(indexed).toContain('ON api_tokens (expires_at, id) WHERE expires_at IS NOT NULL');
+		expect(indexed).toContain('DROP INDEX IF EXISTS idx_auth_one_time_tokens_user_id');
+		expect(rls.artifacts).toContain('src/db/migrations/0008_auth_credential_indexes.ts');
+		expect(renderScheduleTs(guest)).not.toContain('authCredentialPruning');
+		expect(guest.artifacts).not.toContain('src/db/migrations/0008_auth_credential_indexes.ts');
+	});
+
 	test('freezes an independent snapshot and derives capabilities and requirements', () => {
 		const input = exampleAppLayers('hiroapp');
 
@@ -109,7 +140,7 @@ describe('starter feature compilation', () => {
 		});
 		expect(plan.artifacts).toContain('src/bootstrap/pendingMfa.ts');
 		expect(plan.artifacts).not.toContain('src/http/controllers/AuthWebController.ts');
-		for (const extra of ['oauthGithub', 'oidc'] as const) {
+		for (const extra of ['oauthGithub', 'oidc', 'saml'] as const) {
 			const selected = { ...layers, extras: { ...layers.extras, [extra]: true } };
 
 			expect(() => compileStarterFeatures(selected)).toThrow(
@@ -146,7 +177,7 @@ describe('starter feature compilation', () => {
 		mkdirSync(options.targetDir);
 		writeFileSync(join(options.targetDir, 'sentinel'), 'user data');
 		expect(() => generateProject({ ...options, force: true })).toThrow(
-			'--force does not overwrite',
+			'existing projects are never overwritten',
 		);
 		expect(readFileSync(join(options.targetDir, 'sentinel'), 'utf8')).toBe('user data');
 	});
@@ -322,7 +353,7 @@ describe('compiled decision consumption', () => {
 		).toBeUndefined();
 	});
 
-	test.each(['mfa', 'oauthGithub', 'oidc', 'emailVerification', 'scim'] as const)(
+	test.each(['mfa', 'oauthGithub', 'oidc', 'saml', 'emailVerification', 'scim'] as const)(
 		'rejects unsupported %s before creating even the output parent',
 		(extra) => {
 			const options = fixture();
@@ -331,7 +362,7 @@ describe('compiled decision consumption', () => {
 			options.layers.auth = 'headers';
 			options.layers.extras[extra] = true;
 			expect(() => generateProject(options)).toThrow(
-				extra === 'oauthGithub' || extra === 'oidc'
+				extra === 'oauthGithub' || extra === 'oidc' || extra === 'saml'
 					? 'requires React with cookie authentication'
 					: 'unsupported with headers',
 			);

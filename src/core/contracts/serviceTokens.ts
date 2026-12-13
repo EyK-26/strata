@@ -5,7 +5,9 @@ import type { AuthReader } from '../auth/authReader';
 import type { PolicyAuthorizer, PolicyRegistry } from '../auth/policy';
 import type { EventDispatcher } from '../events/eventBusClass';
 import type { ThrottleQuotaPolicy, ThrottleStore } from '../http/throttleMiddleware';
+import type { LogWriter } from '../logging/logger';
 import type { MailSender } from '../mail/mailer';
+import type { PrometheusRegistry } from '../metrics/prometheus';
 import type { QueueDispatcher } from '../queue/index';
 import type { QueueServices } from '../queue/queueServices';
 import type { Storage } from '../storage/storage';
@@ -37,6 +39,10 @@ const CORE_HTTP_THROTTLE_STORE_TOKEN =
 	createServiceToken<SharedThrottleStore>('core.httpThrottleStore');
 
 const CORE_TRACING_RUNTIME_TOKEN = createServiceToken<TracingRuntime>('core.tracingRuntime');
+
+const CORE_HTTP_METRICS_TOKEN = createServiceToken<PrometheusRegistry>('core.httpMetrics');
+
+const CORE_LOGGER_TOKEN = createServiceToken<LogWriter>('core.logger');
 
 const CORE_MAIL_TOKEN = createServiceToken<MailSender>('core.mail');
 
@@ -111,8 +117,10 @@ export {
 	CORE_CONFIG_TOKEN,
 	CORE_EVENT_BUS_TOKEN,
 	CORE_HTTP_CLEANUP_TOKEN,
+	CORE_HTTP_METRICS_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	CORE_JSON_RESPONSE_POLICY_TOKEN,
+	CORE_LOGGER_TOKEN,
 	CORE_MAIL_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,

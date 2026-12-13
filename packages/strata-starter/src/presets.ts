@@ -12,6 +12,7 @@ const noneExtras: CorporateExtras = {
 	metrics: false,
 	oauthGithub: false,
 	oidc: false,
+	saml: false,
 	billing: false,
 	webhooks: false,
 };
@@ -23,6 +24,7 @@ const enterpriseExtras: CorporateExtras = {
 	metrics: true,
 	oauthGithub: false,
 	oidc: false,
+	saml: false,
 	billing: false,
 	webhooks: false,
 };

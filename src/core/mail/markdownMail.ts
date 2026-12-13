@@ -11,14 +11,6 @@ interface RenderedMarkdownMail {
 	text: string;
 }
 
-function escapeHtml(value: string): string {
-	return value
-		.replace(/&/g, '&amp;')
-		.replace(/</g, '&lt;')
-		.replace(/>/g, '&gt;')
-		.replace(/"/g, '&quot;');
-}
-
 function stripMarkdown(markdown: string): string {
 	return markdown
 		.replace(/^#{1,6}\s+/gm, '')
@@ -37,11 +29,11 @@ function markdownToHtml(markdown: string): string {
 }
 
 function wrapMarkdownMailLayout(bodyHtml: string, options: MarkdownMailLayoutOptions = {}): string {
-	const title = escapeHtml(options.title ?? 'GetStrata');
+	const title = Bun.escapeHTML(options.title ?? 'GetStrata');
 
-	const preview = escapeHtml(options.preview ?? '');
+	const preview = Bun.escapeHTML(options.preview ?? '');
 
-	const footer = escapeHtml(options.footer ?? 'Sent by GetStrata');
+	const footer = Bun.escapeHTML(options.footer ?? 'Sent by GetStrata');
 
 	return `<!DOCTYPE html>
 <html lang="en">

@@ -1,10 +1,13 @@
 /** Installed RLS exporter SQL-scope proof. HTTP is intercepted at the outbound boundary. */
 import assert from 'node:assert/strict';
 
-import { type AuditExportSql, exportPendingAuditLogs } from '@getstrata/core/audit/exportAuditLogs';
+import {
+	type AuditExportSql,
+	exportPendingAuditLogs,
+	writeAuditEvent,
+} from '@getstrata/core/audit/exportAuditLogs';
 import type { Application } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 
 const application: {
 	bootstrapApp(options: { migrate: false; mode: 'command' }): Promise<{
@@ -32,15 +35,15 @@ const runSql: AuditExportSql = (work) => {
 	);
 };
 async function createPending(action: string) {
-	return runSql(async (selected) => {
-		const [row] = await selected.execute<{ id: number }>({
-			text: "INSERT INTO audit_log(action,subject_type,payload,created_at) VALUES($1,'qualification',$2::jsonb,NOW()) RETURNING id",
-			params: [action, { action }],
-		});
-		assert.ok(row);
-		return row;
-	});
+	return runSql(async (selected) => ({
+		id: await writeAuditEvent(selected, {
+			action,
+			subjectType: 'qualification',
+			payload: { action, token: 'qualification-must-redact' },
+		}),
+	}));
 }
+
 async function exportedAt(id: number) {
 	return runSql(async (selected) => {
 		const [row] = await selected.execute<{ exported_at: Date | null }>({
@@ -53,8 +56,7 @@ async function exportedAt(id: number) {
 }
 const originalFetch = globalThis.fetch;
 try {
-	setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
-	process.env.SIEM_EXPORT_URL = 'https://siem.example.test/qualification';
+	process.env.SIEM_EXPORT_URL = 'https://1.1.1.1/qualification';
 	process.env.SIEM_EXPORT_TOKEN = 'qualification-only-token';
 	const first = await createPending('snapshot.selected');
 	let arriving: { id: number } | undefined;
@@ -71,6 +73,8 @@ try {
 			);
 			assert.equal(new Headers(init?.headers).get('content-type'), 'application/json');
 			assert.equal(JSON.parse(String(init?.body)).events.length, 1);
+			assert.equal(typeof JSON.parse(String(init?.body)).events[0].event_id, 'string');
+			assert.equal(String(init?.body).includes('qualification-must-redact'), false);
 			arriving = await createPending('snapshot.arriving');
 			return new Response(null, { status: 200 });
 		},
@@ -112,7 +116,6 @@ try {
 	);
 } finally {
 	globalThis.fetch = originalFetch;
-	resetDnsLookupForTests();
 	delete process.env.SIEM_EXPORT_URL;
 	delete process.env.SIEM_EXPORT_TOKEN;
 	const outcome = await app.application.stop();

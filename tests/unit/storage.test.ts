@@ -491,35 +491,20 @@ describe('storage', () => {
 		expect(await driver.delete('/reports/summary.txt')).toBeUndefined();
 	});
 
-	test('resolveS3Config reads AWS environment variables', () => {
-		const previous = {
-			AWS_ACCESS_KEY_ID: process.env.AWS_ACCESS_KEY_ID,
-			AWS_SECRET_ACCESS_KEY: process.env.AWS_SECRET_ACCESS_KEY,
-			AWS_BUCKET: process.env.AWS_BUCKET,
-			AWS_REGION: process.env.AWS_REGION,
+	test('resolveS3Config reads the supplied AWS environment', () => {
+		const env = {
+			AWS_ACCESS_KEY_ID: 'key',
+			AWS_SECRET_ACCESS_KEY: 'secret',
+			AWS_BUCKET: 'bucket',
+			AWS_REGION: 'eu-west-1',
 		};
 
-		process.env.AWS_ACCESS_KEY_ID = 'key';
-		process.env.AWS_SECRET_ACCESS_KEY = 'secret';
-		process.env.AWS_BUCKET = 'bucket';
-		process.env.AWS_REGION = 'eu-west-1';
-
-		try {
-			expect(resolveS3Config()).toEqual({
-				accessKeyId: 'key',
-				secretAccessKey: 'secret',
-				bucket: 'bucket',
-				region: 'eu-west-1',
-			});
-		} finally {
-			for (const [key, value] of Object.entries(previous)) {
-				if (value === undefined) {
-					delete process.env[key];
-				} else {
-					process.env[key] = value;
-				}
-			}
-		}
+		expect(resolveS3Config(env)).toEqual({
+			accessKeyId: 'key',
+			secretAccessKey: 'secret',
+			bucket: 'bucket',
+			region: 'eu-west-1',
+		});
 	});
 
 	test('createStorageDriver defaults to local storage', () => {

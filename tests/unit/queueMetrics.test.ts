@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { prometheusRegistry } from '@getstrata/core/metrics/prometheus';
+import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { collectQueueMetrics } from '@getstrata/core/queue/queueMetrics';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
+
+const prometheusRegistry = new PrometheusRegistry();
 
 describe('prometheusRegistry.getHttpRequestSummary', () => {
 	test('summarizes request counts by status and path', () => {

@@ -1,6 +1,7 @@
+import { auditLogStatements } from '../../../src/core/audit/auditSchema.ts';
 import { generatedRlsBootstrapSql } from '../../../src/core/tenant/enableTenantRls.ts';
 
-import type { StarterFeaturePlan } from './featurePlan.ts';
+import { starterCredentialTables, type StarterFeaturePlan } from './featurePlan.ts';
 
 const ENSURE_IMPORT = `import { ensureAppDatabase } from "../bootstrap/ensureDatabase.ts";\n`;
 
@@ -37,6 +38,8 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
     exception ${d.text} NOT NULL,
     failed_at ${d.timestamp}
   )`);
+
+	statements.push(...auditLogStatements());
 
 	if (plan.decisions.schemaTenants) {
 		statements.push(`CREATE TABLE IF NOT EXISTS tenant (
@@ -88,7 +91,9 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 		statements.push(
 			'ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()',
 		);
+	}
 
+	if (plan.decisions.saml) {
 		statements.push(`CREATE TABLE IF NOT EXISTS auth_saml_assertions (
     assertion_id ${d.keyText} PRIMARY KEY,
     consumed_at ${d.timestamp}
@@ -111,7 +116,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	const rlsOn = plan.decisions.rls;
 
 	if (rlsOn) {
-		const rlsTables = plan.decisions.users ? ['users'] : [];
+		const rlsTables = ['audit_log', ...(plan.decisions.users ? ['users'] : [])];
 
 		const userOwnedTables: string[] = [];
 
@@ -281,20 +286,23 @@ ${invocation}
 
 export async function migrate(input: Readonly<Record<string, string | undefined>> = process.env) {
   const environment = databaseEnvironment(input);
-${ensureCall()}  await withMigrationDatabase(async (db) => {
-    await migrateDatabase(db, await loadStarterMigrations());
+${ensureCall()}  return withMigrationDatabase(async (db) => {
+    return migrateDatabase(db, await loadStarterMigrations(), {
+      onMigration: (name) => console.log(\`Migrating \${name}...\`),
+    });
   }, { environment });
 }
 
 if (import.meta.main) {
-  await migrate();
-  console.log("Database migrated.");
+  const applied = await migrate();
+
+  console.log(applied ? \`Applied \${applied} migration(s).\` : "No pending migrations.");
 }
 `;
 }
 
 function dropTables(plan: StarterFeaturePlan): string[] {
-	const ordered: string[] = ['failed_job'];
+	const ordered: string[] = ['failed_job', 'audit_log'];
 
 	if (plan.decisions.token) {
 		ordered.push('api_tokens');
@@ -302,6 +310,9 @@ function dropTables(plan: StarterFeaturePlan): string[] {
 
 	if (plan.decisions.cookie) {
 		ordered.push('sessions');
+	}
+
+	if (plan.decisions.saml) {
 		ordered.push('auth_saml_assertions');
 	}
 
@@ -416,6 +427,40 @@ export default createAccountStateMigration("0006_account_state", "pgsql", { sess
 `;
 }
 
+function renderAuthCredentialIndexesMigration(plan: StarterFeaturePlan): string {
+	const indexes = starterCredentialTables(plan).flatMap((table) => [
+		{ name: `idx_${table}_user_id`, table, columns: 'user_id' },
+		{ name: `idx_${table}_expiry`, table, columns: 'expires_at, id' },
+	]);
+
+	const upCalls = indexes.map(({ name, table, columns }) => {
+		const predicate = columns === 'user_id' ? '' : ' WHERE expires_at IS NOT NULL';
+
+		const sql = `CREATE INDEX IF NOT EXISTS ${name} ON ${table} (${columns})${predicate}`;
+
+		return `    await db.unsafe(${JSON.stringify(sql)});`;
+	});
+
+	const downCalls = indexes
+		.toReversed()
+		.map(({ name }) => `    await db.unsafe("DROP INDEX IF EXISTS ${name}");`);
+
+	return `import type { Migration } from "@getstrata/core/database/migrations/types";
+
+const migration: Migration = {
+  name: "0008_auth_credential_indexes",
+  async up(db) {
+${upCalls.join('\n')}
+  },
+  async down(db) {
+${downCalls.join('\n')}
+  },
+};
+
+export default migration;
+`;
+}
+
 function renderOutboxMigration(plan: StarterFeaturePlan): string {
 	const rls = plan.decisions.rls;
 
@@ -428,6 +473,7 @@ export default createOutboxMigration("0005_outbox", "pgsql", { rls: ${rls} });
 export {
 	SQL_COLUMNS,
 	renderAccountStateMigration,
+	renderAuthCredentialIndexesMigration,
 	renderFreshTs,
 	renderMigrateTs,
 	renderMigrationRuntimeTs,

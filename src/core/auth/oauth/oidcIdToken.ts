@@ -1,6 +1,7 @@
 import { createHash, createPublicKey, createVerify, type KeyObject } from 'node:crypto';
 
 import { safeFetch } from '../../security/safeFetch';
+import type { DnsLookup } from '../../security/safeUrl';
 import { timingSafeCompareString } from '../../security/timingSafeCompare';
 import { decodeJwtClaims, decodeJwtHeader, type JwtPayload } from '../jwt';
 
@@ -21,6 +22,7 @@ interface JsonWebKeyLike {
 const JWKS_TTL_MS = 60 * 60 * 1000;
 
 interface OidcNetworkPolicy {
+	readonly lookup?: DnsLookup;
 	readonly production: boolean;
 	readonly allowPrivate?: boolean;
 }
@@ -48,6 +50,7 @@ interface OidcVerificationOptions {
 function createOidcClient(input: OidcNetworkPolicy = { production: true }): OidcClient {
 	if (
 		typeof input.production !== 'boolean' ||
+		(input.lookup !== undefined && typeof input.lookup !== 'function') ||
 		(input.allowPrivate !== undefined && typeof input.allowPrivate !== 'boolean')
 	) {
 		throw new TypeError('OIDC requires an explicit valid network policy.');
@@ -128,8 +131,10 @@ function oidcSafeFetchOptions(
 	allowPrivate: boolean;
 	timeoutMs: number;
 	maxRedirects: number;
+	lookup?: DnsLookup;
 } {
 	return {
+		lookup: policy.lookup,
 		production: policy.production,
 		allowHttp: !policy.production,
 		allowPrivate: oidcOutboundAllowsPrivate(url, policy),

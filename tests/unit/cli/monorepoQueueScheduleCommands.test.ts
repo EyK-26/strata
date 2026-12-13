@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 import { SQL } from 'bun';
 
 import {
@@ -28,7 +27,6 @@ const restores: Array<() => Promise<void> | void> = [];
 
 afterEach(async () => {
 	globalThis.fetch = originalFetch;
-	resetDnsLookupForTests();
 	while (restores.length) {
 		await restores.pop()?.();
 	}
@@ -203,7 +201,7 @@ describe('monorepo schedule:run command', () => {
 		const db = await postgresWorkspace({
 			TENANCY_DRIVER: tenancy,
 			FEATURE_SIEM_EXPORT: 'true',
-			SIEM_EXPORT_URL: 'http://hooks.example.com/siem-schedule-run',
+			SIEM_EXPORT_URL: 'http://1.1.1.1/siem-schedule-run',
 		});
 
 		await db.exec(
@@ -225,7 +223,6 @@ describe('monorepo schedule:run command', () => {
 			expect(await db.runtimeAll('SELECT id FROM audit_log')).toEqual([]);
 		}
 
-		setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
 		const delivered = mock(
 			async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
 				expect(init?.method).toBe('POST');

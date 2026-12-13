@@ -4,6 +4,7 @@ import {
 	authUserFromOutcome,
 } from '@getstrata/core/auth/authOutcome';
 import { UnprocessableEntityError } from '@getstrata/core/errors/http';
+import type { AuthEvents } from '@getstrata/core/security/securityEvents';
 
 import type {
 	AuthAccountLookup,
@@ -27,6 +28,7 @@ type BasicAuthGuardOptions = {
 	mfaSecrets: MfaSecretCodec;
 	tokenPepper?: string;
 	credentialAdmission?: CredentialAdmission;
+	authEvents?: AuthEvents;
 	persistRecovery(record: AuthUserRecord, hash: string): Promise<boolean>;
 	persistTotp?(record: AuthUserRecord, step: number): Promise<boolean>;
 } & (
@@ -111,10 +113,28 @@ class BasicAuthGuard implements AuthGuard {
 		}
 	}
 
-	authenticate(request: Request): Promise<AuthOutcome> {
-		return authenticateProof('basic', authorizationScheme(request) === 'basic', () =>
+	async authenticate(request: Request): Promise<AuthOutcome> {
+		const outcome = await authenticateProof('basic', authorizationScheme(request) === 'basic', () =>
 			this.resolveUser(request),
 		);
+
+		const events = this.options.authEvents;
+
+		if (events && outcome.status !== 'absent') {
+			if (outcome.status === 'authenticated') {
+				events.recordBasic(request, 'success');
+			} else if (outcome.status === 'invalid') {
+				events.recordBasic(request, 'denied');
+			} else {
+				const rateLimited =
+					outcome.error instanceof CredentialAdmissionError &&
+					outcome.error.response.status === 429;
+
+				events.recordBasic(request, rateLimited ? 'rate-limited' : 'unavailable');
+			}
+		}
+
+		return outcome;
 	}
 	async resolve(request: Request): Promise<AuthUser | null> {
 		return authUserFromOutcome(await this.authenticate(request));

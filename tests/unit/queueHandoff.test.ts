@@ -330,9 +330,7 @@ describe('authenticated queue identity handoff', () => {
 
 			const queue = new ResilientQueue(services, registry, policy);
 
-			await expect(
-				createIdentityQueue(queue, registry, handoff, identity).dispatch(job, {}),
-			).rejects.toThrow('failure');
+			await createIdentityQueue(queue, registry, handoff, identity).dispatch(job, {});
 			const [stored] = await services.listRecent();
 
 			expect(stored?.handoff).toBeString();

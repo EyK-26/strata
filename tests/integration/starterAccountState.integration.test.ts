@@ -17,6 +17,7 @@ import type {
 import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import type { Model } from '@getstrata/core/database/model';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
+import { AuthEvents } from '@getstrata/core/security/securityEvents';
 import { generateTotp } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
 
@@ -28,6 +29,7 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../packages/strata-starter/src/parseArgs.ts';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../helpers/freePort.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../helpers/jsonCsrf';
 import { createOperationsRole } from '../helpers/operationsRole';
@@ -147,12 +149,12 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 			CACHE_DRIVER: 'array',
 			QUEUE_DRIVER: 'sync',
 			MAIL_DRIVER: 'log',
-			KMS_ENCRYPTION_KEY: 'a'.repeat(64),
+			KMS_ENCRYPTION_KEYRING: encryptionKeyring('a'.repeat(64)),
 			FEATURE_MFA: 'true',
 			FEATURE_API_TOKENS: 'true',
 			FEATURE_REGISTRATION: 'true',
 		});
-		delete process.env.KMS_ENCRYPTION_KEYRING;
+		delete process.env.KMS_ENCRYPTION_KEY;
 		delete process.env.KMS_ENCRYPTION_ACTIVE_KEY;
 
 		if (!adminSource || !runtimeSource) {
@@ -893,7 +895,16 @@ for (const tenancy of ['rls'] as const) {
 
 				const mails: Array<{ body: string }> = [];
 
+				const resets: unknown[] = [];
+
+				const capture = (_message: string, context?: Record<string, unknown>) => {
+					if (context?.event === 'auth.password-reset') {
+						resets.push(context.outcome);
+					}
+				};
+
 				const services = {
+					events: new AuthEvents({ info: capture, warn: capture }),
 					mfaSecrets: createMfaSecretCodec(process.env),
 					config: {
 						tokenPepper: resolveTokenPepper(process.env),
@@ -1072,6 +1083,7 @@ for (const tenancy of ['rls'] as const) {
 					expect(await count(id)).toBe(0);
 					expect(await count(neighborId)).toBe(1);
 					expect(await reset(second)).toBe(false);
+					expect(resets).toEqual(['denied', 'success', 'denied']);
 				} finally {
 					await boot.context.dispose();
 				}

@@ -64,7 +64,6 @@ const SECRETS_TO_ROTATE = [
 	'SCIM_BEARER_TOKEN',
 	'JWT_SECRET',
 	'OAUTH_STATE_SECRET',
-	'KMS_ENCRYPTION_KEY',
 	'STRIPE_WEBHOOK_SECRET',
 	'ADMIN_API_TOKEN',
 	'MEMBER_API_TOKEN',
@@ -168,7 +167,7 @@ function keyringKeys(raw: string | undefined): { active: unknown; lookup: unknow
 
 	return {
 		active: keys.get(String(config.get('activeKeyId'))),
-		lookup: [config.get('lookupKey'), config.get('legacyV1Key')],
+		lookup: [config.get('lookupKey')],
 	};
 }
 
@@ -176,12 +175,6 @@ function keyringKeys(raw: string | undefined): { active: unknown; lookup: unknow
 function assertEncryptionKeys(env: Record<string, string | undefined>): void {
 	const published = (value: unknown) =>
 		typeof value === 'string' && isPublishedEncryptionKey(value.trim());
-
-	if (published(env.KMS_ENCRYPTION_KEY)) {
-		throw new Error(
-			'Production startup blocked: KMS_ENCRYPTION_KEY uses the published example key. Generate one with `openssl rand -hex 32`.',
-		);
-	}
 
 	const { active, lookup } = keyringKeys(env.KMS_ENCRYPTION_KEYRING);
 
@@ -192,8 +185,8 @@ function assertEncryptionKeys(env: Record<string, string | undefined>): void {
 	}
 
 	if (lookup.some(published)) {
-		console.warn(
-			'[production] KMS_ENCRYPTION_KEYRING keeps the published example key as its lookup key. Lookup hashes made with it can be recomputed by anyone; plan a re-hash.',
+		throw new Error(
+			'Production startup blocked: KMS_ENCRYPTION_KEYRING uses a published lookup key. Generate a separate private lookup key.',
 		);
 	}
 }
@@ -277,16 +270,6 @@ function assertFeatureProductionSecrets(env: Record<string, string | undefined>)
 				'Production startup blocked: rotate SCIM_BEARER_TOKEN away from published test defaults.',
 			);
 		}
-	}
-
-	if (
-		(envFlagEnabled(env.FEATURE_FIELD_ENCRYPTION) || envFlagEnabled(env.FEATURE_MFA)) &&
-		!env.KMS_ENCRYPTION_KEY?.trim() &&
-		!env.KMS_ENCRYPTION_KEYRING
-	) {
-		throw new Error(
-			'Production startup blocked: set KMS_ENCRYPTION_KEY or KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled.',
-		);
 	}
 
 	if (envFlagEnabled(env.FEATURE_SAML)) {
@@ -506,7 +489,14 @@ function assertPublicAppUrl(env: Record<string, string | undefined>): void {
 
 function assertProductionSecrets(env: Record<string, string | undefined> = process.env): void {
 	// Explicit keyring configuration is validated at boot, also in development.
-	resolveFieldEncryptionKeyring(env);
+	const encryption = resolveFieldEncryptionKeyring(env);
+
+	if (
+		(envFlagEnabled(env.FEATURE_FIELD_ENCRYPTION) || envFlagEnabled(env.FEATURE_MFA)) &&
+		!encryption
+	) {
+		throw new Error('Set KMS_ENCRYPTION_KEYRING when field encryption or MFA is enabled.');
+	}
 
 	if (!isProductionEnv(env)) {
 		return;

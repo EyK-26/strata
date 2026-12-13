@@ -1,6 +1,7 @@
 import { assertServiceToken, type ServiceToken } from '@getstrata/core/contracts/token';
 
 import type { TransportDefinition } from '../../contracts/application';
+import { appLogger, type LogWriter, runWithLogger } from '../../logging/logger';
 
 import type { SqlOutbox } from './index';
 
@@ -19,7 +20,7 @@ interface OutboxWorkerTransport {
 /** One application resource owns actual polling; SQL/pins remain in the canonical graph. */
 function createOutboxWorkerTransport(
 	token: ServiceToken<SqlOutbox>,
-	options: Readonly<{ pollMs?: number; name?: string }> = {},
+	options: Readonly<{ pollMs?: number; name?: string; logger?: LogWriter }> = {},
 ): OutboxWorkerTransport {
 	assertServiceToken(token);
 	const name = options.name ?? 'outbox.worker';
@@ -139,7 +140,7 @@ function createOutboxWorkerTransport(
 				.then(() =>
 					controller.signal.aborted || applicationShutdown?.aborted
 						? undefined
-						: selected.work(workOptions),
+						: runWithLogger(options.logger ?? appLogger, () => selected.work(workOptions)),
 				)
 				.catch((error: unknown) => {
 					if (

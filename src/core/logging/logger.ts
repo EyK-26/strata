@@ -1,3 +1,8 @@
+import { currentRequestMeta } from '../http/requestMetaContext';
+import { createAsyncContextStore } from '../runtime/asyncContextStore';
+import { currentTenant } from '../tenant/tenantContext';
+import { traceContextStorage } from '../tracing/traceContext';
+
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 interface LogContext {
@@ -5,47 +10,293 @@ interface LogContext {
 	[key: string]: unknown;
 }
 
-class Logger {
-	constructor(private readonly channel = 'app') {}
+interface LogWriter {
+	debug(message: string, context?: LogContext): void;
+	info(message: string, context?: LogContext): void;
+	warn(message: string, context?: LogContext): void;
+	error(message: string, context?: LogContext): void;
+}
 
-	private write(level: LogLevel, message: string, context: LogContext = {}): void {
-		const entry = {
-			level,
-			channel: this.channel,
-			message,
-			timestamp: new Date().toISOString(),
-			...context,
-		};
+/** Completion means the sink accepted this line; an asynchronous sink must report backpressure. */
+interface LogSink {
+	write(line: string, level: LogLevel): void | Promise<void>;
+	flush?(): void | Promise<void>;
+	close?(): void | Promise<void>;
+}
 
-		const line = JSON.stringify(entry);
+interface LoggerOptions {
+	readonly level?: LogLevel;
+	readonly sink?: LogSink;
+	/** Enable only in development: arbitrary error text can contain application data. */
+	readonly errorDetails?: boolean;
+}
 
+const levels: Readonly<Record<LogLevel, number>> = { debug: 0, info: 1, warn: 2, error: 3 };
+
+const loggerContext = createAsyncContextStore<LogWriter>('@getstrata/logger');
+
+function runWithLogger<T>(logger: LogWriter, work: () => T): T {
+	return logger === appLogger ? work() : loggerContext.run(logger, work);
+}
+
+const consoleLogSink: LogSink = Object.freeze({
+	write(line: string, level: LogLevel) {
 		if (level === 'error') {
 			console.error(line);
+		} else {
+			console.log(line);
+		}
+	},
+});
 
+/** Bun acknowledges each write before the owning buffer admits the next one to native output. */
+const standardLogSink: LogSink = Object.freeze({
+	async write(line: string, level: LogLevel) {
+		await Bun.write(level === 'error' ? Bun.stderr : Bun.stdout, line + '\n');
+	},
+});
+
+const sensitive =
+	/password|secret|token|authorization|cookie|credential|api.?key|session|payload|body|headers|email|address|useragent/i;
+
+function text(value: string, maximum = 1024): string {
+	return value
+		.slice(0, maximum)
+		.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[redacted]@')
+		.replace(/\b(Bearer|Basic)\s+[^\s,;]+/gi, '$1 [redacted]')
+		.replace(/\b(password|secret|token|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]');
+}
+
+function own(value: object, key: string): unknown {
+	const descriptor = Object.getOwnPropertyDescriptor(value, key);
+
+	return descriptor && 'value' in descriptor ? descriptor.value : undefined;
+}
+
+/** Never execute accessors/toJSON, inspect native request objects, or traverse unbounded graphs. */
+function serializeContext(context: LogContext, details: boolean): Record<string, unknown> {
+	const seen = new WeakSet<object>();
+
+	let remaining = 128;
+
+	function visit(value: unknown, depth: number): unknown {
+		if (depth > 4 || remaining-- <= 0) {
+			return '[truncated]';
+		}
+
+		if (typeof value === 'string') {
+			return text(value);
+		}
+
+		if (typeof value === 'bigint') {
+			return text(value.toString());
+		}
+
+		if (value === null || typeof value === 'boolean') {
+			return value;
+		}
+
+		if (typeof value === 'number') {
+			return Number.isFinite(value) ? value : String(value);
+		}
+
+		if (typeof value !== 'object') {
+			return undefined;
+		}
+
+		if (seen.has(value)) {
+			return '[circular]';
+		}
+
+		seen.add(value);
+
+		if (value instanceof Error) {
+			const name = own(value, 'name') ?? own(Object.getPrototypeOf(value), 'name');
+
+			const code = own(value, 'code');
+
+			const result: Record<string, unknown> = {
+				name:
+					typeof name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name) ? name : 'Error',
+				message:
+					details && typeof own(value, 'message') === 'string'
+						? text(String(own(value, 'message')))
+						: '[redacted]',
+			};
+
+			if (typeof code === 'string' && /^[A-Z0-9_]{1,64}$/.test(code)) {
+				result.code = code;
+			}
+
+			if (details && typeof own(value, 'stack') === 'string') {
+				result.stack = text(String(own(value, 'stack')), 4096);
+			}
+
+			const cause = own(value, 'cause');
+
+			if (cause !== undefined) {
+				result.cause = cause instanceof Error || details ? visit(cause, depth + 1) : '[redacted]';
+			}
+
+			if (value instanceof AggregateError) {
+				const errors = own(value, 'errors');
+
+				if (Array.isArray(errors)) {
+					const length = own(errors, 'length');
+
+					result.errors = Array.from(
+						{ length: typeof length === 'number' ? Math.min(length, 32) : 0 },
+						(_, index) => {
+							const error = own(errors, String(index));
+
+							return error instanceof Error || details ? visit(error, depth + 1) : '[redacted]';
+						},
+					);
+				}
+			}
+
+			return result;
+		}
+
+		if (Array.isArray(value)) {
+			const length = own(value, 'length');
+
+			return Array.from(
+				{ length: typeof length === 'number' ? Math.min(length, 32) : 0 },
+				(_, index) => visit(own(value, String(index)), depth + 1),
+			);
+		}
+
+		if (![Object.prototype, null].includes(Object.getPrototypeOf(value))) {
+			return '[redacted]';
+		}
+
+		const result: Record<string, unknown> = Object.create(null);
+
+		for (const key of Object.keys(value).slice(0, 32)) {
+			if (remaining <= 0) {
+				break;
+			}
+
+			const field = own(value, key);
+
+			const hidden =
+				sensitive.test(key) ||
+				(!details && /^(error|exception|stack|cause)$/i.test(key) && !(field instanceof Error));
+
+			result[text(key, 128)] = hidden ? '[redacted]' : visit(field, depth + 1);
+		}
+
+		return result;
+	}
+
+	const result = visit(context, 0);
+
+	return result && typeof result === 'object' && !Array.isArray(result)
+		? Object.fromEntries(Object.entries(result))
+		: {};
+}
+
+class Logger implements LogWriter {
+	private readonly level: LogLevel;
+	private readonly sink: LogSink;
+	private readonly details: boolean;
+	private failures = 0;
+
+	constructor(
+		private readonly channel = 'app',
+		options: LoggerOptions = {},
+	) {
+		this.level = options.level ?? 'debug';
+
+		if (!Object.hasOwn(levels, this.level)) {
+			throw new TypeError('Invalid log level.');
+		}
+
+		this.sink = options.sink ?? consoleLogSink;
+		this.details = options.errorDetails ?? false;
+	}
+
+	get failedWrites(): number {
+		return this.failures;
+	}
+
+	private write(level: LogLevel, message: string, context: LogContext = {}): void {
+		if (levels[level] < levels[this.level]) {
 			return;
 		}
 
-		console.log(line);
+		try {
+			const meta = currentRequestMeta();
+
+			const trace = traceContextStorage.getStore();
+
+			const tenant = currentTenant();
+
+			const fixed = {
+				level,
+				channel: text(this.channel, 128),
+				message: text(message, 2048),
+				timestamp: new Date().toISOString(),
+				requestId: meta.requestId === undefined ? undefined : text(meta.requestId, 200),
+				traceId: trace ? text(trace.traceId, 64) : undefined,
+				spanId: trace ? text(trace.spanId, 32) : undefined,
+				tenantId:
+					tenant && Number.isSafeInteger(tenant.id) ? tenant.id : meta.logCorrelation?.tenantId,
+				route: meta.routeTemplate === undefined ? undefined : text(meta.routeTemplate, 512),
+			};
+
+			let line = JSON.stringify({ ...serializeContext(context, this.details), ...fixed });
+
+			if (Buffer.byteLength(line) > 16_384) {
+				line = JSON.stringify({
+					truncated: true,
+					...fixed,
+					message: text(fixed.message, 512),
+					route: fixed.route === undefined ? undefined : text(fixed.route, 256),
+				});
+			}
+
+			const written = this.sink.write(line, level);
+
+			if (written) {
+				void Promise.resolve(written).catch(() => {
+					this.failures++;
+				});
+			}
+		} catch {
+			this.failures++;
+		}
 	}
 
 	debug(message: string, context?: LogContext): void {
 		this.write('debug', message, context);
 	}
-
 	info(message: string, context?: LogContext): void {
 		this.write('info', message, context);
 	}
-
 	warn(message: string, context?: LogContext): void {
 		this.write('warn', message, context);
 	}
-
 	error(message: string, context?: LogContext): void {
 		this.write('error', message, context);
 	}
 }
 
-const appLogger = new Logger('app');
+const fallbackLogger = new Logger('app');
 
-export type { LogContext, LogLevel };
-export { appLogger, Logger };
+const appLogger: LogWriter = {
+	debug: (message: string, context?: LogContext) =>
+		(loggerContext.getStore() ?? fallbackLogger).debug(message, context),
+	info: (message: string, context?: LogContext) =>
+		(loggerContext.getStore() ?? fallbackLogger).info(message, context),
+	warn: (message: string, context?: LogContext) =>
+		(loggerContext.getStore() ?? fallbackLogger).warn(message, context),
+	error: (message: string, context?: LogContext) =>
+		(loggerContext.getStore() ?? fallbackLogger).error(message, context),
+};
+
+export type { LogContext, LogLevel, LoggerOptions, LogSink, LogWriter };
+export { appLogger, consoleLogSink, Logger, runWithLogger, standardLogSink };
+export type { BufferedLogOptions } from './bufferedLogSink';
+export { BufferedLogSink } from './bufferedLogSink';

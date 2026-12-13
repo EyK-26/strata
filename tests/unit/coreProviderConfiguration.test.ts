@@ -14,6 +14,7 @@ test('core settings and response policy are captured before application startup'
 		APP_URL: 'https://owned.example.test',
 		AUTH_DEV_HEADERS: 'true',
 		FEATURE_ETAG: 'false',
+		QUEUE_MAX_ATTEMPTS: '5',
 	};
 
 	const owner = configured(env);
@@ -22,11 +23,13 @@ test('core settings and response policy are captured before application startup'
 	env.APP_URL = 'https://changed.invalid';
 	env.AUTH_DEV_HEADERS = 'false';
 	env.FEATURE_ETAG = 'true';
+	env.QUEUE_MAX_ATTEMPTS = '7';
 	try {
 		await owner.app.start();
 		expect(owner.config.get('app.name')).toBe('Owned');
 		expect(owner.config.get('app.url')).toBe('https://owned.example.test');
 		expect(owner.config.get('auth.allowDevHeaders')).toBe(true);
+		expect(owner.config.get('queue.maxAttempts')).toBe(5);
 		const cache = owner.context.dependencies.cache;
 
 		if (!cache) {

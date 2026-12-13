@@ -24,10 +24,6 @@
 		"#strata-orm-runtime": {
 			"types": "./dist/core/database/ormRuntime.d.ts",
 			"default": "./dist/internal/ormRuntime.js"
-		},
-		"#strata-test-state": {
-			"types": "./dist/core/testingState.d.ts",
-			"default": "./dist/internal/testingState.js"
 		}
 	},
 	"exports": {
@@ -35,11 +31,6 @@
 			"types": "./dist/framework/public-api.d.ts",
 			"import": "./dist/index.js",
 			"default": "./dist/index.js"
-		},
-		"./testing": {
-			"types": "./dist/core/testing.d.ts",
-			"import": "./dist/entries/testing.js",
-			"default": "./dist/entries/testing.js"
 		},
 		"./auth/accountState": {
 			"types": "./dist/core/auth/accountState.d.ts",
@@ -220,11 +211,6 @@
 			"types": "./dist/core/admin/formatValue.d.ts",
 			"import": "./dist/entries/admin/formatValue.js",
 			"default": "./dist/entries/admin/formatValue.js"
-		},
-		"./admin/registry": {
-			"types": "./dist/core/admin/registry.d.ts",
-			"import": "./dist/entries/admin/registry.js",
-			"default": "./dist/entries/admin/registry.js"
 		},
 		"./admin/types": {
 			"types": "./dist/core/admin/types.d.ts",

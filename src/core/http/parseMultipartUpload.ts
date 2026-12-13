@@ -1,12 +1,9 @@
 import { BadRequestError, PayloadTooLargeError } from '@getstrata/core/errors/http';
 
+import { normalizeMimeType } from './mimeType';
 import { parseMultipartUploadStream } from './streamingUpload';
 import { assertUploadContentType, uploadTextDecoder, validateUploadText } from './uploadContent';
 import { DEFAULT_UPLOAD_POLICY, isAllowedMimeType, type UploadPolicy } from './uploads';
-
-function normalizeMimeType(mimeType: string): string {
-	return mimeType.split(';')[0]?.trim().toLowerCase() || 'application/octet-stream';
-}
 
 interface ParsedUpload {
 	fileName: string;
@@ -50,7 +47,7 @@ async function validateUploadFile(
 		throw new PayloadTooLargeError(`Upload exceeds the ${maxBytes} byte limit.`);
 	}
 
-	const mimeType = normalizeMimeType(file.type.trim() || 'application/octet-stream');
+	const mimeType = normalizeMimeType(file.type) || 'application/octet-stream';
 
 	if (!isAllowedMimeType(mimeType, policy.allowUnknownMime)) {
 		throw new BadRequestError(`File type "${mimeType}" is not allowed.`);

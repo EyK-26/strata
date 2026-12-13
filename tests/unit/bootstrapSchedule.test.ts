@@ -5,7 +5,6 @@ import { type AuditExportSql, createAuditExporter } from '@getstrata/core/audit/
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 
 import {
 	createIsolatedPostgres,
@@ -80,7 +79,6 @@ async function insertPendingAuditLogs(count: number): Promise<void> {
 
 afterEach(async () => {
 	globalThis.fetch = originalFetch;
-	resetDnsLookupForTests();
 	delete process.env.SIEM_EXPORT_URL;
 	delete process.env.SIEM_EXPORT_FORMAT;
 	delete process.env.SIEM_EXPORT_BATCH_SIZE;
@@ -93,6 +91,58 @@ afterEach(async () => {
 });
 
 describe('bootstrap schedule', () => {
+	test('credential pruning requires its selected invocation and stops on lost ownership', async () => {
+		const options = {
+			environment: {},
+			auditExport: async () => 0,
+			invoke: async () => {
+				throw new Error('ordinary invocation must not run credential pruning');
+			},
+		};
+
+		const table = 'sessions';
+
+		const due = new Date('2026-01-02T03:15:00Z');
+
+		const task = createAppSchedule({
+			...options,
+			authCredentialPruning: { tables: [table] },
+		})
+			.dueTasks(due)
+			.find(({ name }) => name === 'auth-credential-prune');
+
+		if (!task) {
+			throw new Error('Expected credential pruning on the quarter hour.');
+		}
+
+		await expect(task.run(callbackContext)).rejects.toThrow('operations database');
+
+		const invoke = mock(async () => {
+			throw new Error('pruning invoked after losing ownership');
+		});
+
+		const guarded = createAppSchedule({
+			...options,
+			authCredentialPruning: { invoke, tables: [table] },
+		})
+			.dueTasks(due)
+			.find(({ name }) => name === task.name);
+
+		if (!guarded) {
+			throw new Error('Expected credential pruning.');
+		}
+
+		await expect(
+			guarded.run({
+				...callbackContext,
+				assertOwnership: async () => {
+					throw new Error('ownership lost');
+				},
+			}),
+		).rejects.toThrow('ownership lost');
+		expect(invoke).not.toHaveBeenCalled();
+	});
+
 	test('registers heartbeat and audit-export tasks', async () => {
 		const previousSiemExport = process.env.FEATURE_SIEM_EXPORT;
 
@@ -148,8 +198,7 @@ describe('bootstrap schedule', () => {
 			expect(output.logs.some((line) => line.includes('Exported'))).toBe(false);
 
 			process.env.FEATURE_SIEM_EXPORT = 'true';
-			process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-schedule';
-			setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
+			process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-schedule';
 
 			await insertPendingAuditLogs(3);
 

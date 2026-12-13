@@ -86,6 +86,7 @@ export async function createGeneratedSecurityApp(
 		`--tenancy=${tenancy}`,
 		'--auth=cookie-token-jwt',
 		'--mfa',
+		...(!options.publishedVersion ? ['--saml'] : []),
 		'--email-verification',
 		'--scim',
 		'--metrics',

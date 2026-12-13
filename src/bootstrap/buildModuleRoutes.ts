@@ -28,7 +28,7 @@ function buildModuleRoutes(
 
 	const modulePrefix = apiPrefix
 		? ''
-		: (configuration?.get<string>(APP_API_PREFIX_CONFIG_KEY) ?? configuredApiPrefix());
+		: (configuration?.get<string>(APP_API_PREFIX_CONFIG_KEY) ?? configuredApiPrefix({}));
 
 	const kernel = createHttpKernel(dependencies);
 

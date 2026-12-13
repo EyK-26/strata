@@ -5,10 +5,10 @@ import type { Job, Queue } from './index.ts';
 import type { JobRegistry } from './jobRegistry.ts';
 import { runQueueJob } from './jobRunner.ts';
 import {
+	DEFAULT_QUEUE_RETRY_POLICY,
+	DEFAULT_QUEUE_RUNTIME_CONFIG,
 	type QueueRetryPolicy,
 	type QueueRuntimeConfig,
-	resolveQueueConfig,
-	resolveQueueRuntimeConfig,
 	snapshotQueueConcurrency,
 	snapshotQueueRetryPolicy,
 	snapshotQueueRuntimeConfig,
@@ -47,7 +47,7 @@ function createProductionQueue(
 			throw new Error('QUEUE_DRIVER="redis" requires REDIS_URL to be set.');
 		}
 
-		const runtime = snapshotQueueRuntimeConfig(options.runtime ?? resolveQueueRuntimeConfig());
+		const runtime = snapshotQueueRuntimeConfig(options.runtime ?? DEFAULT_QUEUE_RUNTIME_CONFIG);
 
 		return new RedisStreamsQueue(options.redisUrl, options.registry, runtime.queueKeys);
 	}
@@ -59,7 +59,7 @@ function createProductionQueue(
 	return new ResilientQueue(
 		failedJobs,
 		options.registry,
-		snapshotQueueRetryPolicy(options.retryPolicy ?? resolveQueueConfig()),
+		snapshotQueueRetryPolicy(options.retryPolicy ?? DEFAULT_QUEUE_RETRY_POLICY),
 	);
 }
 
@@ -73,9 +73,9 @@ function createQueueWorker(
 		readonly concurrency?: number;
 	} = {},
 ): RedisStreamsWorker {
-	const runtime = snapshotQueueRuntimeConfig(options.runtime ?? resolveQueueRuntimeConfig());
+	const runtime = snapshotQueueRuntimeConfig(options.runtime ?? DEFAULT_QUEUE_RUNTIME_CONFIG);
 
-	const retry = snapshotQueueRetryPolicy(options.retryPolicy ?? resolveQueueConfig());
+	const retry = snapshotQueueRetryPolicy(options.retryPolicy ?? DEFAULT_QUEUE_RETRY_POLICY);
 
 	return new RedisStreamsWorker(
 		redisUrl,

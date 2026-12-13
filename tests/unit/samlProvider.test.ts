@@ -4,10 +4,11 @@ import { SamlProvider } from '@getstrata/core/auth/oauth/samlProvider';
 import {
 	createSamlServiceProvider,
 	InMemorySamlAssertionReplayStore,
+	type NodeSamlModule,
 	readSamlEnvOptions,
 	SamlServiceProvider,
+	type SamlServiceProviderOptions,
 } from '@getstrata/core/auth/saml/samlServiceProvider';
-import { setNodeSamlLoaderForTests } from '@getstrata/core/testing';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createSignedSamlResponse } from '../helpers/samlFixture';
@@ -31,7 +32,7 @@ function validConfirmation(): Confirmation {
 	return {
 		$: { Method: 'urn:oasis:names:tc:SAML:2.0:cm:bearer' },
 		SubjectConfirmationData: [
-			{ $: { Recipient: ACS, NotOnOrAfter: new Date(Date.now() + 3600000).toISOString() } },
+			{ $: { Recipient: ACS, NotOnOrAfter: new Date(Date.now() + 300000).toISOString() } },
 		],
 	};
 }
@@ -44,6 +45,12 @@ function verifiedAssertion(id: string, confirmations: Confirmation[] = [validCon
 	return { Assertion: { $: { ID: id }, Subject: [{ SubjectConfirmation: confirmations }] } };
 }
 
+let loadSaml: (() => Promise<NodeSamlModule>) | undefined;
+
+function samlProvider(options: SamlServiceProviderOptions) {
+	return new SamlServiceProvider({ loadNodeSaml: loadSaml, ...options });
+}
+
 let replayStore: InMemorySamlAssertionReplayStore;
 
 beforeEach(() => {
@@ -51,7 +58,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	setNodeSamlLoaderForTests(null);
+	loadSaml = undefined;
 });
 
 describe('SamlProvider', () => {
@@ -177,7 +184,7 @@ describe('SamlServiceProvider', () => {
 	test('authorizationUrl returns an IdP redirect', async () => {
 		const fixture = await createSignedSamlResponse();
 
-		const provider = new SamlServiceProvider({
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -195,7 +202,7 @@ describe('SamlServiceProvider', () => {
 	test('consumePost rejects an empty response', async () => {
 		const fixture = await createSignedSamlResponse();
 
-		const provider = new SamlServiceProvider({
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -210,7 +217,7 @@ describe('SamlServiceProvider', () => {
 	test('consumePost rejects an unsigned assertion', async () => {
 		const fixture = await createSignedSamlResponse({ signed: false });
 
-		const provider = new SamlServiceProvider({
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -225,7 +232,7 @@ describe('SamlServiceProvider', () => {
 	test('consumePost rejects a wrong audience', async () => {
 		const fixture = await createSignedSamlResponse({ audience: 'https://other.example/metadata' });
 
-		const provider = new SamlServiceProvider({
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -243,7 +250,7 @@ describe('SamlServiceProvider', () => {
 			destination: ACS,
 		});
 
-		const provider = new SamlServiceProvider({
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -266,7 +273,7 @@ describe('SamlServiceProvider', () => {
 			recipient: `${ACS}/other`,
 		});
 
-		const provider = new SamlServiceProvider({
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -285,7 +292,7 @@ describe('SamlServiceProvider', () => {
 			recipient: ACS,
 		});
 
-		const provider = new SamlServiceProvider({
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -300,7 +307,7 @@ describe('SamlServiceProvider', () => {
 	test('checks response root, namespace and destination without consuming invalid replay state', async () => {
 		let xml = '';
 
-		setNodeSamlLoaderForTests(async () => ({
+		loadSaml = async () => ({
 			SAML: class {
 				async getAuthorizeUrlAsync() {
 					return SSO;
@@ -318,8 +325,8 @@ describe('SamlServiceProvider', () => {
 					};
 				}
 			},
-		}));
-		const provider = new SamlServiceProvider({
+		});
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -350,7 +357,7 @@ describe('SamlServiceProvider', () => {
 	test('requires one matching unexpired bearer confirmation before consuming replay state', async () => {
 		let assertion: ReturnType<typeof verifiedAssertion> | undefined;
 
-		setNodeSamlLoaderForTests(async () => ({
+		loadSaml = async () => ({
 			SAML: class {
 				async getAuthorizeUrlAsync() {
 					return SSO;
@@ -368,8 +375,8 @@ describe('SamlServiceProvider', () => {
 					};
 				}
 			},
-		}));
-		const provider = new SamlServiceProvider({
+		});
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -379,7 +386,17 @@ describe('SamlServiceProvider', () => {
 		});
 
 		await expect(provider.consumePost('Zg==')).rejects.toThrow('bearer recipient');
+		const longLived: Confirmation = {
+			$: validConfirmation().$,
+			SubjectConfirmationData: [
+				{ $: { Recipient: ACS, NotOnOrAfter: new Date(Date.now() + 3600000).toISOString() } },
+			],
+		};
+
 		const invalid: Confirmation[][] = [
+			[longLived],
+			[validConfirmation(), longLived],
+			[longLived, validConfirmation()],
 			[],
 			[{}],
 			[{ $: { Method: 'other' } }],
@@ -440,7 +457,7 @@ describe('SamlServiceProvider', () => {
 	test('keeps unrelated identity provider validation errors intact', async () => {
 		const failure = new Error('SAML validation is unavailable.');
 
-		setNodeSamlLoaderForTests(async () => ({
+		loadSaml = async () => ({
 			SAML: class {
 				async getAuthorizeUrlAsync() {
 					return SSO;
@@ -449,8 +466,8 @@ describe('SamlServiceProvider', () => {
 					throw failure;
 				}
 			},
-		}));
-		const provider = new SamlServiceProvider({
+		});
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -469,7 +486,7 @@ describe('SamlServiceProvider', () => {
 			issuer: 'https://evil.example/idp',
 		});
 
-		const provider = new SamlServiceProvider({
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -482,7 +499,7 @@ describe('SamlServiceProvider', () => {
 	});
 
 	test('consumePost surfaces logged-out and missing-email profiles', async () => {
-		setNodeSamlLoaderForTests(async () => ({
+		loadSaml = async () => ({
 			SAML: class {
 				async getAuthorizeUrlAsync() {
 					return SSO;
@@ -500,8 +517,8 @@ describe('SamlServiceProvider', () => {
 					};
 				}
 			},
-		}));
-		const provider = new SamlServiceProvider({
+		});
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -512,7 +529,7 @@ describe('SamlServiceProvider', () => {
 
 		await expect(provider.consumePost('Zg==')).rejects.toThrow('email address');
 
-		setNodeSamlLoaderForTests(async () => ({
+		loadSaml = async () => ({
 			SAML: class {
 				async getAuthorizeUrlAsync() {
 					return SSO;
@@ -529,8 +546,8 @@ describe('SamlServiceProvider', () => {
 					};
 				}
 			},
-		}));
-		const wrongIssuer = new SamlServiceProvider({
+		});
+		const wrongIssuer = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -541,7 +558,7 @@ describe('SamlServiceProvider', () => {
 
 		await expect(wrongIssuer.consumePost('Zg==')).rejects.toThrow('issuer is invalid');
 
-		setNodeSamlLoaderForTests(async () => ({
+		loadSaml = async () => ({
 			SAML: class {
 				async getAuthorizeUrlAsync() {
 					return SSO;
@@ -550,8 +567,8 @@ describe('SamlServiceProvider', () => {
 					return { profile: null, loggedOut: true };
 				}
 			},
-		}));
-		const loggedOut = new SamlServiceProvider({
+		});
+		const loggedOut = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -569,7 +586,7 @@ describe('SamlServiceProvider', () => {
 		const originalNow = Date.now;
 
 		Date.now = () => now;
-		setNodeSamlLoaderForTests(async () => ({
+		loadSaml = async () => ({
 			SAML: class {
 				async getAuthorizeUrlAsync() {
 					return SSO;
@@ -589,9 +606,9 @@ describe('SamlServiceProvider', () => {
 					};
 				}
 			},
-		}));
+		});
 		try {
-			const provider = new SamlServiceProvider({
+			const provider = samlProvider({
 				replayStore,
 				idpSsoUrl: SSO,
 				idpIssuer: IDP_ISSUER,
@@ -613,7 +630,7 @@ describe('SamlServiceProvider', () => {
 			Date.now = originalNow;
 		}
 
-		setNodeSamlLoaderForTests(async () => ({
+		loadSaml = async () => ({
 			SAML: class {
 				async getAuthorizeUrlAsync() {
 					return SSO;
@@ -630,8 +647,8 @@ describe('SamlServiceProvider', () => {
 					};
 				}
 			},
-		}));
-		const fallback = new SamlServiceProvider({
+		});
+		const fallback = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -642,7 +659,7 @@ describe('SamlServiceProvider', () => {
 
 		await expect(fallback.consumePost('Zg==')).rejects.toThrow('did not include an ID');
 
-		setNodeSamlLoaderForTests(async () => ({
+		loadSaml = async () => ({
 			SAML: class {
 				async getAuthorizeUrlAsync() {
 					return SSO;
@@ -659,8 +676,8 @@ describe('SamlServiceProvider', () => {
 					};
 				}
 			},
-		}));
-		const fromXml = new SamlServiceProvider({
+		});
+		const fromXml = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -676,7 +693,7 @@ describe('SamlServiceProvider', () => {
 	test('honors wantAuthnResponseSigned from options', async () => {
 		let captured: Record<string, unknown> | undefined;
 
-		setNodeSamlLoaderForTests(async () => ({
+		loadSaml = async () => ({
 			SAML: class {
 				constructor(options: Record<string, unknown>) {
 					captured = options;
@@ -688,8 +705,8 @@ describe('SamlServiceProvider', () => {
 					return { profile: null, loggedOut: false };
 				}
 			},
-		}));
-		const provider = new SamlServiceProvider({
+		});
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -708,7 +725,7 @@ describe('SamlServiceProvider', () => {
 	test('defaults wantAuthnResponseSigned to true and requests AuthnContext', async () => {
 		let captured: Record<string, unknown> | undefined;
 
-		setNodeSamlLoaderForTests(async () => ({
+		loadSaml = async () => ({
 			SAML: class {
 				constructor(options: Record<string, unknown>) {
 					captured = options;
@@ -720,8 +737,8 @@ describe('SamlServiceProvider', () => {
 					return { profile: null, loggedOut: false };
 				}
 			},
-		}));
-		const provider = new SamlServiceProvider({
+		});
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -736,24 +753,23 @@ describe('SamlServiceProvider', () => {
 	});
 
 	test('rejects a missing IdP issuer', () => {
-		expect(
-			() =>
-				new SamlServiceProvider({
-					replayStore,
-					idpSsoUrl: SSO,
-					idpIssuer: '  ',
-					idpCert: 'cert',
-					spEntityId: SP_ENTITY,
-					acsUrl: ACS,
-				}),
+		expect(() =>
+			samlProvider({
+				replayStore,
+				idpSsoUrl: SSO,
+				idpIssuer: '  ',
+				idpCert: 'cert',
+				spEntityId: SP_ENTITY,
+				acsUrl: ACS,
+			}),
 		).toThrow('idpIssuer is required');
 	});
 
 	test('missing optional peer becomes a missingOptionalPeer error', async () => {
-		setNodeSamlLoaderForTests(async () => {
+		loadSaml = async () => {
 			throw Object.assign(new Error('Cannot find package'), { code: 'ERR_MODULE_NOT_FOUND' });
-		});
-		const provider = new SamlServiceProvider({
+		};
+		const provider = samlProvider({
 			replayStore,
 			idpSsoUrl: SSO,
 			idpIssuer: IDP_ISSUER,
@@ -769,10 +785,10 @@ describe('SamlServiceProvider', () => {
 test('explicit SAML replay dependency rejects missing/malformed values before loading the verifier', () => {
 	let loads = 0;
 
-	setNodeSamlLoaderForTests(async () => {
+	loadSaml = async () => {
 		loads++;
 		throw new Error('must not load');
-	});
+	};
 	const config = {
 		idpSsoUrl: SSO,
 		idpCert: 'certificate',
@@ -813,7 +829,7 @@ test('SAML captures validation config and exact store method; explicit instances
 		replayStore: original,
 	};
 
-	const provider = new SamlServiceProvider(options);
+	const provider = samlProvider(options);
 
 	options.idpIssuer = 'https://attacker.invalid';
 	options.acsUrl = 'https://attacker.invalid/acs';
@@ -835,7 +851,7 @@ test('SAML captures validation config and exact store method; explicit instances
 
 	await expect(provider.consumePost(unsigned.responseB64)).rejects.toThrow();
 	await expect(provider.consumePost(fixture.responseB64)).rejects.toThrow('replay');
-	const separate = new SamlServiceProvider({
+	const separate = samlProvider({
 		idpSsoUrl: SSO,
 		idpCert: fixture.cert,
 		spEntityId: SP_ENTITY,
@@ -873,7 +889,7 @@ test('a supplied replay-store failure escapes the provider without replacement',
 
 	const failure = new Error('explicit replay store unavailable');
 
-	const provider = new SamlServiceProvider({
+	const provider = samlProvider({
 		idpSsoUrl: SSO,
 		idpCert: fixture.cert,
 		spEntityId: SP_ENTITY,

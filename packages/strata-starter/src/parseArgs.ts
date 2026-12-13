@@ -26,7 +26,6 @@ interface ParsedFlags {
 	help: boolean;
 	yes: boolean;
 	noInteractive: boolean;
-	force: boolean;
 	extrasPrompt: boolean;
 	projectName?: string;
 	frontend?: FrontendMode;
@@ -60,13 +59,13 @@ Options:
   --metrics / --no-metrics
   --oauth-github / --no-oauth-github
   --oidc / --no-oidc
+  --saml / --no-saml
   --billing / --no-billing
   --webhooks / --no-webhooks
-  --extras            Interactive extras list (MFA, email verification, SCIM, metrics, GitHub OAuth, OIDC, billing, webhooks)
+  --extras            Interactive extras list (MFA, email verification, SCIM, metrics, GitHub OAuth, OIDC, SAML, billing, webhooks)
   --docker            Write Docker Compose for every selected tool that needs a service
   --no-docker         Skip docker-compose.yml; use installs already on this machine
   --docker-services   Subset: postgres, redis, mailpit, adminer (comma-separated)
-  --force             Existing output paths are always rejected
   --yes, --no-interactive
   -h, --help
 
@@ -122,7 +121,6 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 		help: false,
 		yes: false,
 		noInteractive: false,
-		force: false,
 		extrasPrompt: false,
 		extras: {},
 	};
@@ -154,11 +152,6 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 
 		if (arg === '--no-interactive') {
 			flags.noInteractive = true;
-			continue;
-		}
-
-		if (arg === '--force') {
-			flags.force = true;
 			continue;
 		}
 
@@ -206,6 +199,8 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 			['--oauth-github', 'oauthGithub', true],
 			['--no-oauth-github', 'oauthGithub', false],
 			['--oidc', 'oidc', true],
+			['--saml', 'saml', true],
+			['--no-saml', 'saml', false],
 			['--no-oidc', 'oidc', false],
 			['--billing', 'billing', true],
 			['--no-billing', 'billing', false],

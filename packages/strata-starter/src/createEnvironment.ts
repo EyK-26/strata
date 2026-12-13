@@ -12,7 +12,6 @@ const PRIVATE_KEYS = new Set([
 	'JWT_SECRET',
 	'TOKEN_HASH_PEPPER',
 	'OAUTH_STATE_SECRET',
-	'KMS_ENCRYPTION_KEY',
 	'METRICS_TOKEN',
 	'SCIM_BEARER_TOKEN',
 ]);
@@ -25,8 +24,18 @@ function createProjectEnvironment(
 ): void {
 	const content = renderEnvExample(projectName, plan).replace(
 		/^([A-Z_]+)=.*$/gm,
-		(line, key: string) =>
-			PRIVATE_KEYS.has(key) ? `${key}=${randomBytes(32).toString('hex')}` : line,
+		(line, key: string) => {
+			if (key === 'KMS_ENCRYPTION_KEYRING') {
+				return `${key}='${JSON.stringify({
+					version: 2,
+					activeKeyId: 'local',
+					encryptionKeys: { local: randomBytes(32).toString('hex') },
+					lookupKey: randomBytes(32).toString('hex'),
+				})}'`;
+			}
+
+			return PRIVATE_KEYS.has(key) ? `${key}=${randomBytes(32).toString('hex')}` : line;
+		},
 	);
 
 	try {

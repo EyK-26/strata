@@ -1,10 +1,9 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 
 import {
 	createLoginThrottleMiddleware,
 	createMemoryLoginThrottleMiddleware,
 } from '@getstrata/core/http/loginThrottleMiddleware';
-import { resetMemoryLoginThrottleForTests } from '@getstrata/core/testing';
 
 function login(email: string): Request {
 	return new Request('http://example.test/login', {
@@ -16,10 +15,6 @@ function login(email: string): Request {
 
 const next = async () => new Response('ok');
 
-afterEach(() => {
-	resetMemoryLoginThrottleForTests();
-});
-
 describe('memory login throttle', () => {
 	test('rejects limits that are not non-negative safe integers', () => {
 		for (const maxAttempts of [-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
@@ -29,14 +24,20 @@ describe('memory login throttle', () => {
 		}
 	});
 
-	test('a test-state reset clears buckets already held by a live middleware', async () => {
-		const middleware = createMemoryLoginThrottleMiddleware({ maxAttempts: 1, decaySeconds: 60 });
+	test('an injected clock expires an existing login window without global reset state', async () => {
+		let now = 0;
+
+		const middleware = createMemoryLoginThrottleMiddleware({
+			maxAttempts: 1,
+			decaySeconds: 60,
+			now: () => now,
+		});
 
 		try {
 			expect((await middleware(login('a@example.test'), next)).status).toBe(200);
 			expect((await middleware(login('a@example.test'), next)).status).toBe(429);
 
-			resetMemoryLoginThrottleForTests();
+			now += 60_000;
 
 			expect((await middleware(login('a@example.test'), next)).status).toBe(200);
 			expect((await middleware(login('a@example.test'), next)).status).toBe(429);

@@ -98,11 +98,11 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 			false,
 		);
 		assert.equal(hasFreshPasswordConfirmation(cookieRequest(confirm), 1, 3, confirmTwo), false);
-		assert.deepEqual(readPendingMfaCookie(cookieRequest(pending), one.secret), {
+		assert.deepEqual(readPendingMfaCookie(cookieRequest(pending), one.secret, one.production), {
 			userId: 1,
 			authVersion: 3,
 		});
-		assert.equal(readPendingMfaCookie(cookieRequest(pending), two.secret), null);
+		assert.equal(readPendingMfaCookie(cookieRequest(pending), two.secret, one.production), null);
 		const csrfOne = csrfTokenOptionsFromEnvironment({
 			SESSION_SECRET: one.secret,
 			CSRF_COOKIE_NAME: 'csrf_one',
@@ -257,7 +257,10 @@ test('BP7 explicit per-app crypto options remain isolated after ambient secret a
 			clearOAuthStateCookie(one),
 			clearPendingMfaCookie(true),
 		]) {
+			assert.match(header, /^__Host-/);
 			assert.match(header, /; Secure/);
+			assert.match(header, /; Path=\//);
+			assert.doesNotMatch(header, /; Domain=/i);
 		}
 
 		for (const header of [
