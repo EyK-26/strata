@@ -10,6 +10,8 @@ const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf
 
 const root = await import(join(directory, 'dist/index.js'));
 
+const split: string[] = [];
+
 let checked = 0;
 
 for (const [name, entry] of Object.entries(manifest.exports)) {
@@ -27,9 +29,12 @@ for (const [name, entry] of Object.entries(manifest.exports)) {
 			continue;
 		}
 
-		assert.strictEqual(value, root[key], name + ' splits the identity of ' + key);
+		if (!Object.is(value, root[key])) {
+			split.push(`${name} splits the identity of ${key}`);
+		}
 		checked++;
 	}
 }
 
-console.log('Public subpath value identities OK (' + checked + ' shared names).');
+assert.deepEqual(split, [], 'All overlapping exports must be identical');
+console.log(`Public subpath value identities OK (${checked} shared names).`);
