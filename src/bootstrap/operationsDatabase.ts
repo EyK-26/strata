@@ -57,7 +57,7 @@ function connectionIdentity(raw: string): ConnectionIdentity {
 	}
 }
 
-/** RLS always requires an isolated login; other tenancy modes cannot select one. */
+/** RLS requires an isolated login; none cannot select one. */
 export function resolveOperationsDatabase(
 	env: Environment,
 	main: DatabaseConnectionOptions,
@@ -67,14 +67,18 @@ export function resolveOperationsDatabase(
 export function resolveOperationsDatabase(
 	env: Environment,
 	main: DatabaseConnectionOptions,
-	tenancy: 'none' | 'column' | 'rls',
+	tenancy: 'none' | 'rls',
 ): DatabaseConnectionOptions | undefined;
 
 export function resolveOperationsDatabase(
 	env: Environment,
 	main: DatabaseConnectionOptions,
-	tenancy: 'none' | 'column' | 'rls' = 'rls',
+	tenancy: 'none' | 'rls' = 'rls',
 ): DatabaseConnectionOptions | undefined {
+	if (!['none', 'rls'].includes(tenancy)) {
+		throw new TypeError('Application tenancy must be none or rls.');
+	}
+
 	const url = env.OPERATIONS_DATABASE_URL?.trim();
 
 	if (tenancy !== 'rls') {
@@ -192,10 +196,14 @@ export async function assertOperationsDatabase(
 
 	let failed = false;
 
+	let actual: string | undefined;
+
 	try {
 		sql = connect(options);
 
 		const [role] = await sql.unsafe(OPERATIONS_ROLE_SQL, [runtime?.role ?? null]);
+
+		actual = typeof role?.login_role === 'string' ? role.login_role : undefined;
 
 		if (
 			role?.login_role !== expected.role ||
@@ -218,13 +226,19 @@ export async function assertOperationsDatabase(
 		try {
 			await sql.close();
 		} catch {
-			throw new Error('Operations database validation could not close its connection.');
+			throw new Error(
+				'Operations database validation could not close its connection. ' +
+					`Configured login: ${JSON.stringify(expected.role)}.`,
+			);
 		}
 	}
 
 	if (failed) {
 		throw new Error(
-			'Operations database validation failed. Configure a BYPASSRLS login role without administrative or role-management rights.',
+			'Operations database validation failed for OPERATIONS_DATABASE_URL login ' +
+				JSON.stringify(expected.role) +
+				(actual === undefined ? '.' : ` (connected as ${JSON.stringify(actual)}).`) +
+				' Configure a BYPASSRLS login role without administrative or role-management rights.',
 		);
 	}
 }

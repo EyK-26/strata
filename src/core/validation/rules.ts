@@ -6,10 +6,58 @@ type ValidationRule = (
 	payload: Record<string, unknown>,
 ) => string | undefined;
 
-type ValidationSchema = Record<string, ValidationRule[]>;
+type ValidationSchema = Readonly<Record<string, readonly ValidationRule[]>>;
 
-function required(): ValidationRule {
-	return (field, value) => {
+type RequiredValidationRule = ValidationRule & { readonly required: true };
+
+type ValueKind = 'string' | 'integer' | 'enum';
+
+type ValueValidationRule<TValue, TKind extends ValueKind> = ValidationRule & {
+	readonly valueKind: TKind;
+	readonly normalize: (value: unknown) => TValue | undefined;
+};
+
+type RuleValue<TRule> = TRule extends { readonly normalize: (value: unknown) => infer TValue }
+	? Exclude<TValue, undefined>
+	: unknown;
+
+type FieldValue<TRules extends readonly ValidationRule[]> =
+	Extract<TRules[number], { valueKind: 'enum' }> extends never
+		? Extract<TRules[number], { valueKind: 'integer' }> extends never
+			? RuleValue<Extract<TRules[number], { valueKind: 'string' }>> extends never
+				? unknown
+				: RuleValue<Extract<TRules[number], { valueKind: 'string' }>>
+			: RuleValue<Extract<TRules[number], { valueKind: 'integer' }>>
+		: RuleValue<Extract<TRules[number], { valueKind: 'enum' }>>;
+
+type RequiredFields<TSchema extends ValidationSchema> = {
+	[TField in keyof TSchema]: Extract<TSchema[TField][number], RequiredValidationRule> extends never
+		? never
+		: TField;
+}[keyof TSchema];
+
+type ValidatedObject<TSchema extends ValidationSchema> = {
+	-readonly [TField in RequiredFields<TSchema>]: FieldValue<TSchema[TField]>;
+} & {
+	-readonly [TField in Exclude<keyof TSchema, RequiredFields<TSchema>>]?: FieldValue<
+		TSchema[TField]
+	>;
+};
+
+function valueRule<TValue, TKind extends ValueKind>(
+	rule: ValidationRule,
+	valueKind: TKind,
+	normalize: (value: unknown) => TValue | undefined,
+): ValueValidationRule<TValue, TKind> {
+	return Object.assign(rule, { valueKind, normalize });
+}
+
+function normalizedString(value: unknown): string | undefined {
+	return typeof value === 'string' ? value.trim() : undefined;
+}
+
+function required(): RequiredValidationRule {
+	const rule: ValidationRule = (field, value) => {
 		if (
 			value === undefined ||
 			value === null ||
@@ -20,10 +68,12 @@ function required(): ValidationRule {
 
 		return undefined;
 	};
+
+	return Object.assign(rule, { required: true as const });
 }
 
-function stringRule(): ValidationRule {
-	return (field, value) => {
+function stringRule(): ValueValidationRule<string, 'string'> {
+	const rule: ValidationRule = (field, value) => {
 		if (value === undefined || value === null) {
 			return undefined;
 		}
@@ -34,6 +84,8 @@ function stringRule(): ValidationRule {
 
 		return undefined;
 	};
+
+	return valueRule(rule, 'string', normalizedString);
 }
 
 function minLength(minimum: number): ValidationRule {
@@ -78,18 +130,25 @@ function pattern(expression: RegExp): ValidationRule {
 	};
 }
 
-function enumRule<TValue extends string>(allowedValues: readonly TValue[]): ValidationRule {
-	return (field, value) => {
-		if (typeof value !== 'string') {
+function enumRule<const TValue extends string>(
+	allowedValues: readonly TValue[],
+): ValueValidationRule<TValue, 'enum'> {
+	const normalize = (value: unknown) =>
+		typeof value === 'string'
+			? allowedValues.find((allowed) => allowed === value.trim())
+			: undefined;
+
+	const rule: ValidationRule = (field, value) => {
+		if (value === undefined || value === null) {
 			return undefined;
 		}
 
-		if (!allowedValues.some((allowed) => allowed === value)) {
-			return `"${field}" must be one of: ${allowedValues.join(', ')}.`;
-		}
-
-		return undefined;
+		return normalize(value) === undefined
+			? `"${field}" must be one of: ${allowedValues.join(', ')}.`
+			: undefined;
 	};
+
+	return valueRule(rule, 'enum', normalize);
 }
 
 function optional(): ValidationRule {
@@ -97,7 +156,7 @@ function optional(): ValidationRule {
 }
 
 interface IntegerValidationOptions {
-	/** Default true preserves whole decimal form strings; false requires JSON numbers. */
+	/** Default true coerces whole decimal form strings; false requires JSON numbers. */
 	allowNumericStrings?: boolean;
 }
 
@@ -119,8 +178,10 @@ function integerValue(value: unknown, options: IntegerValidationOptions): number
 	return undefined;
 }
 
-function integerRule(options: IntegerValidationOptions = {}): ValidationRule {
-	return (field, value) => {
+function integerRule(
+	options: IntegerValidationOptions = {},
+): ValueValidationRule<number, 'integer'> {
+	const rule: ValidationRule = (field, value) => {
 		if (value === undefined || value === null || value === '') {
 			return undefined;
 		}
@@ -131,12 +192,18 @@ function integerRule(options: IntegerValidationOptions = {}): ValidationRule {
 
 		return undefined;
 	};
+
+	return valueRule(rule, 'integer', (value) => integerValue(value, options));
 }
 
-function emailRule(): ValidationRule {
-	return (field, value) => {
-		if (typeof value !== 'string') {
+function emailRule(): ValueValidationRule<string, 'string'> {
+	const rule: ValidationRule = (field, value) => {
+		if (value === undefined || value === null) {
 			return undefined;
+		}
+
+		if (typeof value !== 'string') {
+			return `"${field}" must be a valid email address.`;
 		}
 
 		const normalized = value.trim();
@@ -147,6 +214,8 @@ function emailRule(): ValidationRule {
 
 		return undefined;
 	};
+
+	return valueRule(rule, 'string', normalizedString);
 }
 
 function confirmed(fieldName: string): ValidationRule {
@@ -163,8 +232,10 @@ function confirmed(fieldName: string): ValidationRule {
 	};
 }
 
-function positiveIntegerRule(options: IntegerValidationOptions = {}): ValidationRule {
-	return (field, value) => {
+function positiveIntegerRule(
+	options: IntegerValidationOptions = {},
+): ValueValidationRule<number, 'integer'> {
+	const rule: ValidationRule = (field, value) => {
 		if (value === undefined || value === null || value === '') {
 			return undefined;
 		}
@@ -177,18 +248,20 @@ function positiveIntegerRule(options: IntegerValidationOptions = {}): Validation
 
 		return undefined;
 	};
+
+	return valueRule(rule, 'integer', (value) => integerValue(value, options));
 }
 
 function integerRange(
 	minimum: number,
 	maximum: number,
 	options: IntegerValidationOptions = {},
-): ValidationRule {
+): ValueValidationRule<number, 'integer'> {
 	if (!Number.isSafeInteger(minimum) || !Number.isSafeInteger(maximum) || minimum > maximum) {
 		throw new TypeError('Integer range bounds must be safe integers in ascending order.');
 	}
 
-	return (field, value) => {
+	const rule: ValidationRule = (field, value) => {
 		if (value === undefined || value === null || value === '') {
 			return undefined;
 		}
@@ -201,6 +274,8 @@ function integerRange(
 
 		return undefined;
 	};
+
+	return valueRule(rule, 'integer', (value) => integerValue(value, options));
 }
 
 /** A decoded JSON object (not an array or null): string keys to arbitrary JSON values. */
@@ -208,16 +283,20 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function validateObject(payload: unknown, schema: ValidationSchema): Record<string, unknown> {
+/** Strip undeclared fields and return normalized values inferred from the schema. */
+function validateObject<const TSchema extends ValidationSchema>(
+	payload: unknown,
+	schema: TSchema,
+): ValidatedObject<TSchema> {
 	if (!isJsonObject(payload)) {
 		throw new ValidationError('Request body must be a JSON object.');
 	}
 
 	const body = payload;
 
-	const errors: Record<string, string[]> = {};
+	const errors = new Map<string, string[]>();
 
-	const output: Record<string, unknown> = {};
+	const output = new Map<string, unknown>();
 
 	for (const [field, rules] of Object.entries(schema)) {
 		const messages = rules
@@ -225,25 +304,44 @@ function validateObject(payload: unknown, schema: ValidationSchema): Record<stri
 			.filter((message): message is string => message !== undefined);
 
 		if (messages.length > 0) {
-			errors[field] = messages;
+			errors.set(field, messages);
 			continue;
 		}
 
 		if (field in body && body[field] !== undefined) {
 			const rawValue = body[field];
 
-			output[field] = typeof rawValue === 'string' ? rawValue.trim() : rawValue;
+			const transforms = rules.filter(
+				(rule): rule is ValueValidationRule<unknown, ValueKind> =>
+					'valueKind' in rule && 'normalize' in rule && typeof rule.normalize === 'function',
+			);
+
+			// Specific value rules refine a general string rule independently of array order.
+			const transform =
+				transforms.find((rule) => rule.valueKind === 'enum') ??
+				transforms.find((rule) => rule.valueKind === 'integer') ??
+				transforms.find((rule) => rule.valueKind === 'string');
+
+			const value = transform
+				? transform.normalize(rawValue)
+				: typeof rawValue === 'string'
+					? rawValue.trim()
+					: rawValue;
+
+			if (value !== undefined) {
+				output.set(field, value);
+			}
 		}
 	}
 
-	if (Object.keys(errors).length > 0) {
-		throw new ValidationError('The given data was invalid.', errors);
+	if (errors.size > 0) {
+		throw new ValidationError('The given data was invalid.', Object.fromEntries(errors));
 	}
 
-	return output;
+	return Object.fromEntries(output) as ValidatedObject<TSchema>;
 }
 
-export type { IntegerValidationOptions, ValidationRule, ValidationSchema };
+export type { IntegerValidationOptions, ValidatedObject, ValidationRule, ValidationSchema };
 export {
 	confirmed,
 	emailRule,

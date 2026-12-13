@@ -83,6 +83,10 @@ export function createHttpPersistence(
 	invoke: PersistenceInvocation,
 	options: HttpPersistenceOptions,
 ) {
+	if (!['none', 'rls'].includes(options.tenancy)) {
+		throw new TypeError('HTTP tenancy must be none or rls.');
+	}
+
 	const invalidSessionCookie = options.invalidSessionCookie
 		? Object.freeze({ ...options.invalidSessionCookie })
 		: undefined;

@@ -55,7 +55,8 @@ try {
 			}
 		}
 		for (const name of entries) {
-			if (name.startsWith('.') || name === '@getstrata') {
+			// A cold consumer with tracing disabled can resolve all other framework dependencies.
+			if (name.startsWith('.') || name === '@getstrata' || name === '@opentelemetry') {
 				continue;
 			}
 
@@ -88,6 +89,8 @@ try {
 		await writeFile(
 			file,
 			`import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+assert.throws(()=>createRequire(import.meta.url).resolve('@opentelemetry/api'));
 // These are the FIRST framework imports in this fresh process.
 for(const specifier of ${JSON.stringify(imports)})await import(specifier);
 const [root,base,model,definitions,errors,jobs]=await Promise.all([
@@ -95,6 +98,12 @@ const [root,base,model,definitions,errors,jobs]=await Promise.all([
  import('@getstrata/core/database/model'),import('@getstrata/core/database/definitions'),
  import('@getstrata/core/errors/http'),import('@getstrata/core/queue/failedJobRepository'),
 ]);
+const tracing=await import('@getstrata/core/tracing/tracingMiddleware');
+assert.equal(tracing.createTracingRuntimeIfEnabled({env:{OTEL_SDK_DISABLED:'true'}}),undefined);
+assert.throws(
+ ()=>tracing.createTracingRuntimeIfEnabled({env:{OTEL_SDK_DISABLED:'true'},maxQueueSize:0}),
+ /Invalid tracing maxQueueSize/,
+);
 const testing = await import('@getstrata/core/testing');
 const uploadApi = await import('@getstrata/core/http/parseMultipartUpload');
 const httpApi = await import('@getstrata/core/http');

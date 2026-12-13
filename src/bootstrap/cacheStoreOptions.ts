@@ -18,7 +18,9 @@ function cacheStoreOptionsFromEnvironment(
 	overrides: Readonly<{ tenantScoped?: boolean }> = {},
 ): Readonly<CreateCacheStoreOptions> {
 	// Read first: an invalid tenancy driver is reported before an unknown cache driver.
-	const tenantScoped = overrides.tenantScoped ?? isTenancyEnabled(env);
+	const tenancyEnabled = isTenancyEnabled(env);
+
+	const tenantScoped = overrides.tenantScoped ?? tenancyEnabled;
 
 	const values = resolveEnv(cacheEnvSchema, env);
 

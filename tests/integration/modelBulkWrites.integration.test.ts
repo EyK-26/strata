@@ -41,7 +41,11 @@ const rows = defineRepository({
 	create: (binding) => new BaseRepository(binding),
 });
 
-class Item extends Model<Row, 'id'> {}
+class Item extends Model<Row, 'id'> {
+	siblings() {
+		return this.hasMany<Row, 'id', Item>('BulkItem', 'tenant_id', 'tenant_id');
+	}
+}
 
 const observer = createServiceToken<ModelObserver<Item>>('bulk-item-observer');
 
@@ -306,7 +310,7 @@ test('model write preconditions and observer veto leave the stored row unchanged
 		const item = await Items.findOrFail(1);
 
 		await expect(Items.where({ id: 1 }).update({ tenant_id: 8 })).rejects.toThrow('assignable');
-		await expect(Items.where({ id: 1 }).with('relation').delete()).rejects.toThrow('eager loading');
+		await expect(Items.where({ id: 1 }).with('siblings').delete()).rejects.toThrow('eager loading');
 		await expect(Items.newRecord({}).refresh()).rejects.toThrow('persisted model');
 		await expect(item.increment('amount', Infinity)).rejects.toThrow('finite amount');
 		events.push('veto');

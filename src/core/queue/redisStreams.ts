@@ -1,5 +1,7 @@
 import { RedisClient } from 'bun';
 
+import { currentTraceparent } from '../tracing/traceContext';
+
 import type { Job, Queue, QueueDispatchOptions } from './index';
 import type { JobRegistry } from './jobRegistry';
 import { defaultQueueKeys, queueKeyForPriority } from './redisQueueKeys';
@@ -79,15 +81,13 @@ class RedisStreamsQueue implements Queue {
 			throw new Error('Streams timeoutMs must be an integer between 1 and 2147483647');
 		}
 
-		const name = this.registry.resolveName(job);
-
-		if (!name) {
-			throw new Error('Job is not registered with the queue worker registry.');
-		}
+		const name = this.registry.requireName(job);
 
 		const key = queueKeyForPriority(job.priority, this.queueKeys);
 
 		const jobId = replayId ?? `${streamQueueKey(key)}/${crypto.randomUUID()}`;
+
+		const traceparent = currentTraceparent();
 
 		const deadlineAtMs =
 			options.timeoutMs === undefined
@@ -98,6 +98,7 @@ class RedisStreamsQueue implements Queue {
 			name,
 			payload,
 			attempts: 0,
+			...(traceparent === undefined ? {} : { traceparent }),
 			...(handoff === undefined ? {} : { handoff }),
 			jobId,
 			deadlineAtMs,

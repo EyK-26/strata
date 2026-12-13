@@ -13,6 +13,7 @@ import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
+import { BadRequestError } from '@getstrata/core/errors/http';
 import { createCsrfProtection as coreCreateCsrfProtection } from '@getstrata/core/http/csrfProtection';
 
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
@@ -34,7 +35,7 @@ describe('slugify', () => {
 });
 
 describe('parseFormBody', () => {
-	test('decodes urlencoded fields, including + as space, and skips pairs without =', async () => {
+	test('decodes urlencoded fields, including + as space, and retains empty fields without =', async () => {
 		const form = await parseFormBody(
 			new Request('http://example.test/', {
 				method: 'POST',
@@ -44,7 +45,7 @@ describe('parseFormBody', () => {
 		);
 
 		expect(form).toEqual({
-			fields: { title: 'Hello there', note: 'café & more', empty: '' },
+			fields: { title: 'Hello there', note: 'café & more', flag: '', empty: '' },
 			files: {},
 		});
 	});
@@ -63,18 +64,17 @@ describe('parseFormBody', () => {
 		expect(await form.files.upload?.text()).toBe('payload');
 	});
 
-	test('returns empty fields and files for other or missing content types', async () => {
+	test('rejects non-form and missing content types consistently with core', async () => {
 		const json = new Request('http://example.test/', {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: '{"a":1}',
 		});
 
-		expect(await parseFormBody(json)).toEqual({ fields: {}, files: {} });
-		expect(await parseFormBody(new Request('http://example.test/'))).toEqual({
-			fields: {},
-			files: {},
-		});
+		await expect(parseFormBody(json)).rejects.toThrow(BadRequestError);
+		await expect(parseFormBody(new Request('http://example.test/'))).rejects.toThrow(
+			BadRequestError,
+		);
 	});
 
 	test('re-exports the core CSRF protection factory', () => {
@@ -91,8 +91,10 @@ describe('web bootstrap barrel', () => {
 		expect(web.routeParams).toBe(routing.routeParams);
 		expect(web.toRouteRequest).toBe(routing.toRouteRequest);
 		expect(web.wrapSecuredRouteModelByKey).toBe(routing.wrapSecuredRouteModelByKey);
-		expect(web.wrapWebLogin).toBe(routing.wrapWebLogin);
-		expect(web.wrapWebRegister).toBe(routing.wrapWebRegister);
+		expect('wrapWebLogin' in web).toBe(false);
+		expect('wrapWebLogin' in routing).toBe(false);
+		expect('wrapWebRegister' in web).toBe(false);
+		expect('wrapWebRegister' in routing).toBe(false);
 		expect(web.convertAppRoutesToBunRoutes).toBe(server.convertAppRoutesToBunRoutes);
 		expect(web.createWebServer).toBe(server.createWebServer);
 		expect(web.CookieSessionAuthManager).toBe(session.CookieSessionAuthManager);
@@ -130,22 +132,22 @@ describe('web routing helpers', () => {
 		const routeKernel = routing.createRouteKernel(dependencies);
 
 		expect(routeKernel).toBeInstanceOf(createHttpKernel(dependencies).constructor);
-		const page = routeKernel.wrapWeb(async () => new Response('page'));
+		const page = routeKernel.route(async () => new Response('page'), { surface: 'web' });
 
 		expect(await (await page(new Request('http://example.test/page'))).text()).toBe('page');
 	});
 
-	test('wrapWebRegister swaps a throttled HTML response for the throttle page but keeps JSON 429', async () => {
+	test('web registration route swaps a throttled HTML response for the throttle page but keeps JSON 429', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
 		process.env.FRONTEND_MODE = 'react';
 
 		try {
-			const handler = routing.wrapWebRegister(
-				kernel(),
-				async () => new Response('json-slow', { status: 429 }),
-				async () => new Response('html-slow', { status: 429 }),
-			);
+			const handler = kernel().route(async () => new Response('json-slow', { status: 429 }), {
+				surface: 'web',
+				throttle: 'register',
+				onThrottled: async () => new Response('html-slow', { status: 429 }),
+			});
 
 			const html = await handler(new Request('http://example.test/register'));
 
@@ -163,17 +165,17 @@ describe('web routing helpers', () => {
 		}
 	});
 
-	test('wrapWebRegister applies the web group so a POST without CSRF is an HTML 403', async () => {
+	test('web registration route applies the web group so a POST without CSRF is an HTML 403', async () => {
 		const previous = process.env.FRONTEND_MODE;
 
 		process.env.FRONTEND_MODE = 'react';
 
 		try {
-			const handler = routing.wrapWebRegister(
-				kernel(),
-				async () => new Response('registered'),
-				async () => new Response('html-slow', { status: 429 }),
-			);
+			const handler = kernel().route(async () => new Response('registered'), {
+				surface: 'web',
+				throttle: 'register',
+				onThrottled: async () => new Response('html-slow', { status: 429 }),
+			});
 
 			const response = await handler(
 				new Request('http://example.test/register', { method: 'POST' }),

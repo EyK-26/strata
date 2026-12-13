@@ -1,4 +1,5 @@
 import type { BusinessRouteHandler } from './persistenceContracts';
+import { inheritRouteRequestPolicy } from './requestPolicy';
 
 /** All three internal issuers provide the owned entry adapter; inert/native values stay intact. */
 function enterModuleRoutes(
@@ -17,7 +18,9 @@ function enterModuleRoutes(
 	 * `Response`, which the Bun `Response` in the handler signature does not accept.
 	 */
 	const enterCallback = (callback: unknown): unknown =>
-		typeof callback === 'function' ? enter(callback as BusinessRouteHandler) : callback;
+		typeof callback === 'function'
+			? inheritRouteRequestPolicy(callback, enter(callback as BusinessRouteHandler))
+			: callback;
 
 	for (const [path, value] of Object.entries(routes)) {
 		if (value instanceof Response) {

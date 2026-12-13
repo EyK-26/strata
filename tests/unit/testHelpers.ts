@@ -113,7 +113,7 @@ function createMockDependencies(
 		createStorageDriver({ driver: 'local', rootDirectory: 'storage' }),
 	),
 	explicitInvoke?: PersistenceInvocation,
-	http?: HttpPersistenceOptions,
+	http?: Partial<HttpPersistenceOptions>,
 ): AppDependencies {
 	const owner: {
 		application?: Application;

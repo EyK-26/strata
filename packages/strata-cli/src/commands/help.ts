@@ -12,6 +12,8 @@ function printHelp(commandNames: string[]): void {
 		'queue:work': 'Poll Redis for queued jobs; requires REDIS_URL',
 		'outbox:work':
 			'Poll SQL for durable listener deliveries; requires migrations and registered listeners',
+		'outbox:failed': 'List failed deliveries, optionally limited by a row count',
+		'outbox:replay': 'Requeue one failed delivery by event ID and listener name',
 	};
 
 	const list = unique

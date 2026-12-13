@@ -11,6 +11,7 @@ import {
 	withLoginAccount,
 } from '@getstrata/bootstrap/auth/accountWorkflows';
 import { hashPassword } from '@getstrata/core/auth/password';
+import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 
@@ -190,9 +191,15 @@ test('password account checks deny bad credentials and inactive accounts before 
 	};
 
 	expect(
-		await authenticatePasswordAccount(null, 'long-password', undefined, secrets, persist),
+		await authenticatePasswordAccount(null, 'long-password', undefined, secrets, persist, {
+			tokenPepper: resolveTokenPepper(process.env),
+		}),
 	).toEqual({ ok: false, error: 'invalid_credentials' });
-	expect(await authenticatePasswordAccount(user, 'wrong', undefined, secrets, persist)).toEqual({
+	expect(
+		await authenticatePasswordAccount(user, 'wrong', undefined, secrets, persist, {
+			tokenPepper: resolveTokenPepper(process.env),
+		}),
+	).toEqual({
 		ok: false,
 		error: 'invalid_credentials',
 	});
@@ -203,6 +210,7 @@ test('password account checks deny bad credentials and inactive accounts before 
 			undefined,
 			secrets,
 			persist,
+			{ tokenPepper: resolveTokenPepper(process.env) },
 		),
 	).toMatchObject({ ok: false, error: 'account_inactive' });
 	expect(
@@ -212,6 +220,7 @@ test('password account checks deny bad credentials and inactive accounts before 
 			undefined,
 			secrets,
 			persist,
+			{ tokenPepper: resolveTokenPepper(process.env) },
 		),
 	).toMatchObject({ ok: false, error: 'mfa_required' });
 	expect(persisted).toBe(0);
@@ -225,11 +234,12 @@ test('password account checks deny bad credentials and inactive accounts before 
 			expect(hash).toBeUndefined();
 			persisted++;
 		},
+		{ tokenPepper: resolveTokenPepper(process.env) },
 	);
 
 	expect(result).toEqual({ ok: true, user });
 	expect(persisted).toBe(1);
-	const consumed = hashRecoveryCode('recovery-code');
+	const consumed = hashRecoveryCode('recovery-code', resolveTokenPepper(process.env));
 
 	const mfaUser = { ...user, mfa_enabled: true, mfa_recovery_codes: JSON.stringify([consumed]) };
 
@@ -243,6 +253,7 @@ test('password account checks deny bad credentials and inactive accounts before 
 				expect(account).toBe(mfaUser);
 				expect(hash).toBe(consumed);
 			},
+			{ tokenPepper: resolveTokenPepper(process.env) },
 		),
 	).toMatchObject({ ok: true, consumedRecoveryHash: consumed });
 });
@@ -422,7 +433,7 @@ test('prepared login verification rejects changed passwords and uses fresh accou
 					undefined,
 					secrets,
 					async () => {},
-					{ verification },
+					{ verification, tokenPepper: resolveTokenPepper(process.env) },
 				),
 			'prepared-password',
 		);
@@ -447,6 +458,7 @@ test('prepared login verification rejects changed passwords and uses fresh accou
 		(record, _ports, verification) =>
 			authenticatePasswordAccount(record, 'prepared-password', undefined, secrets, async () => {}, {
 				verification,
+				tokenPepper: resolveTokenPepper(process.env),
 			}),
 		'prepared-password',
 	);

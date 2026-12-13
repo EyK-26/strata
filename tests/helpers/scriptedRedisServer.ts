@@ -1,7 +1,7 @@
 /**
- * Minimal RESP server for exercising client handling of malformed or hostile Redis replies
- * that a real Redis never produces. Each parsed command is answered by `reply`, which returns
- * raw RESP text (or `undefined` to stay silent).
+ * Minimal RESP peer for controlling Redis replies and delivery order in protocol tests.
+ * Each parsed command is answered by `reply`, which returns
+ * raw RESP text (or `undefined` to reply later through the supplied callback).
  */
 interface ScriptedRedisServer {
 	readonly url: string;
@@ -9,7 +9,7 @@ interface ScriptedRedisServer {
 	stop(): void;
 }
 
-type ScriptedReply = (command: string[]) => string | undefined;
+type ScriptedReply = (command: string[], respond: (reply: string) => void) => string | undefined;
 
 const HELLO_REPLY = '%1\r\n+server\r\n+redis\r\n';
 
@@ -74,7 +74,12 @@ function startScriptedRedis(reply: ScriptedReply): ScriptedRedisServer {
 				for (const command of parsed.commands) {
 					commands.push(command);
 
-					const answer = command[0]?.toUpperCase() === 'HELLO' ? HELLO_REPLY : reply(command);
+					const answer =
+						command[0]?.toUpperCase() === 'HELLO'
+							? HELLO_REPLY
+							: reply(command, (value) => {
+									socket.write(value);
+								});
 
 					if (answer !== undefined) {
 						socket.write(answer);

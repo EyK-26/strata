@@ -33,10 +33,11 @@ describe('published subpath surface', () => {
 		expect(NO_PROXY_TRUST.trustsForwardedHost('127.0.0.1')).toBe(false);
 	});
 
-	test('tenant/tenancyConfig exports rls, column, and none', () => {
+	test('tenant/tenancyConfig exports rls and none and rejects the retired mode', () => {
 		expect(readTenancyDriver({})).toBe('rls');
 		expect(isTenancyEnabled({ TENANCY_DRIVER: 'none' })).toBe(false);
-		expect(isRlsTenancy({ TENANCY_DRIVER: 'column' })).toBe(false);
-		expect(isTenancyEnabled({ TENANCY_DRIVER: 'column' })).toBe(true);
+		expect(isRlsTenancy({ TENANCY_DRIVER: 'rls' })).toBe(true);
+		expect(isTenancyEnabled({ TENANCY_DRIVER: 'rls' })).toBe(true);
+		expect(() => readTenancyDriver({ TENANCY_DRIVER: 'column' })).toThrow('TENANCY_DRIVER');
 	});
 });

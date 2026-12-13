@@ -23,11 +23,26 @@ export class ControllerActions {
 				throw new Error(`Missing arrow for ${this.className}.${name}`);
 			}
 
-			const signature = handler.slice(0, arrow).trim();
+			let signature = handler.slice(0, arrow).trim();
 
 			const body = handler.slice(arrow + 2).trim();
 
 			const statements = body.startsWith('{') ? body.slice(1, -1) : `return ${body};`;
+
+			const parameters = signature.match(/^(async\s+)?\(([\w,\s]*)\)$/);
+
+			if (parameters) {
+				const names = (parameters[2] ?? '')
+					.split(',')
+					.map((name) => name.trim())
+					.filter(Boolean);
+
+				while (names.length && !new RegExp(`\\b${names.at(-1)}\\b`).test(statements)) {
+					names.pop();
+				}
+
+				signature = `${parameters[1] ?? ''}(${names.join(', ')})`;
+			}
 
 			const lines = statements.replace(/^\n/, '').replace(/\s+$/, '').split('\n');
 
@@ -41,7 +56,7 @@ export class ControllerActions {
 
 			const usedScope = scope.filter((binding) => new RegExp(`\\b${binding}\\b`).test(handler));
 
-			return `  ${name}: BusinessRouteHandler = ${signature} => {${usedScope.length ? `\n    const { ${usedScope.join(', ')} } = this;\n` : ''}\n${formatted}\n  };`;
+			return `  readonly ${name}: BusinessRouteHandler = ${signature} => {${usedScope.length ? `\n    const { ${usedScope.join(', ')} } = this;\n` : ''}\n${formatted}\n  };`;
 		});
 
 		return `export class ${this.className} {\n${construction}\n${methods.join('\n\n')}\n}\n`;

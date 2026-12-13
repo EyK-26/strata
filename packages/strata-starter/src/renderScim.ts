@@ -7,13 +7,12 @@ function renderScimParts(plan: StarterFeaturePlan, actions?: ControllerActions) 
 	}
 
 	const support = `import { randomBytes } from "node:crypto";
-import type { HttpKernel } from "@getstrata/bootstrap/httpKernel";
 import type { AppModule } from "@getstrata/bootstrap/contracts";
 import { routeParams } from "@getstrata/bootstrap/web/routing";
 import type { BusinessRequestPorts, BusinessRouteHandler } from "@getstrata/bootstrap/persistenceContracts";
 import { revokeUserSessions } from "@getstrata/core/auth/oneTimeToken";
 import { hashPassword } from "@getstrata/core/auth/password";
-import { BadRequestError } from "@getstrata/core/errors/http";
+import { BadRequestError, ValidationError } from "@getstrata/core/errors/http";
 import { parsePositiveIntParam } from "@getstrata/core/http/validation";
 import { User } from "../../models/User.ts";
 import { STARTER_AUTH_SERVICES, type StarterAuthServices } from "../../bootstrap/auth.ts";
@@ -42,7 +41,7 @@ function readScimUserId(request: Request): number | Response {
   try {
     return parsePositiveIntParam(routeParams(request).id ?? "", "id");
   } catch (error) {
-    if (error instanceof BadRequestError) {
+    if (error instanceof BadRequestError || error instanceof ValidationError) {
       return scimError("Invalid id.", 400);
     }
 
@@ -198,17 +197,10 @@ async function readScimBody(request: Request): Promise<Record<string, unknown> |
   }
 }
 
-${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:StarterAuthServices, handler: BusinessRouteHandler) {
+${actions ? 'export ' : ''}function scimHandler(services: StarterAuthServices, handler: BusinessRouteHandler): BusinessRouteHandler {
   const enabled = services.config.scimEnabled;
 
-  const throttle = kernel.scimThrottle({
-    namespace: services.config.throttleNamespace,
-    resolveTenant: services.config.scimTenantForToken,
-    maxAttempts: 120,
-    decaySeconds: 60,
-  });
-
-  return kernel.wrapScim(async (request, ports) => {
+  return async (request, ports) => {
     if (!enabled) {
       return scimError("SCIM is off.", 404);
     }
@@ -216,7 +208,7 @@ ${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:Starte
     return ["POST", "PUT", "PATCH", "DELETE"].includes(request.method)
       ? ports.database.transaction(database => handler(request, {...ports,database}))
       : handler(request, ports);
-  }, [throttle]);
+  };
 }
 
 `;
@@ -235,14 +227,19 @@ ${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:Starte
 
     const services = dependencies.container.resolve(STARTER_AUTH_SERVICES);
 
+    const scim = [kernel.scimThrottle({
+      namespace: services.config.throttleNamespace,
+      resolveTenant: services.config.scimTenantForToken,
+      maxAttempts: 120,
+      decaySeconds: 60,
+    })];
+
     return {
       "/scim/v2/ServiceProviderConfig": {
-        GET: kernel.wrap(
-          "api",
-          wrapScim(kernel, services, ${renderAction(
-						actions,
-						'configuration',
-						`async () =>
+        GET: kernel.route(scimHandler(services, ${renderAction(
+					actions,
+					'configuration',
+					`async () =>
             scimJson({
               schemas: [CONFIG_SCHEMA],
               patch: { supported: true },
@@ -261,17 +258,14 @@ ${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:Starte
                 },
               ],
             })`,
-					)},
-          ),
-        ),
+				)},
+          ), { scim, csrf: "exempt" }),
       },
       "/scim/v2/Users": {
-        GET: kernel.wrap(
-          "api",
-          wrapScim(kernel, services, ${renderAction(
-						actions,
-						'index',
-						`async (request, ports) => {
+        GET: kernel.route(scimHandler(services, ${renderAction(
+					actions,
+					'index',
+					`async (request, ports) => {
             const url = new URL(request.url);
 
             const filter = url.searchParams.get("filter") ?? "";
@@ -312,14 +306,11 @@ ${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:Starte
               Resources: page.map(toScimUser),
             });
           }`,
-					)}),
-        ),
-        POST: kernel.wrap(
-          "api",
-          wrapScim(kernel, services, ${renderAction(
-						actions,
-						'store',
-						`async (request, ports) => {
+				)}), { scim, csrf: "exempt" }),
+        POST: kernel.route(scimHandler(services, ${renderAction(
+					actions,
+					'store',
+					`async (request, ports) => {
             const body = await readScimBody(request);
 
             if (body instanceof Response) {
@@ -356,16 +347,13 @@ ${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:Starte
 
             return scimJson(toScimUser(created), 201);
           }`,
-					)}),
-        ),
+				)}), { scim, csrf: "exempt" }),
       },
       "/scim/v2/Users/:id": {
-        GET: kernel.wrap(
-          "api",
-          wrapScim(kernel, services, ${renderAction(
-						actions,
-						'show',
-						`async (request, ports) => {
+        GET: kernel.route(scimHandler(services, ${renderAction(
+					actions,
+					'show',
+					`async (request, ports) => {
             const id = readScimUserId(request);
 
             if (id instanceof Response) {
@@ -380,14 +368,11 @@ ${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:Starte
 
             return scimJson(toScimUser(user));
           }`,
-					)}),
-        ),
-        PUT: kernel.wrap(
-          "api",
-          wrapScim(kernel, services, ${renderAction(
-						actions,
-						'update',
-						`async (request, ports) => {
+				)}), { scim, csrf: "exempt" }),
+        PUT: kernel.route(scimHandler(services, ${renderAction(
+					actions,
+					'update',
+					`async (request, ports) => {
             const id = readScimUserId(request);
 
             if (id instanceof Response) {
@@ -424,14 +409,11 @@ ${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:Starte
 
             return scimJson(toScimUser(user));
           }`,
-					)}),
-        ),
-        PATCH: kernel.wrap(
-          "api",
-          wrapScim(kernel, services, ${renderAction(
-						actions,
-						'patch',
-						`async (request, ports) => {
+				)}), { scim, csrf: "exempt" }),
+        PATCH: kernel.route(scimHandler(services, ${renderAction(
+					actions,
+					'patch',
+					`async (request, ports) => {
             const id = readScimUserId(request);
 
             if (id instanceof Response) {
@@ -517,14 +499,11 @@ ${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:Starte
 
             return scimJson(toScimUser(user));
           }`,
-					)}),
-        ),
-        DELETE: kernel.wrap(
-          "api",
-          wrapScim(kernel, services, ${renderAction(
-						actions,
-						'destroy',
-						`async (request, ports) => {
+				)}), { scim, csrf: "exempt" }),
+        DELETE: kernel.route(scimHandler(services, ${renderAction(
+					actions,
+					'destroy',
+					`async (request, ports) => {
             const id = readScimUserId(request);
 
             if (id instanceof Response) {
@@ -539,8 +518,7 @@ ${actions ? 'export ' : ''}function wrapScim(kernel: HttpKernel, services:Starte
 
             return new Response(null, { status: 204 });
           }`,
-					)}),
-        ),
+				)}), { scim, csrf: "exempt" }),
       },
     };
   }${actions ? '' : ',\n};\n\nexport default scimModule;'}

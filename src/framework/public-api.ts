@@ -432,6 +432,7 @@ export { modelEventName } from '../core/events/index.ts';
 export type {
 	DurableEvent,
 	DurableListener,
+	FailedOutboxDelivery,
 	OutboxDeliverySnapshot,
 	OutboxDeliveryStatus,
 	OutboxMetricState,
@@ -448,6 +449,7 @@ export {
 	createOutboxMigration,
 	createOutboxWorkerTransport,
 	createSqlOutboxBindings,
+	MAX_FAILED_OUTBOX_DELIVERIES,
 	renderOutboxMetrics,
 	SqlOutbox,
 } from '../core/events/outbox/index.ts';
@@ -481,7 +483,11 @@ export {
 	type CorsOptions,
 	createCorsMiddleware,
 } from '../core/http/corsMiddleware.ts';
-export { type CsrfOptions, createCsrfMiddleware } from '../core/http/csrfMiddleware.ts';
+export {
+	type CsrfOptions,
+	createCsrfLifecycle,
+	createCsrfMiddleware,
+} from '../core/http/csrfMiddleware.ts';
 export { createCsrfProtection } from '../core/http/csrfProtection.ts';
 export {
 	createCsrfTokenCookie,
@@ -820,8 +826,11 @@ export { renderTracingMetrics } from '../core/tracing/health.ts';
 export type { TraceContext } from '../core/tracing/traceContext.ts';
 export {
 	currentTraceId,
+	currentTraceparent,
 	runWithTraceContext,
+	runWithTraceparent,
 	traceContextStorage,
+	validTraceparent,
 } from '../core/tracing/traceContext.ts';
 export type { TracingOptions, TracingRuntime } from '../core/tracing/tracingMiddleware.ts';
 export {

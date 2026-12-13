@@ -1,6 +1,7 @@
 import { currentAuthUser } from '@getstrata/core/auth/authContext';
-import { BadRequestError } from '@getstrata/core/errors/http';
+import { BadRequestError, ValidationError } from '@getstrata/core/errors/http';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
+import { positiveIntegerRule } from '@getstrata/core/validation/rules';
 
 function buildRequestCacheKey(fallbackPath: string, request?: Request): string {
 	if (!request) {
@@ -39,7 +40,7 @@ function parseOptionalPositiveIntQueryParam(
 	const parsed = Number(value);
 
 	if (!/^[0-9]+$/.test(value.trim()) || !Number.isSafeInteger(parsed) || parsed <= 0) {
-		throw new BadRequestError(`Invalid query parameter "${name}". Expected a positive integer.`);
+		throw new ValidationError(`Invalid query parameter "${name}". Expected a positive integer.`);
 	}
 
 	return parsed;
@@ -63,7 +64,7 @@ function parseOptionalBooleanQueryParam(
 		case '0':
 			return false;
 		default:
-			throw new BadRequestError(`Invalid query parameter "${name}". Expected a boolean.`);
+			throw new ValidationError(`Invalid query parameter "${name}". Expected a boolean.`);
 	}
 }
 
@@ -89,7 +90,7 @@ function parseOptionalEnumQueryParam<TValue extends string>(
 	const allowed = findAllowedValue(allowedValues, value);
 
 	if (allowed === undefined) {
-		throw new BadRequestError(
+		throw new ValidationError(
 			`Invalid query parameter "${name}". Expected one of: ${allowedValues.join(', ')}.`,
 		);
 	}
@@ -103,7 +104,7 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
 
 function expectObject(value: unknown, label: string = 'request body'): Record<string, unknown> {
 	if (!isJsonObject(value)) {
-		throw new BadRequestError(`${label} must be a JSON object.`);
+		throw new ValidationError(`${label} must be a JSON object.`);
 	}
 
 	return value;
@@ -132,21 +133,21 @@ function readRequiredString(
 	const value = payload[field];
 
 	if (typeof value !== 'string' || value.trim() === '') {
-		throw new BadRequestError(`"${field}" is required and must be a string.`);
+		throw new ValidationError(`"${field}" is required and must be a string.`);
 	}
 
 	const trimmed = value.trim();
 
 	if (options.minLength !== undefined && trimmed.length < options.minLength) {
-		throw new BadRequestError(`"${field}" must be at least ${options.minLength} characters.`);
+		throw new ValidationError(`"${field}" must be at least ${options.minLength} characters.`);
 	}
 
 	if (options.maxLength !== undefined && trimmed.length > options.maxLength) {
-		throw new BadRequestError(`"${field}" must be at most ${options.maxLength} characters.`);
+		throw new ValidationError(`"${field}" must be at most ${options.maxLength} characters.`);
 	}
 
 	if (options.pattern && !options.pattern.test(trimmed)) {
-		throw new BadRequestError(`"${field}" has an invalid format.`);
+		throw new ValidationError(`"${field}" has an invalid format.`);
 	}
 
 	return trimmed;
@@ -174,7 +175,7 @@ function readRequiredEnum<TValue extends string>(
 	const allowed = findAllowedValue(allowedValues, value);
 
 	if (allowed === undefined) {
-		throw new BadRequestError(`"${field}" must be one of: ${allowedValues.join(', ')}.`);
+		throw new ValidationError(`"${field}" must be one of: ${allowedValues.join(', ')}.`);
 	}
 
 	return allowed;
@@ -193,10 +194,12 @@ function readOptionalEnum<TValue extends string>(
 }
 
 function readRequiredPositiveInt(payload: Record<string, unknown>, field: string): number {
-	const value = payload[field];
+	const rule = positiveIntegerRule();
 
-	if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
-		throw new BadRequestError(`"${field}" is required and must be a positive integer.`);
+	const value = rule.normalize(payload[field]);
+
+	if (value === undefined || rule(field, payload[field], payload) !== undefined) {
+		throw new ValidationError(`"${field}" is required and must be a positive integer.`);
 	}
 
 	return value;
@@ -217,7 +220,7 @@ function parsePositiveIntParam(value: string, name: string = 'id'): number {
 	const parsed = Number(value);
 
 	if (!/^[0-9]+$/.test(value.trim()) || !Number.isSafeInteger(parsed) || parsed <= 0) {
-		throw new BadRequestError(`Invalid ${name}. Expected a positive integer.`);
+		throw new ValidationError(`Invalid ${name}. Expected a positive integer.`);
 	}
 
 	return parsed;

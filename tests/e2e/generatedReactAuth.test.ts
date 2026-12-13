@@ -29,5 +29,5 @@ for (const auth of ['cookie', 'cookie-token', 'cookie-token-jwt']) {
 	scenario('react', auth, ['--mfa']);
 }
 
-scenario('react', 'cookie-token-jwt', ['--tenancy=column', '--mfa']);
+scenario('react', 'cookie-token-jwt', ['--tenancy=rls', '--mfa']);
 scenario('react', 'cookie', ['--tenancy=rls', '--mfa']);

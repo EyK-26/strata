@@ -439,6 +439,7 @@ async function assertRlsLiveDatabaseRole(
 	const source = runtime.name;
 
 	assertRlsUsesAppDatabaseRole(env);
+	const expected = postgresUrlUsername(runtime.raw);
 
 	let role: { rolname: string; rolsuper: boolean; rolbypassrls: boolean } | null;
 
@@ -463,16 +464,17 @@ async function assertRlsLiveDatabaseRole(
 		role = { rolname, rolsuper, rolbypassrls };
 	} catch {
 		throw new Error(
-			`TENANCY_DRIVER=rls startup blocked: could not inspect the live Postgres role for ${source}.`,
+			`TENANCY_DRIVER=rls startup blocked: could not inspect the live Postgres role for ${source} ` +
+				`(configured login ${JSON.stringify(expected)}).`,
 		);
 	}
 	assertPostgresRoleCannotBypassRls(role, source);
 
-	const expected = postgresUrlUsername(runtime.raw);
-
 	if (role.rolname !== expected) {
 		throw new Error(
-			`TENANCY_DRIVER=rls startup blocked: the live Postgres role for ${source} does not match its configured login.`,
+			`TENANCY_DRIVER=rls startup blocked: the live Postgres role for ${source} ` +
+				'does not match its configured login: ' +
+				`expected ${JSON.stringify(expected)}, received ${JSON.stringify(role.rolname)}.`,
 		);
 	}
 }

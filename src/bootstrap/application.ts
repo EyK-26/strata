@@ -7,7 +7,11 @@ import {
 	type ServiceProvider,
 } from '@getstrata/bootstrap/contracts';
 import { createDatabaseReadinessBindings } from '@getstrata/bootstrap/databaseReadiness';
-import { discoverListeners } from '@getstrata/bootstrap/discoverListeners';
+import type { JobManifestEntry } from '@getstrata/bootstrap/discoverJobs';
+import {
+	discoverListeners,
+	type ListenerDeclarations,
+} from '@getstrata/bootstrap/discoverListeners';
 import { ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
 import { createHealthRoutes } from '@getstrata/bootstrap/health';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
@@ -124,7 +128,7 @@ export interface BootstrapOptions {
 		'repositories' | 'models' | 'repositoryEffects'
 	>;
 	mode?: 'http' | 'command' | 'worker' | 'outbox-worker';
-	server?: { port?: number; native?: NativeServerOptions };
+	server?: { port?: number; native?: NativeServerOptions; requestDeadlineMs?: number | false };
 	onConstructed?: (application: Application) => undefined;
 	runtimeMetrics?: Omit<MetricsRuntimeOptions, 'failedJobs' | 'outbox'> & {
 		failedJobs?: Omit<NonNullable<MetricsRuntimeOptions['failedJobs']>, 'observeReadOnly'>;
@@ -139,6 +143,8 @@ export interface BootstrappedApp {
 	/** Separately validated operations authority, available only in command boots. */
 	readonly operations?: PersistenceInvocation;
 	readonly outbox: Readonly<Pick<SqlOutbox, 'publish'>>;
+	/** Failed delivery inspection and replay are available only in command boots. */
+	readonly outboxOperations?: OutboxCommandOperations;
 	context: InitializedAppContext;
 	routes: AppRouteMap;
 	config: ReturnType<typeof loadApplicationConfig>;
@@ -177,6 +183,8 @@ export type PublicTenancyFactory = (options: {
 	/** HTTP lookups inherit request cancellation alongside any caller-supplied signal. */
 	readonly invoke: PersistenceInvocation;
 }) => PublicTenancyOptions | undefined;
+
+export type OutboxCommandOperations = Readonly<Pick<SqlOutbox, 'listFailed' | 'replay'>>;
 
 export type OutboxOperations = Readonly<Pick<SqlOutbox, 'getDelivery' | 'replay'>>;
 
@@ -218,7 +226,7 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 		/** Registered only for command boots. */
 		readonly operationsToken?: ServiceToken<OutboxOperations>;
 	};
-	readonly tenancy: 'none' | 'column' | 'rls';
+	readonly tenancy: 'none' | 'rls';
 	readonly publicTenancy?: PublicTenancyOptions;
 	/** Supply per-boot public tenancy, falling back to the static options when omitted. */
 	readonly createPublicTenancy?: PublicTenancyFactory;
@@ -238,6 +246,12 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 		database: import('@getstrata/core/database/session').DatabaseSession,
 	) => Promise<boolean>;
 	readonly modulesDirectory?: string;
+	/** Explicit lists skip directory discovery, including when a list is empty. */
+	readonly discovery?: Readonly<{
+		modules?: readonly AppModule[];
+		jobs?: readonly JobManifestEntry[];
+		listeners?: readonly ListenerDeclarations[];
+	}>;
 	readonly defaults?: Readonly<Record<string, string | undefined>>;
 	readonly providers?: readonly ProviderDefinition[];
 	/** Application services made available in the bootstrap context. */
@@ -249,12 +263,28 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 }
 
 export function defineApp<A extends ApplicationAuthServices>(input: AppDefinition<A>) {
+	if (!['none', 'rls'].includes(input.tenancy)) {
+		throw new TypeError('Application tenancy must be none or rls.');
+	}
+
 	const definition = Object.freeze({
 		...input,
 		root: resolve(input.root),
 		auth: Object.freeze({ ...input.auth }),
 		publicTenancy: snapshotPublicTenancy(input.publicTenancy),
 		models: Object.freeze([...input.models]),
+		discovery: Object.freeze({
+			modules:
+				input.discovery?.modules === undefined
+					? undefined
+					: Object.freeze([...input.discovery.modules]),
+			jobs:
+				input.discovery?.jobs === undefined ? undefined : Object.freeze([...input.discovery.jobs]),
+			listeners:
+				input.discovery?.listeners === undefined
+					? undefined
+					: Object.freeze([...input.discovery.listeners]),
+		}),
 		policies: definePolicies(input.policies ?? {}),
 		repositories: Object.freeze([...(input.repositories ?? [])]),
 		outbox: Object.freeze({
@@ -469,11 +499,13 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		}
 
 		const modules = await ensureModulesLoaded({
-			modulesDir: resolve(definition.root, definition.modulesDirectory ?? 'src/modules'),
+			directory: resolve(definition.root, definition.modulesDirectory ?? 'src/modules'),
+			manifest: definition.discovery.modules,
 		});
 
 		const listenerDeclarations = await discoverListeners({
 			directory: join(definition.root, 'src/listeners'),
+			manifest: definition.discovery.listeners,
 		});
 
 		const catalog =
@@ -519,6 +551,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const operationsToken = mode === 'command' ? definition.outbox.operationsToken : undefined;
 
 		let publisher!: BootstrappedApp['outbox'];
+
+		let outboxOperations: OutboxCommandOperations | undefined;
 
 		const worker =
 			mode === 'worker'
@@ -611,7 +645,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 										},
 									),
 							}),
-						).map(([path, handler]) => [path, kernel.wrapPublicDocument(handler)]),
+						).map(([path, handler]) => [path, kernel.document(handler)]),
 					),
 					buildRoutes(dependencies, modules, { frontend: frontendMode }),
 					...(definition.metrics
@@ -622,7 +656,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 											...metrics?.options,
 											authorization: { token: env.METRICS_TOKEN, production },
 										}),
-									).map(([path, handler]) => [path, kernel.wrapPublicDocument(handler)]),
+									).map(([path, handler]) => [path, kernel.document(handler)]),
 								),
 							]
 						: []),
@@ -650,7 +684,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				csrf: {
 					token: csrfTokenOptionsFromEnvironment(env),
 					allowDevelopmentHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
-					samlAcsUrl: env.SAML_ACS_URL ?? '',
 				},
 				tenancy: definition.tenancy,
 				production,
@@ -695,6 +728,13 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 				const publish = coordinator.publish;
 
+				if (mode === 'command') {
+					outboxOperations = Object.freeze({
+						listFailed: coordinator.listFailed.bind(coordinator),
+						replay: coordinator.replay.bind(coordinator),
+					});
+				}
+
 				publisher = Object.freeze({
 					publish: (...args: Parameters<SqlOutbox['publish']>) =>
 						publish.call(coordinator, ...args),
@@ -714,6 +754,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						readyRegistry,
 						config,
 						tenantHosts,
+						serviceConfig,
 					),
 					...modules.flatMap((module) => module.providers ?? []),
 					...(publisherToken || operationsToken
@@ -842,6 +883,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 											webServerResource({
 												env,
 												port: options.server?.port ?? config.port,
+												requestDeadlineMs: options.server?.requestDeadlineMs,
 												native: {
 													maxRequestBodySize: responsePolicy.maxBodyBytes,
 													...(config.hostname ? { hostname: config.hostname } : {}),
@@ -883,6 +925,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				invoke: handle.invoke,
 				...(isolated && mode === 'command' ? { operations } : {}),
 				outbox: publisher,
+				...(outboxOperations ? { outboxOperations } : {}),
 				context,
 				routes,
 				config,

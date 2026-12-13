@@ -70,12 +70,15 @@ function resolveCorsConfig(options: CorsOptions = {}): CorsConfig {
 	};
 }
 
-function createCorsMiddleware(options: CorsOptions = {}): Middleware {
+function createCorsMiddleware(
+	options: CorsOptions = {},
+	{ handlePreflight = true }: { handlePreflight?: boolean } = {},
+): Middleware {
 	// Reject invalid configuration before requests are admitted. Keep the caller's array private.
 	const captured = resolveCorsConfig(options);
 
 	return async (request: Request, next: () => Promise<Response>) => {
-		if (request.method === 'OPTIONS') {
+		if (handlePreflight && request.method === 'OPTIONS') {
 			return new Response(null, {
 				status: 204,
 				headers: buildCorsHeaders(request, captured),

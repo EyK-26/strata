@@ -55,7 +55,7 @@ for (const [frontend, auth] of [
 				'--yes',
 				`--frontend=${frontend}`,
 				`--auth=${auth}`,
-				'--tenancy=column',
+				'--tenancy=rls',
 			]),
 		);
 
@@ -105,7 +105,7 @@ for (const [frontend, auth] of [
 			'ports.established.tenant.id',
 		);
 		expect(read('src/http/controllers/WorkTrackerController.ts')).toContain(
-			'currentRequestMeta().csrfToken',
+			'currentRequestMeta().resolveCsrfToken?.()',
 		);
 
 		const migration = read('src/db/migrations/0007_work_tracker.ts');

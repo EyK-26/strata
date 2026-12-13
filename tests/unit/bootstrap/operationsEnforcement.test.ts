@@ -16,7 +16,7 @@ const operationsUrl =
 	'postgresql://operations:operations-enforcement-secret-of-sufficient-length@127.0.0.1:1/enforcement';
 
 function fixture(
-	tenancy: 'none' | 'column' | 'rls',
+	tenancy: 'none' | 'rls',
 	defaults: Readonly<Record<string, string | undefined>> = {},
 ) {
 	const effects = { auth: 0, provision: 0, migration: 0, construction: 0 };
@@ -102,7 +102,7 @@ test('overriding runtime credentials never retains an inherited operations login
 	expect(effects).toEqual({ auth: 0, provision: 0, migration: 0, construction: 0 });
 });
 
-for (const tenancy of ['none', 'column'] as const) {
+for (const tenancy of ['none'] as const) {
 	test(`${tenancy} boot refuses an operations URL before opening any privileged connection`, async () => {
 		const { app, effects } = fixture(tenancy);
 
@@ -115,6 +115,21 @@ for (const tenancy of ['none', 'column'] as const) {
 		expect(effects).toEqual({ auth: 0, provision: 0, migration: 0, construction: 0 });
 	});
 }
+
+test('retired tenancy fails before boot construction or delegated service authority', () => {
+	expect(() => fixture('column' as never)).toThrow('tenancy must be none or rls');
+	const invoke: PersistenceInvocation = async () => {
+		throw new Error('Rejected tenancy cannot invoke persistence.');
+	};
+
+	const operations: PersistenceInvocation = (...args) => invoke(...args);
+
+	for (const options of [{}, { operations }]) {
+		expect(() =>
+			createApplicationServices({ TENANCY_DRIVER: 'column' }, invoke, tmpdir(), options),
+		).toThrow('TENANCY_DRIVER');
+	}
+});
 
 test('application services cannot fall back to main or accept privileged authority without RLS', () => {
 	const invoke: PersistenceInvocation = async () => {
@@ -129,7 +144,7 @@ test('application services cannot fall back to main or accept privileged authori
 		).toThrow('require an isolated operations invocation');
 	}
 
-	for (const TENANCY_DRIVER of ['none', 'column']) {
+	for (const TENANCY_DRIVER of ['none']) {
 		expect(() =>
 			createApplicationServices({ TENANCY_DRIVER }, invoke, tmpdir(), { operations }),
 		).toThrow('only supported by RLS');

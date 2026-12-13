@@ -44,11 +44,19 @@ describe('operations database configuration', () => {
 	});
 
 	test('non-RLS configuration cannot select an operations login', () => {
-		for (const tenancy of ['none', 'column'] as const) {
+		for (const tenancy of ['none'] as const) {
 			expect(resolveOperationsDatabase({}, main, tenancy)).toBeUndefined();
 			expect(() =>
 				resolveOperationsDatabase({ OPERATIONS_DATABASE_URL: url }, main, tenancy),
 			).toThrow('only supported by RLS');
+		}
+	});
+
+	test('retired tenancy cannot acquire or omit an operations login', () => {
+		for (const env of [{}, { OPERATIONS_DATABASE_URL: url }]) {
+			expect(() => resolveOperationsDatabase(env, main, 'column' as never)).toThrow(
+				'tenancy must be none or rls',
+			);
 		}
 	});
 
@@ -212,11 +220,14 @@ describe('operations database live role guard', () => {
 
 		const failure = {
 			message:
-				'Operations database validation failed. Configure a BYPASSRLS login role without administrative or role-management rights.',
+				'Operations database validation failed for OPERATIONS_DATABASE_URL login "operations". ' +
+				'Configure a BYPASSRLS login role without administrative or role-management rights.',
 		};
 
 		const cleanupFailure = {
-			message: 'Operations database validation could not close its connection.',
+			message:
+				'Operations database validation could not close its connection. ' +
+				'Configured login: "operations".',
 		};
 
 		await expect(

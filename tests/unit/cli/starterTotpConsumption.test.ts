@@ -13,7 +13,7 @@ import {
 	renderUserModel,
 } from '../../../packages/strata-starter/src/renderModels.ts';
 
-for (const tenancy of ['none', 'column', 'rls']) {
+for (const tenancy of ['none', 'rls']) {
 	for (const enabled of [false, true]) {
 		test(`Postgres ${tenancy} MFA=${enabled} aligns schema and step consumers`, () => {
 			const args = ['--frontend=react', '--auth=cookie-token-jwt', `--tenancy=${tenancy}`];

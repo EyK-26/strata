@@ -187,7 +187,7 @@ try {
 			},
 		};
 	} else {
-		fixture = await createGeneratedSecurityApp('column', STARTUP_PROBE_OPTIONS, {
+		fixture = await createGeneratedSecurityApp('none', STARTUP_PROBE_OPTIONS, {
 			parentDirectory: scratch,
 		});
 	}

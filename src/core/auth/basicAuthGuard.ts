@@ -25,6 +25,7 @@ import { requireAuthCapability } from './requireAuthCapability';
 type BasicAuthGuardOptions = {
 	accounts: AuthAccountLookup;
 	mfaSecrets: MfaSecretCodec;
+	tokenPepper?: string;
 	credentialAdmission?: CredentialAdmission;
 	persistRecovery(record: AuthUserRecord, hash: string): Promise<boolean>;
 	persistTotp?(record: AuthUserRecord, step: number): Promise<boolean>;
@@ -150,6 +151,7 @@ class BasicAuthGuard implements AuthGuard {
 					mfaCode: request.headers.get('x-mfa-code'),
 				},
 				this.options.mfaSecrets,
+				this.options.tokenPepper,
 			);
 
 			if (!mfa.ok) {
@@ -211,6 +213,7 @@ class BasicAuthGuard implements AuthGuard {
 					mfaCode: request.headers.get('x-mfa-code'),
 				},
 				this.options.mfaSecrets,
+				this.options.tokenPepper,
 			);
 
 			if (!mfa.ok) {

@@ -55,6 +55,7 @@ function completePasswordLogin(
 	user: Pick<AuthUserRecord, 'is_active' | 'mfa_enabled' | 'mfa_secret' | 'mfa_recovery_codes'>,
 	options: { mfaCode?: string | null },
 	mfaSecrets: MfaSecretCodec,
+	pepper = '',
 ): PasswordLoginResult {
 	if (!isAccountActive(user)) {
 		return { ok: false, error: 'account_inactive' };
@@ -80,7 +81,7 @@ function completePasswordLogin(
 
 	const hashes = parseRecoveryHashes(user.mfa_recovery_codes);
 
-	const matched = hashes.find((hash) => recoveryCodeMatches(submitted, hash));
+	const matched = hashes.find((hash) => recoveryCodeMatches(submitted, hash, pepper));
 
 	if (matched) {
 		return { ok: true, consumedRecoveryHash: matched };

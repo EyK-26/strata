@@ -111,11 +111,14 @@ test('BP7 actual native HTTP drain owns the metadata-business gap before pool cl
 							port: 0,
 							native: { hostname: '127.0.0.1' },
 							routes: {
-								'/gap': kernel.wrapApi(async () => {
-									handlers++;
+								'/gap': kernel.route(
+									async () => {
+										handlers++;
 
-									return Response.json({ unexpected: 'business admitted after stop' });
-								}),
+										return Response.json({ unexpected: 'business admitted after stop' });
+									},
+									{ auth: 'required' },
+								),
 							},
 						}),
 					);
@@ -255,7 +258,7 @@ test('BP7 native public documents and synthesized preflights skip auth metadata 
 							native: { hostname: '127.0.0.1' },
 							enter: (request, work) => kernel.run(request, work),
 							routes: {
-								'/public': kernel.wrapPublicDocument(async () => {
+								'/public': kernel.document(async () => {
 									entered.resolve();
 									await release.promise;
 

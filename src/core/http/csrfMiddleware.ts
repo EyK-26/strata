@@ -9,7 +9,6 @@ import {
 	readSubmittedCsrfTokenFromBody,
 	resolveCsrfToken,
 	verifyCsrfToken,
-	verifyCsrfTokenValue,
 } from './csrfToken';
 import type { Middleware } from './middleware';
 import { currentRequestMeta, runWithRequestMeta } from './requestMetaContext';
@@ -17,33 +16,12 @@ import { currentRequestMeta, runWithRequestMeta } from './requestMetaContext';
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 interface CsrfOptions {
-	/** Explicit public origin for TLS offload; requires matching URL authority and Host on every request. */
+	/** Explicit public origin for TLS offload; requires matching URL authority and Host. */
 	targetOrigin?: string;
 	readonly token?: CsrfTokenOptions;
 	readonly allowDevelopmentHeaders?: boolean;
-	readonly samlAcsUrl?: string;
-}
-
-function samlAcsPathname(value: string | undefined): string {
-	const configured = value?.trim();
-
-	if (!configured) {
-		return '/auth/saml/acs';
-	}
-
-	try {
-		return new URL(configured, 'http://strata.invalid').pathname;
-	} catch {
-		return '/auth/saml/acs';
-	}
-}
-
-function skipsCsrfPath(pathname: string, samlPathname: string): boolean {
-	return (
-		pathname === samlPathname ||
-		pathname.startsWith('/scim/') ||
-		pathname.startsWith('/billing/webhooks/')
-	);
+	/** Supplied only by an explicit route policy, never inferred from its URL. */
+	readonly exempt?: boolean;
 }
 
 function appendSetCookie(response: Response, cookie: string): Response {
@@ -64,10 +42,91 @@ export function csrfMiddlewareOptionsFromEnvironment(
 	return Object.freeze({
 		token: csrfTokenOptionsFromEnvironment(env),
 		allowDevelopmentHeaders: envFlagEnabled(env.AUTH_DEV_HEADERS),
-		samlAcsUrl: env.SAML_ACS_URL,
 	});
 }
 
+function bypassCredentials(production: boolean, allowDevelopmentHeaders: boolean): boolean {
+	const source = currentCredentialSource();
+
+	return (
+		source === 'bearer' ||
+		source === 'basic' ||
+		(source === 'guest' && currentAuthUser() !== null && allowDevelopmentHeaders && !production)
+	);
+}
+
+/** Demand and response-cookie ownership; wrap the error mapper as well as business work. */
+function createCsrfLifecycle(options: CsrfOptions): Middleware {
+	const token = options.token ? Object.freeze({ ...options.token }) : undefined;
+
+	const exempt = options.exempt === true;
+
+	const allowDevelopmentHeaders = options.allowDevelopmentHeaders === true;
+
+	const targetOrigin = options.targetOrigin;
+
+	const policy = targetOrigin === undefined ? undefined : createCsrfOriginPolicy(targetOrigin);
+
+	return async (request, next) => {
+		if (exempt) {
+			return next();
+		}
+
+		const meta = currentRequestMeta();
+
+		// Nested route wrappers share the outer request's demand and cookie owner.
+		if (meta.request === request && meta.resolveCsrfToken) {
+			return next();
+		}
+
+		let resolved: { token: string; cookie?: string } | undefined;
+
+		const scopedMeta =
+			meta.request === request
+				? { ...meta }
+				: {
+						ipAddress: null,
+						userAgent: request.headers.get('user-agent'),
+						errorFormat: meta.errorFormat,
+						webErrorView: meta.webErrorView,
+						viewsEnabled: meta.viewsEnabled,
+						webErrorsProduction: meta.webErrorsProduction,
+					};
+
+		const demand = () => {
+			if (!token) {
+				throw new TypeError('Explicit CSRF token configuration is required.');
+			}
+
+			policy?.assertHost(request);
+
+			if (!resolved) {
+				const issued = resolveCsrfToken(request, token);
+
+				resolved = bypassCredentials(token.production, allowDevelopmentHeaders)
+					? { token: issued.token }
+					: issued;
+			}
+
+			const current = currentRequestMeta();
+
+			if (current.request === request) {
+				current.csrfToken = resolved.token;
+			}
+
+			return resolved.token;
+		};
+
+		const response = await runWithRequestMeta(
+			{ ...scopedMeta, request, resolveCsrfToken: demand },
+			next,
+		);
+
+		return resolved?.cookie ? appendSetCookie(response, resolved.cookie) : response;
+	};
+}
+
+/** Standalone protection includes lifecycle ownership when no outer lifecycle exists. */
 function createCsrfMiddleware(options: CsrfOptions): Middleware {
 	const tokenOptions = options.token ? Object.freeze({ ...options.token }) : undefined;
 
@@ -79,101 +138,56 @@ function createCsrfMiddleware(options: CsrfOptions): Middleware {
 		return tokenOptions;
 	};
 
+	const lifecycle = createCsrfLifecycle({ ...options, token: tokenOptions });
+
 	const production = tokenOptions?.production ?? true;
 
-	const allowDevelopmentHeaders = options.allowDevelopmentHeaders ?? false;
+	const allowDevelopmentHeaders = options.allowDevelopmentHeaders === true;
 
-	const samlPathname = samlAcsPathname(options.samlAcsUrl);
+	const exempt = options.exempt === true;
 
 	const targetOrigin = options.targetOrigin;
 
 	const policy = targetOrigin === undefined ? undefined : createCsrfOriginPolicy(targetOrigin);
 
-	return async (request: Request, next: () => Promise<Response>) => {
+	return async (request, next) => {
 		policy?.assertHost(request);
-		const credentialSource = currentCredentialSource();
 
-		const developmentHeaderProof =
-			credentialSource === 'guest' &&
-			currentAuthUser() !== null &&
-			allowDevelopmentHeaders &&
-			!production;
-
-		if (credentialSource === 'bearer' || credentialSource === 'basic' || developmentHeaderProof) {
-			return await next();
+		if (exempt || bypassCredentials(production, allowDevelopmentHeaders)) {
+			return next();
 		}
 
-		const pathname = new URL(request.url).pathname;
+		if (MUTATING_METHODS.has(request.method.toUpperCase())) {
+			const submitted = await readSubmittedCsrfTokenFromBody(request);
 
-		if (skipsCsrfPath(pathname, samlPathname)) {
-			return await next();
-		}
-
-		const method = request.method.toUpperCase();
-
-		if (!MUTATING_METHODS.has(method)) {
-			const meta = currentRequestMeta();
-
-			const csrf =
-				meta.request === request &&
-				meta.csrfToken &&
-				verifyCsrfTokenValue(meta.csrfToken, capturedToken())
-					? { token: meta.csrfToken }
-					: resolveCsrfToken(request, capturedToken());
-
-			const scopedMeta =
-				meta.request === request
-					? meta
-					: {
-							ipAddress: null,
-							userAgent: request.headers.get('user-agent'),
-							errorFormat: meta.errorFormat,
-							webErrorView: meta.webErrorView,
-							viewsEnabled: meta.viewsEnabled,
-							webErrorsProduction: meta.webErrorsProduction,
-						};
-
-			const response = await runWithRequestMeta(
-				{ ...scopedMeta, request, csrfToken: csrf.token },
-				next,
-			);
-
-			if (!csrf.cookie) {
-				return response;
+			if (!verifyCsrfToken(request, submitted, capturedToken())) {
+				throw new ForbiddenError('Invalid or missing CSRF token.');
 			}
 
-			return appendSetCookie(response, csrf.cookie);
-		}
+			const originHeader = request.headers.get('origin');
 
-		const submitted = await readSubmittedCsrfTokenFromBody(request);
+			let headerOrigin: string | null = null;
 
-		if (!verifyCsrfToken(request, submitted, capturedToken())) {
-			throw new ForbiddenError('Invalid or missing CSRF token.');
-		}
+			if (!policy && originHeader) {
+				try {
+					headerOrigin = new URL(originHeader).origin;
+				} catch {
+					headerOrigin = null;
+				}
+			}
 
-		const originHeader = request.headers.get('origin');
-
-		let headerOrigin: string | null = null;
-
-		if (!policy && originHeader) {
-			try {
-				headerOrigin = new URL(originHeader).origin;
-			} catch {
-				headerOrigin = null;
+			if (
+				policy
+					? !policy.acceptsSourceOrigin(originHeader)
+					: !headerOrigin || headerOrigin !== new URL(request.url).origin
+			) {
+				throw new ForbiddenError('Cross-site cookie requests are not allowed.');
 			}
 		}
 
-		if (
-			policy
-				? !policy.acceptsSourceOrigin(originHeader)
-				: !headerOrigin || headerOrigin !== new URL(request.url).origin
-		) {
-			throw new ForbiddenError('Cross-site cookie requests are not allowed.');
-		}
-
-		return await next();
+		return lifecycle(request, next);
 	};
 }
 
 export type { CsrfOptions };
-export { createCsrfMiddleware };
+export { createCsrfLifecycle, createCsrfMiddleware };

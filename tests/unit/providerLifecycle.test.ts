@@ -313,7 +313,7 @@ test('HTTP startup rejects a delayed provider before socket admission and cleans
     globalThis.acquired = 0; globalThis.closed = 0;
     let bound = 0;
     Bun.serve = () => { bound++; throw new Error("unexpected socket admission"); };
-    const modules = await ensureModulesLoaded({modulesDir:${JSON.stringify(root)}});
+    const modules = await ensureModulesLoaded({directory:${JSON.stringify(root)}});
     const app=new App({port:0,providers:collectProviders(modules),connection:"main",definition:{providers:[],services:createDatabaseBindings({default:"main",connections:{main:${JSON.stringify(UNOPENED_POSTGRES)}}})}});
     let failure;
     try { await app.serve(); } catch (error) { failure = error.message; }

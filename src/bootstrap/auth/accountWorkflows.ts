@@ -22,9 +22,9 @@ export function parseLoginCredentials(payload: unknown) {
 	});
 
 	return {
-		email: String(body.email).toLowerCase(),
-		password: String(body.password ?? ''),
-		mfa_code: typeof body.mfa_code === 'string' ? body.mfa_code : undefined,
+		email: body.email.toLowerCase(),
+		password: body.password,
+		mfa_code: body.mfa_code,
 	};
 }
 
@@ -36,7 +36,7 @@ export function parseRegisterCredentials(payload: unknown) {
 	});
 
 	return {
-		name: String(body.name ?? ''),
+		name: body.name,
 		email: String(body.email).toLowerCase(),
 		password: String(body.password ?? ''),
 	};
@@ -102,7 +102,9 @@ export async function authenticatePasswordAccount<
 	{
 		verification,
 		persistTotp,
+		tokenPepper,
 	}: {
+		tokenPepper?: string;
 		verification?: (currentHash: string | null | undefined) => boolean;
 		persistTotp?: (user: User, step: number) => Promise<void>;
 	} = {},
@@ -115,7 +117,7 @@ export async function authenticatePasswordAccount<
 		return { ok: false, error: 'invalid_credentials' };
 	}
 
-	const result = completePasswordLogin(user, { mfaCode }, secrets);
+	const result = completePasswordLogin(user, { mfaCode }, secrets, tokenPepper);
 
 	if (!result.ok) {
 		return { ...result, user };

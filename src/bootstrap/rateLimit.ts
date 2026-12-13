@@ -33,6 +33,7 @@ const positive = { integer: true, minimum: 1 } as const;
  * take the environment's defaults; a window in seconds wins over one in milliseconds. */
 const rateLimitEnvSchema = defineEnvSchema({
 	RATE_LIMIT_PER_MINUTE: { ...positive, default: '120' },
+	THROTTLE_MAX_BUCKETS: { ...positive, maximum: 1_000_000, default: '10000' },
 	LOGIN_RATE_LIMIT_PER_WINDOW: positive,
 	LOGIN_RATE_LIMIT_WINDOW_SECONDS: positive,
 	LOGIN_RATE_LIMIT_WINDOW_MS: positive,

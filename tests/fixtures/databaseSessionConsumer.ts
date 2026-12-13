@@ -44,6 +44,10 @@ for (const entry of [
 }
 // These compile in the external application, without repository tsconfig aliases.
 function publicTypes(db: DatabaseSession, tx: TransactionSession) {
+	const tenancy: Core.TenancyDriver[] = ['none', 'rls'];
+
+	// @ts-expect-error Installed public declarations reject retired column-only tenancy.
+	tenancy.push('column');
 	const result: Promise<readonly { value: number }[]> = db.execute<{ value: number }>({
 		text: 'SELECT 1 AS value',
 		params: [],
@@ -68,7 +72,7 @@ function publicTypes(db: DatabaseSession, tx: TransactionSession) {
 		// @ts-expect-error Unsupported driver-specific configuration.
 		connections: { x: { driver: 'sqlite', filename: ':memory:', max: 1 } },
 	});
-	return { result, registration };
+	return { result, registration, tenancy };
 }
 void publicTypes;
 // M3b2a external strict contracts; this function is never executed.

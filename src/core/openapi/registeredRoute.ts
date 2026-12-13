@@ -41,7 +41,10 @@ interface OpenApiOperation {
 type OpenApiRouteMap = Record<
 	string,
 	Partial<
-		Record<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS', OpenApiOperation>
+		Record<
+			'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS' | 'TRACE',
+			OpenApiOperation
+		>
 	>
 >;
 
@@ -49,6 +52,8 @@ interface RegisteredRoute {
 	readonly method: string;
 	readonly path: string;
 	readonly middleware: readonly string[];
+	/** The status of a statically declared response, where the transport knows it. */
+	readonly responseStatus?: number;
 	readonly openApi?: Readonly<OpenApiOperation>;
 }
 

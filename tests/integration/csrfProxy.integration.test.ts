@@ -91,7 +91,7 @@ beforeEach(() => {
 		APP_KEY_PREFIX: 'proxy_fixture',
 		AUTH_DEV_HEADERS: 'false',
 		SESSION_SECRET: crypto.randomUUID() + crypto.randomUUID(),
-		TENANCY_DRIVER: 'column',
+		TENANCY_DRIVER: 'rls',
 		FRONTEND_MODE: 'react',
 	});
 	delete process.env.CSRF_COOKIE_NAME;
@@ -315,7 +315,8 @@ async function fixture(
 		);
 		const ownedKernel = kernel;
 
-		csrf = async (request, next) => await ownedKernel.wrapWeb(async () => next())(request);
+		csrf = async (request, next) =>
+			await ownedKernel.route(async () => next(), { surface: 'web' })(request);
 	} else if (options.targetOrigin) {
 		csrf = createCsrfMiddleware({
 			...csrfMiddlewareOptionsFromEnvironment(process.env),

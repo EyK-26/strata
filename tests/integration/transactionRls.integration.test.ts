@@ -279,8 +279,8 @@ describe.skipIf(!rlsUrl)('real Postgres transaction/RLS composition', () => {
 					});
 				};
 
-				const json = kernel.wrap('api', business),
-					html = kernel.wrapWeb(business);
+				const json = kernel.route(business),
+					html = kernel.route(business, { surface: 'web' });
 
 				const server = Bun.serve({
 					port: 0,
