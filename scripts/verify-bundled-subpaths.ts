@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { tokenOwners } from './build-core';
+
 const directory = join(import.meta.dir, '../packages/strata-core');
 
 const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
@@ -22,7 +24,11 @@ for (const [name, entry] of Object.entries(manifest.exports)) {
 	const target = Reflect.get(entry, 'import');
 
 	assert.equal(typeof target, 'string');
-	const module = await import(join(directory, String(target)));
+	const specifier = `@getstrata/core/${name.slice(2)}`;
+
+	const module = await import(
+		tokenOwners.has(specifier) ? specifier : join(directory, String(target))
+	);
 
 	for (const [key, value] of Object.entries(module)) {
 		if (key === 'default' || !(key in root)) {

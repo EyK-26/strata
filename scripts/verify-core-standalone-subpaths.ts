@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import type { ServiceToken } from '@getstrata/core/contracts/token';
 
+import { tokenOwners } from './build-core';
 import { readCoreBuildGraph } from './core-build-graph';
 import { CORE_STANDALONE_SUBPATHS } from './core-shared-subpaths';
 
@@ -41,6 +42,13 @@ for (const [name, entry] of Object.entries(core.exports)) {
 
 for (const file of graph) {
 	for (const dependency of file.imports) {
+		if (tokenOwners.has(dependency.path)) {
+			const key = dependency.path.replace('@getstrata/core/', './');
+
+			assert(core.exports[key]?.import, `Missing canonical token entry ${key}`);
+			continue;
+		}
+
 		assert(
 			!dependency.path.startsWith('@getstrata/core') && !dependency.path.startsWith('#strata-'),
 			`Unresolved framework identity edge in ${file.path}: ${dependency.path}`,
@@ -53,7 +61,7 @@ const dist = join(root, 'packages/strata-core/dist');
 
 const rootExports = await import(join(dist, 'index.js'));
 
-const canonicalTokens = await import(join(dist, 'entries/contracts/token.js'));
+const canonicalTokens = await import('@getstrata/core/contracts/token');
 
 const canonicalServices = await import(join(dist, 'entries/contracts/services.js'));
 
