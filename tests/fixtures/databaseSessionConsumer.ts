@@ -60,8 +60,11 @@ function publicTypes(db: DatabaseSession, tx: TransactionSession) {
 	tx.requestRollback('reason');
 	// @ts-expect-error No raw pool lifetime methods are exposed.
 	db.close();
-	// @ts-expect-error Transaction isolation is outside the frozen first-slice contract.
-	db.transaction(() => 1, { isolation: 'serializable' });
+	db.transaction(() => 1, { isolation: 'serializable', readOnly: true });
+	// @ts-expect-error Only PostgreSQL transaction isolation levels are accepted.
+	db.transaction(() => 1, { isolation: 'snapshot' });
+	// @ts-expect-error String flags cannot change the transaction mode.
+	db.transaction(() => 1, { readOnly: 'false' });
 	// @ts-expect-error Statement parameter snapshots are readonly.
 	db.execute({ text: 'SELECT 1', params: [] }).then((rows) => rows.push({}));
 	createDatabaseBindings({

@@ -1,6 +1,12 @@
 import type { RepositoryBinding } from '@getstrata/core/database/definitions';
+import { withDatabaseErrorHandling } from '@getstrata/core/database/errors';
 
-import { getBindingPorts, typedRepositoryDefinition } from '#strata-orm-internal';
+import {
+	delegateOrmTerminal,
+	getBindingPorts,
+	ormTerminalRun,
+	typedRepositoryDefinition,
+} from '#strata-orm-internal';
 
 import type {
 	CursorPaginatedResult,
@@ -10,6 +16,7 @@ import type {
 } from '../pagination/index.ts';
 
 import { snapshotQueryPlan } from './queryPlanSnapshot';
+import { buildInsertManyQueries, insertedRowCount } from './queryWrite.ts';
 import type {
 	BelongsToManyRelation,
 	BelongsToRelation,
@@ -119,25 +126,84 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 
 				return {
 					findWhere: (where: QueryWhere<R>, options?: Omit<QueryOptions<R>, 'where'>) =>
-						related.findWhere(where, options),
+						delegateOrmTerminal(
+							related,
+							related.findWhere,
+							BaseRepository.prototype.findWhere,
+							where,
+							options,
+						),
 				};
 			},
 			tableOf: (repository) => repository.table,
-			findAll: (options) => this.findAll(options),
-			findWhere: (where, options) => this.findWhere(where, options),
-			findById: (id) => this.findById(id),
+			findAll: (options) =>
+				delegateOrmTerminal(this, this.findAll, BaseRepository.prototype.findAll, options),
+			findWhere: (where, options) =>
+				delegateOrmTerminal(
+					this,
+					this.findWhere,
+					BaseRepository.prototype.findWhere,
+					where,
+					options,
+				),
+			findById: (id) =>
+				delegateOrmTerminal(this, this.findById, BaseRepository.prototype.findById, id),
 			updateById: (id, changes) => this.updateById(id, changes),
 			softDeleteById: (id) => this.softDeleteById(id),
 			forceDeleteById: (id) => this.forceDeleteById(id),
-			countWhere: (where, options, whereNodes) => this.countWhere(where, options, whereNodes),
+			countWhere: (where, options, whereNodes) =>
+				delegateOrmTerminal(
+					this,
+					this.countWhere,
+					BaseRepository.prototype.countWhere,
+					where,
+					options,
+					whereNodes,
+				),
 			averageExpression: (expression, alias, where, dialect) =>
-				this.averageExpression(expression, alias, where, dialect),
-			chunkById: (count, callback, options) => this.chunkById(count, callback, options),
-			cursorPaginate: (options) => this.cursorPaginate(options),
+				delegateOrmTerminal(
+					this,
+					this.averageExpression,
+					BaseRepository.prototype.averageExpression,
+					expression,
+					alias,
+					where,
+					dialect,
+				),
+			chunkById: (count, callback, options) =>
+				delegateOrmTerminal(
+					this,
+					this.chunkById,
+					BaseRepository.prototype.chunkById,
+					count,
+					callback,
+					options,
+				),
+			cursorPaginate: (options) =>
+				delegateOrmTerminal(
+					this,
+					this.cursorPaginate,
+					BaseRepository.prototype.cursorPaginate,
+					options,
+				),
 			loadHasManyThroughForParents: (parents, relation, options) =>
-				this.loadHasManyThroughForParents(parents, relation, options),
+				delegateOrmTerminal(
+					this,
+					this.loadHasManyThroughForParents,
+					BaseRepository.prototype.loadHasManyThroughForParents,
+					parents,
+					relation,
+					options,
+				),
 			loadMorphManyForParents: (parents, relation, options) =>
-				this.loadMorphManyForParents(parents, relation, options),
+				delegateOrmTerminal(
+					this,
+					this.loadMorphManyForParents,
+					BaseRepository.prototype.loadMorphManyForParents,
+					parents,
+					relation,
+					options,
+				),
 		});
 	}
 
@@ -165,6 +231,12 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		args: [...A],
 		work: (...args: A) => V | Promise<V>,
 	): Promise<V> {
+		const run = ormTerminalRun(
+			this,
+			this.#binding.run,
+			getBindingPorts(this.#binding).assertActive,
+		);
+
 		let plan: A;
 
 		try {
@@ -179,12 +251,12 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 				return { [RELATED_REPOSITORY]: getBindingPorts(getRepositoryBinding(related)).definition };
 			});
 		} catch (error) {
-			return this.#binding.run(() => {
+			return run(() => {
 				throw error;
 			});
 		}
 
-		return this.#binding.run(() => {
+		return run(() => {
 			const args = snapshotQueryPlan(plan, new Map(), (value) => {
 				const definition = Object.getOwnPropertyDescriptor(value, RELATED_REPOSITORY)?.value;
 
@@ -268,7 +340,12 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 
 	findById(id: TEntity[PrimaryKey]): Promise<TEntity | null> {
 		return this.runTerminal([id], async (id) => {
-			return await this.firstOrNull(keyWhere<TEntity>({ [this.table.primaryKey]: id }));
+			return await delegateOrmTerminal(
+				this,
+				this.firstOrNull,
+				BaseRepository.prototype.firstOrNull,
+				keyWhere<TEntity>({ [this.table.primaryKey]: id }),
+			);
 		});
 	}
 
@@ -311,9 +388,12 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		column: keyof TEntity & string,
 		amount = 1,
 		extra: UpdateValues<TEntity, PrimaryKey> = {},
+		scope?: QueryOptions<TEntity>,
 	): Promise<TEntity | null> {
-		return this.runTerminal([id, column, amount, extra], (id, column, amount, extra) =>
-			incrementRowById(this.#ports, id, column, amount, extra),
+		return this.runTerminal(
+			[id, column, amount, extra, scope],
+			(id, column, amount, extra, scope) =>
+				incrementRowById(this.#ports, id, column, amount, extra, scope),
 		);
 	}
 
@@ -330,6 +410,31 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 
 	create(values: MutationValues<TEntity>): Promise<TEntity> {
 		return this.runTerminal([values], (values) => createRow(this.#ports, values));
+	}
+
+	/** Insert driver-ready rows atomically. No per-row hooks, observers or repository effects run. */
+	insertMany(values: readonly MutationValues<TEntity>[]): Promise<number> {
+		return this.runTerminal([values], async (rows) => {
+			if (!rows.length) {
+				return 0;
+			}
+
+			const { dialect, table, session } = this.#binding;
+
+			return withDatabaseErrorHandling(() =>
+				session.transaction(async (tx) => {
+					let inserted = 0;
+
+					for (const statement of buildInsertManyQueries(dialect, table, rows)) {
+						const [result] = await tx.execute<{ count: number }>(statement);
+
+						inserted += insertedRowCount(result);
+					}
+
+					return inserted;
+				}),
+			);
+		});
 	}
 
 	/** Set-based writes intentionally bypass per-row model observers and write casts. */
@@ -406,7 +511,10 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		options: Omit<QueryOptions<TEntity>, 'where'> = {},
 	): Promise<TEntity[]> {
 		return this.runTerminal([where, options], async (where, options) => {
-			return await this.findAll({ ...options, where });
+			return await delegateOrmTerminal(this, this.findAll, BaseRepository.prototype.findAll, {
+				...options,
+				where,
+			});
 		});
 	}
 
@@ -509,7 +617,13 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		options: Omit<QueryOptions<TEntity>, 'where'> = {},
 	): Promise<TEntity[]> {
 		return this.runTerminal([relation, parentId, options], async (relation, parentId, options) => {
-			return await this.findWhere(keyWhere<TEntity>({ [relation.foreignKey]: parentId }), options);
+			return await delegateOrmTerminal(
+				this,
+				this.findWhere,
+				BaseRepository.prototype.findWhere,
+				keyWhere<TEntity>({ [relation.foreignKey]: parentId }),
+				options,
+			);
 		});
 	}
 

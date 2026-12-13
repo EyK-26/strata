@@ -129,3 +129,112 @@ Safe connection disposal and known data disposition are separate facts. A cleanu
 failure remains an execution failure even if the transaction waiter is caught;
 the application retains ownership when safe release cannot be proved. There is
 no automatic COMMIT retry or transaction replay.
+
+## Pool admission and PostgreSQL deadlines
+
+Pool capacity belongs to each configured connection in each process. The application
+environment adapter resolveDatabaseOptions accepts these validated settings, in seconds
+except for the connection count:
+
+| Variable              | Default | Meaning                                                                |
+| --------------------- | ------: | ---------------------------------------------------------------------- |
+| DB_POOL_MAX           |       5 | Maximum native pool connections per configured connection and process. |
+| DB_POOL_IDLE_TIMEOUT  |      30 | Native idle-connection retirement interval.                            |
+| DB_POOL_MAX_LIFETIME  |    3600 | Native connection lifetime.                                            |
+| DB_CONNECTION_TIMEOUT |      10 | Native connection-establishment deadline.                              |
+| DATABASE_POOL_TIMEOUT |      10 | Framework acquisition deadline for transactions and ordinary SQL.      |
+
+The environment adapter requires integer values; pool size and acquisition timeout must
+be positive. Other durations accept zero and pass it through to Bun. Low-level connection
+definitions accept poolTimeout in seconds, including fractional values from 0.001 to
+2147483.647. Low-level native construction defaults to max: 10; the application
+environment adapter explicitly supplies its documented default of 5. Set capacity
+explicitly when mixing construction paths.
+
+An acquisition timeout ends the caller's wait and prevents that attempt from admitting
+SQL later. The framework still owns a native reservation that ignores cancellation:
+a late arrival is released, or discarded during shutdown, and shutdown waits for its
+cleanup acknowledgement. This deadline does not interrupt an executing query.
+Connection establishment, pool admission and PostgreSQL statement execution are separate
+budgets.
+
+Set server-side query budgets with the database administrator or in an owned transaction.
+Adapt the role and database names before applying these example defaults:
+
+    ALTER ROLE strata_app IN DATABASE strata SET statement_timeout = '5s';
+    ALTER ROLE strata_app IN DATABASE strata SET lock_timeout = '500ms';
+    ALTER ROLE strata_app IN DATABASE strata SET idle_in_transaction_session_timeout = '30s';
+
+Defaults apply to new backend sessions; recycle pools through their normal drain and
+shutdown path. statement_timeout covers server statement execution, including lock
+waits, rather than the client's pool queue. lock_timeout limits lock acquisition and is
+usually shorter. idle_in_transaction_session_timeout terminates sessions left idle
+inside a transaction. PostgreSQL 17+ also supports transaction_timeout for a whole
+transaction; check your server version and provider policy before setting it.
+
+A transaction can set a more specific budget without leaving session state for another
+borrower:
+
+    await db.transaction(async (tx) => {
+        await tx.execute({ text: "SET LOCAL statement_timeout = '2s'", params: [] });
+        await tx.execute({ text: "SET LOCAL lock_timeout = '250ms'", params: [] });
+        await tx.execute({
+            text: 'UPDATE notes SET reviewed = TRUE WHERE id = $1',
+            params: [id],
+        });
+    });
+
+A server cancellation remains a real SQL failure. Let the transaction roll back; a caught
+SQL error does not repair it. A timeout or connection loss around COMMIT is not proof of
+rollback, and automatic replay can duplicate committed work.
+
+## Pool observations
+
+Every framework PostgreSQL pool observes ordinary SQL and transaction checkouts. Resolve
+DATABASE_POOL_METRICS_TOKEN from the owning application's services when assembling
+routes, then borrow that capability:
+
+    import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
+    import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
+
+    const routes = createMetricsRoutes({
+        authorization: { production: true, token: metricsToken },
+        databasePools: scope.resolve(DATABASE_POOL_METRICS_TOKEN),
+    });
+
+The same databasePools option is accepted by createMetricsRuntime. It does not own or
+close pools. Scraping copies process-local counters; it never reserves a connection,
+executes SQL, initializes another pool or resets counters.
+
+Each series has the configured connection name, never an automatically derived URL,
+query, user identifier or error message. Values are per application pool instance in the
+current process:
+
+- strata_database_pool_inflight: native reservations held until release or discard is
+  acknowledged. An idle transaction still holds its slot; this is not a running-query count.
+  A disposal without acknowledgement remains visible rather than being reported as free.
+- strata_database_pool_waiting: admitted acquisitions whose caller is still waiting.
+  This includes connection establishment as well as native pool queuing.
+- strata_database_pool_native_unsettled: native reserve promises awaiting settlement,
+  including abandoned requests when the native client ignores cancellation.
+- strata_database_pool_acquisition_duration_seconds: cumulative checkout histogram,
+  with fixed outcome labels acquired, failed, aborted, timed_out and closed.
+  Duration ends when the framework acquisition settles, not when late cleanup finishes.
+
+An acquired slot can subsequently execute failing SQL; that does not change its checkout
+outcome. Existing opt-in transaction acquisition metrics remain separate and cover only
+explicitly instrumented transactions. Raw createBunSqlPool calls outside the framework
+wrapper are not included.
+
+A sustained waiting count or rising acquisition duration indicates admission pressure.
+Compare it with configured capacity, query latency, lock waits and worker concurrency
+before increasing pool size. Sum the capacity of every named pool across web processes,
+workers and other deployed processes; leave PostgreSQL capacity for operations, migrations
+and administration. The wrapper does not invent physical server counts or a capacity ratio
+for an externally supplied native pool. PostgreSQL and external poolers need their own
+observations.
+
+Custom pool adapters may omit the observation port. If a configured pool cannot be
+observed, the collector reports strata_database_pool_collector_success 0 and omits pool
+samples for that scrape; it does not fabricate zero utilization. Keep the metrics
+endpoint authenticated when exposing operational data.

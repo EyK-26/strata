@@ -16,6 +16,8 @@ interface DatabaseSession extends BoundRegistry {
 
 export type {
 	DatabaseCapabilities,
+	DatabasePoolMetrics,
+	DatabasePoolSnapshot,
 	DatabaseConnectionOptions,
 	DatabaseDefinition,
 	SqlStatement,

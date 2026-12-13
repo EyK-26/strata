@@ -55,6 +55,7 @@ import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { createOwnedReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
 import type { DatabaseConnectionOptions, DatabaseSession } from '@getstrata/core/database/session';
+import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
 import type { DurableListener } from '@getstrata/core/events/outbox';
 import {
 	createOutboxWorkerTransport,
@@ -575,6 +576,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		let metrics: MetricsRuntime | undefined;
 
+		let databasePools!: NonNullable<MetricsRuntimeOptions['databasePools']>;
+
 		const assembly: ServiceProvider = {
 			name: 'starter.routes',
 			async boot({ dependencies, onCleanup }) {
@@ -588,6 +591,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				if (definition.metrics) {
 					metrics = createMetricsRuntime({
 						...runtime,
+						databasePools,
 						...(failedJobs
 							? {
 									failedJobs: {
@@ -706,6 +710,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				return undefined;
 			},
 			providersFromScope: (scope) => {
+				if (definition.metrics) {
+					databasePools =
+						options.runtimeMetrics?.databasePools ?? scope.resolve(DATABASE_POOL_METRICS_TOKEN);
+				}
+
 				readyRegistry = scope.resolve(QUEUE_JOB_REGISTRY_TOKEN);
 				auditExport = scope.resolve(APPLICATION_AUDIT_EXPORT);
 				readyQueueServices = scope.resolve(APPLICATION_QUEUE_SERVICES);
