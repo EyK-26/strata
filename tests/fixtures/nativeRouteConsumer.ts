@@ -68,6 +68,7 @@ try {
 			{
 				name: 'response-contract',
 				routes: () => ({
+					'/csrf': { GET: () => new Response(currentRequestMeta().resolveCsrfToken?.()) },
 					'/module': new Response('module body', { status: 201 }),
 					'/mixed': { GET: new Response('mixed body'), POST: new Response('mixed write') },
 					'/wrapped/:id': { GET: businessHandler },
@@ -109,14 +110,18 @@ try {
 	assert.equal(read.status, 201);
 	assert.equal(await read.text(), 'module body');
 	assert.ok(read.headers.get('x-request-id'));
-	const csrfCookie = read.headers.getSetCookie()[0]?.split(';')[0];
+	assert.deepEqual(read.headers.getSetCookie(), []);
+	const issued = await fetch(new URL('/csrf', selectedModuleServer.url));
+	const csrfCookie = issued.headers.getSetCookie()[0]?.split(';')[0];
 	assert.ok(csrfCookie);
+	const token = await issued.text();
+	assert.equal(token, decodeURIComponent(csrfCookie.slice(csrfCookie.indexOf('=') + 1)));
 	const rejected = await fetch(new URL('/module', selectedModuleServer.url), { method: 'POST' });
 	assert.equal(rejected.status, 403);
 	assert.deepEqual(await rejected.json(), { error: 'Invalid or missing CSRF token.' });
 	const csrfHeaders = {
 		cookie: csrfCookie,
-		'x-csrf-token': decodeURIComponent(csrfCookie.slice(csrfCookie.indexOf('=') + 1)),
+		'x-csrf-token': token,
 		origin: selectedModuleServer.url.origin,
 	};
 	for (const [path, body] of [
