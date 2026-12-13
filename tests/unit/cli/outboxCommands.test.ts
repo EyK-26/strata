@@ -2,6 +2,7 @@ import { expect, spyOn, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
 import { applicationCommands } from '../../../packages/strata-cli/src/applicationCommands';
 
 test('outbox commands use command boots and preserve shutdown failures', async () => {
@@ -58,7 +59,10 @@ export function bootstrapApp({ migrate, mode }) {
 		}
 
 		expect(error.errors).toHaveLength(2);
-		expect(error.errors[0]).toHaveProperty('message', expect.stringContaining('operations binding'));
+		expect(error.errors[0]).toHaveProperty(
+			'message',
+			expect.stringContaining('operations binding'),
+		);
 		expect(error.errors[1]).toHaveProperty('message', expect.stringContaining('shutdown'));
 	} finally {
 		log.mockRestore();
