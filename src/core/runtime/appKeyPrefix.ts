@@ -86,7 +86,7 @@ function namespacedRedisKey(kind: string): string {
 	return `${appKeyPrefix()}:${kind}`;
 }
 
-function smtpEhloHost(env: EnvRecord = process.env): string {
+function smtpEhloHost(env: EnvRecord): string {
 	const raw = env.MAIL_EHLO?.trim() || `${appKeyPrefix(env)}.local`;
 
 	const safe = raw.replace(/[^a-zA-Z0-9.-]/g, '');
@@ -94,35 +94,35 @@ function smtpEhloHost(env: EnvRecord = process.env): string {
 	return safe || 'strata.local';
 }
 
-function siemEventType(): string {
-	return process.env.SIEM_EVENT_TYPE?.trim() || `${appKeyPrefix()}.audit`;
+function siemEventType(env: EnvRecord): string {
+	return env.SIEM_EVENT_TYPE?.trim() || `${appKeyPrefix(env)}.audit`;
 }
 
-function appUserAgent(): string {
-	return process.env.APP_USER_AGENT?.trim() || appKeyPrefix();
+function appUserAgent(env: EnvRecord): string {
+	return env.APP_USER_AGENT?.trim() || appKeyPrefix(env);
 }
 
-function otelServiceName(env: EnvRecord = process.env): string {
+function otelServiceName(env: EnvRecord): string {
 	return env.OTEL_SERVICE_NAME?.trim() || `${appKeyPrefix(env)}-api`;
 }
 
-function webhookSignatureHeader(): string {
-	return process.env.WEBHOOK_SIGNATURE_HEADER?.trim() || `x-${appKeyPrefix()}-signature`;
+function webhookSignatureHeader(env: EnvRecord): string {
+	return env.WEBHOOK_SIGNATURE_HEADER?.trim() || `x-${appKeyPrefix(env)}-signature`;
 }
 
-function appDisplayName(): string {
-	return process.env.APP_NAME?.trim() || 'Strata';
+function appDisplayName(env: EnvRecord = process.env): string {
+	return env.APP_NAME?.trim() || 'Strata';
 }
 
-function appEnv(): string {
-	return effectiveAppEnv(process.env);
+function appEnv(env: EnvRecord): string {
+	return effectiveAppEnv(env);
 }
 
-function appUrl(): string {
-	return (process.env.APP_URL?.trim() || 'http://localhost:3000').replace(/\/$/, '');
+function appUrl(env: EnvRecord): string {
+	return (env.APP_URL?.trim() || 'http://localhost:3000').replace(/\/$/, '');
 }
 
-function apiPrefix(env: EnvRecord = process.env): string {
+function apiPrefix(env: EnvRecord): string {
 	const raw = env.API_PREFIX?.trim() || '/api/v1';
 
 	const withSlash = raw.startsWith('/') ? raw : `/${raw}`;
@@ -132,14 +132,14 @@ function apiPrefix(env: EnvRecord = process.env): string {
 	return trimmed || '/api/v1';
 }
 
-function sdkClientClassName(): string {
-	const override = process.env.APP_SDK_CLASS?.trim();
+function sdkClientClassName(env: EnvRecord): string {
+	const override = env.APP_SDK_CLASS?.trim();
 
 	if (override && /^[A-Za-z_][A-Za-z0-9_]*$/.test(override)) {
 		return override;
 	}
 
-	const fromName = appDisplayName().replace(/[^A-Za-z0-9]/g, '');
+	const fromName = appDisplayName(env).replace(/[^A-Za-z0-9]/g, '');
 
 	return fromName ? `${fromName}Client` : 'AppClient';
 }

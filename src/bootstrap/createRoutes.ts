@@ -1,22 +1,37 @@
 import { jsonResponse } from '@getstrata/core/http/response';
-import { isViewsEnabled } from '@getstrata/core/runtime/frontendMode';
 import { notFoundHtmlResponse } from '@getstrata/core/view';
 import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
 import index from '../../index.html';
 
 import { buildModuleRoutes } from './buildModuleRoutes';
+import { CORE_CONFIG_TOKEN } from './config';
 import type { AppDependencies, AppRouteMap } from './contracts';
 import { mergeWebRoutes } from './createWebRoutes';
 import { createHealthRoutes } from './health';
+import { HTTP_PERSISTENCE_OPTIONS } from './httpPersistence';
 import { createMetricsRoutes } from './metricsRoutes';
+import type { HttpPersistenceOptions } from './persistenceContracts';
 import { compileRoutePlan } from './routeCompiler';
 
 function createRoutes(dependencies: AppDependencies): AppRouteMap {
 	// Preserve the framework fixture route map; product prefixes belong to generated apps.
 	const apiPrefix = '';
 
-	const viewsEnabled = isViewsEnabled();
+	const { container } = dependencies;
+
+	const http = container.has(HTTP_PERSISTENCE_OPTIONS)
+		? container.resolve(HTTP_PERSISTENCE_OPTIONS)
+		: undefined;
+
+	const config = container.has(CORE_CONFIG_TOKEN)
+		? container.resolve(CORE_CONFIG_TOKEN)
+		: undefined;
+
+	const features =
+		http?.features ?? config?.get<HttpPersistenceOptions['features']>('http.features');
+
+	const viewsEnabled = features?.viewsEnabled ?? false;
 
 	const renderError = dependencies.container.has(CORE_WEB_ERROR_VIEW_TOKEN)
 		? dependencies.container.resolve(CORE_WEB_ERROR_VIEW_TOKEN)
@@ -54,7 +69,7 @@ function createRoutes(dependencies: AppDependencies): AppRouteMap {
 		{ name: 'fallbacks', routes: fallbackRoutes },
 	]);
 
-	return mergeWebRoutes(dependencies, basePlan.routes);
+	return mergeWebRoutes(dependencies, basePlan.routes, { viewsEnabled });
 }
 
 export { createRoutes };

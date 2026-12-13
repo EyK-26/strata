@@ -50,34 +50,27 @@ try {
 		modules,
 	});
 	const apiInventory = getRouteInventory(apiRoutes);
-	const previousMode = process.env.FRONTEND_MODE;
-	process.env.FRONTEND_MODE = 'react';
-	let routes: typeof apiRoutes;
-	try {
-		const pages = {
-			'/owned-page': {
-				GET: () =>
-					new Response('<!doctype html><p>Owned page</p>', {
-						headers: { 'content-type': 'text/html; charset=utf-8' },
-					}),
-			},
-		};
-		routes = mergeWebRoutes(
-			app.context.dependencies,
-			composeRouteMaps(apiRoutes, pages) as typeof apiRoutes,
-			{
-				modules: [
-					{
-						name: 'owned-web',
-						webRoutes: () => ({ '/owned-web': { GET: () => new Response('web') } }),
-					},
-				],
-			},
-		);
-	} finally {
-		if (previousMode === undefined) delete process.env.FRONTEND_MODE;
-		else process.env.FRONTEND_MODE = previousMode;
-	}
+	const pages = {
+		'/owned-page': {
+			GET: () =>
+				new Response('<!doctype html><p>Owned page</p>', {
+					headers: { 'content-type': 'text/html; charset=utf-8' },
+				}),
+		},
+	};
+	const routes = mergeWebRoutes(
+		app.context.dependencies,
+		composeRouteMaps(apiRoutes, pages) as typeof apiRoutes,
+		{
+			viewsEnabled: true,
+			modules: [
+				{
+					name: 'owned-web',
+					webRoutes: () => ({ '/owned-web': { GET: () => new Response('web') } }),
+				},
+			],
+		},
+	);
 	const inventory = getRouteInventory(routes);
 	assert.ok(Object.isFrozen(inventory));
 	assert.equal(Object.getOwnPropertySymbols(routes).length, 1);
