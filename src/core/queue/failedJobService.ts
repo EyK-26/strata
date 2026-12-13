@@ -45,6 +45,8 @@ class FailedJobService {
 		id: FailedJobRecord['id'],
 		input: Parameters<FailedJobService['recordFailure']>[0],
 	): Promise<FailedJobRecord> {
+		assertFailedJobId(id);
+
 		return this.repository.updateByIdOrThrow(id, {
 			...(input.jobId === undefined ? {} : { job_id: input.jobId }),
 			exception: input.exception,

@@ -63,6 +63,9 @@ test('invalid queue identities fail before lookup, deletion, admission or CLI bo
 			}),
 		).rejects.toThrow();
 		await expect(service.delete(id)).rejects.toThrow();
+		await expect(
+			service.recordRetryFailure(id, { jobName: 'Example', payload: {}, exception: 'failed' }),
+		).rejects.toThrow('positive safe integer');
 	}
 
 	await expect(service.flush()).rejects.toThrow();

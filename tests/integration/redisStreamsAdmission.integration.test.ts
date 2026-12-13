@@ -35,6 +35,7 @@ async function fixture(
 		counts(): { verifications: number; invocations: number };
 		failVerification(error?: Error): void;
 		failRecording(error?: Error): void;
+		delayRecording(ms: number): void;
 		age(): Promise<void>;
 		assertAcknowledged(): Promise<void>;
 		reasons(): Promise<string[]>;
@@ -67,6 +68,8 @@ async function fixture(
 
 	let recordingError: Error | undefined;
 
+	let recordingDelay = 0;
+
 	const invoke: QueueInvocation = async (envelope, run) => {
 		normalizeExecutionEnvelope(envelope);
 		invocations++;
@@ -92,6 +95,10 @@ async function fixture(
 		recordFailure: async (failure: Failure) => {
 			if (recordingError) {
 				throw recordingError;
+			}
+
+			if (recordingDelay) {
+				await Bun.sleep(recordingDelay);
 			}
 
 			failures.push(failure);
@@ -141,6 +148,9 @@ async function fixture(
 			},
 			failRecording: (error) => {
 				recordingError = error;
+			},
+			delayRecording: (ms) => {
+				recordingDelay = ms;
 			},
 			age: async () => {
 				const pending = (await client.send('XPENDING', [
@@ -232,6 +242,8 @@ for (const state of ['cancelled', 'expired'] as const) {
 						? {}
 						: { handoff: identity === 'valid' ? f.sign('controlled') : 'invalid.signature' }),
 				});
+				// Cross the 200 ms visibility window before acknowledging either terminal state.
+				f.delayRecording(350);
 				expect(await f.worker.processNext()).toBe(true);
 				expect(constructed).toBe(0);
 				await f.assertAcknowledged();

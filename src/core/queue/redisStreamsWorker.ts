@@ -220,54 +220,17 @@ class RedisStreamsWorker {
 
 		const cancellationError = new Error('Streams job cancelled');
 
-		if (controlKey && (await readStreamCancellation(this.client, controlKey))) {
-			await this.failedJobs.recordFailure({
-				jobName: envelope.name,
-				jobId: envelope.jobId,
-				...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
-				payload: envelope.payload,
-				exception: cancellationError.message,
-			});
-			await updateStreamReservation(
-				this.client,
-				key,
-				reservation,
-				'ack',
-				controlKey,
-				this.visibilityMs,
-			);
+		const deadlineError = new Error('Streams job deadline exceeded');
 
-			return;
-		}
+		let cancellationRequested =
+			controlKey !== undefined && (await readStreamCancellation(this.client, controlKey));
 
 		const remainingMs =
-			envelope.deadlineAtMs === undefined
+			cancellationRequested || envelope.deadlineAtMs === undefined
 				? undefined
 				: envelope.deadlineAtMs - (await readStreamTime(this.client));
 
 		if (this.closed || this.runFailed) {
-			return;
-		}
-
-		const deadlineError = new Error('Streams job deadline exceeded');
-
-		if (remainingMs !== undefined && remainingMs <= 0) {
-			await this.failedJobs.recordFailure({
-				jobName: envelope.name,
-				jobId: envelope.jobId,
-				...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
-				payload: envelope.payload,
-				exception: deadlineError.message,
-			});
-			await updateStreamReservation(
-				this.client,
-				key,
-				reservation,
-				'ack',
-				controlKey,
-				this.visibilityMs,
-			);
-
 			return;
 		}
 
@@ -284,9 +247,7 @@ class RedisStreamsWorker {
 
 		let renewal: Promise<void> | undefined;
 
-		let deadlineExpired = false;
-
-		let cancellationRequested = false;
+		let deadlineExpired = remainingMs !== undefined && remainingMs <= 0;
 
 		let failureRecorded = false;
 
@@ -296,7 +257,7 @@ class RedisStreamsWorker {
 		};
 
 		const stopDeadlineWatch =
-			remainingMs === undefined || envelope.deadlineAtMs === undefined
+			deadlineExpired || remainingMs === undefined || envelope.deadlineAtMs === undefined
 				? undefined
 				: watchStreamDeadline(
 						this.client,
@@ -346,40 +307,69 @@ class RedisStreamsWorker {
 		const jobId = envelope.jobId;
 
 		try {
-			await runWithTraceparent(envelope.traceparent, () =>
-				runQueueJob(envelope, this.failedJobs, this.registry, {
-					retryPolicy: this.retryPolicy,
-					recordFactoryFailure: true,
-					onAdmissionRejected: (reason) => {
-						quarantine = reason;
-					},
-					context: {
+			if (!cancellationRequested && !deadlineExpired) {
+				try {
+					await runWithTraceparent(envelope.traceparent, () =>
+						runQueueJob(envelope, this.failedJobs, this.registry, {
+							retryPolicy: this.retryPolicy,
+							recordFactoryFailure: true,
+							onAdmissionRejected: (reason) => {
+								quarantine = reason;
+							},
+							context: {
+								jobId,
+								signal: controller.signal,
+								deadlineAtMs: envelope.deadlineAtMs,
+							},
+							deferRetry: async (next, delayMs) => {
+								controller.signal.throwIfAborted();
+								await scheduleStreamRetry(
+									this.client,
+									key,
+									reservation,
+									next,
+									delayMs,
+									this.visibilityMs,
+								);
+								released = true;
+							},
+							onFailureRecorded: () => {
+								acknowledge = true;
+								failureRecorded = true;
+							},
+						}),
+					);
+					acknowledge = true;
+				} catch (error) {
+					if (!quarantine) {
+						appLogger.error('Queue job failed', { error });
+					}
+				}
+			}
+
+			// A terminal SQL write may take longer than a visibility window. Keep
+			// renewing until it settles, including for jobs cancelled before execution.
+			if (!quarantine && !ownershipLost && !released && !this.closed && !this.runFailed) {
+				const cancelled =
+					cancellationRequested ||
+					(controlKey && (await readStreamCancellation(this.client, controlKey)));
+
+				const expired =
+					deadlineExpired ||
+					(!cancelled &&
+						envelope.deadlineAtMs !== undefined &&
+						envelope.deadlineAtMs <= (await readStreamTime(this.client)));
+
+				if ((cancelled || expired) && !failureRecorded) {
+					await this.failedJobs.recordFailure({
+						jobName: envelope.name,
 						jobId,
-						signal: controller.signal,
-						deadlineAtMs: envelope.deadlineAtMs,
-					},
-					deferRetry: async (next, delayMs) => {
-						controller.signal.throwIfAborted();
-						await scheduleStreamRetry(
-							this.client,
-							key,
-							reservation,
-							next,
-							delayMs,
-							this.visibilityMs,
-						);
-						released = true;
-					},
-					onFailureRecorded: () => {
-						acknowledge = true;
-						failureRecorded = true;
-					},
-				}),
-			);
-			acknowledge = true;
-		} catch (error) {
-			if (!quarantine) {
-				appLogger.error('Queue job failed', { error });
+						...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
+						payload: envelope.payload,
+						exception: cancelled ? cancellationError.message : deadlineError.message,
+					});
+					acknowledge = true;
+				}
 			}
 		} finally {
 			stopDeadlineWatch?.();
@@ -403,45 +393,6 @@ class RedisStreamsWorker {
 			);
 
 			return;
-		}
-
-		if (
-			!ownershipLost &&
-			!released &&
-			controlKey &&
-			(cancellationRequested || (await readStreamCancellation(this.client, controlKey)))
-		) {
-			if (!failureRecorded) {
-				await this.failedJobs.recordFailure({
-					jobName: envelope.name,
-					jobId: envelope.jobId,
-					...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
-					payload: envelope.payload,
-					exception: cancellationError.message,
-				});
-			}
-
-			failureRecorded = true;
-			acknowledge = true;
-		}
-
-		if (
-			!ownershipLost &&
-			!released &&
-			envelope.deadlineAtMs !== undefined &&
-			(deadlineExpired || envelope.deadlineAtMs <= (await readStreamTime(this.client)))
-		) {
-			if (!failureRecorded) {
-				await this.failedJobs.recordFailure({
-					jobName: envelope.name,
-					jobId: envelope.jobId,
-					...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
-					payload: envelope.payload,
-					exception: deadlineError.message,
-				});
-			}
-
-			acknowledge = true;
 		}
 
 		if (acknowledge && !ownershipLost && !released && !this.closed && !this.runFailed) {
