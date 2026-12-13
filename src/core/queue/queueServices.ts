@@ -28,6 +28,7 @@ type QueueInvocation = <T>(
 ) => Promise<T>;
 
 type RecoveryId = Parameters<FailedJobService['recordRetryFailure']>[0];
+
 type FailureInput = Parameters<FailedJobService['recordFailure']>[0];
 
 type QueueAttemptAdmission =
@@ -149,8 +150,9 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 		listRecent: (limit?: number) => operate((service) => service.listRecent(limit)),
 		retry: (id: number, enqueue: Parameters<FailedJobService['retry']>[1]) =>
 			operate((service) =>
-				service.retry(id, async (record) => {
+				service.retry(id, (record) => {
 					validateReplay?.(record);
+
 					return enqueue(record);
 				}),
 			),

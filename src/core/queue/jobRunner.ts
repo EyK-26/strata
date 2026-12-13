@@ -378,6 +378,7 @@ async function runQueueJob(
 			if (!options.inline) {
 				await delay(backoffMs * nextAttempt, undefined, { signal: options.context?.signal });
 			}
+
 			await runQueueJob(
 				{
 					...envelope,

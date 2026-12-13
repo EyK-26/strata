@@ -113,6 +113,8 @@ async function queueRetryCommand(id: string | undefined, boot: QueueFailedBoot):
 				} else {
 					await queue.dispatch(job, failedJob.payload, options);
 				}
+
+				return true;
 			});
 			console.log(
 				retained

@@ -63,9 +63,9 @@ class ResilientQueue implements Queue {
 		);
 	}
 
-	private async admit<TPayload extends object>(
-		job: Job<TPayload>,
-		payload: TPayload,
+	private async admit(
+		job: Job,
+		payload: object,
 		options?: QueueDispatchOptions,
 		jobId?: string,
 		recordFailure = this.failedJobs.recordFailure.bind(this.failedJobs),

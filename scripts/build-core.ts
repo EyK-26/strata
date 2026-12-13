@@ -29,6 +29,14 @@ export function ormEntry(subpath: string, module: string, definitions: string): 
 		return 'export { RepositoryQuery, projectPluck, uniqueColumnSelect } from ' + source + ';\n';
 	}
 
+	// Both public model factories delegate to the same advanced definition builder.
+	// Keep the low-level subpath's narrower type contract and share the public callable.
+	if (subpath === 'database/definitions') {
+		const declaration = JSON.stringify(join(dirname(module), 'modelDeclaration.ts'));
+
+		return `export * from ${source};\nexport { defineModel } from ${declaration};\n`;
+	}
+
 	if (subpath !== 'database/model') {
 		return undefined;
 	}

@@ -43,7 +43,7 @@ class FailedJobService {
 	/** Delete only after admission succeeds; false retains a failed inline replay's record. */
 	async retry(
 		id: number,
-		enqueue: (record: FailedJobRecord) => Promise<void | boolean>,
+		enqueue: (record: FailedJobRecord) => Promise<void> | Promise<boolean>,
 	): Promise<FailedJobRecord> {
 		if (typeof enqueue !== 'function') {
 			throw new Error('Failed-job retry requires an admission callback.');

@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { queueRetryCommand, type QueueCommandApplication } from '@getstrata/cli/queueFailed';
+import { type QueueCommandApplication, queueRetryCommand } from '@getstrata/cli/queueFailed';
 import { Job, type JobContext } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
@@ -61,7 +61,10 @@ describe('inline application queue admission and recovery', () => {
 				expect(new Set(ids).size).toBe(1);
 				expect(
 					await run((database) =>
-						database.unsafe('SELECT attempt FROM sync_effect ORDER BY attempt'),
+						database.execute({
+							text: 'SELECT attempt FROM sync_effect ORDER BY attempt',
+							params: [],
+						}),
 					),
 				).toEqual([{ attempt: 1 }, { attempt: 2 }, { attempt: 3 }]);
 				expect(await services.listRecent()).toEqual([]);
@@ -131,9 +134,9 @@ describe('inline application queue admission and recovery', () => {
 					'Queue handoff is invalid',
 				);
 				await expect(queue.dispatch(new Work(), {})).rejects.toThrow('not registered');
-				await expect(
-					queue.dispatch(registry.track('missing.job', new Work()), {}),
-				).rejects.toThrow('not registered');
+				await expect(queue.dispatch(registry.track('missing.job', new Work()), {})).rejects.toThrow(
+					'not registered',
+				);
 				await expect(queue.dispatch(job, { invalid: () => {} })).rejects.toThrow();
 				expect(calls).toBe(0);
 				expect(await services.listRecent()).toEqual([]);
@@ -193,6 +196,7 @@ describe('inline application queue admission and recovery', () => {
 					await queue.close();
 				}
 			}
+
 			// Successful handler work must not be repeated after teardown failed.
 			expect(calls).toBe(2);
 
@@ -230,9 +234,11 @@ describe('inline application queue admission and recovery', () => {
 				class Fails extends Job {
 					async handle(_payload: object, context?: JobContext) {
 						calls++;
+
 						if (context) {
 							ids.push(context.jobId);
 						}
+
 						throw new Error('retry failed again');
 					}
 				}
@@ -411,10 +417,14 @@ describe('inline application queue admission and recovery', () => {
 			const queue = new ResilientQueue(services, registry, immediate);
 
 			const options = {
-				handoff: handoff.seal('sync.work', {}, {
-					actor: { kind: 'system', policy: 'sync.test' },
-					tenant: { id: 2 },
-				}),
+				handoff: handoff.seal(
+					'sync.work',
+					{},
+					{
+						actor: { kind: 'system', policy: 'sync.test' },
+						tenant: { id: 2 },
+					},
+				),
 			};
 
 			try {
@@ -563,5 +573,4 @@ describe('inline application queue admission and recovery', () => {
 			}
 		});
 	});
-
 });

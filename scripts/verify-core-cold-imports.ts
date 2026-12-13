@@ -170,6 +170,7 @@ assert.strictEqual(root.BaseRepository,base.BaseRepository);
 assert.strictEqual(base.default,base.BaseRepository);
 assert.strictEqual(root.Model,model.Model);
 assert.strictEqual(model.defineModel,root.defineModel);
+assert.strictEqual(definitions.defineModel,root.defineModel);
 // Exercise construction too: identical class exports alone cannot detect duplicated definition brands.
 const bindings = await import('@getstrata/core/database/bindings');
 class ColdModel extends model.defineModel({table:'cold_models',fields:{id:model.field.number(),body:model.field.string()}}) {}

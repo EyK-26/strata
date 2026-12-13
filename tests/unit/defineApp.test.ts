@@ -447,6 +447,7 @@ test.each([false, true])(
 		expect(Object.keys(boot.context.container.resolve(CORE_QUEUE_TOKEN))).toEqual(['dispatch']);
 		await queueRetryCommand(String(failed.id), () => boot);
 		expect(received).toEqual(['original-identity']);
+
 		if (fails) {
 			expect(
 				await native.unsafe('SELECT id::text AS id, job_id, exception FROM failed_job'),
