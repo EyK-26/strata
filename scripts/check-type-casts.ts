@@ -11,8 +11,8 @@ import { parseForESLint } from 'eslint-parser-oxc';
 import {
 	isTypeScriptSource,
 	PUBLISHED_SOURCE_SCOPES,
-	type PublishedSourceId,
 	publishedSourceFiles,
+	type PublishedSourceId,
 } from './source-gate-scope.ts';
 
 /** Exact number of `as unknown as` casts allowed under src/. */
@@ -84,6 +84,7 @@ export function countCastAssertions(source: string, filePath = 'source.ts'): Cas
 	const { ast } = parseForESLint(source, { filePath, sourceType: 'module' });
 
 	let double = 0;
+
 	let single = 0;
 
 	const visit = (node: AstNode, parent: AstNode | undefined): void => {
@@ -172,15 +173,23 @@ type CastReport = {
 	singles: Array<[string, number]>;
 };
 
-async function measureCasts(files: readonly string[], legacyDoubleCount = false): Promise<CastReport> {
+async function measureCasts(
+	files: readonly string[],
+	legacyDoubleCount = false,
+): Promise<CastReport> {
 	const doubles: CastReport['doubles'] = [];
+
 	const singles: CastReport['singles'] = [];
+
 	let doubleTotal = 0;
+
 	let singleTotal = 0;
 
 	for (const file of files) {
 		const source = await Bun.file(file).text();
+
 		const counts = countCastAssertions(source, file);
+
 		const double = legacyDoubleCount ? countDoubleCasts(source) : counts.double;
 
 		if (double) {
@@ -214,6 +223,7 @@ function reportCastFailures(failures: readonly string[], files: CastReport['doub
 
 if (import.meta.main) {
 	const args = process.argv.slice(2);
+
 	const report = args.length === 1 && args[0] === '--report-baselines';
 
 	if (args.length && !report) {
@@ -221,16 +231,19 @@ if (import.meta.main) {
 	}
 
 	const cwd = process.cwd();
+
 	const core = await measureCasts(Array.from(new Bun.Glob('src/**/*.ts').scanSync(cwd)), true);
 
 	const sourceDoubleFailed = reportCastFailures(
 		checkDoubleCastRatchet(core.totals.double, DOUBLE_CAST_LIMIT),
 		core.doubles,
 	);
+
 	const sourceSingleFailed = reportCastFailures(
 		checkSingleCastRatchet(core.totals.single, SINGLE_CAST_LIMIT),
 		core.singles,
 	);
+
 	let failed = sourceDoubleFailed || sourceSingleFailed;
 
 	console.log(`Double casts in src: ${core.totals.double} (limit ${DOUBLE_CAST_LIMIT}).`);
@@ -248,6 +261,7 @@ if (import.meta.main) {
 		}
 
 		const measured = await measureCasts(files);
+
 		const limits = PUBLISHED_CAST_LIMITS[scope.id];
 
 		candidates[scope.id] = measured.totals;
@@ -279,6 +293,7 @@ if (import.meta.main) {
 			),
 			measured.doubles,
 		);
+
 		const singleFailed = reportCastFailures(
 			checkRatchet(
 				measured.totals.single,

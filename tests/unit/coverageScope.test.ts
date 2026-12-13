@@ -218,8 +218,11 @@ describe('published coverage scope', () => {
 
 	test('keeps measured floors per file and reports an unloaded new source', () => {
 		const entry = 'packages/strata-cli/cli.ts';
+
 		const cli = 'packages/strata-cli/src/runCli.ts';
+
 		const newFile = 'packages/strata-cli/src/new.ts';
+
 		const starter = 'packages/strata-starter/src/generate.ts';
 
 		const report = evaluatePublishedCoverage(
@@ -246,8 +249,11 @@ describe('published coverage scope', () => {
 
 	test('flags lost measurement, stale paths and opportunities to raise the baseline', () => {
 		const improved = 'packages/strata-starter/src/improved.ts';
+
 		const absent = 'packages/strata-starter/src/absent.ts';
+
 		const deleted = 'packages/strata-starter/src/deleted.ts';
+
 		const newlyLoaded = 'packages/strata-starter/cli.ts';
 
 		const report = evaluatePublishedCoverage(

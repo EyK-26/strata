@@ -21,12 +21,13 @@ import { evaluatePublishedCoverage, type PublishedCoverageBaseline } from './pub
 import {
 	isTypeScriptSource,
 	PUBLISHED_SOURCE_SCOPES,
-	type PublishedSourceId,
 	publishedSourceFiles,
+	type PublishedSourceId,
 } from './source-gate-scope.ts';
 import { testWorkerCount, withTestWorkers } from './test-workers';
 
 const args = process.argv.slice(2);
+
 const report = args.length === 1 && args[0] === '--report-baselines';
 
 if (args.length && !report) {
@@ -168,6 +169,7 @@ for (const scope of PUBLISHED_SOURCE_SCOPES) {
 				: isTypeScriptSource(file)
 					? 'ts'
 					: 'js';
+
 		const js = transpilers[loader].transformSync(await Bun.file(file).text());
 
 		if (!isTypeOnlyModule(js)) {
@@ -180,6 +182,7 @@ for (const scope of PUBLISHED_SOURCE_SCOPES) {
 	candidates[scope.id] = coverage.candidate;
 
 	const missing = coverage.total - coverage.loaded;
+
 	const debt = Object.keys(coverage.candidate).length;
 
 	console.log(

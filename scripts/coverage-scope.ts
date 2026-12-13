@@ -19,8 +19,7 @@ interface CoverageEvaluation {
 	exemptCount: number;
 }
 
-const COVERAGE_ROW_PATTERN =
-	/^\s*([^|]+?)\s*\|\s*(\d+(?:\.\d+)?)\s*\|\s*(\d+(?:\.\d+)?)\s*\|/;
+const COVERAGE_ROW_PATTERN = /^\s*([^|]+?)\s*\|\s*(\d+(?:\.\d+)?)\s*\|\s*(\d+(?:\.\d+)?)\s*\|/;
 
 const COMMENT_PATTERN = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
 
@@ -37,11 +36,14 @@ function parseCoverageRows(output: string, cwd = process.cwd()): CoverageRow[] {
 		}
 
 		const file = normalizeSourcePath(match[1]?.trim() ?? '', cwd);
+
 		const funcs = Number(match[2]);
+
 		const lines = Number(match[3]);
 
 		const eligible =
-			file.startsWith('src/') || PUBLISHED_SOURCE_SCOPES.some((scope) => isPublishedSource(file, scope));
+			file.startsWith('src/') ||
+			PUBLISHED_SOURCE_SCOPES.some((scope) => isPublishedSource(file, scope));
 
 		if (!eligible || seen.has(file) || funcs > 100 || lines > 100) {
 			continue;
