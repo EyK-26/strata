@@ -33,7 +33,6 @@ import {
 	renderReadme,
 } from './renderEnv.ts';
 import { renderHttpFiles } from './renderHttp.ts';
-import { renderHttpTest } from './renderTesting.ts';
 import { renderInitialAdminCommand, renderInitialAdminMigration } from './renderInitialAdmin.ts';
 import {
 	billingMigrationName,
@@ -63,6 +62,7 @@ import {
 	renderUserFactory,
 	renderUserModel,
 } from './renderModels.ts';
+import { renderHttpTest } from './renderTesting.ts';
 import {
 	renderWorkTrackerDomain,
 	renderWorkTrackerGuide,

@@ -26,22 +26,28 @@ for (const [result, summary] of [
 		try {
 			const path = join(root, 'migrate.ts');
 
-			const progress = result === '2'
-				? 'console.log("Migrating 0001_first...");console.log("Migrating 0002_second...");'
-				: '';
+			const progress =
+				result === '2'
+					? 'console.log("Migrating 0001_first...");console.log("Migrating 0002_second...");'
+					: '';
 
-			await writeFile(path, `
+			await writeFile(
+				path,
+				`
 export function migrate(){
   ${progress}
   return ${result};
 }
 export function seed(){console.log("seeded");}
 export function close(){console.log("closed");}
-`);
+`,
+			);
 			await migrateCommand({ root, migrate: path }, ['--seed']);
 			expect(output.logs).toEqual([
 				...(result === '2' ? ['Migrating 0001_first...', 'Migrating 0002_second...'] : []),
-				'seeded', 'closed', summary,
+				'seeded',
+				'closed',
+				summary,
 			]);
 		} finally {
 			output.restore();
@@ -58,13 +64,16 @@ test('migration failure names attempted work, closes the entry and reports no su
 	try {
 		const path = join(root, 'migrate.ts');
 
-		await writeFile(path, `
+		await writeFile(
+			path,
+			`
 export function migrate(){
   console.log("Migrating 0001_broken...");
   throw new Error("migration failed");
 }
 export function close(){console.log("closed");}
-`);
+`,
+		);
 		await expect(migrateCommand({ root, migrate: path }, [])).rejects.toThrow('migration failed');
 		expect(output.logs).toEqual(['Migrating 0001_broken...', 'closed']);
 	} finally {
@@ -74,9 +83,9 @@ export function close(){console.log("closed");}
 });
 
 test('generated migrations connect native progress and return the applied count', () => {
-	const plan = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs([
-		'--frontend=api', '--auth=headers', '--yes',
-	])));
+	const plan = compileStarterFeatures(
+		layersFromFlags(parseCreateStrataArgs(['--frontend=api', '--auth=headers', '--yes'])),
+	);
 
 	const source = renderMigrateTs(plan);
 

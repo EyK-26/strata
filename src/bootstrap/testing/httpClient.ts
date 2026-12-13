@@ -4,16 +4,19 @@ import type { AppRouteMap } from '../contracts';
 import { createInProcessHandler } from '../web/server';
 
 interface TestApplication {
-	readonly application: Pick<Application, 'snapshot' | 'stop'>;
+	readonly application: Pick<Application, 'state' | 'stop'>;
 	readonly routes: AppRouteMap;
 }
+
 interface TestClientOptions {
 	readonly origin?: string;
 	readonly environment: Readonly<Record<string, string | undefined>>;
 }
+
 interface ActingAsOptions {
 	readonly bearer: string;
 }
+
 interface TestClient {
 	request(path: string, init?: RequestInit): Promise<Response>;
 	get(path: string, init?: RequestInit): Promise<Response>;
@@ -27,11 +30,13 @@ interface TestClient {
 	withCsrf(path?: string): Promise<TestClient>;
 	close(): Promise<void>;
 }
+
 interface TestApp<T extends TestApplication> extends TestClient {
 	readonly app: T;
 	client(): TestClient;
 	stop(): Promise<void>;
 }
+
 interface StoredCookie {
 	readonly name: string;
 	readonly value: string;
@@ -44,6 +49,7 @@ function requestUrl(path: string, origin: string): URL {
 	if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) {
 		throw new TypeError('Test requests require an absolute path on the application origin.');
 	}
+
 	const url = new URL(path, origin);
 
 	if (url.origin !== origin || url.username || url.password) {
@@ -64,48 +70,76 @@ function cookieJar() {
 
 			return [...values.values()]
 				.filter((cookie) => {
-					if (cookie.expires !== undefined && cookie.expires <= now) return false;
+					if (cookie.expires !== undefined && cookie.expires <= now) {
+						return false;
+					}
 
-					return (!cookie.secure || url.protocol === 'https:') &&
-						(url.pathname === cookie.path || url.pathname.startsWith(
-							cookie.path.endsWith('/') ? cookie.path : cookie.path + '/',
-						));
+					return (
+						(!cookie.secure || url.protocol === 'https:') &&
+						(url.pathname === cookie.path ||
+							url.pathname.startsWith(cookie.path.endsWith('/') ? cookie.path : `${cookie.path}/`))
+					);
 				})
 				.sort((left, right) => right.path.length - left.path.length)
-				.map((cookie) => cookie.name + '=' + cookie.value).join('; ');
+				.map((cookie) => `${cookie.name}=${cookie.value}`)
+				.join('; ');
 		},
 		accept(response: Response, url: URL): void {
 			for (const header of response.headers.getSetCookie()) {
 				const [pair = '', ...fields] = header.split(';');
+
 				const equals = pair.indexOf('=');
 
-				if (equals < 1) continue;
-				const name = pair.slice(0, equals).trim();
-				const value = pair.slice(equals + 1).trim();
-				const attributes = new Map(fields.map((field) => {
-					const [key = '', ...parts] = field.trim().split('=');
+				if (equals < 1) {
+					continue;
+				}
 
-					return [key.toLowerCase(), parts.join('=')];
-				}));
+				const name = pair.slice(0, equals).trim();
+
+				const value = pair.slice(equals + 1).trim();
+
+				const attributes = new Map(
+					fields.map((field) => {
+						const [key = '', ...parts] = field.trim().split('=');
+
+						return [key.toLowerCase(), parts.join('=')];
+					}),
+				);
+
 				const domain = attributes.get('domain')?.replace(/^\./, '').toLowerCase();
 
 				if (domain && domain !== url.hostname.toLowerCase()) {
 					throw new TypeError('Test response cookie belongs to another host.');
 				}
-				const suppliedPath = attributes.get('path');
-				const path = suppliedPath?.startsWith('/') ? suppliedPath :
-					url.pathname.slice(0, url.pathname.lastIndexOf('/')) || '/';
-				const maxAge = attributes.get('max-age');
-				const expires = maxAge !== undefined && /^-?\d+$/.test(maxAge)
-					? Date.now() + Number(maxAge) * 1000
-					: attributes.has('expires') ? Date.parse(attributes.get('expires')!) : undefined;
-				const key = path + '\0' + name;
 
-				if (expires !== undefined && expires <= Date.now()) values.delete(key);
-				else values.set(key, {
-					name, value, path, secure: attributes.has('secure'),
-					expires: Number.isFinite(expires) ? expires : undefined,
-				});
+				const suppliedPath = attributes.get('path');
+
+				const path = suppliedPath?.startsWith('/')
+					? suppliedPath
+					: url.pathname.slice(0, url.pathname.lastIndexOf('/')) || '/';
+
+				const maxAge = attributes.get('max-age');
+
+				const expires =
+					maxAge !== undefined && /^-?\d+$/.test(maxAge)
+						? Date.now() + Number(maxAge) * 1000
+						: attributes.has('expires')
+							? Date.parse(attributes.get('expires')!)
+							: undefined;
+
+				const key = `${path}\0${name}`;
+
+				if (expires !== undefined && expires <= Date.now()) {
+					values.delete(key);
+				} else {
+					values.set(key, {
+						name,
+						value,
+						path,
+						secure: attributes.has('secure'),
+						expires: Number.isFinite(expires) ? expires : undefined,
+					});
+				}
 			}
 		},
 	};
@@ -115,103 +149,159 @@ function createTestClient(app: TestApplication, options: TestClientOptions): Tes
 	const origin = new URL(options.origin ?? 'http://test.local');
 
 	if (
-		!['http:', 'https:'].includes(origin.protocol) || origin.username || origin.password ||
-		origin.pathname !== '/' || origin.search || origin.hash
+		!['http:', 'https:'].includes(origin.protocol) ||
+		origin.username ||
+		origin.password ||
+		origin.pathname !== '/' ||
+		origin.search ||
+		origin.hash
 	) {
 		throw new TypeError('Test client origin must be an HTTP origin without credentials or a path.');
 	}
+
 	const dispatch = createInProcessHandler({
 		routes: app.routes,
 		environment: options.environment,
 	});
+
 	const jar = cookieJar();
+
 	const owner = new AbortController();
+
 	const active = new Set<Promise<Response>>();
-	const bodies = new Set<ReadableStreamDefaultReader<Uint8Array>>();
+
+	const bodies = new Set<ReturnType<NonNullable<Response['body']>['getReader']>>();
+
 	let bearer: string | undefined;
+
 	let csrf: string | undefined;
+
 	let epoch = 0;
+
 	let closing: Promise<void> | undefined;
+
 	const reset = () => {
 		epoch++;
 		bearer = undefined;
 		csrf = undefined;
 		jar.clear();
 	};
+
 	const request = (path: string, init: RequestInit = {}): Promise<Response> => {
-		if (closing || owner.signal.aborted || app.application.snapshot().phase !== 'ready') {
+		if (closing || owner.signal.aborted || app.application.state.phase !== 'ready') {
 			return Promise.reject(new Error('Test application is not accepting requests.'));
 		}
+
 		const url = requestUrl(path, origin.origin);
+
 		const headers = new Headers(init.headers);
+
 		const host = headers.get('host');
 
 		if (host !== null && host !== url.host) {
 			throw new TypeError('Test request Host must match the application origin.');
 		}
+
 		if (!headers.has('cookie')) {
 			const cookies = jar.header(url);
 
-			if (cookies) headers.set('cookie', cookies);
+			if (cookies) {
+				headers.set('cookie', cookies);
+			}
 		}
-		if (bearer && !headers.has('authorization')) headers.set('authorization', 'Bearer ' + bearer);
+
+		if (bearer && !headers.has('authorization')) {
+			headers.set('authorization', `Bearer ${bearer}`);
+		}
+
 		if (csrf && !['GET', 'HEAD', 'OPTIONS'].includes((init.method ?? 'GET').toUpperCase())) {
-			if (!headers.has('x-csrf-token')) headers.set('x-csrf-token', csrf);
-			if (!headers.has('origin')) headers.set('origin', origin.origin);
+			if (!headers.has('x-csrf-token')) {
+				headers.set('x-csrf-token', csrf);
+			}
+
+			if (!headers.has('origin')) {
+				headers.set('origin', origin.origin);
+			}
 		}
+
 		const admittedEpoch = epoch;
+
 		const signal = init.signal ? AbortSignal.any([owner.signal, init.signal]) : owner.signal;
-		const nativeRequest = new Request(url, { ...init, headers, signal });
-		const running = Promise.resolve().then(() => {
-			nativeRequest.signal.throwIfAborted();
-			if (app.application.snapshot().phase !== 'ready') {
-				throw new Error('Test application is not accepting requests.');
-			}
 
-			return dispatch(nativeRequest);
-		}).then(async (response) => {
-			try {
-				if (epoch === admittedEpoch && !owner.signal.aborted) jar.accept(response, url);
-			} catch (error) {
-				try { await response.body?.cancel(error); }
-				catch (cleanup) {
-					throw new AggregateError([error, cleanup], 'Invalid response cookie and body cleanup failed.');
+		const nativeRequest = new Request(url.href, { ...init, headers, signal });
+
+		const running = Promise.resolve()
+			.then(() => {
+				nativeRequest.signal.throwIfAborted();
+
+				if (app.application.state.phase !== 'ready') {
+					throw new Error('Test application is not accepting requests.');
 				}
-				throw error;
-			}
 
-			if (!response.body) return response;
-			const reader = response.body.getReader();
-
-			bodies.add(reader);
-			const body = new ReadableStream<Uint8Array>({
-				async pull(controller) {
-					try {
-						const item = await reader.read();
-
-						if (item.done) { bodies.delete(reader); controller.close(); }
-						else controller.enqueue(item.value);
-					} catch (error) {
-						bodies.delete(reader);
-						controller.error(error);
+				return dispatch(nativeRequest);
+			})
+			.then(async (response) => {
+				try {
+					if (epoch === admittedEpoch && !owner.signal.aborted) {
+						jar.accept(response, url);
 					}
-				},
-				async cancel(reason) {
-					try { await reader.cancel(reason); }
-					finally { bodies.delete(reader); }
-				},
-			});
+				} catch (error) {
+					try {
+						await response.body?.cancel(error);
+					} catch (cleanup) {
+						throw new AggregateError(
+							[error, cleanup],
+							'Invalid response cookie and body cleanup failed.',
+						);
+					}
+					throw error;
+				}
 
-			return new Response(body, {
-				status: response.status, statusText: response.statusText, headers: response.headers,
+				if (!response.body) {
+					return response;
+				}
+
+				const reader = response.body.getReader();
+
+				bodies.add(reader);
+				const body = new ReadableStream<Uint8Array>({
+					async pull(controller) {
+						try {
+							const item = await reader.read();
+
+							if (item.done) {
+								bodies.delete(reader);
+								controller.close();
+							} else {
+								controller.enqueue(item.value);
+							}
+						} catch (error) {
+							bodies.delete(reader);
+							controller.error(error);
+						}
+					},
+					async cancel(reason) {
+						try {
+							await reader.cancel(reason);
+						} finally {
+							bodies.delete(reader);
+						}
+					},
+				});
+
+				return new Response(body, {
+					status: response.status,
+					statusText: response.statusText,
+					headers: response.headers,
+				});
 			});
-		});
 
 		active.add(running);
 		void running.finally(() => active.delete(running)).catch(() => {});
 
 		return running;
 	};
+
 	const client: TestClient = {
 		request,
 		get: (path, init) => request(path, { ...init, method: 'GET' }),
@@ -230,10 +320,20 @@ function createTestClient(app: TestApplication, options: TestClientOptions): Tes
 			return request(path, { ...init, method: 'POST', headers, body: new URLSearchParams(body) });
 		},
 		actingAs(options) {
-			if (!options || typeof options.bearer !== 'string' || !options.bearer ||
-				/[\s\x00-\x1f\x7f]/.test(options.bearer)) {
+			if (
+				!options ||
+				typeof options.bearer !== 'string' ||
+				!options.bearer ||
+				/\s/.test(options.bearer) ||
+				[...options.bearer].some((character) => {
+					const code = character.charCodeAt(0);
+
+					return code < 32 || code === 127;
+				})
+			) {
 				throw new TypeError('actingAs requires an actual bearer credential without whitespace.');
 			}
+
 			reset();
 			bearer = options.bearer;
 
@@ -246,16 +346,24 @@ function createTestClient(app: TestApplication, options: TestClientOptions): Tes
 		},
 		async withCsrf(path = '/api/v1/auth/csrf') {
 			const admittedEpoch = epoch;
+
 			const response = await request(path, { method: 'GET' });
 
-			if (!response.ok) throw new Error('CSRF endpoint refused the test client.');
+			if (!response.ok) {
+				throw new Error('CSRF endpoint refused the test client.');
+			}
+
 			const body: unknown = await response.json();
+
 			const token = body && typeof body === 'object' ? Reflect.get(body, 'token') : undefined;
 
 			if (typeof token !== 'string' || !token || token.length > 16_384) {
 				throw new TypeError('CSRF endpoint must return a non-empty JSON token.');
 			}
-			if (epoch === admittedEpoch && !owner.signal.aborted) csrf = token;
+
+			if (epoch === admittedEpoch && !owner.signal.aborted) {
+				csrf = token;
+			}
 
 			return client;
 		},
@@ -280,19 +388,30 @@ function createTestClient(app: TestApplication, options: TestClientOptions): Tes
 }
 
 /** Own the supplied application; database, fixtures, listeners and migrations stay explicit. */
-async function createTestApp<T extends TestApplication>(options: TestClientOptions & {
-	readonly start: (environment: TestClientOptions['environment']) => Promise<T>;
-}): Promise<TestApp<T>> {
+async function createTestApp<T extends TestApplication>(
+	options: TestClientOptions & {
+		readonly start: (environment: TestClientOptions['environment']) => Promise<T>;
+	},
+): Promise<TestApp<T>> {
 	if (!options || typeof options.start !== 'function' || !options.environment) {
 		throw new TypeError('createTestApp requires an explicit start factory and environment.');
 	}
+
 	const environment = Object.freeze({ ...options.environment });
+
 	const app = await options.start(environment);
+
 	const clients = new Set<TestClient>();
+
 	let stopping: Promise<void> | undefined;
+
 	let stopped = false;
+
 	const client = () => {
-		if (stopped) throw new Error('Test application is stopping.');
+		if (stopped) {
+			throw new Error('Test application is stopping.');
+		}
+
 		const created = createTestClient(app, { ...options, environment });
 
 		clients.add(created);
@@ -311,14 +430,22 @@ async function createTestApp<T extends TestApplication>(options: TestClientOptio
 				stopped = true;
 				stopping ??= (async () => {
 					const cleaned = await Promise.allSettled([...clients].map((owned) => owned.close()));
+
 					const failures = cleaned.flatMap((result) =>
-						result.status === 'rejected' ? [result.reason] : []);
+						result.status === 'rejected' ? [result.reason] : [],
+					);
+
 					const stopped = await app.application.stop();
 
 					if (!stopped.successful) {
-						failures.push(new Error('Test application shutdown is incomplete.', { cause: stopped }));
+						failures.push(
+							new Error('Test application shutdown is incomplete.', { cause: stopped }),
+						);
 					}
-					if (failures.length) throw new AggregateError(failures, 'Test application cleanup failed.');
+
+					if (failures.length) {
+						throw new AggregateError(failures, 'Test application cleanup failed.');
+					}
 				})();
 
 				return stopping;

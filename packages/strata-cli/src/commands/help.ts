@@ -20,7 +20,8 @@ function printHelp(commandNames: string[]): void {
 		'make:request': 'FormRequest class in src/http/requests',
 		'make:policy': 'Policy class in src/policies',
 		'make:module': 'Optional domain grouping with model, controller and routes',
-		'make:factory': 'Typed factory scaffold; supply record defaults and invocation-owned persistence',
+		'make:factory':
+			'Typed factory scaffold; supply record defaults and invocation-owned persistence',
 		'make:migration': 'Create a timestamped migration with up/down methods',
 		'make:job': 'Create a discoverable queue job in src/jobs',
 		'make:listener': 'Create a discoverable event listener in src/listeners',
@@ -45,7 +46,8 @@ function printHelp(commandNames: string[]): void {
 		'schedule:install': 'Install the scheduler cron entry',
 		'schedule:uninstall': 'Remove the scheduler cron entry',
 		'secrets:check': 'Validate configured application secrets',
-		'auth:provision-admin': 'Provision an initial administrator through explicit application policy',
+		'auth:provision-admin':
+			'Provision an initial administrator through explicit application policy',
 	};
 
 	const list = unique

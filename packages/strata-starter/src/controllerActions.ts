@@ -63,16 +63,16 @@ export class ControllerActions {
 			[...this.methods.values()].some((handler) => new RegExp(`\\b${binding}\\b`).test(handler)),
 		);
 
-		let constructor = construction;
+		let constructorText = construction;
 
 		for (const binding of scope) {
 			if (!used.includes(binding)) {
 				// Preserve the controller factory's argument contract without retaining unused state.
-				constructor = constructor.replace(`private readonly ${binding}:`, `_${binding}:`);
+				constructorText = constructorText.replace(`private readonly ${binding}:`, `_${binding}:`);
 			}
 		}
 
-		return `export class ${this.className} {\n${constructor ? `${constructor}\n\n` : ''}${methods.join('\n\n')}\n}\n`;
+		return `export class ${this.className} {\n${constructorText ? `${constructorText}\n\n` : ''}${methods.join('\n\n')}\n}\n`;
 	}
 }
 

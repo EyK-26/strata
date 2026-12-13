@@ -6,6 +6,7 @@ export async function testClientContract(
 	start: (environment: Readonly<Record<string, string | undefined>>) => Promise<BootstrappedApp>,
 ): Promise<void> {
 	const test = await createTestApp({ environment: {}, start });
+
 	const browser = test.client();
 
 	browser.actingAs({ bearer: 'synthetic-credential' }).asGuest();

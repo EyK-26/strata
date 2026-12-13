@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -24,7 +24,9 @@ import { renderStarterSchemaMigration } from '../../../packages/strata-starter/s
 const owned: string[] = [];
 
 afterEach(() => {
-	for (const root of owned.splice(0)) rmSync(root, { recursive: true, force: true });
+	for (const root of owned.splice(0)) {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 function generate(args: string[] = []) {
@@ -36,18 +38,23 @@ function generate(args: string[] = []) {
 	const layers = layersFromFlags(parseCreateStrataArgs(['app', '--yes', ...args]));
 
 	const plan = generateProject({
-		projectName: 'app', targetDir: directory, layers, templateRoot: resolveTemplateRoot(),
+		projectName: 'app',
+		targetDir: directory,
+		layers,
+		templateRoot: resolveTemplateRoot(),
 	});
 
 	return { directory, plan };
 }
 
 function inventory(directory: string, prefix = ''): string[] {
-	return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-		const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+	return readdirSync(directory, { withFileTypes: true })
+		.flatMap((entry) => {
+			const path = prefix ? `${prefix}/${entry.name}` : entry.name;
 
-		return entry.isDirectory() ? inventory(join(directory, entry.name), path) : [path];
-	}).sort();
+			return entry.isDirectory() ? inventory(join(directory, entry.name), path) : [path];
+		})
+		.sort();
 }
 
 test('generator metadata is an exact inventory while choices have one metadata owner', () => {
@@ -71,12 +78,24 @@ test('default generation omits unused integration settings, providers, routes an
 	const env = readFileSync(join(directory, '.env.example'), 'utf8');
 
 	for (const name of [
-		'SAML_', 'OIDC_', 'GITHUB_', 'STRIPE_', 'SIEM_', 'REDIS_', 'METRICS_TOKEN',
-		'FEATURE_SAML', 'FEATURE_OAUTH', 'FEATURE_BILLING', 'FEATURE_MFA',
-		'FEATURE_EMAIL_VERIFICATION', 'FEATURE_SCIM', 'TENANCY_DRIVER',
+		'SAML_',
+		'OIDC_',
+		'GITHUB_',
+		'STRIPE_',
+		'SIEM_',
+		'REDIS_',
+		'METRICS_TOKEN',
+		'FEATURE_SAML',
+		'FEATURE_OAUTH',
+		'FEATURE_BILLING',
+		'FEATURE_MFA',
+		'FEATURE_EMAIL_VERIFICATION',
+		'FEATURE_SCIM',
+		'TENANCY_DRIVER',
 	]) {
 		expect(env).not.toContain(name);
 	}
+
 	const auth = readFileSync(join(directory, 'src/bootstrap/auth.ts'), 'utf8');
 
 	const api = readFileSync(join(directory, 'src/routes/api.ts'), 'utf8');
@@ -102,7 +121,10 @@ test('SAML is an explicit complete React-cookie feature and honors negative flag
 
 		const provider = readFileSync(join(directory, 'src/bootstrap/auth.ts'), 'utf8');
 
-		const schema = readFileSync(join(directory, 'src/db/migrations/0001_starter_schema.ts'), 'utf8');
+		const schema = readFileSync(
+			join(directory, 'src/db/migrations/0001_starter_schema.ts'),
+			'utf8',
+		);
 
 		const env = readFileSync(join(directory, '.env.example'), 'utf8');
 
@@ -116,21 +138,24 @@ test('SAML is an explicit complete React-cookie feature and honors negative flag
 		expect(env).toContain('SAML_IDP_CERT=');
 		expect(env).toContain('OAUTH_STATE_SECRET=');
 		expect(manifest.dependencies['@node-saml/node-saml']).toBe('^5.2.0');
-		const disabled = compileStarterFeatures(layersFromFlags(parseCreateStrataArgs([
-			`--auth=${auth}`, '--saml', '--no-saml',
-		])));
+		const disabled = compileStarterFeatures(
+			layersFromFlags(parseCreateStrataArgs([`--auth=${auth}`, '--saml', '--no-saml'])),
+		);
 
 		expect(disabled.decisions.saml).toBe(false);
 		expect(renderAuthProvider(disabled)).not.toContain('createSamlServiceProvider');
 		expect(renderStarterSchemaMigration(disabled)).not.toContain('auth_saml_assertions');
 		expect(Object.values(renderHttpFiles(disabled)).join('\n')).not.toContain('/auth/saml');
 	}
+
 	for (const layers of [
 		{ ...defaultLayers(), frontend: 'api' as const },
 		{ ...defaultLayers(), auth: 'token' as const },
 	]) {
 		layers.extras.saml = true;
-		expect(() => compileStarterFeatures(layers)).toThrow('requires React with cookie authentication');
+		expect(() => compileStarterFeatures(layers)).toThrow(
+			'requires React with cookie authentication',
+		);
 	}
 });
 
@@ -148,16 +173,20 @@ test('generation is deterministic, starts no formatter processes and pins native
 
 		expect(paths).toEqual(inventory(second.directory));
 		for (const path of paths) {
-			expect(readFileSync(join(first.directory, path), 'utf8'))
-				.toBe(readFileSync(join(second.directory, path), 'utf8'));
+			expect(readFileSync(join(first.directory, path), 'utf8')).toBe(
+				readFileSync(join(second.directory, path), 'utf8'),
+			);
 		}
+
 		const pin = readFileSync(join(import.meta.dir, '../../../.bun-version'), 'utf8');
 
 		const manifest = JSON.parse(readFileSync(join(first.directory, 'package.json'), 'utf8'));
 
 		expect(readFileSync(join(first.directory, '.bun-version'), 'utf8')).toBe(pin);
 		expect(manifest.scripts).toMatchObject({
-			test: 'bun test', format: 'bun fmt', 'format:check': 'bun fmt --check',
+			test: 'bun test',
+			format: 'bun fmt',
+			'format:check': 'bun fmt --check',
 		});
 		expect(readFileSync(join(first.directory, '.editorconfig'), 'utf8')).toContain('root = true');
 		expect(subprocess).not.toHaveBeenCalled();
@@ -172,16 +201,17 @@ test('unused controller dependencies are not retained and handler factories rema
 	const actions = new ControllerActions('FixtureController');
 
 	actions.add('index', 'async (_request, _ports) => new Response("ok")');
-	const source = actions.render(
-		'  constructor(private readonly unused: object) {}', ['unused'],
-	);
+	const source = actions.render('  constructor(private readonly unused: object) {}', ['unused']);
 
 	expect(source).not.toContain('private readonly unused');
 	expect(source).not.toContain('const { unused }');
-	const javascript = new Bun.Transpiler({ loader: 'ts' }).transformSync(source.replace('export class', 'class'));
+	const javascript = new Bun.Transpiler({ loader: 'ts' }).transformSync(
+		source.replace('export class', 'class'),
+	);
 
-	const Fixture: new (unused: object) => { index(): Promise<Response> } =
-		new Function(`${javascript}\nreturn FixtureController;`)();
+	const Fixture: new (unused: object) => { index(): Promise<Response> } = new Function(
+		`${javascript}\nreturn FixtureController;`,
+	)();
 
 	expect(await (await new Fixture({}).index()).text()).toBe('ok');
 });
@@ -192,13 +222,16 @@ test('database modules reuse app defaults and preserve caller-owned explicit URL
 	const modulePath = join(directory, 'database-probe.ts');
 
 	// Replace only the imported framework resolver, exercising the real generated environment logic.
-	const source = renderDatabaseTs('app', plan).replace(
-		'import { resolveDatabaseOptions } from "@getstrata/bootstrap/databaseCommands";',
-		'const resolveDatabaseOptions = (environment: object) => environment;',
-	).replace(
-		'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";',
-		'const isProductionEnv = (environment: Record<string,string|undefined>) => environment.APP_ENV === "production";',
-	).replace('../config/app.ts', './src/config/app.ts');
+	const source = renderDatabaseTs('app', plan)
+		.replace(
+			'import { resolveDatabaseOptions } from "@getstrata/bootstrap/databaseCommands";',
+			'const resolveDatabaseOptions = (environment: object) => environment;',
+		)
+		.replace(
+			'import { isProductionEnv } from "@getstrata/core/runtime/appEnv";',
+			'const isProductionEnv = (environment: Record<string,string|undefined>) => environment.APP_ENV === "production";',
+		)
+		.replace('../config/app.ts', './src/config/app.ts');
 
 	writeFileSync(modulePath, source);
 	const probe = await import(modulePath);

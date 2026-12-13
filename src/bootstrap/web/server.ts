@@ -718,7 +718,6 @@ export function webServerResource<T = unknown>(
 	};
 }
 
-
 /**
  * Socket-free application dispatch shares the native transport's route/method wrappers.
  * File, directory, HTML bundle, WebSocket and server-dependent callbacks need native HTTP tests.
@@ -729,7 +728,9 @@ export function createInProcessHandler(options: {
 	readonly requestDeadlineMs?: number | false;
 }): ((request: Request) => Promise<Response>) & { drain(): Promise<void> } {
 	const declarations = compileRouteMap(options.routes);
+
 	const active = new Set<Promise<unknown>>();
+
 	const track: TrackRequest = (work) => {
 		const running = work();
 
@@ -737,7 +738,9 @@ export function createInProcessHandler(options: {
 
 		return running.finally(() => active.delete(running));
 	};
+
 	const policy = resolveHttpResponsePolicy(Object.freeze({ ...options.environment }));
+
 	const budgets = createRequestBudgets({
 		maxBodyBytes: policy.maxBodyBytes,
 		maxUploadBytes: resolveMaxUploadBytes(
@@ -746,51 +749,75 @@ export function createInProcessHandler(options: {
 		),
 		deadlineMs: options.requestDeadlineMs,
 	});
-	const routes = convertAppRoutesToBunRoutes(declarations, policy.cors, undefined, track,
-		undefined, {
+
+	const routes = convertAppRoutesToBunRoutes(
+		declarations,
+		policy.cors,
+		undefined,
+		track,
+		undefined,
+		{
 			validate: () => undefined,
 			meta: () => ({ peerAddress: null, ipAddress: null, forwardedHostTrusted: false }),
-		}, budgets);
-	const patterns = Object.entries(declarations).map(([path, value]) => {
-		if (
-			value instanceof Blob ||
-			(value && typeof value === 'object' && !(value instanceof Response) &&
-				('dir' in value || Object.prototype.toString.call(value) === '[object HTMLBundle]'))
-		) {
-			throw new TypeError('In-process requests do not support native asset routes: ' + path);
-		}
-		const names: string[] = [];
-		const rank: number[] = [];
-		const parts = path.split('/').slice(1).map((part, index, all) => {
-			if (part === '*' && index === all.length - 1) {
-				rank.push(0);
+		},
+		budgets,
+	);
 
-				return '.*';
+	const patterns = Object.entries(declarations)
+		.map(([path, value]) => {
+			if (
+				value instanceof Blob ||
+				(value &&
+					typeof value === 'object' &&
+					!(value instanceof Response) &&
+					('dir' in value || Object.prototype.toString.call(value) === '[object HTMLBundle]'))
+			) {
+				throw new TypeError('In-process requests do not support native asset routes: ' + path);
 			}
-			if (/^:[A-Za-z_]\w*$/.test(part)) {
-				names.push(part.slice(1));
-				rank.push(1);
 
-				return '([^/]+)';
-			}
-			if (/[:*?()[\]{}\\]/.test(part)) {
-				throw new TypeError('Unsupported in-process route pattern: ' + path);
-			}
-			rank.push(2);
+			const names: string[] = [];
 
-			return part.replace(/[.*+?^{}()|[\]\\$]/g, '\\$&');
+			const rank: number[] = [];
+
+			const parts = path
+				.split('/')
+				.slice(1)
+				.map((part, index, all) => {
+					if (part === '*' && index === all.length - 1) {
+						rank.push(0);
+
+						return '.*';
+					}
+
+					if (/^:[A-Za-z_]\w*$/.test(part)) {
+						names.push(part.slice(1));
+						rank.push(1);
+
+						return '([^/]+)';
+					}
+
+					if (/[:*?()[\]{}\\]/.test(part)) {
+						throw new TypeError('Unsupported in-process route pattern: ' + path);
+					}
+
+					rank.push(2);
+
+					return part.replace(/[.*+?^{}()|[\]\\$]/g, '\\$&');
+				});
+
+			return { path, expression: new RegExp('^/' + parts.join('/') + '$'), names, rank };
+		})
+		.sort((left, right) => {
+			for (let index = 0; index < Math.max(left.rank.length, right.rank.length); index++) {
+				const difference = (right.rank[index] ?? -1) - (left.rank[index] ?? -1);
+
+				if (difference) {
+					return difference;
+				}
+			}
+
+			return 0;
 		});
-
-		return { path, expression: new RegExp('^/' + parts.join('/') + '$'), names, rank };
-	}).sort((left, right) => {
-		for (let index = 0; index < Math.max(left.rank.length, right.rank.length); index++) {
-			const difference = (right.rank[index] ?? -1) - (left.rank[index] ?? -1);
-
-			if (difference) return difference;
-		}
-
-		return 0;
-	});
 
 	const handle = async (request: Request): Promise<Response> => {
 		const pathname = new URL(request.url).pathname;
@@ -798,7 +825,10 @@ export function createInProcessHandler(options: {
 		for (const { path, expression, names } of patterns) {
 			const match = expression.exec(pathname);
 
-			if (!match) continue;
+			if (!match) {
+				continue;
+			}
+
 			const params: Record<string, string> = Object.create(null);
 
 			try {
@@ -812,21 +842,31 @@ export function createInProcessHandler(options: {
 
 			const response = await routes[path]!(request);
 
-			if (request.method !== 'HEAD') return response;
+			if (request.method !== 'HEAD') {
+				return response;
+			}
+
 			await response.body?.cancel();
 
 			return new Response(null, {
-				status: response.status, statusText: response.statusText, headers: response.headers,
+				status: response.status,
+				statusText: response.statusText,
+				headers: response.headers,
 			});
 		}
 
 		const missing = await missingHtmlResponse();
 
-		if (request.method !== 'HEAD') return missing;
+		if (request.method !== 'HEAD') {
+			return missing;
+		}
+
 		await missing.body?.cancel();
 
 		return new Response(null, {
-			status: missing.status, statusText: missing.statusText, headers: missing.headers,
+			status: missing.status,
+			statusText: missing.statusText,
+			headers: missing.headers,
 		});
 	};
 

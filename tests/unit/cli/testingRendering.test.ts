@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
-import { layersFromFlags, parseCreateStrataArgs } from '../../../packages/strata-starter/src/parseArgs';
+import {
+	layersFromFlags,
+	parseCreateStrataArgs,
+} from '../../../packages/strata-starter/src/parseArgs';
 import { renderHttpTest } from '../../../packages/strata-starter/src/renderTesting';
 
 for (const args of [
@@ -12,7 +15,9 @@ for (const args of [
 ]) {
 	test('HTTP test example uses the real composition for ' + args.join(' '), () => {
 		const layers = layersFromFlags(parseCreateStrataArgs(['test-app', ...args]));
+
 		const plan = compileStarterFeatures(layers);
+
 		const example = renderHttpTest(plan);
 
 		expect(example).toContain('@getstrata/bootstrap/testing');
@@ -23,9 +28,11 @@ for (const args of [
 		expect(example.includes('const page =')).toBe(plan.decisions.serverViews);
 		expect(example.includes('browser.withCsrf()')).toBe(plan.decisions.users);
 		expect(example.includes('TEST_OPERATIONS_DATABASE_URL')).toBe(plan.decisions.rls);
+
 		if (plan.decisions.jwt && !plan.decisions.cookie && !plan.decisions.token) {
 			expect(example).toContain('postJson("/api/auth/token", {})');
 		}
+
 		expect(example).not.toContain('x-authenticated-user');
 		expect(example).not.toContain('migrate: true');
 	});

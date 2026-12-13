@@ -71,9 +71,18 @@ describe('published CLI worker discovery', () => {
 
 test('every shipped command has a description and custom commands remain visible', () => {
 	const names = [
-		'help', 'dev', 'start', 'run', 'migrate', 'migrate:fresh', 'migrate:status',
-		'migrate:rollback', 'outbox:work', 'auth:provision-admin',
-		...Object.keys(scaffoldCommands), ...Object.keys(commands),
+		'help',
+		'dev',
+		'start',
+		'run',
+		'migrate',
+		'migrate:fresh',
+		'migrate:status',
+		'migrate:rollback',
+		'outbox:work',
+		'auth:provision-admin',
+		...Object.keys(scaffoldCommands),
+		...Object.keys(commands),
 	];
 
 	const output = captureConsole();

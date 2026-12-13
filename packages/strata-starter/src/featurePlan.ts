@@ -137,7 +137,10 @@ export function compileStarterFeatures(
 	}
 
 	for (const key of EXTRA_KEYS) {
-		if (typeof input.extras[key] !== 'boolean' && !(key === 'saml' && input.extras[key] === undefined)) {
+		if (
+			typeof input.extras[key] !== 'boolean' &&
+			!(key === 'saml' && input.extras[key] === undefined)
+		) {
 			throw new Error(`Invalid starter extra ${key}.`);
 		}
 	}
@@ -168,7 +171,9 @@ export function compileStarterFeatures(
 		if (!['metrics', 'billing', 'webhooks'].includes(key)) {
 			requirements.push({
 				feature: key,
-				capability: ['mfa', 'oauthGithub', 'oidc', 'saml'].includes(key) ? 'auth:cookie' : 'auth:users',
+				capability: ['mfa', 'oauthGithub', 'oidc', 'saml'].includes(key)
+					? 'auth:cookie'
+					: 'auth:users',
 			});
 		}
 

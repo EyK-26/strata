@@ -125,7 +125,7 @@ describe('database portability', () => {
 		for (const file of ['migrate', 'fresh']) {
 			const source = await readFile(join(app, `src/db/${file}.ts`), 'utf8');
 
-			expect(source).toContain('await withMigrationDatabase(async (db)');
+			expect(source).toContain(`${file === 'fresh' ? 'await' : 'return'} withMigrationDatabase(async (db)`);
 			expect(source).not.toContain('closeDatabase');
 		}
 	});
@@ -153,8 +153,12 @@ describe('database name resolution', () => {
 
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
 
-		expect(ensure).toContain('resolveDatabaseOptions(environment');
-		expect(ensure).toContain('DATABASE_URL');
+		expect(ensure).toContain('databaseOptions(environment)');
+		const database = await readFile(join(app, 'src/bootstrap/database.ts'), 'utf8');
+
+		expect(database).toContain('resolveDatabaseOptions(databaseEnvironment(environment)');
+		expect(database).toContain('!environment.APP_DATABASE_URL?.trim()');
+		expect(database).toContain('!environment.DATABASE_URL?.trim()');
 
 		// The override is discoverable from the app itself, not only from source.
 		const env = await readFile(join(app, '.env.example'), 'utf8');

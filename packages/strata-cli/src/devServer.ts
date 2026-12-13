@@ -1,6 +1,6 @@
 import {
-	createBunChildSupervisor,
 	type BunChildSupervisor,
+	createBunChildSupervisor,
 	type ParentSignal,
 } from './bunChildResource.ts';
 import { type DevDiscoveryWatcher, watchDevDiscovery } from './devDiscovery.ts';

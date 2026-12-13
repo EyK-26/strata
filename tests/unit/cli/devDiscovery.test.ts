@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { devCommand } from '../../../packages/strata-cli/src/commands/dev.ts';
-import { runDevServer } from '../../../packages/strata-cli/src/devServer.ts';
 import { watchDevDiscovery } from '../../../packages/strata-cli/src/devDiscovery.ts';
+import { runDevServer } from '../../../packages/strata-cli/src/devServer.ts';
 
 const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
 
@@ -20,7 +20,11 @@ async function events(root: string): Promise<Event[]> {
 	try {
 		const text = await readFile(join(root, 'events'), 'utf8');
 
-		return text.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
+		return text
+			.trim()
+			.split('\n')
+			.filter(Boolean)
+			.map((line) => JSON.parse(line));
 	} catch {
 		return [];
 	}
@@ -49,16 +53,24 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 		let observation: Promise<[number, string, string]> | undefined;
 
 		try {
-			await writeFile(join(root, 'strata.config.ts'), `
+			await writeFile(
+				join(root, 'strata.config.ts'),
+				`
 export default {server:"server.ts",migrate:"migrate.ts",modulesDirectory:"domains"};
-`);
-			await writeFile(join(root, 'migrate.ts'), `
+`,
+			);
+			await writeFile(
+				join(root, 'migrate.ts'),
+				`
 import {appendFile} from "node:fs/promises";
 await appendFile("migration-events","import\\n");
 export async function migrate(){await appendFile("migration-events","migrate\\n");}
 export async function close(){await appendFile("migration-events","close\\n");}
-`);
-			await writeFile(join(root, 'server.ts'), `
+`,
+			);
+			await writeFile(
+				join(root, 'server.ts'),
+				`
 import {appendFile,open,unlink} from "node:fs/promises";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -92,7 +104,8 @@ for(const directory of ["src/jobs","src/listeners","domains","src/db/migrations"
   }
 }
 await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})+"\\n");
-`);
+`,
+			);
 			const migrate = signal === 'SIGTERM';
 
 			child = Bun.spawn(
@@ -127,9 +140,8 @@ await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})
 				await writeFile(join(root, directory, 'new.ts'), `export const marker="${marker}";`);
 				await until(async () =>
 					(await events(root)).some(
-						(event) => event.kind === 'start' && expected.every(
-							(value) => event.markers?.includes(value),
-						),
+						(event) =>
+							event.kind === 'start' && expected.every((value) => event.markers?.includes(value)),
 					),
 				);
 			}
@@ -139,8 +151,9 @@ await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})
 
 			await writeFile(join(root, 'src/jobs/nested/trigger.ts'), 'export const marker="trigger";');
 
-			await until(async () =>
-				(await events(root)).filter((event) => event.kind === 'draining').length > before,
+			await until(
+				async () =>
+					(await events(root)).filter((event) => event.kind === 'draining').length > before,
 			);
 			await Promise.all(
 				Array.from({ length: 12 }, (_, index) =>
@@ -151,11 +164,13 @@ await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})
 				),
 			);
 			await until(async () =>
-				(await events(root)).some((event) =>
-					event.kind === 'start' && event.markers?.includes('trigger') &&
-					Array.from({ length: 12 }, (_, index) => `burst-${index}`).every(
-						(marker) => event.markers?.includes(marker),
-					),
+				(await events(root)).some(
+					(event) =>
+						event.kind === 'start' &&
+						event.markers?.includes('trigger') &&
+						Array.from({ length: 12 }, (_, index) => `burst-${index}`).every((marker) =>
+							event.markers?.includes(marker),
+						),
 				),
 			);
 
@@ -182,6 +197,7 @@ await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})
 
 			expect(history.at(-1)).toMatchObject({ kind: 'exit', signal });
 			expect(await Bun.file(join(root, 'active')).exists()).toBe(false);
+
 			if (migrate) {
 				expect(await readFile(join(root, 'migration-events'), 'utf8')).toBe(
 					'import\nmigrate\nclose\n',
@@ -193,6 +209,7 @@ await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})
 			if (child?.exitCode === null && child.signalCode === null) {
 				child.kill('SIGTERM');
 				await Bun.sleep(150);
+
 				if (child.exitCode === null && child.signalCode === null) {
 					child.kill('SIGTERM');
 				}
@@ -215,7 +232,9 @@ test('discovery polling ignores content edits and joins its timer on close', asy
 	await writeFile(join(root, 'src/jobs/job.ts'), 'export const value=1;');
 	const watcher = await watchDevDiscovery(
 		{ root },
-		() => { changes++; },
+		() => {
+			changes++;
+		},
 		controller.signal,
 	);
 

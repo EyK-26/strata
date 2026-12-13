@@ -7,7 +7,7 @@ import type { StrataAppConfig } from '../types.ts';
 type MigrateModule = {
 	migrate?: (
 		environment?: Readonly<Record<string, string | undefined>>,
-	) => Promise<number | void> | number | void;
+	) => Promise<number> | Promise<void> | number | void;
 	seed?: (environment?: Readonly<Record<string, string | undefined>>) => Promise<void> | void;
 	fresh?: (environment?: Readonly<Record<string, string | undefined>>) => Promise<void> | void;
 	close?: () => Promise<void> | void;
@@ -46,7 +46,7 @@ async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<voi
 		throw new Error('--seed requires a seed() export on the migration entry.');
 	}
 
-	let applied: number | void;
+	let applied: unknown;
 
 	try {
 		applied = await entry.migrate(environment);

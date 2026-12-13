@@ -61,10 +61,12 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		'# APP_DATABASE_URL= (optional separate runtime database URL)',
 		...postgresAppRoleEnvNotes(plan),
 		`MIGRATION_DATABASE_URL=${defaultMigrationDatabaseUrl(projectName)}`,
-		...(decisions.rls ? [
-			'# Dedicated RLS operations login; production credentials are managed externally.',
-			`OPERATIONS_DATABASE_URL=${defaultOperationsDatabaseUrl(projectName)}`,
-		] : []),
+		...(decisions.rls
+			? [
+					'# Dedicated RLS operations login; production credentials are managed externally.',
+					`OPERATIONS_DATABASE_URL=${defaultOperationsDatabaseUrl(projectName)}`,
+				]
+			: []),
 		`FRONTEND_MODE=${layers.frontend}`,
 		`CACHE_DRIVER=${layers.cache}`,
 		`QUEUE_DRIVER=${layers.queue}`,
@@ -100,8 +102,11 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	}
 
 	if (decisions.github) {
-		lines.push('GITHUB_CLIENT_ID=', 'GITHUB_CLIENT_SECRET=',
-			'GITHUB_REDIRECT_URI=http://localhost:3000/auth/github/callback');
+		lines.push(
+			'GITHUB_CLIENT_ID=',
+			'GITHUB_CLIENT_SECRET=',
+			'GITHUB_REDIRECT_URI=http://localhost:3000/auth/github/callback',
+		);
 	}
 
 	if (decisions.oidc) {
@@ -128,8 +133,10 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	}
 
 	if (decisions.redis) {
-		lines.push('REDIS_PASSWORD=dev-redis-change-me',
-			'REDIS_URL=redis://:dev-redis-change-me@127.0.0.1:6379');
+		lines.push(
+			'REDIS_PASSWORD=dev-redis-change-me',
+			'REDIS_URL=redis://:dev-redis-change-me@127.0.0.1:6379',
+		);
 	}
 
 	if (decisions.sessionSecret) {
@@ -145,8 +152,11 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	}
 
 	if (decisions.jwt) {
-		lines.push('JWT_SECRET=dev-jwt-secret-change-me-please-32chars',
-			'JWT_TTL_SECONDS=3600', 'JWT_KEY_ID=default');
+		lines.push(
+			'JWT_SECRET=dev-jwt-secret-change-me-please-32chars',
+			'JWT_TTL_SECONDS=3600',
+			'JWT_KEY_ID=default',
+		);
 	}
 
 	if (decisions.token) {
@@ -172,25 +182,26 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	}
 
 	if (decisions.scim) {
-		lines.push('FEATURE_SCIM=true', 'SCIM_BEARER_TOKEN=dev-scim-token-change-me',
-			'# Tenant-only credentials: remove SCIM_BEARER_TOKEN and set SCIM_TENANT_TOKENS.');
+		lines.push(
+			'FEATURE_SCIM=true',
+			'SCIM_BEARER_TOKEN=dev-scim-token-change-me',
+			'# Tenant-only credentials: remove SCIM_BEARER_TOKEN and set SCIM_TENANT_TOKENS.',
+		);
 	}
 
 	if (layers.mail === 'smtp') {
-		lines.push('MAIL_HOST=localhost', 'MAIL_PORT=1025', `MAIL_FROM=noreply@${projectName}.local`,
+		lines.push(
+			'MAIL_HOST=localhost',
+			'MAIL_PORT=1025',
+			`MAIL_FROM=noreply@${projectName}.local`,
 			'# Only for local Mailpit; production must use authenticated TLS.',
-			'MAIL_SECURE=false', 'MAIL_ALLOW_INSECURE_LOCAL=true', 'MAIL_TIMEOUT_MS=10000');
+			'MAIL_SECURE=false',
+			'MAIL_ALLOW_INSECURE_LOCAL=true',
+			'MAIL_TIMEOUT_MS=10000',
+		);
 	}
 
-	lines.push(
-		'# LOG_LEVEL=info',
-		'# FEATURE_SIEM_EXPORT=false',
-		'# SIEM_EXPORT_URL=',
-		'# SIEM_EXPORT_TOKEN=',
-		'# SIEM_EXPORT_BATCH_SIZE=100',
-		'# SIEM_EXPORT_MAX_EVENTS=1000',
-		'# SIEM_EXPORT_MAX_DURATION_MS=10000',
-	);
+	lines.push('# LOG_LEVEL=info');
 	lines.push('# TRUSTED_PROXIES=10.0.0.0/8', '# Or, for fixed proxy depth: TRUSTED_PROXY_HOPS=1');
 
 	return `${lines.join('\n')}\n`;

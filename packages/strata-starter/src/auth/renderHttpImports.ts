@@ -6,8 +6,17 @@ export function renderAuthHttpImports(
 	context: AuthRenderingContext,
 	target: 'account' | 'api' | 'web',
 ): string {
-	const { plan, cookie, htmlAuth, mfa, verify, github, oidc, saml, jsonAccounts, jsonCookieAccounts } =
-		context;
+	const {
+		plan,
+		cookie,
+		mfa,
+		verify,
+		github,
+		oidc,
+		saml,
+		jsonAccounts,
+		jsonCookieAccounts,
+	} = context;
 
 	const apiMfa = jsonCookieAccounts && mfa;
 
