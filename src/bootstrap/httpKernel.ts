@@ -318,13 +318,7 @@ class HttpKernel {
 			...this.responses[format],
 			...(scim ?? []),
 		)((request: T, work: BusinessRouteHandler<T>) => {
-			const execute = this.persistence;
-
-			if (!execute) {
-				throw new Error('Explicit HTTP persistence composition is required.');
-			}
-
-			return execute(
+			return this.requirePersistence()(
 				request,
 				work,
 				identity,
@@ -364,6 +358,14 @@ class HttpKernel {
 			return this.route(handler, options);
 		});
 	}
+	private requirePersistence() {
+		if (!this.persistence) {
+			throw new Error('Explicit HTTP persistence composition is required.');
+		}
+
+		return this.persistence;
+	}
+
 	run<T extends Request>(
 		request: T,
 		handler: BusinessRouteHandler<T>,
@@ -371,9 +373,7 @@ class HttpKernel {
 	): Promise<Response> {
 		assertHttpHandler(handler);
 
-		if (!this.persistence) {
-			throw new Error('Explicit HTTP persistence composition is required.');
-		}
+		this.requirePersistence();
 
 		return Promise.resolve(
 			this.route(handler, { surface: format === 'web' ? 'web' : 'api' })(request),

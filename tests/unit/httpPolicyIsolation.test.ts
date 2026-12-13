@@ -241,7 +241,7 @@ test('native HTTP preflights retain independent owner policies after ambient env
 			for (const origin of [own, foreign]) {
 				const response = await fetch(`http://127.0.0.1:${server.port}/read`, {
 					method: 'OPTIONS',
-					headers: { origin },
+					headers: { origin, 'access-control-request-method': 'GET' },
 				});
 
 				expect(response.status).toBe(204);

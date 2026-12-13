@@ -24,6 +24,7 @@ import {
 } from '@getstrata/core/contracts/serviceTokens';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { throttleAddressIdentity } from '@getstrata/core/http/clientIp';
+import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 import { createLoginThrottleMiddleware } from '@getstrata/core/http/loginThrottleMiddleware';
 import {
 	assertMemoryThrottleStoreOptions,
@@ -290,12 +291,19 @@ describe('API throttle composition', () => {
 
 		const register = kernel.route(async () => new Response('ok'), { throttle: 'register' });
 
+		const issued = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
+
 		const post = (route: typeof login) => () =>
 			fromClient(async () =>
 				route(
 					new Request('https://api.test/login', {
 						method: 'POST',
-						headers: { 'content-type': 'application/json' },
+						headers: {
+							'content-type': 'application/json',
+							origin: 'https://api.test',
+							cookie: issued.cookie.split(';')[0] ?? '',
+							'x-csrf-token': issued.token,
+						},
 						body: JSON.stringify({ email: 'member@example.test' }),
 					}),
 				),

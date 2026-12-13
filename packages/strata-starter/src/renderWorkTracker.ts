@@ -371,7 +371,7 @@ function escape(value:string){return value.replace(/[&<>"']/g,char=>({"&":"&amp;
 
         const projects=organization?await service.projects(organization):[];
 
-        const hidden='<input type="hidden" name="_token" value="'+escape(currentRequestMeta().csrfToken??"")+'"><input type="hidden" name="organization" value="'+escape(organization)+'">';
+        const hidden='<input type="hidden" name="_token" value="'+escape(currentRequestMeta().resolveCsrfToken?.()??"")+'"><input type="hidden" name="organization" value="'+escape(organization)+'">';
 
         const form=(content:string)=>'<form method="post" action="/work">'+hidden+content+'</form>';
 

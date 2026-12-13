@@ -7,6 +7,7 @@ import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { convertAppRoutesToBunRoutes, createWebServer } from '@getstrata/bootstrap/web/server';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
+import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 
@@ -170,15 +171,23 @@ describe('native registered-route preflights', () => {
 			expect(head.headers.get('x-example')).toBe(get.headers.get('x-example'));
 			expect(await head.text()).toBe('');
 
+			const issued = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
+
+			const headers = {
+				cookie: issued.cookie.split(';')[0] ?? '',
+				'x-csrf-token': issued.token,
+				origin: url,
+			};
+
 			for (const method of ['POST', 'PATCH', 'OPTIONS', 'TRACE']) {
-				const response = await fetch(`${url}/read`, { method });
+				const response = await fetch(`${url}/read`, { method, headers });
 
 				expect(response.status).toBe(200);
 				expect(await response.text()).toBe(method);
 			}
 
 			expect(calls).toBe(6);
-			expect(await (await fetch(`${url}/things/123`, { method: 'PATCH' })).text()).toBe(
+			expect(await (await fetch(`${url}/things/123`, { method: 'PATCH', headers })).text()).toBe(
 				'/things/:id',
 			);
 		} finally {

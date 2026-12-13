@@ -60,6 +60,21 @@ function createKernelDependencies(config?: ConfigStore): AppDependencies {
 }
 
 describe('HttpKernel', () => {
+	test('rejects unknown policy values from untyped route declarations at registration', () => {
+		const kernel = createHttpKernel(createKernelDependencies());
+
+		const handler = async () => new Response('ok');
+
+		for (const [option, field] of [
+			['auth', 'authentication'],
+			['csrf', 'CSRF'],
+			['throttle', 'throttle'],
+		] as const) {
+			expect(() => kernel.route(handler, { [option]: 'unknown' })).toThrow(
+				`Invalid route ${field}`,
+			);
+		}
+	});
 	let previousHeaders: string | undefined;
 
 	beforeEach(() => {

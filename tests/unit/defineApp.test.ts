@@ -603,18 +603,25 @@ test('explicit boot environments isolate concurrent apps and discard later input
 		await native.unsafe('INSERT INTO boot_owner VALUES ($1)', [name]);
 	}
 
+	// The HTTP kernel also uses this Redis connection for admission.
+	const redis = original.REDIS_URL ?? 'redis://127.0.0.1:6379';
+
+	const firstRedis = new URL('/1', redis).href;
+
+	const secondRedis = new URL('/2', redis).href;
+
 	const first = {
 		APP_ENV: 'test',
 		APP_URL: 'http://first.example.test',
 		DATABASE_URL: owned.first.url,
-		REDIS_URL: 'redis://127.0.0.1:6101',
+		REDIS_URL: firstRedis,
 	};
 
 	const second = {
 		APP_ENV: 'test',
 		APP_URL: 'http://second.example.test',
 		DATABASE_URL: owned.second.url,
-		REDIS_URL: 'redis://127.0.0.1:6102',
+		REDIS_URL: secondRedis,
 	};
 
 	const start = (environment: NonNullable<BootstrapOptions['environment']>) =>
@@ -639,8 +646,8 @@ test('explicit boot environments isolate concurrent apps and discard later input
 	ok(b.server);
 	expect(a.config.appUrl).toBe('http://first.example.test');
 	expect(b.config.appUrl).toBe('http://second.example.test');
-	expect(a.context.config.get(REDIS_URL_CONFIG_KEY)).toBe('redis://127.0.0.1:6101');
-	expect(b.context.config.get(REDIS_URL_CONFIG_KEY)).toBe('redis://127.0.0.1:6102');
+	expect(a.context.config.get(REDIS_URL_CONFIG_KEY)).toBe(firstRedis);
+	expect(b.context.config.get(REDIS_URL_CONFIG_KEY)).toBe(secondRedis);
 
 	for (const snapshot of snapshots) {
 		expect(Object.isFrozen(snapshot)).toBe(true);

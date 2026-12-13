@@ -6,6 +6,7 @@ import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 import { applyMiddlewareToRoutes } from '@getstrata/core/http/middleware';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
@@ -91,7 +92,10 @@ describe('native route values at the framework server boundary', () => {
 
 			expect(await read.text()).toBe('read');
 			expect(read.headers.get('x-request-id')).toBeTruthy();
-			const cookie = read.headers.getSetCookie()[0]?.split(';')[0] ?? '';
+			expect(read.headers.getSetCookie()).toEqual([]);
+			const issued = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
+
+			const cookie = issued.cookie.split(';')[0] ?? '';
 
 			const allowed = await fetch(new URL('/partial', server.url), {
 				method: 'POST',
@@ -145,7 +149,9 @@ describe('native route values at the framework server boundary', () => {
 
 		const server = createWebServer({ port: 0, native: { hostname: '127.0.0.1' }, routes });
 
-		let csrfCookie = '';
+		const issued = createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env));
+
+		const csrfCookie = issued.cookie.split(';')[0] ?? '';
 
 		try {
 			for (const [path, method, text] of [
@@ -168,7 +174,7 @@ describe('native route values at the framework server boundary', () => {
 					},
 				});
 
-				csrfCookie = admitted.headers.getSetCookie()[0]?.split(';')[0] ?? csrfCookie;
+				expect(admitted.headers.getSetCookie()).toEqual([]);
 				expect(admitted.headers.get('x-module-middleware')).toBe('applied');
 				expect(await admitted.text()).toBe(text);
 			}
@@ -292,7 +298,10 @@ describe('native route values at the framework server boundary', () => {
 
 			expect(options.status).toBe(203);
 			expect(await options.text()).toBe('explicit options');
-			expect((await fetch(new URL('/method', server.url))).status).toBe(404);
+			const unsupported = await fetch(new URL('/method', server.url));
+
+			expect(unsupported.status).toBe(405);
+			expect(unsupported.headers.get('allow')).toContain('PATCH');
 		} finally {
 			await server.stop(true);
 		}
