@@ -1,5 +1,7 @@
 import type {
 	ModelAttributeOptions,
+	ModelBinding,
+	ModelState,
 	ModelDefinition,
 	ModelObserver,
 	RepositoryDefinition,
@@ -8,6 +10,8 @@ import {
 	defineModel as defineModelDefinition,
 	defineRepository,
 } from '@getstrata/core/database/definitions';
+
+import { builtinModelConstructor } from '#strata-orm-internal';
 
 import type { AnyServiceToken, ServiceToken } from '../contracts/token';
 
@@ -119,6 +123,11 @@ function createModel<R extends object, K extends keyof R & string>(options: {
 		},
 	);
 
+	const construct = builtinModelConstructor(
+		(state: ModelState<R>, binding: ModelBinding<R, K, BaseRepository<R, K>>) =>
+			new Model(state, binding),
+	);
+
 	return defineModelDefinition({
 		name: options.name,
 		repository,
@@ -127,7 +136,7 @@ function createModel<R extends object, K extends keyof R & string>(options: {
 		observers: options.observers,
 		scopes: options.scopes,
 		attributes,
-		construct: (state, binding) => new Model(state, binding),
+		construct,
 	});
 }
 

@@ -421,7 +421,9 @@ test('offset bounds reject before SQL through repository and model entry points'
 });
 
 test('offset page bounds retain scoped results, empty metadata and explicit SQL offsets', async ({
-	repo, Visible, statements,
+	repo,
+	Visible,
+	statements,
 }) => {
 	statements.length = 0;
 	const result = await Visible.query().orderBy({ id: 'asc' }).paginate({ page: 2, perPage: 1 });
@@ -438,7 +440,8 @@ test('offset page bounds retain scoped results, empty metadata and explicit SQL 
 	const empty = await repo.query().where({ id: -1 }).paginate({ page: 4, perPage: 1000 });
 
 	expect(empty).toEqual({
-		data: [], meta: { page: 4, per_page: 1000, total: 0, last_page: 1 },
+		data: [],
+		meta: { page: 4, per_page: 1000, total: 0, last_page: 1 },
 	});
 	expect(statements).toHaveLength(1);
 });
@@ -465,13 +468,17 @@ test('cursor metadata names scalar, compound and projected input boundaries', as
 	expect(compound.meta).not.toHaveProperty('prev_cursor');
 	expect(compound.data.map((row) => row.id)).toEqual([8]);
 	const projected = await repo.query().projectKeyset(['label'], {
-		perPage: 1, orderBy: order, cursor,
+		perPage: 1,
+		orderBy: order,
+		cursor,
 	});
 
 	expect(projected.meta.current_cursor).toEqual(cursor);
 	expect(projected.data).toEqual([{ label: 'c' }]);
 	const empty = await repo.query().where({ id: -1 }).keysetPaginate({
-		perPage: 1, orderBy: order, cursor,
+		perPage: 1,
+		orderBy: order,
+		cursor,
 	});
 
 	expect(empty.meta.current_cursor).toEqual(cursor);

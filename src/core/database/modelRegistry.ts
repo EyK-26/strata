@@ -27,6 +27,7 @@ import {
 	type BindingPorts,
 	createMutationPorts,
 	type Session,
+	constructHydratedModel,
 } from '#strata-orm-internal';
 import {
 	BaseRepository,
@@ -722,10 +723,12 @@ function createBoundRegistryFactory(
 					construct: model
 						? (state: ModelState<Row>, source: Entity | undefined) => {
 								authority.assertActive();
-								const result = invokeWithDependencies<Entity>(
-									model.definition.construct,
-									[state, binding, source],
-									model.dependencies,
+								const result = constructHydratedModel(model.definition.construct, state, () =>
+									invokeWithDependencies<Entity>(
+										model.definition.construct,
+										[state, binding, source],
+										model.dependencies,
+									),
 								);
 
 								assertServicePayload(result);

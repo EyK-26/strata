@@ -7,7 +7,7 @@ import type {
 } from '@getstrata/core/database/definitions';
 import { isUniqueConstraintError, RecordNotFoundError } from '@getstrata/core/database/errors';
 
-import { getBindingPorts } from '#strata-orm-internal';
+import { delegateOrmTerminal, getBindingPorts, ormTerminalRun, withHydrationState } from '#strata-orm-internal';
 
 import type { KeysetOptions } from '../pagination/index.ts';
 
@@ -201,17 +201,16 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 
 		const attributes = this.hydrateAttributes(snapshotAttributes(values));
 
-		return construct(
-			{
-				attributes,
-				original: snapshotAttributes(attributes),
-				exists,
-				hidden: [],
-				visible: undefined,
-				appends: [],
-			},
-			undefined,
-		);
+		const state: ModelState<R> = {
+			attributes,
+			original: snapshotAttributes(attributes),
+			exists,
+			hidden: [],
+			visible: undefined,
+			appends: [],
+		};
+
+		return withHydrationState(state, () => construct(state, undefined));
 	}
 	newRecord(values: Partial<R>): M {
 		getBindingPorts(this.binding).assertActive();
@@ -238,7 +237,9 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		from.assertBindable(source);
 		target.assertActive();
 
-		return this.#preparedConstructor()(inspectModelState(source), source);
+		const state = inspectModelState(source);
+
+		return withHydrationState(state, () => this.#preparedConstructor()(state, source));
 	}
 	resolveRelated<A extends object, B extends keyof A & string, Related extends Model<A, B>>(
 		reference: RelatedRef<A, B, Related>,
@@ -251,6 +252,12 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		work: (facade: BoundModelFacade<R, K, M>, input: A, query: ModelQuery<M>) => Promise<V>,
 		input: A,
 	): Promise<V> {
+		const run = ormTerminalRun(
+			this,
+			this.binding.run,
+			getBindingPorts(this.binding).assertActive,
+		);
+
 		let captured: A;
 
 		let query: ModelQuery<M>;
@@ -260,12 +267,12 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 			captured = snapshotQueryPlan(input);
 			query = snapshotModelQuery(this.query());
 		} catch (error) {
-			return this.binding.run(() => {
+			return run(() => {
 				throw error;
 			});
 		}
 
-		return this.binding.run(() => work(this, captured, query));
+		return run(() => work(this, captured, query));
 	}
 	createOwned(values: Partial<R>, forced: Partial<R> = {}): Promise<M> {
 		return createOwnedModel(this, values, forced);
@@ -452,7 +459,13 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 			async (facade, input, capturedQuery) => {
 				const primaryKey = facade.repository().getTable().primaryKey;
 
-				return capturedQuery.where(primaryKeyWhere(primaryKey, input.id)).first();
+				capturedQuery.where(primaryKeyWhere(primaryKey, input.id));
+
+				return delegateOrmTerminal(
+					capturedQuery,
+					capturedQuery.first,
+					ModelQuery.prototype.first,
+				);
 			},
 			{ id },
 		);
@@ -470,7 +483,12 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	): Promise<Model<Record<string, unknown>, 'id'>> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				const model = await capturedQuery.find(input.id);
+				const model = await delegateOrmTerminal(
+					capturedQuery,
+					capturedQuery.find,
+					ModelQuery.prototype.find,
+					input.id,
+				);
 
 				if (model) {
 					return model;
@@ -505,7 +523,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 					query = query.limit(input.options.limit);
 				}
 
-				return query.get();
+				return delegateOrmTerminal(query, query.get, ModelQuery.prototype.get);
 			},
 			{ options },
 		);
@@ -521,7 +539,11 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 
 	count(this: object): Promise<number> {
 		return modelStatics(this).terminal(async (_facade, _input, capturedQuery) => {
-			return capturedQuery.count();
+			return delegateOrmTerminal(
+				capturedQuery,
+				capturedQuery.count,
+				ModelQuery.prototype.count,
+			);
 		}, {});
 	}
 
@@ -555,7 +577,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 					query = query.orderBy(input.options.orderBy);
 				}
 
-				return query.first();
+				return delegateOrmTerminal(query, query.first, ModelQuery.prototype.first);
 			},
 			{ where, options },
 		);

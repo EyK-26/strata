@@ -42,8 +42,11 @@ type PoolAcquisitionOutcome = (typeof DATABASE_POOL_ACQUISITION_OUTCOMES)[number
 
 function createPoolObservation() {
 	let inflight = 0;
+
 	let waiting = 0;
+
 	let nativeUnsettled = 0;
+
 	const acquisitions = DATABASE_POOL_ACQUISITION_OUTCOMES.map((outcome) => ({
 		outcome,
 		count: 0,
@@ -75,8 +78,8 @@ function createPoolObservation() {
 						if (histogram.outcome === outcome) {
 							histogram.count++;
 							histogram.sumSeconds += elapsed;
-							for (let index = 0; index < DATABASE_POOL_ACQUISITION_BUCKETS_SECONDS.length; index++) {
-								if (elapsed <= DATABASE_POOL_ACQUISITION_BUCKETS_SECONDS[index]!) {
+							for (const [index, threshold] of DATABASE_POOL_ACQUISITION_BUCKETS_SECONDS.entries()) {
+								if (elapsed <= threshold) {
 									histogram.buckets[index] = (histogram.buckets[index] ?? 0) + 1;
 								}
 							}
@@ -242,10 +245,7 @@ function createRawPostgresPoolFromNative(
 				waiting.delete(abandon);
 			};
 
-			const abandon = (
-				error: unknown,
-				outcome: 'aborted' | 'timed_out' | 'closed' = 'closed',
-			) => {
+			const abandon = (error: unknown, outcome: 'aborted' | 'timed_out' | 'closed' = 'closed') => {
 				// Cleanup detaches every cancellation source before invoking native listeners.
 				settled = true;
 				cleanup();

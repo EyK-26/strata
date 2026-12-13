@@ -6,7 +6,7 @@ import type {
 	ModelState,
 } from '@getstrata/core/database/definitions';
 
-import { getBindingPorts } from '#strata-orm-internal';
+import { getBindingPorts, takeHydrationState } from '#strata-orm-internal';
 
 import type BaseRepository from './baseRepository.ts';
 import { installModelAccess, type ModelPort } from './modelAccess.ts';
@@ -108,8 +108,10 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		binding: ModelBinding<TEntity, PrimaryKey, BaseRepository<TEntity, PrimaryKey>>,
 	) {
 		this.#binding = binding;
-		this.#attributes = snapshotAttributes(state.attributes) as TEntity;
-		this.#originalAttributes = snapshotAttributes(state.original);
+		const owned = takeHydrationState(state);
+
+		this.#attributes = (owned ? state.attributes : snapshotAttributes(state.attributes)) as TEntity;
+		this.#originalAttributes = owned ? state.original : snapshotAttributes(state.original);
 		this.#exists = state.exists;
 		this.#hiddenOverrides = [...state.hidden];
 		this.#visibleOverrides = state.visible === undefined ? undefined : [...state.visible];
@@ -347,7 +349,9 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		}
 
 		const left = getBindingPorts(this.#binding);
+
 		const right = getBindingPorts(other.#binding);
+
 		const id = this.#originalAttributes[this.#binding.table.primaryKey];
 
 		return (
@@ -366,6 +370,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			await refreshModel(this, this.#port());
 
 			const previous = this.#loadedRelations;
+
 			const cleared = {};
 
 			getBindingPorts(this.#binding).registerRestore(() => {

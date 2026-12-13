@@ -9,7 +9,6 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
 
 import { createRawPostgresPoolFromNative } from '../../src/core/database/rawPostgres';
-
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
@@ -34,27 +33,33 @@ test('native isolation and access modes do not leak to the next transaction', as
 					'serializable',
 				] as const) {
 					for (const readOnly of [true, false]) {
-						await database.transaction(async (root) => {
-							expect(await modes(root)).toEqual([
-								{ isolation, read_only: readOnly ? 'on' : 'off' },
-							]);
-							await root.transaction(async (child) => {
-								expect(await modes(child)).toEqual([
+						await database.transaction(
+							async (root) => {
+								expect(await modes(root)).toEqual([
 									{ isolation, read_only: readOnly ? 'on' : 'off' },
 								]);
-							});
-						}, { isolation, readOnly });
+								await root.transaction(async (child) => {
+									expect(await modes(child)).toEqual([
+										{ isolation, read_only: readOnly ? 'on' : 'off' },
+									]);
+								});
+							},
+							{ isolation, readOnly },
+						);
 						expect(await database.transaction(modes)).toEqual(defaults);
 					}
 				}
+
 				await database.execute({
 					text: 'CREATE TABLE readonly_probe (id INTEGER PRIMARY KEY)',
 					params: [],
 				});
-				const failure: unknown = await database.transaction(
-					(tx) => tx.execute({ text: 'INSERT INTO readonly_probe VALUES (1)', params: [] }),
-					{ readOnly: true },
-				).catch((error: unknown) => error);
+				const failure: unknown = await database
+					.transaction(
+						(tx) => tx.execute({ text: 'INSERT INTO readonly_probe VALUES (1)', params: [] }),
+						{ readOnly: true },
+					)
+					.catch((error: unknown) => error);
 
 				expect(classifyPostgresFailure(failure)).toMatchObject({ sqlState: '25006' });
 				expect(
@@ -138,10 +143,11 @@ test('raw controls cannot commit or replace managed transactions', async () => {
 							throw rollback;
 						}),
 					).rejects.toBe(rollback);
-					expect(
-						await database.execute({ text: 'SELECT id FROM controlled', params: [] }),
-					).toEqual([]);
+					expect(await database.execute({ text: 'SELECT id FROM controlled', params: [] })).toEqual(
+						[],
+					);
 				}
+
 				await database.transaction(async (tx) => {
 					expect(
 						await tx.execute({
@@ -161,9 +167,9 @@ test('raw controls cannot commit or replace managed transactions', async () => {
 						child.execute({ text: 'INSERT INTO controlled VALUES (3)', params: [] }),
 					);
 				});
-				expect(
-					await database.execute({ text: 'SELECT id FROM controlled', params: [] }),
-				).toEqual([{ id: 3 }]);
+				expect(await database.execute({ text: 'SELECT id FROM controlled', params: [] })).toEqual([
+					{ id: 3 },
+				]);
 			},
 		);
 	}, 'tx_raw_controls');
@@ -210,6 +216,7 @@ test('transaction options snapshot and reject invalid inputs before admission', 
 						Reflect.apply(database.transaction, database, [work, invalid]),
 					).rejects.toMatchObject({ code: 'DATABASE_CONFIG_INVALID' });
 				}
+
 				expect(entered).toBe(false);
 				const typed: TransactionOptions = { isolation: 'repeatable read', readOnly: true };
 
@@ -241,31 +248,33 @@ test('native pre-COMMIT loss proves rollback after physical disposal', async () 
 				await database.execute({ text: 'CREATE TABLE interrupted (id INTEGER)', params: [] });
 				let observed = false;
 
-				const outcome: unknown = await database.transaction(async (tx) => {
-					await tx.execute({ text: 'INSERT INTO interrupted VALUES (1)', params: [] });
-					tx.afterCommit(() => {
-						observed = true;
-					});
-					const [backend] = await tx.execute<{ pid: number }>({
-						text: 'SELECT pg_backend_pid() AS pid',
-						params: [],
-					});
+				const outcome: unknown = await database
+					.transaction(async (tx) => {
+						await tx.execute({ text: 'INSERT INTO interrupted VALUES (1)', params: [] });
+						tx.afterCommit(() => {
+							observed = true;
+						});
+						const [backend] = await tx.execute<{ pid: number }>({
+							text: 'SELECT pg_backend_pid() AS pid',
+							params: [],
+						});
 
-					assert.ok(backend);
-					const [killed] = await control.unsafe('SELECT pg_terminate_backend($1) AS killed', [
-						backend.pid,
-					]);
+						assert.ok(backend);
+						const [killed] = await control.unsafe('SELECT pg_terminate_backend($1) AS killed', [
+							backend.pid,
+						]);
 
-					expect(killed?.killed).toBe(true);
-					await tx.execute({ text: 'SELECT 1', params: [] });
-				}).catch((error: unknown) => error);
+						expect(killed?.killed).toBe(true);
+						await tx.execute({ text: 'SELECT 1', params: [] });
+					})
+					.catch((error: unknown) => error);
 
 				expect(outcome).toBeInstanceOf(PersistenceError);
 				expect(outcome).toMatchObject({ data: 'rolled-back' });
 				expect(observed).toBe(false);
-				expect(
-					await database.execute({ text: 'SELECT id FROM interrupted', params: [] }),
-				).toEqual([]);
+				expect(await database.execute({ text: 'SELECT id FROM interrupted', params: [] })).toEqual(
+					[],
+				);
 				await database.transaction((tx) =>
 					tx.execute({ text: 'INSERT INTO interrupted VALUES (2)', params: [] }),
 				);

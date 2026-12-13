@@ -301,7 +301,6 @@ Await creation before leaving that scope. Parent/child factory work is atomic on
 when explicitly bound to the same transaction. See the
 [factory API](../src/core/database/factory.ts) for states, sequences and associations.
 
-
 ## PostgreSQL poolers and read replicas
 
 The native adapter preserves PostgreSQL URL query parameters while pinning the database

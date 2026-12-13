@@ -130,20 +130,19 @@ failure remains an execution failure even if the transaction waiter is caught;
 the application retains ownership when safe release cannot be proved. There is
 no automatic COMMIT retry or transaction replay.
 
-
 ## Pool admission and PostgreSQL deadlines
 
 Pool capacity belongs to each configured connection in each process. The application
 environment adapter resolveDatabaseOptions accepts these validated settings, in seconds
 except for the connection count:
 
-| Variable | Default | Meaning |
-| --- | ---: | --- |
-| DB_POOL_MAX | 5 | Maximum native pool connections per configured connection and process. |
-| DB_POOL_IDLE_TIMEOUT | 30 | Native idle-connection retirement interval. |
-| DB_POOL_MAX_LIFETIME | 3600 | Native connection lifetime. |
-| DB_CONNECTION_TIMEOUT | 10 | Native connection-establishment deadline. |
-| DATABASE_POOL_TIMEOUT | 10 | Framework acquisition deadline for transactions and ordinary SQL. |
+| Variable              | Default | Meaning                                                                |
+| --------------------- | ------: | ---------------------------------------------------------------------- |
+| DB_POOL_MAX           |       5 | Maximum native pool connections per configured connection and process. |
+| DB_POOL_IDLE_TIMEOUT  |      30 | Native idle-connection retirement interval.                            |
+| DB_POOL_MAX_LIFETIME  |    3600 | Native connection lifetime.                                            |
+| DB_CONNECTION_TIMEOUT |      10 | Native connection-establishment deadline.                              |
+| DATABASE_POOL_TIMEOUT |      10 | Framework acquisition deadline for transactions and ordinary SQL.      |
 
 The environment adapter requires integer values; pool size and acquisition timeout must
 be positive. Other durations accept zero and pass it through to Bun. Low-level connection

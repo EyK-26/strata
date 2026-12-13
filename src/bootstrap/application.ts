@@ -49,9 +49,9 @@ import {
 } from '@getstrata/core/contracts/token';
 import type { DatabaseDefinition } from '@getstrata/core/database/bindings';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
 import { createOwnedReadOnlyObservation } from '@getstrata/core/database/ownedReadOnlyObservation';
 import type { DatabaseConnectionOptions, DatabaseSession } from '@getstrata/core/database/session';
+import { DATABASE_POOL_METRICS_TOKEN } from '@getstrata/core/database/tokens';
 import type { DurableListener } from '@getstrata/core/events/outbox';
 import {
 	createOutboxWorkerTransport,
@@ -556,8 +556,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					metrics = createMetricsRuntime({
 						...runtime,
 						databasePools:
-							runtime.databasePools ??
-							dependencies.container.resolve(DATABASE_POOL_METRICS_TOKEN),
+							runtime.databasePools ?? dependencies.container.resolve(DATABASE_POOL_METRICS_TOKEN),
 						...(failedJobs
 							? {
 									failedJobs: {

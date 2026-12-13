@@ -182,7 +182,15 @@ export {
 const DATABASE_POOL_ACQUISITION_BUCKETS_SECONDS = [
 	0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10,
 ] as const;
-const DATABASE_POOL_ACQUISITION_OUTCOMES = ['acquired', 'failed', 'aborted', 'timed_out', 'closed'] as const;
+
+const DATABASE_POOL_ACQUISITION_OUTCOMES = [
+	'acquired',
+	'failed',
+	'aborted',
+	'timed_out',
+	'closed',
+] as const;
+
 type PoolAcquisitionOutcome = (typeof DATABASE_POOL_ACQUISITION_OUTCOMES)[number];
 
 interface PoolAcquisitionHistogram {
@@ -213,6 +221,7 @@ function poolLabel(value: string): string {
 
 function renderDatabasePoolMetrics(snapshots: readonly NamedDatabasePoolSnapshot[]): string {
 	const name = 'strata_database_pool_acquisition_duration_seconds';
+
 	const lines = [
 		'# HELP strata_database_pool_collector_success Whether pool observation succeeded.',
 		'# TYPE strata_database_pool_collector_success gauge',
@@ -226,6 +235,7 @@ function renderDatabasePoolMetrics(snapshots: readonly NamedDatabasePoolSnapshot
 		`# HELP ${name} Framework checkout duration, including native pool wait and connection setup.`,
 		`# TYPE ${name} histogram`,
 	];
+
 	const names = new Set<string>();
 
 	for (const snapshot of snapshots) {
@@ -265,6 +275,7 @@ function renderDatabasePoolMetrics(snapshots: readonly NamedDatabasePoolSnapshot
 			}
 
 			const labels = `connection="${connection}",outcome="${histogram.outcome}"`;
+
 			let previous = 0;
 
 			for (let index = 0; index < DATABASE_POOL_ACQUISITION_BUCKETS_SECONDS.length; index++) {
@@ -284,6 +295,7 @@ function renderDatabasePoolMetrics(snapshots: readonly NamedDatabasePoolSnapshot
 					`${name}_bucket{${labels},le="${DATABASE_POOL_ACQUISITION_BUCKETS_SECONDS[index]}"} ${value}`,
 				);
 			}
+
 			lines.push(
 				`${name}_bucket{${labels},le="+Inf"} ${histogram.count}`,
 				`${name}_count{${labels}} ${histogram.count}`,

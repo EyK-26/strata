@@ -97,8 +97,7 @@ function scanStatements(sql: string, stringEscapes: boolean): void {
 			const escaped =
 				quote === "'" &&
 				(stringEscapes ||
-					(/[eE]/.test(sql[index - 1] ?? '') &&
-						!/[A-Za-z0-9_$]/.test(sql[index - 2] ?? '')));
+					(/[eE]/.test(sql[index - 1] ?? '') && !/[A-Za-z0-9_$]/.test(sql[index - 2] ?? '')));
 
 			let identifier = '';
 
@@ -111,6 +110,7 @@ function scanStatements(sql: string, stringEscapes: boolean): void {
 					if (sql[index] !== quote) {
 						break;
 					}
+
 					index++;
 				} else if (escaped && current === '\\') {
 					index++;
@@ -122,6 +122,7 @@ function scanStatements(sql: string, stringEscapes: boolean): void {
 			if (quote === '"' && words.length < 4) {
 				words.push(identifier.toUpperCase());
 			}
+
 			continue;
 		}
 
@@ -164,6 +165,7 @@ function assertBusinessTransactionSql(sql: string): void {
 	// Either PostgreSQL standard_conforming_strings setting must remain safe. Explicit
 	// E-strings retain their backslash semantics in both scans.
 	scanStatements(sql, false);
+
 	if (sql.includes('\\')) {
 		scanStatements(sql, true);
 	}

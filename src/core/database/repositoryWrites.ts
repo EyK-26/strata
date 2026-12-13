@@ -59,7 +59,15 @@ export async function incrementRowById<
 	const dialect = ports.dialect;
 
 	return await withDatabaseErrorHandling(async () => {
-		const { text, params } = buildIncrementQuery(dialect, ports.table, id, column, amount, extra, scope);
+		const { text, params } = buildIncrementQuery(
+			dialect,
+			ports.table,
+			id,
+			column,
+			amount,
+			extra,
+			scope,
+		);
 
 		const [record] = await ports.unsafe<TEntity & Record<string, unknown>>(text, params);
 

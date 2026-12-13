@@ -10,7 +10,8 @@ const DATABASE_SESSION_TOKEN = createServiceToken<DatabaseSession>('core.databas
 const DATABASE_MANAGER_TOKEN = createServiceToken<DatabaseManager>('core.database.manager');
 
 /** Read-only observations of this application's configured framework pools; no SQL authority. */
-const DATABASE_POOL_METRICS_TOKEN =
-	createServiceToken<DatabasePoolMetrics>('core.database.poolMetrics');
+const DATABASE_POOL_METRICS_TOKEN = createServiceToken<DatabasePoolMetrics>(
+	'core.database.poolMetrics',
+);
 
 export { DATABASE_MANAGER_TOKEN, DATABASE_POOL_METRICS_TOKEN, DATABASE_SESSION_TOKEN };

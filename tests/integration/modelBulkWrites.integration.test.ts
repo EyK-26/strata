@@ -64,7 +64,9 @@ async function fixture(
 ) {
 	await withIsolatedPostgres(async (postgres) => {
 		const statements: SqlStatement[] = [];
+
 		const events: string[] = [];
+
 		const native = await createNativePersistenceApplication(
 			{
 				default: 'main',
@@ -120,17 +122,15 @@ function batchStatements(statements: readonly SqlStatement[]) {
 test('model bulk insert preserves defaults, mass assignment and timestamps', () =>
 	fixture(async (database, statements, events) => {
 		const Items = database.model(items);
+
 		const repository = database.repository(rows);
 
 		expect(await Items.insertMany([])).toBe(0);
 		expect(batchStatements(statements)).toHaveLength(0);
 
-		expect(
-			await Items.insertMany([
-				{ id: 45, tenant_id: 8, label: 'input' },
-				{ amount: 8 },
-			]),
-		).toBe(2);
+		expect(await Items.insertMany([{ id: 45, tenant_id: 8, label: 'input' }, { amount: 8 }])).toBe(
+			2,
+		);
 
 		const records = await repository.query().orderBy({ column: 'id' }).get();
 
@@ -155,7 +155,9 @@ test(
 	() =>
 		fixture(async (database, statements) => {
 			const repository = database.repository(rows);
+
 			const stamp = new Date();
+
 			const data = Array.from({ length: 11_000 }, (_, i) => ({
 				id: i + 1,
 				tenant_id: 7,
@@ -188,6 +190,7 @@ test(
 test('model query writes require caller predicates and preserve model scope and soft deletes', () =>
 	fixture(async (database, _statements, events) => {
 		const Items = database.model(items);
+
 		const repository = database.repository(rows);
 
 		await repository.insertMany([
@@ -225,6 +228,7 @@ test('model query writes require caller predicates and preserve model scope and 
 test('model increment is atomic, refresh discards edits, and identity uses the persisted key', () =>
 	fixture(async (database, statements, events) => {
 		const Items = database.model(items);
+
 		const repository = database.repository(rows);
 
 		await repository.insertMany([
@@ -233,6 +237,7 @@ test('model increment is atomic, refresh discards edits, and identity uses the p
 		]);
 
 		const first = await Items.findOrFail(1);
+
 		const second = await Items.findOrFail(1);
 
 		expect(first.is(second)).toBe(true);

@@ -16,6 +16,7 @@ test('unconfirmed disposal cannot turn failed rollback into known rollback', asy
 			if (sql === 'BEGIN') {
 				return { command: 'BEGIN' };
 			}
+
 			throw lost;
 		},
 		async abort() {
@@ -49,7 +50,7 @@ test('SQL control recognition handles statement boundaries and both string escap
 	for (const sql of [
 		'SELECT "COMMIT", "doubled""quote", \'END;\' FROM "ROLLBACK"',
 		'SELECT $$COMMIT; ROLLBACK;$$, $tag$BEGIN; END;$tag$',
-		'SELECT E\'escaped\\\\quote; COMMIT\'',
+		"SELECT E'escaped\\\\quote; COMMIT'",
 		'SELECT 1 /* nested /* COMMIT; */ ROLLBACK; */ -- END;',
 		'PREPARE named_query AS SELECT 1',
 	]) {

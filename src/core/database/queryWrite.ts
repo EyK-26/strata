@@ -46,12 +46,16 @@ function* buildInsertManyQueries<TEntity extends object, PrimaryKey extends keyo
 	type Column = keyof TEntity & string;
 
 	let batch: Array<Map<Column, unknown>> = [];
+
 	let columns = new Set<Column>();
 
 	const statement = () => {
 		const params: unknown[] = [];
+
 		const names = [...columns];
+
 		const target = quoteIdentifier(dialect, table.name);
+
 		const columnList = names.map((column) => quoteIdentifier(dialect, column)).join(', ');
 
 		const values = batch.map((row) => {
@@ -178,13 +182,7 @@ function buildIncrementQuery<TEntity extends object, PrimaryKey extends keyof TE
 
 	assertWriteOptions(scope);
 
-	const { clause } = buildQueryWhereClause(
-		dialect,
-		table,
-		scope,
-		scope.whereNodes ?? [],
-		params,
-	);
+	const { clause } = buildQueryWhereClause(dialect, table, scope, scope.whereNodes ?? [], params);
 
 	const scopeSuffix = clause ? ` AND (${clause.slice(' WHERE '.length)})` : '';
 

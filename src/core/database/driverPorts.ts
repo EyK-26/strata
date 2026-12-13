@@ -1,7 +1,11 @@
 import type { OpenOutcome } from '../contracts/application';
 import type { ServiceToken } from '../contracts/token';
 
-import type { DatabasePoolMetrics, DatabasePoolSnapshot, TransactionAcquisitionMetrics } from './acquisitionMetrics';
+import type {
+	DatabasePoolMetrics,
+	DatabasePoolSnapshot,
+	TransactionAcquisitionMetrics,
+} from './acquisitionMetrics';
 import type { DatabaseSession } from './session';
 import type { SqlDialect } from './sqlDialects';
 

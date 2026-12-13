@@ -3,7 +3,6 @@ import { RecordNotFoundError } from '@getstrata/core/database/errors';
 import { getBindingPorts, JsonScalarParameter } from '#strata-orm-internal';
 
 import { getRepositoryBinding } from './baseRepository.ts';
-
 import type { Model } from './model.ts';
 import { acceptModelRecord, type ModelPort } from './modelAccess.ts';
 import {
@@ -276,6 +275,7 @@ function insertOwnedModels<R extends object, K extends keyof R & string, M exten
 
 		for (const values of captured) {
 			const attributes = filterMassAssignable(facade.$fillable, facade.$guarded, values);
+
 			const initialized = applyTimestampsOnCreate(
 				facade.binding.table.columns,
 				attributes,
@@ -325,7 +325,9 @@ async function refreshModel<R extends object, K extends keyof R & string, Self e
 	port: ModelPort<R, K>,
 ): Promise<Self> {
 	const id = persistedModelKey(port);
+
 	const facade = modelFacade(entity);
+
 	const record = await facade
 		.scopeQuery(port.repository().query())
 		.where(keyWhere<R>({ [port.binding.table.primaryKey]: id }))
@@ -341,15 +343,17 @@ async function refreshModel<R extends object, K extends keyof R & string, Self e
 }
 
 /** Increment the stored value atomically and retain ordinary single-model update observers. */
-async function incrementModel<R extends object, K extends keyof R & string, Self extends Model<R, K>>(
-	entity: Self,
-	port: ModelPort<R, K>,
-	column: keyof R & string,
-	amount: number,
-): Promise<Self> {
+async function incrementModel<
+	R extends object,
+	K extends keyof R & string,
+	Self extends Model<R, K>,
+>(entity: Self, port: ModelPort<R, K>, column: keyof R & string, amount: number): Promise<Self> {
 	const id = persistedModelKey(port);
+
 	const facade = modelFacade(entity);
+
 	const ports = getBindingPorts(port.binding);
+
 	const table = port.binding.table;
 
 	ports.assertMutation('updated');
@@ -380,6 +384,7 @@ async function incrementModel<R extends object, K extends keyof R & string, Self
 	);
 
 	const scope = facade.scopeQuery(port.repository().query()).getOptions();
+
 	const record = await ports.mutation('updated', async (repository) => {
 		const record = await repository.incrementById(id, column, amount, extras, scope);
 

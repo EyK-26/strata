@@ -390,14 +390,22 @@ describe('related target model scopes', () => {
 			});
 			trace.calls = 0;
 			trace.sqlLog = [];
-			const rows = await Parent.query().orderBy({ id: 'asc' })
-				.with('firstChild', 'lastChild').get();
+			const rows = await Parent.query()
+				.orderBy({ id: 'asc' })
+				.with('firstChild', 'lastChild')
+				.get();
 
 			expect(rows.map((row) => row.loaded<{ id: number }>('firstChild')?.id)).toEqual([
-				1, 3, undefined, undefined,
+				1,
+				3,
+				undefined,
+				undefined,
 			]);
 			expect(rows.map((row) => row.loaded<{ id: number }>('lastChild')?.id)).toEqual([
-				11, 13, undefined, undefined,
+				11,
+				13,
+				undefined,
+				undefined,
 			]);
 			expect(trace.calls).toBe(3);
 			const windows = trace.sqlLog.filter((sql) => sql.includes('ROW_NUMBER()'));

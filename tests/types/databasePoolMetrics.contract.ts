@@ -13,6 +13,7 @@ export function databasePoolMetricsContract(
 	snapshot: DatabasePoolSnapshot,
 ): void {
 	const token: ServiceToken<DatabasePoolMetrics> = DATABASE_POOL_METRICS_TOKEN;
+
 	const runtime = createMetricsRuntime({ databasePools: metrics });
 
 	createMetricsRoutes(runtime.options);

@@ -1,10 +1,10 @@
 import type { RepositoryDefinition } from '@getstrata/core/database/definitions';
 
-import { getBindingPorts } from '#strata-orm-internal';
+import { delegateOrmTerminal, getBindingPorts, ormTerminalRun } from '#strata-orm-internal';
 
 import type { KeysetOptions, PaginatedResult } from '../pagination/index.ts';
 
-import type BaseRepository from './baseRepository.ts';
+import BaseRepository from './baseRepository.ts';
 import { getRepositoryBinding } from './baseRepository.ts';
 import { projectPluck, uniqueColumnSelect } from './pluck.ts';
 import { parseQualifiedColumn } from './query.ts';
@@ -611,7 +611,12 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 	get(): Promise<Array<TEntity & LoadedRow>> {
 		return this.runTerminal([], async (plan) => {
-			const rows = await plan.repository.findAll(plan.buildOptions());
+			const rows = await delegateOrmTerminal(
+				plan.repository,
+				plan.repository.findAll,
+				BaseRepository.prototype.findAll,
+				plan.buildOptions(),
+			);
 
 			return await plan.attach(rows);
 		});
@@ -619,10 +624,15 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 	first(): Promise<(TEntity & LoadedRow) | null> {
 		return this.runTerminal([], async (plan) => {
-			const rows = await plan.repository.findAll({
-				...plan.buildOptions(),
-				limit: 1,
-			});
+			const rows = await delegateOrmTerminal(
+				plan.repository,
+				plan.repository.findAll,
+				BaseRepository.prototype.findAll,
+				{
+					...plan.buildOptions(),
+					limit: 1,
+				},
+			);
 
 			const attached = await plan.attach(rows);
 
@@ -645,7 +655,12 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 	count(): Promise<number> {
 		return this.runTerminal([], async (plan) => {
-			return await plan.repository.count(plan.buildOptions());
+			return await delegateOrmTerminal(
+				plan.repository,
+				plan.repository.count,
+				BaseRepository.prototype.count,
+				plan.buildOptions(),
+			);
 		});
 	}
 
@@ -659,13 +674,18 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		keyBy?: keyof TEntity & string,
 	): Promise<Array<TEntity[K]> | Map<TEntity[keyof TEntity & string], TEntity[K]>> {
 		return this.runTerminal([column, keyBy], async (plan, column, keyBy) => {
-			const rows = await plan.repository.findAll({
-				...plan.buildOptions(),
-				select: uniqueColumnSelect(
-					plan.repository.getTable().name,
-					keyBy === undefined || keyBy === column ? [column] : [column, keyBy],
-				),
-			});
+			const rows = await delegateOrmTerminal(
+				plan.repository,
+				plan.repository.findAll,
+				BaseRepository.prototype.findAll,
+				{
+					...plan.buildOptions(),
+					select: uniqueColumnSelect(
+						plan.repository.getTable().name,
+						keyBy === undefined || keyBy === column ? [column] : [column, keyBy],
+					),
+				},
+			);
 
 			if (keyBy === undefined) {
 				return projectPluck(rows, column);
@@ -677,11 +697,16 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 	value<K extends keyof TEntity & string>(column: K): Promise<TEntity[K] | null> {
 		return this.runTerminal([column], async (plan, column) => {
-			const rows = await plan.repository.findAll({
-				...plan.buildOptions(),
-				select: uniqueColumnSelect(plan.repository.getTable().name, [column]),
-				limit: 1,
-			});
+			const rows = await delegateOrmTerminal(
+				plan.repository,
+				plan.repository.findAll,
+				BaseRepository.prototype.findAll,
+				{
+					...plan.buildOptions(),
+					select: uniqueColumnSelect(plan.repository.getTable().name, [column]),
+					limit: 1,
+				},
+			);
 
 			const row = rows[0];
 
@@ -711,11 +736,16 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 				}
 			}
 
-			return await plan.repository.findAll({
-				...plan.buildOptions(),
-				...(limit === undefined ? {} : { limit }),
-				select: uniqueColumnSelect(table.name, columns),
-			});
+			return await delegateOrmTerminal(
+				plan.repository,
+				plan.repository.findAll,
+				BaseRepository.prototype.findAll,
+				{
+					...plan.buildOptions(),
+					...(limit === undefined ? {} : { limit }),
+					select: uniqueColumnSelect(table.name, columns),
+				},
+			);
 		});
 	}
 
@@ -727,11 +757,16 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 	paginate(options: { page: number; perPage: number }): Promise<PaginatedResult<TEntity>> {
 		return this.runTerminal([options], async (plan, options) => {
-			const page = await plan.repository.paginate({
-				...plan.buildOptions(),
-				page: options.page,
-				perPage: options.perPage,
-			});
+			const page = await delegateOrmTerminal(
+				plan.repository,
+				plan.repository.paginate,
+				BaseRepository.prototype.paginate,
+				{
+					...plan.buildOptions(),
+					page: options.page,
+					perPage: options.perPage,
+				},
+			);
 
 			return { ...page, data: await plan.attach(page.data) };
 		});
@@ -743,7 +778,10 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		callback: (rows: Array<TEntity & LoadedRow>) => Promise<boolean | void>,
 	): Promise<void> {
 		return this.runTerminal([count, callback], async (plan, count, callback) => {
-			await plan.repository.chunk(
+			await delegateOrmTerminal(
+				plan.repository,
+				plan.repository.chunk,
+				BaseRepository.prototype.chunk,
 				count,
 				async (rows) => callback(await plan.attach(rows)),
 				plan.buildOptions(),
@@ -757,7 +795,10 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 		callback: (rows: Array<TEntity & LoadedRow>) => boolean | void | Promise<boolean | void>,
 	): Promise<void> {
 		return this.runTerminal([count, callback], async (plan, count, callback) => {
-			await plan.repository.chunkById(
+			await delegateOrmTerminal(
+				plan.repository,
+				plan.repository.chunkById,
+				BaseRepository.prototype.chunkById,
 				count,
 				async (rows) => ((await callback(await plan.attach(rows))) === false ? false : undefined),
 				plan.buildOptions(),
@@ -787,10 +828,15 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 	cursorPaginate(options: { perPage: number; cursor?: TEntity[PrimaryKey] }) {
 		return this.runTerminal([options], async (plan, options) => {
-			const page = await plan.repository.cursorPaginate({
-				...plan.buildOptions(),
-				...options,
-			});
+			const page = await delegateOrmTerminal(
+				plan.repository,
+				plan.repository.cursorPaginate,
+				BaseRepository.prototype.cursorPaginate,
+				{
+					...plan.buildOptions(),
+					...options,
+				},
+			);
 
 			return { ...page, data: await plan.attach(page.data) };
 		});
@@ -798,10 +844,15 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 
 	keysetPaginate(options: KeysetOptions<TEntity>) {
 		return this.runTerminal([options], async (plan, options) => {
-			const page = await plan.repository.keysetPaginate({
-				...plan.buildOptions(),
-				...options,
-			});
+			const page = await delegateOrmTerminal(
+				plan.repository,
+				plan.repository.keysetPaginate,
+				BaseRepository.prototype.keysetPaginate,
+				{
+					...plan.buildOptions(),
+					...options,
+				},
+			);
 
 			return { ...page, data: await plan.attach(page.data) };
 		});
@@ -819,11 +870,16 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 				throw new TypeError('Keyset projections require declared columns.');
 			}
 
-			const page = await plan.repository.keysetPaginate({
-				...plan.buildOptions(),
-				...options,
-				select: uniqueColumnSelect(plan.repository.getTable().name, columns),
-			});
+			const page = await delegateOrmTerminal(
+				plan.repository,
+				plan.repository.keysetPaginate,
+				BaseRepository.prototype.keysetPaginate,
+				{
+					...plan.buildOptions(),
+					...options,
+					select: uniqueColumnSelect(plan.repository.getTable().name, columns),
+				},
+			);
 
 			const data: Array<Pick<TEntity, K>> = page.data;
 
@@ -887,6 +943,8 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 	): Promise<V> {
 		const binding = getRepositoryBinding(this.repository);
 
+		const run = ormTerminalRun(this, binding.run, getBindingPorts(binding).assertActive);
+
 		let plan: RepositoryQuery<TEntity, PrimaryKey>;
 
 		let inputs: [...A];
@@ -896,12 +954,12 @@ class RepositoryQuery<TEntity extends object, PrimaryKey extends keyof TEntity &
 			plan = this.snapshot();
 			inputs = snapshotQueryPlan(args);
 		} catch (error) {
-			return binding.run(() => {
+			return run(() => {
 				throw error;
 			});
 		}
 
-		return binding.run(() => work(plan, ...inputs));
+		return run(() => work(plan, ...inputs));
 	}
 
 	private buildOptions(): QueryOptions<TEntity> & {
