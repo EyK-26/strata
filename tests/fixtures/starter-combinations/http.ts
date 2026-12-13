@@ -7,10 +7,18 @@ const appDir = process.cwd();
 const { createAppServer } = await import(resolve(appDir, 'src/bootstrap/createApp.ts'));
 let owner: Application | undefined;
 const failures: unknown[] = [];
-const output = console.log.bind(console);
+const completions: Array<{ message: string; path: string; requestId: string }> = [];
+
+const sink = {
+	write(line: string) {
+		const row = JSON.parse(line);
+		if (row.message === 'HTTP request completed') completions.push(row);
+	},
+};
 try {
 	const app = await createAppServer({
 		migrate: false,
+		logging: { sink },
 		server: { port: 0, native: { hostname: '127.0.0.1' } },
 		onConstructed: (application: Application) => {
 			owner = application;
@@ -18,18 +26,6 @@ try {
 	});
 	const server = app.server;
 	assert.ok(server);
-	const completions: Array<{ message: string; path: string; requestId: string }> = [];
-	console.log = (...values) => {
-		if (typeof values[0] === 'string') {
-			try {
-				const row = JSON.parse(values[0]);
-				if (row.message === 'HTTP request completed') completions.push(row);
-			} catch {
-				/* Observe only the real logger's JSON lines. */
-			}
-		}
-		output(...values);
-	};
 	let checks = 0;
 	async function probe(path: string, expected: number, supplied?: string) {
 		const before = completions.length;
@@ -81,6 +77,7 @@ try {
 	const ids = concurrent.map((response) => response.headers.get('x-request-id'));
 	await Promise.all(concurrent.map((response) => response.text()));
 	assert.equal(new Set(ids).size, 4);
+	assert.equal(completions.length - start, concurrent.length);
 	assert.deepEqual(new Set(completions.slice(start).map((log) => log.requestId)), new Set(ids));
 	console.log(
 		JSON.stringify({
@@ -93,7 +90,6 @@ try {
 } catch (error) {
 	failures.push(error);
 } finally {
-	console.log = output;
 	if (owner) {
 		try {
 			const result = await owner.stop();

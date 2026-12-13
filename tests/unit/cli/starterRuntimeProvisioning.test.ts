@@ -60,6 +60,8 @@ test('postgres runtime resolution never provisions production/staging', async ()
 		);
 	}
 
+	const probeDirectory = join(dir, 'src/bootstrap');
+
 	const appEnv = join(import.meta.dir, '../../../src/core/runtime/appEnv.ts');
 
 	const generatedImports = {
@@ -94,10 +96,10 @@ test('postgres runtime resolution never provisions production/staging', async ()
 		},
 	);
 
-	await Bun.write(join(dir, 'databaseCommands.ts'), packaged);
-	await Bun.write(join(dir, 'databaseProvisioning.ts'), provisioning);
+	await Bun.write(join(probeDirectory, 'databaseCommands.ts'), packaged);
+	await Bun.write(join(probeDirectory, 'databaseProvisioning.ts'), provisioning);
 	await Bun.write(
-		join(dir, 'operations.ts'),
+		join(probeDirectory, 'operations.ts'),
 		`export const resolveLocalOperationsRole=()=>undefined;
 export const ensureLocalPostgresOperationsRole=()=>{throw new Error("Unexpected operations provisioning");};
 export const postgresOperationsRoleSql=()=>"";`,
@@ -107,11 +109,11 @@ export const postgresOperationsRoleSql=()=>"";`,
 		generatedImports,
 	);
 
-	await Bun.write(join(dir, 'database.ts'), databaseSource);
+	await Bun.write(join(probeDirectory, 'database.ts'), databaseSource);
 
-	await Bun.write(join(dir, 'helper.ts'), helper);
+	await Bun.write(join(probeDirectory, 'helper.ts'), helper);
 	await Bun.write(
-		join(dir, 'fake.ts'),
+		join(probeDirectory, 'fake.ts'),
 		`export const POSTGRES_APP_ROLE_PASSWORD="dev-strata-app-change-me";
 export const calls: unknown[]=[];
 export async function ensurePostgresDatabaseAndAppRole(options:unknown){calls.push(options);}
@@ -119,10 +121,14 @@ const unused=()=>{throw new Error("Runtime provisioning must not open a migratio
 export {unused as grantPostgresAppRolePrivileges,unused as openPostgresAdminConnection,unused as postgresDatabaseNameFromUrl};`,
 	);
 	await Bun.write(
-		join(dir, 'probe.ts'),
+		join(probeDirectory, 'probe.ts'),
 		`import {strict as assert} from "node:assert";
 import {ensureAppDatabase} from "./helper.ts";
 import {calls} from "./fake.ts";
+import config from "../config/app.ts";
+assert.equal(config.tenancy, "none");
+assert.equal(await ensureAppDatabase({provision:false,environment:{APP_ENV:"local"}}),config.defaults.DATABASE_URL);
+assert.equal(calls.length,0);
 delete process.env.NODE_ENV;
 const url="postgresql://runtime:secret@localhost/existing";
 for (const mode of ["production","staging"]) {
@@ -151,7 +157,7 @@ process.env.APP_ENV="local"; delete process.env.APP_DATABASE_URL; process.env.DA
 await ensureAppDatabase(); assert.equal(calls.length,0);
 await ensureAppDatabase({provision:true}); assert.ok(calls.length>0);`,
 	);
-	const child = Bun.spawn(['bun', join(dir, 'probe.ts')], {
+	const child = Bun.spawn(['bun', join(probeDirectory, 'probe.ts')], {
 		cwd: dir,
 		stdout: 'pipe',
 		timeout: 10000,
