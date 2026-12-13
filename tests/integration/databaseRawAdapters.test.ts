@@ -158,6 +158,33 @@ test('actual PostgreSQL premature release retains an active logical slot and doe
 		}
 	}, 'b3_raw'));
 
+test('a metered PostgreSQL pin confirms a deferred constraint rejection at commit', () =>
+	withRawPostgresPool(async (pool) => {
+		await pool.execute({
+			text: 'CREATE TABLE sample (id INTEGER UNIQUE DEFERRABLE INITIALLY DEFERRED)',
+			params: [],
+		});
+		const pin = await pool.checkout({ metrics: createTransactionAcquisitionMetrics() });
+
+		assert.equal(pin.ok, true);
+		expect(pool.metrics?.snapshot().inflight).toBe(1);
+		const terminal = await pin.value.begin(async (tx) => {
+			await tx.execute({ text: 'INSERT INTO sample VALUES (1), (1)', params: [] });
+
+			return { finish: 'commit', result: 1 };
+		});
+
+		expect(terminal.data).toBe('rolled-back');
+		expect(terminal.phases.find((entry) => entry.phase === 'commit')).toMatchObject({
+			acknowledgement: 'confirmed-reply',
+			failure: { error: expect.any(SQL.PostgresError) },
+		});
+		expect(await pin.value.release()).toEqual({ ok: true });
+		expect(pool.metrics?.snapshot().inflight).toBe(0);
+		expect(plain(await pool.execute({ text: 'SELECT id FROM sample', params: [] }))).toEqual([]);
+	}),
+);
+
 test('unverified commit errors stay unknown even after a rollback acknowledgement', async () => {
 	const impostor = Object.assign(new Error('unverified constraint error'), {
 		code: 'ERR_POSTGRES_SERVER_ERROR',

@@ -33,6 +33,11 @@ interface PostgresNativeReserved extends PostgresNativeExecutable {
 	close(options?: { timeout?: number }): void | Promise<void>;
 }
 
+// Keep Bun's handle for queries and commit evidence. Track disposal through the lease.
+interface PostgresLease extends Pick<PostgresNativeReserved, 'release' | 'close'> {
+	readonly native: PostgresNativeReserved;
+}
+
 interface PostgresNativePool extends PostgresNativeExecutable {
 	reserve(options?: { signal?: AbortSignal }): Promise<PostgresNativeReserved>;
 	close(): void | Promise<void>;
@@ -111,7 +116,7 @@ function createPoolObservation() {
 	};
 }
 
-function postgresPin(connection: PostgresNativeReserved): RawPin {
+function postgresPin(lease: PostgresLease): RawPin {
 	let disposal: Promise<DisposeAck> | undefined;
 
 	let running = false;
@@ -120,14 +125,14 @@ function postgresPin(connection: PostgresNativeReserved): RawPin {
 
 	const protocol = nativeTransaction({
 		async abort() {
-			await connection.close({ timeout: 0 });
+			await lease.close({ timeout: 0 });
 			aborted = true;
 		},
 		execute: async <Row>(statement: SqlStatement) =>
-			driverRows<Row>(await connection.unsafe(statement.text, [...statement.params])),
-		commitRolledBack: (error) => isPostgresConstraintReply(connection, error),
+			driverRows<Row>(await lease.native.unsafe(statement.text, [...statement.params])),
+		commitRolledBack: (error) => isPostgresConstraintReply(lease.native, error),
 		async control(sql) {
-			const reply = await connection.unsafe(sql, []);
+			const reply = await lease.native.unsafe(sql, []);
 
 			const expected = sql.startsWith('ROLLBACK')
 				? ['ROLLBACK']
@@ -163,9 +168,9 @@ function postgresPin(connection: PostgresNativeReserved): RawPin {
 				}
 
 				if (discard) {
-					await connection.close({ timeout: 0 });
+					await lease.close({ timeout: 0 });
 				} else {
-					await connection.release();
+					await lease.release();
 				}
 
 				return Object.freeze({ ok: true });
@@ -229,7 +234,7 @@ function createRawPostgresPoolFromNative(
 
 	const cleanupErrors: unknown[] = [];
 
-	function reserve(signal?: AbortSignal): Promise<PostgresNativeReserved> {
+	function reserve(signal?: AbortSignal): Promise<PostgresLease> {
 		if (closed || signal?.aborted) {
 			return Promise.reject(closed ? new Error('PostgreSQL pool is closed.') : signal?.reason);
 		}
@@ -281,7 +286,7 @@ function createRawPostgresPoolFromNative(
 					const acknowledge = observation.lease();
 
 					return {
-						unsafe: (text: string, params: unknown[]) => native.unsafe(text, params),
+						native,
 						async release() {
 							await native.release();
 							acknowledge();
@@ -298,12 +303,12 @@ function createRawPostgresPoolFromNative(
 
 			const settlement = actual
 				.then(
-					async (connection) => {
+					async (lease) => {
 						if (settled || closed) {
 							if (closed) {
-								await connection.close({ timeout: 0 });
+								await lease.close({ timeout: 0 });
 							} else {
-								await connection.release();
+								await lease.release();
 							}
 
 							return;
@@ -312,7 +317,7 @@ function createRawPostgresPoolFromNative(
 						settled = true;
 						cleanup();
 						acquisition.finish('acquired');
-						resolve(connection);
+						resolve(lease);
 					},
 					(error: unknown) => {
 						if (!settled) {
@@ -353,15 +358,15 @@ function createRawPostgresPoolFromNative(
 				throw new Error('PostgreSQL pool is closed.');
 			}
 
-			const connection = await reserve(options.signal);
+			const lease = await reserve(options.signal);
 
 			let rows: readonly Row[];
 
 			try {
-				rows = driverRows<Row>(await connection.unsafe(statement.text, [...statement.params]));
+				rows = driverRows<Row>(await lease.native.unsafe(statement.text, [...statement.params]));
 			} catch (error) {
 				try {
-					await connection.release();
+					await lease.release();
 				} catch (releaseError) {
 					throw new AggregateError([error, releaseError], 'Query and connection release failed.');
 				}
@@ -369,7 +374,7 @@ function createRawPostgresPoolFromNative(
 				throw error;
 			}
 
-			await connection.release();
+			await lease.release();
 
 			return rows;
 		},
@@ -385,11 +390,11 @@ function createRawPostgresPoolFromNative(
 			try {
 				const acquire = () => reserve(checkout.signal);
 
-				const connection = await (checkout.metrics
+				const lease = await (checkout.metrics
 					? observeTransactionAcquisition(checkout.metrics, acquire, checkout.signal)
 					: acquire());
 
-				return { ok: true, value: postgresPin(connection) };
+				return { ok: true, value: postgresPin(lease) };
 			} catch (error) {
 				return { ok: false, error, disposition: 'not-acquired' };
 			}
