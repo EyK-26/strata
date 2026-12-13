@@ -20,6 +20,8 @@ const root = await mkdtemp(join(tmpdir(), 'strata-core-cold-imports-'));
 const failures: unknown[] = [];
 
 const scenarios = [
+	['token-first', ['@getstrata/core/contracts/token']],
+	['auth-context-first', ['@getstrata/core/auth/authContext']],
 	['bindings-alone', ['@getstrata/core/database/bindings']],
 	['bindings-model', ['@getstrata/core/database/bindings', '@getstrata/core/database/model']],
 	['model-bindings', ['@getstrata/core/database/model', '@getstrata/core/database/bindings']],
@@ -56,7 +58,7 @@ try {
 		}
 		for (const name of entries) {
 			// A cold consumer with tracing disabled can resolve all other framework dependencies.
-			if (name.startsWith('.') || name === '@getstrata' || name === '@opentelemetry') {
+			if (name.startsWith('.') || name === '@getstrata' || name === '@opentelemetry' || name === '@node-saml') {
 				continue;
 			}
 
@@ -91,6 +93,7 @@ try {
 			`import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 assert.throws(()=>createRequire(import.meta.url).resolve('@opentelemetry/api'));
+assert.throws(()=>createRequire(import.meta.url).resolve('@node-saml/node-saml'));
 // These are the FIRST framework imports in this fresh process.
 for(const specifier of ${JSON.stringify(imports)})await import(specifier);
 const [root,base,model,definitions,errors,jobs]=await Promise.all([
@@ -131,10 +134,12 @@ for (const subpath of ${JSON.stringify(Object.keys(JSON.parse(manifest).exports)
  const normal=await import(specifier);
  for(const name of Object.keys(normal))assert.equal(name.endsWith('ForTests'),false,specifier+' must not expose '+name);
 }
-// Each entry inlines its own copy of appKeyPrefix; the development secret store must still be one per process.
+// Development secrets and their carriers retain identity across public entry paths.
 const devEnv={APP_ENV:'local',APP_KEY_PREFIX:'cold-import'};
 const keyPrefixApi=await import('@getstrata/core/runtime/appKeyPrefix');
 const jwtApi=await import('@getstrata/core/auth/jwt');
+assert.equal('signJwt' in keyPrefixApi,false);
+assert.equal('Model' in keyPrefixApi,false);
 const rootJwtSecret=root.requireConfiguredSecret(['JWT_SECRET'],'jwt-secret',devEnv);
 assert.equal(keyPrefixApi.requireConfiguredSecret(['JWT_SECRET'],'jwt-secret',devEnv),rootJwtSecret);
 assert.equal(jwtApi.jwtOptionsFromEnvironment(devEnv).secret,rootJwtSecret);

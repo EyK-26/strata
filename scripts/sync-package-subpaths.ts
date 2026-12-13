@@ -436,6 +436,17 @@ async function updatePackageJson(
 
 	packageJson.exports = exports;
 
+	if (packageDir.endsWith('strata-core')) {
+		packageJson.scripts.build = 'bun run build:bundle && bun run build:types';
+		packageJson.scripts['build:bundle'] = 'bun ../../scripts/build-core.ts';
+		packageJson.scripts['build:types'] = 'tsc -p tsconfig.types.json';
+		for (const script of ['build:internal', 'build:shims', 'build:subpaths']) {
+			delete packageJson.scripts[script];
+		}
+		await writeFile(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`, 'utf8');
+		return;
+	}
+
 	const relativeEntries = buildEntries.map((entry) => relative(packageDir, entry)).join(' ');
 
 	const optionalPeerExternals = packageDir.includes('bootstrap')

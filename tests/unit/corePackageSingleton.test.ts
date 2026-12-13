@@ -170,3 +170,17 @@ test('published queue registry token uses canonical opaque token ownership', asy
 		'Expected an opaque service token',
 	);
 });
+
+test('compiled leaf surfaces omit unrelated root names and private ORM construction', async () => {
+	for (const [subpath, omitted] of [
+		['auth/authContext', ['Model', 'signJwt', 'SqlOutbox']],
+		['database/baseRepository', ['signJwt', 'getRepositoryBinding']],
+		['database/model', ['signJwt', 'SqlOutbox', 'createBoundModel', 'getModelBinding']],
+		['database/repositoryQuery', ['signJwt', 'snapshotRepositoryQuery']],
+		['view', ['Model', 'signJwt', 'SqlOutbox']],
+	] as const) {
+		const module = await import(join(CORE_DIST, 'entries', subpath + '.js'));
+
+		for (const name of omitted) expect(name in module).toBe(false);
+	}
+});
