@@ -65,7 +65,20 @@ export function renderApiAuthRoutes(
 
             const user = { id: record.id, role: record.role };
 
-            const plain = \`strp_\${randomBytes(24).toString("hex")}\`;
+${plan.decisions.tenantTable
+							? `            const [membership] = await _ports.database.execute({
+              text: "SELECT 1 FROM workspace_memberships WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'",
+              params: [_ports.established.tenant.id, user.id],
+            });
+
+            if (!membership) {
+              authServices.events.record("login", "denied", "password");
+
+              return privateJsonResponse({ error: "Active workspace membership required." }, { status: 403 });
+            }
+
+`
+							: ''}            const plain = \`strp_\${randomBytes(24).toString("hex")}\`;
 
             const expiryDays = authServices.config.tokenExpiryDays;
 
@@ -106,7 +119,7 @@ export function renderApiAuthRoutes(
               id: record.id,
               name: record.name ?? record.email,
               email: record.email,
-              role: record.role,
+              role: user.role,
             });
           }`,
 					)}, { auth: "required", identity: true }),
@@ -503,11 +516,13 @@ ${plan.decisions.token
 				? `
               const tokens = ports.database.model(ApiToken);
 
+              const scope = { user_id: userId${plan.decisions.tenantTable ? ', tenant_id: ports.established.tenant.id' : ''} };
+
               if (command.tokenId) {
-                await tokens.repository().deleteWhere({ where: { user_id: userId, id: command.tokenId } });
+                await tokens.repository().deleteWhere({ where: { ...scope, id: command.tokenId } });
               }
 
-              const personalTokens = await tokens.where({ user_id: userId }).get();
+              const personalTokens = await tokens.where(scope).get();
 `
 				: ''}
               return privateJsonResponse({${cookie ? '\n                devices: devices.map(item => ({ ...item, device: "device:" + item.device })),' : ''}${plan.decisions.token
@@ -601,7 +616,7 @@ ${plan.decisions.token
               id: record.id,
               name: record.name ?? record.email,
               email: record.email,
-              role: record.role,
+              role: user.role,
             });
           }`,
 					)}, { auth: "required", identity: true }),

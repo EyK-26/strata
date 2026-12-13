@@ -78,6 +78,8 @@ test('workspace selection reads live, scoped grants for HTTP and queued work', a
 
 			const other = 'two.test';
 
+			const owner = { id: 2, isActive: true, mfaEnabled: true, emailVerifiedAt: new Date() };
+
 			const actor = { id: 1, isActive: true, emailVerifiedAt: new Date() };
 
 			expect(await (await visit('one.test', false, false)).json()).toEqual({
@@ -90,8 +92,15 @@ test('workspace selection reads live, scoped grants for HTTP and queued work', a
 			});
 			await expect(visit(other)).rejects.toThrow('Active workspace membership required');
 			await app.tenant(2, async (db) => {
-				expect(await changeWorkspaceMember(db, 2, { action: 'invite', userId: 1 })).toBe(true);
-				expect(await changeWorkspaceMember(db, 2, { action: 'invite', userId: 1 })).toBe(false);
+				const invite = (extra: object) =>
+					changeWorkspaceMember(db, { ...owner, ...extra }, { action: 'invite', userId: 1 });
+
+				await expect(invite({ isActive: false })).rejects.toThrow('Active account required');
+				await expect(invite({ mfaEnabled: false })).rejects.toThrow('Active workspace role');
+				await expect(invite({ emailVerifiedAt: null })).rejects.toThrow('Active workspace role');
+				await expect(invite({ tokenId: 7, abilities: [] })).rejects.toThrow('management ability');
+				expect(await invite({})).toBe(true);
+				expect(await changeWorkspaceMember(db, owner, { action: 'invite', userId: 1 })).toBe(false);
 			});
 			await expect(visit(other)).rejects.toThrow('Active workspace membership required');
 			await app.tenant(2, async (db) => {
@@ -102,19 +111,19 @@ test('workspace selection reads live, scoped grants for HTTP and queued work', a
 			expect(await (await visit(other)).json()).toEqual({ role: 'member', abilities: ['read'] });
 			await expect(visit('one.test', true)).rejects.toThrow('Active workspace membership required');
 			await app.tenant(2, async (db) => {
-				await changeWorkspaceMember(db, 2, { action: 'role', userId: 1, role: 'admin' });
+				await changeWorkspaceMember(db, owner, { action: 'role', userId: 1, role: 'admin' });
 			});
 			expect(await (await visit(other, true)).json()).toEqual({
 				role: 'admin',
 				abilities: ['edit'],
 			});
 			await app.tenant(2, async (db) => {
-				await changeWorkspaceMember(db, 2, { action: 'role', userId: 1, role: 'member' });
+				await changeWorkspaceMember(db, owner, { action: 'role', userId: 1, role: 'member' });
 			});
 			expect(await (await visit(other, true)).json()).toEqual({ role: 'member', abilities: [] });
 
 			for (const action of ['suspend', 'resume', 'remove'] as const) {
-				await app.tenant(2, (db) => changeWorkspaceMember(db, 2, { action, userId: 1 }));
+				await app.tenant(2, (db) => changeWorkspaceMember(db, owner, { action, userId: 1 }));
 
 				if (action === 'resume') {
 					expect((await visit(other)).status).toBe(200);
@@ -122,7 +131,7 @@ test('workspace selection reads live, scoped grants for HTTP and queued work', a
 				}
 
 				await expect(visit(other)).rejects.toThrow('Active workspace membership required');
-				await expect(app.tenant(2, (db) => requireWorkspaceRole(db, 1))).rejects.toThrow(
+				await expect(app.tenant(2, (db) => requireWorkspaceRole(db, actor))).rejects.toThrow(
 					'Active workspace role required',
 				);
 			}

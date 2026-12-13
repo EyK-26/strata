@@ -2231,6 +2231,20 @@ export default probeModule;
 			});
 
 			expect(outside.status).toBe(403);
+			const csrf = await jsonCsrfHeaders(origin);
+
+			const refused = await fetch(`${origin}/api/v1/auth/tokens`, {
+				method: 'POST',
+				headers: { ...csrf.headers, 'x-tenant-id': '1' },
+				body: JSON.stringify({
+					email: 'tenant-second@example.test',
+					password: 'Initial!Password123',
+				}),
+			});
+
+			expect(refused.status).toBe(403);
+			expect(await refused.json()).toMatchObject({ error: 'Active workspace membership required.' });
+			expect(await executeFixture(run, 'SELECT id FROM api_tokens')).toEqual([]);
 
 			const created = await scim('fixture-second', 'Users', 'POST', {
 				userName: 'tenant-created@example.test',

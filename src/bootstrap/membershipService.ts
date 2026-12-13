@@ -51,21 +51,29 @@ export function workspaceMetadata(
  * request or a trusted command/job envelope, never the action payload. */
 export async function requireWorkspaceRole(
 	db: TransactionSession,
-	userId: number,
+	actor: AuthUser,
 	minimum: OrganizationMemberRole = 'member',
 ) {
+	if (actor.isActive !== true) {
+		throw new ForbiddenError('Active account required.');
+	}
+
 	const [row] = await db.execute<{ role: OrganizationMemberRole }>({
 		text: `SELECT role FROM workspace_memberships
 			WHERE tenant_id = app_current_tenant_id() AND user_id = $1 AND status = 'active'
 			FOR SHARE`,
-		params: [userId],
+		params: [actor.id],
 	});
 
-	if (!row || !roleAllows(row.role, minimum)) {
+	const assured = actor.mfaEnabled === true && Boolean(actor.emailVerifiedAt);
+
+	const role = assured ? row?.role : row && 'member';
+
+	if (!role || !roleAllows(role, minimum)) {
 		throw new ForbiddenError('Active workspace role required.');
 	}
 
-	return row.role;
+	return role;
 }
 
 type WorkspaceChange =
@@ -77,12 +85,16 @@ type WorkspaceChange =
  * is a separate operation. Repeating an invitation never restores access. */
 export async function changeWorkspaceMember(
 	db: TransactionSession,
-	actorId: number,
+	actor: AuthUser,
 	change: WorkspaceChange,
 ) {
-	const role = await requireWorkspaceRole(db, actorId, 'admin');
+	const role = await requireWorkspaceRole(db, actor, 'admin');
 
-	if (actorId === change.userId || (change.action === 'role' && role !== 'owner')) {
+	if (actor.tokenId !== undefined && !actor.abilities?.includes('workspace:manage')) {
+		throw new ForbiddenError('Workspace management ability required.');
+	}
+
+	if (Number(actor.id) === change.userId || (change.action === 'role' && role !== 'owner')) {
 		throw new ForbiddenError('Workspace change is not permitted.');
 	}
 
