@@ -55,21 +55,24 @@ Production checks also apply to staging, `NODE_ENV=production`, unrecognized `AP
 APP_ENV=production bun strata secrets:check
 ```
 
-The checks reject generated `change-me` placeholders, the example encryption key, HMAC keys shorter than 32 characters, a missing `TOKEN_HASH_PEPPER`, an unset or `log` `MAIL_DRIVER`, development header authentication, published test tokens, and unsafe enabled-feature settings. They warn about the `array` cache and `sync` queue drivers, which do not share state between replicas. They are configuration checks, not a substitute for testing the deployed service.
+The checks reject generated `change-me` placeholders, the example encryption key, HMAC keys shorter than 32 characters, a missing `TOKEN_HASH_PEPPER`, an unset mail driver, development header authentication, published test tokens, and unsafe enabled-feature settings. Use `MAIL_DRIVER=smtp` with authenticated TLS. The explicit `MAIL_DRIVER=log`, `MAIL_ALLOW_LOG_IN_PRODUCTION=true` exception is only for applications that send no mail or use an injected Mailer. They warn about the `array` cache and `sync` queue drivers, which do not share state between replicas. They are configuration checks, not a substitute for testing the deployed service.
 
-| Configuration                                        | Required use                                                                                                                  |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                       | Runtime database; `APP_DATABASE_URL`, when set, overrides it for application execution.                                       |
-| `SESSION_SECRET`                                     | Cookie authentication; use at least 32 characters. HTML modes enforce that minimum at production startup.                     |
-| `SIGNED_URL_SECRET`                                  | Dedicated signing secret for generated account flows without cookie authentication. Follow the selected app's `.env.example`. |
-| `TOKEN_HASH_PEPPER`, `API_TOKEN_DEFAULT_EXPIRY_DAYS` | Opaque API token authentication; choose and enforce a positive expiry.                                                        |
-| `JWT_SECRET`                                         | JWT authentication; configure a private signing secret for the selected auth stack.                                           |
-| `OAUTH_STATE_SECRET`                                 | OAuth, OIDC, or SAML; configure provider credentials and callback URLs too.                                                   |
-| `KMS_ENCRYPTION_KEY` or `KMS_ENCRYPTION_KEYRING`     | MFA or field encryption; preserve keys needed to read existing data.                                                          |
-| `SCIM_BEARER_TOKEN`                                  | SCIM; configure per-tenant mappings with `SCIM_TENANT_TOKENS` when needed.                                                    |
-| `STRIPE_WEBHOOK_SECRET`                              | Enabled billing webhooks.                                                                                                     |
-| `METRICS_TOKEN`                                      | Production access to `/metrics`.                                                                                              |
-| `REDIS_URL`                                          | Selected Redis cache, queue, or shared throttles.                                                                             |
+| Configuration                   | Required use                                                                                                                                                   |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                  | Runtime database; `APP_DATABASE_URL`, when set, overrides it for application execution.                                                                        |
+| `SESSION_SECRET`                | Cookie authentication and React browser views; use at least 32 characters. API-only headers/token/JWT apps do not require it.                                  |
+| `CSRF_SECRET`                   | All cookieless presets, including API headers/token/JWT; use an independent key of at least 32 characters. Cookie apps derive CSRF keys from `SESSION_SECRET`. |
+| `SIGNED_URL_SECRET`             | Dedicated signing secret for generated account flows without cookie authentication. Follow the selected app's `.env.example`.                                  |
+| `TOKEN_HASH_PEPPER`             | Every production boot; use a private key of at least 32 characters for API tokens, account tokens and recovery hashes.                                         |
+| `API_TOKEN_DEFAULT_EXPIRY_DAYS` | Positive expiry when opaque API tokens are enabled.                                                                                                            |
+| `JWT_SECRET`                    | JWT authentication; configure a private signing secret for the selected auth stack.                                                                            |
+| `OAUTH_STATE_SECRET`            | OAuth, OIDC, or SAML; configure provider credentials and callback URLs too.                                                                                    |
+| `KMS_ENCRYPTION_KEYRING`        | MFA or field encryption; preserve keys needed to read existing data.                                                                                           |
+| `SCIM_BEARER_TOKEN`             | SCIM; configure per-tenant mappings with `SCIM_TENANT_TOKENS` when needed.                                                                                     |
+| `STRIPE_WEBHOOK_SECRET`         | Enabled billing webhooks.                                                                                                                                      |
+| `METRICS_TOKEN`                 | Production access to `/metrics`.                                                                                                                               |
+| `OPERATIONS_DATABASE_URL`       | RLS only: a separate operations login targeting the selected runtime database; required for HTTP, worker and command boots.                                    |
+| `REDIS_URL`                     | Selected Redis cache, queue, or shared throttles.                                                                                                              |
 
 Explicit encryption keyrings are validated even when encryption features are disabled. Plan reader compatibility before rotating keys, retain required old keys, and test restoration with the retained key material. SAML production responses must be signed. Unknown upload MIME types are rejected in production; retain the allowlist and inspect accepted content as needed. See [authentication](AUTH.md) and [integrations](INTEGRATIONS.md) for feature-specific configuration.
 
@@ -78,6 +81,10 @@ Explicit encryption keyrings are validated even when encryption features are dis
 HTTP and workers should use a restricted runtime identity. Keep `MIGRATION_DATABASE_URL` and provisioning credentials in the administrative deployment process, targeting the same application database.
 
 For PostgreSQL RLS, the runtime role must be non-owning, `NOSUPERUSER`, and `NOBYPASSRLS`. Runtime startup rejects `postgres`/`root` usernames and checks live role privileges, including outside production. Preserve `FORCE ROW LEVEL SECURITY`, generated policies, and transaction-local tenant context. Generated PostgreSQL runtime URLs use `strata_app`; replace its development password.
+
+RLS boots also require `OPERATIONS_DATABASE_URL` for a different, non-superuser `BYPASSRLS` login. Its host, port and database must match the selected runtime URL (`APP_DATABASE_URL` when supplied, otherwise `DATABASE_URL`). The restricted runtime role must not be able to assume that operations role. Provision both roles and their table/sequence grants before deployment; see [PostgreSQL provisioning](POSTGRES-PROVISIONING.md). The application owns the separate operations pool for system work; ordinary requests retain the restricted runtime identity. Keep both credentials private, and keep migration/provisioning administrator credentials out of HTTP and worker environments. Omit `OPERATIONS_DATABASE_URL` when tenancy is `none`; that combination is rejected.
+
+For a cookieless API-only deployment (headers/token/JWT), remove `SESSION_SECRET` and unused browser-provider secrets rather than borrowing a cookie key. Supply `CSRF_SECRET` even with the headers auth preset, because unsafe anonymous requests remain CSRF-protected. Account-enabled token/JWT presets also need their documented `SIGNED_URL_SECRET`, positive token expiry when opaque tokens are enabled, and `JWT_SECRET` when JWT is selected. Header authentication is development-only: production disables those headers, so select token, JWT or cookie auth for authenticated production traffic. The generated README and `.env.example` describe the selected features; replace all development values with separately generated production keys.
 
 Managed PostgreSQL services may allow schema migrations while restricting cluster-wide role provisioning. Qualify those operations separately; `CREATEROLE` alone does not authorize every provisioning operation. See [PostgreSQL provisioning](POSTGRES-PROVISIONING.md) and [tenancy](TENANCY.md).
 

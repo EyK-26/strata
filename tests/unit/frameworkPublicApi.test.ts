@@ -78,7 +78,7 @@ describe('@getstrata/core public API', () => {
 	});
 
 	test('exports admin resource registry and queue metrics helpers', () => {
-		expect(typeof core.AdminResourceRegistry).toBe('function');
+		expect('AdminResourceRegistry' in core).toBe(false);
 		expect(typeof core.formatAdminValue).toBe('function');
 		expect(typeof core.collectQueueMetrics).toBe('function');
 		expect(typeof core.createRedisQueueQuarantine).toBe('function');

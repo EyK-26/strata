@@ -11,6 +11,7 @@ import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
 
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
+import { waitForHealthStatus } from '../helpers/healthProbeExpiry';
 import { jsonCsrfHeaders } from '../helpers/jsonCsrf';
 import { createSignedSamlResponse } from '../helpers/samlFixture';
 
@@ -48,6 +49,8 @@ function cookieHeader(response: Response, previous = ''): string {
 
 	return [...jar.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
 }
+
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 
 const previousCwd = process.cwd();
 
@@ -208,8 +211,9 @@ beforeAll(async () => {
 	process.env.FEATURE_REGISTRATION = 'true';
 	process.env.FEATURE_SAML = 'false';
 	process.env.FEATURE_MFA = 'true';
-	process.env.KMS_ENCRYPTION_KEY =
-		'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+	process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring(
+		'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+	);
 	process.env.FEATURE_PUBLIC_READS = 'false';
 	process.env.MAIL_DRIVER = 'log';
 	process.env.APP_ENV_METRICS = 'local';
@@ -527,23 +531,28 @@ describe('Generated application security', () => {
 			await sql.unsafe(
 				"UPDATE framework_migrations SET name = 'e2e_hidden_starter_schema' WHERE name = '0001_starter_schema'",
 			);
-			const missing = await fetch(`${origin}/health`);
+			const missing = await waitForHealthStatus(`${origin}/health`, 503);
 
 			expect(missing.status).toBe(503);
+			expect(await missing.text()).toBe('degraded');
 		} finally {
 			await sql.unsafe(
 				"UPDATE framework_migrations SET name = '0001_starter_schema' WHERE name = 'e2e_hidden_starter_schema'",
 			);
 		}
 		try {
+			const readable = await waitForHealthStatus(`${origin}/health`, 200);
+
+			expect(await readable.text()).toBe('ok');
 			await sql.unsafe('REVOKE SELECT ON framework_migrations FROM strata_app');
-			const unreadable = await fetch(`${origin}/health`);
+			const unreadable = await waitForHealthStatus(`${origin}/health`, 503);
 
 			expect(unreadable.status).toBe(503);
+			expect(await unreadable.text()).toBe('degraded');
 		} finally {
 			await sql.unsafe('GRANT SELECT ON framework_migrations TO strata_app');
 		}
-		const restored = await fetch(`${origin}/health`);
+		const restored = await waitForHealthStatus(`${origin}/health`, 200);
 
 		expect(restored.status).toBe(200);
 		expect(await restored.text()).toBe('ok');
@@ -880,7 +889,7 @@ describe('Generated application security', () => {
 		expect(home.headers.get('x-tenant-region')).toBeNull();
 	});
 
-	test('MFA enroll stores enc:v1', async () => {
+	test('MFA enroll stores enc:v2', async () => {
 		const loginPage = await fetch(`${origin}/login`);
 
 		const html = await loginPage.text();
@@ -965,7 +974,7 @@ describe('Generated application security', () => {
 			'demo@example.com',
 		])) as Array<{ mfa_secret: string | null }>;
 
-		expect(stored[0]?.mfa_secret?.startsWith('enc:v1:')).toBe(true);
+		expect(stored[0]?.mfa_secret?.startsWith('enc:v2:')).toBe(true);
 
 		await sql.unsafe(
 			'UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_last_totp_step = NULL, mfa_recovery_codes = NULL, session_valid_after = NULL WHERE email = $1',
@@ -1275,7 +1284,7 @@ describe('Generated application security', () => {
 					STRIPE_WEBHOOK_SECRET: undefined,
 					SESSION_SECRET: 'a7bd4c015b82484ba27e06788fe79bd3451a',
 					TOKEN_HASH_PEPPER: 'security-owned-pepper-7a29c-0f3e5d9b14c2',
-					KMS_ENCRYPTION_KEY: Buffer.alloc(32, 29).toString('base64'),
+					KMS_ENCRYPTION_KEYRING: encryptionKeyring(Buffer.alloc(32, 29).toString('base64')),
 					MAIL_ALLOW_LOG_IN_PRODUCTION: 'true',
 					JWT_SECRET: 'a7bd4c015b82484ba27e06788fe79bd3451b',
 					OAUTH_STATE_SECRET: 'a7bd4c015b82484ba27e06788fe79bd3451c',

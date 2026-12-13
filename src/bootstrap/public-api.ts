@@ -23,7 +23,6 @@ export type {
 	SchedulerRunOptions,
 } from '@getstrata/core/scheduler/schedule';
 export {
-	appSchedule,
 	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
 	Schedule,

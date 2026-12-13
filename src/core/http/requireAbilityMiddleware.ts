@@ -3,15 +3,11 @@ import { ForbiddenError, HttpError } from '@getstrata/core/errors/http';
 import { errorResponse } from '@getstrata/core/http/response';
 
 import type { AbilityChecker } from '../auth/abilityChecker';
-import { isViewsEnabled } from '../runtime/frontendMode';
 
 import { requestPrefersJson } from './contentNegotiation';
 import type { Middleware } from './middleware';
 
-function createRequireAbilityMiddleware(
-	abilityChecker: AbilityChecker,
-	viewsEnabled = isViewsEnabled(),
-) {
+function createRequireAbilityMiddleware(abilityChecker: AbilityChecker, viewsEnabled = false) {
 	return (ability: string): Middleware => {
 		return async (request: Request, next: () => Promise<Response>) => {
 			const user = currentAuthUser();

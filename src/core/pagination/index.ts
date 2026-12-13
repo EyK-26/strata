@@ -13,7 +13,8 @@ interface PaginatedResult<T> {
 interface CursorPaginationMeta<Cursor = unknown> {
 	per_page: number;
 	next_cursor: Cursor | null;
-	prev_cursor: Cursor | null;
+	/** The supplied boundary for this page, not a cursor for reverse navigation. */
+	current_cursor: Cursor | null;
 	has_more: boolean;
 }
 

@@ -2,17 +2,28 @@ import { afterEach, describe, expect, test } from 'bun:test';
 
 import {
 	assertSafeOutboundUrl,
-	assertSafeOutboundUrlResolved,
+	assertSafeOutboundUrlResolved as resolveNativeUrl,
+	type DnsLookup,
 	isBlockedHostname,
 	pinUrlToAddress,
-	resolveSafeOutboundTarget,
+	resolveSafeOutboundTarget as resolveNativeTarget,
+	type SafeOutboundOptions,
 } from '@getstrata/core/security/safeUrl';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
+let lookup: DnsLookup | undefined;
+
+function assertSafeOutboundUrlResolved(input: string, options: SafeOutboundOptions = {}) {
+	return resolveNativeUrl(input, { lookup, ...options });
+}
+
+function resolveSafeOutboundTarget(input: string, options: SafeOutboundOptions = {}) {
+	return resolveNativeTarget(input, { lookup, ...options });
+}
+
 afterEach(() => {
-	resetDnsLookupForTests();
+	lookup = undefined;
 });
 
 describe('assertSafeOutboundUrl', () => {
@@ -69,7 +80,7 @@ describe('assertSafeOutboundUrlResolved', () => {
 	});
 
 	test('rejects hostnames that resolve to private addresses', async () => {
-		setDnsLookupForTests(async () => [{ address: '10.0.0.8', family: 4 }]);
+		lookup = async () => [{ address: '10.0.0.8', family: 4 }];
 
 		await expect(
 			assertSafeOutboundUrlResolved('https://public.example.com/hook', {
@@ -80,7 +91,7 @@ describe('assertSafeOutboundUrlResolved', () => {
 	});
 
 	test('accepts hostnames that resolve to public addresses', async () => {
-		setDnsLookupForTests(async () => [{ address: '8.8.8.8', family: 4 }]);
+		lookup = async () => [{ address: '8.8.8.8', family: 4 }];
 
 		await expect(
 			assertSafeOutboundUrlResolved('https://public.example.com/hook', {
@@ -91,16 +102,16 @@ describe('assertSafeOutboundUrlResolved', () => {
 	});
 
 	test('treats DNS resolution failures as a blocked host', async () => {
-		setDnsLookupForTests(async () => {
+		lookup = async () => {
 			throw new Error('ENOTFOUND');
-		});
+		};
 		await expect(assertSafeOutboundUrlResolved('https://missing.example.com/hook')).rejects.toThrow(
 			/blocked host/,
 		);
 	});
 
 	test('rejects empty DNS results and skips lookup for private allowlists', async () => {
-		setDnsLookupForTests(async () => []);
+		lookup = async () => [];
 		await expect(assertSafeOutboundUrlResolved('https://public.example.com/hook')).rejects.toThrow(
 			/blocked host/,
 		);
@@ -113,7 +124,7 @@ describe('assertSafeOutboundUrlResolved', () => {
 		const previous = process.env.APP_ENV;
 
 		process.env.APP_ENV = 'production';
-		setDnsLookupForTests(async () => [{ address: '10.0.0.1', family: 4 }]);
+		lookup = async () => [{ address: '10.0.0.1', family: 4 }];
 		try {
 			expect(() => assertSafeOutboundUrl('https://10.0.0.8/hook', { allowPrivate: true })).toThrow(
 				/blocked host/,
@@ -129,15 +140,10 @@ describe('assertSafeOutboundUrlResolved', () => {
 		}
 	});
 
-	test('resetDnsLookupForTests restores the default resolver', () => {
-		setDnsLookupForTests(async () => []);
-		resetDnsLookupForTests();
-	});
-
 	test('skips DNS lookup for public literal IP hostnames', async () => {
-		setDnsLookupForTests(async () => {
+		lookup = async () => {
 			throw new Error('DNS should not run for literal IPs');
-		});
+		};
 
 		await expect(resolveSafeOutboundTarget('https://8.8.8.8/hook')).resolves.toMatchObject({
 			addresses: ['8.8.8.8'],
@@ -220,9 +226,9 @@ describe('pinUrlToAddress', () => {
 	});
 });
 
-test('native resolver errors fail closed after testing overrides are cleared', async () => {
-	setDnsLookupForTests(async () => [{ address: '93.184.216.34', family: 4 }]);
-	resetDnsLookupForTests();
+test('native resolver errors fail closed when no resolver is injected', async () => {
+	lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+	lookup = undefined;
 	// DNS labels over 63 bytes are invalid; the native resolver rejects this locally.
 	await expect(resolveSafeOutboundTarget(`https://${'a'.repeat(64)}.invalid/hook`)).rejects.toThrow(
 		'blocked host',

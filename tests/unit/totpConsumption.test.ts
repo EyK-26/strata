@@ -9,7 +9,12 @@ import { UnprocessableEntityError } from '@getstrata/core/errors/http';
 import { generateTotp } from '@getstrata/core/security/totp';
 
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+
+const mfaSecrets = createMfaSecretCodec({
+	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+});
 
 test('atomic TOTP persistence validates claims and requires exactly one accepted row', async () => {
 	let rows: { id: number }[] = [{ id: 7 }];
@@ -67,10 +72,10 @@ test('password workflows await TOTP persistence and preserve failures', async ()
 		password: await hashPassword('fixture-password'),
 		is_active: true,
 		mfa_enabled: true,
-		mfa_secret: secret,
+		mfa_secret: mfaSecrets.protectMfaSecret(secret),
 	};
 
-	const secrets = createMfaSecretCodec({ APP_ENV: 'local' });
+	const secrets = mfaSecrets;
 
 	const step = Math.floor(Date.now() / 30_000);
 
@@ -137,12 +142,12 @@ test('Basic paths await TOTP claims and retain persistence errors', async () => 
 			id: 7,
 			role: 'member',
 			mfa_enabled: true,
-			mfa_secret: secret,
+			mfa_secret: mfaSecrets.protectMfaSecret(secret),
 			password: directPassword ? password : undefined,
 		};
 
 		const base = {
-			mfaSecrets: createMfaSecretCodec({ APP_ENV: 'local' }),
+			mfaSecrets,
 			accounts: { findByIdOrThrow: async () => record },
 			credentials: { verifyCredentials: async () => ({ id: record.id }) },
 			...(directPassword ? { emailLookup: { findByEmail: async () => record } } : {}),

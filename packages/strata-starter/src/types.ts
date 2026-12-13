@@ -51,6 +51,7 @@ interface CorporateExtras {
 	metrics: boolean;
 	oauthGithub: boolean;
 	oidc: boolean;
+	saml?: boolean;
 	billing: boolean;
 	webhooks: boolean;
 }
@@ -125,7 +126,7 @@ function extraApplies(
 		return true;
 	}
 
-	if (extra === 'oauthGithub' || extra === 'oidc') {
+	if (extra === 'oauthGithub' || extra === 'oidc' || extra === 'saml') {
 		return htmlAuthKit(auth, frontend);
 	}
 

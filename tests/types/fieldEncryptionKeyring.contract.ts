@@ -8,7 +8,7 @@ import {
 export function fieldEncryptionKeyringContract(options: FieldEncryptionKeyringOptions): string {
 	const configured = resolveFieldEncryptionKeyring(process.env);
 
-	const version: 1 | 2 | undefined = configured?.writeVersion;
+	const version: 2 | undefined = configured?.version;
 
 	if (version) {
 		configured?.encrypt('example', 'email');

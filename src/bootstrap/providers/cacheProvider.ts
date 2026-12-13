@@ -1,12 +1,21 @@
-import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
+import {
+	createCacheStore,
+	type CreateCacheStoreOptions,
+	snapshotCacheStoreOptions,
+} from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
 import { CORE_CACHE_TOKEN } from '../config';
 import type { ServiceProvider } from '../contracts';
 
-function createCacheProvider(env: Readonly<Record<string, string | undefined>>): ServiceProvider {
-	const options = cacheStoreOptionsFromEnvironment(env);
+function createCacheProvider(
+	env: Readonly<Record<string, string | undefined>>,
+	resolved?: Readonly<CreateCacheStoreOptions>,
+): ServiceProvider {
+	const options = resolved
+		? snapshotCacheStoreOptions(resolved)
+		: cacheStoreOptionsFromEnvironment(env);
 
 	return Object.freeze({
 		name: 'core.cache',

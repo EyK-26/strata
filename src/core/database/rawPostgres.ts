@@ -1,9 +1,14 @@
-import { observeTransactionAcquisition } from '@getstrata/core/database/acquisitionMetrics';
+import {
+	DATABASE_POOL_ACQUISITION_BUCKETS_SECONDS,
+	DATABASE_POOL_ACQUISITION_OUTCOMES,
+	observeTransactionAcquisition,
+} from '@getstrata/core/database/acquisitionMetrics';
 
 import type { OpenOutcome } from '../contracts/application';
 
 import type {
 	CheckoutOptions,
+	DatabasePoolSnapshot,
 	Decision,
 	DisposeAck,
 	PostgresDatabaseOptions,
@@ -11,6 +16,7 @@ import type {
 	RawPool,
 	RawTransaction,
 	SqlStatement,
+	TransactionCharacteristics,
 } from './driverPorts';
 import { driverRows, nativeTransaction } from './nativeTransactions';
 import { createNativePostgresPool, isPostgresConstraintReply } from './postgresNative';
@@ -32,12 +38,91 @@ interface PostgresNativePool extends PostgresNativeExecutable {
 	close(): void | Promise<void>;
 }
 
+type PoolAcquisitionOutcome = (typeof DATABASE_POOL_ACQUISITION_OUTCOMES)[number];
+
+function createPoolObservation() {
+	let inflight = 0;
+
+	let waiting = 0;
+
+	let nativeUnsettled = 0;
+
+	const acquisitions = DATABASE_POOL_ACQUISITION_OUTCOMES.map((outcome) => ({
+		outcome,
+		count: 0,
+		sumSeconds: 0,
+		buckets: DATABASE_POOL_ACQUISITION_BUCKETS_SECONDS.map(() => 0),
+	}));
+
+	return {
+		snapshot: (): DatabasePoolSnapshot => ({
+			inflight,
+			waiting,
+			nativeUnsettled,
+			acquisitions: acquisitions.map((histogram) => ({
+				...histogram,
+				buckets: [...histogram.buckets],
+			})),
+		}),
+		acquire() {
+			const started = performance.now();
+
+			waiting++;
+
+			return {
+				finish(outcome: PoolAcquisitionOutcome) {
+					waiting--;
+					const elapsed = Math.max(0, performance.now() - started) / 1000;
+
+					for (const histogram of acquisitions) {
+						if (histogram.outcome === outcome) {
+							histogram.count++;
+							histogram.sumSeconds += elapsed;
+							for (const [
+								index,
+								threshold,
+							] of DATABASE_POOL_ACQUISITION_BUCKETS_SECONDS.entries()) {
+								if (elapsed <= threshold) {
+									histogram.buckets[index] = (histogram.buckets[index] ?? 0) + 1;
+								}
+							}
+						}
+					}
+				},
+			};
+		},
+		nativeStarted() {
+			nativeUnsettled++;
+		},
+		nativeSettled() {
+			nativeUnsettled--;
+		},
+		lease() {
+			inflight++;
+			let released = false;
+
+			return () => {
+				if (!released) {
+					released = true;
+					inflight--;
+				}
+			};
+		},
+	};
+}
+
 function postgresPin(connection: PostgresNativeReserved): RawPin {
 	let disposal: Promise<DisposeAck> | undefined;
 
 	let running = false;
 
+	let aborted = false;
+
 	const protocol = nativeTransaction({
+		async abort() {
+			await connection.close({ timeout: 0 });
+			aborted = true;
+		},
 		execute: async <Row>(statement: SqlStatement) =>
 			driverRows<Row>(await connection.unsafe(statement.text, [...statement.params])),
 		commitRolledBack: (error) => isPostgresConstraintReply(connection, error),
@@ -73,6 +158,10 @@ function postgresPin(connection: PostgresNativeReserved): RawPin {
 			}
 
 			try {
+				if (aborted) {
+					return Object.freeze({ ok: true });
+				}
+
 				if (discard) {
 					await connection.close({ timeout: 0 });
 				} else {
@@ -89,14 +178,17 @@ function postgresPin(connection: PostgresNativeReserved): RawPin {
 	}
 
 	return Object.freeze({
-		async begin<R>(work: (tx: RawTransaction) => Promise<Decision<R>>) {
+		async begin<R>(
+			work: (tx: RawTransaction) => Promise<Decision<R>>,
+			options?: TransactionCharacteristics,
+		) {
 			if (disposal || running) {
 				throw new Error('PostgreSQL pin is no longer available.');
 			}
 
 			running = true;
 			try {
-				return await protocol.begin(work);
+				return await protocol.begin(work, options);
 			} finally {
 				running = false;
 			}
@@ -125,6 +217,8 @@ function createRawPostgresPoolFromNative(
 ): RawPool {
 	const timeoutMs = poolTimeoutMilliseconds(options.poolTimeout);
 
+	const observation = createPoolObservation();
+
 	let closed = false;
 
 	let closing: Promise<void> | undefined;
@@ -140,6 +234,8 @@ function createRawPostgresPoolFromNative(
 			return Promise.reject(closed ? new Error('PostgreSQL pool is closed.') : signal?.reason);
 		}
 
+		const acquisition = observation.acquire();
+
 		return new Promise((resolve, reject) => {
 			const controller = new AbortController();
 
@@ -153,15 +249,16 @@ function createRawPostgresPoolFromNative(
 				waiting.delete(abandon);
 			};
 
-			const abandon = (error: unknown) => {
+			const abandon = (error: unknown, outcome: 'aborted' | 'timed_out' | 'closed' = 'closed') => {
 				// Cleanup detaches every cancellation source before invoking native listeners.
 				settled = true;
 				cleanup();
+				acquisition.finish(outcome);
 				reject(error);
 				controller.abort(error);
 			};
 
-			const abort = () => abandon(signal?.reason);
+			const abort = () => abandon(signal?.reason, 'aborted');
 
 			waiting.add(abandon);
 			signal?.addEventListener('abort', abort, { once: true });
@@ -169,15 +266,34 @@ function createRawPostgresPoolFromNative(
 				const error = new Error(`PostgreSQL pool acquisition timed out after ${timeoutMs}ms.`);
 
 				error.name = 'DatabasePoolTimeoutError';
-				abandon(error);
+				abandon(error, 'timed_out');
 			}, timeoutMs);
 
 			// A native checkout may ignore cancellation. Keep ownership of its eventual
 			// reservation until it is handed to the caller or physically disposed.
-			const actual = Promise.resolve().then(() => {
+			const actual = Promise.resolve().then(async () => {
 				controller.signal.throwIfAborted();
+				observation.nativeStarted();
 
-				return pool.reserve({ signal: controller.signal });
+				try {
+					const native = await pool.reserve({ signal: controller.signal });
+
+					const acknowledge = observation.lease();
+
+					return {
+						unsafe: (text: string, params: unknown[]) => native.unsafe(text, params),
+						async release() {
+							await native.release();
+							acknowledge();
+						},
+						async close(options?: { timeout?: number }) {
+							await native.close(options);
+							acknowledge();
+						},
+					};
+				} finally {
+					observation.nativeSettled();
+				}
 			});
 
 			const settlement = actual
@@ -195,12 +311,14 @@ function createRawPostgresPoolFromNative(
 
 						settled = true;
 						cleanup();
+						acquisition.finish('acquired');
 						resolve(connection);
 					},
 					(error: unknown) => {
 						if (!settled) {
 							settled = true;
 							cleanup();
+							acquisition.finish('failed');
 							reject(error);
 						}
 					},
@@ -215,6 +333,7 @@ function createRawPostgresPoolFromNative(
 	}
 
 	return Object.freeze({
+		metrics: Object.freeze({ snapshot: observation.snapshot }),
 		dialect: dialectFor('pgsql'),
 		capabilities: Object.freeze({
 			driver: 'pgsql',
@@ -226,12 +345,15 @@ function createRawPostgresPoolFromNative(
 			observableCheckout: true,
 			isolatedDiscard: true,
 		}),
-		async execute<Row>(statement: SqlStatement): Promise<readonly Row[]> {
+		async execute<Row>(
+			statement: SqlStatement,
+			options: Pick<CheckoutOptions, 'signal'> = {},
+		): Promise<readonly Row[]> {
 			if (closed) {
 				throw new Error('PostgreSQL pool is closed.');
 			}
 
-			const connection = await reserve();
+			const connection = await reserve(options.signal);
 
 			let rows: readonly Row[];
 

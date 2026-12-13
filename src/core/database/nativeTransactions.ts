@@ -9,13 +9,17 @@ import type {
 	SavepointTerminal,
 	SqlStatement,
 	Terminal,
+	TransactionCharacteristics,
 } from './driverPorts';
+import { assertBusinessTransactionSql, transactionBeginSql } from './transactionSql';
 
 type NativeControl = {
 	execute<Row>(statement: SqlStatement): Promise<readonly Row[]>;
 	control(sql: string): Promise<{ command?: string | null }>;
 	/** An authoritative native COMMIT rejection that ended the transaction. */
 	commitRolledBack?(error: unknown): boolean;
+	/** Physically close this pin; acknowledgement proves no uncommitted writes can survive. */
+	abort?(): Promise<void>;
 	/** Local native evidence only; never derive this from an error's payload. */
 	state?(): NativeState;
 	beginSql?: string;
@@ -68,6 +72,7 @@ function nativeTransaction(control: NativeControl) {
 		work: (tx: RawTransaction) => Promise<Decision<R>>,
 		settle: (reply: ControlReply) => Settled,
 		savepoint?: string,
+		beginSql?: string,
 	): Promise<Outcome<R, Settled>> {
 		const phases: ControlEvidence[] = [];
 
@@ -130,7 +135,7 @@ function nativeTransaction(control: NativeControl) {
 		try {
 			await phase(
 				savepoint ? 'savepoint' : 'begin',
-				savepoint ? `SAVEPOINT ${savepoint}` : (control.beginSql ?? 'BEGIN'),
+				savepoint ? `SAVEPOINT ${savepoint}` : (beginSql ?? control.beginSql ?? 'BEGIN'),
 			);
 			state = 'transaction-active';
 			open = true;
@@ -145,6 +150,8 @@ function nativeTransaction(control: NativeControl) {
 				if (!open || childActive) {
 					return Promise.reject(new Error('Native transaction branch is not active.'));
 				}
+
+				assertBusinessTransactionSql(statement.text);
 
 				return control.execute<Row>(statement);
 			},
@@ -226,6 +233,17 @@ function nativeTransaction(control: NativeControl) {
 			} catch (error) {
 				terminalFailure = failure(error);
 				data = 'unknown';
+
+				// No COMMIT was sent. Physical close proves rollback even if SQL rollback
+				// could not be acknowledged. This proof never applies after attempted COMMIT.
+				if (!savepoint && control.abort) {
+					try {
+						await control.abort();
+						data = 'rolled-back';
+					} catch {
+						// Disposal still owns an unconfirmed pin; keep the outcome unknown.
+					}
+				}
 			}
 		}
 
@@ -236,14 +254,24 @@ function nativeTransaction(control: NativeControl) {
 		get state() {
 			return state;
 		},
-		async begin<R>(work: (tx: RawTransaction) => Promise<Decision<R>>): Promise<Terminal<R>> {
+		async begin<R>(
+			work: (tx: RawTransaction) => Promise<Decision<R>>,
+			options?: TransactionCharacteristics,
+		): Promise<Terminal<R>> {
 			if (running) {
 				throw new Error('Native pin already has an active transaction.');
 			}
 
 			running = true;
 			try {
-				return await run(work, settleCommit);
+				return await run(
+					work,
+					settleCommit,
+					undefined,
+					options?.isolation !== undefined || options?.readOnly !== undefined
+						? transactionBeginSql(options)
+						: undefined,
+				);
 			} finally {
 				running = false;
 			}

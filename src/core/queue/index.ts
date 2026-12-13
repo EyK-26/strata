@@ -5,6 +5,8 @@ import {
 	type QueuePriority,
 } from '@getstrata/core/queue/job';
 
+import type { FailedJobRecord } from './types';
+
 /** A bare queue has no database or tenant, so it cannot honour a tenant database scope. */
 function assertUnscopedJob(job: Job<never>): void {
 	if (job.tenantScope !== undefined) {
@@ -28,6 +30,11 @@ interface QueueDispatcher {
 
 interface Queue extends QueueDispatcher {
 	close?(): void | Promise<void>;
+	/** Inline recovery: false retains the original row after refreshing its failure. */
+	retryFailedJob?<TPayload extends object>(
+		job: Job<TPayload>,
+		record: FailedJobRecord,
+	): Promise<boolean>;
 	/** Preserve a stored logical identity on deliberate replay; reset execution controls. */
 	replay?<TPayload extends object>(
 		job: Job<TPayload>,

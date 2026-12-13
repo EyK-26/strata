@@ -94,6 +94,7 @@ if (process.argv[2] === 'execution') {
 	const config = new ConfigStore();
 	const provider = bootstrap.createViewProvider({
 		enabled: true,
+		env: { APP_ENV: 'test' },
 		renderPage: () => '<p>mixed-view-token</p>',
 		data: { loadUser: async () => null },
 	});

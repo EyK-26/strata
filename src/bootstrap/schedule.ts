@@ -4,9 +4,15 @@ import { appLogger } from '@getstrata/core/logging/logger';
 import { appKeyPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 import { Schedule, schedulerCoordination } from '@getstrata/core/scheduler/schedule';
 
+import {
+	type AuthCredentialPruningOptions,
+	createAuthCredentialPruner,
+} from './authCredentialPruning';
+
 interface AppScheduleOptions {
 	readonly environment: Readonly<Record<string, string | undefined>>;
-	readonly auditExport: () => Promise<number>;
+	readonly auditExport: (signal?: AbortSignal) => Promise<number>;
+	readonly authCredentialPruning?: AuthCredentialPruningOptions;
 	readonly invoke: <T>(envelope: ExecutionEnvelope, work: () => T | Promise<T>) => Promise<T>;
 }
 
@@ -17,7 +23,7 @@ export function createAppSchedule(options: AppScheduleOptions): Schedule {
 	const schedule = new Schedule();
 
 	const owned =
-		(name: string, work: () => void | Promise<void>) =>
+		(name: string, work: (signal: AbortSignal) => void | Promise<void>) =>
 		async (context: import('@getstrata/core/scheduler/schedule').ScheduledTaskContext) =>
 			options.invoke(
 				{
@@ -27,7 +33,7 @@ export function createAppSchedule(options: AppScheduleOptions): Schedule {
 					actor: { kind: 'system', policy: 'scheduler.task' },
 					metadata: { taskName: name },
 				},
-				work,
+				() => work(context.signal),
 			);
 
 	schedule.command(
@@ -40,18 +46,27 @@ export function createAppSchedule(options: AppScheduleOptions): Schedule {
 	schedule.command(
 		'* * * * *',
 		'audit-export',
-		owned('audit-export', async () => {
+		owned('audit-export', async (signal) => {
 			if (!enabled) {
 				return;
 			}
 
 			try {
-				await new ExportAuditLogsJob(options.auditExport).handle({});
+				await new ExportAuditLogsJob(() => options.auditExport(signal)).handle({});
 			} catch (error) {
-				appLogger.error('Audit export failed.', { error: String(error) });
+				signal.throwIfAborted();
+				appLogger.error('Audit export failed.', { error });
 			}
 		}),
 	);
+
+	if (options.authCredentialPruning) {
+		schedule.command(
+			'*/15 * * * *',
+			'auth-credential-prune',
+			createAuthCredentialPruner(options.authCredentialPruning),
+		);
+	}
 
 	return schedule;
 }

@@ -1,5 +1,8 @@
+import { RecordNotFoundError } from '@getstrata/core/database/errors';
+
 import { getBindingPorts, JsonScalarParameter } from '#strata-orm-internal';
 
+import { getRepositoryBinding } from './baseRepository.ts';
 import type { Model } from './model.ts';
 import { acceptModelRecord, type ModelPort } from './modelAccess.ts';
 import {
@@ -14,6 +17,8 @@ import {
 import { type BoundModelFacade, modelFacade } from './modelFacade.ts';
 import { runObservers } from './modelObservers.ts';
 import { resolveSoftDeleteColumn } from './query.ts';
+import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
+import { keyWhere } from './repositoryPorts.ts';
 import type { MutationValues, UpdateValues } from './types.ts';
 
 /**
@@ -135,12 +140,23 @@ async function deleteModel<TEntity extends object, PrimaryKey extends keyof TEnt
 }
 
 async function forceDeleteModel<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
+	entity: Model<TEntity, PrimaryKey>,
 	port: ModelPort<TEntity, PrimaryKey>,
 	targetId: TEntity[PrimaryKey],
 ): Promise<boolean> {
 	getBindingPorts(port.binding).assertMutation('force-deleted');
 
-	return await port.repository().forceDeleteById(targetId);
+	if ((await runObservers(entity, 'forceDeleting')) === false) {
+		return false;
+	}
+
+	const deleted = await port.repository().forceDeleteById(targetId);
+
+	if (deleted) {
+		await runObservers(entity, 'forceDeleted');
+	}
+
+	return deleted;
 }
 
 async function restoreModel<
@@ -153,6 +169,11 @@ async function restoreModel<
 	targetId: TEntity[PrimaryKey],
 ): Promise<Self | null> {
 	getBindingPorts(port.binding).assertMutation('restored');
+
+	if ((await runObservers(entity, 'restoring')) === false) {
+		return null;
+	}
+
 	const record = await port.repository().restoreById(targetId);
 
 	if (!record) {
@@ -160,6 +181,7 @@ async function restoreModel<
 	}
 
 	port.accept(record);
+	await runObservers(entity, 'restored');
 
 	return entity;
 }
@@ -240,4 +262,156 @@ function createOwnedModel<R extends object, K extends keyof R & string, M extend
 	});
 }
 
-export { createOwnedModel, deleteModel, forceDeleteModel, restoreModel, saveModel };
+/** Set-based inserts retain model casts and timestamps, without constructing observed models. */
+function insertOwnedModels<R extends object, K extends keyof R & string, M extends Model<R, K>>(
+	facade: BoundModelFacade<R, K, M>,
+	values: readonly Partial<R>[],
+): Promise<number> {
+	getBindingPorts(facade.binding).assertActive();
+	const captured = snapshotQueryPlan(values);
+
+	return facade.binding.run(async () => {
+		const rows: MutationValues<R>[] = [];
+
+		for (const values of captured) {
+			const attributes = filterMassAssignable(facade.$fillable, facade.$guarded, values);
+
+			const initialized = applyTimestampsOnCreate(
+				facade.binding.table.columns,
+				attributes,
+				facade.$timestamps,
+			);
+
+			rows.push(writePayload<R>(await facade.dehydrateAttributes(initialized), facade.$casts));
+		}
+
+		return facade.repository().insertMany(rows);
+	});
+}
+
+async function prepareModelUpdate<R extends object, K extends keyof R & string>(
+	facade: BoundModelFacade<R, K, Model<R, K>>,
+	values: object,
+): Promise<UpdateValues<R, K>> {
+	const assignable = filterMassAssignable(facade.$fillable, facade.$guarded, values);
+
+	if (!Object.values(assignable).some((value) => value !== undefined)) {
+		throw new Error('Conditional updates require at least one assignable value.');
+	}
+
+	const changes = applyTimestampsOnUpdate(
+		facade.binding.table.columns,
+		await facade.dehydrateAttributes(assignable),
+		facade.$timestamps,
+	);
+
+	return writePayload<R>(changes, facade.$casts);
+}
+
+function persistedModelKey<R extends object, K extends keyof R & string>(
+	port: ModelPort<R, K>,
+): R[K] {
+	const id = port.original()[port.binding.table.primaryKey];
+
+	if (!port.exists() || id === undefined || id === null) {
+		throw new Error('This operation requires a persisted model with a primary key.');
+	}
+
+	return id;
+}
+
+async function refreshModel<R extends object, K extends keyof R & string, Self extends Model<R, K>>(
+	entity: Self,
+	port: ModelPort<R, K>,
+): Promise<Self> {
+	const id = persistedModelKey(port);
+
+	const facade = modelFacade(entity);
+
+	const record = await facade
+		.scopeQuery(port.repository().query())
+		.where(keyWhere<R>({ [port.binding.table.primaryKey]: id }))
+		.first();
+
+	if (!record) {
+		throw new RecordNotFoundError(`${facade.name} ${String(id)} not found.`);
+	}
+
+	port.accept(record);
+
+	return entity;
+}
+
+/** Increment the stored value atomically and retain ordinary single-model update observers. */
+async function incrementModel<
+	R extends object,
+	K extends keyof R & string,
+	Self extends Model<R, K>,
+>(entity: Self, port: ModelPort<R, K>, column: keyof R & string, amount: number): Promise<Self> {
+	const id = persistedModelKey(port);
+
+	const facade = modelFacade(entity);
+
+	const ports = getBindingPorts(port.binding);
+
+	const table = port.binding.table;
+
+	ports.assertMutation('updated');
+
+	if (column === table.primaryKey || !table.columns.includes(column) || !Number.isFinite(amount)) {
+		throw new Error('Increment requires a declared non-primary-key column and a finite amount.');
+	}
+
+	if (
+		(await runObservers(entity, 'saving')) === false ||
+		(await runObservers(entity, 'updating')) === false
+	) {
+		return entity;
+	}
+
+	const changes = changedAttributes(port.attributes(), port.original());
+
+	delete changes[column];
+	delete changes[table.primaryKey];
+
+	const extras: UpdateValues<R, K> = writePayload<R>(
+		applyTimestampsOnUpdate(
+			table.columns,
+			await facade.dehydrateAttributes(changes),
+			facade.$timestamps,
+		),
+		facade.$casts,
+	);
+
+	const scope = facade.scopeQuery(port.repository().query()).getOptions();
+
+	const record = await ports.mutation('updated', async (repository) => {
+		const record = await repository.incrementById(id, column, amount, extras, scope);
+
+		if (!record) {
+			throw new RecordNotFoundError(`${facade.name} ${String(id)} not found.`);
+		}
+
+		await getBindingPorts(getRepositoryBinding(repository)).publish('updated', record);
+
+		return record;
+	});
+
+	port.accept(record);
+	await runObservers(entity, 'updated');
+	await runObservers(entity, 'saved');
+
+	return entity;
+}
+
+export {
+	createOwnedModel,
+	deleteModel,
+	forceDeleteModel,
+	incrementModel,
+	insertOwnedModels,
+	prepareModelUpdate,
+	refreshModel,
+	restoreModel,
+	saveModel,
+};

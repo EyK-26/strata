@@ -12,7 +12,11 @@ import {
 	serviceTokenKey,
 } from '@getstrata/core/contracts/token';
 import { PersistenceError } from '@getstrata/core/database/errors';
-import { DATABASE_MANAGER_TOKEN, DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
+import {
+	DATABASE_MANAGER_TOKEN,
+	DATABASE_POOL_METRICS_TOKEN,
+	DATABASE_SESSION_TOKEN,
+} from '@getstrata/core/database/tokens';
 
 import { createDatabaseOwnership, DATABASE_OWNERSHIP_TOKEN } from '#strata-orm-internal';
 
@@ -320,6 +324,23 @@ function createDatabaseBindings(definition: DatabaseDefinition): readonly Servic
 		}),
 	);
 	declarations.push(
+		service(DATABASE_POOL_METRICS_TOKEN, {
+			lifetime: 'application',
+			dependencies: poolTokens,
+			create: (...pools) =>
+				Object.freeze({
+					snapshot: () =>
+						entries.map(({ name }, index) => {
+							const metrics = pools[index]?.metrics;
+
+							if (!metrics) {
+								throw new Error('Configured database pool does not expose metrics.');
+							}
+
+							return { connection: name, ...metrics.snapshot() };
+						}),
+				}),
+		}),
 		service(DATABASE_SESSION_TOKEN, {
 			lifetime: 'execution',
 			dependencies: [

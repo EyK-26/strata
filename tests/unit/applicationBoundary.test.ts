@@ -742,7 +742,7 @@ describe('extracted private database module boundaries', () => {
 		['src/core/database/modelQuery.ts', 'import {load} from "./unapprovedRelationLoader";'],
 		['src/core/database/modelRelationLoader.ts', 'import BaseRepository from "./baseRepository";'],
 		['src/core/database/modelRelationLoader.ts', 'import {ModelQuery} from "./modelQuery";'],
-		['src/core/database/rawPostgres.ts', 'import {testState} from "#strata-test-state";'],
+		['src/core/database/rawPostgres.ts', 'import {ownedHttpRoute} from "#strata-http-route";'],
 	])('rejects undeclared value access and unrelated private aliases in %s', (file, source) => {
 		expect(inspectModule(file, source).some((issue) => issue.rule === 'dependency')).toBe(true);
 	});

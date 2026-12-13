@@ -30,11 +30,8 @@ for (const boundary of ['poll', 'ack'] as const) {
 
 		const oracle = new RedisClient(url);
 
-		const previousVisibility = process.env.QUEUE_VISIBILITY_MS;
-
-		process.env.QUEUE_VISIBILITY_MS = '200';
 		await withQueuePersistence(async ({ services: failedJobs }) => {
-			const worker = new RedisStreamsWorker(url, failedJobs, jobRegistry, 0, [key]);
+			const worker = new RedisStreamsWorker(url, failedJobs, jobRegistry, 0, [key], undefined, 200);
 
 			let effects = 0;
 
@@ -85,12 +82,6 @@ for (const boundary of ['poll', 'ack'] as const) {
 				worker.close();
 				await oracle.del(streamQueueKey(key), `${streamQueueKey(key)}:invalid`);
 				oracle.close();
-
-				if (previousVisibility === undefined) {
-					delete process.env.QUEUE_VISIBILITY_MS;
-				} else {
-					process.env.QUEUE_VISIBILITY_MS = previousVisibility;
-				}
 			}
 		});
 	}, 10000);

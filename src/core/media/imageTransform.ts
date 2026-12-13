@@ -1,3 +1,5 @@
+import { normalizeMimeType } from '../http/mimeType';
+
 const IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -34,10 +36,6 @@ interface ImageTransformResult {
 	readonly contentType: 'image/jpeg' | 'image/png' | 'image/webp';
 	readonly width: number;
 	readonly height: number;
-}
-
-function normalizeMimeType(mimeType: string): string {
-	return mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
 }
 
 function isImageMimeType(mimeType: string): boolean {

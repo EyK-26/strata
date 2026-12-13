@@ -86,7 +86,9 @@ function createDatabaseSession(
 					return operations.operation(() => {
 						transactions.assertOutside();
 						try {
-							return Promise.resolve(pool.execute<Row>(statement)).catch((error: unknown) => {
+							return Promise.resolve(
+								pool.execute<Row>(statement, { signal: context.signal }),
+							).catch((error: unknown) => {
 								throw mapDatabaseError(error);
 							});
 						} catch (error) {

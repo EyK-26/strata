@@ -8,7 +8,6 @@ import {
 import {
 	assertValidSignature,
 	hasValidSignature,
-	signedUrl,
 	temporarySignedUrl,
 } from '@getstrata/core/http/signedUrl';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
@@ -92,25 +91,12 @@ describe('safeInternalRedirectPath', () => {
 });
 
 describe('signed URLs', () => {
-	test('a freshly signed URL without expires does not verify', () => {
-		expect(
-			hasValidSignature(
-				signedUrl(
-					'/invoices/9',
-					{},
-					requireConfiguredSecret(
-						['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
-						'signed-url-secret',
-						process.env,
-					),
-				),
-				requireConfiguredSecret(
-					['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
-					'signed-url-secret',
-					process.env,
-				),
-			),
-		).toBe(false);
+	test('expiry must remain an exact positive integer in range', () => {
+		const secret = 'test-signed-url-secret';
+
+		expect(() => temporarySignedUrl('/invoices/9', Number.MAX_SAFE_INTEGER, {}, secret)).toThrow(
+			'outside the supported range',
+		);
 	});
 
 	test('a freshly temporary signed URL verifies', () => {
@@ -136,8 +122,9 @@ describe('signed URLs', () => {
 	});
 
 	test('a tampered path does not verify', () => {
-		const signed = signedUrl(
+		const signed = temporarySignedUrl(
 			'/invoices/9',
+			60,
 			{},
 			requireConfiguredSecret(
 				['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
@@ -159,8 +146,9 @@ describe('signed URLs', () => {
 	});
 
 	test('a tampered query value does not verify', () => {
-		const signed = signedUrl(
+		const signed = temporarySignedUrl(
 			'/invoices',
+			60,
 			{ id: '9' },
 			requireConfiguredSecret(
 				['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],
@@ -355,8 +343,9 @@ describe('signed URLs', () => {
 	});
 
 	test('a signature made with a different secret does not verify', () => {
-		const signed = signedUrl(
+		const signed = temporarySignedUrl(
 			'/invoices/9',
+			60,
 			{},
 			requireConfiguredSecret(
 				['SIGNED_URL_SECRET', 'SESSION_SECRET', 'OAUTH_STATE_SECRET'],

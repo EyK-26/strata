@@ -208,7 +208,7 @@ function compileHttpRoute<T extends Request>(
 
 	if (options.admin) {
 		labels.push('admin');
-		chain.push(createRequireGlobalAdminMiddleware());
+		chain.push(createRequireGlobalAdminMiddleware(http?.authEvents));
 	}
 
 	if (options.ability !== undefined) {

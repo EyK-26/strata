@@ -1,4 +1,8 @@
-import { pinUrlToAddress, resolveSafeOutboundTarget } from '@getstrata/core/security/safeUrl';
+import {
+	type DnsLookup,
+	pinUrlToAddress,
+	resolveSafeOutboundTarget,
+} from '@getstrata/core/security/safeUrl';
 
 const DEFAULT_FETCH_TIMEOUT_MS = 10_000;
 
@@ -10,6 +14,7 @@ interface SafeFetchOptions {
 	resolveDns?: boolean;
 	production?: boolean;
 	allowPrivate?: boolean;
+	lookup?: DnsLookup;
 }
 
 type PinnedRequestInit = RequestInit & { tls?: { serverName: string } };
@@ -142,6 +147,7 @@ async function safeFetch(
 		allowHttp: options.allowHttp,
 		resolveDns: options.resolveDns ?? true,
 		allowPrivate: options.allowPrivate,
+		lookup: options.lookup,
 	};
 
 	const controller = new AbortController();

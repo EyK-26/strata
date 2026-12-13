@@ -14,12 +14,31 @@ const packageDirectory = resolve(
 
 const manifest = await readFile(join(packageDirectory, 'package.json'), 'utf8');
 
-assert.equal(JSON.parse(manifest).name, '@getstrata/core');
+const packageManifest = JSON.parse(manifest);
+
+assert.equal(packageManifest.name, '@getstrata/core');
+assert.equal(Object.hasOwn(packageManifest.exports, './testing'), false);
+assert.equal(Object.hasOwn(packageManifest.imports ?? {}, '#strata-test-state'), false);
+for (const path of [
+	'dist/entries/testing.js',
+	'dist/internal/testingState.js',
+	'dist/core/testing.d.ts',
+	'dist/core/testingState.d.ts',
+]) {
+	assert.equal(
+		await Bun.file(join(packageDirectory, path)).exists(),
+		false,
+		path + ' must be retired',
+	);
+}
+
 const root = await mkdtemp(join(tmpdir(), 'strata-core-cold-imports-'));
 
 const failures: unknown[] = [];
 
 const scenarios = [
+	['token-first', ['@getstrata/core/contracts/token']],
+	['auth-context-first', ['@getstrata/core/auth/authContext']],
 	['bindings-alone', ['@getstrata/core/database/bindings']],
 	['bindings-model', ['@getstrata/core/database/bindings', '@getstrata/core/database/model']],
 	['model-bindings', ['@getstrata/core/database/model', '@getstrata/core/database/bindings']],
@@ -56,7 +75,12 @@ try {
 		}
 		for (const name of entries) {
 			// A cold consumer with tracing disabled can resolve all other framework dependencies.
-			if (name.startsWith('.') || name === '@getstrata' || name === '@opentelemetry') {
+			if (
+				name.startsWith('.') ||
+				name === '@getstrata' ||
+				name === '@opentelemetry' ||
+				name === '@node-saml'
+			) {
 				continue;
 			}
 
@@ -91,6 +115,7 @@ try {
 			`import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 assert.throws(()=>createRequire(import.meta.url).resolve('@opentelemetry/api'));
+assert.throws(()=>createRequire(import.meta.url).resolve('@node-saml/node-saml'));
 // These are the FIRST framework imports in this fresh process.
 for(const specifier of ${JSON.stringify(imports)})await import(specifier);
 const [root,base,model,definitions,errors,jobs]=await Promise.all([
@@ -104,7 +129,8 @@ assert.throws(
  ()=>tracing.createTracingRuntimeIfEnabled({env:{OTEL_SDK_DISABLED:'true'},maxQueueSize:0}),
  /Invalid tracing maxQueueSize/,
 );
-const testing = await import('@getstrata/core/testing');
+const retiredTesting='@getstrata/core/testing';
+await assert.rejects(()=>import(retiredTesting));
 const uploadApi = await import('@getstrata/core/http/parseMultipartUpload');
 const httpApi = await import('@getstrata/core/http');
 assert.strictEqual(root.UploadedFile, uploadApi.UploadedFile);
@@ -123,29 +149,84 @@ const mediaPath = await mediaUpload.store(mediaStorage,'images');
 assert.deepEqual(new Uint8Array(await mediaStorage.get(mediaPath)),transformedImage.body);
 await mediaStorage.delete(mediaPath);
 for (const name of ['setNodeSamlLoaderForTests','resetMemoryThrottleForTests','resetMemoryLoginThrottleForTests','resetDnsLookupForTests','setDnsLookupForTests']) {
- assert.equal(name in root, false, name+' belongs only to the testing surface');
- assert.equal(typeof testing[name], 'function', name+' must be available to tests');
+ assert.equal(name in root, false, name+' must be replaced by an owner-injected dependency');
 }
-for (const subpath of ${JSON.stringify(Object.keys(JSON.parse(manifest).exports).filter((name) => name !== './testing'))}) {
+for (const subpath of ${JSON.stringify(Object.keys(JSON.parse(manifest).exports))}) {
  const specifier = subpath === '.' ? '@getstrata/core' : '@getstrata/core/'+subpath.slice(2);
  const normal=await import(specifier);
+ for (const [name,value] of Object.entries(normal)) {
+  if(name !== 'default' && name in root) assert.strictEqual(value,root[name],specifier+' must share '+name);
+ }
  for(const name of Object.keys(normal))assert.equal(name.endsWith('ForTests'),false,specifier+' must not expose '+name);
 }
-// Each entry inlines its own copy of appKeyPrefix; the development secret store must still be one per process.
+// Development secrets and their carriers retain identity across public entry paths.
 const devEnv={APP_ENV:'local',APP_KEY_PREFIX:'cold-import'};
 const keyPrefixApi=await import('@getstrata/core/runtime/appKeyPrefix');
 const jwtApi=await import('@getstrata/core/auth/jwt');
+assert.equal('signJwt' in keyPrefixApi,false);
+assert.equal('Model' in keyPrefixApi,false);
 const rootJwtSecret=root.requireConfiguredSecret(['JWT_SECRET'],'jwt-secret',devEnv);
 assert.equal(keyPrefixApi.requireConfiguredSecret(['JWT_SECRET'],'jwt-secret',devEnv),rootJwtSecret);
 assert.equal(jwtApi.jwtOptionsFromEnvironment(devEnv).secret,rootJwtSecret);
 assert.notEqual(keyPrefixApi.requireConfiguredSecret(['JWT_SECRET'],'jwt-secret',{...devEnv,APP_KEY_PREFIX:'other-app'}),rootJwtSecret);
-const throttle=root.createMemoryThrottleMiddleware({maxAttempts:1,decaySeconds:60});
+// Each owner captures its dependencies instead of consulting mutable package state.
+const throttleApi=await import('@getstrata/core/http/memoryThrottleMiddleware');
+let throttleNow=0;
+const throttle=root.createMemoryThrottleMiddleware({maxAttempts:1,decaySeconds:60,now:()=>throttleNow});
+const otherThrottle=throttleApi.createMemoryThrottleMiddleware({maxAttempts:1,decaySeconds:60,now:()=>0});
 const throttleRequest=new Request('https://example.test/');
-await throttle(throttleRequest,async()=>new Response('ok'));
-assert.equal((await throttle(throttleRequest,async()=>new Response('ok'))).status,429);
-testing.resetMemoryThrottleForTests();
-assert.equal((await throttle(throttleRequest,async()=>new Response('ok'))).status,200);
-throttle.dispose();
+try{
+ for(const owner of [throttle,otherThrottle]){
+  assert.equal((await owner(throttleRequest,async()=>new Response('ok'))).status,200);
+  assert.equal((await owner(throttleRequest,async()=>new Response('ok'))).status,429);
+ }
+ throttleNow+=60000;
+ assert.equal((await throttle(throttleRequest,async()=>new Response('ok'))).status,200);
+ assert.equal((await otherThrottle(throttleRequest,async()=>new Response('ok'))).status,429);
+}finally{throttle.dispose();otherThrottle.dispose();}
+const outbound=await import('@getstrata/core/security/safeUrl');
+let firstDns=0,secondDns=0;
+const [firstTarget,secondTarget]=await Promise.all([
+ outbound.resolveSafeOutboundTarget('https://owned.invalid/hook',{production:true,lookup:async()=>{
+  firstDns++;await Promise.resolve();return [{address:'1.1.1.1',family:4}];
+ }}),
+ outbound.resolveSafeOutboundTarget('https://owned.invalid/hook',{production:true,lookup:async()=>{
+  secondDns++;await Promise.resolve();return [{address:'2.2.2.2',family:4}];
+ }}),
+]);
+assert.deepEqual(firstTarget.addresses,['1.1.1.1']);
+assert.deepEqual(secondTarget.addresses,['2.2.2.2']);
+assert.equal(firstDns,1);assert.equal(secondDns,1);
+await assert.rejects(()=>outbound.resolveSafeOutboundTarget('https://owned.invalid/hook',{
+ production:true,allowPrivate:true,lookup:async()=>[{address:'127.0.0.1',family:4}],
+}),/blocked host/);
+const samlApi=await import('@getstrata/core/auth/saml/samlServiceProvider');
+let samlLoads=0;
+const samlLoader=label=>async()=>{
+ samlLoads++;
+ return {SAML:class{
+  async getAuthorizeUrlAsync(){return label;}
+  async validatePostResponseAsync(){return {profile:null,loggedOut:false};}
+ }};
+};
+const samlOptions={
+ idpSsoUrl:'https://idp.invalid/sso',idpCert:'synthetic-certificate',
+ spEntityId:'https://app.invalid/metadata',acsUrl:'https://app.invalid/acs',
+ idpIssuer:'https://idp.invalid/metadata',
+ replayStore:new samlApi.InMemorySamlAssertionReplayStore(),
+ loadNodeSaml:samlLoader('first'),
+};
+const firstSaml=new samlApi.SamlServiceProvider(samlOptions);
+samlOptions.loadNodeSaml=samlLoader('second');
+const secondSaml=root.createSamlServiceProvider({
+ ...samlOptions,replayStore:new samlApi.InMemorySamlAssertionReplayStore(),
+});
+assert.deepEqual(await Promise.all([
+ firstSaml.authorizationUrl('state'),secondSaml.authorizationUrl('state'),
+]),['first','second']);
+assert.equal(samlLoads,2);
+assert.equal(await firstSaml.authorizationUrl('again'),'first');
+assert.equal(samlLoads,2);
 const authOutcome = await import('@getstrata/core/auth/authOutcome');
 const persistence = await import('@getstrata/core/database/errors');
 assert.strictEqual(root.AuthenticationRequiredError, authOutcome.AuthenticationRequiredError);
@@ -160,6 +241,13 @@ assert.strictEqual(root.BaseRepository,base.BaseRepository);
 assert.strictEqual(base.default,base.BaseRepository);
 assert.strictEqual(root.Model,model.Model);
 assert.strictEqual(model.defineModel,root.defineModel);
+const tokens = await import('@getstrata/core/contracts/token');
+const registry = await import('@getstrata/core/queue/jobRegistry');
+const services = await import('@getstrata/core/contracts/services');
+assert(tokens.isServiceToken(registry.QUEUE_JOB_REGISTRY_TOKEN));
+services.valueService(registry.QUEUE_JOB_REGISTRY_TOKEN,new registry.JobRegistry());
+assert.throws(()=>services.valueService({name:'core.queueJobRegistry'},new registry.JobRegistry()));
+assert.strictEqual(definitions.defineModel,root.defineModel);
 // Exercise construction too: identical class exports alone cannot detect duplicated definition brands.
 const bindings = await import('@getstrata/core/database/bindings');
 class ColdModel extends model.defineModel({table:'cold_models',fields:{id:model.field.number(),body:model.field.string()}}) {}

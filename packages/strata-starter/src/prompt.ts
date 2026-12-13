@@ -47,6 +47,7 @@ const EXTRA_CHOICES = [
 	{ value: 'metrics', label: 'metrics: Prometheus token' },
 	{ value: 'oauthGithub', label: 'oauth-github: GitHub cookie login at /auth/github' },
 	{ value: 'oidc', label: 'oidc: OIDC cookie login at /auth/oidc (PKCE cookie)' },
+	{ value: 'saml', label: 'saml: SAML cookie login at /auth/saml (HTTPS required)' },
 	{ value: 'billing', label: 'billing: Stripe webhook stub + GET /api/v1/billing/subscription' },
 	{ value: 'webhooks', label: 'webhooks: outbound event delivery (webhook.dispatch)' },
 ] as const;
@@ -202,7 +203,7 @@ async function promptExtras(
 			choices.map((choice) => ({
 				value: choice.value,
 				label: choice.label,
-				enabled: extras[choice.value],
+				enabled: extras[choice.value] ?? false,
 			})),
 		),
 	);

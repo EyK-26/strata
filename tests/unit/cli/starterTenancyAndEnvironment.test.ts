@@ -12,7 +12,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
-import { resolveEncryptionKey } from '@getstrata/core/crypto/fieldEncryption';
+import {
+	createFieldEncryptionCodec,
+	resolveFieldEncryptionKeyring,
+} from '@getstrata/core/crypto/fieldEncryption';
+import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 
 import { createProjectEnvironment } from '../../../packages/strata-starter/src/createEnvironment.ts';
@@ -48,7 +52,9 @@ function readEnvironment(directory: string): Record<string, string> {
 			.map((line) => {
 				const separator = line.indexOf('=');
 
-				return [line.slice(0, separator), line.slice(separator + 1)];
+				const value = line.slice(separator + 1);
+
+				return [line.slice(0, separator), value.startsWith("'") ? value.slice(1, -1) : value];
 			}),
 	);
 }
@@ -149,7 +155,15 @@ describe('starter tenancy and private environment contract', () => {
 
 			expect(new Set(keys.map((key) => env[key])).size).toBe(keys.length);
 			expect(env.SESSION_SECRET).toBeUndefined();
-			expect(csrfTokenOptionsFromEnvironment(env).secret === env.CSRF_SECRET).toBe(true);
+			const formKey = csrfTokenOptionsFromEnvironment(env).secret;
+
+			expect(formKey).not.toBe(env.CSRF_SECRET);
+			expect(formKey).toBe(
+				csrfTokenOptionsFromEnvironment({ CSRF_SECRET: env.CSRF_SECRET }).secret,
+			);
+			expect(formKey).not.toBe(
+				csrfTokenOptionsFromEnvironment({ CSRF_SECRET: 'another-project' }).secret,
+			);
 			expect(statSync(join(first, '.env')).mode & 0o777).toBe(0o600);
 			expect(sources).toEqual(sourceFiles(second));
 			expect(sources['.env.example']).toContain('TOKEN_HASH_PEPPER=dev-token-pepper-change-me');
@@ -188,7 +202,6 @@ describe('starter tenancy and private environment contract', () => {
 			'JWT_SECRET',
 			'TOKEN_HASH_PEPPER',
 			'OAUTH_STATE_SECRET',
-			'KMS_ENCRYPTION_KEY',
 			'METRICS_TOKEN',
 			'SCIM_BEARER_TOKEN',
 		];
@@ -198,7 +211,9 @@ describe('starter tenancy and private environment contract', () => {
 		}
 
 		expect(new Set(keys.map((key) => env[key])).size).toBe(keys.length);
-		expect(resolveEncryptionKey(env)?.byteLength).toBe(32);
+		expect(resolveFieldEncryptionKeyring(env)?.version).toBe(2);
+		expect(env.FEATURE_FIELD_ENCRYPTION).toBe('false');
+		expect(example).toContain('\nKMS_ENCRYPTION_KEYRING=\n');
 		expect(env.CSRF_SECRET).toBeUndefined();
 		expect(env.SIGNED_URL_SECRET).toBeUndefined();
 		expect(env.STRIPE_WEBHOOK_SECRET).toBe('whsec_change-me');
@@ -212,6 +227,87 @@ describe('starter tenancy and private environment contract', () => {
 		]) {
 			expect(example.split('\n').includes(`${key}=${env[key]}`)).toBe(true);
 		}
+	});
+
+	test('private MFA keyrings are independent, usable and kept out of source and output', () => {
+		const plan = compileStarterFeatures(
+			layersFromFlags(parseCreateStrataArgs(['app', '--yes', '--auth=cookie', '--mfa'])),
+		);
+
+		const first = temporaryDirectory();
+
+		const second = temporaryDirectory();
+
+		const example = renderEnvExample('app', plan);
+
+		const log = spyOn(console, 'log').mockImplementation(() => {});
+
+		try {
+			createProjectEnvironment(first, 'app', plan);
+			createProjectEnvironment(second, 'app', plan);
+			const env = readEnvironment(first);
+
+			const other = readEnvironment(second);
+
+			const config = JSON.parse(env.KMS_ENCRYPTION_KEYRING ?? 'null');
+
+			const otherConfig = JSON.parse(other.KMS_ENCRYPTION_KEYRING ?? 'null');
+
+			const encryptionKey = config.encryptionKeys.local;
+
+			const lookupKey = config.lookupKey;
+
+			for (const key of [encryptionKey, lookupKey]) {
+				expect(/^[0-9a-f]{64}$/.test(key)).toBe(true);
+				expect(example.includes(key)).toBe(false);
+				expect(JSON.stringify(log.mock.calls).includes(key)).toBe(false);
+			}
+
+			expect(encryptionKey).not.toBe(lookupKey);
+			expect(encryptionKey).not.toBe(otherConfig.encryptionKeys.local);
+			expect(lookupKey).not.toBe(otherConfig.lookupKey);
+			expect(config.version).toBe(2);
+			expect(env.FEATURE_MFA).toBe('true');
+			expect(createFieldEncryptionCodec(env).isFieldEncryptionEnabled()).toBe(false);
+			const secrets = createMfaSecretCodec(env);
+
+			expect(secrets.revealMfaSecret(secrets.protectMfaSecret('secret'))).toBe('secret');
+			expect(statSync(join(first, '.env')).mode & 0o777).toBe(0o600);
+			const parsedByBun = Bun.spawnSync(
+				[
+					process.execPath,
+					'--env-file',
+					join(first, '.env'),
+					'-e',
+					"import {createMfaSecretCodec} from '@getstrata/core/crypto/mfaSecret';" +
+						'const codec=createMfaSecretCodec(process.env);' +
+						"if(codec.revealMfaSecret(codec.protectMfaSecret('probe'))!=='probe')" +
+						"throw new Error('Keyring roundtrip failed');",
+				],
+				{
+					cwd: join(import.meta.dir, '../../..'),
+					env: { PATH: process.env.PATH ?? '' },
+					stdout: 'pipe',
+					stderr: 'pipe',
+				},
+			);
+
+			expect(parsedByBun.exitCode).toBe(0);
+			expect(parsedByBun.stdout.byteLength).toBe(0);
+			createProjectEnvironment(first, 'app', plan);
+			expect(readEnvironment(first).KMS_ENCRYPTION_KEYRING).toBe(env.KMS_ENCRYPTION_KEYRING);
+		} finally {
+			log.mockRestore();
+		}
+
+		const plain = temporaryDirectory();
+
+		createProjectEnvironment(plain, 'plain', compileStarterFeatures(defaultLayers()));
+		const env = readEnvironment(plain);
+
+		expect(env.KMS_ENCRYPTION_KEYRING).toBeUndefined();
+		expect(createFieldEncryptionCodec(env).isFieldEncryptionEnabled()).toBe(false);
+		expect(() => createMfaSecretCodec(env)).not.toThrow();
 	});
 
 	test('exclusive creation preserves an existing environment and symlink target', () => {

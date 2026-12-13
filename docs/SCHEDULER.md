@@ -35,7 +35,7 @@ A lease is not a database fencing token and cannot stop a paused process or unco
 
 `coordination: "single-runner"` or `SCHEDULER_COORDINATION=single-runner` selects one-process operation; development defaults to it. Each Schedule instance retains an active lease and completed minute high-water mark per registered task, bounded by the task limit. It suppresses same/older minutes and overlap in that instance, but state is lost on restart. Separate Schedule instances/processes do not coordinate. Configure this explicitly in production only when the deployment truly has one scheduler process. It is never a Redis outage fallback.
 
-Published root and scheduler subpath exports share `appSchedule` and class identity. CLI `schedule:run` and the in-process cron runner use the same coordination policy and preserve phased drain/flush/close behavior. Configure coordination before launching them; workers and HTTP replicas do not select independent scheduler namespaces.
+Published root and scheduler subpath exports share class identity. Create a `Schedule` for each application and pass it to `runDueScheduledTasks`; the process-global `appSchedule` and implicit schedule selection have been removed. CLI `schedule:run` and the in-process cron runner use the same coordination policy and preserve phased drain/flush/close behavior. Configure coordination before launching them; workers and HTTP replicas do not select independent scheduler namespaces.
 
 Tests include three actual Bun runners against Redis, owner SIGKILL/replay, repeated ticks, slow renewal across minute boundaries, stale-owner checks, application namespace isolation, handler failure/retry, lease-loss cancellation and admission shutdown during an outstanding claim.
 

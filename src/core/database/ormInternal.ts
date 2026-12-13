@@ -367,3 +367,48 @@ export class JsonScalarParameter {
 }
 
 export { assertNoOwnedTransaction, runOwnedSession, runWithTransactionLineage };
+
+/** A synchronous, one-use hint for a canonical built-in delegation, never ambient authority. */
+const ormDelegations = new WeakSet<object>();
+
+type OrmRun = <T>(work: () => T | Promise<T>) => Promise<T>;
+
+function delegateOrmTerminal<A extends unknown[], V>(
+	owner: object,
+	actual: (...args: A) => V,
+	canonical: unknown,
+	...args: A
+): V {
+	if (actual !== canonical) {
+		return actual.apply(owner, args);
+	}
+
+	ormDelegations.add(owner);
+	try {
+		return actual.apply(owner, args);
+	} finally {
+		ormDelegations.delete(owner);
+	}
+}
+
+function ormTerminalRun(owner: object, run: OrmRun, assertActive: () => void): OrmRun {
+	if (!ormDelegations.delete(owner)) {
+		return run;
+	}
+
+	return (work) =>
+		Promise.resolve().then(() => {
+			assertActive();
+
+			return work();
+		});
+}
+
+export { delegateOrmTerminal, ormTerminalRun };
+
+export {
+	builtinModelConstructor,
+	constructHydratedModel,
+	takeHydrationState,
+	withHydrationState,
+} from './modelHydration';

@@ -326,9 +326,11 @@ try {
 	} else if (spec.mode === 'native-bind-close-failure') {
 		assert.equal(first.owner.state.cleanup, 'failed');
 		assert.deepEqual([...first.owner.state.retainedResources].sort(), [
+			'application.logging',
 			'bootstrap.providers',
 			'core.database.pool.main',
 			'database.readiness',
+			'http.health.probes',
 			'starter.cache',
 			'starter.queue',
 		]);
@@ -342,7 +344,7 @@ try {
 		await released(first, true);
 		await assertClosedAdmission(first);
 		report.retryDisposition =
-			'Not attempted: provider close failed; the owner retains provider ownership and its backing database, readiness, cache, and queue resources.';
+			'Not attempted: provider close failed; the owner retains provider ownership and its logging, database, readiness, health, cache and queue resources.';
 	} else if (drainFailed) {
 		assert.ok(leaves(error).includes(first.drainError));
 		assert.equal(

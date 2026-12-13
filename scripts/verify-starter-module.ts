@@ -89,7 +89,12 @@ const env = {
 	SESSION_SECRET: 'owned-module-session-secret-at-least-32-characters',
 	JWT_SECRET: 'owned-module-jwt-secret-at-least-32-characters',
 	TOKEN_HASH_PEPPER: 'owned-module-pepper',
-	KMS_ENCRYPTION_KEY: 'a'.repeat(64),
+	KMS_ENCRYPTION_KEYRING: JSON.stringify({
+		version: 2,
+		activeKeyId: 'fixture',
+		encryptionKeys: { fixture: 'a'.repeat(64) },
+		lookupKey: Buffer.alloc(32, 241).toString('hex'),
+	}),
 	CACHE_DRIVER: redisServices ? 'redis' : 'array',
 	QUEUE_DRIVER: redisServices ? 'redis' : 'sync',
 	MAIL_DRIVER: 'smtp',

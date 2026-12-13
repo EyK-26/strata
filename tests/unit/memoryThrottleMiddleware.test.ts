@@ -4,7 +4,6 @@ import { runWithAuthUser } from '@getstrata/core/auth/authContext';
 import { createMemoryThrottleMiddleware } from '@getstrata/core/http/memoryThrottleMiddleware';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
-import { resetMemoryThrottleForTests } from '@getstrata/core/testing';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
@@ -107,11 +106,14 @@ describe('createMemoryThrottleMiddleware', () => {
 		expect((await second(request, next)).status).toBe(200);
 	});
 
-	test('resetMemoryThrottleForTests clears buckets on existing middleware', async () => {
+	test('an injected monotonic clock expires only this middleware window', async () => {
+		let now = 0;
+
 		const middleware = createMemoryThrottleMiddleware({
 			maxAttempts: 1,
 			decaySeconds: 60,
 			keyPrefix: 'test-throttle-reset:',
+			now: () => now,
 		});
 
 		const next = async () => Response.json({ ok: true });
@@ -121,7 +123,7 @@ describe('createMemoryThrottleMiddleware', () => {
 		expect((await middleware(request, next)).status).toBe(200);
 		expect((await middleware(request, next)).status).toBe(429);
 
-		resetMemoryThrottleForTests();
+		now += 60_000;
 
 		expect((await middleware(request, next)).status).toBe(200);
 	});

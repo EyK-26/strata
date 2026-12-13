@@ -50,14 +50,17 @@ test('template failures propagate instead of producing a successful blank page',
 });
 
 test('two app providers and interleaved requests retain isolated shared data', async () => {
+	const env = { APP_ENV: 'test', FRONTEND_MODE: 'react' };
+
 	const previousMode = process.env.FRONTEND_MODE;
 
-	process.env.FRONTEND_MODE = 'react';
+	process.env.FRONTEND_MODE = 'api';
 	try {
 		const containers = [new ServiceContainer(), new ServiceContainer()];
 
 		for (const [index, container] of containers.entries()) {
 			const provider = createViewProvider({
+				env,
 				renderPage: (_name, props) => {
 					const user = props.currentUser as { email: string };
 
@@ -97,7 +100,7 @@ test('two app providers and interleaved requests retain isolated shared data', a
 		}
 
 		const csrf = Array.from({ length: 8 }, () =>
-			createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(process.env)),
+			createCsrfTokenCookie(csrfTokenOptionsFromEnvironment(env)),
 		);
 
 		const result = await Promise.all(

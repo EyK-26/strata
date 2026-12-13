@@ -15,10 +15,12 @@ import { CORE_CACHE_TOKEN as cacheToken } from '@getstrata/core/cache/tokens';
 import { configInteger, parseApplicationConfig } from '@getstrata/core/config/applicationConfig';
 import * as Container from '@getstrata/core/contracts/container';
 import * as Execution from '@getstrata/core/contracts/executionContext';
+import * as ExecutionOperations from '@getstrata/core/contracts/executionOperations';
 import * as ServiceTokens from '@getstrata/core/contracts/serviceTokens';
 import { CORE_CACHE_TOKEN as serviceToken } from '@getstrata/core/contracts/serviceTokens';
 import * as Services from '@getstrata/core/contracts/services';
 import * as Tokens from '@getstrata/core/contracts/token';
+import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import * as Mail from '@getstrata/core/mail/mailer';
 import * as AppQueue from '@getstrata/core/queue/createAppQueue';
 import * as JobRegistries from '@getstrata/core/queue/jobRegistry';
@@ -50,6 +52,8 @@ const publicModules: Record<string, Record<string, unknown>> = {
 	core: Root,
 	serviceTokens: ServiceTokens,
 	executionContext: Execution,
+	executionOperations: ExecutionOperations,
+	databaseTokens: { DATABASE_SESSION_TOKEN },
 	runtime: Runtime,
 	view: Views,
 	bootstrap: BootstrapRoot,
@@ -91,6 +95,8 @@ const expectedOpaque = [
 	'CORE_VIEW_TOKEN',
 	'FAILED_JOB_SERVICE_TOKEN',
 	'CORE_EXECUTION_CONTEXT_TOKEN',
+	'CORE_EXECUTION_OPERATIONS_TOKEN',
+	'DATABASE_SESSION_TOKEN',
 	'CORE_HTTP_CLEANUP_TOKEN',
 	'CORE_PUBLIC_TENANCY_TOKEN',
 	'CORE_TENANT_RESOLVER_TOKEN',
@@ -112,6 +118,7 @@ for (const create of [granularViewProvider]) {
 	const config = new Container.ConfigStore();
 	const provider = create({
 		enabled: true,
+		env: { APP_ENV: 'test' },
 		renderPage: (_name, props) => `<p>${props.label}</p>`,
 		data: { loadUser: async () => null },
 	});
@@ -161,6 +168,7 @@ try {
 				},
 				granularViewProvider({
 					enabled: true,
+					env: { APP_ENV: 'test' },
 					renderPage: (_name, props) => `<p>${props.label}:${props.message}</p>`,
 					data: { extra: { label } },
 				}),

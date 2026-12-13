@@ -1,0 +1,290 @@
+import { expect, test } from 'bun:test';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { devCommand } from '../../../packages/strata-cli/src/commands/dev.ts';
+import { watchDevDiscovery } from '../../../packages/strata-cli/src/devDiscovery.ts';
+import { runDevServer } from '../../../packages/strata-cli/src/devServer.ts';
+
+const cli = join(import.meta.dir, '../../../packages/strata-cli/cli.ts');
+
+interface Event {
+	kind: string;
+	pid: number;
+	signal?: string;
+	markers?: string[];
+}
+
+async function events(root: string): Promise<Event[]> {
+	try {
+		const text = await readFile(join(root, 'events'), 'utf8');
+
+		return text
+			.trim()
+			.split('\n')
+			.filter(Boolean)
+			.map((line) => JSON.parse(line));
+	} catch {
+		return [];
+	}
+}
+
+async function until(predicate: () => Promise<boolean>): Promise<void> {
+	const deadline = Date.now() + 6000;
+
+	while (Date.now() < deadline) {
+		if (await predicate()) {
+			return;
+		}
+
+		await Bun.sleep(15);
+	}
+
+	throw new Error('Development child did not reach the expected state.');
+}
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+	test(`dev discovers new files, joins old children and preserves ${signal} teardown`, async () => {
+		const root = await mkdtemp(join(tmpdir(), 'strata-dev-discovery-'));
+
+		let child: Bun.Subprocess<'ignore', 'pipe', 'pipe'> | undefined;
+
+		let observation: Promise<[number, string, string]> | undefined;
+
+		try {
+			await writeFile(
+				join(root, 'strata.config.ts'),
+				`
+export default {server:"server.ts",migrate:"migrate.ts",modulesDirectory:"domains"};
+`,
+			);
+			await writeFile(
+				join(root, 'migrate.ts'),
+				`
+import {appendFile} from "node:fs/promises";
+await appendFile("migration-events","import\\n");
+export async function migrate(){await appendFile("migration-events","migrate\\n");}
+export async function close(){await appendFile("migration-events","close\\n");}
+`,
+			);
+			await writeFile(
+				join(root, 'server.ts'),
+				`
+import {appendFile,open,unlink} from "node:fs/promises";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
+const lock=await open("active","wx");
+await lock.close();
+const keepAlive=setInterval(()=>{},1000);
+const deadline=setTimeout(()=>process.exit(99),10000);
+let draining=false;
+for(const signal of ["SIGINT","SIGTERM"]){
+  process.on(signal,async()=>{
+    if(draining)return;
+    draining=true;
+    await appendFile("events",JSON.stringify({kind:"draining",pid:process.pid,signal})+"\\n");
+    await Bun.sleep(80);
+    await unlink("active");
+    await appendFile("events",JSON.stringify({kind:"exit",pid:process.pid,signal})+"\\n");
+    clearInterval(keepAlive);
+    clearTimeout(deadline);
+    process.exit(7);
+  });
+}
+const markers=[];
+for(const directory of ["src/jobs","src/listeners","domains","src/db/migrations"]){
+  try{
+    for await(const file of new Bun.Glob("**/*.ts").scan({cwd:directory})){
+      const entry=await import(pathToFileURL(join(process.cwd(),directory,file)).href);
+      markers.push(entry.marker);
+    }
+  }catch(error){
+    if(error.code!=="ENOENT")throw error;
+  }
+}
+await appendFile("events",JSON.stringify({kind:"start",pid:process.pid,markers})+"\\n");
+`,
+			);
+			const migrate = signal === 'SIGTERM';
+
+			child = Bun.spawn(
+				[process.execPath, '--no-env-file', cli, 'dev', ...(migrate ? ['--migrate'] : [])],
+				{
+					cwd: root,
+					stdin: 'ignore',
+					stdout: 'pipe',
+					stderr: 'pipe',
+					timeout: 14000,
+					killSignal: 'SIGKILL',
+				},
+			);
+			observation = Promise.all([
+				child.exited,
+				new Response(child.stdout).text(),
+				new Response(child.stderr).text(),
+			]);
+
+			await until(async () => (await events(root)).some((event) => event.kind === 'start'));
+
+			const expected: string[] = [];
+
+			for (const [directory, marker] of [
+				['src/jobs/nested', 'job'],
+				['src/listeners/nested', 'listener'],
+				['domains/nested', 'module'],
+				['src/db/migrations', 'migration'],
+			] as const) {
+				expected.push(marker);
+				await mkdir(join(root, directory), { recursive: true });
+				await writeFile(join(root, directory, 'new.ts'), `export const marker="${marker}";`);
+				await until(async () =>
+					(await events(root)).some(
+						(event) =>
+							event.kind === 'start' && expected.every((value) => event.markers?.includes(value)),
+					),
+				);
+			}
+
+			// Several additions while a restart drains must coalesce into serialized owners.
+			const before = (await events(root)).filter((event) => event.kind === 'draining').length;
+
+			await writeFile(join(root, 'src/jobs/nested/trigger.ts'), 'export const marker="trigger";');
+
+			await until(
+				async () =>
+					(await events(root)).filter((event) => event.kind === 'draining').length > before,
+			);
+			await Promise.all(
+				Array.from({ length: 12 }, (_, index) =>
+					writeFile(
+						join(root, `domains/nested/burst-${index}.ts`),
+						`export const marker="burst-${index}";`,
+					),
+				),
+			);
+			await until(async () =>
+				(await events(root)).some(
+					(event) =>
+						event.kind === 'start' &&
+						event.markers?.includes('trigger') &&
+						Array.from({ length: 12 }, (_, index) => `burst-${index}`).every((marker) =>
+							event.markers?.includes(marker),
+						),
+				),
+			);
+
+			// Let the poller observe the burst after a child that already saw those files booted.
+			await Bun.sleep(350);
+			await until(async () => (await events(root)).at(-1)?.kind === 'start');
+			child.kill(signal);
+			const [code, , stderr] = await observation;
+
+			expect(code).toBe(7);
+			expect(stderr).not.toContain('EEXIST');
+			const history = await events(root);
+
+			let previous: Event | undefined;
+
+			for (const event of history) {
+				if (event.kind === 'start' && previous) {
+					expect(previous.kind).toBe('exit');
+					expect(event.pid).not.toBe(previous.pid);
+				}
+
+				previous = event;
+			}
+
+			expect(history.at(-1)).toMatchObject({ kind: 'exit', signal });
+			expect(await Bun.file(join(root, 'active')).exists()).toBe(false);
+
+			if (migrate) {
+				expect(await readFile(join(root, 'migration-events'), 'utf8')).toBe(
+					'import\nmigrate\nclose\n',
+				);
+			} else {
+				expect(await Bun.file(join(root, 'migration-events')).exists()).toBe(false);
+			}
+		} finally {
+			if (child?.exitCode === null && child.signalCode === null) {
+				child.kill('SIGTERM');
+				await Bun.sleep(150);
+
+				if (child.exitCode === null && child.signalCode === null) {
+					child.kill('SIGTERM');
+				}
+			}
+
+			await observation;
+			await rm(root, { recursive: true, force: true });
+		}
+	}, 18000);
+}
+
+test('discovery polling ignores content edits and joins its timer on close', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-dev-poll-'));
+
+	const controller = new AbortController();
+
+	let changes = 0;
+
+	await mkdir(join(root, 'src/jobs'), { recursive: true });
+	await writeFile(join(root, 'src/jobs/job.ts'), 'export const value=1;');
+	const watcher = await watchDevDiscovery(
+		{ root },
+		() => {
+			changes++;
+		},
+		controller.signal,
+	);
+
+	try {
+		await writeFile(join(root, 'src/jobs/job.ts'), 'export const value=2;');
+		await mkdir(join(root, 'outside'), { recursive: true });
+		await writeFile(join(root, 'outside/hidden.ts'), 'export const value=4;');
+		await symlink(join(root, 'outside'), join(root, 'src/jobs/linked'), 'dir');
+		await Bun.sleep(350);
+		expect(changes).toBe(0);
+		await rm(join(root, 'src/jobs/job.ts'));
+		await until(async () => changes === 1);
+		controller.abort();
+		await watcher.completion;
+		await watcher.close();
+		await writeFile(join(root, 'src/jobs/after.ts'), 'export const value=3;');
+		await Bun.sleep(200);
+		expect(changes).toBe(1);
+	} finally {
+		await watcher.close();
+		await rm(root, { recursive: true, force: true });
+	}
+});
+
+test('dev rejects unsupported options before migration or spawning', async () => {
+	await expect(devCommand({ root: '/', server: '/missing' }, ['--force'])).rejects.toThrow(
+		'dev supports only --migrate.',
+	);
+});
+
+test('dev natural child completion preserves status and removes its signal relays', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-dev-exit-'));
+
+	const sigint = () => {};
+
+	const sigterm = () => {};
+
+	process.on('SIGINT', sigint);
+	process.on('SIGTERM', sigterm);
+	const beforeInt = process.listeners('SIGINT');
+
+	const beforeTerm = process.listeners('SIGTERM');
+
+	try {
+		expect(await runDevServer({ root }, ['--eval', 'process.exit(3)'])).toBe(3);
+		expect(process.listeners('SIGINT')).toEqual(beforeInt);
+		expect(process.listeners('SIGTERM')).toEqual(beforeTerm);
+	} finally {
+		process.off('SIGINT', sigint);
+		process.off('SIGTERM', sigterm);
+		await rm(root, { recursive: true, force: true });
+	}
+});

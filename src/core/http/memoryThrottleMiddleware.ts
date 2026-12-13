@@ -1,5 +1,3 @@
-import { testState } from '#strata-test-state';
-
 import {
 	BoundedThrottleStore,
 	type MemoryThrottleStats,
@@ -24,6 +22,8 @@ interface MemoryThrottleStoreOptions extends MemoryThrottleStorageOptions {
 	 * Live buckets are never evicted: evicting one would reset a client's lockout.
 	 */
 	overflowIdentities?: number;
+	/** Per-store monotonic clock, useful for deterministic window testing. */
+	now?: () => number;
 }
 
 interface MemoryThrottleOptions extends MemoryThrottleStoreOptions, ThrottlePolicy {}
@@ -38,11 +38,6 @@ const MAX_OVERFLOW_LIMITS = 1024;
 /** Distinct scope and window pairs; they come from code, so more means a misuse. */
 const MAX_PARTITIONS = 64;
 
-/** Test resets of either throttle family clear every memory store. */
-function testGeneration(): number {
-	return testState.throttleGeneration + testState.loginThrottleGeneration;
-}
-
 function assertOverflowIdentities(value: number): number {
 	if (!Number.isSafeInteger(value) || value < 1 || value > 1_000_000) {
 		throw new Error('Invalid memory throttle overflow size.');
@@ -53,6 +48,10 @@ function assertOverflowIdentities(value: number): number {
 
 /** Validates options without building a store, so a misconfiguration fails at boot. */
 function assertMemoryThrottleStoreOptions(options: MemoryThrottleStoreOptions = {}): void {
+	if (options.now !== undefined && typeof options.now !== 'function') {
+		throw new TypeError('Memory throttle clock must be a function.');
+	}
+
 	memoryThrottleStorageBounds(options);
 	assertOverflowIdentities(options.overflowIdentities ?? 100);
 }
@@ -63,16 +62,17 @@ function assertMemoryThrottleStoreOptions(options: MemoryThrottleStoreOptions = 
  * order still orders expiry, so pruning stays O(1) per attempt.
  */
 function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): MemoryThrottleStore {
+	assertMemoryThrottleStoreOptions(options);
 	const bounds = memoryThrottleStorageBounds(options);
 
 	const overflowIdentities = assertOverflowIdentities(options.overflowIdentities ?? 100);
+
+	const now = options.now ?? (() => performance.now());
 
 	const partitions = new Map<
 		string,
 		{ readonly buckets: BoundedThrottleStore; readonly overflow: BoundedThrottleStore }
 	>();
-
-	let generation = testGeneration();
 
 	let disposed = false;
 
@@ -91,11 +91,12 @@ function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): Me
 			}
 
 			partition = {
-				buckets: new BoundedThrottleStore(decayMs, bounds),
-				overflow: new BoundedThrottleStore(decayMs, {
-					maxBuckets: MAX_OVERFLOW_LIMITS,
-					pruneBatchSize: bounds.pruneBatchSize,
-				}),
+				buckets: new BoundedThrottleStore(decayMs, bounds, now),
+				overflow: new BoundedThrottleStore(
+					decayMs,
+					{ maxBuckets: MAX_OVERFLOW_LIMITS, pruneBatchSize: bounds.pruneBatchSize },
+					now,
+				),
 			};
 			partitions.set(id, partition);
 		}
@@ -107,11 +108,6 @@ function createMemoryThrottleStore(options: MemoryThrottleStoreOptions = {}): Me
 		async attempt(key: string, { scope, maxAttempts, decaySeconds, overflow }: ThrottleAttempt) {
 			if (disposed) {
 				return 'unavailable' as const;
-			}
-
-			if (generation !== testGeneration()) {
-				partitions.clear();
-				generation = testGeneration();
 			}
 
 			const partition = partitionFor(scope, decaySeconds);

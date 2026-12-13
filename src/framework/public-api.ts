@@ -181,7 +181,7 @@ export type {
 	AdminResourceDefinition,
 	AdminResourceHandlers,
 } from '../core/admin/index.ts';
-export { AdminResourceRegistry, formatAdminValue } from '../core/admin/index.ts';
+export { formatAdminValue } from '../core/admin/index.ts';
 export type { AbilityChecker } from '../core/auth/abilityChecker.ts';
 export { isGlobalAdmin, resolveUserId } from '../core/auth/accessControl.ts';
 export type { AuthUser, CredentialSource } from '../core/auth/authContext.ts';
@@ -591,7 +591,6 @@ export {
 	assertValidSignature,
 	createValidateSignatureMiddleware,
 	hasValidSignature,
-	signedUrl,
 	temporarySignedUrl,
 } from '../core/http/signedUrl.ts';
 export type {
@@ -658,11 +657,7 @@ export type { MarkdownMailableInput } from '../core/mail/markdownMailable.ts';
 export { buildMarkdownMailMessage, sendMarkdownMail } from '../core/mail/markdownMailable.ts';
 export { sanitizeMailHtml } from '../core/mail/sanitizeMailHtml.ts';
 export type { MetricLabels } from '../core/metrics/prometheus.ts';
-export {
-	HTTP_DURATION_BUCKETS_MS,
-	PrometheusRegistry,
-	prometheusRegistry,
-} from '../core/metrics/prometheus.ts';
+export { HTTP_DURATION_BUCKETS_MS, PrometheusRegistry } from '../core/metrics/prometheus.ts';
 export type {
 	DatabaseNotificationPayload,
 	DatabaseNotificationStore,
@@ -671,9 +666,13 @@ export type {
 	NotificationChannel,
 	NotificationChannelName,
 	NotificationChannels,
+	NotificationDelivery,
+	NotificationDeliveryTarget,
 } from '../core/notifications/index.ts';
 export {
 	createNotificationDispatcher,
+	createNotificationDelivery,
+	NotificationEnqueueError,
 	Notification,
 	NotificationDispatcher,
 } from '../core/notifications/index.ts';
@@ -747,7 +746,6 @@ export type {
 	SchedulerRunOptions,
 } from '../core/scheduler/schedule.ts';
 export {
-	appSchedule,
 	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
 	SCHEDULER_COORDINATIONS,
@@ -766,8 +764,14 @@ export {
 	pinUrlToAddress,
 	resolveSafeOutboundTarget,
 } from '../core/security/safeUrl.ts';
-export type { SecurityEventDetails } from '../core/security/securityEvents.ts';
-export { logSecurityEvent } from '../core/security/securityEvents.ts';
+export type {
+	AuthEventAction,
+	AuthEventLogger,
+	AuthEventMechanism,
+	AuthEventOutcome,
+	SecurityEventDetails,
+} from '../core/security/securityEvents.ts';
+export { AuthEvents, logSecurityEvent } from '../core/security/securityEvents.ts';
 export { signedWebhookHeaders, signWebhookBody } from '../core/security/webhookSignature.ts';
 export type {
 	S3StorageConfig,

@@ -1,4 +1,5 @@
 import { safeFetch } from '../../security/safeFetch';
+import type { DnsLookup } from '../../security/safeUrl';
 
 import type { OAuthProfile, OAuthProvider } from './types';
 
@@ -8,6 +9,7 @@ interface GitHubOAuthOptions {
 	redirectUri: string;
 	readonly production: boolean;
 	readonly userAgent: string;
+	readonly lookup?: DnsLookup;
 }
 
 async function githubVerifiedEmail(
@@ -23,7 +25,7 @@ async function githubVerifiedEmail(
 				'user-agent': options.userAgent,
 			},
 		},
-		{ timeoutMs: 10_000, maxRedirects: 0, production: options.production },
+		{ timeoutMs: 10_000, maxRedirects: 0, production: options.production, lookup: options.lookup },
 	);
 
 	const emails: unknown = await emailsResponse.json();
@@ -66,7 +68,11 @@ class GitHubOAuthProvider implements OAuthProvider {
 
 	private readonly options: Readonly<GitHubOAuthOptions>;
 	constructor(options: GitHubOAuthOptions) {
-		if (typeof options.production !== 'boolean' || !options.userAgent?.trim()) {
+		if (
+			typeof options.production !== 'boolean' ||
+			!options.userAgent?.trim() ||
+			(options.lookup !== undefined && typeof options.lookup !== 'function')
+		) {
 			throw new TypeError('Explicit GitHub OAuth production policy and user agent are required.');
 		}
 
@@ -100,7 +106,12 @@ class GitHubOAuthProvider implements OAuthProvider {
 					redirect_uri: redirectUri,
 				}),
 			},
-			{ timeoutMs: 10_000, maxRedirects: 0, production: this.options.production },
+			{
+				timeoutMs: 10_000,
+				maxRedirects: 0,
+				production: this.options.production,
+				lookup: this.options.lookup,
+			},
 		);
 
 		const tokenBody: unknown = await tokenResponse.json();
@@ -123,7 +134,12 @@ class GitHubOAuthProvider implements OAuthProvider {
 					'user-agent': this.options.userAgent,
 				},
 			},
-			{ timeoutMs: 10_000, maxRedirects: 0, production: this.options.production },
+			{
+				timeoutMs: 10_000,
+				maxRedirects: 0,
+				production: this.options.production,
+				lookup: this.options.lookup,
+			},
 		);
 
 		const profile: unknown = await profileResponse.json();

@@ -119,7 +119,7 @@ describe('flashMiddleware', () => {
 		expect(response.headers.get('x-page')).toBe('projects');
 		expect(await response.text()).toBe('page');
 		expect(response.headers.get('set-cookie')).toBe(
-			'test_flash=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure',
+			'__Host-test_flash=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure',
 		);
 	});
 });

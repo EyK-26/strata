@@ -2,8 +2,6 @@ import { lookup as dnsLookupImpl } from 'node:dns/promises';
 
 import { BadRequestError } from '@getstrata/core/errors/http';
 
-import { testState } from '#strata-test-state';
-
 import { isProductionEnv } from '../runtime/appEnv';
 
 type DnsLookupResult = { address: string; family: number };
@@ -325,6 +323,20 @@ function pinUrlToAddress(url: URL, address: string): URL {
 	return pinned;
 }
 
+type DnsLookup = (
+	hostname: string,
+	options: { all: true; verbatim: true },
+) => Promise<DnsLookupResult[]>;
+
+interface SafeOutboundOptions {
+	allowHttp?: boolean;
+	resolveDns?: boolean;
+	production?: boolean;
+	allowPrivate?: boolean;
+	/** Resolver captured by this caller; results still pass the complete address policy. */
+	lookup?: DnsLookup;
+}
+
 interface ResolvedOutboundUrl {
 	url: URL;
 	addresses: string[];
@@ -332,12 +344,7 @@ interface ResolvedOutboundUrl {
 
 async function resolveSafeOutboundTarget(
 	rawUrl: string,
-	options: {
-		allowHttp?: boolean;
-		resolveDns?: boolean;
-		production?: boolean;
-		allowPrivate?: boolean;
-	} = {},
+	options: SafeOutboundOptions = {},
 ): Promise<ResolvedOutboundUrl> {
 	const resolvedOptions = productionSafeOutboundOptions(options);
 
@@ -356,9 +363,12 @@ async function resolveSafeOutboundTarget(
 	let results: DnsLookupResult[];
 
 	try {
-		results = testState.dnsLookup
-			? await testState.dnsLookup(hostname, { all: true, verbatim: true })
-			: await dnsLookupImpl(hostname, { all: true, verbatim: true });
+		const lookup: DnsLookup = resolvedOptions.lookup ?? dnsLookupImpl;
+
+		results = await lookup(hostname, {
+			all: true,
+			verbatim: true,
+		});
 	} catch {
 		throw new BadRequestError('Webhook URL targets a blocked host.');
 	}
@@ -372,17 +382,12 @@ async function resolveSafeOutboundTarget(
 
 async function assertSafeOutboundUrlResolved(
 	rawUrl: string,
-	options: {
-		allowHttp?: boolean;
-		resolveDns?: boolean;
-		production?: boolean;
-		allowPrivate?: boolean;
-	} = {},
+	options: SafeOutboundOptions = {},
 ): Promise<URL> {
 	return (await resolveSafeOutboundTarget(rawUrl, options)).url;
 }
 
-export type { ResolvedOutboundUrl };
+export type { DnsLookup, ResolvedOutboundUrl, SafeOutboundOptions };
 export {
 	assertSafeOutboundUrl,
 	assertSafeOutboundUrlResolved,

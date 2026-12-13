@@ -257,9 +257,11 @@ try {
 			assert.ok(
 				response.headers
 					.get('set-cookie')
-					?.startsWith(`installed_${index === 0 ? 'one' : 'two'}_csrf=`),
+					?.startsWith(`__Host-installed_${index === 0 ? 'one' : 'two'}_csrf=`),
 			);
 			assert.ok(response.headers.get('set-cookie')?.includes('; Secure'));
+			assert.ok(response.headers.get('set-cookie')?.includes('; Path=/;'));
+			assert.doesNotMatch(response.headers.get('set-cookie') ?? '', /;\s*domain=/i);
 			assert.deepEqual(await response.json(), {
 				label: index === 0 ? 'one' : 'two',
 				memo: 'private-constructor-state',

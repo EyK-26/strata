@@ -9,6 +9,7 @@ export function renderApiAuthRoutes(
 		htmlAuth,
 		github,
 		oidc,
+		saml,
 		mfa,
 		verify,
 		bearerApi,
@@ -21,6 +22,7 @@ export function renderApiAuthRoutes(
 		| 'htmlAuth'
 		| 'github'
 		| 'oidc'
+		| 'saml'
 		| 'mfa'
 		| 'verify'
 		| 'bearerApi'
@@ -41,6 +43,8 @@ export function renderApiAuthRoutes(
             const refused = await authServices.credentialAdmission(request, email);
 
             if (refused) {
+              recordAuthRefusal(authServices, refused, "password");
+
               return refused;
             }
 
@@ -48,6 +52,8 @@ export function renderApiAuthRoutes(
             const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
 
             if (!mfaResult.ok) {
+              authServices.events.record("login", mfaResult.error === "mfa_required" ? "challenge" : "denied", "password");
+
               if (mfaResult.error === "invalid_credentials") {
                 return privateJsonResponse({ error: "Invalid credentials" }, { status: 422 });
               }
@@ -89,6 +95,8 @@ export function renderApiAuthRoutes(
             `
 								: ''
 						}
+            recordAuthSuccess(_ports, authServices, "login", "password");
+
             return payload;
             });
           }`,
@@ -166,6 +174,8 @@ export function renderApiAuthRoutes(
             const refused = await authServices.credentialAdmission(request, email);
 
             if (refused) {
+              recordAuthRefusal(authServices, refused, "password");
+
               return refused;
             }
 
@@ -173,6 +183,8 @@ export function renderApiAuthRoutes(
             const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
 
             if (!mfaResult.ok) {
+              authServices.events.record("login", mfaResult.error === "mfa_required" ? "challenge" : "denied", "password");
+
               if (mfaResult.error === "invalid_credentials") {
                 return privateJsonResponse({ error: "Invalid credentials" }, { status: 422 });
               }
@@ -198,6 +210,8 @@ export function renderApiAuthRoutes(
 								verify ? '\n              emailVerifiedAt: user.emailVerifiedAt ?? null,' : ''
 							}
             }, signing);
+
+            recordAuthSuccess(_ports, authServices, "login", "password");
 
             return privateJsonResponse({
               token,
@@ -467,6 +481,8 @@ export function renderApiAuthRoutes(
             const refused = await authServices.credentialAdmission(request, email);
 
             if (refused) {
+              recordAuthRefusal(authServices, refused, "password");
+
               return refused;
             }
 
@@ -474,6 +490,8 @@ export function renderApiAuthRoutes(
             const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
 
             if (!mfaResult.ok) {
+              authServices.events.record("login", mfaResult.error === "mfa_required" ? "challenge" : "denied", "password");
+
               if (mfaResult.error === "invalid_credentials") {
                 return privateJsonResponse({ error: "Invalid credentials" }, { status: 422 });
               }
@@ -490,6 +508,8 @@ export function renderApiAuthRoutes(
             const payload = privateJsonResponse({ ok: true });
 
             payload.headers.append("set-cookie", setCookie);
+
+            recordAuthSuccess(_ports, authServices, "login", "password");
 
             return payload;
             });
@@ -533,7 +553,7 @@ export function renderApiAuthRoutes(
         },`
 		: '';
 
-	const samlRoutes = htmlAuth
+	const samlRoutes = saml
 		? `
         "/auth/saml": {
           GET: kernel.route(${renderAction(
@@ -570,7 +590,7 @@ export function renderApiAuthRoutes(
             if (!verifySamlState(request, relayState, authServices.config.oauth)) {
               const denied = privateJsonResponse({ error: "Invalid SAML state." }, { status: 403 });
 
-              denied.headers.append("set-cookie", clearSamlStateCookie());
+              denied.headers.append("set-cookie", clearSamlStateCookie(authServices.config.oauth));
 
               return denied;
             }
@@ -582,14 +602,14 @@ export function renderApiAuthRoutes(
             if (!profile) {
               const failed = privateJsonResponse({ error: "Invalid SAML response." }, { status: 400 });
 
-              failed.headers.append("set-cookie", clearSamlStateCookie());
+              failed.headers.append("set-cookie", clearSamlStateCookie(authServices.config.oauth));
 
               return failed;
             }
 
             const login = await completeBrowserSsoLogin(_ports, authServices, profile, "SAML");
 
-            login.headers.append("set-cookie", clearSamlStateCookie());
+            login.headers.append("set-cookie", clearSamlStateCookie(authServices.config.oauth));
 
             return login;
           }`,
@@ -801,5 +821,5 @@ ${
     }${actions ? '' : ','}`
 		: '';
 
-	return apiRoutes;
+	return actions ? apiRoutes.replace(/^ {4}/gm, '') : apiRoutes;
 }

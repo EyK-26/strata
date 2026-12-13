@@ -51,6 +51,19 @@ ${
 }
 `
 }
+function recordAuthRefusal(services: StarterAuthServices, refusal: Response, mechanism: "password" | "mfa") {
+  services.events.record("login", refusal.status === 429 ? "rate-limited" : "unavailable", mechanism);
+}
+
+function recordAuthSuccess(
+  ports: BusinessRequestPorts,
+  services: StarterAuthServices,
+  action: Parameters<StarterAuthServices["events"]["record"]>[0],
+  mechanism: Parameters<StarterAuthServices["events"]["record"]>[2],
+) {
+  recordAuthEventAfterCommit(ports.database, services.events, action, "success", mechanism);
+}
+
 function authenticatePasswordUser(ports: BusinessRequestPorts, services: StarterAuthServices, user: StarterAuthUserRecord | null, password: string, mfaCode: string | undefined, verification: (hash: string | null | undefined) => boolean) {
   return authenticatePasswordAccount(user, password, mfaCode, services.mfaSecrets,
     (account, hash) => persistAuthRecovery(ports, account.id, account.mfa_recovery_codes, hash),
@@ -168,7 +181,7 @@ ${
 	verify
 		? `
 async function completeSignedEmailVerification(ports: BusinessRequestPorts, services: StarterAuthServices, request: Request): Promise<boolean> {
-  return completeAccountToken(ports, request, AUTH_ONE_TIME_PURPOSES.emailVerify, {
+  const completed = await completeAccountToken(ports, request, AUTH_ONE_TIME_PURPOSES.emailVerify, {
     transaction: runAuthTransaction, consume: (ports, request, purpose) => consumeSignedAuthToken(ports, services, request, purpose),
     update: (ports, userId) => runAuthWrite(ports, userId, async (ports) => {
       const user = await ports.database.model(User).find(userId);
@@ -180,6 +193,14 @@ async function completeSignedEmailVerification(ports: BusinessRequestPorts, serv
       await user.update({ email_verified_at: authTimestamp(ports) });
     }),
   });
+
+  if (completed) {
+    recordAuthSuccess(ports, services, "email-verification", "signed-link");
+  } else {
+    services.events.record("email-verification", "denied", "signed-link");
+  }
+
+  return completed;
 }
 `
 		: ''
@@ -187,10 +208,12 @@ async function completeSignedEmailVerification(ports: BusinessRequestPorts, serv
 
 async function completeSignedPasswordReset(ports: BusinessRequestPorts, services: StarterAuthServices, request: Request, password: unknown): Promise<boolean> {
   if (typeof password !== "string" || password.length < 8) {
+    services.events.record("password-reset", "denied", "signed-link");
+
     return false;
   }
 
-  return completeAccountToken(ports, request, AUTH_ONE_TIME_PURPOSES.passwordReset, {
+  const completed = await completeAccountToken(ports, request, AUTH_ONE_TIME_PURPOSES.passwordReset, {
     transaction: runAuthTransaction, consume: (ports, request, purpose) => consumeSignedAuthToken(ports, services, request, purpose),
     update: (ports, userId) => runAuthWrite(ports, userId, async (ports) => {
       const user = await ports.database.model(User).where({ id: userId }).lockForUpdate().first();
@@ -203,6 +226,14 @@ async function completeSignedPasswordReset(ports: BusinessRequestPorts, services
       await revokeStoredUserSessions(ports.database, userId, { incrementAuthVersion: true });
     }),
   });
+
+  if (completed) {
+    recordAuthSuccess(ports, services, "password-reset", "signed-link");
+  } else {
+    services.events.record("password-reset", "denied", "signed-link");
+  }
+
+  return completed;
 }
 
 async function persistAuthTotp(ports: BusinessRequestPorts,
@@ -247,19 +278,28 @@ ${
 function redirectTo(path: string, status = 302): Response {
   return new Response(null, { status, headers: { location: path } });
 }
-
+`
+		: ''
+}
+${
+	plan.decisions.saml || plan.decisions.github || plan.decisions.oidc
+		? `
 async function completeBrowserSsoLogin(
   ports: BusinessRequestPorts,
   services: StarterAuthServices,
   profile: { email: string; name: string },
-  label: string,
+  label: "SAML" | "GitHub" | "OIDC",
 ): Promise<Response> {
+  const mechanism = ({ SAML: "saml", GitHub: "github", OIDC: "oidc" } as const)[label];
+
   const email = profile.email.trim().toLowerCase();
 
   let record = await createStarterAuthDirectory(ports).findByEmail?.(email);
 
   if (!record) {
     if (!services.config.registrationEnabled) {
+      services.events.record("login", "denied", mechanism);
+
       return privateJsonResponse({ error: \`\${label} user is not provisioned.\` }, { status: 403 });
     }
 
@@ -284,11 +324,15 @@ async function completeBrowserSsoLogin(
   }
 
   if (!record) {
+    services.events.record("login", "unavailable", mechanism);
+
     return privateJsonResponse({ error: \`Could not complete \${label} login.\` }, { status: 500 });
   }
 
   return runWithLockedAccount(ports, record.id, async (record, ports) => {
     if (!record?.is_active || record.email !== email) {
+      services.events.record("login", "denied", mechanism);
+
       return privateJsonResponse({ error: "Account unavailable." }, { status: 403 });
     }
 
@@ -298,6 +342,7 @@ async function completeBrowserSsoLogin(
     const pending = redirectTo("/login/mfa");
 
     pending.headers.append("set-cookie", services.pendingMfa.setCookie(record.id, record.auth_version));
+    services.events.record("login", "challenge", mechanism);
 
     return pending;
   }
@@ -306,7 +351,11 @@ async function completeBrowserSsoLogin(
 			: ''
 	}  const auth = services.session(ports);
 
-  return auth.signInRedirect(sessionUser(record), "/");
+  const signed = await auth.signInRedirect(sessionUser(record), "/");
+
+  recordAuthSuccess(ports, services, "login", mechanism);
+
+  return signed;
   });
 }
 `
@@ -354,6 +403,8 @@ async function enrollMfa(ports: BusinessRequestPorts, services: StarterAuthServi
     });
     await revokeUserSessions(ports, Number(user.id));
   });
+
+  recordAuthSuccess(ports, services, "mfa-enrollment", "mfa");
 
   return recoveryCodes;
 }

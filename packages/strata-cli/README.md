@@ -1,6 +1,6 @@
 # @getstrata/cli
 
-The application-local `strata` command for [Strata](https://github.com/EyK-26/strata/blob/main/README.md): development servers, migrations, scaffolding, workers, OpenAPI, and scheduling. Requires Bun >=1.4.4; tested on Bun 1.4.4.
+The application-local `strata` command for [Strata](https://github.com/EyK-26/strata/blob/main/README.md): development servers, migrations, scaffolding, workers, OpenAPI, and scheduling. Requires Bun >=1.4.4; tested on Bun 1.4.5.
 
 Generated applications include the CLI. To install it in an existing Strata app:
 
@@ -25,6 +25,12 @@ Generated apps also supply scripts such as `bun run dev` and `bun run db:migrate
 Scaffolding creates model classes in `src/models`, controllers in `src/http/controllers`, and requests in `src/http/requests`. Add the model to `src/models/register.ts` and register controller actions in `src/routes/web.ts` or `src/routes/api.ts`. Migrations remain explicit. Use `bun strata make:model --help` for table and primary-key options.
 
 Controller actions are readonly arrow fields, so detached handlers retain their receiver. Inject dependencies through the constructor and declare request parameters only when used. Construct controllers that retain request-scoped dependencies inside the current route invocation.
+
+`strata dev` keeps Bun's import-graph watch mode and also checks for file additions/removals in `src/jobs`, `src/listeners`, `src/modules` (or the configured `modulesDirectory`) and `src/db/migrations`. Discovery checks use one joined task, scan filenames only, and do not follow directory symlinks. A discovery change stops and drains the current server before starting its replacement, including when a discovery directory is created after launch. SIGINT/SIGTERM still stop the current child and close discovery monitoring.
+
+Migrations remain explicit: `strata dev --migrate` runs them once before the initial launch. Discovery restarts never re-run migrations; after adding one, run `strata migrate` yourself. Generated migration entries print each migration as it starts, followed by the applied count or `No pending migrations.` on success. A custom migration entry returning no count retains the generic success message.
+
+`make:factory ModelName` generates a typed definition callback and accepts optional persistence from the active invocation. Supply the record's default attributes in that callback, then use factory states/overrides for variations. The scaffold does not guess arbitrary required model attributes or open a global database connection.
 
 `strata.config.ts` selects application, server, schedule, migration, and custom-command entry points. Custom commands come from `src/cli/register.ts`. `queue:work` and `outbox:work` run separately from HTTP. In production, apply migrations explicitly before starting the application.
 

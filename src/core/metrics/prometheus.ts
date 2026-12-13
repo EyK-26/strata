@@ -192,7 +192,5 @@ class PrometheusRegistry {
 	}
 }
 
-const prometheusRegistry = new PrometheusRegistry();
-
 export type { MetricLabels };
-export { HTTP_DURATION_BUCKETS_MS, PrometheusRegistry, prometheusRegistry };
+export { HTTP_DURATION_BUCKETS_MS, PrometheusRegistry };

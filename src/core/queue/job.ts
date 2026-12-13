@@ -17,7 +17,7 @@ interface JobContext {
 	readonly tenant?: import('../tenant/tenantContext').TenantContext;
 	readonly policy?: import('../contracts/persistence').ScopedPolicy;
 	/** One-based execution attempt supplied by the framework retry owner. */
-	readonly auditExport?: () => Promise<number>;
+	readonly auditExport?: (signal?: AbortSignal) => Promise<number>;
 	readonly cache?: import('../../types/services').CacheLike;
 	/** Unscoped application database. Absent for jobs with `tenantScope = 'database'`. */
 	readonly database?: import('../database/session').DatabaseSession;

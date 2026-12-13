@@ -1,14 +1,24 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
 
-import { GitHubOAuthProvider, MockOAuthProvider } from '@getstrata/core/auth/oauth/providers';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
+import {
+	type GitHubOAuthOptions,
+	GitHubOAuthProvider,
+	MockOAuthProvider,
+} from '@getstrata/core/auth/oauth/providers';
+import type { DnsLookup } from '@getstrata/core/security/safeUrl';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
+
+let lookup: DnsLookup | undefined;
+
+function githubProvider(options: GitHubOAuthOptions) {
+	return new GitHubOAuthProvider({ lookup, ...options });
+}
 
 const originalFetch = globalThis.fetch;
 
 function mockPublicDns() {
-	setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
+	lookup = async () => [{ address: '1.1.1.1', family: 4 }];
 }
 
 function profileEmail(profile: unknown): string {
@@ -55,7 +65,7 @@ function mockGitHub(options: {
 
 afterEach(() => {
 	globalThis.fetch = originalFetch;
-	resetDnsLookupForTests();
+	lookup = undefined;
 });
 
 describe('GitHubOAuthProvider', () => {
@@ -68,7 +78,7 @@ describe('GitHubOAuthProvider', () => {
 	};
 
 	test('builds a GitHub authorization url', () => {
-		const provider = new GitHubOAuthProvider(options);
+		const provider = githubProvider(options);
 
 		const url = new URL(provider.getAuthorizationUrl('gh-state'));
 
@@ -104,7 +114,7 @@ describe('GitHubOAuthProvider', () => {
 			},
 		});
 
-		const provider = new GitHubOAuthProvider(options);
+		const provider = githubProvider(options);
 
 		await provider.exchangeCode('gh-code', 'https://app.example.com/oauth/github/callback');
 
@@ -135,7 +145,7 @@ describe('GitHubOAuthProvider', () => {
 		});
 
 		try {
-			const provider = new GitHubOAuthProvider(options);
+			const provider = githubProvider(options);
 
 			const profile = await provider.exchangeCode('gh-code');
 
@@ -179,7 +189,7 @@ describe('GitHubOAuthProvider', () => {
 			);
 		}) as unknown as typeof fetch;
 
-		const provider = new GitHubOAuthProvider(options);
+		const provider = githubProvider(options);
 
 		await expect(provider.exchangeCode('gh-code')).resolves.toEqual({
 			providerUserId: '99',
@@ -213,7 +223,7 @@ describe('GitHubOAuthProvider', () => {
 			);
 		}) as unknown as typeof fetch;
 
-		const provider = new GitHubOAuthProvider(options);
+		const provider = githubProvider(options);
 
 		await expect(provider.exchangeCode('gh-code')).rejects.toThrow(
 			'did not include a verified email address',
@@ -235,7 +245,7 @@ describe('GitHubOAuthProvider', () => {
 			],
 		});
 
-		const provider = new GitHubOAuthProvider(options);
+		const provider = githubProvider(options);
 
 		await expect(provider.exchangeCode('gh-code')).resolves.toEqual({
 			providerUserId: '88',
@@ -256,7 +266,7 @@ describe('GitHubOAuthProvider', () => {
 			emails: [{ email: 'unverified@github.com', primary: true, verified: false }],
 		});
 
-		const provider = new GitHubOAuthProvider(options);
+		const provider = githubProvider(options);
 
 		await expect(provider.exchangeCode('gh-code')).rejects.toThrow(
 			'did not include a verified email address',
@@ -275,7 +285,7 @@ describe('GitHubOAuthProvider', () => {
 			emails: [{ email: 'nameless@github.com', primary: true, verified: true }],
 		});
 
-		const provider = new GitHubOAuthProvider(options);
+		const provider = githubProvider(options);
 
 		await expect(provider.exchangeCode('gh-code')).resolves.toEqual({
 			providerUserId: '11',
@@ -290,7 +300,7 @@ describe('GitHubOAuthProvider', () => {
 			Promise.resolve(Response.json({ error: 'bad_verification_code' })),
 		) as unknown as typeof fetch;
 
-		const provider = new GitHubOAuthProvider(options);
+		const provider = githubProvider(options);
 
 		await expect(provider.exchangeCode('bad-code')).rejects.toThrow(
 			'GitHub OAuth token exchange failed.',
@@ -315,7 +325,7 @@ describe('GitHubOAuthProvider malformed responses', () => {
 		for (const tokenBody of [null, 'gh-token', { access_token: 42 }]) {
 			mockGitHub({ profile: { id: 1, login: 'octo' }, emails, tokenBody });
 
-			await expect(new GitHubOAuthProvider(options).exchangeCode('gh-code')).rejects.toThrow(
+			await expect(githubProvider(options).exchangeCode('gh-code')).rejects.toThrow(
 				'GitHub OAuth token exchange failed.',
 			);
 		}
@@ -335,7 +345,7 @@ describe('GitHubOAuthProvider malformed responses', () => {
 		]) {
 			mockGitHub({ profile, emails });
 
-			await expect(new GitHubOAuthProvider(options).exchangeCode('gh-code')).rejects.toThrow(
+			await expect(githubProvider(options).exchangeCode('gh-code')).rejects.toThrow(
 				'GitHub OAuth profile was malformed.',
 			);
 		}
@@ -345,7 +355,7 @@ describe('GitHubOAuthProvider malformed responses', () => {
 		mockPublicDns();
 		mockGitHub({ profile: { id: 'abc', name: 5, login: 'octo' }, emails });
 
-		await expect(new GitHubOAuthProvider(options).exchangeCode('gh-code')).resolves.toEqual({
+		await expect(githubProvider(options).exchangeCode('gh-code')).resolves.toEqual({
 			providerUserId: 'abc',
 			email: 'octo@github.com',
 			name: 'octo',
@@ -387,7 +397,7 @@ test('a malformed GitHub email response cannot supply a verified identity', asyn
 		profile: { id: 17, login: 'one', email: null },
 		emails: { email: 'spoof@example.test', verified: true },
 	});
-	const provider = new GitHubOAuthProvider({
+	const provider = githubProvider({
 		production: true,
 		userAgent: 'strata-test',
 		clientId: 'client',
@@ -399,15 +409,14 @@ test('a malformed GitHub email response cannot supply a verified identity', asyn
 });
 
 test('GitHub OAuth snapshots explicit outbound policy and refuses incomplete configuration', async () => {
-	expect(
-		() =>
-			new GitHubOAuthProvider({
-				clientId: 'id',
-				clientSecret: 'secret',
-				redirectUri: 'https://app.test/callback',
-				production: undefined as unknown as boolean,
-				userAgent: 'owned',
-			}),
+	expect(() =>
+		githubProvider({
+			clientId: 'id',
+			clientSecret: 'secret',
+			redirectUri: 'https://app.test/callback',
+			production: undefined as unknown as boolean,
+			userAgent: 'owned',
+		}),
 	).toThrow('Explicit GitHub OAuth');
 	const options = {
 		clientId: 'id',
@@ -417,11 +426,11 @@ test('GitHub OAuth snapshots explicit outbound policy and refuses incomplete con
 		userAgent: 'owned',
 	};
 
-	const provider = new GitHubOAuthProvider(options);
+	const provider = githubProvider(options);
 
 	options.production = false;
 	options.userAgent = 'changed';
-	setDnsLookupForTests(async () => [{ address: '127.0.0.1', family: 4 }]);
+	lookup = async () => [{ address: '127.0.0.1', family: 4 }];
 	// The caller cannot weaken this provider's captured production policy after creation.
 	await expect(provider.exchangeCode('code')).rejects.toThrow();
 });

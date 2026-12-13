@@ -1,13 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 
 import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
-import { prometheusRegistry } from '@getstrata/core/metrics/prometheus';
+import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 function metricsRequest(headers?: Record<string, string>): Request {
 	return new Request('http://localhost/metrics', { headers });
 }
+
+const prometheusRegistry = new PrometheusRegistry();
 
 describe('createMetricsRoutes', () => {
 	test('returns prometheus metrics with the expected content type', async () => {
@@ -18,7 +20,7 @@ describe('createMetricsRoutes', () => {
 			status: '200',
 		});
 
-		const routes = createMetricsRoutes();
+		const routes = createMetricsRoutes({ registry: prometheusRegistry });
 
 		const response = await routes['/metrics'](metricsRequest());
 
@@ -36,7 +38,7 @@ describe('createMetricsRoutes', () => {
 		delete process.env.METRICS_TOKEN;
 
 		try {
-			const routes = createMetricsRoutes();
+			const routes = createMetricsRoutes({ registry: prometheusRegistry });
 
 			expect((await routes['/metrics'](metricsRequest())).status).toBe(404);
 		} finally {
@@ -54,7 +56,7 @@ describe('createMetricsRoutes', () => {
 		delete process.env.METRICS_TOKEN;
 
 		try {
-			const routes = createMetricsRoutes();
+			const routes = createMetricsRoutes({ registry: prometheusRegistry });
 
 			const response = await routes['/metrics'](metricsRequest());
 
@@ -71,7 +73,7 @@ describe('createMetricsRoutes', () => {
 		process.env.METRICS_TOKEN = 'metrics-secret';
 
 		try {
-			const routes = createMetricsRoutes();
+			const routes = createMetricsRoutes({ registry: prometheusRegistry });
 
 			expect((await routes['/metrics'](metricsRequest())).status).toBe(404);
 			expect(

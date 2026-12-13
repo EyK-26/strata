@@ -106,7 +106,12 @@ try {
 		JWT_SECRET: 'generated-runtime-fixture-jwt-secret-32-characters',
 		TOKEN_HASH_PEPPER: 'generated-runtime-fixture-pepper',
 		API_TOKEN_DEFAULT_EXPIRY_DAYS: '30',
-		KMS_ENCRYPTION_KEY: Buffer.alloc(32, 17).toString('base64'),
+		KMS_ENCRYPTION_KEYRING: JSON.stringify({
+			version: 2,
+			activeKeyId: 'fixture',
+			encryptionKeys: { fixture: Buffer.alloc(32, 17).toString('base64') },
+			lookupKey: Buffer.alloc(32, 241).toString('hex'),
+		}),
 		METRICS_TOKEN: crypto.randomUUID(),
 		PORT: '0',
 		HOST: '127.0.0.1',
@@ -203,13 +208,12 @@ try {
 	await Bun.write(
 		outboundProbe,
 		`import assert from 'node:assert/strict';
-import { setDnsLookupForTests, resetDnsLookupForTests } from "@getstrata/core/testing";
 import {safeFetch} from '@getstrata/core/security/safeFetch';
 import {GitHubOAuthProvider} from '@getstrata/core/auth/oauth/providers';
 const original=globalThis.fetch;
 let address='1.1.1.1', dnsCalls=0;
 const requests=[];
-setDnsLookupForTests(async hostname=>{dnsCalls++;return [{address,family:4}];});
+const lookup=async hostname=>{dnsCalls++;return [{address,family:4}];};
 globalThis.fetch=Object.assign(async(input,init)=>{
   const url=new URL(String(input)), headers=new Headers(init?.headers);
   assert.equal(url.hostname,address,'Every installed consumer must use the shared resolver and pinned target.');
@@ -220,26 +224,26 @@ globalThis.fetch=Object.assign(async(input,init)=>{
   return new Response('fixture');
 },{preconnect:original.preconnect});
 try{
-  const response=await safeFetch('https://owned-outbound.invalid/probe',{}, {production:true});
+  const response=await safeFetch('https://owned-outbound.invalid/probe',{}, {production:true,lookup});
   assert.equal(await response.text(),'fixture');
   assert.equal(dnsCalls,1);
   assert.equal(requests[0].headers.get('host'),'owned-outbound.invalid');
-  const provider=new GitHubOAuthProvider({clientId:'fixture',clientSecret:'fixture-secret',redirectUri:'https://app.example.test/callback',production:true,userAgent:'acceptance-outbound'});
+  const provider=new GitHubOAuthProvider({clientId:'fixture',clientSecret:'fixture-secret',redirectUri:'https://app.example.test/callback',production:true,userAgent:'acceptance-outbound',lookup});
   assert.deepEqual(await provider.exchangeCode('fixture-code'),{providerUserId:'42',email:'verified@example.test',name:'fixture'});
   assert.equal(dnsCalls,4,'Provider token, profile and verified-email calls must share the same resolver.');
   assert.deepEqual(requests.slice(2,4).map(row=>row.headers.get('user-agent')),['acceptance-outbound','acceptance-outbound'],'Provider consumers must use the explicit captured user agent.');
   assert.deepEqual(requests.slice(1).map(row=>row.headers.get('host')),['github.com','api.github.com','api.github.com']);
   address='2.2.2.2';
-  assert.equal(await (await safeFetch('https://owned-outbound.invalid/changed',{}, {production:true})).text(),'fixture');
+  assert.equal(await (await safeFetch('https://owned-outbound.invalid/changed',{}, {production:true,lookup})).text(),'fixture');
   assert.equal(dnsCalls,5);
   assert.equal(requests[4].url.hostname,address,'A later resolver answer must replace the prior pinned address.');
   address='127.0.0.1';
-  await assert.rejects(()=>safeFetch('https://owned-outbound.invalid/private',{}, {production:true}));
+  await assert.rejects(()=>safeFetch('https://owned-outbound.invalid/private',{}, {production:true,lookup}));
   await assert.rejects(()=>provider.exchangeCode('private-code'));
   assert.equal(dnsCalls,7);
   assert.equal(requests.length,5,'Private DNS answers must be refused before HTTP transport.');
-}finally{globalThis.fetch=original;resetDnsLookupForTests();}
-console.log('Packed outbound consumers share resolver state, address pinning and private-target refusal.');
+}finally{globalThis.fetch=original;}
+console.log('Packed outbound consumers use injected resolvers, address pinning and private-target refusal.');
 `,
 	);
 	await run([outboundProbe]);
@@ -815,14 +819,14 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 			`
 import assert from 'node:assert/strict';
 import * as root from '@getstrata/core';
-import {prometheusRegistry,PrometheusRegistry,HTTP_DURATION_BUCKETS_MS} from '@getstrata/core/metrics/prometheus';
+import {PrometheusRegistry,HTTP_DURATION_BUCKETS_MS} from '@getstrata/core/metrics/prometheus';
 import {createMetricsMiddleware} from '@getstrata/core/http/metricsMiddleware';
-assert.equal(root.prometheusRegistry,prometheusRegistry);
+assert.equal('prometheusRegistry' in root,false);
 assert.equal(root.PrometheusRegistry,PrometheusRegistry);
 assert.equal(root.HTTP_DURATION_BUCKETS_MS,HTTP_DURATION_BUCKETS_MS);
-prometheusRegistry.resetForTests();
-await createMetricsMiddleware()(new Request('http://localhost/fixture'),async()=>new Response('ok'));
-assert.equal(prometheusRegistry.getHttpRequestSummary().totalRequests,1);
+const registry=new PrometheusRegistry();
+await createMetricsMiddleware(registry)(new Request('http://localhost/fixture'),async()=>new Response('ok'));
+assert.equal(registry.getHttpRequestSummary().totalRequests,1);
 `,
 		]);
 		await verifyGeneratedAuthHttp(origin, requestHost);

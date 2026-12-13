@@ -162,6 +162,24 @@ export async function findAllRows<
 	});
 }
 
+function paginationOffset(page: number, perPage: number): number {
+	if (!Number.isSafeInteger(page) || page < 1) {
+		throw new RangeError('Page must be a positive safe integer.');
+	}
+
+	if (!Number.isSafeInteger(perPage) || perPage < 1 || perPage > 1000) {
+		throw new RangeError('Page size must be an integer between 1 and 1000.');
+	}
+
+	const offset = (page - 1) * perPage;
+
+	if (!Number.isSafeInteger(offset)) {
+		throw new RangeError('Page offset must fit a safe integer.');
+	}
+
+	return offset;
+}
+
 export async function paginateRows<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
@@ -173,6 +191,8 @@ export async function paginateRows<
 	} & Omit<ExtendedQueryOptions<TEntity>, 'limit' | 'offset'>,
 ): Promise<PaginatedResult<TEntity>> {
 	const { whereNodes, where = {}, page, perPage, ...queryOptions } = options;
+
+	const offset = paginationOffset(page, perPage);
 
 	const countOptions = {
 		withTrashed: options.withTrashed,
@@ -189,8 +209,6 @@ export async function paginateRows<
 	if (total === 0) {
 		return { data: [], meta };
 	}
-
-	const offset = (page - 1) * perPage;
 
 	const data = await ports.findAll({
 		...queryOptions,
@@ -443,14 +461,14 @@ export async function cursorPaginateRows<
 
 	const nextCursor = hasMore ? (data[data.length - 1]?.[cursorColumn] ?? null) : null;
 
-	const prevCursor = cursor ?? null;
+	const currentCursor = cursor ?? null;
 
 	return {
 		data,
 		meta: {
 			per_page: perPage,
 			next_cursor: nextCursor,
-			prev_cursor: prevCursor,
+			current_cursor: currentCursor,
 			has_more: hasMore,
 		},
 	};
@@ -550,7 +568,7 @@ export async function keysetPaginateRows<
 			per_page: options.perPage,
 			has_more: hasMore,
 			next_cursor: nextCursor,
-			prev_cursor: options.cursor ?? null,
+			current_cursor: options.cursor ?? null,
 		},
 	};
 }

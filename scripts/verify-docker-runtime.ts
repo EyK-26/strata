@@ -246,7 +246,12 @@ try {
 		SESSION_SECRET: session,
 		TOKEN_HASH_PEPPER: pepper,
 		API_TOKEN_DEFAULT_EXPIRY_DAYS: '30',
-		KMS_ENCRYPTION_KEY: encryptionKey,
+		KMS_ENCRYPTION_KEYRING: JSON.stringify({
+			version: 2,
+			activeKeyId: 'fixture',
+			encryptionKeys: { fixture: encryptionKey },
+			lookupKey: Buffer.alloc(32, 241).toString('hex'),
+		}),
 		JWT_SECRET: pepper,
 		METRICS_TOKEN: metrics,
 		FEATURE_METRICS: 'true',
@@ -487,11 +492,22 @@ try {
 		{ rolname: 'strata_app', rolsuper: false, rolbypassrls: false },
 	]);
 	await run(['docker', 'stop', '--time', '5', redis]);
-	assert.equal(
-		(await fetch(`${base}/ready`, { signal: AbortSignal.timeout(5000) })).status,
-		503,
-		'A lost Redis dependency must fail readiness',
-	);
+	const deadline = AbortSignal.timeout(5000);
+
+	for (;;) {
+		const response = await fetch(`${base}/ready`, { signal: deadline });
+
+		assert.equal(response.headers.get('cache-control'), 'no-store');
+		await response.body?.cancel();
+
+		if (response.status === 503) {
+			break;
+		}
+
+		assert.equal(response.status, 200, 'Only the last healthy probe can precede degradation');
+		await Bun.sleep(50);
+	}
+
 	await run(['docker', 'start', redis]);
 	let recovered = false;
 

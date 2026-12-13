@@ -88,7 +88,7 @@ class HasOneRelationQuery<
 	}
 
 	applyEagerLoad(query: RepositoryQuery<TParent, ParentKey>, alias: string): void {
-		this.inner.applyEagerLoad(query, alias);
+		this.inner.snapshot().limit(1).applyEagerLoad(query, alias);
 	}
 
 	hydrateEager(row: Record<string, unknown>, alias: string): unknown {

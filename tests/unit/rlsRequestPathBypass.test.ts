@@ -355,7 +355,9 @@ describe('request-path RLS bypass fence', () => {
 		expect(unboundedPolicies(providers)).toHaveLength(0);
 		expect(providers).toMatch(/policy:\s*(["'])audit\.export\1/);
 		expect(providers).toContain('const operations = options.operations ?? invoke');
-		expect(providers).toContain('database.transaction(work)');
+		expect(providers).toContain('database.transaction(work, { acquisitionSignal: signal })');
+		expect(providers).toMatch(/runSql:\s*\(work, signal\)\s*=>\s*operations\(/);
+		expect(providers).toMatch(/policy:\s*(['"])audit\.export\1\s*\},\s*signal\s*\}/);
 		expect(bootstrap).toMatch(
 			/createOwnedReadOnlyObservation\(\s*handle\.application,\s*isolated\?\.connection \?\? (["'])main\1,\s*privileged \?\? dbOptions,\s*isolated \? \{ session: isolated\.token \} : undefined,?\s*\)/,
 		);
@@ -388,7 +390,7 @@ test('outbox metrics run on owned, bounded read-only platform sessions', async (
 	expect(owner).toContain('scope.resolve(session)');
 	expect(collector).toContain('options.observeReadOnly(timeoutMs');
 	expect(owner).toContain('assertNoOwnedTransaction(');
-	expect(owner).toContain('SET TRANSACTION READ ONLY');
+	expect(owner).toContain('readOnly: true');
 	expect(owner).toContain('statement_timeout');
 	expect(owner).toContain('acquisitionSignal: scope.context.signal');
 	expect(collector).toContain('LIMIT $1');
@@ -400,7 +402,7 @@ test('outbox metrics run on owned, bounded read-only platform sessions', async (
 	expect(admission).toBeGreaterThanOrEqual(0);
 	expect(admission).toBeLessThan(routes.indexOf('(await collect())'));
 	expect(routes).toMatch(
-		/!options\.queue\s*&&\s*!options\.outbox\s*&&\s*!options\.tracing\s*&&\s*!options\.transactionAcquisition\s*&&\s*!options\.failedJobs/,
+		/!options\.queue\s*&&\s*!options\.outbox\s*&&\s*!options\.tracing\s*&&\s*!options\.transactionAcquisition\s*&&\s*!options\.databasePools\s*&&\s*!options\.failedJobs/,
 	);
 });
 

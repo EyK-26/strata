@@ -117,6 +117,7 @@ test("generated GitHub callback rejects an attacker's valid state before exchang
 
 		expect(response.status).toBe(403);
 		expect(exchanges).toBe(0);
+		expect(response.headers.get('set-cookie')).toContain('__Host-oauth_state=;');
 		expect(response.headers.get('set-cookie')).toContain('Max-Age=0');
 	}
 });
@@ -145,6 +146,7 @@ test('generated GitHub initiation binds a cookie and clears it after the callbac
 
 		const cookie = start.headers.get('set-cookie') ?? '';
 
+		expect(cookie.startsWith('__Host-oauth_state=')).toBe(true);
 		expect(cookie).toContain('HttpOnly; SameSite=Lax; Max-Age=600; Secure');
 		const callback = await routes['/auth/github/callback'].GET(
 			new Request(`https://app.example.test/auth/github/callback?code=member-code&state=${state}`, {
@@ -155,6 +157,7 @@ test('generated GitHub initiation binds a cookie and clears it after the callbac
 
 		expect(exchanges).toBe(1);
 		expect(callback.status).toBe(succeeds ? 200 : 400);
+		expect(callback.headers.get('set-cookie')).toContain('__Host-oauth_state=;');
 		expect(callback.headers.get('set-cookie')).toContain('Max-Age=0');
 	}
 });

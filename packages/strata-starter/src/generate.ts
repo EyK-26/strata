@@ -45,6 +45,7 @@ import {
 } from './renderIntegrations.ts';
 import {
 	renderAccountStateMigration,
+	renderAuthCredentialIndexesMigration,
 	renderFreshTs,
 	renderMigrateTs,
 	renderMigrationRuntimeTs,
@@ -61,6 +62,7 @@ import {
 	renderUserFactory,
 	renderUserModel,
 } from './renderModels.ts';
+import { renderHttpTest } from './renderTesting.ts';
 import {
 	renderWorkTrackerDomain,
 	renderWorkTrackerGuide,
@@ -123,7 +125,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	const src = join(targetDir, 'src');
 
-	writeText(join(targetDir, '.bun-version'), '1.4.4\n');
+	writeText(join(targetDir, '.bun-version'), '1.4.5\n');
 	writeText(join(targetDir, 'AGENTS.md'), renderAgentInstructions(projectName, plan));
 	writeText(join(targetDir, '.env.example'), renderEnvExample(projectName, plan));
 	writeText(join(targetDir, '.gitignore'), renderGitignore());
@@ -143,6 +145,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	}
 
 	writeText(join(targetDir, 'strata.layers.json'), renderLayersManifest(projectName, plan));
+	writeText(join(targetDir, 'tests/http.test.ts'), renderHttpTest(plan));
 
 	writeText(join(targetDir, 'Dockerfile'), renderDockerfile());
 	writeText(join(targetDir, '.dockerignore'), renderDockerignore());
@@ -173,7 +176,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(src, 'bootstrap/ensureDatabase.ts'), renderEnsureDatabaseTs(projectName, plan));
 
 	writeText(join(src, 'bootstrap/createApp.ts'), renderCreateAppTs(plan));
-	writeText(join(src, 'bootstrap/schedule.ts'), renderScheduleTs());
+	writeText(join(src, 'bootstrap/schedule.ts'), renderScheduleTs(plan));
 	writeText(join(src, 'cli/register.ts'), renderCliRegisterTs(plan));
 	const initialAdminCommand = renderInitialAdminCommand(plan);
 
@@ -215,8 +218,13 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	if (decisions.users) {
 		writeText(join(src, 'db/migrations/0006_account_state.ts'), renderAccountStateMigration(plan));
+		writeText(
+			join(src, 'db/migrations/0008_auth_credential_indexes.ts'),
+			renderAuthCredentialIndexesMigration(plan),
+		);
 	} else {
 		removeIfExists(join(src, 'db/migrations/0006_account_state.ts'));
+		removeIfExists(join(src, 'db/migrations/0008_auth_credential_indexes.ts'));
 	}
 
 	removeIfExists(join(src, 'db/migrations/0002_webhooks_schema.ts'));
@@ -351,13 +359,13 @@ function generateProject(options: GenerateOptions): StarterFeaturePlan {
 
 	mkdirSync(dirname(options.targetDir), { recursive: true });
 	// mkdir is the ownership boundary: it refuses files, directories and dangling symlinks.
-	// --force never authorizes deleting an existing application's data.
+	// Existing application data is never overwritten.
 	try {
 		mkdirSync(options.targetDir);
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
 			throw new Error(
-				`Output path already exists: ${options.targetDir}. Choose a new path; --force does not overwrite existing projects.`,
+				`Output path already exists: ${options.targetDir}. Choose a new path; existing projects are never overwritten.`,
 			);
 		}
 
@@ -390,7 +398,7 @@ function generateProject(options: GenerateOptions): StarterFeaturePlan {
 			join(options.targetDir, '.strata/generator.json'),
 			JSON.stringify(
 				{
-					...plan,
+					version: plan.version,
 					emittedArtifacts: [
 						...new Set([...inventory(options.targetDir), '.strata/generator.json']),
 					].sort(),
@@ -448,7 +456,6 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 			targetDir,
 			layers: plan.layers,
 			templateRoot: resolveTemplateRoot(),
-			force: flags.force,
 		});
 
 		createProjectEnvironment(targetDir, projectName, features);

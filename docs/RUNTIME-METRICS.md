@@ -2,9 +2,33 @@
 
 HTTP observations remain bounded and available through `createMetricsRoutes()` with no runtime collectors enabled. Production/staging requires the existing `METRICS_TOKEN` bearer authentication. Responses are private operational data and use `Cache-Control: no-store`. Invalid authorization never starts collection.
 
-### Published HTTP registry identity
+### Application-owned HTTP observations
 
-Core's root and `metrics/prometheus` subpath share one process-local registry and class/bucket exports. HTTP middleware imports that canonical registry, so generated/packaged HTTP requests appear in the official exporter. Earlier 2.2.38 bundles accidentally retained separate registries: a scrape could return 200 and runtime collector data while omitting HTTP counter/histogram samples. The correction requires the published core update; no app registry bridge, schema migration, collector replacement or new flag is required. Existing source-linked tests alone do not verify this package boundary. Installed generated CLI profiles assert actual request counts and histogram observations on Postgres, plus root/subpath/middleware identity. Each process still has independent HTTP counters; shared SQL/Redis gauges retain their documented aggregation semantics.
+Each application owns its HTTP registry. `defineApp` wires the same registry into its
+HTTP middleware and metrics route, so two applications in one Bun process do not mix
+request counters or histograms. Root and subpath exports retain the same
+`PrometheusRegistry` class and duration buckets; the process-global
+`prometheusRegistry` export has been removed.
+
+Standalone composition passes one explicit registry to both consumers:
+
+```ts
+import { createMetricsRoutes } from '@getstrata/bootstrap/metricsRoutes';
+import { createMetricsMiddleware } from '@getstrata/core/http/metricsMiddleware';
+import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
+
+const registry = new PrometheusRegistry();
+const observeRequests = createMetricsMiddleware(registry);
+const routes = createMetricsRoutes({
+	registry,
+	authorization: { production: true, token: environment.METRICS_TOKEN },
+});
+```
+
+Omitting the registry creates a private registry for that consumer; it does not select
+another application's state. Installed generated CLI profiles verify actual request
+counts and histograms through the application's exporter. SQL/Redis gauges retain their
+documented aggregation semantics.
 
 ## Generated collector ownership
 

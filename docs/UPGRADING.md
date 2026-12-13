@@ -15,6 +15,40 @@ Fixture URLs require a login and remote fixture URLs require a password.
 A connection URL with a login and no password requests passwordless access.
 Include credentials explicitly for password-authenticated servers.
 
+HTTP counters now belong to each application. Replace imports of `prometheusRegistry`
+with an explicitly owned `new PrometheusRegistry()` and pass it to
+`createMetricsMiddleware(registry)` and `createMetricsRoutes({ registry })`.
+`defineApp` wires this automatically. Create a `Schedule` and pass it to
+`runDueScheduledTasks`; `appSchedule` and its implicit default are removed.
+
+Process-wide DNS, throttle-reset and SAML-loader controls are removed from the testing
+entrypoint. Inject `lookup` into `safeFetch`/outbound URL options, GitHub OAuth options
+or the OIDC network policy; returned addresses still pass the normal production checks.
+Inject `loadNodeSaml` into a SAML provider and `now` into a memory throttle for
+deterministic isolated tests. Context propagation stores retain their existing behavior.
+
+The unused `AdminResourceRegistry` and its subpath are removed. Live cache/mail bindings,
+admin value formatting and discovery remain available. Retired application-local
+`config/features` helpers are replaced by the application's captured environment and
+feature declaration. MIME parsing now shares one normalizer; blank upload types still
+become `application/octet-stream` at the upload boundary. Mail and error-page escaping
+uses Bun's native HTML escaping, including apostrophes.
+
+### Browser credentials, links and encryption
+
+Production browser cookies now use the `__Host-` prefix with Secure and Path=/. Use HTTPS,
+omit Domain, and update any proxy or client that names these cookies directly. Sessions,
+form tokens and state use purpose-specific keys. Sign in again, reload open forms, restart
+pending logins and reissue signed links. Replace `signedUrl` with `temporarySignedUrl`
+and an explicit positive lifetime in seconds. SAML bearer validity including clock skew
+must fit the one-hour replay window.
+
+MFA and encrypted fields require a version 2 `KMS_ENCRYPTION_KEYRING`. Use a separate
+lookup key and keep it stable when rotating encryption keys. See [key rotation](ENCRYPTION-ROTATION.md).
+The starter generates private local keys for MFA. Provision separate values in each deployment.
+
+### PostgreSQL roles and runtime
+
 For PostgreSQL RLS, configure a distinct `OPERATIONS_DATABASE_URL` alongside the
 restricted request login. Keep `MIGRATION_DATABASE_URL` for schema commands.
 Replace unbounded database policies in trusted maintenance commands with a command
@@ -441,8 +475,7 @@ and signed tokens with keys derived from the app name.
 - `TOKEN_HASH_PEPPER` is unset, whatever the auth mode. It keys password reset and
   verification tokens and MFA recovery codes as well as API tokens; cookie apps without it
   failed every reset and MFA request with a 500;
-- `KMS_ENCRYPTION_KEY`, or the active key of `KMS_ENCRYPTION_KEYRING`, is the example key
-  from generated `.env.example` files (a keyring that keeps it as its lookup key only warns);
+- the active encryption key or lookup key of `KMS_ENCRYPTION_KEYRING` is a published example key;
 - `MAIL_DRIVER` is anything but `smtp`. Keep `MAIL_DRIVER=log` with
   `MAIL_ALLOW_LOG_IN_PRODUCTION=true` only for an app that sends no mail or sends it
   through an injected `Mailer`. `docker-compose.prod.yml` now requires `MAIL_DRIVER` and

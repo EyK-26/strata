@@ -1,4 +1,4 @@
-import { spawnBun } from '../spawnBun.ts';
+import { runDevServer } from '../devServer.ts';
 import type { StrataAppConfig } from '../types.ts';
 
 import { migrateCommand } from './migrate.ts';
@@ -22,7 +22,7 @@ async function devCommand(app: StrataAppConfig, options: string[] = []): Promise
 		? ['--preload', app.preload, '--watch', app.server]
 		: ['--watch', app.server];
 
-	const code = await spawnBun(app, args);
+	const code = await runDevServer(app, args);
 
 	if (code !== 0) {
 		process.exitCode = code;

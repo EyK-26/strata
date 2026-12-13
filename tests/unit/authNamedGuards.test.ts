@@ -21,8 +21,13 @@ import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/securit
 
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
+
+const mfaSecrets = createMfaSecretCodec({
+	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+});
 
 function basic(
 	directory: AuthUserDirectory | null,
@@ -38,7 +43,7 @@ function basic(
 
 	return emailLookup
 		? new BasicAuthGuard({
-				mfaSecrets: createMfaSecretCodec(process.env),
+				mfaSecrets,
 				tokenPepper: resolveTokenPepper(process.env),
 				accounts,
 				emailLookup,
@@ -46,7 +51,7 @@ function basic(
 				persistRecovery,
 			})
 		: new BasicAuthGuard({
-				mfaSecrets: createMfaSecretCodec(process.env),
+				mfaSecrets,
 				tokenPepper: resolveTokenPepper(process.env),
 				accounts,
 				credentials: credentials as AuthCredentialVerifier,
@@ -252,7 +257,7 @@ describe('JWT tokens', () => {
 					id: 9,
 					role: 'admin',
 					mfa_enabled: true,
-					mfa_secret: 'secret',
+					mfa_secret: mfaSecrets.protectMfaSecret('JBSWY3DPEHPK3PXP'),
 				})),
 			});
 
@@ -436,7 +441,13 @@ describe('HTTP Basic guard', () => {
 			async findByEmail(email) {
 				const row = await directory.findByEmail?.(email);
 
-				return row ? { ...row, mfa_enabled: true, mfa_secret: 'secret' } : null;
+				return row
+					? {
+							...row,
+							mfa_enabled: true,
+							mfa_secret: mfaSecrets.protectMfaSecret('JBSWY3DPEHPK3PXP'),
+						}
+					: null;
 			},
 		};
 
@@ -476,7 +487,7 @@ describe('HTTP Basic guard', () => {
 					role: 'admin',
 					password,
 					mfa_enabled: true,
-					mfa_secret: 'unused',
+					mfa_secret: mfaSecrets.protectMfaSecret('JBSWY3DPEHPK3PXP'),
 					mfa_recovery_codes: JSON.stringify([hash]),
 				};
 			},
@@ -533,7 +544,7 @@ describe('HTTP Basic guard', () => {
 						role: 'member',
 						password: directPassword ? password : undefined,
 						mfa_enabled: true,
-						mfa_secret: 'unused',
+						mfa_secret: mfaSecrets.protectMfaSecret('JBSWY3DPEHPK3PXP'),
 						mfa_recovery_codes: raw,
 					}),
 					verifyCredentials: async () => ({ id: 1 }),
@@ -599,7 +610,12 @@ describe('HTTP Basic guard', () => {
 		const mfaDirectory: AuthUserDirectory = {
 			...directory,
 			async findByIdOrThrow(id) {
-				return { id, role: 'recruiter', mfa_enabled: true, mfa_secret: 'secret' };
+				return {
+					id,
+					role: 'recruiter',
+					mfa_enabled: true,
+					mfa_secret: mfaSecrets.protectMfaSecret('JBSWY3DPEHPK3PXP'),
+				};
 			},
 		};
 

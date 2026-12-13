@@ -6,7 +6,13 @@ import {
 	FAILED_JOB_SERVICE_TOKEN,
 } from '@getstrata/core/queue/createAppQueue';
 import { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
-import { resolveQueueConfig, resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
+import {
+	type QueueConfig,
+	type QueueRuntimeConfig,
+	resolveQueueConfig,
+	resolveQueueRuntimeConfig,
+	snapshotQueueRuntimeConfig,
+} from '@getstrata/core/queue/queueConfig';
 import type { QueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 
@@ -17,18 +23,25 @@ import { registerDefaultJobs, SYSTEM_JOB_NAMES } from '../queue/defaultJobs';
 import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../tenantResolution';
 
 function createQueueProvider(
-	env: Readonly<Record<string, string | undefined>> = process.env,
+	env: Readonly<Record<string, string | undefined>>,
 	options: Readonly<{
 		handoff?: QueueHandoff;
 		resolveTenant?: DatabaseTenantResolver;
 		operations?: PersistenceInvocation;
+		/** A queue policy already resolved from the owning snapshot. */
+		config?: Readonly<QueueConfig>;
+		runtime?: QueueRuntimeConfig;
 	}> = {},
 ): ServiceProvider {
 	const environment = Object.freeze({ ...env });
 
-	const retryPolicy = resolveQueueConfig(environment);
+	const retryPolicy = options.config
+		? Object.freeze({ ...options.config })
+		: resolveQueueConfig(environment);
 
-	const runtime = resolveQueueRuntimeConfig(environment);
+	const runtime = options.runtime
+		? snapshotQueueRuntimeConfig(options.runtime)
+		: resolveQueueRuntimeConfig(environment);
 
 	const operations = options.operations;
 

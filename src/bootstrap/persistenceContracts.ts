@@ -53,6 +53,7 @@ export type BusinessRouteHandler<TRequest extends Request = Request> = (
 ) => Response | Promise<Response>;
 
 export interface HttpPersistenceOptions {
+	readonly authEvents?: import('@getstrata/core/security/securityEvents').AuthEvents;
 	readonly metadata: MetadataFactory;
 	readonly features?: Readonly<{
 		emailVerificationRequired: boolean;

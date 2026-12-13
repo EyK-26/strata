@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 
+import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { Logger } from '@getstrata/core/logging/logger';
 
 const spies: Array<{ mockRestore(): void }> = [];
@@ -26,7 +27,9 @@ function capture() {
 test('warnings are structured JSON lines on stdout with the channel and context', () => {
 	const output = capture();
 
-	new Logger('billing').warn('Card expiring soon', { requestId: 'req-1', customer: 7 });
+	runWithRequestMeta({ ipAddress: null, userAgent: null, requestId: 'req-1' }, () => {
+		new Logger('billing').warn('Card expiring soon', { requestId: 'forged', customer: 7 });
+	});
 
 	expect(output.error()).toEqual([]);
 	expect(output.log()).toEqual([
