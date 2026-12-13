@@ -21,7 +21,6 @@ import { SQL } from 'bun';
 
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createQueuePersistenceFixture } from '../../helpers/queuePersistence';
-
 import { captureConsole } from '../../unit/cli/helpers';
 
 async function failedFixture(queue: Queue = { dispatch: async () => {} }) {

@@ -40,7 +40,6 @@ import {
 	restoreDevAuthHeaders,
 } from '../helpers/devAuthHeaders';
 import { restoreEnvVar } from '../helpers/restoreEnv';
-
 import { createMockDependencies } from '../unit/testHelpers';
 
 function createKernelDependencies(config?: ConfigStore): AppDependencies {

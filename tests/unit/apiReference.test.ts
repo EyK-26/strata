@@ -10,9 +10,9 @@ import {
 test('API catalog is deterministic and reproduces the checked-in public import paths', async () => {
 	const root = join(import.meta.dir, '../..');
 
-	const packages = await Promise.all(PACKAGE_MANIFESTS.map(async (path) =>
-		packageApi(await Bun.file(join(root, path)).json()),
-	));
+	const packages = await Promise.all(
+		PACKAGE_MANIFESTS.map(async (path) => packageApi(await Bun.file(join(root, path)).json())),
+	);
 
 	const expected = await Bun.file(join(root, 'docs/API-REFERENCE.md')).text();
 
@@ -25,19 +25,24 @@ test('API catalog is deterministic and reproduces the checked-in public import p
 });
 
 test('catalog preserves declared subpaths, ignores conditions and rejects invalid manifests', () => {
-	const catalog = renderApiReference([packageApi({
-		name: '@getstrata/example',
-		exports: {
-			'./z': { types: './types/z.d.ts', import: './dist/z.js' },
-			'.': { import: './dist/index.js' },
-			'./a': { default: './dist/a.js' },
-		},
-	})]);
+	const catalog = renderApiReference([
+		packageApi({
+			name: '@getstrata/example',
+			exports: {
+				'./z': { types: './types/z.d.ts', import: './dist/z.js' },
+				'.': { import: './dist/index.js' },
+				'./a': { default: './dist/a.js' },
+			},
+		}),
+	]);
 
 	expect(catalog.indexOf('example/a')).toBeLessThan(catalog.indexOf('example/z'));
 	expect(catalog).not.toContain('types/z.d.ts');
 	expect(catalog).toContain('@getstrata/example` — root barrel');
-	for (const input of [null, {}, { name: 'x', exports: [] },
+	for (const input of [
+		null,
+		{},
+		{ name: 'x', exports: [] },
 		{ name: 'x', exports: { invalid: {} } },
 		{ name: 'x', exports: { './bad\npath': {} } },
 	]) {

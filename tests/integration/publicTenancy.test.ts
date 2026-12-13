@@ -31,7 +31,6 @@ import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { restoreEnvVar } from '../helpers/restoreEnv';
-
 import { createMockDependencies } from '../unit/testHelpers';
 
 /** Test composition supplies trusted metadata/config; the tested selector stays unchanged. */

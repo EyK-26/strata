@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { migrateStatusCommand } from '../../../src/cli/commands/migrateStatus';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 
-import { captureConsole } from './helpers';
+import { captureConsole } from '../../unit/cli/helpers';
 
 describe('migrateStatusCommand', () => {
 	const previousSchema = process.env.STRATA_SCHEMA;

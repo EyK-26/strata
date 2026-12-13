@@ -419,7 +419,13 @@ console.log(JSON.stringify({same:modules===again,before,jobs,listeners,boots}));
 		],
 		{
 			cwd: root,
-			env: { ...process.env, CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync', APP_ENV: 'local' },
+			env: {
+				...process.env,
+				DATABASE_URL: 'postgres://strata@127.0.0.1:1/unopened_test',
+				CACHE_DRIVER: 'array',
+				QUEUE_DRIVER: 'sync',
+				APP_ENV: 'local',
+			},
 			stdout: 'pipe',
 			stderr: 'pipe',
 		},

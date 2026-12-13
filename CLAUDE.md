@@ -86,7 +86,7 @@ Check these invariants before handing a change over.
    encrypted fields. From the first 7.0 release onward, prove that data written by the
    previous release still works. For a cache key layout change, move the cache namespace version.
 4. **Keep namespaces disjoint by construction** (reserved prefixes), and extend
-   `tests/unit/cacheNamespaceIsolation.test.ts` when adding one.
+   `tests/integration/cacheNamespaceIsolation.test.ts` when adding one.
 5. **Pin invariants with tests before refactoring**: frozen or detached copies, ordering,
    ownership. An invariant that exists only in code gets lost in a refactor.
 6. **Read from one snapshot**: values used together at execution time come from the same

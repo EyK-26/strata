@@ -16,7 +16,6 @@ import type { DatabaseSession } from '@getstrata/core/database/session';
 import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundRepositoryHarness';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { restoreEnvVar } from '../helpers/restoreEnv';
-
 import { createMockDependencies } from '../unit/testHelpers';
 
 const listener =

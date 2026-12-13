@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 
 import { databaseConfig } from '../../src/config/database';
 import { FixtureDatabase, fixtureDatabase } from '../helpers/fixtureDatabase';
-
 import { createMockDatabaseConnection } from '../unit/testHelpers';
 
 describe('databaseConfig', () => {

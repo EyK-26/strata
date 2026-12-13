@@ -45,7 +45,6 @@ import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
-
 import { createMockDependencies } from '../unit/testHelpers';
 
 type Phases = string[];

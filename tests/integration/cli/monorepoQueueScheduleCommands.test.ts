@@ -16,7 +16,6 @@ import { commands } from '../../../src/cli/register';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createOperationsRole } from '../../helpers/operationsRole';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
-
 import { captureConsole } from '../../unit/cli/helpers';
 
 const originalFetch = globalThis.fetch;

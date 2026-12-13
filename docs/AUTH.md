@@ -33,7 +33,7 @@ passing a container in place of those options is no longer supported.
 
 Generated applications do this in the generated `src/bootstrap/auth.ts`. `JwtGuard` requires explicit `{ directory, secret }` options so it can reject tokens whose `iat` is before `session_valid_after`. Missing required capabilities reject at construction. Role and ability resolution belongs to that application.
 
-Every generated auth provider also registers the ability checker, including cookie-only, JWT-only and development-header apps. `make:module` uses `kernel.wrapAbility` for its API writes independently of the credential selection. The existing checker reads the authenticated identity's abilities; registering it does not enable opaque-token authentication, require an API-token table, or grant new permissions. Applications still choose their own grants and resource policies.
+Every generated auth provider also registers the ability checker, including cookie-only, JWT-only and development-header apps. `make:module` declares API write abilities through `kernel.route(handler, { ability })` independently of the credential selection. The existing checker reads the authenticated identity's abilities; registering it does not enable opaque-token authentication, require an API-token table, or grant new permissions. Applications still choose their own grants and resource policies.
 
 Existing generated apps must adopt the corrected registration in `src/bootstrap/auth.ts`; updating packages does not rewrite application source:
 
@@ -82,22 +82,22 @@ Generated applications JWT mint stores `[]` abilities. JwtGuard looks up the use
 
 Use policies (`Policy` / `PolicyGate`) for resource authorization. That is not the same as a token ability.
 
-### `wrapAbility` vs `wrapWebGlobalAdmin`
+### Route abilities, resource policies and administrators
 
-JSON APIs typically use `kernel.wrapAbility("products:create")` (authenticated group + ability list on the token or session). Load a row and call `wrapPolicy("products", "update", …)` or `PolicyGate.authorize` when the rule is “may this user change **this** product”.
+JSON APIs can use `kernel.route(handler, { ability: "products:create" })` to require authentication and an ability. Add `policy: { resource: "products", action: "update" }` to the route options, or call `PolicyGate.authorize`, when the rule is “may this user change **this** product”. The default route surface is `api`.
 
-HTML admin screens that should be limited to `users.is_admin` use `kernel.wrapWebGlobalAdmin`. That is cookie auth + verified email (when enabled) + the global-admin middleware. It does not read `products:create`. `kernel.wrapWebAbility("products:create", …)` is the HTML equivalent of `wrapAbility` when staff share an ability catalog with the API.
+For HTML admin screens limited to `users.is_admin`, use `kernel.route(handler, { surface: "web", auth: "verified", admin: true })`. This requires authentication, verified email when enabled, and global-admin admission. It does not check `products:create`. Use `{ surface: "web", auth: "verified", ability: "products:create" }` when staff share an ability catalog with the API.
 
-Mixing them on one resource is normal: public catalog `wrapWebPublicRead`, JSON writes `wrapAbility` + `ProductPolicy`, `/admin/products` `wrapWebGlobalAdmin`. Grant JSON abilities separately from `is_admin`. More app-level guidance: [BUILDING-APPS.md](./BUILDING-APPS.md).
+A public HTML catalog can use `{ surface: "web", auth: "public-read", allowAnonymous: true }`, JSON writes can combine `ability` and `policy`, and `/admin/products` can require `admin`. Grant JSON abilities separately from `is_admin`. More app-level guidance: [BUILDING-APPS.md](./BUILDING-APPS.md).
 
 ## Email verification and password confirm
 
-These are kernel helpers. Cookie apps generated with `--email-verification` ship `/email/verify`, a one-time hashed token plus HMAC-signed link, and a resend form. Token/JWT apps also get `POST /api/v1/auth/verify-email`.
+Declare these requirements through `kernel.route(handler, options)`. Cookie apps generated with `--email-verification` ship `/email/verify`, a one-time hashed token plus HMAC-signed link, and a resend form. Token/JWT apps also get `POST /api/v1/auth/verify-email`.
 
-- `FEATURE_EMAIL_VERIFICATION=true` makes `wrapWebAuthenticated` send HTML users with `emailVerifiedAt: null` to `/email/verify`.
+- `FEATURE_EMAIL_VERIFICATION=true` makes `{ surface: "web", auth: "verified" }` send HTML users with `emailVerifiedAt: null` to `/email/verify`. Use `auth: "required"` for authenticated routes that admit unverified users.
 - `GET /email/verify` consumes the one-time token and redirects to `/login`. It does not create a session. Generated JSON and HTML verification now put purpose-scoped token consumption and the account update/immediate observers in one explicit selected-session transaction, including non-RLS apps. A database or observer failure rolls them back, leaving the original signed link retryable. Successful verification applies once; invalid/expired/wrong-purpose tokens retain the existing JSON 403 or HTML flash/redirect behavior. Signature and CSRF admission are unchanged. Existing apps must explicitly adopt the released verification helper/handlers; updating dependencies does not rewrite routes. This transaction does not qualify external mail delivery, link-scanner policy or email-address-change binding.
 - Password reset updates the hash, sets `users.session_valid_after`, deletes `sessions` rows, and deletes `api_tokens` for that user. JwtGuard rejects JWTs issued before that watermark. Cookie sessions compare `sessions.created_at` to the watermark, not last-seen. Generated JSON and HTML reset handlers validate the new password before consuming the signed one-time token. Token consumption, hash update and credential revocation use one selected-session transaction boundary; a database failure rolls them all back so the original link and credentials remain usable. Successful reset consumes the link once; replay cannot replace the password again. Signed-route and CSRF checks still apply. Existing generated apps must adopt the updated reset-handler/helper shape; updating a package alone does not rewrite application files.
-- Sensitive HTML actions can require a fresh password-confirm cookie (`wrapWebPasswordConfirm`). MFA enroll requires that cookie.
+- Sensitive HTML actions can require a fresh password-confirm cookie with `{ surface: "web", auth: "verified", passwordConfirm: true }`. MFA enroll requires that cookie.
 
 SAML start issues a dedicated HttpOnly `saml_state` cookie (`__Host-saml_state` in production). RelayState uses a SAML-specific signing key distinct from OAuth state. ACS requires it to match that browser cookie before verifying the assertion. The cookie uses `SameSite=None; Secure` for cross-site IdP POSTs, so browser SAML login requires HTTPS even in development. ACS clears the cookie on success or rejection. Replay stores assertion IDs in `auth_saml_assertions` by default (SQL unique insert). Tests may use an in-memory store. Both drop IDs after one hour. ACS requires each matching bearer confirmation to expire within that hour, including the five-second clock allowance. ACS also checks `profile.issuer` against `SAML_IDP_ISSUER`. Signed responses are required in production (`SAML_WANT_RESPONSE_SIGNED=false` is rejected at boot). `SAML_IDP_ISSUER` is required. JIT is skipped when `FEATURE_REGISTRATION=false`. New users and SAML JIT use the established tenant from the explicit request ports. If the account already has MFA enrolled, ACS redirects to `/login/mfa` instead of creating a session.
 

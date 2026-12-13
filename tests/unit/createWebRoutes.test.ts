@@ -34,6 +34,9 @@ function createTestDependencies(): AppDependencies {
 	const dependencies = createMockDependencies(
 		container,
 		new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
+		undefined,
+		undefined,
+		{ features: undefined },
 	);
 
 	dependencies.container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));

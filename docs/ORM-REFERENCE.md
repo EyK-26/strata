@@ -11,19 +11,19 @@ for other import paths. The installed declarations provide precise generic types
 Select a registered class with `database.model(Note)` or `tx.model(Note)`.
 The selected facade, its models and its queries belong to that execution.
 
-| Operation | Contract |
-| --- | --- |
-| `newRecord(values)` | Build an unsaved model; mass-assignment rules apply. |
-| `create(values)` | Build and save one model; returns the persisted instance. |
-| `find(id)`, `findOrFail(id)` | Return one model or null; the latter throws when absent. |
-| `model.fill(values)` | Apply mass assignment without writing. |
-| `model.set(column, value)` | Explicit trusted assignment, including non-fillable fields; persists on save. |
-| `model.save()`, `model.update(values)` | Save pending attributes, or fill and save immediately. |
-| `model.refresh()` | Reload the persisted row and discard pending edits/loaded relations. |
-| `model.is(other)` | Compare persisted identity within the same model definition, application, pool, tenant and key. |
-| `model.increment(column, amount?)` | Atomic stored increment; ordinary single-model update observers apply. |
-| `insertMany(rows)` | Atomic model batch; applies assignment/casts/timestamps without per-row observers/effects. |
-| `firstOrCreate(where, values?)`, `updateOrCreate(where, values)` | Match before writing; database uniqueness constraints must enforce the intended identity. |
+| Operation                                                        | Contract                                                                                        |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `newRecord(values)`                                              | Build an unsaved model; mass-assignment rules apply.                                            |
+| `create(values)`                                                 | Build and save one model; returns the persisted instance.                                       |
+| `find(id)`, `findOrFail(id)`                                     | Return one model or null; the latter throws when absent.                                        |
+| `model.fill(values)`                                             | Apply mass assignment without writing.                                                          |
+| `model.set(column, value)`                                       | Explicit trusted assignment, including non-fillable fields; persists on save.                   |
+| `model.save()`, `model.update(values)`                           | Save pending attributes, or fill and save immediately.                                          |
+| `model.refresh()`                                                | Reload the persisted row and discard pending edits/loaded relations.                            |
+| `model.is(other)`                                                | Compare persisted identity within the same model definition, application, pool, tenant and key. |
+| `model.increment(column, amount?)`                               | Atomic stored increment; ordinary single-model update observers apply.                          |
+| `insertMany(rows)`                                               | Atomic model batch; applies assignment/casts/timestamps without per-row observers/effects.      |
+| `firstOrCreate(where, values?)`, `updateOrCreate(where, values)` | Match before writing; database uniqueness constraints must enforce the intended identity.       |
 
 Declare `$fillable` or `$guarded` before using mass assignment. Explicit
 `set` is a trusted application operation, not a way to accept arbitrary request
@@ -45,20 +45,20 @@ Obtain a builder with `database.model(Note).query()`. Add filters before a
 terminal operation. Builders are mutable; use separate builders for separate
 plans. Each terminal captures its inputs when called.
 
-| Builder | Meaning |
-| --- | --- |
-| `where({ column: value })`, `orWhere(...)` | Equality/predicate filters; object entries are ANDed. |
-| `where(builder => { ... })` | Explicit grouped predicates with `where`/`orWhere`. |
-| `whereNull(column)`, `whereNotNull(column)` | SQL null predicates. |
-| `whereIn(column, values)`, `whereNotIn(column, values)` | Membership; an empty IN matches none, empty NOT IN adds no restriction. |
-| `orderBy({ id: 'desc' })` | Shorthand ordering. |
-| `orderBy([{ column: 'id', direction: 'ASC', nulls: 'last' }])` | Ordered items with explicit null placement. |
-| `limit(n)`, `offset(n)` | Bound the result; use cursor traversal for changing batches. |
-| `select('id', 'body')` | Plain projected records with casts, not model instances; supports `get`, `first`, `keysetPaginate`. |
-| `with('category', 'category.owner')`, `withCount('comments')` | Eager relations/counts. |
-| `has(name)`, `doesntHave(name)`, `whereHas(name, constrain?)` | Relation existence; relation constraints remain scoped. |
-| `lockForUpdate({ wait: 'skipLocked', of: ['notes'] })` | Row lock in an owned transaction. `sharedLock` uses a share lock. |
-| `whereDynamic(...)`, `whereExists(sql, params)` | Explicit advanced escape hatches; validate names and bind values. |
+| Builder                                                        | Meaning                                                                                             |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `where({ column: value })`, `orWhere(...)`                     | Equality/predicate filters; object entries are ANDed.                                               |
+| `where(builder => { ... })`                                    | Explicit grouped predicates with `where`/`orWhere`.                                                 |
+| `whereNull(column)`, `whereNotNull(column)`                    | SQL null predicates.                                                                                |
+| `whereIn(column, values)`, `whereNotIn(column, values)`        | Membership; an empty IN matches none, empty NOT IN adds no restriction.                             |
+| `orderBy({ id: 'desc' })`                                      | Shorthand ordering.                                                                                 |
+| `orderBy([{ column: 'id', direction: 'ASC', nulls: 'last' }])` | Ordered items with explicit null placement.                                                         |
+| `limit(n)`, `offset(n)`                                        | Bound the result; use cursor traversal for changing batches.                                        |
+| `select('id', 'body')`                                         | Plain projected records with casts, not model instances; supports `get`, `first`, `keysetPaginate`. |
+| `with('category', 'category.owner')`, `withCount('comments')`  | Eager relations/counts.                                                                             |
+| `has(name)`, `doesntHave(name)`, `whereHas(name, constrain?)`  | Relation existence; relation constraints remain scoped.                                             |
+| `lockForUpdate({ wait: 'skipLocked', of: ['notes'] })`         | Row lock in an owned transaction. `sharedLock` uses a share lock.                                   |
+| `whereDynamic(...)`, `whereExists(sql, params)`                | Explicit advanced escape hatches; validate names and bind values.                                   |
 
 Filter operators are `eq`, `ne`, `in`, `notIn`, `gt`, `gte`, `lt`,
 `lte`, `isNull`, PostgreSQL `ilike` and `tsMatch` (English
@@ -80,15 +80,15 @@ Omit an absent filter only when broadening the query is intended. A missing
 authorization/tenant identifier should reject the request. Use null explicitly
 when the intended predicate is SQL null.
 
-| Terminal | Result |
-| --- | --- |
-| `get()` | Model array, with requested relations. |
-| `first()`, `find(id)`, `findOrFail(id)` | One model/null, or a not-found error for `findOrFail`. |
-| `count()` | Count without loading models. |
-| `value(column)`, `pluck(column, keyBy?)` | Scalar/null, value array, or keyed Map. |
-| `update(values)`, `delete()` | Set-based write, returns affected-row count; no per-model observers/effects. |
-| `paginate({ page, perPage })` | Offset page with count metadata. |
-| `keysetPaginate({ perPage, orderBy, cursor? })` | Compound ordering ending in the unique primary key; non-null scalar keys. |
+| Terminal                                        | Result                                                                       |
+| ----------------------------------------------- | ---------------------------------------------------------------------------- |
+| `get()`                                         | Model array, with requested relations.                                       |
+| `first()`, `find(id)`, `findOrFail(id)`         | One model/null, or a not-found error for `findOrFail`.                       |
+| `count()`                                       | Count without loading models.                                                |
+| `value(column)`, `pluck(column, keyBy?)`        | Scalar/null, value array, or keyed Map.                                      |
+| `update(values)`, `delete()`                    | Set-based write, returns affected-row count; no per-model observers/effects. |
+| `paginate({ page, perPage })`                   | Offset page with count metadata.                                             |
+| `keysetPaginate({ perPage, orderBy, cursor? })` | Compound ordering ending in the unique primary key; non-null scalar keys.    |
 
 The bound model facade also has `cursorPaginate({ perPage, cursor? })` for primary-key
 pages. Repository queries expose `cursorPaginate`, `project(columns, limit?)`,
@@ -104,10 +104,13 @@ writes. Explicit projections are not filtered by `$hidden`.
 ## Batches and scopes
 
 ```ts
-await database.model(Note).query().chunkById(200, async (batch) => {
-	for (const note of batch) await note.update({ body: normalize(note.get('body')) });
-	// Return false to stop; void/true continues.
-});
+await database
+	.model(Note)
+	.query()
+	.chunkById(200, async (batch) => {
+		for (const note of batch) await note.update({ body: normalize(note.get('body')) });
+		// Return false to stop; void/true continues.
+	});
 ```
 
 `chunkById(count, callback)` seeks forward by the primary key. It avoids offset
@@ -158,16 +161,16 @@ bulk-query/repository writes do not fire per-instance observers.
 Define these on the model class and register every target. A target may be a class
 or a lazy `() => Class` reference for circular imports.
 
-| Method | Key arguments after target |
-| --- | --- |
-| `hasMany(Target, foreignKey?, localKey?)` | Foreign key on children, local parent key; returns a collection. |
-| `hasOne(Target, foreignKey?, localKey?)` | Same key direction; returns one child/null. |
-| `belongsTo(Target, foreignKey?, ownerKey?)` | Foreign key on this model, referenced target key; returns parent/null. |
-| `belongsToMany(Target, pivotTable?, foreignPivotKey?, relatedPivotKey?)` | Pivot table and its two foreign keys. |
-| `hasManyThrough(Target, Through, firstKey?, secondKey?, localKey?, secondLocalKey?)` | Through-to-parent FK, target-to-through FK, parent key, through key. |
-| `morphMany(Target, morphName, typeKey?, idKey?, morphType?)` | Collection with polymorphic type/id columns. |
-| `morphOne(Target, morphName, typeKey?, idKey?, morphType?)` | Single polymorphic child/null. |
-| `morphTo(typeMap, morphName, typeKey?, idKey?)` | Explicit allowed type-to-model map; morphName is required. |
+| Method                                                                               | Key arguments after target                                             |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `hasMany(Target, foreignKey?, localKey?)`                                            | Foreign key on children, local parent key; returns a collection.       |
+| `hasOne(Target, foreignKey?, localKey?)`                                             | Same key direction; returns one child/null.                            |
+| `belongsTo(Target, foreignKey?, ownerKey?)`                                          | Foreign key on this model, referenced target key; returns parent/null. |
+| `belongsToMany(Target, pivotTable?, foreignPivotKey?, relatedPivotKey?)`             | Pivot table and its two foreign keys.                                  |
+| `hasManyThrough(Target, Through, firstKey?, secondKey?, localKey?, secondLocalKey?)` | Through-to-parent FK, target-to-through FK, parent key, through key.   |
+| `morphMany(Target, morphName, typeKey?, idKey?, morphType?)`                         | Collection with polymorphic type/id columns.                           |
+| `morphOne(Target, morphName, typeKey?, idKey?, morphType?)`                          | Single polymorphic child/null.                                         |
+| `morphTo(typeMap, morphName, typeKey?, idKey?)`                                      | Explicit allowed type-to-model map; morphName is required.             |
 
 Defaults derive keys from the declared tables/primary keys. Specify keys explicitly
 for a differing schema. Morph type strings must match the configured map.
@@ -188,19 +191,19 @@ migration, with a transaction advisory lock and a state recheck before applying.
 Set `transactional: false` for commands such as CREATE INDEX CONCURRENTLY; the
 opt-out applies to both directions. Keep names/applied files stable.
 
-| Blueprint column method | PostgreSQL shape |
-| --- | --- |
-| `id(name = 'id')` | SERIAL (generated 32-bit sequence), primary key. |
-| `bigId(name = 'id')` | BIGSERIAL (generated 64-bit sequence), primary key. |
-| `integer(name)`, `bigInteger(name)` | Integer columns without generated values. |
-| `uuid(name)` | Native UUID; supply its value in application code. |
+| Blueprint column method               | PostgreSQL shape                                                                |
+| ------------------------------------- | ------------------------------------------------------------------------------- |
+| `id(name = 'id')`                     | SERIAL (generated 32-bit sequence), primary key.                                |
+| `bigId(name = 'id')`                  | BIGSERIAL (generated 64-bit sequence), primary key.                             |
+| `integer(name)`, `bigInteger(name)`   | Integer columns without generated values.                                       |
+| `uuid(name)`                          | Native UUID; supply its value in application code.                              |
 | `string(name, length?)`, `text(name)` | VARCHAR(length), or TEXT when length is omitted; positive length when supplied. |
-| `boolean(name)` | Native BOOLEAN. |
-| `timestamp(name)` | TIMESTAMPTZ. |
-| `json(name)`, `jsonb(name)` | Both compile to native JSONB. |
-| `foreignId(name)` | Foreign-key integer column; specify its referenced table. |
-| `timestamps()` | created_at and updated_at with NOW() defaults. |
-| `softDeletes()` | Nullable deleted_at; enable the model policy separately. |
+| `boolean(name)`                       | Native BOOLEAN.                                                                 |
+| `timestamp(name)`                     | TIMESTAMPTZ.                                                                    |
+| `json(name)`, `jsonb(name)`           | Both compile to native JSONB.                                                   |
+| `foreignId(name)`                     | Foreign-key integer column; specify its referenced table.                       |
+| `timestamps()`                        | created_at and updated_at with NOW() defaults.                                  |
+| `softDeletes()`                       | Nullable deleted_at; enable the model policy separately.                        |
 
 Columns are non-null by default. Chain `nullable()`, `notNullable()`,
 `primary()`, `unique()`, `default(value)`, `defaultRaw(sql)` and

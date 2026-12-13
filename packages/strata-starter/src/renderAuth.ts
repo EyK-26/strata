@@ -214,6 +214,8 @@ export async function runWithLockedAuthUser<T>(ports: StarterAuthPersistence, id
 }
 
 function renderAuthProvider(plan: StarterFeaturePlan): string {
+	const views = plan.decisions.serverViews;
+
 	const users = plan.decisions.users;
 
 	const cookie = plan.decisions.cookie;
@@ -228,8 +230,7 @@ import type { MetadataFactory } from "@getstrata/bootstrap/persistenceContracts"
 ${users ? 'import { createMetadataAuthManager, type MetadataAuthOptions } from "@getstrata/bootstrap/providers/auth";' : 'import type { MetadataAuthOptions } from "@getstrata/bootstrap/providers/auth";'}
 ${cookie ? 'import { createCookieSessionAuthManager, type CookieSessionAuthManager } from "@getstrata/bootstrap/web/session";\n' : ''}${users ? 'import { persistAcceptedTotpStep, persistConsumedRecoveryHash } from "@getstrata/core/auth/passwordLogin";\n' : 'import { AuthManager, GuestGuard } from "@getstrata/core/auth/guard";\n'}import { csrfTokenOptionsFromEnvironment } from "@getstrata/core/http/csrfToken";
 import { intendedUrlCookieOptionsFromEnvironment } from "@getstrata/core/auth/intendedUrlCookie";
-import { flashSessionOptionsFromEnvironment } from "@getstrata/core/http/flashSession";
-${users ? 'import { throttleUnavailableResponse } from "@getstrata/core/http/throttleMiddleware";\n' : ''}
+${views ? 'import { flashSessionOptionsFromEnvironment } from "@getstrata/core/http/flashSession";\n' : ''}${users ? 'import { throttleUnavailableResponse } from "@getstrata/core/http/throttleMiddleware";\n' : ''}
 ${users ? 'import { createFieldEncryptionCodec } from "@getstrata/core/crypto/fieldEncryption";\nimport { createMfaSecretCodec } from "@getstrata/core/crypto/mfaSecret";\n' : ''}
 ${saml ? 'import { createSamlServiceProvider, createSqlSamlAssertionReplayStore, type SamlServiceProvider } from "@getstrata/core/auth/saml/samlServiceProvider";\n' : ''}${users ? 'import { Mailer, createMailDriver } from "@getstrata/core/mail/mailer";\n' : ''}
 import { type PasswordConfirmWriteOptions } from "@getstrata/core/auth/passwordConfirmCookie";
@@ -246,8 +247,7 @@ export interface StarterAuthServices {
   readonly events: AuthEvents;
   readonly config: StarterAuthRuntime;${users ? '\n  readonly mail: Mailer;\n  readonly credentialAdmission: NonNullable<MetadataAuthOptions["credentialAdmission"]>;' : ''}${saml ? '\n  readonly saml: (ports:StarterAuthPersistence) => SamlServiceProvider;' : ''}${plan.decisions.pendingMfa ? '\n  readonly pendingMfa: ReturnType<typeof createPendingMfaHelpers>;' : ''}
   readonly csrf: ReturnType<typeof csrfTokenOptionsFromEnvironment>;
-  readonly intendedUrl: ReturnType<typeof intendedUrlCookieOptionsFromEnvironment>;
-  readonly flash: ReturnType<typeof flashSessionOptionsFromEnvironment>;${users ? '\n  readonly fieldEncryption: ReturnType<typeof createFieldEncryptionCodec>;\n  readonly mfaSecrets: ReturnType<typeof createMfaSecretCodec>;' : ''}
+  readonly intendedUrl: ReturnType<typeof intendedUrlCookieOptionsFromEnvironment>;${views ? '\n  readonly flash: ReturnType<typeof flashSessionOptionsFromEnvironment>;' : ''}${users ? '\n  readonly fieldEncryption: ReturnType<typeof createFieldEncryptionCodec>;\n  readonly mfaSecrets: ReturnType<typeof createMfaSecretCodec>;' : ''}
   readonly metadata: MetadataFactory;${users ? '\n  readonly directory: (ports: StarterAuthPersistence) => ReturnType<typeof createStarterAuthDirectory>;' : ''}${cookie ? '\n  readonly session: (ports: StarterAuthPersistence) => CookieSessionAuthManager;' : ''}
 }
 
@@ -315,7 +315,7 @@ ${saml ? '' : '\n  if (env.FEATURE_SAML === "true") {\n    throw new Error("SAML
     };
   };
 
-  return Object.freeze({ config, events, roleAbilities: snapshot.roleAbilities, metadata, csrf:csrfTokenOptionsFromEnvironment(env), intendedUrl:intendedUrlCookieOptionsFromEnvironment(env),flash:flashSessionOptionsFromEnvironment(env)${users ? ',fieldEncryption,mfaSecrets,credentialAdmission' : ''}${users ? ', mail: new Mailer(createMailDriver(env))' : ''}${
+  return Object.freeze({ config, events, roleAbilities: snapshot.roleAbilities, metadata, csrf:csrfTokenOptionsFromEnvironment(env), intendedUrl:intendedUrlCookieOptionsFromEnvironment(env)${views ? ',flash:flashSessionOptionsFromEnvironment(env)' : ''}${users ? ',fieldEncryption,mfaSecrets,credentialAdmission' : ''}${users ? ', mail: new Mailer(createMailDriver(env))' : ''}${
 		saml
 			? `, saml: (ports:StarterAuthPersistence) => {
     if (!config.saml) {

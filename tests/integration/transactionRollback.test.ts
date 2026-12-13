@@ -19,7 +19,6 @@ import type {
 } from '../../src/core/database/driverPorts';
 import { dialectFor } from '../../src/core/database/sqlDialects';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
-
 import { defaultTestTenant } from '../unit/testHelpers';
 
 type SqlCall = { query: string; params: readonly unknown[] };

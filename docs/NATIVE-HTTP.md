@@ -41,13 +41,13 @@ const server = createWebServer<{ userId: number }>({
 
 ## Static file URL paths
 
-Static `/assets/*` handlers and SPA file routes decode URL pathnames exactly once
+Static `/assets/*` handlers decode URL pathnames exactly once
 before checking lexical containment in their document root. Encode filename
 segments when constructing URLs: spaces, accents, `#`, `?` and literal `%` are
 filename data. For example, the file `literal%20.txt` uses `literal%2520.txt` in a
 URL. Encoded leading/trailing filename spaces are preserved. Malformed encoding,
 null bytes and decoded parent traversal are refused; request admission still runs
-before file lookup. SPA client-side routes retain the existing document fallback.
+before file lookup. React pages use declared server-rendered routes; there is no SPA file-route fallback.
 
 `assertUrlPathUnderRoot` consumes an encoded URL pathname. Do not decode it first.
 `assertPathUnderRoot` and local storage retain their non-URL behavior: literal

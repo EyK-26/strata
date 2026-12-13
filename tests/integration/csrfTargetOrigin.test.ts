@@ -18,7 +18,6 @@ import {
 import { createConfigProvider } from '../../src/bootstrap/providers/config';
 import { authFixtureOutcome } from '../helpers/authOutcome';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
-
 import { createMockDependencies } from '../unit/testHelpers';
 
 const targetOrigin = 'https://forms.example.test';

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { restoreEnvVar } from '../../helpers/restoreEnv';
 
-import { formatCliResult, repoRoot, runCli } from './helpers';
+import { formatCliResult, repoRoot, runCli } from '../../unit/cli/helpers';
 
 describe('cli index', () => {
 	afterEach(() => {

@@ -322,7 +322,7 @@ describe('bump workspace install contract', () => {
 			await write('README.md', 'Package version: **1.0.0**');
 			for (const file of [
 				'packages/strata-starter/src/renderProjectMetadata.ts',
-				'tests/unit/cli/starterGenerate.test.ts',
+				'tests/integration/cli/starterGenerate.test.ts',
 				'tests/unit/cli/starterTemplate.test.ts',
 			]) {
 				await write(file, '{"@getstrata/core": "^1.0.0"}');
@@ -340,7 +340,7 @@ describe('bump workspace install contract', () => {
 			// update that owner as well as every existing template/assertion pin.
 			for (const file of [
 				'packages/strata-starter/src/renderProjectMetadata.ts',
-				'tests/unit/cli/starterGenerate.test.ts',
+				'tests/integration/cli/starterGenerate.test.ts',
 				'tests/unit/cli/starterTemplate.test.ts',
 			]) {
 				expect(await readFile(join(root, file), 'utf8'), file).toContain(
