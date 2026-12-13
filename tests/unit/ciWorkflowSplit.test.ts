@@ -27,13 +27,16 @@ interface Workflow {
 const root = join(import.meta.dir, '../..');
 
 async function workflow(name: string): Promise<Workflow> {
-	return Bun.YAML.parse(await readFile(join(root, '.github/workflows', name), 'utf8'));
+	const source = await readFile(join(root, '.github/workflows', name), 'utf8');
+
+	return Bun.YAML.parse(source) as Workflow;
 }
 
 function job(config: Workflow, name: string): Job {
 	const selected = config.jobs[name];
 
 	expect(selected).toBeDefined();
+
 	if (!selected) {
 		throw new Error(`Required CI job missing: ${name}`);
 	}
@@ -51,6 +54,7 @@ test('PR workflows have read-only checkout authority and no optional checks', as
 			expect(selected['continue-on-error']).not.toBe(true);
 			for (const step of selected.steps) {
 				expect(step['continue-on-error']).not.toBe(true);
+
 				if (step.uses?.startsWith('actions/checkout@')) {
 					expect(step.with?.['persist-credentials']).toBe(false);
 				}
@@ -62,9 +66,7 @@ test('PR workflows have read-only checkout authority and no optional checks', as
 test('one build feeds every package-consuming phase from this workflow run', async () => {
 	const config = await workflow('ci.yml');
 
-	const builds = job(config, 'build').steps.filter(
-		(step) => step.run === 'bun run build:packages',
-	);
+	const builds = job(config, 'build').steps.filter((step) => step.run === 'bun run build:packages');
 
 	expect(builds).toHaveLength(1);
 	for (const name of ['static', 'packages', 'coverage', 'e2e', 'qualification']) {
@@ -76,16 +78,24 @@ test('one build feeds every package-consuming phase from this workflow run', asy
 		);
 
 		expect(download?.with).toEqual({ name: 'package-builds', path: '.ci-build' });
-		expect(selected.steps.some((step) => step.run === 'tar -xzf .ci-build/packages.tgz')).toBe(true);
+		expect(selected.steps.some((step) => step.run === 'tar -xzf .ci-build/packages.tgz')).toBe(
+			true,
+		);
 		expect(selected.steps.some((step) => /bun run build:/.test(step.run ?? ''))).toBe(false);
 	}
+
 	expect(config.jobs['test-parallel']).toBeUndefined();
 	const aggregate = job(config, 'test');
 
 	expect(aggregate.needs).toEqual([
-		'docker-install', 'static', 'packages', 'coverage', 'e2e', 'qualification',
+		'docker-install',
+		'static',
+		'packages',
+		'coverage',
+		'e2e',
+		'qualification',
 	]);
-	expect(aggregate.if).toBe('${{ always() }}');
+	expect(aggregate.if).toMatch(/^\$\{\{ always\(\) \}\}$/);
 	expect(aggregate.steps).toHaveLength(1);
 	expect(aggregate.steps[0]?.run).toContain('test "$result" = success || exit 1');
 });
@@ -94,7 +104,9 @@ test('coverage, all E2E phases, native qualification and Docker remain mandatory
 	const config = await workflow('ci.yml');
 
 	const commands = (name: string) =>
-		job(config, name).steps.map((step) => step.run ?? '').join('\n');
+		job(config, name)
+			.steps.map((step) => step.run ?? '')
+			.join('\n');
 
 	expect(commands('static')).toContain('bun run validate:static');
 	expect(commands('static')).toContain('bun run release:check');
@@ -120,20 +132,25 @@ test('coverage, all E2E phases, native qualification and Docker remain mandatory
 		expect(commands(name)).toContain('playwright install --with-deps chromium');
 		expect(commands(name)).toContain('STRATA_SCHEMA=fixture bun run cli migrate:fresh --seed');
 	}
+
 	const security = await workflow('security.yml');
 
-	expect(job(security, 'sast').steps.some(
-		(step) => step.uses?.startsWith('aquasecurity/trivy-action@'),
-	)).toBe(true);
-	expect(job(security, 'sast').steps.some(
-		(step) => step.uses?.startsWith('semgrep/semgrep-action@'),
-	)).toBe(true);
-	expect(job(security, 'sast').steps.some(
-		(step) => step.run?.includes('bun audit') && step.run.includes('scripts/security-scan.sh'),
-	)).toBe(true);
-	expect(Object.values(config.jobs).flatMap((entry) => entry.steps).some(
-		(step) => /bun (?:run deps:audit|audit)/.test(step.run ?? ''),
-	)).toBe(false);
+	expect(
+		job(security, 'sast').steps.some((step) => step.uses?.startsWith('aquasecurity/trivy-action@')),
+	).toBe(true);
+	expect(
+		job(security, 'sast').steps.some((step) => step.uses?.startsWith('semgrep/semgrep-action@')),
+	).toBe(true);
+	expect(
+		job(security, 'sast').steps.some(
+			(step) => step.run?.includes('bun audit') && step.run.includes('scripts/security-scan.sh'),
+		),
+	).toBe(true);
+	expect(
+		Object.values(config.jobs)
+			.flatMap((entry) => entry.steps)
+			.some((step) => /bun (?:run deps:audit|audit)/.test(step.run ?? '')),
+	).toBe(false);
 });
 
 test('built verification preserves cold imports and the full coverage directories', async () => {
@@ -144,14 +161,17 @@ test('built verification preserves cold imports and the full coverage directorie
 		'bun run build:packages && bun run validate:ci:built',
 	);
 	expect(manifest.scripts['validate:ci:built']).toContain('bun run test:qualification');
-	expect(manifest.scripts['test:qualification']).toContain('bun test --isolate tests/qualification');
+	expect(manifest.scripts['test:qualification']).toContain(
+		'bun test --isolate tests/qualification',
+	);
 	const source = await readFile(join(root, 'scripts/assert-core-coverage.ts'), 'utf8');
 
 	expect(source).toContain("'tests/unit'");
 	expect(source).toContain("'tests/integration'");
 	expect(source).not.toContain('bunSqlTimers');
 	const qualification = await readFile(
-		join(root, 'tests/qualification/bunSqlTimers.qualification.test.ts'), 'utf8',
+		join(root, 'tests/qualification/bunSqlTimers.qualification.test.ts'),
+		'utf8',
 	);
 
 	expect(qualification).toContain('await Bun.sleep(31_600)');

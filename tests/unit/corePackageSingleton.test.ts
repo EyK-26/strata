@@ -166,7 +166,7 @@ test('workspace queue registry token belongs to the source token owner', async (
 test('published queue registry token uses canonical opaque token ownership', async () => {
 	const registry = await import(join(CORE_DIST, 'entries/queue/jobRegistry.js'));
 
-	const tokens = await import(join(CORE_DIST, 'entries/contracts/token.js'));
+	const tokens = await import('@getstrata/core/contracts/token');
 
 	const services = await import(join(CORE_DIST, 'entries/contracts/services.js'));
 

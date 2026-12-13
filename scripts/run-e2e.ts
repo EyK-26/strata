@@ -117,6 +117,7 @@ try {
 	} catch (error) {
 		errors.push(error);
 	}
+
 	if (plan.parallel.length) {
 		try {
 			await withTestWorkers(workers, (env) => run('parallel', plan.parallel, env, true));

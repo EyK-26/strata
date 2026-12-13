@@ -235,7 +235,9 @@ describe('run-scoped candidate archives', () => {
 
 describe('mandatory E2E CI phases', () => {
 	test('the serial shards and isolated phase execute every real file exactly once', () => {
-		const files = Array.from(new Bun.Glob('tests/e2e/**/*').scanSync(join(import.meta.dir, '../..')))
+		const files = Array.from(
+			new Bun.Glob('tests/e2e/**/*').scanSync(join(import.meta.dir, '../..')),
+		)
 			.filter((file) => /(?:\.|_)(?:test|spec)\.[cm]?[jt]sx?$/.test(file))
 			.sort();
 
@@ -262,36 +264,50 @@ describe('mandatory E2E CI phases', () => {
 		const parallel = ['tests/e2e/generatedRuntime.test.ts'];
 
 		expect(selectE2ePhase({ serial, parallel }, ['--phase=serial', '--shard=1/2'])).toEqual({
-			serial: [serial[1]],
+			serial: ['tests/e2e/a-new.test.ts'],
 			parallel: [],
 		});
-		expect(selectE2ePhase({ serial: [...serial].reverse(), parallel }, [
-			'--phase=serial', '--shard=1/2',
-		])).toEqual({ serial: [serial[1]], parallel: [] });
+		expect(
+			selectE2ePhase({ serial: [...serial].reverse(), parallel }, [
+				'--phase=serial',
+				'--shard=1/2',
+			]),
+		).toEqual({ serial: ['tests/e2e/a-new.test.ts'], parallel: [] });
 	});
 
 	test.each([
-		['--phase=missing'],
-		['--unknown'],
-		['--phase=serial', '--phase=serial'],
-		['--phase=serial', '--shard=1/2', '--shard=2/2'],
-		['--shard=1/2'],
-		['--phase=parallel', '--shard=1/2'],
-		['--phase=serial', '--shard=0/2'],
-		['--phase=serial', '--shard=2/1'],
-		['--phase=serial', '--shard=1/9'],
-		['--phase=serial', '--shard=1/0'],
-		['--phase=serial', '--shard=NaN'],
-	])('rejects invalid CI phase selection: %s', (...args) => {
-		expect(() => selectE2ePhase({
-			serial: ['tests/e2e/new.test.ts'],
-			parallel: ['tests/e2e/generatedRuntime.test.ts'],
-		}, args)).toThrow();
+		'--phase=missing',
+		'--unknown',
+		'--phase=serial --phase=serial',
+		'--phase=serial --shard=1/2 --shard=2/2',
+		'--shard=1/2',
+		'--phase=parallel --shard=1/2',
+		'--phase=serial --shard=0/2',
+		'--phase=serial --shard=2/1',
+		'--phase=serial --shard=1/9',
+		'--phase=serial --shard=1/0',
+		'--phase=serial --shard=NaN',
+	])('rejects invalid CI phase selection: %s', (flags) => {
+		expect(() =>
+			selectE2ePhase(
+				{
+					serial: ['tests/e2e/new.test.ts'],
+					parallel: ['tests/e2e/generatedRuntime.test.ts'],
+				},
+				flags.split(' '),
+			),
+		).toThrow();
 	});
 
 	test('an empty selected phase fails rather than reporting a vacuous pass', () => {
-		expect(() => selectE2ePhase({
-			serial: ['tests/e2e/new.test.ts'], parallel: [],
-		}, ['--phase=parallel'])).toThrow('Selected E2E phase is empty');
+		expect(() =>
+			selectE2ePhase(
+				{
+					serial: ['tests/e2e/new.test.ts'],
+					parallel: [],
+				},
+				['--phase=parallel'],
+			),
+		).toThrow('Selected E2E phase is empty');
 	});
 });
