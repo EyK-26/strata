@@ -204,7 +204,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	}
 
 	if (decisions.token) {
-		writeText(join(src, 'models/ApiToken.ts'), renderApiTokenModel());
+		writeText(join(src, 'models/ApiToken.ts'), renderApiTokenModel(plan));
 	} else {
 		removeIfExists(join(src, 'models/ApiToken.ts'));
 	}

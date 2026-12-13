@@ -1846,12 +1846,12 @@ describe('Generated application security', () => {
 				['rls-same-session', sameUserId, new Date(Date.now() + 3600_000).toISOString()],
 			);
 			await sql.unsafe(
-				'INSERT INTO api_tokens (user_id, name, token_hash) VALUES ($1, $2, $3) ON CONFLICT (token_hash) DO UPDATE SET user_id = $1',
-				[otherUserId, 'rls-other-token', 'rls-other-token-hash'],
+				'INSERT INTO api_tokens (user_id, name, token_hash, tenant_id) VALUES ($1, $2, $3, $4) ON CONFLICT (token_hash) DO UPDATE SET user_id = $1, tenant_id = $4',
+				[otherUserId, 'rls-other-token', 'rls-other-token-hash', otherTenantId],
 			);
 			await sql.unsafe(
-				'INSERT INTO api_tokens (user_id, name, token_hash) VALUES ($1, $2, $3) ON CONFLICT (token_hash) DO UPDATE SET user_id = $1',
-				[sameUserId, 'rls-same-token', 'rls-same-token-hash'],
+				'INSERT INTO api_tokens (user_id, name, token_hash, tenant_id) VALUES ($1, $2, $3, $4) ON CONFLICT (token_hash) DO UPDATE SET user_id = $1, tenant_id = $4',
+				[sameUserId, 'rls-same-token', 'rls-same-token-hash', 1],
 			);
 
 			const asSuperuserUsers = (await sql.unsafe('SELECT email FROM users WHERE email = $1', [

@@ -255,7 +255,7 @@ ${saml ? 'import { createSamlServiceProvider, createSqlSamlAssertionReplayStore,
 import { type PasswordConfirmWriteOptions } from "@getstrata/core/auth/passwordConfirmCookie";
 ${plan.decisions.pendingMfa ? 'import { createPendingMfaHelpers } from "./pendingMfa.ts";\n' : ''}import { createServiceToken } from "@getstrata/core/contracts/token";
 import type { ExecutionPersistence } from "@getstrata/core/contracts/persistence";
-${plan.decisions.tenantTable ? 'import { resolveTenant } from "@getstrata/core/tenant/resolveTenant";\n' : ''}${users ? 'import { createStarterAuthDirectory, withAuthIdentifier, type StarterAuthPersistence } from "./authDirectory.ts";\n' : ''}${plan.decisions.tenantUsers ? 'import { User } from "../models/User.ts";\n' : ''}
+${plan.decisions.tenantTable ? 'import { resolveTenant } from "@getstrata/core/tenant/resolveTenant";\n' : ''}${users ? 'import { createStarterAuthDirectory, withAuthIdentifier, type StarterAuthPersistence } from "./authDirectory.ts";\n' : ''}${plan.decisions.tenantUsers ? 'import { workspaceMetadata } from "@getstrata/bootstrap/membershipService";\n' : ''}
 
 export type StarterAuthServicesOptions = Omit<MetadataAuthOptions, "mechanisms" | "sessionGuard" | "mfaSecrets"> & { readonly environment:Readonly<Record<string,string|undefined>>; readonly sessionSecret?: string; readonly signatureSecret?:string; readonly oauthStateSecret?:string; readonly passwordConfirmation?:PasswordConfirmWriteOptions };
 
@@ -313,23 +313,11 @@ ${saml ? '' : '\n  if (env.FEATURE_SAML === "true") {\n    throw new Error("SAML
 
     return {
       authenticate: request => auth.authenticate(request),
-      // The starter schema has no organization-membership table.
-      memberships: async () => Object.freeze([]),
-      userTenantId: ${
+      ${
 				plan.decisions.tenantUsers
-					? `id => withAuthIdentifier(ports, id, async database => {
-        const user = await database.model(User).findOrFail(id);
-
-        const tenant = Number(user.get("tenant_id"));
-
-        if (!Number.isSafeInteger(tenant) || tenant <= 0) {
-          throw new Error("Account tenant identity is invalid.");
-        }
-
-        return tenant;
-      })`
-					: 'async () => 1'
-			},
+					? '...workspaceMetadata(ports, () => snapshot.roleAbilities("member")),'
+					: 'memberships: async () => Object.freeze([]),\n      userTenantId: async () => 1,'
+			}
       tenant: ${plan.decisions.tenantTable ? 'id => resolveTenant(ports.database, id)' : 'async id => ({id,slug:"default"})'},
     };
   };

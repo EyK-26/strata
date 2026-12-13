@@ -103,13 +103,14 @@ ${plan.decisions.schemaTenants ? '      tenant_id: tenantId,\n' : ''}${plan.deci
 `;
 }
 
-function renderApiTokenModel(): string {
+function renderApiTokenModel(plan: StarterFeaturePlan): string {
 	return renderModel(
 		'ApiToken',
 		'api_tokens',
 		{
 			id: 'field.number()',
 			user_id: 'field.number()',
+			...(plan.decisions.rls ? { tenant_id: 'field.number()' } : {}),
 			name: 'field.string()',
 			token_hash: 'field.string()',
 			abilities: 'field.string()',
@@ -117,7 +118,15 @@ function renderApiTokenModel(): string {
 			last_used_at: 'field.nullable(field.timestamp())',
 			created_at: 'field.timestamp()',
 		},
-		['user_id', 'name', 'token_hash', 'abilities', 'expires_at', 'last_used_at'],
+		[
+			'user_id',
+			...(plan.decisions.rls ? ['tenant_id'] : []),
+			'name',
+			'token_hash',
+			'abilities',
+			'expires_at',
+			'last_used_at',
+		],
 	);
 }
 

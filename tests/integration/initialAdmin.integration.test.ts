@@ -358,6 +358,13 @@ export async function runInitialAdminCommand(args:string[],options:InitialAdminO
 	expect(admins[0]?.email_verified_at).toBeNull();
 	expect(Number(admins[0]?.mfa_enabled)).toBe(0);
 	expect(await db.unsafe(`SELECT id FROM ${claims}`)).toEqual([{ id: 1 }]);
+	if (rls) {
+		expect(
+			await db.unsafe(`SELECT m.tenant_id, m.role, m.status FROM workspace_memberships m
+				JOIN users u ON u.id = m.user_id WHERE u.is_admin`),
+		).toEqual([{ tenant_id: 1, role: 'owner', status: 'active' }]);
+	}
+
 	await expect(claim.down(db)).rejects.toThrow('Cannot discard');
 	// Deleting the account does not rearm the one-time provisioning command.
 	await db.unsafe(`DELETE FROM ${users} WHERE is_admin=${adminLiteral}`);

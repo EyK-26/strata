@@ -940,6 +940,9 @@ describe('create-strata generate', () => {
 		expect(schema).toContain('ALTER TABLE users FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('ALTER TABLE sessions FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('ALTER TABLE api_tokens FORCE ROW LEVEL SECURITY');
+		expect(schema).toContain('ALTER TABLE workspace_memberships FORCE ROW LEVEL SECURITY');
+		expect(schema).toContain('PRIMARY KEY (tenant_id, user_id)');
+		expect(schema).toContain('REFERENCES workspace_memberships (tenant_id, user_id)');
 		expect(schema).toContain('ALTER TABLE auth_one_time_tokens FORCE ROW LEVEL SECURITY');
 		expect(schema).toContain('u.id = sessions.user_id');
 		expect(schema).toContain('u.id = auth_one_time_tokens.user_id');

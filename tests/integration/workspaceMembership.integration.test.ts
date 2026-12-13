@@ -1,0 +1,125 @@
+import { expect, test } from 'bun:test';
+
+import {
+	acceptWorkspaceInvite,
+	changeWorkspaceMember,
+	requireWorkspaceRole,
+	workspaceMetadata,
+} from '@getstrata/bootstrap/membershipService';
+import { authenticatedAuth } from '@getstrata/core/auth/guard';
+import { currentOrgRole } from '@getstrata/core/auth/membershipContext';
+
+import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
+import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
+import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
+import {
+	createNativePersistenceApplication,
+	sessionSql,
+} from '../helpers/nativePersistenceApplication';
+
+test('workspace selection reads live, scoped grants for HTTP and queued work', async () => {
+	await withIsolatedPostgres(async (isolated) => {
+		const app = await createNativePersistenceApplication({
+			default: 'main',
+			connections: { main: isolatedConnection(isolated) },
+		});
+
+		try {
+			await app.run(async (database) => {
+				const sql = sessionSql(database);
+
+				await sql.unsafe(`CREATE FUNCTION app_current_tenant_id() RETURNS integer
+					LANGUAGE sql AS $$ SELECT current_setting('app.tenant_id')::integer $$`);
+				await sql.unsafe(`CREATE TABLE workspace_memberships (
+					tenant_id int, user_id int, role text, status text, PRIMARY KEY (tenant_id, user_id))`);
+				await sql.unsafe(`CREATE TABLE api_tokens (
+					id int, user_id int, tenant_id int, expires_at timestamptz)`);
+				await sql.unsafe(`INSERT INTO workspace_memberships VALUES
+					(1, 1, 'owner', 'active'), (2, 2, 'owner', 'active')`);
+				await sql.unsafe("INSERT INTO api_tokens VALUES (7, 1, 2, NOW() + INTERVAL '1 hour')");
+			});
+
+			const invoke = createPersistenceInvocation(app.application, 'main');
+
+			const visit = (host: string, token = false) => {
+				const run = createHttpPersistence(invoke, {
+					tenancy: 'rls',
+					production: true,
+					allowTenantDevHeaders: false,
+					publicTenancy: { resolveTenantId: async (name) => (name === 'one.test' ? 1 : 2) },
+					metadata: (ports) => ({
+						...workspaceMetadata(ports, (role) => (role === 'member' ? ['read'] : ['read', 'edit'])),
+						authenticate: async () =>
+							authenticatedAuth(
+								{ id: 1, role: 'admin', ...(token ? { tokenId: 7, abilities: ['edit'] } : {}) },
+								token ? 'bearer' : 'session',
+							),
+						tenant: async (id) => ({ id, slug: String(id) }),
+					}),
+				});
+
+				return run(new Request(`https://${host}/`), async (request, ports) => {
+					const user = await ports.auth.requireUser(request);
+
+					const { tenant, memberships } = ports.established;
+
+					expect(memberships).toHaveLength(1);
+					expect(user.role).toBe('member');
+
+					return Response.json({ role: currentOrgRole(tenant.id), abilities: user.abilities });
+				});
+			};
+
+			const other = 'two.test';
+
+			const actor = { id: 1, isActive: true, emailVerifiedAt: new Date() };
+
+			expect(await (await visit('one.test')).json()).toEqual({
+				role: 'owner',
+				abilities: ['read', 'edit'],
+			});
+			await expect(visit(other)).rejects.toThrow('Active workspace membership required');
+			await app.tenant(2, async (db) => {
+				expect(await changeWorkspaceMember(db, 2, { action: 'invite', userId: 1 })).toBe(true);
+				expect(await changeWorkspaceMember(db, 2, { action: 'invite', userId: 1 })).toBe(false);
+			});
+			await expect(visit(other)).rejects.toThrow('Active workspace membership required');
+			await app.tenant(2, async (db) => {
+				await expect(acceptWorkspaceInvite(db, { id: 1 })).rejects.toThrow('Verify');
+				expect(await acceptWorkspaceInvite(db, actor)).toBe(true);
+				expect(await acceptWorkspaceInvite(db, actor)).toBe(false);
+			});
+			expect(await (await visit(other)).json()).toEqual({ role: 'member', abilities: ['read'] });
+			await expect(visit('one.test', true)).rejects.toThrow('Active workspace membership required');
+			await app.tenant(2, async (db) => {
+				await changeWorkspaceMember(db, 2, { action: 'role', userId: 1, role: 'admin' });
+			});
+			expect(await (await visit(other, true)).json()).toEqual({
+				role: 'admin',
+				abilities: ['edit'],
+			});
+			await app.tenant(2, async (db) => {
+				await changeWorkspaceMember(db, 2, { action: 'role', userId: 1, role: 'member' });
+			});
+			expect(await (await visit(other, true)).json()).toEqual({ role: 'member', abilities: [] });
+
+			for (const action of ['suspend', 'resume', 'remove'] as const) {
+				await app.tenant(2, (db) => changeWorkspaceMember(db, 2, { action, userId: 1 }));
+
+				if (action === 'resume') {
+					expect((await visit(other)).status).toBe(200);
+					continue;
+				}
+
+				await expect(visit(other)).rejects.toThrow('Active workspace membership required');
+				await expect(app.tenant(2, (db) => requireWorkspaceRole(db, 1))).rejects.toThrow(
+					'Active workspace role required',
+				);
+			}
+
+			expect((await visit('one.test')).status).toBe(200);
+		} finally {
+			await app.close();
+		}
+	}, 'workspace_roles');
+}, 15_000);

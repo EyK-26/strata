@@ -103,7 +103,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	if (plan.decisions.token) {
 		statements.push(`CREATE TABLE IF NOT EXISTS api_tokens (
     id ${d.id},
-    user_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,${plan.decisions.rls ? '\n    tenant_id INTEGER NOT NULL REFERENCES tenant(id),' : ''}
     name ${d.text} NOT NULL,
     token_hash ${d.keyText} NOT NULL UNIQUE,
     abilities ${d.defaultText} NOT NULL DEFAULT '[]',
@@ -129,10 +129,62 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 		}
 
 		if (plan.decisions.token) {
-			userOwnedTables.push('api_tokens');
+			rlsTables.push('api_tokens');
 		}
 
 		statements.push(generatedRlsBootstrapSql(rlsTables, userOwnedTables).trim());
+
+		if (plan.decisions.users) {
+			statements.push(
+				`CREATE TABLE IF NOT EXISTS workspace_memberships (
+    tenant_id INTEGER NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
+    status TEXT NOT NULL CHECK (status IN ('invited', 'active', 'suspended')),
+    PRIMARY KEY (tenant_id, user_id)
+  )`,
+				'CREATE INDEX IF NOT EXISTS workspace_memberships_user ON workspace_memberships (user_id, tenant_id)',
+				'ALTER TABLE workspace_memberships ENABLE ROW LEVEL SECURITY',
+				'ALTER TABLE workspace_memberships FORCE ROW LEVEL SECURITY',
+				'DROP POLICY IF EXISTS workspace_tenant ON workspace_memberships',
+				'DROP POLICY IF EXISTS workspace_account ON workspace_memberships',
+				'DROP POLICY IF EXISTS workspace_initial ON workspace_memberships',
+				`CREATE POLICY workspace_tenant ON workspace_memberships
+    USING (tenant_id = app_current_tenant_id())
+    WITH CHECK (tenant_id = app_current_tenant_id())`,
+				`CREATE POLICY workspace_account ON workspace_memberships FOR SELECT
+    USING (user_id::text = app_bypass_identifier())`,
+				`CREATE POLICY workspace_initial ON workspace_memberships FOR INSERT
+    WITH CHECK (role = 'member' AND status = 'active' AND EXISTS (
+      SELECT 1 FROM users u WHERE u.id = workspace_memberships.user_id
+      AND u.tenant_id = workspace_memberships.tenant_id
+      AND u.email = app_bypass_identifier()
+    ))`,
+				`CREATE OR REPLACE FUNCTION strata_initial_membership() RETURNS trigger
+    LANGUAGE plpgsql AS $
+    BEGIN
+      INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
+      VALUES (NEW.tenant_id, NEW.id, 'member', 'active');
+      RETURN NEW;
+    END;
+    $`,
+				'DROP TRIGGER IF EXISTS strata_initial_membership ON users',
+				`CREATE TRIGGER strata_initial_membership AFTER INSERT ON users
+    FOR EACH ROW EXECUTE FUNCTION strata_initial_membership()`,
+			);
+
+			if (plan.decisions.token) {
+				statements.push(
+					'DROP POLICY IF EXISTS token_owner ON api_tokens',
+					`CREATE POLICY token_owner ON api_tokens
+    USING (token_hash = app_bypass_identifier() OR user_id::text = app_bypass_identifier())
+    WITH CHECK (user_id::text = app_bypass_identifier())`,
+					'ALTER TABLE api_tokens DROP CONSTRAINT IF EXISTS token_membership',
+					`ALTER TABLE api_tokens ADD CONSTRAINT token_membership FOREIGN KEY (tenant_id, user_id)
+    REFERENCES workspace_memberships (tenant_id, user_id) ON DELETE CASCADE`,
+				);
+			}
+		}
 	}
 
 	return statements;
@@ -159,7 +211,7 @@ ${upCalls}
   },
 
   async down(db) {
-${downCalls}
+${downCalls}${plan.decisions.tenantUsers ? '\n    await db.unsafe("DROP FUNCTION IF EXISTS strata_initial_membership()");' : ''}
   },
 };
 
@@ -318,6 +370,10 @@ function dropTables(plan: StarterFeaturePlan): string[] {
 
 	if (plan.decisions.users) {
 		ordered.push('auth_one_time_tokens');
+		if (plan.decisions.rls) {
+			ordered.push('workspace_memberships');
+		}
+
 		ordered.push('users');
 	}
 

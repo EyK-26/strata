@@ -105,7 +105,19 @@ ${
 		: ''
 }
           await db.execute({text:"INSERT INTO users (${fields.join(', ')}) VALUES (${placeholders.join(', ')})",params:[input.name, input.email, passwordHash, true${tenant ? ', input.tenantId' : ''}]});
-          // Verification and MFA stay unenrolled; normal application flows remain authoritative.
+${
+		rls
+			? `          const owned = await db.execute({
+            text: "UPDATE workspace_memberships SET role = 'owner' WHERE tenant_id = $1 AND user_id = (SELECT id FROM users WHERE email = $2) RETURNING user_id",
+            params: [input.tenantId, input.email],
+          });
+
+          if (owned.length !== 1) {
+            throw new Error("Initial workspace membership is missing.");
+          }
+`
+			: ''
+}          // Verification and MFA stay unenrolled; normal application flows remain authoritative.
         };
 
         await ports.database.transaction(provision);

@@ -77,7 +77,7 @@ export function renderApiAuthRoutes(
 
             await runAuthWrite(_ports, user.id, async (_ports) => {
               await _ports.database.model(ApiToken).create({
-                user_id: user.id,
+                user_id: user.id,${plan.decisions.tenantTable ? '\n                tenant_id: _ports.established.tenant.id,' : ''}
                 name: tokenName,
                 token_hash: hashApiToken(plain, authServices.config.tokenPepper),
                 abilities: JSON.stringify(grantTokenAbilities(abilities, authServices.roleAbilities(user.role))),
