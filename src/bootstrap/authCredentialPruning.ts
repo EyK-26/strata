@@ -39,7 +39,9 @@ DELETE FROM ${table} AS credentials USING expired WHERE credentials.id = expired
 
 	return async (context) => {
 		if (typeof invoke !== 'function') {
-			throw new Error('Authentication credential pruning requires the application operations database.');
+			throw new Error(
+				'Authentication credential pruning requires the application operations database.',
+			);
 		}
 
 		const cutoff = new Date(context.scheduledAt);

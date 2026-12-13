@@ -31,7 +31,9 @@ describe('mfaSecret', () => {
 
 			expect(stored.startsWith('enc:v2:test:')).toBe(true);
 			expect(codec.revealMfaSecret(stored)).toBe('JBSWY3DPEHPK3PXP');
-			expect(() => createFieldEncryptionCodec(env).revealEmail(stored)).toThrow('Unable to decrypt');
+			expect(() => createFieldEncryptionCodec(env).revealEmail(stored)).toThrow(
+				'Unable to decrypt',
+			);
 			expect(() => codec.revealMfaSecret('plain-secret')).toThrow('must be encrypted');
 			expect(() => codec.revealMfaSecret('enc:v1:unsupported')).toThrow('Unable to decrypt');
 		}

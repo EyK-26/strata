@@ -58,22 +58,26 @@ function oidcRoutes(succeeds = true) {
 		'completeBrowserSsoLogin',
 		`${javascript}\nreturn getRoutes();`,
 	)(
-		{ route: (handler: unknown, options: Record<string, unknown> = {}) => {
-			declarations.push(options);
+		{
+			route: (handler: unknown, options: Record<string, unknown> = {}) => {
+				declarations.push(options);
 
-			return handler;
-		} },
-		{ config: {
-			oauthEnabled: true,
-			oauth,
-			oidc: {
-				issuer: 'https://idp.example.test',
-				clientId: 'synthetic-client',
-				clientSecret: 'synthetic-client-secret',
-				redirectUri: 'https://app.example.test/auth/oidc/callback',
-				networkPolicy: { production: true, allowPrivate: false },
+				return handler;
 			},
-		} },
+		},
+		{
+			config: {
+				oauthEnabled: true,
+				oauth,
+				oidc: {
+					issuer: 'https://idp.example.test',
+					clientId: 'synthetic-client',
+					clientSecret: 'synthetic-client-secret',
+					redirectUri: 'https://app.example.test/auth/oidc/callback',
+					networkPolicy: { production: true, allowPrivate: false },
+				},
+			},
+		},
 		class {
 			async createAuthorization(state: string) {
 				return { url: `https://idp.example.test/authorize?state=${state}`, handshake };
@@ -85,8 +89,8 @@ function oidcRoutes(succeeds = true) {
 				expect(pkce).toEqual(handshake);
 
 				if (!succeeds) {
-throw new Error('Synthetic IdP rejection');
-}
+					throw new Error('Synthetic IdP rejection');
+				}
 
 				return { providerUserId: 'member', email: 'member@example.test', name: 'Member' };
 			}
@@ -102,15 +106,20 @@ throw new Error('Synthetic IdP rejection');
 
 	expect(declarations).toEqual([{}, { identity: true }]);
 
-	const initiate = () => routes['/auth/oidc'].GET(
-		new Request('https://app.example.test/auth/oidc'), {},
-	);
+	const initiate = () =>
+		routes['/auth/oidc'].GET(new Request('https://app.example.test/auth/oidc'), {});
 
-	const complete = (state: string, cookie: string) => routes['/auth/oidc/callback'].GET(
-		new Request(`https://app.example.test/auth/oidc/callback?${new URLSearchParams({
-			code: 'synthetic-code', state,
-		})}`, { headers: { cookie } }), {},
-	);
+	const complete = (state: string, cookie: string) =>
+		routes['/auth/oidc/callback'].GET(
+			new Request(
+				`https://app.example.test/auth/oidc/callback?${new URLSearchParams({
+					code: 'synthetic-code',
+					state,
+				})}`,
+				{ headers: { cookie } },
+			),
+			{},
+		);
 
 	return { initiate, complete, oauth, handshake, exchanges: () => exchanges };
 }
@@ -134,8 +143,9 @@ test('generated OIDC seals production PKCE and clears the matching cookie after 
 
 		expect(completed.status).toBe(succeeds ? 200 : 400);
 		expect(fixture.exchanges()).toBe(1);
-		expect(completed.headers.get('set-cookie'))
-			.toBe('__Host-oidc_pkce=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0');
+		expect(completed.headers.get('set-cookie')).toBe(
+			'__Host-oidc_pkce=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0',
+		);
 	}
 });
 
@@ -152,9 +162,16 @@ test('generated OIDC rejects browser substitution, unprefixed cookies and SAML s
 
 	const saml = stateHelpers.createSamlStateCookie(fixture.oauth);
 
-	const samlPkce = stateHelpers.sealOidcPkceCookie({
-		state: saml.state, ...fixture.handshake,
-	}, fixture.oauth).split(';')[0] ?? '';
+	const samlPkce =
+		stateHelpers
+			.sealOidcPkceCookie(
+				{
+					state: saml.state,
+					...fixture.handshake,
+				},
+				fixture.oauth,
+			)
+			.split(';')[0] ?? '';
 
 	for (const [returnedState, suppliedCookie] of [
 		[state, ''],
@@ -162,12 +179,13 @@ test('generated OIDC rejects browser substitution, unprefixed cookies and SAML s
 		[state, cookie.replace('__Host-', '')],
 		[state, `${cookie}x`],
 		[saml.state, samlPkce],
-	]) {
+	] as const) {
 		const denied = await fixture.complete(returnedState, suppliedCookie);
 
 		expect(denied.status).toBe(403);
 		expect(fixture.exchanges()).toBe(0);
-		expect(denied.headers.get('set-cookie'))
-			.toBe('__Host-oidc_pkce=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0');
+		expect(denied.headers.get('set-cookie')).toBe(
+			'__Host-oidc_pkce=; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=0',
+		);
 	}
 });

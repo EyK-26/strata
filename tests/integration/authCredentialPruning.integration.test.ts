@@ -122,7 +122,8 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 			authCredentialPruning: { invoke, tables },
 		});
 
-		const run = (now: Date) => runDueScheduledTasks(schedule, now, { coordination: 'single-runner' });
+		const run = (now: Date) =>
+			runDueScheduledTasks(schedule, now, { coordination: 'single-runner' });
 
 		await admin.unsafe(`REVOKE DELETE ON api_tokens FROM ${operations.role}`);
 		await expect(run(tick)).rejects.toThrow();

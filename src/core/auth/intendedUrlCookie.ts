@@ -108,7 +108,10 @@ function createIntendedUrlCookieFromRequest(
 }
 
 function readIntendedUrl(request: Request, options: IntendedUrlCookieOptions): string | null {
-	const cookieValue = readRequestCookie(request, browserCookieName(options.cookieName, options.production));
+	const cookieValue = readRequestCookie(
+		request,
+		browserCookieName(options.cookieName, options.production),
+	);
 
 	if (!cookieValue) {
 		return null;

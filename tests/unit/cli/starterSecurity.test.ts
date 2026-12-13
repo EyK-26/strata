@@ -16,9 +16,9 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
+import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../../helpers/isolatedPostgres';
-import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { jsonCsrfHeaders } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
 
@@ -439,7 +439,10 @@ describe('starter security flows', () => {
 				({ database }: ExecutionPersistence) =>
 					database.execute({
 						text: 'UPDATE users SET mfa_enabled = TRUE, mfa_secret = $1 WHERE email = $2',
-						params: [createMfaSecretCodec(process.env).protectMfaSecret(secret), 'demo@example.com'],
+						params: [
+							createMfaSecretCodec(process.env).protectMfaSecret(secret),
+							'demo@example.com',
+						],
 					}),
 			);
 			const loginCsrf = await jsonCsrfHeaders(origin);

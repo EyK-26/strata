@@ -45,10 +45,12 @@ describe('fieldEncryption', () => {
 	test('requires keys for enabled encryption and uses configured keys by default', () => {
 		expect(isFieldEncryptionEnabled(createFieldEncryptionCodec(env))).toBe(true);
 		expect(
-			isFieldEncryptionEnabled(createFieldEncryptionCodec({
-				...env,
-				FEATURE_FIELD_ENCRYPTION: 'true',
-			})),
+			isFieldEncryptionEnabled(
+				createFieldEncryptionCodec({
+					...env,
+					FEATURE_FIELD_ENCRYPTION: 'true',
+				}),
+			),
 		).toBe(true);
 		expect(() => createFieldEncryptionCodec({ FEATURE_FIELD_ENCRYPTION: 'true' })).toThrow(
 			'Field encryption requires KMS_ENCRYPTION_KEYRING.',
@@ -56,12 +58,10 @@ describe('fieldEncryption', () => {
 	});
 
 	test('reads with writes disabled and rejects unconfigured ciphertext', () => {
-		const stored = createFieldEncryptionCodec(env)
-			.protectEmail('user@example.test').storedEmail;
+		const stored = createFieldEncryptionCodec(env).protectEmail('user@example.test').storedEmail;
 
 		expect(
-			createFieldEncryptionCodec({ ...env, FEATURE_FIELD_ENCRYPTION: 'false' })
-				.revealEmail(stored),
+			createFieldEncryptionCodec({ ...env, FEATURE_FIELD_ENCRYPTION: 'false' }).revealEmail(stored),
 		).toBe('user@example.test');
 		for (const value of [stored, 'enc:v1:unsupported', 'enc:v3:unknown']) {
 			expect(() => createFieldEncryptionCodec({}).revealEmail(value)).toThrow(

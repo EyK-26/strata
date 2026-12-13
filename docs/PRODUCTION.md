@@ -65,7 +65,7 @@ The checks reject generated `change-me` placeholders, the example encryption key
 | `TOKEN_HASH_PEPPER`, `API_TOKEN_DEFAULT_EXPIRY_DAYS` | Opaque API token authentication; choose and enforce a positive expiry.                                                        |
 | `JWT_SECRET`                                         | JWT authentication; configure a private signing secret for the selected auth stack.                                           |
 | `OAUTH_STATE_SECRET`                                 | OAuth, OIDC, or SAML; configure provider credentials and callback URLs too.                                                   |
-| `KMS_ENCRYPTION_KEYRING`     | MFA or field encryption; preserve keys needed to read existing data.                                                          |
+| `KMS_ENCRYPTION_KEYRING`                             | MFA or field encryption; preserve keys needed to read existing data.                                                          |
 | `SCIM_BEARER_TOKEN`                                  | SCIM; configure per-tenant mappings with `SCIM_TENANT_TOKENS` when needed.                                                    |
 | `STRIPE_WEBHOOK_SECRET`                              | Enabled billing webhooks.                                                                                                     |
 | `METRICS_TOKEN`                                      | Production access to `/metrics`.                                                                                              |

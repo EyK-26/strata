@@ -4,8 +4,8 @@ import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
 import { readRequestCookie } from '../http/cookies';
 import { isProductionEnv } from '../runtime/appEnv';
-import { browserCookieName, purposeKey } from '../security/purposeKey';
 import { appCookieName, requireConfiguredSecret, requireSigningKey } from '../runtime/appKeyPrefix';
+import { browserCookieName, purposeKey } from '../security/purposeKey';
 
 import { matchesAuthVersion } from './accountState';
 
@@ -67,7 +67,10 @@ function signPasswordConfirm(
 			? `${userId}.${confirmedAt}`
 			: `v2.${userId}.${confirmedAt}.${authVersion}`;
 
-	const signature = createHmac('sha256', purposeKey(requireSigningKey(secret, 'password confirmation'), 'password-confirm'))
+	const signature = createHmac(
+		'sha256',
+		purposeKey(requireSigningKey(secret, 'password confirmation'), 'password-confirm'),
+	)
 		// Session cookies can use the same key and legacy userId.timestamp payload.
 		// Bind the proof to confirmation so a session cannot satisfy this challenge.
 		.update(`password-confirm:${payload}`)
@@ -82,7 +85,10 @@ function hasFreshPasswordConfirmation(
 	authVersion: number | undefined,
 	options: PasswordConfirmReadOptions,
 ): boolean {
-	const cookieValue = readRequestCookie(request, browserCookieName(options.cookieName, options.production === true));
+	const cookieValue = readRequestCookie(
+		request,
+		browserCookieName(options.cookieName, options.production === true),
+	);
 
 	if (!cookieValue) {
 		return false;

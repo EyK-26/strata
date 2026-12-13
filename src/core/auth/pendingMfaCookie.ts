@@ -18,7 +18,9 @@ function signature(payload: string, secret: string): string {
 		throw new Error('A pending MFA secret is required.');
 	}
 
-	return createHmac('sha256', purposeKey(secret, 'pending-mfa')).update(`pending-mfa:${payload}`).digest('hex');
+	return createHmac('sha256', purposeKey(secret, 'pending-mfa'))
+		.update(`pending-mfa:${payload}`)
+		.digest('hex');
 }
 
 function header(value: string, ttl: number, production: boolean): string {
@@ -45,7 +47,11 @@ function createPendingMfaCookie(
 	return header(`${payload}.${signature(payload, secret)}`, TTL, production);
 }
 
-function readPendingMfaCookie(request: Request, secret: string, production = isProductionEnv()): PendingMfaChallenge | null {
+function readPendingMfaCookie(
+	request: Request,
+	secret: string,
+	production = isProductionEnv(),
+): PendingMfaChallenge | null {
 	const value = readRequestCookie(request, browserCookieName(COOKIE, production));
 
 	if (!value) {

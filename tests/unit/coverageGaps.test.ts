@@ -197,9 +197,9 @@ describe('coverage gap helpers', () => {
 		expect(hashApiToken('token', resolveTokenPepper(process.env))).toMatch(/^[a-f0-9]{64}$/);
 		expect(isFieldEncryptionEnabled(createFieldEncryptionCodec({}))).toBeTypeOf('boolean');
 		expect(resolveFieldEncryptionKeyring({})).toBeNull();
-		expect(
-			protectEmail('plain@example.com', createFieldEncryptionCodec({})).storedEmail,
-		).toBe('plain@example.com');
+		expect(protectEmail('plain@example.com', createFieldEncryptionCodec({})).storedEmail).toBe(
+			'plain@example.com',
+		);
 	});
 
 	test('covers validation rule branches and query null equality', () => {
@@ -335,10 +335,12 @@ describe('coverage gap helpers', () => {
 
 		process.env.FEATURE_FIELD_ENCRYPTION = 'true';
 		expect(
-			isFieldEncryptionEnabled(createFieldEncryptionCodec({
-				FEATURE_FIELD_ENCRYPTION: 'true',
-				KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
-			})),
+			isFieldEncryptionEnabled(
+				createFieldEncryptionCodec({
+					FEATURE_FIELD_ENCRYPTION: 'true',
+					KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+				}),
+			),
 		).toBe(true);
 	});
 });

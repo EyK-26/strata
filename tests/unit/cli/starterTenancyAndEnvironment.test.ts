@@ -54,10 +54,7 @@ function readEnvironment(directory: string): Record<string, string> {
 
 				const value = line.slice(separator + 1);
 
-				return [
-					line.slice(0, separator),
-					value.startsWith("'") ? value.slice(1, -1) : value,
-				];
+				return [line.slice(0, separator), value.startsWith("'") ? value.slice(1, -1) : value];
 			}),
 	);
 }
@@ -161,8 +158,12 @@ describe('starter tenancy and private environment contract', () => {
 			const formKey = csrfTokenOptionsFromEnvironment(env).secret;
 
 			expect(formKey).not.toBe(env.CSRF_SECRET);
-			expect(formKey).toBe(csrfTokenOptionsFromEnvironment({ CSRF_SECRET: env.CSRF_SECRET }).secret);
-			expect(formKey).not.toBe(csrfTokenOptionsFromEnvironment({ CSRF_SECRET: 'another-project' }).secret);
+			expect(formKey).toBe(
+				csrfTokenOptionsFromEnvironment({ CSRF_SECRET: env.CSRF_SECRET }).secret,
+			);
+			expect(formKey).not.toBe(
+				csrfTokenOptionsFromEnvironment({ CSRF_SECRET: 'another-project' }).secret,
+			);
 			expect(statSync(join(first, '.env')).mode & 0o777).toBe(0o600);
 			expect(sources).toEqual(sourceFiles(second));
 			expect(sources['.env.example']).toContain('TOKEN_HASH_PEPPER=dev-token-pepper-change-me');

@@ -16,10 +16,9 @@ import { withErrorHandling } from '@getstrata/core/http/response';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
 
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
-import { encryptionKeyring } from '../helpers/encryptionKeyring';
-
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 test('actual Basic HTTP middleware and controller resolve one recovery proof once per request', () =>

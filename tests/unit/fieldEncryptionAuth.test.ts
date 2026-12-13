@@ -71,9 +71,9 @@ test('active encryption-key rotation preserves existing email lookups and MFA', 
 			createFieldEncryptionCodec(process.env),
 		).storedEmail.startsWith('enc:v2:old:'),
 	).toBe(true);
-	expect(protectMfaSecret('secret', createMfaSecretCodec(process.env)).startsWith('enc:v2:old:')).toBe(
-		true,
-	);
+	expect(
+		protectMfaSecret('secret', createMfaSecretCodec(process.env)).startsWith('enc:v2:old:'),
+	).toBe(true);
 	expect(emailLookupForQuery(' user@example.test ', createFieldEncryptionCodec(process.env))).toBe(
 		previousEmail.emailLookup,
 	);
@@ -260,15 +260,19 @@ test('startup and secrets checks validate the supplied keyring environment witho
 
 test('feature requirements align in local boots without making unrelated apps configure encryption', () => {
 	for (const feature of ['FEATURE_MFA', 'FEATURE_FIELD_ENCRYPTION']) {
-		expect(() => assertProductionSecrets({ APP_ENV: 'local', [feature]: 'true' }))
-			.toThrow('Set KMS_ENCRYPTION_KEYRING');
+		expect(() => assertProductionSecrets({ APP_ENV: 'local', [feature]: 'true' })).toThrow(
+			'Set KMS_ENCRYPTION_KEYRING',
+		);
 	}
 
-	expect(() => assertProductionSecrets({
-		APP_ENV: 'local',
-		FEATURE_MFA: 'false',
-		FEATURE_FIELD_ENCRYPTION: 'false',
-	})).not.toThrow();
-	expect(() => resolveFieldEncryptionKeyring({ KMS_ENCRYPTION_KEY: original }))
-		.toThrow('Invalid KMS_ENCRYPTION_KEYRING configuration.');
+	expect(() =>
+		assertProductionSecrets({
+			APP_ENV: 'local',
+			FEATURE_MFA: 'false',
+			FEATURE_FIELD_ENCRYPTION: 'false',
+		}),
+	).not.toThrow();
+	expect(() => resolveFieldEncryptionKeyring({ KMS_ENCRYPTION_KEY: original })).toThrow(
+		'Invalid KMS_ENCRYPTION_KEYRING configuration.',
+	);
 });

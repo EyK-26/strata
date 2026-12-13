@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
 import { secretsCheckCommand } from '../../../src/cli/commands/secretsCheck';
-
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
 const envKeys = [

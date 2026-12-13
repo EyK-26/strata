@@ -1,8 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { isProductionEnv } from '../runtime/appEnv';
-import { browserCookieName, purposeKey } from '../security/purposeKey';
 import { appCookieName, requireConfiguredSecret } from '../runtime/appKeyPrefix';
+import { browserCookieName, purposeKey } from '../security/purposeKey';
 
 import { readRequestCookie } from './cookies';
 
@@ -38,7 +38,9 @@ interface FlashMessage {
 }
 
 function flashSignature(payload: string, issuedAt: number, options: FlashSessionOptions): string {
-	return createHmac('sha256', purposeKey(options.secret, 'flash')).update(`${payload}.${issuedAt}`).digest('hex');
+	return createHmac('sha256', purposeKey(options.secret, 'flash'))
+		.update(`${payload}.${issuedAt}`)
+		.digest('hex');
 }
 
 function signFlashPayload(payload: string, issuedAt: number, options: FlashSessionOptions): string {
@@ -120,7 +122,10 @@ function clearFlashCookie(options: FlashSessionOptions): string {
 }
 
 function pullFlash(request: Request, options: FlashSessionOptions): FlashMessage | null {
-	const cookieValue = readRequestCookie(request, browserCookieName(options.cookieName, options.production));
+	const cookieValue = readRequestCookie(
+		request,
+		browserCookieName(options.cookieName, options.production),
+	);
 
 	if (!cookieValue) {
 		return null;

@@ -964,10 +964,12 @@ describe('production key strength, pepper and mail', () => {
 		const hex = '0123456789abcdef'.repeat(4);
 
 		for (const key of [hex, hex.toUpperCase(), Buffer.from(hex, 'hex').toString('base64')]) {
-			expect(() => assertProductionSecrets({
-				...valid,
-				KMS_ENCRYPTION_KEYRING: encryptionKeyring(key),
-			})).toThrow(/active KMS_ENCRYPTION_KEYRING key is the published example key/);
+			expect(() =>
+				assertProductionSecrets({
+					...valid,
+					KMS_ENCRYPTION_KEYRING: encryptionKeyring(key),
+				}),
+			).toThrow(/active KMS_ENCRYPTION_KEYRING key is the published example key/);
 		}
 	});
 
@@ -976,27 +978,33 @@ describe('production key strength, pepper and mail', () => {
 
 		const generated = 'a'.repeat(64);
 
-		const keyring = (lookupKey: string) => JSON.stringify({
-			version: 2,
-			activeKeyId: 'k1',
-			encryptionKeys: { k1: generated },
-			lookupKey,
-		});
+		const keyring = (lookupKey: string) =>
+			JSON.stringify({
+				version: 2,
+				activeKeyId: 'k1',
+				encryptionKeys: { k1: generated },
+				lookupKey,
+			});
 
 		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
 
 		try {
-			expect(() => assertProductionSecrets({
-				...valid,
-				KMS_ENCRYPTION_KEYRING: keyring(published),
-			})).toThrow(/uses a published lookup key/);
-			expect(() => assertProductionSecrets({
-				...valid,
-				KMS_ENCRYPTION_KEYRING: keyring('b'.repeat(64)),
-			})).not.toThrow();
+			expect(() =>
+				assertProductionSecrets({
+					...valid,
+					KMS_ENCRYPTION_KEYRING: keyring(published),
+				}),
+			).toThrow(/uses a published lookup key/);
+			expect(() =>
+				assertProductionSecrets({
+					...valid,
+					KMS_ENCRYPTION_KEYRING: keyring('b'.repeat(64)),
+				}),
+			).not.toThrow();
 			for (const KMS_ENCRYPTION_KEYRING of ['not json', 'null', keyring(generated)]) {
-				expect(() => assertProductionSecrets({ ...valid, KMS_ENCRYPTION_KEYRING }))
-					.toThrow('Invalid KMS_ENCRYPTION_KEYRING configuration.');
+				expect(() => assertProductionSecrets({ ...valid, KMS_ENCRYPTION_KEYRING })).toThrow(
+					'Invalid KMS_ENCRYPTION_KEYRING configuration.',
+				);
 			}
 
 			expect(warn).not.toHaveBeenCalled();

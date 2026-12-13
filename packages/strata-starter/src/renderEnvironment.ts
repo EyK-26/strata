@@ -222,7 +222,9 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 
 	// MFA needs encryption without changing the app's email storage/query contract.
 	lines.push('FEATURE_FIELD_ENCRYPTION=false');
-	lines.push('# Keep lookupKey stable when rotating activeKeyId; retain old encryptionKeys for reads.');
+	lines.push(
+		'# Keep lookupKey stable when rotating activeKeyId; retain old encryptionKeys for reads.',
+	);
 	lines.push('# The CLI creates private per-app keys in .env; supply production keys externally.');
 	lines.push(layers.extras.mfa ? 'KMS_ENCRYPTION_KEYRING=' : '# KMS_ENCRYPTION_KEYRING=');
 

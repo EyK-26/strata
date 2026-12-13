@@ -78,7 +78,9 @@ describe('oauth browser state', () => {
 		expect(verifyOAuthState(request(pair(issued.cookie)), issued.state, options)).toBe(true);
 		expect(verifyOAuthState(request(pair(issued.cookie)), null, options)).toBe(false);
 		expect(verifyOAuthState(request(pair(issued.cookie)), '   ', options)).toBe(false);
-		expect(verifyOAuthState(request(pair(issued.cookie)), ` ${issued.state} `, options)).toBe(false);
+		expect(verifyOAuthState(request(pair(issued.cookie)), ` ${issued.state} `, options)).toBe(
+			false,
+		);
 	});
 
 	test('OAuth and SAML signatures cannot be substituted even with renamed matching cookies', () => {
@@ -104,15 +106,15 @@ describe('oauth browser state', () => {
 				const body = `${value}.${issuedAt}`;
 
 				const signature = createHmac('sha256', purposeKey(options.secret, 'oauth-state'))
-					.update(body).digest('hex');
+					.update(body)
+					.digest('hex');
 
 				return `${body}.${signature}`;
 			};
 
 			const valid = signed(String(now));
 
-			const legacy = createHmac('sha256', options.secret)
-				.update(`${nonce}.${now}`).digest('hex');
+			const legacy = createHmac('sha256', options.secret).update(`${nonce}.${now}`).digest('hex');
 
 			expect(verifySignedOAuthStateValue(valid, options)).toBe(true);
 			expect(verifySignedOAuthStateValue(signed(String(now + 60_000)), options)).toBe(true);
@@ -180,7 +182,7 @@ describe('oauth browser state', () => {
 				[oauth.cookie, clearOAuthStateCookie(settings), 'oauth_state'],
 				[saml.cookie, clearSamlStateCookie(settings), 'saml_state'],
 				[pkce, clearOidcPkceCookie(settings), 'oidc_pkce'],
-			]) {
+			] as const) {
 				expect(cookie.startsWith(`${prefix}${name}=`)).toBe(true);
 				expect(cleared.startsWith(`${prefix}${name}=;`)).toBe(true);
 				expect(cookie).toContain('Path=/; HttpOnly;');
@@ -199,7 +201,8 @@ describe('oauth browser state', () => {
 			expect(verifyOAuthState(request(pair(oauth.cookie)), oauth.state, settings)).toBe(true);
 			expect(verifySamlState(request(pair(saml.cookie)), saml.state, settings)).toBe(true);
 			expect(readOidcPkceCookie(request(pair(pkce)), handshake.state, settings)).toEqual({
-				nonce: handshake.nonce, codeVerifier: verifier,
+				nonce: handshake.nonce,
+				codeVerifier: verifier,
 			});
 			const otherMode = { ...settings, production: !production };
 
@@ -227,16 +230,16 @@ describe('oauth browser state', () => {
 			expect(clearOidcPkceCookie().startsWith('__Host-oidc_pkce=')).toBe(true);
 		} finally {
 			if (appEnv === undefined) {
-delete process.env.APP_ENV;
-} else {
-process.env.APP_ENV = appEnv;
-}
+				delete process.env.APP_ENV;
+			} else {
+				process.env.APP_ENV = appEnv;
+			}
 
 			if (secret === undefined) {
-delete process.env.OAUTH_STATE_SECRET;
-} else {
-process.env.OAUTH_STATE_SECRET = secret;
-}
+				delete process.env.OAUTH_STATE_SECRET;
+			} else {
+				process.env.OAUTH_STATE_SECRET = secret;
+			}
 		}
 	});
 
@@ -256,14 +259,18 @@ process.env.OAUTH_STATE_SECRET = secret;
 			expect(decoded).not.toContain(secret);
 		}
 
-		expect(readOidcPkceCookie(request(`other=1; ${pair(first)}`), handshake.state, options))
-			.toEqual({ nonce: handshake.nonce, codeVerifier: verifier });
+		expect(
+			readOidcPkceCookie(request(`other=1; ${pair(first)}`), handshake.state, options),
+		).toEqual({ nonce: handshake.nonce, codeVerifier: verifier });
 		expect(readOidcPkceCookie(request(pair(first)), 'other-state', options)).toBeNull();
 		expect(readOidcPkceCookie(request(pair(first)), null, options)).toBeNull();
 		expect(readOidcPkceCookie(request(pair(first)), ` ${handshake.state} `, options)).toBeNull();
-		expect(readOidcPkceCookie(request(pair(first)), handshake.state, {
-			...options, secret: 'different-application-secret-at-least-32-characters',
-		})).toBeNull();
+		expect(
+			readOidcPkceCookie(request(pair(first)), handshake.state, {
+				...options,
+				secret: 'different-application-secret-at-least-32-characters',
+			}),
+		).toBeNull();
 	});
 
 	test('PKCE authenticates the nonce, ciphertext, full tag and envelope version', () => {
@@ -277,20 +284,29 @@ process.env.OAUTH_STATE_SECRET = secret;
 			const changed = Buffer.from(body);
 
 			changed[offset] = (changed[offset] ?? 0) ^ 1;
-			expect(readOidcPkceCookie(
-				request(`oidc_pkce=v1.${changed.toString('base64url')}`), handshake.state, options,
-			)).toBeNull();
+			expect(
+				readOidcPkceCookie(
+					request(`oidc_pkce=v1.${changed.toString('base64url')}`),
+					handshake.state,
+					options,
+				),
+			).toBeNull();
 		}
 
-		const legacyBody = Buffer.from(JSON.stringify({ ...handshake, iat: Date.now() }))
-			.toString('base64url');
+		const legacyBody = Buffer.from(JSON.stringify({ ...handshake, iat: Date.now() })).toString(
+			'base64url',
+		);
 
 		const legacySignature = createHmac('sha256', options.secret)
-			.update(legacyBody).digest('base64url');
+			.update(legacyBody)
+			.digest('base64url');
 
 		for (const invalid of [
 			`oidc_pkce=${legacyBody}.${legacySignature}`,
-			'', 'other=1', 'oidc_pkce=%', 'oidc_pkce=nodot',
+			'',
+			'other=1',
+			'oidc_pkce=%',
+			'oidc_pkce=nodot',
 			'oidc_pkce=e30.signature', // The old readable signed JSON format is never accepted.
 			cookie.replace('v1.', 'v2.'),
 			`${cookie}=`,
@@ -324,9 +340,12 @@ process.env.OAUTH_STATE_SECRET = secret;
 
 		const alternate = encoded.slice(0, -1) + alphabet[last ^ 1];
 
-		expect(Buffer.from(alternate, 'base64url').equals(Buffer.from(encoded, 'base64url'))).toBe(true);
-		expect(readOidcPkceCookie(request(`oidc_pkce=v1.${alternate}`), handshake.state, options))
-			.toBeNull();
+		expect(Buffer.from(alternate, 'base64url').equals(Buffer.from(encoded, 'base64url'))).toBe(
+			true,
+		);
+		expect(
+			readOidcPkceCookie(request(`oidc_pkce=v1.${alternate}`), handshake.state, options),
+		).toBeNull();
 	});
 
 	test('PKCE rejects genuinely sealed malformed payloads, invalid times and schema violations', () => {
@@ -335,22 +354,36 @@ process.env.OAUTH_STATE_SECRET = secret;
 		at(now, () => {
 			const payload = { ...handshake, iat: now, exp: now + lifetime };
 
-			expect(readOidcPkceCookie(request(sealedPayload(payload)), handshake.state, options))
-				.toEqual({ nonce: handshake.nonce, codeVerifier: verifier });
+			expect(readOidcPkceCookie(request(sealedPayload(payload)), handshake.state, options)).toEqual(
+				{ nonce: handshake.nonce, codeVerifier: verifier },
+			);
 			for (const invalid of [
 				sealedPlaintext('not-json'),
 				sealedPlaintext(JSON.stringify(payload), 'oauth-state'),
 				sealedPlaintext(JSON.stringify(payload), 'saml-state'),
 				sealedPlaintext(JSON.stringify(payload), 'oidc-pkce', 'different-aad'),
-				...[null, [], false, 'string', {}, { ...payload, extra: true },
-					{ ...payload, state: 'wrong-state' }, { ...payload, state: 1 },
-					{ ...payload, nonce: '' }, { ...payload, nonce: ' ' }, { ...payload, nonce: 1 },
-					{ ...payload, codeVerifier: '' }, { ...payload, codeVerifier: 'short' },
+				...[
+					null,
+					[],
+					false,
+					'string',
+					{},
+					{ ...payload, extra: true },
+					{ ...payload, state: 'wrong-state' },
+					{ ...payload, state: 1 },
+					{ ...payload, nonce: '' },
+					{ ...payload, nonce: ' ' },
+					{ ...payload, nonce: 1 },
+					{ ...payload, codeVerifier: '' },
+					{ ...payload, codeVerifier: 'short' },
 					{ ...payload, codeVerifier: 'v'.repeat(129) },
 					{ ...payload, codeVerifier: '!'.repeat(43) },
-					{ ...payload, iat: String(now) }, { ...payload, iat: null },
-					{ ...payload, iat: now + 0.5 }, { ...payload, exp: now + lifetime + 1 },
-					{ ...payload, exp: undefined }, { ...payload, exp: String(now + lifetime) },
+					{ ...payload, iat: String(now) },
+					{ ...payload, iat: null },
+					{ ...payload, iat: now + 0.5 },
+					{ ...payload, exp: now + lifetime + 1 },
+					{ ...payload, exp: undefined },
+					{ ...payload, exp: String(now + lifetime) },
 					{ ...payload, iat: now + 60_001, exp: now + 60_001 + lifetime },
 					{ ...payload, iat: now - lifetime, exp: now },
 				].map(sealedPayload),
@@ -372,8 +405,10 @@ process.env.OAUTH_STATE_SECRET = secret;
 			expect(readOidcPkceCookie(request(pair(cookie)), handshake.state, options)).toBeNull();
 		});
 		for (const payload of [
-			{ ...handshake, state: '' }, { ...handshake, state: ' bad state ' },
-			{ ...handshake, nonce: '' }, { ...handshake, nonce: 'bad nonce' },
+			{ ...handshake, state: '' },
+			{ ...handshake, state: ' bad state ' },
+			{ ...handshake, nonce: '' },
+			{ ...handshake, nonce: 'bad nonce' },
 			{ ...handshake, codeVerifier: 'short' },
 		]) {
 			expect(() => sealOidcPkceCookie(payload, options)).toThrow('Invalid OIDC PKCE payload.');
@@ -385,13 +420,18 @@ process.env.OAUTH_STATE_SECRET = secret;
 
 		const saml = createSamlStateCookie(options);
 
-		for (const [issued, verify] of [[oauth, verifyOAuthState], [saml, verifySamlState]] as const) {
+		for (const [issued, verify] of [
+			[oauth, verifyOAuthState],
+			[saml, verifySamlState],
+		] as const) {
 			const cookie = pair(issued.cookie);
 
 			const separator = cookie.indexOf('=');
 
-			const encoded = cookie.slice(0, separator + 1) +
-				`%${issued.state.charCodeAt(0).toString(16)}` + issued.state.slice(1);
+			const encoded =
+				cookie.slice(0, separator + 1) +
+				`%${issued.state.charCodeAt(0).toString(16)}` +
+				issued.state.slice(1);
 
 			expect(verify(request(encoded), issued.state, options)).toBe(false);
 			expect(verify(request(`${cookie}; ${cookie}`), issued.state, options)).toBe(false);

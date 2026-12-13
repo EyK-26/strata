@@ -50,9 +50,7 @@ test('identified writes, retained reads and pinned lookups survive write-key rot
 	expect(() => retired.decrypt(old.encrypt('private', 'email'), 'email')).toThrow(
 		'Unable to decrypt',
 	);
-	expect(() => retired.decrypt('enc:v1:unsupported', 'email')).toThrow(
-		'Unable to decrypt',
-	);
+	expect(() => retired.decrypt('enc:v1:unsupported', 'email')).toThrow('Unable to decrypt');
 });
 test('GCM authenticates key identifier, purpose, ciphertext, IV and full tag', () => {
 	const ring = createFieldEncryptionKeyring({

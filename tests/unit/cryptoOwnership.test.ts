@@ -6,7 +6,6 @@ import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { generateTotp } from '@getstrata/core/security/totp';
 
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
-
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 test('interleaved crypto owners retain keyrings and feature flags and reject plaintext MFA', () => {

@@ -3,7 +3,7 @@ import {
 	defaultMigrationDatabaseUrl,
 	defaultOperationsDatabaseUrl,
 } from './databaseDefaults.ts';
-import { type StarterFeaturePlan, starterCredentialTables } from './featurePlan.ts';
+import { starterCredentialTables, type StarterFeaturePlan } from './featurePlan.ts';
 
 function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 	const { layers, decisions } = plan;

@@ -4,8 +4,8 @@ import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 
 import { readRequestCookie } from '../http/cookies';
 import { isProductionEnv } from '../runtime/appEnv';
-import { browserCookieName, purposeKey } from '../security/purposeKey';
 import { appCookieName, requireConfiguredSecret } from '../runtime/appKeyPrefix';
+import { browserCookieName, purposeKey } from '../security/purposeKey';
 
 const SESSION_COOKIE = 'strata_session';
 
@@ -171,7 +171,10 @@ function readSignedSession(
 }
 
 function readSession(request: Request, options: SessionReadOptions): SignedSession | null {
-	const cookieValue = readRequestCookie(request, browserCookieName(options.cookieName, options.production === true));
+	const cookieValue = readRequestCookie(
+		request,
+		browserCookieName(options.cookieName, options.production === true),
+	);
 
 	if (!cookieValue) {
 		return null;

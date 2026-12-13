@@ -1,6 +1,6 @@
 import { generatedRlsBootstrapSql } from '../../../src/core/tenant/enableTenantRls.ts';
 
-import { type StarterFeaturePlan, starterCredentialTables } from './featurePlan.ts';
+import { starterCredentialTables, type StarterFeaturePlan } from './featurePlan.ts';
 
 const ENSURE_IMPORT = `import { ensureAppDatabase } from "../bootstrap/ensureDatabase.ts";\n`;
 

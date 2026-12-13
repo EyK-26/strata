@@ -1,8 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 
 import { type EnvRecord, isProductionEnv } from '../runtime/appEnv';
-import { browserCookieName, purposeKey } from '../security/purposeKey';
 import { appCookieName, requireConfiguredSecret } from '../runtime/appKeyPrefix';
+import { browserCookieName, purposeKey } from '../security/purposeKey';
 
 import { readRequestCookie } from './cookies.ts';
 import { currentRequestMeta } from './requestMetaContext';
@@ -22,7 +22,10 @@ interface CsrfTokenOptions {
 /** Resolve once from the application's captured environment, never a later request. */
 function csrfTokenOptionsFromEnvironment(env: EnvRecord): CsrfTokenOptions {
 	return Object.freeze({
-		secret: purposeKey(requireConfiguredSecret(['SESSION_SECRET', 'CSRF_SECRET'], 'csrf-secret', env), 'csrf').toString('base64url'),
+		secret: purposeKey(
+			requireConfiguredSecret(['SESSION_SECRET', 'CSRF_SECRET'], 'csrf-secret', env),
+			'csrf',
+		).toString('base64url'),
 		cookieName: appCookieName('csrf', env, env.CSRF_COOKIE_NAME),
 		production: isProductionEnv(env),
 	});

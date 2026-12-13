@@ -210,7 +210,9 @@ beforeAll(async () => {
 	process.env.FEATURE_REGISTRATION = 'true';
 	process.env.FEATURE_SAML = 'false';
 	process.env.FEATURE_MFA = 'true';
-	process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
+	process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring(
+		'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+	);
 	process.env.FEATURE_PUBLIC_READS = 'false';
 	process.env.MAIL_DRIVER = 'log';
 	process.env.APP_ENV_METRICS = 'local';

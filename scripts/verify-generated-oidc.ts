@@ -432,7 +432,8 @@ try {
 		const authorization = new URL(start.headers.get('location') ?? '');
 
 		const encrypted = Buffer.from(
-			(sealed?.split(';')[0] ?? '').slice('oidc_pkce=v1.'.length), 'base64url',
+			(sealed?.split(';')[0] ?? '').slice('oidc_pkce=v1.'.length),
+			'base64url',
 		).toString('utf8');
 
 		for (const name of ['state', 'nonce']) {

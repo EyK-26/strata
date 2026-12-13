@@ -1,8 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
 
-import { purposeKey } from '../../src/core/security/purposeKey';
-
 import { matchesAuthVersion } from '@getstrata/core/auth/accountState';
 import {
 	createPasswordConfirmCookie,
@@ -14,6 +12,8 @@ import {
 	createPendingMfaCookie,
 	readPendingMfaCookie,
 } from '@getstrata/core/auth/pendingMfaCookie';
+
+import { purposeKey } from '../../src/core/security/purposeKey';
 
 const original = { ...process.env };
 

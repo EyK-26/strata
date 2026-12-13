@@ -25,13 +25,12 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../../packages/strata-starter/src/parseArgs.ts';
+import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
 import { createOperationsRole } from '../../helpers/operationsRole';
 
 import { installGeneratedAppDependencies, repoRoot } from './helpers';
-
-import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
 type FixtureUserRow = Record<string, unknown> & {
 	id: number;

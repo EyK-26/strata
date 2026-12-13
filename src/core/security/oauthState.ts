@@ -75,8 +75,9 @@ function readStateCookie(request: Request, name: string): string | null {
 
 	const value = values[0];
 
-	return values.length === 1 && value && value.length <= 4096 &&
-		encodeURIComponent(value) === value ? value : null;
+	return values.length === 1 && value && value.length <= 4096 && encodeURIComponent(value) === value
+		? value
+		: null;
 }
 
 function validLifetime(iat: unknown, exp: unknown, now = Date.now()): boolean {
@@ -260,9 +261,14 @@ function sealOidcPkceCookie(payload: OidcPkceSeal, options?: OAuthStateOptions):
 
 	const iv = randomBytes(IV_LENGTH);
 
-	const cipher = createCipheriv('aes-256-gcm', purposeKey(oauthStateKey(options), 'oidc-pkce'), iv, {
-		authTagLength: TAG_LENGTH,
-	});
+	const cipher = createCipheriv(
+		'aes-256-gcm',
+		purposeKey(oauthStateKey(options), 'oidc-pkce'),
+		iv,
+		{
+			authTagLength: TAG_LENGTH,
+		},
+	);
 
 	cipher.setAAD(PKCE_AAD);
 	const ciphertext = Buffer.concat([
@@ -368,7 +374,9 @@ function unsealOidcPkceValue(
 
 	const right = Buffer.from(returnedState);
 
-	return left.length === right.length && timingSafeEqual(left, right) ? { nonce, codeVerifier } : null;
+	return left.length === right.length && timingSafeEqual(left, right)
+		? { nonce, codeVerifier }
+		: null;
 }
 
 export type { OAuthStateOptions, OidcPkceSeal };

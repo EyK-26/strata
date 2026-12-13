@@ -50,11 +50,14 @@ describe('signed URLs', () => {
 	test('removing the signed expiry invalidates the URL', () => {
 		const secret = 'test-signed-url-secret';
 
-		const url = new URL(temporarySignedUrl('/verify-email', 60, { id: 4 }, secret), 'http://example.test');
+		const url = new URL(
+			temporarySignedUrl('/verify-email', 60, { id: 4 }, secret),
+			'http://example.test',
+		);
 
-		expect(hasValidSignature(new Request(url), secret)).toBe(true);
+		expect(hasValidSignature(url.href, secret)).toBe(true);
 		url.searchParams.delete('expires');
-		expect(hasValidSignature(new Request(url), secret)).toBe(false);
+		expect(hasValidSignature(url.href, secret)).toBe(false);
 	});
 
 	test('rejects tampered query params and expired links', () => {

@@ -4,10 +4,10 @@ Configure `KMS_ENCRYPTION_KEYRING` as a JSON object:
 
 ```json
 {
-  "version": 2,
-  "activeKeyId": "2026-12",
-  "encryptionKeys": { "2026-12": "<private 32-byte hex or canonical base64>" },
-  "lookupKey": "<separate private 32-byte hex or canonical base64>"
+	"version": 2,
+	"activeKeyId": "2026-12",
+	"encryptionKeys": { "2026-12": "<private 32-byte hex or canonical base64>" },
+	"lookupKey": "<separate private 32-byte hex or canonical base64>"
 }
 ```
 
