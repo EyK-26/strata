@@ -125,14 +125,8 @@ try {
 			signatureHeader: webhookOptions.signatureHeader,
 		};
 		if (corruptId) Reflect.set(payload, 'webhookId', null); // Native NOT NULL sink fault; no wider database grants.
-		let terminal: unknown;
-		try {
-			await queue.dispatch(new Dispatch(), payload);
-		} catch (error) {
-			terminal = error;
-		}
+		await queue.dispatch(new Dispatch(), payload);
 		await drain();
-		return terminal;
 	}
 	await dispatch('transient', `${ownedReceiver.url}transient`);
 	const recovered = await run((database) =>
@@ -151,16 +145,7 @@ try {
 		],
 	);
 	assert.equal((await failed.listRecent()).length, 0);
-	const terminal = await dispatch('permanent', `${ownedReceiver.url}permanent`);
-	if (terminal instanceof Error)
-		console.log(
-			JSON.stringify({
-				terminal: terminal.message,
-				cause: String(terminal.cause ?? ''),
-				stack: terminal.stack,
-			}),
-		);
-	if (!worker) assert.ok(terminal, 'Synchronous exhaustion must reject');
+	await dispatch('permanent', `${ownedReceiver.url}permanent`);
 	assert.deepEqual(
 		(
 			await run((database) =>
@@ -180,8 +165,7 @@ try {
 	closed.stop(true);
 	await dispatch('transport', unavailable);
 	assert.equal((await failed.listRecent()).length, 2);
-	const recordingFailure = await dispatch('recording', `${ownedReceiver.url}recording`, true);
-	if (!worker) assert.ok(recordingFailure instanceof AggregateError);
+	await dispatch('recording', `${ownedReceiver.url}recording`, true);
 	assert.equal((await failed.listRecent()).length, 3);
 	const terminalRows = await failed.listRecent();
 	assert.ok(

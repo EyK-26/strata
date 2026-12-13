@@ -669,3 +669,48 @@ test('reused service declarations still allocate an independent logger for each 
 		expect((await second.stop()).successful).toBe(true);
 	}
 });
+
+test('a write between an empty drain and its finalizer starts a new drain', async () => {
+	const lines: string[] = [];
+
+	const output = new BufferedLogSink({
+		write(line) {
+			lines.push(line);
+			if (line === 'first') {
+				queueMicrotask(() => queueMicrotask(() => output.write('second', 'info')));
+			}
+		},
+	});
+
+	output.write('first', 'info');
+	await output.flush();
+
+	expect(lines).toEqual(['first', 'second']);
+	expect(output.snapshot()).toMatchObject({ pendingEntries: 0, written: 2, dropped: 0 });
+	await output.close();
+});
+
+test('the logger bounds wide records and still emits a message for invalid context', () => {
+	const entries: unknown[] = [];
+
+	const logger = new Logger('jobs', {
+		sink: {
+			write(line) {
+				entries.push(JSON.parse(line));
+			},
+		},
+	});
+
+	const wide = Object.fromEntries(
+		Array.from({ length: 10 }, (_, index) => [`group${index}`, Array.from({ length: 32 }, () => 1)]),
+	);
+
+	logger.info('bounded', wide);
+	Reflect.apply(logger.info, logger, ['plain', null]);
+
+	expect(entries).toHaveLength(2);
+	expect(entries[0]).toHaveProperty('group0');
+	expect(entries[0]).not.toHaveProperty('group9');
+	expect(entries[1]).toMatchObject({ message: 'plain', channel: 'jobs' });
+	expect(logger.failedWrites).toBe(0);
+});
