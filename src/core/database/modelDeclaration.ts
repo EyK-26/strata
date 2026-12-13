@@ -1,9 +1,9 @@
 import type {
 	ModelAttributeOptions,
 	ModelBinding,
-	ModelState,
 	ModelDefinition,
 	ModelObserver,
+	ModelState,
 	RepositoryDefinition,
 } from '@getstrata/core/database/definitions';
 import {

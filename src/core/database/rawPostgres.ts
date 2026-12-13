@@ -78,7 +78,10 @@ function createPoolObservation() {
 						if (histogram.outcome === outcome) {
 							histogram.count++;
 							histogram.sumSeconds += elapsed;
-							for (const [index, threshold] of DATABASE_POOL_ACQUISITION_BUCKETS_SECONDS.entries()) {
+							for (const [
+								index,
+								threshold,
+							] of DATABASE_POOL_ACQUISITION_BUCKETS_SECONDS.entries()) {
 								if (elapsed <= threshold) {
 									histogram.buckets[index] = (histogram.buckets[index] ?? 0) + 1;
 								}

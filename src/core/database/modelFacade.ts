@@ -7,7 +7,12 @@ import type {
 } from '@getstrata/core/database/definitions';
 import { isUniqueConstraintError, RecordNotFoundError } from '@getstrata/core/database/errors';
 
-import { delegateOrmTerminal, getBindingPorts, ormTerminalRun, withHydrationState } from '#strata-orm-internal';
+import {
+	delegateOrmTerminal,
+	getBindingPorts,
+	ormTerminalRun,
+	withHydrationState,
+} from '#strata-orm-internal';
 
 import type { KeysetOptions } from '../pagination/index.ts';
 
@@ -252,11 +257,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 		work: (facade: BoundModelFacade<R, K, M>, input: A, query: ModelQuery<M>) => Promise<V>,
 		input: A,
 	): Promise<V> {
-		const run = ormTerminalRun(
-			this,
-			this.binding.run,
-			getBindingPorts(this.binding).assertActive,
-		);
+		const run = ormTerminalRun(this, this.binding.run, getBindingPorts(this.binding).assertActive);
 
 		let captured: A;
 
@@ -461,11 +462,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 
 				capturedQuery.where(primaryKeyWhere(primaryKey, input.id));
 
-				return delegateOrmTerminal(
-					capturedQuery,
-					capturedQuery.first,
-					ModelQuery.prototype.first,
-				);
+				return delegateOrmTerminal(capturedQuery, capturedQuery.first, ModelQuery.prototype.first);
 			},
 			{ id },
 		);
@@ -539,11 +536,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 
 	count(this: object): Promise<number> {
 		return modelStatics(this).terminal(async (_facade, _input, capturedQuery) => {
-			return delegateOrmTerminal(
-				capturedQuery,
-				capturedQuery.count,
-				ModelQuery.prototype.count,
-			);
+			return delegateOrmTerminal(capturedQuery, capturedQuery.count, ModelQuery.prototype.count);
 		}, {});
 	}
 

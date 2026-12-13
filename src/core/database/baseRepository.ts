@@ -137,12 +137,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 			},
 			tableOf: (repository) => repository.table,
 			findAll: (options) =>
-				delegateOrmTerminal(
-					this,
-					this.findAll,
-					BaseRepository.prototype.findAll,
-					options,
-				),
+				delegateOrmTerminal(this, this.findAll, BaseRepository.prototype.findAll, options),
 			findWhere: (where, options) =>
 				delegateOrmTerminal(
 					this,
@@ -152,12 +147,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 					options,
 				),
 			findById: (id) =>
-				delegateOrmTerminal(
-					this,
-					this.findById,
-					BaseRepository.prototype.findById,
-					id,
-				),
+				delegateOrmTerminal(this, this.findById, BaseRepository.prototype.findById, id),
 			updateById: (id, changes) => this.updateById(id, changes),
 			softDeleteById: (id) => this.softDeleteById(id),
 			forceDeleteById: (id) => this.forceDeleteById(id),
@@ -241,7 +231,11 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		args: [...A],
 		work: (...args: A) => V | Promise<V>,
 	): Promise<V> {
-		const run = ormTerminalRun(this, this.#binding.run, getBindingPorts(this.#binding).assertActive);
+		const run = ormTerminalRun(
+			this,
+			this.#binding.run,
+			getBindingPorts(this.#binding).assertActive,
+		);
 
 		let plan: A;
 
@@ -521,12 +515,10 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		options: Omit<QueryOptions<TEntity>, 'where'> = {},
 	): Promise<TEntity[]> {
 		return this.runTerminal([where, options], async (where, options) => {
-			return await delegateOrmTerminal(
-				this,
-				this.findAll,
-				BaseRepository.prototype.findAll,
-				{ ...options, where },
-			);
+			return await delegateOrmTerminal(this, this.findAll, BaseRepository.prototype.findAll, {
+				...options,
+				where,
+			});
 		});
 	}
 

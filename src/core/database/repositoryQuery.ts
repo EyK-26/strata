@@ -4,8 +4,7 @@ import { delegateOrmTerminal, getBindingPorts, ormTerminalRun } from '#strata-or
 
 import type { KeysetOptions, PaginatedResult } from '../pagination/index.ts';
 
-import BaseRepository from './baseRepository.ts';
-import { getRepositoryBinding } from './baseRepository.ts';
+import BaseRepository, { getRepositoryBinding } from './baseRepository.ts';
 import { projectPluck, uniqueColumnSelect } from './pluck.ts';
 import { parseQualifiedColumn } from './query.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot';

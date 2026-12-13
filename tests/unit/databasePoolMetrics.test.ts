@@ -145,11 +145,11 @@ for (const outcome of ['aborted', 'timed_out', 'closed', 'failed'] as const) {
 
 		const metrics = pool.metrics;
 
-	assert.ok(metrics);
+		assert.ok(metrics);
 
 		const waiting = pool.checkout({ signal: controller.signal });
 
-		let closing: void | Promise<void>;
+		let closing: void | Promise<void> = Promise.resolve();
 
 		try {
 			await bounded(reserving.promise);

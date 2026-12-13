@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { CORE_EXECUTION_OPERATIONS_TOKEN } from '@getstrata/core/contracts/executionOperations';
 import { CORE_EXECUTION_OWNERSHIP_TOKEN } from '@getstrata/core/contracts/executionOwnership';
 import { valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createServiceToken, eraseServiceToken } from '@getstrata/core/contracts/token';
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import {
@@ -177,7 +177,7 @@ async function fixture(
 
 					const prepared = prepareRegistry(
 						snapshot,
-						snapshot.dependencies.map((token) => scope.resolve(token)),
+						snapshot.dependencies.map((token) => scope.resolve(eraseServiceToken(token))),
 						identity,
 					);
 
@@ -238,6 +238,7 @@ test('native read terminals admit one ORM operation plus the real SQL operation'
 				await read();
 				expect(count()).toBe(2);
 			}
+
 			reset();
 			await expect(Item.findOrFail(999)).rejects.toThrow();
 			expect(count()).toBe(2);

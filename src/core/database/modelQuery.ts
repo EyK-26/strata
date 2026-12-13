@@ -172,7 +172,11 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	): Promise<V> {
 		const facade = modelStatics(this.modelClass);
 
-		const run = ormTerminalRun(this, facade.binding.run, getBindingPorts(facade.binding).assertActive);
+		const run = ormTerminalRun(
+			this,
+			facade.binding.run,
+			getBindingPorts(facade.binding).assertActive,
+		);
 
 		let plan: ModelQuery<TModel, TCounts>;
 
@@ -275,13 +279,15 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			() =>
 				this.terminal(
 					async (plan, captured) => {
-						const row = (await delegateOrmTerminal(
-							plan.query,
-							plan.query.project,
-							RepositoryQuery.prototype.project,
-							captured.columns,
-							1,
-						))[0];
+						const row = (
+							await delegateOrmTerminal(
+								plan.query,
+								plan.query.project,
+								RepositoryQuery.prototype.project,
+								captured.columns,
+								1,
+							)
+						)[0];
 
 						return row ? hydrate(plan, row) : null;
 					},
@@ -623,11 +629,10 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this.terminal(async (plan) => {
 			const eager = [...plan.eager];
 
-			return await plan.hydrateRows(await delegateOrmTerminal(
-				plan.query,
-				plan.query.get,
-				RepositoryQuery.prototype.get,
-			), eager);
+			return await plan.hydrateRows(
+				await delegateOrmTerminal(plan.query, plan.query.get, RepositoryQuery.prototype.get),
+				eager,
+			);
 		});
 	}
 
@@ -777,11 +782,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	count(): Promise<number> {
 		return this.terminal(async (plan) => {
-			return delegateOrmTerminal(
-				plan.query,
-				plan.query.count,
-				RepositoryQuery.prototype.count,
-			);
+			return delegateOrmTerminal(plan.query, plan.query.count, RepositoryQuery.prototype.count);
 		});
 	}
 
