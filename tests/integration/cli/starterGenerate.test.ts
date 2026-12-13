@@ -3647,6 +3647,24 @@ export default probeModule;
 					await executeFixture(run, 'SELECT last_used_at IS NOT NULL AS used FROM api_tokens'),
 				).toEqual([{ used: true }]);
 
+				const manage = (password: string) =>
+					fetch(`${origin}/api/v1/auth/credentials`, {
+						method: 'POST',
+						headers: { ...csrf.headers, authorization: `Bearer ${minted.token}` },
+						body: JSON.stringify({ password }),
+					});
+
+				expect((await manage('wrong')).status).toBe(403);
+				const inventory = await manage('StrataDemo!ChangeMe');
+
+				expect(inventory.status).toBe(200);
+				const details = await inventory.text();
+
+				expect(details).toContain('Inventory sync');
+				expect(details).not.toContain(minted.token);
+				expect(details).not.toContain('token_hash');
+				expect(details).not.toContain('devices');
+
 				// Backdate the stored expiry: the same token must now be unauthorized.
 				await executeFixture(
 					run,

@@ -67,6 +67,19 @@ export function grantTokenAbilities(requested: readonly string[], granted: reado
 	return requested;
 }
 
+export function parseCredentialManagement(payload: unknown) {
+	const { password, revoke } = validateObject(payload, {
+		password: [required(), stringRule()],
+		revoke: [stringRule(), pattern(/^(?:device:[a-f0-9]{32}|token:[1-9]\d{0,9})$/)],
+	});
+
+	return {
+		password,
+		device: revoke?.startsWith('device:') ? revoke.slice(7) : undefined,
+		tokenId: revoke?.startsWith('token:') ? Number(revoke.slice(6)) : undefined,
+	};
+}
+
 export function parseRegisterCredentials(payload: unknown) {
 	const body = validateObject(payload, {
 		name: [required(), stringRule()],

@@ -40,6 +40,7 @@
 	"POST /account/mfa",
 	"POST /api/auth/token",
 	"POST /api/v1/auth/confirm-password",
+	"POST /api/v1/auth/credentials",
 	"POST /api/v1/auth/forgot-password",
 	"POST /api/v1/auth/login",
 	"POST /api/v1/auth/logout",

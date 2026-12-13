@@ -89,6 +89,10 @@ export function renderAuthHttpImports(
 		} else {
 			add('parseJsonBody', 'privateJsonResponse', 'resolveCsrfTokenForRequest');
 
+			if (cookie || plan.decisions.token) {
+				add('parseCredentialManagement');
+			}
+
 			if (plan.decisions.token) {
 				add('randomBytes', 'hashApiToken', 'ApiToken');
 				add('parseTokenCredentials', 'grantTokenAbilities');

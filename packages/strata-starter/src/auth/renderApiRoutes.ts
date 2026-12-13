@@ -447,6 +447,72 @@ export function renderApiAuthRoutes(
 				}`
 		: '';
 
+	const credentials =
+		cookie || plan.decisions.token
+			? `
+        "/api/v1/auth/credentials": {
+          POST: kernel.route(${renderAction(
+						actions,
+						'manageCredentials',
+						`async (request, _ports) => {
+            const { user, credentialSource } = await _ports.auth.resolveWithSource(request);
+
+            if (!user || ${cookie ? 'credentialSource !== "session"' : 'credentialSource !== "bearer" || user.tokenId === undefined'}) {
+              return privateJsonResponse({ error: "Unsupported credential." }, { status: 403 });
+            }
+
+            const command = await parseJsonBody(request, parseCredentialManagement);
+
+            const userId = Number(user.id);
+
+            const { email } = await authServices.directory(_ports).findByIdOrThrow(userId);
+
+            const refused = await authServices.credentialAdmission(request, email ?? null);
+
+            if (refused) {
+              return refused;
+            }
+
+            return runWithLoginUser(_ports, email ?? "", command.password, async (account, ports, verified) => {
+              if (!account?.is_active || account.id !== userId || account.auth_version !== user.authVersion || !verified(account.password)) {
+                return privateJsonResponse({ error: "Confirm your password." }, { status: 403 });
+              }
+${cookie
+				? `
+              const store = authServices.session(ports).store;
+
+              if (command.device) {
+                await store.revokeDevice(userId, command.device);
+              }
+
+              const devices = await store.devices(userId, request);
+`
+				: ''}
+${plan.decisions.token
+				? `
+              const tokens = ports.database.model(ApiToken);
+
+              if (command.tokenId) {
+                await tokens.repository().deleteWhere({ where: { user_id: userId, id: command.tokenId } });
+              }
+
+              const personalTokens = await tokens.where({ user_id: userId }).get();
+`
+				: ''}
+              return privateJsonResponse({${cookie ? '\n                devices: devices.map(item => ({ ...item, device: "device:" + item.device })),' : ''}${plan.decisions.token
+				? `
+                tokens: personalTokens.map(item => ({
+                  token: "token:" + item.get("id"), name: item.get("name"),
+                  lastUsedAt: item.get("last_used_at"), expiresAt: item.get("expires_at"),
+                })),`
+				: ''}
+              });
+            });
+          }`,
+					)}, { auth: "required", identity: true }),
+        },`
+			: '';
+
 	const csrfRoute = `
         "/api/v1/auth/csrf": {
           GET: kernel.route(${renderAction(
@@ -811,7 +877,7 @@ ${
       const authServices = dependencies.container.resolve(STARTER_AUTH_SERVICES);`
 }
 
-      return {${csrfRoute}${samlRoutes}${githubRoutes}${oidcRoutes}${sessionLogin}${sessionAccount}${tokenLogin}${jsonRegister}${jwtLogin}${apiUser}${jsonPassword}${jsonVerify}${jsonAccountManagement}
+      return {${csrfRoute}${credentials}${samlRoutes}${githubRoutes}${oidcRoutes}${sessionLogin}${sessionAccount}${tokenLogin}${jsonRegister}${jwtLogin}${apiUser}${jsonPassword}${jsonVerify}${jsonAccountManagement}
       };
     }${actions ? '' : ','}`
 		: '';

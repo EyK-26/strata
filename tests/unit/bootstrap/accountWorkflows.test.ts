@@ -4,6 +4,7 @@ import {
 	authenticatePasswordAccount,
 	completeAccountToken,
 	grantTokenAbilities,
+	parseCredentialManagement,
 	parseForgotPasswordEmail,
 	parseLoginCredentials,
 	parseRegisterCredentials,
@@ -76,6 +77,21 @@ test('credential parsing normalizes email and enforces registration password pol
 	expect(() =>
 		parseRegisterCredentials({ name: 'Member', email: 'member@example.com', password: 'short' }),
 	).toThrow();
+});
+
+test('credential management requires a password and an unambiguous revocation handle', () => {
+	const password = 'secret';
+
+	const device = 'a'.repeat(32);
+
+	expect(parseCredentialManagement({ password }).device).toBeUndefined();
+	expect(parseCredentialManagement({ password, revoke: 'token:12' }).tokenId).toBe(12);
+	expect(parseCredentialManagement({ password, revoke: `device:${device}` }).device).toBe(device);
+	expect(() => parseCredentialManagement({})).toThrow();
+
+	for (const revoke of ['token:0', 'token:1.5', 'device:123', 'all', '']) {
+		expect(() => parseCredentialManagement({ password, revoke })).toThrow();
+	}
 });
 
 test('personal tokens default to identity only and cannot exceed current grants', () => {
