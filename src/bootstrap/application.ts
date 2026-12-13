@@ -299,6 +299,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		throw new TypeError('Queue identity requires a signed handoff.');
 	}
 
+	if (identity?.systemJobs !== undefined && !Array.isArray(identity.systemJobs)) {
+		throw new TypeError('Queue system job allowlist must be an array.');
+	}
+
 	const definition = Object.freeze({
 		...input,
 		queueIdentity:

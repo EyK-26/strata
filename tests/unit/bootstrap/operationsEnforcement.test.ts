@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 
 import type { AppDefinition, ApplicationAuthServices } from '@getstrata/bootstrap/application';
 import { createServiceToken } from '@getstrata/core/contracts/token';
+import { createQueueHandoff } from '@getstrata/core/queue/createAppQueue';
 
 import { defineApp } from '../../../src/bootstrap/application.ts';
 import { createApplicationServices } from '../../../src/bootstrap/application/services.ts';
@@ -71,7 +72,16 @@ function environment(APP_ENV: string) {
 for (const APP_ENV of ['development', 'test', 'production', 'staging']) {
 	test(`every ${APP_ENV} RLS boot requires explicit operations before side effects`, async () => {
 		for (const mode of ['command', 'http', 'worker', 'outbox-worker'] as const) {
-			const { app, effects } = fixture('rls');
+			const handoff = createQueueHandoff({
+				key: crypto.getRandomValues(new Uint8Array(32)),
+				audience: 'operations',
+			});
+
+			const { app, effects } = fixture(
+				'rls',
+				{},
+				mode === 'worker' ? { handoff, systemJobs: ['maintenance'] } : undefined,
+			);
 
 			await expect(
 				app.bootstrapApp({
@@ -187,5 +197,16 @@ test('the existing main-role guard rejects a remapped live login despite safe ro
 test('malformed queue identity must not silently enable unsigned system work', () => {
 	expect(() => fixture('rls', {}, JSON.parse('{"systemJobs":["maintenance"]}'))).toThrow(
 		'signed handoff',
+	);
+});
+
+test('queue configuration rejects a string in place of a system job allowlist', () => {
+	const handoff = createQueueHandoff({
+		key: crypto.getRandomValues(new Uint8Array(32)),
+		audience: 'operations',
+	});
+
+	expect(() => fixture('rls', {}, { handoff, systemJobs: JSON.parse('"maintenance"') })).toThrow(
+		'allowlist',
 	);
 });
