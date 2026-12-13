@@ -474,7 +474,7 @@ Run \`bun run src/db/status.ts\` to inspect existing migration history. Status d
 
 ## Deploy
 
-Bun >=1.4.4 is required. \`.bun-version\` and Docker stages pin the tested 1.4.4 runtime; upgrade pins deliberately and rerun checks before deployment. Runtime and TypeScript requirements use >=1.4.4, accepting future 1.4.x patches; the bun-types override keeps transitive shims above the same minimum. Refresh and commit the project lockfile when upgrading. Updating framework packages does not rewrite an existing app Dockerfile, runtime pin or manifest.
+Bun >=1.4.5 is required. The generated \`.bun-version\` and Docker stages pin Bun 1.4.5. The Bun types use the same minimum. Upgrade these pins deliberately and rerun checks before deployment. Refresh and commit the project lockfile when upgrading. Updating framework packages does not rewrite an existing app Dockerfile, runtime pin or manifest.
 
 \`Dockerfile\` builds a production image from the committed \`bun.lock\` (run \`bun install\` once and commit the lockfile).
 

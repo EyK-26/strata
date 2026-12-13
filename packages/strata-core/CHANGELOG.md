@@ -1,5 +1,13 @@
 # @getstrata/core changelog
 
+## 7.0.0
+
+- Use PostgreSQL for persistence and Redis Streams for distributed jobs. Start with a fresh schema and drain old queues before upgrading.
+- Keep transaction ownership explicit. Query and relationship operations use the current database session. Cache invalidation and queue replay respect application and tenant boundaries.
+- Use named, expiring token scopes, live account checks and Bun Argon2id for new passwords. Import low-level utilities from their documented subpaths.
+
+Review the [7.0 upgrade guide](https://github.com/EyK-26/strata/blob/main/docs/UPGRADING.md) before deploying.
+
 ## 6.0.0
 
 Force-deleted listeners are typed with the { id } key they receive; smaller type tightenings; see docs/UPGRADING.md
