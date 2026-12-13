@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { Logger } from '@getstrata/core/logging/logger';
 
 describe('createWebServer', () => {
 	test('unknown routes return styled HTML 404', async () => {
@@ -64,39 +65,69 @@ describe('createWebServer', () => {
 	test('an error escaping every middleware is logged and answered with a bare 500', async () => {
 		const logged = spyOn(console, 'error').mockImplementation(() => undefined);
 
-		const server = createWebServer({
-			port: 0,
-			env: { APP_ENV: 'production' },
-			native: { hostname: '127.0.0.1' },
-			onRequest: (request) => {
-				if (new URL(request.url).pathname === '/boom') {
-					throw new Error('hook exploded at /srv/app/secret.ts');
-				}
-			},
-			handle: () => {
-				throw new Error('fallback exploded');
-			},
-			routes: { '/boom': async () => new Response('unreachable') },
-		});
-
 		try {
-			expect(server.development).toBe(false);
+			for (const errorDetails of [false, true]) {
+				logged.mockClear();
+				const server = createWebServer({
+					port: 0,
+					env: { APP_ENV: 'production' },
+					// Private development diagnostics must be an explicit owner choice.
+					...(errorDetails ? { logger: new Logger('diagnostic', { errorDetails }) } : {}),
+					native: { hostname: '127.0.0.1' },
+					onRequest: (request) => {
+						if (new URL(request.url).pathname === '/boom') {
+							throw new Error('hook exploded at /srv/app/secret.ts');
+						}
+					},
+					handle: () => {
+						throw new Error('fallback exploded');
+					},
+					routes: { '/boom': async () => new Response('unreachable') },
+				});
 
-			// A declared route and the fallback handler both end at the same boundary.
-			for (const path of ['/boom', '/not-a-route']) {
-				const response = await fetch(`http://127.0.0.1:${server.port}${path}`);
+				try {
+					expect(server.development).toBe(false);
 
-				expect(response.status).toBe(500);
-				expect(response.headers.get('content-type')).toBe('text/plain;charset=utf-8');
-				expect(response.headers.get('x-content-type-options')).toBe('nosniff');
-				expect(await response.text()).toBe('Internal Server Error');
+					// A declared route and the fallback handler both end at the same boundary.
+					for (const path of ['/boom', '/not-a-route']) {
+						const response = await fetch(`http://127.0.0.1:${server.port}${path}`);
+
+						expect(response.status).toBe(500);
+						expect(response.headers.get('content-type')).toBe('text/plain;charset=utf-8');
+						expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+						expect(response.headers.get('cache-control')).toBe('no-store');
+						expect(await response.text()).toBe('Internal Server Error');
+					}
+
+					expect(logged).toHaveBeenCalledTimes(2);
+					const entries = logged.mock.calls.map(([line]) => JSON.parse(String(line)));
+
+					for (const entry of entries) {
+						expect(entry).toMatchObject({
+							level: 'error',
+							channel: errorDetails ? 'diagnostic' : 'app',
+							message: 'Unhandled error escaped the request pipeline',
+							timestamp: expect.any(String),
+							error: { name: 'Error' },
+						});
+					}
+					if (errorDetails) {
+						expect(String(logged.mock.calls[0]?.[0])).toContain('hook exploded');
+						expect(String(logged.mock.calls[1]?.[0])).toContain('fallback exploded');
+						expect(entries.every((entry) => typeof entry.error.stack === 'string')).toBe(true);
+					} else {
+						expect(entries.map((entry) => entry.error.message))
+							.toEqual(['[redacted]', '[redacted]']);
+						expect(entries.every((entry) => entry.error.stack === undefined)).toBe(true);
+						expect(JSON.stringify(entries)).not.toContain('/srv/app/secret.ts');
+						expect(JSON.stringify(entries)).not.toContain('hook exploded');
+						expect(JSON.stringify(entries)).not.toContain('fallback exploded');
+					}
+				} finally {
+					await server.stop(true);
+				}
 			}
-
-			expect(logged).toHaveBeenCalledTimes(2);
-			expect(String(logged.mock.calls[0]?.[0])).toContain('hook exploded');
-			expect(String(logged.mock.calls[1]?.[0])).toContain('fallback exploded');
 		} finally {
-			server.stop(true);
 			logged.mockRestore();
 		}
 	});

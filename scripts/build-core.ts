@@ -11,6 +11,14 @@ interface CoreManifest {
 	imports: Record<string, { types: string; default: string }>;
 }
 
+// Application services can be provided by a source workspace or an installed package.
+// Keep the token brand and the implicit execution/view tokens at their public module owners.
+export const tokenOwners = new Set([
+	'@getstrata/core/contracts/token',
+	'@getstrata/core/contracts/executionContext',
+	'@getstrata/core/view/tokens',
+]);
+
 const privateSources: Readonly<Record<string, string>> = {
 	'#strata-orm-internal': 'database/ormInternal',
 	'#strata-orm-runtime': 'database/ormRuntime',
@@ -168,7 +176,7 @@ export async function buildCorePackage(
 								throw new Error('Unknown core package import: ' + args.path);
 							}
 
-							return { path };
+							return tokenOwners.has(args.path) ? { path: args.path, external: true } : { path };
 						});
 					},
 				},

@@ -30,7 +30,7 @@ class JobRegistry {
 	requireName(job: Job): string {
 		const name = this.resolveName(job);
 
-		if (name && this.has(name)) {
+		if (name) {
 			return name;
 		}
 

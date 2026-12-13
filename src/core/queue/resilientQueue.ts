@@ -73,6 +73,10 @@ class ResilientQueue implements Queue {
 		this.assertOpen();
 		const name = this.registry.requireName(job);
 
+		if (!this.registry.has(name)) {
+			throw new Error(`Job ${name} is not registered with the inline worker.`);
+		}
+
 		const envelope = snapshotQueueJobEnvelope({
 			name,
 			jobId: jobId ?? crypto.randomUUID(),

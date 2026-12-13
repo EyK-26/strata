@@ -143,7 +143,7 @@ describe('RedisStreamsWorker lifecycle', () => {
 	}, 10000);
 
 	test('processNext logs failures from runQueueJob', async () => {
-		const errorLogs: unknown[] = [];
+		const errorLogs: unknown[][] = [];
 
 		const originalConsoleError = console.error;
 
@@ -181,9 +181,26 @@ describe('RedisStreamsWorker lifecycle', () => {
 			workers.push(worker);
 
 			await expect(worker.processNext()).resolves.toBe(true);
-			expect(errorLogs.some((entry) => String(entry).includes('[StreamsWorker] Job failed:'))).toBe(
-				true,
+			const failures = errorLogs
+				.map(([line]) => JSON.parse(String(line)))
+				.filter((entry) => entry.message === 'Queue job failed');
+
+			expect(failures).toHaveLength(1);
+			expect(failures[0]).toMatchObject({
+				level: 'error',
+				channel: 'app',
+				message: 'Queue job failed',
+				timestamp: expect.any(String),
+				error: { name: 'Error', message: '[redacted]' },
+			});
+			expect(JSON.stringify(failures)).not.toContain('boom');
+			const recorded = (await persistence.services.listRecent()).find(
+				(entry) => entry.job_name === 'test.redis.fail',
 			);
+
+			expect(recorded).toBeDefined();
+			expect(recorded?.exception).toContain('boom');
+			expect(Number(await client.send('XLEN', [streamQueueKey(keys[0])]))).toBe(0);
 		} finally {
 			console.error = originalConsoleError;
 		}

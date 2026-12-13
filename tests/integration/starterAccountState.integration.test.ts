@@ -17,6 +17,7 @@ import type {
 import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/mfaSecret';
 import type { Model } from '@getstrata/core/database/model';
 import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
+import { AuthEvents } from '@getstrata/core/security/securityEvents';
 import { generateTotp } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
 
@@ -894,7 +895,14 @@ for (const tenancy of ['rls'] as const) {
 
 				const mails: Array<{ body: string }> = [];
 
+				const resets: unknown[] = [];
+
+				const capture = (_message: string, context?: Record<string, unknown>) => {
+					if (context?.event === 'auth.password-reset') resets.push(context.outcome);
+				};
+
 				const services = {
+					events: new AuthEvents({ info: capture, warn: capture }),
 					mfaSecrets: createMfaSecretCodec(process.env),
 					config: {
 						tokenPepper: resolveTokenPepper(process.env),
@@ -1073,6 +1081,7 @@ for (const tenancy of ['rls'] as const) {
 					expect(await count(id)).toBe(0);
 					expect(await count(neighborId)).toBe(1);
 					expect(await reset(second)).toBe(false);
+					expect(resets).toEqual(['denied', 'success', 'denied']);
 				} finally {
 					await boot.context.dispose();
 				}
