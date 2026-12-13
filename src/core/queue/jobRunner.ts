@@ -3,8 +3,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { QueueJobTenantError } from '@getstrata/core/queue/jobTenantError';
 import { QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
 
-import { appLogger } from '../logging/logger';
 import { copyApplicationConfig } from '../config/configSnapshot';
+import { appLogger } from '../logging/logger';
 import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
 
 import type { Job, JobContext } from './index';

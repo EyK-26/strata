@@ -29,10 +29,13 @@ export function createDatabaseReadinessBindings(
 								rolname: string;
 								rolsuper: boolean;
 								rolbypassrls: boolean;
-							}>({
-								text: 'SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
-								params: [],
-							}, { signal });
+							}>(
+								{
+									text: 'SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
+									params: [],
+								},
+								{ signal },
+							);
 
 							return rows[0] ?? null;
 						});

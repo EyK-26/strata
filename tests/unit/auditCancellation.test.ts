@@ -16,42 +16,65 @@ function exporterBeforeSql(onSql: () => void) {
 
 test('queued audit jobs forward cancellation before SQL for injected and context exporters', async () => {
 	const controller = new AbortController();
+
 	const reason = new Error('cancel queued audit');
+
 	let sql = 0;
+
 	const exporter = exporterBeforeSql(() => {
 		sql++;
 	});
 
 	controller.abort(reason);
 	for (const job of [new ExportAuditLogsJob(exporter), new ExportAuditLogsJob()]) {
-		await expect(job.handle({}, {
-			jobId: 'audit-cancellation', signal: controller.signal, auditExport: exporter,
-		})).rejects.toBe(reason);
+		await expect(
+			job.handle(
+				{},
+				{
+					jobId: 'audit-cancellation',
+					signal: controller.signal,
+					auditExport: exporter,
+				},
+			),
+		).rejects.toBe(reason);
 	}
+
 	expect(sql).toBe(0);
 });
 
 test('scheduled audit cancellation reaches the exporter after invocation admission', async () => {
 	const controller = new AbortController();
+
 	const reason = new Error('cancel scheduled audit');
+
 	let sql = 0;
+
 	const schedule = createAppSchedule({
 		environment: { FEATURE_SIEM_EXPORT: 'true' },
-		auditExport: exporterBeforeSql(() => { sql++; }),
+		auditExport: exporterBeforeSql(() => {
+			sql++;
+		}),
 		invoke: async (_envelope, work) => {
 			controller.abort(reason);
+
 			return await work();
 		},
 	});
+
 	const task = schedule.dueTasks().find((candidate) => candidate.name === 'audit-export');
 
 	if (!task) {
 		throw new Error('Missing audit schedule.');
 	}
 
-	await expect(task.run({
-		taskName: 'audit-export', occurrenceId: 'audit-cancellation',
-		scheduledAt: new Date(0), signal: controller.signal, assertOwnership: async () => {},
-	})).rejects.toBe(reason);
+	await expect(
+		task.run({
+			taskName: 'audit-export',
+			occurrenceId: 'audit-cancellation',
+			scheduledAt: new Date(0),
+			signal: controller.signal,
+			assertOwnership: async () => {},
+		}),
+	).rejects.toBe(reason);
 	expect(sql).toBe(0);
 });

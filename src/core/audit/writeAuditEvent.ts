@@ -36,6 +36,16 @@ function identifier(value: unknown): number | null {
 	return value;
 }
 
+function containsControl(value: string): boolean {
+	for (const character of value) {
+		const code = character.charCodeAt(0);
+
+		if (code < 32 || code === 127) return true;
+	}
+
+	return false;
+}
+
 function text(value: unknown, maximum: number, required = false): string | null {
 	if (value === undefined || value === null) {
 		if (required) {
@@ -45,7 +55,7 @@ function text(value: unknown, maximum: number, required = false): string | null 
 		return null;
 	}
 
-	if (typeof value !== 'string' || value.length > maximum || /[\u0000-\u001f\u007f]/.test(value)) {
+	if (typeof value !== 'string' || value.length > maximum || containsControl(value)) {
 		throw new TypeError('Audit metadata contains invalid text.');
 	}
 
@@ -69,34 +79,70 @@ async function writeAuditEvent(
 	signal?.throwIfAborted();
 
 	const user = currentAuthUser();
+
 	const request = currentRequestMeta();
+
 	const actorId = user?.id;
+
 	const userId =
 		context.userId === undefined
-			? identifier(typeof actorId === 'string' && /^[1-9]\d*$/.test(actorId) ? Number(actorId) : actorId)
+			? identifier(
+					typeof actorId === 'string' && /^[1-9]\d*$/.test(actorId) ? Number(actorId) : actorId,
+				)
 			: identifier(context.userId);
-	const tenantId = identifier(context.tenantId === undefined ? currentTenant()?.id : context.tenantId);
+
+	const tenantId = identifier(
+		context.tenantId === undefined ? currentTenant()?.id : context.tenantId,
+	);
+
 	const payload = redactAuditPayload(event.payload);
+
 	const previous = event.previousPayload == null ? null : redactAuditPayload(event.previousPayload);
+
 	const action = text(event.action, 255, true);
+
 	const subjectType = text(event.subjectType, 255, true);
+
 	const subjectId = identifier(event.subjectId);
+
 	const traceId = text(context.traceId === undefined ? currentTraceId() : context.traceId, 255);
-	const ipAddress = text(context.ipAddress === undefined ? request.ipAddress : context.ipAddress, 255);
-	const userAgent = text(context.userAgent === undefined ? request.userAgent : context.userAgent, 255);
+
+	const ipAddress = text(
+		context.ipAddress === undefined ? request.ipAddress : context.ipAddress,
+		255,
+	);
+
+	const userAgent = text(
+		context.userAgent === undefined ? request.userAgent : context.userAgent,
+		255,
+	);
+
 	const encoded = JSON.stringify(payload);
+
 	const before = previous === null ? null : JSON.stringify(previous);
 
 	if (Buffer.byteLength(encoded) + Buffer.byteLength(before ?? '') > 65536) {
 		throw new TypeError('Audit payload exceeds 65536 bytes.');
 	}
+
 	const checksum = new Bun.CryptoHasher('sha256')
 		.update(JSON.stringify([userId, tenantId, action, subjectType, subjectId, payload, previous]))
 		.digest('hex');
+
 	const values = [
-		userId, action, subjectType, subjectId, encoded, before, ipAddress, userAgent,
-		checksum, tenantId, traceId,
+		userId,
+		action,
+		subjectType,
+		subjectId,
+		payload,
+		previous,
+		ipAddress,
+		userAgent,
+		checksum,
+		tenantId,
+		traceId,
 	];
+
 	const [row] = await selected.execute<{ id: string }>({
 		text: `INSERT INTO audit_log
       (user_id,action,subject_type,subject_id,payload,previous_payload,ip_address,user_agent,checksum,tenant_id,trace_id)
@@ -106,6 +152,7 @@ async function writeAuditEvent(
 	});
 
 	signal?.throwIfAborted();
+
 	if (!row) {
 		throw new Error('Audit event insertion returned no receipt.');
 	}

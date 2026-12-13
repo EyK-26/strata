@@ -26,7 +26,11 @@ import { deferred } from '../fixtures/applicationOwnershipSupport';
 function output() {
 	const lines: string[] = [];
 
-	const sink: LogSink = { write: (line) => { lines.push(line); } };
+	const sink: LogSink = {
+		write: (line) => {
+			lines.push(line);
+		},
+	};
 
 	return { sink, lines, entries: () => lines.map((line) => JSON.parse(line)) };
 }
@@ -40,31 +44,56 @@ test('logger filters before serialization and writes authoritative context last'
 
 	const hostile = Object.defineProperty({}, 'value', {
 		enumerable: true,
-		get() { reads++; throw new Error('must not evaluate getters'); },
+		get() {
+			reads++;
+			throw new Error('must not evaluate getters');
+		},
 	});
 
 	logger.debug('filtered', hostile);
 	logger.info('filtered', hostile);
-	runWithRequestMeta({
-		ipAddress: 'private-client-address',
-		userAgent: 'private-agent',
-		requestId: 'owned-request',
-		routeTemplate: '/accounts/:id',
-	}, () => runWithTraceContext({ traceId: 'owned-trace', spanId: 'owned-span' }, () =>
-		runWithTenant({ id: 7, slug: 'private-name', metadata: { secret: 'private-value' } }, () =>
-			logger.warn('constant message', {
-				level: 'debug', channel: 'forged', message: 'forged', timestamp: 'forged',
-				requestId: 'forged', traceId: 'forged', spanId: 'forged', tenantId: 99,
-				route: '/private/123', count: 4, nested: hostile,
-			}),
-		),
-	));
+	runWithRequestMeta(
+		{
+			ipAddress: 'private-client-address',
+			userAgent: 'private-agent',
+			requestId: 'owned-request',
+			routeTemplate: '/accounts/:id',
+		},
+		() =>
+			runWithTraceContext({ traceId: 'owned-trace', spanId: 'owned-span' }, () =>
+				runWithTenant({ id: 7, slug: 'private-name', metadata: { secret: 'private-value' } }, () =>
+					logger.warn('constant message', {
+						level: 'debug',
+						channel: 'forged',
+						message: 'forged',
+						timestamp: 'forged',
+						requestId: 'forged',
+						traceId: 'forged',
+						spanId: 'forged',
+						tenantId: 99,
+						route: '/private/123',
+						count: 4,
+						nested: hostile,
+					}),
+				),
+			),
+	);
 	expect(reads).toBe(0);
-	expect(captured.entries()).toEqual([{
-		level: 'warn', channel: 'owned', message: 'constant message', timestamp: expect.any(String),
-		requestId: 'owned-request', traceId: 'owned-trace', spanId: 'owned-span', tenantId: 7,
-		route: '/accounts/:id', count: 4, nested: {},
-	}]);
+	expect(captured.entries()).toEqual([
+		{
+			level: 'warn',
+			channel: 'owned',
+			message: 'constant message',
+			timestamp: expect.any(String),
+			requestId: 'owned-request',
+			traceId: 'owned-trace',
+			spanId: 'owned-span',
+			tenantId: 7,
+			route: '/accounts/:id',
+			count: 4,
+			nested: {},
+		},
+	]);
 	expect(captured.lines.join('')).not.toContain('private');
 	expect(() => Reflect.construct(Logger, ['app', { level: 'unknown' }])).toThrow('log level');
 });
@@ -98,11 +127,15 @@ test('production errors, causes, nested secrets and opaque objects remain safe a
 	expect(line).not.toContain('private.example');
 	expect(captured.entries()[0]).toMatchObject({
 		error: { name: 'Error', code: '23505', message: '[redacted]', cause: '[redacted]' },
-		password: '[redacted]', nested: { accessToken: '[redacted]' },
-		circular: { self: '[circular]' }, big: '9007199254740993',
+		password: '[redacted]',
+		nested: { accessToken: '[redacted]' },
+		circular: { self: '[circular]' },
+		big: '9007199254740993',
 	});
 	expect(captured.entries()[0].list).toHaveLength(32);
-	const huge = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [String(i), 'x'.repeat(4096)]));
+	const huge = Object.fromEntries(
+		Array.from({ length: 32 }, (_, i) => [String(i), 'x'.repeat(4096)]),
+	);
 
 	logger.info('bounded entry', huge);
 	expect(Buffer.byteLength(captured.lines[1] ?? '')).toBeLessThanOrEqual(16_384);
@@ -134,15 +167,23 @@ test('buffer counts in-flight entries and bytes, drops newest, and serializes pr
 
 	let peak = 0;
 
-	const buffer = new BufferedLogSink({
-		async write(line) {
-			active++;
-			peak = Math.max(peak, active);
-			lines.push(line);
-			if (line === 'first') { entered.resolve(); await release.promise; }
-			active--;
+	const buffer = new BufferedLogSink(
+		{
+			async write(line) {
+				active++;
+				peak = Math.max(peak, active);
+				lines.push(line);
+
+				if (line === 'first') {
+					entered.resolve();
+					await release.promise;
+				}
+
+				active--;
+			},
 		},
-	}, { maxEntries: 2, maxBytes: 16 });
+		{ maxEntries: 2, maxBytes: 16 },
+	);
 
 	buffer.write('first', 'info');
 	await entered.promise;
@@ -168,10 +209,19 @@ test('buffer flush/close deadlines are bounded, idempotent and preserve explicit
 
 	let closed = 0;
 
-	const buffer = new BufferedLogSink({
-		async write() { entered.resolve(); await release.promise; },
-		close() { closed++; release.resolve(); },
-	}, { flushTimeoutMs: 10, closeSink: true });
+	const buffer = new BufferedLogSink(
+		{
+			async write() {
+				entered.resolve();
+				await release.promise;
+			},
+			close() {
+				closed++;
+				release.resolve();
+			},
+		},
+		{ flushTimeoutMs: 10, closeSink: true },
+	);
 
 	buffer.write('pending', 'error');
 	await entered.promise;
@@ -181,7 +231,12 @@ test('buffer flush/close deadlines are bounded, idempotent and preserve explicit
 	await expect(closing).rejects.toThrow('shutdown failed');
 	expect(closed).toBe(1);
 	expect(buffer.snapshot().closed).toBe(true);
-	const callerManaged = new BufferedLogSink({ write() {}, close() { closed++; } });
+	const callerManaged = new BufferedLogSink({
+		write() {},
+		close() {
+			closed++;
+		},
+	});
 
 	await callerManaged.close();
 	expect(closed).toBe(1);
@@ -192,10 +247,19 @@ test('failed output is observed, following entries run, and teardown still close
 
 	let closed = 0;
 
-	const buffer = new BufferedLogSink({
-		write() { if (++writes === 1) throw new Error('output unavailable'); },
-		close() { closed++; },
-	}, { closeSink: true });
+	const buffer = new BufferedLogSink(
+		{
+			write() {
+				if (++writes === 1) {
+					throw new Error('output unavailable');
+				}
+			},
+			close() {
+				closed++;
+			},
+		},
+		{ closeSink: true },
+	);
 
 	buffer.write('first', 'error');
 	buffer.write('second', 'error');
@@ -203,12 +267,20 @@ test('failed output is observed, following entries run, and teardown still close
 	expect(buffer.snapshot()).toMatchObject({ failed: 1, written: 1, pendingEntries: 0 });
 	await expect(buffer.close()).rejects.toThrow('shutdown failed');
 	expect(closed).toBe(1);
-	const logger = new Logger('app', { sink: { write: () => Promise.reject(new Error('rejected')) } });
+	const logger = new Logger('app', {
+		sink: { write: () => Promise.reject(new Error('rejected')) },
+	});
 
 	logger.error('failure');
 	await Promise.resolve();
 	expect(logger.failedWrites).toBe(1);
-	const throwing = new Logger('app', { sink: { write() { throw new Error('failed'); } } });
+	const throwing = new Logger('app', {
+		sink: {
+			write() {
+				throw new Error('failed');
+			},
+		},
+	});
 
 	throwing.error('failure');
 	expect(throwing.failedWrites).toBe(1);
@@ -228,16 +300,23 @@ test('boot resolves LOG_LEVEL independently and pauses output until resource own
 	expect(captured.lines).toEqual([]);
 	const services = createApplicationServices(
 		{ CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync' },
-		async () => { throw new Error('No database work expected'); },
+		async () => {
+			throw new Error('No database work expected');
+		},
 		'/tmp',
 		{ logging },
 	);
+
 	const app = createApplication({
 		services,
-		providers: [defineProvider({
-			name: 'logging.test',
-			setup(scope) { scope.resolve(CORE_LOGGER_TOKEN).error('owned'); },
-		})],
+		providers: [
+			defineProvider({
+				name: 'logging.test',
+				setup(scope) {
+					scope.resolve(CORE_LOGGER_TOKEN).error('owned');
+				},
+			}),
+		],
 	});
 
 	await app.start();
@@ -246,8 +325,9 @@ test('boot resolves LOG_LEVEL independently and pauses output until resource own
 	expect(logging.sink.snapshot().closed).toBe(true);
 	expect(loadApplicationConfig({ DATABASE_URL: 'postgres://fixture/app' }).logLevel).toBe('info');
 	for (const LOG_LEVEL of ['invalid', ' info', 'INFO']) {
-		expect(() => loadApplicationConfig({ DATABASE_URL: 'postgres://fixture/app', LOG_LEVEL }))
-			.toThrow('LOG_LEVEL');
+		expect(() =>
+			loadApplicationConfig({ DATABASE_URL: 'postgres://fixture/app', LOG_LEVEL }),
+		).toThrow('LOG_LEVEL');
 	}
 });
 
@@ -264,29 +344,35 @@ test('native HTTP requests keep owners isolated, canonical correlation and templ
 			port: 0,
 			native: { hostname: '127.0.0.1' },
 			logger,
-			handle: (request) => middleware(request, async () => {
-				await Promise.resolve();
-				appLogger.warn('handler', { requestId: 'forged' });
-				return Response.json({ requestId: currentRequestMeta().requestId });
-			}),
+			handle: (request) =>
+				middleware(request, async () => {
+					await Promise.resolve();
+					appLogger.warn('handler', { requestId: 'forged' });
+
+					return Response.json({ requestId: currentRequestMeta().requestId });
+				}),
 		});
 	});
 
 	try {
-		await Promise.all(servers.map(async (server, index) => {
-			const requestId = `owner-request-${index}`;
+		await Promise.all(
+			servers.map(async (server, index) => {
+				const requestId = `owner-request-${index}`;
 
-			const response = await fetch(new URL('/private-person?token=never-log', server.url), {
-				headers: { 'x-request-id': requestId, 'user-agent': 'private-agent' },
-			});
+				const response = await fetch(new URL('/private-person?token=never-log', server.url), {
+					headers: { 'x-request-id': requestId, 'user-agent': 'private-agent' },
+				});
 
-			expect(response.status).toBe(200);
-			expect(await response.json()).toEqual({ requestId });
-			expect(outputs[index]?.entries().map((entry) => entry.requestId))
-				.toEqual([requestId, requestId]);
-			expect(outputs[index]?.lines.join('')).not.toContain('private-person');
-			expect(outputs[index]?.lines.join('')).not.toContain('never-log');
-		}));
+				expect(response.status).toBe(200);
+				expect(await response.json()).toEqual({ requestId });
+				expect(outputs[index]?.entries().map((entry) => entry.requestId)).toEqual([
+					requestId,
+					requestId,
+				]);
+				expect(outputs[index]?.lines.join('')).not.toContain('private-person');
+				expect(outputs[index]?.lines.join('')).not.toContain('never-log');
+			}),
+		);
 	} finally {
 		await Promise.all(servers.map((server) => server.stop(true)));
 	}
@@ -307,34 +393,46 @@ test('worker transport carries its logger across asynchronous polling and drains
 		logger: logging.logger,
 		queueServices: {
 			admit: () => ({ accepted: true }),
-			recordFailure: async () => { throw new Error('Not expected'); },
+			recordFailure: async () => {
+				throw new Error('Not expected');
+			},
 			runAttempt: async (_envelope, context, work) => work(context),
 		},
 		createWorker: () => ({
-			requestStop() { release.resolve(); },
+			requestStop() {
+				release.resolve();
+			},
 			run: async () => {},
 			async processNext() {
 				appLogger.info('filtered worker info');
 				entered.resolve();
 				await release.promise;
 				appLogger.warn('worker completed');
+
 				return true;
 			},
 			close() {},
 		}),
 	});
+
 	const app = createApplication({
-		providers: [defineProvider({
-			name: 'logs',
-			async setup(scope) {
-				await scope.acquire({
-					name: 'logs',
-					open: () => { logging.sink.start(); return { ok: true, value: logging }; },
-					flush: () => logging.sink.flush(),
-					close: () => logging.sink.close(),
-				});
-			},
-		})],
+		providers: [
+			defineProvider({
+				name: 'logs',
+				async setup(scope) {
+					await scope.acquire({
+						name: 'logs',
+						open: () => {
+							logging.sink.start();
+
+							return { ok: true, value: logging };
+						},
+						flush: () => logging.sink.flush(),
+						close: () => logging.sink.close(),
+					});
+				},
+			}),
+		],
 		transports: [worker.transport],
 	});
 
@@ -356,16 +454,23 @@ test('worker transport carries its logger across asynchronous polling and drains
 
 test('invalid buffer bounds fail before output, and sink close failures remain observable', async () => {
 	for (const options of [
-		{ maxEntries: 0 }, { maxBytes: -1 }, { flushTimeoutMs: 1.5 },
+		{ maxEntries: 0 },
+		{ maxBytes: -1 },
+		{ flushTimeoutMs: 1.5 },
 		{ flushTimeoutMs: 2_147_483_648 },
 	]) {
 		expect(() => new BufferedLogSink({ write() {} }, options)).toThrow('Invalid');
 	}
 
-	const sink = new BufferedLogSink({
-		write() {},
-		close() { throw new Error('close failed'); },
-	}, { closeSink: true });
+	const sink = new BufferedLogSink(
+		{
+			write() {},
+			close() {
+				throw new Error('close failed');
+			},
+		},
+		{ closeSink: true },
+	);
 
 	await expect(sink.close()).rejects.toThrow('shutdown failed');
 	const captured = output();
@@ -376,10 +481,17 @@ test('invalid buffer bounds fail before output, and sink close failures remain o
 
 	nested.child = { child: { child: { child: { child: {} } } } };
 	logger.error('typed values', {
-		error: new AggregateError([new Error('secret child'), 'secret non-Error member'], 'secret aggregate', {
-			cause: new Error('secret cause'),
-		}),
-		nullValue: null, bool: true, number: Number.POSITIVE_INFINITY, deep: nested,
+		error: new AggregateError(
+			[new Error('secret child'), 'secret non-Error member'],
+			'secret aggregate',
+			{
+				cause: new Error('secret cause'),
+			},
+		),
+		nullValue: null,
+		bool: true,
+		number: Number.POSITIVE_INFINITY,
+		deep: nested,
 	});
 	const entry = captured.entries()[0];
 
@@ -401,26 +513,41 @@ test('application teardown bounds blocked log output and closes only its explici
 
 	let closed = 0;
 
-	const logging = createApplicationLogging({}, {
-		sink: {
-			async write() { entered.resolve(); await release.promise; },
-			close() { closed++; release.resolve(); },
+	const logging = createApplicationLogging(
+		{},
+		{
+			sink: {
+				async write() {
+					entered.resolve();
+					await release.promise;
+				},
+				close() {
+					closed++;
+					release.resolve();
+				},
+			},
+			closeSink: true,
+			flushTimeoutMs: 10,
 		},
-		closeSink: true,
-		flushTimeoutMs: 10,
-	});
+	);
 
 	const app = createApplication({
 		services: createApplicationServices(
 			{ CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync' },
-			async () => { throw new Error('No database work expected'); },
+			async () => {
+				throw new Error('No database work expected');
+			},
 			'/tmp',
 			{ logging },
 		),
-		providers: [defineProvider({
-			name: 'blocked.logs',
-			setup(scope) { scope.resolve(CORE_LOGGER_TOKEN).error('retained'); },
-		})],
+		providers: [
+			defineProvider({
+				name: 'blocked.logs',
+				setup(scope) {
+					scope.resolve(CORE_LOGGER_TOKEN).error('retained');
+				},
+			}),
+		],
 	});
 
 	await app.start();
@@ -435,24 +562,37 @@ test('application teardown bounds blocked log output and closes only its explici
 test('startup failure rolls back the acquired logging resource', async () => {
 	let closed = 0;
 
-	const logging = createApplicationLogging({}, {
-		sink: { write() {}, close() { closed++; } },
-		closeSink: true,
-	});
+	const logging = createApplicationLogging(
+		{},
+		{
+			sink: {
+				write() {},
+				close() {
+					closed++;
+				},
+			},
+			closeSink: true,
+		},
+	);
+
 	const app = createApplication({
 		services: createApplicationServices(
 			{ CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync' },
-			async () => { throw new Error('No database work expected'); },
+			async () => {
+				throw new Error('No database work expected');
+			},
 			'/tmp',
 			{ logging },
 		),
-		providers: [defineProvider({
-			name: 'startup.failure',
-			setup(scope) {
-				scope.resolve(CORE_LOGGER_TOKEN).info('starting');
-				throw new Error('setup failed');
-			},
-		})],
+		providers: [
+			defineProvider({
+				name: 'startup.failure',
+				setup(scope) {
+					scope.resolve(CORE_LOGGER_TOKEN).info('starting');
+					throw new Error('setup failed');
+				},
+			}),
+		],
 	});
 
 	await expect(app.start()).rejects.toThrow();
@@ -465,12 +605,18 @@ test('large admitted batches yield to native timers and keep the flush deadline 
 
 	let writes = 0;
 
-	const buffer: BufferedLogSink = new BufferedLogSink({
-		write() {
-			writes++;
-			if (more) buffer.write('next', 'info');
+	const buffer: BufferedLogSink = new BufferedLogSink(
+		{
+			write() {
+				writes++;
+
+				if (more) {
+					buffer.write('next', 'info');
+				}
+			},
 		},
-	}, { maxEntries: 4, flushTimeoutMs: 10 });
+		{ maxEntries: 4, flushTimeoutMs: 10 },
+	);
 
 	buffer.write('first', 'info');
 	try {
@@ -490,17 +636,24 @@ test('reused service declarations still allocate an independent logger for each 
 
 	const services = createApplicationServices(
 		{ CACHE_DRIVER: 'array', QUEUE_DRIVER: 'sync' },
-		async () => { throw new Error('No database work expected'); },
+		async () => {
+			throw new Error('No database work expected');
+		},
 		'/tmp',
 	);
 
-	const owner = () => createApplication({
-		services,
-		providers: [defineProvider({
-			name: 'logger.identity',
-			setup(scope) { loggers.push(scope.resolve(CORE_LOGGER_TOKEN)); },
-		})],
-	});
+	const owner = () =>
+		createApplication({
+			services,
+			providers: [
+				defineProvider({
+					name: 'logger.identity',
+					setup(scope) {
+						loggers.push(scope.resolve(CORE_LOGGER_TOKEN));
+					},
+				}),
+			],
+		});
 
 	const first = owner();
 

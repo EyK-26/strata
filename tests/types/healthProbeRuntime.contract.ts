@@ -1,3 +1,4 @@
+import type { AppDependencies } from '@getstrata/bootstrap/contracts';
 /** Compiled against source and packed package exports; not executed. */
 import {
 	createHealthProbeBindings,
@@ -5,7 +6,6 @@ import {
 	createHealthRoutes,
 	type HealthProbeOptions,
 } from '@getstrata/bootstrap/health';
-import type { AppDependencies } from '@getstrata/bootstrap/contracts';
 
 export function healthProbeContract(dependencies: AppDependencies): void {
 	const options: HealthProbeOptions = {
@@ -13,6 +13,7 @@ export function healthProbeContract(dependencies: AppDependencies): void {
 		redisClient: { ping: async () => 'PONG', close() {} },
 		schemaCheck: async (signal) => !signal.aborted,
 	};
+
 	const probes = createHealthProbeRuntime(options);
 
 	createHealthProbeBindings(options);

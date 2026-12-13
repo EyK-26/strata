@@ -1,4 +1,4 @@
-import { copyApplicationConfig } from '../config/configSnapshot';
+import { copyApplicationConfig, type DeepReadonly } from '../config/configSnapshot';
 import { Job, type JobContext, type QueueDispatcher } from '../queue';
 import { JobRegistry } from '../queue/jobRegistry';
 import { type QueueRetryPolicy, snapshotQueueRetryPolicy } from '../queue/queueConfig';
@@ -41,13 +41,13 @@ class NotificationEnqueueError extends Error {
 	}
 }
 
-function snapshotPayload<TPayload extends object>(payload: TPayload): TPayload {
+function snapshotPayload<TPayload extends object>(payload: TPayload): DeepReadonly<TPayload> {
 	if (!payload || typeof payload !== 'object') {
 		throw new TypeError('Notification delivery requires a plain-data payload.');
 	}
 
 	// The plain-data copy preserves the declared shape while freezing nested producer data.
-	return copyApplicationConfig(payload) as TPayload;
+	return copyApplicationConfig(payload);
 }
 
 /** Own one channel-job factory without serializing classes or scoped services. */
@@ -55,7 +55,7 @@ function createNotificationDelivery<TPayload extends object>(options: {
 	readonly name: string;
 	readonly registry: JobRegistry;
 	readonly resolve: (
-		payload: Readonly<TPayload>,
+		payload: DeepReadonly<TPayload>,
 		context: JobContext,
 	) => NotificationDeliveryTarget | Promise<NotificationDeliveryTarget>;
 	readonly retryPolicy?: QueueRetryPolicy;
@@ -69,7 +69,9 @@ function createNotificationDelivery<TPayload extends object>(options: {
 		!(registry instanceof JobRegistry) ||
 		typeof resolver !== 'function'
 	) {
-		throw new TypeError('Notification delivery requires a name, application registry and resolver.');
+		throw new TypeError(
+			'Notification delivery requires a name, application registry and resolver.',
+		);
 	}
 
 	if (registry.has(name)) {
@@ -80,14 +82,15 @@ function createNotificationDelivery<TPayload extends object>(options: {
 
 	const retry = retryPolicy === undefined ? undefined : snapshotQueueRetryPolicy(retryPolicy);
 
-	type Payload = { channel: NotificationChannelName; data: TPayload };
+	type Payload = { channel: NotificationChannelName; data: DeepReadonly<TPayload> };
 
 	class ChannelJob extends Job<Payload> {
-		override readonly maxAttempts?: number;
-		override readonly backoffMs?: number;
+		declare readonly maxAttempts?: number;
+		declare readonly backoffMs?: number;
 
 		constructor() {
 			super();
+
 			if (retry) {
 				this.maxAttempts = retry.maxAttempts;
 				this.backoffMs = retry.backoffMs;

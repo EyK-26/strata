@@ -1,14 +1,22 @@
 const SENSITIVE_KEY = /password|secret|token|authorization|cookie|credential|private.?key/i;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 /** Copy JSON data only; never execute payload accessors or retain caller-owned objects. */
-function redactAuditPayload(payload: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
+function redactAuditPayload(
+	payload: Readonly<Record<string, unknown>> = {},
+): Record<string, unknown> {
 	const active = new Set<object>();
+
 	let nodes = 0;
 
 	const copy = (value: unknown, depth: number): unknown => {
 		if (++nodes > 10000) {
 			throw new TypeError('Audit payload contains too many values.');
 		}
+
 		if (value === null || typeof value === 'string' || typeof value === 'boolean') {
 			return value;
 		}
@@ -46,25 +54,25 @@ function redactAuditPayload(payload: Readonly<Record<string, unknown>> = {}): Re
 					throw new TypeError('Audit payload must contain own data fields.');
 				}
 
-				entries.push([key, SENSITIVE_KEY.test(key) ? '[REDACTED]' : copy(descriptor.value, depth + 1)]);
+				entries.push([
+					key,
+					SENSITIVE_KEY.test(key) ? '[REDACTED]' : copy(descriptor.value, depth + 1),
+				]);
 			}
 
-			return Array.isArray(value)
-				? entries.map(([, item]) => item)
-				: Object.fromEntries(entries);
+			return Array.isArray(value) ? entries.map(([, item]) => item) : Object.fromEntries(entries);
 		} finally {
 			active.delete(value);
 		}
 	};
 
-	if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+	const result = copy(payload, 0);
+
+	if (!isRecord(result)) {
 		throw new TypeError('Audit payload must be a JSON object.');
 	}
 
-	const result = copy(payload, 0);
-
-	// The root was checked above; the copier preserves the record shape.
-	return result as Record<string, unknown>;
+	return result;
 }
 
 export { redactAuditPayload };

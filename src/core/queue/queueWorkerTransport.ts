@@ -1,6 +1,5 @@
-import { appLogger, type LogWriter, runWithLogger } from '../logging/logger';
-
 import type { TransportDefinition } from '../contracts/application';
+import { appLogger, type LogWriter, runWithLogger } from '../logging/logger';
 
 import type { JobRegistry } from './jobRegistry';
 import { createQueueWorker } from './publicQueue';

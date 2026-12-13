@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
-import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 import { ConflictError, ForbiddenError } from '@getstrata/core/errors/http';
 import { createJsonErrorMiddleware, withErrorHandling } from '@getstrata/core/http/response';
+import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 
 const previousFrontendMode = process.env.FRONTEND_MODE;
 

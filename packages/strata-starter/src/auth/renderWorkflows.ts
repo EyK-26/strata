@@ -209,6 +209,7 @@ async function completeSignedEmailVerification(ports: BusinessRequestPorts, serv
 async function completeSignedPasswordReset(ports: BusinessRequestPorts, services: StarterAuthServices, request: Request, password: unknown): Promise<boolean> {
   if (typeof password !== "string" || password.length < 8) {
     services.events.record("password-reset", "denied", "signed-link");
+
     return false;
   }
 
@@ -292,6 +293,7 @@ async function completeBrowserSsoLogin(
   if (!record) {
     if (!services.config.registrationEnabled) {
       services.events.record("login", "denied", mechanism);
+
       return privateJsonResponse({ error: \`\${label} user is not provisioned.\` }, { status: 403 });
     }
 
@@ -317,12 +319,14 @@ async function completeBrowserSsoLogin(
 
   if (!record) {
     services.events.record("login", "unavailable", mechanism);
+
     return privateJsonResponse({ error: \`Could not complete \${label} login.\` }, { status: 500 });
   }
 
   return runWithLockedAccount(ports, record.id, async (record, ports) => {
     if (!record?.is_active || record.email !== email) {
       services.events.record("login", "denied", mechanism);
+
       return privateJsonResponse({ error: "Account unavailable." }, { status: 403 });
     }
 
@@ -342,6 +346,7 @@ async function completeBrowserSsoLogin(
 	}  const auth = services.session(ports);
 
   const signed = await auth.signInRedirect(sessionUser(record), "/");
+
   recordAuthSuccess(ports, services, "login", mechanism);
 
   return signed;

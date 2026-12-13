@@ -15,13 +15,21 @@ import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupp
 import { createMockDependencies } from './testHelpers';
 
 function invocation(execute: (signal?: AbortSignal) => Promise<void>): PersistenceInvocation {
-	return async (envelope, work) => work({
-		database: { execute: async () => { await execute(envelope.signal); return []; } },
-	} as never);
+	return async (envelope, work) =>
+		work({
+			database: {
+				execute: async () => {
+					await execute(envelope.signal);
+
+					return [];
+				},
+			},
+		} as never);
 }
 
 function dependencies(invoke: PersistenceInvocation, debug = true) {
 	const container = new ServiceContainer();
+
 	const config = new ConfigStore();
 
 	config.set('app.debug', debug);
@@ -32,13 +40,22 @@ function dependencies(invoke: PersistenceInvocation, debug = true) {
 }
 
 test('routes coalesce shared checks, reuse one owned Redis client and cache bounded results', async () => {
-	const entered = deferred(), release = deferred();
-	let queries = 0, pings = 0, clients = 0, closes = 0, schemas = 0, extras = 0;
+	const entered = deferred(),
+		release = deferred();
+
+	let queries = 0,
+		pings = 0,
+		clients = 0,
+		closes = 0,
+		schemas = 0,
+		extras = 0;
+
 	const invoke = invocation(async () => {
 		queries++;
 		entered.resolve();
 		await release.promise;
 	});
+
 	const options = {
 		invoke,
 		redisUrl: 'redis://owner-a.test',
@@ -49,22 +66,36 @@ test('routes coalesce shared checks, reuse one owned Redis client and cache boun
 			clients++;
 
 			return {
-				async ping() { pings++; return 'PONG'; },
-				close() { closes++; },
+				async ping() {
+					pings++;
+
+					return 'PONG';
+				},
+				close() {
+					closes++;
+				},
 			};
 		},
-		schemaCheck: async () => { schemas++; await release.promise; return true; },
-		extra: async () => { extras++; return { owner: 'a' }; },
+		schemaCheck: async () => {
+			schemas++;
+			await release.promise;
+
+			return true;
+		},
+		extra: async () => {
+			extras++;
+
+			return { owner: 'a' };
+		},
 	};
+
 	const probes = createHealthProbeRuntime(options);
 
 	options.redisUrl = 'redis://changed.test';
 	options.timeoutMs = 1;
 	const routes = createHealthRoutes(dependencies(invoke), { probes, pingOnHealth: true });
-	const responses = [
-		...Array.from({ length: 20 }, () => routes['/ready']()),
-		routes['/health'](),
-	];
+
+	const responses = [...Array.from({ length: 20 }, () => routes['/ready']()), routes['/health']()];
 
 	try {
 		await bounded(entered.promise);
@@ -73,8 +104,10 @@ test('routes coalesce shared checks, reuse one owned Redis client and cache boun
 		const replies = await Promise.all(responses);
 
 		expect(replies.every((response) => response.status === 200)).toBe(true);
-		expect(await replies.at(-1)!.json()).toEqual({
-			status: 'ok', checks: { database: 'ok', redis: 'ok', schema: 'ok' }, owner: 'a',
+		expect(await replies.at(-1)?.json()).toEqual({
+			status: 'ok',
+			checks: { database: 'ok', redis: 'ok', schema: 'ok' },
+			owner: 'a',
 		});
 		expect(Object.keys(routes)).toEqual(['/health', '/ready']);
 		expect((await routes['/ready']()).headers.get('cache-control')).toBe('no-store');
@@ -92,7 +125,11 @@ test('routes coalesce shared checks, reuse one owned Redis client and cache boun
 });
 
 test('expired checks recover without replacing the application Redis client', async () => {
-	let healthy = false, calls = 0, clients = 0, closes = 0;
+	let healthy = false,
+		calls = 0,
+		clients = 0,
+		closes = 0;
+
 	const probes = createHealthProbeRuntime({
 		invoke: invocation(async () => {}),
 		redisUrl: 'redis://fixture.test',
@@ -101,8 +138,18 @@ test('expired checks recover without replacing the application Redis client', as
 			clients++;
 
 			return {
-				async ping() { calls++; if (!healthy) throw new Error('unavailable'); return 'PONG'; },
-				close() { closes++; },
+				async ping() {
+					calls++;
+
+					if (!healthy) {
+						throw new Error('unavailable');
+					}
+
+					return 'PONG';
+				},
+				close() {
+					closes++;
+				},
 			};
 		},
 	});
@@ -120,9 +167,13 @@ test('expired checks recover without replacing the application Redis client', as
 });
 
 test('a timed-out producer stays owned and cannot be amplified or publish late success', async () => {
-	const entered = deferred(), release = deferred();
+	const entered = deferred(),
+		release = deferred();
+
 	let calls = 0;
+
 	let acquisition: AbortSignal | undefined;
+
 	const probes = createHealthProbeRuntime({
 		invoke: invocation(async (signal) => {
 			calls++;
@@ -131,7 +182,9 @@ test('a timed-out producer stays owned and cannot be amplified or publish late s
 			await release.promise;
 		}),
 		redisUrl: 'redis://fixture.test',
-		createRedisClient: () => { throw new Error('constructor failed'); },
+		createRedisClient: () => {
+			throw new Error('constructor failed');
+		},
 		timeoutMs: 20,
 		intervalMs: 5,
 	});
@@ -158,21 +211,32 @@ test('a timed-out producer stays owned and cannot be amplified or publish late s
 });
 
 test('a cancelled HTTP waiter leaves the shared probe available to another caller', async () => {
-	const entered = deferred(), release = deferred();
+	const entered = deferred(),
+		release = deferred();
+
 	let calls = 0;
+
 	let sharedSignal: AbortSignal | undefined;
+
 	const invoke = invocation(async (signal) => {
 		calls++;
 		sharedSignal = signal;
 		entered.resolve();
 		await release.promise;
 	});
+
 	const probes = createHealthProbeRuntime({ invoke, timeoutMs: 5000 });
+
 	const routes = createHealthRoutes(dependencies(invoke, false), { probes });
+
 	const controller = new AbortController();
-	const cancelled = routes['/ready'](new Request('http://localhost/ready', {
-		signal: controller.signal,
-	}));
+
+	const cancelled = routes['/ready'](
+		new Request('http://localhost/ready', {
+			signal: controller.signal,
+		}),
+	);
+
 	const other = routes['/ready']();
 
 	try {
@@ -183,9 +247,11 @@ test('a cancelled HTTP waiter leaves the shared probe available to another calle
 		release.resolve();
 		expect((await bounded(other)).status).toBe(200);
 		expect(calls).toBe(1);
-		const alreadyCancelled = await routes['/ready'](new Request('http://localhost/ready', {
-			signal: controller.signal,
-		}));
+		const alreadyCancelled = await routes['/ready'](
+			new Request('http://localhost/ready', {
+				signal: controller.signal,
+			}),
+		);
 
 		expect(alreadyCancelled.status).toBe(503);
 		expect(calls).toBe(1);
@@ -197,9 +263,13 @@ test('a cancelled HTTP waiter leaves the shared probe available to another calle
 
 test('schema and metadata deadlines run concurrently and errors remain private', async () => {
 	const release = deferred();
+
 	let schemaSignal: AbortSignal | undefined;
+
 	let extraSignal: AbortSignal | undefined;
+
 	const invoke = invocation(async () => {});
+
 	const probes = createHealthProbeRuntime({
 		invoke,
 		timeoutMs: 20,
@@ -216,6 +286,7 @@ test('schema and metadata deadlines run concurrently and errors remain private',
 			throw new Error('private data');
 		},
 	});
+
 	const routes = createHealthRoutes(dependencies(invoke, false), { probes, pingOnHealth: true });
 
 	try {
@@ -226,7 +297,8 @@ test('schema and metadata deadlines run concurrently and errors remain private',
 
 		expect(response.status).toBe(503);
 		expect(await response.json()).toEqual({
-			status: 'error', checks: { database: 'ok', redis: 'skipped', schema: 'error' },
+			status: 'error',
+			checks: { database: 'ok', redis: 'skipped', schema: 'error' },
 		});
 		expect(schemaSignal?.aborted).toBe(true);
 		expect(extraSignal?.aborted).toBe(true);
@@ -237,15 +309,19 @@ test('schema and metadata deadlines run concurrently and errors remain private',
 });
 
 test('probe configuration and pre-aborted owners cannot open dependencies', async () => {
-	const invoke = invocation(async () => { throw new Error('must not execute'); });
+	const invoke = invocation(async () => {
+		throw new Error('must not execute');
+	});
 
 	for (const timeoutMs of [0, -1, 1.5, NaN, 5001]) {
 		expect(() => createHealthProbeRuntime({ invoke, timeoutMs })).toThrow('timeoutMs');
 		expect(() => createHealthProbeBindings({ invoke, timeoutMs })).toThrow('timeoutMs');
 	}
+
 	for (const intervalMs of [0, 60_001]) {
 		expect(() => createHealthProbeRuntime({ invoke, intervalMs })).toThrow('intervalMs');
 	}
+
 	const controller = new AbortController();
 
 	controller.abort();
@@ -257,6 +333,7 @@ test('probe configuration and pre-aborted owners cannot open dependencies', asyn
 	await probes.close();
 
 	const immediatelyStopped = createHealthProbeRuntime({ invoke });
+
 	const pendingCheck = immediatelyStopped.check();
 
 	immediatelyStopped.stop();
@@ -266,13 +343,20 @@ test('probe configuration and pre-aborted owners cannot open dependencies', asyn
 
 test('owned close failures are preserved and borrowed clients remain borrowed', async () => {
 	const failure = new Error('owned close failed');
+
 	let closes = 0;
+
 	const probes = createHealthProbeRuntime({
 		invoke: invocation(async () => {}),
 		redisUrl: 'redis://fixture.test',
 		createRedisClient: () => ({
-			async ping() { return 'PONG'; },
-			close() { closes++; throw failure; },
+			async ping() {
+				return 'PONG';
+			},
+			close() {
+				closes++;
+				throw failure;
+			},
 		}),
 	});
 
@@ -284,9 +368,15 @@ test('owned close failures are preserved and borrowed clients remain borrowed', 
 	expect(closes).toBe(1);
 
 	const gate = deferred<unknown>();
+
 	const borrowed = createHealthProbeRuntime({
 		invoke: invocation(async () => {}),
-		redisClient: { ping: () => gate.promise, close() { throw new Error('Borrowed close'); } },
+		redisClient: {
+			ping: () => gate.promise,
+			close() {
+				throw new Error('Borrowed close');
+			},
+		},
 	});
 
 	const checking = borrowed.check();
@@ -303,9 +393,13 @@ test('owned close failures are preserved and borrowed clients remain borrowed', 
 
 test('availability overrides cached readiness without rechecking dependencies', async () => {
 	let available = true;
+
 	let calls = 0;
+
 	const probes = createHealthProbeRuntime({
-		invoke: invocation(async () => { calls++; }),
+		invoke: invocation(async () => {
+			calls++;
+		}),
 		available: () => available,
 	});
 

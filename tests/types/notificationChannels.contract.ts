@@ -7,8 +7,8 @@ import { sendMarkdownMail } from '@getstrata/core/mail/markdownMailable';
 import {
 	createNotificationDelivery,
 	createNotificationDispatcher,
-	type Notification,
 	type Notifiable,
+	type Notification,
 	type NotificationChannel,
 	type NotificationChannels,
 } from '@getstrata/core/notifications';
@@ -54,7 +54,8 @@ export async function notificationDeliveryContracts(
 	const dispatcher = createNotificationDispatcher({ async send() {} });
 
 	const delivery = createNotificationDelivery<{ userId: number }>({
-		name: 'notification.contract', registry: new JobRegistry(),
+		name: 'notification.contract',
+		registry: new JobRegistry(),
 		resolve(payload, context) {
 			const userId: number = payload.userId;
 

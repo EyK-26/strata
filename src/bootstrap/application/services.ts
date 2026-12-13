@@ -6,18 +6,18 @@ import { createEventBindings, createEventsProvider } from '@getstrata/bootstrap/
 import { registerDefaultJobs } from '@getstrata/bootstrap/queue/defaultJobs';
 import { type AuditExporter, createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
-import { resolveEnv } from '@getstrata/core/config/envSchema';
 import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
 import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
+import { resolveEnv } from '@getstrata/core/config/envSchema';
 import type { ServiceProvider } from '@getstrata/core/contracts/di';
+import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import {
 	resourceService,
 	service,
 	type ServiceDeclaration,
 	valueService,
 } from '@getstrata/core/contracts/services';
-import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { appLogger, type LogWriter } from '@getstrata/core/logging/logger';
 import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
@@ -71,8 +71,7 @@ export const APPLICATION_QUEUE = createServiceToken<Queue>('starter.queue');
 export const APPLICATION_QUEUE_SERVICES =
 	createServiceToken<QueueServices>('starter.queueServices');
 
-export const APPLICATION_AUDIT_EXPORT =
-	createServiceToken<AuditExporter>('starter.auditExporter');
+export const APPLICATION_AUDIT_EXPORT = createServiceToken<AuditExporter>('starter.auditExporter');
 
 export const APPLICATION_BILLING =
 	createServiceToken<Readonly<{ enabled: boolean; stripeSecret: string }>>(

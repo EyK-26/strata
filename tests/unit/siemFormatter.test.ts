@@ -93,6 +93,7 @@ test('CEF headers and extension values cannot create extra lines or fields', () 
 		trace_id: 'trace=one\nforged=yes',
 		created_at: new Date('2026-01-01T00:00:00Z'),
 	});
+
 	const line = formatCefLine(event, 'App|Name');
 
 	expect(line.split('\n')).toHaveLength(1);

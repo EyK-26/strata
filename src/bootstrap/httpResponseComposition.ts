@@ -1,4 +1,7 @@
-import { CORE_LOGGER_TOKEN, CORE_TRACING_RUNTIME_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import {
+	CORE_LOGGER_TOKEN,
+	CORE_TRACING_RUNTIME_TOKEN,
+} from '@getstrata/core/contracts/serviceTokens';
 import { createBodySizeLimitMiddleware } from '@getstrata/core/http/bodySizeLimitMiddleware';
 import { createCorsMiddleware, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
 import { createCsrfLifecycle, createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';

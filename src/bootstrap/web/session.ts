@@ -320,6 +320,7 @@ export class CookieSessionStore {
 	async destroy(sessionId: string, events?: AuthEvents): Promise<void> {
 		await identifier(this.selected, this.policy, this.config.rls, sessionId, async (sql) => {
 			const returning = events ? sql.dialect.returningClause('id') : '';
+
 			const rows = await executeSql(
 				sql,
 				`DELETE FROM sessions WHERE id = ${sqlPlaceholder(sql, 1)}${returning}`,

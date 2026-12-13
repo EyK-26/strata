@@ -3,7 +3,11 @@ import { expect, test } from 'bun:test';
 test('native Bun log writes preserve JSON lines, stream levels and ordinary console output', async () => {
 	const loggerPath = new URL('../../src/core/logging/logger.ts', import.meta.url).href;
 
-	const child = Bun.spawn([process.execPath, '--eval', `
+	const child = Bun.spawn(
+		[
+			process.execPath,
+			'--eval',
+			`
 		import { BufferedLogSink, Logger, standardLogSink } from ${JSON.stringify(loggerPath)};
 		const sink = new BufferedLogSink(standardLogSink);
 		const logger = new Logger('native-child', { level: 'info', sink });
@@ -13,7 +17,10 @@ test('native Bun log writes preserve JSON lines, stream levels and ordinary cons
 		logger.error('failure', { error: new Error('password=must-not-appear') });
 		await sink.close();
 		console.log('CLI progress remains ordinary text');
-	`], { stdout: 'pipe', stderr: 'pipe', env: {} });
+	`,
+		],
+		{ stdout: 'pipe', stderr: 'pipe', env: {} },
+	);
 
 	const [stdout, stderr, status] = await Promise.all([
 		new Response(child.stdout).text(),
@@ -27,7 +34,9 @@ test('native Bun log writes preserve JSON lines, stream levels and ordinary cons
 	expect(lines.pop()).toBe('CLI progress remains ordinary text');
 	expect(lines.map((line) => JSON.parse(line).message)).toEqual(['information', 'warning']);
 	expect(JSON.parse(stderr.trim())).toMatchObject({
-		level: 'error', channel: 'native-child', message: 'failure',
+		level: 'error',
+		channel: 'native-child',
+		message: 'failure',
 		error: { name: 'Error', message: '[redacted]' },
 	});
 	expect(stdout + stderr).not.toContain('must-not-appear');

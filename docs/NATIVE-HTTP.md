@@ -74,7 +74,6 @@ The generated `createAppServer(routes, port, lifecycle?, native?)` forwards the 
 
 Generated CLI startup accepts optional `HOST` as the TCP listen address and reports `server.url.origin`. It is independent of `APP_URL` and tenant-domain trust: binding to an interface never approves a request host. With `HOST` unset the existing Bun/default listen behavior remains. Production can deliberately choose `HOST=0.0.0.0`; local owned fixtures choose `HOST=127.0.0.1`. Port, request composition and lifecycle ownership stay with the framework. See [Bun's typed listener configuration](https://bun.sh/docs/runtime/http/server).
 
-
 ## Health probe ownership and deadlines
 
 Generated application routes use one application-owned health runtime. It shares dependency

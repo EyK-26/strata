@@ -1,12 +1,12 @@
 import type { Application, ApplicationDefinition } from '@getstrata/core/contracts/application';
 import {
 	CORE_HTTP_CLEANUP_TOKEN,
-	CORE_LOGGER_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
+	CORE_LOGGER_TOKEN,
 	type SharedThrottleStore,
 } from '@getstrata/core/contracts/serviceTokens';
-import { type LogWriter, runWithLogger } from '@getstrata/core/logging/logger';
 import type { ThrottleStore } from '@getstrata/core/http/throttleMiddleware';
+import { type LogWriter, runWithLogger } from '@getstrata/core/logging/logger';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import {
@@ -152,8 +152,9 @@ export function createApplicationContext(
 	let application: Application;
 
 	const withLogger = <T>(work: () => T): T => {
-		const logger = options.logger ?? (container.has(CORE_LOGGER_TOKEN)
-			? container.resolve(CORE_LOGGER_TOKEN) : undefined);
+		const logger =
+			options.logger ??
+			(container.has(CORE_LOGGER_TOKEN) ? container.resolve(CORE_LOGGER_TOKEN) : undefined);
 
 		return logger ? runWithLogger(logger, work) : work();
 	};

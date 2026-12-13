@@ -69,42 +69,51 @@ function createAuditExporter(options: AuditExporterOptions): AuditExporter {
 
 	return async (callerSignal) => {
 		callerSignal?.throwIfAborted();
+
 		if (!config) {
 			return 0;
 		}
 
 		const deadline = performance.now() + config.maxDurationMs;
+
 		const budget = new AbortController();
+
 		const timeout = setTimeout(
 			() => budget.abort(new DOMException('Audit export time budget expired.', 'TimeoutError')),
 			config.maxDurationMs,
 		);
-		const signal = callerSignal
-			? AbortSignal.any([callerSignal, budget.signal])
-			: budget.signal;
+
+		const signal = callerSignal ? AbortSignal.any([callerSignal, budget.signal]) : budget.signal;
+
 		let exported = 0;
 
 		try {
 			while (exported < config.maxEvents) {
 				callerSignal?.throwIfAborted();
+
 				if (performance.now() >= deadline) {
 					break;
 				}
 
 				signal.throwIfAborted();
 				const limit = Math.min(config.batchSize, config.maxEvents - exported);
+
 				// Only the SQL callback owns a transaction; HTTP runs after its settlement.
 				const rows = await readPendingAuditLogs(runSql, limit, signal);
 
 				signal.throwIfAborted();
+
 				if (rows.length === 0) {
 					break;
 				}
 
 				const events = rows.map((row) => formatSiemAuditEvent(row, eventType));
-				const body = config.format === 'cef'
-					? events.map((event) => formatCefLine(event, displayName)).join('\n')
-					: JSON.stringify({ events });
+
+				const body =
+					config.format === 'cef'
+						? events.map((event) => formatCefLine(event, displayName)).join('\n')
+						: JSON.stringify({ events });
+
 				const response = await safeFetch(
 					config.endpoint,
 					{
@@ -131,8 +140,13 @@ function createAuditExporter(options: AuditExporterOptions): AuditExporter {
 				}
 
 				signal.throwIfAborted();
-				await acknowledgeAuditLogs(runSql, rows.map((row) => row.id), signal);
+				await acknowledgeAuditLogs(
+					runSql,
+					rows.map((row) => row.id),
+					signal,
+				);
 				exported += rows.length;
+
 				// Stop at the observed end rather than chasing low-volume concurrent arrivals.
 				if (rows.length < limit) {
 					break;

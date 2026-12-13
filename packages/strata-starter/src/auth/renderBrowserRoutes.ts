@@ -27,6 +27,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
 
             if (!pending) {
               authServices.events.record("login", "denied", "mfa");
+
               return redirectTo("/login");
             }
 
@@ -37,6 +38,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
             return runWithLockedAccount(_ports, pending.userId, async (record, _ports) => {
             if (!record?.is_active || record.auth_version !== pending.authVersion) {
               authServices.events.record("login", "denied", "mfa");
+
               const failed = redirectTo("/login");
 
               failed.headers.append("set-cookie", authServices.pendingMfa.clearCookie());
@@ -48,6 +50,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
 
             if (refused) {
               recordAuthRefusal(authServices, refused, "mfa");
+
               return refused;
             }
 
@@ -55,6 +58,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
 
             if (!mfaResult.ok) {
               authServices.events.record("login", "denied", "mfa");
+
               return views.render("mfa-challenge", { layout: { title: "MFA" }, errors: { code: "That code is not valid." }, code: "" }, { request });
             }
 
@@ -92,6 +96,7 @@ export function renderBrowserAuthRoutes(
 								}
 
                 authServices.events.record("login", "denied", "password");
+
                 return views.render("login", { layout: { title: "Sign in" }, errors: { email: "These credentials do not match our records." }, email, password: "" }, { request });
               }`;
 
@@ -143,6 +148,7 @@ ${
 
               if (refused) {
                 recordAuthRefusal(authServices, refused, "password");
+
                 return refused;
               }
 
@@ -154,6 +160,7 @@ ${
               const user = mfaResult.user;
 
               const signed = await authServices.session(_ports).signInRedirect(sessionUser(user), "/");
+
               recordAuthSuccess(_ports, authServices, "login", "password");
 
               return signed;

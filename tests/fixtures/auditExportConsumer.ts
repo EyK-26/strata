@@ -1,7 +1,11 @@
 /** Installed RLS exporter SQL-scope proof. HTTP is intercepted at the outbound boundary. */
 import assert from 'node:assert/strict';
 
-import { type AuditExportSql, exportPendingAuditLogs, writeAuditEvent } from '@getstrata/core/audit/exportAuditLogs';
+import {
+	type AuditExportSql,
+	exportPendingAuditLogs,
+	writeAuditEvent,
+} from '@getstrata/core/audit/exportAuditLogs';
 import type { Application } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';

@@ -1,7 +1,7 @@
 import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import {
-	BufferedLogSink,
 	type BufferedLogOptions,
+	BufferedLogSink,
 	Logger,
 	type LogSink,
 	standardLogSink,
@@ -23,7 +23,10 @@ export function createApplicationLogging(
 ) {
 	const { LOG_LEVEL: level } = resolveEnv(loggingEnvSchema, environment);
 
-	const sink = new BufferedLogSink(options.sink ?? standardLogSink, { ...options, startPaused: true });
+	const sink = new BufferedLogSink(options.sink ?? standardLogSink, {
+		...options,
+		startPaused: true,
+	});
 
 	const logger = new Logger('app', { level, sink, errorDetails: !isProductionEnv(environment) });
 

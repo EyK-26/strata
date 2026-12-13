@@ -35,6 +35,7 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 		const verifyCredentials = mock(async () => null);
 
 		const business = mock(async () => new Response('Must not run.'));
+
 		const authWarnings = mock((_message: string, _context?: Record<string, unknown>) => {});
 
 		const authToken = createServiceToken<ApplicationAuthServices>('fixture.credential.auth');

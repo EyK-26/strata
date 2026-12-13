@@ -1,6 +1,9 @@
 import { cacheEnvSchema } from '@getstrata/core/cache/createCacheStore';
 import { resolveEnv, validateEnv } from '@getstrata/core/config/envSchema';
-import { CORE_JSON_RESPONSE_POLICY_TOKEN, CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import {
+	CORE_JSON_RESPONSE_POLICY_TOKEN,
+	CORE_LOGGER_TOKEN,
+} from '@getstrata/core/contracts/serviceTokens';
 import { resolveMaxBodyBytes } from '@getstrata/core/http/bodySizeLimitMiddleware';
 import { type CorsOptions, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
 import { type ProxyTrust, proxyTrustFromEnvironment } from '@getstrata/core/http/proxyTrust';
@@ -11,8 +14,8 @@ import { parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
 import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExpiry';
 
 import { resolveQueueConfig } from '../../config/queue';
-import { createApplicationLogging } from '../application/logging';
 import { loadApplicationConfig } from '../application/config';
+import { createApplicationLogging } from '../application/logging';
 import {
 	APP_API_PREFIX_CONFIG_KEY,
 	APP_PORT_CONFIG_KEY,
@@ -98,7 +101,6 @@ function createConfigProvider(
 
 	const queue = resolveQueueConfig(source);
 
-
 	const values = Object.freeze({
 		[DATABASE_URL_CONFIG_KEY]: app.databaseUrl,
 		[APP_PORT_CONFIG_KEY]: app.port,
@@ -139,7 +141,11 @@ function createConfigProvider(
 
 	return Object.freeze({
 		name: 'core.config',
-		register({ container, config, onCleanup }: Parameters<NonNullable<ServiceProvider['register']>>[0]) {
+		register({
+			container,
+			config,
+			onCleanup,
+		}: Parameters<NonNullable<ServiceProvider['register']>>[0]) {
 			if (!container.has(CORE_LOGGER_TOKEN)) {
 				const logging = createApplicationLogging(source);
 

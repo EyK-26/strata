@@ -32,7 +32,10 @@ import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/providers/even
 import { composeRouteMaps } from '@getstrata/bootstrap/routePlan';
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 import { type NativeServerOptions, webServerResource } from '@getstrata/bootstrap/web/server';
-import { type AuditExporter, resolveAuditExportConfig } from '@getstrata/core/audit/exportAuditLogs';
+import {
+	type AuditExporter,
+	resolveAuditExportConfig,
+} from '@getstrata/core/audit/exportAuditLogs';
 import {
 	ADMIN_ABILITIES,
 	MEMBER_ABILITIES,
@@ -86,7 +89,7 @@ import {
 	parseFrontendMode,
 } from '@getstrata/core/runtime/frontendMode';
 import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
-import { AuthEvents, type AuthEventLogger } from '@getstrata/core/security/securityEvents';
+import { type AuthEventLogger, AuthEvents } from '@getstrata/core/security/securityEvents';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
@@ -102,6 +105,7 @@ import {
 	resolveApplicationPublicTenancy,
 	snapshotPublicTenancy,
 } from './application/config';
+import { type ApplicationLoggingOptions, createApplicationLogging } from './application/logging';
 import {
 	APPLICATION_AUDIT_EXPORT,
 	APPLICATION_BILLING,
@@ -113,7 +117,6 @@ import {
 	createApplicationServices,
 	resolveApplicationServiceConfig,
 } from './application/services';
-import { createApplicationLogging, type ApplicationLoggingOptions } from './application/logging';
 import { buildModuleRoutes } from './buildModuleRoutes';
 import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule } from './contracts';
@@ -479,7 +482,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		let kernel!: ReturnType<typeof createHttpKernel>;
 
-
 		const auth = definition.auth.create({
 			environment: env,
 			authEvents,
@@ -844,14 +846,16 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 								invoke: run,
 								redisUrl: env.REDIS_URL,
 								available: (): boolean => handle.application.snapshot().phase === 'ready',
-								schemaCheck: (signal) => run(
-									{
-										kind: 'command',
-										actor: { kind: 'system', policy: 'http.schema-health' },
-										signal,
-									},
-									async ({ database }) => definition.health ? await definition.health(database) : true,
-								),
+								schemaCheck: (signal) =>
+									run(
+										{
+											kind: 'command',
+											actor: { kind: 'system', policy: 'http.schema-health' },
+											signal,
+										},
+										async ({ database }) =>
+											definition.health ? await definition.health(database) : true,
+									),
 							}),
 							...createDatabaseReadinessBindings('main', {
 								...env,

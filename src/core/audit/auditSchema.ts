@@ -31,6 +31,7 @@ function createAuditLogMigration(name: string, options: { rls?: boolean } = {}):
 	}
 
 	const statements = auditLogStatements(options.rls);
+
 	return {
 		name,
 		async up(database) {
@@ -41,6 +42,7 @@ function createAuditLogMigration(name: string, options: { rls?: boolean } = {}):
 		async down(database, context) {
 			if (context?.operation === 'fresh') {
 				await database.unsafe('DROP TABLE audit_log');
+
 				return;
 			}
 

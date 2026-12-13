@@ -10,6 +10,7 @@ describe('audit JSON redaction', () => {
 			items: [{ access_token: 'never-export', count: 2 }],
 			previous: { clientSecret: 'private', enabled: false },
 		};
+
 		const result = redactAuditPayload(input);
 
 		expect(result).toEqual({
@@ -25,6 +26,7 @@ describe('audit JSON redaction', () => {
 
 	test('rejects non-JSON values, cycles, sparse arrays and accessors without invoking them', () => {
 		let invoked = false;
+
 		const accessor = Object.defineProperty({}, 'value', {
 			enumerable: true,
 			get() {
@@ -32,18 +34,29 @@ describe('audit JSON redaction', () => {
 				throw new Error('must not execute');
 			},
 		});
+
 		const cycle: Record<string, unknown> = {};
+
 		const invalidArray = new Array(1);
 
 		Object.defineProperty(invalidArray, 'extra', { enumerable: true, value: 'not-an-index' });
 
 		cycle.self = cycle;
 		for (const value of [
-			undefined, NaN, Infinity, new Date(), () => {}, 1n,
-			cycle, accessor, new Array(2), invalidArray,
+			undefined,
+			NaN,
+			Infinity,
+			new Date(),
+			() => {},
+			1n,
+			cycle,
+			accessor,
+			new Array(2),
+			invalidArray,
 		]) {
 			expect(() => redactAuditPayload({ value })).toThrow(TypeError);
 		}
+
 		expect(invoked).toBe(false);
 	});
 
@@ -53,9 +66,13 @@ describe('audit JSON redaction', () => {
 		for (let depth = 0; depth < 22; depth++) {
 			deep = { child: deep };
 		}
+
 		expect(() => redactAuditPayload(deep)).toThrow(TypeError);
-		expect(() => redactAuditPayload({ values: Array.from({ length: 10001 }, () => 1) })).toThrow(TypeError);
+		expect(() => redactAuditPayload({ values: Array.from({ length: 10001 }, () => 1) })).toThrow(
+			TypeError,
+		);
 		const special = JSON.parse('{"__proto__":{"name":"kept"}}');
+
 		const copied = redactAuditPayload(special);
 
 		expect(Object.hasOwn(copied, '__proto__')).toBe(true);

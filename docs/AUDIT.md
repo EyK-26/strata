@@ -30,15 +30,19 @@ import { writeAuditEvent } from '@getstrata/core/audit/exportAuditLogs';
 return ports.database.transaction(async (transaction) => {
 	const task = await transaction.model(Task).create({ title });
 
-	await writeAuditEvent(transaction, {
-		action: 'task.created',
-		subjectType: 'task',
-		subjectId: task.get('id'),
-		payload: { title: task.get('title') },
-	}, {
-		tenantId: ports.established.tenant.id,
-		signal: request.signal,
-	});
+	await writeAuditEvent(
+		transaction,
+		{
+			action: 'task.created',
+			subjectType: 'task',
+			subjectId: task.get('id'),
+			payload: { title: task.get('title') },
+		},
+		{
+			tenantId: ports.established.tenant.id,
+			signal: request.signal,
+		},
+	);
 
 	return task.toObject();
 });
@@ -73,11 +77,11 @@ pass cancellation through to SQL acquisition and outbound HTTP. Scheduled export
 runs only when `FEATURE_SIEM_EXPORT=true`. Configure a public SIEM endpoint and
 optional bearer credential in the owning application's environment:
 
-| Variable | Default | Accepted range |
-| --- | --- | --- |
-| `SIEM_EXPORT_BATCH_SIZE` | 100 | 1–10,000 events per HTTP request |
-| `SIEM_EXPORT_MAX_EVENTS` | 1,000 | 1–100,000 events per invocation |
-| `SIEM_EXPORT_MAX_DURATION_MS` | 10,000 | 1–60,000 milliseconds |
+| Variable                      | Default | Accepted range                   |
+| ----------------------------- | ------- | -------------------------------- |
+| `SIEM_EXPORT_BATCH_SIZE`      | 100     | 1–10,000 events per HTTP request |
+| `SIEM_EXPORT_MAX_EVENTS`      | 1,000   | 1–100,000 events per invocation  |
+| `SIEM_EXPORT_MAX_DURATION_MS` | 10,000  | 1–60,000 milliseconds            |
 
 Set `SIEM_EXPORT_URL`, optional `SIEM_EXPORT_TOKEN`, and `SIEM_EXPORT_FORMAT=json`
 or `cef`. Production endpoints require HTTPS and the normal public-network

@@ -42,6 +42,7 @@ export function renderApiAuthRoutes(
 
             if (refused) {
               recordAuthRefusal(authServices, refused, "password");
+
               return refused;
             }
 
@@ -172,6 +173,7 @@ export function renderApiAuthRoutes(
 
             if (refused) {
               recordAuthRefusal(authServices, refused, "password");
+
               return refused;
             }
 
@@ -478,6 +480,7 @@ export function renderApiAuthRoutes(
 
             if (refused) {
               recordAuthRefusal(authServices, refused, "password");
+
               return refused;
             }
 

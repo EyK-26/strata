@@ -51,14 +51,14 @@ output, not durable audit storage.
 
 ```ts
 const boot = await app.createAppServer({
-  environment: { ...process.env, LOG_LEVEL: 'warn' },
-  logging: {
-    maxEntries: 512,
-    maxBytes: 524_288,
-    flushTimeoutMs: 1000,
-    sink: applicationSink,
-    closeSink: true,
-  },
+	environment: { ...process.env, LOG_LEVEL: 'warn' },
+	logging: {
+		maxEntries: 512,
+		maxBytes: 524_288,
+		flushTimeoutMs: 1000,
+		sink: applicationSink,
+		closeSink: true,
+	},
 });
 ```
 

@@ -127,7 +127,8 @@ class BasicAuthGuard implements AuthGuard {
 				events.recordBasic(request, 'denied');
 			} else {
 				const rateLimited =
-					outcome.error instanceof CredentialAdmissionError && outcome.error.response.status === 429;
+					outcome.error instanceof CredentialAdmissionError &&
+					outcome.error.response.status === 429;
 
 				events.recordBasic(request, rateLimited ? 'rate-limited' : 'unavailable');
 			}

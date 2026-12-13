@@ -11,8 +11,10 @@ import { CORE_CONFIG_TOKEN, REDIS_URL_CONFIG_KEY } from './config';
 import type { AppDependencies } from './contracts';
 
 type CheckStatus = 'ok' | 'error' | 'skipped';
-type ExtraFields = Record<string, unknown> |
-	((signal: AbortSignal) => Record<string, unknown> | Promise<Record<string, unknown>>);
+
+type ExtraFields =
+	| Record<string, unknown>
+	| ((signal: AbortSignal) => Record<string, unknown> | Promise<Record<string, unknown>>);
 
 interface DependencyChecks {
 	readonly checks: Readonly<Record<string, CheckStatus>>;
@@ -68,21 +70,35 @@ function boundedProbe<T>(
 	intervalMs: number,
 ) {
 	let cached: { value: T; until: number } | undefined;
-	let active: {
-		response: Promise<T>;
-		actual: Promise<void>;
-		stop(): void;
-	} | undefined;
+
+	let active:
+		| {
+				response: Promise<T>;
+				actual: Promise<void>;
+				stop(): void;
+		  }
+		| undefined;
 
 	return {
 		read(): Promise<T> {
-			if (active) return active.response;
-			if (cached && performance.now() < cached.until) return Promise.resolve(cached.value);
+			if (active) {
+				return active.response;
+			}
+
+			if (cached && performance.now() < cached.until) {
+				return Promise.resolve(cached.value);
+			}
 
 			const controller = new AbortController();
+
 			let complete!: (value: T) => void;
-			const response = new Promise<T>((resolve) => { complete = resolve; });
+
+			const response = new Promise<T>((resolve) => {
+				complete = resolve;
+			});
+
 			let settled = false;
+
 			const publish = (value: T) => {
 				if (!settled) {
 					settled = true;
@@ -90,12 +106,16 @@ function boundedProbe<T>(
 					complete(value);
 				}
 			};
+
 			const cancel = () => {
 				controller.abort(new Error('Health probe is unavailable.'));
 				publish(failure);
 			};
+
 			const deadline = performance.now() + timeoutMs;
+
 			const timer = setTimeout(cancel, timeoutMs);
+
 			const actual = Promise.resolve()
 				.then(() => {
 					controller.signal.throwIfAborted();
@@ -104,8 +124,11 @@ function boundedProbe<T>(
 				})
 				.then(
 					(value) => {
-						if (performance.now() >= deadline) cancel();
-						else publish(controller.signal.aborted ? failure : value);
+						if (performance.now() >= deadline) {
+							cancel();
+						} else {
+							publish(controller.signal.aborted ? failure : value);
+						}
 					},
 					() => publish(failure),
 				)
@@ -128,10 +151,7 @@ function boundedProbe<T>(
 	};
 }
 
-async function pingDatabase(
-	invoke: PersistenceInvocation,
-	signal?: AbortSignal,
-): Promise<boolean> {
+async function pingDatabase(invoke: PersistenceInvocation, signal?: AbortSignal): Promise<boolean> {
 	try {
 		return await invoke(
 			{ kind: 'command', actor: { kind: 'system', policy: 'http.health' }, signal },
@@ -148,7 +168,7 @@ async function pingDatabase(
 
 async function checkRedis(client: Pick<HealthRedisClient, 'ping'>): Promise<boolean> {
 	try {
-		return await client.ping() === 'PONG';
+		return (await client.ping()) === 'PONG';
 	} catch {
 		return false;
 	}
@@ -157,63 +177,102 @@ async function checkRedis(client: Pick<HealthRedisClient, 'ping'>): Promise<bool
 function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRuntime {
 	options = Object.freeze({ ...options });
 	const timeoutMs = duration(options.timeoutMs ?? 1000, 5000, 'Health timeoutMs');
+
 	const intervalMs = duration(options.intervalMs ?? 1000, 60_000, 'Health intervalMs');
+
 	const redisUrl = options.redisUrl?.trim();
+
 	const redisExpected = Boolean(options.redisClient || redisUrl);
+
 	let client = options.redisClient;
+
 	let ownsClient = false;
+
 	let stopped = false;
+
 	let nativeClosing: Promise<void> | undefined;
+
 	let closing: Promise<void> | undefined;
+
 	const failed: DependencyChecks = {
 		checks: { database: 'error', redis: redisExpected ? 'error' : 'skipped' },
 		ready: false,
 	};
-	const dependencies = boundedProbe(async (signal): Promise<DependencyChecks> => {
-		const database = pingDatabase(options.invoke, signal);
-		const redis = (async () => {
-			if (!redisExpected) return 'skipped' as const;
-			try {
-				if (!client) {
-					client = options.createRedisClient
-						? options.createRedisClient(redisUrl!)
-						: new RedisClient(redisUrl!, {
-								connectionTimeout: timeoutMs,
-								autoReconnect: true,
-							});
-					ownsClient = true;
+
+	const dependencies = boundedProbe(
+		async (signal): Promise<DependencyChecks> => {
+			const database = pingDatabase(options.invoke, signal);
+
+			const redis = (async () => {
+				if (!redisExpected) {
+					return 'skipped' as const;
 				}
 
-				return await checkRedis(client) ? 'ok' as const : 'error' as const;
-			} catch {
-				return 'error' as const;
-			}
-		})();
-		const [databaseReady, redisStatus] = await Promise.all([database, redis]);
+				try {
+					if (!client) {
+						if (!redisUrl) {
+							return 'error' as const;
+						}
 
-		return {
-			checks: { database: databaseReady ? 'ok' : 'error', redis: redisStatus },
-			ready: databaseReady && redisStatus !== 'error',
-		};
-	}, failed, timeoutMs, intervalMs);
-	const schema = boundedProbe(
-		async (signal) => options.schemaCheck ? await options.schemaCheck(signal) : true,
-		false, timeoutMs, intervalMs,
+						client = options.createRedisClient
+							? options.createRedisClient(redisUrl)
+							: new RedisClient(redisUrl, {
+									connectionTimeout: timeoutMs,
+									autoReconnect: true,
+								});
+						ownsClient = true;
+					}
+
+					return (await checkRedis(client)) ? ('ok' as const) : ('error' as const);
+				} catch {
+					return 'error' as const;
+				}
+			})();
+
+			const [databaseReady, redisStatus] = await Promise.all([database, redis]);
+
+			return {
+				checks: { database: databaseReady ? 'ok' : 'error', redis: redisStatus },
+				ready: databaseReady && redisStatus !== 'error',
+			};
+		},
+		failed,
+		timeoutMs,
+		intervalMs,
 	);
-	const extra = boundedProbe(async (signal) => {
-		if (!options.extra) return {};
 
-		return typeof options.extra === 'function' ? await options.extra(signal) : options.extra;
-	}, {}, timeoutMs, intervalMs);
+	const schema = boundedProbe(
+		async (signal) => (options.schemaCheck ? await options.schemaCheck(signal) : true),
+		false,
+		timeoutMs,
+		intervalMs,
+	);
 
-	const available = () => !stopped && !options.signal?.aborted &&
-		(options.available?.() ?? true);
+	const extra = boundedProbe(
+		async (signal) => {
+			if (!options.extra) {
+				return {};
+			}
+
+			return typeof options.extra === 'function' ? await options.extra(signal) : options.extra;
+		},
+		{},
+		timeoutMs,
+		intervalMs,
+	);
+
+	const available = () => !stopped && !options.signal?.aborted && (options.available?.() ?? true);
+
 	const stop = () => {
-		if (stopped) return;
+		if (stopped) {
+			return;
+		}
+
 		stopped = true;
 		dependencies.stop();
 		schema.stop();
 		extra.stop();
+
 		if (ownsClient && client) {
 			try {
 				nativeClosing = Promise.resolve(client.close());
@@ -223,19 +282,23 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 			void nativeClosing.catch(() => {});
 		}
 	};
+
 	const drain = async () => {
 		await Promise.all([dependencies.drain(), schema.drain(), extra.drain()]);
 	};
 
-	if (options.signal?.aborted) stop();
-	else options.signal?.addEventListener('abort', stop, { once: true });
+	if (options.signal?.aborted) {
+		stop();
+	} else {
+		options.signal?.addEventListener('abort', stop, { once: true });
+	}
 
 	return Object.freeze({
 		hasSchema: options.schemaCheck !== undefined,
 		available,
-		check: () => available() ? dependencies.read() : Promise.resolve(failed),
-		schema: () => available() ? schema.read() : Promise.resolve(false),
-		extra: () => available() ? extra.read() : Promise.resolve({}),
+		check: () => (available() ? dependencies.read() : Promise.resolve(failed)),
+		schema: () => (available() ? schema.read() : Promise.resolve(false)),
+		extra: () => (available() ? extra.read() : Promise.resolve({})),
 		stop,
 		drain,
 		close() {
@@ -294,8 +357,10 @@ function resolveRedisUrl(dependencies: AppDependencies): string | undefined {
 		return process.env.REDIS_URL?.trim() || undefined;
 	}
 
-	return dependencies.container.resolve(CORE_CONFIG_TOKEN)
-		.get<string>(REDIS_URL_CONFIG_KEY)?.trim() || undefined;
+	return (
+		dependencies.container.resolve(CORE_CONFIG_TOKEN).get<string>(REDIS_URL_CONFIG_KEY)?.trim() ||
+		undefined
+	);
 }
 
 /** Cancelling one HTTP waiter never cancels the shared application probe. */
@@ -304,8 +369,14 @@ async function observe<T>(
 	signal: AbortSignal | undefined,
 	failure: T,
 ): Promise<T> {
-	if (!signal) return actual;
-	if (signal.aborted) return failure;
+	if (!signal) {
+		return actual;
+	}
+
+	if (signal.aborted) {
+		return failure;
+	}
+
 	let abort!: () => void;
 
 	try {
@@ -328,20 +399,24 @@ class HealthRoutes {
 
 	constructor(dependencies: AppDependencies, options: CreateHealthRoutesOptions) {
 		this.#options = Object.freeze({ ...options });
-		this.#probes = options.probes ?? createHealthProbeRuntime({
-			invoke: dependencies.invoke,
-			redisUrl: resolveRedisUrl(dependencies),
-			schemaCheck: options.schemaCheck,
-			extra: options.extra,
-			timeoutMs: options.timeoutMs,
-			intervalMs: options.intervalMs,
-		});
+		this.#probes =
+			options.probes ??
+			createHealthProbeRuntime({
+				invoke: dependencies.invoke,
+				redisUrl: resolveRedisUrl(dependencies),
+				schemaCheck: options.schemaCheck,
+				extra: options.extra,
+				timeoutMs: options.timeoutMs,
+				intervalMs: options.intervalMs,
+			});
 		const config = dependencies.container.has(CORE_CONFIG_TOKEN)
 			? dependencies.container.resolve(CORE_CONFIG_TOKEN)
 			: undefined;
 
-		this.#debug = config ? config.get<boolean>('app.debug') === true :
-			envFlagEnabled(process.env.APP_DEBUG);
+		this.#debug = config
+			? config.get<boolean>('app.debug') === true
+			: envFlagEnabled(process.env.APP_DEBUG);
+
 		if (!options.probes && dependencies.container.has(CORE_HTTP_CLEANUP_TOKEN)) {
 			dependencies.container.resolve(CORE_HTTP_CLEANUP_TOKEN)(() => this.close());
 		}
@@ -357,17 +432,22 @@ class HealthRoutes {
 		}
 
 		const headers = { 'cache-control': 'no-store' };
+
 		const text = this.#options.healthFormat === 'text';
+
 		const unavailable: DependencyChecks = {
 			checks: { database: 'error', redis: 'error' },
 			ready: false,
 		};
+
 		if (!this.#options.pingOnHealth) {
 			const metadata = text ? {} : await observe(this.#probes.extra(), request?.signal, {});
 
-			return text ? new Response('ok', {
-				headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' },
-			}) : jsonResponse({ status: 'ok', ...metadata }, { headers });
+			return text
+				? new Response('ok', {
+						headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' },
+					})
+				: jsonResponse({ status: 'ok', ...metadata }, { headers });
 		}
 
 		const [result, schemaReady, metadata] = await Promise.all([
@@ -375,42 +455,60 @@ class HealthRoutes {
 			observe(this.#probes.schema(), request?.signal, false),
 			text ? Promise.resolve({}) : observe(this.#probes.extra(), request?.signal, {}),
 		]);
+
 		const checks = { ...result.checks };
 
-		if (this.#probes.hasSchema) checks.schema = schemaReady ? 'ok' : 'error';
-		const ready = result.ready && schemaReady && this.#probes.available() &&
-			!request?.signal.aborted;
+		if (this.#probes.hasSchema) {
+			checks.schema = schemaReady ? 'ok' : 'error';
+		}
 
-		return text ? new Response(ready ? 'ok' : 'degraded', {
-			status: ready ? 200 : 503,
-			headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' },
-		}) : jsonResponse({ status: ready ? 'ok' : 'error', checks, ...metadata }, {
-			status: ready ? 200 : 503, headers,
-		});
+		const ready =
+			result.ready && schemaReady && this.#probes.available() && !request?.signal.aborted;
+
+		return text
+			? new Response(ready ? 'ok' : 'degraded', {
+					status: ready ? 200 : 503,
+					headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' },
+				})
+			: jsonResponse(
+					{ status: ready ? 'ok' : 'error', checks, ...metadata },
+					{
+						status: ready ? 200 : 503,
+						headers,
+					},
+				);
 	};
 
 	'/ready' = async (request?: Request) => {
 		if (request?.signal.aborted) {
-			return jsonResponse({ status: 'not_ready' }, {
-				status: 503,
-				headers: { 'cache-control': 'no-store' },
-			});
+			return jsonResponse(
+				{ status: 'not_ready' },
+				{
+					status: 503,
+					headers: { 'cache-control': 'no-store' },
+				},
+			);
 		}
 
 		const unavailable: DependencyChecks = {
 			checks: { database: 'error', redis: 'error' },
 			ready: false,
 		};
+
 		const [result, metadata] = await Promise.all([
 			observe(this.#probes.check(), request?.signal, unavailable),
 			this.#debug ? observe(this.#probes.extra(), request?.signal, {}) : Promise.resolve({}),
 		]);
+
 		const ready = result.ready && this.#probes.available() && !request?.signal.aborted;
 
-		return jsonResponse({
-			status: ready ? 'ready' : 'not_ready',
-			...(this.#debug ? { checks: result.checks, ...metadata } : {}),
-		}, { status: ready ? 200 : 503, headers: { 'cache-control': 'no-store' } });
+		return jsonResponse(
+			{
+				status: ready ? 'ready' : 'not_ready',
+				...(this.#debug ? { checks: result.checks, ...metadata } : {}),
+			},
+			{ status: ready ? 200 : 503, headers: { 'cache-control': 'no-store' } },
+		);
 	};
 }
 

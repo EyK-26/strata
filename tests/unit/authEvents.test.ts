@@ -6,13 +6,20 @@ import { AuthEvents, logSecurityEvent } from '@getstrata/core/security/securityE
 
 test('auth events use the injected logger with only fixed labels', () => {
 	const info = mock((_message: string, _context?: Record<string, unknown>) => {});
+
 	const warn = mock((_message: string, _context?: Record<string, unknown>) => {});
+
 	const logger = { info, warn };
+
 	const events = new AuthEvents(logger);
 
 	events.record('login', 'success', 'password');
 	Reflect.apply(events.record, events, ['login', 'denied', 'private@example.test']);
-	logSecurityEvent('custom.audit', { user_id: 7, token: 'private', path: '/private/record' }, logger);
+	logSecurityEvent(
+		'custom.audit',
+		{ user_id: 7, token: 'private', path: '/private/record' },
+		logger,
+	);
 
 	expect(info.mock.calls).toEqual([
 		['Security event', { event: 'auth.login', outcome: 'success', mechanism: 'password' }],
@@ -22,8 +29,11 @@ test('auth events use the injected logger with only fixed labels', () => {
 
 test('one Basic credential attempt records one decision, even with multiple readers', async () => {
 	const info = mock((_message: string, _context?: Record<string, unknown>) => {});
+
 	const warn = mock((_message: string, _context?: Record<string, unknown>) => {});
+
 	const events = new AuthEvents({ info, warn });
+
 	const guard = new BasicAuthGuard({
 		accounts: { findByIdOrThrow: async () => ({ id: 7, role: 'member' }) },
 		credentials: { verifyCredentials: async () => ({ id: 7, role: 'member' }) },

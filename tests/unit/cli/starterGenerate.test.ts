@@ -2517,6 +2517,7 @@ export default probeModule;
 			const { hashPassword } = await import('@getstrata/core/auth/password');
 
 			let observerFailureId: number | undefined;
+
 			const verifiedEvents: Array<Record<string, unknown> | undefined> = [];
 
 			const boot = await bootstrapOnFreePort(bootstrapApp, {
@@ -3395,9 +3396,11 @@ export default probeModule;
 			const { bootstrapApp } = await import(`${join(app, 'src/bootstrap/createApp.ts')}`);
 
 			const authEvents: Array<Record<string, unknown> | undefined> = [];
+
 			const captureEvent = (_message: string, context?: Record<string, unknown>) => {
 				authEvents.push(context);
 			};
+
 			const boot = await bootstrapOnFreePort(bootstrapApp, {
 				authEventLogger: { info: captureEvent, warn: captureEvent },
 				migrate: true,

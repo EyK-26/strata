@@ -13,7 +13,9 @@ const authActions = [
 	'mfa-enrollment',
 	'privilege-escalation',
 ] as const;
+
 const authOutcomes = ['success', 'denied', 'challenge', 'rate-limited', 'unavailable'] as const;
+
 const authMechanisms = [
 	'password',
 	'basic',
@@ -26,7 +28,9 @@ const authMechanisms = [
 ] as const;
 
 type AuthEventAction = (typeof authActions)[number];
+
 type AuthEventOutcome = (typeof authOutcomes)[number];
+
 type AuthEventMechanism = (typeof authMechanisms)[number];
 
 interface SecurityEventDetails {

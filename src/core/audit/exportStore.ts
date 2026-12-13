@@ -27,6 +27,7 @@ async function readPendingAuditLogs(
 	signal?: AbortSignal,
 ): Promise<PendingAuditLog[]> {
 	signal?.throwIfAborted();
+
 	return runSql(async (selected) => {
 		const rows = await selected.execute<PendingAuditLog>({
 			text: `SELECT id::text AS id,user_id,action,subject_type,subject_id,payload,ip_address,user_agent,checksum,tenant_id,trace_id,created_at
@@ -48,6 +49,7 @@ async function acknowledgeAuditLogs(
 	signal?: AbortSignal,
 ): Promise<void> {
 	signal?.throwIfAborted();
+
 	if (ids.length === 0) {
 		return;
 	}

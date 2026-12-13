@@ -168,7 +168,12 @@ export function renderAuthHttpImports(
 			imports.push('import type { NamespacedViewRenderer } from "@getstrata/core/view";');
 		}
 
-		const helpers = ['recordAuthRefusal', 'authenticatePasswordUser', 'recordAuthSuccess', 'runWithLoginUser'];
+		const helpers = [
+			'recordAuthRefusal',
+			'authenticatePasswordUser',
+			'recordAuthSuccess',
+			'runWithLoginUser',
+		];
 
 		if (target === 'web' || jsonAccounts) {
 			helpers.push('issueSignedAuthMail', 'createRegistration', 'completeSignedPasswordReset');

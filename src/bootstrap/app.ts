@@ -1,11 +1,11 @@
 import type { StopResult } from '@getstrata/core/contracts/application';
 import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-import type { LogWriter } from '@getstrata/core/logging/logger';
 import {
 	installGracefulShutdownSignals,
 	LifecycleCoordinator,
 	resolveShutdownTimeoutMs,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
+import type { LogWriter } from '@getstrata/core/logging/logger';
 
 import {
 	type AppContextOptions,

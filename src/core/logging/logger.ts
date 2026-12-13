@@ -83,24 +83,31 @@ function serializeContext(context: LogContext, details: boolean): Record<string,
 		if (depth > 4 || remaining-- <= 0) {
 			return '[truncated]';
 		}
+
 		if (typeof value === 'string') {
 			return text(value);
 		}
+
 		if (typeof value === 'bigint') {
 			return text(value.toString());
 		}
+
 		if (value === null || typeof value === 'boolean') {
 			return value;
 		}
+
 		if (typeof value === 'number') {
 			return Number.isFinite(value) ? value : String(value);
 		}
+
 		if (typeof value !== 'object') {
 			return undefined;
 		}
+
 		if (seen.has(value)) {
 			return '[circular]';
 		}
+
 		seen.add(value);
 
 		if (value instanceof Error) {
@@ -109,24 +116,28 @@ function serializeContext(context: LogContext, details: boolean): Record<string,
 			const code = own(value, 'code');
 
 			const result: Record<string, unknown> = {
-				name: typeof name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name)
-					? name : 'Error',
-				message: details && typeof own(value, 'message') === 'string'
-					? text(String(own(value, 'message'))) : '[redacted]',
+				name:
+					typeof name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name) ? name : 'Error',
+				message:
+					details && typeof own(value, 'message') === 'string'
+						? text(String(own(value, 'message')))
+						: '[redacted]',
 			};
 
 			if (typeof code === 'string' && /^[A-Z0-9_]{1,64}$/.test(code)) {
 				result.code = code;
 			}
+
 			if (details && typeof own(value, 'stack') === 'string') {
 				result.stack = text(String(own(value, 'stack')), 4096);
 			}
+
 			const cause = own(value, 'cause');
 
 			if (cause !== undefined) {
-				result.cause = cause instanceof Error || details
-					? visit(cause, depth + 1) : '[redacted]';
+				result.cause = cause instanceof Error || details ? visit(cause, depth + 1) : '[redacted]';
 			}
+
 			if (value instanceof AggregateError) {
 				const errors = own(value, 'errors');
 
@@ -138,12 +149,12 @@ function serializeContext(context: LogContext, details: boolean): Record<string,
 						(_, index) => {
 							const error = own(errors, String(index));
 
-							return error instanceof Error || details
-								? visit(error, depth + 1) : '[redacted]';
+							return error instanceof Error || details ? visit(error, depth + 1) : '[redacted]';
 						},
 					);
 				}
 			}
+
 			return result;
 		}
 
@@ -166,20 +177,24 @@ function serializeContext(context: LogContext, details: boolean): Record<string,
 			if (remaining <= 0) {
 				break;
 			}
+
 			const field = own(value, key);
 
-			const hidden = sensitive.test(key) ||
+			const hidden =
+				sensitive.test(key) ||
 				(!details && /^(error|exception|stack|cause)$/i.test(key) && !(field instanceof Error));
 
 			result[text(key, 128)] = hidden ? '[redacted]' : visit(field, depth + 1);
 		}
+
 		return result;
 	}
 
 	const result = visit(context, 0);
 
 	return result && typeof result === 'object' && !Array.isArray(result)
-		? Object.fromEntries(Object.entries(result)) : {};
+		? Object.fromEntries(Object.entries(result))
+		: {};
 }
 
 class Logger implements LogWriter {
@@ -188,11 +203,16 @@ class Logger implements LogWriter {
 	private readonly details: boolean;
 	private failures = 0;
 
-	constructor(private readonly channel = 'app', options: LoggerOptions = {}) {
+	constructor(
+		private readonly channel = 'app',
+		options: LoggerOptions = {},
+	) {
 		this.level = options.level ?? 'debug';
+
 		if (!Object.hasOwn(levels, this.level)) {
 			throw new TypeError('Invalid log level.');
 		}
+
 		this.sink = options.sink ?? consoleLogSink;
 		this.details = options.errorDetails ?? false;
 	}
@@ -221,8 +241,8 @@ class Logger implements LogWriter {
 				requestId: meta.requestId === undefined ? undefined : text(meta.requestId, 200),
 				traceId: trace ? text(trace.traceId, 64) : undefined,
 				spanId: trace ? text(trace.spanId, 32) : undefined,
-				tenantId: tenant && Number.isSafeInteger(tenant.id)
-					? tenant.id : meta.logCorrelation?.tenantId,
+				tenantId:
+					tenant && Number.isSafeInteger(tenant.id) ? tenant.id : meta.logCorrelation?.tenantId,
 				route: meta.routeTemplate === undefined ? undefined : text(meta.routeTemplate, 512),
 			};
 

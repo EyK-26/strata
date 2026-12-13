@@ -253,6 +253,7 @@ export const STARTER_AUTH_SERVICES = createServiceToken<StarterAuthServices>("st
 
 export function createStarterAuthServices(options: StarterAuthServicesOptions): StarterAuthServices {
   const env = Object.freeze({...options.environment});
+
   const events = options.authEvents ?? new AuthEvents();
 
   const snapshot = Object.freeze({ ...options, abilities: Object.freeze({ admin: Object.freeze([...options.abilities.admin]), member: Object.freeze([...options.abilities.member]) }) });

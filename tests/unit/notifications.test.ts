@@ -4,11 +4,11 @@ import { LogMailDriver, Mailer } from '@getstrata/core/mail/mailer';
 import {
 	createNotificationDelivery,
 	createNotificationDispatcher,
-	NotificationEnqueueError,
 	type DatabaseNotificationStore,
 	type Notifiable,
 	Notification,
 	type NotificationChannel,
+	NotificationEnqueueError,
 } from '@getstrata/core/notifications';
 import type { QueueDispatcher } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
@@ -493,6 +493,7 @@ test('queued fan-out snapshots payload and reports partial acceptance safely', a
 		async dispatch(_job, captured) {
 			calls.push(captured);
 			payload.message = 'changed-after-first-enqueue';
+
 			if (calls.length === 2) {
 				throw failure;
 			}
@@ -518,11 +519,12 @@ test('queued fan-out snapshots payload and reports partial acceptance safely', a
 		},
 	});
 
-	const error: unknown = await dispatcher.queue(new TestUser(7, 'seven@example.test'),
-		new ThreeChannels(), { queue, delivery, payload },
-	).catch((caught: unknown) => caught);
+	const error: unknown = await dispatcher
+		.queue(new TestUser(7, 'seven@example.test'), new ThreeChannels(), { queue, delivery, payload })
+		.catch((caught: unknown) => caught);
 
 	expect(error).toBeInstanceOf(NotificationEnqueueError);
+
 	if (!(error instanceof NotificationEnqueueError)) {
 		throw new Error('Missing partial enqueue result');
 	}
@@ -545,25 +547,39 @@ test('queued selection preflights every channel and plain payload before any enq
 
 	let calls = 0;
 
-	const queue: QueueDispatcher = { async dispatch() { calls++; } };
+	const queue: QueueDispatcher = {
+		async dispatch() {
+			calls++;
+		},
+	};
 
 	const delivery = createNotificationDelivery<{ userId: number }>({
 		name: 'notifications.preflight',
 		registry,
-		resolve() { throw new Error('Producer must not resolve a delivery'); },
+		resolve() {
+			throw new Error('Producer must not resolve a delivery');
+		},
 	});
 
 	const dispatcher = createNotificationDispatcher({ async send() {} });
 
 	const user = new TestUser(1, 'one@example.test');
 
-	await expect(dispatcher.queue(user, new WelcomeNotification(), {
-		queue, delivery, payload: { userId: 1 },
-	})).rejects.toThrow('requires a database store');
+	await expect(
+		dispatcher.queue(user, new WelcomeNotification(), {
+			queue,
+			delivery,
+			payload: { userId: 1 },
+		}),
+	).rejects.toThrow('requires a database store');
 	for (const payload of [new Date(), { userId: () => 1 }, null, 1]) {
-		await expect(dispatcher.queue(user, new MailOnlyNotification(), {
-			queue, delivery, payload: payload as never,
-		})).rejects.toThrow(TypeError);
+		await expect(
+			dispatcher.queue(user, new MailOnlyNotification(), {
+				queue,
+				delivery,
+				payload: payload as never,
+			}),
+		).rejects.toThrow(TypeError);
 	}
 
 	expect(calls).toBe(0);
@@ -580,6 +596,7 @@ test('queued selection preflights every channel and plain payload before any enq
 			'Invalid notification channel selection',
 		);
 	}
+
 	expect(calls).toBe(1);
 });
 
@@ -587,12 +604,34 @@ test('notification factories snapshot retry settings and preflight registration'
 	const registry = new JobRegistry();
 
 	for (const options of [
-		{ name: 'x'.repeat(257), registry, resolve: () => { throw new Error('unused'); } },
-		{ name: '', registry, resolve: () => { throw new Error('unused'); } },
-		{ name: 'invalid', registry: {} as JobRegistry, resolve: () => { throw new Error('unused'); } },
+		{
+			name: 'x'.repeat(257),
+			registry,
+			resolve: () => {
+				throw new Error('unused');
+			},
+		},
+		{
+			name: '',
+			registry,
+			resolve: () => {
+				throw new Error('unused');
+			},
+		},
+		{
+			name: 'invalid',
+			registry: {} as JobRegistry,
+			resolve: () => {
+				throw new Error('unused');
+			},
+		},
 		{ name: 'invalid', registry, resolve: null as never },
 		{
-			name: 'invalid', registry, resolve: () => { throw new Error('unused'); },
+			name: 'invalid',
+			registry,
+			resolve: () => {
+				throw new Error('unused');
+			},
 			retryPolicy: { maxAttempts: 0, backoffMs: 0 },
 		},
 	]) {
@@ -603,8 +642,12 @@ test('notification factories snapshot retry settings and preflight registration'
 	const retryPolicy = { maxAttempts: 2, backoffMs: 0 };
 
 	const delivery = createNotificationDelivery<{ id: number }>({
-		name: 'notifications.configuration', registry, retryPolicy,
-		resolve() { throw new Error('unused'); },
+		name: 'notifications.configuration',
+		registry,
+		retryPolicy,
+		resolve() {
+			throw new Error('unused');
+		},
 	});
 
 	retryPolicy.maxAttempts = 9;
@@ -612,9 +655,15 @@ test('notification factories snapshot retry settings and preflight registration'
 	expect(delivery.job.create().backoffMs).toBe(0);
 	expect(Object.isFrozen(delivery)).toBe(true);
 	expect(Object.isFrozen(delivery.job)).toBe(true);
-	expect(() => createNotificationDelivery({
-		name: delivery.job.name, registry, resolve() { throw new Error('unused'); },
-	})).toThrow('already registered');
+	expect(() =>
+		createNotificationDelivery({
+			name: delivery.job.name,
+			registry,
+			resolve() {
+				throw new Error('unused');
+			},
+		}),
+	).toThrow('already registered');
 	await expect(delivery.job.create().handle({})).rejects.toThrow('application job context');
 });
 
@@ -627,11 +676,15 @@ test('queued jobs validate payloads and keep their selected channel', async () =
 
 	const notice = new MailOnlyNotification();
 
-	notice.via = () => { throw new Error('Queued delivery must not recalculate via'); };
+	notice.via = () => {
+		throw new Error('Queued delivery must not recalculate via');
+	};
 	const delivery = createNotificationDelivery<{ id: number }>({
-		name: 'notifications.validate', registry: new JobRegistry(),
+		name: 'notifications.validate',
+		registry: new JobRegistry(),
 		resolve() {
 			resolves++;
+
 			return { dispatcher, notifiable: new TestUser(1, 'one@example.test'), notification: notice };
 		},
 	});
@@ -639,9 +692,15 @@ test('queued jobs validate payloads and keep their selected channel', async () =
 	const job = delivery.job.create();
 
 	for (const payload of [
-		null, 1, [], {}, { channel: '', data: {} }, { channel: 1, data: {} },
+		null,
+		1,
+		[],
+		{},
+		{ channel: '', data: {} },
+		{ channel: 1, data: {} },
 		{ channel: 'mail', data: 1 },
-		{ channel: 'mail', data: null }, { channel: 'mail', data: {}, extra: true },
+		{ channel: 'mail', data: null },
+		{ channel: 'mail', data: {}, extra: true },
 	]) {
 		await expect(job.handle(payload as never, context)).rejects.toThrow(
 			'Invalid notification channel job payload',
@@ -657,9 +716,15 @@ test('queued jobs validate payloads and keep their selected channel', async () =
 	const controller = new AbortController();
 
 	controller.abort(new Error('Delivery stopped'));
-	await expect(job.handle({ channel: 'mail', data: {} }, {
-		jobId: 'cancelled', signal: controller.signal,
-	})).rejects.toThrow('Delivery stopped');
+	await expect(
+		job.handle(
+			{ channel: 'mail', data: {} },
+			{
+				jobId: 'cancelled',
+				signal: controller.signal,
+			},
+		),
+	).rejects.toThrow('Delivery stopped');
 	expect(resolves).toBe(2);
 });
 
@@ -668,25 +733,41 @@ test('notification cancellation during resolution prevents channel effects', asy
 
 	let sends = 0;
 
-	const dispatcher = createNotificationDispatcher({ async send() { sends++; } });
+	const dispatcher = createNotificationDispatcher({
+		async send() {
+			sends++;
+		},
+	});
 
 	const delivery = createNotificationDelivery<{ id: number }>({
-		name: 'notification.cancelled', registry: new JobRegistry(),
+		name: 'notification.cancelled',
+		registry: new JobRegistry(),
 		resolve() {
 			controller.abort(new Error('Stopped during recipient lookup'));
 
 			return {
-				dispatcher, notifiable: new TestUser(1, 'one@example.test'),
+				dispatcher,
+				notifiable: new TestUser(1, 'one@example.test'),
 				notification: new MailOnlyNotification(),
 			};
 		},
 	});
 
-	await expect(delivery.job.create().handle({ channel: 'mail', data: { id: 1 } }, {
-		jobId: 'stopped', signal: controller.signal,
-	})).rejects.toThrow('Stopped during recipient lookup');
-	await expect(dispatcher.sendChannel(1 as never, new TestUser(1, 'one@example.test'),
-		new MailOnlyNotification(),
-	)).rejects.toThrow('Queued notification channel is not configured');
+	await expect(
+		delivery.job.create().handle(
+			{ channel: 'mail', data: { id: 1 } },
+			{
+				jobId: 'stopped',
+				signal: controller.signal,
+			},
+		),
+	).rejects.toThrow('Stopped during recipient lookup');
+	await expect(
+		dispatcher.sendChannel(
+			1 as never,
+			new TestUser(1, 'one@example.test'),
+			new MailOnlyNotification(),
+		),
+	).rejects.toThrow('Queued notification channel is not configured');
 	expect(sends).toBe(0);
 });

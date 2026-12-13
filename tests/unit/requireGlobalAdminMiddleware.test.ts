@@ -9,6 +9,7 @@ const request = new Request('http://example.test/admin/tenants?page=2');
 describe('createRequireGlobalAdminMiddleware', () => {
 	test('admits platform admins', async () => {
 		const warn = mock((_message: string, _context?: Record<string, unknown>) => {});
+
 		const middleware = createRequireGlobalAdminMiddleware(new AuthEvents({ info: () => {}, warn }));
 
 		const response = await runWithAuthUser({ id: 1, role: 'admin', abilities: ['*'] }, () =>
@@ -28,6 +29,7 @@ describe('createRequireGlobalAdminMiddleware', () => {
 	for (const [label, user] of cases) {
 		test(`rejects ${label} with 403 and logs a security event`, async () => {
 			const warn = mock((_message: string, _context?: Record<string, unknown>) => {});
+
 			const middleware = createRequireGlobalAdminMiddleware(
 				new AuthEvents({ info: () => {}, warn }),
 			);
