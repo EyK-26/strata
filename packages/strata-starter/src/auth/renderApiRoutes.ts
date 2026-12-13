@@ -492,7 +492,7 @@ export function renderApiAuthRoutes(
 
             const sessionAuth = authServices.session(_ports);
 
-            const { setCookie } = await sessionAuth.signIn(sessionUser(record));
+            const { setCookie } = await sessionAuth.signIn(sessionUser(record), { request });
 
             const payload = privateJsonResponse({ ok: true });
 
@@ -602,7 +602,7 @@ export function renderApiAuthRoutes(
               return failed;
             }
 
-            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "SAML");
+            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "SAML", request);
 
             login.headers.append("set-cookie", clearSamlStateCookie(authServices.config.oauth));
 
@@ -687,7 +687,7 @@ export function renderApiAuthRoutes(
               return failed;
             }
 
-            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "GitHub");
+            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "GitHub", request);
 
             login.headers.append("set-cookie", clearOAuthStateCookie(authServices.config.oauth));
 
@@ -787,7 +787,7 @@ export function renderApiAuthRoutes(
               return failed;
             }
 
-            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "OIDC");
+            const login = await completeBrowserSsoLogin(_ports, authServices, profile, "OIDC", request);
 
             login.headers.append("set-cookie", clearOidcPkceCookie(authServices.config.oauth));
 

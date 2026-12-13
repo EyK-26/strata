@@ -9,7 +9,7 @@ import { AuthEvents } from '@getstrata/core/security/securityEvents';
 
 import { recordAuthEventAfterCommit } from '../../src/bootstrap/auth/authEvents';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
-import { CookieSessionStore } from '../../src/bootstrap/web/session';
+import { CookieSessionAuthManager, CookieSessionStore } from '../../src/bootstrap/web/session';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 test('auth events follow real commits, rollback and session deletion outcomes', async () => {
@@ -117,4 +117,91 @@ test('auth events follow real commits, rollback and session deletion outcomes', 
 			expect((await app.stop()).successful).toBe(true);
 		}
 	}, 'auth_event_boundary');
+}, 10_000);
+
+test('database sessions rotate, isolate devices and never renew past either deadline', async () => {
+	await withIsolatedPostgres(async (isolated) => {
+		const app = createApplication({
+			providers: [],
+			services: createDatabaseBindings({
+				default: 'main',
+				connections: { main: isolatedConnection(isolated) },
+			}),
+		});
+
+		await app.start();
+		try {
+			const invoke = createPersistenceInvocation(app, 'main');
+
+			await invoke({ kind: 'command' }, async ({ database, policy }) => {
+				const sql = (text: string, ...params: unknown[]) => database.execute({ text, params });
+
+				await sql('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT)');
+				await sql("INSERT INTO users VALUES (1, 'user@example.test'), (2, 'other@example.test')");
+				await sql(`CREATE TABLE sessions (
+					id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, user_agent TEXT, ip_address TEXT,
+					last_active_at TIMESTAMPTZ, created_at TIMESTAMPTZ, expires_at TIMESTAMPTZ
+				)`);
+
+				const config = { production: true, rls: false };
+
+				const make = (idle: number) =>
+					new CookieSessionStore(database, policy, 'secret', config, 'sid', 7200, undefined, idle);
+
+				expect(() => make(0)).toThrow();
+				expect(() => make(1.5)).toThrow();
+				const store = make(600);
+
+				const auth = new CookieSessionAuthManager(store);
+
+				const user = { id: 1, name: 'User', email: 'user@example.test' };
+
+				const browser = (cookie: string) =>
+					new Request('https://example.test', { headers: { cookie: cookie.split(';')[0] ?? '' } });
+
+				const first = await auth.signIn(user);
+
+				expect(first.setCookie).toContain('HttpOnly; SameSite=Lax; Max-Age=7200; Secure');
+				const old = browser(first.setCookie);
+
+				const next = await auth.signIn(user, { request: old });
+
+				expect(next.sessionId).not.toBe(first.sessionId);
+				expect(await store.read(old)).toBeNull();
+				const current = browser(next.setCookie);
+
+				expect(store.sessionIdFromRequest(browser(`sid=${next.sessionId}.sig.extra`))).toBeNull();
+				const second = await auth.signIn(user);
+
+				const devices = await store.devices(1, current);
+
+				expect(devices).toHaveLength(2);
+				expect(JSON.stringify(devices)).not.toContain(next.sessionId);
+				expect(JSON.stringify(devices)).not.toContain(second.sessionId);
+				const device = devices.find((row) => !row.current);
+
+				assert(device);
+				expect(await store.revokeDevice(2, device.device)).toBe(false);
+				expect(await store.revokeDevice(1, device.device)).toBe(true);
+				expect(await store.read(browser(second.setCookie))).toBeNull();
+
+				await sql("UPDATE sessions SET last_active_at = NOW() - INTERVAL '5 minutes'");
+				expect((await store.read(current))?.id).toBe(1);
+				expect(
+					await sql("SELECT last_active_at > NOW() - INTERVAL '1 minute' AS fresh FROM sessions"),
+				).toEqual([{ fresh: true }]);
+
+				await sql("UPDATE sessions SET last_active_at = NOW() - INTERVAL '11 minutes'");
+				await store.touch(next.sessionId);
+				expect(await store.read(current)).toBeNull();
+				expect(await store.devices(1, current)).toEqual([]);
+
+				await sql("UPDATE sessions SET last_active_at = NOW(), expires_at = NOW() - INTERVAL '1s'");
+				expect(await store.read(current)).toBeNull();
+				expect(await store.devices(1, current)).toEqual([]);
+			});
+		} finally {
+			expect((await app.stop()).successful).toBe(true);
+		}
+	}, 'session_deadlines');
 }, 10_000);

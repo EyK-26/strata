@@ -64,7 +64,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
 
             await persistAuthTotp(_ports, pending.userId, record.mfa_secret, mfaResult.consumedTotpStep);
             await persistAuthRecovery(_ports, pending.userId, record.mfa_recovery_codes, mfaResult.consumedRecoveryHash);
-            const signed = await authServices.session(_ports).signInRedirect(sessionUser(record), "/");
+            const signed = await authServices.session(_ports).signInRedirect(sessionUser(record), "/", 302, { request });
 
             signed.headers.append("set-cookie", authServices.pendingMfa.clearCookie());
             recordAuthSuccess(_ports, authServices, "login", "mfa");
@@ -159,7 +159,7 @@ ${
 
               const user = mfaResult.user;
 
-              const signed = await authServices.session(_ports).signInRedirect(sessionUser(user), "/");
+              const signed = await authServices.session(_ports).signInRedirect(sessionUser(user), "/", 302, { request });
 
               recordAuthSuccess(_ports, authServices, "login", "password");
 
