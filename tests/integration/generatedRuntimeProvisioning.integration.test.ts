@@ -17,6 +17,7 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../packages/strata-starter/src/parseArgs.ts';
+import { collectSpawnOutput } from '../../scripts/bun-test-output.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { installQualificationNotes } from '../helpers/qualificationNotes';
@@ -70,9 +71,11 @@ for (const [frontend, auth, tenancy] of [
 
 				url.pathname = `/${name}`;
 				owner = new SQL(url.href);
+
 				if (tenancy === 'rls') {
 					operations = await createOperationsRole(url.href);
 				}
+
 				const app = join(dir, 'app');
 
 				generateProject({
