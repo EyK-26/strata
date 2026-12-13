@@ -95,7 +95,7 @@ describe('starter feature compilation', () => {
 			tenantTable: true,
 			pendingMfa: true,
 		});
-		expect(plan.requirements).toContainEqual({ feature: 'mfa', capability: 'auth:cookie' });
+		expect(plan.requirements).toContainEqual({ feature: 'mfa', capability: 'auth:users' });
 		expect(plan.conflicts).toEqual([]);
 		expect(plan.artifacts).toContain('src/bootstrap/pendingMfa.ts');
 		input.extras.mfa = false;

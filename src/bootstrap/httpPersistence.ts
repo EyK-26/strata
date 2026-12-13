@@ -59,6 +59,7 @@ function snapshotAuth(input: AuthOutcome): EstablishedRequest['auth'] {
 					...(user.role !== undefined ? { role: user.role } : {}),
 					...(user.isActive !== undefined ? { isActive: user.isActive } : {}),
 					...(user.authVersion !== undefined ? { authVersion: user.authVersion } : {}),
+					...(user.mfaEnabled === true ? { mfaEnabled: true } : {}),
 					...(user.tokenId !== undefined ? { tokenId: user.tokenId } : {}),
 					...(user.abilities ? { abilities: Object.freeze([...user.abilities]) } : {}),
 					...(user.emailVerifiedAt !== undefined
@@ -88,7 +89,9 @@ function workspaceAccess(
 		throw new ForbiddenError('Active workspace membership required.');
 	}
 
-	const allowed = grants(current.role);
+	const role = user.mfaEnabled && user.emailVerifiedAt ? current.role : 'member';
+
+	const allowed = grants(role);
 
 	const claims = user.abilities ?? [];
 
@@ -104,7 +107,7 @@ function workspaceAccess(
 	return Object.freeze({
 		auth: Object.freeze({ ...auth, user: principal }),
 		tenant,
-		memberships: Object.freeze([Object.freeze({ ...current })]),
+		memberships: Object.freeze([Object.freeze({ ...current, role })]),
 	});
 }
 

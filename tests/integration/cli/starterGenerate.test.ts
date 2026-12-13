@@ -1,5 +1,8 @@
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
+import { generateTotp } from '@getstrata/core/security/totp';
+
+import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 
 function requiredServer<T>(server: T | undefined): T {
 	if (!server) {
@@ -155,6 +158,9 @@ const ENV_KEYS = [
 	'APP_DATABASE_URL',
 	'MIGRATION_DATABASE_URL',
 	'OPERATIONS_DATABASE_URL',
+	'KMS_ENCRYPTION_KEYRING',
+	'FEATURE_MFA',
+	'FEATURE_EMAIL_VERIFICATION',
 	'FEATURE_SCIM',
 	'SCIM_BEARER_TOKEN',
 	'SCIM_TENANT_TOKENS',
@@ -1558,7 +1564,14 @@ describe('create-strata CLI', () => {
 			}),
 		);
 
-		expect(extraValues).toEqual(['emailVerification', 'scim', 'metrics', 'billing', 'webhooks']);
+		expect(extraValues).toEqual([
+			'mfa',
+			'emailVerification',
+			'scim',
+			'metrics',
+			'billing',
+			'webhooks',
+		]);
 		expect(layers.extras.mfa).toBe(false);
 		expect(layers.extras.scim).toBe(false);
 		expect(layers.extras.emailVerification).toBe(false);
@@ -1653,7 +1666,7 @@ describe('create-strata CLI', () => {
 		});
 	});
 
-	test('token auth extras omit MFA pages but still offer SCIM and metrics', async () => {
+	test('token auth offers JSON MFA without browser pages', async () => {
 		let extraValues: string[] = [];
 
 		await promptLayers(
@@ -3524,7 +3537,13 @@ export default probeModule;
 	appTest('token API app mints expiring tokens and rejects expired ones', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['token-app', '--frontend=api', '--yes']);
+		const app = generateFromArgs(root, [
+			'token-app',
+			'--frontend=api',
+			'--mfa',
+			'--email-verification',
+			'--yes',
+		]);
 
 		const repo = repoRoot;
 
@@ -3549,7 +3568,10 @@ export default probeModule;
 		process.env.TENANCY_DRIVER = 'none';
 		process.env.AUTH_DEV_HEADERS = 'false';
 		process.env.FEATURE_API_TOKENS = 'true';
-		process.env.SESSION_SECRET = 'fixture-token-session-secret-at-least-32-characters';
+		delete process.env.SESSION_SECRET;
+		process.env.KMS_ENCRYPTION_KEYRING = encryptionKeyring('a'.repeat(64));
+		process.env.FEATURE_MFA = 'true';
+		process.env.FEATURE_EMAIL_VERIFICATION = 'true';
 		process.env.TOKEN_HASH_PEPPER = 'dev-token-pepper-change-me';
 		process.env.API_TOKEN_DEFAULT_EXPIRY_DAYS = '30';
 		process.env.MAIL_DRIVER = 'log';
@@ -3680,6 +3702,41 @@ export default probeModule;
 				});
 
 				expect(expired.status).toBe(401);
+
+				const password = 'StrataDemo!ChangeMe';
+
+				const loginWith = (mfa_code?: string) =>
+					fetch(`${origin}/api/v1/auth/login`, {
+						method: 'POST',
+						headers: csrf.headers,
+						body: JSON.stringify({ email: 'demo@example.com', password, mfa_code }),
+					});
+
+				const fresh = (await (await loginWith()).json()) as { token: string };
+
+				const headers = { ...csrf.headers, authorization: `Bearer ${fresh.token}` };
+
+				const url = `${origin}/api/v1/auth/mfa`;
+
+				const setup = await fetch(url, { headers });
+
+				expect(setup.status).toBe(200);
+				const { secret } = (await setup.json()) as { secret: string };
+
+				const enrolled = await fetch(url, {
+					method: 'POST',
+					headers,
+					body: JSON.stringify({ secret, code: generateTotp(secret), password }),
+				});
+
+				expect(enrolled.status).toBe(200);
+				const { recoveryCodes } = (await enrolled.json()) as { recoveryCodes: string[] };
+
+				expect(recoveryCodes.length).toBeGreaterThan(0);
+				expect((await fetch(url, { headers })).status).toBe(401);
+				expect((await loginWith()).status).toBe(401);
+				expect((await loginWith(recoveryCodes[0])).status).toBe(200);
+				expect((await loginWith(recoveryCodes[0])).status).toBe(422);
 			} finally {
 				await boot.context.dispose();
 			}

@@ -41,7 +41,7 @@ test('workspace selection reads live, scoped grants for HTTP and queued work', a
 
 			const invoke = createPersistenceInvocation(app.application, 'main');
 
-			const visit = (host: string, token = false) => {
+			const visit = (host: string, token = false, assured = true) => {
 				const run = createHttpPersistence(invoke, {
 					tenancy: 'rls',
 					production: true,
@@ -51,7 +51,13 @@ test('workspace selection reads live, scoped grants for HTTP and queued work', a
 						...workspaceMetadata(ports, (role) => (role === 'member' ? ['read'] : ['read', 'edit'])),
 						authenticate: async () =>
 							authenticatedAuth(
-								{ id: 1, role: 'admin', ...(token ? { tokenId: 7, abilities: ['edit'] } : {}) },
+								{
+									id: 1,
+									role: 'admin',
+									emailVerifiedAt: new Date(),
+									mfaEnabled: assured,
+									...(token ? { tokenId: 7, abilities: ['edit'] } : {}),
+								},
 								token ? 'bearer' : 'session',
 							),
 						tenant: async (id) => ({ id, slug: String(id) }),
@@ -74,6 +80,10 @@ test('workspace selection reads live, scoped grants for HTTP and queued work', a
 
 			const actor = { id: 1, isActive: true, emailVerifiedAt: new Date() };
 
+			expect(await (await visit('one.test', false, false)).json()).toEqual({
+				role: 'member',
+				abilities: ['read'],
+			});
 			expect(await (await visit('one.test')).json()).toEqual({
 				role: 'owner',
 				abilities: ['read', 'edit'],

@@ -131,7 +131,7 @@ function extraApplies(
 	}
 
 	if (extra === 'mfa') {
-		return authUsesCookie(auth);
+		return authUsesCookie(auth) || authUsesToken(auth);
 	}
 
 	return authNeedsUsers(auth);

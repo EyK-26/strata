@@ -77,7 +77,8 @@ function renderAuthDirectory(plan: StarterFeaturePlan): string | null {
       id: user_id,
       isActive: record.is_active,
       authVersion: record.auth_version,
-      role: mapRole(user.get("is_admin")),
+      role: record.role,
+      mfaEnabled: record.mfa_enabled === true,
       abilities,
       tokenId: Number(tokenRow.get("id")),
       emailVerifiedAt: asTimestamp(user.get("email_verified_at")),
@@ -127,8 +128,8 @@ type LoadedUser = {
   get(key: "id" | "name" | "email" | "is_admin" | "email_verified_at" | "password" | "session_valid_after" | "is_active" | "auth_version"${mfaKeys}): unknown;
 };
 
-function mapRole(isAdmin: unknown): string {
-  return isAdmin === true || isAdmin === 1 || isAdmin === "1" ? "admin" : "member";
+function mapRole(${layers.extras.mfa ? 'user' : '_user'}: LoadedUser): string {
+  ${layers.extras.mfa ? 'return user.get("is_admin") === true && user.get("mfa_enabled") === true && user.get("email_verified_at") ? "admin" : "member";' : 'return "member";'}
 }
 
 function asTimestamp(value: unknown): Date | string | null {
@@ -152,7 +153,7 @@ function mapUserRow(user: LoadedUser): StarterAuthUserRecord {
     id: Number(user.get("id")),
     name: String(user.get("name") ?? ""),
     email: String(user.get("email") ?? ""),
-    role: mapRole(user.get("is_admin")),
+    role: mapRole(user),
     email_verified_at: asTimestamp(user.get("email_verified_at")),
     password: String(user.get("password") ?? ""),${mfaReturn}${sessionReturn}
   };
@@ -288,7 +289,7 @@ ${saml ? '' : '\n  if (env.FEATURE_SAML === "true") {\n    throw new Error("SAML
     throw new TypeError("SESSION_SECRET is required for cookie authentication.");
   }
 
-  const session = (ports: StarterAuthPersistence) => createCookieSessionAuthManager({ authEvents: events, roleAbilities: snapshot.roleAbilities, selected: ports.database, policy: ports.policy, secret: snapshot.sessionSecret!, production: snapshot.production, rls: ${String(plan.decisions.rls)}, cookieName: config.sessionCookie.cookieName, mapUser: user => ({ id: user.id, name: user.name, email: user.email, authVersion: user.auth_version, isActive: user.is_active, role: user.is_admin ? "admin" : "member", ...(user.email_verified_at !== undefined ? {emailVerifiedAt:user.email_verified_at} : {}) }) });`
+  const session = (ports: StarterAuthPersistence) => createCookieSessionAuthManager({ authEvents: events, roleAbilities: snapshot.roleAbilities, selected: ports.database, policy: ports.policy, secret: snapshot.sessionSecret!, production: snapshot.production, rls: ${String(plan.decisions.rls)}, cookieName: config.sessionCookie.cookieName, mapUser: user => ({ id: user.id, name: user.name, email: user.email, authVersion: user.auth_version, isActive: user.is_active, mfaEnabled: user.mfa_enabled === true, role: user.is_admin && user.mfa_enabled && user.email_verified_at ? "admin" : "member", ...(user.email_verified_at !== undefined ? {emailVerifiedAt:user.email_verified_at} : {}) }) });`
 			: ''
 	}
 

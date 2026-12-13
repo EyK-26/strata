@@ -63,6 +63,7 @@ export interface SessionUser {
 	is_admin?: boolean;
 	is_active?: boolean;
 	auth_version?: number;
+	mfa_enabled?: boolean;
 	email_verified_at?: Date | string | null;
 }
 
@@ -77,6 +78,7 @@ interface SessionRow {
 	is_admin?: boolean | null;
 	is_active?: boolean | number | string | null;
 	auth_version?: number;
+	mfa_enabled?: boolean;
 	email_verified_at?: Date | string | null;
 	session_valid_after?: Date | string | null;
 	expires_at?: Date;
@@ -144,6 +146,7 @@ function mapSessionUserRow(row: SessionRow): SessionUser {
 		...(row.auth_version !== undefined ? { auth_version: row.auth_version } : {}),
 		learn_subscriber: Boolean(row.learn_subscriber),
 		is_admin: Boolean(row.is_admin),
+		...(row.mfa_enabled !== undefined ? { mfa_enabled: row.mfa_enabled === true } : {}),
 		...(row.is_active !== undefined
 			? { is_active: row.is_active === true || row.is_active === 1 || row.is_active === '1' }
 			: {}),

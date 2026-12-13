@@ -171,7 +171,7 @@ export function compileStarterFeatures(
 		if (!['metrics', 'billing', 'webhooks'].includes(key)) {
 			requirements.push({
 				feature: key,
-				capability: ['mfa', 'oauthGithub', 'oidc', 'saml'].includes(key)
+				capability: ['oauthGithub', 'oidc', 'saml'].includes(key)
 					? 'auth:cookie'
 					: 'auth:users',
 			});

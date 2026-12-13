@@ -9,7 +9,9 @@ export function renderAuthHttpImports(
 	const { plan, cookie, mfa, verify, github, oidc, saml, jsonAccounts, jsonCookieAccounts } =
 		context;
 
-	const apiMfa = jsonCookieAccounts && mfa;
+	const accountManagement = jsonCookieAccounts || plan.decisions.token;
+
+	const apiMfa = accountManagement && mfa;
 
 	const names = new Set<string>(['StarterAuthServices']);
 
@@ -126,14 +128,17 @@ export function renderAuthHttpImports(
 				);
 			}
 
-			if (jsonCookieAccounts && (mfa || verify)) {
+			if (accountManagement && (verify || (cookie && mfa))) {
 				add('ConflictError');
 			}
 
 			if (apiMfa) {
+				if (cookie) {
+					add('createPasswordConfirmCookie');
+				}
+
 				add(
 					'verifyPassword',
-					'createPasswordConfirmCookie',
 					'required',
 					'stringRule',
 					'validateObject',
@@ -217,7 +222,7 @@ export function renderAuthHttpImports(
 				helpers.push('deferAuthEffect');
 			}
 
-			if (apiMfa || (jsonCookieAccounts && verify)) {
+			if (accountManagement && (verify || (cookie && mfa))) {
 				helpers.push('runWithLockedAccount');
 			}
 

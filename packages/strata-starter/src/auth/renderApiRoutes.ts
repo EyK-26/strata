@@ -337,8 +337,9 @@ export function renderApiAuthRoutes(
         },`
 		: '';
 
-	const jsonAccountManagement = jsonCookieAccounts
-		? `
+	const jsonAccountManagement =
+		jsonCookieAccounts || (plan.decisions.token && (mfa || verify))
+			? `
         ${
 					verify
 						? `"/api/v1/auth/verification-notification": {
@@ -366,7 +367,8 @@ export function renderApiAuthRoutes(
 				}
         ${
 					mfa
-						? `"/api/v1/auth/confirm-password": {
+						? `${cookie
+				? `"/api/v1/auth/confirm-password": {
           POST: kernel.route(${renderAction(
 						actions,
 						'confirmPassword',
@@ -399,7 +401,8 @@ export function renderApiAuthRoutes(
           }`,
 					)}, { auth: "verified", identity: true }),
         },
-        "/api/v1/auth/mfa": {
+`
+				: ''}        "/api/v1/auth/mfa": {
           GET: kernel.route(${renderAction(
 						actions,
 						'showMfaSetup',
@@ -419,7 +422,7 @@ export function renderApiAuthRoutes(
 						`async (request, _ports) => {
             const user = await _ports.auth.requireUser(request);
 
-            const fields = await parseJsonBody(request, (payload) => validateObject(payload, { secret: [required(), stringRule()], code: [required(), stringRule()] }));
+            const fields = await parseJsonBody(request, (payload) => validateObject(payload, { secret: [required(), stringRule()], code: [required(), stringRule()]${cookie ? '' : ', password: [required(), stringRule()]'} }));
 
             const secret = String(fields.secret).trim();
 
@@ -431,7 +434,15 @@ export function renderApiAuthRoutes(
               return refused;
             }
 
-            const step = findTotpStep(secret, String(fields.code).trim());
+${
+	cookie
+		? ''
+		: `            if (user.tokenId === undefined || !record.password || !(await verifyPassword(fields.password, record.password))) {
+              return privateJsonResponse({ error: "Confirm your password." }, { status: 403 });
+            }
+
+`
+}            const step = findTotpStep(secret, String(fields.code).trim());
 
             if (step === null) {
               return privateJsonResponse({ error: "Could not confirm that code." }, { status: 422 });
@@ -441,7 +452,7 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse({ recoveryCodes });
           }`,
-					)}, { auth: "verified", passwordConfirm: true, identity: true }),
+					)}, { auth: "verified", ${cookie ? 'passwordConfirm: true, ' : ''}identity: true }),
         },`
 						: ''
 				}`
