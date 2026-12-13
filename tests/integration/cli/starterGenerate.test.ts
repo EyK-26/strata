@@ -161,6 +161,7 @@ const ENV_KEYS = [
 	'KMS_ENCRYPTION_KEYRING',
 	'FEATURE_MFA',
 	'FEATURE_EMAIL_VERIFICATION',
+	'FEATURE_REGISTRATION',
 	'FEATURE_SCIM',
 	'SCIM_BEARER_TOKEN',
 	'SCIM_TENANT_TOKENS',
@@ -302,6 +303,7 @@ function generateFromArgs(directory: string, argv: string[]): string {
 function scriptedPrompter(script: {
 	select?: string[];
 	confirm?: boolean[];
+	registration?: boolean;
 	question?: string[];
 	multiSelect?: string[][];
 	onMultiSelect?: (message: string, values: string[]) => void;
@@ -325,6 +327,10 @@ function scriptedPrompter(script: {
 		},
 		async confirm(message) {
 			script.onConfirm?.(message);
+
+			if (message === 'Allow public registration?') {
+				return script.registration ?? false;
+			}
 
 			if (confirm.length === 0) {
 				throw new Error(`unexpected confirm: ${message}`);
@@ -383,6 +389,30 @@ describe('create-strata args', () => {
 		expect('database' in layers).toBe(false);
 		expect(layers.auth).toBe('cookie');
 		expect(layers.docker.enabled).toBe(false);
+	});
+
+	test.each(['--frontend=api', '--frontend=react'])('account defaults for %s', (frontend) => {
+		const layers = layersFromFlags(parseCreateStrataArgs(['demo', frontend, '--yes']));
+
+		expect(layers.registration).toBeFalsy();
+		expect(layers.extras.mfa).toBe(true);
+		expect(layers.extras.emailVerification).toBe(true);
+		const flags = parseCreateStrataArgs(['demo', frontend, '--registration', '--no-mfa']);
+
+		expect(layersFromFlags(flags)).toMatchObject({ registration: true, extras: { mfa: false } });
+	});
+
+	test('interactive public signup is a separate choice', async () => {
+		const layers = await promptLayers(
+			parseCreateStrataArgs(['demo']),
+			scriptedPrompter({
+				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
+				multiSelect: [['emailVerification', 'mfa']],
+				registration: true,
+			}),
+		);
+
+		expect(layers.registration).toBe(true);
 	});
 
 	test('API apps use tokens and React apps can add external clients', () => {
@@ -1592,7 +1622,7 @@ describe('create-strata CLI', () => {
 			}),
 		);
 
-		expect(extraValues).toEqual(['emailVerification', 'scim', 'billing', 'webhooks']);
+		expect(extraValues).toEqual(['mfa', 'emailVerification', 'scim', 'billing', 'webhooks']);
 		expect(layers.extras.metrics).toBe(false);
 		expect(layers.extras.billing).toBe(false);
 		expect(layers.extras.webhooks).toBe(false);
@@ -1679,7 +1709,14 @@ describe('create-strata CLI', () => {
 				},
 			}),
 		);
-		expect(extraValues).toEqual(['emailVerification', 'scim', 'metrics', 'billing', 'webhooks']);
+		expect(extraValues).toEqual([
+			'mfa',
+			'emailVerification',
+			'scim',
+			'metrics',
+			'billing',
+			'webhooks',
+		]);
 	});
 
 	appTest('generated bootstrap awaits module registration before starter boot', async () => {
@@ -3298,6 +3335,7 @@ export default probeModule;
 		process.env.FRONTEND_MODE = 'react';
 		process.env.TENANCY_DRIVER = 'none';
 		process.env.SESSION_SECRET = 'dev-session-secret-change-me-please-32ch';
+		process.env.FEATURE_REGISTRATION = 'true';
 		process.env.AUTH_DEV_HEADERS = 'false';
 		process.env.MAIL_DRIVER = 'log';
 		process.env.CACHE_DRIVER = 'array';

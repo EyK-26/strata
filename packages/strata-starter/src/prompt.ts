@@ -282,6 +282,9 @@ async function promptLayers(flags: ParsedFlags, prompter: Prompter): Promise<Sta
 		layers.docker = await promptDockerLayer(prompter, layers);
 	}
 
+	layers.registration =
+		flags.registration ?? (await prompter.confirm('Allow public registration?', false));
+
 	return applyFlagOverrides(layers, flags);
 }
 

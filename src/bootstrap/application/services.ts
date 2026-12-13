@@ -353,6 +353,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 						},
 						extra: {
 							appName: env.APP_NAME?.trim() || 'Strata',
+							registrationEnabled: env.FEATURE_REGISTRATION === 'true',
 							oidcLogin:
 								env.FEATURE_OAUTH === 'true' &&
 								Boolean(env.OIDC_CLIENT_ID?.trim() && env.OIDC_CLIENT_SECRET?.trim()),

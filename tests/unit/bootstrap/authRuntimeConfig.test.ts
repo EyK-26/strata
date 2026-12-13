@@ -14,6 +14,21 @@ import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExp
 
 const features = { users: true, cookie: false, token: true, jwt: true, signedUrls: false };
 
+test('public registration requires explicit opt-in', () => {
+	const config = (value?: string) =>
+		createAuthRuntimeConfig(
+			{
+				environment: { FEATURE_REGISTRATION: value, TOKEN_HASH_PEPPER: 'fixture-owned-pepper' },
+				production: false,
+				jwtSecret: 'j'.repeat(40),
+			},
+			features,
+		);
+
+	expect(config().registrationEnabled).toBe(false);
+	expect(config('true').registrationEnabled).toBe(true);
+});
+
 test('auth runtime snapshots feature policy and resolves documented blank defaults', () => {
 	const environment = {
 		TOKEN_HASH_PEPPER: 'fixture-owned-pepper',

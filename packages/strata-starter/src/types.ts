@@ -68,6 +68,7 @@ interface DockerNeedles {
 }
 
 interface StarterLayers {
+	registration?: boolean;
 	frontend: FrontendMode;
 	auth: AuthStack;
 	tenancy: TenancyLayer;

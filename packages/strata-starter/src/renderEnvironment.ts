@@ -79,7 +79,7 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	];
 
 	if (decisions.users) {
-		lines.push('FEATURE_REGISTRATION=true');
+		lines.push(`FEATURE_REGISTRATION=${envFlag(layers.registration === true)}`);
 	}
 
 	if (decisions.bearerApi) {

@@ -218,7 +218,7 @@ ${plan.layers.extras.mfa ? '                <a href="/account/mfa">MFA</a>\n' : 
             ) : (
               <>
                 <a href="/login">Sign in</a>
-                <a href="/register">Create account</a>
+                {Boolean(data.registrationEnabled) && <a href="/register">Create account</a>}
               </>
             )}
           </nav>
@@ -316,9 +316,9 @@ ${
 	auth
 		? `      {!data.currentUser ? (
         <>
-          <p className="lede">Sign in or create an account. Edit <code>resources/js/Pages/Home.tsx</code> and <code>public/assets/site.css</code> to restyle this page.</p>
+          <p className="lede">Sign in to continue. Edit <code>resources/js/Pages/Home.tsx</code> and <code>public/assets/site.css</code> to restyle this page.</p>
           <div className="actions">
-            <a className="button" href="/register">Create account</a>
+            {Boolean(data.registrationEnabled) && <a className="button" href="/register">Create account</a>}
             <a className="button button-secondary" href="/login">Sign in</a>
           </div>
         </>
@@ -349,7 +349,7 @@ export default function Login({ data }: PageProps) {
   return (
     <AuthForm data={data} title="Sign in" action="/login" submit="Sign in" links={
       <>
-        <a href="/register">Create account</a>
+        {Boolean(data.registrationEnabled) && <a href="/register">Create account</a>}
         <a href="/forgot-password">Forgot password</a>
 ${plan.decisions.github ? '        <a href="/auth/github">Sign in with GitHub</a>\n' : ''}${plan.decisions.oidc ? '        {Boolean(data.oidcLogin) && <a href="/auth/oidc">Sign in with OIDC</a>}\n' : ''}      </>
     }>

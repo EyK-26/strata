@@ -80,7 +80,7 @@ export function createAuthRuntimeConfig(
 		tokenPepper: features.users
 			? resolveTokenPepper({ ...env, ...(production ? { APP_ENV: 'production' } : {}) })
 			: '',
-		registrationEnabled: (env.FEATURE_REGISTRATION ?? 'true') !== 'false',
+		registrationEnabled: env.FEATURE_REGISTRATION === 'true',
 		scimEnabled: (env.FEATURE_SCIM ?? 'false') === 'true',
 		redisUrl: env.REDIS_URL,
 		samlEnabled: env.FEATURE_SAML === 'true',
