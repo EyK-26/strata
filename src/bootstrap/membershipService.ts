@@ -1,4 +1,4 @@
-import { roleAllows } from '@getstrata/core/auth/accessControl';
+import { resolveUserId, roleAllows } from '@getstrata/core/auth/accessControl';
 import type { AuthUser } from '@getstrata/core/auth/authContext';
 import type { OrganizationMemberRole } from '@getstrata/core/contracts/membership';
 import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
@@ -23,7 +23,7 @@ export function workspaceMetadata(
 			throw new Error('Workspace access requires host selection.');
 		},
 		memberships(user: AuthUser) {
-			const userId = Number(user.id);
+			const userId = resolveUserId(user);
 
 			const tokenId = user.tokenId;
 
@@ -62,7 +62,7 @@ export async function requireWorkspaceRole(
 		text: `SELECT role FROM workspace_memberships
 			WHERE tenant_id = app_current_tenant_id() AND user_id = $1 AND status = 'active'
 			FOR SHARE`,
-		params: [actor.id],
+		params: [resolveUserId(actor)],
 	});
 
 	const assured = actor.mfaEnabled === true && Boolean(actor.emailVerifiedAt);
@@ -94,7 +94,7 @@ export async function changeWorkspaceMember(
 		throw new ForbiddenError('Workspace management ability required.');
 	}
 
-	if (Number(actor.id) === change.userId || (change.action === 'role' && role !== 'owner')) {
+	if (resolveUserId(actor) === change.userId || (change.action === 'role' && role !== 'owner')) {
 		throw new ForbiddenError('Workspace change is not permitted.');
 	}
 
@@ -152,7 +152,7 @@ export async function acceptWorkspaceInvite(db: TransactionSession, user: AuthUs
 		text: `UPDATE workspace_memberships SET status = 'active'
 			WHERE tenant_id = app_current_tenant_id() AND user_id = $1 AND status = 'invited'
 			RETURNING user_id`,
-		params: [user.id],
+		params: [resolveUserId(user)],
 	});
 
 	return rows.length === 1;

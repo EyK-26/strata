@@ -194,17 +194,23 @@ describe('explicit tenant metadata admission', () => {
 
 		expect(result.tenant).toEqual(DEFAULT_TENANT);
 	});
-	test('invalid principal ids never trigger a database lookup', async () => {
-		const result = await run(
-			options({
-				auth: { user: { id: 'invalid', role: 'member' }, credentialSource: 'bearer' },
-				userTenantId: async () => {
-					throw new Error('must not query');
-				},
-			}),
-		);
+	test('invalid principal ids never trigger a database lookup or establish a tenant', async () => {
+		for (const id of ['invalid', '01', '1.5', '12x', 0, Number.MAX_SAFE_INTEGER + 1]) {
+			const result = await run(
+				options({
+					auth: { user: { id, role: 'member' }, credentialSource: 'bearer' },
+					userTenantId: async () => {
+						throw new Error('must not query');
+					},
+					resolveTenant: async () => {
+						throw new Error('must not select a guest tenant');
+					},
+				}),
+			);
 
-		expect(result.tenant).toEqual(DEFAULT_TENANT);
+			expect(result.response.status).toBe(403);
+			expect(result.tenant).toBeNull();
+		}
 	});
 	test('audit checksum is a stable SHA256 digest', () => {
 		expect(auditChecksum({ action: 'login' })).toMatch(/^[a-f0-9]{64}$/);
