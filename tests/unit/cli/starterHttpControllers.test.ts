@@ -15,6 +15,14 @@ import { renderScimModule } from '../../../packages/strata-starter/src/renderSci
 import { renderWorkTrackerModule } from '../../../packages/strata-starter/src/renderWorkTracker.ts';
 import profiles from '../../fixtures/scaffolds/auth-rendering-canonical.sha256.json';
 
+function controllerAction(source: string, method: string): string {
+	const start = `  readonly ${method}: BusinessRouteHandler =`;
+
+	const action = source.split(start)[1] ?? '';
+
+	return action.split(/^ {2}readonly \w+: BusinessRouteHandler =/m)[0] ?? '';
+}
+
 function boundaries(source: string): string[] {
 	// Compare the number of guarded handlers and the effective policies preserved by extraction.
 	const calls = source.match(/\bkernel\.route\s*\(/g) ?? [];
@@ -43,6 +51,17 @@ for (const { name, args } of profiles) {
 		expect(boundaries(Object.values(files).join('\n'))).toEqual(boundaries(aggregate));
 		for (const [path, source] of Object.entries(files)) {
 			expect(() => new Bun.Transpiler({ loader: 'ts' }).transformSync(source), path).not.toThrow();
+
+			if (/\/Auth(?:Web)?Controller\.ts$/.test(path)) {
+				const signup = controllerAction(source, 'register');
+
+				const check = signup.indexOf('if (existing)');
+
+				expect(signup.match(/\bhashPassword\(/g) ?? [], path).toHaveLength(1);
+				expect(signup, path).toContain('const hashed = await hashPassword(password);');
+				expect(check, path).toBeGreaterThan(signup.indexOf('hashPassword('));
+				expect(signup, path).toContain('password: hashed');
+			}
 
 			if (path.startsWith('routes/')) {
 				expect(source, path).not.toMatch(/\basync\s*\(/);
@@ -188,10 +207,7 @@ test('generated credential checks share admission without a route-local login wr
 		const source = files[file] ?? '';
 
 		for (const [method, operation] of methods) {
-			const action =
-				source
-					.split(`  readonly ${method}: BusinessRouteHandler =`)[1]
-					?.split(/^ {2}readonly \w+: BusinessRouteHandler =/m)[0] ?? '';
+			const action = controllerAction(source, method);
 
 			expect(action, method).toContain('if (refused)');
 			expect(action, method).toMatch(

@@ -1084,20 +1084,34 @@ try {
 	cookie = csrf.cookie;
 	const raceEmail = `concurrent-${crypto.randomUUID()}@example.test`;
 
-	const raced = await all([
-		request(register, { name: 'Concurrent Signup', email: raceEmail, password }),
-		request(register, { name: 'Concurrent Signup', email: raceEmail, password }),
-	]);
+	const signup = async () => {
+		const started = performance.now();
 
-	for (const response of raced) {
-		await status(response, browser ? 302 : 201, 'concurrent signup remains neutral');
+		const response = await request(register, {
+			name: 'Concurrent Signup',
+			email: raceEmail,
+			password,
+		});
+
+		return { response, elapsedMs: Math.round(performance.now() - started) };
+	};
+
+	const raced = await all([signup(), signup()]);
+
+	const accounts = await withModels((User) => User.where(userPredicate(raceEmail)).count());
+
+	const messages = await deliveredTo(raceEmail);
+
+	for (const { response, elapsedMs } of raced) {
+		await status(
+			response,
+			browser ? 302 : 201,
+			`concurrent signup remains neutral (${elapsedMs}ms, ${accounts} users, ${messages} emails)`,
+		);
 	}
 
-	assert.equal(
-		await withModels((User, _tokens) => User.where(userPredicate(raceEmail)).count()),
-		1,
-	);
-	assert.equal(await deliveredTo(raceEmail), 1, 'Only the winning signup sends verification.');
+	assert.equal(accounts, 1);
+	assert.equal(messages, 1, 'Only the winning signup sends verification.');
 	// Public transactional publication runs AFTER INSERT/readback, before mail.
 	cookie = csrf.cookie;
 	const faultEmail = `rollback-${crypto.randomUUID()}@example.test`;

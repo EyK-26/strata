@@ -194,13 +194,11 @@ ${
 
               const existing = await authServices.directory(_ports).findByEmail?.(email);
 
-              await hashPassword(password);
+              const hashed = await hashPassword(password);
 
               if (existing) {
                 ${registerSuccessExisting}
               }
-
-              const hashed = await hashPassword(password);
 
               ${verify ? 'const verificationMail = ' : ''}await createRegistration(_ports, authServices, { name, email, password: hashed }${verify ? ', "/email/verify"' : ''});
 
