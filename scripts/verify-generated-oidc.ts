@@ -441,6 +441,7 @@ try {
 			assert.ok(value);
 			assert.ok(!encrypted.includes(value), `PKCE cookie disclosed ${name}`);
 		}
+
 		const authorize = await request(start.headers.get('location') ?? '');
 
 		assert.equal(authorize.status, 302);

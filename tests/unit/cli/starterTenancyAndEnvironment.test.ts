@@ -158,7 +158,11 @@ describe('starter tenancy and private environment contract', () => {
 
 			expect(new Set(keys.map((key) => env[key])).size).toBe(keys.length);
 			expect(env.SESSION_SECRET).toBeUndefined();
-			expect(csrfTokenOptionsFromEnvironment(env).secret === env.CSRF_SECRET).toBe(true);
+			const formKey = csrfTokenOptionsFromEnvironment(env).secret;
+
+			expect(formKey).not.toBe(env.CSRF_SECRET);
+			expect(formKey).toBe(csrfTokenOptionsFromEnvironment({ CSRF_SECRET: env.CSRF_SECRET }).secret);
+			expect(formKey).not.toBe(csrfTokenOptionsFromEnvironment({ CSRF_SECRET: 'another-project' }).secret);
 			expect(statSync(join(first, '.env')).mode & 0o777).toBe(0o600);
 			expect(sources).toEqual(sourceFiles(second));
 			expect(sources['.env.example']).toContain('TOKEN_HASH_PEPPER=dev-token-pepper-change-me');

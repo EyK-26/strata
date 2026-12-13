@@ -2,6 +2,7 @@ import type { PersistenceInvocation } from '@getstrata/core/contracts/persistenc
 import type { ScheduledTaskContext } from '@getstrata/core/scheduler/schedule';
 
 const AUTH_CREDENTIAL_TABLES = ['auth_one_time_tokens', 'sessions', 'api_tokens'] as const;
+
 const BATCH_SIZE = 1_000;
 
 type AuthCredentialTable = (typeof AUTH_CREDENTIAL_TABLES)[number];
@@ -16,6 +17,7 @@ function createAuthCredentialPruner(
 	options: AuthCredentialPruningOptions,
 ): (context: ScheduledTaskContext) => Promise<void> {
 	const { invoke } = options;
+
 	const tables = [...new Set(options.tables)];
 
 	for (const table of tables) {

@@ -870,6 +870,7 @@ test('Postgres encryption-key rotation preserves account lookups and MFA', async
 			expect(
 				(await repo.firstOrNull({ lookup: source.lookup(email) }, { withTrashed: true }))?.id,
 			).toBe(row.id);
+
 			if (row.mfa) {
 				expect(rotated.decrypt(row.mfa, 'mfa')).toBe('JBSWY3DPEHPK3PXP');
 			}

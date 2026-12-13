@@ -99,7 +99,9 @@ export { listeners };
 
 function renderScheduleTs(plan: StarterFeaturePlan): string {
 	const tables = starterCredentialTables(plan);
+
 	const rls = plan.decisions.rls && tables.length > 0;
+
 	const pruning = tables.length
 		? `\n    authCredentialPruning: { invoke: app.${rls ? 'operations' : 'invoke'}, tables: ${JSON.stringify(tables)} },`
 		: '';

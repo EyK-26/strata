@@ -67,8 +67,8 @@ test("Basic authentication receives each application's captured MFA codec despit
 	const secret = 'JBSWY3DPEHPK3PXP';
 
 	const codecs = [
-		createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring('11'.repeat(32) })),
-		createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring('22'.repeat(32) })),
+		createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring('11'.repeat(32)) }),
+		createMfaSecretCodec({ KMS_ENCRYPTION_KEYRING: encryptionKeyring('22'.repeat(32)) }),
 	];
 
 	const guards = codecs.map((mfaSecrets, index) => {

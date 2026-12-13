@@ -61,7 +61,9 @@ afterEach(() => {
 describe('starter feature compilation', () => {
 	test('ships credential indexes and pruning only for the installed authentication tables', () => {
 		const cookie = compileStarterFeatures(defaultLayers());
+
 		const rls = compileStarterFeatures(exampleAppLayers('hiroapp'));
+
 		const guest = compileStarterFeatures({ ...defaultLayers(), auth: 'headers', frontend: 'api' });
 
 		expect(renderScheduleTs(cookie)).toContain(

@@ -36,6 +36,7 @@ interface OAuthStateOptions {
 interface OidcPkceSeal {
 	state: string;
 	nonce: string;
+	/** RFC 7636: 43–128 unreserved ASCII characters. */
 	codeVerifier: string;
 }
 
@@ -74,7 +75,8 @@ function readStateCookie(request: Request, name: string): string | null {
 
 	const value = values[0];
 
-	return values.length === 1 && value && encodeURIComponent(value) === value ? value : null;
+	return values.length === 1 && value && value.length <= 4096 &&
+		encodeURIComponent(value) === value ? value : null;
 }
 
 function validLifetime(iat: unknown, exp: unknown, now = Date.now()): boolean {
@@ -123,9 +125,12 @@ function verifySignedState(
 	const [nonce, issuedAtRaw, signature] = parts;
 
 	if (
-		!nonce || !/^[0-9a-f]{48}$/.test(nonce) ||
-		!issuedAtRaw || !/^[1-9][0-9]*$/.test(issuedAtRaw) ||
-		!signature || !/^[0-9a-f]{64}$/.test(signature)
+		!nonce ||
+		!/^[0-9a-f]{48}$/.test(nonce) ||
+		!issuedAtRaw ||
+		!/^[1-9][0-9]*$/.test(issuedAtRaw) ||
+		!signature ||
+		!/^[0-9a-f]{64}$/.test(signature)
 	) {
 		return false;
 	}
@@ -181,13 +186,13 @@ function verifyBrowserState(
 	purpose: StatePurpose,
 	options?: OAuthStateOptions,
 ): boolean {
-	if (!returnedState) {
+	if (!returnedState || returnedState.length > 160) {
 		return false;
 	}
 
 	const cookie = readStateCookie(request, cookieName(name, options));
 
-	if (!cookie) {
+	if (!cookie || cookie.length > 160) {
 		return false;
 	}
 
@@ -236,11 +241,7 @@ function validState(value: unknown): value is string {
 	return typeof value === 'string' && /^[A-Za-z0-9._~-]{1,512}$/.test(value);
 }
 
-function validPkceValues(
-	state: unknown,
-	nonce: unknown,
-	codeVerifier: unknown,
-): boolean {
+function validPkceValues(state: unknown, nonce: unknown, codeVerifier: unknown): boolean {
 	return (
 		validState(state) &&
 		typeof nonce === 'string' &&
@@ -265,13 +266,16 @@ function sealOidcPkceCookie(payload: OidcPkceSeal, options?: OAuthStateOptions):
 
 	cipher.setAAD(PKCE_AAD);
 	const ciphertext = Buffer.concat([
-		cipher.update(JSON.stringify({
-			state: payload.state,
-			nonce: payload.nonce,
-			codeVerifier: payload.codeVerifier,
-			iat,
-			exp: iat + OAUTH_STATE_TTL_MS,
-		}), 'utf8'),
+		cipher.update(
+			JSON.stringify({
+				state: payload.state,
+				nonce: payload.nonce,
+				codeVerifier: payload.codeVerifier,
+				iat,
+				exp: iat + OAUTH_STATE_TTL_MS,
+			}),
+			'utf8',
+		),
 		cipher.final(),
 	]);
 
@@ -345,7 +349,9 @@ function unsealOidcPkceValue(
 
 	if (
 		Object.keys(payload).length !== 5 ||
-		Object.keys(payload).some((key) => !['state', 'nonce', 'codeVerifier', 'iat', 'exp'].includes(key)) ||
+		Object.keys(payload).some(
+			(key) => !['state', 'nonce', 'codeVerifier', 'iat', 'exp'].includes(key),
+		) ||
 		!validPkceValues(payload.state, payload.nonce, payload.codeVerifier) ||
 		!validLifetime(payload.iat, payload.exp)
 	) {

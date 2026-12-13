@@ -83,7 +83,10 @@ function oidcRoutes(succeeds = true) {
 				expect(code).toBe('synthetic-code');
 				expect(redirectUri).toBe('https://app.example.test/auth/oidc/callback');
 				expect(pkce).toEqual(handshake);
-				if (!succeeds) throw new Error('Synthetic IdP rejection');
+
+				if (!succeeds) {
+throw new Error('Synthetic IdP rejection');
+}
 
 				return { providerUserId: 'member', email: 'member@example.test', name: 'Member' };
 			}

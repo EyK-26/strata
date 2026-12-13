@@ -29,13 +29,18 @@ const tables = ['auth_one_time_tokens', 'sessions', 'api_tokens'] as const;
 
 test('generated credential pruning bounds and retries native RLS deletes', async () => {
 	const isolated = await createIsolatedPostgres('auth_pruning');
+
 	const admin = new SQL(isolated.url);
+
 	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
+
 	let owner: Awaited<ReturnType<typeof createNativePersistenceApplication>> | undefined;
 
 	try {
 		const plan = compileStarterFeatures(exampleAppLayers('hiroapp'));
+
 		const schema = renderStarterSchemaMigration(plan);
+
 		const indexes = renderAuthCredentialIndexesMigration(plan);
 
 		await runGeneratedMigration(admin, schema, 'up');
@@ -74,7 +79,9 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 		);
 
 		const quarterHour = 15 * 60 * 1_000;
+
 		const tick = new Date((Math.floor(Date.now() / quarterHour) - 3) * quarterHour);
+
 		const expired = new Date(tick.getTime() - 60_000);
 
 		await admin.unsafe("INSERT INTO tenant(id,slug) VALUES (1,'one'),(2,'two')");
@@ -114,6 +121,7 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 			invoke: async (_envelope, work) => work(),
 			authCredentialPruning: { invoke, tables },
 		});
+
 		const run = (now: Date) => runDueScheduledTasks(schedule, now, { coordination: 'single-runner' });
 
 		await admin.unsafe(`REVOKE DELETE ON api_tokens FROM ${operations.role}`);

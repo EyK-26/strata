@@ -256,7 +256,7 @@ function resolveFieldEncryptionKeyring(
 	}
 
 	try {
-		if (!raw || !raw.trim() || raw.length > 16384 || env.KMS_ENCRYPTION_KEY?.trim()) {
+		if (!raw?.trim() || raw.length > 16384 || env.KMS_ENCRYPTION_KEY?.trim()) {
 			throw new Error('Invalid configuration');
 		}
 

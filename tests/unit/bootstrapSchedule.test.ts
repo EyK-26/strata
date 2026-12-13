@@ -101,7 +101,9 @@ describe('bootstrap schedule', () => {
 				throw new Error('ordinary invocation must not run credential pruning');
 			},
 		};
+
 		const table = 'sessions';
+
 		const due = new Date('2026-01-02T03:15:00Z');
 
 		const task = createAppSchedule({

@@ -122,6 +122,11 @@ describe('oauth browser state', () => {
 				'only.two',
 				`${valid}.extra`,
 				`${valid}x`,
+				valid.replace(`.${now}.`, `.${now}junk.`),
+				valid.replace(`.${now}.`, `.0${now}.`),
+				valid.replace(`.${now}.`, `.${now}e0.`),
+				valid.slice(0, -64) + valid.slice(-64).toUpperCase(),
+				signed(String(now), nonce.toUpperCase()),
 				valid.toUpperCase(),
 				signed(String(now), ''),
 				signed(String(now), 'b'.repeat(47)),
@@ -181,6 +186,7 @@ describe('oauth browser state', () => {
 				expect(cookie).toContain('Path=/; HttpOnly;');
 				expect(cookie).not.toContain('Domain=');
 				expect(cleared).toContain('Max-Age=0');
+
 				if (production || name === 'saml_state') {
 					expect(cookie).toContain('; Secure');
 					expect(cleared).toContain('; Secure');
@@ -220,10 +226,17 @@ describe('oauth browser state', () => {
 			expect(sealOidcPkceCookie(handshake).startsWith('__Host-oidc_pkce=')).toBe(true);
 			expect(clearOidcPkceCookie().startsWith('__Host-oidc_pkce=')).toBe(true);
 		} finally {
-			if (appEnv === undefined) delete process.env.APP_ENV;
-			else process.env.APP_ENV = appEnv;
-			if (secret === undefined) delete process.env.OAUTH_STATE_SECRET;
-			else process.env.OAUTH_STATE_SECRET = secret;
+			if (appEnv === undefined) {
+delete process.env.APP_ENV;
+} else {
+process.env.APP_ENV = appEnv;
+}
+
+			if (secret === undefined) {
+delete process.env.OAUTH_STATE_SECRET;
+} else {
+process.env.OAUTH_STATE_SECRET = secret;
+}
 		}
 	});
 
@@ -242,6 +255,7 @@ describe('oauth browser state', () => {
 			expect(first).not.toContain(secret);
 			expect(decoded).not.toContain(secret);
 		}
+
 		expect(readOidcPkceCookie(request(`other=1; ${pair(first)}`), handshake.state, options))
 			.toEqual({ nonce: handshake.nonce, codeVerifier: verifier });
 		expect(readOidcPkceCookie(request(pair(first)), 'other-state', options)).toBeNull();
@@ -267,6 +281,7 @@ describe('oauth browser state', () => {
 				request(`oidc_pkce=v1.${changed.toString('base64url')}`), handshake.state, options,
 			)).toBeNull();
 		}
+
 		const legacyBody = Buffer.from(JSON.stringify({ ...handshake, iat: Date.now() }))
 			.toString('base64url');
 
@@ -300,6 +315,7 @@ describe('oauth browser state', () => {
 			payload.nonce += 'x';
 			cookie = sealedPayload(payload);
 		}
+
 		const encoded = cookie.split('v1.')[1] ?? '';
 
 		const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
