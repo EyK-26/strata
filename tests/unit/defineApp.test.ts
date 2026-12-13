@@ -764,11 +764,33 @@ test('a blank or undefined variable falls back to the application default, and c
 	expect(boot.config.appUrl).toBe('http://localhost:3000');
 });
 
+test('Redis entries are independent of the array store capacity', async () => {
+	const {
+		app: { bootstrapApp },
+	} = await fixture();
+
+	const boot = await bootstrapApp({
+		environment: {
+			...process.env,
+			DATABASE_URL: UNOPENED_POSTGRES.url,
+			CACHE_DRIVER: 'redis',
+			REDIS_URL: 'redis://127.0.0.1:1',
+			CACHE_MAX_ENTRIES: '10001',
+		},
+		migrate: false,
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	});
+
+	expect(boot.context.config.get('cache.driver')).toBe('redis');
+});
+
 test.each([
 	[
-		'a Redis cache limit',
-		{ CACHE_DRIVER: 'redis', REDIS_URL: 'redis://127.0.0.1:1', CACHE_MAX_ENTRIES: '10001' },
-		new RangeError('maxEntries must be between 1 and 10000.'),
+		'a Redis cache without REDIS_URL',
+		{ CACHE_DRIVER: 'redis', REDIS_URL: undefined },
+		new Error('CACHE_DRIVER="redis" requires REDIS_URL to be set.'),
 	],
 	[
 		'a Redis queue without REDIS_URL',

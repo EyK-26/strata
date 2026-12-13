@@ -22,9 +22,10 @@ interface CacheStore {
 		tags: string[],
 		ttlMs?: number | null,
 	): Promise<T>;
-	flushTags(tags: string[]): Promise<number>;
+	/** Generation invalidations acknowledge completion rather than count removed entries. */
+	flushTags(tags: string[]): Promise<void>;
 	invalidate(key: string): Promise<boolean>;
-	invalidateByPrefix(prefix: string): Promise<number>;
+	invalidateByPrefix(prefix: string): Promise<void>;
 	clear(): Promise<void>;
 	size(): Promise<number>;
 }

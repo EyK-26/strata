@@ -13,7 +13,11 @@ function routes({ cachedJson, dependencies }: ModuleRouteContext, mode: string):
       GET: (request: Request) => cachedJson(key, async () => ({ loads: ++loads }), tagged ? [tag] : [], request),
     };
     result[`${path}/invalidate`] = {
-      GET: async () => Response.json(tagged ? await dependencies.cache.tags(tag).flush() : await dependencies.cache.forget(key)),
+      GET: async () => {
+        if (!tagged) return Response.json(await dependencies.cache.forget(key));
+        await dependencies.cache.tags(tag).flush();
+        return new Response(null, { status: 204 });
+      },
     };
   }
   let attempts = 0;

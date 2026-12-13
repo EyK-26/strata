@@ -6,7 +6,10 @@ import { ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
+import {
+	createCsrfTokenCookie,
+	csrfTokenOptionsFromEnvironment,
+} from '@getstrata/core/http/csrfToken';
 import { applyMiddlewareToRoutes } from '@getstrata/core/http/middleware';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';

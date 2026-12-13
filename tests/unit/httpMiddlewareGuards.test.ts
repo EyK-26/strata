@@ -48,8 +48,9 @@ describe('csrfMiddleware token configuration', () => {
 
 		const missing = new TypeError('Explicit CSRF token configuration is required.');
 
-		const read = await middleware(new Request('http://example.test/about'), async () =>
-			new Response('no form'),
+		const read = await middleware(
+			new Request('http://example.test/about'),
+			async () => new Response('no form'),
 		);
 
 		expect(read.headers.has('set-cookie')).toBe(false);

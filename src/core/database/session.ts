@@ -1,7 +1,7 @@
 import type { DatabaseCapabilities, SqlStatement, TransactionOptions } from './driverPorts';
 import type { BoundRegistry } from './modelRegistry';
 import type { SqlDialect } from './sqlDialects';
-import type { TransactionSession } from './transactionSession';
+import type { AfterCommitBatch, TransactionSession } from './transactionSession';
 
 interface DatabaseSession extends BoundRegistry {
 	readonly dialect: SqlDialect;
@@ -21,4 +21,4 @@ export type {
 	SqlStatement,
 	TransactionOptions,
 } from './driverPorts';
-export type { DatabaseSession, TransactionSession };
+export type { AfterCommitBatch, DatabaseSession, TransactionSession };

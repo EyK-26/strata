@@ -16,7 +16,7 @@ import { BaseRepository } from '@getstrata/core/database/baseRepository';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineTable } from '@getstrata/core/database/table';
-import { ValidationError, ForbiddenError } from '@getstrata/core/errors/http';
+import { BadRequestError, ForbiddenError, ValidationError } from '@getstrata/core/errors/http';
 import { etagFromResource } from '@getstrata/core/http/etag';
 import type { RouteRequest } from '@getstrata/core/http/route';
 import {
@@ -268,7 +268,7 @@ for (const kind of ['numeric', 'key'] as const) {
 
 		await assert.rejects(
 			() => invalid(request('GET', {}, kind === 'numeric' ? 'invalid' : ' ')),
-			ValidationError,
+			kind === 'numeric' ? ValidationError : BadRequestError,
 		);
 		assert.equal(calls, 0);
 		const missing =

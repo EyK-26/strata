@@ -40,8 +40,14 @@ async function assertModuleCachedJson(
 			assert.equal(same.headers.get('etag'), etag);
 			const invalidated = await read(`${path}/invalidate`);
 
-			assert.equal(invalidated.status, 200);
-			assert.equal(await invalidated.json(), tagged ? 1 : true);
+			assert.equal(invalidated.status, tagged ? 204 : 200);
+
+			if (tagged) {
+				assert.equal(await invalidated.text(), '');
+			} else {
+				assert.equal(await invalidated.json(), true);
+			}
+
 			const changed = await read(path, { 'if-none-match': etag });
 
 			assert.equal(changed.status, 200);

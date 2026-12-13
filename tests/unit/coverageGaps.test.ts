@@ -309,13 +309,15 @@ describe('coverage gap helpers', () => {
 		expect(emailRule()('field', 1, {})).toContain('valid email');
 		expect(emailRule()('field', undefined, {})).toBeUndefined();
 		expect(integerRule()('field', '', {})).toBeUndefined();
-		expect(stringRule()('name', null, {})).toBeUndefined(); 
+		expect(stringRule()('name', null, {})).toBeUndefined();
 		expect(minLength(2)('name', 1, {})).toBeUndefined();
 		expect(maxLength(2)('name', 1, {})).toBeUndefined();
 		expect(integerRange(1, 3)('count', 2, {})).toBeUndefined();
 		expect(positiveIntegerRule()('count', 3, {})).toBeUndefined();
 
-		expect(validateObject({ amount: 42, other: 1 }, { amount: [optional()] })).toEqual({ amount: 42 });
+		expect(validateObject({ amount: 42, other: 1 }, { amount: [optional()] })).toEqual({
+			amount: 42,
+		});
 		expect(isPublicReadsEnabled()).toBeTypeOf('boolean');
 		expect(guestCanViewResource()).toBe(isPublicReadsEnabled());
 		logSecurityEvent('coverage.ping', { ok: true });

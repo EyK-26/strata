@@ -31,7 +31,13 @@ const options = (namespace = `m23:${randomUUID()}:`) => ({
 	namespace,
 	ttlMs: 60000,
 	maxEntries: 50,
-	redis: { leaseMs: 60, fillTimeoutMs: 150, waitTimeoutMs: 1000, pollMs: 5, metadataTtlMs: 2000 },
+	redis: {
+		leaseMs: 60,
+		fillTimeoutMs: 150,
+		waitTimeoutMs: 1000,
+		pollMs: 5,
+		generationRetentionMs: 2000,
+	},
 });
 
 redis('application-owned real Redis cache', () => {
@@ -54,7 +60,7 @@ redis('application-owned real Redis cache', () => {
 
 		let nestedHit: unknown;
 
-		let nestedFlushed: unknown;
+		let nestedFlushed = false;
 
 		let loaderSignal: AbortSignal | undefined;
 
@@ -153,7 +159,8 @@ redis('application-owned real Redis cache', () => {
 									.tags('nested-tag')
 									.remember('nested', async () => 'nested-value');
 								nestedHit = await cache.get('nested');
-								nestedFlushed = await cache.tags('nested-tag').flush();
+								await cache.tags('nested-tag').flush();
+								nestedFlushed = (await cache.get('nested')) === undefined;
 								events.push('loader.nested');
 							} catch (error) {
 								nestedError = error;
@@ -209,7 +216,7 @@ redis('application-owned real Redis cache', () => {
 				'captured execution resource remains usable after store timeout',
 			);
 			assert.equal(nestedHit, 'nested-value');
-			assert.equal(nestedFlushed, 1);
+			assert.equal(nestedFlushed, true);
 			assert.equal(
 				nestedValue,
 				'nested-value',
@@ -335,7 +342,7 @@ redis('application-owned real Redis cache', () => {
 		const settings = options();
 
 		settings.redis.fillTimeoutMs = 2000;
-		settings.redis.metadataTtlMs = 4000;
+		settings.redis.generationRetentionMs = 4000;
 		const dedupRelease = deferred();
 
 		const entered = deferred();

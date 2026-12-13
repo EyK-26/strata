@@ -7,7 +7,10 @@ import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { convertAppRoutesToBunRoutes, createWebServer } from '@getstrata/bootstrap/web/server';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
-import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
+import {
+	createCsrfTokenCookie,
+	csrfTokenOptionsFromEnvironment,
+} from '@getstrata/core/http/csrfToken';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 
@@ -142,7 +145,7 @@ describe('native registered-route preflights', () => {
 				'/read': (request: Request) => {
 					calls++;
 
-					return new Response(request.method, { headers: { 'x-example': 'read' } });
+					return new Response(request.method, { headers: { 'x-example': 'read', 'x-dispatched': request.method } });
 				},
 				'/things/:id': {
 					PATCH: () => {
@@ -180,10 +183,19 @@ describe('native registered-route preflights', () => {
 			};
 
 			for (const method of ['POST', 'PATCH', 'OPTIONS', 'TRACE']) {
-				const response = await fetch(`${url}/read`, { method, headers });
+				const response = await fetch(`${url}/read`, {
+					method,
+					headers: method === 'TRACE' ? {} : headers,
+				});
 
 				expect(response.status).toBe(200);
-				expect(await response.text()).toBe(method);
+				expect(response.headers.get('x-dispatched')).toBe(method);
+				// Bun can suppress the TRACE body. Check dispatch independently of the body.
+				if (method !== 'TRACE') {
+					expect(await response.text()).toBe(method);
+				} else {
+					expect(['', 'TRACE']).toContain(await response.text());
+				}
 			}
 
 			expect(calls).toBe(6);

@@ -24,7 +24,10 @@ import {
 } from '@getstrata/core/contracts/serviceTokens';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { throttleAddressIdentity } from '@getstrata/core/http/clientIp';
-import { createCsrfTokenCookie, csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
+import {
+	createCsrfTokenCookie,
+	csrfTokenOptionsFromEnvironment,
+} from '@getstrata/core/http/csrfToken';
 import { createLoginThrottleMiddleware } from '@getstrata/core/http/loginThrottleMiddleware';
 import {
 	assertMemoryThrottleStoreOptions,

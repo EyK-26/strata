@@ -23,9 +23,22 @@ function entryTags(tags: Iterable<string>): string[] {
 	return distinct;
 }
 
+/** Invalidations have no entry cardinality limit, including expanded tenant aliases. */
+function invalidationTags(tags: Iterable<string>): string[] {
+	const distinct = Array.from(new Set(tags));
+
+	if (
+		distinct.some((tag) => typeof tag !== 'string' || Buffer.byteLength(tag) > CACHE_TAG_MAX_BYTES)
+	) {
+		throw new RangeError(`Cache tags support at most ${CACHE_TAG_MAX_BYTES} bytes each.`);
+	}
+
+	return distinct;
+}
+
 /** A stored value serves a tagged read only when it carries every tag the reader asked for. */
 function carriesTags(stored: ReadonlySet<string>, requested: readonly string[]): boolean {
 	return requested.every((tag) => stored.has(tag));
 }
 
-export { CACHE_ENTRY_MAX_TAGS, CACHE_TAG_MAX_BYTES, carriesTags, entryTags };
+export { CACHE_ENTRY_MAX_TAGS, CACHE_TAG_MAX_BYTES, carriesTags, entryTags, invalidationTags };

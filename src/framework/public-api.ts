@@ -74,6 +74,8 @@ export {
 export type {
 	AfterCommitRepositoryContext,
 	AfterCommitRepositoryListener,
+	AfterCommitRepositoryRegistration,
+	AfterCommitRepositoryScheduler,
 	BoundModel,
 	ForceDeletedRow,
 	ModelBinding,

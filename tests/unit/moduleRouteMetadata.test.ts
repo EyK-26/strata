@@ -5,7 +5,6 @@ import {
 	composeRouteMaps,
 	getRouteInventory,
 } from '@getstrata/bootstrap/routePlan';
-
 import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
 
 import { attachRouteInventory } from '../../src/bootstrap/routeCompiler';

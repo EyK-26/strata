@@ -202,7 +202,13 @@ test('noncallable declared effect services reject before native pools or reposit
 		},
 	});
 
-	for (const kind of ['transactional', 'afterCommit'] as const) {
+	for (const [kind, invalid] of [
+		['transactional', { notAFunction: true }],
+		['afterCommit', null],
+		['afterCommit', 1],
+		['afterCommit', { notAFunction: true }],
+		['afterCommit', { register: 1 }],
+	] as const) {
 		const token = createServiceToken<unknown>(`invalid.effect.${kind}`);
 
 		const bindings = createDatabaseBindings({
@@ -216,7 +222,7 @@ test('noncallable declared effect services reject before native pools or reposit
 
 		const app = createApplication({
 			providers: [],
-			services: [valueService(token, { notAFunction: true }), ...bindings],
+			services: [valueService(token, invalid), ...bindings],
 			overrides: bindings.flatMap((item) =>
 				item.kind === 'resource'
 					? [

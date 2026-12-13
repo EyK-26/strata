@@ -14,14 +14,14 @@ describe('testHelpers', () => {
 		expect(await cache.flush()).toBeUndefined();
 		expect(await cache.getOrSet('key', async () => 'loaded')).toBe('loaded');
 		expect(await cache.invalidate('key')).toBe(true);
-		expect(await cache.invalidateByPrefix('prefix:')).toBe(0);
+		expect(await cache.invalidateByPrefix('prefix:')).toBeUndefined();
 		expect(await cache.clear()).toBeUndefined();
 		expect(await cache.size()).toBe(0);
 
 		const tagged = cache.tags('reports');
 
 		expect(await tagged.remember('tagged', async () => 'tagged-value')).toBe('tagged-value');
-		expect(await tagged.flush()).toBe(0);
+		expect(await tagged.flush()).toBeUndefined();
 	});
 
 	test('createMockCache accepts overrides', async () => {
@@ -30,7 +30,7 @@ describe('testHelpers', () => {
 			forget: async () => false,
 			flush: async () => undefined,
 			invalidate: async () => false,
-			invalidateByPrefix: async () => 2,
+			invalidateByPrefix: async () => undefined,
 			clear: async () => undefined,
 			size: async () => 5,
 		});
@@ -41,14 +41,14 @@ describe('testHelpers', () => {
 		expect(await cache.flush()).toBeUndefined();
 		expect(await cache.getOrSet('key', async () => 'loaded')).toBe('loaded');
 		expect(await cache.invalidate('key')).toBe(false);
-		expect(await cache.invalidateByPrefix('prefix:')).toBe(2);
+		expect(await cache.invalidateByPrefix('prefix:')).toBeUndefined();
 		expect(await cache.clear()).toBeUndefined();
 		expect(await cache.size()).toBe(5);
 
 		const tagged = cache.tags('reports');
 
 		expect(await tagged.remember('tagged', async () => 'tagged-value')).toBe('tagged-value');
-		expect(await tagged.flush()).toBe(0);
+		expect(await tagged.flush()).toBeUndefined();
 	});
 
 	test('createMockDependencies wraps container, cache, and storage', () => {
