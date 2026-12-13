@@ -111,13 +111,16 @@ describe('createWebServer', () => {
 							error: { name: 'Error' },
 						});
 					}
+
 					if (errorDetails) {
 						expect(String(logged.mock.calls[0]?.[0])).toContain('hook exploded');
 						expect(String(logged.mock.calls[1]?.[0])).toContain('fallback exploded');
 						expect(entries.every((entry) => typeof entry.error.stack === 'string')).toBe(true);
 					} else {
-						expect(entries.map((entry) => entry.error.message))
-							.toEqual(['[redacted]', '[redacted]']);
+						expect(entries.map((entry) => entry.error.message)).toEqual([
+							'[redacted]',
+							'[redacted]',
+						]);
 						expect(entries.every((entry) => entry.error.stack === undefined)).toBe(true);
 						expect(JSON.stringify(entries)).not.toContain('/srv/app/secret.ts');
 						expect(JSON.stringify(entries)).not.toContain('hook exploded');
