@@ -258,7 +258,8 @@ export function compileStarterFeatures(
 			...(jwt ? ['jwt'] : []),
 			...(cookie ? ['session'] : []),
 		]),
-		sessionSecret: cookie,
+		// React flash messages are signed even when authentication uses no session.
+		sessionSecret: cookie || serverViews,
 		tenantUsers: tenantTable && users,
 		cookieVerification: cookie && layers.extras.emailVerification,
 		jsonVerification: (bearerApi || jsonCookieAccounts) && layers.extras.emailVerification,

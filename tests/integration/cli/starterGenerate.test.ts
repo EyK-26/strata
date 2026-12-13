@@ -485,7 +485,8 @@ describe('create-strata generate', () => {
 			);
 			const environment = await readFile(join(app, '.env.example'), 'utf8');
 
-			expect(environment.includes('\nSESSION_SECRET=')).toBe(auth.includes('cookie'));
+			expect(environment).toContain('\nSESSION_SECRET=');
+			expect(environment).not.toContain('\nCSRF_SECRET=');
 		}
 	});
 

@@ -32,7 +32,11 @@ import {
 } from '../../../packages/strata-starter/src/parseArgs.ts';
 import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
 import { renderEnvExample } from '../../../packages/strata-starter/src/renderEnvironment.ts';
-import { TENANCY_DRIVERS } from '../../../packages/strata-starter/src/types.ts';
+import {
+	AUTH_STACKS,
+	FRONTENDS,
+	TENANCY_DRIVERS,
+} from '../../../packages/strata-starter/src/types.ts';
 
 const directories: string[] = [];
 
@@ -180,6 +184,31 @@ describe('starter tenancy and private environment contract', () => {
 		} finally {
 			log.mockRestore();
 			error.mockRestore();
+		}
+	});
+
+	test('each frontend and auth stack generates one key for the selected HTTP features', () => {
+		for (const frontend of FRONTENDS) {
+			for (const auth of AUTH_STACKS) {
+				const plan = compileStarterFeatures({ ...defaultLayers(), frontend, auth });
+
+				const directory = temporaryDirectory();
+
+				createProjectEnvironment(directory, 'app', plan);
+				const env = readEnvironment(directory);
+
+				const session = frontend === 'react' || auth.includes('cookie');
+
+				const required = session ? 'SESSION_SECRET' : 'CSRF_SECRET';
+
+				const unused = session ? 'CSRF_SECRET' : 'SESSION_SECRET';
+
+				expect(env[required]).toMatch(/^[0-9a-f]{64}$/);
+				expect(env[unused]).toBeUndefined();
+				expect(plan.decisions.cookie).toBe(auth.includes('cookie'));
+				expect(renderEnvExample('app', plan)).toContain(`\n${required}=`);
+				expect(renderEnvExample('app', plan)).not.toContain(`\n${unused}=`);
+			}
 		}
 	});
 

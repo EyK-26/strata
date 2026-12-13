@@ -26,6 +26,9 @@ import { installGeneratedAppDependencies } from '../unit/cli/helpers';
 for (const [frontend, auth, tenancy] of [
 	['api', 'headers', 'none'],
 	['react', 'cookie', 'none'],
+	['react', 'headers', 'none'],
+	['react', 'jwt', 'rls'],
+	['api', 'cookie-token', 'none'],
 	['api', 'headers', 'rls'],
 	['api', 'token', 'rls'],
 	['react', 'cookie', 'rls'],
@@ -121,6 +124,8 @@ for (const [frontend, auth, tenancy] of [
 
 				const cookie = auth.includes('cookie');
 
+				const session = frontend === 'react' || cookie;
+
 				const token = auth.includes('token');
 
 				const jwt = auth.includes('jwt');
@@ -132,7 +137,7 @@ for (const [frontend, auth, tenancy] of [
 					'AUTH_DEV_HEADERS=false',
 					'MAIL_DRIVER=smtp',
 					'TOKEN_HASH_PEPPER',
-					...(cookie ? ['SESSION_SECRET'] : ['CSRF_SECRET']),
+					session ? 'SESSION_SECRET' : 'CSRF_SECRET',
 					...(auth !== 'headers' && !cookie ? ['SIGNED_URL_SECRET'] : []),
 					...(token ? ['API_TOKEN_DEFAULT_EXPIRY_DAYS'] : []),
 					...(jwt ? ['JWT_SECRET'] : []),
@@ -219,10 +224,13 @@ for (const [frontend, auth, tenancy] of [
 import {bootstrapApp} from "./src/bootstrap/createApp.ts";
 import {STARTER_AUTH_SERVICES} from "./src/bootstrap/auth.ts";
 assert.equal(process.env.PRODUCTION_ENV_FILE_SENTINEL,undefined,"Production proof must not load development env files");
-if(process.env.FRONTEND_MODE==="api"){
+if(process.env.FRONTEND_MODE==="api" && !process.env.PROBE_AUTH.includes("cookie")){
  assert.equal(process.env.SESSION_SECRET,undefined,"API-only boot must not require a cookie key");
  assert.equal(process.env.OAUTH_STATE_SECRET,undefined,"API-only boot must not borrow a browser-state key");
  assert.ok(process.env.CSRF_SECRET,"Cookieless unsafe requests retain their explicit CSRF key");
+}else{
+ assert.ok(process.env.SESSION_SECRET,"React flash and cookie authentication require a key");
+ assert.equal(process.env.CSRF_SECRET,undefined,"CSRF uses a purpose key derived from SESSION_SECRET");
 }
 assert.equal(process.env.MIGRATION_DATABASE_URL,undefined,"No admin credential defaults");
 assert.equal(process.env.STRATA_APP_PASSWORD,undefined);
@@ -253,7 +261,7 @@ try {
 					const env: Record<string, string | undefined> = {
 						PATH: process.env.PATH,
 						PROBE_AUTH: auth,
-						...(cookie
+						...(session
 							? { SESSION_SECRET: randomBytes(48).toString('base64') }
 							: { CSRF_SECRET: randomBytes(48).toString('base64') }),
 						...(auth !== 'headers' && !cookie

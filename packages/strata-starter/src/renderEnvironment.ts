@@ -141,9 +141,7 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 
 	if (decisions.sessionSecret) {
 		lines.push('SESSION_SECRET=dev-session-secret-change-me-please-32ch');
-	}
-
-	if (!decisions.cookie) {
+	} else {
 		lines.push('CSRF_SECRET=dev-csrf-secret-change-me-please-32chars');
 	}
 
