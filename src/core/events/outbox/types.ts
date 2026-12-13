@@ -7,6 +7,7 @@ import type { PersistenceInvocation, SelectedSession } from '../../contracts/per
 import type { TransactionSession } from '../../database/session';
 import type { TenantContext } from '../../tenant/tenantContext';
 
+import type { DeliveryFailureCode } from './diagnostics';
 import type { SqlOutbox } from './sqlOutbox';
 
 interface DurableEvent {
@@ -32,6 +33,12 @@ interface OutboxDeliverySnapshot {
 	readonly status: OutboxDeliveryStatus;
 	readonly attempts: number;
 	readonly maxAttempts: number;
+}
+
+interface FailedOutboxDelivery extends Pick<OutboxDeliverySnapshot, 'attempts' | 'maxAttempts'> {
+	readonly eventId: string;
+	readonly listenerName: string;
+	readonly errorCode: DeliveryFailureCode | null;
 }
 
 const ownerBrand: unique symbol = Symbol('sql.outbox.owner');
@@ -77,6 +84,7 @@ interface EventRow {
 	version: number;
 	tenant_id: number | null;
 	payload: string;
+	traceparent: string | null;
 	created_at: number;
 	publication_token: string;
 }
@@ -94,6 +102,7 @@ export type {
 	DurableEvent,
 	DurableListener,
 	EventRow,
+	FailedOutboxDelivery,
 	OutboxDeliverySnapshot,
 	OutboxDeliveryStatus,
 	SqlOutboxBindingOptions,

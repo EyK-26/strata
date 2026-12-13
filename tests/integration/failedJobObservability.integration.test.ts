@@ -628,7 +628,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			`GRANT SELECT ON strata_outbox_event,strata_outbox_delivery TO "${role.role}";GRANT DELETE ON strata_outbox_delivery TO "${role.role}"`,
 		);
 		await admin.unsafe(
-			"INSERT INTO strata_outbox_event VALUES('tenant-1','private',1,1,'private',1,'one'),('tenant-2','private',1,2,'private',1,'two');INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at)VALUES('tenant-1','listener','pending',3,1),('tenant-2','listener','pending',3,1)",
+			"INSERT INTO strata_outbox_event (id, name, version, tenant_id, payload, created_at, publication_token) VALUES('tenant-1','private',1,1,'private',1,'one'),('tenant-2','private',1,2,'private',1,'two');INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at)VALUES('tenant-1','listener','pending',3,1),('tenant-2','listener','pending',3,1)",
 		);
 		const platform = createOwnedReadOnlyObservation(
 			native.application,
