@@ -170,22 +170,14 @@ function changesFor(
 	// Never change an existing migration, even when it still matches the template.
 	required(root, `${migrations}/0001_starter_schema.ts`);
 	required(root, `${migrations}/0008_auth_credential_indexes.ts`);
-	if (
-		before.decisions.token !== after.decisions.token ||
-		before.decisions.saml !== after.decisions.saml ||
-		before.decisions.schemaTenants !== after.decisions.schemaTenants
-	) {
+	const migration = renderCapabilityMigration(before, after);
+
+	if (migration) {
 		const name = migrationName(root, command);
 
 		const file = `${migrations}/${name}.ts`;
 
-		const content = renderCapabilityMigration(name, before, after);
-
-		if (!content || read(root, file) !== undefined) {
-			throw new Error(`Cannot append migration ${file}.`);
-		}
-
-		changes.push({ file, content });
+		changes.push({ file, content: migration(name) });
 		owned.add(file);
 	}
 
@@ -204,7 +196,7 @@ function changesFor(
 	return changes;
 }
 
-export function applyChanges(root: string, changes: Change[]) {
+export function applyChanges(root: string, changes: Change[], move = renameSync) {
 	const staging = mkdtempSync(join(root, '.strata/install-'));
 
 	const completed: Change[] = [];
@@ -246,11 +238,11 @@ export function applyChanges(root: string, changes: Change[]) {
 			}
 
 			if (change.original !== undefined) {
-				renameSync(target, join(staging, `${index}.old`));
+				move(target, join(staging, `${index}.old`));
 			}
 
 			completed.push(change);
-			renameSync(join(staging, String(index)), target);
+			move(join(staging, String(index)), target);
 		}
 	} catch (error) {
 		try {
@@ -260,7 +252,7 @@ export function applyChanges(root: string, changes: Change[]) {
 				if (change.original === undefined) {
 					rmSync(target, { force: true });
 				} else {
-					renameSync(join(staging, `${index}.old`), target);
+					move(join(staging, `${index}.old`), target);
 				}
 			}
 

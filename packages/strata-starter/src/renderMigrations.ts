@@ -549,10 +549,9 @@ export default migration;
 
 /** Append changes only. Installed projects may already have applied their starter migrations. */
 function renderCapabilityMigration(
-	name: string,
 	before: StarterFeaturePlan,
 	after: StarterFeaturePlan,
-): string | undefined {
+) {
 	const up: string[] = [];
 
 	const down: string[] = [];
@@ -592,7 +591,7 @@ function renderCapabilityMigration(
 			.map((sql) => `    await db.unsafe(${JSON.stringify(sql.replace('CREATE TABLE IF NOT EXISTS ', 'CREATE TABLE '))});`)
 			.join('\n');
 
-	return `import type { Migration } from "@getstrata/core/database/migrations/types";
+	return (name: string) => `import type { Migration } from "@getstrata/core/database/migrations/types";
 
 export default {
   name: ${JSON.stringify(name)},

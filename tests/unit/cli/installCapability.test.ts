@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
@@ -69,6 +70,8 @@ test('installers compose, preserve registration and leave applied migrations and
 		expect(sql).toContain('idx_api_tokens_expiry');
 		expect(sql).not.toContain('CREATE TABLE users');
 		expect(install('install:api')).toEqual([]);
+		expect(await runCreateStrata(['install:api'], root)).toBe(0);
+		expect(await runCreateStrata(['install:api', '--force'], root)).toBe(1);
 		expect(install('install:oidc')).toContain('src/config/auth.ts');
 		expect(install('install:saml')).toContain('src/db/migrations/0044_install_saml.ts');
 		expect(install('install:scim')).toContain('src/config/auth.ts');
@@ -142,5 +145,79 @@ test('a change discovered during replacement rolls back earlier writes and new f
 		expect(readdirSync(join(root, '.strata'))).toEqual([]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('installer refuses incomplete projects, unsupported guards and invalid provenance', () => {
+	const { root, read, install, cleanup } = project([]);
+
+	try {
+		const manifest = 'strata.layers.json';
+
+		const original = read(manifest);
+
+		const file = join(root, manifest);
+
+		writeFileSync(file, '{}');
+		expect(() => install('install:api')).toThrow('generated Strata project');
+		writeFileSync(file, original.replace('"auth": "cookie"', '"auth": "jwt"'));
+		expect(() => install('install:api')).toThrow('current React or API');
+		writeFileSync(file, original);
+		writeFileSync(join(root, '.strata/generator.json'), '{}');
+		expect(() => install('install:api')).toThrow('Unsupported generator inventory');
+		rmSync(file);
+		expect(() => install('install:api')).toThrow('Missing generated file');
+	} finally {
+		cleanup();
+	}
+});
+
+test('migration preflight refuses ambiguous names and exhausted numbering before writing', () => {
+	const { root, read, install, cleanup } = project([]);
+
+	try {
+		const before = read('src/config/auth.ts');
+
+		const migrations = join(root, 'src/db/migrations');
+
+		writeFileSync(join(migrations, 'zz_custom.ts'), '// custom');
+		expect(() => install('install:saml')).toThrow('numbered starter migrations');
+		rmSync(join(migrations, 'zz_custom.ts'));
+		writeFileSync(join(migrations, '9999_last.ts'), '// last');
+		expect(() => install('install:api')).toThrow('numbering exhausted');
+		expect(read('src/config/auth.ts')).toBe(before);
+	} finally {
+		cleanup();
+	}
+});
+
+test('install staging refuses invalid paths and retains the original on failed restoration', () => {
+	const { root, read, cleanup } = project([]);
+
+	try {
+		expect(() => applyChanges(root, [{ file: '../other', content: 'new' }])).toThrow('Invalid starter path');
+		const file = 'src/config/auth.ts';
+
+		const original = read(file);
+
+		expect(() => applyChanges(root, [{ file, content: 'new' }])).toThrow('Local changes');
+		let moves = 0;
+
+		expect(() =>
+			applyChanges(root, [{ file, original, content: 'new' }], (from, to) => {
+				moves += 1;
+
+				if (moves > 1) {
+					throw new Error('Simulated storage error');
+				}
+
+				renameSync(from, to);
+			}),
+		).toThrow('Restore saved files');
+		const saved = readdirSync(join(root, '.strata')).find((entry) => entry.startsWith('install-'));
+
+		expect(read(`.strata/${saved}/0.old`)).toBe(original);
+	} finally {
+		cleanup();
 	}
 });
