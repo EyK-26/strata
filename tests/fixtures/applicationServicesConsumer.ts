@@ -118,6 +118,7 @@ for (const create of [granularViewProvider]) {
 	const config = new Container.ConfigStore();
 	const provider = create({
 		enabled: true,
+		env: { APP_ENV: 'test' },
 		renderPage: (_name, props) => `<p>${props.label}</p>`,
 		data: { loadUser: async () => null },
 	});
@@ -167,6 +168,7 @@ try {
 				},
 				granularViewProvider({
 					enabled: true,
+					env: { APP_ENV: 'test' },
 					renderPage: (_name, props) => `<p>${props.label}:${props.message}</p>`,
 					data: { extra: { label } },
 				}),

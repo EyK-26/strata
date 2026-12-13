@@ -22,6 +22,7 @@ async function owner(name: string) {
 
 	const options = {
 		enabled: true,
+		env: { APP_ENV: 'test', APP_NAME: name },
 		renderPage: (page: string, props: Record<string, unknown>) =>
 			`<main>${name}:${props.app}:<h1>${name}:${page.split('/').at(-1)}:${props.message}</h1></main>`,
 		data,

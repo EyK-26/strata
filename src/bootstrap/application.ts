@@ -396,7 +396,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const intendedUrl = intendedUrlCookieOptionsFromEnvironment(env);
 
-		const flash = flashSessionOptionsFromEnvironment(env);
+		const flash = isViewsMode(frontendMode) ? flashSessionOptionsFromEnvironment(env) : undefined;
 
 		// Exporters are created when the application starts; their endpoints are checked now.
 		resolveTracingEndpoint(env);

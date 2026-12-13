@@ -193,6 +193,17 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 
 	let closing: Promise<void> | undefined;
 
+	function closeOwnedClient(): void {
+		if (ownsClient && client && !nativeClosing) {
+			try {
+				nativeClosing = Promise.resolve(client.close());
+			} catch (error) {
+				nativeClosing = Promise.reject(error);
+			}
+			void nativeClosing.catch(() => {});
+		}
+	}
+
 	const failed: DependencyChecks = {
 		checks: { database: 'error', redis: redisExpected ? 'error' : 'skipped' },
 		ready: false,
@@ -202,17 +213,9 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 		async (signal): Promise<DependencyChecks> => {
 			const database = pingDatabase(options.invoke, signal);
 
-			const redis = (async () => {
-				if (!redisExpected) {
-					return 'skipped' as const;
-				}
-
+			const redis = (async (): Promise<CheckStatus> => {
 				try {
-					if (!client) {
-						if (!redisUrl) {
-							return 'error' as const;
-						}
-
+					if (!client && redisUrl) {
 						client = options.createRedisClient
 							? options.createRedisClient(redisUrl)
 							: new RedisClient(redisUrl, {
@@ -220,11 +223,21 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 									autoReconnect: true,
 								});
 						ownsClient = true;
+
+						if (stopped) {
+							closeOwnedClient();
+
+							return 'error';
+						}
 					}
 
-					return (await checkRedis(client)) ? ('ok' as const) : ('error' as const);
+					if (!client) {
+						return 'skipped';
+					}
+
+					return (await checkRedis(client)) ? 'ok' : 'error';
 				} catch {
-					return 'error' as const;
+					return 'error';
 				}
 			})();
 
@@ -272,14 +285,7 @@ function createHealthProbeRuntime(options: HealthProbeOptions): HealthProbeRunti
 		schema.stop();
 		extra.stop();
 
-		if (ownsClient && client) {
-			try {
-				nativeClosing = Promise.resolve(client.close());
-			} catch (error) {
-				nativeClosing = Promise.reject(error);
-			}
-			void nativeClosing.catch(() => {});
-		}
+		closeOwnedClient();
 	};
 
 	const drain = async () => {

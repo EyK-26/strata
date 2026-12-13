@@ -8,6 +8,7 @@ import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppDependencies, AppModule, AppRouteMap } from './contracts';
 import { compileRoutePlan } from './routeCompiler';
 import { publishRoutePlan } from './routeMetadata';
+import { staticFileResponse } from './web/staticFileResponse';
 
 interface CreateWebRoutesOptions {
 	modules?: readonly AppModule[];
@@ -40,7 +41,7 @@ function createWebRoutes(
 				return notFoundHtmlResponse(undefined, renderError);
 			}
 
-			return new Response(file);
+			return staticFileResponse(request, file);
 		} catch {
 			return notFoundHtmlResponse(undefined, renderError);
 		}
