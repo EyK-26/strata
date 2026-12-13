@@ -161,13 +161,13 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
       AND u.email = app_bypass_identifier()
     ))`,
 				`CREATE OR REPLACE FUNCTION strata_initial_membership() RETURNS trigger
-    LANGUAGE plpgsql AS $
+    LANGUAGE plpgsql AS $$
     BEGIN
       INSERT INTO workspace_memberships (tenant_id, user_id, role, status)
       VALUES (NEW.tenant_id, NEW.id, 'member', 'active');
       RETURN NEW;
     END;
-    $`,
+    $$`,
 				'DROP TRIGGER IF EXISTS strata_initial_membership ON users',
 				`CREATE TRIGGER strata_initial_membership AFTER INSERT ON users
     FOR EACH ROW EXECUTE FUNCTION strata_initial_membership()`,
