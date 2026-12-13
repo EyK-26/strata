@@ -32,6 +32,7 @@ for (const [name, entry] of Object.entries(manifest.exports)) {
 		if (!Object.is(value, root[key])) {
 			split.push(`${name} splits the identity of ${key}`);
 		}
+
 		checked++;
 	}
 }
