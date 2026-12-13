@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { QueueJobTenantError } from '@getstrata/core/queue/jobTenantError';
 import { QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
 
+import { appLogger } from '../logging/logger';
 import { copyApplicationConfig } from '../config/configSnapshot';
 import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
 
@@ -105,13 +106,13 @@ function parseQueueJobEnvelope(rawPayload: string): QueueJobEnvelope | null {
 	try {
 		parsed = JSON.parse(rawPayload);
 	} catch {
-		console.error('[QueueWorker] Ignoring malformed queue payload');
+		appLogger.warn('[QueueWorker] Ignoring malformed queue payload');
 
 		return null;
 	}
 
 	if (!parsed || typeof parsed !== 'object') {
-		console.error('[QueueWorker] Ignoring non-object queue payload');
+		appLogger.warn('[QueueWorker] Ignoring non-object queue payload');
 
 		return null;
 	}
@@ -145,7 +146,7 @@ function parseQueueJobEnvelope(rawPayload: string): QueueJobEnvelope | null {
 	const name = 'name' in parsed ? parsed.name : undefined;
 
 	if (typeof name !== 'string' || name.trim().length === 0) {
-		console.error('[QueueWorker] Ignoring queue payload without job name');
+		appLogger.warn('[QueueWorker] Ignoring queue payload without job name');
 
 		return null;
 	}
@@ -153,7 +154,7 @@ function parseQueueJobEnvelope(rawPayload: string): QueueJobEnvelope | null {
 	const payload = 'payload' in parsed ? parsed.payload : undefined;
 
 	if (payload !== undefined && !isPayloadRecord(payload)) {
-		console.error('[QueueWorker] Ignoring queue payload with invalid payload object');
+		appLogger.warn('[QueueWorker] Ignoring queue payload with invalid payload object');
 
 		return null;
 	}

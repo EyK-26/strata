@@ -145,6 +145,12 @@ Run `strata schedule:run` once per minute through your scheduler, or install the
 
 Generated RLS apps run this task through the command application's separately validated `OPERATIONS_DATABASE_URL`. Configure that connection on the scheduler host. HTTP processes and queue workers do not need access to it for this task.
 
+## Authentication events
+
+Generated apps emit structured outcomes for password and MFA login, Basic proofs, browser SSO completion, logout, signed account actions and MFA enrollment. Denied global-admin checks use the same event path. Ordinary bearer and session reads use the normal request logs. Successful credential changes inside a transaction are recorded after commit.
+
+`AuthEvents` sends a stable event name, outcome and optional mechanism to its injected logger. Framework events omit account IDs, emails, addresses, user agents, URLs, credentials and error details. A logging failure does not alter the auth result. To use a separate sink, pass a logger with `info` and `warn` as `authEventLogger` when booting the app. The compatibility adapter `logSecurityEvent` emits the event name alone.
+
 ## What not to copy from core
 
 These exist for generic apps, tests, or framework fixtures. Generated applications do not use them as its product model:

@@ -5,41 +5,53 @@ import {
 	runWithRequestMeta,
 } from '@getstrata/core/http/requestMetaContext';
 
-import { readClientIp } from '../http/clientIp';
+import { appLogger, type LogWriter, runWithLogger } from './logger';
 
-import { appLogger } from './logger';
+const methods = new Set([
+	'GET',
+	'POST',
+	'PUT',
+	'PATCH',
+	'DELETE',
+	'HEAD',
+	'OPTIONS',
+	'CONNECT',
+	'TRACE',
+]);
 
-function createRequestLoggingMiddleware(): Middleware {
+function createRequestLoggingMiddleware(logger: LogWriter = appLogger): Middleware {
 	return async (request: Request, next: () => Promise<Response>) => {
-		const ipAddress = readClientIp() ?? null;
+		const meta = currentRequestMeta();
 
 		const requestId = resolveRequestId(request);
 
-		return await runWithRequestMeta(
-			{
-				...currentRequestMeta(),
-				userAgent: request.headers.get('user-agent'),
-				request,
-				requestId,
-			},
-			async () => {
-				const startedAt = performance.now();
+		const logCorrelation = meta.request === request ? (meta.logCorrelation ?? {}) : {};
 
-				const response = await next();
-
-				const durationMs = Math.round(performance.now() - startedAt);
-
-				appLogger.info('HTTP request completed', {
+		return await runWithLogger(logger, () =>
+			runWithRequestMeta(
+				{
+					...meta,
+					userAgent: request.headers.get('user-agent'),
+					request,
 					requestId,
-					method: request.method,
-					path: new URL(request.url).pathname,
-					status: response.status,
-					durationMs,
-					ipAddress,
-				});
+					logCorrelation,
+				},
+				async () => {
+					const startedAt = performance.now();
 
-				return response;
-			},
+					const response = await next();
+
+					const durationMs = Math.round(performance.now() - startedAt);
+
+					logger.info('HTTP request completed', {
+						method: methods.has(request.method) ? request.method : '_OTHER',
+						status: response.status,
+						durationMs,
+					});
+
+					return response;
+				},
+			),
 		);
 	};
 }

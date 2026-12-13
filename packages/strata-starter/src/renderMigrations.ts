@@ -1,3 +1,4 @@
+import { auditLogStatements } from '../../../src/core/audit/auditSchema.ts';
 import { generatedRlsBootstrapSql } from '../../../src/core/tenant/enableTenantRls.ts';
 
 import { starterCredentialTables, type StarterFeaturePlan } from './featurePlan.ts';
@@ -37,6 +38,8 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
     exception ${d.text} NOT NULL,
     failed_at ${d.timestamp}
   )`);
+
+	statements.push(...auditLogStatements());
 
 	if (plan.decisions.schemaTenants) {
 		statements.push(`CREATE TABLE IF NOT EXISTS tenant (
@@ -111,7 +114,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	const rlsOn = plan.decisions.rls;
 
 	if (rlsOn) {
-		const rlsTables = plan.decisions.users ? ['users'] : [];
+		const rlsTables = ['audit_log', ...(plan.decisions.users ? ['users'] : [])];
 
 		const userOwnedTables: string[] = [];
 
@@ -294,7 +297,7 @@ if (import.meta.main) {
 }
 
 function dropTables(plan: StarterFeaturePlan): string[] {
-	const ordered: string[] = ['failed_job'];
+	const ordered: string[] = ['failed_job', 'audit_log'];
 
 	if (plan.decisions.token) {
 		ordered.push('api_tokens');

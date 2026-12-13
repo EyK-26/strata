@@ -41,6 +41,7 @@ export function renderApiAuthRoutes(
             const refused = await authServices.credentialAdmission(request, email);
 
             if (refused) {
+              recordAuthRefusal(authServices, refused, "password");
               return refused;
             }
 
@@ -48,6 +49,8 @@ export function renderApiAuthRoutes(
             const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
 
             if (!mfaResult.ok) {
+              authServices.events.record("login", mfaResult.error === "mfa_required" ? "challenge" : "denied", "password");
+
               if (mfaResult.error === "invalid_credentials") {
                 return privateJsonResponse({ error: "Invalid credentials" }, { status: 422 });
               }
@@ -89,6 +92,8 @@ export function renderApiAuthRoutes(
             `
 								: ''
 						}
+            recordAuthSuccess(_ports, authServices, "login", "password");
+
             return payload;
             });
           }`,
@@ -166,6 +171,7 @@ export function renderApiAuthRoutes(
             const refused = await authServices.credentialAdmission(request, email);
 
             if (refused) {
+              recordAuthRefusal(authServices, refused, "password");
               return refused;
             }
 
@@ -173,6 +179,8 @@ export function renderApiAuthRoutes(
             const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
 
             if (!mfaResult.ok) {
+              authServices.events.record("login", mfaResult.error === "mfa_required" ? "challenge" : "denied", "password");
+
               if (mfaResult.error === "invalid_credentials") {
                 return privateJsonResponse({ error: "Invalid credentials" }, { status: 422 });
               }
@@ -198,6 +206,8 @@ export function renderApiAuthRoutes(
 								verify ? '\n              emailVerifiedAt: user.emailVerifiedAt ?? null,' : ''
 							}
             }, signing);
+
+            recordAuthSuccess(_ports, authServices, "login", "password");
 
             return privateJsonResponse({
               token,
@@ -467,6 +477,7 @@ export function renderApiAuthRoutes(
             const refused = await authServices.credentialAdmission(request, email);
 
             if (refused) {
+              recordAuthRefusal(authServices, refused, "password");
               return refused;
             }
 
@@ -474,6 +485,8 @@ export function renderApiAuthRoutes(
             const mfaResult = await authenticatePasswordUser(_ports, authServices, candidate, password, mfa_code, verification);
 
             if (!mfaResult.ok) {
+              authServices.events.record("login", mfaResult.error === "mfa_required" ? "challenge" : "denied", "password");
+
               if (mfaResult.error === "invalid_credentials") {
                 return privateJsonResponse({ error: "Invalid credentials" }, { status: 422 });
               }
@@ -490,6 +503,8 @@ export function renderApiAuthRoutes(
             const payload = privateJsonResponse({ ok: true });
 
             payload.headers.append("set-cookie", setCookie);
+
+            recordAuthSuccess(_ports, authServices, "login", "password");
 
             return payload;
             });

@@ -26,6 +26,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
             const pending = authServices.pendingMfa.read(request);
 
             if (!pending) {
+              authServices.events.record("login", "denied", "mfa");
               return redirectTo("/login");
             }
 
@@ -35,6 +36,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
 
             return runWithLockedAccount(_ports, pending.userId, async (record, _ports) => {
             if (!record?.is_active || record.auth_version !== pending.authVersion) {
+              authServices.events.record("login", "denied", "mfa");
               const failed = redirectTo("/login");
 
               failed.headers.append("set-cookie", authServices.pendingMfa.clearCookie());
@@ -45,12 +47,14 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
             const refused = await authServices.credentialAdmission(request, record.email);
 
             if (refused) {
+              recordAuthRefusal(authServices, refused, "mfa");
               return refused;
             }
 
             const mfaResult = completePasswordLogin(record, { mfaCode: submitted }, authServices.mfaSecrets, authServices.config.tokenPepper);
 
             if (!mfaResult.ok) {
+              authServices.events.record("login", "denied", "mfa");
               return views.render("mfa-challenge", { layout: { title: "MFA" }, errors: { code: "That code is not valid." }, code: "" }, { request });
             }
 
@@ -59,6 +63,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
             const signed = await authServices.session(_ports).signInRedirect(sessionUser(record), "/");
 
             signed.headers.append("set-cookie", authServices.pendingMfa.clearCookie());
+            recordAuthSuccess(_ports, authServices, "login", "mfa");
 
             return signed;
             });
@@ -79,12 +84,14 @@ export function renderBrowserAuthRoutes(
                   const pending = redirectTo("/login/mfa");
 
                   pending.headers.append("set-cookie", authServices.pendingMfa.setCookie(mfaResult.user.id, mfaResult.user.auth_version));
+                  authServices.events.record("login", "challenge", "password");
 
                   return pending;
                 }`
 										: ''
 								}
 
+                authServices.events.record("login", "denied", "password");
                 return views.render("login", { layout: { title: "Sign in" }, errors: { email: "These credentials do not match our records." }, email, password: "" }, { request });
               }`;
 
@@ -135,6 +142,7 @@ ${
               const refused = await authServices.credentialAdmission(request, email);
 
               if (refused) {
+                recordAuthRefusal(authServices, refused, "password");
                 return refused;
               }
 
@@ -145,7 +153,10 @@ ${
 
               const user = mfaResult.user;
 
-              return authServices.session(_ports).signInRedirect(sessionUser(user), "/");
+              const signed = await authServices.session(_ports).signInRedirect(sessionUser(user), "/");
+              recordAuthSuccess(_ports, authServices, "login", "password");
+
+              return signed;
               });
             }`,
 					)}, { surface: "web", identity: true }),

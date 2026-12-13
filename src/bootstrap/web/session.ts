@@ -20,7 +20,10 @@ import type { DatabaseSession, TransactionSession } from '@getstrata/core/databa
 import { UnauthorizedError } from '@getstrata/core/errors/http';
 import { readRequestCookie } from '@getstrata/core/http/cookies';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import type { AuthEvents } from '@getstrata/core/security/securityEvents';
 import { timingSafeCompareString } from '@getstrata/core/security/timingSafeCompare';
+
+import { recordAuthEventAfterCommit } from '../auth/authEvents';
 
 type Selected = DatabaseSession | TransactionSession;
 
@@ -314,11 +317,18 @@ export class CookieSessionStore {
 		return id;
 	}
 
-	async destroy(sessionId: string): Promise<void> {
+	async destroy(sessionId: string, events?: AuthEvents): Promise<void> {
 		await identifier(this.selected, this.policy, this.config.rls, sessionId, async (sql) => {
-			await executeSql(sql, `DELETE FROM sessions WHERE id = ${sqlPlaceholder(sql, 1)}`, [
-				sessionId,
-			]);
+			const returning = events ? sql.dialect.returningClause('id') : '';
+			const rows = await executeSql(
+				sql,
+				`DELETE FROM sessions WHERE id = ${sqlPlaceholder(sql, 1)}${returning}`,
+				[sessionId],
+			);
+
+			if (events && rows.length) {
+				recordAuthEventAfterCommit(sql, events, 'logout', 'success', 'session');
+			}
 		});
 	}
 
@@ -410,14 +420,17 @@ export class CookieSessionGuard implements AuthGuard {
 }
 
 export class CookieSessionAuthManager extends AuthManager {
+	private readonly authEvents: AuthEvents | undefined;
+
 	constructor(
 		readonly store: CookieSessionStore,
 		mapUser: MapSessionUser = defaultMapSessionUser,
-		options: AuthManagerOptions = {},
+		options: AuthManagerOptions & { readonly authEvents?: AuthEvents } = {},
 	) {
 		const guard = new CookieSessionGuard(store, mapUser);
 
 		super(guard, options);
+		this.authEvents = options.authEvents;
 		this.registerGuard('web', guard);
 		this.registerGuard('session', guard);
 	}
@@ -440,7 +453,7 @@ export class CookieSessionAuthManager extends AuthManager {
 		const sessionId = this.store.sessionIdFromRequest(request);
 
 		if (sessionId) {
-			await this.store.destroy(sessionId);
+			await this.store.destroy(sessionId, this.authEvents);
 		}
 
 		return { setCookie: this.store.clearCookieHeader() };
@@ -465,6 +478,7 @@ export class CookieSessionAuthManager extends AuthManager {
 }
 
 export interface CreateCookieSessionAuthManagerOptions extends AuthManagerOptions {
+	readonly authEvents?: AuthEvents;
 	selected: Selected;
 	policy: ScopedPolicy;
 	secret: string;

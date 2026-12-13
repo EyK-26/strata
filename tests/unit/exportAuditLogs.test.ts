@@ -70,6 +70,8 @@ afterEach(async () => {
 	delete process.env.SIEM_EXPORT_FORMAT;
 	delete process.env.SIEM_EXPORT_BATCH_SIZE;
 	delete process.env.SIEM_EXPORT_TOKEN;
+	delete process.env.SIEM_EXPORT_MAX_EVENTS;
+	delete process.env.SIEM_EXPORT_MAX_DURATION_MS;
 	await owner?.close();
 	owner = undefined;
 });
@@ -92,6 +94,8 @@ describe('resolveAuditExportConfig', () => {
 			endpoint: 'http://hooks.example.com/siem',
 			format: 'json',
 			batchSize: 100,
+			maxEvents: 1000,
+			maxDurationMs: 10000,
 		});
 	});
 
@@ -103,6 +107,8 @@ describe('resolveAuditExportConfig', () => {
 			endpoint: 'http://hooks.example.com/siem-cef',
 			format: 'cef',
 			batchSize: 100,
+			maxEvents: 1000,
+			maxDurationMs: 10000,
 		});
 	});
 

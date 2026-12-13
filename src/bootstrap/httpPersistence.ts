@@ -214,6 +214,12 @@ export function createHttpPersistence(
 			return established;
 		}
 
+		const correlation = currentRequestMeta().logCorrelation;
+
+		if (correlation) {
+			correlation.tenantId = established.tenant.id;
+		}
+
 		// Count the request once its identity and tenant are known, before the business
 		// invocation opens a transaction: a refused request costs no tenant work.
 		const refused = admit

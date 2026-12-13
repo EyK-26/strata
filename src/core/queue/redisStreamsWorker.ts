@@ -1,5 +1,7 @@
 import { RedisClient } from 'bun';
 
+import { appLogger } from '../logging/logger';
+
 import type { JobRegistry } from './jobRegistry';
 import { admitQueueMessage, runQueueJob } from './jobRunner';
 import {
@@ -305,7 +307,7 @@ class RedisStreamsWorker {
 						}
 					} catch (error) {
 						loseOwnership(error);
-						console.error('[StreamsWorker] Lease renewal failed:', error);
+						appLogger.error('Queue lease renewal failed', { error });
 					}
 				})().finally(() => {
 					renewal = undefined;
@@ -346,7 +348,7 @@ class RedisStreamsWorker {
 			acknowledge = true;
 		} catch (error) {
 			if (!quarantine) {
-				console.error('[StreamsWorker] Job failed:', error);
+				appLogger.error('Queue job failed', { error });
 			}
 		} finally {
 			stopDeadlineWatch?.();

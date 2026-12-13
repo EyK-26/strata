@@ -157,3 +157,45 @@ const notifications = createNotificationDispatcher(mailSender, databaseStore, { 
 Registrations are snapshotted per dispatcher, with no global registry. Explicit registrations can replace built-in channel handlers. The dispatcher validates all requested channel names before delivery; an unknown name or an unconfigured database channel rejects instead of silently discarding delivery. Handlers execute in `via()` order, and a delivery failure rejects the send and stops later channels. Earlier successful deliveries are not rolled back. Built-in mail still skips a null route or null `toMail()` result, and database delivery skips a null `toDatabase()` result. Non-markdown mail preserves `html` alongside its text body. Built-in database delivery requires a positive safe-integer numeric user ID, supplied as a number or a decimal digit string; malformed or unsafe IDs reject before the store is called. Applications using UUIDs or other identifiers can register their own database handler.
 
 Consumers can depend on `MailSender` from `@getstrata/core/mail/mailer`, which exposes only `send(MailMessage): Promise<void>`. `Mailer`, `MailDriver`, the notification dispatcher, `sendMarkdownMail`, and `CORE_MAIL_TOKEN` share that capability, so application-owned senders need no concrete `Mailer` dependency.
+
+### Queued notification channels
+
+`send(recipient, notification)` remains immediate and ordered. Use `queue()` explicitly to dispatch one job per distinct channel from `via()`. A channel job delivers only its stored channel: a database-channel retry or manual failed-job replay does not send an already successful mail sibling again. With the sync application queue, these jobs run immediately before `queue()` resolves.
+
+Bind a typed delivery factory in each producer and worker application. Only its plain payload and selected channel enter the queue; notification instances, recipients, database sessions and channel services do not. Resolve current recipients and services from the attempt's `JobContext`, rather than retaining a request's model or session.
+
+```ts
+import { createNotificationDelivery } from '@getstrata/core/notifications';
+
+const delivery = createNotificationDelivery<{
+	notificationId: string;
+	userId: number;
+	message: string;
+}>({
+	name: 'notifications.order-shipped',
+	registry, // This application's JobRegistry, shared with its queue.
+	retryPolicy: { maxAttempts: 3, backoffMs: 1000 },
+	async resolve(data, context) {
+		const recipient = await loadNotifiable(data.userId, context);
+		return {
+			dispatcher: notificationsFor(context, data.notificationId),
+			notifiable: recipient,
+			notification: new OrderShippedNotification(data.message),
+		};
+	},
+});
+
+await notifications.queue(user, new OrderShippedNotification(message), {
+	queue: identityQueue,
+	delivery,
+	payload: { notificationId, userId: user.id, message },
+});
+```
+
+Here `loadNotifiable` and `notificationsFor` are application-owned functions. Use the existing identity-bound queue for authenticated work: its handoff signs the channel and payload with the actor and tenant. The worker's matching verifier admits that identity before the delivery resolver runs. Tenant context is retained; database lookups and writes must still enter the tenant policy through the attempt's `database`, `policy` and `tenant` capabilities. The resolver is called anew on every attempt, and receives a frozen payload snapshot. It must not depend on a request object or a global notification registry.
+
+The binding registers its factory in the supplied registry and rejects an occupied job name. Create the matching binding during worker assembly as well as producer assembly. Its `delivery.job` descriptor is accepted by an explicit `discoverJobs(registry, { manifest: [delivery.job] })` manifest; it is a factory descriptor, not a no-argument class for directory discovery. Separate application registries do not accept each other's private producer job merely because the job names match. Omit `retryPolicy` to inherit the owning queue's retry settings.
+
+All selected channels and the plain payload are validated before enqueueing begins. Fan-out is sequential and **not atomic**. If the second enqueue rejects after the first succeeds, `NotificationEnqueueError.acceptedChannels` identifies the confirmed earlier acceptances and `failedChannel` identifies the rejected call; its original error is retained as a non-enumerable `cause`. A transport failure may leave even the rejected call accepted by Redis. Do not blindly retry the full fan-out: reconcile that uncertainty and use application idempotency before enqueueing a remaining subset through `delivery.enqueue(queue, channels, payload)`.
+
+Each channel still has at-least-once delivery. A crash after sending but before acknowledgement can repeat that channel, and repeated producer calls create new jobs. Use a stable business notification ID plus channel name for provider/database deduplication where needed; per-channel jobs isolate siblings but do not make external effects exactly once.

@@ -1,9 +1,11 @@
 import type { Application, ApplicationDefinition } from '@getstrata/core/contracts/application';
 import {
 	CORE_HTTP_CLEANUP_TOKEN,
+	CORE_LOGGER_TOKEN,
 	CORE_HTTP_THROTTLE_STORE_TOKEN,
 	type SharedThrottleStore,
 } from '@getstrata/core/contracts/serviceTokens';
+import { type LogWriter, runWithLogger } from '@getstrata/core/logging/logger';
 import type { ThrottleStore } from '@getstrata/core/http/throttleMiddleware';
 import { createApplication } from '@getstrata/core/runtime/application';
 
@@ -56,6 +58,7 @@ export type InitializedAppContext = AppContext & {
 
 export interface AppContextOptions {
 	readonly definition: ApplicationDefinition;
+	readonly logger?: LogWriter;
 	readonly connection: string;
 	readonly http?: HttpPersistenceOptions;
 	readonly providersFromScope?: (
@@ -148,8 +151,15 @@ export function createApplicationContext(
 	// These closures are used only after application is assigned, during start/run.
 	let application: Application;
 
+	const withLogger = <T>(work: () => T): T => {
+		const logger = options.logger ?? (container.has(CORE_LOGGER_TOKEN)
+			? container.resolve(CORE_LOGGER_TOKEN) : undefined);
+
+		return logger ? runWithLogger(logger, work) : work();
+	};
+
 	const invoke: PersistenceInvocation = (...args) =>
-		createPersistenceInvocation(application, options.connection)(...args);
+		withLogger(() => createPersistenceInvocation(application, options.connection)(...args));
 
 	const dependencies: MutableAppDependencies = { container, invoke };
 
@@ -200,10 +210,10 @@ export function createApplicationContext(
 						close: () => phase('close'),
 					});
 					selectedProviders = [...configured, ...(options.providersFromScope?.(scope) ?? [])];
-					await runProviderPhase(selectedProviders, 'register', context);
+					await withLogger(() => runProviderPhase(selectedProviders, 'register', context));
 				},
 				boot: async () => {
-					await runProviderPhase(selectedProviders, 'boot', context);
+					await withLogger(() => runProviderPhase(selectedProviders, 'boot', context));
 					assertAppDependenciesComplete(dependencies);
 				},
 			},

@@ -19,11 +19,11 @@ export function createDatabaseReadinessBindings(
 			dependencies: [DATABASE_MANAGER_TOKEN] as const,
 			create: (manager) => ({
 				name: 'database.readiness',
-				async open() {
+				async open(signal) {
 					try {
 						const pool = manager.connection(connection);
 
-						await pool.execute({ text: 'SELECT 1', params: [] });
+						await pool.execute({ text: 'SELECT 1', params: [] }, { signal });
 						await assertRlsLiveDatabaseRole({ ...snapshot }, async () => {
 							const rows = await pool.execute<{
 								rolname: string;
@@ -32,7 +32,7 @@ export function createDatabaseReadinessBindings(
 							}>({
 								text: 'SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
 								params: [],
-							});
+							}, { signal });
 
 							return rows[0] ?? null;
 						});

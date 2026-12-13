@@ -1,8 +1,15 @@
 import type { MailSender } from '../mail/mailer.ts';
 import { buildMarkdownMailMessage } from '../mail/markdownMailable.ts';
+import type { QueueDispatcher } from '../queue';
 
+import type { NotificationDelivery } from './delivery';
 import type { Notification } from './notification.ts';
-import type { DatabaseNotificationStore, Notifiable, NotificationChannels } from './types.ts';
+import type {
+	DatabaseNotificationStore,
+	Notifiable,
+	NotificationChannelName,
+	NotificationChannels,
+} from './types.ts';
 
 class NotificationDispatcher {
 	private readonly channels: NotificationChannels;
@@ -46,10 +53,48 @@ class NotificationDispatcher {
 	}
 
 	async send(notifiable: Notifiable, notification: Notification): Promise<void> {
-		const channels = [...notification.via(notifiable)];
+		const handlers = this.selectedChannels(notifiable, notification);
 
-		// Validate all requested channels before any delivery side effects.
-		const handlers = channels.map((name) => {
+		for (const { channel } of handlers) {
+			await channel.send(notifiable, notification);
+		}
+	}
+
+	async queue<TPayload extends object>(
+		notifiable: Notifiable,
+		notification: Notification,
+		options: {
+			readonly queue: QueueDispatcher;
+			readonly delivery: NotificationDelivery<TPayload>;
+			readonly payload: NoInfer<TPayload>;
+		},
+	): Promise<void> {
+		const channels = this.selectedChannels(notifiable, notification).map(({ name }) => name);
+
+		await options.delivery.enqueue(options.queue, channels, options.payload);
+	}
+
+	/** A queued attempt delivers its selected channel without recalculating via() fan-out. */
+	async sendChannel(
+		name: NotificationChannelName,
+		notifiable: Notifiable,
+		notification: Notification,
+	): Promise<void> {
+		const channel =
+			typeof name === 'string' && Object.hasOwn(this.channels, name)
+				? this.channels[name]
+				: undefined;
+
+		if (!channel) {
+			throw new Error('Queued notification channel is not configured.');
+		}
+
+		await channel.send(notifiable, notification);
+	}
+
+	private selectedChannels(notifiable: Notifiable, notification: Notification) {
+		// Validate all requested channels before any delivery or enqueue side effects.
+		return [...notification.via(notifiable)].map((name) => {
 			const channel = Object.hasOwn(this.channels, name) ? this.channels[name] : undefined;
 
 			if (!channel) {
@@ -60,12 +105,8 @@ class NotificationDispatcher {
 				throw new Error(`Unsupported notification channel: "${name}".`);
 			}
 
-			return channel;
+			return { name, channel };
 		});
-
-		for (const channel of handlers) {
-			await channel.send(notifiable, notification);
-		}
 	}
 
 	private async sendMail(notifiable: Notifiable, notification: Notification): Promise<void> {

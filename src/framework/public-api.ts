@@ -668,9 +668,13 @@ export type {
 	NotificationChannel,
 	NotificationChannelName,
 	NotificationChannels,
+	NotificationDelivery,
+	NotificationDeliveryTarget,
 } from '../core/notifications/index.ts';
 export {
 	createNotificationDispatcher,
+	createNotificationDelivery,
+	NotificationEnqueueError,
 	Notification,
 	NotificationDispatcher,
 } from '../core/notifications/index.ts';
@@ -763,8 +767,14 @@ export {
 	pinUrlToAddress,
 	resolveSafeOutboundTarget,
 } from '../core/security/safeUrl.ts';
-export type { SecurityEventDetails } from '../core/security/securityEvents.ts';
-export { logSecurityEvent } from '../core/security/securityEvents.ts';
+export type {
+	AuthEventAction,
+	AuthEventLogger,
+	AuthEventMechanism,
+	AuthEventOutcome,
+	SecurityEventDetails,
+} from '../core/security/securityEvents.ts';
+export { AuthEvents, logSecurityEvent } from '../core/security/securityEvents.ts';
 export { signedWebhookHeaders, signWebhookBody } from '../core/security/webhookSignature.ts';
 export type {
 	S3StorageConfig,

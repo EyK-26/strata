@@ -67,3 +67,36 @@ describe('siemFormatter', () => {
 		}
 	});
 });
+
+test('SIEM formatting redacts legacy payloads and carries stable delivery identifiers', () => {
+	const event = formatSiemAuditEvent({
+		id: 42,
+		action: 'changed',
+		subject_type: 'task',
+		subject_id: 1,
+		user_id: null,
+		created_at: new Date('2026-01-01T00:00:00Z'),
+		payload: { nested: { authorization: 'private', count: 2 } },
+	});
+
+	expect(event.event_id).toBe('42');
+	expect(event.payload).toEqual({ nested: { authorization: '[REDACTED]', count: 2 } });
+	expect(formatCefLine(event)).toContain('externalId=42');
+});
+
+test('CEF headers and extension values cannot create extra lines or fields', () => {
+	const event = formatSiemAuditEvent({
+		action: 'changed|header',
+		subject_type: 'task',
+		subject_id: 1,
+		user_id: null,
+		trace_id: 'trace=one\nforged=yes',
+		created_at: new Date('2026-01-01T00:00:00Z'),
+	});
+	const line = formatCefLine(event, 'App|Name');
+
+	expect(line.split('\n')).toHaveLength(1);
+	expect(line).toContain('App\\|Name');
+	expect(line).toContain('changed\\|header');
+	expect(line).toContain('request=trace\\=one\\nforged\\=yes');
+});

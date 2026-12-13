@@ -104,6 +104,9 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	lines.push('FEATURE_SIEM_EXPORT=false');
 	lines.push('# SIEM_EXPORT_URL=');
 	lines.push('# SIEM_EXPORT_TOKEN=');
+	lines.push('# SIEM_EXPORT_BATCH_SIZE=100');
+	lines.push('# SIEM_EXPORT_MAX_EVENTS=1000');
+	lines.push('# SIEM_EXPORT_MAX_DURATION_MS=10000');
 	lines.push('FEATURE_REGISTRATION=true');
 	lines.push('FEATURE_SAML=false');
 	lines.push('# SAML_IDP_SSO_URL=');

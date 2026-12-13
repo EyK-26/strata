@@ -319,6 +319,8 @@ Open http://localhost:3000. Health check: \`GET /health\`. Discover registered c
 
 ${plan.decisions.redisQueue ? 'Redis jobs need `bun run queue:work` in another terminal (requires `REDIS_URL`).\n\n' : 'The synchronous queue handles jobs inline; no Redis queue worker is needed for it.\n\n'}For durable events, add listeners in \`src/outbox/registry.ts\`, apply \`bun run db:migrate\`, then run \`bun run outbox:work\` in another terminal. Apps that do not publish durable events do not need this worker. Durable cache invalidation also needs the outbox worker when explicitly configured. Use the same application environment, database, Redis URL and \`APP_KEY_PREFIX\` for HTTP and its workers. An idle worker is normal; startup output confirms entry into polling, not dependency health. Stop HTTP and workers before resetting the development database.
 
+The starter schema includes \`audit_log\`, with tenant RLS when selected. Write explicit domain events with \`writeAuditEvent\` inside the same selected transaction as the business change. SIEM delivery is opt-in and uses bounded batches through the operations connection for RLS apps. See [audit events and SIEM](https://github.com/EyK-26/strata/blob/main/docs/AUDIT.md) for redaction, cancellation, delivery identifiers and limits.
+
 ${renderSupportingToolsReadme(projectName, plan)}${
 		plan.decisions.users
 			? `

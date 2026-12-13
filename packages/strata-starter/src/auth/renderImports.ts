@@ -11,7 +11,7 @@ export function renderAuthImports({
 	'plan' | 'htmlAuth' | 'github' | 'oidc' | 'mfa' | 'verify' | 'bearerApi' | 'jsonCookieAccounts'
 >) {
 	const imports: string[] = [
-		`import { prepareAccountMail, registerAccount, completeAccountToken, authenticatePasswordAccount, withLoginAccount, parseLoginCredentials, parseRegisterCredentials, parseForgotPasswordEmail } from "@getstrata/bootstrap/auth/accountWorkflows";`,
+		`import { recordAuthEventAfterCommit, prepareAccountMail, registerAccount, completeAccountToken, authenticatePasswordAccount, withLoginAccount, parseLoginCredentials, parseRegisterCredentials, parseForgotPasswordEmail } from "@getstrata/bootstrap/auth/accountWorkflows";`,
 	];
 
 	if (plan.decisions.token || htmlAuth) {

@@ -30,6 +30,7 @@ import { defineModel, field } from '@getstrata/core/database/model';
 import { BadRequestError } from '@getstrata/core/errors/http';
 import type { SqlOutbox } from '@getstrata/core/events/outbox';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
+import { appLogger } from '@getstrata/core/logging/logger';
 import { Job, type JobContext, type Queue } from '@getstrata/core/queue';
 import { createSystemQueueServices } from '@getstrata/core/queue/createAppQueue';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
@@ -2777,4 +2778,56 @@ test('explicit empty discovery lists admit an application without directory scan
 	} finally {
 		scanner.mockRestore();
 	}
+});
+
+test('boot owns filtered HTTP and command logs through flush and explicit sink closure', async () => {
+	const { definition } = await fixture({
+		routes: (dependencies) => ({
+			'/log-probe': createHttpKernel(dependencies).route(async () => {
+				await Promise.resolve();
+				appLogger.debug('filtered request');
+				appLogger.warn('request warning');
+				return new Response('ok');
+			}),
+		}),
+	});
+
+	const lines: string[] = [];
+
+	let closed = 0;
+
+	const environment = { ...process.env, LOG_LEVEL: 'info' };
+
+	const boot = await defineApp(definition).createAppServer({
+		environment,
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		logging: {
+			sink: {
+				write(line) { lines.push(line); },
+				close() { closed++; },
+			},
+			closeSink: true,
+		},
+	});
+
+	owners.push(boot.application);
+	environment.LOG_LEVEL = 'debug';
+	ok(boot.server);
+	expect((await fetch(new URL('/log-probe?secret=private', boot.server.url), {
+		headers: { 'x-request-id': 'boot-log-request' },
+	})).status).toBe(200);
+	await boot.invoke({ kind: 'command' }, async () => {
+		appLogger.debug('filtered command');
+		appLogger.error('command failure', { error: new Error('development diagnostic') });
+	});
+	expect((await boot.application.stop()).successful).toBe(true);
+	expect(boot.config.logLevel).toBe('info');
+	expect(lines.map((line) => JSON.parse(line).message))
+		.toEqual(['request warning', 'HTTP request completed', 'command failure']);
+	expect(JSON.parse(lines[0] ?? '{}')).toMatchObject({
+		requestId: 'boot-log-request', route: '/log-probe', tenantId: 1,
+	});
+	expect(JSON.parse(lines[1] ?? '{}').tenantId).toBe(1);
+	expect(lines.join('')).not.toContain('private');
+	expect(closed).toBe(1);
 });

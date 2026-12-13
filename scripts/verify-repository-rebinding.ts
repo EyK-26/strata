@@ -182,29 +182,6 @@ export default migration;
 		);
 	}
 
-	if (auditExportContracts) {
-		await writeFile(
-			join(fixture.app, 'src/db/migrations/9998_audit_export.ts'),
-			`import type { Migration } from "@getstrata/core/database/migrations/types";
-import { currentSqlDialect } from "@getstrata/core/database/dialect";
-import { Schema } from "@getstrata/core/database/schema";
-const migration: Migration = {
-  name: "9998_audit_export",
-  async up(db) { await Schema.run(db, currentSqlDialect().driver, schema => {
-    schema.create("audit_log", table => {
-      table.id(); table.integer("user_id").nullable(); table.string("action"); table.string("subject_type");
-      table.integer("subject_id").nullable(); table.json("payload"); table.string("ip_address").nullable();
-      table.string("user_agent").nullable(); table.string("checksum").nullable(); table.integer("tenant_id").nullable();
-      table.string("trace_id").nullable(); table.timestamp("created_at"); table.timestamp("exported_at").nullable();
-    });
-  }); },
-  async down(db) { await Schema.run(db, currentSqlDialect().driver, schema => { schema.drop("audit_log"); }); },
-};
-export default migration;
-`,
-		);
-	}
-
 	await run([join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'), 'migrate'], {
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 	});
