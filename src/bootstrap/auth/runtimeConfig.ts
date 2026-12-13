@@ -112,7 +112,10 @@ export function createAuthRuntimeConfig(
 			clientId: oidc?.OIDC_CLIENT_ID?.trim() ?? '',
 			clientSecret: oidc?.OIDC_CLIENT_SECRET?.trim() ?? '',
 			redirectUri: oidc?.OIDC_REDIRECT_URI?.trim() || `${appUrl}/auth/oidc/callback`,
-			networkPolicy: Object.freeze({ production, allowPrivate: oidc?.OIDC_ALLOW_PRIVATE === 'true' }),
+			networkPolicy: Object.freeze({
+				production,
+				allowPrivate: oidc?.OIDC_ALLOW_PRIVATE === 'true',
+			}),
 		}),
 		throttleNamespace: env.APP_KEY_PREFIX?.trim() || 'strata',
 		scimTenantForToken: scim ? createScimTokenResolver(env) : () => null,

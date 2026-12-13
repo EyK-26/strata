@@ -155,6 +155,7 @@ async function isolatedRlsEnvironment(databaseUrl: string): Promise<Record<strin
 }
 
 const ENV_KEYS = [
+	'APP_KEY_PREFIX',
 	'APP_DATABASE_URL',
 	'MIGRATION_DATABASE_URL',
 	'OPERATIONS_DATABASE_URL',
@@ -1011,7 +1012,9 @@ describe('create-strata generate', () => {
 		expect(authModule).toContain('runAuthWrite');
 		expect(authModule).toContain('createSamlStateCookie(authServices.config.oauth)');
 		expect(authModule).not.toContain('createOAuthStateCookie');
-		expect(authModule).toContain('grantTokenAbilities(abilities, authServices.roleAbilities(user.role))');
+		expect(authModule).toContain(
+			'grantTokenAbilities(abilities, authServices.roleAbilities(user.role))',
+		);
 		expect(authModule).toContain('abilities: authServices.roleAbilities(user.role)');
 		expect(authModule).toContain('const signing = authServices.config.jwt;');
 		expect(authModule).toContain('ports.database.model(User).create({');
@@ -2248,7 +2251,9 @@ export default probeModule;
 			});
 
 			expect(refused.status).toBe(403);
-			expect(await refused.json()).toMatchObject({ error: 'Active workspace membership required.' });
+			expect(await refused.json()).toMatchObject({
+				error: 'Active workspace membership required.',
+			});
 			expect(await executeFixture(run, 'SELECT id FROM api_tokens')).toEqual([]);
 
 			const created = await scim('fixture-second', 'Users', 'POST', {
@@ -3632,6 +3637,7 @@ export default probeModule;
 		process.env.DATABASE_URL = databaseUrl;
 		process.env.APP_DATABASE_URL = databaseUrl;
 		process.env.MIGRATION_DATABASE_URL = databaseUrl;
+		process.env.APP_KEY_PREFIX = `token-expiry-${crypto.randomUUID()}`;
 		process.env.APP_ENV = 'local';
 		process.env.FRONTEND_MODE = 'api';
 		process.env.TENANCY_DRIVER = 'none';

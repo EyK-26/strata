@@ -10,7 +10,12 @@ import type { ParsedFlags } from './parseArgs.ts';
 import { parseCreateStrataArgs, usage } from './parseArgs.ts';
 import { resolveStarterPlan } from './prompt.ts';
 import { renderAgentInstructions } from './renderAgentInstructions.ts';
-import { renderAuthConfig, renderAuthDirectory, renderAuthProvider, renderPendingMfaTs } from './renderAuth.ts';
+import {
+	renderAuthConfig,
+	renderAuthDirectory,
+	renderAuthProvider,
+	renderPendingMfaTs,
+} from './renderAuth.ts';
 import { renderReactPages, renderSiteCss } from './renderAuthViews.ts';
 import {
 	renderConfigTs,

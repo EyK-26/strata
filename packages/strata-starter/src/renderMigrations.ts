@@ -1,5 +1,8 @@
 import { auditLogStatements } from '../../../src/core/audit/auditSchema.ts';
-import { enableTenantRlsSql, generatedRlsBootstrapSql } from '../../../src/core/tenant/enableTenantRls.ts';
+import {
+	enableTenantRlsSql,
+	generatedRlsBootstrapSql,
+} from '../../../src/core/tenant/enableTenantRls.ts';
 
 import { starterCredentialTables, type StarterFeaturePlan } from './featurePlan.ts';
 
@@ -549,10 +552,7 @@ export default migration;
 }
 
 /** Append changes only. Installed projects may already have applied their starter migrations. */
-function renderCapabilityMigration(
-	before: StarterFeaturePlan,
-	after: StarterFeaturePlan,
-) {
+function renderCapabilityMigration(before: StarterFeaturePlan, after: StarterFeaturePlan) {
 	const up: string[] = [];
 
 	const down: string[] = [];
@@ -589,10 +589,15 @@ function renderCapabilityMigration(
 	// An existing table belongs to the application. Fail before claiming ownership of it.
 	const calls = (statements: string[]) =>
 		statements
-			.map((sql) => `    await db.unsafe(${JSON.stringify(sql.replace('CREATE TABLE IF NOT EXISTS ', 'CREATE TABLE '))});`)
+			.map(
+				(sql) =>
+					`    await db.unsafe(${JSON.stringify(sql.replace('CREATE TABLE IF NOT EXISTS ', 'CREATE TABLE '))});`,
+			)
 			.join('\n');
 
-	return (name: string) => `import type { Migration } from "@getstrata/core/database/migrations/types";
+	return (
+		name: string,
+	) => `import type { Migration } from "@getstrata/core/database/migrations/types";
 
 export default {
   name: ${JSON.stringify(name)},

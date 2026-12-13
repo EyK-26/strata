@@ -74,7 +74,10 @@ function renderApiDocs(projectName: string, plan: StarterFeaturePlan): string {
 		);
 	}
 
-	if (plan.decisions.cookieVerification || (plan.decisions.token && plan.decisions.emailVerification)) {
+	if (
+		plan.decisions.cookieVerification ||
+		(plan.decisions.token && plan.decisions.emailVerification)
+	) {
 		rows.push(
 			'| `POST` | `/api/v1/auth/verification-notification` | Authenticated owner resend; verification is not required. Requires CSRF. |',
 		);

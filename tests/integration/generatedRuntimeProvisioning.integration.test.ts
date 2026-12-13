@@ -85,9 +85,7 @@ for (const [frontend, auth, tenancy] of [
 				// Run all six public profiles through the shipping flags. Keep the extra
 				// guard-specific fixtures separate from those production defaults.
 				const standard =
-					frontend === 'react'
-						? auth === 'cookie' || auth === 'cookie-token'
-						: auth === 'token';
+					frontend === 'react' ? auth === 'cookie' || auth === 'cookie-token' : auth === 'token';
 
 				const plan = generateProject({
 					projectName: 'runtime',
@@ -97,7 +95,11 @@ for (const [frontend, auth, tenancy] of [
 							'runtime',
 							`--tenancy=${tenancy}`,
 							`--frontend=${frontend}`,
-							...(standard ? (auth === 'cookie-token' ? ['--api-tokens'] : []) : [`--auth=${auth}`]),
+							...(standard
+								? auth === 'cookie-token'
+									? ['--api-tokens']
+									: []
+								: [`--auth=${auth}`]),
 							'--yes',
 						]),
 					),
@@ -318,7 +320,9 @@ try {
 						FEATURE_API_TOKENS: String(token),
 						FEATURE_SCIM: 'false',
 						FEATURE_MFA: String(standard),
-						...(standard ? { KMS_ENCRYPTION_KEYRING: encryptionKeyring(randomBytes(32).toString('hex')) } : {}),
+						...(standard
+							? { KMS_ENCRYPTION_KEYRING: encryptionKeyring(randomBytes(32).toString('hex')) }
+							: {}),
 						FEATURE_OAUTH: 'false',
 						FEATURE_BILLING: 'false',
 						FEATURE_SAML: 'false',

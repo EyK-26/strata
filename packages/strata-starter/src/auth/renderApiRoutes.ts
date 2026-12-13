@@ -65,8 +65,9 @@ export function renderApiAuthRoutes(
 
             const user = { id: record.id, role: record.role };
 
-${plan.decisions.tenantTable
-							? `            const [membership] = await _ports.database.execute({
+${
+	plan.decisions.tenantTable
+		? `            const [membership] = await _ports.database.execute({
               text: "SELECT 1 FROM workspace_memberships WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'",
               params: [_ports.established.tenant.id, user.id],
             });
@@ -78,7 +79,8 @@ ${plan.decisions.tenantTable
             }
 
 `
-							: ''}            const plain = \`strp_\${randomBytes(24).toString("hex")}\`;
+		: ''
+}            const plain = \`strp_\${randomBytes(24).toString("hex")}\`;
 
             const expiryDays = authServices.config.tokenExpiryDays;
 
@@ -380,8 +382,9 @@ ${plan.decisions.tenantTable
 				}
         ${
 					mfa
-						? `${cookie
-				? `"/api/v1/auth/confirm-password": {
+						? `${
+								cookie
+									? `"/api/v1/auth/confirm-password": {
           POST: kernel.route(${renderAction(
 						actions,
 						'confirmPassword',
@@ -415,7 +418,8 @@ ${plan.decisions.tenantTable
 					)}, { auth: "verified", identity: true }),
         },
 `
-				: ''}        "/api/v1/auth/mfa": {
+									: ''
+							}        "/api/v1/auth/mfa": {
           GET: kernel.route(${renderAction(
 						actions,
 						'showMfaSetup',
@@ -469,7 +473,7 @@ ${
         },`
 						: ''
 				}`
-		: '';
+			: '';
 
 	const credentials =
 		cookie || plan.decisions.token
@@ -501,8 +505,9 @@ ${
               if (!account?.is_active || account.id !== userId || account.auth_version !== user.authVersion || !verified(account.password)) {
                 return privateJsonResponse({ error: "Confirm your password." }, { status: 403 });
               }
-${cookie
-				? `
+${
+	cookie
+		? `
               const store = authServices.session(ports).store;
 
               if (command.device) {
@@ -511,9 +516,11 @@ ${cookie
 
               const devices = await store.devices(userId, request);
 `
-				: ''}
-${plan.decisions.token
-				? `
+		: ''
+}
+${
+	plan.decisions.token
+		? `
               const tokens = ports.database.model(ApiToken);
 
               const scope = { user_id: userId${plan.decisions.tenantTable ? ', tenant_id: ports.established.tenant.id' : ''} };
@@ -524,14 +531,17 @@ ${plan.decisions.token
 
               const personalTokens = await tokens.where(scope).get();
 `
-				: ''}
-              return privateJsonResponse({${cookie ? '\n                devices: devices.map(item => ({ ...item, device: "device:" + item.device })),' : ''}${plan.decisions.token
-				? `
+		: ''
+}
+              return privateJsonResponse({${cookie ? '\n                devices: devices.map(item => ({ ...item, device: "device:" + item.device })),' : ''}${
+								plan.decisions.token
+									? `
                 tokens: personalTokens.map(item => ({
                   token: "token:" + item.get("id"), name: item.get("name"),
                   lastUsedAt: item.get("last_used_at"), expiresAt: item.get("expires_at"),
                 })),`
-				: ''}
+									: ''
+							}
               });
             });
           }`,

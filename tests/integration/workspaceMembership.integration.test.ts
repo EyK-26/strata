@@ -57,7 +57,9 @@ test('workspace selection reads live, scoped grants for HTTP and queued work', a
 					allowTenantDevHeaders: false,
 					publicTenancy: { resolveTenantId: async (name) => (name === 'one.test' ? 1 : 2) },
 					metadata: (ports) => ({
-						...workspaceMetadata(ports, (role) => (role === 'member' ? ['read'] : ['read', 'edit'])),
+						...workspaceMetadata(ports, (role) =>
+							role === 'member' ? ['read'] : ['read', 'edit'],
+						),
 						authenticate: async () =>
 							authenticatedAuth(
 								{
@@ -113,9 +115,9 @@ test('workspace selection reads live, scoped grants for HTTP and queued work', a
 				await expect(invite({ mfaEnabled: false })).rejects.toThrow('Active workspace role');
 				await expect(invite({ emailVerifiedAt: null })).rejects.toThrow('Active workspace role');
 				await expect(invite({ tokenId: 7, abilities: [] })).rejects.toThrow('management ability');
-				await expect(changeWorkspaceMember(db, owner, { action: 'remove', userId: 2 })).rejects.toThrow(
-					'Workspace change is not permitted',
-				);
+				await expect(
+					changeWorkspaceMember(db, owner, { action: 'remove', userId: 2 }),
+				).rejects.toThrow('Workspace change is not permitted');
 				const unknown = JSON.parse('{"action":"archive","userId":1}');
 
 				await expect(changeWorkspaceMember(db, owner, unknown)).rejects.toThrow(

@@ -110,6 +110,15 @@ describe('starter feature compilation', () => {
 		expect('unvalidated' in compileStarterFeatures(unknown).layers).toBe(false);
 	});
 
+	test('rejects missing layers and unknown references from untyped callers', () => {
+		// @ts-expect-error Runtime callers can omit the required layer manifest.
+		expect(() => compileStarterFeatures()).toThrow('Starter layers are required.');
+		// @ts-expect-error An unknown reference must not silently select a default domain.
+		expect(() => compileStarterFeatures(defaultLayers(), 'unknown')).toThrow(
+			'Unknown reference domain.',
+		);
+	});
+
 	test.each([
 		{ tenancy: 'rls', database: 'sqlite' },
 		{ database: 'mysql' },

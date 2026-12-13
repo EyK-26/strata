@@ -89,7 +89,9 @@ test('killed owner expires and another process replays the same occurrence', asy
 			await Bun.sleep(10);
 		}
 
-		const digest = createHash('sha256').update(JSON.stringify([namespace, 'effect'])).digest('hex');
+		const digest = createHash('sha256')
+			.update(JSON.stringify([namespace, 'effect']))
+			.digest('hex');
 
 		const active = `scheduler:{${digest}}:active`;
 

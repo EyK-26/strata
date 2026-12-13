@@ -101,6 +101,7 @@ async function withApp(
 		process.chdir(app);
 		Object.assign(process.env, {
 			APP_ENV: 'local',
+			APP_KEY_PREFIX: name,
 			FRONTEND_MODE: 'react',
 			AUTH_DEV_HEADERS: 'false',
 			TENANCY_DRIVER: tenancy,
@@ -167,7 +168,13 @@ function recoveryCodes(html: string): string[] {
 	return codes;
 }
 
-async function client(origin: string, email: string, password: string, proofs?: readonly string[], tenant?: number) {
+async function client(
+	origin: string,
+	email: string,
+	password: string,
+	proofs?: readonly string[],
+	tenant?: number,
+) {
 	const workspace: Record<string, string> = tenant ? { 'x-tenant-id': String(tenant) } : {};
 
 	let proofIndex = 0;
@@ -248,9 +255,9 @@ async function client(origin: string, email: string, password: string, proofs?: 
 		Promise.all([
 			request('/api/user').then((r) => r.status),
 			...bearers.map((bearer) =>
-				fetch(`${origin}/api/user`, { headers: { ...workspace, authorization: `Bearer ${bearer}` } }).then(
-					(r) => r.status,
-				),
+				fetch(`${origin}/api/user`, {
+					headers: { ...workspace, authorization: `Bearer ${bearer}` },
+				}).then((r) => r.status),
 			),
 		]);
 

@@ -50,11 +50,7 @@ async function resolveTenantForRequest(
 		const userTenantId = await options.userTenantId(userId);
 
 		if (!isGlobalAdmin(user)) {
-			if (
-				Number.isSafeInteger(parsedHeader) &&
-				parsedHeader > 0 &&
-				parsedHeader !== userTenantId
-			) {
+			if (Number.isSafeInteger(parsedHeader) && parsedHeader > 0 && parsedHeader !== userTenantId) {
 				throw new ForbiddenError('Tenant header does not match your account.');
 			}
 

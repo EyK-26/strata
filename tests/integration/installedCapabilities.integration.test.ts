@@ -12,7 +12,10 @@ import {
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
 import { installCapability } from '../../packages/strata-starter/src/installCapability.ts';
-import { layersFromFlags, parseCreateStrataArgs } from '../../packages/strata-starter/src/parseArgs.ts';
+import {
+	layersFromFlags,
+	parseCreateStrataArgs,
+} from '../../packages/strata-starter/src/parseArgs.ts';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 type Migration = Parameters<typeof migrateDatabase>[1][number];
@@ -36,14 +39,16 @@ for (const tenancy of ['none', 'rls']) {
 					layers: layersFromFlags(parseCreateStrataArgs(['shop', '--yes', `--tenancy=${tenancy}`])),
 				});
 
-				const load = async (file: string): Promise<Migration> => (await import(join(app, file))).default;
+				const load = async (file: string): Promise<Migration> =>
+					(await import(join(app, file))).default;
 
 				const migrations = [
 					await load('src/db/migrations/0001_starter_schema.ts'),
 					await load('src/db/migrations/0008_auth_credential_indexes.ts'),
 				];
 
-				const migrate = () => runWithSqlDialect('pgsql', () => migrateDatabase(database, migrations));
+				const migrate = () =>
+					runWithSqlDialect('pgsql', () => migrateDatabase(database, migrations));
 
 				expect(await migrate()).toBe(2);
 

@@ -100,7 +100,9 @@ test('API applications support provisioning without installing browser providers
 		expect(() => install('install:saml')).toThrow('requires React');
 		expect(() => install('install:unknown')).toThrow('Choose');
 		expect(install('install:scim')).toContain('src/db/migrations/0009_install_scim.ts');
-		expect(read('src/db/migrations/0009_install_scim.ts')).toContain('ALTER TABLE users ADD COLUMN');
+		expect(read('src/db/migrations/0009_install_scim.ts')).toContain(
+			'ALTER TABLE users ADD COLUMN',
+		);
 		expect(read('src/config/auth.ts')).not.toContain('saml:');
 	} finally {
 		cleanup();
@@ -137,9 +139,9 @@ test('a change discovered during replacement rolls back earlier writes and new f
 		writeFileSync(join(root, 'file'), 'original');
 		const change = { file: 'file', original: 'original', content: 'replacement' };
 
-		expect(() =>
-			applyChanges(root, [change, { file: 'a/b/new', content: 'new' }, change]),
-		).toThrow('Concurrent change');
+		expect(() => applyChanges(root, [change, { file: 'a/b/new', content: 'new' }, change])).toThrow(
+			'Concurrent change',
+		);
 		expect(readFileSync(join(root, 'file'), 'utf8')).toBe('original');
 		expect(readdirSync(root).sort()).toEqual(['.strata', 'file']);
 		expect(readdirSync(join(root, '.strata'))).toEqual([]);
@@ -195,7 +197,9 @@ test('install staging refuses invalid paths and retains the original on failed r
 	const { root, read, cleanup } = project([]);
 
 	try {
-		expect(() => applyChanges(root, [{ file: '../other', content: 'new' }])).toThrow('Invalid starter path');
+		expect(() => applyChanges(root, [{ file: '../other', content: 'new' }])).toThrow(
+			'Invalid starter path',
+		);
 		const file = 'src/config/auth.ts';
 
 		const original = read(file);

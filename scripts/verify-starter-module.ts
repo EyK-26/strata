@@ -645,9 +645,9 @@ export default migration;
 						password: 'StrataDemo!ChangeMe',
 					})
 				: JSON.stringify({
-					email: 'demo@example.com',
-					password: 'StrataDemo!ChangeMe',
-					...(crud ? { abilities: ['targets:create', 'targets:update', 'targets:delete'] } : {}),
+						email: 'demo@example.com',
+						password: 'StrataDemo!ChangeMe',
+						...(crud ? { abilities: ['targets:create', 'targets:update', 'targets:delete'] } : {}),
 					}),
 			redirect: 'manual',
 		});

@@ -80,7 +80,8 @@ function enable(command: string, layers: StarterLayers): StarterLayers | undefin
 		case 'install:oidc':
 		case 'install:saml':
 		case 'install:scim': {
-			const key = command === 'install:oidc' ? 'oidc' : command === 'install:saml' ? 'saml' : 'scim';
+			const key =
+				command === 'install:oidc' ? 'oidc' : command === 'install:saml' ? 'saml' : 'scim';
 
 			if (layers.extras[key]) {
 				return;
@@ -145,7 +146,12 @@ function changesFor(
 
 	// Only the freshly rendered inventory supplies paths to read or write.
 	for (const file of artifacts(required(newDir, inventory))) {
-		if (file === '.env' || file === inventory || file === manifest || file.startsWith(`${migrations}/`)) {
+		if (
+			file === '.env' ||
+			file === inventory ||
+			file === manifest ||
+			file.startsWith(`${migrations}/`)
+		) {
 			continue;
 		}
 

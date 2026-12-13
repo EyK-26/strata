@@ -590,7 +590,10 @@ for (const tenancy of ['rls'] as const) {
 					const read = () => run((database) => selectedUsers(database).findOrFail(id));
 
 					async function sso() {
-						const begin = await fetch(`${origin}/auth/oidc`, { redirect: 'manual', headers: workspace });
+						const begin = await fetch(`${origin}/auth/oidc`, {
+							redirect: 'manual',
+							headers: workspace,
+						});
 
 						expect(begin.status).toBe(302);
 						const location = new URL(begin.headers.get('location') ?? '');

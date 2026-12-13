@@ -54,6 +54,7 @@ for (const [tenancy, transport, frontend] of [
 						OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',
 						MIGRATION_DATABASE_URL: fixture.migrationUrl,
 						APP_ENV: 'local',
+						APP_KEY_PREFIX: `work-tracker-${crypto.randomUUID()}`,
 						FRONTEND_MODE: frontend,
 						TENANCY_DRIVER: tenancy,
 						AUTH_DEV_HEADERS: 'false',
