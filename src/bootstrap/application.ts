@@ -845,7 +845,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							...createHealthProbeBindings({
 								invoke: run,
 								redisUrl: env.REDIS_URL,
-								available: (): boolean => handle.application.snapshot().phase === 'ready',
+								available: (): boolean => handle.application.state.phase === 'ready',
 								schemaCheck: (signal) =>
 									run(
 										{

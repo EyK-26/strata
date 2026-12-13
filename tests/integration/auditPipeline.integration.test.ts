@@ -611,31 +611,34 @@ for (const tenancy of ['none', 'rls'] as const) {
 				primary = error;
 			}
 
-				globalThis.fetch = originalFetch;
-				resetDnsLookupForTests();
-				const cleanupErrors: unknown[] = [];
+			globalThis.fetch = originalFetch;
+			resetDnsLookupForTests();
+			const cleanupErrors: unknown[] = [];
 
-				for (const cleanup of [
-					() => receiver?.stop(true),
-					() => observer?.close(),
-					() => owner?.close(),
-					() => database.drop(),
-					() => operations?.drop(),
-				]) {
-					try {
-						await cleanup();
-					} catch (error) {
-						cleanupErrors.push(error);
-					}
+			for (const cleanup of [
+				() => receiver?.stop(true),
+				() => observer?.close(),
+				() => owner?.close(),
+				() => database.drop(),
+				() => operations?.drop(),
+			]) {
+				try {
+					await cleanup();
+				} catch (error) {
+					cleanupErrors.push(error);
 				}
+			}
 
-				if (cleanupErrors.length) {
-					throw new AggregateError(
-						failed ? [primary, ...cleanupErrors] : cleanupErrors,
-						'Audit fixture cleanup failed.',
-					);
-				}
-			if (failed) throw primary;
+			if (cleanupErrors.length) {
+				throw new AggregateError(
+					failed ? [primary, ...cleanupErrors] : cleanupErrors,
+					'Audit fixture cleanup failed.',
+				);
+			}
+
+			if (failed) {
+				throw primary;
+			}
 		},
 		30000,
 	);

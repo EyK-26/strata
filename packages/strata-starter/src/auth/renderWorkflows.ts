@@ -286,6 +286,7 @@ async function completeBrowserSsoLogin(
   label: "SAML" | "GitHub" | "OIDC",
 ): Promise<Response> {
   const mechanism = ({ SAML: "saml", GitHub: "github", OIDC: "oidc" } as const)[label];
+
   const email = profile.email.trim().toLowerCase();
 
   let record = await createStarterAuthDirectory(ports).findByEmail?.(email);
