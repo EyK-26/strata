@@ -11,6 +11,7 @@ import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
 
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
+import { waitForHealthStatus } from '../helpers/healthProbeExpiry';
 import { jsonCsrfHeaders } from '../helpers/jsonCsrf';
 import { createSignedSamlResponse } from '../helpers/samlFixture';
 
@@ -530,23 +531,28 @@ describe('Generated application security', () => {
 			await sql.unsafe(
 				"UPDATE framework_migrations SET name = 'e2e_hidden_starter_schema' WHERE name = '0001_starter_schema'",
 			);
-			const missing = await fetch(`${origin}/health`);
+			const missing = await waitForHealthStatus(`${origin}/health`, 503);
 
 			expect(missing.status).toBe(503);
+			expect(await missing.text()).toBe('degraded');
 		} finally {
 			await sql.unsafe(
 				"UPDATE framework_migrations SET name = '0001_starter_schema' WHERE name = 'e2e_hidden_starter_schema'",
 			);
 		}
 		try {
+			const readable = await waitForHealthStatus(`${origin}/health`, 200);
+
+			expect(await readable.text()).toBe('ok');
 			await sql.unsafe('REVOKE SELECT ON framework_migrations FROM strata_app');
-			const unreadable = await fetch(`${origin}/health`);
+			const unreadable = await waitForHealthStatus(`${origin}/health`, 503);
 
 			expect(unreadable.status).toBe(503);
+			expect(await unreadable.text()).toBe('degraded');
 		} finally {
 			await sql.unsafe('GRANT SELECT ON framework_migrations TO strata_app');
 		}
-		const restored = await fetch(`${origin}/health`);
+		const restored = await waitForHealthStatus(`${origin}/health`, 200);
 
 		expect(restored.status).toBe(200);
 		expect(await restored.text()).toBe('ok');
