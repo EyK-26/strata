@@ -75,33 +75,41 @@ function assertBearerRecipient(profile: NodeSamlProfile, acsUrl: string): void {
 
 	const now = Date.now();
 
-	const matches =
-		Array.isArray(confirmations) &&
-		confirmations.some((confirmation) => {
-			if (confirmation?.$?.Method !== 'urn:oasis:names:tc:SAML:2.0:cm:bearer') {
-				return false;
-			}
+	let matches = false;
 
-			const data = confirmation.SubjectConfirmationData;
+	// Check all matching bearer confirmations. A second, longer grant must
+	// never become usable after the first confirmation's replay record expires.
+	for (const confirmation of Array.isArray(confirmations) ? confirmations : []) {
+		if (confirmation?.$?.Method !== 'urn:oasis:names:tc:SAML:2.0:cm:bearer') {
+			continue;
+		}
 
-			if (!Array.isArray(data) || data.length !== 1) {
-				return false;
-			}
+		const data = confirmation.SubjectConfirmationData;
 
-			const attributes = data[0]?.$;
+		if (!Array.isArray(data) || data.length !== 1) {
+			continue;
+		}
 
-			if (attributes?.Recipient !== acsUrl || attributes.NotBefore !== undefined) {
-				return false;
-			}
+		const attributes = data[0]?.$;
 
-			if (typeof attributes.NotOnOrAfter !== 'string') {
-				return false;
-			}
+		if (
+			attributes?.Recipient !== acsUrl ||
+			attributes.NotBefore !== undefined ||
+			typeof attributes.NotOnOrAfter !== 'string'
+		) {
+			continue;
+		}
 
-			const expires = Date.parse(attributes.NotOnOrAfter);
+		const expires = Date.parse(attributes.NotOnOrAfter) + CLOCK_SKEW_MS;
 
-			return Number.isFinite(expires) && now < expires + CLOCK_SKEW_MS;
-		});
+		if (expires > now + REPLAY_RETENTION_MS) {
+			throw new Error('SAML assertion bearer recipient validity exceeds replay retention.');
+		}
+
+		if (expires > now) {
+			matches = true;
+		}
+	}
 
 	if (!matches) {
 		throw new Error('SAML assertion bearer recipient is invalid.');

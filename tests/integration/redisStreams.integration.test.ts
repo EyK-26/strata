@@ -1945,9 +1945,11 @@ const jobRegistry = new JobRegistry();
 				await client.send('ACL', ['SETUSER', user, '-eval']);
 				await running;
 				expect(aborted).toBe(true);
-				expect(logged.some((args) => args[0] === '[StreamsWorker] Lease renewal failed:')).toBe(
-					true,
-				);
+				expect(
+					logged.some(
+						(args) => JSON.parse(String(args[0])).message === 'Queue lease renewal failed',
+					),
+				).toBe(true);
 				expect(recorded).toBe(0);
 				expect(await entries(client, key)).toHaveLength(1);
 			} finally {

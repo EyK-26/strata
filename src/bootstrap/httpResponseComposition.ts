@@ -1,4 +1,7 @@
-import { CORE_TRACING_RUNTIME_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import {
+	CORE_LOGGER_TOKEN,
+	CORE_TRACING_RUNTIME_TOKEN,
+} from '@getstrata/core/contracts/serviceTokens';
 import { createBodySizeLimitMiddleware } from '@getstrata/core/http/bodySizeLimitMiddleware';
 import { createCorsMiddleware, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
 import { createCsrfLifecycle, createCsrfMiddleware } from '@getstrata/core/http/csrfMiddleware';
@@ -109,7 +112,11 @@ function createHttpResponseMiddleware(
 			? [createTracingMiddleware(dependencies.container.resolve(CORE_TRACING_RUNTIME_TOKEN))]
 			: []),
 		createMetricsMiddleware(),
-		createRequestLoggingMiddleware(),
+		createRequestLoggingMiddleware(
+			dependencies.container.has(CORE_LOGGER_TOKEN)
+				? dependencies.container.resolve(CORE_LOGGER_TOKEN)
+				: undefined,
+		),
 		requestIdMiddleware,
 		settings.csrfLifecycle,
 		// Commit and deferred listeners finish inside this boundary, before telemetry records the result.

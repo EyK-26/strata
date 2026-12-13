@@ -16,6 +16,8 @@ type RequestMeta = {
 	requestId?: string;
 	/** Registered route template; never a URL supplied by the client. */
 	routeTemplate?: string;
+	/** Request-local diagnostic receipt; preserved through metadata copies, never authority. */
+	logCorrelation?: { tenantId?: number };
 	/** API error contracts take precedence over client content negotiation. */
 	errorFormat?: 'json';
 	/** Captured owner policy; carried only within this request. */

@@ -769,6 +769,7 @@ const neutralEdges: Readonly<
 			'auth/authReader',
 			'auth/policy',
 			'events/eventBusClass',
+			'logging/logger',
 			'mail/mailer',
 			'storage/storage',
 			'tracing/otel',

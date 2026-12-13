@@ -45,6 +45,7 @@ import {
 } from './renderIntegrations.ts';
 import {
 	renderAccountStateMigration,
+	renderAuthCredentialIndexesMigration,
 	renderFreshTs,
 	renderMigrateTs,
 	renderMigrationRuntimeTs,
@@ -173,7 +174,7 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(src, 'bootstrap/ensureDatabase.ts'), renderEnsureDatabaseTs(projectName, plan));
 
 	writeText(join(src, 'bootstrap/createApp.ts'), renderCreateAppTs(plan));
-	writeText(join(src, 'bootstrap/schedule.ts'), renderScheduleTs());
+	writeText(join(src, 'bootstrap/schedule.ts'), renderScheduleTs(plan));
 	writeText(join(src, 'cli/register.ts'), renderCliRegisterTs(plan));
 	const initialAdminCommand = renderInitialAdminCommand(plan);
 
@@ -215,8 +216,13 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	if (decisions.users) {
 		writeText(join(src, 'db/migrations/0006_account_state.ts'), renderAccountStateMigration(plan));
+		writeText(
+			join(src, 'db/migrations/0008_auth_credential_indexes.ts'),
+			renderAuthCredentialIndexesMigration(plan),
+		);
 	} else {
 		removeIfExists(join(src, 'db/migrations/0006_account_state.ts'));
+		removeIfExists(join(src, 'db/migrations/0008_auth_credential_indexes.ts'));
 	}
 
 	removeIfExists(join(src, 'db/migrations/0002_webhooks_schema.ts'));

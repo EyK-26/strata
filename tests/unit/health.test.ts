@@ -2,7 +2,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 
 import { CORE_CONFIG_TOKEN, REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { checkDatabase, createHealthRoutes } from '@getstrata/bootstrap/health';
+import {
+	checkDatabase,
+	createHealthRoutes as buildHealthRoutes,
+} from '@getstrata/bootstrap/health';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
@@ -19,6 +22,21 @@ import {
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 import { createMockDependencies as createBaseDependencies } from './testHelpers';
+
+const healthRoutes = new Set<ReturnType<typeof buildHealthRoutes>>();
+
+function createHealthRoutes(...args: Parameters<typeof buildHealthRoutes>) {
+	const routes = buildHealthRoutes(...args);
+
+	healthRoutes.add(routes);
+
+	return routes;
+}
+
+afterEach(async () => {
+	await Promise.all([...healthRoutes].map((routes) => routes.close()));
+	healthRoutes.clear();
+});
 
 let queryLog: string[] | undefined;
 

@@ -22,6 +22,7 @@ export function renderAuthHttpImports(
 	if (target === 'account') {
 		add(
 			'prepareAccountMail',
+			'recordAuthEventAfterCommit',
 			'registerAccount',
 			'completeAccountToken',
 			'authenticatePasswordAccount',
@@ -167,7 +168,12 @@ export function renderAuthHttpImports(
 			imports.push('import type { NamespacedViewRenderer } from "@getstrata/core/view";');
 		}
 
-		const helpers = ['authenticatePasswordUser', 'runWithLoginUser'];
+		const helpers = [
+			'recordAuthRefusal',
+			'authenticatePasswordUser',
+			'recordAuthSuccess',
+			'runWithLoginUser',
+		];
 
 		if (target === 'web' || jsonAccounts) {
 			helpers.push('issueSignedAuthMail', 'createRegistration', 'completeSignedPasswordReset');

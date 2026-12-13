@@ -1,4 +1,7 @@
+import { redactAuditPayload } from './auditPayload';
+
 interface SiemAuditEvent {
+	event_id?: string;
 	timestamp: string;
 	event_type: string;
 	actor_user_id: number | null;
@@ -15,6 +18,7 @@ interface SiemAuditEvent {
 
 function formatSiemAuditEvent(
 	input: {
+		id?: string | number | bigint;
 		action: string;
 		subject_type: string;
 		subject_id: number | null;
@@ -30,6 +34,7 @@ function formatSiemAuditEvent(
 	eventType = 'strata.audit',
 ): SiemAuditEvent {
 	return {
+		...(input.id === undefined ? {} : { event_id: String(input.id) }),
 		timestamp: input.created_at.toISOString(),
 		event_type: eventType,
 		actor_user_id: input.user_id,
@@ -41,25 +46,35 @@ function formatSiemAuditEvent(
 		ip_address: input.ip_address ?? null,
 		user_agent: input.user_agent ?? null,
 		checksum: input.checksum ?? null,
-		payload: input.payload ?? {},
+		payload: redactAuditPayload(input.payload),
 	};
+}
+
+function cefValue(value: unknown, header = false): string {
+	const text = String(value ?? '')
+		.replaceAll('\\', '\\\\')
+		.replaceAll('\r', '\\r')
+		.replaceAll('\n', '\\n');
+
+	return header ? text.replaceAll('|', '\\|') : text.replaceAll('=', '\\=');
 }
 
 function formatCefLine(event: SiemAuditEvent, displayName = 'Strata'): string {
 	const extension = [
-		`rt=${event.timestamp}`,
-		`suid=${event.actor_user_id ?? 'unknown'}`,
-		`cs1=${event.action}`,
+		...(event.event_id === undefined ? [] : [`externalId=${event.event_id}`]),
+		`rt=${cefValue(event.timestamp)}`,
+		`suid=${cefValue(event.actor_user_id ?? 'unknown')}`,
+		`cs1=${cefValue(event.action)}`,
 		`cs1Label=Action`,
-		`cs2=${event.subject_type}`,
+		`cs2=${cefValue(event.subject_type)}`,
 		`cs2Label=SubjectType`,
-		`cs3=${event.subject_id ?? ''}`,
+		`cs3=${cefValue(event.subject_id ?? '')}`,
 		`cs3Label=SubjectId`,
-		`src=${event.ip_address ?? ''}`,
-		`request=${event.trace_id ?? ''}`,
+		`src=${cefValue(event.ip_address ?? '')}`,
+		`request=${cefValue(event.trace_id ?? '')}`,
 	].join(' ');
 
-	return `CEF:0|${displayName}|API|1.0|${event.action}|${event.subject_type}|5|${extension}`;
+	return `CEF:0|${cefValue(displayName, true)}|API|1.0|${cefValue(event.action, true)}|${cefValue(event.subject_type, true)}|5|${extension}`;
 }
 
 export type { SiemAuditEvent };

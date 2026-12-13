@@ -2518,7 +2518,15 @@ export default probeModule;
 
 			let observerFailureId: number | undefined;
 
+			const verifiedEvents: Array<Record<string, unknown> | undefined> = [];
+
 			const boot = await bootstrapOnFreePort(bootstrapApp, {
+				authEventLogger: {
+					info: (_message: string, context?: Record<string, unknown>) => {
+						verifiedEvents.push(context);
+					},
+					warn: () => {},
+				},
 				migrate: true,
 				services: [
 					fixtureObserverService({
@@ -2670,9 +2678,12 @@ export default probeModule;
 							)
 						).get('email_verified_at'),
 					).toBeNull();
+					const previousEvents = verifiedEvents.length;
+
 					observerFailureId = id;
 					try {
 						expect((await submit(valid.link)).status).toBe(500);
+						expect(verifiedEvents).toHaveLength(previousEvents);
 					} finally {
 						observerFailureId = undefined;
 					}
@@ -2694,6 +2705,13 @@ export default probeModule;
 					const success = await submit(valid.link);
 
 					expect(success.status).toBe(html ? 302 : 200);
+					expect(verifiedEvents.slice(previousEvents)).toEqual([
+						{
+							event: 'auth.email-verification',
+							outcome: 'success',
+							mechanism: 'signed-link',
+						},
+					]);
 					expect(await consumed(valid.row)).not.toBeNull();
 					const verified = (
 						await run(async (database) =>
@@ -3377,7 +3395,14 @@ export default probeModule;
 		try {
 			const { bootstrapApp } = await import(`${join(app, 'src/bootstrap/createApp.ts')}`);
 
+			const authEvents: Array<Record<string, unknown> | undefined> = [];
+
+			const captureEvent = (_message: string, context?: Record<string, unknown>) => {
+				authEvents.push(context);
+			};
+
 			const boot = await bootstrapOnFreePort(bootstrapApp, {
+				authEventLogger: { info: captureEvent, warn: captureEvent },
 				migrate: true,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
@@ -3398,8 +3423,20 @@ export default probeModule;
 				});
 
 				expect(blocked.status).toBe(403);
+				expect(authEvents).toEqual([]);
 
 				const csrf = await jsonCsrfHeaders(origin);
+
+				const wrongPassword = await fetch(`${origin}/api/v1/auth/login`, {
+					method: 'POST',
+					headers: csrf.headers,
+					body: JSON.stringify({ email: 'demo@example.com', password: 'wrong-password-fixture' }),
+				});
+
+				expect(wrongPassword.status).toBe(422);
+				expect(authEvents).toEqual([
+					{ event: 'auth.login', outcome: 'denied', mechanism: 'password' },
+				]);
 
 				const login = await fetch(`${origin}/api/v1/auth/login`, {
 					method: 'POST',
@@ -3431,6 +3468,10 @@ export default probeModule;
 				});
 
 				expect(me.status).toBe(200);
+				expect(authEvents).toEqual([
+					{ event: 'auth.login', outcome: 'denied', mechanism: 'password' },
+					{ event: 'auth.login', outcome: 'success', mechanism: 'password' },
+				]);
 
 				// Backdate the stored expiry: the same token must now be unauthorized.
 				await executeFixture(

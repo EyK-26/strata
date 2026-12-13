@@ -319,6 +319,8 @@ Open http://localhost:3000. Health check: \`GET /health\`. Discover registered c
 
 ${plan.decisions.redisQueue ? 'Redis jobs need `bun run queue:work` in another terminal (requires `REDIS_URL`).\n\n' : 'The synchronous queue handles jobs inline; no Redis queue worker is needed for it.\n\n'}For durable events, add listeners in \`src/outbox/registry.ts\`, apply \`bun run db:migrate\`, then run \`bun run outbox:work\` in another terminal. Apps that do not publish durable events do not need this worker. Durable cache invalidation also needs the outbox worker when explicitly configured. Use the same application environment, database, Redis URL and \`APP_KEY_PREFIX\` for HTTP and its workers. An idle worker is normal; startup output confirms entry into polling, not dependency health. Stop HTTP and workers before resetting the development database.
 
+The starter schema includes \`audit_log\`, with tenant RLS when selected. Write explicit domain events with \`writeAuditEvent\` inside the same selected transaction as the business change. SIEM delivery is opt-in and uses bounded batches through the operations connection for RLS apps. See [audit events and SIEM](https://github.com/EyK-26/strata/blob/main/docs/AUDIT.md) for redaction, cancellation, delivery identifiers and limits.
+
 ${renderSupportingToolsReadme(projectName, plan)}${
 		plan.decisions.users
 			? `
@@ -342,9 +344,9 @@ Edit the account pages in \`resources/js/Pages/Auth\` and the stylesheet in \`pu
 - Register: \`/register\`
 - Forgot password: \`/forgot-password\`
 - Reset password: signed \`/reset-password\` (mail log when \`MAIL_DRIVER=log\`)
-${layers.extras.emailVerification ? '- Verify email: `/email/verify`\n' : ''}${layers.extras.mfa ? '- MFA challenge: `/login/mfa` and setup: `/account/mfa`\n' : ''}${layers.extras.oauthGithub ? '- GitHub: `/auth/github` (needs `FEATURE_OAUTH=true`). Failures on the callback are JSON, not the login page. State is signed and bound to the browser by the HttpOnly `oauth_state` cookie from `createOAuthStateCookie()`. The callback requires the matching cookie and clears it.\n' : ''}${layers.extras.oidc ? '- OIDC: `/auth/oidc` (needs `FEATURE_OAUTH=true` plus `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`; otherwise the login link stays hidden and the route is 404). PKCE cookie `oidc_pkce`. Callback failures are JSON, not the login page.\n' : ''}
+${layers.extras.emailVerification ? '- Verify email: `/email/verify`\n' : ''}${layers.extras.mfa ? '- MFA challenge: `/login/mfa` and setup: `/account/mfa`\n' : ''}${layers.extras.oauthGithub ? '- GitHub: `/auth/github` (needs `FEATURE_OAUTH=true`). Failures on the callback are JSON, not the login page. State is signed and bound to the browser by the HttpOnly `oauth_state` cookie from `createOAuthStateCookie()`. The callback requires the matching cookie and clears it.\n' : ''}${layers.extras.oidc ? '- OIDC: `/auth/oidc` (needs `FEATURE_OAUTH=true` plus `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`; otherwise the login link stays hidden and the route is 404). AES-256-GCM encrypted PKCE cookie `oidc_pkce`. Callback failures are JSON, not the login page.\n' : ''}
 Cookie name is \`strata_session\`. Forms send CSRF as \`_token\`.
-SAML start/ACS bind RelayState to a dedicated HttpOnly \`saml_state\` cookie with \`SameSite=None; Secure\`. Browser SAML login requires HTTPS, including development.
+SAML start/ACS bind RelayState to a dedicated HttpOnly \`saml_state\` cookie with \`SameSite=None; Secure\`. Browser SAML login requires HTTPS, including development. OAuth, SAML and OIDC browser-state cookies use \`__Host-\` names in production for issue, verification and clearing. State signatures use separate OAuth/SAML keys; PKCE encrypts the bound state, nonce, verifier and ten-minute lifetime under a separate purpose key.
 `
 			: ''
 	}${
@@ -434,7 +436,7 @@ The image sets \`APP_ENV=production\` and \`AUTH_DEV_HEADERS=false\`; everything
 
 \`createApp\` calls \`assertProductionSecrets()\` unless \`APP_ENV\` is \`local\`, \`development\`, \`dev\`, \`test\`, \`testing\` or \`ci\`. An unset \`APP_ENV\` counts as production unless \`NODE_ENV\` is \`development\` or \`test\`, and \`NODE_ENV=production\` always does. That check fails closed, so read this before your first production boot.
 
-- Give production its own secrets, for example from \`openssl rand -base64 48\` (\`openssl rand -hex 32\` for \`KMS_ENCRYPTION_KEY\`). The guard rejects the \`change-me\` placeholders in \`.env.example\`, the example encryption key, and any key shorter than 32 characters.
+- Give production its own secrets, for example from \`openssl rand -base64 48\` (generate two independent 32-byte keys for \`KMS_ENCRYPTION_KEYRING\`; see the framework encryption rotation guide). The guard rejects the \`change-me\` placeholders in \`.env.example\`, published encryption/lookup keys, and signing secrets shorter than 32 characters.
 - Set \`MAIL_DRIVER=smtp\` and the SMTP settings. Production boot rejects any other driver; \`log\` would only print password-reset mail. Keep \`MAIL_DRIVER=log\` with \`MAIL_ALLOW_LOG_IN_PRODUCTION=true\` only when the app sends no mail or sends it through an injected Mailer.
 - Set \`APP_URL\` to the public origin (for example \`https://app.example.com\`). Signed links and redirects are built from it; localhost is rejected.
 - Set \`AUTH_DEV_HEADERS=false\`.

@@ -13,7 +13,12 @@ import {
 	type ListenerDeclarations,
 } from '@getstrata/bootstrap/discoverListeners';
 import { ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
-import { createHealthRoutes } from '@getstrata/bootstrap/health';
+import {
+	createHealthProbeBindings,
+	createHealthRoutes,
+	HEALTH_PROBES_TOKEN,
+	type HealthProbeRuntime,
+} from '@getstrata/bootstrap/health';
 import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { createModelCacheInvalidationEffects } from '@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite';
 import {
@@ -27,7 +32,10 @@ import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/providers/even
 import { composeRouteMaps } from '@getstrata/bootstrap/routePlan';
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 import { type NativeServerOptions, webServerResource } from '@getstrata/bootstrap/web/server';
-import { resolveAuditExportConfig } from '@getstrata/core/audit/exportAuditLogs';
+import {
+	type AuditExporter,
+	resolveAuditExportConfig,
+} from '@getstrata/core/audit/exportAuditLogs';
 import {
 	ADMIN_ABILITIES,
 	MEMBER_ABILITIES,
@@ -41,6 +49,7 @@ import { displayableValue, validateEnv } from '@getstrata/core/config/envSchema'
 import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import {
+	CORE_LOGGER_TOKEN,
 	CORE_POLICY_REGISTRY_TOKEN,
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/core/contracts/serviceTokens';
@@ -66,6 +75,7 @@ import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken'
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { throttleUnavailableResponse } from '@getstrata/core/http/throttleMiddleware';
+import { runWithLogger } from '@getstrata/core/logging/logger';
 import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
@@ -80,6 +90,7 @@ import {
 	parseFrontendMode,
 } from '@getstrata/core/runtime/frontendMode';
 import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
+import { type AuthEventLogger, AuthEvents } from '@getstrata/core/security/securityEvents';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
@@ -95,6 +106,7 @@ import {
 	resolveApplicationPublicTenancy,
 	snapshotPublicTenancy,
 } from './application/config';
+import { type ApplicationLoggingOptions, createApplicationLogging } from './application/logging';
 import {
 	APPLICATION_AUDIT_EXPORT,
 	APPLICATION_BILLING,
@@ -116,6 +128,8 @@ import { createPersistenceInvocation } from './persistenceInvocation';
 import type { MetadataAuthOptions } from './providers/auth';
 
 export interface BootstrapOptions {
+	/** Per-boot bounded logging; external sink closure requires closeSink: true. */
+	logging?: ApplicationLoggingOptions;
 	/** Complete environment input for this boot. Defaults to process.env. */
 	environment?: Readonly<Record<string, string | undefined>>;
 	/** Schema changes are explicit in every environment. Defaults to false. */
@@ -130,6 +144,8 @@ export interface BootstrapOptions {
 	mode?: 'http' | 'command' | 'worker' | 'outbox-worker';
 	server?: { port?: number; native?: NativeServerOptions; requestDeadlineMs?: number | false };
 	onConstructed?: (application: Application) => undefined;
+	/** Optional structured sink for this application's authentication events. */
+	authEventLogger?: AuthEventLogger;
 	runtimeMetrics?: Omit<MetricsRuntimeOptions, 'failedJobs' | 'outbox'> & {
 		failedJobs?: Omit<NonNullable<MetricsRuntimeOptions['failedJobs']>, 'observeReadOnly'>;
 		outbox?: Omit<NonNullable<MetricsRuntimeOptions['outbox']>, 'observeReadOnly'>;
@@ -138,7 +154,7 @@ export interface BootstrapOptions {
 
 export interface BootstrappedApp {
 	application: Application;
-	auditExport: () => Promise<number>;
+	auditExport: AuditExporter;
 	invoke: PersistenceInvocation;
 	/** Separately validated operations authority, available only in command boots. */
 	readonly operations?: PersistenceInvocation;
@@ -391,6 +407,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const config = loadApplicationConfig(env);
 
+		const logging = createApplicationLogging(env, options.logging);
+
+		const logger = logging.logger;
+
+		const authEvents = new AuthEvents(options.authEventLogger ?? logger);
+
 		let invoke: PersistenceInvocation | undefined;
 
 		const run: PersistenceInvocation = (...args) => {
@@ -404,7 +426,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		// Platform services and explicit command boots receive the dedicated connection.
 		let invokeOperations: PersistenceInvocation = run;
 
-		const operations: PersistenceInvocation = (...args) => invokeOperations(...args);
+		const operations: PersistenceInvocation = (...args) =>
+			runWithLogger(logger, () => invokeOperations(...args));
 
 		const invokePublicTenancy: PersistenceInvocation = (envelope, work, options) => {
 			const requestSignal = currentRequestMeta().request?.signal;
@@ -467,6 +490,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const auth = definition.auth.create({
 			environment: env,
+			authEvents,
 			credentialAdmission: (request, account) =>
 				kernel
 					? kernel.admitCredential(request, account)
@@ -522,13 +546,15 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						...listenerDeclarations,
 					];
 
-		let auditExport!: () => Promise<number>;
+		let auditExport!: AuditExporter;
 
 		let commandQueue: { dispatcher: QueueDispatcher; owner: Queue } | undefined;
 
 		let readyQueueServices!: QueueServices;
 
 		let readyRegistry!: JobRegistry;
+
+		let healthProbes!: HealthProbeRuntime;
 
 		const queueServices: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'> = {
 			admit: (...args) => readyQueueServices.admit(...args),
@@ -563,11 +589,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						registry: () => readyRegistry,
 						runtime: queueRuntime,
 						retryPolicy,
+						logger,
 					})
 				: undefined;
 
 		const outboxWorker =
-			mode === 'outbox-worker' ? createOutboxWorkerTransport(outbox.token) : undefined;
+			mode === 'outbox-worker' ? createOutboxWorkerTransport(outbox.token, { logger }) : undefined;
 
 		let server: Server<unknown> | undefined;
 
@@ -634,17 +661,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							createHealthRoutes(dependencies, {
 								pingOnHealth: true,
 								healthFormat: 'text',
-								schemaCheck: () =>
-									dependencies.invoke(
-										{ kind: 'request', actor: { kind: 'system', policy: 'http.schema-health' } },
-										async ({ database }) => {
-											try {
-												return definition.health ? await definition.health(database) : true;
-											} catch {
-												return false;
-											}
-										},
-									),
+								probes: healthProbes,
 							}),
 						).map(([path, handler]) => [path, kernel.document(handler)]),
 					),
@@ -666,9 +683,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		};
 
 		const handle = createApplicationContext([], {
+			logger,
 			connection: 'main',
 			http: {
 				metadata: auth.metadata,
+				authEvents,
 				invalidSessionCookie: {
 					name: auth.config.sessionCookie.cookieName,
 					expiredHeader: clearSessionCookie(auth.config.sessionCookie),
@@ -711,6 +730,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				return undefined;
 			},
 			providersFromScope: (scope) => {
+				scope.resolve(CORE_LOGGER_TOKEN);
+				healthProbes = scope.resolve(HEALTH_PROBES_TOKEN);
+
 				if (definition.metrics) {
 					databasePools =
 						options.runtimeMetrics?.databasePools ?? scope.resolve(DATABASE_POOL_METRICS_TOKEN);
@@ -756,6 +778,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 						config,
 						tenantHosts,
 						serviceConfig,
+						logger,
 					),
 					...modules.flatMap((module) => module.providers ?? []),
 					...(publisherToken || operationsToken
@@ -841,6 +864,22 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 								operations: isolated && operations,
 								resolveTenant: tenantResolver,
 								config: serviceConfig,
+								logging,
+							}),
+							...createHealthProbeBindings({
+								invoke: run,
+								redisUrl: env.REDIS_URL,
+								available: (): boolean => handle.application.state.phase === 'ready',
+								schemaCheck: (signal) =>
+									run(
+										{
+											kind: 'command',
+											actor: { kind: 'system', policy: 'http.schema-health' },
+											signal,
+										},
+										async ({ database }) =>
+											definition.health ? await definition.health(database) : true,
+									),
 							}),
 							...createDatabaseReadinessBindings('main', {
 								...env,
@@ -883,6 +922,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 										server = await scope.acquire(
 											webServerResource({
 												env,
+												logger,
 												port: options.server?.port ?? config.port,
 												requestDeadlineMs: options.server?.requestDeadlineMs,
 												native: {

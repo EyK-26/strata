@@ -1,4 +1,5 @@
 import type { TransportDefinition } from '../contracts/application';
+import { appLogger, type LogWriter, runWithLogger } from '../logging/logger';
 
 import type { JobRegistry } from './jobRegistry';
 import { createQueueWorker } from './publicQueue';
@@ -30,6 +31,7 @@ interface QueueWorkerTransport {
 
 function createQueueWorkerTransport(options: {
 	readonly redisUrl: string;
+	readonly logger?: LogWriter;
 	readonly registry: JobRegistry | (() => JobRegistry);
 	readonly queueServices: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'>;
 	readonly name?: string;
@@ -126,7 +128,11 @@ function createQueueWorkerTransport(options: {
 
 			const selected = worker;
 
-			running = track(Promise.resolve().then(() => selected.run()));
+			running = track(
+				Promise.resolve().then(() =>
+					runWithLogger(options.logger ?? appLogger, () => selected.run()),
+				),
+			);
 			void running.catch(() => {});
 
 			return running;
@@ -144,7 +150,9 @@ function createQueueWorkerTransport(options: {
 
 			const poll = selected.processNext.bind(selected);
 
-			return track(Promise.resolve().then(() => poll()));
+			return track(
+				Promise.resolve().then(() => runWithLogger(options.logger ?? appLogger, () => poll())),
+			);
 		},
 	});
 }

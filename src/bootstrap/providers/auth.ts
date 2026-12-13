@@ -23,6 +23,7 @@ import type {
 } from '@getstrata/core/contracts/authUserDirectory';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import type { CredentialAdmission } from '@getstrata/core/http/throttleMiddleware';
+import type { AuthEvents } from '@getstrata/core/security/securityEvents';
 
 import { CORE_AUTH_TOKEN } from '../config';
 import type { ServiceProvider } from '../contracts';
@@ -37,6 +38,7 @@ export interface MetadataAuthOptions {
 	readonly mfaSecrets: MfaSecretCodec;
 	readonly tokenPepper?: string;
 	readonly credentialAdmission?: CredentialAdmission;
+	readonly authEvents?: AuthEvents;
 	readonly hasSessionCredential?: (request: Request) => boolean;
 	readonly readSession: (request: Request) => ReturnType<typeof readSession>;
 	readonly abilities: { readonly admin: readonly string[]; readonly member: readonly string[] };
@@ -142,7 +144,11 @@ export function createMetadataAuthManager(
 
 		add(
 			'basic',
-			new BasicAuthGuard({ ...basic, credentialAdmission: options.credentialAdmission }),
+			new BasicAuthGuard({
+				...basic,
+				credentialAdmission: options.credentialAdmission,
+				authEvents: options.authEvents,
+			}),
 		);
 	}
 

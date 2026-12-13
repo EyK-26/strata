@@ -1,6 +1,9 @@
 import { cacheEnvSchema } from '@getstrata/core/cache/createCacheStore';
 import { resolveEnv, validateEnv } from '@getstrata/core/config/envSchema';
-import { CORE_JSON_RESPONSE_POLICY_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import {
+	CORE_JSON_RESPONSE_POLICY_TOKEN,
+	CORE_LOGGER_TOKEN,
+} from '@getstrata/core/contracts/serviceTokens';
 import { resolveMaxBodyBytes } from '@getstrata/core/http/bodySizeLimitMiddleware';
 import { type CorsOptions, resolveCorsConfig } from '@getstrata/core/http/corsMiddleware';
 import { type ProxyTrust, proxyTrustFromEnvironment } from '@getstrata/core/http/proxyTrust';
@@ -12,6 +15,7 @@ import { resolveDefaultTokenExpiryDays } from '@getstrata/core/security/tokenExp
 
 import { resolveQueueConfig } from '../../config/queue';
 import { loadApplicationConfig } from '../application/config';
+import { createApplicationLogging } from '../application/logging';
 import {
 	APP_API_PREFIX_CONFIG_KEY,
 	APP_PORT_CONFIG_KEY,
@@ -120,6 +124,7 @@ function createConfigProvider(
 		'auth.defaultTokenExpiryDays': resolveDefaultTokenExpiryDays(
 			source.API_TOKEN_DEFAULT_EXPIRY_DAYS,
 		),
+		'logging.level': app.logLevel,
 		'app.name': source.APP_NAME?.trim() || 'Strata',
 		'app.env': effectiveAppEnv(source),
 		'app.debug': source.APP_DEBUG === 'true',
@@ -136,7 +141,20 @@ function createConfigProvider(
 
 	return Object.freeze({
 		name: 'core.config',
-		register({ container, config }: Parameters<NonNullable<ServiceProvider['register']>>[0]) {
+		register({
+			container,
+			config,
+			onCleanup,
+		}: Parameters<NonNullable<ServiceProvider['register']>>[0]) {
+			if (!container.has(CORE_LOGGER_TOKEN)) {
+				const logging = createApplicationLogging(source);
+
+				onCleanup(() => logging.sink.close(), 'close');
+				onCleanup(() => logging.sink.flush(), 'flush');
+				logging.sink.start();
+				container.set(CORE_LOGGER_TOKEN, logging.logger);
+			}
+
 			container.set(CORE_CONFIG_TOKEN, config);
 			container.set(
 				CORE_JSON_RESPONSE_POLICY_TOKEN,

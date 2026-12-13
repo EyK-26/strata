@@ -201,6 +201,7 @@ test('application providers use captured frontend, config and dispatch capabilit
 		appUrl: 'https://fixture.example',
 		databaseUrl: 'postgres://captured/app',
 		shutdownTimeoutMs: 30000,
+		logLevel: 'info' as const,
 	};
 
 	const handle = createApplicationContext([], {
@@ -376,6 +377,7 @@ test('production config snapshots normalized public host and explicitly configur
 		appUrl: 'https://Fixture.Example:8443',
 		databaseUrl: 'postgres://captured/app',
 		shutdownTimeoutMs: 30000,
+		logLevel: 'info' as const,
 	};
 
 	const provider = createConfigProvider(config, env);
@@ -400,6 +402,7 @@ test('production config refuses malformed public tenant hosts', async () => {
 			appUrl: 'https://bad_host.example',
 			databaseUrl: 'postgres://fixture/app',
 			shutdownTimeoutMs: 30000,
+			logLevel: 'info' as const,
 		},
 		{ APP_ENV: 'production' },
 	);
@@ -647,6 +650,7 @@ test('config publishes the settings used to build services without resolving the
 			appUrl: 'https://fixture.example',
 			databaseUrl: 'postgres://fixture/app',
 			shutdownTimeoutMs: 30000,
+			logLevel: 'info' as const,
 		},
 		{ CACHE_DRIVER: 'invalid-after-resolution', QUEUE_DRIVER: 'invalid-after-resolution' },
 		undefined,
@@ -668,6 +672,7 @@ test('standalone config rejects cache and queue settings during declaration', ()
 		appUrl: 'https://fixture.example',
 		databaseUrl: 'postgres://fixture/app',
 		shutdownTimeoutMs: 30000,
+		logLevel: 'info' as const,
 	};
 
 	expect(() => createConfigProvider(config, { CACHE_DRIVER: 'invalid' })).toThrow('CACHE_DRIVER');

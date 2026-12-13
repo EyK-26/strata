@@ -104,6 +104,9 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	lines.push('FEATURE_SIEM_EXPORT=false');
 	lines.push('# SIEM_EXPORT_URL=');
 	lines.push('# SIEM_EXPORT_TOKEN=');
+	lines.push('# SIEM_EXPORT_BATCH_SIZE=100');
+	lines.push('# SIEM_EXPORT_MAX_EVENTS=1000');
+	lines.push('# SIEM_EXPORT_MAX_DURATION_MS=10000');
 	lines.push('FEATURE_REGISTRATION=true');
 	lines.push('FEATURE_SAML=false');
 	lines.push('# SAML_IDP_SSO_URL=');
@@ -154,7 +157,7 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 	}
 
 	lines.push(
-		'# --oidc (cookie HTML) seals PKCE in the oidc_pkce cookie. Do not call OidcProvider.getAuthorizationUrl().',
+		'# --oidc encrypts PKCE in oidc_pkce (__Host-oidc_pkce in production); use createAuthorization().',
 	);
 
 	lines.push('# Explicit browser origins and application request headers (defaults stay enabled):');
@@ -220,20 +223,14 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 
 	lines.push(`FEATURE_MFA=${envFlag(layers.extras.mfa)}`);
 
-	if (layers.extras.mfa) {
-		lines.push(
-			'KMS_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-		);
-	} else {
-		lines.push('# KMS_ENCRYPTION_KEY=');
-	}
+	// MFA needs encryption without changing the app's email storage/query contract.
+	lines.push('FEATURE_FIELD_ENCRYPTION=false');
+	lines.push(
+		'# Keep lookupKey stable when rotating activeKeyId; retain old encryptionKeys for reads.',
+	);
+	lines.push('# The CLI creates private per-app keys in .env; supply production keys externally.');
+	lines.push(layers.extras.mfa ? 'KMS_ENCRYPTION_KEYRING=' : '# KMS_ENCRYPTION_KEYRING=');
 
-	lines.push(
-		'# Optional reader-first encryption rotation; replaces KMS_ENCRYPTION_KEY, never set both.',
-	);
-	lines.push(
-		'# KMS_ENCRYPTION_KEYRING= (see framework ENCRYPTION-ROTATION.md; no automatic migration)',
-	);
 	lines.push(`FEATURE_EMAIL_VERIFICATION=${envFlag(layers.extras.emailVerification)}`);
 
 	if (layers.extras.metrics) {

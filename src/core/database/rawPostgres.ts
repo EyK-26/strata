@@ -344,12 +344,15 @@ function createRawPostgresPoolFromNative(
 			observableCheckout: true,
 			isolatedDiscard: true,
 		}),
-		async execute<Row>(statement: SqlStatement): Promise<readonly Row[]> {
+		async execute<Row>(
+			statement: SqlStatement,
+			options: Pick<CheckoutOptions, 'signal'> = {},
+		): Promise<readonly Row[]> {
 			if (closed) {
 				throw new Error('PostgreSQL pool is closed.');
 			}
 
-			const connection = await reserve();
+			const connection = await reserve(options.signal);
 
 			let rows: readonly Row[];
 

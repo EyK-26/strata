@@ -130,7 +130,10 @@ interface RawPool {
 	readonly metrics?: { snapshot(): DatabasePoolSnapshot };
 	readonly dialect: SqlDialect;
 	readonly capabilities: DatabaseCapabilities;
-	execute<Row>(statement: SqlStatement): Promise<readonly Row[]>;
+	execute<Row>(
+		statement: SqlStatement,
+		options?: Pick<CheckoutOptions, 'signal'>,
+	): Promise<readonly Row[]>;
 	checkout(options?: CheckoutOptions): Promise<OpenOutcome<RawPin>>;
 	close(): void | Promise<void>;
 }
