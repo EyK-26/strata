@@ -5,16 +5,25 @@ export function renderAuthImports({
 	htmlAuth,
 	github,
 	oidc,
+	saml,
 	mfa,
 }: Pick<
 	AuthRenderingContext,
-	'plan' | 'htmlAuth' | 'github' | 'oidc' | 'mfa' | 'verify' | 'bearerApi' | 'jsonCookieAccounts'
+	| 'plan'
+	| 'htmlAuth'
+	| 'github'
+	| 'oidc'
+	| 'saml'
+	| 'mfa'
+	| 'verify'
+	| 'bearerApi'
+	| 'jsonCookieAccounts'
 >) {
 	const imports: string[] = [
-		`import { prepareAccountMail, registerAccount, completeAccountToken, authenticatePasswordAccount, withLoginAccount, parseLoginCredentials, parseRegisterCredentials, parseForgotPasswordEmail } from "@getstrata/bootstrap/auth/accountWorkflows";`,
+		`import { recordAuthEventAfterCommit, prepareAccountMail, registerAccount, completeAccountToken, authenticatePasswordAccount, withLoginAccount, parseLoginCredentials, parseRegisterCredentials, parseForgotPasswordEmail } from "@getstrata/bootstrap/auth/accountWorkflows";`,
 	];
 
-	if (plan.decisions.token || htmlAuth) {
+	if (plan.decisions.token || saml || github || oidc) {
 		imports.push(`import { randomBytes } from "node:crypto";`);
 	}
 
@@ -76,7 +85,9 @@ export function renderAuthImports({
 			imports.push(`import { sanitizeInternalPath } from "@getstrata/core/http/safeInternalPath";`);
 		}
 
-		const oauthImports = ['createSamlStateCookie', 'verifySamlState', 'clearSamlStateCookie'];
+		const oauthImports = saml
+			? ['createSamlStateCookie', 'verifySamlState', 'clearSamlStateCookie']
+			: [];
 
 		if (github) {
 			oauthImports.push('createOAuthStateCookie', 'clearOAuthStateCookie', 'verifyOAuthState');
@@ -92,9 +103,11 @@ export function renderAuthImports({
 			);
 		}
 
-		imports.push(
-			`import { ${oauthImports.join(', ')} } from "@getstrata/core/security/oauthState";`,
-		);
+		if (oauthImports.length) {
+			imports.push(
+				`import { ${oauthImports.join(', ')} } from "@getstrata/core/security/oauthState";`,
+			);
+		}
 	}
 
 	if (plan.decisions.users) {

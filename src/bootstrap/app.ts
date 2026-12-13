@@ -1,9 +1,11 @@
 import type { StopResult } from '@getstrata/core/contracts/application';
+import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import {
 	installGracefulShutdownSignals,
 	LifecycleCoordinator,
 	resolveShutdownTimeoutMs,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
+import type { LogWriter } from '@getstrata/core/logging/logger';
 
 import {
 	type AppContextOptions,
@@ -32,14 +34,21 @@ class App {
 	private readonly shutdownTimeoutMs: number;
 	private uninstallSignals?: () => void;
 	constructor(options: AppOptions) {
+		const environment = Object.freeze({ ...(options.environment ?? process.env) });
+
 		// Provider boot (which assigns this) always completes before any transport setup runs.
 		let routes!: AppRouteMap;
+
+		let logger: LogWriter | undefined;
 
 		const cron = options.cron;
 
 		const finalProvider: ServiceProvider = {
 			name: 'http.routes',
-			boot: ({ dependencies }) => {
+			boot: ({ dependencies, container }) => {
+				logger = container.has(CORE_LOGGER_TOKEN)
+					? container.resolve(CORE_LOGGER_TOKEN)
+					: undefined;
 				assertAppDependenciesComplete(dependencies);
 				routes = createRoutes(dependencies);
 			},
@@ -47,10 +56,12 @@ class App {
 
 		const fromScope = options.providersFromScope;
 
-		this.shutdownTimeoutMs = options.definition.shutdownTimeoutMs ?? resolveShutdownTimeoutMs({});
+		this.shutdownTimeoutMs =
+			options.definition.shutdownTimeoutMs ?? resolveShutdownTimeoutMs(environment);
 
-		this.owner = createApplicationContext(options.providers ?? collectProviders(), {
+		this.owner = createApplicationContext(options.providers ?? collectProviders([], environment), {
 			...options,
+			environment,
 			providersFromScope: (scope) => [...(fromScope?.(scope) ?? []), finalProvider],
 			definition: {
 				...options.definition,
@@ -73,7 +84,13 @@ class App {
 						name: 'http',
 						setup: async (scope) => {
 							await scope.acquire(
-								webServerResource({ port: options.port, native: options.native, routes }),
+								webServerResource({
+									env: environment,
+									port: options.port,
+									native: options.native,
+									routes,
+									logger,
+								}),
 							);
 						},
 					},

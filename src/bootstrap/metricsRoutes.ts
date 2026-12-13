@@ -7,7 +7,7 @@ import {
 	type TransactionAcquisitionMetrics,
 } from '@getstrata/core/database/acquisitionMetrics';
 import { type OutboxMetricsCollector, renderOutboxMetrics } from '@getstrata/core/events/outbox';
-import { prometheusRegistry } from '@getstrata/core/metrics/prometheus';
+import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import {
 	type FailedJobMetricsCollector,
 	readRedisQueueSnapshot,
@@ -57,6 +57,8 @@ function authorizeMetrics(
 }
 
 interface MetricsRoutesOptions {
+	/** The same application-owned registry used by its HTTP middleware. */
+	readonly registry?: PrometheusRegistry;
 	/** App configuration copied once when routes are assembled. */
 	readonly authorization?: Readonly<{ token?: string; production: boolean }>;
 	/** Opt in to shared Redis Streams queue observations; no database or failed-job scan. */
@@ -74,6 +76,8 @@ interface MetricsRoutesOptions {
 }
 
 function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
+	const registry = options.registry ?? new PrometheusRegistry();
+
 	const authorization = Object.freeze({
 		token: (
 			options.authorization?.token ??
@@ -158,7 +162,7 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 				return new Response('Not Found', { status: 404 });
 			}
 
-			return new Response(prometheusRegistry.renderMetrics() + (await collect()), {
+			return new Response(registry.renderMetrics() + (await collect()), {
 				status: 200,
 				headers: {
 					'content-type': 'text/plain; version=0.0.4; charset=utf-8',

@@ -17,7 +17,6 @@ import { renderSubpathEntry } from './subpath-entry.ts';
 const ROOT = join(import.meta.dir, '..');
 
 const CORE_SUBPATHS = [
-	'testing',
 	'auth/accountState',
 	'auth/accountStateMigration',
 	'auth/accessControl',
@@ -54,7 +53,6 @@ const CORE_SUBPATHS = [
 	'audit/exportAuditLogs',
 	'audit/siemFormatter',
 	'admin/formatValue',
-	'admin/registry',
 	'admin/types',
 	'cache/tags',
 	'cache/tokens',
@@ -436,6 +434,7 @@ async function updatePackageJson(
 	packageJson.exports = exports;
 
 	if (packageDir.endsWith('strata-core')) {
+		delete packageJson.imports?.['#strata-test-state'];
 		packageJson.scripts.build = 'bun run build:bundle && bun run build:types';
 		packageJson.scripts['build:bundle'] = 'bun ../../scripts/build-core.ts';
 		packageJson.scripts['build:types'] = 'tsc -p tsconfig.types.json';

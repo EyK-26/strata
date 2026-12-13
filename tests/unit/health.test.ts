@@ -2,7 +2,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 
 import { CORE_CONFIG_TOKEN, REDIS_URL_CONFIG_KEY } from '@getstrata/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
-import { checkDatabase, createHealthRoutes } from '@getstrata/bootstrap/health';
+import {
+	checkDatabase,
+	createHealthRoutes as buildHealthRoutes,
+} from '@getstrata/bootstrap/health';
 import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInvocation';
 import { CacheRepository } from '@getstrata/core/cache/repository';
 import { SimpleCache } from '@getstrata/core/cache/simpleCache';
@@ -19,6 +22,21 @@ import {
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 import { createMockDependencies as createBaseDependencies } from './testHelpers';
+
+const healthRoutes = new Set<ReturnType<typeof buildHealthRoutes>>();
+
+function createHealthRoutes(...args: Parameters<typeof buildHealthRoutes>) {
+	const routes = buildHealthRoutes(...args);
+
+	healthRoutes.add(routes);
+
+	return routes;
+}
+
+afterEach(async () => {
+	await Promise.all([...healthRoutes].map((routes) => routes.close()));
+	healthRoutes.clear();
+});
 
 let queryLog: string[] | undefined;
 
@@ -85,6 +103,23 @@ describe('createHealthRoutes', () => {
 		queryLog = undefined;
 		databaseFailure = undefined;
 		restoreEnvVar('APP_DEBUG', previousAppDebug);
+	});
+
+	test('/ready does not use ambient probe settings when no owner config is registered', async () => {
+		const previousRedisUrl = process.env.REDIS_URL;
+
+		process.env.APP_DEBUG = 'true';
+		process.env.REDIS_URL = 'redis://127.0.0.1:1';
+		try {
+			const routes = createHealthRoutes(createMockDependencies(new ServiceContainer()));
+
+			const response = await routes['/ready']();
+
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({ status: 'ready' });
+		} finally {
+			restoreEnvVar('REDIS_URL', previousRedisUrl);
+		}
 	});
 
 	test('returns ok from /health without touching dependencies', async () => {

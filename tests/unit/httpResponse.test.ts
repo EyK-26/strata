@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { ConflictError, ForbiddenError } from '@getstrata/core/errors/http';
 import { createJsonErrorMiddleware, withErrorHandling } from '@getstrata/core/http/response';
+import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
 
 const previousFrontendMode = process.env.FRONTEND_MODE;
 
@@ -23,7 +24,9 @@ describe('withErrorHandling', () => {
 				throw new TypeError("undefined is not an object (evaluating 'table.columns.map')");
 			});
 
-			const response = await handler(new Request('http://app.test/api/things'));
+			const response = await runWithLogger(new Logger('development', { errorDetails: true }), () =>
+				handler(new Request('http://app.test/api/things')),
+			);
 
 			expect(response.status).toBe(500);
 			expect(response.headers.get('cache-control')).toBe('no-store');

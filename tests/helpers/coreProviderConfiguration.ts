@@ -3,11 +3,12 @@ import type { ProviderContext } from '@getstrata/core/contracts/di';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { createCacheProvider } from '../../src/bootstrap/providers/cacheProvider';
-import { createConfigProvider } from '../../src/bootstrap/providers/config';
+import { resolveCoreProviderConfig } from '../../src/bootstrap/providers/config';
 
 export function configured(env: Record<string, string | undefined>) {
-	const configProvider = createConfigProvider(env),
-		cacheProvider = createCacheProvider(env);
+	const { provider: configProvider, cache } = resolveCoreProviderConfig(env);
+
+	const cacheProvider = createCacheProvider(env, cache);
 
 	const cleanups: (() => void | Promise<void>)[] = [];
 

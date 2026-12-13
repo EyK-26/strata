@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { resourceService } from '@getstrata/core/contracts/services';
 import type { ServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
-import type { RawPool } from '@getstrata/core/database/driverPorts';
+import type { CheckoutOptions, RawPool, SqlStatement } from '@getstrata/core/database/driverPorts';
 import { dialectFor } from '@getstrata/core/database/sqlDialects';
 import { createApplication } from '@getstrata/core/runtime/application';
 
@@ -41,7 +41,11 @@ test('BP7 settled startup readiness failure blocks transport and closes its alre
 			observableCheckout: false,
 			isolatedDiscard: false,
 		}),
-		async execute<Row>(): Promise<readonly Row[]> {
+		async execute<Row>(
+			_statement: SqlStatement,
+			options?: Pick<CheckoutOptions, 'signal'>,
+		): Promise<readonly Row[]> {
+			assert.ok(options?.signal instanceof AbortSignal);
 			queries++;
 			throw failure;
 		},

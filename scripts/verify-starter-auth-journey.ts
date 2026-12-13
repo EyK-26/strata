@@ -264,11 +264,16 @@ try {
 		SESSION_SECRET: 'qualification-session-secret-at-least-32-characters',
 		JWT_SECRET: 'qualification-jwt-secret-at-least-32-characters',
 		TOKEN_HASH_PEPPER: 'qualification-token-pepper',
-		KMS_ENCRYPTION_KEY: 'a'.repeat(64),
+		KMS_ENCRYPTION_KEYRING: JSON.stringify({
+			version: 2,
+			activeKeyId: 'fixture',
+			encryptionKeys: { fixture: 'a'.repeat(64) },
+			lookupKey: Buffer.alloc(32, 241).toString('hex'),
+		}),
 		OTEL_SDK_DISABLED: 'true',
 	});
 	delete process.env.STRATA_SCHEMA;
-	delete process.env.KMS_ENCRYPTION_KEYRING;
+	delete process.env.KMS_ENCRYPTION_KEY;
 	delete process.env.KMS_ENCRYPTION_ACTIVE_KEY;
 	process.chdir(fixture.app);
 	const migration = Bun.spawn(

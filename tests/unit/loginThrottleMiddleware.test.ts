@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -7,7 +7,6 @@ import {
 	resolveLoginEmail,
 } from '@getstrata/core/http/loginThrottleMiddleware';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { resetMemoryLoginThrottleForTests } from '@getstrata/core/testing';
 
 import { createGeneratedSourceApps } from '../helpers/generatedSourceApps';
 
@@ -55,9 +54,6 @@ describe('resolveLoginEmail', () => {
 });
 
 describe('createMemoryLoginThrottleMiddleware', () => {
-	afterEach(() => {
-		resetMemoryLoginThrottleForTests();
-	});
 
 	test('distinct login emails saturate safely and disposal releases local state', async () => {
 		const middleware = createMemoryLoginThrottleMiddleware({

@@ -2,18 +2,29 @@ import { afterEach, describe, expect, mock, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { BadRequestError } from '@getstrata/core/errors/http';
-import { DEFAULT_FETCH_TIMEOUT_MS, safeFetch } from '@getstrata/core/security/safeFetch';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
+import {
+	DEFAULT_FETCH_TIMEOUT_MS,
+	safeFetch as nativeSafeFetch,
+	type SafeFetchOptions,
+} from '@getstrata/core/security/safeFetch';
+
+import type { DnsLookup } from '@getstrata/core/security/safeUrl';
+
+let lookup: DnsLookup | undefined;
+
+function safeFetch(input: string, init: RequestInit = {}, options: SafeFetchOptions = {}) {
+	return nativeSafeFetch(input, init, { lookup, ...options });
+}
 
 const originalFetch = globalThis.fetch;
 
 function mockPublicDns(address = '1.1.1.1') {
-	setDnsLookupForTests(async () => [{ address, family: 4 }]);
+	lookup = async () => [{ address, family: 4 }];
 }
 
 afterEach(() => {
 	globalThis.fetch = originalFetch;
-	resetDnsLookupForTests();
+	lookup = undefined;
 });
 
 describe('safeFetch', () => {
@@ -260,7 +271,7 @@ describe('safeFetch lifecycle', () => {
 		const fetchMock = mock(() => Promise.resolve(new Response('unused')));
 
 		globalThis.fetch = fetchMock as unknown as typeof fetch;
-		setDnsLookupForTests(dns);
+		lookup = dns;
 		const reason = new Error('caller canceled');
 
 		await expect(
@@ -273,12 +284,11 @@ describe('safeFetch lifecycle', () => {
 	test('bounds DNS resolution and never starts a late fetch', async () => {
 		let finishDns: ((value: Array<{ address: string; family: number }>) => void) | undefined;
 
-		setDnsLookupForTests(
-			() =>
-				new Promise((resolve) => {
-					finishDns = resolve;
-				}),
-		);
+		lookup = () =>
+			new Promise((resolve) => {
+				finishDns = resolve;
+			});
+
 		const fetchMock = mock(() => Promise.resolve(new Response('unused')));
 
 		globalThis.fetch = fetchMock as unknown as typeof fetch;

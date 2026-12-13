@@ -29,8 +29,8 @@ let calls=0;const failure=new Error("owned-provider-error");const signal=AbortSi
 const custom=new Mailer({async send(message){calls++;assert.equal(message.signal,signal);if(calls===2)throw failure;}});
 await custom.send({to:"fixture@example.test",subject:"fixture",body:"No network",signal});
 await assert.rejects(custom.send({to:"fixture@example.test",subject:"fixture",body:"No network",signal}),error=>error===failure);assert.equal(calls,2);
-assert.throws(()=>createMailDriver(),/requires MAIL_HOST/);
-process.env.MAIL_DRIVER="log";assert.ok(new Mailer(createMailDriver()) instanceof Mailer);
+assert.throws(()=>createMailDriver(process.env),/requires MAIL_HOST/);
+process.env.MAIL_DRIVER="log";assert.ok(new Mailer(createMailDriver(process.env)) instanceof Mailer);
 console.log(JSON.stringify({generatedSmtpCustomDriver:true,unusedSmtpNotInitialized:true,usedSmtpStillValidated:true,externalSends:0}));\n`,
 	);
 	const env = Object.fromEntries(

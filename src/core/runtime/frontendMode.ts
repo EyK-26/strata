@@ -16,16 +16,8 @@ function parseFrontendMode(value: string | undefined): FrontendMode {
 	return resolveEnv(frontendModeEnvSchema, { FRONTEND_MODE: value }).FRONTEND_MODE;
 }
 
-function readFrontendMode(): FrontendMode {
-	return parseFrontendMode(process.env.FRONTEND_MODE);
-}
-
 function isViewsMode(mode: FrontendMode): boolean {
 	return mode === 'react';
-}
-
-function isViewsEnabled(): boolean {
-	return isViewsMode(readFrontendMode());
 }
 
 export type { FrontendMode };
@@ -33,8 +25,6 @@ export {
 	FRONTEND_MODE_PATTERN,
 	FRONTEND_MODES,
 	frontendModeEnvSchema,
-	isViewsEnabled,
 	isViewsMode,
 	parseFrontendMode,
-	readFrontendMode,
 };

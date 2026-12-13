@@ -57,8 +57,7 @@ const mailEnvSchema = defineEnvSchema({
 	MAIL_TIMEOUT_MS: { integer: true, minimum: 1, maximum: 2147483647 },
 });
 
-function resolveSmtpConfig(environment?: Readonly<Record<string, string | undefined>>): SmtpConfig {
-	const env = environment ?? process.env;
+function resolveSmtpConfig(env: Readonly<Record<string, string | undefined>>): SmtpConfig {
 
 	const { MAIL_PORT, MAIL_SECURE, MAIL_ALLOW_INSECURE_LOCAL, MAIL_TIMEOUT_MS } = mailEnvSchema;
 
@@ -583,7 +582,7 @@ class Mailer implements MailSender {
 }
 
 function createMailDriver(
-	env: Readonly<Record<string, string | undefined>> = process.env,
+	env: Readonly<Record<string, string | undefined>>,
 ): MailDriver {
 	const { MAIL_DRIVER } = mailEnvSchema;
 

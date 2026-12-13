@@ -1,9 +1,11 @@
-import { prometheusRegistry } from '@getstrata/core/metrics/prometheus';
+import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 
 import type { Middleware } from './middleware';
 import { currentRequestMeta } from './requestMetaContext';
 
-function createMetricsMiddleware(): Middleware {
+function createMetricsMiddleware(
+	registry: PrometheusRegistry = new PrometheusRegistry(),
+): Middleware {
 	return async (request: Request, next: () => Promise<Response>) => {
 		const startedAt = performance.now();
 
@@ -20,8 +22,8 @@ function createMetricsMiddleware(): Middleware {
 				status: String(response?.status ?? 500),
 			};
 
-			prometheusRegistry.incrementHttpRequest(labels);
-			prometheusRegistry.observeHttpDuration(labels, performance.now() - startedAt);
+			registry.incrementHttpRequest(labels);
+			registry.observeHttpDuration(labels, performance.now() - startedAt);
 		}
 	};
 }

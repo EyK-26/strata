@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import {
 	createValidateSignatureMiddleware,
 	hasValidSignature,
-	signedUrl,
 	temporarySignedUrl,
 } from '@getstrata/core/http/signedUrl';
 
@@ -11,7 +10,7 @@ const secret = 'signed-url-inputs-secret';
 
 describe('signed URL inputs', () => {
 	test('signing without a secret fails loudly', () => {
-		expect(() => signedUrl('/files/1', {}, undefined as unknown as string)).toThrow(
+		expect(() => temporarySignedUrl('/files/1', 60, {}, undefined as unknown as string)).toThrow(
 			new TypeError('Explicit signed URL secret is required.'),
 		);
 		expect(() =>
@@ -20,7 +19,7 @@ describe('signed URL inputs', () => {
 	});
 
 	test('paths carrying an embedded scheme are rejected', () => {
-		expect(() => signedUrl('/redirect/https://evil.test', {}, secret)).toThrow(
+		expect(() => temporarySignedUrl('/redirect/https://evil.test', 60, {}, secret)).toThrow(
 			'Signed URLs must use a same-origin absolute path.',
 		);
 	});

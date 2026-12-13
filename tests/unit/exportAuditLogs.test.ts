@@ -6,7 +6,6 @@ import {
 	exportPendingAuditLogs,
 	resolveAuditExportConfig,
 } from '@getstrata/core/audit/exportAuditLogs';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 import { SQL } from 'bun';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
@@ -15,7 +14,7 @@ import { createNativePersistenceApplication } from '../helpers/nativePersistence
 const originalFetch = globalThis.fetch;
 
 function mockPublicDns(): void {
-	setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
+
 }
 
 let owner: Awaited<ReturnType<typeof createNativePersistenceApplication>> | undefined;
@@ -65,11 +64,12 @@ async function exportedAt(id: number) {
 
 afterEach(async () => {
 	globalThis.fetch = originalFetch;
-	resetDnsLookupForTests();
 	delete process.env.SIEM_EXPORT_URL;
 	delete process.env.SIEM_EXPORT_FORMAT;
 	delete process.env.SIEM_EXPORT_BATCH_SIZE;
 	delete process.env.SIEM_EXPORT_TOKEN;
+	delete process.env.SIEM_EXPORT_MAX_EVENTS;
+	delete process.env.SIEM_EXPORT_MAX_DURATION_MS;
 	await owner?.close();
 	owner = undefined;
 });
@@ -86,28 +86,32 @@ describe('resolveAuditExportConfig', () => {
 	});
 
 	test('resolves json export settings with defaults', () => {
-		process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem';
+		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem';
 
 		expect(resolveAuditExportConfig()).toEqual({
-			endpoint: 'http://hooks.example.com/siem',
+			endpoint: 'http://1.1.1.1/siem',
 			format: 'json',
 			batchSize: 100,
+			maxEvents: 1000,
+			maxDurationMs: 10000,
 		});
 	});
 
 	test('resolves cef export settings', () => {
-		process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-cef';
+		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-cef';
 		process.env.SIEM_EXPORT_FORMAT = 'cef';
 
 		expect(resolveAuditExportConfig()).toEqual({
-			endpoint: 'http://hooks.example.com/siem-cef',
+			endpoint: 'http://1.1.1.1/siem-cef',
 			format: 'cef',
 			batchSize: 100,
+			maxEvents: 1000,
+			maxDurationMs: 10000,
 		});
 	});
 
 	test('rejects an unknown format or batch size instead of falling back', () => {
-		process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-cef';
+		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-cef';
 		process.env.SIEM_EXPORT_FORMAT = 'CEF';
 		process.env.SIEM_EXPORT_BATCH_SIZE = 'not-a-number';
 
@@ -121,7 +125,7 @@ describe('resolveAuditExportConfig', () => {
 	});
 
 	test('uses a configured batch size when it is a finite number', () => {
-		process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-batch';
+		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-batch';
 		process.env.SIEM_EXPORT_BATCH_SIZE = '25';
 
 		expect(resolveAuditExportConfig()?.batchSize).toBe(25);
@@ -190,7 +194,7 @@ describe('exportPendingAuditLogs', () => {
 
 		try {
 			mockPublicDns();
-			process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-transaction-boundary';
+			process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-transaction-boundary';
 			await createPendingAudit('transaction.boundary');
 
 			let observed:
@@ -232,7 +236,7 @@ describe('exportPendingAuditLogs', () => {
 
 	test('acknowledges only the accepted snapshot when another row arrives during HTTP', async () => {
 		mockPublicDns();
-		process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-snapshot';
+		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-snapshot';
 		const selected = await createPendingAudit('snapshot.selected');
 
 		let arriving: number | undefined;
@@ -256,7 +260,7 @@ describe('exportPendingAuditLogs', () => {
 
 	test('leaves an unaccepted snapshot pending when the HTTP sink fails', async () => {
 		mockPublicDns();
-		process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-pending';
+		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-pending';
 		const selected = await createPendingAudit('sink.failed');
 
 		globalThis.fetch = mock(
@@ -271,7 +275,7 @@ describe('exportPendingAuditLogs', () => {
 
 	test('does not commit or release a caller-owned transaction', async () => {
 		mockPublicDns();
-		process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-caller-transaction';
+		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-caller-transaction';
 		const selected = await createPendingAudit('caller.owned');
 
 		let accepted = 0;
@@ -301,14 +305,14 @@ describe('exportPendingAuditLogs', () => {
 	});
 
 	test('returns zero when there are no pending audit logs', async () => {
-		process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-empty';
+		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-empty';
 
 		await expect(exportPendingAuditLogs(runSql)).resolves.toBe(0);
 	});
 
 	test('exports pending audit logs as json without an auth token', async () => {
 		mockPublicDns();
-		process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-json-no-token';
+		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-json-no-token';
 
 		await createPendingAudit('task.created', 13, 'No token export');
 
@@ -328,7 +332,7 @@ describe('exportPendingAuditLogs', () => {
 
 	test('exports pending audit logs as json and marks them exported', async () => {
 		mockPublicDns();
-		process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-json';
+		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-json';
 		process.env.SIEM_EXPORT_TOKEN = 'export-token';
 
 		const inserted = await createPendingAudit('task.created', 10, 'Export me');
@@ -358,7 +362,7 @@ describe('exportPendingAuditLogs', () => {
 
 	test('exports pending audit logs as cef', async () => {
 		mockPublicDns();
-		process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-cef-export';
+		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-cef-export';
 		process.env.SIEM_EXPORT_FORMAT = 'cef';
 
 		await createPendingAudit('task.updated', 11, 'CEF export');
@@ -379,7 +383,7 @@ describe('exportPendingAuditLogs', () => {
 
 	test('throws when the SIEM endpoint returns a non-success status', async () => {
 		mockPublicDns();
-		process.env.SIEM_EXPORT_URL = 'http://hooks.example.com/siem-failure';
+		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-failure';
 
 		await createPendingAudit('task.deleted', 12, 'Failure export');
 

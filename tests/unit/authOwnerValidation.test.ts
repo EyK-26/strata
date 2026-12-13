@@ -7,9 +7,12 @@ import {
 	hasFreshPasswordConfirmation,
 } from '@getstrata/core/auth/passwordConfirmCookie';
 import { createSessionCookie, readSession } from '@getstrata/core/auth/sessionCookie';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
+
+import type { DnsLookup } from '@getstrata/core/security/safeUrl';
+
+let lookup: DnsLookup | undefined;
 
 test('JWT signing rejects absent or whitespace owner secrets even when an ambient secret exists', () => {
 	const previous = process.env.JWT_SECRET;
@@ -104,7 +107,7 @@ test('OIDC discovery rejects malformed endpoints and exposes an immutable valida
 		jwks_uri: `${issuer}/jwks`,
 	};
 
-	setDnsLookupForTests(async () => [{ address: '1.1.1.1', family: 4 }]);
+	lookup = async () => [{ address: '1.1.1.1', family: 4 }];
 	try {
 		for (const document of [
 			null,
@@ -115,7 +118,7 @@ test('OIDC discovery rejects malformed endpoints and exposes an immutable valida
 			{ ...valid, jwks_uri: 7 },
 		]) {
 			globalThis.fetch = mock(async () => Response.json(document)) as unknown as typeof fetch;
-			await expect(createOidcClient({ production: true }).loadDiscovery(issuer)).rejects.toThrow(
+			await expect(createOidcClient({ production: true, lookup }).loadDiscovery(issuer)).rejects.toThrow(
 				'OIDC discovery document did not include',
 			);
 		}
@@ -146,6 +149,6 @@ test('OIDC discovery rejects malformed endpoints and exposes an immutable valida
 		expect(requests).toBe(2);
 	} finally {
 		globalThis.fetch = originalFetch;
-		resetDnsLookupForTests();
+		lookup = undefined;
 	}
 });

@@ -88,7 +88,12 @@ try {
 		SESSION_SECRET: 'q01-saml-fixture-session-secret-at-least-32',
 		TOKEN_HASH_PEPPER: 'q01-saml-pepper',
 		JWT_SECRET: 'q01-saml-fixture-jwt-secret-at-least-32',
-		KMS_ENCRYPTION_KEY: Buffer.alloc(32, 17).toString('base64'),
+		KMS_ENCRYPTION_KEYRING: JSON.stringify({
+			version: 2,
+			activeKeyId: 'fixture',
+			encryptionKeys: { fixture: Buffer.alloc(32, 17).toString('base64') },
+			lookupKey: Buffer.alloc(32, 241).toString('hex'),
+		}),
 		FEATURE_OAUTH: 'false',
 		FEATURE_SAML: 'true',
 		FEATURE_SCIM: 'false',

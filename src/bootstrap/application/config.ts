@@ -5,13 +5,17 @@ import {
 	type PublicTenancyOptions,
 } from '@getstrata/core/tenant/publicTenantHost';
 
+import { loggingEnvSchema } from './logging';
+
 /** The typed application variables the framework reads, with the defaults it applies. */
 export const applicationEnvSchema = defineEnvSchema({
+	...loggingEnvSchema,
 	PORT: { integer: true, minimum: 0, maximum: 65535, default: '3000' },
 });
 
 export interface ApplicationConfig {
 	readonly port: number;
+	readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
 	readonly hostname?: string;
 	readonly appUrl: string;
 	readonly databaseUrl: string;
@@ -66,6 +70,7 @@ export function loadApplicationConfig(
 
 	return Object.freeze({
 		port: values.PORT,
+		logLevel: values.LOG_LEVEL,
 		hostname: env.HOST?.trim() || undefined,
 		appUrl,
 		databaseUrl: values.DATABASE_URL,

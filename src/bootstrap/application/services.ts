@@ -4,19 +4,24 @@ import { CORE_CACHE_TOKEN, CORE_QUEUE_TOKEN } from '@getstrata/bootstrap/config'
 import { discoverJobs } from '@getstrata/bootstrap/discoverJobs';
 import { createEventBindings, createEventsProvider } from '@getstrata/bootstrap/providers/events';
 import { registerDefaultJobs } from '@getstrata/bootstrap/queue/defaultJobs';
-import { createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
+import { type AuditExporter, createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import { establishedAuthReader } from '@getstrata/core/auth/authReader';
 import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
 import { createCacheStore } from '@getstrata/core/cache/createCacheStore';
 import { CacheRepository } from '@getstrata/core/cache/repository';
+import { resolveEnv } from '@getstrata/core/config/envSchema';
 import type { ServiceProvider } from '@getstrata/core/contracts/di';
+import { CORE_LOGGER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 import {
 	resourceService,
 	service,
 	type ServiceDeclaration,
 	valueService,
 } from '@getstrata/core/contracts/services';
+import { CORE_HTTP_METRICS_TOKEN } from '@getstrata/core/contracts/serviceTokens';
+import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { createServiceToken } from '@getstrata/core/contracts/token';
+import { appLogger, type LogWriter } from '@getstrata/core/logging/logger';
 import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
 import {
 	createAppQueue,
@@ -57,6 +62,7 @@ import { createViewProvider } from '../providers/view';
 import { createPrivilegedTenantResolver, type DatabaseTenantResolver } from '../tenantResolution';
 
 import { loadApplicationConfig, resolveApplicationPublicTenancy } from './config';
+import { createApplicationLogging, loggingEnvSchema } from './logging';
 
 export const APPLICATION_STORAGE = createServiceToken<StorageManager>('starter.storage');
 
@@ -67,8 +73,7 @@ export const APPLICATION_QUEUE = createServiceToken<Queue>('starter.queue');
 export const APPLICATION_QUEUE_SERVICES =
 	createServiceToken<QueueServices>('starter.queueServices');
 
-export const APPLICATION_AUDIT_EXPORT =
-	createServiceToken<() => Promise<number>>('starter.auditExporter');
+export const APPLICATION_AUDIT_EXPORT = createServiceToken<AuditExporter>('starter.auditExporter');
 
 export const APPLICATION_BILLING =
 	createServiceToken<Readonly<{ enabled: boolean; stripeSecret: string }>>(
@@ -130,6 +135,7 @@ export function createApplicationServices(
 		operations?: import('@getstrata/core/contracts/persistence').PersistenceInvocation;
 		/** Settings already resolved from the same environment; resolved here when absent. */
 		config?: ApplicationServiceConfig;
+		logging?: ReturnType<typeof createApplicationLogging>;
 	}> = {},
 ): readonly ServiceDeclaration[] {
 	env = Object.freeze({ ...env });
@@ -150,7 +156,32 @@ export function createApplicationServices(
 
 	const driver = retryPolicy.driver;
 
+	resolveEnv(loggingEnvSchema, env);
+
 	return Object.freeze([
+		service(CORE_HTTP_METRICS_TOKEN, {
+			lifetime: 'application',
+			dependencies: [] as const,
+			create: () => new PrometheusRegistry(),
+		}),
+		resourceService(CORE_LOGGER_TOKEN, {
+			lifetime: 'application',
+			dependencies: [] as const,
+			create: () => {
+				const logging = options.logging ?? createApplicationLogging(env);
+
+				return {
+					name: 'application.logging',
+					open: () => {
+						logging.sink.start();
+
+						return { ok: true, value: logging.logger };
+					},
+					flush: () => logging.sink.flush(),
+					close: () => logging.sink.close(),
+				};
+			},
+		}),
 		...createEventBindings(),
 		valueService(QUEUE_JOB_REGISTRY_TOKEN, new JobRegistry()),
 		service(CORE_QUEUE_TOKEN, {
@@ -176,10 +207,10 @@ export function createApplicationServices(
 			create: () =>
 				createAuditExporter({
 					environment: env,
-					runSql: (work) =>
+					runSql: (work, signal) =>
 						operations(
-							{ kind: 'command', actor: { kind: 'system', policy: 'audit.export' } },
-							({ database }) => database.transaction(work),
+							{ kind: 'command', actor: { kind: 'system', policy: 'audit.export' }, signal },
+							({ database }) => database.transaction(work, { acquisitionSignal: signal }),
 						),
 				}),
 		}),
@@ -243,10 +274,17 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 	appConfig: ReturnType<typeof loadApplicationConfig> = loadApplicationConfig(env),
 	publicTenancy?: PublicTenancyOptions,
 	serviceConfig?: ApplicationServiceConfig,
+	logger: LogWriter = appLogger,
 ): readonly ServiceProvider[] {
 	env = Object.freeze({ ...env });
 
 	return Object.freeze([
+		{
+			name: 'application.logging',
+			register({ container }) {
+				container.set(CORE_LOGGER_TOKEN, logger);
+			},
+		},
 		createConfigProvider(appConfig, env, publicTenancy, serviceConfig),
 		{
 			name: 'starter.billing-config',
@@ -366,6 +404,7 @@ export function createConfigProvider(
 			config.set(APP_PORT_CONFIG_KEY, appConfig.port);
 			config.set(APP_API_PREFIX_CONFIG_KEY, apiPrefix(env));
 			config.set(REDIS_URL_CONFIG_KEY, env.REDIS_URL ?? '');
+			config.set('logging.level', appConfig.logLevel);
 			config.set('app.url', appConfig.appUrl);
 			config.set('app.debug', env.APP_DEBUG === 'true');
 			for (const [key, value] of Object.entries(values)) {

@@ -41,3 +41,38 @@ describe('published subpath surface', () => {
 		expect(() => readTenancyDriver({ TENANCY_DRIVER: 'column' })).toThrow('TENANCY_DRIVER');
 	});
 });
+
+test('core retires test-state modules while bootstrap keeps application testing support', async () => {
+	const core = await Bun.file(
+		new URL('../../packages/strata-core/package.json', import.meta.url),
+	).json();
+
+	const bootstrap = await Bun.file(
+		new URL('../../packages/strata-bootstrap/package.json', import.meta.url),
+	).json();
+
+	const root = await Bun.file(new URL('../../package.json', import.meta.url)).json();
+
+	expect(Object.hasOwn(core.exports, './testing')).toBe(false);
+	expect(Object.hasOwn(core.imports, '#strata-test-state')).toBe(false);
+	expect(Object.hasOwn(root.imports, '#strata-test-state')).toBe(false);
+	expect(Object.hasOwn(bootstrap.exports, './testing')).toBe(true);
+	for (const path of [
+		'../../tsconfig.json',
+		'../../packages/strata-core/tsconfig.types.json',
+		'../../packages/strata-bootstrap/tsconfig.types.json',
+	]) {
+		const config = await Bun.file(new URL(path, import.meta.url)).json();
+
+		expect(Object.hasOwn(config.compilerOptions.paths, '#strata-test-state')).toBe(false);
+	}
+
+	for (const path of [
+		'../../src/core/testing.ts',
+		'../../src/core/testingState.ts',
+		'../../packages/strata-core/entries/testing.ts',
+		'../../packages/strata-core/internal/testingState.ts',
+	]) {
+		expect(await Bun.file(new URL(path, import.meta.url)).exists()).toBe(false);
+	}
+});

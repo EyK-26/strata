@@ -4,14 +4,10 @@ import { ForbiddenError } from '@getstrata/core/errors/http';
 import { requireSigningKey } from '@getstrata/core/runtime/appKeyPrefix';
 import { timingSafeCompareString } from '@getstrata/core/security/timingSafeCompare';
 
+import { purposeKey } from '../security/purposeKey';
+
 import type { Middleware } from './middleware';
 
-interface TemporarySignedUrlOptions {
-	expiresInSeconds?: number;
-	query?: Record<string, string | number>;
-}
-
-/** An empty key would sign with a value anyone can reproduce. */
 function normalizeSignedPath(path: string): string {
 	const trimmed = path.trim();
 
@@ -35,7 +31,7 @@ function sortedQueryString(params: URLSearchParams): string {
 }
 
 function signCanonicalPayload(path: string, query: string, secret?: string): string {
-	return createHmac('sha256', requireSigningKey(secret, 'signed URL'))
+	return createHmac('sha256', purposeKey(requireSigningKey(secret, 'signed URL'), 'signed-url'))
 		.update(`${path}\n${query}`)
 		.digest('hex');
 }
@@ -43,8 +39,8 @@ function signCanonicalPayload(path: string, query: string, secret?: string): str
 function buildSignedSearchParams(
 	path: string,
 	query: Record<string, string | number> = {},
-	expiresAt?: number,
-	secret?: string,
+	expiresAt: number,
+	secret: string,
 ): URLSearchParams {
 	const params = new URLSearchParams();
 
@@ -56,25 +52,11 @@ function buildSignedSearchParams(
 		params.set(key, String(value));
 	}
 
-	if (expiresAt !== undefined) {
-		params.set('expires', String(expiresAt));
-	}
+	params.set('expires', String(expiresAt));
 
 	params.set('signature', signCanonicalPayload(path, sortedQueryString(params), secret));
 
 	return params;
-}
-
-function signedUrl(
-	path: string,
-	query: Record<string, string | number> = {},
-	secret: string,
-): string {
-	const normalizedPath = normalizeSignedPath(path);
-
-	const params = buildSignedSearchParams(normalizedPath, query, undefined, secret);
-
-	return `${normalizedPath}?${params.toString()}`;
 }
 
 function temporarySignedUrl(
@@ -83,13 +65,17 @@ function temporarySignedUrl(
 	query: Record<string, string | number> = {},
 	secret: string,
 ): string {
-	if (!Number.isInteger(expiresInSeconds) || expiresInSeconds <= 0) {
+	if (!Number.isSafeInteger(expiresInSeconds) || expiresInSeconds <= 0) {
 		throw new Error('Signed URL expiry must be a positive integer number of seconds.');
 	}
 
 	const normalizedPath = normalizeSignedPath(path);
 
 	const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
+
+	if (!Number.isSafeInteger(expiresAt)) {
+		throw new Error('Signed URL expiry is outside the supported range.');
+	}
 
 	const params = buildSignedSearchParams(normalizedPath, query, expiresAt, secret);
 
@@ -129,13 +115,13 @@ function hasValidSignature(input: Request | URL | string, secret: string): boole
 
 	const expires = url.searchParams.get('expires');
 
-	if (!expires) {
+	if (!expires || !/^[1-9]\d*$/.test(expires)) {
 		return false;
 	}
 
-	const expiresAt = Number.parseInt(expires, 10);
+	const expiresAt = Number(expires);
 
-	if (!Number.isInteger(expiresAt) || expiresAt <= Math.floor(Date.now() / 1000)) {
+	if (!Number.isSafeInteger(expiresAt) || expiresAt <= Math.floor(Date.now() / 1000)) {
 		return false;
 	}
 
@@ -160,12 +146,10 @@ function createValidateSignatureMiddleware(options: { readonly secret: string })
 	};
 }
 
-export type { TemporarySignedUrlOptions };
 export {
 	absoluteTemporarySignedUrl,
 	assertValidSignature,
 	createValidateSignatureMiddleware,
 	hasValidSignature,
-	signedUrl,
 	temporarySignedUrl,
 };

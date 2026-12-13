@@ -233,4 +233,4 @@ function compileBlueprint(driver: DatabaseDriver, blueprint: Blueprint): string[
 	}
 }
 
-export { compileBlueprint, compileColumn, compileDropTable, compileIndex };
+export { compileBlueprint };

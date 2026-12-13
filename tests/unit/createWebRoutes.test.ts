@@ -4,11 +4,12 @@ import { join } from 'node:path';
 
 import {
 	CORE_AUTH_TOKEN,
+	CORE_CONFIG_TOKEN,
 	CORE_POLICY_GATE_TOKEN,
 	CORE_QUEUE_TOKEN,
 } from '@getstrata/bootstrap/config';
 import type { AppDependencies, AppRouteMap } from '@getstrata/bootstrap/contracts';
-import { ServiceContainer } from '@getstrata/bootstrap/contracts';
+import { ConfigStore, ServiceContainer } from '@getstrata/bootstrap/contracts';
 import { createWebRoutes, mergeWebRoutes } from '@getstrata/bootstrap/createWebRoutes';
 import { getRouteInventory } from '@getstrata/bootstrap/routePlan';
 import { AuthManager, GuestGuard } from '@getstrata/core/auth/guard';
@@ -47,20 +48,11 @@ function createTestDependencies(): AppDependencies {
 }
 
 describe('createWebRoutes', () => {
-	const previousFrontendMode = process.env.FRONTEND_MODE;
-
 	beforeEach(async () => {
-		process.env.FRONTEND_MODE = 'react';
 		await mkdir(PUBLIC_ASSETS_DIR, { recursive: true });
 	});
 
 	afterEach(async () => {
-		if (previousFrontendMode === undefined) {
-			delete process.env.FRONTEND_MODE;
-		} else {
-			restoreEnvVar('FRONTEND_MODE', previousFrontendMode);
-		}
-
 		await rm(join(PUBLIC_ASSETS_DIR, 'coverage-test.css'), { force: true });
 	});
 
@@ -110,18 +102,7 @@ describe('createWebRoutes', () => {
 });
 
 describe('mergeWebRoutes', () => {
-	const previousFrontendMode = process.env.FRONTEND_MODE;
-
-	afterEach(() => {
-		if (previousFrontendMode === undefined) {
-			delete process.env.FRONTEND_MODE;
-		} else {
-			restoreEnvVar('FRONTEND_MODE', previousFrontendMode);
-		}
-	});
-
 	test('returns api routes unchanged when views are disabled', () => {
-		process.env.FRONTEND_MODE = 'api';
 		const apiRoutes: AppRouteMap = {
 			'/health': {
 				GET: async () => Response.json({ ok: true }),
@@ -132,35 +113,33 @@ describe('mergeWebRoutes', () => {
 	});
 
 	test('merges web asset routes ahead of api routes when views are enabled', () => {
-		process.env.FRONTEND_MODE = 'react';
 		const apiRoutes: AppRouteMap = {
 			'/health': {
 				GET: async () => Response.json({ ok: true }),
 			},
 		};
 
-		const merged = mergeWebRoutes(createTestDependencies(), apiRoutes, { modules: [] });
+		const merged = mergeWebRoutes(createTestDependencies(), apiRoutes, { viewsEnabled: true });
 
 		expect(merged['/assets/*']).toBeDefined();
 		expect(merged['/health']).toBeDefined();
 	});
 	test('rejects an application handler colliding with the public asset route', () => {
-		process.env.FRONTEND_MODE = 'react';
 		const existing = { '/assets/*': async () => new Response('module') };
 
-		expect(() => mergeWebRoutes(createTestDependencies(), existing, { modules: [] })).toThrow(
-			'Duplicate route',
-		);
+		expect(() =>
+			mergeWebRoutes(createTestDependencies(), existing, { viewsEnabled: true }),
+		).toThrow('Duplicate route');
 	});
 
 	test('API and module web methods compose without losing operations', () => {
-		process.env.FRONTEND_MODE = 'react';
 		const apiRoute = { GET: () => new Response('api') };
 
 		const merged = mergeWebRoutes(
 			createTestDependencies(),
 			{ '/shared': apiRoute },
 			{
+				viewsEnabled: true,
 				modules: [
 					{ name: 'web', webRoutes: () => ({ '/shared': { POST: () => new Response('web') } }) },
 				],
@@ -175,7 +154,7 @@ describe('mergeWebRoutes', () => {
 test('fallback handlers never mutate their construction-time route inventory', async () => {
 	const previous = process.env.FRONTEND_MODE;
 
-	process.env.FRONTEND_MODE = 'api';
+	process.env.FRONTEND_MODE = 'react';
 	try {
 		const routes = createRoutes(createTestDependencies());
 
@@ -191,6 +170,31 @@ test('fallback handlers never mutate their construction-time route inventory', a
 			'GET',
 			'HEAD',
 		]);
+	} finally {
+		restoreEnvVar('FRONTEND_MODE', previous);
+	}
+});
+
+test('fallback and asset routes use the owning frontend configuration', async () => {
+	const previous = process.env.FRONTEND_MODE;
+
+	process.env.FRONTEND_MODE = 'api';
+	try {
+		const dependencies = createTestDependencies();
+
+		const config = new ConfigStore();
+
+		config.set('http.features', { viewsEnabled: true });
+		dependencies.container.set(CORE_CONFIG_TOKEN, config);
+
+		const routes = createRoutes(dependencies);
+
+		const fallback = await routes['/*'](new Request('http://localhost/missing'));
+
+		expect(routes['/assets/*']).toBeDefined();
+		expect(routes['/']).toBeUndefined();
+		expect(fallback.status).toBe(404);
+		expect(fallback.headers.get('content-type')).toContain('text/html');
 	} finally {
 		restoreEnvVar('FRONTEND_MODE', previous);
 	}

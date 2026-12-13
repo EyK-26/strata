@@ -83,8 +83,6 @@ class Schedule {
 	}
 }
 
-const appSchedule = new Schedule();
-
 const localStores = new WeakMap<Schedule, SingleRunnerLeaseStore>();
 
 function bounded(value: number, min: number, max: number, name: string): number {
@@ -113,7 +111,7 @@ function schedulerCoordination(
 }
 
 async function runDueScheduledTasks(
-	schedule: Schedule = appSchedule,
+	schedule: Schedule,
 	now = new Date(),
 	options: SchedulerRunOptions = {},
 ): Promise<number> {
@@ -313,7 +311,6 @@ async function runDueScheduledTasks(
 export type { SchedulerLease, SchedulerLeaseStore } from './leases';
 export type { ScheduledTask, ScheduledTaskContext, SchedulerRunOptions };
 export {
-	appSchedule,
 	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
 	SCHEDULER_COORDINATIONS,

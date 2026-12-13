@@ -3,7 +3,7 @@ import { apiPrefix } from "@getstrata/core/runtime/appKeyPrefix";
 
 function routes({ cachedJson, dependencies }: ModuleRouteContext, mode: string): AppRouteMap {
   const result: AppRouteMap = {};
-  const base = `${mode === "api" ? apiPrefix() : ""}/qualification-cache/${mode}`;
+  const base = `${mode === "api" ? apiPrefix(process.env) : ""}/qualification-cache/${mode}`;
   for (const tagged of [false, true]) {
     let loads = 0;
     const key = `qualification-json-${mode}-${tagged}`;

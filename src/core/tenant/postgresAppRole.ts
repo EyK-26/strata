@@ -458,7 +458,6 @@ export {
 	grantPostgresAppRolePrivileges,
 	inspectCurrentPostgresRole,
 	isPostgresUrl,
-	LEGACY_POSTGRES_SUPERUSER_PASSWORD,
 	openPostgresAdminConnection,
 	POSTGRES_APP_ROLE,
 	POSTGRES_APP_ROLE_PASSWORD,

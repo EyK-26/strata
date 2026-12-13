@@ -5,6 +5,7 @@ import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { generateTotp } from '@getstrata/core/security/totp';
 
 import migration from '../../src/db/migrations/0040_add_user_mfa_totp_step';
+import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
@@ -28,7 +29,9 @@ test('Postgres TOTP claims are atomic and bound to the exact secret', () =>
 				};
 
 				await migration.up(migrationDatabase);
-				const secrets = createMfaSecretCodec({ KMS_ENCRYPTION_KEY: '11'.repeat(32) });
+				const secrets = createMfaSecretCodec({
+					KMS_ENCRYPTION_KEYRING: encryptionKeyring('11'.repeat(32)),
+				});
 
 				const secret = 'JBSWY3DPEHPK3PXP';
 

@@ -10,7 +10,7 @@ class ExportAuditLogsJob extends Job<ExportAuditLogsPayload> {
 	override readonly maxAttempts = 2;
 	override readonly backoffMs = 5_000;
 
-	constructor(private readonly exporter?: () => Promise<number>) {
+	constructor(private readonly exporter?: (signal?: AbortSignal) => Promise<number>) {
 		super();
 	}
 
@@ -24,7 +24,7 @@ class ExportAuditLogsJob extends Job<ExportAuditLogsPayload> {
 			throw new Error('Audit export requires an application-owned exporter.');
 		}
 
-		const exported = await exporter();
+		const exported = await exporter(context?.signal);
 
 		if (exported > 0) {
 			appLogger.info(`Exported ${exported} audit log entries to SIEM.`);

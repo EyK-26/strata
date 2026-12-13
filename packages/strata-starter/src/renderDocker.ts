@@ -89,7 +89,7 @@ ${volumes.length > 0 ? `\nvolumes:\n${volumes.join('\n')}\n` : ''}`;
 function renderDockerfile(): string {
 	const lines = [
 		'# Production image. Build once, run with env from your platform; see README "Deploy".',
-		'FROM oven/bun:1.4.4 AS deps',
+		'FROM oven/bun:1.4.5 AS deps',
 		'WORKDIR /app',
 		'COPY package.json bun.lock ./',
 		'RUN --mount=type=secret,id=proxy_ca \\\n    if [ -f /run/secrets/proxy_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/proxy_ca; fi; \\\n    bun install --frozen-lockfile --production',
@@ -97,7 +97,7 @@ function renderDockerfile(): string {
 	];
 
 	lines.push(
-		'FROM oven/bun:1.4.4-slim AS runtime',
+		'FROM oven/bun:1.4.5-slim AS runtime',
 		'WORKDIR /app',
 		'ENV APP_ENV=production',
 		'ENV AUTH_DEV_HEADERS=false',

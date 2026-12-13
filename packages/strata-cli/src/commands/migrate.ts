@@ -5,7 +5,9 @@ import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 import type { StrataAppConfig } from '../types.ts';
 
 type MigrateModule = {
-	migrate?: (environment?: Readonly<Record<string, string | undefined>>) => Promise<void> | void;
+	migrate?: (
+		environment?: Readonly<Record<string, string | undefined>>,
+	) => Promise<number> | Promise<void> | number | void;
 	seed?: (environment?: Readonly<Record<string, string | undefined>>) => Promise<void> | void;
 	fresh?: (environment?: Readonly<Record<string, string | undefined>>) => Promise<void> | void;
 	close?: () => Promise<void> | void;
@@ -44,8 +46,10 @@ async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<voi
 		throw new Error('--seed requires a seed() export on the migration entry.');
 	}
 
+	let applied: unknown;
+
 	try {
-		await entry.migrate(environment);
+		applied = await entry.migrate(environment);
 
 		if (args.includes('--seed') && typeof entry.seed === 'function') {
 			await entry.seed(environment);
@@ -53,7 +57,13 @@ async function migrateCommand(app: StrataAppConfig, args: string[]): Promise<voi
 	} finally {
 		await closeEntry(entry);
 	}
-	console.log('Migrations applied.');
+	console.log(
+		typeof applied === 'number'
+			? applied === 0
+				? 'No pending migrations.'
+				: `Applied ${applied} migration(s).`
+			: 'Migrations applied.',
+	);
 }
 
 async function migrateFreshCommand(app: StrataAppConfig, args: string[]): Promise<void> {

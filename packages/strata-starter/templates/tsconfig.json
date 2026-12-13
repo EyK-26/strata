@@ -18,6 +18,7 @@
   },
   "include": [
     "src/**/*.ts",
+    "tests/**/*.ts",
     "src/**/*.tsx",
     "resources/**/*.tsx"
   ]

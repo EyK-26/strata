@@ -1,30 +1,8 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 
-const ENCRYPTION_PREFIX = 'enc:v1:';
-
 const IV_LENGTH = 12;
 
 const TAG_LENGTH = 16;
-
-function resolveEncryptionKey(env: Readonly<Record<string, string | undefined>>): Buffer | null {
-	const raw = env.KMS_ENCRYPTION_KEY?.trim();
-
-	if (!raw) {
-		return null;
-	}
-
-	if (/^[0-9a-f]{64}$/i.test(raw)) {
-		return Buffer.from(raw, 'hex');
-	}
-
-	const decoded = Buffer.from(raw, 'base64');
-
-	if (decoded.length === 32) {
-		return decoded;
-	}
-
-	throw new Error('KMS_ENCRYPTION_KEY must be 32 bytes (hex or base64).');
-}
 
 interface FieldEncryptionCodec {
 	isFieldEncryptionEnabled(): boolean;
@@ -39,14 +17,16 @@ function createFieldEncryptionCodec(
 ): FieldEncryptionCodec {
 	const configured = resolveFieldEncryptionKeyring(env);
 
-	const key = resolveEncryptionKey(env);
-
 	const enabled =
 		env.FEATURE_FIELD_ENCRYPTION === 'false'
 			? false
 			: env.FEATURE_FIELD_ENCRYPTION === 'true'
 				? true
-				: Boolean(configured || key);
+				: Boolean(configured);
+
+	if (enabled && !configured) {
+		throw new Error('Field encryption requires KMS_ENCRYPTION_KEYRING.');
+	}
 
 	return Object.freeze({
 		isFieldEncryptionEnabled: () => enabled,
@@ -60,29 +40,18 @@ function createFieldEncryptionCodec(
 				};
 			}
 
-			if (!key || !enabled) {
-				return { storedEmail: normalized, emailLookup: normalized };
-			}
-
-			return {
-				storedEmail: encryptField(normalized, key),
-				emailLookup: hashLookupValue(normalized, key),
-			};
+			return { storedEmail: normalized, emailLookup: normalized };
 		},
 		revealEmail(storedEmail: string) {
 			if (configured && storedEmail.startsWith('enc:')) {
 				return configured.keyring.decrypt(storedEmail, 'email');
 			}
 
-			if (storedEmail.startsWith('enc:') && !storedEmail.startsWith(ENCRYPTION_PREFIX)) {
-				throw new Error('Identified encrypted fields require KMS_ENCRYPTION_KEYRING.');
+			if (storedEmail.startsWith('enc:')) {
+				throw new Error('Encrypted fields require KMS_ENCRYPTION_KEYRING.');
 			}
 
-			if (!key || !storedEmail.startsWith(ENCRYPTION_PREFIX)) {
-				return storedEmail;
-			}
-
-			return decryptField(storedEmail, key);
+			return storedEmail;
 		},
 		emailLookupForQuery(email: string) {
 			const normalized = normalizeEmail(email);
@@ -91,47 +60,13 @@ function createFieldEncryptionCodec(
 				return configured.keyring.lookup(normalized);
 			}
 
-			return !key || !enabled ? normalized : hashLookupValue(normalized, key);
+			return normalized;
 		},
 	});
 }
 
 function isFieldEncryptionEnabled(codec: FieldEncryptionCodec): boolean {
 	return codec.isFieldEncryptionEnabled();
-}
-
-function encryptField(plaintext: string, key: Buffer): string {
-	const iv = randomBytes(IV_LENGTH);
-
-	const cipher = createCipheriv('aes-256-gcm', key, iv);
-
-	const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
-
-	const tag = cipher.getAuthTag();
-
-	const payload = Buffer.concat([iv, encrypted, tag]).toString('base64');
-
-	return `${ENCRYPTION_PREFIX}${payload}`;
-}
-
-function decryptField(value: string, key: Buffer): string {
-	if (!value.startsWith(ENCRYPTION_PREFIX)) {
-		return value;
-	}
-
-	const payload = Buffer.from(value.slice(ENCRYPTION_PREFIX.length), 'base64');
-
-	const iv = payload.subarray(0, IV_LENGTH);
-
-	const tag = payload.subarray(payload.length - TAG_LENGTH);
-
-	const ciphertext = payload.subarray(IV_LENGTH, payload.length - TAG_LENGTH);
-
-	const decipher = createDecipheriv('aes-256-gcm', key, iv);
-
-	decipher.setAuthTag(tag);
-
-	return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
 }
 
 function hashLookupValue(normalizedValue: string, key: Buffer): string {
@@ -157,14 +92,11 @@ function emailLookupForQuery(email: string, codec: FieldEncryptionCodec) {
 export type { FieldEncryptionCodec };
 export {
 	createFieldEncryptionCodec,
-	decryptField,
 	emailLookupForQuery,
-	encryptField,
 	hashLookupValue,
 	isFieldEncryptionEnabled,
 	normalizeEmail,
 	protectEmail,
-	resolveEncryptionKey,
 	revealEmail,
 };
 
@@ -172,9 +104,7 @@ interface FieldEncryptionKeyringOptions {
 	/** Public stable identifiers; never reuse an ID for different key material. */
 	activeKeyId: string;
 	encryptionKeys: Readonly<Record<string, Uint8Array>>;
-	/** Explicitly retained key for unidentified enc:v1 records and historical backups. */
-	legacyV1Key?: Uint8Array;
-	/** Pinned independently of write-key rotation. Use the original key to preserve v1 email hashes. */
+	/** Separate lookup material, pinned independently of encryption-key rotation. */
 	lookupKey: Uint8Array;
 }
 
@@ -186,7 +116,7 @@ interface FieldEncryptionKeyring {
 	lookup(normalizedValue: string): string;
 }
 
-/** Opt-in primitives only. This does not activate auth rotation or migrate persisted rows. */
+/** Authenticated encryption with purpose separation and independently pinned lookup material. */
 function createFieldEncryptionKeyring(
 	options: FieldEncryptionKeyringOptions,
 ): FieldEncryptionKeyring {
@@ -224,9 +154,11 @@ function createFieldEncryptionKeyring(
 		throw new TypeError('Active field encryption key is not retained.');
 	}
 
-	const legacy = options.legacyV1Key === undefined ? undefined : copyKey(options.legacyV1Key);
-
 	const lookup = copyKey(options.lookupKey);
+
+	if ([...keys.values()].some((key) => key.equals(lookup))) {
+		throw new TypeError('Lookup and encryption keys must be distinct.');
+	}
 
 	const associatedData = (id: string, purpose: string): Buffer => {
 		if (!identifier.test(purpose)) {
@@ -263,19 +195,9 @@ function createFieldEncryptionKeyring(
 			return `enc:v2:${activeKeyId}:${payload}`;
 		},
 		decrypt(value: string, purpose: string): string {
-			// Validate purpose even for legacy values, whose old format did not authenticate it.
+			// Reject malformed purposes before attempting envelope authentication.
 			associatedData(activeKeyId, purpose);
 			try {
-				if (value.startsWith(ENCRYPTION_PREFIX)) {
-					if (!legacy) {
-						throw new Error('Missing legacy key');
-					}
-
-					decodePayload(value.slice(ENCRYPTION_PREFIX.length));
-
-					return decryptField(value, legacy);
-				}
-
 				const parts = value.split(':');
 
 				if (parts.length !== 4 || parts[0] !== 'enc' || parts[1] !== 'v2') {
@@ -319,7 +241,7 @@ export { createFieldEncryptionKeyring };
 
 interface ConfiguredFieldEncryption {
 	readonly keyring: FieldEncryptionKeyring;
-	readonly writeVersion: 1 | 2;
+	readonly version: 2;
 	encrypt(plaintext: string, purpose: string): string;
 }
 
@@ -329,12 +251,12 @@ function resolveFieldEncryptionKeyring(
 ): ConfiguredFieldEncryption | null {
 	const raw = env.KMS_ENCRYPTION_KEYRING;
 
-	if (raw === undefined) {
+	if (raw === undefined && !env.KMS_ENCRYPTION_KEY?.trim()) {
 		return null;
 	}
 
 	try {
-		if (!raw.trim() || raw.length > 16384 || env.KMS_ENCRYPTION_KEY?.trim()) {
+		if (!raw?.trim() || raw.length > 16384 || env.KMS_ENCRYPTION_KEY?.trim()) {
 			throw new Error('Invalid configuration');
 		}
 
@@ -348,10 +270,7 @@ function resolveFieldEncryptionKeyring(
 
 		if (
 			Object.keys(config).some(
-				(key) =>
-					!['activeKeyId', 'encryptionKeys', 'legacyV1Key', 'lookupKey', 'writeVersion'].includes(
-						key,
-					),
+				(key) => !['version', 'activeKeyId', 'encryptionKeys', 'lookupKey'].includes(key),
 			)
 		) {
 			throw new Error('Unknown option');
@@ -359,7 +278,7 @@ function resolveFieldEncryptionKeyring(
 
 		if (
 			typeof config.activeKeyId !== 'string' ||
-			(config.writeVersion !== 1 && config.writeVersion !== 2) ||
+			config.version !== 2 ||
 			!config.encryptionKeys ||
 			typeof config.encryptionKeys !== 'object' ||
 			Array.isArray(config.encryptionKeys)
@@ -389,31 +308,19 @@ function resolveFieldEncryptionKeyring(
 			Object.entries(config.encryptionKeys).map(([id, value]) => [id, decodeKey(value)]),
 		);
 
-		const legacy = config.legacyV1Key === undefined ? undefined : decodeKey(config.legacyV1Key);
-
 		const lookup = decodeKey(config.lookupKey);
-
-		// Lookup-key migration is deliberately unsupported; existing v1 hashes must stay identical.
-		if ((config.writeVersion === 1 && !legacy) || (legacy && !legacy.equals(lookup))) {
-			throw new Error('Incompatible lookup key');
-		}
 
 		const keyring = createFieldEncryptionKeyring({
 			activeKeyId: config.activeKeyId,
 			encryptionKeys: keys,
-			legacyV1Key: legacy,
 			lookupKey: lookup,
 		});
 
-		const writeVersion = config.writeVersion;
-
 		return Object.freeze({
 			keyring,
-			writeVersion,
+			version: 2,
 			encrypt(plaintext: string, purpose: string): string {
-				return writeVersion === 1 && legacy
-					? encryptField(plaintext, legacy)
-					: keyring.encrypt(plaintext, purpose);
+				return keyring.encrypt(plaintext, purpose);
 			},
 		});
 	} catch {

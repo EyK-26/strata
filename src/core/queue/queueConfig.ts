@@ -54,7 +54,7 @@ function snapshotQueueRetryPolicy(policy: QueueRetryPolicy): QueueRetryPolicy {
 }
 
 /** Configuration adapter. Capture the returned immutable policy during application assembly. */
-function resolveQueueConfig(env: QueueEnvironment = process.env): Readonly<QueueConfig> {
+function resolveQueueConfig(env: QueueEnvironment): Readonly<QueueConfig> {
 	const { QUEUE_DRIVER, QUEUE_MAX_ATTEMPTS, QUEUE_BACKOFF_MS } = queueEnvSchema;
 
 	const values = resolveEnv({ QUEUE_DRIVER, QUEUE_MAX_ATTEMPTS, QUEUE_BACKOFF_MS }, env);
@@ -87,7 +87,7 @@ function readQueueConcurrency(env: QueueEnvironment): number {
 	return resolveEnv({ QUEUE_CONCURRENCY }, env).QUEUE_CONCURRENCY;
 }
 
-function readQueueVisibilityMs(env: QueueEnvironment = process.env): number {
+function readQueueVisibilityMs(env: QueueEnvironment): number {
 	const { QUEUE_VISIBILITY_MS } = queueEnvSchema;
 
 	return resolveEnv({ QUEUE_VISIBILITY_MS }, env).QUEUE_VISIBILITY_MS;
@@ -123,7 +123,7 @@ function snapshotQueueRuntimeConfig(config: QueueRuntimeConfig): QueueRuntimeCon
 	});
 }
 
-function resolveQueueRuntimeConfig(env: QueueEnvironment = process.env): QueueRuntimeConfig {
+function resolveQueueRuntimeConfig(env: QueueEnvironment): QueueRuntimeConfig {
 	const prefix = env.APP_KEY_PREFIX?.trim() || 'strata';
 
 	return snapshotQueueRuntimeConfig({
@@ -133,8 +133,16 @@ function resolveQueueRuntimeConfig(env: QueueEnvironment = process.env): QueueRu
 	});
 }
 
+// Standalone queue constructors use deterministic defaults. Application boundaries resolve
+// environment-backed policy and runtime once and pass them to the owning queue.
+const DEFAULT_QUEUE_RETRY_POLICY = snapshotQueueRetryPolicy(resolveQueueConfig({}));
+
+const DEFAULT_QUEUE_RUNTIME_CONFIG = resolveQueueRuntimeConfig({});
+
 export type { QueueConfig, QueueRetryPolicy, QueueRuntimeConfig };
 export {
+	DEFAULT_QUEUE_RETRY_POLICY,
+	DEFAULT_QUEUE_RUNTIME_CONFIG,
 	DEFAULT_QUEUE_VISIBILITY_MS,
 	MAX_QUEUE_CONCURRENCY,
 	QUEUE_DRIVERS,

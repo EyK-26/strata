@@ -123,7 +123,8 @@ async function bootQueueApplication(
 	const context = await createAppContext(
 		[
 			...createCoreProviders(environment, undefined, {
-				queue: createQueueProvider(environment, { operations }),
+				queue: createQueueProvider(environment, { operations, config: retryPolicy, runtime }),
+				queueConfig: retryPolicy,
 			}),
 			...modules.flatMap((module) => module.providers ?? []),
 			{

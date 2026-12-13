@@ -14,12 +14,16 @@ const SIEM_EXPORT_FORMATS = ['json', 'cef'] as const;
 const auditExportEnvSchema = defineEnvSchema({
 	SIEM_EXPORT_FORMAT: { oneOf: SIEM_EXPORT_FORMATS, default: 'json' },
 	SIEM_EXPORT_BATCH_SIZE: { integer: true, minimum: 1, maximum: 10000, default: '100' },
+	SIEM_EXPORT_MAX_EVENTS: { integer: true, minimum: 1, maximum: 100000, default: '1000' },
+	SIEM_EXPORT_MAX_DURATION_MS: { integer: true, minimum: 1, maximum: 60000, default: '10000' },
 });
 
 interface AuditExportConfig {
 	endpoint: string;
 	format: (typeof SIEM_EXPORT_FORMATS)[number];
 	batchSize: number;
+	maxEvents: number;
+	maxDurationMs: number;
 }
 
 function resolveAuditExportConfig(env: EnvRecord = process.env): AuditExportConfig | null {
@@ -37,6 +41,8 @@ function resolveAuditExportConfig(env: EnvRecord = process.env): AuditExportConf
 		endpoint,
 		format: values.SIEM_EXPORT_FORMAT,
 		batchSize: values.SIEM_EXPORT_BATCH_SIZE,
+		maxEvents: values.SIEM_EXPORT_MAX_EVENTS,
+		maxDurationMs: values.SIEM_EXPORT_MAX_DURATION_MS,
 	};
 }
 
@@ -45,8 +51,10 @@ interface AuditExporterOptions {
 	readonly environment: EnvRecord;
 }
 
+type AuditExporter = (signal?: AbortSignal) => Promise<number>;
+
 /** Capture policy once; each SQL scope settles before the outbound HTTP boundary. */
-function createAuditExporter(options: AuditExporterOptions): () => Promise<number> {
+function createAuditExporter(options: AuditExporterOptions): AuditExporter {
 	const env = Object.freeze({ ...options.environment });
 
 	const config = resolveAuditExportConfig(env);
@@ -59,77 +67,111 @@ function createAuditExporter(options: AuditExporterOptions): () => Promise<numbe
 
 	const displayName = env.APP_NAME?.trim() || 'Strata';
 
-	return async () => {
+	return async (callerSignal) => {
+		callerSignal?.throwIfAborted();
+
 		if (!config) {
 			return 0;
 		}
 
-		// Each store call owns only its SQL scope. A caller-owned outer transaction
-		// remains the caller's responsibility; the exporter never commits it.
-		const rows = await readPendingAuditLogs(runSql, config.batchSize);
+		const deadline = performance.now() + config.maxDurationMs;
 
-		if (rows.length === 0) {
-			return 0;
+		const budget = new AbortController();
+
+		const timeout = setTimeout(
+			() => budget.abort(new DOMException('Audit export time budget expired.', 'TimeoutError')),
+			config.maxDurationMs,
+		);
+
+		const signal = callerSignal ? AbortSignal.any([callerSignal, budget.signal]) : budget.signal;
+
+		let exported = 0;
+
+		try {
+			while (exported < config.maxEvents) {
+				callerSignal?.throwIfAborted();
+
+				if (performance.now() >= deadline) {
+					break;
+				}
+
+				signal.throwIfAborted();
+				const limit = Math.min(config.batchSize, config.maxEvents - exported);
+
+				// Only the SQL callback owns a transaction; HTTP runs after its settlement.
+				const rows = await readPendingAuditLogs(runSql, limit, signal);
+
+				signal.throwIfAborted();
+
+				if (rows.length === 0) {
+					break;
+				}
+
+				const events = rows.map((row) => formatSiemAuditEvent(row, eventType));
+
+				const body =
+					config.format === 'cef'
+						? events.map((event) => formatCefLine(event, displayName)).join('\n')
+						: JSON.stringify({ events });
+
+				const response = await safeFetch(
+					config.endpoint,
+					{
+						method: 'POST',
+						headers: {
+							'content-type': config.format === 'cef' ? 'text/plain' : 'application/json',
+							...(token ? { authorization: `Bearer ${token}` } : {}),
+						},
+						body,
+						signal,
+					},
+					{
+						allowHttp: !isProductionEnv(env),
+						timeoutMs: Math.max(1, deadline - performance.now()),
+					},
+				);
+
+				try {
+					if (!response.ok) {
+						throw new Error(`SIEM export failed with status ${response.status}.`);
+					}
+				} finally {
+					await response.body?.cancel();
+				}
+
+				signal.throwIfAborted();
+				await acknowledgeAuditLogs(
+					runSql,
+					rows.map((row) => row.id),
+					signal,
+				);
+				exported += rows.length;
+
+				// Stop at the observed end rather than chasing low-volume concurrent arrivals.
+				if (rows.length < limit) {
+					break;
+				}
+			}
+
+			return exported;
+		} finally {
+			clearTimeout(timeout);
 		}
-
-		const events = rows.map((row) =>
-			formatSiemAuditEvent(
-				{
-					action: row.action,
-					subject_type: row.subject_type,
-					subject_id: row.subject_id,
-					user_id: row.user_id,
-					tenant_id: row.tenant_id,
-					trace_id: row.trace_id,
-					ip_address: row.ip_address,
-					user_agent: row.user_agent,
-					checksum: row.checksum,
-					payload: row.payload,
-					created_at: row.created_at,
-				},
-				eventType,
-			),
-		);
-
-		const body =
-			config.format === 'cef'
-				? events.map((event) => formatCefLine(event, displayName)).join('\n')
-				: JSON.stringify({ events });
-
-		const response = await safeFetch(
-			config.endpoint,
-			{
-				method: 'POST',
-				headers: {
-					'content-type': config.format === 'cef' ? 'text/plain' : 'application/json',
-					...(token ? { authorization: `Bearer ${token}` } : {}),
-				},
-				body,
-			},
-			{ allowHttp: !isProductionEnv(env) },
-		);
-
-		if (!response.ok) {
-			throw new Error(`SIEM export failed with status ${response.status}.`);
-		}
-
-		await acknowledgeAuditLogs(
-			runSql,
-			rows.map((row) => row.id),
-		);
-
-		return rows.length;
 	};
 }
 
 function exportPendingAuditLogs(
 	runSql: AuditExportSql,
 	environment: EnvRecord = process.env,
+	signal?: AbortSignal,
 ): Promise<number> {
-	return createAuditExporter({ runSql, environment })();
+	return createAuditExporter({ runSql, environment })(signal);
 }
 
-export type { AuditExportConfig, AuditExporterOptions, AuditExportSql };
+export type { AuditExportConfig, AuditExporter, AuditExporterOptions, AuditExportSql };
+export type { AuditEvent, AuditEventContext } from './writeAuditEvent';
+export { writeAuditEvent } from './writeAuditEvent';
+export { createAuditLogMigration } from './auditSchema';
 export {
 	auditExportEnvSchema,
 	createAuditExporter,

@@ -37,14 +37,6 @@ function createWebErrorView(options: WebErrorViewOptions = {}): WebErrorView {
 	};
 }
 
-function escapeHtml(value: string): string {
-	return value
-		.replaceAll('&', '&amp;')
-		.replaceAll('<', '&lt;')
-		.replaceAll('>', '&gt;')
-		.replaceAll('"', '&quot;');
-}
-
 /** Native navigation works with strict CSP and without JavaScript. Never trust external referrers. */
 function errorReturnPath(request: Request | undefined): string {
 	if (!request) {
@@ -72,20 +64,20 @@ function errorReturnPath(request: Request | undefined): string {
 }
 
 function renderKernelErrorChrome(input: WebErrorViewInput): string {
-	const title = escapeHtml(input.title);
+	const title = Bun.escapeHTML(input.title);
 
-	const message = escapeHtml(input.message);
+	const message = Bun.escapeHTML(input.message);
 
 	const errorLines = Object.entries(input.errors ?? {})
 		.flatMap(([field, messages]) => messages.map((item) => `${field}: ${item}`))
-		.map((line) => `<li>${escapeHtml(line)}</li>`)
+		.map((line) => `<li>${Bun.escapeHTML(line)}</li>`)
 		.join('');
 
 	const details = errorLines ? `<ul class="error-list">${errorLines}</ul>` : '';
 
 	const goBack =
 		input.status === 422
-			? `<p><a href="${escapeHtml(errorReturnPath(input.request ?? currentRequestMeta().request))}">Go back</a></p>`
+			? `<p><a href="${Bun.escapeHTML(errorReturnPath(input.request ?? currentRequestMeta().request))}">Go back</a></p>`
 			: '';
 
 	return `<!doctype html>

@@ -36,6 +36,8 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 
 		const business = mock(async () => new Response('Must not run.'));
 
+		const authWarnings = mock((_message: string, _context?: Record<string, unknown>) => {});
+
 		const authToken = createServiceToken<ApplicationAuthServices>('fixture.credential.auth');
 
 		const definition: AppDefinition<ApplicationAuthServices> = {
@@ -65,6 +67,7 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 							mfaSecrets: createMfaSecretCodec({}),
 							persistRecovery: async () => true,
 							credentialAdmission: options.credentialAdmission,
+							authEvents: options.authEvents,
 						}),
 					);
 
@@ -107,6 +110,7 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 
 		try {
 			const boot = await app.bootstrapApp({
+				authEventLogger: { info: () => {}, warn: authWarnings },
 				environment: {
 					APP_ENV: 'test',
 					APP_URL: 'https://api.test',
@@ -159,6 +163,10 @@ test('bootstrap refuses preboot credentials and hands the live admission to Basi
 			expect(findByEmail).toHaveBeenCalledTimes(1);
 			expect(verifyCredentials).toHaveBeenCalledTimes(1);
 			expect(business).not.toHaveBeenCalled();
+			expect(authWarnings.mock.calls).toEqual([
+				['Security event', { event: 'auth.login', outcome: 'denied', mechanism: 'basic' }],
+				['Security event', { event: 'auth.login', outcome: 'rate-limited', mechanism: 'basic' }],
+			]);
 
 			const liveAdmission = admit;
 

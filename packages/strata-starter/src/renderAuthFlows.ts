@@ -16,7 +16,7 @@ export function createPendingMfaHelpers(options: Readonly<{secret:string;product
   return Object.freeze({
     setCookie: (userId: number, authVersion: number) => createPendingMfaCookie(userId, authVersion, snapshot.secret, snapshot.production),
     clearCookie: () => clearPendingMfaCookie(snapshot.production),
-    read: (request: Request) => readPendingMfaCookie(request, snapshot.secret),
+    read: (request: Request) => readPendingMfaCookie(request, snapshot.secret, snapshot.production),
   });
 }
 `;
@@ -87,7 +87,9 @@ export function renderAuthHttp(plan: StarterFeaturePlan): RenderedHttpFeature | 
 		'runWithLockedAccount',
 		'authTimestamp',
 		'deferAuthEffect',
+		'recordAuthRefusal',
 		'authenticatePasswordUser',
+		'recordAuthSuccess',
 		'runWithLoginUser',
 		'runAuthWrite',
 		'issueSignedAuthMail',
@@ -97,7 +99,8 @@ export function renderAuthHttp(plan: StarterFeaturePlan): RenderedHttpFeature | 
 		'persistAuthTotp',
 		...(context.verify ? ['completeSignedEmailVerification'] : []),
 		...(context.cookie ? ['sessionUser'] : []),
-		...(context.htmlAuth ? ['redirectTo', 'completeBrowserSsoLogin'] : []),
+		...(context.htmlAuth ? ['redirectTo'] : []),
+		...(context.saml || context.github || context.oidc ? ['completeBrowserSsoLogin'] : []),
 		...(context.mfa ? ['enrollMfa'] : []),
 	];
 

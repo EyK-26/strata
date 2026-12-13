@@ -14,6 +14,8 @@ import {
 	validateObject,
 } from '@getstrata/core/validation/rules';
 
+export { recordAuthEventAfterCommit } from './authEvents';
+
 export function parseLoginCredentials(payload: unknown) {
 	const body = validateObject(payload, {
 		email: [required(), stringRule(), emailRule()],

@@ -1,8 +1,6 @@
 import { BadRequestError } from '@getstrata/core/errors/http';
 
-function normalizeMimeType(mimeType: string): string {
-	return mimeType.split(';')[0]?.trim().toLowerCase() ?? '';
-}
+import { normalizeMimeType } from './mimeType';
 
 /** Check supported binary signatures. This is type classification, not a malware scan. */
 function assertUploadContentType(prefix: Uint8Array, mimeType: string): void {

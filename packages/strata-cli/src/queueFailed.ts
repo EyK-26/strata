@@ -12,6 +12,7 @@ interface QueueCommandApplication {
 	readonly queueServices: QueueServices;
 	readonly queue: Queue;
 	readonly queueReplay?: NonNullable<Queue['replay']>;
+	readonly queueRetryFailedJob?: NonNullable<Queue['retryFailedJob']>;
 	readonly registry: JobRegistry;
 	readonly worker?: { start(): Promise<void> };
 }
@@ -75,31 +76,53 @@ async function queueRetryCommand(id: string | undefined, boot: QueueFailedBoot):
 		throw new Error('queue:retry requires a positive integer failed job id.');
 	}
 
-	await withQueueApplication(boot, async ({ queueServices, queue, queueReplay, registry }) => {
-		await queueServices.retry(jobId, async (failedJob) => {
-			const job = registry.create(failedJob.job_name);
+	await withQueueApplication(
+		boot,
+		async ({ queueServices, queue, queueReplay, queueRetryFailedJob, registry }) => {
+			let retained = false;
 
-			if (!job) {
-				throw new Error(`Unknown job "${failedJob.job_name}".`);
-			}
+			await queueServices.retry(jobId, async (failedJob) => {
+				const job = registry.create(failedJob.job_name);
 
-			registry.track(failedJob.job_name, job);
-			const options = failedJob.handoff == null ? undefined : { handoff: failedJob.handoff };
-
-			if (failedJob.job_id !== null && failedJob.job_id !== undefined) {
-				const replay = queueReplay ?? queue.replay?.bind(queue);
-
-				if (!replay) {
-					throw new Error('Configured queue cannot preserve the failed-job identity');
+				if (!job) {
+					throw new Error(`Unknown job "${failedJob.job_name}".`);
 				}
 
-				await replay(job, failedJob.payload, failedJob.job_id, options);
-			} else {
-				await queue.dispatch(job, failedJob.payload, options);
-			}
-		});
-		console.log(`Enqueued failed job #${jobId}.`);
-	});
+				registry.track(failedJob.job_name, job);
+
+				const retryInline = queueRetryFailedJob ?? queue.retryFailedJob?.bind(queue);
+
+				if (retryInline) {
+					const succeeded = await retryInline(job, failedJob);
+
+					retained = !succeeded;
+
+					return succeeded;
+				}
+
+				const options = failedJob.handoff == null ? undefined : { handoff: failedJob.handoff };
+
+				if (failedJob.job_id !== null && failedJob.job_id !== undefined) {
+					const replay = queueReplay ?? queue.replay?.bind(queue);
+
+					if (!replay) {
+						throw new Error('Configured queue cannot preserve the failed-job identity');
+					}
+
+					await replay(job, failedJob.payload, failedJob.job_id, options);
+				} else {
+					await queue.dispatch(job, failedJob.payload, options);
+				}
+
+				return true;
+			});
+			console.log(
+				retained
+					? `Failed job #${jobId} failed again; recovery record retained.`
+					: `Enqueued failed job #${jobId}.`,
+			);
+		},
+	);
 }
 
 async function queueFlushFailedCommand(boot: QueueFailedBoot): Promise<void> {

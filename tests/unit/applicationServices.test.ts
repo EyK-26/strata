@@ -18,7 +18,6 @@ import { Job } from '@getstrata/core/queue';
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { createApplication, defineProvider } from '@getstrata/core/runtime/application';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
-import { resetDnsLookupForTests, setDnsLookupForTests } from '@getstrata/core/testing';
 import { CORE_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
 import type { AppDefinition, ApplicationAuthServices } from '../../src/bootstrap/application';
@@ -201,6 +200,7 @@ test('application providers use captured frontend, config and dispatch capabilit
 		appUrl: 'https://fixture.example',
 		databaseUrl: 'postgres://captured/app',
 		shutdownTimeoutMs: 30000,
+		logLevel: 'info' as const,
 	};
 
 	const handle = createApplicationContext([], {
@@ -376,6 +376,7 @@ test('production config snapshots normalized public host and explicitly configur
 		appUrl: 'https://Fixture.Example:8443',
 		databaseUrl: 'postgres://captured/app',
 		shutdownTimeoutMs: 30000,
+		logLevel: 'info' as const,
 	};
 
 	const provider = createConfigProvider(config, env);
@@ -400,6 +401,7 @@ test('production config refuses malformed public tenant hosts', async () => {
 			appUrl: 'https://bad_host.example',
 			databaseUrl: 'postgres://fixture/app',
 			shutdownTimeoutMs: 30000,
+			logLevel: 'info' as const,
 		},
 		{ APP_ENV: 'production' },
 	);
@@ -436,7 +438,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 
 			return new Response(null, { status: 204 });
 		}) as typeof fetch;
-		setDnsLookupForTests(async () => [{ address: '93.184.216.34', family: 4 }]);
+
 		let exportLogs: (() => Promise<number>) | undefined;
 
 		const app = createApplication({
@@ -445,7 +447,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 					CACHE_DRIVER: 'array',
 					QUEUE_DRIVER: 'sync',
 					TENANCY_DRIVER: tenancy,
-					SIEM_EXPORT_URL: 'https://audit.example/ingest',
+					SIEM_EXPORT_URL: 'https://93.184.216.34/ingest',
 				},
 				createPersistenceInvocation(fixture.application, 'test'),
 				root,
@@ -486,7 +488,6 @@ for (const tenancy of ['none', 'rls'] as const) {
 			expect(row?.exported).toBe(true);
 		} finally {
 			globalThis.fetch = originalFetch;
-			resetDnsLookupForTests();
 			await app.stop();
 			await fixture.application.stop();
 			await rm(root, { recursive: true, force: true });
@@ -647,6 +648,7 @@ test('config publishes the settings used to build services without resolving the
 			appUrl: 'https://fixture.example',
 			databaseUrl: 'postgres://fixture/app',
 			shutdownTimeoutMs: 30000,
+			logLevel: 'info' as const,
 		},
 		{ CACHE_DRIVER: 'invalid-after-resolution', QUEUE_DRIVER: 'invalid-after-resolution' },
 		undefined,
@@ -668,6 +670,7 @@ test('standalone config rejects cache and queue settings during declaration', ()
 		appUrl: 'https://fixture.example',
 		databaseUrl: 'postgres://fixture/app',
 		shutdownTimeoutMs: 30000,
+		logLevel: 'info' as const,
 	};
 
 	expect(() => createConfigProvider(config, { CACHE_DRIVER: 'invalid' })).toThrow('CACHE_DRIVER');

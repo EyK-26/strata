@@ -169,7 +169,7 @@ function unmetExpectation(rule: EnvRule, value: string): string | undefined {
  */
 function validateEnv(
 	schema: EnvSchema,
-	env: Readonly<Record<string, string | undefined>> = process.env,
+	env: Readonly<Record<string, string | undefined>> = {},
 ): Record<string, string> {
 	const resolved: Record<string, string> = {};
 
@@ -250,7 +250,7 @@ export type ResolvedEnv<Schema extends EnvSchema> = Readonly<{
 /** Validate once and freeze a typed snapshot; blanks keep validateEnv's default semantics. */
 export function resolveEnv<const Schema extends EnvSchema>(
 	schema: Schema,
-	env: Readonly<Record<string, string | undefined>> = process.env,
+	env: Readonly<Record<string, string | undefined>> = {},
 ): ResolvedEnv<Schema> {
 	const validated = validateEnv(schema, env);
 

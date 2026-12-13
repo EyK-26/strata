@@ -143,6 +143,8 @@ const layerPorts: Readonly<Record<string, readonly string[]>> = {
 	guardSupport: ['http/statelessAuth', 'security/timingSafeCompare', 'auth/requireAuthCapability'],
 	authState: ['auth/accountState'],
 	servicePorts: [
+		'logging/logger',
+		'metrics/prometheus',
 		'auth/abilityChecker',
 		'mail/mailer',
 		'storage/storage',

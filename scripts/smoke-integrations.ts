@@ -266,6 +266,7 @@ async function main(): Promise<void> {
 			.find((cookie) => cookie.startsWith('oidc_pkce='));
 
 		assert(pkceCookie, 'oidc response missing oidc_pkce cookie');
+		assert(pkceCookie.startsWith('oidc_pkce=v1.'), 'OIDC PKCE cookie must be encrypted');
 		const state = new URL(oidcLocation).searchParams.get('state');
 
 		assert(state, 'oidc location missing state');
