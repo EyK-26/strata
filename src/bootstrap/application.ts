@@ -542,6 +542,8 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		let metrics: MetricsRuntime | undefined;
 
+		let databasePools!: NonNullable<MetricsRuntimeOptions['databasePools']>;
+
 		const assembly: ServiceProvider = {
 			name: 'starter.routes',
 			async boot({ dependencies, onCleanup }) {
@@ -555,8 +557,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				if (definition.metrics) {
 					metrics = createMetricsRuntime({
 						...runtime,
-						databasePools:
-							runtime.databasePools ?? dependencies.container.resolve(DATABASE_POOL_METRICS_TOKEN),
+						databasePools,
 						...(failedJobs
 							? {
 									failedJobs: {
@@ -676,6 +677,11 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				return undefined;
 			},
 			providersFromScope: (scope) => {
+				if (definition.metrics) {
+					databasePools =
+						options.runtimeMetrics?.databasePools ?? scope.resolve(DATABASE_POOL_METRICS_TOKEN);
+				}
+
 				readyRegistry = scope.resolve(QUEUE_JOB_REGISTRY_TOKEN);
 				auditExport = scope.resolve(APPLICATION_AUDIT_EXPORT);
 				readyQueueServices = scope.resolve(APPLICATION_QUEUE_SERVICES);

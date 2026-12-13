@@ -37,6 +37,20 @@ function buildInsertQuery<TEntity extends object, PrimaryKey extends keyof TEnti
 	};
 }
 
+function assertParameterLimit(count: number): void {
+	if (count > POSTGRES_MAX_PARAMETERS) {
+		throw new RangeError('PostgreSQL queries cannot exceed 65535 bound parameters.');
+	}
+}
+
+function insertedRowCount(result: { count: number } | undefined): number {
+	if (!result || !Number.isSafeInteger(result.count) || result.count < 0) {
+		throw new Error('PostgreSQL did not return a valid inserted row count.');
+	}
+
+	return result.count;
+}
+
 /** Preserve per-row column defaults in a bounded sequence of multi-row PostgreSQL INSERTs. */
 function* buildInsertManyQueries<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
 	dialect: SqlDialect,
@@ -81,9 +95,7 @@ function* buildInsertManyQueries<TEntity extends object, PrimaryKey extends keyo
 			throw new Error(`Cannot insert into ${table.name} without any column values.`);
 		}
 
-		if (entries.length > POSTGRES_MAX_PARAMETERS) {
-			throw new RangeError('PostgreSQL queries cannot exceed 65535 bound parameters.');
-		}
+		assertParameterLimit(entries.length);
 
 		const addedColumns = entries.filter(([column]) => !columns.has(column)).length;
 
@@ -426,9 +438,7 @@ function buildConditionalWriteQuery<
 		params,
 	);
 
-	if (params.length > POSTGRES_MAX_PARAMETERS) {
-		throw new RangeError('PostgreSQL queries cannot exceed 65535 bound parameters.');
-	}
+	assertParameterLimit(params.length);
 
 	return {
 		text:
@@ -446,6 +456,7 @@ export {
 	assertRestrictedWrite,
 	buildConditionalWriteQuery,
 	buildInsertManyQueries,
+	insertedRowCount,
 	buildDeleteByIdQuery,
 	buildIncrementQuery,
 	buildInsertQuery,

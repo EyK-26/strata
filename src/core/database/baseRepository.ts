@@ -16,7 +16,7 @@ import type {
 } from '../pagination/index.ts';
 
 import { snapshotQueryPlan } from './queryPlanSnapshot';
-import { buildInsertManyQueries } from './queryWrite.ts';
+import { buildInsertManyQueries, insertedRowCount } from './queryWrite.ts';
 import type {
 	BelongsToManyRelation,
 	BelongsToRelation,
@@ -428,11 +428,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 					for (const statement of buildInsertManyQueries(dialect, table, rows)) {
 						const [result] = await tx.execute<{ count: number }>(statement);
 
-						if (!result) {
-							throw new Error(`Insert into ${table.name} did not return a row count.`);
-						}
-
-						inserted += result.count;
+						inserted += insertedRowCount(result);
 					}
 
 					return inserted;

@@ -13,6 +13,7 @@ import { Model } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
+import { buildInsertManyQueries, insertedRowCount } from '../../src/core/database/queryWrite';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
@@ -81,7 +82,13 @@ async function fixture(
 						events.push('creating');
 					},
 					updating: () => {
+						if (events.includes('veto')) {
+							return false;
+						}
+
 						events.push('updating');
+
+						return undefined;
 					},
 					updated: () => {
 						events.push('updated');
@@ -267,4 +274,60 @@ test('model increment is atomic, refresh discards edits, and identity uses the p
 		await expect(foreign.increment('amount')).rejects.toThrow('not found');
 		await expect(foreign.refresh()).rejects.toThrow('not found');
 		expect((await repository.findById(2))?.amount).toBe(4);
+	}));
+
+test('bulk insert validates driver counts and PostgreSQL parameter limits', () =>
+	fixture(async (database) => {
+		for (const result of [undefined, { count: -1 }, { count: Number.NaN }]) {
+			expect(() => insertedRowCount(result)).toThrow('valid inserted row count');
+		}
+
+		const columns = Array.from({ length: 65536 }, (_, index) => `c${index}`);
+
+		const wide = defineTable<Record<string, number>, 'c0'>({
+			name: 'wide',
+			primaryKey: 'c0',
+			columns,
+		});
+
+		const row = Object.fromEntries(columns.map((key) => [key, 1]));
+
+		expect(() => buildInsertManyQueries(database.dialect, wide, [row]).next()).toThrow('65535');
+		expect(() => buildInsertManyQueries(database.dialect, table, [{}]).next()).toThrow(
+			'without any column values',
+		);
+	}));
+
+test('model write preconditions and observer veto leave the stored row unchanged', () =>
+	fixture(async (database, _statements, events) => {
+		const Items = database.model(items);
+
+		await database.repository(rows).insertMany([{ id: 1, amount: 10 }]);
+		const item = await Items.findOrFail(1);
+
+		await expect(Items.where({ id: 1 }).update({ tenant_id: 8 })).rejects.toThrow('assignable');
+		await expect(Items.where({ id: 1 }).with('relation').delete()).rejects.toThrow('eager loading');
+		await expect(Items.newRecord({}).refresh()).rejects.toThrow('persisted model');
+		await expect(item.increment('amount', Infinity)).rejects.toThrow('finite amount');
+		events.push('veto');
+		expect(await item.increment('amount')).toBe(item);
+		expect((await Items.findOrFail(1)).get('amount')).toBe(10);
+		expect(events).toEqual(['veto']);
+	}));
+
+test('rolling back refresh restores the previous relation snapshot', () =>
+	fixture(async (database) => {
+		await database.repository(rows).insertMany([{ id: 1, amount: 10 }]);
+		let reloaded: Item | undefined;
+
+		await expect(
+			database.transaction(async (tx) => {
+				reloaded = await tx.model(items).findOrFail(1);
+				reloaded.setLoaded('original', true);
+				await reloaded.refresh();
+				expect(reloaded.loaded('original')).toBeUndefined();
+				throw new Error('undo refresh');
+			}),
+		).rejects.toThrow('undo refresh');
+		expect(reloaded?.loaded('original')).toBe(true);
 	}));
