@@ -107,7 +107,7 @@ async function parseCreate${moduleName}Body(
     });
 
     return {
-      name: body.name as string,
+      name: body.name,
     };
   });
 }
@@ -121,7 +121,7 @@ async function parseUpdate${moduleName}Body(
     });
 
     return {
-      ...(body.name === undefined ? {} : { name: body.name as string }),
+      ...(body.name === undefined ? {} : { name: body.name }),
     };
   });
 }
@@ -207,13 +207,14 @@ class ${moduleName}Controller {
   constructor(
     private readonly database: BusinessRequestPorts["database"],
     private readonly cachedJson: CachedJson,
-    binding: RouteModelBindingPorts,
-  ) {
-    this.update=this.bindUpdate(binding);
-    this.destroy=this.bindDestroy(binding);
-  }
-  readonly update:(request:RouteRequest<${moduleName}IdParams>)=>Promise<Response>;
-  readonly destroy:(request:RouteRequest<${moduleName}IdParams>)=>Promise<Response>;
+    private readonly binding: RouteModelBindingPorts,
+  ) {}
+
+  readonly update = (request: RouteRequest<${moduleName}IdParams>): Promise<Response> =>
+    this.bindUpdate(this.binding)(request);
+
+  readonly destroy = (request: RouteRequest<${moduleName}IdParams>): Promise<Response> =>
+    this.bindDestroy(this.binding)(request);
 
   private get records() {
     return this.database.model(${moduleName});
@@ -223,7 +224,7 @@ class ${moduleName}Controller {
     return this.records.findOrFail(id, () => new NotFoundError("${moduleName} not found."));
   }
 
-  readonly index = (async (request?: Request) => {
+  readonly index = async (request: Request): Promise<Response> => {
     const query = parse${moduleName}ListQuery(request);
 
     const cacheKey = buildRequestCacheKey("/${pluralSlug}", request);
@@ -238,25 +239,24 @@ class ${moduleName}Controller {
       [${moduleIdentifier.toUpperCase()}_CACHE_TAG],
       request,
     );
-  });
+  };
 
-  readonly show = (
+  readonly show = (request: RouteRequest<${moduleName}IdParams>): Promise<Response> =>
     bindRouteModel(
       "id",
       (id) => this.find(id),
       async (_request: RouteRequest<${moduleName}IdParams>, record) => {
         return jsonResponse(to${moduleName}Resource(record.toObject()));
       },
-    )
-  );
+    )(request);
 
-  readonly store = (async (request: Request) => {
+  readonly store = async (request: Request): Promise<Response> => {
     const body = await parseCreate${moduleName}Body(request);
 
     const record = await this.records.create(body);
 
     return createdResponse(to${moduleName}Resource(record.toObject()));
-  });
+  };
 
   private bindUpdate(binding: RouteModelBindingPorts) {
     return securedBindRouteModel(
@@ -309,26 +309,13 @@ function create${moduleName}Routes(
 
   return {
     ${withWeb ? '[apiBase]' : `"/${pluralSlug}"`}: {
-      GET: kernel.wrapApi((request: Request, ports: BusinessRequestPorts) => controller(ports).index(request)),
-      POST: kernel.wrapAbility(
-        "${pluralSlug}:create",
-        kernel.wrapPolicy(
-          "${moduleSlug}",
-          "create",
-          (request: Request, ports: BusinessRequestPorts) => controller(ports).store(request),
-        ),
-      ),
+      GET: kernel.route((request: Request, ports: BusinessRequestPorts) => controller(ports).index(request), { auth: "required" }),
+      POST: kernel.route((request: Request, ports: BusinessRequestPorts) => controller(ports).store(request), { auth: "required", ability: "${pluralSlug}:create", policy: { resource: "${moduleSlug}", action: "create" } }),
     },
     ${withWeb ? `[\`\${apiBase}/:id\`]` : `"/${pluralSlug}/:id"`}: {
-      GET: kernel.wrapApi((request: RouteRequest<${moduleName}IdParams>, ports: BusinessRequestPorts) => controller(ports).show(request)),
-      PATCH: kernel.wrapAbility(
-        "${pluralSlug}:update",
-        (request: RouteRequest<${moduleName}IdParams>, ports: BusinessRequestPorts) => controller(ports).update(request),
-      ),
-      DELETE: kernel.wrapAbility(
-        "${pluralSlug}:delete",
-        (request: RouteRequest<${moduleName}IdParams>, ports: BusinessRequestPorts) => controller(ports).destroy(request),
-      ),
+      GET: kernel.route((request: RouteRequest<${moduleName}IdParams>, ports: BusinessRequestPorts) => controller(ports).show(request), { auth: "required" }),
+      PATCH: kernel.route((request: RouteRequest<${moduleName}IdParams>, ports: BusinessRequestPorts) => controller(ports).update(request), { auth: "required", ability: "${pluralSlug}:update" }),
+      DELETE: kernel.route((request: RouteRequest<${moduleName}IdParams>, ports: BusinessRequestPorts) => controller(ports).destroy(request), { auth: "required", ability: "${pluralSlug}:delete" }),
     },
   };
 }
@@ -429,7 +416,7 @@ class ${moduleName}WebController {
     return this.database.model(${moduleName});
   }
 
-  readonly index = (async (request?: Request) => {
+  readonly index = async (request: Request): Promise<Response> => {
     const query = parse${moduleName}ListQuery(request);
 
     const result = await this.records.query().paginate(query);
@@ -440,7 +427,7 @@ class ${moduleName}WebController {
         meta: result.meta,
       }, { request },
     );
-  });
+  };
 }
 
 export default ${moduleName}WebController;
@@ -460,7 +447,7 @@ function create${moduleName}WebRoutes(dependencies: AppDependencies, kernel: Htt
 
   return {
     "/${pluralSlug}": {
-      GET: kernel.wrapWebPublicRead((request: Request, ports: BusinessRequestPorts) => new ${moduleName}WebController(views, ports.database).index(request)),
+      GET: kernel.route((request: Request, ports: BusinessRequestPorts) => new ${moduleName}WebController(views, ports.database).index(request), { surface: "web", auth: "public-read" }),
     },
   };
 }

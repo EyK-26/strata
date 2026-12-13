@@ -378,17 +378,17 @@ import {parseJsonBody} from '@getstrata/core/http/validation';
 import {required,stringRule,validateObject} from '@getstrata/core/validation/rules';
 import {Note} from '../../models/Note.ts';
 export default {name:'guest-notes',routes({kernel}){return {'/api/v1/guest-notes':{
- GET:kernel.wrapApi(async(request,ports)=>{
+ GET:kernel.route(async(request,ports)=>{
   const user=await ports.auth.requireUser(request);const tenantId=ports.established.tenant.id;
   const notes=await ports.database.model(Note).where({tenant_id:tenantId}).get();
   return jsonResponse({userId:user.id,source:ports.established.auth.credentialSource,tenantId,notes:notes.map(note=>note.toObject())});
- }),
- POST:kernel.wrapApi(async(request,ports)=>{
+ }, { auth: "required" }),
+ POST:kernel.route(async(request,ports)=>{
   await ports.auth.requireUser(request);
   const fields=await parseJsonBody(request,input=>validateObject(input,{body:[required(),stringRule()]}));
   const note=await ports.database.model(Note).create({body:String(fields.body),tenant_id:ports.established.tenant.id});
   return jsonResponse(note.toObject(),{status:201});
- })
+ }, { auth: "required" })
 }};}} satisfies AppModule;
 `,
 	);

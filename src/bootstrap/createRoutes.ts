@@ -11,7 +11,6 @@ import { mergeWebRoutes } from './createWebRoutes';
 import { createHealthRoutes } from './health';
 import { createMetricsRoutes } from './metricsRoutes';
 import { compileRoutePlan } from './routeCompiler';
-import { publishRoutePlan } from './routeMetadata';
 
 function createRoutes(dependencies: AppDependencies): AppRouteMap {
 	// Preserve the framework fixture route map; product prefixes belong to generated apps.
@@ -55,11 +54,7 @@ function createRoutes(dependencies: AppDependencies): AppRouteMap {
 		{ name: 'fallbacks', routes: fallbackRoutes },
 	]);
 
-	const merged = mergeWebRoutes(dependencies, basePlan.routes);
-
-	const plan = compileRoutePlan([{ name: 'application', routes: merged }]);
-
-	return publishRoutePlan(plan, plan.routes);
+	return mergeWebRoutes(dependencies, basePlan.routes);
 }
 
 export { createRoutes };

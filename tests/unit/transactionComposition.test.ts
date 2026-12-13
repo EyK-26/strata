@@ -248,7 +248,8 @@ describe('transaction composition', () => {
 					});
 				};
 
-				const handler = format === 'json' ? kernel.wrap('api', business) : kernel.wrapWeb(business);
+				const handler =
+					format === 'json' ? kernel.route(business) : kernel.route(business, { surface: 'web' });
 
 				const server = Bun.serve({
 					port: 0,

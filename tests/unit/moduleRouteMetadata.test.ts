@@ -5,6 +5,22 @@ import {
 	composeRouteMaps,
 	getRouteInventory,
 } from '@getstrata/bootstrap/routePlan';
+import { generateOpenApiSpec } from '@getstrata/core/openapi/generator';
+
+import { attachRouteInventory } from '../../src/bootstrap/routeCompiler';
+
+test('route inventory requires compiled input and omits unsupported OpenAPI methods', () => {
+	expect(() => attachRouteInventory({}, {})).toThrow('Route map has not been compiled');
+	const routes = [
+		{ method: 'CONNECT', path: '/transport', middleware: [] },
+		{ method: 'GET', path: '/application', middleware: [] },
+	];
+
+	const { paths } = generateOpenApiSpec(routes);
+
+	expect(paths).not.toHaveProperty('/transport');
+	expect(paths).toHaveProperty('/application');
+});
 
 test('route plans preserve plain handlers and normalize executable method maps', () => {
 	const plain = () => Response.json({ plain: true });
@@ -33,7 +49,7 @@ test('route plans preserve plain handlers and normalize executable method maps',
 	expect(getRouteInventory(result)).toEqual([
 		{ method: 'GET', path: '/methods', middleware, openApi: { summary: 'Read contract' } },
 		{ method: 'POST', path: '/methods', middleware, openApi: { summary: 'Write contract' } },
-		{ method: 'HEAD', path: '/methods', middleware },
+		{ method: 'HEAD', path: '/methods', middleware, openApi: { summary: 'Read contract' } },
 		{ method: '*', path: '/plain', middleware },
 		{ method: 'GET', path: '/plain', middleware, openApi: { summary: 'Plain contract' } },
 	]);

@@ -228,24 +228,28 @@ describe('trusted public tenancy', () => {
 						routes: {
 							'/catalog': {
 								GET: withMiddleware(...kernel.globalMiddleware())(
-									kernel.wrapPublicRead(handler, { allowAnonymous: true }),
+									kernel.route(handler, { auth: 'public-read', allowAnonymous: true }),
 								),
 							},
 							'/web': {
 								GET: withMiddleware(...kernel.globalMiddleware('web'))(
-									kernel.wrapWebPublicRead(handler, { allowAnonymous: true }),
+									kernel.route(handler, {
+										surface: 'web',
+										auth: 'public-read',
+										allowAnonymous: true,
+									}),
 								),
 							},
 							'/private': {
 								GET: withMiddleware(...kernel.globalMiddleware())(
-									kernel.wrapPublicRead(handler, { allowAnonymous: false }),
+									kernel.route(handler, { auth: 'public-read', allowAnonymous: false }),
 								),
 							},
 							'/client': {
 								GET: withMiddleware(...kernel.globalMiddleware())(
-									kernel.wrapPublicRead(
+									kernel.route(
 										async () => Response.json({ ipAddress: currentRequestMeta().ipAddress }),
-										{ allowAnonymous: true },
+										{ auth: 'public-read', allowAnonymous: true },
 									),
 								),
 							},

@@ -232,7 +232,9 @@ test('controller, request and policy use conventional nested names and preserve 
 	const source = await Bun.file(controller).text();
 
 	expect(source).toContain('class ProductController');
-	expect(source).toContain('index(_request: Request): Response');
+	expect(source).toContain('readonly index = (): Response =>');
+	expect(source).not.toContain('constructor(');
+	expect(source).not.toContain('_request');
 	expect(
 		await Bun.file(join(workspace, 'src/http/requests/Admin/StoreProductRequest.ts')).exists(),
 	).toBe(true);

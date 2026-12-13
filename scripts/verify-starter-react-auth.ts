@@ -596,8 +596,8 @@ import {jsonResponse} from '@getstrata/core/http/response';
 import {parseJsonBody} from '@getstrata/core/http/validation';
 import {Note} from '../../models/Note.ts';
 export default {name:'acceptance',routes({kernel}){return {
-'/api/v1/acceptance-identity':{GET:kernel.wrapApi(async(request,ports)=>{const user=await ports.auth.requireUser(request);return jsonResponse({id:user.id,role:user.role},{headers:{etag:'identity-v1'}});})},
-'/api/v1/acceptance-notes':{POST:kernel.wrapApi(async(request,ports)=>{await ports.auth.requireUser(request);const input=await parseJsonBody(request,value=>value as {body:string});const note=await ports.database.model(Note).create({body:input.body${tenancy !== 'none' ? ',tenant_id:ports.established.tenant.id' : ''}});return jsonResponse(note.toObject(),{status:201});})}
+'/api/v1/acceptance-identity':{GET:kernel.route(async(request,ports)=>{const user=await ports.auth.requireUser(request);return jsonResponse({id:user.id,role:user.role},{headers:{etag:'identity-v1'}});}, { auth: "required" })},
+'/api/v1/acceptance-notes':{POST:kernel.route(async(request,ports)=>{await ports.auth.requireUser(request);const input=await parseJsonBody(request,value=>value as {body:string});const note=await ports.database.model(Note).create({body:input.body${tenancy !== 'none' ? ',tenant_id:ports.established.tenant.id' : ''}});return jsonResponse(note.toObject(),{status:201});}, { auth: "required" })}
 };}} satisfies AppModule;`,
 	);
 	await installQualificationNotes(fixture.app, tenancy);

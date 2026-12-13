@@ -512,7 +512,9 @@ describe('generated API docs', () => {
 				expect(source.includes(`"${path}":`)).toBe(frontend === 'react');
 			}
 
-			expect(source).toContain('kernel.wrapVerified(kernel.wrapPasswordConfirm(');
+			expect(source).toContain(
+				'kernel.route(controller.enrollMfa, { auth: "verified", passwordConfirm: true, identity: true })',
+			);
 			expect(source).toContain(
 				'const recoveryCodes = await enrollMfa(_ports, authServices, user, secret, step)',
 			);
@@ -582,9 +584,10 @@ describe('production defaults', () => {
 		expect(env).toContain('# GITHUB_CLIENT_ID=');
 		expect(env).toContain('# STRIPE_WEBHOOK_SECRET=');
 		expect(env).toContain('# WEBHOOK_ALLOW_PRIVATE=true');
-		expect(env).toContain('wrapWebPublicRead');
-		expect(readme).toContain('FEATURE_PUBLIC_READS=false');
-		expect(readme).toContain('wrapWebPublicRead');
+		expect(env).toContain('auth: "public-read"');
+		expect(readme).toContain('FEATURE_PUBLIC_READS');
+		expect(readme).toContain('default requires login');
+		expect(readme).toContain('kernel.route(handler, { auth: "public-read" })');
 		expect(readme).toContain('CORE_PUBLIC_TENANCY_TOKEN');
 		expect(readme).toContain('TENANT_DEV_HEADERS=false');
 	});

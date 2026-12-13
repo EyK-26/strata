@@ -582,7 +582,7 @@ test('explicit boot environments isolate concurrent apps and discard later input
 			return { driver: 'pgsql', url: databaseUrl, max: 2 };
 		},
 		routes: (dependencies) => ({
-			'/owner': createHttpKernel(dependencies).wrapPublicRead(
+			'/owner': createHttpKernel(dependencies).route(
 				async (_request, { database }) => {
 					const rows = await database.execute<{ name: string }>({
 						text: 'SELECT name FROM boot_owner',
@@ -591,7 +591,7 @@ test('explicit boot environments isolate concurrent apps and discard later input
 
 					return Response.json(rows[0]);
 				},
-				{ allowAnonymous: true },
+				{ auth: 'public-read', allowAnonymous: true },
 			),
 		}),
 	});
@@ -603,18 +603,25 @@ test('explicit boot environments isolate concurrent apps and discard later input
 		await native.unsafe('INSERT INTO boot_owner VALUES ($1)', [name]);
 	}
 
+	// The HTTP kernel also uses this Redis connection for admission.
+	const redis = original.REDIS_URL ?? 'redis://127.0.0.1:6379';
+
+	const firstRedis = new URL('/1', redis).href;
+
+	const secondRedis = new URL('/2', redis).href;
+
 	const first = {
 		APP_ENV: 'test',
 		APP_URL: 'http://first.example.test',
 		DATABASE_URL: owned.first.url,
-		REDIS_URL: 'redis://127.0.0.1:6101',
+		REDIS_URL: firstRedis,
 	};
 
 	const second = {
 		APP_ENV: 'test',
 		APP_URL: 'http://second.example.test',
 		DATABASE_URL: owned.second.url,
-		REDIS_URL: 'redis://127.0.0.1:6102',
+		REDIS_URL: secondRedis,
 	};
 
 	const start = (environment: NonNullable<BootstrapOptions['environment']>) =>
@@ -639,8 +646,8 @@ test('explicit boot environments isolate concurrent apps and discard later input
 	ok(b.server);
 	expect(a.config.appUrl).toBe('http://first.example.test');
 	expect(b.config.appUrl).toBe('http://second.example.test');
-	expect(a.context.config.get(REDIS_URL_CONFIG_KEY)).toBe('redis://127.0.0.1:6101');
-	expect(b.context.config.get(REDIS_URL_CONFIG_KEY)).toBe('redis://127.0.0.1:6102');
+	expect(a.context.config.get(REDIS_URL_CONFIG_KEY)).toBe(firstRedis);
+	expect(b.context.config.get(REDIS_URL_CONFIG_KEY)).toBe(secondRedis);
 
 	for (const snapshot of snapshots) {
 		expect(Object.isFrozen(snapshot)).toBe(true);
@@ -974,7 +981,7 @@ test('defineApp registers one custom view provider per boot and renders its page
 			const renderer = dependencies.container.resolve(CORE_VIEW_RENDERER_TOKEN);
 
 			return {
-				'/home': createHttpKernel(dependencies).wrapPublicDocument((request) =>
+				'/home': createHttpKernel(dependencies).document((request) =>
 					renderer.render('home', {}, { request }),
 				),
 			};
@@ -1065,9 +1072,9 @@ test('per-boot context providers register after framework bindings and boot befo
 			const owner = dependencies.container.resolve(label);
 
 			return {
-				'/context-owner': createHttpKernel(dependencies).wrapPublicRead(
+				'/context-owner': createHttpKernel(dependencies).route(
 					async () => Response.json({ owner }),
-					{ allowAnonymous: true },
+					{ auth: 'public-read', allowAnonymous: true },
 				),
 			};
 		},
@@ -1196,9 +1203,9 @@ test('context providers share selected application services and their owner life
 			expect(consumed.has(resource)).toBe(true);
 
 			return {
-				'/context-service': createHttpKernel(dependencies).wrapPublicRead(
+				'/context-service': createHttpKernel(dependencies).route(
 					async () => Response.json(resource),
-					{ allowAnonymous: true },
+					{ auth: 'public-read', allowAnonymous: true },
 				),
 			};
 		},
@@ -1407,8 +1414,9 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 			],
 		},
 		routes: (dependencies) => ({
-			'/directory': createHttpKernel(dependencies).wrapScim(async (_request, { established }) =>
-				Response.json(established.tenant),
+			'/directory': createHttpKernel(dependencies).route(
+				async (_request, { established }) => Response.json(established.tenant),
+				{ scim: [] },
 			),
 		}),
 	});
@@ -1591,9 +1599,9 @@ async function startPublicTenantServer(
 	const { definition } = await fixture({
 		tenancy: 'rls',
 		routes: (dependencies) => ({
-			'/tenant': createHttpKernel(dependencies).wrapPublicRead(
+			'/tenant': createHttpKernel(dependencies).route(
 				async (_request, { established }) => Response.json({ tenant: established.tenant.id }),
-				{ allowAnonymous: true },
+				{ auth: 'public-read', allowAnonymous: true },
 			),
 		}),
 	});
@@ -1728,9 +1736,9 @@ test('starter resolves app-owned domains from each boot database and proxy polic
 			},
 		},
 		routes: (dependencies) => ({
-			'/tenant': createHttpKernel(dependencies).wrapPublicRead(
+			'/tenant': createHttpKernel(dependencies).route(
 				async (_request, { established }) => Response.json({ tenant: established.tenant.id }),
-				{ allowAnonymous: true },
+				{ auth: 'public-read', allowAnonymous: true },
 			),
 		}),
 	});
@@ -2464,13 +2472,16 @@ test.each(['default', 'replacement'] as const)(
 				const controller = new DispatchController(context.services);
 
 				return {
-					'/queued': context.kernel.wrapPublicRead(controller.submit, { allowAnonymous: true }),
+					'/queued': context.kernel.route(controller.submit, {
+						auth: 'public-read',
+						allowAnonymous: true,
+					}),
 				};
 			},
 			webRoutes(context) {
 				const controller = new DispatchController(context.services);
 
-				return { '/queued-web': context.kernel.wrapWeb(controller.submit) };
+				return { '/queued-web': context.kernel.route(controller.submit, { surface: 'web' }) };
 			},
 		};
 
@@ -2646,13 +2657,15 @@ test('application policy registration snapshots its map and shares authorization
 			const kernel = createHttpKernel(dependencies);
 
 			return {
-				'/notes': kernel.wrapPolicy(
-					policyResource(policies, 'notes'),
-					'view',
-					async () => new Response('visible'),
-				),
-				'/denied': kernel.wrapPolicy('notes', 'create', async () => new Response('unreachable')),
-				'/module': kernel.wrapPolicy('module', 'view', async () => new Response('module')),
+				'/notes': kernel.route(async () => new Response('visible'), {
+					policy: { resource: policyResource(policies, 'notes'), action: 'view' },
+				}),
+				'/denied': kernel.route(async () => new Response('unreachable'), {
+					policy: { resource: 'notes', action: 'create' },
+				}),
+				'/module': kernel.route(async () => new Response('module'), {
+					policy: { resource: 'module', action: 'view' },
+				}),
 			};
 		},
 	});

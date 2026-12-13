@@ -108,6 +108,7 @@ try {
     const html=await page.text();
     assert.ok(html.includes("Ship &lt;safe&gt;"),"HTML escapes task titles");
     const formToken=html.match(/name="_token"\s+value="([^"]+)"/)?.[1]??"";
+    assert.ok(formToken,"work page includes the CSRF token for form submissions");
     const cookie=merge(page,member.cookie);
     const denied=await fetch(origin+"/work",{method:"POST",redirect:"manual",headers:{cookie,origin},body:new URLSearchParams({action:"complete",organization:organization.id,task:task.id})});
     assert.equal(denied.status,403,"cookie form requires CSRF");

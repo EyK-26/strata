@@ -32,7 +32,7 @@ export function renderApiAuthRoutes(
 	const tokenLogin = plan.decisions.token
 		? `
         "/api/v1/auth/login": {
-          POST: kernel.wrap("api", kernel.wrapIdentity(${renderAction(
+          POST: kernel.route(${renderAction(
 						actions,
 						'loginWithToken',
 						`async (request, _ports) => {
@@ -92,10 +92,10 @@ export function renderApiAuthRoutes(
             return payload;
             });
           }`,
-					)})),
+					)}, { identity: true }),
         },
         "/api/v1/auth/me": {
-          GET: kernel.wrapApi(kernel.wrapIdentity(${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'showTokenUser',
 						`async (request, _ports) => {
@@ -110,14 +110,14 @@ export function renderApiAuthRoutes(
               role: record.role,
             });
           }`,
-					)})),
+					)}, { auth: "required", identity: true }),
         },`
 		: '';
 
 	const jsonRegister = jsonAccounts
 		? `
         "/api/v1/auth/register": {
-          POST: kernel.wrap("api", kernel.wrapRegister(kernel.wrapIdentity(${renderAction(
+          POST: kernel.route(${renderAction(
 						actions,
 						'register',
 						`async (request, _ports) => {
@@ -150,14 +150,14 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse({ ok: true }, { status: 201 });
           }`,
-					)}))),
+					)}, { throttle: "register", identity: true }),
         },`
 		: '';
 
 	const jwtLogin = plan.decisions.jwt
 		? `
         "/api/auth/token": {
-          POST: kernel.wrap("api", kernel.wrapIdentity(${renderAction(
+          POST: kernel.route(${renderAction(
 						actions,
 						'loginWithJwt',
 						`async (request, _ports) => {
@@ -206,14 +206,14 @@ export function renderApiAuthRoutes(
             });
             });
           }`,
-					)})),
+					)}, { identity: true }),
         },`
 		: '';
 
 	const apiUser = bearerApi
 		? `
         "/api/user": {
-          GET: kernel.wrapApi(${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'showUser',
 						`async (request, _ports) => {
@@ -221,10 +221,10 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse({ id: user.id, role: user.role ?? "member" });
           }`,
-					)}),
+					)}, { auth: "required" }),
         },
         "/api/v1/auth/logout": {
-          POST: kernel.wrap("api", ${cookie ? 'kernel.wrapIdentity(' : ''}${renderAction(
+          POST: kernel.route(${renderAction(
 						actions,
 						'logoutBearer',
 						`async (${cookie || plan.decisions.token ? 'request' : '_request'}, _ports) => {
@@ -263,14 +263,14 @@ export function renderApiAuthRoutes(
 						}
             return payload;
           }`,
-					)}${cookie ? ')' : ''}),
+					)}, { identity: ${cookie} }),
         },`
 		: '';
 
 	const jsonPassword = jsonAccounts
 		? `
         "/api/v1/auth/forgot-password": {
-          POST: kernel.wrap("api", kernel.wrapIdentity(${renderAction(
+          POST: kernel.route(${renderAction(
 						actions,
 						'forgotPassword',
 						`async (request, _ports) => {
@@ -290,10 +290,10 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse({ ok: true });
           }`,
-					)})),
+					)}, { identity: true }),
         },
         "/api/v1/auth/reset-password": {
-          POST: kernel.wrap("api", kernel.wrapSigned(kernel.wrapIdentity(${renderAction(
+          POST: kernel.route(${renderAction(
 						actions,
 						'resetPassword',
 						`async (request, _ports) => {
@@ -313,14 +313,14 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse({ ok: true });
           }`,
-					)}))),
+					)}, { signed: true, identity: true }),
         },`
 		: '';
 
 	const jsonVerify = plan.decisions.jsonVerification
 		? `
         "/api/v1/auth/verify-email": {
-          POST: kernel.wrap("api", kernel.wrapSigned(kernel.wrapIdentity(${renderAction(
+          POST: kernel.route(${renderAction(
 						actions,
 						'verifyEmail',
 						`async (request, _ports) => {
@@ -330,7 +330,7 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse({ ok: true });
           }`,
-					)}))),
+					)}, { signed: true, identity: true }),
         },`
 		: '';
 
@@ -339,7 +339,7 @@ export function renderApiAuthRoutes(
         ${
 					verify
 						? `"/api/v1/auth/verification-notification": {
-          POST: kernel.wrapApi(kernel.wrapIdentity(${renderAction(
+          POST: kernel.route(${renderAction(
 						actions,
 						'sendVerification',
 						`async (request, _ports) => {
@@ -357,14 +357,14 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse({ ok: true });
           }`,
-					)})),
+					)}, { auth: "required", identity: true }),
         },`
 						: ''
 				}
         ${
 					mfa
 						? `"/api/v1/auth/confirm-password": {
-          POST: kernel.wrap("api", kernel.wrapVerified(kernel.wrapIdentity(${renderAction(
+          POST: kernel.route(${renderAction(
 						actions,
 						'confirmPassword',
 						`async (request, _ports) => {
@@ -394,10 +394,10 @@ export function renderApiAuthRoutes(
               return response;
             });
           }`,
-					)}))),
+					)}, { auth: "verified", identity: true }),
         },
         "/api/v1/auth/mfa": {
-          GET: kernel.wrap("api", kernel.wrapVerified(kernel.wrapIdentity(${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'showMfaSetup',
 						`async (request, _ports) => {
@@ -409,8 +409,8 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse({ secret, otpauth: buildOtpauthUrl({ secret, account: record.email ?? "user", issuer: authServices.config.appName }) });
           }`,
-					)}))),
-          POST: kernel.wrap("api", kernel.wrapVerified(kernel.wrapPasswordConfirm(kernel.wrapIdentity(${renderAction(
+					)}, { auth: "verified", identity: true }),
+          POST: kernel.route(${renderAction(
 						actions,
 						'enrollMfa',
 						`async (request, _ports) => {
@@ -438,7 +438,7 @@ export function renderApiAuthRoutes(
 
             return privateJsonResponse({ recoveryCodes });
           }`,
-					)})))),
+					)}, { auth: "verified", passwordConfirm: true, identity: true }),
         },`
 						: ''
 				}`
@@ -446,7 +446,7 @@ export function renderApiAuthRoutes(
 
 	const csrfRoute = `
         "/api/v1/auth/csrf": {
-          GET: kernel.wrap("api", ${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'csrf',
 						`async (request, _ports) => {
@@ -458,7 +458,7 @@ export function renderApiAuthRoutes(
 	const cookieJsonAuth = plan.decisions.cookieJsonLogin
 		? `
         "/api/v1/auth/login": {
-          POST: kernel.wrap("api", kernel.wrapIdentity(${renderAction(
+          POST: kernel.route(${renderAction(
 						actions,
 						'loginWithCookie',
 						`async (request, _ports) => {
@@ -494,10 +494,10 @@ export function renderApiAuthRoutes(
             return payload;
             });
           }`,
-					)})),
+					)}, { identity: true }),
         },
         "/api/v1/auth/me": {
-          GET: kernel.wrapApi(kernel.wrapIdentity(${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'showCookieUser',
 						`async (request, _ports) => {
@@ -512,10 +512,10 @@ export function renderApiAuthRoutes(
               role: record.role,
             });
           }`,
-					)})),
+					)}, { auth: "required", identity: true }),
         },
         "/api/v1/auth/logout": {
-          POST: kernel.wrap("api", kernel.wrapIdentity(${renderAction(
+          POST: kernel.route(${renderAction(
 						actions,
 						'logoutCookie',
 						`async (request, _ports) => {
@@ -529,14 +529,14 @@ export function renderApiAuthRoutes(
 
             return payload;
           }`,
-					)})),
+					)}, { identity: true }),
         },`
 		: '';
 
 	const samlRoutes = htmlAuth
 		? `
         "/auth/saml": {
-          GET: kernel.wrap("api", ${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'startSaml',
 						`async (_request, _ports) => {
@@ -553,7 +553,7 @@ export function renderApiAuthRoutes(
 					)}),
         },
         "/auth/saml/acs": {
-          POST: kernel.wrap("api", kernel.wrapIdentity(${renderAction(
+          POST: kernel.route(${renderAction(
 						actions,
 						'completeSaml',
 						`async (request, _ports) => {
@@ -593,7 +593,7 @@ export function renderApiAuthRoutes(
 
             return login;
           }`,
-					)})),
+					)}, { identity: true, csrf: "exempt" }),
         },`
 		: '';
 
@@ -601,7 +601,7 @@ export function renderApiAuthRoutes(
 		htmlAuth && github
 			? `
         "/auth/github": {
-          GET: kernel.wrap("api", ${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'startGitHub',
 						`async (_request, _ports) => {
@@ -628,7 +628,7 @@ export function renderApiAuthRoutes(
 					)}),
         },
         "/auth/github/callback": {
-          GET: kernel.wrap("api", kernel.wrapIdentity(${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'completeGitHub',
 						`async (request, _ports) => {
@@ -678,7 +678,7 @@ export function renderApiAuthRoutes(
 
             return login;
           }`,
-					)})),
+					)}, { identity: true }),
         },`
 			: '';
 
@@ -686,7 +686,7 @@ export function renderApiAuthRoutes(
 		htmlAuth && oidc
 			? `
         "/auth/oidc": {
-          GET: kernel.wrap("api", ${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'startOidc',
 						`async (_request, _ports) => {
@@ -724,7 +724,7 @@ export function renderApiAuthRoutes(
 					)}),
         },
         "/auth/oidc/callback": {
-          GET: kernel.wrap("api", kernel.wrapIdentity(${renderAction(
+          GET: kernel.route(${renderAction(
 						actions,
 						'completeOidc',
 						`async (request, _ports) => {
@@ -778,7 +778,7 @@ export function renderApiAuthRoutes(
 
             return login;
           }`,
-					)})),
+					)}, { identity: true }),
         },`
 			: '';
 

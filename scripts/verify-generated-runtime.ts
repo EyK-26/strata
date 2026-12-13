@@ -676,6 +676,15 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 		await run([cli, 'openapi:check']);
 		const spec = JSON.parse(actual);
 
+		const login = spec.paths['/api/v1/auth/login']?.post;
+
+		const scimUsers = spec.paths['/scim/v2/Users']?.get;
+
+		assert.ok(login, 'OpenAPI must retain the JSON login operation.');
+		assert.equal(login.security, undefined, 'JSON login is a public operation.');
+		assert.deepEqual(scimUsers?.security, [{ scimBearerAuth: [] }]);
+		assert.ok(scimUsers.responses['401'], 'OpenAPI must describe an invalid SCIM credential.');
+
 		// Resolve the candidate package installed into this fixture, not a monorepo alias.
 		const require = createRequire(join(fixture.app, 'package.json'));
 

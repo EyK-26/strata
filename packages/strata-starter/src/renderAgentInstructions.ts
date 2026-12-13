@@ -73,7 +73,11 @@ bun strata make:policy ProductPolicy
 
 Use @getstrata/core/... and @getstrata/bootstrap/... public subpaths. Inspect installed
 types and neighboring app code before inventing an API. Pass narrow dependencies to
-controllers; do not pass the whole container. Prefer native Bun HTTP, SQL, streaming
+controllers through their constructors; do not pass the whole container. Declare HTTP
+actions as readonly arrow fields so callbacks retain their receiver. Include only
+used request parameters, with native Request or typed RouteRequest parameters.
+Reusable controllers may accept execution ports in an action; never retain them
+across requests. Omit constructors when there are no dependencies. Prefer native Bun HTTP, SQL, streaming
 and image capabilities through Strata's APIs instead of adding duplicate frameworks.
 
 ## Access and the selected stack

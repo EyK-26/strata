@@ -23,9 +23,9 @@ async function makeControllerCommand(...args: string[]): Promise<void> {
 	const content = `import { jsonResponse } from "@getstrata/core/http/response";
 
 class ${className} {
-  index(_request: Request): Response {
+  readonly index = (): Response => {
     return jsonResponse({ message: "${className}" });
-  }
+  };
 }
 
 export { ${className} };
@@ -39,7 +39,9 @@ export { ${className} };
 
 	console.log(`Created controller: ${path}`);
 	console.log('Register its methods in src/routes/web.ts or src/routes/api.ts.');
-	console.log('Resolve request-scoped dependencies inside the route callback.');
+	console.log(
+		'Inject dependencies through the constructor; keep request-scoped instances inside the route callback.',
+	);
 }
 
 export { makeControllerCommand };

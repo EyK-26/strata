@@ -1110,7 +1110,7 @@ describe('durable SQL outbox', () => {
 			[
 				{
 					maxAttempts: 1,
-					leaseMs: 90,
+					leaseMs: 900,
 					listeners: [
 						listener(async (_, { signal }) => {
 							await new Promise<void>((resolve) =>
