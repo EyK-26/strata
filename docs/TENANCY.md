@@ -40,6 +40,7 @@ even if a system process scheduled it.
 ## Generated applications
 
 With `--tenancy=rls` the generated schema creates a tenant directory and
+`workspace_memberships`. Each identity has a provisioning home in
 `users.tenant_id`. The development seed creates the default tenant. Generated
 user and credential tables enable and force row-level security. Add a tenant key
 and a policy to each tenant-owned application table. The framework checks the
@@ -53,23 +54,33 @@ authentication directory uses an identifier-scoped lookup for the relevant
 session, token or account. It then loads the user by ID. Keep the explicit
 identifier predicates on those queries.
 
-| Table                                             | Why                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Generated `users`                                 | `ENABLE` + `FORCE ROW LEVEL SECURITY` on `--tenancy=rls`. Auth directory `findById` / `findByEmail` select identifier-limited scoped policy with that id or email. Token lookup selects `api_tokens` by `token_hash`, then `users` by `user_id`. Password reset, email verify, MFA enroll, and recovery-hash updates also wrap that identifier-scoped GUC so guest requests (tenant `1`) can update a user in another tenant. After tenant GUC is set, ordinary user queries (including SCIM) are tenant-scoped. |
-| Generated `api_tokens` (fixture name `api_token`) | `ENABLE` + `FORCE ROW LEVEL SECURITY` with a join to `users.tenant_id`, plus identifier match on `token_hash` or `user_id::text`. Bearer lookup runs in auth middleware **before** tenant middleware, so it selects identifier-limited policy for `token_hash`, then a second scope for `user_id`. Token mint wraps the user id so a guest request (tenant `1`) can insert a row for a user in another tenant.                                                                                                   |
-| Generated `sessions`                              | Same join policy as `api_tokens`, plus identifier match on `id` or `user_id::text`. Cookie session load selects the session by id, then the user by `user_id`. Session create/destroy select identifier-limited scoped policy with the session id or user id. Identifier policy for a user id may see that user's sessions and tokens. That is the session-create pin, not a one-row-only policy.                                                                                                                |
-| Generated `auth_one_time_tokens`                  | Same join policy, plus identifier match on `token_hash` or `user_id::text`. Insert wraps the user id. Consume wraps `hashOneTimeToken(token)` so guest password-reset and verify links work for users outside tenant `1`.                                                                                                                                                                                                                                                                                        |
-| Optional membership joins                         | If your app uses membership middleware, it also runs **before** tenant middleware so roles exist for the rest of the request. Generated applications do not use org membership. It stores `users.tenant_id`.                                                                                                                                                                                                                                                                                                     |
+The approved host selects a workspace. The request then needs a live, active
+membership there. A provisioning home or platform administrator flag never
+grants workspace access. For tokens, the issuing workspace must also match.
+Sessions and recovery secrets belong to the shared identity.
 
-Global middleware order: auth, then membership, then tenant. Do not reverse that order.
+Each `workspace_memberships` row records one user, one tenant, a role
+(`member`, `admin` or `owner`) and a status (`invited`, `active` or
+`suspended`). A new account starts as an active member of its home workspace.
+The first administrator provisioning command assigns the owner role there.
+Use the current organization role for workspace policies. Elevated roles
+require verified email and MFA. Check token abilities separately.
+
+Inside a trusted tenant transaction, use the helpers from
+`@getstrata/bootstrap/membershipService`. Call `changeWorkspaceMember` with
+the authenticated actor and the desired action. An owner may change another
+member's role. Use `acceptWorkspaceInvite` with the signed-in, verified
+account in the invited workspace's transaction. Resolve the invitation
+from an authorized account flow before entering the destination workspace.
+For jobs and commands, load a fresh actor from trusted execution context and
+call `requireWorkspaceRole` before making changes. Never accept role or MFA
+claims from a request body or a queued action payload.
 
 ## Default tenant for anonymous requests
 
-Unauthenticated requests still need a tenant (login, register, CSRF). They use tenant `1` (`DEFAULT_TENANT`).
+Unauthenticated requests such as login, registration and CSRF use the approved host mapping. The default tenant is `1`.
 
 Anonymous tenant selection is independent of public-read admission. `FEATURE_PUBLIC_READS` never enables tenant headers. Explicit development selection requires `TENANT_DEV_HEADERS=true` and a non-production environment; production/staging reject that flag. See the trusted public tenancy contract below.
-
-Authenticated non-admin users are pinned to their account tenant. Global admins may override with `x-tenant-id`.
 
 ## Background jobs
 
@@ -227,7 +238,7 @@ The application owns the approved-domain directory, its uniqueness, administrati
 
 The native server records the immediate socket peer separately from the forwarded/client address. `X-Forwarded-Host` is believed only when `TRUST_FORWARDED_HOST=true` and the socket peer is listed in `TRUSTED_PROXIES` (addresses or CIDR ranges, maximum 128; the same list that names the client address). Listing a proxy for client addresses alone does not let it choose the host. Absent/unknown peers, `TRUSTED_PROXY_HOPS` and untrusted forwarded headers cannot affect selection. A trusted proxy must overwrite that header with a single original authority, reject unexpected public hosts at ingress, and restrict backend reachability. Comma-separated/malformed forwarded authorities fail closed. The `Forwarded` header is not a host-trust input. Custom transports must set `RequestMeta.ipAddress`, `RequestMeta.peerAddress` and `RequestMeta.forwardedHostTrusted` from their actual socket (`createProxyTrust` computes the first and last); never derive the peer from a header. Missing peer metadata never grants proxy trust. Unix socket transports can use a preserved direct Host without forwarded-host trust.
 
-A configured host allowlist is checked for authenticated requests too. Persisted authenticated users retain account membership/tenant selection; the public resolver cannot move them to another tenant. Existing authenticated administrator overrides remain unchanged. SCIM retains its dedicated authenticated tenant selection. Domain selection is an anonymous scope, not account authorization or a source for signed URLs.
+Host selection applies to signed-in requests as well as anonymous requests. Changing hosts rechecks workspace membership. SCIM uses its separate provisioning credential and tenant selection. Keep the canonical URL for signed links.
 
 Without an explicit resolver, generated apps keep the production/staging default of mapping the `APP_URL` hostname to starter tenant 1 with no trusted proxy. An explicit resolver handles host selection in every environment. It includes the `APP_URL` hostname only if the application's lookup approves it. Keep `APP_URL` set to the app's canonical public URL for signed links and redirects. `CSRF_TARGET_ORIGIN` remains a separate single-origin setting. Approving a tenant hostname does not add it to the CSRF origin policy.
 

@@ -18,22 +18,35 @@ any required MFA proof. Session login sets an HttpOnly cookie. Token issuance
 returns the bearer credential in the response body and leaves sessions alone.
 Each operation requires its own MFA proof when MFA is enabled.
 
-## Strength ladder
+## Credential management
 
-From most locked down for browsers, to weaker or narrower tools:
+Sessions and tokens are independent. In an app with both, signing in a browser
+never returns a token. When requesting a token, supply a descriptive `token_name`
+and an `abilities` array. The default empty list grants identity only. Request
+specific abilities allowed by your role. Keep the token returned on issuance
+in the client's secret store. The database holds only its hash. The default
+local expiry is 30 days. Set `API_TOKEN_DEFAULT_EXPIRY_DAYS` in production.
+Last-use timestamps are updated at most once a minute during regular use.
 
-| Rank | Mechanism                                      | Good for                                            | Revoke?                                                                                       | Notes                                                                                                                                                                                                                                                                                                                                      |
-| ---- | ---------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1    | Cookie session stored in `sessions` + CSRF     | HTML apps, same-site browsers                       | Yes. Delete the row.                                                                          | Generated HTML login. Cookie name is `strata_session`. `SameSite=Lax`, `HttpOnly`.                                                                                                                                                                                                                                                         |
-| 2    | Opaque access token (hashed in `api_tokens`)   | SPA, mobile, machine clients                        | Yes. Delete or expire the row.                                                                | Send `Authorization: Bearer`. Scope with abilities. See the sign-in table above.                                                                                                                                                                                                                                                           |
-| 3    | HMAC signed session cookie (no `sessions` row) | JSON APIs that want a signed cookie without a table | Partial. `session_valid_after` or a custom directory check.                                   | Not generated HTML login.                                                                                                                                                                                                                                                                                                                  |
-| 4    | JWT HS256                                      | Service-to-service, short-lived scripts             | Password reset sets `session_valid_after`; JwtGuard rejects older `iat`. Also wait for `exp`. | Generated `POST /api/auth/token`.                                                                                                                                                                                                                                                                                                          |
-| 5    | HTTP Basic over TLS                            | Private scripts, health cron, first-party tools     | Change the password.                                                                          | Generated `GET /api/user` accepts Basic when that guard is registered. Never on the public internet without TLS.                                                                                                                                                                                                                           |
-| 6    | `x-authenticated-user-id` headers              | Automated tests                                     | N/A                                                                                           | `GuestGuard` reads request headers only when `AUTH_DEV_HEADERS=true` exactly and `isProductionEnv()` is false. Unset or `false` leaves headers off; any other value stops startup. Production (`isProductionEnv`, including staging) is always null even when the flag is true. Local `AUTH_DEV_HEADERS=true` still reads request headers. |
+Send `POST /api/v1/auth/credentials` with `{ "password": "…" }` to list
+credentials. React requires the session and CSRF proof, including when external
+tokens are installed. API-only projects require the opaque bearer token.
+Include a returned handle in the `revoke` field to revoke a device or token.
+In RLS apps the token list covers the selected workspace. Browser devices
+belong to the shared account.
 
-If you are building a browser app, start at rank 1. If you are building a SPA, use rank 2 with a tight ability list. JWT is for clients that cannot store a revocable server token and can live with expiry. Do not use JWT as an HTML cookie session.
+Email verification and MFA enrollment are included by default. Public
+registration requires `--registration` or `FEATURE_REGISTRATION=true`. After
+provisioning an administrator, sign in and request a verification email with
+`POST /api/v1/auth/verification-notification`. Follow the signed link before
+enrolling MFA. The account receives elevated access only after both steps.
 
-The framework test fixture schema still uses the table name `api_token`. Generated apps use `api_tokens`.
+For API-only MFA, use the account token to request `GET /api/v1/auth/mfa`.
+Submit `{ password, secret, code }` to `POST /api/v1/auth/mfa`. Save the
+one-time recovery codes. Enrollment revokes prior credentials, so sign in
+again with a fresh `mfa_code`. Browser sessions use password confirmation
+before setup. Keep a working mail transport and the MFA encryption keys
+available during account recovery.
 
 ## Named guards
 
@@ -45,19 +58,7 @@ and `BasicAuthGuard` receives account lookup, credential verification and recove
 persistence. Generated `src/bootstrap/auth.ts` composes those dependencies;
 passing a container in place of those options is no longer supported.
 
-Generated applications do this in the generated `src/bootstrap/auth.ts`. `JwtGuard` requires explicit `{ directory, secret }` options so it can reject tokens whose `iat` is before `session_valid_after`. Missing required capabilities reject at construction. Role and ability resolution belongs to that application.
-
-Every generated auth provider also registers the ability checker, including cookie-only, JWT-only and development-header apps. `make:module` declares API write abilities through `kernel.route(handler, { ability })` independently of the credential selection. The existing checker reads the authenticated identity's abilities; registering it does not enable opaque-token authentication, require an API-token table, or grant new permissions. Applications still choose their own grants and resource policies.
-
-Existing generated apps must adopt the corrected registration in `src/bootstrap/auth.ts`; updating packages does not rewrite application source:
-
-```typescript
-import { createTokenAbilityChecker } from '@getstrata/core/auth/tokenAbilityChecker';
-import { CORE_ABILITY_CHECKER_TOKEN } from '@getstrata/core/contracts/serviceTokens';
-
-// In the auth provider's register({ container }) method:
-container.set(CORE_ABILITY_CHECKER_TOKEN, createTokenAbilityChecker());
-```
+Generated apps select guards in `src/config/auth.ts` and compose them in `src/bootstrap/auth.ts`. Register JWT explicitly with a directory and signing key when an integration requires it.
 
 Default role abilities remain available as immutable declarations from
 `@getstrata/core/auth/abilityCatalog`. The process-wide `configureAbilityCatalog`
@@ -90,9 +91,9 @@ A missing CSRF token on an API route is JSON 403, not a 500.
 
 ## Abilities
 
-Opaque tokens store an ability list. `*` means all.
+The starter rejects wildcard token requests. Issued abilities are bounded by current permissions.
 
-Generated applications JWT mint stores `[]` abilities. JwtGuard looks up the user and rejects tokens whose `iat` is before `session_valid_after`. The account record, not the token, supplies `role` and email verification state, so a demotion applies to existing JWTs immediately. Pass `abilities` (a role-to-abilities resolver, as the kernel's auth provider does) to narrow abilities claimed by a token to those the account's current role grants; a token can restrict its role's grants but never widen them. Opaque login tokens are stored with `[]`.
+When you register JWT explicitly, keep claims narrowly scoped. JwtGuard looks up the user and rejects tokens whose `iat` is before `session_valid_after`. The account record, not the token, supplies `role` and email verification state, so a demotion applies to existing JWTs immediately. Pass `abilities` (a role-to-abilities resolver, as the kernel's auth provider does) to narrow abilities claimed by a token to those the account's current role grants; a token can restrict its role's grants but never widen them. Opaque login tokens are stored with `[]`.
 
 Use policies (`Policy` / `PolicyGate`) for resource authorization. That is not the same as a token ability.
 
@@ -106,7 +107,7 @@ A public HTML catalog can use `{ surface: "web", auth: "public-read", allowAnony
 
 ## Email verification and password confirm
 
-Declare these requirements through `kernel.route(handler, options)`. Cookie apps generated with `--email-verification` ship `/email/verify`, a one-time hashed token plus HMAC-signed link, and a resend form. Token/JWT apps also get `POST /api/v1/auth/verify-email`.
+Declare these requirements through `kernel.route(handler, options)`. Cookie apps with email verification enabled ship `/email/verify`, a one-time hashed token plus HMAC-signed link, and a resend form. Token/JWT apps also get `POST /api/v1/auth/verify-email`.
 
 - `FEATURE_EMAIL_VERIFICATION=true` makes `{ surface: "web", auth: "verified" }` send HTML users with `emailVerifiedAt: null` to `/email/verify`. Use `auth: "required"` for authenticated routes that admit unverified users.
 - `GET /email/verify` consumes the one-time token and redirects to `/login`. It does not create a session. Generated JSON and HTML verification now put purpose-scoped token consumption and the account update/immediate observers in one explicit selected-session transaction, including non-RLS apps. A database or observer failure rolls them back, leaving the original signed link retryable. Successful verification applies once; invalid/expired/wrong-purpose tokens retain the existing JSON 403 or HTML flash/redirect behavior. Signature and CSRF admission are unchanged. Existing apps must explicitly adopt the released verification helper/handlers; updating dependencies does not rewrite routes. This transaction does not qualify external mail delivery, link-scanner policy or email-address-change binding.
@@ -149,9 +150,11 @@ This is wall-clock ordering, not a distributed logical revocation epoch: clock s
 
 ## Sessions table
 
-Generated cookie apps store browser sessions in `sessions`. Logout deletes the current row and clears `strata_session`. That is why rank 1 is stronger than a signed cookie alone. There is no generated "sign out other devices" screen.
-
-`APP_KEY_PREFIX` names Redis keys (`myapp:queue:default`). It does not name the HTML session cookie. Change `cookieName` in the auth provider if you want `myapp_session`.
+Generated apps store sessions in PostgreSQL. Login rotates the same account's
+session cookie. Logout deletes its row and clears the cookie. The defaults are
+14 days absolute lifetime and two hours idle. Cookies use HttpOnly and SameSite=Lax
+with Secure in production. `SESSION_COOKIE_NAME` overrides the default
+`<APP_KEY_PREFIX>_session` name.
 
 ### Expired credential cleanup
 
@@ -173,7 +176,7 @@ Use the components selected by your starter. Check these differences before adap
 
 - `GuestGuard` for development headers only.
 - The generic HMAC `SessionGuard`. The starter uses database-backed cookie sessions for HTML login.
-- `MembershipService` and organization membership tables. Generated RLS apps scope accounts with `users.tenant_id`.
+- `MembershipService` and organization membership tables. Generated RLS apps use [workspace memberships](TENANCY.md) for access.
 - Fixture table `api_token` (generated apps use `api_tokens`)
 
 ## Environment
@@ -240,7 +243,7 @@ Rendered auth pages explicitly select `renderer.namespace("auth", { headers: { "
 
 ## JSON cookie account lifecycle
 
-Both starters expose JSON registration and password recovery when cookie authentication is selected. Registration (`POST /api/v1/auth/register`) returns neutral `{ ok: true }`, status 201, and does not sign in. Login sets the official session cookie. Fetch `GET /api/v1/auth/csrf`, retain its cookie and send `X-CSRF-Token` on every cookie-authenticated write. Use browser credentials for cookie requests. Authentication JSON responses are no-store.
+React apps expose JSON registration and password recovery alongside HTML forms. Registration (`POST /api/v1/auth/register`) returns neutral `{ ok: true }`, status 201, and does not sign in. Login sets the official session cookie. Fetch `GET /api/v1/auth/csrf`, retain its cookie and send `X-CSRF-Token` on every cookie-authenticated write. Use browser credentials for cookie requests. Authentication JSON responses are no-store.
 
 `POST /api/v1/auth/forgot-password` sends a signed reset URL; submit `{ password }` to that exact path/query with POST. With email verification selected, submit the signed mail URL to `POST /api/v1/auth/verify-email`; an authenticated unverified owner can resend with `POST /api/v1/auth/verification-notification`. Replays and tampered signatures reject. These are JSON endpoints: a GET does not consume a token, and the client owns its forms and mail-link handling.
 
@@ -250,7 +253,7 @@ React apps with cookie authentication also include forms and redirects for brows
 
 ### Explicit development header identities
 
-Header starters register the published `AuthManager` and `GuestGuard`, rather than a partial generated manager. `requireUser`, named guards and credential-source handling therefore share the framework contract. Named/default `GuestGuard` resolutions retain `guest` source metadata; the name of a guard does not turn a header identity into a cookie, bearer or Basic credential. Persisted/custom session, bearer and Basic guards retain their source classification and ordering.
+Internal header fixtures register the published `AuthManager` and `GuestGuard`, rather than a partial generated manager. `requireUser`, named guards and credential-source handling therefore share the framework contract. Named/default `GuestGuard` resolutions retain `guest` source metadata; the name of a guard does not turn a header identity into a cookie, bearer or Basic credential. Persisted/custom session, bearer and Basic guards retain their source classification and ordering.
 
 A non-null guest-source identity is a non-cookie development proof only when `AUTH_DEV_HEADERS` is exactly `true` and the environment is outside production/staging. Such resource writes do not need an account/CSRF endpoint. Anonymous requests, cookie sessions, disabled or malformed flags, forged source headers and production/staging guest contexts retain CSRF admission. This exemption does not authenticate an otherwise missing identity. `GuestGuard` itself continues to refuse production/staging, even when the dev flag is true.
 

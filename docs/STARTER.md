@@ -27,6 +27,8 @@ the application, not a required global installation.
 
 With only `--yes`, defaults are server-rendered React, cookie authentication and no tenancy.
 Use `--api-tokens` to include tokens for external clients in a React application.
+Both app types include MFA and email verification. Use `--registration` to
+open public registration. At runtime, `FEATURE_REGISTRATION` controls signup.
 
 Every application uses PostgreSQL. With `--no-docker`, set `DATABASE_URL` and
 `MIGRATION_DATABASE_URL` to a PostgreSQL server you run. RLS applications also
@@ -45,13 +47,33 @@ need a separate `OPERATIONS_DATABASE_URL`. See [tenancy](TENANCY.md).
 
 Extras: `--mfa`, `--email-verification`, `--scim`, `--metrics`, `--oauth-github`,
 `--oidc`, `--saml`, `--billing`, `--webhooks`; use the corresponding `--no-*` flag to disable
-one. MFA and browser sign-in integrations require React. SCIM and email verification
+one. Browser sign-in integrations require React. MFA, SCIM and email verification
 are available with either frontend. Consult
 `bunx create-strata --help` and [integrations](INTEGRATIONS.md).
 
-Generated configuration and dependencies match the selection. Adding a different
-layer later may require application code and migrations as well as environment
-changes. Installing newer framework packages does not regenerate app-owned files.
+## Add capabilities to a generated app
+
+Run the command you need from the project directory. Start with a clean working tree.
+
+```sh
+bunx create-strata install:api
+bunx create-strata install:oidc
+bunx create-strata install:saml
+bunx create-strata install:scim
+```
+
+API-only apps already use tokens. OIDC and SAML require a React app with
+sessions. SCIM provisions accounts independently of sign-in. Review installed
+guards in `src/config/auth.ts` and changes to `.env.example`. Set the new
+values in your environment, then run `bun install`, `bun run db:migrate` and
+`bun run check`. Configure SAML before enabling `FEATURE_SAML`.
+
+Installers compare templates using `strata.layers.json` and the generator
+inventory. Keep these files in version control. The installer skips an already
+selected capability. It leaves `.env` and applied migrations alone and refuses
+to overwrite a conflicting edit. If a target has local changes, save the diff,
+restore its generated version, install, then reapply and review your changes.
+Updating package versions alone never rewrites generated files.
 
 ## Docker or local services
 

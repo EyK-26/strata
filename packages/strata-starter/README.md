@@ -14,7 +14,9 @@ This scoped package provides the same generator and also works directly:
 bunx @getstrata/starter my-app
 ```
 
-React apps use browser sessions. Add `--api-tokens` for external clients. Choose `--frontend=api` for a JSON API with opaque tokens. Use `--yes` for unattended generation.
+React apps use browser sessions. Add `--api-tokens` for external clients. Choose `--frontend=api` for a JSON API with opaque tokens. Use `--yes` for unattended generation. Public registration is opt-in with `--registration`. Both starters include MFA and verification.
+
+From the project directory, `bunx create-strata install:api` adds external tokens to React. Use `install:oidc` or `install:saml` for browser sign-in and `install:scim` for provisioning. Review the diff, configure the new environment settings, install dependencies and migrate.
 
 ```bash
 bunx @getstrata/starter my-app --yes --frontend=react --docker

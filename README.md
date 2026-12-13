@@ -29,7 +29,8 @@ Run `bunx create-strata my-app` for the interactive wizard. The default starter
 renders React pages on the server and includes cookie authentication. Choose
 `--frontend=api` for a JSON API with opaque tokens. Add `--api-tokens` to a React
 app for external clients. Both options support tenancy, cache, queue, mail
-and optional integrations. To run without Docker, point `DATABASE_URL` at your
+and optional integrations. MFA and email verification are included by default.
+Enable public signup with `--registration`. To run without Docker, point `DATABASE_URL` at your
 PostgreSQL server.
 See [starter options](docs/STARTER.md).
 

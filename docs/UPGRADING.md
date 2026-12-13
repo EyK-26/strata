@@ -17,7 +17,18 @@ session. API-only projects keep `POST /api/v1/auth/login` for token issuance.
 
 New opaque tokens expire after 30 days when a local project leaves
 `API_TOKEN_DEFAULT_EXPIRY_DAYS` blank. Production still requires an explicit
-positive lifetime. Review any existing tokens without an expiry separately.
+positive lifetime. Issue fresh named tokens with explicit abilities.
+
+Generated apps now include `src/config/auth.ts`. MFA and verification are on
+by default and public registration starts closed. Set `FEATURE_REGISTRATION=true`
+to admit public signups. Configure mail and MFA keys before provisioning
+administrators. New passwords use Bun's Argon2id implementation.
+
+Start with a fresh 7.0 schema. PostgreSQL sessions track idle and absolute
+expiry. RLS applications use active workspace memberships and bind opaque
+tokens to one workspace. See [tenancy](TENANCY.md) and [authentication](AUTH.md).
+The [capability installers](STARTER.md#add-capabilities-to-a-generated-app)
+target current generated projects. They do not migrate 6.x applications.
 
 Keep failed-job IDs as returned. A PostgreSQL `BIGSERIAL` identity can be decimal
 text. Converting it to a JavaScript number can select the wrong job. Review code
