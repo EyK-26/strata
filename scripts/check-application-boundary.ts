@@ -178,7 +178,10 @@ const layerDependencies: Readonly<
 		],
 		types: ['applicationTypes', 'token'],
 	},
-	applicationDefinition: { values: ['configSnapshot', 'serviceGraph'], types: ['applicationTypes'] },
+	applicationDefinition: {
+		values: ['configSnapshot', 'serviceGraph'],
+		types: ['applicationTypes'],
+	},
 	serviceGraph: {
 		values: [
 			'token',

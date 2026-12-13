@@ -750,51 +750,21 @@ describe('extracted private database module boundaries', () => {
 
 describe('semantic neutral layers', () => {
 	test.each([
-		[
-			'src/core/database/querySelect.ts',
-			'import { membership } from "./queryMembership";',
-		],
-		[
-			'src/core/database/repositoryWrites.ts',
-			'import { read } from "./repositoryReads";',
-		],
-		[
-			'src/core/database/relations/hasOne.ts',
-			'import { BelongsToQuery } from "./belongsTo";',
-		],
+		['src/core/database/querySelect.ts', 'import { membership } from "./queryMembership";'],
+		['src/core/database/repositoryWrites.ts', 'import { read } from "./repositoryReads";'],
+		['src/core/database/relations/hasOne.ts', 'import { BelongsToQuery } from "./belongsTo";'],
 	])('allows a static responsibility refactor within the layer in %s', (file, source) => {
 		expect(inspectModule(file, source)).toEqual([]);
 	});
 
 	test.each([
-		[
-			'src/core/database/querySelect.ts',
-			'import { read } from "./repositoryReads";',
-		],
-		[
-			'src/core/database/repositoryWrites.ts',
-			'import { createSession } from "./sessionFactory";',
-		],
-		[
-			'src/core/database/repositoryReads.ts',
-			'import { registry } from "./modelRegistry";',
-		],
-		[
-			'src/core/database/relations/hasOne.ts',
-			'import { createPool } from "../postgresNative";',
-		],
-		[
-			'src/core/database/modelRelationLoader.ts',
-			'import { ModelQuery } from "./modelQuery";',
-		],
-		[
-			'src/core/database/modelSerialization.ts',
-			'import { facade } from "./modelFacade";',
-		],
-		[
-			'src/core/config/configSnapshot.ts',
-			'import { validate } from "./envSchema";',
-		],
+		['src/core/database/querySelect.ts', 'import { read } from "./repositoryReads";'],
+		['src/core/database/repositoryWrites.ts', 'import { createSession } from "./sessionFactory";'],
+		['src/core/database/repositoryReads.ts', 'import { registry } from "./modelRegistry";'],
+		['src/core/database/relations/hasOne.ts', 'import { createPool } from "../postgresNative";'],
+		['src/core/database/modelRelationLoader.ts', 'import { ModelQuery } from "./modelQuery";'],
+		['src/core/database/modelSerialization.ts', 'import { facade } from "./modelFacade";'],
+		['src/core/config/configSnapshot.ts', 'import { validate } from "./envSchema";'],
 		[
 			'src/core/runtime/serviceGraph.ts',
 			'import { ServiceContainer } from "@getstrata/core/contracts/container";',
@@ -846,18 +816,18 @@ describe('semantic neutral layers', () => {
 		).toBe(true);
 	});
 
-	test.each([
-		'src/core/database/newCompiler.ts',
-		'src/core/config/envSchema.ts',
-	])('requires explicit source classification, even for known dependency surfaces: %s', (file) => {
-		expect(inspectModule(file, 'export const value = 1;')).toEqual([
-			expect.objectContaining({
-				file,
-				rule: 'dependency',
-				message: 'No neutral layer classification exists for this module.',
-			}),
-		]);
-	});
+	test.each(['src/core/database/newCompiler.ts', 'src/core/config/envSchema.ts'])(
+		'requires explicit source classification, even for known dependency surfaces: %s',
+		(file) => {
+			expect(inspectModule(file, 'export const value = 1;')).toEqual([
+				expect.objectContaining({
+					file,
+					rule: 'dependency',
+					message: 'No neutral layer classification exists for this module.',
+				}),
+			]);
+		},
+	);
 
 	test('same-layer code retains ambient capability and contract erasure checks', () => {
 		expect(
