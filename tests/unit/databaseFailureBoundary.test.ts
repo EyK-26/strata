@@ -69,14 +69,12 @@ test('a non-Error rejection stays out of the production error page', async () =>
 	try {
 		for (const errorDetails of [false, true]) {
 			logs.mockClear();
-			const response = await runWithLogger(
-				new Logger('boundary', { errorDetails }),
-				() =>
-					webErrorResponse(
-						'private failure',
-						new Request('https://example.test/', { headers: { accept: 'text/html' } }),
-						{ enabled: true, production: true },
-					),
+			const response = await runWithLogger(new Logger('boundary', { errorDetails }), () =>
+				webErrorResponse(
+					'private failure',
+					new Request('https://example.test/', { headers: { accept: 'text/html' } }),
+					{ enabled: true, production: true },
+				),
 			);
 
 			expect(response?.status).toBe(500);
@@ -90,6 +88,7 @@ test('a non-Error rejection stays out of the production error page', async () =>
 				error: errorDetails ? 'private failure' : '[redacted]',
 				timestamp: expect.any(String),
 			});
+
 			if (errorDetails) {
 				expect(JSON.stringify(logs.mock.calls)).toContain('private failure');
 			} else {
