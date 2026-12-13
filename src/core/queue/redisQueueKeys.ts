@@ -31,4 +31,21 @@ function queueKeyForPriority(
 	return priority === 'high' ? keys[0] : priority === 'low' ? keys[2] : keys[1];
 }
 
-export { defaultQueueKeys, QUEUE_DEFAULT_KEY, QUEUE_HIGH_KEY, QUEUE_LOW_KEY, queueKeyForPriority };
+function streamQueueKey(queueKey: string): string {
+	return `${queueKey}:stream`;
+}
+
+// A failed inline job can later be replayed by Streams in the same application.
+function createQueueJobId(queueKey: string): string {
+	return `${streamQueueKey(queueKey)}/${crypto.randomUUID()}`;
+}
+
+export {
+	createQueueJobId,
+	defaultQueueKeys,
+	QUEUE_DEFAULT_KEY,
+	QUEUE_HIGH_KEY,
+	QUEUE_LOW_KEY,
+	queueKeyForPriority,
+	streamQueueKey,
+};

@@ -89,13 +89,13 @@ test('event helper subscribes only during application lifetime and releases on s
 		services: [valueService(APPLICATION_EVENT_BUS_TOKEN, bus), ...declarations.services],
 	});
 
-	await bus.emit('order.paid', 1);
+	await bus.dispatch('order.paid', 1);
 	expect(seen).toEqual([]);
 	await app.start();
-	await bus.emit('order.paid', 2);
+	await bus.dispatch('order.paid', 2);
 	expect(seen).toEqual([2]);
 	await app.stop();
-	await bus.emit('order.paid', 3);
+	await bus.dispatch('order.paid', 3);
 	expect(seen).toEqual([2]);
 });
 

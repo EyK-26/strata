@@ -4,7 +4,7 @@ import { currentTraceparent } from '../tracing/traceContext';
 
 import type { Job, Queue, QueueDispatchOptions } from './index';
 import type { JobRegistry } from './jobRegistry';
-import { defaultQueueKeys, queueKeyForPriority } from './redisQueueKeys';
+import { createQueueJobId, defaultQueueKeys, queueKeyForPriority } from './redisQueueKeys';
 import {
 	cancelStreamJob,
 	MAX_TIMER_MS,
@@ -85,7 +85,7 @@ class RedisStreamsQueue implements Queue {
 
 		const key = queueKeyForPriority(job.priority, this.queueKeys);
 
-		const jobId = replayId ?? `${streamQueueKey(key)}/${crypto.randomUUID()}`;
+		const jobId = replayId ?? createQueueJobId(key);
 
 		const traceparent = currentTraceparent();
 

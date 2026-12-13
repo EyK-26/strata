@@ -11,6 +11,12 @@ import { runWithAuthUser } from '@getstrata/core/auth/authContext';
 import { ForbiddenError } from '@getstrata/core/errors/http';
 
 describe('accessControl', () => {
+	test('organization role ranks cannot be escalated at runtime', () => {
+		expect(Object.isFrozen(ROLE_RANK)).toBe(true);
+		expect(Reflect.set(ROLE_RANK, 'member', ROLE_RANK.owner)).toBe(false);
+		expect(roleAllows('member', 'owner')).toBe(false);
+	});
+
 	test('isGlobalAdmin detects admin role', () => {
 		expect(isGlobalAdmin(null)).toBe(false);
 		expect(isGlobalAdmin({ id: 1, role: 'member' })).toBe(false);

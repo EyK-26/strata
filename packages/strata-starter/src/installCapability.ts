@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 
+import { formatGeneratedTree } from './copy.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
 import { renderCapabilityMigration } from './renderMigrations.ts';
 import type { GenerateOptions, StarterLayers } from './types.ts';
@@ -116,18 +117,20 @@ function migrationName(root: string, command: string): string {
 	return `${next}_install_${command.slice(8)}`;
 }
 
-function artifacts(source: string): string[] {
-	const data: { version: number; emittedArtifacts: string[] } = JSON.parse(source);
+function parseInventory(source: string) {
+	const data: { version: number; formatter?: 'bun'; emittedArtifacts: string[] } =
+		JSON.parse(source);
 
 	if (
 		data.version !== 1 ||
+		(data.formatter !== undefined && data.formatter !== 'bun') ||
 		!Array.isArray(data.emittedArtifacts) ||
 		!data.emittedArtifacts.every((item) => typeof item === 'string')
 	) {
 		throw new Error('Unsupported generator inventory.');
 	}
 
-	return data.emittedArtifacts;
+	return data;
 }
 
 function changesFor(
@@ -142,10 +145,34 @@ function changesFor(
 
 	const previous = required(root, inventory);
 
-	const owned = new Set(artifacts(previous));
+	const { formatter, emittedArtifacts } = parseInventory(previous);
+
+	const owned = new Set(emittedArtifacts);
+
+	// Never change an existing migration, even when it still matches the template.
+	required(root, `${migrations}/0001_starter_schema.ts`);
+	required(root, `${migrations}/0008_auth_credential_indexes.ts`);
+	const migration = renderCapabilityMigration(before, after);
+
+	let migrationFile: string | undefined;
+
+	if (migration) {
+		const name = migrationName(root, command);
+
+		migrationFile = `${migrations}/${name}.ts`;
+
+		writeFileSync(join(newDir, migrationFile), migration(name), { flag: 'wx' });
+		owned.add(migrationFile);
+	}
+
+	// Reproduce the CLI's exact bytes without ever formatting application files in place.
+	if (formatter) {
+		formatGeneratedTree(oldDir);
+		formatGeneratedTree(newDir);
+	}
 
 	// Only the freshly rendered inventory supplies paths to read or write.
-	for (const file of artifacts(required(newDir, inventory))) {
+	for (const file of parseInventory(required(newDir, inventory)).emittedArtifacts) {
 		if (
 			file === '.env' ||
 			file === inventory ||
@@ -173,21 +200,15 @@ function changesFor(
 		owned.add(file);
 	}
 
-	// Never change an existing migration, even when it still matches the template.
-	required(root, `${migrations}/0001_starter_schema.ts`);
-	required(root, `${migrations}/0008_auth_credential_indexes.ts`);
-	const migration = renderCapabilityMigration(before, after);
-
-	if (migration) {
-		const name = migrationName(root, command);
-
-		const file = `${migrations}/${name}.ts`;
-
-		changes.push({ file, content: migration(name) });
-		owned.add(file);
+	if (migrationFile) {
+		changes.push({ file: migrationFile, content: required(newDir, migrationFile) });
 	}
 
-	const updated = JSON.stringify({ version: 1, emittedArtifacts: [...owned].sort() }, null, 2);
+	const updated = JSON.stringify(
+		{ version: 1, formatter, emittedArtifacts: [...owned].sort() },
+		null,
+		2,
+	);
 
 	if (previous !== `${updated}\n`) {
 		changes.push({ file: inventory, original: previous, content: `${updated}\n` });

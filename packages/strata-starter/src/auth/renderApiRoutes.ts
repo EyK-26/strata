@@ -67,12 +67,9 @@ export function renderApiAuthRoutes(
 
 ${
 	plan.decisions.tenantTable
-		? `            const [membership] = await _ports.database.execute({
-              text: "SELECT 1 FROM workspace_memberships WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'",
-              params: [_ports.established.tenant.id, user.id],
-            });
+		? `            const grants = await authServices.workspace.forIssuance(_ports.database, _ports.established.tenant.id, record);
 
-            if (!membership) {
+            if (!grants) {
               authServices.events.record("login", "denied", "password");
 
               return privateJsonResponse({ error: "Active workspace membership required." }, { status: 403 });
@@ -95,7 +92,7 @@ ${
                 user_id: user.id,${plan.decisions.tenantTable ? '\n                tenant_id: _ports.established.tenant.id,' : ''}
                 name: tokenName,
                 token_hash: hashApiToken(plain, authServices.config.tokenPepper),
-                abilities: JSON.stringify(grantTokenAbilities(abilities, authServices.roleAbilities(user.role))),
+                abilities: JSON.stringify(grantTokenAbilities(abilities, ${plan.decisions.tenantTable ? 'grants' : 'authServices.roleAbilities(user.role)'})),
                 expires_at: authTimestamp(_ports, expiresAt),
               });
             });

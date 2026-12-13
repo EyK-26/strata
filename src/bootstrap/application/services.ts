@@ -127,11 +127,17 @@ export function resolveApplicationServiceConfig(
 	});
 }
 
+export interface ApplicationQueueIdentity {
+	readonly handoff: import('@getstrata/core/queue/createAppQueue').QueueHandoff;
+	readonly systemJobs?: readonly string[];
+}
+
 export function createApplicationServices(
 	env: Readonly<Record<string, string | undefined>>,
 	invoke: import('@getstrata/core/contracts/persistence').PersistenceInvocation,
 	root: string,
 	options: Readonly<{
+		queueIdentity?: ApplicationQueueIdentity;
 		tenantScopedCache?: boolean;
 		resolveTenant?: DatabaseTenantResolver;
 		operations?: import('@getstrata/core/contracts/persistence').PersistenceInvocation;
@@ -221,6 +227,8 @@ export function createApplicationServices(
 			dependencies: [APPLICATION_CACHE, APPLICATION_AUDIT_EXPORT] as const,
 			create: (cache, auditExport) =>
 				createSystemQueueServices(invoke, {
+					handoff: options.queueIdentity?.handoff,
+					systemJobs: options.queueIdentity?.systemJobs,
 					invokeRecovery: operations,
 					jobContext: { cache, auditExport },
 					resolveTenant: createPrivilegedTenantResolver(

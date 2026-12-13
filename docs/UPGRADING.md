@@ -26,7 +26,10 @@ administrators. New passwords use Bun's Argon2id implementation.
 
 Start with a fresh 7.0 schema. PostgreSQL sessions track idle and absolute
 expiry. RLS applications use active workspace memberships and bind opaque
-tokens to one workspace. See [tenancy](TENANCY.md) and [authentication](AUTH.md).
+tokens to one workspace. Map named abilities in `workspaceGrants` and use
+the current organization role for tenant policies. Replace checks for a
+platform administrator with explicit workspace authorization. For delayed
+user actions sign the queue identity and call `runWorkspaceAction`. See [tenancy](TENANCY.md) and [authentication](AUTH.md).
 The [capability installers](STARTER.md#add-capabilities-to-a-generated-app)
 target current generated projects. They do not migrate 6.x applications.
 
@@ -58,6 +61,36 @@ admin value formatting and discovery remain available. Retired application-local
 feature declaration. MIME parsing now shares one normalizer; blank upload types still
 become `application/octet-stream` at the upload boundary. Mail and error-page escaping
 uses Bun's native HTML escaping, including apostrophes.
+
+### Import low-level helpers from their owning modules
+
+Application code can still use the package roots for models, policies, jobs
+and request helpers. For adapter code, move these imports from `@getstrata/core`
+to the listed subpaths. For a stable Redis namespace, capture
+`appKeyPrefix(environment)` at startup. The standalone `namespacedRedisKey`
+helper reads the current process environment.
+
+| Former root exports                                                                                                                                                                                            | Import path                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `authContext`                                                                                                                                                                                                  | `@getstrata/core/auth/authContext`           |
+| `membershipContext`                                                                                                                                                                                            | `@getstrata/core/auth/membershipContext`     |
+| `requestMetaContext`                                                                                                                                                                                           | `@getstrata/core/http/requestMetaContext`    |
+| `tenantContext`                                                                                                                                                                                                | `@getstrata/core/tenant/tenantContext`       |
+| `traceContextStorage`                                                                                                                                                                                          | `@getstrata/core/tracing/traceContext`       |
+| `createScimAuthMiddleware`                                                                                                                                                                                     | `@getstrata/core/auth/scimAuthMiddleware`    |
+| `namespacedRedisKey`, `otelServiceName`, `sdkClientClassName`, `siemEventType`, `smtpEhloHost`                                                                                                                 | `@getstrata/core/runtime/appKeyPrefix`       |
+| `buildAdvancedWhereClause`, `buildJoinClause`, `buildOrderByClause`, `buildQueryWhereClause`, `buildWhereClause`, `parseQualifiedColumn`, `qualifyColumn`, `resolveQualifiedColumn`, `resolveSoftDeleteColumn` | `@getstrata/core/database/query`             |
+| `lifecycleEnvSchema`, `shutdownTimeoutWithMargin`                                                                                                                                                              | `@getstrata/core/lifecycle/gracefulShutdown` |
+| `schedulerEnvSchema`                                                                                                                                                                                           | `@getstrata/core/scheduler/schedule`         |
+| `storageEnvSchema`, `snapshotStorageConfig`                                                                                                                                                                    | `@getstrata/core/storage/storage`            |
+| `snapshotSmtpConfig`, `buildSmtpPayload`                                                                                                                                                                       | `@getstrata/core/mail/mailer`                |
+| `generatedRlsBootstrapSql`, `RLS_HELPER_SQL`                                                                                                                                                                   | `@getstrata/core/tenant/enableTenantRls`     |
+
+For new SCIM code use `createScimAuthenticator` from the same subpath.
+In `@getstrata/bootstrap`, replace `checkDatabase` with `pingDatabase` and
+`CORE_QUEUE_TOKEN` with `APPLICATION_QUEUE`. The previous names remain
+available from `@getstrata/bootstrap/health` and `@getstrata/bootstrap/config`,
+respectively.
 
 ### Browser credentials, links and encryption
 
@@ -712,6 +745,23 @@ those variables or on `?dbname=` to choose the database, put the name in the URL
 A URL without a database in its path, or in a form Bun reads itself (such as `host:5432/app`),
 behaves as before. A path that is not valid percent-encoding is now refused with an error
 instead of being replaced from the environment.
+
+### Application events and audit exports
+
+Replace `EventBus.on` and `EventBus.emit` with `listen` and `dispatch`. Dispatch
+awaits the listeners present at the start in registration order. A failure
+does not skip later listeners. Catch `AggregateError` and inspect `errors` for
+the original failures before retrying, since successful handlers already ran.
+
+The separate `listenTransactional`, `dispatchTransactional` and
+`hasTransactionalListeners` methods never owned a database transaction and
+have been removed. Use explicit transactional repository effects to veto a
+write or `tx.afterCommit` to publish an event after a successful commit.
+
+Replace `exportPendingAuditLogs(runSql, environment, signal)` with
+`createAuditExporter({ runSql, environment })(signal)`. The scheduler registers
+`audit-export` only with `FEATURE_SIEM_EXPORT=true`. If you monitor the former
+default heartbeat, register your own health check explicitly.
 
 ## 6.0 → 6.1
 

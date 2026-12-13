@@ -82,7 +82,7 @@ and image capabilities through Strata's APIs instead of adding duplicate framewo
 
 ## Access and the selected stack
 
-${decisions.users ? 'Check src/config/auth.ts for installed guards. Public registration follows FEATURE_REGISTRATION. Keep verification and MFA checks on privileged access.\n' : ''}${decisions.token ? 'Issue named tokens explicitly with the minimum abilities. Never return the stored hash.\n' : ''}${decisions.rls && decisions.users ? 'Use the selected workspace and active membership. Recheck the actor and workspace role inside each job or administration transaction. A home tenant or platform role grants no workspace access.\n' : ''}To add a supported capability, run bunx create-strata --help and use the matching install command from the project root. Review the diff before applying migrations.
+${decisions.users ? 'Check src/config/auth.ts for installed guards. Public registration follows FEATURE_REGISTRATION. Keep verification and MFA checks on privileged access.\n' : ''}${decisions.token ? 'Issue named tokens explicitly with the minimum abilities. Never return the stored hash.\n' : ''}${decisions.rls && decisions.users ? 'Define named workspace grants in src/config/auth.ts. Require an active membership on the selected host. Recheck permissions with runWorkspaceAction for jobs and commands. A home tenant or platform role grants no workspace access.\n' : ''}To add a supported capability, run bunx create-strata --help and use the matching install command from the project root. Review the diff before applying migrations.
 
 ${layers.auth === 'headers' ? 'Development header auth is selected. It is not a production login mechanism; adopt an appropriate real guard before exposing private data.\n' : 'Keep the generated authentication and account-state checks. Authentication, abilities and resource policies are separate checks; do not bypass them in a new endpoint.\n'}${decisions.cookie ? 'Preserve the existing cookie/CSRF handshake and server-side session handling. Do not store session credentials in browser storage or mint cookies in controllers.\n' : ''}${decisions.token || decisions.jwt ? 'Preserve bearer credential verification and expiry. Do not persist bearer credentials in localStorage or sessionStorage, or treat unverified claims as identity.\n' : ''}${decisions.rls ? 'PostgreSQL RLS is selected. Preserve tenant_id columns, tenant-aware models and automatic ownership from the trusted current tenant. Keep runtime access on the restricted app role and tenant policy inside the owned transaction; isolated operations and migration credentials never belong in request handlers.\n' : 'No tenancy is selected. Do not invent tenant fields or middleware without adding the corresponding schema and application policy.\n'}${decisions.redisQueue ? 'Redis queued work needs a separate bun run queue:work process. Make job effects idempotent and preserve retry/cancellation semantics.\n' : 'The queue is synchronous; HTTP startup does not create a background queue worker.\n'}Only run bun run outbox:work when this application uses SQL durable listeners.
 ${layers.mail === 'log' ? 'Mail is logged locally; configure an actual mail transport before relying on delivered account emails.\n' : 'SMTP is selected; use the configured transport and preserve failure/retry handling without logging credentials.\n'}
@@ -94,14 +94,16 @@ ${services.docker.length ? `selected Docker services (${services.docker.join(', 
 \`\`\`sh
 bun install
 bun run check
+bun run format:check
+bun run test
 bun run db:migrate
 bun run dev
 \`\`\`
 
 Run migrations against the intended development database after reviewing the changes.
 db:fresh is destructive; never use it on shared or production data. Demo seeds are
-development-only. Use disposable test data. Run existing focused tests with bun test
-when present; do not assume this app defines test, lint or framework-monorepo scripts.
+development-only. Use disposable test data. Use bun test with a file path for focused checks.
+Use bun run format to apply formatting, then inspect the diff.
 Inspect package.json for additional commands and add application tests where needed.
 
 Keep changes small and inspect the diff. Avoid reading unrelated files or repeatedly

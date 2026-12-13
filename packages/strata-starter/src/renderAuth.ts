@@ -24,25 +24,9 @@ function renderAuthDirectory(plan: StarterFeaturePlan): string | null {
       return null;
     }
 
-    const expiresAt = tokenRow.get("expires_at");
+    const credential = readApiToken(tokenRow);
 
-    const expiry = expiresAt instanceof Date ? expiresAt.getTime() : Date.parse(String(expiresAt));
-
-    if (!Number.isFinite(expiry) || expiry <= Date.now()) {
-      return null;
-    }
-
-    let abilities: string[];
-
-    try {
-      const claims: unknown = JSON.parse(String(tokenRow.get("abilities")));
-
-      if (!Array.isArray(claims) || claims.some((item) => typeof item !== "string" || !item || item === "*")) {
-        return null;
-      }
-
-      abilities = claims;
-    } catch {
+    if (!credential) {
       return null;
     }
 
@@ -56,12 +40,10 @@ function renderAuthDirectory(plan: StarterFeaturePlan): string | null {
       }
 
       // Coalesce writes during bursts. A concurrent touch must never move the timestamp backwards.
-      const last = tokenRow.get("last_used_at");
-
-      if (!last || Date.now() - (last instanceof Date ? last.getTime() : Date.parse(String(last))) >= 60_000) {
+      if (credential.touch) {
         await database.model(ApiToken).repository().updateWhere({
           last_used_at: database.dialect.timestampValue(new Date()),
-        }, { where: { id: tokenRow.get("id"), user_id, token_hash: hashed, last_used_at: last } });
+        }, { where: { id: tokenRow.get("id"), user_id, token_hash: hashed, last_used_at: tokenRow.get("last_used_at") } });
       }
 
       return account;
@@ -79,7 +61,7 @@ function renderAuthDirectory(plan: StarterFeaturePlan): string | null {
       authVersion: record.auth_version,
       role: record.role,
       mfaEnabled: record.mfa_enabled === true,
-      abilities,
+      abilities: credential.abilities,
       tokenId: Number(tokenRow.get("id")),
       emailVerifiedAt: asTimestamp(user.get("email_verified_at")),
     };
@@ -90,7 +72,7 @@ function renderAuthDirectory(plan: StarterFeaturePlan): string | null {
   },`;
 
 	const hashImport = plan.decisions.token
-		? `import { hashApiToken } from "@getstrata/core/auth/tokenHash";\n`
+		? `import { hashApiToken, readApiToken } from "@getstrata/core/auth/tokenHash";\n`
 		: '';
 
 	const apiTokenImport = plan.decisions.token
@@ -238,7 +220,7 @@ function renderAuthConfig(plan: StarterFeaturePlan): string {
 
 	return `import type { AuthRuntimeFeatures } from "@getstrata/bootstrap/auth/runtimeConfig";
 import type { MetadataAuthOptions } from "@getstrata/bootstrap/providers/auth";
-${d.saml ? 'import { readSamlEnvOptions } from "@getstrata/core/auth/saml/samlServiceProvider";\n' : ''}
+${d.saml ? 'import { readSamlEnvOptions } from "@getstrata/core/auth/saml/samlServiceProvider";\n' : ''}${d.tenantUsers ? 'import type { WorkspaceGrants } from "@getstrata/bootstrap/membershipService";\n\n// Extra grants on top of ordinary application abilities. Platform roles never select these.\nexport const workspaceGrants = {\n  owner: ["workspace:manage"],\n  admin: ["workspace:manage"],\n  member: [],\n} as const satisfies WorkspaceGrants;\n' : ''}
 export default {
   guards: ${JSON.stringify(d.authMechanisms)},
   users: ${d.users},
@@ -259,12 +241,12 @@ function renderAuthProvider(plan: StarterFeaturePlan): string {
 
 	const saml = plan.decisions.saml;
 
-	return `import authConfig from "../config/auth.ts";
+	return `import authConfig${plan.decisions.tenantUsers ? ', { workspaceGrants }' : ''} from "../config/auth.ts";
 import { createAuthRuntimeConfig } from "@getstrata/bootstrap/auth/runtimeConfig";
 import { AuthEvents } from "@getstrata/core/security/securityEvents";
 import type { MetadataFactory } from "@getstrata/bootstrap/persistenceContracts";
-${users ? 'import { createMetadataAuthManager, type MetadataAuthOptions } from "@getstrata/bootstrap/providers/auth";' : 'import type { MetadataAuthOptions } from "@getstrata/bootstrap/providers/auth";'}
-${cookie ? 'import { createCookieSessionAuthManager, type CookieSessionAuthManager } from "@getstrata/bootstrap/web/session";\n' : ''}${users ? 'import { persistAcceptedTotpStep, persistConsumedRecoveryHash } from "@getstrata/core/auth/passwordLogin";\n' : 'import { AuthManager, GuestGuard } from "@getstrata/core/auth/guard";\n'}import { csrfTokenOptionsFromEnvironment } from "@getstrata/core/http/csrfToken";
+${users ? 'import { createPersistentAuthManager, type MetadataAuthOptions } from "@getstrata/bootstrap/providers/auth";' : 'import type { MetadataAuthOptions } from "@getstrata/bootstrap/providers/auth";'}
+${cookie ? 'import { createCookieSessionAuthManager, type CookieSessionAuthManager } from "@getstrata/bootstrap/web/session";\n' : ''}${users ? '' : 'import { AuthManager, GuestGuard } from "@getstrata/core/auth/guard";\n'}import { csrfTokenOptionsFromEnvironment } from "@getstrata/core/http/csrfToken";
 import { intendedUrlCookieOptionsFromEnvironment } from "@getstrata/core/auth/intendedUrlCookie";
 ${views ? 'import { flashSessionOptionsFromEnvironment } from "@getstrata/core/http/flashSession";\n' : ''}${users ? 'import { throttleUnavailableResponse } from "@getstrata/core/http/throttleMiddleware";\n' : ''}
 ${users ? 'import { createFieldEncryptionCodec } from "@getstrata/core/crypto/fieldEncryption";\nimport { createMfaSecretCodec } from "@getstrata/core/crypto/mfaSecret";\n' : ''}
@@ -272,13 +254,13 @@ ${saml ? 'import { createSamlServiceProvider, createSqlSamlAssertionReplayStore,
 import { type PasswordConfirmWriteOptions } from "@getstrata/core/auth/passwordConfirmCookie";
 ${plan.decisions.pendingMfa ? 'import { createPendingMfaHelpers } from "./pendingMfa.ts";\n' : ''}import { createServiceToken } from "@getstrata/core/contracts/token";
 import type { ExecutionPersistence } from "@getstrata/core/contracts/persistence";
-${plan.decisions.tenantTable ? 'import { resolveTenant } from "@getstrata/core/tenant/resolveTenant";\n' : ''}${users ? 'import { createStarterAuthDirectory, withAuthIdentifier, type StarterAuthPersistence } from "./authDirectory.ts";\n' : ''}${plan.decisions.tenantUsers ? 'import { workspaceMetadata } from "@getstrata/bootstrap/membershipService";\n' : ''}
+${plan.decisions.tenantTable ? 'import { resolveTenant } from "@getstrata/core/tenant/resolveTenant";\n' : ''}${users ? 'import { createStarterAuthDirectory, withAuthIdentifier, type StarterAuthPersistence } from "./authDirectory.ts";\n' : ''}${plan.decisions.tenantUsers ? 'import { createWorkspacePolicy, workspaceMetadata } from "@getstrata/bootstrap/membershipService";\n' : ''}
 
 export type StarterAuthServicesOptions = Omit<MetadataAuthOptions, "mechanisms" | "sessionGuard" | "mfaSecrets"> & { readonly environment:Readonly<Record<string,string|undefined>>; readonly sessionSecret?: string; readonly signatureSecret?:string; readonly oauthStateSecret?:string; readonly passwordConfirmation?:PasswordConfirmWriteOptions };
 
 export type StarterAuthRuntime = ReturnType<typeof createAuthRuntimeConfig>;
 
-export interface StarterAuthServices {
+export interface StarterAuthServices {${plan.decisions.tenantUsers ? '\n  readonly workspace: ReturnType<typeof createWorkspacePolicy>;' : ''}
   readonly roleAbilities: StarterAuthServicesOptions["roleAbilities"];
   readonly events: AuthEvents;
   readonly config: StarterAuthRuntime;${users ? '\n  readonly mail: Mailer;\n  readonly credentialAdmission: NonNullable<MetadataAuthOptions["credentialAdmission"]>;' : ''}${saml ? '\n  readonly saml: (ports:StarterAuthPersistence) => SamlServiceProvider;' : ''}${plan.decisions.pendingMfa ? '\n  readonly pendingMfa: ReturnType<typeof createPendingMfaHelpers>;' : ''}
@@ -297,7 +279,7 @@ ${saml ? '' : '\n  if (env.FEATURE_SAML === "true") {\n    throw new Error("SAML
 
   const snapshot = Object.freeze({ ...options, abilities: Object.freeze({ admin: Object.freeze([...options.abilities.admin]), member: Object.freeze([...options.abilities.member]) }) });
 
-  const config: StarterAuthRuntime = createAuthRuntimeConfig(options, authConfig);
+  const config: StarterAuthRuntime = createAuthRuntimeConfig(options, authConfig);${plan.decisions.tenantUsers ? '\n\n  const workspace = createWorkspacePolicy(snapshot.roleAbilities("member"), workspaceGrants);' : ''}
 
   ${
 		cookie
@@ -316,15 +298,7 @@ ${saml ? '' : '\n  if (env.FEATURE_SAML === "true") {\n    throw new Error("SAML
 			users
 				? `const directory = createStarterAuthDirectory(ports${plan.decisions.token ? ', config.tokenPepper' : ''});
 
-    const auth = createMetadataAuthManager(directory, { ...snapshot, authEvents: events, jwt: config.jwt, tokenPepper: config.tokenPepper, credentialAdmission, mfaSecrets, mechanisms: ${plan.decisions.bearerApi ? 'env.AUTH_BASIC_ENABLED === "true" ? [...authConfig.guards, "basic"] : authConfig.guards' : 'authConfig.guards'}${cookie ? ', sessionGuard: session(ports)' : ''} }, async (record, hash) => {
-      await withAuthIdentifier(ports, record.id, database => persistConsumedRecoveryHash(database, record.id, record.mfa_recovery_codes, hash));
-
-      return true;
-    }, async (record, step) => {
-      await withAuthIdentifier(ports, record.id, database => persistAcceptedTotpStep(database, record.id, record.mfa_secret, step));
-
-      return true;
-    });`
+    const auth = createPersistentAuthManager(directory, { ...snapshot,${plan.decisions.tenantUsers && plan.decisions.token ? ' credentialCeiling: workspace.credentialCeiling,' : ''} authEvents: events, jwt: config.jwt, tokenPepper: config.tokenPepper, credentialAdmission, mfaSecrets, mechanisms: ${plan.decisions.bearerApi ? 'env.AUTH_BASIC_ENABLED === "true" ? [...authConfig.guards, "basic"] : authConfig.guards' : 'authConfig.guards'}${cookie ? ', sessionGuard: session(ports)' : ''} }, (id, write) => withAuthIdentifier(ports, id, write));`
 				: 'const auth = new AuthManager(new GuestGuard(snapshot), {roleAbilities: snapshot.roleAbilities});'
 		}
 
@@ -332,14 +306,14 @@ ${saml ? '' : '\n  if (env.FEATURE_SAML === "true") {\n    throw new Error("SAML
       authenticate: request => auth.authenticate(request),
       ${
 				plan.decisions.tenantUsers
-					? '...workspaceMetadata(ports, () => snapshot.roleAbilities("member")),'
+					? '...workspaceMetadata(ports, workspace.abilities),'
 					: 'memberships: async () => Object.freeze([]),\n      userTenantId: async () => 1,'
 			}
       tenant: ${plan.decisions.tenantTable ? 'id => resolveTenant(ports.database, id)' : 'async id => ({id,slug:"default"})'},
     };
   };
 
-  return Object.freeze({ config, events, roleAbilities: snapshot.roleAbilities, metadata, csrf:csrfTokenOptionsFromEnvironment(env), intendedUrl:intendedUrlCookieOptionsFromEnvironment(env)${views ? ',flash:flashSessionOptionsFromEnvironment(env)' : ''}${users ? ',fieldEncryption,mfaSecrets,credentialAdmission' : ''}${users ? ', mail: new Mailer(createMailDriver(env))' : ''}${
+  return Object.freeze({ config, events,${plan.decisions.tenantUsers ? ' workspace,' : ''} roleAbilities: snapshot.roleAbilities, metadata, csrf:csrfTokenOptionsFromEnvironment(env), intendedUrl:intendedUrlCookieOptionsFromEnvironment(env)${views ? ',flash:flashSessionOptionsFromEnvironment(env)' : ''}${users ? ',fieldEncryption,mfaSecrets,credentialAdmission' : ''}${users ? ', mail: new Mailer(createMailDriver(env))' : ''}${
 		saml
 			? `, saml: (ports:StarterAuthPersistence) => {
     if (!config.saml) {

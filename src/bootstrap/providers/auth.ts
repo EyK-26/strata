@@ -10,6 +10,10 @@ import {
 } from '@getstrata/core/auth/guard';
 import type { VerifyJwtOptions } from '@getstrata/core/auth/jwt';
 import { JwtGuard } from '@getstrata/core/auth/jwtGuard';
+import {
+	persistAcceptedTotpStep,
+	persistConsumedRecoveryHash,
+} from '@getstrata/core/auth/passwordLogin';
 import type { readSession } from '@getstrata/core/auth/sessionCookie';
 import { SessionGuard } from '@getstrata/core/auth/sessionGuard';
 import type {
@@ -21,6 +25,7 @@ import type {
 	AuthUserDirectory,
 	AuthUserRecord,
 } from '@getstrata/core/contracts/authUserDirectory';
+import type { SelectedSession } from '@getstrata/core/contracts/persistence';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import type { CredentialAdmission } from '@getstrata/core/http/throttleMiddleware';
 import type { AuthEvents } from '@getstrata/core/security/securityEvents';
@@ -42,6 +47,8 @@ export interface MetadataAuthOptions {
 	readonly hasSessionCredential?: (request: Request) => boolean;
 	readonly readSession: (request: Request) => ReturnType<typeof readSession>;
 	readonly abilities: { readonly admin: readonly string[]; readonly member: readonly string[] };
+	/** Scoped credentials are narrowed again after workspace selection. */
+	readonly credentialCeiling?: () => string[];
 	readonly roleAbilities: (role: string) => string[];
 }
 
@@ -190,6 +197,7 @@ export function createMetadataAuthManager(
 
 	const auth = new AuthManager(new CompositeGuard(guards), {
 		roleAbilities: options.roleAbilities,
+		credentialCeiling: options.credentialCeiling,
 	});
 
 	for (const [name, guard] of named) {
@@ -207,3 +215,29 @@ const authProvider: ServiceProvider = {
 };
 
 export default authProvider;
+
+/** Keep the application's identifier scope around both one-time proof writes. */
+export function createPersistentAuthManager(
+	directory: Partial<AuthUserDirectory>,
+	options: MetadataAuthOptions,
+	withAccount: (id: number, write: (database: SelectedSession) => Promise<void>) => Promise<void>,
+) {
+	return createMetadataAuthManager(
+		directory,
+		options,
+		async (record, hash) => {
+			await withAccount(record.id, (database) =>
+				persistConsumedRecoveryHash(database, record.id, record.mfa_recovery_codes, hash),
+			);
+
+			return true;
+		},
+		async (record, step) => {
+			await withAccount(record.id, (database) =>
+				persistAcceptedTotpStep(database, record.id, record.mfa_secret, step),
+			);
+
+			return true;
+		},
+	);
+}

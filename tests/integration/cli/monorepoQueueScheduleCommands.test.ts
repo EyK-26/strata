@@ -254,7 +254,7 @@ describe('monorepo schedule:run command', () => {
 				await run();
 			});
 
-			expect(output.logs).toContain('Running scheduled task: heartbeat');
+			expect(output.logs).not.toContain('Running scheduled task: heartbeat');
 			expect(output.logs).toContain('Running scheduled task: audit-export');
 			expect(output.errors).toEqual([]);
 			expect(delivered).toHaveBeenCalledTimes(1);

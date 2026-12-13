@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { isGlobalAdmin, resolveUserId } from '@getstrata/core/auth/accessControl';
+import { resolveUserId } from '@getstrata/core/auth/accessControl';
 import { ForbiddenError } from '@getstrata/core/errors/http';
 
 import type { AuthUser, CredentialSource } from '../auth/authContext';
@@ -49,34 +49,14 @@ async function resolveTenantForRequest(
 
 		const userTenantId = await options.userTenantId(userId);
 
-		if (!isGlobalAdmin(user)) {
-			if (Number.isSafeInteger(parsedHeader) && parsedHeader > 0 && parsedHeader !== userTenantId) {
-				throw new ForbiddenError('Tenant header does not match your account.');
-			}
-
-			const memberTenant = await resolver(userTenantId);
-
-			if (memberTenant) {
-				return memberTenant;
-			}
-
-			throw new ForbiddenError('Tenant not found.');
+		if (Number.isSafeInteger(parsedHeader) && parsedHeader > 0 && parsedHeader !== userTenantId) {
+			throw new ForbiddenError('Tenant header does not match your account.');
 		}
 
-		if (Number.isSafeInteger(parsedHeader) && parsedHeader > 0) {
-			const headerTenant = await resolver(parsedHeader);
+		const accountTenant = await resolver(userTenantId);
 
-			if (headerTenant) {
-				return headerTenant;
-			}
-
-			throw new ForbiddenError('Tenant not found.');
-		}
-
-		const adminTenant = await resolver(userTenantId);
-
-		if (adminTenant) {
-			return adminTenant;
+		if (accountTenant) {
+			return accountTenant;
 		}
 
 		throw new ForbiddenError('Tenant not found.');

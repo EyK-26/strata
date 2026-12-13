@@ -13,12 +13,22 @@ import { createMembershipMiddleware } from '@getstrata/core/auth/membershipMiddl
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 
 describe('membershipContext', () => {
-	test('loads memberships for members and skips lookup for admins', async () => {
+	test('loads explicit memberships regardless of platform role and skips anonymous lookup', async () => {
 		const lookup = {
-			listForUser: async () => [
-				{ id: 1, organization_id: 5, user_id: 2, role: 'admin' as const, created_at: new Date() },
-				{ id: 2, organization_id: 6, user_id: 2, role: 'member' as const, created_at: new Date() },
-			],
+			listForUser: async (id: number) => {
+				expect(id).toBe(2);
+
+				return [
+					{ id: 1, organization_id: 5, user_id: 2, role: 'admin' as const, created_at: new Date() },
+					{
+						id: 2,
+						organization_id: 6,
+						user_id: 2,
+						role: 'member' as const,
+						created_at: new Date(),
+					},
+				];
+			},
 			findMembership: async () => null,
 			listForOrganization: async () => [],
 			addMember: async () => {
@@ -42,10 +52,14 @@ describe('membershipContext', () => {
 			});
 		});
 
-		await runWithAuthUser({ id: 1, role: 'admin' }, async () => {
-			await runWithMembershipContext(lookup, currentAuthUser(), () => {
-				expect(currentOrganizationIds()).toEqual([]);
-			});
+		await runWithMembershipContext(lookup, { id: 2, role: 'admin' }, () => {
+			expect(currentOrganizationIds()).toEqual([5, 6]);
+			expect(currentOrgRole(6)).toBe('member');
+			expect(hasMinimumOrgRole(6, 'admin')).toBe(false);
+			expect(hasOrgMembership(9)).toBe(false);
+		});
+		await runWithMembershipContext(lookup, null, () => {
+			expect(currentOrganizationIds()).toEqual([]);
 		});
 	});
 });

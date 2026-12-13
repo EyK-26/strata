@@ -52,21 +52,27 @@ describe('tenant context in commands and scheduled tasks', () => {
 		let observed: unknown = 'unset';
 
 		const schedule = createAppSchedule({
-			environment: {},
+			environment: { FEATURE_SIEM_EXPORT: 'true' },
 			auditExport: async () => 0,
 			invoke: (envelope, work) =>
 				invoke(envelope, async () => {
+					expect(envelope).toMatchObject({
+						kind: 'job',
+						externalId: 'fixture',
+						actor: { kind: 'system', policy: 'scheduler.task' },
+						metadata: { taskName: 'audit-export' },
+					});
 					observed = currentTenant();
 
 					return work();
 				}),
 		});
 
-		const heartbeat = schedule.tasksList().find((task) => task.name === 'heartbeat');
+		const auditTask = schedule.tasksList().find((task) => task.name === 'audit-export');
 
-		expect(heartbeat).toBeDefined();
-		await heartbeat?.run({
-			taskName: 'heartbeat',
+		expect(auditTask).toBeDefined();
+		await auditTask?.run({
+			taskName: 'audit-export',
 			occurrenceId: 'fixture',
 			scheduledAt: new Date(),
 			signal: new AbortController().signal,

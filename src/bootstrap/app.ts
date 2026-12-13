@@ -6,6 +6,7 @@ import {
 	resolveShutdownTimeoutMs,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 import type { LogWriter } from '@getstrata/core/logging/logger';
+import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
 import {
 	type AppContextOptions,
@@ -50,7 +51,10 @@ class App {
 					? container.resolve(CORE_LOGGER_TOKEN)
 					: undefined;
 				assertAppDependenciesComplete(dependencies);
-				routes = createRoutes(dependencies);
+				routes = createRoutes(dependencies, {
+					token: environment.METRICS_TOKEN,
+					production: isProductionEnv(environment),
+				});
 			},
 		};
 

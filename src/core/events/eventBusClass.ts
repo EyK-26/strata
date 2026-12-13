@@ -6,38 +6,7 @@ interface EventDispatcher {
 }
 
 class EventBus implements EventDispatcher {
-	private readonly transactionalListeners = new Map<string, Set<EventListener>>();
-
-	listenTransactional(event: string, listener: EventListener): () => void {
-		const handlers = this.transactionalListeners.get(event) ?? new Set<EventListener>();
-
-		handlers.add(listener);
-		this.transactionalListeners.set(event, handlers);
-
-		return () => {
-			handlers.delete(listener);
-
-			if (!handlers.size) {
-				this.transactionalListeners.delete(event);
-			}
-		};
-	}
-
-	hasTransactionalListeners(event: string): boolean {
-		return (this.transactionalListeners.get(event)?.size ?? 0) > 0;
-	}
-
-	async dispatchTransactional(event: string, payload: unknown): Promise<void> {
-		for (const listener of this.transactionalListeners.get(event) ?? []) {
-			await listener(payload);
-		}
-	}
-
 	private readonly listeners = new Map<string, Set<EventListener>>();
-
-	on(event: string, listener: EventListener): () => void {
-		return this.listen(event, listener);
-	}
 
 	listen(event: string, listener: EventListener): () => void {
 		const handlers = this.listeners.get(event) ?? new Set<EventListener>();
@@ -45,28 +14,41 @@ class EventBus implements EventDispatcher {
 		handlers.add(listener);
 		this.listeners.set(event, handlers);
 
-		return () => {
-			handlers.delete(listener);
+		let subscribed = true;
 
-			if (handlers.size === 0) {
+		return () => {
+			if (!subscribed) {
+				return;
+			}
+
+			subscribed = false;
+
+			if (handlers.delete(listener) && handlers.size === 0) {
 				this.listeners.delete(event);
 			}
 		};
 	}
 
-	async emit(event: string, payload: unknown): Promise<void> {
-		await this.dispatch(event, payload);
-	}
-
+	/** Deliver one emission to its initial subscribers, even when a listener fails. */
 	async dispatch(event: string, payload: unknown): Promise<void> {
 		const handlers = this.listeners.get(event);
 
-		if (!handlers || handlers.size === 0) {
+		if (!handlers) {
 			return;
 		}
 
-		for (const handler of handlers) {
-			await handler(payload);
+		const failures: unknown[] = [];
+
+		for (const handler of [...handlers]) {
+			try {
+				await handler(payload);
+			} catch (error) {
+				failures.push(error);
+			}
+		}
+
+		if (failures.length > 0) {
+			throw new AggregateError(failures, 'Event dispatch failed.');
 		}
 	}
 }

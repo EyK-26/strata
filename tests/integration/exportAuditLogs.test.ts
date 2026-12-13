@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { AuditExportSql } from '@getstrata/core/audit/exportAuditLogs';
 import {
 	createAuditExporter,
-	exportPendingAuditLogs,
 	resolveAuditExportConfig,
 } from '@getstrata/core/audit/exportAuditLogs';
 import { SQL } from 'bun';
@@ -128,7 +127,7 @@ describe('resolveAuditExportConfig', () => {
 	});
 });
 
-describe('exportPendingAuditLogs', () => {
+describe('createAuditExporter', () => {
 	beforeEach(async () => {
 		if (!databaseUrl) {
 			throw Error('A real PostgreSQL runtime fixture is required.');
@@ -216,7 +215,7 @@ describe('exportPendingAuditLogs', () => {
 				return new Response('accepted', { status: 200 });
 			}) as unknown as typeof fetch;
 
-			expect(await exportPendingAuditLogs(runSql)).toBe(1);
+			expect(await createAuditExporter({ runSql, environment: process.env })()).toBe(1);
 			expect(observed).toEqual({ transaction: false, connection: false, idleInTransaction: false });
 		} finally {
 			await observer.close();
@@ -241,7 +240,7 @@ describe('exportPendingAuditLogs', () => {
 			return new Response('accepted', { status: 200 });
 		}) as unknown as typeof fetch;
 
-		expect(await exportPendingAuditLogs(runSql)).toBe(1);
+		expect(await createAuditExporter({ runSql, environment: process.env })()).toBe(1);
 		expect(await exportedAt(selected)).not.toBeNull();
 		expect(arriving).toBeDefined();
 
@@ -260,7 +259,7 @@ describe('exportPendingAuditLogs', () => {
 			async () => new Response('unavailable', { status: 503 }),
 		) as unknown as typeof fetch;
 
-		await expect(exportPendingAuditLogs(runSql)).rejects.toThrow(
+		await expect(createAuditExporter({ runSql, environment: process.env })()).rejects.toThrow(
 			'SIEM export failed with status 503.',
 		);
 		expect(await exportedAt(selected)).toBeNull();
@@ -283,7 +282,12 @@ describe('exportPendingAuditLogs', () => {
 
 		await expect(
 			runSql(async (selected) => {
-				expect(await exportPendingAuditLogs((work) => work(selected))).toBe(1);
+				expect(
+					await createAuditExporter({
+						runSql: (work) => work(selected),
+						environment: process.env,
+					})(),
+				).toBe(1);
 				expect(activeScopes > 0).toBe(true);
 				throw rollback;
 			}),
@@ -293,13 +297,13 @@ describe('exportPendingAuditLogs', () => {
 	});
 
 	test('returns zero when export is disabled', async () => {
-		await expect(exportPendingAuditLogs(runSql)).resolves.toBe(0);
+		await expect(createAuditExporter({ runSql, environment: process.env })()).resolves.toBe(0);
 	});
 
 	test('returns zero when there are no pending audit logs', async () => {
 		process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-empty';
 
-		await expect(exportPendingAuditLogs(runSql)).resolves.toBe(0);
+		await expect(createAuditExporter({ runSql, environment: process.env })()).resolves.toBe(0);
 	});
 
 	test('exports pending audit logs as json without an auth token', async () => {
@@ -315,7 +319,7 @@ describe('exportPendingAuditLogs', () => {
 			return Promise.resolve(new Response('accepted', { status: 200 }));
 		}) as unknown as typeof fetch;
 
-		const exported = await exportPendingAuditLogs(runSql);
+		const exported = await createAuditExporter({ runSql, environment: process.env })();
 
 		expect(exported).toBe(1);
 		expect(authorization).toBe('');
@@ -364,7 +368,7 @@ describe('exportPendingAuditLogs', () => {
 			return Promise.resolve(new Response('accepted', { status: 200 }));
 		}) as unknown as typeof fetch;
 
-		const exported = await exportPendingAuditLogs(runSql);
+		const exported = await createAuditExporter({ runSql, environment: process.env })();
 
 		expect(exported).toBe(1);
 		expect(contentType).toBe('text/plain');
@@ -379,7 +383,7 @@ describe('exportPendingAuditLogs', () => {
 			Promise.resolve(new Response('fail', { status: 503 })),
 		) as unknown as typeof fetch;
 
-		await expect(exportPendingAuditLogs(runSql)).rejects.toThrow(
+		await expect(createAuditExporter({ runSql, environment: process.env })()).rejects.toThrow(
 			'SIEM export failed with status 503.',
 		);
 	});

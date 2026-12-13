@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { copyTree, removeIfExists, writeText } from './copy.ts';
+import { copyTree, formatGeneratedTree, removeIfExists, writeText } from './copy.ts';
 import { createProjectEnvironment } from './createEnvironment.ts';
 import { usesComposePostgres } from './databaseDefaults.ts';
 import { compileStarterFeatures, type StarterFeaturePlan } from './featurePlan.ts';
@@ -360,7 +360,7 @@ function printNextSteps(
 	console.log('Run it directly with bun strata <command> from inside the app directory.\n');
 }
 
-function generateProject(options: GenerateOptions): StarterFeaturePlan {
+function generateProject(options: GenerateOptions, formatter?: 'bun'): StarterFeaturePlan {
 	assertProjectName(options.projectName);
 	const plan = compileStarterFeatures(options.layers, options.reference);
 
@@ -406,6 +406,7 @@ function generateProject(options: GenerateOptions): StarterFeaturePlan {
 			JSON.stringify(
 				{
 					version: plan.version,
+					formatter,
 					emittedArtifacts: [
 						...new Set([...inventory(options.targetDir), '.strata/generator.json']),
 					].sort(),
@@ -414,6 +415,10 @@ function generateProject(options: GenerateOptions): StarterFeaturePlan {
 				2,
 			),
 		);
+
+		if (formatter) {
+			formatGeneratedTree(options.targetDir);
+		}
 	} catch (error) {
 		// Never remove a path replaced by another owner while rendering.
 		try {
@@ -477,12 +482,15 @@ async function runCreateStrata(argv: string[], cwd = process.cwd()): Promise<num
 
 		const { projectName, targetDir } = resolveProjectTarget(plan.projectName, cwd);
 
-		const features = generateProject({
-			projectName,
-			targetDir,
-			layers: plan.layers,
-			templateRoot: resolveTemplateRoot(),
-		});
+		const features = generateProject(
+			{
+				projectName,
+				targetDir,
+				layers: plan.layers,
+				templateRoot: resolveTemplateRoot(),
+			},
+			'bun',
+		);
 
 		createProjectEnvironment(targetDir, projectName, features);
 

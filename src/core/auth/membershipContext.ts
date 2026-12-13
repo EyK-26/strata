@@ -1,7 +1,7 @@
 import type { MembershipLookup, OrganizationMemberRole } from '../contracts/membership';
 import { createAsyncContextStore } from '../runtime/asyncContextStore';
 
-import { isGlobalAdmin, resolveUserId, roleAllows } from './accessControl';
+import { resolveUserId, roleAllows } from './accessControl';
 import type { AuthUser } from './authContext';
 
 type MembershipSnapshot = readonly Readonly<{
@@ -22,7 +22,7 @@ async function loadMembershipSnapshot(
 	lookup: MembershipLookup,
 	user: AuthUser | null,
 ): Promise<MembershipSnapshot> {
-	if (!user || isGlobalAdmin(user)) {
+	if (!user) {
 		return Object.freeze([]);
 	}
 

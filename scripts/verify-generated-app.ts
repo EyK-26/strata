@@ -591,12 +591,12 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       });
       try {
         await listenerApp.start();
-        await eventBus.emit("packed.probe", "active");
+        await eventBus.dispatch("packed.probe", "active");
       } finally {
         const listenerStop = await listenerApp.stop();
         if (!listenerStop.successful) throw new Error("Packed listener cleanup failed");
       }
-      await eventBus.emit("packed.probe", "stopped");
+      await eventBus.dispatch("packed.probe", "stopped");
       if (JSON.stringify(received) !== '["active"]') throw new Error("Packed listener subscription lifetime differs");
       const { createDatabaseBindings } = await import("@getstrata/core/database/bindings");
       const { DATABASE_SESSION_TOKEN } = await import("@getstrata/core/database/tokens");

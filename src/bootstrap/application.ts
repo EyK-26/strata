@@ -115,6 +115,7 @@ import {
 	APPLICATION_QUEUE,
 	APPLICATION_QUEUE_SERVICES,
 	APPLICATION_STORAGE,
+	type ApplicationQueueIdentity,
 	createApplicationProviders,
 	createApplicationServices,
 	resolveApplicationServiceConfig,
@@ -208,6 +209,8 @@ export type OutboxOperations = Readonly<Pick<SqlOutbox, 'getDelivery' | 'replay'
 
 export interface AppDefinition<A extends ApplicationAuthServices> {
 	readonly root: string;
+	/** Opt into signed principal jobs. Only explicitly named system jobs may omit the signature. */
+	readonly queueIdentity?: ApplicationQueueIdentity;
 	readonly database: (
 		env: Readonly<Record<string, string | undefined>>,
 	) => DatabaseConnectionOptions;
@@ -287,8 +290,23 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		throw new TypeError('Application tenancy must be none or rls.');
 	}
 
+	const identity = input.queueIdentity;
+
+	if (
+		identity !== undefined &&
+		(typeof identity?.handoff?.verify !== 'function' || typeof identity.handoff.seal !== 'function')
+	) {
+		throw new TypeError('Queue identity requires a signed handoff.');
+	}
+
 	const definition = Object.freeze({
 		...input,
+		queueIdentity:
+			identity &&
+			Object.freeze({
+				handoff: identity.handoff,
+				systemJobs: Object.freeze([...(identity.systemJobs ?? [])]),
+			}),
 		root: resolve(input.root),
 		auth: Object.freeze({ ...input.auth }),
 		publicTenancy: snapshotPublicTenancy(input.publicTenancy),
@@ -871,6 +889,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							...(options.services ?? []),
 							...outbox.services,
 							...createApplicationServices(env, run, definition.root, {
+								queueIdentity: definition.queueIdentity,
 								operations: isolated && operations,
 								resolveTenant: tenantResolver,
 								config: serviceConfig,

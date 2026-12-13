@@ -17,7 +17,7 @@ import {
 	sessionSql,
 } from '../helpers/nativePersistenceApplication';
 
-test('workspace selection reads live, scoped grants for HTTP and queued work', async () => {
+test('workspace selection reads live, scoped grants for HTTP and membership administration', async () => {
 	await withIsolatedPostgres(async (isolated) => {
 		const app = await createNativePersistenceApplication({
 			default: 'main',

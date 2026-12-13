@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 
-import type { ApplicationAuthServices } from '@getstrata/bootstrap/application';
+import type { AppDefinition, ApplicationAuthServices } from '@getstrata/bootstrap/application';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 
 import { defineApp } from '../../../src/bootstrap/application.ts';
@@ -18,11 +18,13 @@ const operationsUrl =
 function fixture(
 	tenancy: 'none' | 'rls',
 	defaults: Readonly<Record<string, string | undefined>> = {},
+	queueIdentity?: AppDefinition<ApplicationAuthServices>['queueIdentity'],
 ) {
 	const effects = { auth: 0, provision: 0, migration: 0, construction: 0 };
 
 	const app = defineApp({
 		root: tmpdir(),
+		queueIdentity,
 		defaults,
 		frontend: 'api',
 		tenancy,
@@ -180,4 +182,10 @@ test('the existing main-role guard rejects a remapped live login despite safe ro
 			async () => ({ rolname: 'runtime', rolsuper: false, rolbypassrls: false }),
 		),
 	).resolves.toBeUndefined();
+});
+
+test('malformed queue identity must not silently enable unsigned system work', () => {
+	expect(() => fixture('rls', {}, JSON.parse('{"systemJobs":["maintenance"]}'))).toThrow(
+		'signed handoff',
+	);
 });

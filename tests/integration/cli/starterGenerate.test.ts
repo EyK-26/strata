@@ -846,7 +846,7 @@ describe('create-strata generate', () => {
 		const auth = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
 
 		expect(auth).toContain('createCookieSessionAuthManager');
-		expect(auth).toContain('createMetadataAuthManager');
+		expect(auth).toContain('createPersistentAuthManager');
 		expect(auth).toContain('authConfig.guards');
 		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('"jwt"');
 	});
@@ -1012,9 +1012,7 @@ describe('create-strata generate', () => {
 		expect(authModule).toContain('runAuthWrite');
 		expect(authModule).toContain('createSamlStateCookie(authServices.config.oauth)');
 		expect(authModule).not.toContain('createOAuthStateCookie');
-		expect(authModule).toContain(
-			'grantTokenAbilities(abilities, authServices.roleAbilities(user.role))',
-		);
+		expect(authModule).toContain('grantTokenAbilities(abilities, grants)');
 		expect(authModule).toContain('abilities: authServices.roleAbilities(user.role)');
 		expect(authModule).toContain('const signing = authServices.config.jwt;');
 		expect(authModule).toContain('ports.database.model(User).create({');
@@ -1026,7 +1024,7 @@ describe('create-strata generate', () => {
 
 		expect(authServices).toContain('const events = options.authEvents ?? new AuthEvents();');
 		expect(authServices).toContain(
-			'createMetadataAuthManager(directory, { ...snapshot, authEvents: events, jwt: config.jwt, tokenPepper: config.tokenPepper, credentialAdmission,',
+			'createPersistentAuthManager(directory, { ...snapshot, credentialCeiling: workspace.credentialCeiling, authEvents: events, jwt: config.jwt, tokenPepper: config.tokenPepper, credentialAdmission,',
 		);
 		expect(existsSync(join(app, 'src/bootstrap/ensureDatabase.ts'))).toBe(true);
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
@@ -1235,7 +1233,10 @@ describe('create-strata generate', () => {
 		expect(auth).toContain('ports.database.model(User).create({');
 		expect(auth).toContain('database.model(ApiToken).create({');
 		expect(auth).toContain('ports.database.model(AuthOneTimeToken).create({');
-		expect(auth).toContain('grantTokenAbilities(abilities, authServices.roleAbilities(user.role))');
+		expect(auth).toContain(
+			'authServices.workspace.forIssuance(_ports.database, _ports.established.tenant.id, record)',
+		);
+		expect(auth).toContain('grantTokenAbilities(abilities, grants)');
 		expect(auth).toContain('parseJsonBody(request, parseRegisterCredentials)');
 		expect(auth).toContain('parseJsonBody(request, parseLoginCredentials)');
 		expect(auth).toContain('parseLoginCredentials');

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import {
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -223,5 +224,61 @@ test('install staging refuses invalid paths and retains the original on failed r
 		expect(read(`.strata/${saved}/0.old`)).toBe(original);
 	} finally {
 		cleanup();
+	}
+});
+
+test('CLI output stays formatted through capability installs while preserving secrets', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'strata-install-formatted-'));
+
+	const root = join(dir, 'demo');
+
+	const read = (file: string) => readFileSync(join(root, file), 'utf8');
+
+	const check = () => {
+		const result = Bun.spawnSync([process.execPath, 'fmt', '--no-script', '--check'], {
+			cwd: root,
+		});
+
+		expect(result.exitCode, result.stdout.toString() + result.stderr.toString()).toBe(0);
+	};
+
+	try {
+		expect(await runCreateStrata(['demo', '--yes'], dir)).toBe(0);
+		check();
+		const secrets = read('.env');
+
+		const install = (command: string) =>
+			installCapability(root, command, resolveTemplateRoot(), generateProject);
+
+		for (const command of ['install:api', 'install:oidc', 'install:saml', 'install:scim']) {
+			expect(install(command)).toContain('strata.layers.json');
+			check();
+			expect(install(command)).toEqual([]);
+		}
+
+		expect(read('.env')).toBe(secrets);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('formatter errors discard the incomplete owned tree before secret creation', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'strata-format-error-'));
+
+	const targetDir = join(dir, 'shop');
+
+	try {
+		const templateRoot = join(dir, 'templates');
+
+		mkdirSync(templateRoot);
+		writeFileSync(join(templateRoot, 'invalid.ts'), 'export const = ;');
+		const layers = layersFromFlags(parseCreateStrataArgs(['shop', '--yes']));
+
+		expect(() =>
+			generateProject({ projectName: 'shop', templateRoot, targetDir, layers }, 'bun'),
+		).toThrow('Could not format starter files');
+		expect(existsSync(targetDir)).toBe(false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
 });

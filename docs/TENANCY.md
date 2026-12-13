@@ -64,7 +64,14 @@ Each `workspace_memberships` row records one user, one tenant, a role
 `suspended`). A new account starts as an active member of its home workspace.
 The first administrator provisioning command assigns the owner role there.
 Use the current organization role for workspace policies. Elevated roles
-require verified email and MFA. Check token abilities separately.
+require verified email and MFA. The request keeps the ordinary platform role
+`member`. In `src/config/auth.ts`, add named abilities to `workspaceGrants`
+for each role, including owners. Roles do not inherit one another's extras.
+The starter gives verified owners and admins with MFA `workspace:manage`
+in addition to ordinary member abilities. Wildcards are rejected.
+Opaque token issuance uses this same policy. Requests intersect the stored
+scopes with current grants, so a downgrade takes effect immediately.
+Restoring membership cannot enlarge the original token scopes.
 
 Inside a trusted tenant transaction, use the helpers from
 `@getstrata/bootstrap/membershipService`. Call `changeWorkspaceMember` with
@@ -72,9 +79,34 @@ the authenticated actor and the desired action. An owner may change another
 member's role. Use `acceptWorkspaceInvite` with the signed-in, verified
 account in the invited workspace's transaction. Resolve the invitation
 from an authorized account flow before entering the destination workspace.
-For jobs and commands, load a fresh actor from trusted execution context and
-call `requireWorkspaceRole` before making changes. Never accept role or MFA
-claims from a request body or a queued action payload.
+
+For a user-authorized job configure `queueIdentity.handoff` at boot using
+`createQueueHandoff` from `@getstrata/core/queue/createAppQueue`. Use
+`createIdentityQueue` to sign the selected tenant and principal from the
+established request. Carry the account `id`, `authVersion`, current `abilities`
+and any `tokenId`. Allow unsigned application jobs only by name in
+`queueIdentity.systemJobs`. Keep system actors separate from user actions.
+
+Inside an ordinary job handler pass its verified context to the following
+helper. A command supplies its trusted principal and tenant alongside its
+database and policy ports. Never take authority from an action payload.
+
+```ts
+await runWorkspaceAction(
+	context,
+	workspace,
+	{
+		role: 'admin',
+		ability: 'workspace:manage',
+	},
+	(tx, actor) => changeWorkspaceMember(tx, actor, { action: 'invite', userId }),
+);
+```
+
+Here `workspace` is the same `createWorkspacePolicy` instance used for HTTP.
+The helper owns the tenant transaction and locks the live account, optional
+token and membership through the write. Use an ordinary job context with
+database access because the helper establishes its own database scopes.
 
 ## Default tenant for anonymous requests
 

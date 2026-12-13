@@ -20,7 +20,7 @@ function listenConflict(): Error {
 }
 
 describe('bootOnFreePort', () => {
-	test('boots on the probed port with APP_URL set to its origin', async () => {
+	test('boots on the selected port with APP_URL set to its origin', async () => {
 		const result = await bootOnFreePort(async (port, origin) => {
 			expect(process.env.APP_URL).toBe(origin);
 
@@ -37,28 +37,44 @@ describe('bootOnFreePort', () => {
 		expect(result.origin).toBe(`http://127.0.0.1:${result.port}`);
 	});
 
-	test('retries with a fresh port when another process took the probed one', async () => {
-		const tried: number[] = [];
-
-		const result = await bootOnFreePort(async (port) => {
-			tried.push(port);
-
-			if (tried.length === 1) {
-				// The real race: someone binds the port between the probe and the boot.
-				const thief = Bun.serve({ hostname: '127.0.0.1', port, fetch: () => new Response(null) });
-
-				try {
-					Bun.serve({ hostname: '127.0.0.1', port, fetch: () => new Response(null) });
-				} finally {
-					await thief.stop(true);
-				}
-			}
-
-			return 'booted';
+	test('the application binds directly and retries an occupied candidate with the new origin', async () => {
+		const occupied = Bun.serve({
+			hostname: '127.0.0.1',
+			port: 0,
+			fetch: () => new Response('busy'),
 		});
 
-		expect(result.value).toBe('booted');
-		expect(tried).toHaveLength(2);
+		const tried: number[] = [];
+
+		try {
+			const result = await bootOnFreePort(
+				async (port, origin) => {
+					tried.push(port);
+					expect(process.env.APP_URL).toBe(origin);
+					const server = Bun.serve({
+						hostname: '127.0.0.1',
+						port,
+						fetch: () => new Response('booted'),
+					});
+
+					try {
+						return await (await fetch(origin)).text();
+					} finally {
+						await server.stop(true);
+					}
+				},
+				5,
+				occupied.port,
+			);
+
+			expect(result.value).toBe('booted');
+			expect(tried[0]).toBe(occupied.port);
+			expect(result.port).not.toBe(occupied.port);
+			expect(tried.at(-1)).toBe(result.port);
+			expect(await (await fetch(occupied.url)).text()).toBe('busy');
+		} finally {
+			await occupied.stop(true);
+		}
 	});
 
 	test('gives up after the last attempt and rethrows the conflict', async () => {

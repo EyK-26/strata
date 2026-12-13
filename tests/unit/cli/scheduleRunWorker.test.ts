@@ -66,11 +66,8 @@ describe('schedule:run cron worker', () => {
 
 		expect(boots).toBe(1);
 		expect(stops).toBe(1);
-		expect(output.logs).toContain('Running scheduled task: heartbeat');
-		expect(envelopes.map((envelope) => [envelope.kind, envelope.metadata?.taskName])).toEqual([
-			['job', 'heartbeat'],
-			['job', 'audit-export'],
-		]);
+		expect(output.logs.some((line) => line.includes('Running scheduled task:'))).toBe(false);
+		expect(envelopes).toEqual([]);
 	});
 
 	test('an unclean application shutdown fails the schedule command', async () => {

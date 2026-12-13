@@ -28,6 +28,10 @@ const profile = selectedProfile;
 
 const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.split('=')[1];
 
+const provision = profile.name === 'api-token-none' || profile.name === 'react-cookie-none';
+
+const operator = { email: 'operator@example.test', password: 'Provisioned!Password456' };
+
 const resetRace = process.argv.includes('--reset-race');
 
 const fixture = await createGeneratedSecurityApp(
@@ -281,7 +285,7 @@ try {
 			process.execPath,
 			join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'),
 			'migrate',
-			'--seed',
+			...(provision ? [] : ['--seed']),
 		],
 		{
 			cwd: fixture.app,
@@ -316,6 +320,33 @@ try {
 		'STRATA_APP_PASSWORD',
 	]) {
 		delete process.env[key];
+	}
+
+	if (provision) {
+		const command = Bun.spawn(
+			[
+				process.execPath,
+				join(fixture.app, 'node_modules/@getstrata/cli/cli.ts'),
+				'auth:provision-admin',
+				'--email',
+				operator.email,
+				'--name',
+				'Initial Operator',
+				'--password-stdin',
+			],
+			{
+				cwd: fixture.app,
+				env: { ...process.env },
+				stdin: 'pipe',
+				stdout: 'ignore',
+				stderr: 'inherit',
+				timeout: 10000,
+			},
+		);
+
+		command.stdin.write(operator.password + '\n');
+		command.stdin.end();
+		assert.equal(await command.exited, 0, 'initial administrator command');
 	}
 
 	const { bootstrapApp } = await import(join(fixture.app, 'src/bootstrap/createApp.ts'));
@@ -473,6 +504,7 @@ try {
 		body?: Record<string, string>,
 		browserRequest = browser,
 		explicitCookie = cookie,
+		bearer?: string,
 	) {
 		const response = await journeyFetch(`${origin}${path}`, {
 			method: body ? 'POST' : 'GET',
@@ -480,6 +512,7 @@ try {
 			signal: AbortSignal.timeout(10000),
 			headers: {
 				cookie: explicitCookie,
+				...(bearer ? { authorization: 'Bearer ' + bearer } : {}),
 				origin,
 				accept: browserRequest ? 'text/html' : 'application/json',
 				...(body
@@ -515,14 +548,14 @@ try {
 		return body;
 	}
 
-	async function mailLink(subject: string) {
+	async function mailLink(subject: string, recipient = email) {
 		const list = (await (await journeyFetch(`${mailApi}/api/v1/messages`)).json()) as {
 			messages: { ID: string; Subject: string; To: { Address: string }[] }[];
 		};
 
 		const message = list.messages.find(
 			(item: { Subject: string; To: { Address: string }[] }) =>
-				item.Subject === subject && item.To.some((to) => to.Address === email),
+				item.Subject === subject && item.To.some((to) => to.Address === recipient),
 		);
 
 		assert.ok(message, `Actual SMTP must deliver ${subject} to this owned recipient.`);
@@ -546,6 +579,72 @@ try {
 		};
 
 		return list.messages.filter((item) => item.To.some((to) => to.Address === recipient)).length;
+	}
+
+	if (provision) {
+		const loginPath = '/api/v1/auth/login';
+
+		const session = JSON.parse(
+			await status(await request(loginPath, operator, false), 200, 'initial administrator login'),
+		);
+
+		const bearer = browser ? undefined : session.token;
+
+		if (!browser) {
+			assert.ok(bearer);
+		}
+
+		const authenticated = (path: string, body?: Record<string, string>) =>
+			request('/api/v1/auth/' + path, body, false, cookie, bearer);
+
+		await status(await authenticated('mfa'), 403, 'verification required before enrollment');
+		await status(
+			await authenticated('verification-notification', {}),
+			200,
+			'administrator verification notification',
+		);
+		const link = await mailLink('Verify your email', operator.email);
+
+		await status(
+			await request(link, browser ? undefined : {}, browser),
+			browser ? 302 : 200,
+			'verify provisioned email',
+		);
+
+		if (browser) {
+			await status(
+				await authenticated('confirm-password', { password: operator.password }),
+				200,
+				'confirm initial password',
+			);
+		}
+
+		const setup = JSON.parse(
+			await status(await authenticated('mfa'), 200, 'provisioned account setup'),
+		);
+
+		assert.ok(setup.secret);
+		const enrolled = JSON.parse(
+			await status(
+				await authenticated('mfa', {
+					secret: setup.secret,
+					code: generateTotp(setup.secret),
+					...(browser ? {} : { password: operator.password }),
+				}),
+				200,
+				'administrator enrollment',
+			),
+		);
+
+		assert.ok(enrolled.recoveryCodes[0]);
+		await status(await authenticated('mfa'), 401, 'original credential revoked');
+		cookie = csrf.cookie;
+		await status(
+			await request(loginPath, { ...operator, mfa_code: enrolled.recoveryCodes[0] }, false),
+			200,
+			'administrator assured login',
+		);
+		cookie = csrf.cookie;
 	}
 
 	const register = browser ? '/register' : '/api/v1/auth/register';
