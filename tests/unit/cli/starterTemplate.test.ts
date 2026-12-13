@@ -42,7 +42,7 @@ describe('starter template CLI', () => {
 	});
 });
 
-test('generated CORS examples remain explicit opt-ins and preserve safe defaults', async () => {
+test('CORS guidance stays outside slim env and preserves explicit safe policy', async () => {
 	const { renderEnvExample } = await import('../../../packages/strata-starter/src/renderEnv.ts');
 
 	const { layersFromFlags, parseCreateStrataArgs } =
@@ -53,15 +53,63 @@ test('generated CORS examples remain explicit opt-ins and preserve safe defaults
 		compileStarterFeatures(layersFromFlags(parseCreateStrataArgs(['cors-app']))),
 	);
 
-	expect(env).toContain('# CORS_ALLOWED_ORIGINS=https://app.example.com');
-	expect(env).toContain('# CORS_ADDITIONAL_ALLOWED_HEADERS=Idempotency-Key,X-Correlation-Id');
+	const docs = await readFile(join(import.meta.dir, '../../../docs/PRODUCTION.md'), 'utf8');
+
+	expect(docs).toContain('CORS_ALLOWED_ORIGINS');
+	expect(docs).toContain('production rejects `*`');
+	expect(docs).toContain('CORS_ADDITIONAL_ALLOWED_HEADERS');
+	const { resolveHttpResponsePolicy } = await import('../../../src/bootstrap/providers/config');
+
+	const { createCorsMiddleware, resolveCorsConfig } =
+		await import('@getstrata/core/http/corsMiddleware');
+
+	const defaults = resolveHttpResponsePolicy({
+		APP_ENV: 'production',
+		APP_URL: 'https://owner.test',
+	});
+
+	expect(defaults.cors?.allowedOrigins).toEqual(['https://owner.test']);
+	expect(defaults.cors?.additionalAllowedHeaders).toEqual([]);
+	const denied = await createCorsMiddleware(defaults.cors)(
+		new Request('https://owner.test/resource', { headers: { origin: 'https://other.test' } }),
+		async () => new Response('ok'),
+	);
+
+	expect(denied.headers.get('access-control-allow-origin')).toBeNull();
+	const configured = resolveHttpResponsePolicy({
+		APP_ENV: 'production',
+		APP_URL: 'https://owner.test',
+		CORS_ALLOWED_ORIGINS: 'https://app.example.com',
+		CORS_ADDITIONAL_ALLOWED_HEADERS: 'Idempotency-Key,X-Correlation-Id',
+	});
+
+	expect(resolveCorsConfig(configured.cors).allowedOrigins).toEqual(['https://app.example.com']);
+	expect(resolveCorsConfig(configured.cors).allowedHeaders).toContain('X-CSRF-Token');
+	expect(resolveCorsConfig(configured.cors).allowedHeaders).toContain('Idempotency-Key');
+	expect(resolveCorsConfig(configured.cors).allowedHeaders).toContain('X-Correlation-Id');
+	expect(() => resolveHttpResponsePolicy({ CORS_ADDITIONAL_ALLOWED_HEADERS: '*' })).toThrow(
+		'CORS additional headers must be explicit valid HTTP header names',
+	);
+	const { assertProductionSecrets } = await import('@getstrata/bootstrap/secretsGuard');
+
+	expect(() =>
+		assertProductionSecrets({
+			APP_ENV: 'production',
+			FRONTEND_MODE: 'api',
+			APP_URL: 'https://owner.test',
+			AUTH_DEV_HEADERS: 'false',
+			MAIL_DRIVER: 'smtp',
+			TOKEN_HASH_PEPPER: 'cors-fixture-token-pepper-of-sufficient-length',
+			CORS_ALLOWED_ORIGINS: '*',
+		}),
+	).toThrow(/CORS_ALLOWED_ORIGINS/);
 	expect(env.split('\n').some((line) => line.startsWith('CORS_ADDITIONAL_ALLOWED_HEADERS='))).toBe(
 		false,
 	);
 	expect(env.split('\n').some((line) => line.startsWith('CORS_ALLOWED_ORIGINS='))).toBe(false);
 });
 
-test('generated CSRF target example is opt-in and config providers wire its explicit value', async () => {
+test('CSRF guidance stays outside slim env and explicit target values reach config', async () => {
 	const { renderEnvExample } = await import('../../../packages/strata-starter/src/renderEnv.ts');
 
 	const { layersFromFlags, parseCreateStrataArgs } =
@@ -71,7 +119,10 @@ test('generated CSRF target example is opt-in and config providers wire its expl
 
 	const env = renderEnvExample('csrf-app', compileStarterFeatures(layers));
 
-	expect(env).toContain('# CSRF_TARGET_ORIGIN=https://app.example.com');
+	const docs = await readFile(join(import.meta.dir, '../../../docs/PRODUCTION.md'), 'utf8');
+
+	expect(docs).toContain('CSRF_TARGET_ORIGIN=https://app.example.com');
+	expect(docs).toContain('Empty or invalid explicit values refuse kernel construction.');
 	expect(env.split('\n').some((line) => line.startsWith('CSRF_TARGET_ORIGIN='))).toBe(false);
 	const values = await registerConfig(
 		createConfigProvider(appConfig, { CSRF_TARGET_ORIGIN: 'https://app.example.com' }),
@@ -81,6 +132,18 @@ test('generated CSRF target example is opt-in and config providers wire its expl
 	const unset = await registerConfig(createConfigProvider(appConfig, {}));
 
 	expect(unset.has(CSRF_TARGET_ORIGIN_CONFIG_KEY)).toBe(false);
+	const { createCsrfMiddleware } = await import('@getstrata/core/http/csrfMiddleware');
+
+	expect(() =>
+		createCsrfMiddleware({
+			token: {
+				secret: 'csrf-fixture-secret-of-sufficient-length',
+				cookieName: 'fixture_csrf',
+				production: true,
+			},
+			targetOrigin: 'https://app.example.com/non-root-path',
+		}),
+	).toThrow(/CSRF targetOrigin/);
 });
 
 const appConfig = {

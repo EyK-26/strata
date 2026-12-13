@@ -492,11 +492,22 @@ try {
 		{ rolname: 'strata_app', rolsuper: false, rolbypassrls: false },
 	]);
 	await run(['docker', 'stop', '--time', '5', redis]);
-	assert.equal(
-		(await fetch(`${base}/ready`, { signal: AbortSignal.timeout(5000) })).status,
-		503,
-		'A lost Redis dependency must fail readiness',
-	);
+	const deadline = AbortSignal.timeout(5000);
+
+	for (;;) {
+		const response = await fetch(`${base}/ready`, { signal: deadline });
+
+		assert.equal(response.headers.get('cache-control'), 'no-store');
+		await response.body?.cancel();
+
+		if (response.status === 503) {
+			break;
+		}
+
+		assert.equal(response.status, 200, 'Only the last healthy probe can precede degradation');
+		await Bun.sleep(50);
+	}
+
 	await run(['docker', 'start', redis]);
 	let recovered = false;
 

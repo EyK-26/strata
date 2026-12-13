@@ -129,7 +129,7 @@ test('OIDC discovery rejects malformed endpoints and exposes an immutable valida
 
 			return Response.json({ ...valid, token_endpoint: `  ${valid.token_endpoint}  ` });
 		}) as unknown as typeof fetch;
-		const client = createOidcClient({ production: true });
+		const client = createOidcClient({ production: true, lookup });
 
 		const discovery = await client.loadDiscovery(issuer);
 
