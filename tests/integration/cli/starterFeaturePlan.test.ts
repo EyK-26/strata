@@ -19,6 +19,7 @@ import {
 } from '../../../packages/strata-starter/src/generate.ts';
 import { defaultLayers, exampleAppLayers } from '../../../packages/strata-starter/src/presets.ts';
 import {
+	renderAuthConfig,
 	renderAuthModule,
 	renderAuthProvider,
 } from '../../../packages/strata-starter/src/renderAuth.ts';
@@ -267,7 +268,8 @@ describe('compiled decision consumption', () => {
 			expect(models).toContain('User');
 			expect(models).not.toContain('UserRepository');
 			expect(migration).toContain('CREATE TABLE IF NOT EXISTS users');
-			expect(provider).toContain(JSON.stringify(plan.decisions.authMechanisms));
+			expect(provider).toContain('authConfig.guards');
+			expect(renderAuthConfig(plan)).toContain(JSON.stringify(plan.decisions.authMechanisms));
 			expect(auth.includes('"/api/v1/auth/register"')).toBe(plan.decisions.jsonAccounts);
 			expect(auth.includes('"/login"')).toBe(plan.decisions.htmlAuth);
 			expect(env.includes('\nSESSION_SECRET=')).toBe(plan.decisions.sessionSecret);

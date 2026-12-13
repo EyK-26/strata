@@ -2,6 +2,24 @@
  * Not an exhaustive Cartesian matrix; failures remain individually visible. */
 export const starterJourneyProfiles = [
 	{
+		name: 'api-token-none',
+		frontend: 'api',
+		auth: 'token',
+		tenancy: 'none',
+	},
+	{
+		name: 'api-token-rls',
+		frontend: 'api',
+		auth: 'token',
+		tenancy: 'rls',
+	},
+	{
+		name: 'react-cookie-token-none',
+		frontend: 'react',
+		auth: 'cookie-token',
+		tenancy: 'none',
+	},
+	{
 		name: 'api-cookie-none',
 		frontend: 'api',
 		auth: 'cookie',

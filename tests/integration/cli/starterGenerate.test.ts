@@ -842,7 +842,8 @@ describe('create-strata generate', () => {
 
 		expect(auth).toContain('createCookieSessionAuthManager');
 		expect(auth).toContain('createMetadataAuthManager');
-		expect(auth).toContain('"jwt"');
+		expect(auth).toContain('authConfig.guards');
+		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('"jwt"');
 	});
 
 	test('postgres --no-docker skips compose and documents local installs', async () => {
