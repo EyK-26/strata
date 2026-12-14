@@ -13,6 +13,7 @@ import type { AuthBearerResolver } from '../contracts/authUserDirectory';
 import { authorizationScheme, readBearerToken } from '../http/statelessAuth';
 import { timingSafeCompareString } from '../security/timingSafeCompare';
 
+import { resolveAbilitiesForRole } from './abilityCatalog';
 import { isAuthUserActive } from './accountState';
 import type { AuthUser, CredentialSource } from './authContext';
 import { currentAuthUser, currentCredentialSource } from './authContext';
@@ -61,9 +62,7 @@ class GuestGuard implements AuthGuard {
 		return authenticatedAuth(
 			{
 				id: userId,
-				abilities: [
-					...(role === 'admin' ? this.options.abilities.admin : this.options.abilities.member),
-				],
+				abilities: resolveAbilitiesForRole(role, this.options.abilities),
 				...(role ? { role } : {}),
 				emailVerifiedAt: verified === 'true' ? new Date(0) : null,
 			},

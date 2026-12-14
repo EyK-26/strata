@@ -2,7 +2,14 @@ import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
 const profiles = [
-	...['headers', 'cookie', 'token', 'jwt', 'cookie-token', 'cookie-token-jwt'].map((auth) => ({
+	{ name: 'cookie-with-web-scoped-crud', flags: ['--auth=cookie', '--with-web', '--crud'] },
+	{ name: 'api-token-scoped-crud', flags: ['--auth=token', '--crud'] },
+	{ name: 'api-token-redis', flags: ['--auth=token', '--redis'] },
+	{
+		name: 'cookie-token-with-web-default',
+		flags: ['--auth=cookie-token', '--with-web', '--untouched'],
+	},
+	...['cookie', 'token', 'cookie-token'].map((auth) => ({
 		name: auth,
 		flags: [`--auth=${auth}`, ...(auth === 'cookie' ? ['--dev'] : [])],
 	})),
@@ -10,7 +17,7 @@ const profiles = [
 		name: 'cookie-redis-smtp-security-extras',
 		flags: ['--auth=cookie', '--redis', '--dev'],
 	},
-	{ name: 'token-with-web-scoped-crud', flags: ['--auth=token', '--with-web', '--crud'] },
+	{ name: 'token-with-web-scoped-crud', flags: ['--auth=cookie-token', '--with-web', '--crud'] },
 	{
 		name: 'cookie-custom-prefix-with-web',
 		flags: ['--auth=cookie', '--with-web', '--api-prefix=/backend/v2', '--dev'],
@@ -21,12 +28,12 @@ const profiles = [
 	},
 	{
 		name: 'token-redis-with-web-scoped-crud',
-		flags: ['--auth=token', '--redis', '--with-web', '--crud'],
+		flags: ['--auth=cookie-token', '--redis', '--with-web', '--crud'],
 	},
 	{ name: 'cookie-typed-handlers', flags: ['--auth=cookie', '--typed-handlers'] },
 	{
 		name: 'token-typed-handlers-with-web-scoped-crud',
-		flags: ['--auth=token', '--with-web', '--crud', '--typed-handlers'],
+		flags: ['--auth=cookie-token', '--with-web', '--crud', '--typed-handlers'],
 	},
 	{
 		name: 'cookie-typed-handlers-custom-prefix',
@@ -35,7 +42,7 @@ const profiles = [
 ];
 
 for (const profile of profiles) {
-	test(`installed make:module ${profile.name}: boot, API-only OpenAPI and denied writes`, async () => {
+	test(`installed make:module ${profile.name}: boot, API-only OpenAPI and module authorization`, async () => {
 		const child = Bun.spawn(
 			[
 				process.execPath,

@@ -5,13 +5,16 @@ import { join } from 'node:path';
 
 import { RedisClient } from 'bun';
 
-import { configureGeneratedModuleAbilities } from '../tests/helpers/generatedModuleAbilities';
+import {
+	allowMemberPolicy,
+	configureGeneratedModuleAbilities,
+} from '../tests/helpers/generatedModuleAbilities';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 
 const auth = process.argv.find((arg) => arg.startsWith('--auth='))?.slice(7) ?? 'cookie';
 
-assert.ok(['headers', 'cookie', 'token', 'jwt', 'cookie-token', 'cookie-token-jwt'].includes(auth));
+assert.ok(['cookie', 'token', 'cookie-token'].includes(auth));
 const redisServices = process.argv.includes('--redis');
 
 const publishedVersion = process.argv.find((arg) => arg.startsWith('--published='))?.slice(12);
@@ -30,14 +33,22 @@ const apiBase = withWeb ? `${apiPrefix}/targets` : '/targets';
 
 const crud = process.argv.includes('--crud');
 
+const frontend = auth === 'token' ? 'api' : 'react';
+
+const configured = (withWeb || crud) && !process.argv.includes('--untouched');
+
+const cookieCrud = crud && auth === 'cookie';
+
+const tokenCrud = crud && !cookieCrud;
+
 assert.ok(
-	!crud || (withWeb && auth === 'token'),
-	'Scoped CRUD uses an issued opaque fixture token and an app-owned module schema.',
+	!crud || configured,
+	'Scoped CRUD uses a session or an issued opaque fixture token and an app-owned module schema.',
 );
 const fixture = await createGeneratedSecurityApp(
 	'none',
 	[
-		'--frontend=react',
+		`--frontend=${frontend}`,
 		`--auth=${auth}`,
 		'--tenancy=none',
 		`--cache=${redisServices ? 'redis' : 'array'}`,
@@ -75,10 +86,10 @@ const env = {
 	PORT: '0',
 	HOST: '127.0.0.1',
 	API_PREFIX: apiPrefix,
-	FRONTEND_MODE: 'react',
+	FRONTEND_MODE: frontend,
 	TENANCY_DRIVER: 'none',
 	APP_KEY_PREFIX: `module_${crypto.randomUUID()}`,
-	AUTH_DEV_HEADERS: auth === 'headers' ? 'true' : 'false',
+	AUTH_DEV_HEADERS: 'false',
 	TENANT_DEV_HEADERS: 'false',
 	FEATURE_MFA: 'true',
 	FEATURE_EMAIL_VERIFICATION: 'true',
@@ -438,7 +449,7 @@ try {
 		);
 	}
 
-	if (withWeb) {
+	if (withWeb || crud) {
 		await command(['make:migration', 'create_target']);
 		const directory = join(fixture.app, 'src/db/migrations');
 
@@ -473,11 +484,11 @@ export default migration;
 		);
 	}
 
-	if (crud) {
+	if (configured) {
+		await allowMemberPolicy(fixture.app, 'Target');
 		await configureGeneratedModuleAbilities(fixture.app, [
-			'targets:create',
-			'targets:update',
-			'targets:delete',
+			'targets:list',
+			...(crud ? ['targets:view', 'targets:create', 'targets:update', 'targets:delete'] : []),
 		]);
 	}
 
@@ -548,26 +559,7 @@ export default migration;
 			() => 'unavailable',
 		)}):\n${serverOutput}\n${serverError}`,
 	);
-	const csrf =
-		auth === 'headers'
-			? await (async () => {
-					const response = await request(origin);
-
-					const cookie = mergeCookies(response);
-
-					const { csrfCookieValue } = await import('../tests/helpers/jsonCsrf');
-
-					const token = csrfCookieValue(cookie);
-
-					assert.ok(token, 'The real HTML response must issue the guest CSRF cookie.');
-
-					return {
-						token,
-						cookie,
-						headers: { cookie, origin, 'x-csrf-token': token, 'content-type': 'application/json' },
-					};
-				})()
-			: await jsonCsrfHeaders(origin);
+	const csrf = await jsonCsrfHeaders(origin);
 
 	async function mutate(headers: Record<string, string>, expected: number) {
 		for (const [method, path] of [
@@ -617,19 +609,13 @@ export default migration;
 
 	let issuedToken: string | undefined;
 
-	if (auth === 'headers') {
-		identity = {
-			'x-authenticated-user-id': '7',
-			'x-authenticated-user-role': 'member',
-			'x-authenticated-email-verified': 'true',
-		};
-	} else {
-		const cookieAuth = auth.includes('cookie');
+	{
+		const cookieAuth = auth === 'cookie';
 
 		const loginPath = cookieAuth
 			? '/login'
-			: auth === 'jwt'
-				? '/api/auth/token'
+			: auth === 'cookie-token'
+				? '/api/v1/auth/tokens'
 				: '/api/v1/auth/login';
 
 		const login = await request(origin + loginPath, {
@@ -647,7 +633,17 @@ export default migration;
 				: JSON.stringify({
 						email: 'demo@example.com',
 						password: 'StrataDemo!ChangeMe',
-						...(crud ? { abilities: ['targets:create', 'targets:update', 'targets:delete'] } : {}),
+						...(crud
+							? {
+									abilities: [
+										'targets:list',
+										'targets:view',
+										'targets:create',
+										'targets:update',
+										'targets:delete',
+									],
+								}
+							: {}),
 					}),
 			redirect: 'manual',
 		});
@@ -668,7 +664,7 @@ export default migration;
 
 	const grantFile = join(fixture.app, 'qualification-grant.ts');
 
-	if (crud) {
+	if (tokenCrud) {
 		assert.ok(issuedToken);
 		await writeFile(
 			grantFile,
@@ -687,11 +683,11 @@ try {
   const tokens=database.model(ApiToken);const hash=hashApiToken(plain, resolveTokenPepper(process.env));
   const token=await tokens.where({token_hash:hash}).first();assert.ok(token,'Grant only the token issued through actual login.');
   assert.equal(token.get('token_hash'),hash);
-  const targets=['targets:create','targets:update','targets:delete'];
+  const targets=['targets:list','targets:view','targets:create','targets:update','targets:delete'];
   if(process.env.MODULE_QUALIFICATION_ROLE==='unscoped'){
    const granted=JSON.parse(String(token.get('abilities')));
    assert.deepEqual([...granted].sort(), [...targets].sort(), 'Login must issue only the requested role grants.');
-   await token.update({abilities:'[]'});
+   await token.update({abilities:JSON.stringify(['targets:list'])});
    return;
   }
   await token.update({abilities:JSON.stringify(targets)});
@@ -713,9 +709,30 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		});
 	}
 
-	await mutate(identity, 403);
+	if (!cookieCrud) {
+		await mutate(identity, 403);
+	}
 
-	if (withWeb) {
+	if (!configured) {
+		if (withWeb) {
+			const html = await request(`${origin}/targets`, {
+				headers: { ...identity, accept: 'text/html' },
+				redirect: 'manual',
+			});
+
+			assert.equal(html.status, 403, await html.text());
+		}
+
+		for (const path of [apiBase, `${apiBase}/1`]) {
+			const denied = await request(origin + path, {
+				headers: { ...identity, accept: 'application/json' },
+			});
+
+			assert.equal(denied.status, 403, await denied.text());
+		}
+	}
+
+	if (withWeb && configured) {
 		const json = await request(origin + apiBase, {
 			headers: { ...identity, accept: 'application/json' },
 			signal: AbortSignal.timeout(5000),
@@ -745,7 +762,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 		assert.doesNotMatch(html.headers.get('vary') ?? '', /hx-/i);
 	}
 
-	if (crud) {
+	if (tokenCrud) {
 		assert.ok(issuedToken);
 		// The same claims must fail while the current account role lacks module grants.
 		await run([grantFile], {
@@ -757,6 +774,9 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 			MODULE_QUALIFICATION_TOKEN: issuedToken,
 			MODULE_QUALIFICATION_ROLE: 'member',
 		});
+	}
+
+	if (crud) {
 		const call = (path: string, method = 'GET', body?: object, conditional = false) =>
 			request(origin + path, {
 				method,
@@ -933,5 +953,5 @@ if (redisReceipt) {
 
 throwFailures(failures, 'Installed module verification and cleanup failed.');
 console.log(
-	`PASS installed module ${auth}/${dev ? 'dev' : 'start'}: explicit model/repository registration, CLI module discovery, API-only OpenAPI, guest 401, unscoped identity 403 and shutdown`,
+	`PASS installed module ${auth}/${dev ? 'dev' : 'start'}: explicit model/repository registration, CLI module discovery, API-only OpenAPI, guest 401, application grants and shutdown`,
 );

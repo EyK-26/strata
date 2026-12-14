@@ -65,3 +65,37 @@ To expose a custom CLI command, add a loader to the existing `commands` object i
 ```
 
 Run it with `bun strata catalog:refresh`.
+
+## Enable module access
+
+`bun strata make:module Product` registers a deny-by-default policy. After registering
+the model and migrating the table, enable each action in **both** places below.
+Standalone `make:policy` files also deny by default and need explicit registration.
+
+1. For a non-tenanted app, add `roleAbilities` to the existing `auth` object in
+   `src/bootstrap/createApp.ts`. Import `resolveAbilitiesForRole` from
+   `@getstrata/core/auth/abilityCatalog`. This example grants product management
+   only to administrators and retains the standard grants for known roles.
+
+   ```ts
+   roleAbilities: (role: string) => {
+     const grants = resolveAbilitiesForRole(role);
+     if (role === 'admin') {
+       grants.push('products:list', 'products:view', 'products:create', 'products:update', 'products:delete');
+     }
+     return grants;
+   },
+   ```
+
+   With `make:module Product --rls`, grant those abilities to the intended workspace
+   role in `src/config/auth.ts` instead. A platform administrator still needs
+   workspace access. API tokens must also include the required scopes.
+
+2. Implement the corresponding methods in `src/modules/product/policies/ProductPolicy.ts`.
+   For example, in the non-tenanted app above, `create(user: AuthUser | null)`
+   can return `user?.role === 'admin'`. Decide separately for each of `update`,
+   `delete` and `view`. Use the loaded model for record-specific decisions.
+   Both HTML and API collections require `products:list` and call `view`
+   without a record. That decision authorizes the entire list. Scope the query
+   and cache to the permitted audience before returning filtered results.
+   The detail route requires `products:view` and calls `view` with the model.

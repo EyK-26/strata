@@ -375,6 +375,27 @@ describe('makePolicyCommand', () => {
 			expect(source).toContain('class InventoryPolicy extends Policy');
 			expect(source).not.toContain('return true;');
 			expect(source).toContain('return false;');
+			const probe = Bun.spawn(
+				[
+					process.execPath,
+					'--tsconfig-override',
+					join(repoRoot, 'tsconfig.json'),
+					'-e',
+					`
+import assert from "node:assert/strict";
+import InventoryPolicy from ${JSON.stringify(path)};
+const policy=new InventoryPolicy();
+for (const user of [null, {id: 1,role:"member"}, {id: 2,role:"admin"}]){
+for(const action of ["create","view","update","delete"]){
+assert.equal(await policy[action](user,{id:5}),false,action);
+}
+}
+`,
+				],
+				{ cwd: repoRoot, stderr: 'pipe' },
+			);
+
+			expect(await probe.exited, await new Response(probe.stderr).text()).toBe(0);
 			await expect(makePolicyCommand('InventoryPolicy')).rejects.toThrow('already exists');
 			expect(await Bun.file(path).text()).toBe(source);
 		});

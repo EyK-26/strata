@@ -16,7 +16,7 @@ export async function configureGeneratedModuleAbilities(
 	assert.equal(source.split(auth).length, 2, 'Expected one generated auth configuration.');
 	await writeFile(
 		path,
-		'import { ADMIN_ABILITIES, MEMBER_ABILITIES } from ' +
+		'import { resolveAbilitiesForRole } from ' +
 			'"@getstrata/core/auth/abilityCatalog";\n' +
 			source.replace(
 				auth,
@@ -24,9 +24,19 @@ export async function configureGeneratedModuleAbilities(
     create: createStarterAuthServices,
     token: STARTER_AUTH_SERVICES,
     roleAbilities: (role: string) => role === "member"
-      ? [...MEMBER_ABILITIES, ...${JSON.stringify(memberAbilities)}]
-      : role === "admin" ? [...ADMIN_ABILITIES] : [],
+      ? [...resolveAbilitiesForRole(role), ...${JSON.stringify(memberAbilities)}]
+      : resolveAbilitiesForRole(role),
   }`,
 			),
 	);
+}
+
+/** Example business rule for this fixture only. Route checks still enforce scoped grants. */
+export async function allowMemberPolicy(app: string, name: string) {
+	const path = join(app, 'src/modules', name.toLowerCase(), 'policies', `${name}Policy.ts`);
+
+	const source = await readFile(path, 'utf8');
+
+	assert.equal(source.match(/return false;/g)?.length, 4);
+	await writeFile(path, source.replaceAll('return false;', 'return _user?.role === "member";'));
 }

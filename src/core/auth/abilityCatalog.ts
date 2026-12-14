@@ -13,14 +13,13 @@ const ADMIN_ABILITIES = Object.freeze([
 	'audit:export',
 ] as const);
 
-const PLATFORM_ADMIN_ABILITIES = Object.freeze(['*'] as const);
+const defaults = { admin: ADMIN_ABILITIES, member: MEMBER_ABILITIES };
 
-function resolveAbilitiesForRole(role: string | null | undefined): string[] {
-	if (role === 'admin') {
-		return [...PLATFORM_ADMIN_ABILITIES];
-	}
-
-	return [...MEMBER_ABILITIES];
+function resolveAbilitiesForRole(
+	role: string | null | undefined,
+	catalog: { admin: readonly string[]; member: readonly string[] } = defaults,
+): string[] {
+	return role === 'admin' || role === 'member' ? [...catalog[role]] : [];
 }
 
-export { ADMIN_ABILITIES, MEMBER_ABILITIES, PLATFORM_ADMIN_ABILITIES, resolveAbilitiesForRole };
+export { ADMIN_ABILITIES, MEMBER_ABILITIES, resolveAbilitiesForRole };
