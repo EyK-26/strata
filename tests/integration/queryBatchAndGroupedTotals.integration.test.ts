@@ -45,6 +45,10 @@ const transformedRows = defineRepository({
 				throw new Error('Requires individual update');
 			}
 
+			if (operation === 'upsert' && values.label === 'remove') {
+				return { id: values.id };
+			}
+
 			return {
 				...values,
 				label: `${action}:${values.label}`,
@@ -428,5 +432,62 @@ test('upsert cannot silently omit a transformed companion column on conflict', (
 		expect(await repo.upsert({ id: 11, label: 'default' }, ['id'])).toMatchObject({
 			label: 'created:default',
 			bucket: 'index:default',
+		});
+	}));
+
+test('upsert rejects removed update columns and omitted transformed values before SQL', () =>
+	fixture(async (database, statements) => {
+		const repo = database.repository(transformedRows);
+
+		const values = { id: 8, label: 'next' };
+
+		statements.length = 0;
+		await expect(repo.upsert({ ...values, bucket: undefined }, ['id'], ['label'])).rejects.toThrow(
+			'bucket',
+		);
+		await expect(repo.upsert({ ...values, bucket: 'stale' }, ['id'], ['label'])).rejects.toThrow(
+			'bucket',
+		);
+		await expect(repo.upsert({ ...values, label: 'remove' }, ['id'], ['label'])).rejects.toThrow(
+			'label',
+		);
+		await expect(repo.upsert(values, ['id'], ['label', 'bucket', 'deleted_at'])).rejects.toThrow(
+			'deleted_at',
+		);
+		expect(statements).toEqual([]);
+		expect(await repo.findById(8)).toMatchObject({ label: 'eight', bucket: 'a' });
+	}));
+
+test('an explicit update list can exclude unchanged detached values', () =>
+	fixture(async (database) => {
+		const repo = database.repository(transformedRows);
+
+		const record = await repo.upsert(
+			{ id: 8, label: 'updated', deleted_at: new Date('2024-01-01') },
+			['id'],
+			['label', 'bucket'],
+		);
+
+		expect(record).toMatchObject({
+			label: 'created:updated',
+			bucket: 'index:updated',
+			deleted_at: null,
+		});
+	}));
+
+test('a hook may supply a conflict key without adding it to the update list', () =>
+	fixture(async (database) => {
+		await database.execute({
+			text: 'CREATE UNIQUE INDEX unique_batch_key ON batch_contract_rows(id, bucket)',
+			params: [],
+		});
+		const repo = database.repository(transformedRows);
+
+		const values = { id: 11, label: 'first' };
+
+		await repo.upsert(values, ['id']);
+		expect(await repo.upsert(values, ['id', 'bucket'], ['label'])).toMatchObject({
+			label: 'created:first',
+			bucket: 'index:first',
 		});
 	}));

@@ -143,8 +143,41 @@ test('runtime membership in a protected table owner fails startup even without d
 			rolsuper: false,
 			rolbypassrls: false,
 			owns_rls_tables: true,
+			has_privileged_membership: false,
 		});
 		expect(() => assertPostgresRoleCannotBypassRls(member)).toThrow('owns RLS tables');
 		await f.admin.unsafe(`REVOKE ${f.ownerRole} FROM ${f.runtimeRole}`);
 		assertPostgresRoleCannotBypassRls(await inspect());
 	}));
+
+for (const privilege of ['SUPERUSER', 'BYPASSRLS']) {
+	test(`startup rejects direct and transitive membership in a ${privilege} role`, () =>
+		withPostgresProvisioningFixture(async (f) => {
+			const privileged = `${f.runtimeRole}_privileged`;
+
+			await f.admin.unsafe(`CREATE ROLE ${privileged} NOLOGIN ${privilege}`);
+			f.ownRole(privileged);
+			const inspect = () => inspectCurrentPostgresRole(f.runtime);
+
+			await f.admin.unsafe(`GRANT ${f.ownerRole} TO ${f.runtimeRole}`);
+			assertPostgresRoleCannotBypassRls(await inspect());
+
+			for (const member of [f.runtimeRole, f.ownerRole]) {
+				await f.admin.unsafe(`GRANT ${privileged} TO ${member}`);
+				const role = await inspect();
+
+				expect(role).toEqual({
+					rolname: f.runtimeRole,
+					rolsuper: false,
+					rolbypassrls: false,
+					owns_rls_tables: false,
+					has_privileged_membership: true,
+				});
+				expect(() => assertPostgresRoleCannotBypassRls(role)).toThrow(
+					'member of a privileged role',
+				);
+				await f.admin.unsafe(`REVOKE ${privileged} FROM ${member}`);
+				assertPostgresRoleCannotBypassRls(await inspect());
+			}
+		}));
+}

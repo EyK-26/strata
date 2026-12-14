@@ -456,6 +456,17 @@ describe('related target model scopes', () => {
 			expect((await Parent.query().whereHas('far').get()).map((r) => r.id)).toEqual([1, 2]);
 		});
 	});
+	test('a captured belongsTo relation reads its original foreign key after the host changes', async () => {
+		await withModels(async ({ Parent }) => {
+			const parent = await Parent.findOrFail(1);
+
+			const relation = parent.child().snapshot();
+
+			parent.set('child_id', 3);
+			expect((await relation.get())?.id).toBe(1);
+			expect((await parent.child().get())?.id).toBe(3);
+		});
+	});
 	test('lazy collections, singulars, aggregates and bindings retain visibility', async () => {
 		await withModels(async ({ Parent }) => {
 			const parent = await Parent.findOrFail(1);

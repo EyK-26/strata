@@ -518,6 +518,7 @@ describe('Generated application security', () => {
 		expect(role?.rolsuper).toBe(false);
 		expect(role?.rolbypassrls).toBe(false);
 		expect(role?.owns_rls_tables).toBe(false);
+		expect(role?.has_privileged_membership).toBe(false);
 	});
 
 	test('health requires the starter migration marker and read permission', async () => {

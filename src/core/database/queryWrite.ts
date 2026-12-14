@@ -139,9 +139,16 @@ function buildUpsertQuery<TEntity extends object, PrimaryKey extends keyof TEnti
 
 	const conflict = new Set(conflictColumns);
 
-	const updatable = (
-		updateColumns ?? entries.map(([column]) => column).filter((c) => !conflict.has(c))
-	).filter((column) => insertable.has(column));
+	const updatable =
+		updateColumns ?? entries.map(([column]) => column).filter((c) => !conflict.has(c));
+
+	for (const column of updatable) {
+		if (!insertable.has(column)) {
+			throw new TypeError(
+				`Upsert updateColumns includes ${column} without a defined insert value.`,
+			);
+		}
+	}
 
 	const params: unknown[] = [];
 

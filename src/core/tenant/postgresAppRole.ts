@@ -37,6 +37,7 @@ type LivePostgresRole = {
 	rolsuper: boolean;
 	rolbypassrls: boolean;
 	owns_rls_tables: boolean;
+	has_privileged_membership: boolean;
 };
 
 type PostgresAdminOptions = {
@@ -431,7 +432,9 @@ async function dropPostgresTablesAsAdmin(
 }
 
 const POSTGRES_RUNTIME_ROLE_SQL = `SELECT current_user AS rolname, r.rolsuper, r.rolbypassrls,
- EXISTS (SELECT 1 FROM pg_class c WHERE c.relrowsecurity AND pg_has_role(r.oid,c.relowner,'MEMBER')) AS owns_rls_tables
+ EXISTS (SELECT 1 FROM pg_class c WHERE c.relrowsecurity AND pg_has_role(r.oid,c.relowner,'MEMBER')) AS owns_rls_tables,
+ EXISTS (SELECT 1 FROM pg_roles b WHERE (b.rolsuper OR b.rolbypassrls)
+   AND b.oid <> r.oid AND pg_has_role(r.oid,b.oid,'MEMBER')) AS has_privileged_membership
  FROM pg_roles r WHERE r.rolname = current_user`;
 
 async function inspectCurrentPostgresRole(sql: PostgresSql): Promise<LivePostgresRole | null> {
@@ -444,7 +447,13 @@ function assertPostgresRoleCannotBypassRls(
 	role: LivePostgresRole | null,
 	source = 'DATABASE_URL',
 ): void {
-	if (!role || typeof role.owns_rls_tables !== 'boolean') {
+	if (
+		!role ||
+		typeof role.owns_rls_tables !== 'boolean' ||
+		typeof role.has_privileged_membership !== 'boolean' ||
+		typeof role.rolsuper !== 'boolean' ||
+		typeof role.rolbypassrls !== 'boolean'
+	) {
 		throw new Error(
 			`Production startup blocked: could not inspect the live Postgres role for ${source}.`,
 		);
@@ -459,6 +468,12 @@ function assertPostgresRoleCannotBypassRls(
 	if (role.rolsuper || role.rolbypassrls) {
 		throw new Error(
 			`Production startup blocked: ${source} role ${role.rolname} is rolsuper or rolbypassrls. FORCE RLS does not apply. Use a NOBYPASSRLS login role.`,
+		);
+	}
+
+	if (role.has_privileged_membership) {
+		throw new Error(
+			`Production startup blocked: ${source} role ${role.rolname} is a member of a privileged role (SUPERUSER or BYPASSRLS). Revoke direct and indirect memberships.`,
 		);
 	}
 }

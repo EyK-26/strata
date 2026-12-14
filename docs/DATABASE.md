@@ -316,10 +316,16 @@ repository’s `hooks.transformWrite` also applies to bulk writes.
 
 For `repository.upsert(values, conflictColumns, updateColumns?)`, omitting
 `updateColumns` updates all supplied non-conflict columns after transformation.
-An empty list keeps the existing row on conflict. A nonempty list must include
-every non-conflict column added by `transformWrite`. For example, if the hook
-adds `email_digest` to an email change, pass `['email', 'email_digest']`.
-Strata rejects an incomplete list before SQL so the stored digest stays in sync.
+An empty list keeps the existing row on conflict. For a nonempty list, Strata
+rejects the write before SQL if any listed column is missing or `undefined`
+after transformation. The list must also include every non-conflict column
+that `transformWrite` adds or changes.
+
+For example, if the hook derives `email_digest` from `email`, leave the digest
+out of the input and pass `['email', 'email_digest']` as the update list. Strata
+compares the input and transformed values, so it cannot infer a dependency if
+you supply a digest that already equals the hook output. Explicitly include
+both columns to keep them in sync on conflict.
 
 Inside an owned transaction, `lockForUpdate`/`sharedLock` support PostgreSQL row
 locks with wait/nowait/skip-locked options and locking selected tables with `of`.
