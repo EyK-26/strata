@@ -361,9 +361,16 @@ try {
 						handled++;
 						assert.deepEqual(context?.actor, { kind: 'principal', claims: { id: 7 } });
 						assert.deepEqual(context?.tenant, { id: 1, slug: 'packed' });
-						assert.ok(context?.database);
-						assert.equal(context.database.repository(notes).label(), 'one');
-						await context.database.execute({ text: 'SELECT 1', params: [] });
+						assert.equal(context?.database, undefined);
+						assert.ok(context?.withTenantDatabase);
+						await context.withTenantDatabase(async (database) => {
+							assert.equal(database.repository(notes).label(), 'one');
+							const [scope] = await database.execute<{ tenant: string }>({
+								text: "SELECT current_setting('app.tenant_id') AS tenant",
+								params: [],
+							});
+							assert.equal(scope?.tenant, '1');
+						});
 					}
 				}
 				registry.register('packed-job', () => {
