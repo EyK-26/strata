@@ -16,6 +16,8 @@ bunx @getstrata/starter my-app
 
 React apps use browser sessions. Add `--api-tokens` for external clients. Choose `--frontend=api` for a JSON API with opaque tokens. Use `--yes` for unattended generation. Public registration is opt-in with `--registration`. Both starters include MFA and verification.
 
+For optional WebAuthn, use `--passkeys` on either frontend or run `bunx create-strata install:passkeys` in your project. [Passkey setup and recovery](https://github.com/EyK-26/strata/blob/main/docs/PASSKEYS.md).
+
 From the project directory, `bunx create-strata install:api` adds external tokens to React. Use `install:oidc` or `install:saml` for browser sign-in and `install:scim` for provisioning. Review the diff, configure the new environment settings, install dependencies and migrate.
 
 ```bash

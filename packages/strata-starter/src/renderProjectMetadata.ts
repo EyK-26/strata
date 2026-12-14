@@ -38,6 +38,10 @@ function renderPackageJson(
 		devDependencies['@types/react-dom'] = '^19.1.7';
 	}
 
+	if (options.plan?.layers.passkeys) {
+		coreDeps['@simplewebauthn/server'] = '^14.2.0';
+	}
+
 	if (options.plan?.decisions.saml) {
 		coreDeps['@node-saml/node-saml'] = '^5.2.0';
 	}
@@ -84,6 +88,7 @@ function renderLayersManifest(projectName: string, plan: StarterFeaturePlan): st
 				frontend: layers.frontend,
 				database: 'postgres',
 				auth: layers.auth,
+				...(layers.passkeys ? { passkeys: true } : {}),
 				...(layers.registration ? { registration: true } : {}),
 				tenancy: layers.tenancy,
 				cache: layers.cache,

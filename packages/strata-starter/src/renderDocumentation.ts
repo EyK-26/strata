@@ -362,7 +362,7 @@ The starter schema includes \`audit_log\`, with tenant RLS when selected. Write 
 ${renderSupportingToolsReadme(projectName, plan)}${
 		plan.decisions.users
 			? `
-See \`src/config/auth.ts\` for installed guards. Public registration starts ${layers.registration ? 'enabled' : 'disabled'}. Set \`FEATURE_REGISTRATION\` to change it. ${plan.decisions.mfa && plan.decisions.emailVerification ? 'Verify the email address and enroll MFA before using administrator privileges.' : 'Privileged access requires a verified email and MFA. Provide both before enabling administrator access.'}
+${layers.passkeys ? 'Passkeys require the exact HTTPS browser origin in `APP_URL` (localhost HTTP is supported for development). Password recovery clears saved passkeys. Enrolled MFA still applies. Read the [passkey API and recovery guide](https://github.com/EyK-26/strata/blob/main/docs/PASSKEYS.md).\n\n' : ''}See \`src/config/auth.ts\` for installed guards. Public registration starts ${layers.registration ? 'enabled' : 'disabled'}. Set \`FEATURE_REGISTRATION\` to change it. ${plan.decisions.mfa && plan.decisions.emailVerification ? 'Verify the email address and enroll MFA before using administrator privileges.' : 'Privileged access requires a verified email and MFA. Provide both before enabling administrator access.'}
 
 Use \`POST /api/v1/auth/credentials\` with \`{ password }\` to list credentials${plan.decisions.cookie ? ' from a signed-in session with CSRF' : ' with the current API token'}. Send a listed handle in \`revoke\` to remove it.${plan.decisions.rls ? ' The host selects the workspace. Access requires an active membership there.' : ''}
 

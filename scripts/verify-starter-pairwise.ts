@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate';
+import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { starterInstallIdentity } from '../tests/helpers/starterInstallIdentity';
 import {
 	createStarterPairwiseDatabase,
@@ -51,7 +52,7 @@ const receipt = {
 		mailDelivery: false,
 		dockerStartup: false,
 		commandTimeoutMs: 90000,
-		secretOverrides: ['JWT_SECRET', 'TOKEN_HASH_PEPPER'],
+		secretOverrides: ['JWT_SECRET', 'TOKEN_HASH_PEPPER', 'KMS_ENCRYPTION_KEYRING'],
 		databaseIsolation: 'one owned empty database per profile',
 	},
 	archives: {} as unknown,
@@ -274,6 +275,7 @@ try {
 							APP_KEY_PREFIX: `pairwise-${crypto.randomUUID()}`,
 							JWT_SECRET: 'pairwise-owned-jwt-secret-at-least-32',
 							TOKEN_HASH_PEPPER: 'pairwise-owned-token-pepper',
+							KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
 							MAIL_HOST: '127.0.0.1',
 							MAIL_PORT: '1025',
 						});

@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import {
 	generateProject,
 	resolveTemplateRoot,
@@ -281,4 +282,51 @@ test('formatter errors discard the incomplete owned tree before secret creation'
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test('passkeys install explicitly on React and API with immutable schema history', () => {
+	for (const profile of [['--tenancy=rls'], ['--frontend=api']]) {
+		const { read, install, cleanup } = project(profile);
+
+		try {
+			const schema = read('src/db/migrations/0001_starter_schema.ts');
+
+			expect(schema).not.toContain('auth_passkeys');
+			expect(read('package.json')).not.toContain('@simplewebauthn/server');
+			expect(install('install:passkeys')).toContain('src/http/controllers/PasskeyController.ts');
+			expect(install('install:passkeys')).toEqual([]);
+			expect(read('src/db/migrations/0001_starter_schema.ts')).toBe(schema);
+			expect(read('src/db/migrations/0009_install_passkeys.ts')).toContain(
+				'auth_passkey_challenges',
+			);
+			expect(read('package.json')).toContain('@simplewebauthn/server');
+			expect(read('src/http/auth/account.ts')).toContain(
+				'await forgetPasskeys(ports.database, userId)',
+			);
+		} finally {
+			cleanup();
+		}
+	}
+});
+
+test('passkeys are opt-in and require both administrator capabilities', () => {
+	const flags = parseCreateStrataArgs(['shop', '--passkeys', '--yes']);
+
+	const layers = layersFromFlags(flags);
+
+	const plan = compileStarterFeatures(layers);
+
+	expect(plan.layers.passkeys).toBe(true);
+	expect(
+		plan.requirements.filter((item) => item.feature === 'passkeys').map((item) => item.capability),
+	).toEqual(['auth:mfa', 'auth:email-verification']);
+	// @ts-expect-error Reject malformed input from JavaScript consumers.
+	expect(() => compileStarterFeatures({ ...layers, passkeys: 'yes' })).toThrow(
+		'Invalid passkeys setting',
+	);
+	expect(() =>
+		compileStarterFeatures({ ...layers, extras: { ...layers.extras, emailVerification: false } }),
+	).toThrow('Passkeys require');
+	layers.extras.mfa = false;
+	expect(() => compileStarterFeatures(layers)).toThrow('Passkeys require');
 });

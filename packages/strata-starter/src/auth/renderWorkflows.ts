@@ -222,7 +222,7 @@ async function completeSignedPasswordReset(ports: BusinessRequestPorts, services
         throw new Error("Reset account no longer exists.");
       }
 
-      await user.update({ password: await hashPassword(password) });
+${plan.layers.passkeys ? '      await forgetPasskeys(ports.database, userId);\n' : ''}      await user.update({ password: await hashPassword(password) });
       await revokeStoredUserSessions(ports.database, userId, { incrementAuthVersion: true });
     }),
   });

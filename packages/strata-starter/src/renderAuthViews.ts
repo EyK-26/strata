@@ -1,4 +1,5 @@
 import type { StarterFeaturePlan } from './featurePlan.ts';
+import { passkeyPanel } from './renderPasskeys.ts';
 
 function renderSiteCss(): string {
 	return `:root {
@@ -325,7 +326,7 @@ ${
       ) : (
         <>
           <p className="lede">You are signed in as <strong>{pageText(currentUser.email)}</strong>.</p>
-          <p>Add routes in <code>src/modules</code>. This homepage is yours to restyle.</p>
+${plan.layers.passkeys ? passkeyPanel(true) : ''}          <p>Add routes in <code>src/modules</code>. This homepage is yours to restyle.</p>
         </>
       )}
 `
@@ -347,7 +348,7 @@ ${plan.decisions.token ? `      <p className="muted">API token: <code>POST ${pla
 
 export default function Login({ data }: PageProps) {
   return (
-    <AuthForm data={data} title="Sign in" action="/login" submit="Sign in" links={
+${plan.layers.passkeys ? '<>' : ''}    <AuthForm data={data} title="Sign in" action="/login" submit="Sign in" links={
       <>
         {Boolean(data.registrationEnabled) && <a href="/register">Create account</a>}
         <a href="/forgot-password">Forgot password</a>
@@ -355,7 +356,7 @@ ${plan.decisions.github ? '        <a href="/auth/github">Sign in with GitHub</a
     }>
       <Field data={data} name="email" label="Email" type="email" autoComplete="username" />
       <Field data={data} name="password" label="Password" type="password" autoComplete="current-password" />
-    </AuthForm>
+    </AuthForm>${plan.layers.passkeys ? passkeyPanel(false) + '</>' : ''}
   );
 }
 `,

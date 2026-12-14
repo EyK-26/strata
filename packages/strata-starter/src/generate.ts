@@ -68,6 +68,7 @@ import {
 	renderUserFactory,
 	renderUserModel,
 } from './renderModels.ts';
+import { renderPasskeyBrowser } from './renderPasskeys.ts';
 import { renderHttpTest } from './renderTesting.ts';
 import {
 	renderWorkTrackerDomain,
@@ -289,6 +290,11 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 
 	if (decisions.serverViews) {
 		writeText(join(targetDir, 'public/assets/site.css'), renderSiteCss());
+
+		if (plan.layers.passkeys) {
+			writeText(join(targetDir, 'public/assets/passkeys.js'), renderPasskeyBrowser());
+		}
+
 		for (const [path, source] of Object.entries(renderReactPages(plan, projectName))) {
 			writeText(join(targetDir, path), source);
 		}

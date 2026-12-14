@@ -28,6 +28,7 @@ interface ParsedFlags {
 	projectName?: string;
 	frontend?: FrontendMode;
 	apiTokens?: boolean;
+	passkeys?: boolean;
 	registration?: boolean;
 	tenancy?: TenancyLayer;
 	cache?: CacheLayer;
@@ -45,6 +46,7 @@ Scaffold a PostgreSQL app. React uses browser sessions. API-only apps use
 opaque bearer tokens. Pass --yes to accept defaults without the wizard.
 
 Inside a generated project:
+  bunx create-strata install:passkeys    Add optional passkeys
   bunx create-strata install:api     Add external API tokens
   bunx create-strata install:oidc    Add OpenID Connect to React
   bunx create-strata install:saml    Add SAML to React
@@ -57,6 +59,7 @@ Options:
   --cache             array | redis
   --queue             sync | redis
   --mail              log | smtp
+  --passkeys          Offer WebAuthn alongside password login
   --registration      Allow public signup (off by default)
   Email verification and MFA enrollment are always available. Admins require both.
   --scim / --no-scim
@@ -159,6 +162,11 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 			throw new Error(
 				'--auth was removed. Use React sessions by default, --frontend=api for tokens, or --api-tokens to add tokens to React.',
 			);
+		}
+
+		if (arg === '--passkeys') {
+			flags.passkeys = true;
+			continue;
 		}
 
 		if (arg === '--registration' || arg === '--no-registration') {
@@ -382,6 +390,7 @@ function dropInapplicableExtras(layers: StarterLayers, flags: ParsedFlags): void
 function applyFlagOverrides(base: StarterLayers, flags: ParsedFlags): StarterLayers {
 	const next: StarterLayers = {
 		...base,
+		...(flags.passkeys ? { passkeys: true } : {}),
 		...(flags.registration !== undefined ? { registration: flags.registration } : {}),
 		tenancy: flags.tenancy ?? base.tenancy,
 		cache: flags.cache ?? base.cache,

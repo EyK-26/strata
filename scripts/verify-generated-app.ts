@@ -69,6 +69,13 @@ const CASES: Array<{ name: string; flags: string[]; installers?: string[] }> = [
 		flags: ['--frontend=react', '--tenancy=rls', '--mfa', '--email-verification'],
 	},
 	{ name: 'defaults', flags: [] },
+	{ name: 'api-passkeys', flags: ['--frontend=api', '--passkeys'] },
+	{ name: 'react-passkeys', flags: ['--passkeys'] },
+	{
+		name: 'react-rls-token-passkeys-installed',
+		flags: ['--tenancy=rls', '--api-tokens'],
+		installers: ['install:passkeys'],
+	},
 	{
 		name: 'react-rls-installed',
 		flags: ['--frontend=react', '--tenancy=rls'],

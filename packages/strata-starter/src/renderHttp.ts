@@ -2,6 +2,7 @@ import type { RenderedHttpFeature } from './controllerActions.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
 import { renderAuthHttp, renderHomeHttp } from './renderAuthFlows.ts';
 import { renderBillingHttp } from './renderIntegrations.ts';
+import { renderPasskeys } from './renderPasskeys.ts';
 import { renderScimHttp } from './renderScim.ts';
 import { renderWorkTrackerHttp } from './renderWorkTracker.ts';
 
@@ -10,6 +11,7 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 	const features = [
 		...(plan.decisions.serverViews ? [renderHomeHttp()] : []),
 		renderAuthHttp(plan),
+		...(plan.layers.passkeys ? [renderPasskeys(plan)] : []),
 		...(plan.decisions.workTracker ? [renderWorkTrackerHttp()] : []),
 		renderScimHttp(plan),
 		renderBillingHttp(plan),
@@ -22,6 +24,9 @@ export function renderHttpFiles(plan: StarterFeaturePlan): Readonly<Record<strin
 
 	const imports = {
 		api: [
+			...(plan.layers.passkeys
+				? ['import { passkeyRoutes } from "../http/controllers/PasskeyController.ts";']
+				: []),
 			...(plan.decisions.users
 				? [
 						'import { AuthController } from "../http/controllers/AuthController.ts";',

@@ -104,7 +104,7 @@ export function renderAuthHttp(plan: StarterFeaturePlan): RenderedHttpFeature | 
 		...(context.mfa ? ['enrollMfa'] : []),
 	];
 
-	const helpers = `${imports}
+	const helpers = `${plan.layers.passkeys ? 'import { forgetPasskeys } from "@getstrata/bootstrap/auth/passkeys";\n' : ''}${imports}
 ${renderAuthHelpers(context)}
 ${renderMfaEnrollment(context.mfa)}
 export { ${helperNames.join(', ')} };

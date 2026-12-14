@@ -197,6 +197,11 @@ test('workspace storefront and account recovery', async () => {
 		assert.ok(drained > 0);
 		assert.equal((await db`select exception from failed_job`).length, 0);
 		assert.ok((await mail('Order received')).includes(winner));
+		// Seed credential metadata for the buyer and an unrelated account before recovery.
+		await db`INSERT INTO auth_passkeys(id,user_id,name,public_key,counter,device_type,backed_up)
+			VALUES('buyer',2,'Laptop','fixture',0,'singleDevice',false),('other',3,'Phone','fixture',0,'singleDevice',false)`;
+		await db`INSERT INTO auth_passkey_challenges(user_id,purpose,workspace,auth_version,challenge,expires_at)
+			SELECT id,'session',tenant_id::text,auth_version,'fixture',now()+interval '5 minutes' FROM users WHERE id IN (2,3)`;
 		await guest('forgot-password', { email: buyer });
 		const signed = new URL((await mail('Reset your password')).match(/https?:\/\/[^\s]+/)![0]);
 		assert.equal(signed.origin, origin);
@@ -214,6 +219,8 @@ test('workspace storefront and account recovery', async () => {
 			headers: { ...tenant, origin, cookie },
 			body: new URLSearchParams({ _token: csrf, email: buyer, password: replacement }),
 		});
+		assert.deepEqual((await db`SELECT user_id FROM auth_passkeys`).map((row: {user_id: number}) => row.user_id), [3]);
+		assert.deepEqual((await db`SELECT user_id FROM auth_passkey_challenges`).map((row: {user_id: number}) => row.user_id), [3]);
 		await request('/api/products', 401, { headers: member });
 		await request('/api/products', 200, { headers: await authenticate(buyer, '1', replacement) });
 	} finally {

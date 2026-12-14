@@ -215,14 +215,34 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	return statements;
 }
 
+const passkeyTables = ['auth_passkey_challenges', 'auth_passkeys'];
+
+function passkeyStatements(plan: StarterFeaturePlan) {
+	return [
+		'CREATE TABLE auth_passkeys (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name VARCHAR(80) NOT NULL, public_key TEXT NOT NULL, counter BIGINT NOT NULL, device_type TEXT NOT NULL, backed_up BOOLEAN NOT NULL)',
+		'CREATE INDEX auth_passkeys_owner ON auth_passkeys(user_id)',
+		'CREATE TABLE auth_passkey_challenges (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, purpose TEXT NOT NULL, workspace TEXT NOT NULL, auth_version INTEGER NOT NULL, challenge TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL, PRIMARY KEY (user_id,purpose))',
+		...(plan.decisions.rls
+			? passkeyTables.flatMap((table) => [
+					`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
+					`ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+					`CREATE POLICY ${table}_owner ON ${table} USING (user_id::text = app_bypass_identifier()) WITH CHECK (user_id::text = app_bypass_identifier())`,
+				])
+			: []),
+	];
+}
+
 function renderStarterSchemaMigration(plan: StarterFeaturePlan): string {
-	const statements = starterSchemaStatements(plan);
+	const statements = [
+		...starterSchemaStatements(plan),
+		...(plan.layers.passkeys ? passkeyStatements(plan) : []),
+	];
 
 	const upCalls = statements
 		.map((sql) => `    await db.unsafe(${JSON.stringify(sql)});`)
 		.join('\n');
 
-	const downCalls = dropTables(plan)
+	const downCalls = [...(plan.layers.passkeys ? passkeyTables : []), ...dropTables(plan)]
 		.map((table) => `    await db.unsafe("DROP TABLE IF EXISTS ${table} CASCADE");`)
 		.join('\n');
 
@@ -556,6 +576,11 @@ function renderCapabilityMigration(before: StarterFeaturePlan, after: StarterFea
 	const up: string[] = [];
 
 	const down: string[] = [];
+
+	if (after.layers.passkeys && !before.layers.passkeys) {
+		up.push(...passkeyStatements(after));
+		down.push(...passkeyTables.map((table) => `DROP TABLE ${table}`));
+	}
 
 	if (after.decisions.token && !before.decisions.token) {
 		up.push(tokenTable(after));

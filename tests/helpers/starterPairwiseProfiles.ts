@@ -37,6 +37,7 @@ export const starterPairwiseDimensions: readonly Dimension[] = Object.freeze(
 		{ key: 'queue', values: QUEUE_DRIVERS },
 		{ key: 'mail', values: MAIL_DRIVERS },
 		...extras.map((key) => ({ key: `extras.${key}`, values: [false, true] })),
+		{ key: 'passkeys', values: [false, true] },
 		{ key: 'docker.enabled', values: [false, true] },
 		...DOCKER_SERVICE_NAMES.map((key) => ({
 			key: `docker.services.${key}`,
@@ -71,6 +72,7 @@ export type StarterPairwiseInventory = Readonly<{
 
 function layers(selection: Selection): StarterLayers {
 	return {
+		passkeys: selection.passkeys === true,
 		frontend: selection.frontend as StarterLayers['frontend'],
 		auth: selection.auth as StarterLayers['auth'],
 		tenancy: selection.tenancy as StarterLayers['tenancy'],
@@ -183,7 +185,7 @@ export const starterHighRiskSeeds = Object.freeze([
 
 /**
  * Compiler constraints depend on authentication and frontend. For each fixed pair,
- * enumerate at most 12 selector completions with other toggles off.
+ * enumerate at most 12 selector completions including mandatory assurance capabilities for passkeys.
  * Compiler rejection is authoritative; no full Cartesian profile set is built.
  */
 function completions(fixed: Selection): { candidates: Record<string, Value>[]; reasons: string[] } {
@@ -193,7 +195,13 @@ function completions(fixed: Selection): { candidates: Record<string, Value>[]; r
 
 	for (const frontend of fixed.frontend === undefined ? FRONTENDS : [fixed.frontend]) {
 		for (const auth of fixed.auth === undefined ? AUTH_STACKS : [fixed.auth]) {
-			const candidate = { ...defaults, ...fixed, frontend, auth };
+			const candidate: Record<string, Value> = {
+				...defaults,
+				...(fixed.passkeys ? { 'extras.mfa': true, 'extras.emailVerification': true } : {}),
+				...fixed,
+				frontend,
+				auth,
+			};
 
 			try {
 				compileStarterFeatures(layers(candidate));

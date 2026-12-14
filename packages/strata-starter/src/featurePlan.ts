@@ -23,11 +23,13 @@ type Immutable<T> = { readonly [K in keyof T]: Immutable<T[K]> };
 
 export interface FeatureRequirement {
 	readonly feature:
-		keyof CorporateExtras | 'tenancy:rls' | 'reference:work-tracker' | 'auth:accounts';
+		keyof CorporateExtras | 'passkeys' | 'tenancy:rls' | 'reference:work-tracker' | 'auth:accounts';
 	readonly capability:
 		| 'database:postgres'
 		| 'auth:cookie'
 		| 'auth:users'
+		| 'auth:mfa'
+		| 'auth:email-verification'
 		| 'tenancy:enabled'
 		| 'config:signed-urls'
 		| 'frontend:react';
@@ -200,6 +202,27 @@ export function compileStarterFeatures(
 		}
 	}
 
+	if (input.passkeys !== undefined && typeof input.passkeys !== 'boolean') {
+		throw new Error('Invalid passkeys setting.');
+	}
+
+	if (input.passkeys) {
+		requirements.push(
+			{ feature: 'passkeys', capability: 'auth:mfa' },
+			{ feature: 'passkeys', capability: 'auth:email-verification' },
+		);
+
+		if (
+			!input.extras.mfa ||
+			!input.extras.emailVerification ||
+			!['cookie', 'cookie-token', 'token'].includes(input.auth)
+		) {
+			conflicts.push(
+				'Passkeys require a password starter with MFA and email verification available.',
+			);
+		}
+	}
+
 	if (conflicts.length) {
 		throw new Error(`Invalid starter feature plan: ${conflicts.join(' ')}`);
 	}
@@ -209,6 +232,7 @@ export function compileStarterFeatures(
 	}
 
 	const layers = Object.freeze({
+		...(input.passkeys ? { passkeys: true } : {}),
 		...(input.registration === true ? { registration: true } : {}),
 		frontend: input.frontend,
 		auth: input.auth,
