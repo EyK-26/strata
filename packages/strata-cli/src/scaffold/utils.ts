@@ -68,7 +68,12 @@ async function scaffoldChoices(): Promise<{ views?: boolean; tenancy?: string } 
 		return undefined;
 	}
 
-	return (await import(pathToFileURL(path).href)).default;
+	const config = (await import(pathToFileURL(path).href)).default;
+
+	return {
+		tenancy: config.tenancy,
+		views: config.frontend === undefined ? config.views : config.frontend === 'react',
+	};
 }
 
 function webViewsDirectory(pluralSlug: string): string {

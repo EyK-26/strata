@@ -87,21 +87,5 @@ export function ${kind}Routes(${routes.length ? 'context' : '_context'}: ModuleR
 `;
 	}
 
-	files['routes/index.ts'] =
-		`import { buildApplicationRoutes } from "@getstrata/bootstrap/application";
-import type { AppDependencies, AppModule } from "@getstrata/bootstrap/contracts";
-import type { FrontendMode } from "@getstrata/core/runtime/frontendMode";
-import { apiRoutes } from "./api.ts";
-import { webRoutes } from "./web.ts";
-
-/** App routes use the same kernel and middleware boundaries as optional modules. */
-export function applicationRoutes(dependencies: AppDependencies, modules: readonly AppModule[], options: { frontend: FrontendMode }) {
-  return buildApplicationRoutes(dependencies, [
-    ...modules,
-    { name: "application", routes: apiRoutes, webRoutes },
-  ], options);
-}
-`;
-
 	return files;
 }

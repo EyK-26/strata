@@ -21,7 +21,8 @@ for (const args of [
 		expect(example).toContain('createApp({ environment, migrate: false })');
 		expect(example).toContain('await app.stop()');
 		expect(example).toContain('TEST_DATABASE_URL');
-		expect(example).toContain('REDIS_URL: ""');
+		expect(example).toContain(`testEnvironment(process.env, { rls: ${plan.decisions.rls} })`);
+		expect(example).not.toContain('...process.env');
 		expect(example.includes('const page =')).toBe(plan.decisions.serverViews);
 		expect(example.includes('browser.withCsrf()')).toBe(plan.decisions.users);
 		expect(example.includes('TEST_OPERATIONS_DATABASE_URL')).toBe(plan.decisions.rls);

@@ -1,0 +1,113 @@
+import { expect, test } from 'bun:test';
+
+import { applicationRoutes, readyAfterMigration } from '../../src/bootstrap/application';
+import { defineAuth } from '../../src/bootstrap/auth/accounts';
+import { ServiceContainer } from '../../src/bootstrap/contracts';
+import { testEnvironment } from '../../src/bootstrap/testing';
+
+import { createMockDependencies } from './testHelpers';
+
+test('guard selection is immutable and drives every credential flag', () => {
+	const guards: ('api' | 'session')[] = ['api', 'session'];
+
+	const auth = defineAuth({ guards, oidc: true });
+
+	guards.pop();
+	expect(auth).toEqual({
+		guards: ['api', 'session'],
+		oidc: true,
+		users: true,
+		signedUrls: true,
+		cookie: true,
+		token: true,
+		jwt: false,
+	});
+	expect(Object.isFrozen(auth.guards)).toBe(true);
+	expect(defineAuth({ guards: ['jwt'] })).toMatchObject({
+		users: true,
+		jwt: true,
+		cookie: false,
+		token: false,
+	});
+	expect(defineAuth({ guards: [] })).toMatchObject({
+		users: false,
+		signedUrls: false,
+		cookie: false,
+		token: false,
+		jwt: false,
+	});
+	expect(() => defineAuth({ guards: ['api', 'api'] })).toThrow('distinct');
+	// @ts-expect-error An unsupported guard must fail at runtime for JavaScript consumers too.
+	expect(() => defineAuth({ guards: ['other'] })).toThrow('distinct');
+});
+
+test('app and module routes share API prefixes while only React apps mount browser routes', () => {
+	const handler = () => new Response('ok');
+
+	const routes = applicationRoutes({
+		api: () => ({ '/item': { GET: handler } }),
+		web: () => ({ '/home': { GET: handler } }),
+	});
+
+	const modules = [{ name: 'shop', routes: () => ({ '/shop': { GET: handler } }) }];
+
+	for (const frontend of ['api', 'react'] as const) {
+		const map = routes(createMockDependencies(new ServiceContainer()), modules, { frontend });
+
+		expect(Object.keys(map).some((path) => path.endsWith('/item'))).toBe(true);
+		expect(Object.keys(map).some((path) => path.endsWith('/shop'))).toBe(true);
+		expect(Object.hasOwn(map, '/home')).toBe(frontend === 'react');
+	}
+});
+
+test('readiness checks one bound migration through the supplied session', async () => {
+	const ready = readyAfterMigration("schema'v1");
+
+	const execute = async (statement: unknown) => {
+		expect(statement).toEqual({
+			text: 'SELECT name FROM framework_migrations WHERE name = $1',
+			params: ["schema'v1"],
+		});
+
+		return [];
+	};
+
+	expect(await ready({ execute })).toBe(false);
+	expect(await ready({ execute: async () => Array(1) })).toBe(true);
+});
+
+test('test setup never falls back to deployment databases or Redis', () => {
+	const input = {
+		DATABASE_URL: 'live',
+		APP_DATABASE_URL: 'live',
+		OPERATIONS_DATABASE_URL: 'live',
+		MIGRATION_DATABASE_URL: 'live',
+		REDIS_URL: 'live',
+		AUTH_DEV_HEADERS: 'true',
+	};
+
+	expect(testEnvironment(input, { rls: false })).toBeUndefined();
+	const fixture = { ...input, TEST_DATABASE_URL: ' test ' };
+
+	expect(testEnvironment(fixture, { rls: true })).toBeUndefined();
+	const environment = testEnvironment(
+		{ ...fixture, TEST_OPERATIONS_DATABASE_URL: ' ops ' },
+		{ rls: true },
+	);
+
+	expect(environment).toMatchObject({
+		APP_DATABASE_URL: 'test',
+		DATABASE_URL: 'test',
+		OPERATIONS_DATABASE_URL: 'ops',
+		CACHE_DRIVER: 'memory',
+		QUEUE_DRIVER: 'sync',
+		MAIL_DRIVER: 'log',
+		REDIS_URL: '',
+		AUTH_DEV_HEADERS: 'false',
+	});
+	expect(environment?.MIGRATION_DATABASE_URL).toBeUndefined();
+	expect(
+		testEnvironment({ ...fixture, TEST_OPERATIONS_DATABASE_URL: 'ops' }, { rls: false })
+			?.OPERATIONS_DATABASE_URL,
+	).toBeUndefined();
+});

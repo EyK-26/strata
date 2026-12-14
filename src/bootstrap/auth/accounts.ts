@@ -42,6 +42,36 @@ export type AccountServicesOptions = Omit<
 	readonly passwordConfirmation?: PasswordConfirmWriteOptions;
 };
 
+type AccountGuard = 'api' | 'jwt' | 'session';
+
+/** Select credentials once. An empty list creates a guest application. */
+export function defineAuth(
+	config: Pick<AuthRuntimeFeatures, 'github' | 'oidc' | 'scim' | 'saml'> & {
+		readonly guards: readonly AccountGuard[];
+	},
+) {
+	const guards = Object.freeze([...config.guards]);
+
+	if (
+		new Set(guards).size !== guards.length ||
+		guards.some((guard) => !['api', 'jwt', 'session'].includes(guard))
+	) {
+		throw new TypeError('Expected distinct api, jwt or session guards.');
+	}
+
+	const users = guards.length > 0;
+
+	return Object.freeze({
+		...config,
+		guards,
+		users,
+		signedUrls: users,
+		cookie: guards.includes('session'),
+		token: guards.includes('api'),
+		jwt: guards.includes('jwt'),
+	});
+}
+
 export type AccountRuntime = ReturnType<typeof createAuthRuntimeConfig>;
 
 export type AccountConfig = AuthRuntimeFeatures & {

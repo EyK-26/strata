@@ -714,7 +714,8 @@ describe('create-strata generate', () => {
 		expect(existsSync(join(app, 'src/modules/site/index.ts'))).toBe(false);
 		const healthBootstrap = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
-		expect(healthBootstrap).toContain('framework_migrations');
+		expect(healthBootstrap).toContain('readyAfterMigration("0001_starter_schema")');
+		expect(healthBootstrap).toContain('applicationRoutes({ api: apiRoutes, web: webRoutes })');
 		expect(healthBootstrap).toContain('0001_starter_schema');
 		expect(healthBootstrap).not.toContain('runWithMigrationBypass');
 
@@ -1138,7 +1139,8 @@ describe('create-strata generate', () => {
 		expect(site).not.toContain('/health');
 		const healthBootstrap = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
-		expect(healthBootstrap).toContain('framework_migrations');
+		expect(healthBootstrap).toContain('readyAfterMigration("0001_starter_schema")');
+		expect(healthBootstrap).toContain('applicationRoutes({ api: apiRoutes, web: webRoutes })');
 		expect(healthBootstrap).toContain('0001_starter_schema');
 		expect(healthBootstrap).not.toContain('runWithMigrationBypass');
 		expect(site).not.toContain('runWithMigrationBypass');
@@ -2049,7 +2051,7 @@ export default probeModule;
 			expect(composition).toContain('defineApp({');
 			const config = await readFile(join(app, 'src/config/app.ts'), 'utf8');
 
-			expect(config).toContain('"views": true');
+			expect(config).toContain('"frontend": "react"');
 			expect(existsSync(join(app, 'src/bootstrap/providers/view.ts'))).toBe(false);
 			const site = await readFile(join(app, 'src/http/controllers/HomeController.ts'), 'utf8');
 

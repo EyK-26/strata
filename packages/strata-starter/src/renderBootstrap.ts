@@ -20,19 +20,20 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 	};
 
 	return `/** Application choices; secrets and deployment values belong in the environment. */
-export default ${JSON.stringify({ frontend: layers.frontend, tenancy: layers.tenancy, views: decisions.serverViews, scim: layers.extras.scim, metrics: layers.extras.metrics, defaults }, null, 2)} as const;
+export default ${JSON.stringify({ frontend: layers.frontend, tenancy: layers.tenancy, scim: layers.extras.scim, metrics: layers.extras.metrics, defaults }, null, 2)} as const;
 `;
 }
 
 function renderCreateAppTs(plan: StarterFeaturePlan): string {
-	return `import { defineApp, type BootstrappedApp, type BootstrapOptions } from "@getstrata/bootstrap/application";
+	return `import { applicationRoutes, defineApp, readyAfterMigration, type BootstrappedApp, type BootstrapOptions } from "@getstrata/bootstrap/application";
 import { resolve } from "node:path";
 import config from "../config/app.ts";
 import paths from "../../strata.config.ts";
 import { databaseOptions } from "./database.ts";
 import { createStarterAuthServices, STARTER_AUTH_SERVICES } from "./auth.ts";
 import { modelDefinitions${plan.decisions.workTracker ? ', repositoryDefinitions' : ''} } from "../models/register.ts";
-import { applicationRoutes } from "../routes/index.ts";
+import { apiRoutes } from "../routes/api.ts";
+import { webRoutes } from "../routes/web.ts";
 import { policies } from "../policies/register.ts";
 import { migrate } from "../db/migrate.ts";
 import { listeners } from "../outbox/registry.ts";
@@ -46,15 +47,11 @@ const { bootstrapApp, createApp, createAppServer } = defineApp({
   auth: { create: createStarterAuthServices, token: STARTER_AUTH_SERVICES },
   models: modelDefinitions,
   policies,
-  routes: applicationRoutes,${plan.decisions.workTracker ? '\n  repositories: repositoryDefinitions,' : ''}
+  routes: applicationRoutes({ api: apiRoutes, web: webRoutes }),${plan.decisions.workTracker ? '\n  repositories: repositoryDefinitions,' : ''}
   migrate,
   ensureDatabase: ensureAppDatabase,
   outbox: { listeners${plan.decisions.workTracker ? ', token: WORK_TRACKER_OUTBOX' : ''} },
-  health: async database => {
-    const applied = await database.execute({ text: "SELECT name FROM framework_migrations WHERE name = '0001_starter_schema'", params: [] });
-
-    return applied.length === 1;
-  },
+  health: readyAfterMigration("0001_starter_schema"),
 });
 
 export { bootstrapApp, createApp, createAppServer };

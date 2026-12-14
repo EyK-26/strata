@@ -4,6 +4,30 @@ Strata gives Bun and TypeScript applications a familiar model, controller, reque
 and policy workflow. Start with `create-strata`, then edit application code in your
 own project. Models describe attributes; migrations describe the database schema.
 
+## Where to make a change
+
+Start with the [generator guide](GENERATORS.md). For a resource with a model,
+factory, seeder, migration and controller, run
+`bun strata make:model Product -mfsc --resource`. Implement the controller actions
+and review the migration before exposing the routes.
+
+| Task                   | Application code                                                                                       | When to extend the framework                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| Start the app          | `src/bootstrap/createApp.ts` binds modules, policies and models once                                   | Register a provider for shared services with a lifetime                   |
+| Configure the app      | Choose the frontend and tenancy in `src/config/app.ts`. Put deployment values in the environment       | Supply an explicit environment for each boot                              |
+| Choose credentials     | `src/config/auth.ts` lists guards with `defineAuth`. The API guard accepts opaque tokens               | Use the installer for capability changes that also need schema and routes |
+| Load related data      | Define model fields and relationships in `src/models`                                                  | Add a repository for reusable queries across actions                      |
+| Handle requests        | Inject the ports a controller needs and use a form request for input                                   | Share middleware across routes with the same requirements                 |
+| Register endpoints     | Edit `src/routes/api.ts` or `src/routes/web.ts`. React mounts browser routes                           | Use a module for independently registered routes and providers            |
+| Authorize an operation | Bind a resource policy in `src/policies/register.ts`                                                   | Separate tenant membership from platform privileges                       |
+| Evolve data            | Pair a migration with factory fixtures                                                                 | Set `readyAfterMigration` to the migration required to serve traffic      |
+| Run background work    | Use an event for a fact and a job for work. Register durable listeners in `src/outbox/registry.ts`     | Use the transactional outbox when delivery must survive a restart         |
+| Test HTTP              | Give `tests/http.test.ts` a migrated `TEST_DATABASE_URL` and, with RLS, `TEST_OPERATIONS_DATABASE_URL` | Pass a custom start function to `createTestApp` for alternate providers   |
+
+For library authors, the [API reference](API-REFERENCE.md) lists package entry
+points. Prefer the narrow imports shown in generated files. For example, an
+application model only needs `@getstrata/core/database/model`.
+
 ## Scaffold
 
 ```bash
@@ -97,7 +121,6 @@ src/
   policies/               Authorization rules
   routes/api.ts           JSON endpoints
   routes/web.ts           Browser endpoints
-  routes/index.ts         Startup route composition
   db/migrations/          File-based schema changes
   jobs/                   Queue jobs
   listeners/              Event listeners
