@@ -1,6 +1,14 @@
 /** Resolves the abilities an account's current role grants. */
 type RoleAbilityResolver = (role: string) => readonly string[];
 
+/** Only recognized roles may select a grant list from the supplied catalog. */
+function catalogAbilities(
+	role: string | null | undefined,
+	catalog: { admin: readonly string[]; member: readonly string[] },
+): string[] {
+	return role === 'admin' || role === 'member' ? [...catalog[role]] : [];
+}
+
 const WILDCARD = '*';
 
 /**
@@ -23,4 +31,4 @@ function scopeTokenAbilities(claimed: readonly string[], granted: readonly strin
 }
 
 export type { RoleAbilityResolver };
-export { scopeTokenAbilities };
+export { catalogAbilities, scopeTokenAbilities };

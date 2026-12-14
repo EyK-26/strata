@@ -1,3 +1,5 @@
+import { catalogAbilities } from './tokenAbilityScope';
+
 const MEMBER_ABILITIES = Object.freeze([
 	'profile:read',
 	'auth:tokens:read',
@@ -15,11 +17,8 @@ const ADMIN_ABILITIES = Object.freeze([
 
 const defaults = { admin: ADMIN_ABILITIES, member: MEMBER_ABILITIES };
 
-function resolveAbilitiesForRole(
-	role: string | null | undefined,
-	catalog: { admin: readonly string[]; member: readonly string[] } = defaults,
-): string[] {
-	return role === 'admin' || role === 'member' ? [...catalog[role]] : [];
+function resolveAbilitiesForRole(role: string | null | undefined): string[] {
+	return catalogAbilities(role, defaults);
 }
 
 export { ADMIN_ABILITIES, MEMBER_ABILITIES, resolveAbilitiesForRole };
