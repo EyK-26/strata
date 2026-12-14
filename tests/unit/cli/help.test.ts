@@ -25,6 +25,9 @@ describe('helpCommand', () => {
 		expect(output.logs[0]).toContain('route:list');
 		expect(output.logs[0]).toContain('openapi:check');
 		expect(output.logs[0]).toContain('migrate:status');
+		for (const command of Object.keys(scaffoldCommands)) {
+			expect(output.logs[0]).toContain(`- ${command} —`);
+		}
 	});
 });
 
