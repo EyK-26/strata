@@ -42,6 +42,8 @@ async function until(predicate: () => boolean): Promise<void> {
 	}
 }
 
+const visibilityMs = 120;
+
 async function fixture(
 	work: (context: {
 		client: RedisClient;
@@ -64,7 +66,7 @@ async function fixture(
 	const registry = new JobRegistry();
 
 	const worker = createQueueWorker(redisUrl, persistence.services, registry, {
-		runtime: { queueKeys: keys, visibilityMs: 120, concurrency: 2 },
+		runtime: { queueKeys: keys, visibilityMs, concurrency: 2 },
 		retryPolicy: { maxAttempts: 1, backoffMs: 0 },
 	});
 
@@ -175,6 +177,8 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 		await fixture(async ({ worker, registry, add, client, key }) => {
 			const gate = latch();
 
+			const signals: AbortSignal[] = [];
+
 			let started = 0;
 
 			let finished = 0;
@@ -183,7 +187,12 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 				'bounded',
 				() =>
 					new (class extends Job {
-						async handle() {
+						async handle(_payload: object, context?: JobContext) {
+							if (!context) {
+								throw new Error('Expected attempt context');
+							}
+
+							signals.push(context.signal);
 							started++;
 							await gate.promise;
 							finished++;
@@ -192,7 +201,8 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 			);
 			await add({});
 			await add({});
-			await add({});
+			const untouched = await add({});
+
 			const run = worker.run();
 
 			try {
@@ -208,7 +218,13 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 					'10',
 				])) as Array<[string, string, number, number]>;
 
+				// Delivery count alone cannot show whether either heartbeat has stopped.
 				expect(pending).toHaveLength(2);
+				for (const [, owner, idle] of pending) {
+					expect(Number(idle), 'Reservation expired for ' + owner).toBeLessThan(visibilityMs);
+				}
+
+				expect(signals.map((signal) => signal.reason)).toEqual([undefined, undefined]);
 				expect(new Set(pending.map((entry) => entry[1])).size).toBe(2);
 				expect(pending.every((entry) => Number(entry[3]) === 1)).toBe(true);
 				expect(started).toBe(2);
@@ -219,6 +235,13 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 				await run;
 				expect(finished).toBe(2);
 				expect(worker.isRunning()).toBe(false);
+				expect(signals.map((signal) => signal.reason)).toEqual([undefined, undefined]);
+				expect(
+					await client.send('XPENDING', [streamQueueKey(key), STREAM_GROUP, '-', '+', '10']),
+				).toEqual([]);
+				expect(
+					await client.send('XRANGE', [streamQueueKey(key), String(untouched), String(untouched)]),
+				).toHaveLength(1);
 				expect(Number(await client.send('XLEN', [streamQueueKey(key)]))).toBe(1);
 				await expect(worker.processNext()).resolves.toBe(false);
 			} finally {
