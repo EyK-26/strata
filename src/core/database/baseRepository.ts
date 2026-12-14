@@ -399,8 +399,15 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 	): Promise<TEntity | null> {
 		return this.runTerminal(
 			[id, column, amount, extra, scope],
-			(id, column, amount, extra, scope) =>
-				incrementRowById(this.#ports, id, column, amount, extra, scope),
+			async (id, column, amount, extra, scope) => {
+				if (getBindingPorts(this.#binding).hooks?.transformWrite) {
+					throw new TypeError(
+						'SQL increments and decrements cannot apply transformWrite. Lock the row and use updateById instead.',
+					);
+				}
+
+				return incrementRowById(this.#ports, id, column, amount, extra, scope);
+			},
 		);
 	}
 
@@ -419,7 +426,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		return this.runTerminal([values], (values) => createRow(this.#ports, values));
 	}
 
-	/** Insert driver-ready rows atomically. No per-row hooks, observers or repository effects run. */
+	/** Transform each payload, then insert atomically without observers or repository effects. */
 	insertMany(values: readonly MutationValues<TEntity>[]): Promise<number> {
 		return this.runTerminal([values], async (rows) => {
 			if (!rows.length) {
@@ -427,6 +434,16 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 			}
 
 			const { dialect, table, session } = this.#binding;
+
+			if (getBindingPorts(this.#binding).hooks?.transformWrite) {
+				const transformed: MutationValues<TEntity>[] = [];
+
+				for (const row of rows) {
+					transformed.push(await this.#ports.transformWrite('insertMany', row));
+				}
+
+				rows = transformed;
+			}
 
 			return withDatabaseErrorHandling(() =>
 				session.transaction(async (tx) => {

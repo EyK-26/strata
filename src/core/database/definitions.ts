@@ -98,11 +98,15 @@ type ModelObserver<M> = Partial<
 
 type RepositoryAction = 'created' | 'updated' | 'deleted' | 'restored' | 'force-deleted';
 
+type RepositoryWriteOperation =
+	'create' | 'upsert' | 'insertMany' | 'updateById' | 'updateWhere' | 'updateWhereReturning';
+
 interface RepositoryHooks<R extends object, K extends keyof R & string> {
 	readonly transformWrite?: (
 		action: RepositoryAction,
 		values: Readonly<Partial<R>>,
 		binding: RepositoryBinding<R, K>,
+		operation: RepositoryWriteOperation,
 	) => Partial<R> | Promise<Partial<R>>;
 	readonly hydrateRow?: (row: Readonly<R>, binding: RepositoryBinding<R, K>) => R;
 }
@@ -671,6 +675,7 @@ export type {
 	ModelObserver,
 	ModelState,
 	RepositoryAction,
+	RepositoryWriteOperation,
 	RepositoryBinding,
 	RepositoryDefinition,
 	RepositoryEffect,

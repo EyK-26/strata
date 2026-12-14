@@ -31,6 +31,25 @@ const rows = defineRepository({
 	create: (binding) => new BatchRepository(binding),
 });
 
+const transformedRows = defineRepository({
+	name: 'batch.transformed.rows',
+	table,
+	dependencies: [],
+	create: (binding) => new BatchRepository(binding),
+	hooks: {
+		async transformWrite(action, values, _binding, operation) {
+			if (
+				values.label === 'reject' ||
+				(operation === 'updateWhere' && values.label === 'row-dependent')
+			) {
+				throw new Error('Requires individual update');
+			}
+
+			return { ...values, label: `${action}:${values.label}` };
+		},
+	},
+});
+
 class Entry extends Model<Row, 'id'> {
 	label() {
 		return this.get('label');
@@ -55,7 +74,7 @@ async function fixture(
 			{
 				default: 'main',
 				connections: { main: isolatedConnection(database) },
-				repositories: [rows],
+				repositories: [rows, transformedRows],
 				models: [entries],
 			},
 			(statement) => statements.push(statement),
@@ -328,5 +347,54 @@ test('empty operators never reach SQL alongside a valid predicate', () =>
 		await expect(repo.deleteWhere({ where })).rejects.toThrow(TypeError);
 		await expect(database.model(entries).query().where(where).get()).rejects.toThrow(TypeError);
 		await expect(repo.query().where(where).first()).rejects.toThrow(TypeError);
+		expect(statements).toEqual([]);
+	}));
+
+test('repository transforms cover supplied payloads and reject unsupported expressions before SQL', () =>
+	fixture(async (database, statements) => {
+		const repo = database.repository(transformedRows);
+
+		expect(
+			await repo.insertMany([
+				{ id: 11, label: 'one' },
+				{ id: 12, label: 'two' },
+			]),
+		).toBe(2);
+		expect(statements.filter(({ text }) => text.includes('INSERT INTO'))).toHaveLength(1);
+		expect(
+			await repo
+				.query()
+				.where({ id: { gte: 11 } })
+				.orderBy({ id: 'asc' })
+				.pluck('label'),
+		).toEqual(['created:one', 'created:two']);
+		expect(
+			await repo
+				.query()
+				.where({ id: { gte: 11 } })
+				.update({ label: 'both' }),
+		).toBe(2);
+		expect(
+			await repo
+				.query()
+				.where({ id: { gte: 11 } })
+				.pluck('label'),
+		).toEqual(['updated:both', 'updated:both']);
+		expect(
+			await repo.updateWhereReturning({ label: 'last' }, ['label'], { where: { id: 12 } }),
+		).toEqual([{ label: 'updated:last' }]);
+		expect((await repo.upsert({ id: 11, label: 'again' }, ['id']))?.label).toBe('created:again');
+		statements.length = 0;
+		await expect(
+			repo.insertMany([
+				{ id: 13, label: 'first' },
+				{ id: 14, label: 'reject' },
+			]),
+		).rejects.toThrow('Requires individual update');
+		await expect(
+			repo.updateWhere({ label: 'row-dependent' }, { where: { id: 11 } }),
+		).rejects.toThrow('Requires individual update');
+		await expect(repo.incrementById(11, 'label')).rejects.toThrow('transformWrite');
+		await expect(repo.decrementById(11, 'label')).rejects.toThrow('transformWrite');
 		expect(statements).toEqual([]);
 	}));
