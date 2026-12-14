@@ -15,6 +15,7 @@ const repoRoot = join(import.meta.dir, '../../..');
 test('CLI scaffolds follow the application spacing and brace rules', async () => {
 	const scenarios = [
 		['make:model', 'Product'],
+		['make:model', 'Shop/Order', '-mfsc', '--resource'],
 		['make:middleware', 'Trace'],
 		['make:event', 'OrderPlaced'],
 		['make:notification', 'OrderShipped'],
