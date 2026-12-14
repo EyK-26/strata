@@ -48,6 +48,7 @@ export type AccountConfig = AuthRuntimeFeatures & {
 	readonly guards: MetadataAuthOptions['mechanisms'];
 	readonly workspaceGrants?: WorkspaceGrants;
 	readonly tenantTable: boolean;
+	readonly serverViews: boolean;
 };
 
 function runtime(options: AccountServicesOptions, authConfig: AccountConfig) {
@@ -101,7 +102,7 @@ export function createGuestServices(options: AccountServicesOptions, authConfig:
 		metadata,
 		csrf: csrfTokenOptionsFromEnvironment(env),
 		intendedUrl: intendedUrlCookieOptionsFromEnvironment(env),
-		flash: flashSessionOptionsFromEnvironment(env),
+		flash: authConfig.serverViews ? flashSessionOptionsFromEnvironment(env) : undefined,
 	});
 }
 
@@ -202,7 +203,7 @@ export function createAccountServices(
 		metadata,
 		csrf: csrfTokenOptionsFromEnvironment(env),
 		intendedUrl: intendedUrlCookieOptionsFromEnvironment(env),
-		flash: flashSessionOptionsFromEnvironment(env),
+		flash: authConfig.serverViews ? flashSessionOptionsFromEnvironment(env) : undefined,
 		fieldEncryption,
 		mfaSecrets,
 		credentialAdmission,

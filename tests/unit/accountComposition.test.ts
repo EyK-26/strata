@@ -33,6 +33,7 @@ const config = {
 	jwt: false,
 	signedUrls: true,
 	tenantTable: false,
+	serverViews: false,
 	guards: ['api'],
 } as const;
 
@@ -223,6 +224,7 @@ test('guard composition scopes one-time recovery writes and fails closed on miss
 	);
 	const closed = createAccountServices(options, config, accounts);
 
+	expect(closed.flash).toBeUndefined();
 	expect((await closed.credentialAdmission(request))?.status).toBe(503);
 	expect(() => closed.session(ports)).toThrow('SESSION_SECRET');
 	expect(() => closed.saml(ports)).toThrow('SAML');
@@ -246,6 +248,7 @@ test('cookie assurance reads current account state and uses application-owned SA
 		{
 			...config,
 			cookie: true,
+			serverViews: true,
 			guards: ['session', 'api'],
 			workspaceGrants: { owner: ['manage'], admin: [], member: [] },
 			saml: () => ({
@@ -281,6 +284,7 @@ test('cookie assurance reads current account state and uses application-owned SA
 			},
 		},
 		async (ports) => {
+			expect(services.flash).toBeDefined();
 			expect(services.saml(ports)).toBeDefined();
 			const session = services.session(ports);
 
@@ -307,6 +311,7 @@ test('guest and account metadata distinguish a default tenant from database sele
 		const guest = createGuestServices(options, {
 			...config,
 			users: false,
+			serverViews: tenantTable,
 			token: false,
 			guards: [],
 			tenantTable,
