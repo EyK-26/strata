@@ -414,6 +414,120 @@ describe.skipIf(!redisUrl)('Redis Streams bounded concurrency', () => {
 		});
 	});
 
+	test('one expired lease retains only that claim and the untouched job until recovery', async () => {
+		await fixture(async ({ worker, registry, add, client, key, persistence }) => {
+			const gate = latch();
+
+			const signals: AbortSignal[] = [];
+
+			registry.register(
+				'bounded',
+				() =>
+					new (class extends Job {
+						async handle(_payload: object, context?: JobContext) {
+							if (!context) {
+								throw new Error('Expected attempt context');
+							}
+
+							signals.push(context.signal);
+							await gate.promise;
+						}
+					})(),
+			);
+
+			const expired = String(await add({ slot: 1 }));
+
+			await add({ slot: 2 });
+			const untouched = String(await add({ slot: 3 }));
+
+			const stream = streamQueueKey(key);
+
+			const run = worker.run();
+
+			try {
+				await until(() => signals.length === 2);
+				worker.requestStop();
+				const pending = await client.send('XPENDING', [
+					stream,
+					STREAM_GROUP,
+					expired,
+					expired,
+					'1',
+				]);
+
+				if (
+					!Array.isArray(pending) ||
+					!Array.isArray(pending[0]) ||
+					typeof pending[0][1] !== 'string'
+				) {
+					throw new Error('Expected a pending Redis owner');
+				}
+
+				// Simulate one stalled heartbeat without sleeping or transferring ownership.
+				const owner = pending[0][1];
+
+				expect(
+					await client.send('XCLAIM', [
+						stream,
+						STREAM_GROUP,
+						owner,
+						'0',
+						expired,
+						'IDLE',
+						String(visibilityMs),
+						'JUSTID',
+					]),
+				).toEqual([expired]);
+				await until(() => signals.some((signal) => signal.aborted));
+				expect(signals.filter((signal) => signal.aborted)).toHaveLength(1);
+				gate.release();
+				await run;
+				expect(await client.send('XPENDING', [stream, STREAM_GROUP, '-', '+', '10'])).toEqual([
+					[expired, owner, expect.anything(), expect.anything()],
+				]);
+				expect(Number(await client.send('XLEN', [stream]))).toBe(2);
+				expect(await client.send('XRANGE', [stream, untouched, untouched])).toHaveLength(1);
+
+				const replayed: number[] = [];
+
+				const recoveryRegistry = new JobRegistry();
+
+				recoveryRegistry.register(
+					'bounded',
+					() =>
+						new (class extends Job<{ slot: number }> {
+							async handle(payload: { slot: number }) {
+								replayed.push(payload.slot);
+							}
+						})(),
+				);
+				const recovery = new RedisStreamsWorker(
+					redisUrl,
+					persistence.services,
+					recoveryRegistry,
+					0,
+					[key],
+					{ maxAttempts: 1, backoffMs: 0 },
+					visibilityMs,
+					2,
+				);
+
+				try {
+					await expect(recovery.processNext()).resolves.toBe(true);
+					await expect(recovery.processNext()).resolves.toBe(true);
+					expect(replayed).toEqual([1, 3]);
+					expect(Number(await client.send('XLEN', [stream]))).toBe(0);
+				} finally {
+					recovery.close();
+				}
+			} finally {
+				worker.requestStop();
+				gate.release();
+				await run;
+			}
+		});
+	});
+
 	test('lease loss aborts only its slot and preserves the foreign owner', async () => {
 		await fixture(async ({ worker, registry, add, client, key }) => {
 			const gate = latch();
