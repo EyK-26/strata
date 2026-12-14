@@ -1,5 +1,7 @@
 import { SQL } from 'bun';
 
+import { postgresServerError } from './postgresCodes';
+
 interface CreateBunSqlPoolOptions {
 	url: string;
 	max?: number;
@@ -147,9 +149,7 @@ function isPostgresConstraintReply(connection: unknown, error: unknown): boolean
 	const sqlState: unknown = Object.getOwnPropertyDescriptor(error, 'errno')?.value;
 
 	return (
-		code === 'ERR_POSTGRES_SERVER_ERROR' &&
-		typeof sqlState === 'string' &&
-		/^23[0-9A-Z]{3}$/.test(sqlState)
+		code === postgresServerError && typeof sqlState === 'string' && /^23[0-9A-Z]{3}$/.test(sqlState)
 	);
 }
 
