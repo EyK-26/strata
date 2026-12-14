@@ -2,6 +2,7 @@
 
 ## 7.0.0
 
+- Use `defineAuth` for guard selection, `applicationRoutes` for route composition, `readyAfterMigration` for readiness and `testEnvironment` to isolate HTTP test connections.
 - Configure HTTP, commands and workers through one application definition. Providers and resources belong to the application that created them.
 - Use active workspace memberships and application-owned grants for tenant authorization. Verified owners and administrators with MFA can manage their workspace. Signed user jobs can recheck access at execution.
 - Register scheduled tasks only when enabled. Use the same request policies for routing, validation and OpenAPI.
