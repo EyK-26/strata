@@ -12,6 +12,9 @@ import {
 	defineRepository,
 } from '@getstrata/core/database/definitions';
 import type { DatabaseSession } from '@getstrata/core/database/session';
+import { errorResponse } from '@getstrata/core/http/response';
+import { Logger, runWithLogger } from '@getstrata/core/logging/logger';
+import { defaultSmtpTransport } from '@getstrata/core/mail/mailer';
 
 import { type DatabaseInvocation, withBoundDatabase } from '../helpers/boundRepositoryHarness';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -286,3 +289,78 @@ describe('transaction composition', () => {
 			expect(await sql(database, 'SELECT * FROM effects')).toEqual([{ value: 1 }]);
 		}));
 });
+
+test('post-commit SMTP failures retain safe HTTP diagnostics without exposing observer data', async () =>
+	fixture(async (db) => {
+		const listener = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
+
+		const port = listener.port;
+
+		listener.stop(true);
+		let reads = 0;
+
+		const hostile = Object.defineProperty(new Error('private mail recipient'), 'code', {
+			get() {
+				reads++;
+
+				return 'PRIVATE';
+			},
+		});
+
+		const error = await db
+			.transaction((tx) => {
+				tx.afterCommit(() =>
+					defaultSmtpTransport(
+						{
+							host: '127.0.0.1',
+							port,
+							from: 'sender@example.test',
+							secure: false,
+							allowInsecureLocal: true,
+						},
+						{ to: 'private@example.test', subject: 'private', body: 'private' },
+					),
+				);
+				tx.afterCommit(() => {
+					throw hostile;
+				});
+				tx.afterCommit(() => {
+					throw new Proxy(
+						{},
+						{
+							getOwnPropertyDescriptor() {
+								throw Error('private proxy');
+							},
+						},
+					);
+				});
+
+				return 'private';
+			})
+			.catch((failure: unknown) => failure);
+
+		for (const errorDetails of [false, true]) {
+			const lines: string[] = [];
+
+			const response = runWithLogger(
+				new Logger('postcommit', {
+					errorDetails,
+					sink: {
+						write(line) {
+							lines.push(line);
+						},
+					},
+				}),
+				() => errorResponse(error),
+			);
+
+			expect(response.status).toBe(500);
+			expect(await response.json()).toEqual({ error: 'Database work failed after commit.' });
+			expect(lines).toHaveLength(1);
+			expect(lines[0]).not.toContain('private');
+			expect(lines[0]).toContain('SMTP_CONNECTION_FAILED');
+			expect(lines[0]).toContain('ECONNREFUSED');
+			expect(lines[0]).toContain('"failedCount":3');
+			expect(reads).toBe(0);
+		}
+	}));

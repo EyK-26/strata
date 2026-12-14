@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 
+import { PersistenceError } from '@getstrata/core/database/errors';
 import { Job } from '@getstrata/core/queue';
 import {
 	createIdentityQueue,
@@ -91,6 +92,26 @@ for (const driver of ['sync', 'redis'] as const) {
 						}),
 					).rejects.toThrow('rollback root');
 					expect(await values()).toEqual([0, 1, 2, 5]);
+					for (const rollback of [true, false]) {
+						const gate = Promise.withResolvers<void>();
+
+						let late: Promise<void> | undefined;
+
+						await db.transaction((tx) => {
+							late = gate.promise.then(() => sender.dispatch(report, { value: 90 }));
+
+							if (rollback) {
+								tx.requestRollback();
+							}
+						});
+						gate.resolve();
+						await expect(late).rejects.toMatchObject({
+							name: 'PersistenceError',
+							code: 'DATABASE_TRANSACTION_FINISHED',
+						});
+						expect(await values()).toEqual([0, 1, 2, 5]);
+					}
+
 					await db.execute({ text: 'CREATE TABLE commit_probe(id int)', params: [] });
 					await expect(
 						db.transaction(async (tx) => {
@@ -111,3 +132,92 @@ for (const driver of ['sync', 'redis'] as const) {
 		});
 	});
 }
+
+test('a Redis publication failure leaves later observers runnable and reports every failed position', async () => {
+	await withQueuePersistence(async (fixture) => {
+		const redisUrl = process.env.REDIS_URL;
+
+		const registry = new JobRegistry();
+
+		class Report extends Job<{ value: number }> {
+			static override readonly jobName = 'report';
+			async handle() {}
+		}
+
+		class Urgent extends Report {
+			override readonly priority = 'high' as const;
+		}
+
+		registry.register('report', () => new Report());
+		const runtime = resolveQueueRuntimeConfig({ APP_KEY_PREFIX: crypto.randomUUID() });
+
+		const queue = createProductionQueue('redis', {
+			registry,
+			redisUrl,
+			failedJobs: fixture.services,
+			runtime,
+		});
+
+		const redis = new RedisClient(redisUrl);
+
+		const high = streamQueueKey(runtime.queueKeys[0]);
+
+		const normal = streamQueueKey(runtime.queueKeys[1]);
+
+		const mailFailure = new Error('private mail body');
+
+		const completed: string[] = [];
+
+		try {
+			await redis.set(high, 'wrong type');
+			await fixture.run(async (db) => {
+				const failure = await db
+					.transaction(async (tx) => {
+						await queue.dispatch(new Urgent(), { value: 1 });
+						await tx.transaction(async (child) => {
+							await queue.dispatch(new Report(), { value: 2 });
+							child.afterCommit(() => {
+								throw mailFailure;
+							});
+						});
+						tx.afterCommit(() => {
+							completed.push('cache');
+						});
+
+						return 7;
+					})
+					.catch((error: unknown) => error);
+
+				expect(completed).toEqual(['cache']);
+				expect(Number(await redis.send('XLEN', [normal]))).toBe(1);
+
+				if (!(failure instanceof PersistenceError)) {
+					throw Error('Missing post-commit failure');
+				}
+
+				expect(failure.code).toBe('DATABASE_POST_COMMIT_FAILED');
+				expect(failure.data).toBe('committed');
+				expect(failure.result).toEqual({ ok: true, value: 7 });
+				expect(failure.cause).toBeInstanceOf(AggregateError);
+
+				if (!(failure.cause instanceof AggregateError)) {
+					throw Error('Expected both causes');
+				}
+
+				expect(failure.cause.errors).toHaveLength(2);
+				expect(failure.cause.errors[0].message).toContain('WRONGTYPE');
+				expect(failure.cause.errors[1]).toBe(mailFailure);
+				expect(failure.failedObservers).toEqual([
+					{ position: 1, cause: failure.cause.errors[0] },
+					{ position: 3, cause: mailFailure },
+				]);
+				expect(Object.isFrozen(failure.failedObservers)).toBe(true);
+				expect(JSON.stringify(failure)).not.toContain('private');
+			});
+		} finally {
+			await queue.close?.();
+			await redis.del(high, normal);
+			redis.close();
+		}
+	});
+});

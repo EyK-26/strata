@@ -384,11 +384,17 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 		close() {
 			fail(new Error('SMTP connection closed before the send completed.'));
 		},
-		error() {
-			fail(new Error('SMTP socket failed.'));
+		error(_socket, cause) {
+			fail(
+				Object.assign(new Error('SMTP socket failed.', { cause }), { code: 'SMTP_SOCKET_FAILED' }),
+			);
 		},
-		connectError() {
-			fail(new Error('SMTP connection failed.'));
+		connectError(_socket, cause) {
+			fail(
+				Object.assign(new Error('SMTP connection failed.', { cause }), {
+					code: 'SMTP_CONNECTION_FAILED',
+				}),
+			);
 		},
 		handshake(value, success, authorizationError) {
 			if (!success || authorizationError || !value.authorized) {
