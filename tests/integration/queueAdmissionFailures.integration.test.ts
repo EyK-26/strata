@@ -354,7 +354,10 @@ async function admit(scenario: Scenario) {
 
 		registry.register(JOB, () => {
 			factories++;
-			if (scenario.factoryFailure) throw new Error('factory failed');
+
+			if (scenario.factoryFailure) {
+				throw new Error('factory failed');
+			}
 
 			return new Report();
 		});

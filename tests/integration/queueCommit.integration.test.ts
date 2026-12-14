@@ -18,38 +18,58 @@ for (const driver of ['sync', 'redis'] as const) {
 	test(`${driver} dispatch follows commit and savepoint outcomes with explicit immediate override`, async () => {
 		await withQueuePersistence(async (fixture) => {
 			const redisUrl = process.env.REDIS_URL;
+
 			const registry = new JobRegistry();
+
 			const seen: number[] = [];
+
 			class Report extends Job<{ value: number }> {
 				async handle({ value }: { value: number }) {
 					seen.push(value);
 				}
 			}
+
 			registry.register('report', () => new Report());
 			const report = registry.track('report', new Report());
+
 			const runtime = resolveQueueRuntimeConfig({ APP_KEY_PREFIX: crypto.randomUUID() });
+
 			const handoff = createQueueHandoff({ key: new Uint8Array(32).fill(42), audience: 'reports' });
+
 			const failedJobs = createSystemQueueServices(fixture.invoke, { handoff });
+
 			const queue = createProductionQueue(driver, { registry, redisUrl, failedJobs, runtime });
+
 			const sender = createIdentityQueue(queue, registry, handoff, {
 				actor: { kind: 'system', policy: 'reports' },
 			});
+
 			const redis = driver === 'redis' ? new RedisClient(redisUrl) : undefined;
+
 			const key = streamQueueKey(runtime.queueKeys[1]);
+
 			const values = async () => {
-				if (!redis) return [...seen];
+				if (!redis) {
+					return [...seen];
+				}
+
 				const entries = await redis.send('XRANGE', [key, '-', '+']);
+
 				return entries.map((entry: [string, string[]]) => {
 					const data = JSON.parse(entry[1][1] ?? '');
+
 					expect(handoff.verify(data)).toEqual({ actor: { kind: 'system', policy: 'reports' } });
+
 					return data.payload.value;
 				});
 			};
+
 			try {
 				await sender.dispatch(report, { value: 0 });
 				await fixture.run(async (db) => {
 					await db.transaction(async (tx) => {
 						const payload = { value: 1 };
+
 						await sender.dispatch(report, payload);
 						payload.value = 999;
 						await tx.transaction(async () => sender.dispatch(report, { value: 2 }));

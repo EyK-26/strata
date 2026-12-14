@@ -367,12 +367,15 @@ test('a rejected in-process occurrence is reported and the Bun host survives the
  return {unref() { return this }};
  });
  `;
+
 	const child = Bun.spawn([process.execPath, '-e', source], { stdout: 'pipe', stderr: 'pipe' });
+
 	const [status, out, err] = await Promise.all([
 		child.exited,
 		new Response(child.stdout).text(),
 		new Response(child.stderr).text(),
 	]);
+
 	expect(status).toBe(0);
 	expect(out.trim()).toBe('continued');
 	expect(err).toContain('In-process scheduler occurrence failed');

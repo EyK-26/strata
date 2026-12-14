@@ -119,7 +119,10 @@ class RedisStreamsQueue implements Queue {
 			const publish = async () => {
 				await this.client.send('XADD', [streamQueueKey(key), '*', 'payload', envelope]);
 			};
-			if (!allowDeferral || !this.defer?.(publish)) await publish();
+
+			if (!allowDeferral || !this.defer?.(publish)) {
+				await publish();
+			}
 		}
 
 		return jobId;

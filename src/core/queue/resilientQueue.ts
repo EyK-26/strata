@@ -126,7 +126,11 @@ class ResilientQueue implements Queue {
 				}),
 			);
 		};
-		if (!allowDeferral || !this.defer?.(publish)) await publish();
+
+		if (!allowDeferral || !this.defer?.(publish)) {
+			await publish();
+		}
+
 		return !failed;
 	}
 

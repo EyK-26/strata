@@ -54,8 +54,13 @@ const commitRegistration = new AsyncLocalStorage<TransactionSession['afterCommit
 
 export function deferUntilCommit(work: () => Promise<void>): boolean {
 	const register = commitRegistration.getStore();
-	if (!register) return false;
+
+	if (!register) {
+		return false;
+	}
+
 	register(work);
+
 	return true;
 }
 
@@ -473,6 +478,7 @@ class TransactionRuntime {
 				(task) => {
 					try {
 						const session = this.facade(branch, task);
+
 						return commitRegistration.run(session.afterCommit, () => work(session));
 					} finally {
 						branch.phase = 'joining';

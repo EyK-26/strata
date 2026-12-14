@@ -1,4 +1,5 @@
 import { appLogger } from '../logging/logger';
+
 const DEFAULT_SCHEDULE_RUN_EXPRESSION = '* * * * *';
 
 const OS_CRON_JOB_TITLE = 'getstrata-schedule-run';
