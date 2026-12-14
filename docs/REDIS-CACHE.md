@@ -3,6 +3,20 @@
 The Redis driver shares values and loader ownership across processes. Loaders must be read-only
 or tolerate replay: cache fencing does not fence external side effects.
 
+## Redis Cluster and namespace lifetime
+
+Strata uses a shared hash tag for all keys in one cache namespace. This lets
+Redis scripts update entries, leases and invalidation state atomically within
+one Cluster slot. Adding nodes cannot spread one hot namespace across slots.
+Use stable, distinct namespaces for independently managed applications and
+avoid embedding braces in namespace names.
+
+Clearing a namespace writes one persistent generation key. A missing generation
+can match entries created before the first clear. Expiring or deleting that
+key while older entries or fills survive could make invalidated data visible.
+Keep it for the namespace lifetime. When retiring a namespace, stop its users
+and remove the whole namespace together.
+
 ## API
 
 Use `createCacheStore` and `CacheRepository`, including

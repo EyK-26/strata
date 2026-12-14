@@ -2,6 +2,8 @@
 
 ## 7.0.0
 
+- Generated module policies deny access until configured. Configure grants and policies for reads as well as writes.
+- Specify the event when running `make:listener`. Factory and job generation respect conventional suffixes.
 - Scaffold middleware, events, notifications, mail, seeders, providers, commands, resources, tests, rules, exceptions and observers. Bundle related files with `make:model Product -mfsc --resource`.
 - Run the local CLI with `bun strata`. Generate controllers, typed requests, model relationships, policies and modules for the installed application.
 - Use PostgreSQL migration commands and explicit operations credentials for privileged RLS work. Provision the first administrator with `auth:provision-admin` and password input on stdin.

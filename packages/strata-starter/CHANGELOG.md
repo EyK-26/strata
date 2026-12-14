@@ -2,6 +2,8 @@
 
 ## 7.0.0
 
+- Coordinate account verification and password recovery across browser and API requests. Resending replaces the earlier proof.
+- Use indexed PostgreSQL tenant policies and configure generated module authorization in application code.
 - Enable optional WebAuthn registration, device management and sign-in with `--passkeys` or `install:passkeys`. Verified email and enrolled MFA checks still apply.
 
 - The frontend selects browser support. Edit API and web routes directly and keep the installed credentials in `src/config/auth.ts`.
