@@ -103,7 +103,9 @@ test('root and nested policies retain settings while using only the necessary na
 								const active = await settings(child);
 
 								expect(active).toEqual({
-									...prior,
+									pid: prior.pid,
+									tenant: null,
+									identifier: null,
 									...(policy.kind === 'tenant' ? { tenant: '1' } : { identifier: 'pinned' }),
 								});
 

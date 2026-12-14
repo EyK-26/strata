@@ -46,7 +46,18 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 				throw new Error('Missing fixture operations connection.');
 			}
 
-			await expect(assertOperationsDatabase(options)).resolves.toBeUndefined();
+			const prior = process.env.PGDATABASE;
+
+			try {
+				process.env.PGDATABASE = fixture.databases[1];
+				await expect(assertOperationsDatabase(options)).resolves.toBeUndefined();
+			} finally {
+				if (prior === undefined) {
+					delete process.env.PGDATABASE;
+				} else {
+					process.env.PGDATABASE = prior;
+				}
+			}
 			await expect(assertOperationsDatabase(options, undefined, main)).resolves.toBeUndefined();
 			await fixture.admin.unsafe(`GRANT ${role} TO ${fixture.runtimeRole}`);
 			try {

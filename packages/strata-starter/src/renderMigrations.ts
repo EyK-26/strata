@@ -58,6 +58,8 @@ function tenantTable(): string {
 
 function tokenPolicies(): string[] {
 	return [
+		'CREATE INDEX IF NOT EXISTS idx_api_tokens_tenant_id ON api_tokens(tenant_id,user_id)',
+		'CREATE INDEX IF NOT EXISTS idx_api_tokens_identifier ON api_tokens((user_id::text))',
 		'DROP POLICY IF EXISTS token_owner ON api_tokens',
 		`CREATE POLICY token_owner ON api_tokens
     USING (token_hash = app_bypass_identifier() OR user_id::text = app_bypass_identifier())
@@ -149,11 +151,18 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 	const rlsOn = plan.decisions.rls;
 
 	if (rlsOn) {
+		statements.push(
+			'CREATE INDEX IF NOT EXISTS idx_audit_log_tenant_id ON audit_log(tenant_id,id)',
+		);
 		const rlsTables = ['audit_log', ...(plan.decisions.users ? ['users'] : [])];
 
 		const userOwnedTables: string[] = [];
 
 		if (plan.decisions.users) {
+			statements.push(
+				'CREATE INDEX IF NOT EXISTS idx_users_tenant_id ON users(tenant_id,id)',
+				'CREATE INDEX IF NOT EXISTS idx_users_identifier ON users((id::text))',
+			);
 			userOwnedTables.push('auth_one_time_tokens');
 		}
 
@@ -163,6 +172,12 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
 
 		if (plan.decisions.token) {
 			rlsTables.push('api_tokens');
+		}
+
+		for (const table of userOwnedTables) {
+			statements.push(
+				`CREATE INDEX IF NOT EXISTS idx_${table}_identifier ON ${table}((user_id::text))`,
+			);
 		}
 
 		statements.push(generatedRlsBootstrapSql(rlsTables, userOwnedTables).trim());
@@ -320,6 +335,7 @@ import { User } from "../models/User.ts";
 
 	const applicationImports = rlsOn
 		? `import { bootstrapApp } from "../bootstrap/createApp.ts";
+import { POSTGRES_RUNTIME_ROLE_SQL } from "@getstrata/core/tenant/enableTenantRls";
 import { assertRlsLiveDatabaseRole } from "@getstrata/bootstrap/secretsGuard";
 `
 		: `import { createApplication } from "@getstrata/core/runtime/application";
@@ -338,7 +354,7 @@ import { createPersistenceInvocation } from "@getstrata/bootstrap/persistenceInv
 	const invocation = rlsOn
 		? `    await app.invoke({kind:"command",actor:{kind:"system",policy:"starter-demo-seed-role"}}, async ({database}) => {
       await assertRlsLiveDatabaseRole(environment, async () => {
-        const rows = await database.execute<{rolname:string;rolsuper:boolean;rolbypassrls:boolean}>({text:"SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user",params:[]});
+        const rows = await database.execute<{rolname:string;rolsuper:boolean;rolbypassrls:boolean}>({text:POSTGRES_RUNTIME_ROLE_SQL,params:[]});
 
         return rows[0] ?? null;
       });

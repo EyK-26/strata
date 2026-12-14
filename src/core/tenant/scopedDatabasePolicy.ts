@@ -81,12 +81,12 @@ export function createScopedPolicy(
 
 				if (applied.kind === 'tenant') {
 					await child.execute({
-						text: `SELECT set_config('app.tenant_id', $1, true)`,
+						text: `SELECT set_config('app.tenant_id', $1, true), set_config('app.bypass_identifier', '', true)`,
 						params: [String(applied.tenantId)],
 					});
 				} else {
 					await child.execute({
-						text: `SELECT set_config('app.bypass_identifier', $1, true)`,
+						text: `SELECT set_config('app.bypass_identifier', $1, true), set_config('app.tenant_id', '', true)`,
 						params: [String(applied.identifier).trim()],
 					});
 				}

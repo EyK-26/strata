@@ -90,7 +90,10 @@ async function withTestWorkers<T>(
 		redis: compose.services.redis.image,
 	};
 
-	const primarySql = new SQL({ ...postgresUrlOptions(primary.MIGRATION_DATABASE_URL!), max: 1 });
+	const primarySql = new SQL({
+		...postgresUrlOptions(primary.MIGRATION_DATABASE_URL ?? ''),
+		max: 1,
+	});
 
 	let primaryVersion: number;
 

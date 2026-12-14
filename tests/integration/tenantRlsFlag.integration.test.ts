@@ -32,6 +32,11 @@ test('a restricted request role cannot expand tenant visibility with the blanket
 				'GRANT SELECT, INSERT, UPDATE ON notes, strata_outbox_event, strata_outbox_delivery TO strata_app',
 			);
 
+			await admin.unsafe("SET app.bypass_rls = 'true'");
+			await admin.begin(async (request) => {
+				await request.unsafe('SET LOCAL ROLE strata_app');
+				expect(await request.unsafe('SELECT id FROM notes')).toEqual([]);
+			});
 			await admin.begin(async (request) => {
 				await request.unsafe('SET LOCAL ROLE strata_app');
 				await request.unsafe("SELECT set_config('app.bypass_rls', 'true', true)");
@@ -53,6 +58,10 @@ test('a restricted request role cannot expand tenant visibility with the blanket
 				).toEqual([]);
 			});
 
+			await admin.begin(async (request) => {
+				await request.unsafe('SET LOCAL ROLE strata_app');
+				expect(await request.unsafe('SELECT id FROM notes')).toEqual([]);
+			});
 			await expect(
 				admin.begin(async (request) => {
 					await request.unsafe('SET LOCAL ROLE strata_app');

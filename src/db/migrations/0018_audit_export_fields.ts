@@ -10,6 +10,7 @@ const migration: Migration = {
 				table.integer('tenant_id').nullable();
 				table.string('trace_id').nullable();
 				table.timestamp('exported_at').nullable();
+				table.index(['tenant_id'], { name: 'idx_audit_log_tenant_id' });
 				table.partialIndex(['exported_at'], 'exported_at IS NULL', 'idx_audit_log_exported_at');
 			});
 		});

@@ -6,7 +6,7 @@ compiled SQL and native adapters remain available for specialized data access.
 
 ## The engine
 
-Strata supports PostgreSQL only, through Bun's native `SQL` client (application
+Strata supports PostgreSQL 16 and later, through Bun's native `SQL` client (application
 driver `pgsql`). Development Compose files and generated apps pin the
 `postgres:19.0` image used in CI. RLS tenancy, `ILIKE`, full-text `tsMatch`, `RETURNING` and
 row locks are available everywhere.
@@ -19,6 +19,19 @@ separate stores, but a transaction cannot atomically commit across them.
 Connections use `{ driver: "pgsql", url }` with a `postgres://` or `postgresql://`
 URL. A connection also accepts a positive `max` pool size and `idleTimeout`, `maxLifetime` and `connectionTimeout`
 in seconds. See [session configuration](DATABASE-SESSIONS.md).
+
+Use explicit database paths and separate migration, runtime and operations logins.
+Administrative commands check the live database before schema changes. Provisioning
+uses a maintenance database to create the target. An inherited `PGDATABASE` cannot
+redirect an explicitly named database. Runtime roles must not own protected tables,
+including through role membership.
+
+Use transaction-local policy scopes for tenant and identity access. Each scope
+sets the selected value and clears the other in one statement. Avoid session-level
+`SET` on pooled connections. It persists across transactions and unscoped SQL.
+Generated RLS migrations index tenant and credential predicates. A user-owned
+policy builds an array of matching user IDs per statement. Check query plans and
+memory use with your largest tenant before deploying.
 
 ## Declare a model
 
@@ -179,7 +192,7 @@ removes the row. Bulk deletes follow the table’s soft-delete policy without
 per-instance observers.
 
 Class models use reusable query functions for local scopes; Laravel-style
-`scopeX` methods and static `$scopes` are not discovered. Explicit lower-level
+`scopeX` methods are ignored and static `$scopes` is rejected at registration. Explicit lower-level
 model definitions accept `scopes` callbacks. Those global predicates form protected
 AND groups, including relation queries. Direct repository access bypasses model
 scopes, and a scoped read does not authorize a later by-id write. See the
@@ -293,7 +306,8 @@ or null to avoid assuming JavaScript number precision. Conditional repository
 `update`/`delete` return affected-row counts. They require explicit predicates and
 do not apply model fillable rules, casts, timestamps or per-row observers. Apply
 model predicate scopes explicitly when using a raw repository query. Do not send
-plaintext secrets into bulk writes expecting instance write hooks.
+plaintext secrets into bulk writes expecting instance write hooks. A custom
+repository’s `hooks.transformWrite` also applies to bulk writes.
 
 Inside an owned transaction, `lockForUpdate`/`sharedLock` support PostgreSQL row
 locks with wait/nowait/skip-locked options and locking selected tables with `of`.

@@ -17,6 +17,7 @@ const migration: Migration = {
 				table.timestamp('read_at').nullable();
 				table.timestamp('created_at').defaultRaw('NOW()');
 				table.index(['user_id'], { name: 'idx_notification_user_id' });
+				table.index(['tenant_id'], { name: 'idx_notification_tenant_id' });
 				table.partialIndex(['user_id'], 'read_at IS NULL', 'idx_notification_user_unread');
 			});
 		});

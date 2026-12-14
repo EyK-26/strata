@@ -1,6 +1,7 @@
 import { resourceService, type ServiceDeclaration } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
+import { POSTGRES_RUNTIME_ROLE_SQL } from '@getstrata/core/tenant/enableTenantRls';
 
 import { assertRlsLiveDatabaseRole } from './secretsGuard';
 
@@ -31,7 +32,7 @@ export function createDatabaseReadinessBindings(
 								rolbypassrls: boolean;
 							}>(
 								{
-									text: 'SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
+									text: POSTGRES_RUNTIME_ROLE_SQL,
 									params: [],
 								},
 								{ signal },

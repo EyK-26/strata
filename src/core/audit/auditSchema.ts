@@ -20,7 +20,13 @@ function auditLogStatements(rls = false): string[] {
     exported_at TIMESTAMPTZ
   )`,
 		'CREATE INDEX IF NOT EXISTS idx_audit_log_pending ON audit_log (id) WHERE exported_at IS NULL',
-		...(rls ? [RLS_HELPER_SQL, enableTenantRlsSql('audit_log')] : []),
+		...(rls
+			? [
+					'CREATE INDEX IF NOT EXISTS idx_audit_log_tenant_id ON audit_log(tenant_id,id)',
+					RLS_HELPER_SQL,
+					enableTenantRlsSql('audit_log'),
+				]
+			: []),
 	];
 }
 

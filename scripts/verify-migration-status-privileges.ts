@@ -26,7 +26,10 @@ const fixture = await createGeneratedSecurityApp(
 
 const admin = new SQL({ ...postgresUrlOptions(fixture.migrationUrl), max: 1 });
 
-const control = new SQL({ ...postgresUrlOptions(process.env.MIGRATION_DATABASE_URL!), max: 1 });
+const control = new SQL({
+	...postgresUrlOptions(process.env.MIGRATION_DATABASE_URL ?? ''),
+	max: 1,
+});
 
 const readerName = `status_reader_${crypto.randomUUID().replaceAll('-', '')}`;
 

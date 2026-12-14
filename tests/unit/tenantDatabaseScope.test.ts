@@ -35,7 +35,11 @@ describe('runWithTenantDatabase', () => {
 			{ envelope: { kind: 'command', tenant: { id: tenant.id } } },
 		);
 		expect(
-			statements.filter((row) => row.text === "SELECT set_config('app.tenant_id', $1, true)"),
+			statements.filter(
+				(row) =>
+					row.text ===
+					"SELECT set_config('app.tenant_id', $1, true), set_config('app.bypass_identifier', '', true)",
+			),
 		).toHaveLength(2);
 		expect(
 			statements.filter((row) => row.params.length === 1 && row.params[0] === '1'),
