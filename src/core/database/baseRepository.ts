@@ -100,6 +100,11 @@ import type { WhereNode } from './whereBuilder.ts';
 
 const RELATED_REPOSITORY = Symbol('relatedRepositoryDefinition');
 
+let softDeleteReturning: <R extends object, K extends keyof R & string>(
+	repository: BaseRepository<R, K>,
+	id: R[K],
+) => Promise<R | null>;
+
 let getRepositoryBinding: <R extends object, K extends keyof R & string>(
 	repository: BaseRepository<R, K>,
 ) => RepositoryBinding<R, K>;
@@ -117,6 +122,8 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 	}
 
 	static {
+		softDeleteReturning = (repository, id) =>
+			repository.runTerminal([id], (key) => softDeleteRowById(repository.#ports, key));
 		getRepositoryBinding = <R extends object, K extends keyof R & string>(
 			repository: BaseRepository<R, K>,
 		): RepositoryBinding<R, K> => repository.#binding;
@@ -511,7 +518,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 	}
 
 	softDeleteById(id: TEntity[PrimaryKey]): Promise<boolean> {
-		return this.runTerminal([id], (id) => softDeleteRowById(this.#ports, id));
+		return softDeleteReturning(this, id).then((row) => row !== null);
 	}
 
 	forceDeleteById(id: TEntity[PrimaryKey]): Promise<boolean> {
@@ -821,5 +828,5 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 }
 
 export type { NumericAggregateValue, ScalarAggregateValue } from './types';
-export { BaseRepository, getRepositoryBinding };
+export { BaseRepository, getRepositoryBinding, softDeleteReturning };
 export default BaseRepository;

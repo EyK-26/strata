@@ -2,9 +2,9 @@ import { RecordNotFoundError } from '@getstrata/core/database/errors';
 
 import { getBindingPorts, JsonScalarParameter } from '#strata-orm-internal';
 
-import { getRepositoryBinding } from './baseRepository.ts';
+import { getRepositoryBinding, softDeleteReturning } from './baseRepository.ts';
 import type { Model } from './model.ts';
-import { acceptModelRecord, type ModelPort } from './modelAccess.ts';
+import { acceptModelRecord, acceptRelationRecord, type ModelPort } from './modelAccess.ts';
 import {
 	applyTimestampsOnCreate,
 	applyTimestampsOnUpdate,
@@ -120,7 +120,7 @@ async function deleteModel<TEntity extends object, PrimaryKey extends keyof TEnt
 	port: ModelPort<TEntity, PrimaryKey>,
 	targetId: TEntity[PrimaryKey],
 ): Promise<boolean> {
-	const softDelete = Boolean(resolveSoftDeleteColumn(port.binding.table));
+	const softDelete = resolveSoftDeleteColumn(port.binding.table);
 
 	getBindingPorts(port.binding).assertMutation(softDelete ? 'deleted' : 'force-deleted');
 
@@ -128,15 +128,29 @@ async function deleteModel<TEntity extends object, PrimaryKey extends keyof TEnt
 		return false;
 	}
 
-	const deleted = softDelete
-		? await port.repository().deleteById(targetId)
-		: await port.repository().forceDeleteById(targetId);
+	if (softDelete) {
+		const row = await softDeleteReturning(port.repository(), targetId);
 
-	if (deleted) {
-		await runObservers(entity, 'deleted');
+		if (!row) {
+			return false;
+		}
+
+		const key = port.binding.table.columns.find((column) => column === softDelete);
+
+		if (key) {
+			acceptRelationRecord(entity, row, key);
+		}
+	} else {
+		if (!(await port.repository().forceDeleteById(targetId))) {
+			return false;
+		}
+
+		port.markDeleted();
 	}
 
-	return deleted;
+	await runObservers(entity, 'deleted');
+
+	return true;
 }
 
 async function forceDeleteModel<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
@@ -153,6 +167,7 @@ async function forceDeleteModel<TEntity extends object, PrimaryKey extends keyof
 	const deleted = await port.repository().forceDeleteById(targetId);
 
 	if (deleted) {
+		port.markDeleted();
 		await runObservers(entity, 'forceDeleted');
 	}
 

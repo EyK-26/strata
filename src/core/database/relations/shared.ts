@@ -16,7 +16,7 @@ import type { QueryOptions, QueryWhere } from '../types.ts';
 export function relationFilter<R extends object>(where: QueryWhere<R>): QueryWhere<R> {
 	assertDefinedWhere(where);
 
-	return snapshotQueryPlan(where);
+	return { ...where };
 }
 
 function reselectRelated<R extends object, K extends keyof R & string>(

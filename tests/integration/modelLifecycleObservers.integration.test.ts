@@ -8,6 +8,7 @@ import {
 	type ModelObserver,
 	type TransactionalRepositoryListener,
 } from '@getstrata/core/database/definitions';
+import { RecordNotFoundError } from '@getstrata/core/database/errors';
 import { defineModel, field, type ModelAttributes } from '@getstrata/core/database/model';
 import type { DatabaseSession } from '@getstrata/core/database/session';
 
@@ -516,4 +517,35 @@ test('autocommit listeners retain publication order before after observers', asy
 		undefined,
 		'afterCommit',
 	);
+});
+
+test('delete reflects the stored tombstone and force delete clears existence until rollback', async () => {
+	await usingModels([], async (database) => {
+		let deleted: Note | undefined;
+
+		await database.transaction(async (tx) => {
+			const note = await tx.model(Note).findOrFail(1);
+
+			deleted = note;
+			note.set('label', 'pending');
+			expect(await note.delete()).toBeTrue();
+			expect(note.$exists).toBeTrue();
+			expect(note.get('label')).toBe('pending');
+			const trashed = await tx.model(Note).withTrashed().findOrFail(1);
+
+			expect(trashed.get('deleted_at')).not.toBeNull();
+			expect(note.get('deleted_at')).toEqual(trashed.get('deleted_at'));
+			expect(await note.forceDelete()).toBeTrue();
+			expect(note.$exists).toBeFalse();
+			tx.requestRollback();
+		});
+		expect(deleted?.$exists).toBeTrue();
+		expect(deleted?.get('deleted_at')).toBeNull();
+		expect(deleted?.get('label')).toBe('pending');
+		const trashed = await database.model(Note).withTrashed().findOrFail(2);
+
+		expect(await trashed.delete()).toBeFalse();
+		await expect(trashed.update({ label: 'prevented' })).rejects.toThrow(RecordNotFoundError);
+		expect((await database.model(Note).withTrashed().findOrFail(2)).get('label')).toBe('trashed');
+	});
 });

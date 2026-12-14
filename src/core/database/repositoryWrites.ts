@@ -1,4 +1,4 @@
-import { withDatabaseErrorHandling } from '@getstrata/core/database/errors';
+import { RecordNotFoundError, withDatabaseErrorHandling } from '@getstrata/core/database/errors';
 
 import {
 	buildConditionalWriteQuery,
@@ -204,7 +204,10 @@ export async function updateRowByIdOrThrow<
 		return record;
 	}
 
-	throw errorFactory?.(id) ?? new Error(`${ports.table.name} ${String(id)} was not found.`);
+	throw (
+		errorFactory?.(id) ??
+		new RecordNotFoundError(`${ports.table.name} ${String(id)} was not found.`)
+	);
 }
 
 export async function deleteRowById<
@@ -221,7 +224,7 @@ export async function deleteRowById<
 export async function softDeleteRowById<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
->(ports: RepositoryPorts<TEntity, PrimaryKey>, id: TEntity[PrimaryKey]): Promise<boolean> {
+>(ports: RepositoryPorts<TEntity, PrimaryKey>, id: TEntity[PrimaryKey]): Promise<TEntity | null> {
 	const dialect = ports.dialect;
 
 	ports.assertMutation('deleted');
@@ -233,12 +236,14 @@ export async function softDeleteRowById<
 			const [record] = await repository.unsafe<TEntity & Record<string, unknown>>(text, params);
 
 			if (!record) {
-				return false;
+				return null;
 			}
 
-			await repository.publish('deleted', repository.hydrateRow(record));
+			const deleted = repository.hydrateRow(record);
 
-			return true;
+			await repository.publish('deleted', deleted);
+
+			return deleted;
 		}),
 	);
 }
