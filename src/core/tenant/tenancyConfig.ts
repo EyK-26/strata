@@ -3,7 +3,7 @@ type TenancyDriver = 'rls' | 'none';
 const TENANCY_DRIVERS: readonly TenancyDriver[] = ['rls', 'none'];
 
 /** Unset means rls (the Postgres example). Anything else must be an exact driver name. */
-function readTenancyDriver(env: Record<string, string | undefined> = process.env): TenancyDriver {
+function readTenancyDriver(env: Record<string, string | undefined>): TenancyDriver {
 	const raw = env.TENANCY_DRIVER?.trim();
 
 	if (raw === undefined || raw === '') {
@@ -21,12 +21,12 @@ function readTenancyDriver(env: Record<string, string | undefined> = process.env
 	);
 }
 
-function isTenancyEnabled(env: Record<string, string | undefined> = process.env): boolean {
+function isTenancyEnabled(env: Record<string, string | undefined>): boolean {
 	return readTenancyDriver(env) !== 'none';
 }
 
 /** Postgres `SET LOCAL` / `set_config` for row-level security. */
-function isRlsTenancy(env: Record<string, string | undefined> = process.env): boolean {
+function isRlsTenancy(env: Record<string, string | undefined>): boolean {
 	return readTenancyDriver(env) === 'rls';
 }
 

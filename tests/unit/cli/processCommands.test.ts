@@ -35,12 +35,12 @@ for (const [name, command] of [
 	['start', startCommand],
 	['dev', devCommand],
 ] as const) {
-	test(name + ' validates options, migrates before launch and forwards exit status', async () => {
+	test(`${name} validates options, migrates before launch and forwards exit status`, async () => {
 		const root = await mkdtemp(join(tmpdir(), 'strata-command-'));
 		const previous = process.exitCode;
 		try {
 			await expect(command({ root }, ['--unknown'])).rejects.toThrow(
-				name + ' supports only --migrate',
+				`${name} supports only --migrate`,
 			);
 			await expect(command({ root })).rejects.toThrow('No server entry');
 			const migrate = join(root, 'migration.ts');

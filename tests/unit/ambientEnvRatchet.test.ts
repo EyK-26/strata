@@ -139,3 +139,28 @@ describe('ambient environment ratchet', () => {
 		);
 	});
 });
+
+test('constructor defaults follow imported helpers and default parameters through wrappers', () => {
+	expect(
+		countSources(
+			new Map([
+				['keys.ts', 'export function keys(env=process.env){return env.KEY;}'],
+				[
+					'queue.ts',
+					`import {keys as namespace} from './keys';
+function build(value=namespace()){return value;}
+export class Worker { constructor(private value=build()) {} }`,
+				],
+				[
+					'app.ts',
+					`import {Worker as Client} from './queue';
+new Client();new Client(undefined);new Client('pinned');`,
+				],
+			]),
+		),
+	).toEqual([
+		['keys.ts', 1],
+		['queue.ts', 2],
+		['app.ts', 2],
+	]);
+});
