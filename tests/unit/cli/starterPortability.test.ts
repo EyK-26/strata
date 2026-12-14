@@ -4,8 +4,10 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import {
 	generateProject,
+	printNextSteps,
 	resolveProjectTarget,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
@@ -400,6 +402,104 @@ describe('generated login defaults', () => {
 });
 
 describe('generated API docs', () => {
+	test('CLI points RLS users to workspace setup before starting the server', () => {
+		const layers = fixtureLayers(parseFixtureArgs(['first-run', '--tenancy=rls', '--yes']));
+
+		const log = spyOn(console, 'log').mockImplementation(() => undefined);
+
+		try {
+			printNextSteps('first-run', compileStarterFeatures(layers), false);
+
+			const steps = log.mock.calls.flat().join('\n');
+
+			expect(steps).toMatch(/db:migrate.*create workspace 1.*README.md.*bun run dev/s);
+		} finally {
+			log.mockRestore();
+		}
+	});
+
+	for (const [frontend, docker] of [
+		['react', '--docker'],
+		['api', '--no-docker'],
+	] as const) {
+		test(`${frontend} RLS setup creates only the default workspace after migration (${docker})`, async () => {
+			const root = await tempDir();
+
+			const app = generateFromArgs(root, [
+				'first-run',
+				`--frontend=${frontend}`,
+				'--tenancy=rls',
+				docker,
+				'--yes',
+			]);
+
+			const readme = await readFile(join(app, 'README.md'), 'utf8');
+
+			const run = readme.split('## Run it')[1]?.split('Open http://localhost:3000')[0] ?? '';
+
+			const http = readme.split('## HTTP tests')[1]?.split('## Layers')[0] ?? '';
+
+			const sql = "INSERT INTO tenant (slug) VALUES ('default') RETURNING id;";
+
+			expect(run.includes('docker compose up')).toBe(docker === '--docker');
+			expect(run).toContain('Bun.env.APP_DATABASE_URL || Bun.env.DATABASE_URL');
+			expect(run).toContain('bun run db:migrate');
+			expect(run.indexOf(sql)).toBeGreaterThan(run.indexOf('bun run db:migrate'));
+			expect(run.indexOf('bun run dev')).toBeGreaterThan(run.indexOf(sql));
+			expect(run).not.toContain('db:seed:demo');
+			expect(run).not.toContain('TEST_DATABASE_URL');
+			expect(readme).toContain('existing approved workspace ID');
+			expect(await readFile(join(app, 'AGENTS.md'), 'utf8')).toContain('create workspace 1');
+
+			expect(http).toContain(`export DATABASE_URL="\${TEST_DATABASE_URL:?required}"`);
+			expect(http).toContain('export APP_DATABASE_URL="$DATABASE_URL"');
+			expect(http).toContain(
+				`export MIGRATION_DATABASE_URL="\${TEST_MIGRATION_DATABASE_URL:?required}"`,
+			);
+			expect(http).toContain(
+				`export OPERATIONS_DATABASE_URL="\${TEST_OPERATIONS_DATABASE_URL:?required}"`,
+			);
+			expect(http).toContain('const url = Bun.env.TEST_DATABASE_URL;');
+			expect(http).toContain('bun run db:migrate');
+			expect(http.indexOf(sql)).toBeGreaterThan(http.indexOf('bun run db:migrate'));
+			expect(http.indexOf('bun test tests/http.test.ts')).toBeGreaterThan(http.indexOf(sql));
+		});
+	}
+
+	test('non-tenant startup and tests need no workspace or operations connection', async () => {
+		const app = generateFromArgs(await tempDir(), ['single', '--tenancy=none', '--yes']);
+
+		const readme = await readFile(join(app, 'README.md'), 'utf8');
+
+		expect(readme).not.toContain('INSERT INTO tenant');
+		expect(readme).not.toContain('TEST_OPERATIONS_DATABASE_URL');
+		expect(readme).toContain('TEST_MIGRATION_DATABASE_URL');
+		expect(readme).toContain('bun run db:migrate\nbun run dev');
+	});
+
+	test('Stripe webhook documentation matches the declared exemption and signature check', async () => {
+		const app = generateFromArgs(await tempDir(), [
+			'stripe',
+			'--frontend=api',
+			'--billing',
+			'--yes',
+		]);
+
+		const docs = await readFile(join(app, 'docs/API.md'), 'utf8');
+
+		const routes = await readFile(join(app, 'src/routes/api.ts'), 'utf8');
+
+		const controller = await readFile(
+			join(app, 'src/http/controllers/BillingController.ts'),
+			'utf8',
+		);
+
+		expect(routes).toMatch(/"\/billing\/webhooks\/stripe":[^}]*csrf: "exempt"/);
+		expect(controller).toContain('verifyStripeWebhookSignature(rawBody,');
+		expect(docs).toMatch(/\/billing\/webhooks\/stripe.*csrf: 'exempt'.*Stripe signature/);
+		expect(docs).not.toContain('CSRF skipped by path');
+	});
+
 	test('header auth docs claim no login routes', async () => {
 		const root = await tempDir();
 
@@ -426,6 +526,8 @@ describe('generated API docs', () => {
 
 		for (const guide of [docs, await readFile(join(app, 'README.md'), 'utf8')]) {
 			expect(guide).toContain('Origin: http://localhost:3000');
+			expect(guide).toContain('request URL’s origin');
+			expect(guide).toContain('CSRF_TARGET_ORIGIN');
 			expect(guide).toContain('X-CSRF-Token');
 			expect(guide).toContain('`MAIL_DRIVER=log` redacts signed links');
 			expect(guide).toContain('MAIL_DRIVER=smtp');
