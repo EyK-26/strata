@@ -314,7 +314,19 @@ test('passkeys are opt-in and require both administrator capabilities', () => {
 
 	const layers = layersFromFlags(flags);
 
-	expect(compileStarterFeatures(layers).layers.passkeys).toBe(true);
+	const plan = compileStarterFeatures(layers);
+
+	expect(plan.layers.passkeys).toBe(true);
+	expect(
+		plan.requirements.filter((item) => item.feature === 'passkeys').map((item) => item.capability),
+	).toEqual(['auth:mfa', 'auth:email-verification']);
+	// @ts-expect-error Reject malformed input from JavaScript consumers.
+	expect(() => compileStarterFeatures({ ...layers, passkeys: 'yes' })).toThrow(
+		'Invalid passkeys setting',
+	);
+	expect(() =>
+		compileStarterFeatures({ ...layers, extras: { ...layers.extras, emailVerification: false } }),
+	).toThrow('Passkeys require');
 	layers.extras.mfa = false;
 	expect(() => compileStarterFeatures(layers)).toThrow('Passkeys require');
 });
