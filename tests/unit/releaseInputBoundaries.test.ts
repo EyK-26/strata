@@ -157,6 +157,7 @@ describe('authoritative npm version lookup', () => {
 			expect(result.exitCode).toBe(1);
 			expect(result.stderr.toString()).toContain('registry');
 			expect(result.stdout.toString()).not.toContain('Release ready:');
+			expect(result.stdout.toString()).not.toContain('Package checks passed');
 		} finally {
 			await rm(fixture, { recursive: true, force: true });
 		}

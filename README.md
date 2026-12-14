@@ -137,10 +137,33 @@ package and checks declared exports against the built JavaScript. The pre-push
 hook always runs those checks and adds `validate:host` when Docker is
 reachable. Database and Redis suites require running services and test credentials.
 
-To release, run `bun run bump <version> --notes "..."`, push the commit to `main`, then
-push the matching `v<version>` tag (`bun run release:check v<version>` checks it first).
-The release waits for the `CI` and `Security` runs on
-`main` at that exact commit and publishes only if both pass, without repeating the suite.
+### Qualify a release
+
+Use `bun run release:qualify` with disposable Compose services. It performs a
+frozen install, runs the full host suite and exercises the packed commercial
+storefront and installed pairwise profiles. After a successful host run on
+the same build, use `bun run verify:consumers:built` to repeat just those two
+consumer checks. Both commands use the fixture settings in
+`scripts/with-host-env.sh`.
+
+Prepare version changes with `bun run bump <version> --notes "..."` only if
+needed. `bun run release:check v<version> --check-npm` verifies package and
+registry conditions. GitHub admission is a separate step.
+
+1. Fetch `origin/main` and check out its exact commit in a clean working tree.
+2. Run `bun run release:admission v<version>` with a read-only `GITHUB_TOKEN`
+   for Actions in `EyK-26/strata`. This checks package versions, npm availability
+   and both successful GitHub push runs on main at HEAD. It does not start workflows.
+3. If the main push used `[skip ci]`, wait for available Actions capacity.
+   A maintainer can then push an unskipped qualification commit through the
+   approved main-branch process. An empty commit preserves the tested tree.
+   Verify the tree, wait for both CI and Security, then repeat admission for the
+   **new** SHA. A PR run or a different commit cannot qualify the tag.
+4. Only after admission succeeds should the maintainer tag the exact printed
+   commit. Pushing the tag starts publication. The release workflow checks
+   both runs again.
+
+### Individual tests
 
 `bun run unit` runs the service-free unit suite. Use `bun run unit:parallel` to
 run those files concurrently. `bun run integration` exercises the service-backed

@@ -3,6 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { checkTagAdmission, githubRunsFetcher } from './await-release-ci.ts';
 import { fetchPublishedVersions } from './published-package-versions.ts';
 import {
 	checkReleaseReadiness,
@@ -23,7 +24,14 @@ const PACKAGE_FILES = [
 
 const args = process.argv.slice(2);
 
-const checkNpm = args.includes('--check-npm');
+const requireCi = args.includes('--require-ci');
+
+if (requireCi && (args.length !== 2 || !args[1]?.startsWith('v'))) {
+	console.error('Usage: bun run release:admission v<version>');
+	process.exit(1);
+}
+
+const checkNpm = requireCi || args.includes('--check-npm');
 
 const tag = args.find((arg) => !arg.startsWith('--'));
 
@@ -103,8 +111,32 @@ if (allErrors.length > 0) {
 	process.exit(1);
 }
 
-console.log(
-	tag
-		? `Release ready: ${packages.length} packages at ${result.version} on ${targetRef}, matching ${tag}.`
-		: `Release ready: ${packages.length} packages at ${result.version}. Tag this commit v${result.version}.`,
-);
+if (requireCi) {
+	const token = process.env.GITHUB_TOKEN;
+
+	if (!token) {
+		console.error('Pre-tag admission requires a GITHUB_TOKEN with Actions read access.');
+		process.exit(1);
+	}
+
+	try {
+		const remote = await git(['ls-remote', '--exit-code', 'origin', 'refs/heads/main']);
+
+		const commit = (await git(['rev-parse', 'HEAD'])) ?? '';
+
+		await checkTagAdmission({
+			commit,
+			main: remote?.split('\t')[0] ?? '',
+			clean: (await git(['status', '--porcelain'])) === '',
+			fetchRuns: githubRunsFetcher('EyK-26/strata', token),
+		});
+		console.log(`Main CI and Security passed for ${commit}. Package checks passed for ${tag}.`);
+	} catch (error) {
+		console.error(error instanceof Error ? error.message : String(error));
+		process.exit(1);
+	}
+} else {
+	console.log(
+		`Package checks passed for ${packages.length} packages at ${result.version}. Before tagging, run bun run release:admission v${result.version} to verify GitHub CI and Security.`,
+	);
+}
