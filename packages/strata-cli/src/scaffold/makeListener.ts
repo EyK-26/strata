@@ -1,8 +1,10 @@
 import { access } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 
+import { singularize } from '@getstrata/core/database/inflection';
+
 import { scaffoldArguments, writeScaffoldFile } from './scaffoldFile';
-import { moduleDirectory, toCamelCase, toKebabCase, toPascalCase } from './utils';
+import { moduleDirectory, toKebabCase, toPascalCase } from './utils';
 
 async function makeListenerCommand(...args: string[]): Promise<void> {
 	const parsed = scaffoldArguments('make:listener', args);
@@ -11,15 +13,17 @@ async function makeListenerCommand(...args: string[]): Promise<void> {
 		return;
 	}
 
-	const [name, eventName] = parsed;
+	const [name, resolvedEventName] = parsed;
+
+	if (!resolvedEventName?.trim()) {
+		throw new Error('make:listener requires an event, such as products.created or order-placed.');
+	}
 
 	const listenerSlug = toKebabCase(name);
 
 	const directory = join(process.cwd(), 'src', 'listeners');
 
 	const listenerPath = join(directory, `${listenerSlug}.ts`);
-
-	const resolvedEventName = eventName ?? `${toCamelCase(name)}.created`;
 
 	try {
 		await access(listenerPath);
@@ -36,7 +40,7 @@ async function makeListenerCommand(...args: string[]): Promise<void> {
 		extra.length === 0 &&
 		['created', 'updated', 'deleted', 'restored', 'force-deleted'].includes(action ?? '');
 
-	const modelName = toPascalCase((table ?? name).replace(/s$/, ''));
+	const modelName = toPascalCase(singularize(table ?? name));
 
 	let modelImport = `../models/${modelName}.ts`;
 
