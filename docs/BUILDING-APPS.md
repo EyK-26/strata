@@ -55,7 +55,12 @@ as the input. For production and staging, supply `APP_DATABASE_URL` or
 `defineApp({ defaults })`. Supply `MIGRATION_DATABASE_URL` in the boot
 environment if the app uses a separate migration connection.
 
-`defineApp` adds automatic cache invalidation for model writes by default. If
+By default, `defineApp` invalidates configured cache tags after a registered
+model or repository publishes a row effect. Bulk inserts, conditional updates
+and deletes, pivot writes, raw SQL, repository upserts and direct repository
+increments do not publish row effects. Invalidate affected tenant tags after
+commit or record an outbox event with the write. See the
+[write contract](ORM-REFERENCE.md#write-contract). If
 your application already owns cache invalidation, for example through a durable
 outbox, set `automaticModelCacheInvalidation: false`. App-declared model listeners
 and repository effects still run.

@@ -753,6 +753,33 @@ A URL without a database in its path, or in a form Bun reads itself (such as `ho
 behaves as before. A path that is not valid percent-encoding is now refused with an error
 instead of being replaced from the environment.
 
+### Model data and writes
+
+For PostgreSQL JSON and JSONB columns, use `json`. A native string remains a string.
+For serialized JSON stored in a TEXT column, switch to `json-text` to keep parsing
+on read and serializing on write. The `json` cast reads TEXT as plain text.
+
+Review older JSONB rows before switching. Some 6.x writers stored an object or array
+as a JSON string containing serialized JSON. Find candidates with
+`jsonb_typeof(metadata) = 'string'`. Back up the data and inspect the expected
+shape per column. Decode one layer only for confirmed double-encoded rows,
+write the verified object or array back as native JSONB and check a round trip.
+Preserve legitimate strings, including those that look like numbers or JSON.
+
+- Omit optional filter keys explicitly. Undefined values and empty operator objects
+  now throw. Use `null` for a null comparison.
+- Use `newRecord` for mass assignment and `set` for trusted fields. The first
+  save preserves explicit attributes, including relationship keys.
+- Use the selected model's `query()` for scoped writes. The underlying
+  `ModelQuery.query` has been removed. Advanced `repository()` access bypasses
+  model scopes. Replace static `$scopes` with reusable query functions or
+  registered definition scopes. Choose eager aliases that do not shadow model members.
+- Custom `transformWrite` hooks now run on batches and conditional updates.
+  Remove duplicate manual transformations. For SQL increments on these repositories,
+  lock the row and use an individual update instead. See the [write contract](ORM-REFERENCE.md#write-contract).
+- Cursor metadata uses `current_cursor` for the supplied cursor. Update consumers
+  that used `prev_cursor` and keep navigation history in the client.
+
 ### Application events and audit exports
 
 Replace `EventBus.on` and `EventBus.emit` with `listen` and `dispatch`. Dispatch
