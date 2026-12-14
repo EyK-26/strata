@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate';
+import { layersFromFlags, parseCreateStrataArgs } from '../packages/strata-starter/src/parseArgs';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { starterInstallIdentity } from '../tests/helpers/starterInstallIdentity';
+import { starterJourneyProfiles } from '../tests/helpers/starterJourneyProfiles';
 import {
 	createStarterPairwiseDatabase,
 	starterLocalFixtureUrl,
@@ -18,7 +20,26 @@ import { candidatePackage } from './candidate-packages';
 import { installerEnvironment } from './installer-environment';
 import { StarterQualificationRoot } from './starter-qualification-root';
 
+// A guard renderer can support combinations that the public CLI intentionally
+// does not offer. Keep those compiler checks distinct from public starter evidence.
 const inventory = createStarterPairwiseInventory();
+const publicProfiles = starterJourneyProfiles.map(({ name, frontend, tenancy, auth }) => {
+	const layers = layersFromFlags(
+		parseCreateStrataArgs([
+			name,
+			'--yes',
+			`--frontend=${frontend}`,
+			`--tenancy=${tenancy}`,
+			...(auth === 'cookie-token' ? ['--api-tokens'] : []),
+		]),
+	);
+	assert.equal(layers.auth, auth);
+	assert.equal(layers.frontend, frontend);
+	assert.equal(layers.tenancy, tenancy);
+	return { name: `public-${name}`, layers, source: 'public' as const };
+});
+assert.equal(publicProfiles.length, 6);
+const profiles = [...publicProfiles, ...inventory.profiles];
 
 const root = await mkdtemp(join(tmpdir(), 'strata-pairwise-'));
 
@@ -43,7 +64,7 @@ const receipt = {
 	rootDisposition: 'owned',
 	summary: {} as Record<string, number>,
 	kind: 'installed-candidate-pairwise-qualification',
-	profileSha256: createHash('sha256').update(JSON.stringify(inventory.profiles)).digest('hex'),
+	profileSha256: createHash('sha256').update(JSON.stringify(profiles)).digest('hex'),
 	profiles: records,
 	limits: {
 		concurrency: 2,
@@ -160,12 +181,12 @@ try {
 	const installs = new Map<string, string>();
 
 	const apps: Array<{
-		profile: (typeof inventory.profiles)[number];
+		profile: (typeof profiles)[number];
 		record: (typeof records)[number];
 		app: string;
 	}> = [];
 
-	for (const profile of inventory.profiles) {
+	for (const profile of profiles) {
 		assert.ok(!stopping, 'Profile qualification interrupted');
 		const record = {
 			name: profile.name,
@@ -340,6 +361,8 @@ try {
 	console.log(
 		JSON.stringify(
 			{
+				publicProfiles: publicProfiles.length,
+				compilerProfiles: inventory.profiles.length,
 				profiles: records.length,
 				installedGraphs: installs.size,
 				typechecked: records.filter((r) => r.stages.typecheck === 'pass').length,

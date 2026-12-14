@@ -15,7 +15,7 @@ const auth = process.argv.find((a) => a.startsWith('--auth='))?.slice(7);
 
 const frontend = process.argv.find((a) => a.startsWith('--frontend='))?.slice(11);
 
-assert.ok(auth && ['cookie', 'cookie-token', 'cookie-token-jwt'].includes(auth));
+assert.ok(auth && ['cookie', 'cookie-token'].includes(auth));
 assert.equal(frontend, 'react');
 
 const mfa = process.argv.includes('--mfa');
@@ -43,7 +43,7 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-scim',
 		'--no-metrics',
 	],
-	{ publishedVersion },
+	{ publishedVersion, publicProfile: true },
 );
 
 let reserve: ReturnType<typeof Bun.serve> | undefined;

@@ -33,6 +33,7 @@ export async function createGeneratedSecurityApp(
 		publishedVersion?: string;
 		parentDirectory?: string;
 		reference?: 'work-tracker';
+		publicProfile?: boolean;
 		runtimeRole?: 'dedicated';
 	} = {},
 ) {
@@ -92,7 +93,8 @@ export async function createGeneratedSecurityApp(
 		'--yes',
 	];
 
-	const layers = fixtureLayers(parseFixtureArgs(['security-acceptance', ...flags]));
+	const candidateFlags = options.publicProfile ? publishedStarterArgs(flags, '7.0.0') : flags;
+	const layers = fixtureLayers(parseFixtureArgs(['security-acceptance', ...candidateFlags]));
 
 	if (!['none', 'rls'].includes(layers.tenancy)) {
 		throw new Error('Invalid generated fixture tenancy override.');

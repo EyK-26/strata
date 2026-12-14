@@ -24,10 +24,12 @@ function scenario(frontend: string, auth: string, extra: string[] = []) {
 	}, 160000);
 }
 
-for (const auth of ['cookie', 'cookie-token', 'cookie-token-jwt']) {
+for (const auth of ['cookie', 'cookie-token']) {
 	scenario('react', auth);
 	scenario('react', auth, ['--mfa']);
 }
 
-scenario('react', 'cookie-token-jwt', ['--tenancy=rls', '--mfa']);
+scenario('react', 'cookie-token', ['--tenancy=rls', '--mfa']);
+scenario('react', 'cookie-token', ['--tenancy=rls']);
+scenario('react', 'cookie', ['--tenancy=rls']);
 scenario('react', 'cookie', ['--tenancy=rls', '--mfa']);

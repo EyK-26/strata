@@ -1,6 +1,6 @@
 /** Risk-based combinations: each frontend, tenant mode and credential mode.
  * Not an exhaustive Cartesian matrix; failures remain individually visible. */
-export const starterJourneyProfiles = [
+const profiles = [
 	{
 		name: 'api-token-none',
 		frontend: 'api',
@@ -75,14 +75,12 @@ export const starterJourneyProfiles = [
 	},
 ] as const;
 
-/** Additional same-proof contention journeys; the journey profiles above remain separate. */
-export const starterResetRaceProfiles = [
-	'api-cookie-none',
-	'react-combined-none',
-	'react-combined-rls',
-	'react-cookie-rls',
-	'react-cookie-none',
-	'api-cookie-rls',
-	'api-jwt-none',
-	'react-token-rls',
-] as const satisfies readonly (typeof starterJourneyProfiles)[number]['name'][];
+// Internal renderer combinations exercise guard regressions only. Every release
+// journey must map to a public frontend and its supported credential selection.
+export const starterJourneyProfiles = profiles.filter(({ frontend, auth }) =>
+	frontend === 'api' ? auth === 'token' : auth === 'cookie' || auth === 'cookie-token',
+);
+export const guardRegressionProfiles = profiles.filter(
+	(profile) => !starterJourneyProfiles.includes(profile),
+);
+export const starterResetRaceProfiles = starterJourneyProfiles.map(({ name }) => name);
