@@ -1428,6 +1428,37 @@ describe('create-strata CLI', () => {
 		expect(existsSync(join(root, 'cli-team-local/docker-compose.yml'))).toBe(false);
 	});
 
+	test('fully specified API extras skip the picker without disabling administrator capabilities', async () => {
+		const layers = await promptLayers(
+			parseCreateStrataArgs([
+				'demo',
+				'--frontend=api',
+				'--no-scim',
+				'--no-metrics',
+				'--no-billing',
+				'--no-webhooks',
+				'--no-docker',
+			]),
+			scriptedPrompter({
+				select: ['none', 'array', 'sync', 'log'],
+				onMultiSelect: () => {
+					throw new Error('All optional extras were specified');
+				},
+			}),
+		);
+
+		expect(layers.auth).toBe('token');
+		expect(layers.registration).toBe(false);
+		expect(layers.extras).toMatchObject({
+			mfa: true,
+			emailVerification: true,
+			scim: false,
+			metrics: false,
+			billing: false,
+			webhooks: false,
+		});
+	});
+
 	test('wizard derives API tokens without asking for credentials', async () => {
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['demo']),
