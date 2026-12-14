@@ -224,7 +224,7 @@ test('guard composition scopes one-time recovery writes and fails closed on miss
 	);
 	const closed = createAccountServices(options, config, accounts);
 
-	expect(closed.flash).toBeUndefined();
+	expect('flash' in closed).toBe(false);
 	expect((await closed.credentialAdmission(request))?.status).toBe(503);
 	expect(() => closed.session(ports)).toThrow('SESSION_SECRET');
 	expect(() => closed.saml(ports)).toThrow('SAML');

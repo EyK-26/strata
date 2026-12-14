@@ -102,7 +102,7 @@ export function createGuestServices(options: AccountServicesOptions, authConfig:
 		metadata,
 		csrf: csrfTokenOptionsFromEnvironment(env),
 		intendedUrl: intendedUrlCookieOptionsFromEnvironment(env),
-		flash: authConfig.serverViews ? flashSessionOptionsFromEnvironment(env) : undefined,
+		...(authConfig.serverViews ? { flash: flashSessionOptionsFromEnvironment(env) } : {}),
 	});
 }
 
@@ -203,7 +203,7 @@ export function createAccountServices(
 		metadata,
 		csrf: csrfTokenOptionsFromEnvironment(env),
 		intendedUrl: intendedUrlCookieOptionsFromEnvironment(env),
-		flash: authConfig.serverViews ? flashSessionOptionsFromEnvironment(env) : undefined,
+		...(authConfig.serverViews ? { flash: flashSessionOptionsFromEnvironment(env) } : {}),
 		fieldEncryption,
 		mfaSecrets,
 		credentialAdmission,
