@@ -82,11 +82,15 @@ function enableUserOwnedRlsSql(tableName: string, userIdColumn = 'user_id'): str
 
 	const column = assertSafeIdentifier(userIdColumn);
 
+	// Keep point lookups independent of tenant size and avoid shadowing the outer table.
+	const owner = table.toLowerCase() === 'u' ? 'owner_user' : 'u';
+
 	return tenantIsolationPolicy(
 		table,
-		`${table}.${column} = ANY(ARRAY(
-    SELECT u.id FROM users u WHERE u.tenant_id = app_current_tenant_id()
-  ))
+		`EXISTS (
+    SELECT 1 FROM users ${owner}
+    WHERE ${owner}.id = ${table}.${column} AND ${owner}.tenant_id = app_current_tenant_id()
+  )
   OR ${userOwnedIdentifierPredicate(table, column)}`,
 	);
 }

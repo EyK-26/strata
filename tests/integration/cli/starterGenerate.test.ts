@@ -1001,8 +1001,10 @@ describe('create-strata generate', () => {
 		expect(schema).toContain('LANGUAGE plpgsql AS $$');
 		expect(schema).toContain('REFERENCES workspace_memberships (tenant_id, user_id)');
 		expect(schema).toContain('ALTER TABLE auth_one_time_tokens FORCE ROW LEVEL SECURITY');
-		expect(schema).toContain('sessions.user_id = ANY(ARRAY(');
-		expect(schema).toContain('auth_one_time_tokens.user_id = ANY(ARRAY(');
+		expect(schema).toContain('u.id = sessions.user_id AND u.tenant_id = app_current_tenant_id()');
+		expect(schema).toContain(
+			'u.id = auth_one_time_tokens.user_id AND u.tenant_id = app_current_tenant_id()',
+		);
 		expect(schema).toContain('auth_saml_assertions');
 		const migrate = await readFile(join(app, 'src/db/migrate.ts'), 'utf8');
 

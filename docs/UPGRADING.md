@@ -790,18 +790,55 @@ A URL without a database in its path, or in a form Bun reads itself (such as `ho
 behaves as before. A path that is not valid percent-encoding is now refused with an error
 instead of being replaced from the environment.
 
+### User-owned row policies
+
+Early 7.0 starters used a tenant-wide array of user IDs in user-owned policies.
+For existing apps, add a new migration that runs `enableUserOwnedRlsSql(table)`
+from `@getstrata/core/tenant/enableTenantRls` for each affected table, usually
+`sessions` and `auth_one_time_tokens`. Preserve any custom policy conditions.
+The helper replaces `tenant_isolation` for reads and writes. Apply the change
+in a transaction and test tenant and identifier access under the runtime role.
+Keep the previous policy SQL for rollback. Editing an applied migration or
+updating the package alone does not replace a stored policy.
+
+The new policy checks the owner with a correlated `EXISTS`. This avoids building
+an array for a single session lookup in a large tenant. Unfiltered listings
+can scan more rows for small tenants. Filter by user where appropriate.
+The generated `0008_auth_credential_indexes` migration indexes `user_id` on
+each installed credential table. Verify these indexes in older projects.
+
 ### Model data and writes
 
 For PostgreSQL JSON and JSONB columns, use `json`. A native string remains a string.
 For serialized JSON stored in a TEXT column, switch to `json-text` to keep parsing
 on read and serializing on write. The `json` cast reads TEXT as plain text.
 
-Review older JSONB rows before switching. Some 6.x writers stored an object or array
-as a JSON string containing serialized JSON. Find candidates with
-`jsonb_typeof(metadata) = 'string'`. Back up the data and inspect the expected
-shape per column. Decode one layer only for confirmed double-encoded rows,
-write the verified object or array back as native JSONB and check a round trip.
-Preserve legitimate strings, including those that look like numbers or JSON.
+Every object or array written through the 6.x `json` cast to a PostgreSQL JSON
+or JSONB column was stored as a JSON string scalar. Strata 7 reads these rows
+as strings. Migrate affected rows before relying on object or array values.
+This does not apply to native objects written through other paths.
+
+Back up the table and rehearse the migration on a copy. Pause writes, inspect
+the string rows and record only confirmed affected IDs in a temporary table
+such as `reviewed_entries(id)`. A legitimate string can itself contain valid
+JSON. This example for `entries.metadata` decodes one layer on PostgreSQL 16+.
+
+```sql
+UPDATE entries AS e
+SET metadata = (e.metadata #>> '{}')::jsonb
+WHERE e.id IN (SELECT id FROM reviewed_entries)
+  AND jsonb_typeof(e.metadata) = 'string'
+  AND CASE WHEN pg_input_is_valid(e.metadata #>> '{}', 'jsonb')
+           THEN jsonb_typeof((e.metadata #>> '{}')::jsonb) IN ('object', 'array')
+           ELSE false END
+RETURNING e.id, jsonb_typeof(e.metadata);
+```
+
+For a JSON column replace both `::jsonb` casts with `::json`, use `json_typeof`
+throughout and pass `'json'` to `pg_input_is_valid`. Run in a transaction.
+Compare returned IDs and types with the reviewed set, verify representative
+values through the application and roll back on discrepancies. Preserve
+legitimate strings and investigate skipped rows separately.
 
 - Omit optional filter keys explicitly. Undefined values and empty operator objects
   now throw. Use `null` for a null comparison.

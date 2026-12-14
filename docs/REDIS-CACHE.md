@@ -94,6 +94,10 @@ support 4096 UTF-8 bytes and 32 query separators. Values must be JSON serializab
 One application namespace shares a Redis hash slot for atomic generation checks. This does not
 qualify Redis Cluster throughput; measure representative payloads, tags and operation rates.
 
+If a loader finishes after losing its lease but before its deadline, the caller
+can receive the computed value without a cache write. This protects newer values.
+An immediate read can miss, so loaders must tolerate another execution.
+
 Redis failures propagate without memory fallback. Command timeouts and transport failures
 retire the connection and abort local loaders. The failed command is not replayed; a later call
 opens a new connection. Timed-out mutations may have applied before their reply was lost.

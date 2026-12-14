@@ -107,6 +107,30 @@ async function withDirty(
 }
 
 describe('changed-field model writes', () => {
+	test('bulk model updates hash passwords before writing each matching row', async () => {
+		await withDirty(async ({ Item, db }) => {
+			await db.execute({
+				text: "INSERT INTO dirty_items(id, title, qty) VALUES (2, 'second', 10)",
+				params: [],
+			});
+			const password = 'bulk replacement';
+
+			expect(await Item.where({ qty: 10 }).update({ password })).toBe(2);
+
+			const rows = await db.execute<{ password: string }>({
+				text: 'SELECT password FROM dirty_items',
+				params: [],
+			});
+
+			expect(rows).toHaveLength(2);
+
+			for (const row of rows) {
+				expect(row.password).not.toBe(password);
+				expect(await Bun.password.verify(password, row.password)).toBe(true);
+			}
+		});
+	});
+
 	test('independent edits from stale models survive and RETURNING resets the snapshot', async () => {
 		await withDirty(async ({ Item, writes }) => {
 			const first = await Item.findOrFail(1);
