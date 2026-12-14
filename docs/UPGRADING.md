@@ -14,11 +14,12 @@ Read every section between your current version and the target before deploying.
 - Supply an event to `make:listener`, for example
   `bun strata make:listener NotifyBuyer orders.created`. Check imports for
   newly generated job files such as `SendInvoiceJob.ts`.
-- Replace `createAppQueue` with `createProductionQueue` and use
-  `(await readRedisQueueDepth(...)).total` for pending counts. Pass your boot
+- Replace `createAppQueue` with `createProductionQueue(driver, { redisUrl, failedJobs, registry })`.
+  Replace `countPendingQueueJobs` with `(await readRedisQueueDepth(redisUrl, queueKeys)).total`
+  from `@getstrata/core/queue/queueMetrics`. Pass your boot
   environment to tenancy helpers and explicit queue keys to standalone Redis
   clients when using a custom namespace.
-- Dispatch inside an owned transaction runs after commit. Use
+- Application queue dispatch inside an owned transaction runs after commit. Use
   `{ immediate: true }` only for work that may survive rollback. A publication
   failure after commit cannot undo SQL. Use a transactional outbox for durable
   delivery. Signed tenant jobs should use `context.withTenantDatabase` for short
@@ -248,7 +249,10 @@ fields straight off `TenantContext`, need the changes below.
   tenant of work that is already running. `currentTenant()` in a job or listener is
   therefore not the resolver's object; compare tenants by `id`.
 - `runWithTenantDatabase(database, policy, tenant, work)` now takes a `TenantContext`.
-  Pass `context.tenant` from a job, or a tenant you resolved yourself.
+  Commands supply a trusted, resolved tenant. Tenant-signed jobs no longer receive
+  an unscoped session. Use `context.withTenantDatabase(work)` for a short transaction
+  or `tenantScope = 'database'` for an atomic attempt. Inline system jobs now use the
+  application-wide cache partition even when dispatched by a tenant job.
 
 ### Drain signed jobs before switching to 7.0
 
