@@ -21,8 +21,9 @@ class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
 	get closed(): boolean {
 		return this.disposed;
 	}
-	private readonly client: Pick<RedisClient, 'send'>;
-	private readonly owned?: RedisClient;
+	private readonly borrowed?: Pick<RedisClient, 'send'>;
+	readonly #redisUrl: string;
+	private owned?: RedisClient;
 	private readonly namespace: string;
 	private readonly timeoutMs: number;
 	constructor(options: {
@@ -43,14 +44,8 @@ class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
 			throw new RangeError('Invalid scheduler command timeout.');
 		}
 
-		if (options.client) {
-			this.client = options.client;
-		} else {
-			const client = new RedisClient(options.redisUrl, { autoReconnect: false, maxRetries: 0 });
-
-			this.owned = client;
-			this.client = client;
-		}
+		this.#redisUrl = options.redisUrl;
+		this.borrowed = options.client;
 	}
 	private keys(lease: SchedulerLease): string[] {
 		const task = createHash('sha256')
@@ -72,11 +67,22 @@ class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
 			throw new RangeError('Invalid scheduler TTL.');
 		}
 
+		if (this.disposed) {
+			throw new Error('Scheduler lease store is closed.');
+		}
+
+		let client = this.borrowed ?? this.owned;
+
+		if (!client) {
+			this.owned = new RedisClient(this.#redisUrl, { autoReconnect: false, maxRetries: 0 });
+			client = this.owned;
+		}
+
 		let timer: ReturnType<typeof setTimeout> | undefined;
 
 		try {
 			const result = await Promise.race([
-				this.client.send('EVAL', [
+				client.send('EVAL', [
 					LEASE_SCRIPT,
 					'3',
 					...this.keys(lease),
@@ -98,7 +104,13 @@ class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
 
 			return result === 1;
 		} catch (error) {
-			this.close();
+			// The failed command may already have run. Never replay it. Retire only
+			// its connection so a late failure cannot close another tick's replacement.
+			if (this.owned === client) {
+				this.owned.close();
+				this.owned = undefined;
+			}
+
 			throw error;
 		} finally {
 			clearTimeout(timer);
@@ -119,6 +131,7 @@ class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
 	close(): void {
 		this.disposed = true;
 		this.owned?.close();
+		this.owned = undefined;
 	}
 }
 

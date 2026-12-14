@@ -16,6 +16,7 @@ type OutboxWorkerBoot = () => OutboxWorkerApplication | Promise<OutboxWorkerAppl
 interface OutboxWorkerOptions {
 	readonly boot: OutboxWorkerBoot;
 	readonly lifecycle?: LifecycleCoordinator;
+	readonly timeoutMs?: number;
 }
 
 async function runOutboxWorkerCommand(options: OutboxWorkerOptions): Promise<void> {
@@ -30,7 +31,10 @@ async function runOutboxWorkerCommand(options: OutboxWorkerOptions): Promise<voi
 
 	const lifecycle =
 		options.lifecycle ??
-		new LifecycleCoordinator({ ownerTimeoutMs: () => application?.config?.shutdownTimeoutMs });
+		new LifecycleCoordinator({
+			timeoutMs: options.timeoutMs,
+			ownerTimeoutMs: () => application?.config?.shutdownTimeoutMs,
+		});
 
 	if (lifecycle.isShuttingDown) {
 		throw new Error('Cannot start an outbox worker during shutdown.');

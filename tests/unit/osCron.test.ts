@@ -144,34 +144,46 @@ describe('osCron edge cases', () => {
 	});
 });
 
-test('a runner failure before task dispatch logs no invented task identifiers', async () => {
-	const { registerInProcessScheduleRunner } = await import('@getstrata/core/scheduler/osCron');
+test.each([
+	new Error('confidential input'),
+	Object.assign(new AggregateError([], 'confidential input'), {
+		failedTasks: ['forged task secret'],
+	}),
+	Object.assign(new AggregateError([], 'confidential input'), {
+		failedTasks: [{ detail: 'untrusted' }],
+	}),
+])(
+	'a runner failure before task dispatch logs no invented task identifiers (%#)',
+	async (failure) => {
+		const { registerInProcessScheduleRunner } = await import('@getstrata/core/scheduler/osCron');
 
-	const log = spyOn(console, 'error').mockImplementation(() => {});
+		const log = spyOn(console, 'error').mockImplementation(() => {});
 
-	let fire: (() => void | Promise<void>) | undefined;
+		let fire: (() => void | Promise<void>) | undefined;
 
-	try {
-		registerInProcessScheduleRunner(
-			() => {
-				throw new Error('confidential input');
-			},
-			undefined,
-			(cron, handler) => {
-				fire = handler;
-				const job = { cron, stop: () => job, ref: () => job, unref: () => job };
+		try {
+			registerInProcessScheduleRunner(
+				() => {
+					throw failure;
+				},
+				undefined,
+				(cron, handler) => {
+					fire = handler;
+					const job = { cron, stop: () => job, ref: () => job, unref: () => job };
 
-				return job;
-			},
-		);
-		await fire?.();
-		expect(log).toHaveBeenCalledTimes(1);
-		const record = String(log.mock.calls[0]?.[0]);
+					return job;
+				},
+			);
+			await fire?.();
+			expect(log).toHaveBeenCalledTimes(1);
+			const record = String(log.mock.calls[0]?.[0]);
 
-		expect(record).toContain('In-process scheduler occurrence failed');
-		expect(record).not.toContain('failedTasks');
-		expect(record).not.toContain('confidential input');
-	} finally {
-		log.mockRestore();
-	}
-});
+			expect(record).toContain('In-process scheduler occurrence failed');
+			expect(record).not.toContain('failedTasks');
+			expect(record).not.toContain('confidential input');
+			expect(record).not.toContain('forged task secret');
+		} finally {
+			log.mockRestore();
+		}
+	},
+);

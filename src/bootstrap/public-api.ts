@@ -22,6 +22,7 @@ export type {
 	ScheduledTaskContext,
 	SchedulerLease,
 	SchedulerLeaseStore,
+	SchedulerRunError,
 	SchedulerRunOptions,
 } from '@getstrata/core/scheduler/schedule';
 export {
