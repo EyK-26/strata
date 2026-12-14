@@ -14,9 +14,19 @@ import type { SqlDialect } from '../sqlDialects';
 import type { QueryOptions, QueryWhere } from '../types.ts';
 
 export function relationFilter<R extends object>(where: QueryWhere<R>): QueryWhere<R> {
-	assertDefinedWhere(where);
+	if (
+		where === null ||
+		typeof where !== 'object' ||
+		(Object.getPrototypeOf(where) !== Object.prototype && Object.getPrototypeOf(where) !== null)
+	) {
+		throw new TypeError('Relation where() requires a plain predicate object.');
+	}
 
-	return { ...where };
+	const filter = snapshotQueryPlan(where);
+
+	assertDefinedWhere(filter);
+
+	return filter;
 }
 
 function reselectRelated<R extends object, K extends keyof R & string>(

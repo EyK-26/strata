@@ -45,7 +45,11 @@ const transformedRows = defineRepository({
 				throw new Error('Requires individual update');
 			}
 
-			return { ...values, label: `${action}:${values.label}` };
+			return {
+				...values,
+				label: `${action}:${values.label}`,
+				...(operation === 'upsert' ? { bucket: `index:${values.label}` } : {}),
+			};
 		},
 	},
 });
@@ -397,4 +401,32 @@ test('repository transforms cover supplied payloads and reject unsupported expre
 		await expect(repo.incrementById(11, 'label')).rejects.toThrow('transformWrite');
 		await expect(repo.decrementById(11, 'label')).rejects.toThrow('transformWrite');
 		expect(statements).toEqual([]);
+	}));
+
+test('upsert cannot silently omit a transformed companion column on conflict', () =>
+	fixture(async (database, statements) => {
+		const repo = database.repository(transformedRows);
+
+		const values = { id: 11, label: 'next' };
+
+		expect(await repo.upsert({ id: 11, label: 'first' }, ['id'])).toMatchObject({
+			label: 'created:first',
+			bucket: 'index:first',
+		});
+		statements.length = 0;
+		await expect(repo.upsert(values, ['id'], ['label'])).rejects.toThrow('bucket');
+		expect(statements).toEqual([]);
+		expect(await repo.upsert(values, ['id'], [])).toBeNull();
+		expect(await repo.findById(11)).toMatchObject({
+			label: 'created:first',
+			bucket: 'index:first',
+		});
+		expect(await repo.upsert(values, ['id'], ['label', 'bucket'])).toMatchObject({
+			label: 'created:next',
+			bucket: 'index:next',
+		});
+		expect(await repo.upsert({ id: 11, label: 'default' }, ['id'])).toMatchObject({
+			label: 'created:default',
+			bucket: 'index:default',
+		});
 	}));

@@ -740,13 +740,68 @@ describe('relation query terminals', () => {
 			await expect(Promise.resolve().then(() => relation.get())).rejects.toThrow();
 		}
 	});
+	test('relation filters reject callbacks and non-record inputs before SQL', async () => {
+		await withModels(async ({ Parent, trace }) => {
+			const parent = await Parent.findOrFail(1);
+
+			trace.calls = 0;
+			const callback = () => ({ id: 42 });
+
+			expect(() =>
+				Parent.query().whereHas('children', (query) => query.where?.(callback as never)),
+			).toThrow(TypeError);
+			for (const invalid of [
+				callback,
+				null,
+				undefined,
+				42,
+				'id',
+				[],
+				new Map(),
+				new Date(),
+				Object.create({ id: 42 }),
+			]) {
+				expect(() => parent.children().where(invalid)).toThrow(TypeError);
+			}
+
+			expect(trace.calls).toBe(0);
+		});
+	});
+	test('relation filters capture nested membership arrays at composition', async () => {
+		await withModels(async ({ Parent }) => {
+			const parent = await Parent.findOrFail(1);
+
+			const ids = [1];
+
+			const relation = parent.children().where({ id: { in: ids } });
+
+			ids[0] = 42;
+			expect((await relation.get()).map((row) => row.id)).toEqual([1]);
+			const empty: number[] = [];
+
+			const none = parent
+				.children()
+				.where(Object.assign(Object.create(null), { id: { in: empty } }));
+
+			empty.push(1);
+			expect(await none.count()).toBe(0);
+		});
+	});
 	test('plans that cannot be snapshotted reject inside the active binding', async () => {
 		await withModels(async ({ trace, Parent, Image }) => {
 			const parent = await Parent.findOrFail(1);
 
 			const image = await Image.findOrFail(7);
 
-			const operand = Object.defineProperty({}, 'gte', { enumerable: true, get: () => 1 });
+			let reads = 0;
+
+			const getter = () => {
+				reads++;
+
+				return 1;
+			};
+
+			const operand = Object.defineProperty({}, 'gte', { enumerable: true, get: getter });
 
 			const where = { id: operand } as never;
 
@@ -762,12 +817,14 @@ describe('relation query terminals', () => {
 				parent.image(),
 				image.imageable(),
 			]) {
-				await expect(relation.where(where).get()).rejects.toThrow(
-					'Query plans cannot contain accessors.',
-				);
+				expect(() => relation.where(where)).toThrow('Query plans cannot contain accessors.');
+				// Other plan inputs still undergo the terminal's asynchronous snapshot check.
+				Object.defineProperty(relation.relation, 'name', { enumerable: true, get: getter });
+				await expect(relation.get()).rejects.toThrow('Query plans cannot contain accessors.');
 			}
 
 			expect(trace.calls).toBe(0);
+			expect(reads).toBe(0);
 		});
 	});
 	test('awaiting a relation reads it directly', async () => {

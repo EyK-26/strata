@@ -214,6 +214,11 @@ const sameCategory = await database
 	.get();
 ```
 
+Relationship `where()` accepts a plain predicate object, including inside
+`whereHas` callbacks. Pass `relation.where({ id: { in: ids } })`. Passing a
+callback to the relation's own `where()` throws. The relation copies the
+predicate when you add it, so later changes to `ids` leave the query unchanged.
+
 Use eager loading (`with`) for lists to avoid a query per row. `withCount` adds
 relation counts without loading the related rows. Other builders include
 `hasMany`, `hasOne`, `belongsToMany`, through and polymorphic relationships;
@@ -308,6 +313,13 @@ do not apply model fillable rules, casts, timestamps or per-row observers. Apply
 model predicate scopes explicitly when using a raw repository query. Do not send
 plaintext secrets into bulk writes expecting instance write hooks. A custom
 repository’s `hooks.transformWrite` also applies to bulk writes.
+
+For `repository.upsert(values, conflictColumns, updateColumns?)`, omitting
+`updateColumns` updates all supplied non-conflict columns after transformation.
+An empty list keeps the existing row on conflict. A nonempty list must include
+every non-conflict column added by `transformWrite`. For example, if the hook
+adds `email_digest` to an email change, pass `['email', 'email_digest']`.
+Strata rejects an incomplete list before SQL so the stored digest stays in sync.
 
 Inside an owned transaction, `lockForUpdate`/`sharedLock` support PostgreSQL row
 locks with wait/nowait/skip-locked options and locking selected tables with `of`.
