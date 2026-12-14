@@ -19,8 +19,8 @@ const table = defineTable<Row, 'id'>({
 });
 
 class BatchRepository extends BaseRepository<Row, 'id'> {
-	countVisible(): Promise<number> {
-		return this.countWhere();
+	countVisible(where = {}): Promise<number> {
+		return this.countWhere(where);
 	}
 }
 
@@ -296,4 +296,37 @@ test('grouped count and pagination count matching groups with WHERE, HAVING and 
 				.groupBy('bucket')
 				.count(),
 		).toBe(2);
+	}));
+
+test('default chunk safely deletes every visible row without skipping shifted batches', () =>
+	fixture(async (database) => {
+		const visited: number[] = [];
+
+		const repository = database.repository(rows);
+
+		await repository.query().chunk(3, async (batch) => {
+			const ids = batch.map((row) => row.id);
+
+			visited.push(...ids);
+			expect(await repository.deleteWhere({ where: { id: ids } })).toBe(ids.length);
+		});
+		expect(visited).toEqual([1, 2, 4, 5, 6, 7, 8, 10]);
+		expect(await repository.countVisible()).toBe(0);
+	}));
+
+test('empty operators never reach SQL alongside a valid predicate', () =>
+	fixture(async (database, statements) => {
+		const repo = database.repository(rows);
+
+		const where = { bucket: 'a', id: {} };
+
+		await expect(repo.countVisible(where)).rejects.toThrow(TypeError);
+		await expect(repo.updateWhere({ label: 'new' }, { where })).rejects.toThrow(TypeError);
+		await expect(repo.updateWhereReturning({ label: 'new' }, ['id'], { where })).rejects.toThrow(
+			TypeError,
+		);
+		await expect(repo.deleteWhere({ where })).rejects.toThrow(TypeError);
+		await expect(database.model(entries).query().where(where).get()).rejects.toThrow(TypeError);
+		await expect(repo.query().where(where).first()).rejects.toThrow(TypeError);
+		expect(statements).toEqual([]);
 	}));

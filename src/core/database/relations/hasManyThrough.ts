@@ -4,7 +4,6 @@ import { getRepositoryBinding } from '../baseRepository.ts';
 import { projectPluck } from '../pluck.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
-import { assertDefinedWhere } from '../queryWhere.ts';
 import type { HasManyThroughRelation } from '../relationships.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
@@ -15,6 +14,7 @@ import {
 	type RelatedModelClass,
 	relatedOptions,
 	type RelatedRecord,
+	relationFilter,
 	type RelationHost,
 	type RelationKind,
 	runtimeColumn,
@@ -85,8 +85,7 @@ class HasManyThroughRelationQuery<
 	}
 
 	where(where: QueryWhere<TFar>): this {
-		assertDefinedWhere(where);
-		this.extraWhere.push({ ...where });
+		this.extraWhere.push(relationFilter(where));
 
 		return this;
 	}

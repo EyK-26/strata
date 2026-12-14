@@ -20,6 +20,8 @@ const table = defineTable<Row, 'id'>({
 const dialect = dialectFor('pgsql');
 
 for (const value of [
+	{},
+	{ isNull: null },
 	undefined,
 	[undefined],
 	[1, undefined],
@@ -37,8 +39,8 @@ for (const value of [
 	{ ilike: undefined },
 	{ tsMatch: undefined },
 ]) {
-	test(`undefined predicate values are rejected: ${JSON.stringify(value)}`, () => {
-		const where = { id: value as never };
+	test(`invalid predicate values are rejected: ${JSON.stringify(value)}`, () => {
+		const where = { name: 'restricted', id: value as never };
 
 		expect(() => buildWhereClause(dialect, table.name, where)).toThrow(TypeError);
 		expect(() => buildSelectQuery(dialect, table, { where })).toThrow(TypeError);
@@ -80,4 +82,18 @@ test('omission, null comparisons and ordinary arrays keep their existing meaning
 
 	expect(buildWhereClause(dialect, table.name, { id: [0, 1] }).params).toEqual([0, 1]);
 	expect(buildWhereClause(dialect, table.name, { id: [] }).clause).toBe(' WHERE 1 = 0');
+});
+
+test('operators that lose their operand during compilation cannot silently disappear', () => {
+	const operator = { eq: 1 };
+
+	Object.defineProperty(operator, 'eq', {
+		enumerable: true,
+		get() {
+			Reflect.deleteProperty(operator, 'eq');
+
+			return 1;
+		},
+	});
+	expect(() => buildWhereClause(dialect, table.name, { id: operator })).toThrow(TypeError);
 });
