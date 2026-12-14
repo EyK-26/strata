@@ -179,3 +179,17 @@ test('built verification preserves cold imports and the full coverage directorie
 	expect(qualification).toContain("name: 'public createBunSqlPool'");
 	expect(qualification).not.toContain('test.skip');
 });
+
+test('release qualification fails closed through host, commercial and pairwise checks', async () => {
+	const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+
+	expect(manifest.scripts['release:qualify']).toBe(
+		'bun install --frozen-lockfile && bun run validate:host && bun run verify:consumers:built',
+	);
+	expect(manifest.scripts['verify:consumers:built']).toBe(
+		'scripts/with-host-env.sh bun scripts/verify-commercial-app.ts && scripts/with-host-env.sh bun scripts/verify-starter-pairwise.ts',
+	);
+	expect(manifest.scripts['release:admission']).toBe(
+		'bun scripts/verify-release-ready.ts --require-ci',
+	);
+});

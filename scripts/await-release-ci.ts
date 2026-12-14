@@ -92,6 +92,20 @@ interface AwaitOptions {
 	readonly intervalMs: number;
 }
 
+async function readAdmission(
+	commit: string,
+	workflows: readonly string[],
+	fetchRuns: AwaitOptions['fetchRuns'],
+): Promise<Admission> {
+	const runs = new Map<string, readonly WorkflowRun[]>();
+
+	for (const workflow of workflows) {
+		runs.set(workflow, await fetchRuns(workflow, commit));
+	}
+
+	return admission(runs, commit);
+}
+
 async function awaitReleaseCi(options: AwaitOptions): Promise<void> {
 	const workflows = options.workflows ?? REQUIRED_WORKFLOWS;
 
@@ -101,13 +115,7 @@ async function awaitReleaseCi(options: AwaitOptions): Promise<void> {
 		let waitingFor: readonly string[];
 
 		try {
-			const runs = new Map<string, readonly WorkflowRun[]>();
-
-			for (const workflow of workflows) {
-				runs.set(workflow, await options.fetchRuns(workflow, options.commit));
-			}
-
-			const result = admission(runs, options.commit);
+			const result = await readAdmission(options.commit, workflows, options.fetchRuns);
 
 			if (result.state === 'passed') {
 				options.log(`Main CI passed for ${options.commit}: ${workflows.join(', ')}.`);
@@ -142,6 +150,30 @@ async function awaitReleaseCi(options: AwaitOptions): Promise<void> {
 
 		options.log(`Waiting for main CI at ${options.commit}: ${waitingFor.join(', ')}.`);
 		await options.sleep(options.intervalMs);
+	}
+}
+
+/** Read-only preflight for the maintainer. Never dispatch or wait for a missing workflow. */
+export async function checkTagAdmission(options: {
+	commit: string;
+	main: string;
+	clean: boolean;
+	fetchRuns: AwaitOptions['fetchRuns'];
+}): Promise<void> {
+	const { commit, main, clean, fetchRuns } = options;
+
+	if (!clean || !/^[0-9a-f]{40}$/.test(commit) || commit !== main) {
+		throw new Error('Use a clean checkout at the current origin/main commit.');
+	}
+
+	const result = await readAdmission(commit, REQUIRED_WORKFLOWS, fetchRuns);
+
+	if (result.state !== 'passed') {
+		const reasons = result.state === 'pending' ? result.waitingFor : result.failures;
+
+		throw new Error(
+			`Do not tag ${commit}. Required main push checks have not passed: ${reasons.join(', ')}. A skipped push needs a new, unskipped main commit.`,
+		);
 	}
 }
 
