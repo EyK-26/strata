@@ -303,3 +303,27 @@ test('an unsaved parent returns empty reads without executing SQL', () =>
 		await expect(owner.tags().toggle([1])).rejects.toThrow('parent key');
 		expect(trace).toEqual([]);
 	}));
+
+test('eager pivot queries quote reserved identifiers and preserve owner isolation', () =>
+	fixture(async (database) => {
+		for (const text of [
+			'CREATE TABLE "Order"(id INTEGER PRIMARY KEY)',
+			'INSERT INTO "Order" VALUES(1),(2)',
+			`INSERT INTO "Group" VALUES (1,'blue',NULL),(2,'red',NULL),(3,'hidden','deleted')`,
+			'INSERT INTO "Select" ("From","To") VALUES(1,1),(2,2),(2,3)',
+		]) {
+			await database.execute({ text, params: [] });
+		}
+
+		const owners = await database
+			.model(ownerDefinition)
+			.query()
+			.with('tags')
+			.orderBy({ id: 'asc' })
+			.get();
+
+		expect(owners.map((owner) => owner.loaded('tags'))).toEqual([
+			[expect.objectContaining({ id: 1 })],
+			[expect.objectContaining({ id: 2 })],
+		]);
+	}));
