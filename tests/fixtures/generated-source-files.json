@@ -27,7 +27,6 @@
 		"src/http/controllers/HomeController.ts",
 		"src/http/controllers/ScimController.ts",
 		"src/routes/api.ts",
-		"src/routes/index.ts",
 		"src/routes/web.ts"
 	],
 	"team": [
@@ -52,7 +51,6 @@
 		"src/http/controllers/AuthWebController.ts",
 		"src/http/controllers/HomeController.ts",
 		"src/routes/api.ts",
-		"src/routes/index.ts",
 		"src/routes/web.ts"
 	]
 }
