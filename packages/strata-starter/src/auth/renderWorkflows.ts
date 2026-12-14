@@ -144,6 +144,7 @@ async function consumeSignedAuthToken(ports: BusinessRequestPorts, services: Sta
 
     return runWithLockedAccount(ports, Number(candidate.get("user_id")), async (account, ports) => {
       const parameters = new URL(request.url).searchParams;
+
       const verification = purpose === AUTH_ONE_TIME_PURPOSES.emailVerify;
 
       if (!account?.is_active || !account.email || (verification
