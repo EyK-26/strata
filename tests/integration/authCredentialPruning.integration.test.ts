@@ -60,16 +60,19 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 		await runGeneratedMigration(admin, indexes, 'up');
 
 		const readIndexes = () =>
-			admin.unsafe<Array<{ indexname: string }>>(
-				"SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename IN ($1, $2, $3)",
+			admin.unsafe<Array<{ indexname: string; indexdef: string }>>(
+				"SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename IN ($1, $2, $3)",
 				[...tables],
 			);
 
-		expect((await readIndexes()).map(({ indexname }) => indexname)).toEqual(
-			expect.arrayContaining(
-				tables.flatMap((table) => [`idx_${table}_user_id`, `idx_${table}_expiry`]),
-			),
-		);
+		const installed = await readIndexes();
+
+		for (const table of tables) {
+			const userIndex = installed.find(({ indexname }) => indexname === `idx_${table}_user_id`);
+
+			expect(userIndex?.indexdef).toEndWith(` ON public.${table} USING btree (user_id)`);
+			expect(installed.map(({ indexname }) => indexname)).toContain(`idx_${table}_expiry`);
+		}
 
 		operations = await createOperationsRole(isolated.url);
 		owner = await createNativePersistenceApplication({
