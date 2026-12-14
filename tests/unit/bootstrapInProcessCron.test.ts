@@ -108,7 +108,9 @@ describe('in-process cron resource', () => {
 
 test('owned Redis lease store persists across idle ticks and closes on drain', async () => {
 	const native = captureNativeCron();
+
 	const close = spyOn(RedisSchedulerLeaseStore.prototype, 'close');
+
 	const app = createApplication({
 		providers: [
 			{
@@ -125,10 +127,12 @@ test('owned Redis lease store persists across idle ticks and closes on drain', a
 			},
 		],
 	});
+
 	await app.start();
 	try {
 		expect(native.handlers).toHaveLength(1);
 		const [tick] = native.handlers;
+
 		await tick?.();
 		await tick?.();
 	} finally {

@@ -29,6 +29,7 @@ export function createInProcessCronResource(
 		if (configured.coordination !== 'redis' || configured.leaseStore || !configured.redisUrl) {
 			return configured.leaseStore;
 		}
+
 		if (!owned || owned.closed) {
 			owned = new RedisSchedulerLeaseStore({
 				redisUrl: configured.redisUrl,
@@ -38,6 +39,7 @@ export function createInProcessCronResource(
 					Math.min(1000, Math.floor((configured.leaseMs ?? 30000) / 4)),
 			});
 		}
+
 		return owned;
 	}
 

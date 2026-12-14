@@ -104,13 +104,17 @@ test('Redis producers retain their application namespace after process environme
 	registry.register(Owned.jobName, () => new Owned());
 	process.env.APP_KEY_PREFIX = prefix;
 	const config = resolveQueueRuntimeConfig(process.env);
+
 	const streams = new RedisStreamsQueue(url, registry, config.queueKeys);
+
 	const key = queueKeyForPriority('default', config.queueKeys);
+
 	expect(key).toBe(`${prefix}:queue:default`);
 	expect(queueKeyForPriority()).toBe(QUEUE_DEFAULT_KEY);
 
 	process.env.APP_KEY_PREFIX = driftPrefix;
 	const driftKey = queueKeyForPriority('default', resolveQueueRuntimeConfig(process.env).queueKeys);
+
 	expect(driftKey).not.toBe(key);
 
 	try {
