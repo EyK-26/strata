@@ -5,6 +5,25 @@ Read every section between your current version and the target before deploying.
 
 ## 6.x → 7.0
 
+- Start new models with `defineModel`. Import the advanced `createModel` factory
+  from `@getstrata/core/database/model`. It has left the root entry point.
+- Use `resolveAbilitiesForRole` from `@getstrata/core/auth/abilityCatalog`
+  for default grants. Unknown roles have none. Replace `PLATFORM_ADMIN_ABILITIES`
+  with explicit application permissions. Admin does not imply a wildcard.
+  Configure [module grants and policies](GENERATORS.md) for reads and writes.
+- Supply an event to `make:listener`, for example
+  `bun strata make:listener NotifyBuyer orders.created`. Check imports for
+  newly generated job files such as `SendInvoiceJob.ts`.
+- Replace `createAppQueue` with `createProductionQueue` and use
+  `(await readRedisQueueDepth(...)).total` for pending counts. Pass your boot
+  environment to tenancy helpers and explicit queue keys to standalone Redis
+  clients when using a custom namespace.
+- Dispatch inside an owned transaction runs after commit. Use
+  `{ immediate: true }` only for work that may survive rollback. A publication
+  failure after commit cannot undo SQL. Use a transactional outbox for durable
+  delivery. Signed tenant jobs should use `context.withTenantDatabase` for short
+  transactions. See [queues](QUEUES.md) for the full execution contract.
+
 Use `defineApp` to assemble applications. Replace `createRouteKernel` with
 `createHttpKernel` from `@getstrata/bootstrap/httpKernel`. Use the generated
 credential flow for login. The standalone login throttle middleware factories
