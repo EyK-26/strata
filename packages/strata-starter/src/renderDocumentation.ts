@@ -324,8 +324,17 @@ selected stack, feature workflow and validation commands. Keep it current as the
 
 Run bun test with TEST_DATABASE_URL pointing at a dedicated, already migrated test
 database. The generated tests/http.test.ts skips its example when this variable is
-absent. RLS presets also need TEST_OPERATIONS_DATABASE_URL for the same database under
-the operations role. Keep application secrets in your private test environment.
+absent. Keep application secrets in your private test environment.
+${
+	plan.decisions.rls
+		? `
+Set TEST_OPERATIONS_DATABASE_URL for the same database under the operations role.
+Guest routes require the default workspace (tenant ID 1). In a freshly migrated,
+empty test database run \`INSERT INTO tenant (slug) VALUES ('default') RETURNING id;\`
+once and verify the returned ID is 1. The test does not seed a workspace or users.
+`
+		: ''
+}
 
 The example boots createApp with migrations disabled and makes socket-free requests
 through @getstrata/bootstrap/testing. It explicitly uses the in-memory array cache, synchronous queue

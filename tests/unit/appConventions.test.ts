@@ -99,7 +99,7 @@ test('test setup never falls back to deployment databases or Redis', () => {
 		APP_DATABASE_URL: 'test',
 		DATABASE_URL: 'test',
 		OPERATIONS_DATABASE_URL: 'ops',
-		CACHE_DRIVER: 'memory',
+		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',
 		REDIS_URL: '',
