@@ -13,10 +13,6 @@ async function makeMigrationCommand(...args: string[]): Promise<void> {
 
 	const [name] = parsed;
 
-	if (!name) {
-		throw new Error('make:migration requires a name.');
-	}
-
 	const normalizedName = toKebabCase(name).replace(/-/g, '_');
 
 	if (!normalizedName) {

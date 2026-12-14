@@ -10,10 +10,6 @@ async function makeRequestCommand(...args: string[]): Promise<void> {
 
 	const [input] = parsed;
 
-	if (!input) {
-		throw new Error('make:request requires a request name.');
-	}
-
 	const parts = input.split('/').map(toPascalCase);
 
 	const name = parts.at(-1) ?? '';

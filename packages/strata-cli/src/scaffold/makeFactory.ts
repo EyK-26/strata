@@ -12,15 +12,11 @@ async function makeFactoryCommand(...args: string[]): Promise<void> {
 
 	const [name] = parsed;
 
-	if (!name) {
-		throw new Error('make:factory requires a model name.');
-	}
-
 	const classParts = name.split('/').map(toPascalCase);
 
 	const modelName = classParts.join('');
 
-	const filePath = join(...factorySegments(classParts));
+	const filePath = join(process.cwd(), ...factorySegments(classParts));
 
 	if (await Bun.file(filePath).exists()) {
 		throw new Error(`Factory already exists: ${filePath}`);

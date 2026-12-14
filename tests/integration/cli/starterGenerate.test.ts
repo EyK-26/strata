@@ -1080,7 +1080,7 @@ describe('create-strata generate', () => {
 		expect(ensure).not.toMatch(/url\.pathname\s*=/);
 		const createApp = await readFile(join(app, 'src/bootstrap/createApp.ts'), 'utf8');
 
-		expect(createApp).toContain('health: async database =>');
+		expect(createApp).toContain('health: readyAfterMigration("0001_starter_schema")');
 		const env = await readFile(join(app, '.env.example'), 'utf8');
 
 		expect(env).toContain('/acme');

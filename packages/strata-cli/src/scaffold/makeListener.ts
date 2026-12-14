@@ -13,10 +13,6 @@ async function makeListenerCommand(...args: string[]): Promise<void> {
 
 	const [name, eventName] = parsed;
 
-	if (!name) {
-		throw new Error('make:listener requires a listener name.');
-	}
-
 	const listenerSlug = toKebabCase(name);
 
 	const directory = join(process.cwd(), 'src', 'listeners');

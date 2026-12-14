@@ -10,10 +10,6 @@ async function makePolicyCommand(...args: string[]): Promise<void> {
 
 	const [input] = parsed;
 
-	if (!input) {
-		throw new Error('make:policy requires a policy name.');
-	}
-
 	const parts = input.split('/').map(toPascalCase);
 
 	const name = parts.at(-1) ?? '';

@@ -13,10 +13,6 @@ async function makeJobCommand(...args: string[]): Promise<void> {
 
 	const [name] = parsed;
 
-	if (!name) {
-		throw new Error('make:job requires a job name.');
-	}
-
 	const baseName = toPascalCase(name).replace(/Job$/, '');
 
 	if (!baseName) {

@@ -49,10 +49,6 @@ async function makeControllerCommand(...args: string[]): Promise<void> {
 
 	const [input] = parsed;
 
-	if (!input) {
-		throw new Error('make:controller requires a controller name.');
-	}
-
 	if (args.length > 2) {
 		throw new Error('Specify --resource only once.');
 	}

@@ -206,7 +206,7 @@ function loader(command: string, scaffold: typeof seederScaffold): StrataCommand
 				throw new Error('Specify --unit only once.');
 			}
 
-			const { segments, content, label } = scaffold(parsed[0] ?? '', args.includes('--unit'));
+			const { segments, content, label } = scaffold(parsed[0], args.includes('--unit'));
 
 			const target = await writeScaffoldFile(segments, content, label);
 
