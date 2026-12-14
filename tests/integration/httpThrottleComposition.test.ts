@@ -145,6 +145,27 @@ const contextOptions = () => ({
 });
 
 describe('API throttle composition', () => {
+	test('a full API store admits another client into bounded overflow without evicting the first lockout', async () => {
+		const container = new ServiceContainer();
+
+		const store = createMemoryThrottleStore({ maxBuckets: 1, overflowIdentities: 1 });
+
+		container.set(CORE_HTTP_THROTTLE_STORE_TOKEN, { resolve: () => store });
+		const kernel = createHttpKernel(throttledDependencies(container));
+
+		try {
+			const route = kernel.route(async () => new Response('ok'));
+
+			expect(await statuses(route, 3, '203.0.113.1')).toEqual([200, 200, 429]);
+			expect(await statuses(route, 3, '203.0.113.2')).toEqual([200, 200, 429]);
+			expect(await statuses(route, 1, '203.0.113.3')).toEqual([429]);
+			expect(await statuses(route, 1, '203.0.113.1')).toEqual([429]);
+		} finally {
+			kernel.dispose();
+			store.dispose();
+		}
+	});
+
 	test('a request counts once however many API wrappers a route nests', async () => {
 		const kernel = createHttpKernel(throttledDependencies());
 

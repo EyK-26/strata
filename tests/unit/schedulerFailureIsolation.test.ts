@@ -136,6 +136,7 @@ test('claim and cleanup errors do not starve later due tasks', async () => {
 	const causes = (failure as AggregateError).errors;
 
 	expect(causes).toHaveLength(4);
+	expect(failure).toMatchObject({ failedTasks: ['claim', 'handler', 'completion'] });
 	expect(causes[0]).toBe(claimFailure);
 	expect(causes[1]).toBe(handlerFailure);
 	expect(causes[2]).toBe(releaseFailure);
@@ -379,4 +380,32 @@ test('a rejected in-process occurrence is reported and the Bun host survives the
 	expect(status).toBe(0);
 	expect(out.trim()).toBe('continued');
 	expect(err).toContain('In-process scheduler occurrence failed');
+});
+
+test('default in-process diagnostics name only failed tasks without disclosing error details', async () => {
+	const source = `
+import { registerInProcessScheduleRunner } from '${import.meta.dir}/../../src/core/scheduler/osCron';
+import { Schedule, runDueScheduledTasks } from '${import.meta.dir}/../../src/core/scheduler/schedule';
+const schedule = new Schedule()
+.command('* * * * *','send-receipts',()=>{throw new Error('confidential first detail')})
+.command('* * * * *','health-probe',()=>{})
+.command('* * * * *','refresh-index',async()=>{throw new Error('confidential second detail')});
+let fire;
+registerInProcessScheduleRunner(async()=>{ await runDueScheduledTasks(schedule,new Date(),{coordination:'single-runner',namespace:'test-diagnostics'}) },undefined,(_,tick)=>{
+fire=tick;
+return {unref(){return this}};
+});
+await fire();
+`;
+
+	const child = Bun.spawn([process.execPath, '-e', source], { stdout: 'pipe', stderr: 'pipe' });
+
+	const [status, err] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+
+	expect(status).toBe(0);
+	expect(JSON.parse(err)).toMatchObject({
+		message: 'In-process scheduler occurrence failed',
+		failedTasks: ['send-receipts', 'refresh-index'],
+	});
+	expect(err).not.toContain('confidential');
 });

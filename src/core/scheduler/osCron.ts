@@ -71,7 +71,16 @@ function registerInProcessScheduleRunner(
 		try {
 			await run();
 		} catch (error) {
-			appLogger.error('In-process scheduler occurrence failed', { error });
+			// The logger hides exception text by default. Keep task identifiers separate.
+			const failedTasks =
+				Error.isError(error) && error instanceof AggregateError
+					? Object.getOwnPropertyDescriptor(error, 'failedTasks')?.value
+					: undefined;
+
+			appLogger.error('In-process scheduler occurrence failed', {
+				...(Array.isArray(failedTasks) ? { failedTasks } : {}),
+				error,
+			});
 		}
 	}).unref();
 }

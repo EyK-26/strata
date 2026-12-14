@@ -145,3 +145,89 @@ test('owned Redis lease store persists across idle ticks and closes on drain', a
 	}
 	expect(native.stopped()).toBe(1);
 });
+
+test('ticks share one lease store, recover from a closed store and drain the replacement', async () => {
+	const native = captureNativeCron();
+
+	const stores: RedisSchedulerLeaseStore[] = [];
+
+	const acquire = spyOn(RedisSchedulerLeaseStore.prototype, 'acquire').mockImplementation(
+		async function (this: RedisSchedulerLeaseStore) {
+			stores.push(this);
+
+			if (stores.length === 2) {
+				this.close();
+				throw new Error('test lease unavailable');
+			}
+
+			return true;
+		},
+	);
+
+	const complete = spyOn(RedisSchedulerLeaseStore.prototype, 'complete').mockResolvedValue(true);
+
+	const log = spyOn(console, 'error').mockImplementation(() => {});
+
+	let runs = 0;
+
+	const schedule = new Schedule().command('* * * * *', 'retrying-work', () => {
+		runs++;
+	});
+
+	const app = createApplication({
+		providers: [
+			{
+				name: 'recovering-cron',
+				async setup(scope) {
+					await scope.acquire(
+						createInProcessCronResource(schedule, {
+							coordination: 'redis',
+							redisUrl: 'redis://localhost:6379',
+							namespace: 'lease-recovery',
+						}),
+					);
+				},
+			},
+		],
+	});
+
+	try {
+		await app.start();
+		const [tick] = native.handlers;
+
+		if (!tick) {
+			throw new Error('cron callback missing');
+		}
+
+		await tick();
+		expect(runs).toBe(1);
+		await tick();
+		expect(runs).toBe(1);
+		expect(stores[0]).toBe(stores[1]);
+		expect(stores[0]?.closed).toBe(true);
+		expect(log).toHaveBeenCalledTimes(1);
+		expect(log.mock.calls[0]?.[0]).toContain('retrying-work');
+		await tick();
+		await tick();
+		expect(stores).toHaveLength(4);
+		expect(stores[2]).not.toBe(stores[1]);
+		expect(stores[2]).toBe(stores[3]);
+		expect(stores[2]?.closed).toBe(false);
+		expect(runs).toBe(3);
+		expect(complete).toHaveBeenCalledTimes(3);
+		expect((await app.stop()).successful).toBe(true);
+		expect(stores[2]?.closed).toBe(true);
+		await tick();
+		expect(stores).toHaveLength(4);
+	} finally {
+		await app.stop();
+		acquire.mockRestore();
+		complete.mockRestore();
+		log.mockRestore();
+		for (const store of new Set(stores)) {
+			if (!store.closed) {
+				store.close();
+			}
+		}
+	}
+});
