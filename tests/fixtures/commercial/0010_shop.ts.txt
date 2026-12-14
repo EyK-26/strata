@@ -1,0 +1,24 @@
+import type { Migration } from '@getstrata/core/database/migrations/types';
+
+const migration: Migration = {
+	name: '0010_shop',
+	async up(db) {
+		await db.unsafe(`
+ CREATE TABLE categories(tenant_id int REFERENCES tenant, id int, name text NOT NULL, PRIMARY KEY (tenant_id,id));
+ CREATE TABLE products(tenant_id int, id int, category_id int NOT NULL, stock int NOT NULL CHECK(stock>=0), thumbnail bytea,
+ PRIMARY KEY (tenant_id,id), FOREIGN KEY(tenant_id,category_id) REFERENCES categories);
+ CREATE TABLE orders(tenant_id int, id serial, product_id int NOT NULL, user_id int NOT NULL, reference text NOT NULL, queued_at timestamptz,
+ PRIMARY KEY (tenant_id,id), UNIQUE(tenant_id,reference),
+ FOREIGN KEY (tenant_id,product_id) REFERENCES products,
+ FOREIGN KEY (tenant_id,user_id) REFERENCES workspace_memberships);`);
+		for (const table of ['categories', 'products', 'orders']) {
+			await db.unsafe(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
+ ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;
+ CREATE POLICY shop_scope ON ${table} USING (tenant_id = app_current_tenant_id()) WITH CHECK (tenant_id = app_current_tenant_id());`);
+		}
+	},
+	async down(db) {
+		await db.unsafe('DROP TABLE orders, products, categories');
+	},
+};
+export default migration;
