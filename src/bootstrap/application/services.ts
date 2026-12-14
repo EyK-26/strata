@@ -26,7 +26,7 @@ import { appLogger, type LogWriter } from '@getstrata/core/logging/logger';
 import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
 import {
-	createAppQueue,
+	createProductionQueue,
 	createSystemQueueServices,
 	FAILED_JOB_SERVICE_TOKEN,
 	type QueueServices,
@@ -262,7 +262,13 @@ export function createApplicationServices(
 				name: 'starter.queue',
 				open: () => ({
 					ok: true,
-					value: createAppQueue(driver, redisUrl, services, registry, retryPolicy, runtime),
+					value: createProductionQueue(driver, {
+						redisUrl,
+						failedJobs: services,
+						registry,
+						retryPolicy,
+						runtime,
+					}),
 				}),
 				close: (queue) => queue.close?.(),
 			}),

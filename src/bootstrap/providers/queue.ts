@@ -1,7 +1,7 @@
 import { createAuditExporter } from '@getstrata/core/audit/exportAuditLogs';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import {
-	createAppQueue,
+	createProductionQueue,
 	createSystemQueueServices,
 	FAILED_JOB_SERVICE_TOKEN,
 } from '@getstrata/core/queue/createAppQueue';
@@ -90,14 +90,13 @@ function createQueueProvider(
 
 			registerDefaultJobs(registry);
 			await discoverJobs(registry);
-			const queue = createAppQueue(
-				driver,
-				config.get<string>(REDIS_URL_CONFIG_KEY) ?? environment.REDIS_URL,
+			const queue = createProductionQueue(driver, {
+				redisUrl: config.get<string>(REDIS_URL_CONFIG_KEY) ?? environment.REDIS_URL,
 				failedJobs,
 				registry,
 				retryPolicy,
 				runtime,
-			);
+			});
 
 			onCleanup(() => queue.close?.(), 'close');
 			container.set(CORE_QUEUE_TOKEN, queue);

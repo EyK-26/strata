@@ -3,9 +3,9 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { Job } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
+import { readRedisQueueDepth } from '@getstrata/core/queue/queueMetrics';
 import type { QueueServices } from '@getstrata/core/queue/queueServices';
 import {
-	countPendingQueueJobs,
 	ensureStreamGroup,
 	RedisStreamsQueue,
 	RedisStreamsWorker,
@@ -185,7 +185,7 @@ describe('RedisStreamsWorker stop', () => {
 	});
 });
 
-describe('countPendingQueueJobs', () => {
+describe('readRedisQueueDepth', () => {
 	test('counts stream depth across every priority and scheduled retries', async () => {
 		const prefix = `strata:test:pending:${crypto.randomUUID()}`;
 
@@ -204,12 +204,12 @@ describe('countPendingQueueJobs', () => {
 		await client.send('XADD', [streamQueueKey(high), '*', 'payload', '{}']);
 		await client.send('XADD', [streamQueueKey(high), '*', 'payload', '{}']);
 		await client.send('XADD', [streamQueueKey(low), '*', 'payload', '{}']);
-		expect(await countPendingQueueJobs(redisUrl, config)).toBe(3);
+		expect((await readRedisQueueDepth(redisUrl, config.queueKeys)).total).toBe(3);
 		await client.send('ZADD', [streamRetryKey(standard), String(Date.now() + 60_000), 'retry']);
-		expect(await countPendingQueueJobs(redisUrl, config)).toBe(4);
+		expect((await readRedisQueueDepth(redisUrl, config.queueKeys)).total).toBe(4);
 	});
 
 	test('uses the process configuration by default', async () => {
-		expect(await countPendingQueueJobs(redisUrl)).toBeGreaterThanOrEqual(0);
+		expect((await readRedisQueueDepth(redisUrl)).total).toBeGreaterThanOrEqual(0);
 	});
 });

@@ -2,7 +2,7 @@
 
 Choose `QUEUE_DRIVER=sync` for inline work during development and tests. Use `QUEUE_DRIVER=redis` and `REDIS_URL` for durable background jobs. Generated providers and CLI commands use `createAppQueue` and `createQueueWorker` with Redis Streams.
 
-Create an application-owned `JobRegistry`, pass it to `registerDefaultJobs(registry)` and `await discoverJobs(registry, options)`, and supply it as the fourth argument to `createAppQueue(driver, redisUrl, failedJobs, registry)`. `RedisStreamsQueue(redisUrl, registry)` also requires this explicit registry. `createQueueWorker(redisUrl, failedJobs, registry, options)` receives the registry as its third argument; use matching registrations for producers and workers.
+Create an application-owned `JobRegistry`, pass it to `registerDefaultJobs(registry)` and `await discoverJobs(registry, options)`, and supply it as the registry option to `createProductionQueue(driver, { redisUrl, failedJobs, registry })`. `RedisStreamsQueue(redisUrl, registry)` also requires this explicit registry. `createQueueWorker(redisUrl, failedJobs, registry, options)` receives the registry as its third argument; use matching registrations for producers and workers.
 
 Type injected workers with `ReturnType<typeof createQueueWorker>`. Jobs can implement `handle(payload)` or accept a second argument for the execution context.
 

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
 import { Job, type JobContext } from '@getstrata/core/queue';
-import { createAppQueue, createQueueWorker } from '@getstrata/core/queue/createAppQueue';
+import { createProductionQueue, createQueueWorker } from '@getstrata/core/queue/createAppQueue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
 const jobRegistry = new JobRegistry();
@@ -187,9 +187,13 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			const name = tracked(job);
 
 			process.env.APP_KEY_PREFIX = `other-${crypto.randomUUID()}`;
-			const inline = createAppQueue('sync', undefined, service, jobRegistry, undefined, {
-				queueKeys: keys,
-				visibilityMs: FIXTURE_VISIBILITY_MS,
+			const inline = createProductionQueue('sync', {
+				failedJobs: service,
+				registry: jobRegistry,
+				runtime: {
+					queueKeys: keys,
+					visibilityMs: FIXTURE_VISIBILITY_MS,
+				},
 			});
 
 			const foreign = new RedisStreamsQueue(redisUrl, jobRegistry);
@@ -1347,7 +1351,11 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 	test('Redis factories create Streams producers and workers', async () => {
 		await fixture(async (_client, _keys, failedJobs, _persistence) => {
-			const queue = createAppQueue('redis', redisUrl, failedJobs as never, jobRegistry);
+			const queue = createProductionQueue('redis', {
+				redisUrl,
+				failedJobs: failedJobs as never,
+				registry: jobRegistry,
+			});
 
 			const worker = createQueueWorker(redisUrl, failedJobs as never, jobRegistry);
 

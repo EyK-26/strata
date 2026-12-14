@@ -1,7 +1,5 @@
 import { FAILED_JOB_SERVICE_TOKEN } from '@getstrata/core/contracts/serviceTokens';
 
-import type { Queue } from './index';
-import type { JobRegistry } from './jobRegistry';
 import {
 	createFailedJobService,
 	createProductionQueue,
@@ -11,25 +9,7 @@ import {
 	createTrackedJob,
 	type QueueServices,
 } from './publicQueue';
-import type { QueueRetryPolicy, QueueRuntimeConfig } from './queueConfig';
 import { resolveQueueConfig } from './queueConfig';
-
-function createAppQueue(
-	driver: 'sync' | 'redis',
-	redisUrl: string | undefined,
-	failedJobs: QueueServices,
-	registry: JobRegistry,
-	retryPolicy?: QueueRetryPolicy,
-	runtime?: QueueRuntimeConfig,
-): Queue {
-	return createProductionQueue(driver, {
-		redisUrl,
-		failedJobs,
-		registry,
-		retryPolicy,
-		runtime,
-	});
-}
 
 export type { QueueHandoff, QueueIdentity } from '@getstrata/core/queue/queueHandoff';
 export { createIdentityQueue, createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
@@ -41,7 +21,7 @@ export type {
 	SystemQueueServicesOptions,
 } from './queueServices';
 export {
-	createAppQueue,
+	createProductionQueue,
 	createFailedJobService,
 	createQueueServices,
 	createQueueWorker,
