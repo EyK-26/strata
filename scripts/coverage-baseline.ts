@@ -24,7 +24,7 @@ export const PUBLISHED_COVERAGE_BASELINES: Readonly<
 		'packages/strata-cli/src/runCli.ts': { funcs: 64.29, lines: 70.41 },
 		'packages/strata-cli/src/scaffold/makeFactory.ts': { funcs: 100, lines: 98.39 },
 		'packages/strata-cli/src/scaffold/makeJob.ts': { funcs: 100, lines: 91.89 },
-		'packages/strata-cli/src/scaffold/makeListener.ts': { funcs: 100, lines: 94.34 },
+		'packages/strata-cli/src/scaffold/makeListener.ts': { funcs: 100, lines: 98.18 },
 		'packages/strata-cli/src/scaffold/makeMigration.ts': { funcs: 100, lines: 82.14 },
 		'packages/strata-cli/src/scaffold/makeModule.ts': { funcs: 100, lines: 98.04 },
 		'packages/strata-cli/src/scaffold/makePolicy.ts': { funcs: 100, lines: 96.3 },
