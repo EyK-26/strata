@@ -31,6 +31,8 @@ interface OwnedBoundary {
 
 /** Internal execution-bound dispatch through the existing task launcher and journal. */
 interface OwnedExecution {
+	/** Run verified post-commit observers under one bounded, execution-local lifetime. */
+	readonly afterCommit: (work: () => Promise<void>) => Promise<void>;
 	readonly joined: <T>(
 		work: (task: OwnedBoundary) => T | Promise<T>,
 		enter?: OwnedInvocation,
