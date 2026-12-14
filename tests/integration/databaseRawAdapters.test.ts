@@ -171,19 +171,22 @@ test('a metered PostgreSQL pin confirms a deferred constraint rejection at commi
 		const pin = await pool.checkout({ metrics: createTransactionAcquisitionMetrics() });
 
 		assert.equal(pin.ok, true);
-		expect(pool.metrics?.snapshot().inflight).toBe(1);
-		const terminal = await pin.value.begin(async (tx) => {
-			await tx.execute({ text: 'INSERT INTO sample VALUES (1), (1)', params: [] });
+		try {
+			expect(pool.metrics?.snapshot().inflight).toBe(1);
+			const terminal = await pin.value.begin(async (tx) => {
+				await tx.execute({ text: 'INSERT INTO sample VALUES (1), (1)', params: [] });
 
-			return { finish: 'commit', result: 1 };
-		});
+				return { finish: 'commit', result: 1 };
+			});
 
-		expect(terminal.data).toBe('rolled-back');
-		expect(terminal.phases.find((entry) => entry.phase === 'commit')).toMatchObject({
-			acknowledgement: 'confirmed-reply',
-			failure: { error: expect.any(SQL.PostgresError) },
-		});
-		expect(await pin.value.release()).toEqual({ ok: true });
+			expect(terminal.data).toBe('rolled-back');
+			expect(terminal.phases.find((entry) => entry.phase === 'commit')).toMatchObject({
+				acknowledgement: 'confirmed-reply',
+				failure: { error: expect.any(SQL.PostgresError) },
+			});
+		} finally {
+			expect(await pin.value.release()).toEqual({ ok: true });
+		}
 		expect(pool.metrics?.snapshot().inflight).toBe(0);
 		expect(plain(await pool.execute({ text: 'SELECT id FROM sample', params: [] }))).toEqual([]);
 	}));
