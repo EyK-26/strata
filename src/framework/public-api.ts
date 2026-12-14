@@ -160,7 +160,6 @@ export {
 	BaseRepository,
 	BelongsToManyRelationQuery,
 	BelongsToRelationQuery,
-	createModel,
 	defineModel,
 	field,
 	HasManyRelationQuery,

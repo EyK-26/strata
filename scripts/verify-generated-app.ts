@@ -603,7 +603,7 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       const database = await import("@getstrata/core/database");
       if (core.Model !== models.Model || database.Model !== models.Model) throw new Error("Model import identity differs");
       if (core.defineModel !== models.defineModel || database.defineModel !== models.defineModel) throw new Error("Model definition factories differ");
-      if (core.createModel !== models.createModel || database.createModel !== models.createModel) throw new Error("Model convenience factories differ");
+      if ("createModel" in core || typeof models.createModel !== "function" || database.createModel !== models.createModel) throw new Error("Advanced model factory must be available only through matching database subpaths");
       if (core.field !== models.field || database.field !== models.field) throw new Error("Typed model field import identity differs");
       if (core.modelEffects !== models.modelEffects || database.modelEffects !== models.modelEffects) throw new Error("Model effects import identity differs");
       const { createApplication } = await import("@getstrata/core/runtime/application");
