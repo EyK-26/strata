@@ -76,6 +76,8 @@ function enable(command: string, layers: StarterLayers): StarterLayers | undefin
 	}
 
 	switch (command) {
+		case 'install:passkeys':
+			return layers.passkeys ? undefined : { ...layers, passkeys: true };
 		case 'install:api':
 			return layers.auth === 'cookie' ? { ...layers, auth: 'cookie-token' } : undefined;
 		case 'install:oidc':
@@ -91,7 +93,9 @@ function enable(command: string, layers: StarterLayers): StarterLayers | undefin
 			return { ...layers, extras: { ...layers.extras, [key]: true } };
 		}
 		default:
-			throw new Error('Choose install:api, install:oidc, install:saml or install:scim.');
+			throw new Error(
+				'Choose install:api, install:passkeys, install:oidc, install:saml or install:scim.',
+			);
 	}
 }
 

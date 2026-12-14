@@ -231,6 +231,7 @@ const BOOTSTRAP_SUBPATHS = [
 	'application',
 	'auth/accountWorkflows',
 	'auth/accounts',
+	'auth/passkeys',
 	'auth/runtimeConfig',
 	'databaseCommands',
 	'testing',

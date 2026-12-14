@@ -40,6 +40,7 @@ need a separate `OPERATIONS_DATABASE_URL`. See [tenancy](TENANCY.md).
 | -------------- | -------------------------------- |
 | `--frontend`   | `react` (default), `api`         |
 | `--api-tokens` | Add external API tokens to React |
+| `--passkeys`   | [Optional WebAuthn](PASSKEYS.md) |
 | `--tenancy`    | `none`, `rls`                    |
 | `--cache`      | `array`, `redis`                 |
 | `--queue`      | `sync`, `redis`                  |
@@ -66,6 +67,7 @@ Run the command you need from the project directory. Start with a clean working 
 
 ```sh
 bunx create-strata install:api
+bunx create-strata install:passkeys
 bunx create-strata install:oidc
 bunx create-strata install:saml
 bunx create-strata install:scim

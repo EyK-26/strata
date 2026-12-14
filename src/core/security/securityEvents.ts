@@ -18,6 +18,7 @@ const authOutcomes = ['success', 'denied', 'challenge', 'rate-limited', 'unavail
 
 const authMechanisms = [
 	'password',
+	'passkey',
 	'basic',
 	'mfa',
 	'session',

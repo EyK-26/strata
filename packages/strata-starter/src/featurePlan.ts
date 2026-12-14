@@ -208,7 +208,21 @@ export function compileStarterFeatures(
 		throw new Error('Invalid public registration setting.');
 	}
 
+	if (
+		input.passkeys !== undefined &&
+		(typeof input.passkeys !== 'boolean' ||
+			(input.passkeys &&
+				(!input.extras.mfa ||
+					!input.extras.emailVerification ||
+					!['cookie', 'cookie-token', 'token'].includes(input.auth))))
+	) {
+		throw new Error(
+			'Passkeys require a password starter with MFA and email verification available.',
+		);
+	}
+
 	const layers = Object.freeze({
+		...(input.passkeys ? { passkeys: true } : {}),
 		...(input.registration === true ? { registration: true } : {}),
 		frontend: input.frontend,
 		auth: input.auth,
