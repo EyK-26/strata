@@ -403,17 +403,28 @@ describe('create-strata args', () => {
 		expect(layers.registration).toBeFalsy();
 		expect(layers.extras.mfa).toBe(true);
 		expect(layers.extras.emailVerification).toBe(true);
-		const flags = parseCreateStrataArgs(['demo', frontend, '--registration', '--no-mfa']);
+		const flags = parseCreateStrataArgs(['demo', frontend, '--registration']);
 
-		expect(layersFromFlags(flags)).toMatchObject({ registration: true, extras: { mfa: false } });
+		expect(layersFromFlags(flags)).toMatchObject({
+			registration: true,
+			extras: { mfa: true, emailVerification: true },
+		});
 	});
 
+	test.each(['--no-mfa', '--no-email-verification'])(
+		'rejects unusable administrator configuration %s',
+		(flag) => {
+			expect(() => parseCreateStrataArgs(['demo', flag])).toThrow(
+				'Administrator access requires both',
+			);
+		},
+	);
 	test('interactive public signup is a separate choice', async () => {
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
 				select: ['api', 'none', 'array', 'sync', 'log', 'local'],
-				multiSelect: [['emailVerification', 'mfa']],
+				multiSelect: [[]],
 				registration: true,
 			}),
 		);
@@ -659,7 +670,7 @@ describe('create-strata generate', () => {
 		expect(appConfig.metrics).toBe(false);
 		const authProvider = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
 
-		expect(authProvider).toContain('new AuthManager(new GuestGuard(snapshot), {roleAbilities:');
+		expect(authProvider).toContain('createGuestServices(options,');
 		expect(authProvider).not.toContain('AUTH_DEV_HEADERS === "false"');
 		expect(readme).not.toContain('GET /metrics');
 
@@ -845,9 +856,9 @@ describe('create-strata generate', () => {
 
 		const auth = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
 
-		expect(auth).toContain('createCookieSessionAuthManager');
-		expect(auth).toContain('createPersistentAuthManager');
-		expect(auth).toContain('authConfig.guards');
+		expect(auth).not.toContain('createCookieSessionAuthManager');
+		expect(auth).not.toContain('createPersistentAuthManager');
+		expect(auth).toContain('createAccountServices(options, { ...authConfig');
 		expect(await readFile(join(app, 'src/config/auth.ts'), 'utf8')).toContain('"jwt"');
 	});
 
@@ -1022,10 +1033,9 @@ describe('create-strata generate', () => {
 		expect(authModule).not.toContain('INTO api_tokens');
 		const authServices = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
 
-		expect(authServices).toContain('const events = options.authEvents ?? new AuthEvents();');
-		expect(authServices).toContain(
-			'createPersistentAuthManager(directory, { ...snapshot, credentialCeiling: workspace.credentialCeiling, authEvents: events, jwt: config.jwt, tokenPepper: config.tokenPepper, credentialAdmission,',
-		);
+		expect(authServices).toContain('createAccountServices(options, { ...authConfig');
+		expect(authServices).toContain('workspaceGrants,');
+		expect(authServices).not.toContain('createPersistentAuthManager');
 		expect(existsSync(join(app, 'src/bootstrap/ensureDatabase.ts'))).toBe(true);
 		const ensure = await readFile(join(app, 'src/bootstrap/ensureDatabase.ts'), 'utf8');
 
@@ -1268,26 +1278,14 @@ describe('create-strata generate', () => {
 
 		const directory = await readFile(join(app, 'src/bootstrap/authDirectory.ts'), 'utf8');
 
-		expect(directory).toContain('database.model(User).where({ email }).first()');
-		expect(directory).toContain('database.model(User).find(id)');
-		expect(directory).toContain('database.model(ApiToken).where({ token_hash: hashed }).first()');
-		expect(directory).toContain('database.model(User).find(user_id)');
-		expect(directory).toContain('withAuthIdentifier(ports, hashed');
-		expect(directory).toContain('withAuthIdentifier(ports, user_id');
-		expect(directory).not.toContain('JOIN');
-		expect(directory).not.toContain('FROM users');
-		expect(directory).not.toContain('FROM api_tokens');
-		expect(directory).toContain('user.get("password")');
-		expect(directory).not.toContain('toArray()');
-		expect(directory).not.toContain('as User');
-		expect(directory).toContain('function mapUserRow(user: LoadedUser): StarterAuthUserRecord');
-		expect(directory).toContain(
-			'StarterAuthUserRecord = AuthUserRecord & { is_active: boolean; auth_version: number }',
-		);
-		expect(directory).toContain('asTimestamp(user.get("email_verified_at"))');
-		expect(directory).toContain('asTimestamp(user.get("session_valid_after"))');
-		expect(directory).toContain('asNullableString(user.get("mfa_secret"))');
-
+		expect(directory).toContain('defineAccountDirectory({');
+		expect(directory).toContain('model: User,');
+		expect(directory).toContain('tokenModel: ApiToken,');
+		expect(directory).not.toContain('database.model(');
+		expect(directory).not.toContain('hashApiToken');
+		expect(directory).not.toContain('lockForUpdate');
+		expect(directory).not.toContain('user.get(');
+		expect(directory).not.toMatch(/JOIN|FROM users|FROM api_tokens/);
 		const migrate = await readFile(join(app, 'src/db/migrate.ts'), 'utf8');
 
 		expect(migrate).toContain('await factory.create({');
@@ -1443,8 +1441,8 @@ describe('create-strata CLI', () => {
 		expect(layers.auth).toBe('token');
 		expect(layers.docker.enabled).toBe(false);
 		expect(layers.extras).toEqual({
-			mfa: false,
-			emailVerification: false,
+			mfa: true,
+			emailVerification: true,
 			scim: false,
 			metrics: false,
 			oauthGithub: false,
@@ -1477,7 +1475,7 @@ describe('create-strata CLI', () => {
 					parseCreateStrataArgs(['adminer-choice']),
 					scriptedPrompter({
 						select: ['react', 'none', 'array', 'sync', 'smtp', mode],
-						multiSelect: [['mfa', 'emailVerification']],
+						multiSelect: [[]],
 						confirm: mode === 'docker' ? [false, adminer] : [false, true, false, adminer],
 						onConfirm: (message) => confirmations.push(message),
 					}),
@@ -1574,19 +1572,19 @@ describe('create-strata CLI', () => {
 		expect(dbLocal.docker.services.adminer).toBe(false);
 	});
 
-	test('wizard extras list can enable MFA and SCIM one by one', async () => {
+	test('wizard enables SCIM independently of permanent account capabilities', async () => {
 		const layers = await promptLayers(
 			parseCreateStrataArgs(['demo']),
 			scriptedPrompter({
 				select: ['react', 'none', 'array', 'sync', 'log', 'local'],
 				confirm: [false],
-				multiSelect: [['mfa', 'scim']],
+				multiSelect: [['scim']],
 			}),
 		);
 
 		expect(layers.extras.mfa).toBe(true);
 		expect(layers.extras.scim).toBe(true);
-		expect(layers.extras.emailVerification).toBe(false);
+		expect(layers.extras.emailVerification).toBe(true);
 		expect(layers.extras.metrics).toBe(false);
 	});
 
@@ -1604,17 +1602,10 @@ describe('create-strata CLI', () => {
 			}),
 		);
 
-		expect(extraValues).toEqual([
-			'mfa',
-			'emailVerification',
-			'scim',
-			'metrics',
-			'billing',
-			'webhooks',
-		]);
-		expect(layers.extras.mfa).toBe(false);
+		expect(extraValues).toEqual(['scim', 'metrics', 'billing', 'webhooks']);
+		expect(layers.extras.mfa).toBe(true);
 		expect(layers.extras.scim).toBe(false);
-		expect(layers.extras.emailVerification).toBe(false);
+		expect(layers.extras.emailVerification).toBe(true);
 		expect(layers.extras.metrics).toBe(true);
 	});
 
@@ -1632,7 +1623,7 @@ describe('create-strata CLI', () => {
 			}),
 		);
 
-		expect(extraValues).toEqual(['mfa', 'emailVerification', 'scim', 'billing', 'webhooks']);
+		expect(extraValues).toEqual(['scim', 'billing', 'webhooks']);
 		expect(layers.extras.metrics).toBe(false);
 		expect(layers.extras.billing).toBe(false);
 		expect(layers.extras.webhooks).toBe(false);
@@ -1650,16 +1641,7 @@ describe('create-strata CLI', () => {
 		);
 
 		expect(cookie.auth).toBe('cookie-token');
-		expect(extraValues).toEqual([
-			'mfa',
-			'emailVerification',
-			'scim',
-			'oauthGithub',
-			'oidc',
-			'saml',
-			'billing',
-			'webhooks',
-		]);
+		expect(extraValues).toEqual(['scim', 'oauthGithub', 'oidc', 'saml', 'billing', 'webhooks']);
 		expect(cookie.extras.metrics).toBe(false);
 
 		await promptLayers(
@@ -1673,16 +1655,7 @@ describe('create-strata CLI', () => {
 				},
 			}),
 		);
-		expect(extraValues).toEqual([
-			'mfa',
-			'emailVerification',
-			'scim',
-			'oauthGithub',
-			'oidc',
-			'saml',
-			'billing',
-			'webhooks',
-		]);
+		expect(extraValues).toEqual(['scim', 'oauthGithub', 'oidc', 'saml', 'billing', 'webhooks']);
 
 		const allFlagged = await promptLayers(
 			parseCreateStrataArgs(['demo', '--mfa', '--email-verification', '--scim', '--metrics']),
@@ -1719,14 +1692,7 @@ describe('create-strata CLI', () => {
 				},
 			}),
 		);
-		expect(extraValues).toEqual([
-			'mfa',
-			'emailVerification',
-			'scim',
-			'metrics',
-			'billing',
-			'webhooks',
-		]);
+		expect(extraValues).toEqual(['scim', 'metrics', 'billing', 'webhooks']);
 	});
 
 	appTest('generated bootstrap awaits module registration before starter boot', async () => {

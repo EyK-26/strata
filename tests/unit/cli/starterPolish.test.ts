@@ -101,7 +101,9 @@ test('default generation omits unused integration settings, providers, routes an
 	const account = readFileSync(join(directory, 'src/http/auth/account.ts'), 'utf8');
 
 	expect(auth).not.toContain('createSamlServiceProvider');
-	expect(auth).toContain('SAML was not selected.');
+	expect(readFileSync(join(directory, 'src/config/auth.ts'), 'utf8')).not.toContain(
+		'readSamlEnvOptions',
+	);
 	expect(api).not.toContain('/auth/saml');
 	expect(api).not.toContain('completeBrowserSsoLogin');
 	expect(account).not.toContain('completeBrowserSsoLogin');
@@ -129,7 +131,10 @@ test('SAML is an explicit complete React-cookie feature and honors negative flag
 		const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
 
 		expect(api).toContain('/auth/saml/acs');
-		expect(provider).toContain('createSamlServiceProvider');
+		expect(provider).not.toContain('createSamlServiceProvider');
+		expect(readFileSync(join(directory, 'src/config/auth.ts'), 'utf8')).toContain(
+			'saml: readSamlEnvOptions',
+		);
 		expect(schema).toContain('CREATE TABLE IF NOT EXISTS auth_saml_assertions');
 		expect(schema).toContain('DROP TABLE IF EXISTS auth_saml_assertions');
 		expect(env).toContain('FEATURE_SAML=false');

@@ -186,7 +186,7 @@ describe('starter security flows', () => {
 		expect(scim).not.toMatch(/SELECT id, name, email FROM users"/);
 		expect(await readAuthSources(app)).toContain('authServices.config.registrationEnabled');
 		expect(await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8')).toContain(
-			'createAuthRuntimeConfig(options,',
+			'createAccountServices(options,',
 		);
 		expect(await readFile(join(app, 'src/db/migrations/0001_starter_schema.ts'), 'utf8')).toContain(
 			'auth_one_time_tokens',

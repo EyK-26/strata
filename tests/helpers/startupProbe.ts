@@ -9,8 +9,6 @@ export const STARTUP_PROBE_OPTIONS = [
 	'--cache=array',
 	'--queue=sync',
 	'--mail=log',
-	'--no-mfa',
-	'--no-email-verification',
 	'--no-scim',
 	'--no-metrics',
 	'--no-docker',

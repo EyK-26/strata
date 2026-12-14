@@ -14,8 +14,6 @@ const fixture = await createGeneratedSecurityApp('rls', [
 	'--queue=sync',
 	'--mail=log',
 	'--no-docker',
-	'--no-mfa',
-	'--no-email-verification',
 	'--no-scim',
 	'--no-metrics',
 ]);

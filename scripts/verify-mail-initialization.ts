@@ -11,8 +11,6 @@ const fixture = await createGeneratedSecurityApp('none', [
 	'--cache=array',
 	'--queue=sync',
 	'--mail=smtp',
-	'--no-mfa',
-	'--no-email-verification',
 	'--no-scim',
 	'--no-metrics',
 	'--no-docker',

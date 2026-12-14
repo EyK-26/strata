@@ -40,8 +40,6 @@ interface Prompter {
 }
 
 const EXTRA_CHOICES = [
-	{ value: 'mfa', label: 'mfa: authenticator challenge + setup' },
-	{ value: 'emailVerification', label: 'email-verification: signed links + /email/verify' },
 	{ value: 'scim', label: 'scim: /Users adapter' },
 	{ value: 'metrics', label: 'metrics: Prometheus token' },
 	{ value: 'oauthGithub', label: 'oauth-github: GitHub cookie login at /auth/github' },
