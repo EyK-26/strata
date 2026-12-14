@@ -7,6 +7,7 @@ import { join } from 'node:path';
 
 import { generateProject, resolveTemplateRoot } from '../packages/strata-starter/src/generate';
 import { layersFromFlags, parseCreateStrataArgs } from '../packages/strata-starter/src/parseArgs';
+import { createNativePostgresPool } from '../src/core/database/postgresNative';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { starterInstallIdentity } from '../tests/helpers/starterInstallIdentity';
 import { starterJourneyProfiles } from '../tests/helpers/starterJourneyProfiles';
@@ -157,6 +158,8 @@ async function run(
 	const stderr = err.status === 'fulfilled' ? err.value : '';
 
 	assert.equal(terminal.value, 0, `${args.slice(0, 3).join(' ')}: ${stdout}\n${stderr}`);
+
+	return stdout + stderr;
 }
 
 let saving = Promise.resolve();
@@ -200,6 +203,7 @@ try {
 				typecheck: 'pending',
 				migration: 'not-run',
 				boot: 'not-run',
+				httpTest: 'not-run',
 				cleanup: 'not-run',
 			},
 		};
@@ -321,11 +325,37 @@ try {
 						);
 						await run([process.execPath, probe], app, env);
 						record.stages.boot = 'pass';
+
+						// The test uses guest routes. Provision only the documented default workspace.
+						if (item.profile.layers.tenancy === 'rls') {
+							const db = createNativePostgresPool({ url: fixture.migrationUrl, max: 1 });
+
+							try {
+								const [tenant] = await db.unsafe(
+									"INSERT INTO tenant (slug) VALUES ('default') RETURNING id",
+								);
+
+								assert.equal(tenant?.id, 1);
+							} finally {
+								await db.close();
+							}
+						}
+
+						const testOutput = await run([process.execPath, 'test', 'tests/http.test.ts'], app, {
+							...env,
+							TEST_DATABASE_URL: fixture.runtimeUrl,
+							TEST_OPERATIONS_DATABASE_URL: fixture.operationsUrl,
+						});
+
+						assert.match(testOutput, /\(pass\) application HTTP composition/);
+						record.stages.httpTest = 'pass';
 					} catch (error) {
 						if (record.stages.migration !== 'pass') {
 							record.stages.migration = 'fail';
-						} else {
+						} else if (record.stages.boot !== 'pass') {
 							record.stages.boot = 'fail';
+						} else {
+							record.stages.httpTest = 'fail';
 						}
 
 						(record as (typeof records)[number]).error = String(error);
@@ -358,6 +388,7 @@ try {
 		typechecked: records.filter((r) => r.stages.typecheck === 'pass').length,
 		migrated: records.filter((r) => r.stages.migration === 'pass').length,
 		booted: records.filter((r) => r.stages.boot === 'pass').length,
+		httpTests: records.filter((r) => r.stages.httpTest === 'pass').length,
 	};
 	await save();
 	const failures = records.filter((record) => record.error);
@@ -371,6 +402,7 @@ try {
 				installedGraphs: installs.size,
 				typechecked: records.filter((r) => r.stages.typecheck === 'pass').length,
 				booted: records.filter((r) => r.stages.boot === 'pass').length,
+				httpTests: records.filter((r) => r.stages.httpTest === 'pass').length,
 				failures: failures.map((r) => ({ name: r.name, error: r.error })),
 				output,
 			},

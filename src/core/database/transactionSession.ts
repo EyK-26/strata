@@ -479,7 +479,16 @@ class TransactionRuntime {
 					try {
 						const session = this.facade(branch, task);
 
-						return commitRegistration.run(session.afterCommit, () => work(session));
+						return commitRegistration.run(
+							(effect) => {
+								if (branch.phase === 'terminal') {
+									throw new PersistenceError('DATABASE_TRANSACTION_FINISHED');
+								}
+
+								session.afterCommit(effect);
+							},
+							() => work(session),
+						);
 					} finally {
 						branch.phase = 'joining';
 					}
@@ -909,9 +918,13 @@ class TransactionRuntime {
 				) {
 					const observers = attempt.business.observers;
 
+					const failures: { position: number; cause: unknown }[] = [];
+
 					let index = 0;
 
 					for (let current = observers[index]; current; current = observers[++index]) {
+						const position = index + 1;
+
 						const observer = current;
 
 						const collected = [observer];
@@ -942,11 +955,8 @@ class TransactionRuntime {
 								(invoke) => this.storage.run(undefined, invoke),
 							);
 						} catch (error) {
-							throw new PersistenceError('DATABASE_POST_COMMIT_FAILED', {
-								data: 'committed',
-								cause: error,
-								result: actualResult(attempt.business),
-							});
+							failures.push({ position, cause: error });
+							continue;
 						}
 
 						if (!observed.body.ok || observed.strictFailed || observed.retained) {
@@ -960,12 +970,21 @@ class TransactionRuntime {
 								errors.push(item.error);
 							}
 
-							throw new PersistenceError('DATABASE_POST_COMMIT_FAILED', {
-								data: 'committed',
-								result: actualResult(attempt.business),
-								...(errors.length ? { cause: summary(errors) } : {}),
-							});
+							failures.push({ position, cause: summary(errors) });
 						}
+					}
+
+					if (failures.length) {
+						const error = new PersistenceError('DATABASE_POST_COMMIT_FAILED', {
+							data: 'committed',
+							result: actualResult(attempt.business),
+							cause: summary(failures.map((failure) => failure.cause)),
+						});
+
+						Object.defineProperty(error, 'failedObservers', {
+							value: Object.freeze(failures.map((failure) => Object.freeze(failure))),
+						});
+						throw error;
 					}
 				}
 

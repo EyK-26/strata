@@ -22,6 +22,7 @@ const PERSISTENCE_MESSAGES = {
 	DATABASE_CONFIG_INVALID: 'Database configuration is invalid.',
 	DATABASE_CONNECTION_UNKNOWN: 'Database connection is not configured.',
 	DATABASE_TRANSACTION_SCOPE: 'Database transaction scope is not active.',
+	DATABASE_TRANSACTION_FINISHED: 'Cannot defer work after the transaction callback has finished.',
 	DATABASE_UNSUPPORTED_CAPABILITY: 'Database capability is not supported.',
 	DATABASE_TRANSACTION_ROLLBACK_ONLY: 'Transaction rolled back after a failed database operation.',
 	DATABASE_TRANSACTION_FAILED: 'Database transaction failed.',
@@ -51,6 +52,8 @@ class PersistenceError extends Error {
 	readonly code: PersistenceErrorCode;
 	declare readonly data?: TransactionDataDisposition;
 	declare readonly result?: PersistenceResult;
+	/** One-based registration of each failed callback (the first entry of a batch) and its original failure. */
+	declare readonly failedObservers?: readonly Readonly<{ position: number; cause: unknown }>[];
 
 	constructor(code: PersistenceErrorCode, options: PersistenceErrorOptions = {}) {
 		if (!Object.hasOwn(PERSISTENCE_MESSAGES, code)) {

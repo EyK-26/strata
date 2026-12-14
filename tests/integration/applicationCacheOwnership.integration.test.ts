@@ -155,9 +155,13 @@ redis('application-owned real Redis cache', () => {
 							await nested.promise;
 							try {
 								retainedUseAfterTimeout = handle.read();
-								nestedValue = await cache
-									.tags('nested-tag')
-									.remember('nested', async () => 'nested-value');
+								// Exercise nested writes, reads and invalidation without a second lease deadline.
+								const tagged = cache.tags('nested-tag');
+
+								await tagged.put('nested', 'nested-value');
+								nestedValue = await tagged.remember('nested', async () => {
+									throw new Error('nested tagged entry was lost');
+								});
 								nestedHit = await cache.get('nested');
 								await cache.tags('nested-tag').flush();
 								nestedFlushed = (await cache.get('nested')) === undefined;

@@ -35,7 +35,9 @@ const crud = process.argv.includes('--crud');
 
 const frontend = auth === 'token' ? 'api' : 'react';
 
-const configured = (withWeb || crud) && !process.argv.includes('--untouched');
+const listGrantOnly = process.argv.includes('--list-grant-only');
+
+const configured = (withWeb || crud) && !process.argv.includes('--untouched') && !listGrantOnly;
 
 const cookieCrud = crud && auth === 'cookie';
 
@@ -450,10 +452,10 @@ try {
 	}
 
 	if (withWeb || crud) {
-		await command(['make:migration', 'create_target']);
+		await command(['make:migration', 'create_targets']);
 		const directory = join(fixture.app, 'src/db/migrations');
 
-		const file = (await readdir(directory)).find((name) => name.endsWith('_create_target.ts'));
+		const file = (await readdir(directory)).find((name) => name.endsWith('_create_targets.ts'));
 
 		assert.ok(file, "The installed CLI must generate the module's migration.");
 		await writeFile(
@@ -463,8 +465,8 @@ import { currentSqlDialect } from "@getstrata/core/database/dialect";
 import { Schema } from "@getstrata/core/database/schema";
 const migration: Migration = {
  name: ${JSON.stringify(file.slice(0, -3))},
- async up(db) { await Schema.run(db, currentSqlDialect().driver, schema => { schema.create("target", table => { table.id(); table.string("name"); }); }); },
- async down(db) { await Schema.run(db, currentSqlDialect().driver, schema => { schema.drop("target"); }); },
+ async up(db) { await Schema.run(db, currentSqlDialect().driver, schema => { schema.create("targets", table => { table.id(); table.string("name"); }); }); },
+ async down(db) { await Schema.run(db, currentSqlDialect().driver, schema => { schema.drop("targets"); }); },
 };
 export default migration;
 `,
@@ -482,6 +484,11 @@ export default migration;
 				'utf8',
 			),
 		);
+	}
+
+	if (listGrantOnly) {
+		// This session has the list ability. Both collection routes must still consult the untouched policy.
+		await configureGeneratedModuleAbilities(fixture.app, ['targets:list']);
 	}
 
 	if (configured) {

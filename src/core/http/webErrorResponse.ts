@@ -69,6 +69,42 @@ function publicErrorMessage(status: number, message: string, production: boolean
 	return message;
 }
 
+// Observer exceptions may contain credentials, SQL or a customer's message.
+// Even development logs only receive known diagnostic codes, never arbitrary text.
+const transportCodes = new Set([
+	'SMTP_CONNECTION_FAILED',
+	'SMTP_SOCKET_FAILED',
+	'ECONNREFUSED',
+	'ECONNRESET',
+	'EPIPE',
+	'ETIMEDOUT',
+	'ENOTFOUND',
+	'EAI_AGAIN',
+	'ERR_REDIS_CONNECTION_CLOSED',
+	'ERR_POSTGRES_SERVER_ERROR',
+]);
+
+function observerCodes(cause: unknown): string[] {
+	const codes: string[] = [];
+
+	try {
+		for (let depth = 0; depth < 5 && typeof cause === 'object' && cause !== null; depth++) {
+			const code: unknown = Object.getOwnPropertyDescriptor(cause, 'code')?.value;
+
+			if (typeof code === 'string' && transportCodes.has(code)) {
+				codes.push(code);
+			}
+
+			cause = Object.getOwnPropertyDescriptor(cause, 'cause')?.value;
+		}
+	} catch {
+		// A thrown proxy can reject reflection.
+		return [];
+	}
+
+	return codes;
+}
+
 function logServerError(error: unknown, mappedError: HttpError): void {
 	if (mappedError.status < 500) {
 		return;
@@ -76,7 +112,20 @@ function logServerError(error: unknown, mappedError: HttpError): void {
 
 	const databaseFailure = error instanceof PersistenceError || isPostgresError(error);
 
+	const failures =
+		error instanceof PersistenceError && error.code === 'DATABASE_POST_COMMIT_FAILED'
+			? error.failedObservers
+			: undefined;
+
 	appLogger.error('Unhandled request error', {
+		...(failures
+			? {
+					failedCount: failures.length,
+					failedObservers: failures
+						.slice(0, 16)
+						.map(({ position, cause }) => ({ position, codes: observerCodes(cause) })),
+				}
+			: {}),
 		status: mappedError.status,
 		error: databaseFailure ? new Error(mappedError.message) : error,
 	});

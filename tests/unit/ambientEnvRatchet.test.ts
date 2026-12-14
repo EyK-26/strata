@@ -164,3 +164,26 @@ new Client();new Client(undefined);new Client('pinned');`,
 		['app.ts', 2],
 	]);
 });
+
+test('omitted environment defaults in patterns, class expressions, static methods and super calls', () => {
+	const source = `
+		const E = process.env;
+		function configure({ env = E } = {}) {}
+		configure();
+		configure({ env: pinned });
+		const Client = class {
+			constructor(env = process.env) {}
+			static open(env = process.env) {}
+		};
+		new Client();
+		new Client(pinned);
+		Client.open();
+		Client.open(pinned);
+		class Child extends Client { constructor() { super(); } }
+		class Fixed extends Client { constructor() { super(pinned); } }
+	`;
+
+	expect(countAmbientEnvReads(source)).toBe(7);
+	expect(countAmbientEnvReads('function f({env = process.env} = {}) {} f();')).toBe(2);
+	expect(countAmbientEnvReads('const E = process.env; function f(env = E) {} f();')).toBe(2);
+});

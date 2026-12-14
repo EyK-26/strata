@@ -424,6 +424,15 @@ describe('generated API docs', () => {
 
 		const docs = await readFile(join(app, 'docs/API.md'), 'utf8');
 
+		for (const guide of [docs, await readFile(join(app, 'README.md'), 'utf8')]) {
+			expect(guide).toContain('Origin: http://localhost:3000');
+			expect(guide).toContain('X-CSRF-Token');
+			expect(guide).toContain('`MAIL_DRIVER=log` redacts signed links');
+			expect(guide).toContain('MAIL_DRIVER=smtp');
+			expect(guide).toContain('MAIL_HOST=127.0.0.1');
+			expect(guide).toContain('MAIL_PORT=1025');
+		}
+
 		expect(docs).toContain('/api/v1/auth/login');
 		expect(docs).toContain('/api/v1/auth/me');
 		expect(docs).not.toContain('/api/auth/token');

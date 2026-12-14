@@ -53,7 +53,7 @@ function renderInitialAdminCommand(plan: StarterFeaturePlan): string | null {
 	return `import { runInitialAdminCommand } from "@getstrata/cli/initialAdmin";
 import { hashPassword } from "@getstrata/core/auth/password";
 import type { TransactionSession } from "@getstrata/core/database/session";
-${rls ? 'import { POSTGRES_RUNTIME_ROLE_SQL } from "@getstrata/core/tenant/enableTenantRls";\nimport { assertRlsLiveDatabaseRole } from "@getstrata/bootstrap/secretsGuard";\n' : ''}import { bootstrapApp } from "../bootstrap/createApp.ts";
+${rls ? 'import { type LivePostgresRole, POSTGRES_RUNTIME_ROLE_SQL } from "@getstrata/core/tenant/enableTenantRls";\nimport { assertRlsLiveDatabaseRole } from "@getstrata/bootstrap/secretsGuard";\n' : ''}import { bootstrapApp } from "../bootstrap/createApp.ts";
 
 export async function initialAdminCommand(...args: string[]): Promise<void> {
   await runInitialAdminCommand(args, {
@@ -69,7 +69,7 @@ ${
 	rls
 		? `        await app.invoke({ kind: "command", actor: { kind: "system", policy: "cli.initial-admin-role" } }, async ports => {
           await assertRlsLiveDatabaseRole({ ...process.env }, async () => {
-            const rows = await ports.database.execute<{rolname:string;rolsuper:boolean;rolbypassrls:boolean}>({text:POSTGRES_RUNTIME_ROLE_SQL,params:[]});
+            const rows = await ports.database.execute<LivePostgresRole>({text:POSTGRES_RUNTIME_ROLE_SQL,params:[]});
 
             return rows[0] ?? null;
           });

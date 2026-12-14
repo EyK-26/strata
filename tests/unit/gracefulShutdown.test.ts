@@ -3,6 +3,7 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import {
 	installGracefulShutdownSignals,
 	LifecycleCoordinator,
+	shutdownTimeoutWithMargin,
 } from '@getstrata/core/lifecycle/gracefulShutdown';
 
 const signalCleanups: (() => void)[] = [];
@@ -450,7 +451,7 @@ describe('gracefulShutdown', () => {
 	});
 
 	test('signal ownership is uninstallable and repeated signals exit once with failure status', async () => {
-		const lifecycle = new LifecycleCoordinator({ timeoutMs: 20 });
+		const lifecycle = new LifecycleCoordinator({ timeoutMs: 30000 });
 
 		const exits: number[] = [];
 
@@ -463,13 +464,22 @@ describe('gracefulShutdown', () => {
 		}) as typeof process.exit;
 		const remove = installGracefulShutdownSignals(['SIGUSR2'], lifecycle);
 
+		const gate = Promise.withResolvers<void>();
+
 		try {
-			lifecycle.register('stuck', () => new Promise<void>(() => {}), 'drain');
+			lifecycle.register('pending', () => gate.promise, 'drain');
 			process.emit('SIGUSR2');
+			expect(lifecycle.isShuttingDown).toBe(true);
+			expect(exits).toEqual([]);
 			process.emit('SIGUSR2');
-			await Bun.sleep(40);
+			expect(exits).toEqual([1]);
+			gate.resolve();
+			expect((await lifecycle.shutdown()).successful).toBe(true);
+
 			expect(exits).toEqual([1]);
 		} finally {
+			gate.resolve();
+			await lifecycle.shutdown();
 			process.exit = original;
 			remove();
 		}
@@ -620,4 +630,53 @@ test('signal installation rejects missing ownership before installing listeners'
 	// @ts-expect-error An explicit lifecycle is required even for a custom signal list.
 	expect(() => installGracefulShutdownSignals(['SIGUSR2'])).toThrow('explicit lifecycle');
 	expect(process.listenerCount('SIGUSR2')).toBe(before);
+});
+
+test('late owner budget wins even when the process timeout is invalid at signal installation', async () => {
+	const previous = process.env.SHUTDOWN_TIMEOUT_MS;
+
+	const timers = spyOn(globalThis, 'setTimeout');
+
+	let reads = 0;
+
+	let published: number | undefined;
+
+	try {
+		process.env.SHUTDOWN_TIMEOUT_MS = 'invalid';
+		const lifecycle = new LifecycleCoordinator({
+			ownerTimeoutMs: () => {
+				reads++;
+
+				return published;
+			},
+		});
+
+		expect(reads).toBe(0);
+		published = 4567;
+		expect((await lifecycle.shutdown()).successful).toBe(true);
+		expect(reads).toBe(1);
+		expect(timers.mock.calls.map((call) => call[1])).toContain(4817);
+		const early = new LifecycleCoordinator({ ownerTimeoutMs: () => undefined, timeoutMs: 1234 });
+
+		expect((await early.shutdown()).successful).toBe(true);
+		expect(timers.mock.calls.map((call) => call[1])).toContain(1484);
+		const unpublished = new LifecycleCoordinator({ ownerTimeoutMs: () => undefined });
+
+		expect((await unpublished.shutdown()).successful).toBe(true);
+		expect(timers.mock.calls.map((call) => call[1])).toContain(30250);
+	} finally {
+		timers.mockRestore();
+
+		if (previous === undefined) {
+			delete process.env.SHUTDOWN_TIMEOUT_MS;
+		} else {
+			process.env.SHUTDOWN_TIMEOUT_MS = previous;
+		}
+	}
+});
+
+test('shutdown margin preserves headroom within the native timer range', () => {
+	expect(shutdownTimeoutWithMargin(4567)).toBe(4817);
+	expect(shutdownTimeoutWithMargin(2147483647)).toBe(2147483647);
+	expect(() => shutdownTimeoutWithMargin(0)).toThrow(RangeError);
 });

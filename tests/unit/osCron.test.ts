@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
 import type { InProcessCronJob } from '@getstrata/core/scheduler/osCron';
 import {
@@ -142,4 +142,36 @@ describe('osCron edge cases', () => {
 			}),
 		).rejects.toThrow('crontab unavailable');
 	});
+});
+
+test('a runner failure before task dispatch logs no invented task identifiers', async () => {
+	const { registerInProcessScheduleRunner } = await import('@getstrata/core/scheduler/osCron');
+
+	const log = spyOn(console, 'error').mockImplementation(() => {});
+
+	let fire: (() => void | Promise<void>) | undefined;
+
+	try {
+		registerInProcessScheduleRunner(
+			() => {
+				throw new Error('confidential input');
+			},
+			undefined,
+			(cron, handler) => {
+				fire = handler;
+				const job = { cron, stop: () => job, ref: () => job, unref: () => job };
+
+				return job;
+			},
+		);
+		await fire?.();
+		expect(log).toHaveBeenCalledTimes(1);
+		const record = String(log.mock.calls[0]?.[0]);
+
+		expect(record).toContain('In-process scheduler occurrence failed');
+		expect(record).not.toContain('failedTasks');
+		expect(record).not.toContain('confidential input');
+	} finally {
+		log.mockRestore();
+	}
 });

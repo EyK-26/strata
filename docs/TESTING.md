@@ -68,7 +68,10 @@ application; close it and stop that application through its original owner.
 Generated React SSR and API applications include tests/http.test.ts and bun test.
 Set TEST_DATABASE_URL to an already migrated, dedicated test database. RLS presets also
 require TEST_OPERATIONS_DATABASE_URL for that same database under the configured
-operations role. Missing test database variables skip the example. Keep the application
+operations role. Guest requests in RLS apps require the default workspace. On a
+freshly migrated empty test database run
+`INSERT INTO tenant (slug) VALUES ('default') RETURNING id;` once and confirm ID 1.
+Missing test database variables skip the example. Keep the application
 secrets from your private test environment; the helper does not supply production
-credentials or provision roles. The example uses memory cache, synchronous queue and
+credentials or provision roles. The example uses the array cache, synchronous queue and
 log mail explicitly, verifies readiness and, for React, renders the real home page.

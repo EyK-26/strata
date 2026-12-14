@@ -5,6 +5,7 @@ import { parseScimTenantTokens } from '@getstrata/core/security/scimTenantTokens
 import {
 	assertPostgresRoleCannotBypassRls,
 	isPostgresUrl,
+	type LivePostgresRole,
 	postgresUrlUsername,
 } from '@getstrata/core/tenant/enableTenantRls';
 import { isRlsTenancy } from '@getstrata/core/tenant/tenancyConfig';
@@ -335,12 +336,7 @@ function assertFeatureProductionSecrets(env: Record<string, string | undefined>)
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]']);
 
-type LivePostgresRoleInspector = () => Promise<{
-	rolname: string;
-	rolsuper: boolean;
-	rolbypassrls: boolean;
-	owns_rls_tables?: boolean;
-} | null>;
+type LivePostgresRoleInspector = () => Promise<LivePostgresRole | null>;
 
 /**
  * Generated request traffic uses APP_DATABASE_URL when set, otherwise DATABASE_URL.
@@ -425,12 +421,7 @@ async function assertRlsLiveDatabaseRole(
 	assertRlsUsesAppDatabaseRole(env);
 	const expected = postgresUrlUsername(runtime.raw);
 
-	let role: {
-		rolname: string;
-		rolsuper: boolean;
-		rolbypassrls: boolean;
-		owns_rls_tables?: boolean;
-	} | null;
+	let role: LivePostgresRole;
 
 	try {
 		const inspected = await inspect();
@@ -439,18 +430,19 @@ async function assertRlsLiveDatabaseRole(
 			throw new TypeError('Missing live PostgreSQL role.');
 		}
 
-		const { rolname, rolsuper, rolbypassrls } = inspected;
+		const { rolname, rolsuper, rolbypassrls, owns_rls_tables } = inspected;
 
 		if (
 			typeof rolname !== 'string' ||
 			!rolname.trim() ||
 			typeof rolsuper !== 'boolean' ||
-			typeof rolbypassrls !== 'boolean'
+			typeof rolbypassrls !== 'boolean' ||
+			typeof owns_rls_tables !== 'boolean'
 		) {
 			throw new TypeError('Malformed live PostgreSQL role.');
 		}
 
-		role = { rolname, rolsuper, rolbypassrls, owns_rls_tables: inspected.owns_rls_tables };
+		role = { rolname, rolsuper, rolbypassrls, owns_rls_tables };
 	} catch {
 		throw new Error(
 			`TENANCY_DRIVER=rls startup blocked: could not inspect the live Postgres role for ${source} ` +

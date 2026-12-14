@@ -198,6 +198,8 @@ async function runDueScheduledTasks(
 
 	const errors: unknown[] = [];
 
+	const failedTasks: string[] = [];
+
 	try {
 		for (const task of due) {
 			if (options.signal?.aborted) {
@@ -283,6 +285,7 @@ async function runDueScheduledTasks(
 					stopped = true;
 					clearTimeout(timer);
 					await renewal;
+					failedTasks.push(task.name);
 					errors.push(error);
 					try {
 						await store.release(lease);
@@ -294,12 +297,14 @@ async function runDueScheduledTasks(
 					clearTimeout(timer);
 				}
 			} catch (error) {
+				failedTasks.push(task.name);
 				errors.push(error);
 			}
 		}
 
 		if (errors.length > 0) {
-			throw new AggregateError(errors, 'Scheduled tasks failed.');
+			// Keep original failure identities (including secondary release errors) for callers.
+			throw Object.assign(new AggregateError(errors, 'Scheduled tasks failed.'), { failedTasks });
 		}
 
 		return completed;

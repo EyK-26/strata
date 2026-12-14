@@ -588,8 +588,14 @@ describe('durable SQL outbox', () => {
 		}, 'b2_outbox_other');
 	});
 
-	for (const renewalFails of [false, true]) {
-		test(`caller cancellation joins handler and renewal, retaining renewal failure=${renewalFails}`, async () => {
+	for (const { renewalFails, expires } of [
+		{ renewalFails: false, expires: false },
+		{ renewalFails: true, expires: false },
+		{ renewalFails: true, expires: true },
+	]) {
+		test(`caller cancellation joins handler and renewal, retaining renewal failure=${renewalFails}, expires=${expires}`, async () => {
+			const leaseMs = 300;
+
 			const controller = new AbortController();
 
 			const entered = deferred();
@@ -607,7 +613,7 @@ describe('durable SQL outbox', () => {
 			await withOutboxes(
 				[
 					{
-						leaseMs: 300,
+						leaseMs,
 						maxAttempts: 1,
 						listeners: [
 							listener(async (_event, { signal }) => {
@@ -637,6 +643,18 @@ describe('durable SQL outbox', () => {
 						}
 					};
 					await fixture.publish(outbox);
+					const [published] = await fixture.db.unsafe<{ available_at: number | string }>(
+						'SELECT available_at FROM strata_outbox_delivery',
+					);
+
+					const start = Number(published?.available_at);
+
+					let now = start;
+
+					// Control only the database clock. The real heartbeat, locks and cancellation
+					// still run, even if a busy worker takes longer than one lease to drain.
+					fixture.faults.afterExecute = (_policy, { text }, rows) =>
+						text.includes('AS now_ms') ? [{ now_ms: now }] : rows;
 					const processing = outbox.processNext({ signal: controller.signal });
 
 					const rejected = renewalFails
@@ -661,9 +679,19 @@ describe('durable SQL outbox', () => {
 						releaseHandler.resolve();
 						await pending(processing);
 						expect((await fixture.delivery())[0]?.status).toBe('processing');
+						now = start + (expires ? leaseMs : leaseMs / 2);
 						releaseRenewal.resolve();
 						await bounded(rejected);
 						expect(effects).toBe(0);
+
+						if (expires) {
+							expect((await fixture.delivery())[0]?.status).toBe('processing');
+							expect(await outbox.processNext()).toBe(true);
+							expect((await fixture.delivery())[0]?.error_code).toBe('attempts_exhausted');
+						} else {
+							expect((await fixture.delivery())[0]?.error_code).toBe('delivery_cancelled');
+						}
+
 						expect((await fixture.delivery())[0]?.status).toBe('failed');
 					} finally {
 						controller.abort();

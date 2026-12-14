@@ -36,7 +36,7 @@ type LivePostgresRole = {
 	rolname: string;
 	rolsuper: boolean;
 	rolbypassrls: boolean;
-	owns_rls_tables?: boolean;
+	owns_rls_tables: boolean;
 };
 
 type PostgresAdminOptions = {
@@ -444,7 +444,7 @@ function assertPostgresRoleCannotBypassRls(
 	role: LivePostgresRole | null,
 	source = 'DATABASE_URL',
 ): void {
-	if (!role) {
+	if (!role || typeof role.owns_rls_tables !== 'boolean') {
 		throw new Error(
 			`Production startup blocked: could not inspect the live Postgres role for ${source}.`,
 		);

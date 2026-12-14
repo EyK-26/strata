@@ -1089,6 +1089,31 @@ for (const tenancy of ['rls'] as const) {
 					const verifyLink = (link: Request) =>
 						invoke((ports) => workflows.completeSignedEmailVerification(ports, services, link));
 
+					// The insert must succeed and the deferred trigger must fail at COMMIT.
+					// Sending before the outer commit would leak both invalid links.
+					await admin.unsafe(
+						"CREATE FUNCTION reject_proof() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'proof rollback' USING ERRCODE='23514'; END $$",
+					);
+					await admin.unsafe(
+						'CREATE CONSTRAINT TRIGGER reject_proof AFTER INSERT ON auth_one_time_tokens DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_proof()',
+					);
+					try {
+						for (const send of [resend, () => issue(id)]) {
+							await expect(send()).rejects.toMatchObject({
+								code: 'DATABASE_TRANSACTION_FAILED',
+								data: 'rolled-back',
+								result: { ok: true },
+							});
+							expect(mails).toHaveLength(0);
+							expect(
+								await admin.unsafe('SELECT id FROM auth_one_time_tokens WHERE user_id=$1', [id]),
+							).toHaveLength(0);
+						}
+					} finally {
+						await admin.unsafe('DROP TRIGGER reject_proof ON auth_one_time_tokens');
+						await admin.unsafe('DROP FUNCTION reject_proof()');
+					}
+
 					await resend();
 					const superseded = request();
 

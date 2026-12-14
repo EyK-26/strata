@@ -133,6 +133,7 @@ const policy = module.policies?.invoice;
 if (!(policy instanceof InvoicePolicy)) throw new Error("Generated module lost genuine policy construction.");
 for (const [name, policy] of Object.entries(module.policies ?? {})) gate.register(name,policy);
 for(const user of [null, {id: 1, role:"member"}, {id: 2, role:"admin", abilities:["*"]}]) {
+ if(await gate.allows("invoice","view",user)) throw new Error("Unexpected default collection grant");
  for (const action of ["create","view","update","delete"] as const) {
   if(await gate.allows("invoice",action,user,{id:5,name:"private"})) throw new Error("Unexpected default grant: "+action);
  }
@@ -190,9 +191,10 @@ console.log("typed generated policy registered");
 	}
 });
 
-test('module collections share inflection while preserving explicit module tables', () => {
+test('module tables use plural snake case and collections retain URL slugs', () => {
 	for (const [moduleSlug, moduleName, collection] of [
 		['person', 'Person', 'people'],
+		['blog-post', 'BlogPost', 'blog-posts'],
 		['company', 'Company', 'companies'],
 		['staff-person', 'StaffPerson', 'staff-people'],
 		['fish', 'Fish', 'fish'],
@@ -203,7 +205,10 @@ test('module collections share inflection while preserving explicit module table
 
 		expect(ordinary.pluralSlug).toBe(collection);
 		expect(ordinary.files.get('routes.ts')).toContain(`"/${collection}"`);
-		expect(ordinary.files.get(`models/${moduleName}.ts`)).toContain(`table: "${moduleSlug}"`);
+		const table = collection.replaceAll('-', '_');
+
+		expect(ordinary.files.get(`models/${moduleName}.ts`)).toContain(`table: "${table}"`);
+		expect(ordinary.files.get('index.ts')).toContain(`tableName: "${table}"`);
 		expect(ordinary.files.get('index.ts')).toContain(`cacheTags: ["${collection}"]`);
 
 		const rls = renderRlsModuleScaffold(options, '0001_fixture');

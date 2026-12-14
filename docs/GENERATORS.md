@@ -66,6 +66,15 @@ To expose a custom CLI command, add a loader to the existing `commands` object i
 
 Run it with `bun strata catalog:refresh`.
 
+## Module tables
+
+In a non-tenanted app, `bun strata make:module BlogPost` uses the same `blog_posts`
+table as `make:model BlogPost`. Collection routes and abilities use `blog-posts`.
+Run `bun strata make:migration create_blog_posts`, then edit the migration stub
+to create the table with an `id` primary key and a `name` column. Define the reverse
+operation before running `bun strata migrate`. In an RLS app, `make:module BlogPost --rls`
+generates its own migration for `module_blog_post`.
+
 ## Enable module access
 
 `bun strata make:module Product` registers a deny-by-default policy. After registering

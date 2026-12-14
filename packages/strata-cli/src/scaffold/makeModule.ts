@@ -116,7 +116,7 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 		return;
 	}
 
-	const { files, webFiles, viewFiles, pluralSlug } = renderModuleScaffold(options);
+	const { files, webFiles, viewFiles, pluralSlug, tableName } = renderModuleScaffold(options);
 
 	await writeModuleFiles(directory, files);
 
@@ -152,7 +152,10 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 	console.log(
 		`Access is denied until you configure auth.roleAbilities for ${pluralSlug}:list, :view, :create, :update and :delete as needed and implement ${moduleName}Policy.`,
 	);
-	console.log(`Next: strata make:migration create_${moduleSlug} && strata migrate`);
+	console.log(`Next: bun strata make:migration create_${tableName}`);
+	console.log(
+		`Edit the migration to create ${tableName} with an id primary key and a name column. Define rollback before running bun strata migrate.`,
+	);
 
 	console.log(
 		'Add the generated model class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).',

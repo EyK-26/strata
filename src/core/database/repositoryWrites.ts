@@ -27,14 +27,33 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 	conflictColumns: readonly (keyof TEntity & string)[],
 	updateColumns: readonly (keyof TEntity & string)[] | undefined,
 ): Promise<TEntity | null> {
-	values = await ports.transformWrite('upsert', values);
+	const transformed = await ports.transformWrite('upsert', values);
+
+	// Preserve the caller's column allowlist while keeping derived fields in sync.
+	// An empty list means ON CONFLICT DO NOTHING for the entire row.
+	if (updateColumns?.length) {
+		for (const column of ports.table.columns) {
+			if (
+				(!Object.hasOwn(values, column) || values[column] === undefined) &&
+				Object.hasOwn(transformed, column) &&
+				transformed[column] !== undefined &&
+				!conflictColumns.includes(column) &&
+				!updateColumns.includes(column)
+			) {
+				throw new TypeError(
+					`transformWrite added ${column} to the upsert. Include it in updateColumns or omit the list.`,
+				);
+			}
+		}
+	}
+
 	const dialect = ports.dialect;
 
 	return await withDatabaseErrorHandling(async () => {
 		const { text, params } = buildUpsertQuery(
 			dialect,
 			ports.table,
-			values,
+			transformed,
 			conflictColumns,
 			updateColumns,
 		);

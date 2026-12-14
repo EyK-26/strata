@@ -18,13 +18,15 @@ function renderModuleScaffold({
 
 	const pluralSlug = pluralize(moduleSlug);
 
+	const tableName = pluralSlug.replaceAll('-', '_');
+
 	const files = new Map<string, string>([
 		[
 			`models/${moduleName}.ts`,
 			`import { defineModel, field, type ModelAttributes } from "@getstrata/core/database/model";
 
 class ${moduleName} extends defineModel({
-  table: "${moduleSlug}",
+  table: "${tableName}",
   fields: { id: field.number(), name: field.string() },
   defaultOrderBy: { column: "id", direction: "ASC" },
 }) {
@@ -344,7 +346,7 @@ import { create${moduleName}WebRoutes } from "./webRoutes";`
 const ${moduleVariable}: AppModule = {
   name: "${moduleSlug}",
   order: 100,
-  tableName: "${moduleSlug}",
+  tableName: "${tableName}",
   cacheTags: ["${pluralSlug}"],
   policies: { "${moduleSlug}": new ${moduleName}Policy() },
   routes({ cachedJson, kernel${withWeb ? ', apiPrefix' : ''} }) {
@@ -463,7 +465,7 @@ export { create${moduleName}WebRoutes };
 		);
 	}
 
-	return { files, webFiles, viewFiles, pluralSlug };
+	return { files, webFiles, viewFiles, pluralSlug, tableName };
 }
 
 export { renderModuleScaffold };

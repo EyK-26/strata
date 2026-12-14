@@ -12,7 +12,11 @@ Application queues snapshot the job payload and signed identity at dispatch. In 
 
 Use `await queue.dispatch(job, payload, { immediate: true })` only when publication should survive rollback. Low-level transport constructors, direct Streams `enqueue` and administrative replay also publish immediately.
 
-If publication fails after commit, the transaction reports `DATABASE_POST_COMMIT_FAILED` with `data: 'committed'`. Do not retry the business write. Later callbacks may remain unpublished. A process crash between commit and publication can lose work. For durable delivery, write a transactional outbox event alongside the business change and make its listener idempotent.
+Always await dispatch inside the transaction. A detached task that tries to defer work after its transaction or savepoint has finished receives a `PersistenceError` with code `DATABASE_TRANSACTION_FINISHED`. The queue does not publish that job.
+
+After commit, the framework attempts each callback in registration order even if an earlier callback failed. A failure reports `DATABASE_POST_COMMIT_FAILED` with `data: 'committed'`. Do not retry the business write. Inspect `error.failedObservers` for the one-based registration position and original cause of each failed callback. A batch uses its first position. A single failure retains its original `error.cause`. Multiple failures produce an `AggregateError` cause in the same order. Keep these causes private. HTTP logs include the failure count, up to 16 positions and recognized transport codes.
+
+A transport error can leave delivery uncertain. A process crash between commit and publication can lose work. For durable delivery, write a transactional outbox event alongside the business change and make its listener idempotent.
 
 For tenant jobs use [scoped database access](TENANCY.md#background-jobs). Use `runWorkspaceAction` to recheck workspace authority at execution.
 

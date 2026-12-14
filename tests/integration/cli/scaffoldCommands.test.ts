@@ -61,6 +61,12 @@ describe('makeModuleCommand', () => {
 			).toBe(true);
 			expect(output.logs.some((line) => line.includes('Created module scaffold in:'))).toBe(true);
 			expect(output.logs.some((line) => line.includes(moduleDirectory))).toBe(true);
+			expect(
+				output.logs.some((line) =>
+					line.includes('bun strata make:migration create_billing_widgets'),
+				),
+			).toBe(true);
+			expect(output.logs.some((line) => line.includes('&& strata migrate'))).toBe(false);
 		});
 	});
 

@@ -41,7 +41,7 @@ export function testEnvironment(
 		APP_DATABASE_URL: database,
 		MIGRATION_DATABASE_URL: undefined,
 		OPERATIONS_DATABASE_URL: operations,
-		CACHE_DRIVER: 'memory',
+		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
 		MAIL_DRIVER: 'log',
 		REDIS_URL: '',
