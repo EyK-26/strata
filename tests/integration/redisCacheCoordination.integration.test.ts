@@ -55,6 +55,7 @@ function fixture(
 
 	const keys = {
 		generation: `${base}generation`,
+		lease: (key: string) => `${base}l:${hash(key)}`,
 		entry: (key: string) => `${base}e:${hash(key)}`,
 		tag: (tag: string) => `${base}g:tag:${hash(tag)}`,
 		prefix: (prefix: string) => `${base}g:prefix:${hash(prefix)}`,
@@ -441,6 +442,31 @@ describeRedis('bounded shared Redis cache coordination', () => {
 			await f.close();
 		}
 	}, 15_000);
+
+	test('a loader that loses its lease returns its value without publishing over another owner', async () => {
+		const f = fixture();
+
+		try {
+			const [owner, next, reader] = f.stores;
+
+			for (const key of ['vacant', 'replaced']) {
+				const result = await owner.getOrSet(key, async () => {
+					expect(await f.client.del(f.keys.lease(key))).toBe(1);
+
+					if (key === 'replaced') {
+						expect(await next.getOrSet(key, async () => 'fresh')).toBe('fresh');
+					}
+
+					return 'late';
+				});
+
+				expect(result).toBe('late');
+				expect(await reader.get(key)).toBe(key === 'replaced' ? 'fresh' : undefined);
+			}
+		} finally {
+			await f.close();
+		}
+	});
 
 	test('deadline aborts the loader, and ignored cancellation cannot publish later', async () => {
 		const f = fixture();
