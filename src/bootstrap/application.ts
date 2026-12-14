@@ -1,11 +1,7 @@
 import { join, resolve } from 'node:path';
 
 import { createApplicationContext, type InitializedAppContext } from '@getstrata/bootstrap/context';
-import {
-	type AppRouteMap,
-	assertAppDependenciesComplete,
-	type ServiceProvider,
-} from '@getstrata/bootstrap/contracts';
+import type { AppRouteMap, ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { createDatabaseReadinessBindings } from '@getstrata/bootstrap/databaseReadiness';
 import type { JobManifestEntry } from '@getstrata/bootstrap/discoverJobs';
 import {
@@ -15,23 +11,19 @@ import {
 import { ensureModulesLoaded } from '@getstrata/bootstrap/discoverModules';
 import {
 	createHealthProbeBindings,
-	createHealthRoutes,
 	HEALTH_PROBES_TOKEN,
 	type HealthProbeRuntime,
 } from '@getstrata/bootstrap/health';
-import { createHttpKernel } from '@getstrata/bootstrap/httpKernel';
 import { createModelCacheInvalidationEffects } from '@getstrata/bootstrap/listeners/invalidateCacheOnModelWrite';
 import {
-	createMetricsRoutes,
 	createMetricsRuntime,
-	type MetricsRuntime,
 	type MetricsRuntimeOptions,
 } from '@getstrata/bootstrap/metricsRoutes';
 import { resolveHttpResponsePolicy } from '@getstrata/bootstrap/providers';
 import { APPLICATION_EVENT_BUS_TOKEN } from '@getstrata/bootstrap/providers/events';
 import { composeRouteMaps } from '@getstrata/bootstrap/routePlan';
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
-import { type NativeServerOptions, webServerResource } from '@getstrata/bootstrap/web/server';
+import type { NativeServerOptions } from '@getstrata/bootstrap/web/server';
 import {
 	type AuditExporter,
 	resolveAuditExportConfig,
@@ -75,7 +67,6 @@ import {
 import { csrfTokenOptionsFromEnvironment } from '@getstrata/core/http/csrfToken';
 import { flashSessionOptionsFromEnvironment } from '@getstrata/core/http/flashSession';
 import { currentRequestMeta } from '@getstrata/core/http/requestMetaContext';
-import { throttleUnavailableResponse } from '@getstrata/core/http/throttleMiddleware';
 import { runWithLogger } from '@getstrata/core/logging/logger';
 import type { Queue, QueueDispatcher } from '@getstrata/core/queue';
 import type { QueueServices } from '@getstrata/core/queue/createAppQueue';
@@ -95,8 +86,7 @@ import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHo
 import { resolveTenant } from '@getstrata/core/tenant/resolveTenant';
 import type { TenantContext } from '@getstrata/core/tenant/tenantContext';
 import { resolveTracingEndpoint } from '@getstrata/core/tracing/tracingMiddleware';
-import type { PageRenderer, WebErrorView } from '@getstrata/core/view';
-import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
+import type { PageRenderer } from '@getstrata/core/view';
 import type { Server } from 'bun';
 
 import { normalizeExecutionEnvelope } from '../core/runtime/executionContext';
@@ -106,6 +96,7 @@ import {
 	resolveApplicationPublicTenancy,
 	snapshotPublicTenancy,
 } from './application/config';
+import { createHttpAssembly } from './application/http';
 import { type ApplicationLoggingOptions, createApplicationLogging } from './application/logging';
 import {
 	APPLICATION_AUDIT_EXPORT,
@@ -577,16 +568,45 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			workerRedisUrl = env.REDIS_URL;
 		}
 
-		let kernel!: ReturnType<typeof createHttpKernel>;
+		let databasePools!: NonNullable<MetricsRuntimeOptions['databasePools']>;
+
+		const http = createHttpAssembly({
+			env,
+			config,
+			production,
+			root: definition.root,
+			logger,
+			responsePolicy,
+			serverOptions: options.server,
+			healthProbes: () => healthProbes,
+			buildRoutes: (dependencies) => buildRoutes(dependencies, modules, { frontend: frontendMode }),
+			createMetrics: definition.metrics
+				? () => {
+						const { failedJobs, outbox, ...runtime } = options.runtimeMetrics ?? {};
+
+						const observe = () =>
+							createOwnedReadOnlyObservation(
+								handle.application,
+								isolated?.connection ?? 'main',
+								privileged ?? dbOptions,
+								isolated ? { session: isolated.token } : undefined,
+							);
+
+						return createMetricsRuntime({
+							...runtime,
+							databasePools,
+							...(failedJobs ? { failedJobs: { ...failedJobs, observeReadOnly: observe() } } : {}),
+							...(outbox ? { outbox: { ...outbox, observeReadOnly: observe() } } : {}),
+						});
+					}
+				: undefined,
+		});
 
 		const auth = createBootAuth(definition, {
 			env,
 			production,
 			authEvents,
-			credentialAdmission: (request, account) =>
-				kernel
-					? kernel.admitCredential(request, account)
-					: Promise.resolve(throttleUnavailableResponse()),
+			credentialAdmission: http.credentialAdmission,
 		});
 
 		await definition.ensureDatabase?.({ provision: !production && runMigrate, environment: env });
@@ -672,93 +692,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const outboxWorker =
 			mode === 'outbox-worker' ? createOutboxWorkerTransport(outbox.token, { logger }) : undefined;
-
-		let server: Server<unknown> | undefined;
-
-		let routes!: AppRouteMap;
-
-		let errorView: WebErrorView | undefined;
-
-		let metrics: MetricsRuntime | undefined;
-
-		let databasePools!: NonNullable<MetricsRuntimeOptions['databasePools']>;
-
-		const assembly: ServiceProvider = {
-			name: 'starter.routes',
-			async boot({ dependencies, onCleanup }) {
-				assertAppDependenciesComplete(dependencies);
-				kernel = createHttpKernel(dependencies);
-				errorView = dependencies.container.has(CORE_WEB_ERROR_VIEW_TOKEN)
-					? dependencies.container.resolve(CORE_WEB_ERROR_VIEW_TOKEN)
-					: undefined;
-				const { failedJobs, outbox, ...runtime } = options.runtimeMetrics ?? {};
-
-				if (definition.metrics) {
-					metrics = createMetricsRuntime({
-						...runtime,
-						databasePools,
-						...(failedJobs
-							? {
-									failedJobs: {
-										...failedJobs,
-										observeReadOnly: createOwnedReadOnlyObservation(
-											handle.application,
-											isolated?.connection ?? 'main',
-											privileged ?? dbOptions,
-											isolated ? { session: isolated.token } : undefined,
-										),
-									},
-								}
-							: {}),
-						...(outbox
-							? {
-									outbox: {
-										...outbox,
-										observeReadOnly: createOwnedReadOnlyObservation(
-											handle.application,
-											isolated?.connection ?? 'main',
-											privileged ?? dbOptions,
-											isolated ? { session: isolated.token } : undefined,
-										),
-									},
-								}
-							: {}),
-					});
-				}
-
-				const runtimeMetrics = metrics;
-
-				if (runtimeMetrics) {
-					onCleanup(() => runtimeMetrics.close(), 'drain');
-				}
-
-				routes = composeRouteMaps(
-					Object.fromEntries(
-						Object.entries(
-							createHealthRoutes(dependencies, {
-								pingOnHealth: true,
-								healthFormat: 'text',
-								probes: healthProbes,
-							}),
-						).map(([path, handler]) => [path, kernel.document(handler)]),
-					),
-					buildRoutes(dependencies, modules, { frontend: frontendMode }),
-					...(definition.metrics
-						? [
-								Object.fromEntries(
-									Object.entries(
-										createMetricsRoutes({
-											...metrics?.options,
-											registry: dependencies.container.resolve(CORE_HTTP_METRICS_TOKEN),
-											authorization: { token: env.METRICS_TOKEN, production },
-										}),
-									).map(([path, handler]) => [path, kernel.document(handler)]),
-								),
-							]
-						: []),
-				);
-			},
-		};
 
 		const handle = createApplicationContext([], {
 			logger,
@@ -930,7 +863,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 							] satisfies ServiceProvider[])
 						: []),
 					...(definition.createContextProviders?.(env) ?? []),
-					assembly,
+					http.assembly,
 				];
 			},
 			definition: {
@@ -996,37 +929,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					...(options.transports ?? []),
 					...(worker ? [worker.transport] : []),
 					...(outboxWorker ? [outboxWorker.transport] : []),
-					...(mode === 'http'
-						? [
-								{
-									name: 'starter.http',
-									async setup(
-										scope: import('@getstrata/core/contracts/application').ProviderScope,
-									) {
-										// Provider boot assembles routes before any transport setup.
-										server = await scope.acquire(
-											webServerResource({
-												env,
-												logger,
-												port: options.server?.port ?? config.port,
-												requestDeadlineMs: options.server?.requestDeadlineMs,
-												native: {
-													maxRequestBodySize: responsePolicy.maxBodyBytes,
-													...(config.hostname ? { hostname: config.hostname } : {}),
-													...options.server?.native,
-												},
-												cors: responsePolicy.cors,
-												routes,
-												errorView,
-												publicDir: join(definition.root, 'public'),
-												enter: (request, handler) => kernel.run(request, handler),
-												respond: (request, handler) => kernel.runPublic(request, handler),
-											}),
-										);
-									},
-								},
-							]
-						: []),
+					...(mode === 'http' ? [http.transport] : []),
 				],
 			},
 		});
@@ -1056,14 +959,14 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				outbox: publisher,
 				...(outboxOperations ? { outboxOperations } : {}),
 				context,
-				routes,
+				routes: http.routes,
 				config,
 				queue,
 				...(queueReplay ? { queueReplay } : {}),
 				...(queueRetryFailedJob ? { queueRetryFailedJob } : {}),
 				queueServices: readyQueueServices,
 				registry: readyRegistry,
-				...(server ? { server } : {}),
+				...(http.server ? { server: http.server } : {}),
 				...(worker ? { worker } : {}),
 				...(outboxWorker ? { outboxWorker } : {}),
 			};

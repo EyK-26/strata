@@ -5,6 +5,21 @@ Read every section between your current version and the target before deploying.
 
 ## 6.x → 7.0
 
+Use `defineApp` to assemble applications. Replace `createRouteKernel` with
+`createHttpKernel` from `@getstrata/bootstrap/httpKernel`. Use the generated
+credential flow for login. The standalone login throttle middleware factories
+are removed. Low-level identity parsers remain on the
+`@getstrata/core/http/loginThrottleMiddleware` subpath.
+
+Choose explicit event names for `EventBus` and use model listeners for model
+lifecycle events. The unused `modelEventName` formatter was removed. Replace
+`sqlTimestamp(date)` with `dialectFor('pgsql').timestampValue(date)`.
+
+Remove the `scim` option from `defineApp`. Configure SCIM through the selected
+authentication integration and `FEATURE_SCIM`. Remove unused `FEATURE_SEARCH`,
+`FEATURE_WEBHOOKS` and `FEATURE_AUDIT_LOG` settings. They never activated
+runtime behavior. See [integrations](INTEGRATIONS.md) for webhook and audit export setup.
+
 Application handlers receive a selected database session. If you maintain a
 database adapter, import `createBunSqlPool` from `@getstrata/core/database/bunSql`
 and `createDatabaseConnection` from `@getstrata/core/database/connection`.
@@ -639,10 +654,9 @@ that names PostgreSQL:
 - **Errors.** `SQLITE_*` driver codes are no longer classified: `mapDatabaseError` reports
   `DATABASE_OPERATION_FAILED` for them and `mapDatabaseHttpError` a 500. The outbox worker's
   RLS check now reads `RLS outbox workers require at least two configured connections.`
-- **Testing.** `createTestApp()` no longer defaults to an in-memory SQLite database. Pass
-  `databaseUrl` (a PostgreSQL URL) for its default application, or `application` for your
-  own. With neither it throws a `TypeError` that names both options. It never reads
-  `process.env`, so pass the URL your test environment provides.
+- **Testing.** Import `createTestApp` from `@getstrata/bootstrap/testing` and supply
+  `{ start, environment }`. Pass your migrated PostgreSQL URL through the test
+  environment. See the [testing guide](TESTING.md) for the start factory.
 - **Starter.** `create-strata` no longer has a `--database` option and the wizard no longer
   asks for one. An explicit `--database`, whatever its value, fails with a message that names
   PostgreSQL. `strata.layers.json` still records `"database": "postgres"`; a layers file that
@@ -661,8 +675,8 @@ that names PostgreSQL:
 **Action:** move the application's data to PostgreSQL before upgrading, then point
 `DATABASE_URL` and `MIGRATION_DATABASE_URL` at it with `postgres://` or `postgresql://`
 URLs and remove `DB_CONNECTION=sqlite`. Replace `createSqliteConnection` and
-`{ driver: 'sqlite', filename }` with `{ driver: 'pgsql', url }`, give `createTestApp` a
-`databaseUrl`, and drop `--database` from scripts that run `create-strata`. Review raw SQL for
+`{ driver: 'sqlite', filename }` with `{ driver: 'pgsql', url }`, set the test database URL in your
+test environment, and drop `--database` from scripts that run `create-strata`. Review raw SQL for
 `?` placeholders and SQLite functions such as `strftime`, `julianday` and `typeof`;
 PostgreSQL uses `$1` placeholders, and `timestamptz` columns read back as `Date`, not ISO
 text.
