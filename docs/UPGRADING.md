@@ -24,6 +24,21 @@ Read every section between your current version and the target before deploying.
   failure after commit cannot undo SQL. Use a transactional outbox for durable
   delivery. Signed tenant jobs should use `context.withTenantDatabase` for short
   transactions. See [queues](QUEUES.md) for the full execution contract.
+- Await queue dispatch inside its transaction. Late registration rejects with
+  `DATABASE_TRANSACTION_FINISHED`. All remaining post-commit callbacks are
+  attempted after a failure. When you catch `DATABASE_POST_COMMIT_FAILED`,
+  inspect `error.failedObservers` for one-based positions and private causes. Multiple failures
+  have an `AggregateError` cause. Do not retry committed database work.
+- For webhook POSTs, set `csrf: 'exempt'` on the individual `kernel.route`
+  declaration and verify the provider's signature before processing the body.
+  A path alone grants no exemption. Keep CSRF enabled for browser actions.
+  See [authentication](AUTH.md) for the cookie, token and Origin requirements.
+- New non-RLS modules follow model naming. For example, `make:module BlogPost`
+  uses `blog_posts` for storage and `blog-posts` for URLs. Map existing tables
+  explicitly or rename them in a migration before adopting regenerated code.
+- An inspector returning a PostgreSQL role must include the boolean
+  `owns_rls_tables`, including indirect ownership through role membership.
+  Missing or malformed ownership evidence now fails validation.
 
 Use `defineApp` to assemble applications. Replace `createRouteKernel` with
 `createHttpKernel` from `@getstrata/bootstrap/httpKernel`. Use the generated
@@ -262,6 +277,9 @@ rejected, including delayed jobs, scheduled retries and failed-job replays. Fini
 jobs on the prior release or dispatch them again from their source.
 
 ### Redis Streams quarantine
+
+Strata 7 cannot read pre-7 quarantine lists. Before switching versions, use
+the old worker tooling to inspect and export entries you need to retain.
 
 Workers handle queued messages in this order.
 
@@ -840,6 +858,11 @@ Compare returned IDs and types with the reviewed set, verify representative
 values through the application and roll back on discrepancies. Preserve
 legitimate strings and investigate skipped rows separately.
 
+- Pass a plain predicate object to a relationship's `where()`, including in
+  `whereHas` callbacks. The query captures nested arrays when composed.
+- For transformed upserts, include each added non-conflict column in a
+  nonempty `updateColumns` list or omit the list. An empty list still selects
+  `DO NOTHING`. Incomplete lists now fail before SQL execution.
 - Omit optional filter keys explicitly. Undefined values and empty operator objects
   now throw. Use `null` for a null comparison.
 - Use `newRecord` for mass assignment and `set` for trusted fields. The first

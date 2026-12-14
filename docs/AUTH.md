@@ -13,10 +13,14 @@ available to applications through explicit framework configuration.
 | API only                  | Unavailable                                | `POST /api/v1/auth/login`  |
 
 For JSON requests, fetch `GET /api/v1/auth/csrf` first. Retain the CSRF cookie
-and send the returned value in `X-CSRF-Token`. Submit the email, password and
+and send the returned value in `X-CSRF-Token`. Include the application's
+origin (scheme, host and port) in `Origin` for the write. Submit the email, password and
 any required MFA proof. Session login sets an HttpOnly cookie. Token issuance
 returns the bearer credential in the response body and leaves sessions alone.
 Each operation requires its own MFA proof when MFA is enabled.
+
+For local verification and password reset, use `MAIL_DRIVER=smtp` with a
+development inbox such as Mailpit. The log driver redacts the links.
 
 ## Credential management
 
@@ -83,9 +87,17 @@ Cookie sessions need CSRF on POST, PUT, PATCH, and DELETE. HTML forms send `_tok
 
 `Authorization: Bearer` and `Authorization: Basic` skip CSRF only after that guard actually authenticates. A garbage Bearer plus a session cookie is not CSRF-exempt. `tests/unit/csrf.test.ts` `failed Bearer header does not skip CSRF when credentialSource is null` is the Bearer header skip when `credentialSource` is null. `tests/unit/authGuard.test.ts` `failed bearer does not fall back to a session or guest guard` is failed Bearer not resolving a session or guest user. generated security E2E `cookie login requires CSRF and ignores garbage Bearer` is garbage Bearer still requiring CSRF on POST `/login`. Successful skip is `successful bearer or basic skips CSRF`.
 
-The API group runs CSRF on mutating anonymous and session requests. `POST /api/v1/auth/login` needs `GET /api/v1/auth/csrf` first. That GET Set-Cookies the HttpOnly CSRF cookie and returns the same token in JSON. Send it as `x-csrf-token` (or form `_token`). Bearer and Basic skip CSRF only after that guard authenticates. SCIM and SAML ACS skip CSRF by path; those authenticators still run. After cookie login, JSON logout and other session POSTs still need the token. JavaScript cannot read the CSRF cookie.
+The API group runs CSRF on mutating anonymous and session requests. `POST /api/v1/auth/login` needs `GET /api/v1/auth/csrf` first. That GET Set-Cookies the HttpOnly CSRF cookie and returns the same token in JSON. Send it as `x-csrf-token` (or form `_token`). Bearer and Basic skip CSRF only after that guard authenticates. After cookie login, JSON logout and other session POSTs still need the token. JavaScript cannot read the CSRF cookie.
 
-CORS allowlists `X-CSRF-Token`. When it reflects a specific origin it also sends `Access-Control-Allow-Credentials`. That does not make cross-site cookie JSON work: the CSRF cookie is `SameSite=Lax`, so a different site cannot send it on fetch. If a mutating cookie request still includes `Origin` from another site, or omits `Origin`, CSRF middleware rejects it after the token check (`Cross-site cookie requests are not allowed.`). `GET /login` and `GET /api/v1/auth/csrf` do not require Origin. ACS and `/scim/` skip CSRF by path. Inbound Stripe webhooks skip `/billing/webhooks/`. The IdP-shaped ACS e2e is same-origin fetch with `idpShapedHeaders()` Origin/Referer and HMAC RelayState, not a browser IdP POST. Cross-site SPAs stay on Bearer.
+CORS allowlists `X-CSRF-Token`. When it reflects a specific origin it also sends `Access-Control-Allow-Credentials`. That does not make cross-site cookie JSON work: the CSRF cookie is `SameSite=Lax`, so a different site cannot send it on fetch. If a mutating cookie request still includes `Origin` from another site, or omits `Origin`, CSRF middleware rejects it after the token check (`Cross-site cookie requests are not allowed.`). `GET /login` and `GET /api/v1/auth/csrf` do not require Origin. The IdP-shaped ACS e2e is same-origin fetch with `idpShapedHeaders()` Origin/Referer and HMAC RelayState, not a browser IdP POST. Cross-site SPAs stay on Bearer.
+
+For an external webhook that authenticates its own requests, declare the
+exemption on that route, for example
+`kernel.route(handleWebhook, { surface: 'web', csrf: 'exempt' })`.
+Verify the signature over the raw request body and enforce the provider's
+replay checks before performing any work. The exemption bypasses CSRF only.
+Generated Stripe, SCIM and SAML callback routes declare their own exemptions.
+Matching a path does not disable CSRF. Never exempt cookie-authenticated actions.
 
 A missing CSRF token on an API route is JSON 403, not a 500.
 
