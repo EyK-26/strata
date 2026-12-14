@@ -15,6 +15,7 @@ import {
 } from './queueConfig';
 import type { QueueQuarantineReason } from './queueQuarantine';
 import type { QueueServices } from './queueServices';
+import { redisConnectionClosed } from './redisCodes';
 import { defaultQueueKeys } from './redisQueueKeys';
 import {
 	ensureStreamGroup,
@@ -270,47 +271,86 @@ class RedisStreamsWorker {
 						loseOwnership,
 					);
 
+		const renew = async (checkCancellation: boolean) => {
+			try {
+				if (
+					!(await updateStreamReservation(
+						this.client,
+						key,
+						reservation,
+						'renew',
+						controlKey,
+						this.visibilityMs,
+					))
+				) {
+					loseOwnership(new Error('Queue lease lost'));
+				} else if (
+					checkCancellation &&
+					controlKey &&
+					(await readStreamCancellation(this.client, controlKey))
+				) {
+					cancellationRequested = true;
+					controller.abort(cancellationError);
+				}
+			} catch (error) {
+				loseOwnership(error);
+				appLogger.error('Queue lease renewal failed', { error });
+			} finally {
+				renewal = undefined;
+			}
+		};
+
 		const heartbeat = setInterval(
 			() => {
 				if (renewal || ownershipLost || released) {
 					return;
 				}
 
-				renewal = (async () => {
-					try {
-						if (
-							!(await updateStreamReservation(
-								this.client,
-								key,
-								reservation,
-								'renew',
-								controlKey,
-								this.visibilityMs,
-							))
-						) {
-							loseOwnership(new Error('Queue lease lost'));
-						} else if (controlKey && (await readStreamCancellation(this.client, controlKey))) {
-							cancellationRequested = true;
-							controller.abort(cancellationError);
-						}
-					} catch (error) {
-						loseOwnership(error);
-						appLogger.error('Queue lease renewal failed', { error });
-					}
-				})().finally(() => {
-					renewal = undefined;
-				});
+				renewal = renew(true);
 			},
 			Math.max(1, Math.floor(this.visibilityMs / 3)),
 		);
 
 		const jobId = envelope.jobId;
 
+		// A paused event loop can outlive a lease even with a successful heartbeat
+		// reply in flight. Serialize behind that reply and fence again in Redis.
+		const fenceFailure = async () => {
+			await renewal;
+
+			if (!ownershipLost && !this.closed && !this.runFailed) {
+				renewal = renew(false);
+				await renewal;
+			}
+
+			return !ownershipLost && !this.closed && !this.runFailed;
+		};
+
+		// Reclaims keep the same physical entry. A replay gets a new entry even
+		// when the logical ID, payload and attempt count are identical.
+		const recordFailure = (input: Parameters<QueueServices['recordFailure']>[0]) =>
+			this.failedJobs.recordFailure({
+				...input,
+				deliveryKey: new Bun.CryptoHasher('sha256')
+					.update(JSON.stringify([streamQueueKey(key), reservation.id, jobId]))
+					.digest('hex'),
+			});
+
+		const attempts = {
+			runAttempt: this.failedJobs.runAttempt.bind(this.failedJobs),
+			recordFailure: async (input: Parameters<QueueServices['recordFailure']>[0]) => {
+				await fenceFailure();
+				controller.signal.throwIfAborted();
+
+				return recordFailure(input);
+			},
+		};
+
 		try {
 			if (!cancellationRequested && !deadlineExpired) {
 				try {
 					await runWithTraceparent(envelope.traceparent, () =>
-						runQueueJob(envelope, this.failedJobs, this.registry, {
+						runQueueJob(envelope, attempts, this.registry, {
 							retryPolicy: this.retryPolicy,
 							recordFactoryFailure: true,
 							onAdmissionRejected: (reason) => {
@@ -360,8 +400,8 @@ class RedisStreamsWorker {
 						envelope.deadlineAtMs !== undefined &&
 						envelope.deadlineAtMs <= (await readStreamTime(this.client)));
 
-				if ((cancelled || expired) && !failureRecorded) {
-					await this.failedJobs.recordFailure({
+				if ((cancelled || expired) && !failureRecorded && (await fenceFailure())) {
+					await recordFailure({
 						jobName: envelope.name,
 						jobId,
 						...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),
@@ -435,7 +475,7 @@ class RedisStreamsWorker {
 							error !== null &&
 							typeof error === 'object' &&
 							'code' in error &&
-							error.code === 'ERR_REDIS_CONNECTION_CLOSED',
+							error.code === redisConnectionClosed,
 					);
 
 					if (!closed) {

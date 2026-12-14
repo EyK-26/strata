@@ -84,6 +84,7 @@ function starterSchemaStatements(plan: StarterFeaturePlan): string[] {
     job_name ${d.keyText} NOT NULL,
     job_id ${d.text},
     handoff ${d.text},
+    delivery_key ${d.text} UNIQUE,
     payload ${payloadType},
     exception ${d.text} NOT NULL,
     failed_at ${d.timestamp}
@@ -520,19 +521,20 @@ export async function rollback(input: Readonly<Record<string, string | undefined
 ${ensureCall(false)}  const rolledBack = await withMigrationDatabase(async (db) => {
     return rollbackDatabase(db, await loadStarterMigrations(), {
       onMigration: (name) => {
-        console.log(\`rolled back \${name}\`);
+        console.log(\`Rolling back \${name}...\`);
       },
     });
   }, { environment });
 
   if (rolledBack === 0) {
     console.log("Nothing to roll back.");
+  } else {
+    console.log("Rolled back last migration batch.");
   }
 }
 
 if (import.meta.main) {
   await rollback();
-  console.log("Rolled back last migration batch.");
   process.exit(0);
 }
 `;

@@ -334,6 +334,149 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			}
 		});
 	});
+	test.each(['cancelled', 'expired', 'handler'])(
+		'an expired owner cannot record a terminal %s failure before its first heartbeat',
+		async (scenario) => {
+			await fixture(async (client, keys, services) => {
+				let calls = 0;
+
+				const job = new (class extends Job {
+					override readonly maxAttempts = 1;
+					async handle() {
+						calls++;
+
+						if (calls === 1) {
+							await agePending(client, keys[1]);
+						}
+
+						throw new Error('terminal handler failure');
+					}
+				})();
+
+				tracked(job);
+				const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
+
+				const stale = createFixtureWorker(
+					redisUrl,
+					{
+						...services,
+						admit: (envelope, context) => {
+							// Stall after reservation, before the worker starts its heartbeat.
+							Bun.sleepSync(FIXTURE_VISIBILITY_MS + 30);
+
+							return services.admit(envelope, context);
+						},
+					},
+					jobRegistry,
+					0,
+					keys,
+				);
+
+				const peer = createFixtureWorker(redisUrl, services, jobRegistry, 0, keys);
+
+				try {
+					const id = await queue.enqueue(
+						job,
+						{},
+						scenario === 'expired' ? { timeoutMs: 1 } : { cancellable: scenario === 'cancelled' },
+					);
+
+					if (scenario === 'cancelled') {
+						expect(await queue.cancel(id)).toBe(true);
+					}
+
+					expect(await stale.processNext()).toBe(true);
+					expect(await services.listRecent()).toEqual([]);
+					expect(await entries(client, keys[1])).toHaveLength(1);
+					expect(await peer.processNext()).toBe(true);
+					const failures = await services.listRecent();
+
+					expect(failures).toHaveLength(1);
+					expect(failures[0]?.job_id).toBe(id);
+					expect(failures[0]?.exception).toContain(
+						scenario === 'handler'
+							? 'terminal handler failure'
+							: scenario === 'expired'
+								? 'Streams job deadline exceeded'
+								: 'Streams job cancelled',
+					);
+					expect(calls).toBe(scenario === 'handler' ? 2 : 0);
+					expect(await entries(client, keys[1])).toEqual([]);
+				} finally {
+					stale.close();
+					peer.close();
+					queue.close();
+				}
+			});
+		},
+	);
+
+	test('reclaim during failure persistence keeps one SQL row while replay and equal payloads fail independently', async () => {
+		await fixture(async (client, keys, services) => {
+			let calls = 0;
+
+			const job = new (class extends Job {
+				override readonly maxAttempts = 1;
+				async handle() {
+					throw new Error(`handler failure ${++calls}`);
+				}
+			})();
+
+			tracked(job);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
+
+			const peer = createFixtureWorker(redisUrl, services, jobRegistry, 0, keys);
+
+			let originalRow: string | number | undefined;
+
+			const stale = createFixtureWorker(
+				redisUrl,
+				{
+					...services,
+					recordFailure: async (input) => {
+						// The first SQL write is delayed past a successful Redis fence.
+						await agePending(client, keys[1]);
+						await peer.processNext();
+						const row = await services.recordFailure(input);
+
+						originalRow = row.id;
+
+						return row;
+					},
+				},
+				jobRegistry,
+				0,
+				keys,
+			);
+
+			try {
+				const id = await queue.enqueue(job, { task: 1 });
+
+				expect(await stale.processNext()).toBe(true);
+				const rows = await services.listRecent();
+
+				expect(rows).toHaveLength(1);
+				expect(rows[0]?.id).toBe(originalRow);
+				expect(rows[0]?.exception).toContain('handler failure 2');
+				expect(rows[0]?.payload).toEqual({ task: 1 });
+				expect(await entries(client, keys[1])).toEqual([]);
+				await queue.replay(job, { task: 1 }, id);
+				const other = await queue.enqueue(job, { task: 1 });
+
+				expect(await peer.processNext()).toBe(true);
+				expect(await peer.processNext()).toBe(true);
+				const all = await services.listRecent();
+
+				expect(all.map((row) => row.job_id).sort()).toEqual([id, id, other].sort());
+				expect(new Set(all.map((row) => row.delivery_key)).size).toBe(3);
+			} finally {
+				stale.close();
+				peer.close();
+				queue.close();
+			}
+		});
+	});
+
 	test('cancelled and deadline failures retain logical identity in SQL', async () => {
 		await fixture(async (_client, keys, failedJobs, _persistence) => {
 			const service = failedJobs;

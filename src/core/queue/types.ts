@@ -6,6 +6,7 @@ interface FailedJobRecord {
 	job_name: string;
 	job_id?: string | null;
 	handoff?: string | null;
+	delivery_key?: string | null;
 	payload: Record<string, unknown>;
 	exception: string;
 	failed_at: Date;

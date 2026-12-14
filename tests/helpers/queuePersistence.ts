@@ -41,8 +41,8 @@ async function createQueuePersistenceFixture() {
 
 		await run((db) =>
 			db.execute({
-				// The shape of migrations 0008, 0038 and 0039.
-				text: 'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
+				// The shape of migrations 0008, 0038, 0039 and 0041.
+				text: 'CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name VARCHAR(255) NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
 				params: [],
 			}),
 		);

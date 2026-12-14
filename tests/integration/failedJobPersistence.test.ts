@@ -81,3 +81,39 @@ test('a payload stored as a JSON string is read as the object it encodes', async
 		expect((await fixture.application.stop()).successful).toBe(true);
 	}
 });
+
+test('concurrent writes for one delivery return the first row and reject suppressed inserts', async () => {
+	const fixture = await createQueuePersistenceFixture();
+
+	try {
+		const failure = {
+			jobName: 'race',
+			deliveryKey: 'entry',
+			payload: { ref: 42 },
+			exception: 'first',
+		};
+
+		const rows = await Promise.all([
+			fixture.services.recordFailure(failure),
+			fixture.services.recordFailure({ ...failure, exception: 'second' }),
+		]);
+
+		expect(rows[0]).toEqual(rows[1]);
+		expect(await fixture.services.listRecent()).toEqual([rows[0]]);
+		await fixture.run(async (db) => {
+			await db.execute({
+				text: 'CREATE FUNCTION suppress() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$',
+				params: [],
+			});
+			await db.execute({
+				text: 'CREATE TRIGGER suppress BEFORE INSERT ON failed_job FOR EACH ROW EXECUTE FUNCTION suppress()',
+				params: [],
+			});
+		});
+		await expect(
+			fixture.services.recordFailure({ ...failure, deliveryKey: 'next' }),
+		).rejects.toThrow('Failure storage returned no recovery record');
+	} finally {
+		expect((await fixture.close()).successful).toBe(true);
+	}
+});
