@@ -77,10 +77,6 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 		throw new Error(`Module already exists: ${directory}`);
 	} catch (error) {
 		if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') {
-			if (error instanceof Error && error.message.startsWith('Module already exists:')) {
-				throw error;
-			}
-
 			throw error;
 		}
 	}

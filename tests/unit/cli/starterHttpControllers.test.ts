@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 
+import { selectAuthImports } from '../../../packages/strata-starter/src/auth/renderHttpImports.ts';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import {
 	renderAuthModule,
@@ -270,4 +271,10 @@ test('generated credential checks share admission without a route-local login wr
 
 	expect(files['routes/api.ts']).not.toContain('throttle: "login"');
 	expect(files['routes/web.ts']).not.toContain('throttle: "login"');
+});
+
+test('auth import selection rejects unrecognized syntax instead of dropping a dependency', () => {
+	expect(() => selectAuthImports(['import * as auth from "./auth";'], new Set(['auth']))).toThrow(
+		'Unsupported auth import declaration',
+	);
 });

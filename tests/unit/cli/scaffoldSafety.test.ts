@@ -131,6 +131,9 @@ test('model, factory and module journey preserves factory and typechecks emitted
 
 	await makeModuleCommand('Product', '--with-web');
 	await makeListenerCommand('ProductCreated', 'products.created');
+	await expect(makeListenerCommand('ProductCreated', 'products.created')).rejects.toThrow(
+		'Listener already exists',
+	);
 	await makeJobCommand('SendProductJob');
 	await makeControllerCommand('ProductController');
 	await makeRequestCommand('StoreProductRequest');

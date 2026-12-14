@@ -283,6 +283,9 @@ describe('Model persistence', () => {
 				updated_at: new Date(),
 			});
 
+			connection.queue([]);
+			expect(await article.delete()).toBeFalse();
+			expect(article.$exists).toBeTrue();
 			connection.queue([{ deleted_id: 3 }]);
 
 			expect(await article.delete()).toBe(true);
