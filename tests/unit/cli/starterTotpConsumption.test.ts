@@ -35,10 +35,8 @@ for (const tenancy of ['none', 'rls']) {
 			expect(model.split('static $fillable = ')[1]?.split(' as const;')[0]).not.toContain(
 				'mfa_last_totp_step',
 			);
-			expect(renderAuthProvider(plan)).toContain('createPersistentAuthManager(directory');
-			expect(renderAuthProvider(plan)).toContain(
-				'(id, write) => withAuthIdentifier(ports, id, write)',
-			);
+			expect(renderAuthProvider(plan)).toContain('createAccountServices(options,');
+			expect(renderAuthProvider(plan)).not.toContain('createPersistentAuthManager');
 
 			if (!http) {
 				throw new Error('Expected generated auth');

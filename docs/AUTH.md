@@ -35,7 +35,7 @@ Include a returned handle in the `revoke` field to revoke a device or token.
 In RLS apps the token list covers the selected workspace. Browser devices
 belong to the shared account.
 
-Email verification and MFA enrollment are included by default. Public
+Every starter includes email verification and MFA enrollment. Public
 registration requires `--registration` or `FEATURE_REGISTRATION=true`. After
 provisioning an administrator, sign in and request a verification email with
 `POST /api/v1/auth/verification-notification`. Follow the signed link before

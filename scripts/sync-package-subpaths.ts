@@ -230,6 +230,7 @@ const CORE_SUBPATHS = [
 const BOOTSTRAP_SUBPATHS = [
 	'application',
 	'auth/accountWorkflows',
+	'auth/accounts',
 	'auth/runtimeConfig',
 	'databaseCommands',
 	'testing',

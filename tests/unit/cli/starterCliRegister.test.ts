@@ -141,7 +141,7 @@ describe('generated src/cli/register.ts', () => {
 	test('user-auth generation registers admin provisioning and adds its independent file migration', async () => {
 		const root = await tempDir();
 
-		const app = generateFromArgs(root, ['admin-register', '--auth', 'cookie', '--yes']);
+		const app = generateFromArgs(root, ['admin-register', '--yes']);
 
 		const commands = await loadAppCommands(await resolveApp(app));
 

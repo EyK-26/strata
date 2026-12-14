@@ -27,7 +27,7 @@ the application, not a required global installation.
 
 With only `--yes`, defaults are server-rendered React, cookie authentication and no tenancy.
 Use `--api-tokens` to include tokens for external clients in a React application.
-Both app types include MFA and email verification. Use `--registration` to
+Both app types always include MFA and email verification. Ordinary users can choose whether to enroll in MFA. Administrators must verify their email and enroll before accessing privileged operations. Use `--registration` to
 open public registration. At runtime, `FEATURE_REGISTRATION` controls signup.
 
 Every application uses PostgreSQL. With `--no-docker`, set `DATABASE_URL` and
@@ -45,11 +45,20 @@ need a separate `OPERATIONS_DATABASE_URL`. See [tenancy](TENANCY.md).
 | `--queue`      | `sync`, `redis`                  |
 | `--mail`       | `log`, `smtp`                    |
 
-Extras: `--mfa`, `--email-verification`, `--scim`, `--metrics`, `--oauth-github`,
-`--oidc`, `--saml`, `--billing`, `--webhooks`; use the corresponding `--no-*` flag to disable
+Optional integrations include `--scim`, `--metrics`, `--oauth-github`,
+`--oidc`, `--saml`, `--billing`, `--webhooks`. Use the corresponding `--no-*` flag to disable
 one. Browser sign-in integrations require React. MFA, SCIM and email verification
 are available with either frontend. Consult
 `bunx create-strata --help` and [integrations](INTEGRATIONS.md).
+
+## Authentication ownership
+
+Choose guards and workspace grants in `src/config/auth.ts`. The app binds its
+`User` model and, when selected, `ApiToken` in `src/bootstrap/authDirectory.ts`.
+The bootstrap package owns credential lookup, row locking, scoped writes,
+guard assembly and encryption codecs. Keep application permissions in the app.
+The CLI rejects `--no-mfa` and `--no-email-verification` because either would
+prevent an initial administrator from completing setup.
 
 ## Add capabilities to a generated app
 

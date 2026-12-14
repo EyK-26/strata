@@ -788,11 +788,9 @@ test('header apps register the complete published AuthManager and GuestGuard', a
 
 	const source = await readFile(join(app, 'src/bootstrap/auth.ts'), 'utf8');
 
-	expect(source).toContain(
-		'new AuthManager(new GuestGuard(snapshot), {roleAbilities: snapshot.roleAbilities})',
-	);
-	expect(source).toContain('authenticate: request => auth.authenticate(request)');
-	expect(source).toContain('const env = Object.freeze({...options.environment});');
+	expect(source).toContain('createGuestServices(options, { ...authConfig');
+	expect(source).not.toContain('new GuestGuard');
+	expect(source).not.toContain('process.env');
 	expect(source).not.toContain('class StarterAuthManager');
 	expect(existsSync(join(app, 'src/http/controllers/AuthController.ts'))).toBe(false);
 });

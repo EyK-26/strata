@@ -58,8 +58,7 @@ Options:
   --queue             sync | redis
   --mail              log | smtp
   --registration      Allow public signup (off by default)
-  --mfa / --no-mfa    Offer two-factor authentication (on by default)
-  --email-verification / --no-email-verification (on by default)
+  Email verification and MFA enrollment are always available. Admins require both.
   --scim / --no-scim
   --metrics / --no-metrics
   --oauth-github / --no-oauth-github
@@ -67,7 +66,7 @@ Options:
   --saml / --no-saml
   --billing / --no-billing
   --webhooks / --no-webhooks
-  --extras            Interactive extras list (MFA, email verification, SCIM, metrics, GitHub OAuth, OIDC, SAML, billing, webhooks)
+  --extras            Interactive extras list (SCIM, metrics, GitHub OAuth, OIDC, SAML, billing, webhooks)
   --docker            Write Docker Compose for every selected tool that needs a service
   --no-docker         Skip docker-compose.yml; use installs already on this machine
   --docker-services   Subset: postgres, redis, mailpit, adminer (comma-separated)
@@ -150,6 +149,12 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 			);
 		}
 
+		if (arg === '--no-mfa' || arg === '--no-email-verification') {
+			throw new Error(
+				`${arg} was removed. Administrator access requires both verified email and MFA. Enrollment remains optional for ordinary users.`,
+			);
+		}
+
 		if (arg === '--auth' || arg.startsWith('--auth=')) {
 			throw new Error(
 				'--auth was removed. Use React sessions by default, --frontend=api for tokens, or --api-tokens to add tokens to React.',
@@ -210,9 +215,7 @@ function parseCreateStrataArgs(argv: string[]): ParsedFlags {
 
 		const boolFlags: Array<[string, keyof StarterLayers['extras'], boolean]> = [
 			['--mfa', 'mfa', true],
-			['--no-mfa', 'mfa', false],
 			['--email-verification', 'emailVerification', true],
-			['--no-email-verification', 'emailVerification', false],
 			['--scim', 'scim', true],
 			['--no-scim', 'scim', false],
 			['--metrics', 'metrics', true],

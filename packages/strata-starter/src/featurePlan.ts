@@ -43,6 +43,7 @@ export interface StarterFeaturePlan {
 	readonly decisions: Readonly<{
 		rls: boolean;
 		schemaTenants: boolean;
+		initialAdmin: boolean;
 		mfa: boolean;
 		emailVerification: boolean;
 		scim: boolean;
@@ -272,6 +273,7 @@ export function compileStarterFeatures(
 		dedicatedSigningSecret: users && !cookie,
 		rls: layers.tenancy === 'rls',
 		schemaTenants: tenantTable || layers.extras.scim,
+		initialAdmin: users && layers.extras.mfa && layers.extras.emailVerification,
 		mfa: layers.extras.mfa && users,
 		emailVerification: layers.extras.emailVerification && users,
 		scim: layers.extras.scim && users,

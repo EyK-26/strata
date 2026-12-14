@@ -125,13 +125,21 @@ test('tenant selection is explicit and credential-bearing provider errors are re
 	}
 });
 
-test('only user-auth starters generate the explicit admin command and claim migration', () => {
+test('only fully equipped account starters generate the explicit admin command and claim migration', () => {
 	for (const auth of ['headers', 'cookie', 'token', 'jwt', 'cookie-token-jwt']) {
-		const layers = fixtureLayers(parseFixtureArgs(['admin-test', '--auth', auth, '--yes']));
+		const layers = fixtureLayers(
+			parseFixtureArgs([
+				'admin-test',
+				'--auth',
+				auth,
+				'--yes',
+				...(auth === 'headers' ? [] : ['--mfa', '--email-verification']),
+			]),
+		);
 
 		const generated = renderInitialAdminCommand(compileStarterFeatures(layers));
 
-		if (auth === 'headers') {
+		if (auth === 'headers' || auth === 'jwt') {
 			expect(generated).toBeNull();
 			expect(renderInitialAdminMigration(compileStarterFeatures(layers))).toBeNull();
 			expect(renderCliRegisterTs(compileStarterFeatures(layers))).not.toContain(
@@ -147,3 +155,17 @@ test('only user-auth starters generate the explicit admin command and claim migr
 		}
 	}
 });
+
+test.each([[], ['--mfa'], ['--email-verification']].map((flags) => ({ flags })))(
+	'incomplete custom account profile cannot provision admins %j',
+	({ flags }) => {
+		const plan = compileStarterFeatures(
+			fixtureLayers(parseFixtureArgs(['admin-test', '--auth=cookie', ...flags])),
+		);
+
+		expect(plan.decisions.users).toBe(true);
+		expect(renderInitialAdminCommand(plan)).toBeNull();
+		expect(renderInitialAdminMigration(plan)).toBeNull();
+		expect(renderCliRegisterTs(plan)).not.toContain('auth:provision-admin');
+	},
+);

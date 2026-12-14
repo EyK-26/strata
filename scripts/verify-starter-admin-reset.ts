@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 
 const tenancy = process.argv.find((arg) => arg.startsWith('--tenancy='))?.slice(10);
@@ -24,8 +25,8 @@ const fixture = await createGeneratedSecurityApp(
 		'--queue=sync',
 		'--mail=log',
 		'--no-docker',
-		'--no-mfa',
-		'--no-email-verification',
+		'--mfa',
+		'--email-verification',
 		'--no-scim',
 		'--no-metrics',
 	],
@@ -39,6 +40,8 @@ const env = {
 		),
 	),
 	APP_ENV: 'local',
+	KMS_ENCRYPTION_KEYRING: encryptionKeyring(),
+	FEATURE_FIELD_ENCRYPTION: 'false',
 	DATABASE_URL: fixture.runtimeUrl,
 	APP_DATABASE_URL: fixture.runtimeUrl,
 	OPERATIONS_DATABASE_URL: fixture.operationsUrl ?? '',

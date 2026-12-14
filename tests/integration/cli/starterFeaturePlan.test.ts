@@ -281,7 +281,7 @@ describe('compiled decision consumption', () => {
 			expect(models).toContain('User');
 			expect(models).not.toContain('UserRepository');
 			expect(migration).toContain('CREATE TABLE IF NOT EXISTS users');
-			expect(provider).toContain('authConfig.guards');
+			expect(provider).toContain('createAccountServices(options, { ...authConfig');
 			expect(renderAuthConfig(plan)).toContain(JSON.stringify(plan.decisions.authMechanisms));
 			expect(auth.includes('"/api/v1/auth/register"')).toBe(plan.decisions.jsonAccounts);
 			expect(auth.includes('"/login"')).toBe(plan.decisions.htmlAuth);
@@ -315,7 +315,7 @@ describe('compiled decision consumption', () => {
 			expect(env).toContain('SIGNED_URL_SECRET=dev-signed-url-secret-change-me-please-32ch');
 			expect(env).not.toContain('\nSESSION_SECRET=');
 			expect(env).toContain('\nCSRF_SECRET=');
-			expect(renderAuthProvider(plan)).toContain('createAuthRuntimeConfig(options,');
+			expect(renderAuthProvider(plan)).toContain('createAccountServices(options,');
 			const { createAuthRuntimeConfig } = await import('../../../src/bootstrap/auth/runtimeConfig');
 
 			const features = {

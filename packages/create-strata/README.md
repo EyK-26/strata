@@ -24,7 +24,7 @@ A target can be a project name or directory path. Existing output paths are refu
 | Queue          | `sync`, `redis`                                                    |
 | Mail           | `log`, `smtp`                                                      |
 
-Every app uses PostgreSQL. MFA and email verification are included by default. Use `--registration` for public signup. Optional features include SCIM, metrics, OAuth, billing, and webhooks. Availability depends on the selected layers. Docker Compose is optional: without it, point the generated database URLs at a PostgreSQL server you run. Adminer is an explicit selection. Run `bunx create-strata --help` for flags and defaults.
+Every app uses PostgreSQL. Every starter includes MFA and email verification. Use `--registration` for public signup. Optional features include SCIM, metrics, OAuth, billing, and webhooks. Availability depends on the selected layers. Docker Compose is optional: without it, point the generated database URLs at a PostgreSQL server you run. Adminer is an explicit selection. Run `bunx create-strata --help` for flags and defaults.
 
 The CLI creates a private `.env` with fresh application keys. Review its service and provider credentials; `.env.example` keeps placeholders for reference. Do not copy it over your private keys.
 

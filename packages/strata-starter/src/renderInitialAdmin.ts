@@ -1,7 +1,7 @@
 import type { StarterFeaturePlan } from './featurePlan.ts';
 
 function renderInitialAdminMigration(plan: StarterFeaturePlan): string | null {
-	if (!plan.decisions.users) {
+	if (!plan.decisions.initialAdmin) {
 		return null;
 	}
 
@@ -36,7 +36,7 @@ export default migration;
 }
 
 function renderInitialAdminCommand(plan: StarterFeaturePlan): string | null {
-	if (!plan.decisions.users) {
+	if (!plan.decisions.initialAdmin) {
 		return null;
 	}
 

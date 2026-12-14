@@ -18,6 +18,7 @@ framework runtime import is required. Do not edit the catalog below by hand.
 - `@getstrata/bootstrap` — root barrel
 - `@getstrata/bootstrap/application`
 - `@getstrata/bootstrap/auth/accountWorkflows`
+- `@getstrata/bootstrap/auth/accounts`
 - `@getstrata/bootstrap/auth/runtimeConfig`
 - `@getstrata/bootstrap/buildModuleRoutes`
 - `@getstrata/bootstrap/buildWebModuleRoutes`

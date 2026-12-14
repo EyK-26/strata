@@ -1,0 +1,331 @@
+import { expect, test } from 'bun:test';
+
+import {
+	type AccountServicesOptions,
+	createAccountServices,
+	createGuestServices,
+	defineAccountDirectory,
+} from '@getstrata/bootstrap/auth/accounts';
+import { hashPassword } from '@getstrata/core/auth/password';
+import { hashApiToken } from '@getstrata/core/auth/tokenHash';
+import type { ExecutionPersistence } from '@getstrata/core/contracts/persistence';
+import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
+
+import { withPolicyPersistence } from '../helpers/policyPersistence';
+
+const secret = 'synthetic-key-for-account-bootstrap-tests';
+
+const options: AccountServicesOptions = {
+	environment: { APP_ENV: 'test', TOKEN_HASH_PEPPER: secret, AUTH_BASIC_ENABLED: 'true' },
+	production: false,
+	allowDevHeaders: false,
+	jwtSecret: secret,
+	sessionSecret: secret,
+	readSession: () => null,
+	abilities: { admin: ['*'], member: ['read'] },
+	roleAbilities: () => ['read'],
+};
+
+const config = {
+	users: true,
+	token: true,
+	cookie: false,
+	jwt: false,
+	signedUrls: true,
+	tenantTable: false,
+	serverViews: false,
+	guards: ['api'],
+} as const;
+
+function fixture(rls = true) {
+	const model = class User {};
+
+	const tokenModel = class ApiToken {};
+
+	const accounts = defineAccountDirectory({
+		model: model as never,
+		tokenModel: tokenModel as never,
+		rls,
+	});
+
+	const scopes: unknown[] = [];
+
+	const writes: unknown[] = [];
+
+	const account: Record<string, unknown> = {
+		id: 7,
+		name: 'Pat',
+		email: 'p@example.test',
+		auth_version: 2,
+		is_active: true,
+		is_admin: true,
+		mfa_enabled: false,
+		email_verified_at: null,
+	};
+
+	const token: Record<string, unknown> = {
+		id: 3,
+		user_id: 7,
+		token_hash: hashApiToken('opaque', secret),
+		abilities: '["read"]',
+		expires_at: new Date(Date.now() + 60000),
+		last_used_at: null,
+	};
+
+	const child = {
+		dialect: {
+			timestampValue: (d: Date) => d,
+			placeholder: (n: number) => '$' + n,
+			returningClause: () => ' RETURNING id',
+			quoteIdentifier: (name: string) => name,
+		},
+		execute: async (query: unknown) => {
+			writes.push(query);
+
+			return [{ id: 7, slug: 'selected' }];
+		},
+		model: (type: unknown) => {
+			expect(type === model || type === tokenModel).toBe(true);
+			const row = type === model ? account : token;
+
+			const loaded = { get: (key: string) => row[key] };
+
+			return {
+				find: async (id: number) => (id === row.id ? loaded : null),
+				where: (fields: Record<string, unknown>) => {
+					const first = async () =>
+						Object.entries(fields).every(([k, v]) => row[k] === v) ? loaded : null;
+
+					return {
+						first,
+						lockForUpdate: () => {
+							writes.push('lock');
+
+							return { first };
+						},
+					};
+				},
+				repository: () => ({
+					updateWhere: (values: unknown, filter: unknown) => writes.push({ values, filter }),
+				}),
+			};
+		},
+	};
+
+	const database = {
+		...child,
+		transaction: (run: (transaction: typeof child) => unknown) => run(child),
+	};
+
+	const ports = {
+		database,
+		policy: {
+			run: (selected: unknown, scope: unknown, run: (transaction: typeof child) => unknown) => {
+				expect(selected).toBe(database);
+				scopes.push(scope);
+
+				return run(child);
+			},
+		},
+	} as unknown as ExecutionPersistence;
+
+	return { ports, accounts, account, token, scopes, writes, child };
+}
+
+test('administrators require both assurance factors, and password checks cannot bypass enrollment', async () => {
+	const { ports, accounts, account, child, writes } = fixture(false);
+
+	const directory = accounts.createAccountDirectory(ports);
+
+	account.password = await hashPassword('test-password');
+	for (const mfa of [false, true]) {
+		for (const verified of [null, new Date()]) {
+			account.mfa_enabled = mfa;
+			account.email_verified_at = verified;
+			expect((await directory.findByIdOrThrow(7)).role).toBe(mfa && verified ? 'admin' : 'member');
+		}
+	}
+
+	expect(await directory.verifyCredentials(' P@example.test ', 'test-password')).toBeNull();
+	account.mfa_enabled = false;
+	expect((await directory.verifyCredentials('p@example.test', 'test-password'))?.role).toBe(
+		'member',
+	);
+	expect(await directory.verifyCredentials('p@example.test', 'wrong')).toBeNull();
+	expect(await directory.findByEmail('unknown')).toBeNull();
+	await expect(directory.findByIdOrThrow(6)).rejects.toThrow();
+	await accounts.runWithLockedAuthUser(ports, 7, async (user, selected) => {
+		expect(Object.is(selected.database, child)).toBe(true);
+		expect(user?.id).toBe(7);
+	});
+	expect(writes).toEqual(['lock']);
+	account.auth_version = -1;
+	await expect(directory.findByIdOrThrow(7)).rejects.toThrow('Account state');
+	for (const id of [0, ' ']) {
+		expect(() => accounts.withAuthIdentifier(ports, id, () => null)).toThrow('identifier');
+	}
+});
+
+test('opaque tokens select the hash and account separately and compare the prior touch', async () => {
+	const { ports, accounts, account, token, writes, scopes } = fixture();
+
+	const directory = accounts.createAccountDirectory(ports, secret);
+
+	expect(await directory.resolveUserFromToken('a.b.c')).toBeNull();
+	expect(scopes).toEqual([]);
+	expect(await directory.resolveUserFromToken('opaque')).toMatchObject({
+		id: 7,
+		role: 'member',
+		abilities: ['read'],
+		tokenId: 3,
+	});
+	expect(scopes).toEqual(
+		[token.token_hash, 7].map((identifier) => ({ kind: 'identifier', identifier })),
+	);
+	expect(writes).toEqual([
+		{
+			values: { last_used_at: expect.any(Date) },
+			filter: { where: { id: 3, user_id: 7, token_hash: token.token_hash, last_used_at: null } },
+		},
+	]);
+	token.last_used_at = new Date();
+	expect(await directory.resolveUserFromToken('opaque')).not.toBeNull();
+	account.is_active = false;
+	expect(await directory.resolveUserFromToken('opaque')).toBeNull();
+	token.expires_at = new Date(0);
+	expect(await directory.resolveUserFromToken('opaque')).toBeNull();
+	expect(await directory.resolveUserFromToken('missing')).toBeNull();
+	expect(writes).toHaveLength(1);
+});
+
+test('guard composition scopes one-time recovery writes and fails closed on missing admission', async () => {
+	const { ports, accounts, account, writes, scopes } = fixture();
+
+	const request = new Request('http://localhost', {
+		headers: {
+			authorization: 'Basic ' + btoa('p@example.test:password'),
+			'x-mfa-code': 'recover-me',
+		},
+	});
+
+	account.mfa_enabled = true;
+	account.password = await hashPassword('password');
+	account.mfa_recovery_codes = JSON.stringify([hashRecoveryCode('recover-me', secret)]);
+	const services = createAccountServices(
+		{ ...options, credentialAdmission: async () => undefined },
+		config,
+		accounts,
+	);
+
+	expect((await services.metadata(ports).authenticate(request)).user?.id).toBe(7);
+	expect(scopes.at(-1)).toEqual({ kind: 'identifier', identifier: 7 });
+	expect(writes).toContainEqual(
+		expect.objectContaining({ params: ['[]', 7, account.mfa_recovery_codes] }),
+	);
+	const closed = createAccountServices(options, config, accounts);
+
+	expect('flash' in closed).toBe(false);
+	expect((await closed.credentialAdmission(request))?.status).toBe(503);
+	expect(() => closed.session(ports)).toThrow('SESSION_SECRET');
+	expect(() => closed.saml(ports)).toThrow('SAML');
+	expect(await closed.directory(ports).findByEmail('missing')).toBeNull();
+	expect(() => createAccountServices(options, { ...config, token: false }, accounts)).toThrow(
+		'models',
+	);
+	expect(() =>
+		createAccountServices({ ...options, environment: { FEATURE_SAML: 'true' } }, config, accounts),
+	).toThrow('not selected');
+});
+
+test('cookie assurance reads current account state and uses application-owned SAML configuration', async () => {
+	const { accounts } = fixture(false);
+
+	const services = createAccountServices(
+		{
+			...options,
+			environment: { ...options.environment, FEATURE_SAML: 'true', AUTH_BASIC_ENABLED: 'false' },
+		},
+		{
+			...config,
+			cookie: true,
+			serverViews: true,
+			guards: ['session', 'api'],
+			workspaceGrants: { owner: ['manage'], admin: [], member: [] },
+			saml: () => ({
+				idpIssuer: 'issuer',
+				idpCert: 'cert',
+				idpSsoUrl: 'https://example.test',
+				spEntityId: 'app',
+				acsUrl: 'https://example.test/acs',
+			}),
+		},
+		accounts,
+	);
+
+	const row = {
+		id: 7,
+		name: 'Pat',
+		email: 'p@example.test',
+		is_active: true,
+		auth_version: 1,
+		is_admin: true,
+		email_verified_at: new Date(),
+		mfa_enabled: false,
+	};
+
+	await withPolicyPersistence(
+		{
+			async unsafe<T>(query: string): Promise<T[]> {
+				if (query.includes('FROM sessions')) {
+					return [{ user_id: 7, auth_version: 1 }] as T[];
+				}
+
+				return query.includes('FROM users') ? ([row] as T[]) : [];
+			},
+		},
+		async (ports) => {
+			expect(services.flash).toBeDefined();
+			expect(services.saml(ports)).toBeDefined();
+			const session = services.session(ports);
+
+			const { setCookie } = await session.signIn(row);
+
+			const request = new Request('http://localhost', {
+				headers: { cookie: setCookie.split(';')[0] ?? '' },
+			});
+
+			expect((await session.resolve(request))?.role).toBe('member');
+			row.mfa_enabled = true;
+			expect((await services.metadata(ports).authenticate(request)).user?.role).toBe('admin');
+			Reflect.deleteProperty(row, 'email_verified_at');
+			expect((await session.resolve(request))?.role).toBe('member');
+		},
+	);
+});
+
+test('guest and account metadata distinguish a default tenant from database selection', async () => {
+	const { ports, accounts } = fixture();
+
+	expect(() => createGuestServices(options, config)).toThrow('empty guard');
+	for (const tenantTable of [true, false]) {
+		const guest = createGuestServices(options, {
+			...config,
+			users: false,
+			serverViews: tenantTable,
+			token: false,
+			guards: [],
+			tenantTable,
+		});
+
+		const app = createAccountServices(options, { ...config, tenantTable }, accounts);
+
+		for (const meta of [guest.metadata(ports), app.metadata(ports)]) {
+			expect((await meta.authenticate(new Request('http://localhost'))).user).toBeNull();
+			expect(await meta.userTenantId(7)).toBe(1);
+			expect(await meta.memberships({ id: 7, role: 'member' })).toEqual([]);
+			expect(await meta.tenant(7)).toEqual(
+				tenantTable ? { id: 7, slug: 'selected' } : { id: 7, slug: 'default' },
+			);
+		}
+	}
+});
