@@ -12,6 +12,7 @@ import { PersistenceError } from '@getstrata/core/database/errors';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { runWithScopedTenantTransaction } from '@getstrata/core/tenant/databaseTenantContext';
+import { POSTGRES_RUNTIME_ROLE_SQL } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
@@ -167,7 +168,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 				tenant: inDescendant.tenant,
 				identifier: inDescendant.identifier,
 			},
-			{ tenant: '1', identifier: 'prior' },
+			{ tenant: '1', identifier: '' },
 		);
 		assert.equal(inDescendant.pid, before.pid);
 		assert.deepEqual(
@@ -404,7 +405,12 @@ for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as cons
 
 		let transports = 0;
 
-		let observedRole: readonly { rolname: string; rolsuper: boolean; rolbypassrls: boolean }[] = [];
+		let observedRole: readonly {
+			rolname: string;
+			rolsuper: boolean;
+			rolbypassrls: boolean;
+			owns_rls_tables: boolean;
+		}[] = [];
 
 		const app = createApplication({
 			providers: [],
@@ -446,6 +452,7 @@ for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as cons
 												rolname: string;
 												rolsuper: boolean;
 												rolbypassrls: boolean;
+												owns_rls_tables: boolean;
 											}[];
 
 											if (mode === 'missing-role-protocol') {
@@ -495,10 +502,7 @@ for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as cons
 				await assert.rejects(app.start());
 			}
 
-			assert.deepEqual(queries, [
-				'SELECT 1',
-				'SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
-			]);
+			assert.deepEqual(queries, ['SELECT 1', POSTGRES_RUNTIME_ROLE_SQL]);
 			assert.equal(
 				observedRole.length,
 				1,
@@ -508,6 +512,7 @@ for (const mode of ['restricted', 'privileged', 'missing-role-protocol'] as cons
 
 			if (mode !== 'privileged') {
 				assert.equal(observedRole[0]?.rolbypassrls, false);
+				assert.equal(observedRole[0]?.owns_rls_tables, false);
 			}
 
 			assert.equal(transports, mode === 'restricted' ? 1 : 0);
@@ -584,6 +589,7 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 					role: string;
 					rolsuper: boolean;
 					rolbypassrls: boolean;
+					owns_rls_tables: boolean;
 				}>({
 					text: 'SELECT current_user AS role,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user',
 					params: [],
@@ -646,7 +652,7 @@ test('native PostgreSQL public scoped transaction forwards its selected child an
 									tenant: observed.tenant,
 									identifier: observed.identifier,
 								},
-								{ tenant: '1', identifier: 'prior' },
+								{ tenant: '1', identifier: '' },
 							);
 							assert.equal(
 								observed.pid,
