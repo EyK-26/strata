@@ -109,20 +109,20 @@ test('installed generated modules enforce create policy and use their boot API p
 		// The schema owner prepares tables and accounts; the app runs as the restricted role.
 		const runtimeRole = new URL(fixture.runtimeUrl).username;
 
-		await admin.unsafe('CREATE TABLE article (id SERIAL PRIMARY KEY, name TEXT NOT NULL)');
-		await admin.unsafe('CREATE TABLE badge (id SERIAL PRIMARY KEY, name TEXT NOT NULL)');
+		await admin.unsafe('CREATE TABLE articles (id SERIAL PRIMARY KEY, name TEXT NOT NULL)');
+		await admin.unsafe('CREATE TABLE badges (id SERIAL PRIMARY KEY, name TEXT NOT NULL)');
 		await admin.unsafe('CREATE TABLE article_writes (name TEXT NOT NULL)');
 		await admin.unsafe(
 			'CREATE FUNCTION log_article() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO article_writes VALUES (NEW.name); RETURN NEW; END $$',
 		);
 		await admin.unsafe(
-			'CREATE TRIGGER log_article AFTER INSERT ON article FOR EACH ROW EXECUTE FUNCTION log_article()',
+			'CREATE TRIGGER log_article AFTER INSERT ON articles FOR EACH ROW EXECUTE FUNCTION log_article()',
 		);
 		await admin.unsafe(
-			`GRANT SELECT, INSERT, UPDATE, DELETE ON article, badge, article_writes TO "${runtimeRole}"`,
+			`GRANT SELECT, INSERT, UPDATE, DELETE ON articles, badges, article_writes TO "${runtimeRole}"`,
 		);
 		await admin.unsafe(
-			`GRANT USAGE, SELECT ON SEQUENCE article_id_seq, badge_id_seq TO "${runtimeRole}"`,
+			`GRANT USAGE, SELECT ON SEQUENCE articles_id_seq, badges_id_seq TO "${runtimeRole}"`,
 		);
 
 		for (const [name, permissions, isAdmin] of [
@@ -175,7 +175,7 @@ test('installed generated modules enforce create policy and use their boot API p
 		);
 		await run('src/generatedModuleProbe.ts', ...tokens);
 
-		expect([...(await admin.unsafe('SELECT name FROM article'))]).toEqual([]);
+		expect([...(await admin.unsafe('SELECT name FROM articles'))]).toEqual([]);
 		expect([...(await admin.unsafe('SELECT name FROM article_writes'))]).toEqual([
 			{ name: 'Allowed article' },
 		]);
