@@ -5,19 +5,23 @@ import { SQL } from 'bun';
 
 import { createTransactionAcquisitionMetrics } from '../../src/core/database/acquisitionMetrics';
 import type { RawPool, Terminal } from '../../src/core/database/driverPorts';
-import {
-	createRawPostgresPool,
-	createRawPostgresPoolFromNative,
-} from '../../src/core/database/rawPostgres';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+import { createRawPostgresPoolFromNative } from '../../src/core/database/rawPostgres';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 /** Runs `work` on a raw PostgreSQL pool over a fresh database, closing the pool before the drop. */
 function withRawPostgresPool(work: (pool: RawPool) => Promise<void>): Promise<void> {
 	return withIsolatedPostgres(async (database) => {
-		const pool = createRawPostgresPool({ driver: 'pgsql', url: database.url, max: 2 });
+		const native = new SQL({ url: database.url, database: database.name, max: 2 });
+
+		const pool = createRawPostgresPoolFromNative(native);
 
 		try {
 			await work(pool);
+		} catch (error) {
+			// Closing a pool gracefully with a pinned connection would mask the original assertion.
+			await native.close({ timeout: 0 });
+			throw error;
 		} finally {
 			await pool.close();
 		}
@@ -113,7 +117,7 @@ test('actual PostgreSQL queued SQL rejection does not block the next admitted qu
 
 test('actual PostgreSQL premature release retains an active logical slot and does not return it to the pool', () =>
 	withIsolatedPostgres(async (database) => {
-		const native = new SQL({ url: database.url, max: 2 });
+		const native = new SQL({ ...postgresUrlOptions(database.url), max: 2 });
 
 		const pool = createRawPostgresPoolFromNative(native);
 
@@ -183,6 +187,39 @@ test('a metered PostgreSQL pin confirms a deferred constraint rejection at commi
 		expect(pool.metrics?.snapshot().inflight).toBe(0);
 		expect(plain(await pool.execute({ text: 'SELECT id FROM sample', params: [] }))).toEqual([]);
 	}));
+
+for (const code of ['40001', 'P0001']) {
+	test(`deferred server error ${code} leaves the commit outcome unknown`, () =>
+		withRawPostgresPool(async (pool) => {
+			for (const text of [
+				'CREATE TABLE sample (id INTEGER)',
+				`CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'deferred' USING ERRCODE='${code}'; END $$`,
+				'CREATE CONSTRAINT TRIGGER refuse AFTER INSERT ON sample DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse()',
+			]) {
+				await pool.execute({ text, params: [] });
+			}
+
+			const pin = await pool.checkout();
+
+			assert.equal(pin.ok, true);
+			try {
+				const terminal = await pin.value.begin(async (tx) => {
+					await tx.execute({ text: 'INSERT INTO sample VALUES (1)', params: [] });
+
+					return { finish: 'commit', result: 1 };
+				});
+
+				expect(terminal.data).toBe('unknown');
+				expect(terminal.phases.find((entry) => entry.phase === 'commit')).toMatchObject({
+					acknowledgement: 'unknown',
+					failure: { error: expect.objectContaining({ errno: code }) },
+				});
+			} finally {
+				await pin.value.release();
+			}
+			expect(pool.metrics?.snapshot().inflight).toBe(0);
+		}));
+}
 
 test('unverified commit errors stay unknown even after a rollback acknowledgement', async () => {
 	const impostor = Object.assign(new Error('unverified constraint error'), {
