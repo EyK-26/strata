@@ -24,6 +24,7 @@ export function renderAuthHttpImports(
 	if (target === 'account') {
 		add(
 			'prepareAccountMail',
+			'requestAccountMail',
 			'recordAuthEventAfterCommit',
 			'registerAccount',
 			'completeAccountToken',
@@ -62,12 +63,7 @@ export function renderAuthHttpImports(
 		}
 
 		if (target === 'web' || jsonAccounts) {
-			add(
-				'parseRegisterCredentials',
-				'parseForgotPasswordEmail',
-				'hashPassword',
-				'AUTH_ONE_TIME_PURPOSES',
-			);
+			add('parseRegisterCredentials', 'parseForgotPasswordEmail', 'hashPassword');
 		}
 
 		if (target === 'web') {
@@ -128,7 +124,7 @@ export function renderAuthHttpImports(
 				);
 			}
 
-			if (accountManagement && (verify || (cookie && mfa))) {
+			if (accountManagement && cookie && mfa) {
 				add('ConflictError');
 			}
 
@@ -187,8 +183,12 @@ export function renderAuthHttpImports(
 			'runWithLoginUser',
 		];
 
+		if (target === 'web' || jsonAccounts || (accountManagement && verify)) {
+			helpers.push('issueSignedAuthMail');
+		}
+
 		if (target === 'web' || jsonAccounts) {
-			helpers.push('issueSignedAuthMail', 'createRegistration', 'completeSignedPasswordReset');
+			helpers.push('createRegistration', 'completeSignedPasswordReset');
 		}
 
 		if (target === 'web') {
@@ -222,7 +222,7 @@ export function renderAuthHttpImports(
 				helpers.push('deferAuthEffect');
 			}
 
-			if (accountManagement && (verify || (cookie && mfa))) {
+			if (accountManagement && cookie && mfa) {
 				helpers.push('runWithLockedAccount');
 			}
 

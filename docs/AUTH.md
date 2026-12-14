@@ -107,10 +107,23 @@ A public HTML catalog can use `{ surface: "web", auth: "public-read", allowAnony
 
 ## Email verification and password confirm
 
+Browser and API resends and password reset requests share the login limiter. Both
+`POST /email/verification-notification` and `POST /api/v1/auth/verification-notification`
+require a current authenticated account. A verified account receives the normal
+success response without another email. An exhausted budget returns HTTP 429.
+Reset requests return a neutral response for unknown or inactive accounts.
+
+The framework service `requestAccountMail` checks the current account under a
+row lock. Only the newest link for each account and purpose works, even when
+requests overlap. Delivery runs after commit. A mail failure can require a
+new request. Verification checks a keyed digest of the current email address
+in the signed URL. When adopting these handlers, request a new link for any
+outstanding verification email issued without the digest.
+
 Declare these requirements through `kernel.route(handler, options)`. Cookie apps with email verification enabled ship `/email/verify`, a one-time hashed token plus HMAC-signed link, and a resend form. Token/JWT apps also get `POST /api/v1/auth/verify-email`.
 
 - `FEATURE_EMAIL_VERIFICATION=true` makes `{ surface: "web", auth: "verified" }` send HTML users with `emailVerifiedAt: null` to `/email/verify`. Use `auth: "required"` for authenticated routes that admit unverified users.
-- `GET /email/verify` consumes the one-time token and redirects to `/login`. It does not create a session. Generated JSON and HTML verification now put purpose-scoped token consumption and the account update/immediate observers in one explicit selected-session transaction, including non-RLS apps. A database or observer failure rolls them back, leaving the original signed link retryable. Successful verification applies once; invalid/expired/wrong-purpose tokens retain the existing JSON 403 or HTML flash/redirect behavior. Signature and CSRF admission are unchanged. Existing apps must explicitly adopt the released verification helper/handlers; updating dependencies does not rewrite routes. This transaction does not qualify external mail delivery, link-scanner policy or email-address-change binding.
+- `GET /email/verify` consumes the one-time token and redirects to `/login`. It does not create a session. Generated JSON and HTML verification now put purpose-scoped token consumption and the account update/immediate observers in one explicit selected-session transaction, including non-RLS apps. A database or observer failure rolls them back, leaving the original signed link retryable. Successful verification applies once; invalid/expired/wrong-purpose tokens retain the existing JSON 403 or HTML flash/redirect behavior. Signature and CSRF admission are unchanged. Existing apps must explicitly adopt the released verification helper/handlers; updating dependencies does not rewrite routes. External mail delivery and link-scanner behavior depend on deployment.
 - Password reset updates the hash, sets `users.session_valid_after`, deletes `sessions` rows, and deletes `api_tokens` for that user. JwtGuard rejects JWTs issued before that watermark. Cookie sessions compare `sessions.created_at` to the watermark, not last-seen. Generated JSON and HTML reset handlers validate the new password before consuming the signed one-time token. Token consumption, hash update and credential revocation use one selected-session transaction boundary; a database failure rolls them all back so the original link and credentials remain usable. Successful reset consumes the link once; replay cannot replace the password again. Signed-route and CSRF checks still apply. Existing generated apps must adopt the updated reset-handler/helper shape; updating a package alone does not rewrite application files.
 - Sensitive HTML actions can require a fresh password-confirm cookie with `{ surface: "web", auth: "verified", passwordConfirm: true }`. MFA enroll requires that cookie.
 

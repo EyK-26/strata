@@ -207,7 +207,14 @@ test('combined applications issue one credential per login route', () => {
 
 test('generated credential checks share admission without a route-local login wrapper', () => {
 	const plan = compileStarterFeatures(
-		fixtureLayers(parseFixtureArgs(['--frontend=react', '--auth=cookie-token-jwt', '--mfa'])),
+		fixtureLayers(
+			parseFixtureArgs([
+				'--frontend=react',
+				'--auth=cookie-token-jwt',
+				'--mfa',
+				'--email-verification',
+			]),
+		),
 	);
 
 	const files = renderHttpFiles(plan);
@@ -219,7 +226,8 @@ test('generated credential checks share admission without a route-local login wr
 				['loginWithCookie', 'runWithLoginUser'],
 				['loginWithToken', 'runWithLoginUser'],
 				['loginWithJwt', 'runWithLoginUser'],
-				['forgotPassword', 'findByEmail'],
+				['forgotPassword', 'issueSignedAuthMail'],
+				['sendVerification', 'issueSignedAuthMail'],
 				['resetPassword', 'completeSignedPasswordReset'],
 				['confirmPassword', 'verifyPassword'],
 				['enrollMfa', 'findTotpStep'],
@@ -230,7 +238,8 @@ test('generated credential checks share admission without a route-local login wr
 			[
 				['login', 'runWithLoginUser'],
 				['completeMfaChallenge', 'completePasswordLogin'],
-				['forgotPassword', 'findByEmail'],
+				['forgotPassword', 'issueSignedAuthMail'],
+				['sendVerification', 'issueSignedAuthMail'],
 				['resetPassword', 'completeSignedPasswordReset'],
 				['confirmPassword', 'verifyPassword'],
 				['enrollMfa', 'findTotpStep'],
@@ -243,6 +252,15 @@ test('generated credential checks share admission without a route-local login wr
 			const action = controllerAction(source, method);
 
 			expect(action, method).toContain('if (refused)');
+
+			if (operation === 'issueSignedAuthMail') {
+				expect(action.match(/issueSignedAuthMail\(/g), method).toHaveLength(1);
+				expect(action).toContain('authServices, request, ');
+				expect(files['http/auth/account.ts']).toContain('admit: services.credentialAdmission');
+				expect(action).not.toContain('credentialAdmission(');
+				continue;
+			}
+
 			expect(action, method).toMatch(
 				new RegExp(`credentialAdmission\\(request,[\\s\\S]*${operation}(?:\\?\\.)?\\(`),
 			);

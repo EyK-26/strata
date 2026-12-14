@@ -235,16 +235,10 @@ ${
 
             const email = parseForgotPasswordEmail(fields);
 
-            const refused = await authServices.credentialAdmission(request, email);
+            const refused = await issueSignedAuthMail(_ports, authServices, request, email, "/reset-password");
 
             if (refused) {
               return refused;
-            }
-
-            const user = await authServices.directory(_ports).findByEmail?.(email);
-
-            if (user) {
-              await issueSignedAuthMail(_ports, authServices, email, "Reset your password", "/reset-password", AUTH_ONE_TIME_PURPOSES.passwordReset, user.id, { email });
             }
 
             return flashResponse(redirectTo("/forgot-password"), {
@@ -337,15 +331,13 @@ ${
 						actions,
 						'sendVerification',
 						`async (request, _ports) => {
-            const user = await _ports.auth.user(request);
+            const refused = await issueSignedAuthMail(_ports, authServices, request, await _ports.auth.requireUser(request), "/email/verify");
 
-            if (user) {
-              const record = await authServices.directory(_ports).findByIdOrThrow(Number(user.id));
-
-              await issueSignedAuthMail(_ports, authServices, record.email ?? "", "Verify your email", "/email/verify", AUTH_ONE_TIME_PURPOSES.emailVerify, Number(record.id), { id: String(record.id) });
+            if (refused) {
+              return refused;
             }
 
-            return flashResponse(redirectTo("/email/verify"), { level: "info", message: "Verification link sent." }, authServices.flash);
+            return flashResponse(redirectTo("/email/verify"), { level: "info", message: "If verification is needed, a link is on its way." }, authServices.flash);
           }`,
 					)}, { surface: "web", auth: "required", identity: true }),
         },`

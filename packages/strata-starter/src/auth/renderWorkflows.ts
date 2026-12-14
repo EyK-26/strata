@@ -85,34 +85,29 @@ async function runAuthWrite<T>(ports: BusinessRequestPorts, identifier: string |
 }
 
 async function prepareSignedAuthMail(ports: BusinessRequestPorts, services: StarterAuthServices, to: string, subject: string, path: string, purpose: string, userId: number, extra: Record<string, string> = {}) {
-  return prepareAccountMail(ports, { to, subject, path, purpose, userId, extra }, {
+  return prepareAccountMail(ports, { to, subject, path, purpose, userId, extra: purpose === AUTH_ONE_TIME_PURPOSES.emailVerify ? { ...extra, address: hashOneTimeToken(to, services.config.tokenPepper) } : extra }, {
     issue: () => generateOneTimeToken(services.config.tokenPepper),
     store: (ports, token) => runAuthWrite(ports, token.userId, async (ports) => {
-      const persist = (ports: BusinessRequestPorts) => ports.database.model(AuthOneTimeToken).create({ purpose: token.purpose, user_id: token.userId, token_hash: token.hash, expires_at: authTimestamp(ports, token.expiresAt) });
-
-      if (token.purpose !== AUTH_ONE_TIME_PURPOSES.passwordReset) {
-        await persist(ports);
-
-        return;
-      }
-
-      await runWithLockedAccount(ports, token.userId, async (account, ports) => {
-        if (!account) {
-          throw new Error("Token account no longer exists.");
-        }
-
-        await ports.database.model(AuthOneTimeToken).repository().deleteWhere({ where: { user_id: token.userId, purpose: token.purpose } });
-        await persist(ports);
-      });
+      await ports.database.model(AuthOneTimeToken).repository().deleteWhere({ where: { user_id: token.userId, purpose: token.purpose } });
+      await ports.database.model(AuthOneTimeToken).create({ purpose: token.purpose, user_id: token.userId, token_hash: token.hash, expires_at: authTimestamp(ports, token.expiresAt) });
     }),
     sign: (path, ttl, parameters) => absoluteTemporarySignedUrl(path, ttl, parameters, services.config.appUrl, services.config.signatureSecret),
   });
 }
 
-async function issueSignedAuthMail(ports: BusinessRequestPorts, services: StarterAuthServices, to: string, subject: string, path: string, purpose: string, userId: number, extra: Record<string, string> = {}) {
-  const message = await prepareSignedAuthMail(ports, services, to, subject, path, purpose, userId, extra);
+function issueSignedAuthMail(ports: BusinessRequestPorts, services: StarterAuthServices, request: Request, target: string | { id: string | number; authVersion?: number }, path: string) {
+  return requestAccountMail<BusinessRequestPorts>(request, target, {
+    admit: services.credentialAdmission,
+    lookup: email => createStarterAuthDirectory(ports).findByEmail(email),
+    lock: (id, work) => runWithLockedAccount(ports, id, work),
+    issue: async (child, id, email, verification) => {
+      const message = verification
+        ? await prepareSignedAuthMail(child, services, email, "Verify your email", path, AUTH_ONE_TIME_PURPOSES.emailVerify, id, { id: String(id) })
+        : await prepareSignedAuthMail(child, services, email, "Reset your password", path, AUTH_ONE_TIME_PURPOSES.passwordReset, id, { email });
 
-  await deferAuthEffect(ports, () => services.mail.send(message));
+      await deferAuthEffect(child, () => services.mail.send(message));
+    },
+  });
 }
 
 async function createRegistration(ports: BusinessRequestPorts, ${verify ? 'services' : '_services'}: StarterAuthServices, credentials: { name: string; email: string; password: string }${verify ? ', verificationPath: string' : ''}) {
@@ -141,10 +136,6 @@ async function consumeSignedAuthToken(ports: BusinessRequestPorts, services: Sta
   }
 
   return runAuthWrite(ports, hashOneTimeToken(token, services.config.tokenPepper), async (ports) => {
-    if (purpose !== AUTH_ONE_TIME_PURPOSES.passwordReset) {
-      return consumeOneTimeToken(ports.database, purpose, token, services.config.tokenPepper);
-    }
-
     const candidate = await ports.database.model(AuthOneTimeToken).where({ purpose, token_hash: hashOneTimeToken(token, services.config.tokenPepper) }).first();
 
     if (!candidate) {
@@ -152,14 +143,19 @@ async function consumeSignedAuthToken(ports: BusinessRequestPorts, services: Sta
     }
 
     return runWithLockedAccount(ports, Number(candidate.get("user_id")), async (account, ports) => {
-      if (!account) {
+      const parameters = new URL(request.url).searchParams;
+      const verification = purpose === AUTH_ONE_TIME_PURPOSES.emailVerify;
+
+      if (!account?.is_active || !account.email || (verification
+        ? account.email_verified_at || parameters.get("address") !== hashOneTimeToken(account.email, services.config.tokenPepper)
+        : parameters.get("email") !== account.email)) {
         return null;
       }
 
       const userId = await consumeOneTimeToken(ports.database, purpose, token, services.config.tokenPepper);
 
       if (userId !== null) {
-        await ports.database.model(AuthOneTimeToken).repository().deleteWhere({ where: { purpose, user_id: userId } });
+        await ports.database.model(AuthOneTimeToken).repository().deleteWhere({ where: { purpose, user_id: userId, ...(verification ? { consumed_at: null } : {}) } });
       }
 
       return userId;
@@ -213,6 +209,8 @@ async function completeSignedPasswordReset(ports: BusinessRequestPorts, services
     return false;
   }
 
+  const hashed = await hashPassword(password);
+
   const completed = await completeAccountToken(ports, request, AUTH_ONE_TIME_PURPOSES.passwordReset, {
     transaction: runAuthTransaction, consume: (ports, request, purpose) => consumeSignedAuthToken(ports, services, request, purpose),
     update: (ports, userId) => runAuthWrite(ports, userId, async (ports) => {
@@ -222,7 +220,7 @@ async function completeSignedPasswordReset(ports: BusinessRequestPorts, services
         throw new Error("Reset account no longer exists.");
       }
 
-${plan.layers.passkeys ? '      await forgetPasskeys(ports.database, userId);\n' : ''}      await user.update({ password: await hashPassword(password) });
+${plan.layers.passkeys ? '      await forgetPasskeys(ports.database, userId);\n' : ''}      await user.update({ password: hashed });
       await revokeStoredUserSessions(ports.database, userId, { incrementAuthVersion: true });
     }),
   });

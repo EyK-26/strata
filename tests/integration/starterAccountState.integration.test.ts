@@ -25,6 +25,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../helpers/freePort.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../helpers/jsonCsrf';
@@ -158,7 +159,7 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 			throw new Error('Dedicated Postgres roles required');
 		}
 
-		control = new SQL(adminSource);
+		control = new SQL(postgresUrlOptions(adminSource));
 		await control.unsafe(`CREATE DATABASE ${name}`);
 		created = true;
 		const a = new URL(adminSource),
@@ -174,7 +175,7 @@ async function withApp(tenancy: 'rls', verify: (app: string, admin: SQL) => Prom
 			process.env.OPERATIONS_DATABASE_URL = operations.url;
 		}
 
-		admin = new SQL(a.href);
+		admin = new SQL(postgresUrlOptions(a.href));
 		const { migrate } = await import(join(app, 'src/db/migrate.ts'));
 
 		await migrate();
@@ -939,6 +940,7 @@ for (const tenancy of ['rls'] as const) {
 				};
 
 				const services = {
+					credentialAdmission: async () => undefined,
 					events: new AuthEvents({ info: capture, warn: capture }),
 					mfaSecrets: createMfaSecretCodec(process.env),
 					config: {
@@ -998,6 +1000,15 @@ for (const tenancy of ['rls'] as const) {
 						);
 
 					// The actual password verification boundary must hold neither the lookup transaction nor its row.
+					const assertReleased = async () => {
+						const [open] = await admin.unsafe(
+							"SELECT count(*) AS count FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND usename=$1 AND pid<>pg_backend_pid() AND xact_start IS NOT NULL",
+							[decodeURIComponent(new URL(runtimeSource ?? '').username)],
+						);
+
+						expect(Number(open?.count)).toBe(0);
+					};
+
 					const verify = Bun.password.verify.bind(Bun.password);
 
 					for (const mutation of [
@@ -1009,12 +1020,7 @@ for (const tenancy of ['rls'] as const) {
 						const spy = spyOn(Bun.password, 'verify').mockImplementation(async (plain, stored) => {
 							if (plain === password) {
 								checked = true;
-								const [open] = await admin.unsafe(
-									"SELECT count(*) AS count FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND usename=$1 AND pid<>pg_backend_pid() AND xact_start IS NOT NULL",
-									[decodeURIComponent(new URL(runtimeSource ?? '').username)],
-								);
-
-								expect(Number(open?.count)).toBe(0);
+								await assertReleased();
 								await admin.begin(async (transaction) => {
 									await transaction.unsafe("SET LOCAL lock_timeout='1s'");
 									await transaction.unsafe(mutation, [id]);
@@ -1043,11 +1049,9 @@ for (const tenancy of ['rls'] as const) {
 							workflows.issueSignedAuthMail(
 								ports,
 								services,
-								'member@example.test',
-								'Reset',
+								new Request('http://app.test/forgot-password'),
+								userId === id ? email : String(neighbor.get('email')),
 								'/reset-password',
-								'password_reset',
-								userId,
 							),
 						);
 
@@ -1070,6 +1074,40 @@ for (const tenancy of ['rls'] as const) {
 
 						return new Request(link);
 					};
+
+					const resend = () =>
+						invoke((ports) =>
+							workflows.issueSignedAuthMail(
+								ports,
+								services,
+								new Request('http://app.test/email/verification-notification'),
+								{ id, authVersion: 0 },
+								'/email/verify',
+							),
+						);
+
+					const verifyLink = (link: Request) =>
+						invoke((ports) => workflows.completeSignedEmailVerification(ports, services, link));
+
+					await resend();
+					const superseded = request();
+
+					await resend();
+					const current = request();
+
+					expect(await verifyLink(superseded)).toBe(false);
+					await admin.unsafe("UPDATE users SET email='new@example.test' WHERE id=$1", [id]);
+					expect(await verifyLink(current)).toBe(false);
+					await admin.unsafe('UPDATE users SET email=$1 WHERE id=$2', [email, id]);
+					await resend();
+					const latest = request();
+
+					expect(await verifyLink(latest)).toBe(true);
+					expect(await verifyLink(latest)).toBe(false);
+					const delivered = mails.length;
+
+					await resend();
+					expect(mails).toHaveLength(delivered);
 
 					await issue(neighborId);
 					await Promise.all([issue(id), issue(id)]);
@@ -1098,7 +1136,7 @@ for (const tenancy of ['rls'] as const) {
 					expect(await count(id)).toBe(1);
 					expect(await count(neighborId)).toBe(1);
 					await admin.unsafe(
-						"INSERT INTO auth_one_time_tokens (purpose,user_id,token_hash,expires_at) SELECT purpose,user_id,'sibling-hash',expires_at FROM auth_one_time_tokens WHERE user_id=$1 LIMIT 1",
+						"INSERT INTO auth_one_time_tokens (purpose,user_id,token_hash,expires_at) SELECT purpose,user_id,'sibling-hash',expires_at FROM auth_one_time_tokens WHERE user_id=$1 AND purpose='password_reset' LIMIT 1",
 						[id],
 					);
 					await admin.unsafe(
@@ -1114,7 +1152,20 @@ for (const tenancy of ['rls'] as const) {
 						await admin.unsafe('DROP FUNCTION reject_password_workflow()');
 					}
 					expect(await count(id)).toBe(2);
-					expect(await reset(second)).toBe(true);
+					const hashNative = Bun.password.hash.bind(Bun.password);
+
+					const hashSpy = spyOn(Bun.password, 'hash').mockImplementation(async (plain, options) => {
+						await assertReleased();
+
+						return hashNative(plain, options);
+					});
+
+					try {
+						expect(await reset(second)).toBe(true);
+						expect(hashSpy).toHaveBeenCalledTimes(1);
+					} finally {
+						hashSpy.mockRestore();
+					}
 					expect(await count(id)).toBe(0);
 					expect(await count(neighborId)).toBe(1);
 					expect(await reset(second)).toBe(false);
