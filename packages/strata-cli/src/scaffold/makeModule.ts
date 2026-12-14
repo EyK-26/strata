@@ -42,10 +42,6 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 
 	const [name] = parsed;
 
-	if (!name) {
-		throw new Error('make:module requires a name.');
-	}
-
 	const moduleSlug = toKebabCase(name);
 
 	const moduleName = toPascalCase(name);

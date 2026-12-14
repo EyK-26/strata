@@ -14,7 +14,7 @@ import * as bound from '@getstrata/core/database/boundConnection';
 import {
 	// @ts-expect-error global binder retired while explicit constructor remains
 	bindBunSql,
-	type createBunSqlPool,
+	createBunSqlPool,
 	type CreateBunSqlPoolOptions,
 } from '@getstrata/core/database/bunSql';
 // @ts-expect-error retired registry subpath
@@ -25,7 +25,10 @@ import * as named from '@getstrata/core/database/namedConnections';
 import * as repository from '@getstrata/core/database/repositoryConnection';
 
 export function retiredPersistenceTypeSurface(options: CreateBunSqlPoolOptions) {
-	const poolConstructor: typeof createBunSqlPool = core.createBunSqlPool;
+	const poolConstructor = createBunSqlPool;
+
+	// @ts-expect-error pool construction belongs to the dedicated adapter subpath
+	core.createBunSqlPool;
 
 	const proxy: typeof createDatabaseQueryProxy = core.createDatabaseQueryProxy;
 

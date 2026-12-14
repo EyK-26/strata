@@ -1,0 +1,143 @@
+import type { AppRouteMap, ModuleRouteContext } from '@getstrata/bootstrap/contracts';
+import type { BusinessRouteHandler } from '@getstrata/bootstrap/persistenceContracts';
+import { ConflictError } from '@getstrata/core/errors/http';
+import { createMailDriver } from '@getstrata/core/mail/mailer';
+import { transformImageContents } from '@getstrata/core/media/imageTransform';
+import {
+	createNotificationDelivery,
+	Notification,
+	NotificationDispatcher,
+} from '@getstrata/core/notifications';
+import { Schedule } from '@getstrata/core/scheduler/schedule';
+
+import type { BootstrappedApp } from './bootstrap/createApp.ts';
+
+const catalog: BusinessRouteHandler = async (_request, { database }) => {
+	const products = await database.execute({
+		text: 'SELECT p.id,c.name,p.stock,octet_length(p.thumbnail) AS bytes FROM products p JOIN categories c USING(tenant_id) WHERE c.id=p.category_id',
+		params: [],
+	});
+	return Response.json(products);
+};
+
+const upload: BusinessRouteHandler = async (request, { database, established }) => {
+	const member = established.memberships.find((m) => m.organization_id === established.tenant.id);
+	if (
+		(member?.role !== 'owner' && member?.role !== 'admin') ||
+		!established.auth.user?.abilities?.includes('workspace:manage')
+	)
+		return new Response(null, { status: 403 });
+	const file = (await request.formData()).get('photo');
+	if (!(file instanceof File)) return new Response(null, { status: 422 });
+	const image = await transformImageContents(await file.bytes(), {
+		width: 128,
+		format: 'webp',
+		contentType: file.type,
+	});
+	const products = await database.execute({
+		text: 'UPDATE products SET thumbnail=$1 WHERE id=$2 RETURNING id',
+		params: [image.body, new URL(request.url).searchParams.get('product')],
+	});
+	return new Response(null, { status: products.length ? 204 : 404 });
+};
+
+const checkout: BusinessRouteHandler = async (request, { auth, database, established }) => {
+	const user = await auth.requireUser(request);
+	const { product, reference } = (await request.json()) as { product: number; reference: string };
+	if (!Number.isSafeInteger(product) || typeof reference !== 'string' || !reference)
+		return new Response(null, { status: 422 });
+	return database.transaction(async (tx) => {
+		const sold = await tx.execute({
+			text: 'UPDATE products SET stock=stock-1 WHERE id=$1 AND stock>0 RETURNING id',
+			params: [product],
+		});
+		if (!sold.length) throw new ConflictError('Unavailable');
+		const [order] = await tx.execute({
+			text: 'INSERT INTO orders(tenant_id,product_id,user_id,reference) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,reference) DO NOTHING RETURNING id',
+			params: [established.tenant.id, product, user.id, reference],
+		});
+		if (!order) throw new ConflictError('Duplicate reference');
+		return Response.json(order, { status: 201 });
+	});
+};
+
+export function shopRoutes({ kernel }: ModuleRouteContext): AppRouteMap {
+	return {
+		'/api/products': {
+			GET: kernel.route(catalog, { auth: 'required' }),
+			POST: kernel.route(upload, { auth: 'required' }),
+		},
+		'/api/orders': { POST: kernel.route(checkout, { auth: 'required' }) },
+	};
+}
+
+type Receipt = { email: string; id: number; reference: string };
+class OrderReceipt extends Notification {
+	constructor(readonly reference: string) {
+		super();
+	}
+	override via() {
+		return ['mail'];
+	}
+	override toMail() {
+		return {
+			subject: 'Order received',
+			body: 'Your order ' + this.reference + ' has been placed.',
+		};
+	}
+}
+
+export function registerReceipts(app: BootstrappedApp, environment: NodeJS.ProcessEnv) {
+	const dispatcher = new NotificationDispatcher(createMailDriver(environment));
+	const resolve = ({ email, id, reference }: Receipt) => ({
+		dispatcher,
+		notifiable: { getNotificationKey: () => id, routeNotificationFor: () => email },
+		notification: new OrderReceipt(reference),
+	});
+	const delivery = createNotificationDelivery<Receipt>({
+		name: 'shop.receipt',
+		registry: app.registry,
+		resolve,
+	});
+	return async (payload: Receipt) => {
+		const { notifiable, notification } = resolve(payload);
+		await dispatcher.queue(notifiable, notification, { queue: app.queue, delivery, payload });
+	};
+}
+
+// Mark only accepted deliveries. A crash between enqueue and commit can
+// redeliver a receipt, so consumers should treat the reference as stable.
+export function receiptSchedule(
+	app: BootstrappedApp,
+	tenantId: number,
+	enqueue: ReturnType<typeof registerReceipts>,
+) {
+	return new Schedule().command(
+		'* * * * *',
+		'receipts-' + tenantId,
+		async ({ assertOwnership }) => {
+			await app.invoke(
+				{
+					kind: 'command',
+					actor: { kind: 'system', policy: 'shop.receipts' },
+					tenant: { id: tenantId },
+				},
+				({ database, policy }) =>
+					policy.run(database, { kind: 'tenant', tenantId }, async (tx) => {
+						const orders = await tx.execute<Receipt & { order_id: number }>({
+							text: 'SELECT u.email,u.id,o.reference,o.id AS order_id FROM orders o JOIN users u ON u.id=o.user_id WHERE o.queued_at IS NULL FOR UPDATE OF o SKIP LOCKED',
+							params: [],
+						});
+						for (const { order_id, ...receipt } of orders) {
+							await assertOwnership();
+							await enqueue(receipt);
+							await tx.execute({
+								text: 'UPDATE orders SET queued_at=now() WHERE id=$1',
+								params: [order_id],
+							});
+						}
+					}),
+			);
+		},
+	);
+}

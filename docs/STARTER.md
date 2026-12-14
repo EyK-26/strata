@@ -121,7 +121,6 @@ src/
   policies/               Resource policies when needed
   routes/api.ts           API routes and middleware
   routes/web.ts           Browser routes and middleware
-  routes/index.ts         Startup route composition
   db/migrations/          Explicit schema changes
   config/                 App configuration
 ```

@@ -258,7 +258,6 @@ export interface AppDefinition<A extends ApplicationAuthServices> {
 	readonly frontend: FrontendMode;
 	/** Render a page using the application's server-side component registry. */
 	readonly renderPage?: PageRenderer;
-	readonly views?: boolean;
 	/** Replace the default view provider using the frozen environment for this boot. */
 	readonly createViewProvider?: (
 		environment: Readonly<Record<string, string | undefined>>,
@@ -1069,6 +1068,36 @@ export async function serveApplication(
 
 export { CORE_QUEUE_TOKEN as APPLICATION_QUEUE } from '@getstrata/core/contracts/serviceTokens';
 export { APPLICATION_BILLING, APPLICATION_WEBHOOKS } from './application/services';
+
+/** Register application routes alongside discovered modules, using the same middleware. */
+export function applicationRoutes({
+	api,
+	web,
+}: {
+	readonly api: NonNullable<AppModule['routes']>;
+	readonly web: NonNullable<AppModule['webRoutes']>;
+}): typeof buildApplicationRoutes {
+	return (dependencies, modules, options) =>
+		buildApplicationRoutes(
+			dependencies,
+			[...modules, { name: 'application', routes: api, webRoutes: web }],
+			options,
+		);
+}
+
+/** Check the required migration in the application's ordinary database scope. */
+export function readyAfterMigration(name: string) {
+	return async (
+		database: Pick<import('@getstrata/core/database/session').DatabaseSession, 'execute'>,
+	) => {
+		const applied = await database.execute({
+			text: 'SELECT name FROM framework_migrations WHERE name = $1',
+			params: [name],
+		});
+
+		return applied.length === 1;
+	};
+}
 
 export function buildApplicationRoutes(
 	dependencies: import('./contracts').AppDependencies,

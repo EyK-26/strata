@@ -5,8 +5,7 @@ function renderDatabaseTs(_projectName = 'strata', plan?: StarterFeaturePlan): s
 		? `\n    environment.OPERATIONS_DATABASE_URL ??= config.defaults.OPERATIONS_DATABASE_URL;`
 		: '';
 
-	return `import type { DatabaseSession, TransactionSession } from "@getstrata/core/database/session";
-import { resolveDatabaseOptions } from "@getstrata/bootstrap/databaseCommands";
+	return `import { resolveDatabaseOptions } from "@getstrata/bootstrap/databaseCommands";
 import { isProductionEnv } from "@getstrata/core/runtime/appEnv";
 import config from "../config/app.ts";
 
@@ -24,16 +23,6 @@ export function databaseEnvironment(input: Readonly<Record<string, string | unde
 /** Copy configuration once at composition; opening and closing belong to the Application. */
 export function databaseOptions(environment: Readonly<Record<string, string | undefined>> = process.env) {
   return resolveDatabaseOptions(databaseEnvironment(environment), { driver: "pgsql" });
-}
-
-export async function pingDatabase(selected: DatabaseSession | TransactionSession): Promise<boolean> {
-  try {
-    await selected.execute({ text: "SELECT 1", params: [] });
-
-    return true;
-  } catch {
-    return false;
-  }
 }
 `;
 }

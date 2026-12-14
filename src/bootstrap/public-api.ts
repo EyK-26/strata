@@ -7,6 +7,8 @@ export {
 	type ApplicationAuthServices,
 	type BootstrapOptions,
 	type BootstrappedApp,
+	applicationRoutes,
+	readyAfterMigration,
 	buildApplicationRoutes,
 	defineApp,
 	serveApplication,

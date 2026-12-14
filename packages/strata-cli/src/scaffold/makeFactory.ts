@@ -12,22 +12,11 @@ async function makeFactoryCommand(...args: string[]): Promise<void> {
 
 	const [name] = parsed;
 
-	if (!name) {
-		throw new Error('make:factory requires a model name.');
-	}
-
 	const classParts = name.split('/').map(toPascalCase);
 
 	const modelName = classParts.join('');
 
-	const filePath = join(
-		process.cwd(),
-		'src',
-		'db',
-		'factories',
-		...classParts.slice(0, -1),
-		`${classParts.at(-1)}Factory.ts`,
-	);
+	const filePath = join(process.cwd(), ...factorySegments(classParts));
 
 	if (await Bun.file(filePath).exists()) {
 		throw new Error(`Factory already exists: ${filePath}`);
@@ -59,6 +48,32 @@ async function makeFactoryCommand(...args: string[]): Promise<void> {
 		);
 	}
 
+	const { segments, content, label } = factoryScaffold(
+		classParts,
+		recordPath,
+		candidates.indexOf(recordPath) < 2,
+	);
+
+	const path = await writeScaffoldFile(segments, content, label);
+
+	console.log(`Created factory: ${path}`);
+}
+
+function factorySegments(classParts: string[]) {
+	return ['src', 'db', 'factories', ...classParts.slice(0, -1), `${classParts.at(-1)}Factory.ts`];
+}
+
+function factoryScaffold(
+	classParts: string[],
+	recordPath = `${join(process.cwd(), 'src', 'models', ...classParts)}.ts`,
+	modelClass = true,
+) {
+	const segments = factorySegments(classParts);
+
+	const filePath = join(process.cwd(), ...segments);
+
+	const modelName = classParts.join('');
+
 	let recordImport = relative(dirname(filePath), recordPath).split(sep).join('/');
 
 	if (!recordImport.startsWith('.')) {
@@ -67,11 +82,11 @@ async function makeFactoryCommand(...args: string[]): Promise<void> {
 
 	const content = `import { createFactory, type FactoryPersist } from "@getstrata/core/database/factory";
 ${
-	candidates.indexOf(recordPath) < 2
+	modelClass
 		? `import type { ModelAttributes } from "@getstrata/core/database/model";
-import type { ${modelName} } from "${recordImport}";
+import type { ${modelName} as FactoryModel } from "${recordImport}";
 
-type ${modelName}Record = ModelAttributes<${modelName}>;`
+type ${modelName}Record = ModelAttributes<FactoryModel>;`
 		: `import type { ${modelName}Record } from "${recordImport}";`
 }
 
@@ -83,8 +98,7 @@ function create${modelName}Factory(definition: () => ${modelName}Record, persist
 export { create${modelName}Factory };
 `;
 
-	await writeScaffoldFile(relative(process.cwd(), filePath).split(sep), content, 'Factory');
-	console.log(`Created factory: ${filePath}`);
+	return { segments, content, label: 'Factory' };
 }
 
-export { makeFactoryCommand };
+export { factoryScaffold, makeFactoryCommand };

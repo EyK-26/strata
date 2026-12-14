@@ -1,7 +1,11 @@
 import { pluralize } from '@getstrata/core/database/inflection';
 
-import { scaffoldNameParts, writeScaffoldFile } from './scaffoldFile';
-import { toKebabCase, toPascalCase } from './utils';
+import { seederScaffold } from './makeApplication';
+import { controllerScaffold } from './makeController';
+import { factoryScaffold } from './makeFactory';
+import { renderTableMigration } from './renderTableMigration';
+import { scaffoldNameParts, writeScaffoldFiles } from './scaffoldFile';
+import { scaffoldChoices, timestampForFilename, toKebabCase, toPascalCase } from './utils';
 
 function modelIdentifier(value: string, option: string): string {
 	if (
@@ -14,18 +18,92 @@ function modelIdentifier(value: string, option: string): string {
 	return value;
 }
 
+const shortFlags = new Map([
+	['m', 'migration'],
+	['f', 'factory'],
+	['s', 'seeder'],
+	['c', 'controller'],
+]);
+
+function modelOptions(args: string[]) {
+	const options = new Map<string, string>();
+
+	for (const arg of args) {
+		const flags = /^-[mfsc]+$/.test(arg)
+			? [...arg.slice(1)].map((flag) => `--${shortFlags.get(flag)}`)
+			: [arg];
+
+		for (const flag of flags) {
+			const match =
+				/^--(?:(table|primary-key|key-type)=(.*)|(migration|factory|seeder|controller|resource))$/.exec(
+					flag,
+				);
+
+			const name = match?.[1] ?? match?.[3];
+
+			if (!name || options.has(name)) {
+				throw new Error(`Unsupported or duplicate make:model option: ${arg}. Use --help.`);
+			}
+
+			options.set(name, match?.[2] ?? '');
+		}
+	}
+
+	return options;
+}
+
+function migrationScaffold(table: string, key: string, keyType: string, tenancy?: string) {
+	if (tenancy !== undefined && tenancy !== 'none' && tenancy !== 'rls') {
+		throw new Error(
+			`make:model --migration does not implement ${tenancy} tenancy. Use make:migration to define the schema explicitly.`,
+		);
+	}
+
+	const rls = tenancy === 'rls';
+
+	const index = `${table}_tenant_id_${key}_idx`;
+
+	if (table.length > 63 || key.length > 63 || (rls && index.length > 63)) {
+		throw new Error('Migration identifiers must fit the PostgreSQL 63-byte limit.');
+	}
+
+	if (rls && (key === 'tenant_id' || table !== table.toLowerCase())) {
+		throw new Error(
+			'RLS migrations require a lowercase table and a primary key distinct from tenant_id.',
+		);
+	}
+
+	const migrationName = `${timestampForFilename()}_create_${table}`;
+
+	const primaryKey = `"${key}" ${keyType === 'string' ? 'TEXT' : 'SERIAL'} PRIMARY KEY`;
+
+	return {
+		segments: ['src', 'db', 'migrations', `${migrationName}.ts`],
+		content: renderTableMigration(
+			migrationName,
+			table,
+			primaryKey,
+			rls ? { index, key: `"${key}"`, extraColumns: '' } : undefined,
+		),
+		label: 'Migration',
+	};
+}
+
 async function makeModelCommand(...args: string[]): Promise<void> {
 	if (args.includes('--help') || args.includes('-h')) {
 		console.log(
-			'Usage: strata make:model <Name|Group/Name> [--table=name] [--primary-key=id] [--key-type=number|string]',
+			'Usage: strata make:model <Name|Group/Name> [--table=name] [--primary-key=id] [--key-type=number|string] [-mfsc] [--resource]',
 		);
 		console.log('Creates a model class in src/models; add fields and $fillable values as needed.');
-		console.log('No schema changes: run strata make:migration <name> separately.');
+		console.log('-m --migration, -f --factory, -s --seeder, -c --controller. Combine as -mfsc.');
+		console.log(
+			'--resource creates a resource controller. Without -m, run strata make:migration separately.',
+		);
 
 		return;
 	}
 
-	const names = args.filter((value) => !value.startsWith('--'));
+	const names = args.filter((value) => !value.startsWith('-'));
 
 	if (names.length > 1) {
 		throw new Error('make:model accepts one model name.');
@@ -33,19 +111,7 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 
 	const parts = scaffoldNameParts(names[0], 'make:model');
 
-	const options = new Map<string, string>();
-
-	for (const arg of args.filter((value) => value.startsWith('--'))) {
-		const match = /^--(table|primary-key|key-type)=(.*)$/.exec(arg);
-
-		if (!match?.[1] || options.has(match[1])) {
-			throw new Error(
-				`Unsupported or duplicate make:model option: ${arg}; use --help. Migrations use make:migration separately.`,
-			);
-		}
-
-		options.set(match[1], match[2] ?? '');
-	}
+	const options = modelOptions(args.filter((value) => value.startsWith('-')));
 
 	if (['index', 'register'].includes((parts.at(-1) ?? '').toLowerCase())) {
 		throw new Error('make:model name is reserved for model discovery orchestration.');
@@ -68,6 +134,15 @@ async function makeModelCommand(...args: string[]): Promise<void> {
 		throw new Error('--key-type must be number or string; UUID model keys use string.');
 	}
 
+	const resource = options.has('resource');
+
+	const migration = options.has('migration');
+
+	const choices = migration || resource ? await scaffoldChoices() : undefined;
+
+	const tenantField =
+		migration && choices?.tenancy === 'rls' ? '\n    tenant_id: field.number(),' : '';
+
 	const fillable = keyType === 'string' ? JSON.stringify(key) : '';
 
 	const content = `import { defineModel, field } from "@getstrata/core/database/model";
@@ -76,7 +151,7 @@ class ${className} extends defineModel({
   table: "${table}",
   primaryKey: "${key}",
   fields: {
-    ${key}: field.${keyType}(),
+    ${key}: field.${keyType}(),${tenantField}
   },
 }) {
   static $fillable = [${fillable}] as const;
@@ -86,18 +161,45 @@ class ${className} extends defineModel({
 export { ${className} };
 `;
 
-	const path = await writeScaffoldFile(
-		['src', 'models', ...classParts.slice(0, -1), `${classParts.at(-1)}.ts`],
-		content,
-		'Model',
-	);
+	const files = [
+		{
+			segments: ['src', 'models', ...classParts.slice(0, -1), `${classParts.at(-1)}.ts`],
+			content,
+			label: 'Model',
+		},
+	];
 
-	console.log(`Created model: ${path}`);
+	if (migration) {
+		files.push(migrationScaffold(table, key, keyType, choices?.tenancy));
+	}
+
+	if (options.has('factory')) {
+		files.push(factoryScaffold(classParts));
+	}
+
+	const name = parts.join('/');
+
+	if (options.has('seeder')) {
+		files.push(seederScaffold(name));
+	}
+
+	if (options.has('controller') || resource) {
+		files.push(controllerScaffold(name, resource, choices?.views === true));
+	}
+
+	await writeScaffoldFiles(files);
+
+	for (const file of files) {
+		console.log(`Created ${file.label.toLowerCase()}: ${file.segments.join('/')}`);
+	}
+
 	console.log(
 		'Add the exported class to src/models/register.ts modelDefinitions (passed to defineApp({ models })).',
 	);
 	console.log(
-		`Next: strata make:migration create_${table}; define schema explicitly before strata migrate.`,
+		migration
+			? 'Review the generated schema before strata migrate.'
+			: `Next: strata make:migration create_${table}; define schema explicitly before strata migrate.`,
 	);
 }
 

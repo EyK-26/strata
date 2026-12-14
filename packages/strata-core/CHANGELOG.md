@@ -2,6 +2,7 @@
 
 ## 7.0.0
 
+- Import pool construction, connection creation and connection context helpers from their dedicated database subpaths.
 - Use PostgreSQL for persistence and Redis Streams for distributed jobs. Start with a fresh schema and drain old queues before upgrading.
 - Keep transaction ownership explicit. Query and relationship operations use the current database session. Cache invalidation and queue replay respect application and tenant boundaries.
 - Use named, expiring token scopes, live account checks and Bun Argon2id for new passwords. Import low-level utilities from their documented subpaths.

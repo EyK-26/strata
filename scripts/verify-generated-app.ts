@@ -486,6 +486,21 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
 					['make:listener', 'AuthoringProbeCreated', 'authoring-probes.created'],
 					['make:view', 'authoring-probe/index'],
 					['make:module', 'scaffold-product'],
+					['make:middleware', 'Trace'],
+					['make:event', 'OrderPlaced'],
+					['make:notification', 'OrderShipped'],
+					['make:mail', 'Invoice'],
+					['make:seeder', 'Product'],
+					['make:provider', 'Catalog'],
+					['make:command', 'RefreshCatalog'],
+					['make:resource', 'Order'],
+					['make:test', 'Orders'],
+					['make:test', 'Pricing', '--unit'],
+					['make:rule', 'Reference'],
+					['make:exception', 'Unavailable'],
+					['make:observer', 'Stock'],
+					['make:model', 'Shop/Order', '-mfsc', '--resource'],
+					['make:controller', 'ProductsController', '--resource'],
 				] as const) {
 					const scaffold = await run(
 						['bun', 'x', '--no-install', 'strata', command, ...args],
@@ -567,8 +582,13 @@ export function commitContract(database: DatabaseSession, transaction: Transacti
       const bootstrap = await import("@getstrata/bootstrap");
       const composition = await import("@getstrata/bootstrap/application");
       const tokens = await import("@getstrata/core/contracts/serviceTokens");
-      for (const key of ["defineApp", "APPLICATION_QUEUE", "APPLICATION_BILLING", "APPLICATION_WEBHOOKS"]) {
-        if (bootstrap[key] !== composition[key]) throw new Error("Application import identity differs: " + key);
+      const { StockObserver, StockObserverService } = await import("./src/observers/StockObserver.ts");
+      if (StockObserverService.token !== StockObserver || typeof StockObserverService.value.created !== "function") throw new Error("Broken observer registration");
+      const { defineAuth } = await import("@getstrata/bootstrap/auth/accounts");
+      const { testEnvironment } = await import("@getstrata/bootstrap/testing");
+      if (!defineAuth({guards:["api"]}).token || testEnvironment({}, {rls:true}) !== undefined) throw new Error("Broken bootstrap conventions");
+      for (const key of ["defineApp", "applicationRoutes", "readyAfterMigration", "APPLICATION_QUEUE", "APPLICATION_BILLING", "APPLICATION_WEBHOOKS"]) {
+        if (!composition[key] || bootstrap[key] !== composition[key]) throw new Error("Application import identity differs: " + key);
       }
       if (composition.APPLICATION_QUEUE !== tokens.CORE_QUEUE_TOKEN) throw new Error("Queue consumer token differs");
       const core = await import("@getstrata/core");

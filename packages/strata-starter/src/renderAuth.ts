@@ -23,17 +23,11 @@ export const { createAccountDirectory: createStarterAuthDirectory, withAuthIdent
 function renderAuthConfig(plan: StarterFeaturePlan): string {
 	const d = plan.decisions;
 
-	return `import type { AuthRuntimeFeatures } from "@getstrata/bootstrap/auth/runtimeConfig";
-import type { MetadataAuthOptions } from "@getstrata/bootstrap/providers/auth";
+	return `import { defineAuth } from "@getstrata/bootstrap/auth/accounts";
 ${d.saml ? 'import { readSamlEnvOptions } from "@getstrata/core/auth/saml/samlServiceProvider";\n' : ''}${d.tenantUsers ? 'import type { WorkspaceGrants } from "@getstrata/bootstrap/membershipService";\n\n// Extra grants on top of ordinary application abilities. Platform roles never select these.\nexport const workspaceGrants = {\n  owner: ["workspace:manage"],\n  admin: ["workspace:manage"],\n  member: [],\n} as const satisfies WorkspaceGrants;\n' : ''}
-export default {
-  guards: ${JSON.stringify(d.authMechanisms)},
-  users: ${d.users},
-  cookie: ${d.cookie},
-  token: ${d.token},
-  jwt: ${d.jwt},
-  signedUrls: ${d.signedUrls},${d.github ? '\n  github: true,' : ''}${d.oidc ? '\n  oidc: true,' : ''}${d.saml ? '\n  saml: readSamlEnvOptions,' : ''}${d.scim ? '\n  scim: true,' : ''}
-} as const satisfies AuthRuntimeFeatures & { guards: MetadataAuthOptions["mechanisms"] };
+export default defineAuth({
+  guards: ${JSON.stringify(d.authMechanisms)},${d.github ? '\n  github: true,' : ''}${d.oidc ? '\n  oidc: true,' : ''}${d.saml ? '\n  saml: readSamlEnvOptions,' : ''}${d.scim ? '\n  scim: true,' : ''}
+});
 `;
 }
 

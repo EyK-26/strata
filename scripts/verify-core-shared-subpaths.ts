@@ -51,6 +51,12 @@ const REQUIRED_SHARED_RUNTIME_EXPORTS: Record<string, readonly string[]> = {
 		'renderOutboxMetrics',
 	],
 	'database/bunSql': ['createBunSqlPool'],
+	'database/connection': ['createDatabaseConnection'],
+	'database/connectionContext': [
+		'getActiveDatabaseConnection',
+		'hasActiveDatabaseConnection',
+		'runWithDatabaseConnection',
+	],
 	'database/dialect': ['currentSqlDialect', 'sqlTimestamp', 'runWithSqlDialect'],
 	'http/loginThrottleMiddleware': [
 		'createLoginThrottleMiddleware',
@@ -222,6 +228,11 @@ try {
 	const barrel = await import(barrelPath);
 
 	for (const removed of [
+		'createBunSqlPool',
+		'createDatabaseConnection',
+		'getActiveDatabaseConnection',
+		'hasActiveDatabaseConnection',
+		'runWithDatabaseConnection',
 		'setNodeSamlLoaderForTests',
 		'resetMemoryThrottleForTests',
 		'resetMemoryLoginThrottleForTests',

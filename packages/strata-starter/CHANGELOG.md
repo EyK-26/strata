@@ -2,6 +2,7 @@
 
 ## 7.0.0
 
+- The frontend selects browser support. Edit API and web routes directly and keep the installed credentials in `src/config/auth.ts`.
 - Both `create-strata` and `@getstrata/starter` generate React session apps by default. Add `--api-tokens` for external clients or use `--frontend=api` for a token-only API. Remove the old `--auth` option.
 - Keep email verification and MFA enrollment available by default. Public signup is opt-in. Browser login and API token issuance are separate operations.
 - Add API tokens, OIDC, SAML or SCIM with the matching installer. Review conflicts and apply new migrations. Fresh CLI projects include formatting, checks and application testing instructions.

@@ -147,7 +147,7 @@ function scaffoldArguments(
 	command: string,
 	args: string[],
 	flags: string[] = [],
-): string[] | undefined {
+): [string, ...string[]] | undefined {
 	if (args.includes('--help') || args.includes('-h')) {
 		console.log(
 			`Usage: strata ${command} <Name>${command === 'make:listener' ? ' [event]' : ''}${flags.map((flag) => ` [${flag}]`).join('')}`,
@@ -184,7 +184,7 @@ function scaffoldArguments(
 
 	scaffoldNameParts(names[0], command);
 
-	return names;
+	return [names[0], ...names.slice(1)];
 }
 
 export { scaffoldArguments };

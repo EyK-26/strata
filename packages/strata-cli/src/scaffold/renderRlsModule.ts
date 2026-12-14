@@ -1,5 +1,7 @@
 import { pluralize } from '@getstrata/core/database/inflection';
 
+import { renderTableMigration } from './renderTableMigration';
+
 interface RlsModuleNames {
 	moduleSlug: string;
 	moduleName: string;
@@ -191,54 +193,11 @@ export function create${moduleName}Routes(kernel: HttpKernel) {
 		],
 	]);
 
-	const migration = `import { currentSqlDialect } from "@getstrata/core/database/dialect";
-import type { Migration } from "@getstrata/core/database/migrations/types";
-import { enableTenantRlsSql } from "@getstrata/core/tenant/enableTenantRls";
-
-const migration: Migration = {
-  name: "${migrationName}",
-
-  async up(db) {
-    if (currentSqlDialect().driver !== "pgsql") {
-      throw new Error("This migration requires PostgreSQL RLS.");
-    }
-
-    // One PostgreSQL query publishes the table and its policy atomically.
-    await db.unsafe([
-      'CREATE TABLE "${table}" (id SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenant(id), name VARCHAR(120) NOT NULL);',
-      'CREATE INDEX "${index}" ON "${table}" (tenant_id, id);',
-      enableTenantRlsSql("${table}"),
-    ].join("\\n"));
-  },
-
-  async down(db, context) {
-    if (currentSqlDialect().driver !== "pgsql") {
-      throw new Error("This migration requires PostgreSQL RLS.");
-    }
-
-    if (context?.operation === "fresh") {
-      await db.unsafe('DROP TABLE "${table}"');
-
-      return;
-    }
-
-    await db.unsafe(\`
-SET LOCAL row_security = off;
-DO $rollback$
-BEGIN
-  LOCK TABLE "${table}" IN ACCESS EXCLUSIVE MODE;
-  IF EXISTS (SELECT 1 FROM "${table}") THEN
-    RAISE EXCEPTION 'Cannot roll back ${table} while it contains data.';
-  END IF;
-  DROP TABLE "${table}";
-END
-$rollback$;
-\`);
-  },
-};
-
-export default migration;
-`;
+	const migration = renderTableMigration(migrationName, table, 'id SERIAL PRIMARY KEY', {
+		index,
+		key: 'id',
+		extraColumns: ', name VARCHAR(120) NOT NULL',
+	});
 
 	return { files, migration };
 }

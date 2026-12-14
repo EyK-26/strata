@@ -5,6 +5,13 @@ Read every section between your current version and the target before deploying.
 
 ## 6.x → 7.0
 
+Application handlers receive a selected database session. If you maintain a
+database adapter, import `createBunSqlPool` from `@getstrata/core/database/bunSql`
+and `createDatabaseConnection` from `@getstrata/core/database/connection`.
+The advanced `getActiveDatabaseConnection`, `hasActiveDatabaseConnection` and
+`runWithDatabaseConnection` helpers live in `@getstrata/core/database/connectionContext`.
+These five functions have left the core root export.
+
 Remove `--auth` from starter commands. Use the default React starter for browser
 sessions, add `--api-tokens` for external clients, or select `--frontend=api`
 for an API with opaque bearer tokens. Configure JWT explicitly when needed.

@@ -1,10 +1,23 @@
 import { expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	realpath,
+	rm,
+	symlink,
+	writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { scaffoldCommands } from '@getstrata/cli/scaffold';
+import {
+	makeControllerCommand,
+	makeModuleCommand,
+	scaffoldCommands,
+} from '@getstrata/cli/scaffold';
 
 import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli';
 
@@ -129,7 +142,10 @@ for (const option of [
 	'--primary-key=__proto__',
 	'--key-type=uuid',
 	'--force',
-	'--migration',
+	'--migrations',
+	'-mm',
+	'-mX',
+	'--factory=no',
 ]) {
 	test(`make:model rejects unsupported option ${option}`, () =>
 		workspace(async (_root, command) => {
@@ -182,3 +198,140 @@ test('make:model shares table inflection with ORM relation defaults', () =>
 			'table: "legacy_flock"',
 		);
 	}));
+
+test('make:model bundles nested companions with an inferred record and matching string key', () =>
+	workspace(async (root, command) => {
+		await command('Shop/Product', '-mfsc', '--primary-key=sku', '--key-type=string');
+		const read = (file: string) => readFile(join(root, 'src', file), 'utf8');
+
+		expect(await read('models/Shop/Product.ts')).toContain('static $fillable = ["sku"]');
+		const factory = await read('db/factories/Shop/ProductFactory.ts');
+
+		expect(factory).toContain(
+			'ShopProduct as FactoryModel } from "../../../models/Shop/Product.ts"',
+		);
+		expect(factory).toContain('type ShopProductRecord = ModelAttributes<FactoryModel>');
+		expect(await read('db/seeders/Shop/ProductSeeder.ts')).toContain('function ProductSeeder(');
+		const controller = await read('http/controllers/Shop/ProductController.ts');
+
+		expect(controller).toContain('readonly index');
+		expect(controller).not.toContain('readonly destroy');
+		const migrations = await readdir(join(root, 'src/db/migrations'));
+
+		expect(migrations).toEqual([expect.stringMatching(/^\d{14}_create_shop_products\.ts$/)]);
+		const schema = await read(`db/migrations/${migrations[0]}`);
+
+		expect(schema).toContain('CREATE TABLE "shop_products" ("sku" TEXT PRIMARY KEY)');
+		expect(schema).not.toContain('tenant_id');
+		expect(schema).toContain('Cannot roll back shop_products while it contains data');
+	}));
+
+test('make:model honors RLS for a bundled migration and excludes untrusted tenant assignment', () =>
+	workspace(async (root, command) => {
+		await mkdir(join(root, 'src/config'), { recursive: true });
+		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"rls",views:false};');
+		for (const option of [
+			'--primary-key=tenant_id',
+			'--table=MixedCase',
+			`--table=${'x'.repeat(50)}`,
+		]) {
+			await expect(command('Invoice', '-m', option)).rejects.toThrow(/RLS|PostgreSQL/);
+		}
+
+		await expect(makeModuleCommand('x'.repeat(50), '--rls')).rejects.toThrow(
+			'too long for PostgreSQL identifiers',
+		);
+		expect(await readdir(join(root, 'src'))).toEqual(['config']);
+		await command('Invoice', '--migration', '--factory', '--controller', '--seeder', '--resource');
+		const model = await readFile(join(root, 'src/models/Invoice.ts'), 'utf8');
+
+		expect(model).toContain('id: field.number(),\n    tenant_id: field.number(),');
+		expect(model).toContain('static $fillable = []');
+		const [file] = await readdir(join(root, 'src/db/migrations'));
+
+		const migration = await readFile(join(root, `src/db/migrations/${file}`), 'utf8');
+
+		expect(migration).toContain(
+			'CREATE TABLE "invoices" ("id" SERIAL PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenant(id)',
+		);
+		expect(migration).toContain('ON "invoices" (tenant_id, "id")');
+		expect(migration).toContain('enableTenantRlsSql("invoices")');
+		const controller = await readFile(
+			join(root, 'src/http/controllers/InvoiceController.ts'),
+			'utf8',
+		);
+
+		expect(controller).toContain('readonly destroy');
+		expect(controller).not.toContain('readonly edit');
+		expect(controller).not.toContain('readonly create');
+	}));
+
+test('make:model rejects unsupported tenancy and duplicate flags before writing files', () =>
+	workspace(async (root, command) => {
+		await mkdir(join(root, 'src/config'), { recursive: true });
+		await writeFile(join(root, 'src/config/app.ts'), 'export default {tenancy:"custom"};');
+		await expect(command('Product', '-mfsc')).rejects.toThrow('custom tenancy');
+		await expect(command('Product', '-f', '--factory')).rejects.toThrow('duplicate');
+		await expect(command('Product', 'Other')).rejects.toThrow('one model name');
+		expect(await readdir(join(root, 'src'))).toEqual(['config']);
+	}));
+
+test('a late controller collision rolls back all new files and preserves application code', () =>
+	workspace(async (root, command) => {
+		await makeControllerCommand('Product');
+		const controller = join(root, 'src/http/controllers/ProductController.ts');
+
+		await writeFile(controller, '// custom');
+		await expect(command('Product', '-mfsc')).rejects.toThrow('Controller already exists');
+		expect(await readFile(controller, 'utf8')).toBe('// custom');
+		expect(await readdir(join(root, 'src'))).toEqual(['http']);
+	}));
+
+for (const views of [true, false]) {
+	test(`resource controller emits detached unimplemented handlers for views=${views}`, () =>
+		workspace(async (root, command) => {
+			await mkdir(join(root, 'src/config'), { recursive: true });
+			await writeFile(join(root, 'src/config/app.ts'), `export default {views:${views}};`);
+			await expect(makeControllerCommand('Product', '--resource', '--resource')).rejects.toThrow(
+				'only once',
+			);
+			await makeControllerCommand('ProductController', '--resource');
+			await command('Order', '--resource');
+			const path = join(root, 'src/http/controllers/ProductController.ts');
+
+			const source = await readFile(path, 'utf8');
+
+			expect(await readFile(join(root, 'src/http/controllers/OrderController.ts'), 'utf8')).toBe(
+				source.replaceAll('ProductController', 'OrderController'),
+			);
+			await writeFile(
+				path,
+				source.replace(
+					'@getstrata/core/http/response',
+					import.meta.resolve('@getstrata/core/http/response'),
+				),
+			);
+			const { ProductController } = await import(path);
+
+			const handlers: Record<string, () => Response> = new ProductController();
+
+			expect(Object.keys(handlers).sort()).toEqual(
+				[
+					'index',
+					'store',
+					'show',
+					'update',
+					'destroy',
+					...(views ? ['create', 'edit'] : []),
+				].sort(),
+			);
+			for (const [action, handler] of Object.entries(handlers)) {
+				const response = handler();
+
+				expect(response.status).toBe(501);
+				expect(await response.json()).toEqual({
+					message: `ProductController.${action} is not implemented.`,
+				});
+			}
+		}));
+}

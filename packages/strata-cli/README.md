@@ -24,6 +24,8 @@ Generated apps also supply scripts such as `bun run dev` and `bun run db:migrate
 
 Scaffolding creates model classes in `src/models`, controllers in `src/http/controllers`, and requests in `src/http/requests`. Add the model to `src/models/register.ts` and register controller actions in `src/routes/web.ts` or `src/routes/api.ts`. Migrations remain explicit. Use `bun strata make:model --help` for table and primary-key options.
 
+Use `bun strata make:model Product -mfsc` for a model with a migration, factory, seeder and controller. Add `--resource` for resource actions. Run `bun strata make:test ProductTest --unit` for a unit test. The [generator guide](https://github.com/EyK-26/strata/blob/main/docs/GENERATORS.md) lists all commands, registration steps and output paths.
+
 Controller actions are readonly arrow fields, so detached handlers retain their receiver. Inject dependencies through the constructor and declare request parameters only when used. Construct controllers that retain request-scoped dependencies inside the current route invocation.
 
 `strata dev` keeps Bun's import-graph watch mode and also checks for file additions/removals in `src/jobs`, `src/listeners`, `src/modules` (or the configured `modulesDirectory`) and `src/db/migrations`. Discovery checks use one joined task, scan filenames only, and do not follow directory symlinks. A discovery change stops and drains the current server before starting its replacement, including when a discovery directory is created after launch. SIGINT/SIGTERM still stop the current child and close discovery monitoring.

@@ -271,13 +271,6 @@ export {
 	runFieldEncryptionRotationBatch,
 } from '../core/crypto/fieldEncryptionRotation';
 export { createDatabaseBindings } from '../core/database/bindings';
-export { createBunSqlPool } from '../core/database/bunSql.ts';
-export { createDatabaseConnection } from '../core/database/connection.ts';
-export {
-	getActiveDatabaseConnection,
-	hasActiveDatabaseConnection,
-	runWithDatabaseConnection,
-} from '../core/database/connectionContext.ts';
 export type { DatabaseConnection } from '../core/database/connectionContracts.ts';
 export type { SqlDialect } from '../core/database/dialect.ts';
 export {

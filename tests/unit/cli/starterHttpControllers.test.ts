@@ -71,7 +71,7 @@ for (const { name, args } of profiles) {
 			}
 		}
 
-		expect(files['routes/index.ts']).toContain('buildApplicationRoutes(dependencies');
+		expect(files['routes/index.ts']).toBeUndefined();
 	});
 }
 

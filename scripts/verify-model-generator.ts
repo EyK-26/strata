@@ -228,7 +228,7 @@ console.log('installed inflection contract passed');
 			digest,
 		);
 		assert.match(await run([cli, 'make:model', '../Escape'], 1), /relative name/);
-		assert.match(await run([cli, 'make:model', 'Other', '--migration'], 1), /make:migration/);
+		assert.match(await run([cli, 'make:model', 'Other', '--migrations'], 1), /Unsupported/);
 		assert.match(await run([cli, 'make:model', '--help']), /--primary-key/);
 		// Deliberate application-owned domain edits after generation; no schema inference.
 		await run([cli, 'make:model', 'Contact', '--table=workflow_contacts', '--key-type=string']);
@@ -305,6 +305,16 @@ console.log('installed inflection contract passed');
 			await writeFile(configPath, configBefore);
 		}
 		assert.deepEqual(await readdir(migrations), initialMigrations);
+		await run([
+			cli,
+			'make:model',
+			'StockItem',
+			'-mfsc',
+			'--resource',
+			'--key-type=string',
+			'--primary-key=sku',
+		]);
+		assert.ok((await readdir(migrations)).some((name) => name.endsWith('_create_stock_items.ts')));
 		assert.equal(
 			await readFile(registerPath, 'utf8'),
 			registerBefore,
@@ -316,10 +326,10 @@ console.log('installed inflection contract passed');
 		assert.equal(registerBefore.split(modelDeclaration).length, 2);
 		await writeFile(
 			registerPath,
-			`import { NativeLead } from './Native/Lead.ts';\nimport { Counter } from './Counter.ts';\nimport { Contact } from './Contact.ts';\n` +
+			`import { NativeLead } from './Native/Lead.ts';\nimport { Counter } from './Counter.ts';\nimport { Contact } from './Contact.ts';\nimport { StockItem } from './StockItem.ts';\n` +
 				registerBefore.replace(
 					modelDeclaration,
-					`${modelDeclaration}NativeLead, Counter, Contact, `,
+					`${modelDeclaration}NativeLead, Counter, Contact, StockItem, `,
 				),
 		);
 		await run([cli, 'make:view', 'contacts/show']);
@@ -357,6 +367,10 @@ import {bootstrapApp} from './src/bootstrap/createApp.ts';
 import {NativeLead} from './src/models/Native/Lead.ts';
 import {createNativeLeadFactory} from './src/db/factories/Native/LeadFactory.ts';
 import {Counter} from './src/models/Counter.ts';
+import {StockItem} from './src/models/StockItem.ts';
+import {createStockItemFactory} from './src/db/factories/StockItemFactory.ts';
+import {StockItemSeeder} from './src/db/seeders/StockItemSeeder.ts';
+import {StockItemController} from './src/http/controllers/StockItemController.ts';
 import {Contact} from './src/models/Contact.ts';
 import {createContactFactory} from './src/db/factories/ContactFactory.ts';
 import {createProductFactory} from './src/db/factories/ProductFactory.ts';
@@ -394,6 +408,12 @@ try{
  // Expected native duplicate failure ends its invocation; unrelated workflow gets a new one.
  await assert.rejects(()=>app.invoke(envelope,({database})=>database.model(NativeLead).create({id})),nativeDuplicate);
  await app.invoke(envelope,async({database})=>{
+  await StockItemSeeder(database);
+  const items=database.model(StockItem);
+  const stock=createStockItemFactory(()=>({sku:'blue-001'}),async values=>(await items.create(values)).toObject());
+  const item=await stock.create();
+  assert.equal((await items.find(item.sku))?.toObject().sku,'blue-001');
+  assert.equal(new StockItemController().edit().status,501);
   const counters=database.model(Counter);const repository=counters.repository();
   assert.strictEqual(counters.repository(),repository);assert.equal(repository.getTable().name,'counters');
   await repository.create({id:17});assert.equal((await counters.find(17))?.toObject().id,17);
@@ -423,6 +443,20 @@ console.log(JSON.stringify({installedModel:true,explicitRegistration:true,select
 `,
 		);
 		assert.match(await run(['model-contract.ts']), /"explicitRegistration":true/);
+		await writeFile(
+			join(fixture.app, 'src/stock-contract.ts'),
+			`import {createStockItemFactory} from './db/factories/StockItemFactory.ts';
+import { StockItemController } from './http/controllers/StockItemController.ts';
+
+const sku: string = createStockItemFactory(() => ({ sku: 'blue-001' })).make().sku;
+
+// @ts-expect-error The generated key type must remain a string.
+createStockItemFactory(() => ({ sku: 123 }));
+const edit: () => Response = new StockItemController().edit;
+
+export { sku, edit };
+`,
+		);
 		await run(['run', 'check']);
 		checkInterrupted();
 	} catch (error) {

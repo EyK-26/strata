@@ -341,9 +341,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 			? definition.createViewProvider(env)
 			: createViewProvider({
 					env,
-					enabled:
-						definition.views === true ||
-						isViewsMode(parseFrontendMode(env.FRONTEND_MODE ?? definition.frontend)),
+					enabled: isViewsMode(parseFrontendMode(env.FRONTEND_MODE ?? definition.frontend)),
 					renderPage: definition.renderPage,
 					data: {
 						userKey: 'currentUser',

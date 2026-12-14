@@ -9,27 +9,15 @@ export function renderHttpTest(plan: StarterFeaturePlan): string {
 
 	return [
 		'import { expect, test } from "bun:test";',
-		'import { createTestApp } from "@getstrata/bootstrap/testing";',
+		'import { createTestApp, testEnvironment } from "@getstrata/bootstrap/testing";',
 		'import { createApp } from "../src/bootstrap/createApp.ts";',
 		'',
-		'const databaseUrl = process.env.TEST_DATABASE_URL?.trim();',
-		...(plan.decisions.rls
-			? ['', 'const operationsUrl = process.env.TEST_OPERATIONS_DATABASE_URL?.trim();']
-			: []),
+		`// Set TEST_DATABASE_URL${plan.decisions.rls ? ' and TEST_OPERATIONS_DATABASE_URL' : ''} for a dedicated, migrated test database.`,
+		`const environment = testEnvironment(process.env, { rls: ${plan.decisions.rls} });`,
 		'',
-		'// Point these variables at a dedicated, already migrated test database.',
-		'test.skipIf(!databaseUrl' +
-			(plan.decisions.rls ? ' || !operationsUrl' : '') +
-			')("application HTTP composition", async () => {',
+		'test.skipIf(!environment)("application HTTP composition", async () => {',
 		'  const app = await createTestApp({',
-		'    origin: "http://test.local",',
-		'    environment: {',
-		'      ...process.env,',
-		'      APP_ENV: "test", APP_URL: "http://test.local", AUTH_DEV_HEADERS: "false",',
-		'      DATABASE_URL: databaseUrl, APP_DATABASE_URL: databaseUrl,',
-		...(plan.decisions.rls ? ['      OPERATIONS_DATABASE_URL: operationsUrl,'] : []),
-		'      CACHE_DRIVER: "memory", QUEUE_DRIVER: "sync", MAIL_DRIVER: "log", REDIS_URL: "",',
-		'    },',
+		'    environment: environment!,',
 		'    start: environment => createApp({ environment, migrate: false }),',
 		'  });',
 		'',

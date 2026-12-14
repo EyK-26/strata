@@ -172,7 +172,7 @@ describe('create-strata integration extras', () => {
 		expect(composition).toContain('defineApp({');
 		const config = await readFile(join(app, 'src/config/app.ts'), 'utf8');
 
-		expect(config).toContain('"views": true');
+		expect(config).toContain('"frontend": "react"');
 		expect(auth).toContain('profile.email.trim().toLowerCase()');
 	});
 
