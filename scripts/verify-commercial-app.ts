@@ -70,6 +70,7 @@ try {
 		'node_modules/create-strata/dist/cli.js',
 		'shop',
 		'--api-tokens',
+		'--passkeys',
 		'--tenancy=rls',
 		'--queue=redis',
 		'--mail=smtp',
@@ -106,13 +107,13 @@ try {
 
 	const routes = await api.text();
 
-	assert.ok(routes.includes('composeRouteMaps(authApiRoutes(context))'));
+	assert.ok(routes.includes('composeRouteMaps(authApiRoutes(context), passkeyRoutes(context))'));
 	await Bun.write(
 		api,
 		'import { shopRoutes } from "../shop.ts";\n' +
 			routes.replace(
-				'composeRouteMaps(authApiRoutes(context))',
-				'composeRouteMaps(authApiRoutes(context),shopRoutes(context))',
+				'composeRouteMaps(authApiRoutes(context), passkeyRoutes(context))',
+				'composeRouteMaps(authApiRoutes(context), passkeyRoutes(context),shopRoutes(context))',
 			),
 	);
 	run(shop, [
