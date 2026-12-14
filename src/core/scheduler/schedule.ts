@@ -5,7 +5,7 @@ import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import { isProductionEnv } from '../runtime/appEnv';
 import { namespacedRedisKey } from '../runtime/appKeyPrefix';
 
-import { schedulerRunError } from './failures';
+import { SchedulerRunError } from './failures';
 import {
 	RedisSchedulerLeaseStore,
 	type SchedulerLeaseStore,
@@ -308,7 +308,7 @@ async function runDueScheduledTasks(
 
 		if (errors.length > 0) {
 			// Keep original failure identities (including secondary release errors) for callers.
-			throw schedulerRunError(errors, failedTasks);
+			throw new SchedulerRunError(errors, failedTasks);
 		}
 
 		return completed;

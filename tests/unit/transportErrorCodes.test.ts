@@ -60,8 +60,8 @@ describe('redacted transport diagnostics', () => {
 		let cause: unknown = { code: 'ETIMEDOUT' };
 
 		for (let i = 0; i < 5; i++) {
-cause = { cause };
-}
+			cause = { cause };
+		}
 
 		expect(transportErrorCodes(cause)).toEqual([]);
 		const group = new AggregateError([]);

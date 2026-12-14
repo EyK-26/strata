@@ -23,16 +23,16 @@ export function transportErrorCodes(error: unknown): string[] {
 
 	function visit(value: unknown, depth: number): void {
 		if (!value || typeof value !== 'object' || depth >= 5 || seen.size >= 16 || seen.has(value)) {
-return;
-}
+			return;
+		}
 
 		seen.add(value);
 		try {
 			const code: unknown = Object.getOwnPropertyDescriptor(value, 'code')?.value;
 
 			if (typeof code === 'string' && safeCodes.has(code)) {
-codes.push(code);
-}
+				codes.push(code);
+			}
 
 			visit(Object.getOwnPropertyDescriptor(value, 'cause')?.value, depth + 1);
 			const errors: unknown = Object.getOwnPropertyDescriptor(value, 'errors')?.value;
