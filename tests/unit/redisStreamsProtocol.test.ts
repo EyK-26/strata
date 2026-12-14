@@ -142,59 +142,58 @@ describe('Streams protocol boundaries', () => {
 		expect(await readStreamTime(replies([['10', '250000']]) as never)).toBe(10250);
 	});
 	test('deadline watch rechecks the clock and propagates infrastructure failures', async () => {
-		let expired = false;
+		// Wait for the protocol outcome. A delayed event loop can dispatch a
+		// fixed-duration sleep before the second TIME request is even scheduled.
+		const expired = Promise.withResolvers<void>();
 
-		const clock = replies([
+		const samples = [
 			['0', '1000'],
 			['1', '0'],
-		]);
+		];
 
 		const stop = watchStreamDeadline(
-			clock as never,
+			replies(samples) as never,
 			10,
 			1,
-			() => {
-				expired = true;
-			},
-			() => {
-				throw new Error('Unexpected clock failure');
-			},
+			expired.resolve,
+			expired.reject,
 		);
 
 		try {
-			await Bun.sleep(25);
-			expect(expired).toBe(true);
+			await expired.promise;
+			expect(samples).toEqual([]);
 		} finally {
 			stop();
 		}
-		let failed = false;
+
+		const failed = Promise.withResolvers<unknown>();
 
 		const stopFailure = watchStreamDeadline(
 			replies([]) as never,
 			1,
 			1,
-			() => {},
-			() => {
-				failed = true;
-			},
+			() => failed.reject(new Error('A failed TIME request must not expire the job')),
+			failed.resolve,
 		);
 
 		try {
-			await Bun.sleep(10);
-			expect(failed).toBe(true);
+			expect(await failed.promise).toEqual(new Error('Unexpected protocol call'));
 		} finally {
 			stopFailure();
 		}
 	});
 	test('deadline cleanup suppresses in-flight clock results and errors', async () => {
 		for (const reject of [false, true]) {
-			let settle: () => void = () => {};
+			const started = Promise.withResolvers<void>();
+
+			const reply = Promise.withResolvers<string[]>();
 
 			const clock = {
-				send: async () =>
-					await new Promise((resolve, fail) => {
-						settle = () => (reject ? fail(new Error('Closed connection')) : resolve(['1', '0']));
-					}),
+				send: () => {
+					started.resolve();
+
+					return reply.promise;
+				},
 			};
 
 			let callbacks = 0;
@@ -211,10 +210,17 @@ describe('Streams protocol boundaries', () => {
 				},
 			);
 
-			await Bun.sleep(10);
+			await started.promise;
 			stop();
-			settle();
-			await Bun.sleep(5);
+
+			if (reject) {
+				reply.reject(new Error('Closed connection'));
+			} else {
+				reply.resolve(['1', '0']);
+			}
+
+			// Drain continuations of the in-flight TIME request before checking both callbacks.
+			await new Promise<void>((resolve) => setImmediate(resolve));
 			expect(callbacks).toBe(0);
 		}
 	});
