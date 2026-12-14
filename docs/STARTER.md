@@ -32,7 +32,11 @@ open public registration. At runtime, `FEATURE_REGISTRATION` controls signup.
 
 Every application uses PostgreSQL. With `--no-docker`, set `DATABASE_URL` and
 `MIGRATION_DATABASE_URL` to a PostgreSQL server you run. RLS applications also
-need a separate `OPERATIONS_DATABASE_URL`. See [tenancy](TENANCY.md).
+need a separate `OPERATIONS_DATABASE_URL`. On a fresh RLS development database,
+follow the generated README’s **Run it** instructions to create workspace 1
+after migration and before starting the server. Guest routes return 403 without
+that workspace even if `/health` succeeds. See [tenancy](TENANCY.md) and
+[HTTP test database setup](TESTING.md).
 
 ## Layers
 

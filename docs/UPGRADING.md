@@ -5,6 +5,47 @@ Read every section between your current version and the target before deploying.
 
 ## 6.x → 7.0
 
+### Before deploying new workers
+
+Add a nullable, unique delivery key to each failed-job table (including sync) before
+starting workers or reading failures with the new packages. Fresh starters
+include it. For an existing application, use a new migration and leave old
+rows null.
+
+```sql
+ALTER TABLE failed_job ADD COLUMN delivery_key text UNIQUE;
+```
+
+Streams workers renew ownership before recording a terminal failure. A reclaim
+uses the same key, so the first stored failure survives a lost acknowledgement.
+Manual replay creates a new delivery. Keep handlers idempotent. The constraint
+cannot prevent an external side effect from running twice.
+
+After a confirmed commit, client cancellation no longer cancels the observer
+batch. Callbacks share a 30-second cooperative deadline and remain subject to
+application shutdown. Use the [outbox](QUEUES.md) for durable publication.
+
+CLI workers use `SHUTDOWN_TIMEOUT_MS` even during boot. Custom coordinators
+that resolve their owner lazily should supply an explicit `timeoutMs` for
+that phase. Scheduler failures expose a frozen, non-enumerable `failedTasks`
+list aligned with `AggregateError.errors`. A task can appear twice if both
+execution and lease release fail. A failed Redis command is never replayed
+automatically. Later tasks can open a fresh owned connection.
+
+### Application configuration and APIs
+
+- Revoke direct and indirect membership in superuser and `BYPASSRLS` roles
+  from application roles, even with `NOINHERIT`. Custom role inspectors must
+  report `has_privileged_membership` as a boolean. Missing evidence fails startup.
+- `testEnvironment` selects the supported `array` cache driver. Replace any
+  overrides that still use the invalid `memory` name.
+- In existing starters, use `deliverPasswordResetMail(services.mail, message)`
+  from `@getstrata/bootstrap/auth/accountWorkflows` in the post-commit reset
+  callback only. Keep verification and transaction errors visible. See the
+  [authentication guide](AUTH.md) for the response contract for
+  known and unknown accounts during a mail outage. Monitor delivery errors
+  separately. A successful response does not guarantee delivery.
+
 - Start new models with `defineModel`. Import the advanced `createModel` factory
   from `@getstrata/core/database/model`. It has left the root entry point.
 - Use `resolveAbilitiesForRole` from `@getstrata/core/auth/abilityCatalog`
@@ -278,8 +319,11 @@ jobs on the prior release or dispatch them again from their source.
 
 ### Redis Streams quarantine
 
-Strata 7 cannot read pre-7 quarantine lists. Before switching versions, use
-the old worker tooling to inspect and export entries you need to retain.
+Strata 7 cannot read pre-7 quarantine lists. Stop the old workers and
+export each Redis list you need to retain before switching versions. Use
+`redis-cli TYPE <key>` to confirm the list type and `LRANGE <key> 0 99`
+to inspect the first page. Keep a protected Redis backup for recovery.
+Do not feed raw list entries into the new stream.
 
 Workers handle queued messages in this order.
 
@@ -859,9 +903,12 @@ values through the application and roll back on discrepancies. Preserve
 legitimate strings and investigate skipped rows separately.
 
 - Pass a plain predicate object to a relationship's `where()`, including in
-  `whereHas` callbacks. The query captures nested arrays when composed.
-- For transformed upserts, include each added non-conflict column in a
-  nonempty `updateColumns` list or omit the list. An empty list still selects
+  `whereHas` callbacks. Invalid filters now throw synchronously at
+  `where()`. The query captures nested arrays when composed.
+- For transformed upserts, include every non-conflict column the hook adds
+  or changes in a nonempty `updateColumns` list, or omit the list. Leave derived
+  fields to the hook or include them explicitly. Each listed column must still
+  be present with a defined value after transformation. An empty list still selects
   `DO NOTHING`. Incomplete lists now fail before SQL execution.
 - Omit optional filter keys explicitly. Undefined values and empty operator objects
   now throw. Use `null` for a null comparison.

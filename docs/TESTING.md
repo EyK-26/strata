@@ -66,12 +66,28 @@ after client or application shutdown. createTestClient borrows an already runnin
 application; close it and stop that application through its original owner.
 
 Generated React SSR and API applications include tests/http.test.ts and bun test.
-Set TEST_DATABASE_URL to an already migrated, dedicated test database. RLS presets also
-require TEST_OPERATIONS_DATABASE_URL for that same database under the configured
-operations role. Guest requests in RLS apps require the default workspace. On a
+Export `TEST_DATABASE_URL` (runtime role) and `TEST_MIGRATION_DATABASE_URL`
+(migration owner) in a private shell for the same dedicated test database. RLS
+apps also need `TEST_OPERATIONS_DATABASE_URL` for its separate operations role.
+Keep development and production databases separate. From the generated app root,
+run migrations in a subshell so the overrides expire when the command exits.
+Omit the operations line for apps without RLS.
+
+```sh
+(
+  export DATABASE_URL="${TEST_DATABASE_URL:?required}"
+  export APP_DATABASE_URL="$DATABASE_URL"
+  export MIGRATION_DATABASE_URL="${TEST_MIGRATION_DATABASE_URL:?required}"
+  export OPERATIONS_DATABASE_URL="${TEST_OPERATIONS_DATABASE_URL:?required}"
+  bun run db:migrate
+)
+```
+
+`TEST_MIGRATION_DATABASE_URL` is only a shell variable for this example. The HTTP
+test needs no migration credentials. Guest requests in RLS apps require the default workspace. On a
 freshly migrated empty test database run
 `INSERT INTO tenant (slug) VALUES ('default') RETURNING id;` once and confirm ID 1.
-Missing test database variables skip the example. Keep the application
+Run `bun test tests/http.test.ts`. Missing test runtime or required operations URLs skip the example. Keep the application
 secrets from your private test environment; the helper does not supply production
 credentials or provision roles. The example uses the array cache, synchronous queue and
 log mail explicitly, verifies readiness and, for React, renders the real home page.

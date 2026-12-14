@@ -1,0 +1,72 @@
+import { describe, expect, test } from 'bun:test';
+
+import { transportErrorCodes } from '@getstrata/core/mail/mailer';
+
+describe('redacted transport diagnostics', () => {
+	test('recognizes SMTP, native drivers and network errors through aggregate and cause chains', () => {
+		const codes = [
+			'SMTP_SOCKET_FAILED',
+			'SMTP_CONNECTION_FAILED',
+			'ERR_POSTGRES_SERVER_ERROR',
+			'ERR_REDIS_CONNECTION_CLOSED',
+			'ECONNREFUSED',
+			'ECONNRESET',
+			'EPIPE',
+			'ETIMEDOUT',
+			'ENOTFOUND',
+			'EAI_AGAIN',
+		];
+
+		const errors = codes.map((code) => Object.assign(new Error('secret'), { code }));
+
+		expect(
+			transportErrorCodes(
+				new Error('private', {
+					cause: new AggregateError([new AggregateError(errors), 'raw', { code: 'secret' }]),
+				}),
+			),
+		).toEqual(codes);
+	});
+	test('skips getters and hostile nodes without dropping safe siblings', () => {
+		let reads = 0;
+
+		const getter = {
+			get() {
+				reads++;
+
+				return 'secret';
+			},
+		};
+
+		const group = new AggregateError([
+			new Proxy(
+				{},
+				{
+					getOwnPropertyDescriptor() {
+						throw new Error('redacted');
+					},
+				},
+			),
+			{},
+			Object.defineProperties({}, { code: getter, cause: getter, errors: getter }),
+			{ code: 'EPIPE' },
+		]);
+
+		Object.defineProperty(group.errors, 1, getter);
+		expect(transportErrorCodes(group)).toEqual(['EPIPE']);
+		expect(reads).toBe(0);
+	});
+	test('bounds depth, breadth, cycles and total diagnostics', () => {
+		let cause: unknown = { code: 'ETIMEDOUT' };
+
+		for (let i = 0; i < 5; i++) {
+			cause = { cause };
+		}
+
+		expect(transportErrorCodes(cause)).toEqual([]);
+		const group = new AggregateError([]);
+
+		group.errors.push(group, ...Array.from({ length: 100 }, () => ({ code: 'ENOTFOUND' })));
+		expect(transportErrorCodes(group)).toEqual(Array<string>(15).fill('ENOTFOUND'));
+	});
+});

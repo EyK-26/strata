@@ -103,7 +103,7 @@ bun run check
 bun run format:check
 bun run test
 bun run db:migrate
-bun run dev
+${decisions.rls ? '# On a fresh development database, create workspace 1 first (README.md, "Run it").\n' : ''}bun run dev
 \`\`\`
 
 Run migrations against the intended development database after reviewing the changes.

@@ -201,7 +201,7 @@ try {
 					assert.equal(database.repository(notes), database.repository(notes));
 					assert.ok(database.repository(failedJobRepository) instanceof BaseRepository);
 					await database.execute({
-						text: 'CREATE TABLE failed_job (id SERIAL PRIMARY KEY,job_name TEXT,job_id TEXT,handoff TEXT,payload TEXT,exception TEXT,failed_at TIMESTAMPTZ)',
+						text: 'CREATE TABLE failed_job (id SERIAL PRIMARY KEY,job_name TEXT,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload TEXT,exception TEXT,failed_at TIMESTAMPTZ)',
 						params: [],
 					});
 					assert.deepEqual(

@@ -237,9 +237,8 @@ function ownExecutionContext(
 	envelope: NormalizedEnvelope,
 	applicationId: string,
 	appSignal: AbortSignal,
+	executionId: string = crypto.randomUUID(),
 ) {
-	const executionId = crypto.randomUUID();
-
 	const controller = new AbortController();
 
 	const subscriptions: { signal: AbortSignal; listener: () => void }[] = [];

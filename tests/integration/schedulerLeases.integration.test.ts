@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 
 import {
@@ -301,5 +301,71 @@ test('wrong Redis key types fail before any lease mutation', async () => {
 		await client.del(malformed);
 		store.close();
 		client.close();
+	}
+});
+
+test('an unacknowledged Redis claim is never retried and later tasks reconnect within the same minute', async () => {
+	const namespace = scope();
+
+	const now = new Date();
+
+	const ran: string[] = [];
+
+	const schedule = new Schedule();
+
+	for (const name of ['uncertain', 'second', 'third']) {
+		schedule.command('* * * * *', name, () => {
+			ran.push(name);
+		});
+	}
+
+	const send = RedisClient.prototype.send;
+
+	const claims: RedisClient[] = [];
+
+	let firstResult: unknown;
+
+	const intercept = spyOn(RedisClient.prototype, 'send').mockImplementation(async function (
+		this: RedisClient,
+		command,
+		args,
+	) {
+		if (command === 'EVAL' && args[5] === 'acquire') {
+			claims.push(this);
+
+			if (claims.length === 1) {
+				// Redis accepted the mutation. Withhold only this reply, leaving other clients untouched.
+				firstResult = await send.call(this, command, args);
+
+				return new Promise<never>(() => {});
+			}
+		}
+
+		return send.call(this, command, args);
+	});
+
+	try {
+		const failure = await runDueScheduledTasks(schedule, now, {
+			coordination: 'redis',
+			redisUrl,
+			namespace,
+			leaseMs: 3000,
+			commandTimeoutMs: 250,
+			completedRetentionMs: 3000,
+		}).catch((error: unknown) => error);
+
+		expect(firstResult).toBe(1);
+		expect(failure).toBeInstanceOf(AggregateError);
+		expect(failure).toMatchObject({ failedTasks: ['uncertain'] });
+		expect((failure as AggregateError).errors).toHaveLength(1);
+		expect((failure as AggregateError).errors[0]?.message).toBe(
+			'Scheduler store deadline exceeded.',
+		);
+		expect(claims).toHaveLength(3);
+		expect(claims[1]).not.toBe(claims[0]);
+		expect(claims[2]).toBe(claims[1]);
+		expect(ran).toEqual(['second', 'third']);
+	} finally {
+		intercept.mockRestore();
 	}
 });

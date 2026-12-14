@@ -32,7 +32,7 @@ integration(
 	async () => {
 		await withPostgresProvisioningFixture(async (fixture) => {
 			await fixture.admin.unsafe(
-				`CREATE TABLE queue_entries(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,owner_id INTEGER NOT NULL,value INTEGER NOT NULL); INSERT INTO queue_entries VALUES(1,1,7,0),(2,1,8,0),(3,2,7,0); CREATE TABLE queue_effects(job_id TEXT PRIMARY KEY); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)`,
+				`CREATE TABLE queue_entries(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,owner_id INTEGER NOT NULL,value INTEGER NOT NULL); INSERT INTO queue_entries VALUES(1,1,7,0),(2,1,8,0),(3,2,7,0); CREATE TABLE queue_effects(job_id TEXT PRIMARY KEY); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)`,
 			);
 			await fixture.admin.unsafe(generatedRlsBootstrapSql(['queue_entries']));
 			await fixture.admin.unsafe(

@@ -5,6 +5,7 @@ import { defineEnvSchema, resolveEnv } from '@getstrata/core/config/envSchema';
 import { isProductionEnv } from '../runtime/appEnv';
 import { namespacedRedisKey } from '../runtime/appKeyPrefix';
 
+import { SchedulerRunError } from './failures';
 import {
 	RedisSchedulerLeaseStore,
 	type SchedulerLeaseStore,
@@ -71,7 +72,7 @@ class Schedule {
 			throw new RangeError('A schedule supports at most 4096 tasks.');
 		}
 
-		this.tasks.push({ expression, name: normalized, run });
+		this.tasks.push(Object.freeze({ expression, name: normalized, run }));
 
 		return this;
 	}
@@ -200,6 +201,11 @@ async function runDueScheduledTasks(
 
 	const failedTasks: string[] = [];
 
+	const recordFailure = (task: ScheduledTask, error: unknown) => {
+		failedTasks.push(task.name);
+		errors.push(error);
+	};
+
 	try {
 		for (const task of due) {
 			if (options.signal?.aborted) {
@@ -285,26 +291,24 @@ async function runDueScheduledTasks(
 					stopped = true;
 					clearTimeout(timer);
 					await renewal;
-					failedTasks.push(task.name);
-					errors.push(error);
+					recordFailure(task, error);
 					try {
 						await store.release(lease);
 					} catch (releaseError) {
-						errors.push(releaseError);
+						recordFailure(task, releaseError);
 					}
 				} finally {
 					stopped = true;
 					clearTimeout(timer);
 				}
 			} catch (error) {
-				failedTasks.push(task.name);
-				errors.push(error);
+				recordFailure(task, error);
 			}
 		}
 
 		if (errors.length > 0) {
 			// Keep original failure identities (including secondary release errors) for callers.
-			throw Object.assign(new AggregateError(errors, 'Scheduled tasks failed.'), { failedTasks });
+			throw new SchedulerRunError(errors, failedTasks);
 		}
 
 		return completed;
@@ -313,6 +317,7 @@ async function runDueScheduledTasks(
 	}
 }
 
+export type { SchedulerRunError } from './failures';
 export type { SchedulerLease, SchedulerLeaseStore } from './leases';
 export type { ScheduledTask, ScheduledTaskContext, SchedulerRunOptions };
 export {

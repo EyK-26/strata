@@ -398,7 +398,7 @@ function assertRlsUsesAppDatabaseRole(env: Record<string, string | undefined>): 
 }
 
 /**
- * After the runtime pool is open, refuse rolsuper / rolbypassrls whenever
+ * After the runtime pool opens, reject direct or indirect RLS bypass privileges for
  * TENANCY_DRIVER=rls, including local. Fail closed if the live query cannot run.
  * MIGRATION_DATABASE_URL may stay a superuser.
  */
@@ -430,19 +430,21 @@ async function assertRlsLiveDatabaseRole(
 			throw new TypeError('Missing live PostgreSQL role.');
 		}
 
-		const { rolname, rolsuper, rolbypassrls, owns_rls_tables } = inspected;
+		const { rolname, rolsuper, rolbypassrls, owns_rls_tables, has_privileged_membership } =
+			inspected;
 
 		if (
 			typeof rolname !== 'string' ||
 			!rolname.trim() ||
 			typeof rolsuper !== 'boolean' ||
 			typeof rolbypassrls !== 'boolean' ||
-			typeof owns_rls_tables !== 'boolean'
+			typeof owns_rls_tables !== 'boolean' ||
+			typeof has_privileged_membership !== 'boolean'
 		) {
 			throw new TypeError('Malformed live PostgreSQL role.');
 		}
 
-		role = { rolname, rolsuper, rolbypassrls, owns_rls_tables };
+		role = { rolname, rolsuper, rolbypassrls, owns_rls_tables, has_privileged_membership };
 	} catch {
 		throw new Error(
 			`TENANCY_DRIVER=rls startup blocked: could not inspect the live Postgres role for ${source} ` +

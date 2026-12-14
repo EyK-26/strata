@@ -17,6 +17,7 @@ function createScheduleRunCommand(
 	close?: CloseScheduledApp,
 	options: {
 		lifecycle?: LifecycleCoordinator;
+		timeoutMs?: number;
 		ownerTimeoutMs?: () => number | undefined;
 		scheduler?: SchedulerRunOptions;
 		flush?: CloseScheduledApp;
@@ -25,7 +26,11 @@ function createScheduleRunCommand(
 ) {
 	return async function scheduleRunCommand(): Promise<void> {
 		const lifecycle =
-			options.lifecycle ?? new LifecycleCoordinator({ ownerTimeoutMs: options.ownerTimeoutMs });
+			options.lifecycle ??
+			new LifecycleCoordinator({
+				timeoutMs: options.timeoutMs,
+				ownerTimeoutMs: options.ownerTimeoutMs,
+			});
 
 		if (lifecycle.isShuttingDown) {
 			throw new Error('Cannot start scheduling during shutdown.');

@@ -105,7 +105,9 @@ function issueSignedAuthMail(ports: BusinessRequestPorts, services: StarterAuthS
         ? await prepareSignedAuthMail(child, services, email, "Verify your email", path, AUTH_ONE_TIME_PURPOSES.emailVerify, id, { id: String(id) })
         : await prepareSignedAuthMail(child, services, email, "Reset your password", path, AUTH_ONE_TIME_PURPOSES.passwordReset, id, { email });
 
-      await deferAuthEffect(child, () => services.mail.send(message));
+      await deferAuthEffect(child, () =>
+        verification ? services.mail.send(message) : deliverPasswordResetMail(services.mail, message),
+      );
     },
   });
 }

@@ -188,6 +188,7 @@ test('the existing main-role guard rejects a remapped live login despite safe ro
 				rolsuper: false,
 				rolbypassrls: false,
 				owns_rls_tables: false,
+				has_privileged_membership: false,
 			}),
 		),
 	).rejects.toThrow('does not match its configured login');
@@ -199,6 +200,7 @@ test('the existing main-role guard rejects a remapped live login despite safe ro
 				rolsuper: false,
 				rolbypassrls: false,
 				owns_rls_tables: false,
+				has_privileged_membership: false,
 			}),
 		),
 	).resolves.toBeUndefined();

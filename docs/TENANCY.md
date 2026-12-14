@@ -30,7 +30,11 @@ For other deployments provision it before startup. Grant connection and schema
 usage, DML on the required tables, and usage and select on the corresponding
 sequences. Apply equivalent default privileges for objects created by migrations.
 Keep schema ownership and administrative privileges separate. The ordinary login
-must have no membership path into an elevated role.
+must have no membership path into an elevated role. Startup rejects direct
+or indirect membership in any `SUPERUSER` or `BYPASSRLS` role, including the
+operations role. This applies even to `NOINHERIT` logins because they can
+still have permission to use `SET ROLE`. Startup also rejects ownership of
+RLS tables, including ownership through membership.
 
 A command boot exposes `app.operations` for explicitly authorized system work.
 Ordinary application code uses `app.invoke`. HTTP handlers and workers have no

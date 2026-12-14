@@ -7,6 +7,7 @@ import type { SocketHandler, TLSOptions } from 'bun';
 import { isProductionEnv } from '../runtime/appEnv';
 import { smtpEhloHost } from '../runtime/appKeyPrefix';
 
+import { smtpFailure } from './smtpCodes';
 import {
 	assertSafeSmtpAddress,
 	assertSafeSmtpField,
@@ -386,13 +387,13 @@ async function defaultSmtpTransport(config: SmtpConfig, message: MailMessage): P
 		},
 		error(_socket, cause) {
 			fail(
-				Object.assign(new Error('SMTP socket failed.', { cause }), { code: 'SMTP_SOCKET_FAILED' }),
+				Object.assign(new Error('SMTP socket failed.', { cause }), { code: smtpFailure.socket }),
 			);
 		},
 		connectError(_socket, cause) {
 			fail(
 				Object.assign(new Error('SMTP connection failed.', { cause }), {
-					code: 'SMTP_CONNECTION_FAILED',
+					code: smtpFailure.connection,
 				}),
 			);
 		},
@@ -614,3 +615,5 @@ export {
 	smtpEnvelopeAddress,
 	snapshotSmtpConfig,
 };
+
+export { transportErrorCodes } from '../logging/transportErrorCodes';

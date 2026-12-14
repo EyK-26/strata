@@ -514,7 +514,11 @@ describe('M3a explicit persistence boundaries', () => {
 			'src/core/database/rawPostgres.ts',
 			'import type { ReservedSQL } from "bun"; import { createNativePostgresPool } from "./postgresNative";',
 		],
-		['src/core/database/postgresNative.ts', 'import { SQL } from "bun";'],
+		[
+			'src/core/database/postgresNative.ts',
+			'import { SQL } from "bun"; import { postgresServerError } from "./postgresCodes";',
+		],
+		['src/core/database/repositoryWrites.ts', 'import { isDeepStrictEqual } from "node:util";'],
 		[
 			'src/core/http/databaseError.ts',
 			'import { PersistenceError } from "@getstrata/core/database/errors"; import { ConflictError } from "@getstrata/core/errors/http";',
@@ -548,6 +552,8 @@ describe('M3a explicit persistence boundaries', () => {
 		['src/core/database/rawPostgres.ts', 'import { AsyncLocalStorage } from "node:async_hooks";'],
 		['src/core/database/rawPostgres.ts', 'import { SQL } from "bun";'],
 		['src/core/database/rawPostgres.ts', 'import { resolve } from "node:path";'],
+		['src/core/database/postgresCodes.ts', 'import { SQL } from "bun";'],
+		['src/core/database/repositoryWrites.ts', 'import { SQL } from "bun";'],
 		['src/core/database/postgresNative.ts', 'import { Database } from "bun:sqlite";'],
 		['src/core/database/postgresNative.ts', 'const path = "bun"; const load = import(path);'],
 		['src/core/database/postgresNative.ts', 'const load = import("bun");'],

@@ -259,15 +259,20 @@ for (const boundary of ['poll', 'deadline'] as const) {
 					return timeReply;
 				}
 
+				if (command[0] === 'EVAL' && command[2] === '3' && command[10] === 'renew') {
+					return ':1\r\n';
+				}
+
 				if (command[0] === 'EVAL' && command[2] === '2') {
 					polls++;
 
+					// Queue the terminal fence before stalling this connection's third poll.
 					if (polls === 1) {
-						return reserved('sentinel', '1-0');
+						return reserved('expired', '1-0', { deadlineAtMs: 1 });
 					}
 
 					if (polls === 2) {
-						return reserved('expired', '2-0', { deadlineAtMs: 1 });
+						return reserved('sentinel', '2-0');
 					}
 
 					if (boundary === 'poll') {
@@ -348,8 +353,10 @@ for (const boundary of ['poll', 'deadline'] as const) {
 				expect(polls).toBe(3);
 				expect(worker.isRunning()).toBe(false);
 				expect(
-					server.commands.filter((command) => command[0] === 'EVAL' && command[2] === '3'),
-				).toEqual([]);
+					server.commands
+						.filter((command) => command[0] === 'EVAL' && command[2] === '3')
+						.map((command) => [command[7], command[10]]),
+				).toEqual([['1-0', 'renew']]);
 			} finally {
 				failure.reject(marker);
 				worker.close();
@@ -507,6 +514,86 @@ test('stop retains pending work after native connection closure', async () => {
 			await running?.catch(() => {});
 			await oracle.del(streamQueueKey(key));
 			oracle.close();
+		}
+	});
+});
+
+test('terminal recording waits for an in-flight heartbeat and checks ownership afresh after its reply', async () => {
+	await withQueuePersistence(async (persistence) => {
+		const heartbeat = deferred<(reply: string) => void>();
+
+		const exiting = deferred();
+
+		const updates: string[] = [];
+
+		const server = startScriptedRedis((command, respond) => {
+			if (command[0] !== 'EVAL') {
+				return '+OK\r\n';
+			}
+
+			if (command[2] === '2') {
+				return reserved('failing', '1-0');
+			}
+
+			updates.push(command[10] ?? '');
+
+			if (updates.length === 1) {
+				heartbeat.resolve(respond);
+
+				return undefined;
+			}
+
+			// A successful heartbeat reply was delayed until after expiry.
+			return ':0\r\n';
+		});
+
+		const registry = new JobRegistry();
+
+		registry.register(
+			'failing',
+			() =>
+				new (class extends Job {
+					override readonly maxAttempts = 1;
+					async handle() {
+						await heartbeat.promise;
+						exiting.resolve();
+						throw new Error('terminal failure');
+					}
+				})(),
+		);
+
+		let writes = 0;
+
+		const worker = new RedisStreamsWorker(
+			server.url,
+			overrideQueueRecorder(persistence, {
+				async recordFailure() {
+					writes++;
+				},
+			}),
+			registry,
+			0,
+			['serial'],
+			undefined,
+			200,
+		);
+
+		try {
+			const run = worker.processNext();
+
+			const respond = await bounded(heartbeat.promise);
+
+			await bounded(exiting.promise);
+			await Bun.sleep(0);
+			expect(updates).toEqual(['renew']);
+			expect(writes).toBe(0);
+			respond(':1\r\n');
+			expect(await bounded(run)).toBe(true);
+			expect(updates).toEqual(['renew', 'renew']);
+			expect(writes).toBe(0);
+		} finally {
+			worker.close();
+			server.stop();
 		}
 	});
 });

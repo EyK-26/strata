@@ -212,6 +212,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 				const real = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
 
 				const instrumented: OwnedExecution = {
+					...real,
 					joined: (work, enter) =>
 						real.joined(work, enter).then((observation) => {
 							assert.equal(observation.body.ok, true);

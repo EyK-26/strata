@@ -569,6 +569,7 @@ describe('assertProductionSecrets', () => {
 					rolsuper: true,
 					rolbypassrls: false,
 					owns_rls_tables: false,
+					has_privileged_membership: false,
 				}),
 			),
 		).rejects.toThrow(/role deploy is rolsuper or rolbypassrls/);
@@ -590,6 +591,7 @@ describe('assertProductionSecrets', () => {
 					rolsuper: false,
 					rolbypassrls: true,
 					owns_rls_tables: false,
+					has_privileged_membership: false,
 				}),
 			),
 		).rejects.toThrow(/APP_DATABASE_URL role app is rolsuper or rolbypassrls/);
@@ -610,6 +612,7 @@ describe('assertProductionSecrets', () => {
 					rolsuper: false,
 					rolbypassrls: false,
 					owns_rls_tables: false,
+					has_privileged_membership: false,
 				}),
 			),
 		).resolves.toBeUndefined();
@@ -660,6 +663,7 @@ describe('assertProductionSecrets', () => {
 					rolsuper: false,
 					rolbypassrls: false,
 					owns_rls_tables: false,
+					has_privileged_membership: false,
 				}),
 			),
 		).resolves.toBeUndefined();
@@ -675,6 +679,7 @@ describe('assertProductionSecrets', () => {
 					rolsuper: true,
 					rolbypassrls: false,
 					owns_rls_tables: false,
+					has_privileged_membership: false,
 				}),
 			),
 		).rejects.toThrow(/role deploy is rolsuper or rolbypassrls/);
@@ -690,6 +695,7 @@ describe('assertProductionSecrets', () => {
 					rolsuper: false,
 					rolbypassrls: false,
 					owns_rls_tables: false,
+					has_privileged_membership: false,
 				}),
 			),
 		).resolves.toBeUndefined();
@@ -767,18 +773,43 @@ describe('explicit live-role inspection boundary', () => {
 		await expect(untyped(target)).rejects.toThrow('could not inspect the live Postgres role');
 	});
 	for (const malformed of [
-		{ rolname: 'strata_app', rolsuper: false, rolbypassrls: false },
+		{
+			rolname: 'strata_app',
+			rolsuper: false,
+			rolbypassrls: false,
+			has_privileged_membership: false,
+		},
+		...[undefined, null, 0, 'false', []].map((has_privileged_membership) => ({
+			rolname: 'strata_app',
+			rolsuper: false,
+			rolbypassrls: false,
+			owns_rls_tables: false,
+			has_privileged_membership,
+		})),
 		...[null, 0, 'false', []].map((owns_rls_tables) => ({
 			rolname: 'strata_app',
 			rolsuper: false,
 			rolbypassrls: false,
 			owns_rls_tables,
+			has_privileged_membership: false,
 		})),
 		null,
 		{},
 		{ rolname: 'app' },
-		{ rolname: '', rolsuper: false, rolbypassrls: false, owns_rls_tables: false },
-		{ rolname: 'app', rolsuper: 'false', rolbypassrls: false, owns_rls_tables: false },
+		{
+			rolname: '',
+			rolsuper: false,
+			rolbypassrls: false,
+			owns_rls_tables: false,
+			has_privileged_membership: false,
+		},
+		{
+			rolname: 'app',
+			rolsuper: 'false',
+			rolbypassrls: false,
+			owns_rls_tables: false,
+			has_privileged_membership: false,
+		},
 	]) {
 		test(`fails closed for malformed inspector result ${JSON.stringify(malformed)}`, async () => {
 			const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
@@ -789,6 +820,20 @@ describe('explicit live-role inspection boundary', () => {
 		});
 	}
 
+	test('a complete inspection rejects privileged role membership', async () => {
+		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+
+		await expect(
+			assertRlsLiveDatabaseRole(target, async () => ({
+				rolname: 'strata_app',
+				rolsuper: false,
+				rolbypassrls: false,
+				owns_rls_tables: false,
+				has_privileged_membership: true,
+			})),
+		).rejects.toThrow('member of a privileged role');
+	});
+
 	test('a complete inspection rejects a login with RLS table ownership', async () => {
 		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
 
@@ -798,6 +843,7 @@ describe('explicit live-role inspection boundary', () => {
 				rolsuper: false,
 				rolbypassrls: false,
 				owns_rls_tables: true,
+				has_privileged_membership: false,
 			})),
 		).rejects.toThrow('owns RLS tables');
 	});

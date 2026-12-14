@@ -45,6 +45,7 @@ test('borrowed Redis clients retain ownership, malformed responses and hung comm
 	await expect(malformed.acquire(lease, 100)).rejects.toThrow('Invalid scheduler store response');
 	await expect(malformed.acquire(lease, 0)).rejects.toThrow('TTL');
 	malformed.close();
+	await expect(malformed.acquire(lease, 100)).rejects.toThrow('closed');
 	const hung = new RedisSchedulerLeaseStore({
 		redisUrl: 'redis://unused',
 		namespace: 'test',

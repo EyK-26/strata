@@ -27,6 +27,8 @@ class FailedJobService {
 		jobName: string;
 		jobId?: string;
 		handoff?: string;
+		/** Stable across reclaims of the same transport entry only. */
+		deliveryKey?: string;
 		payload: Record<string, unknown>;
 		exception: string;
 	}): Promise<FailedJobRecord> {
@@ -34,6 +36,7 @@ class FailedJobService {
 			job_name: input.jobName,
 			job_id: input.jobId ?? null,
 			...(input.handoff === undefined ? {} : { handoff: input.handoff }),
+			...(input.deliveryKey === undefined ? {} : { delivery_key: input.deliveryKey }),
 			payload: input.payload,
 			exception: input.exception,
 			failed_at: new Date(),

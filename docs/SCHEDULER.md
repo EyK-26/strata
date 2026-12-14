@@ -6,9 +6,13 @@
 
 The application registers `audit-export` every minute only when `FEATURE_SIEM_EXPORT=true` at schedule creation. Credential pruning runs independently every 15 minutes when configured. There is no default heartbeat. An idle schedule acquires no leases and opens no job scopes.
 
+The runner continues with later due tasks after an individual task fails. At the end it throws an `AggregateError` typed as `SchedulerRunError`. Its frozen, non-enumerable `failedTasks` array pairs each `failedTasks[i]` with the original `errors[i]`. If releasing a failed task also fails, that task name appears twice. In-process cron logs these identifiers separately from redacted error details. Use stable task names free of sensitive data. Custom callback errors cannot supply their own `failedTasks` log field.
+
 ## Redis coordination
 
 Production defaults to `SCHEDULER_COORDINATION=redis`, requiring `REDIS_URL` when there is due work. You can configure `coordination`, `redisUrl` and `namespace` through runner options. Namespaces are trimmed, nonempty and at most 512 characters. The default namespace derives from `APP_KEY_PREFIX`. A run owns and closes its Redis connection after all admitted tasks settle. Injected `leaseStore` implementations retain caller ownership; they must implement the same atomic acquire/renew/complete/release contract and their own bounded command deadlines.
+
+When a Redis command fails or times out, the built-in store discards the affected connection and opens a fresh one for the next command, including within the same minute. It never retries the uncertain command. A timed-out claim may still be active in Redis, so the handler stays skipped for that attempt. Applications supplying a borrowed Redis client own its recovery.
 
 Each task has an active overlap lease, a minute occurrence lease, and a completion record for that occurrence. Lua atomically claims both leases only if neither is owned and the occurrence is not completed. Random ownership tokens guard renewal, completion and release. All keys for a task share a Redis Cluster hash slot. Keys have TTLs; no KEYS/SCAN operations or permanent completion history are used. Wrong key types fail before script mutation.
 

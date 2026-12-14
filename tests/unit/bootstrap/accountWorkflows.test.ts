@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test';
 import {
 	authenticatePasswordAccount,
 	completeAccountToken,
+	deliverPasswordResetMail,
 	grantTokenAbilities,
 	parseCredentialManagement,
 	parseForgotPasswordEmail,
@@ -17,6 +18,7 @@ import {
 import { hashPassword } from '@getstrata/core/auth/password';
 import { resolveTokenPepper } from '@getstrata/core/auth/tokenHash';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
+import { runWithLogger } from '@getstrata/core/logging/logger';
 import { hashRecoveryCode } from '@getstrata/core/security/recoveryCodes';
 
 test('login rechecks the account email after locking and passes the locked scope', async () => {
@@ -593,5 +595,52 @@ test('mail admission precedes reset lookup and binds verification to current acc
 	expect(issued).toEqual([
 		[7, email, false],
 		[7, email, true],
+	]);
+});
+
+test('password reset delivery logs only safe codes and remains neutral if logging fails', async () => {
+	const message = { to: 'private@example.test', subject: 'Reset', body: 'private signed link' };
+
+	const sent: unknown[] = [];
+
+	await deliverPasswordResetMail(
+		{
+			send: async (mail) => {
+				sent.push(mail);
+			},
+		},
+		message,
+	);
+	expect(sent).toEqual([message]);
+
+	const logs: unknown[] = [];
+
+	const failure = Object.assign(new Error(message.body), {
+		code: 'SMTP_CONNECTION_FAILED',
+		cause: { code: message.to },
+	});
+
+	await runWithLogger(
+		{
+			info() {},
+			debug() {},
+			warn() {},
+			error(...args) {
+				logs.push(args);
+				throw new Error('Logger unavailable');
+			},
+		},
+		() =>
+			deliverPasswordResetMail(
+				{
+					send: async () => {
+						throw failure;
+					},
+				},
+				message,
+			),
+	);
+	expect(logs).toEqual([
+		['Password reset mail delivery failed', { codes: ['SMTP_CONNECTION_FAILED'] }],
 	]);
 });

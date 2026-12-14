@@ -1509,17 +1509,15 @@ test('synthetic acquisition cancellation after checkout but before callback admi
 	}
 });
 
-test('synthetic observer pre-admission cancellation reports committed data after release without running observer', async () => {
-	const external = new AbortController();
-
-	const marker = Symbol('cancel after commit before observer');
+test('shutdown before observer admission reports every unattempted position after commit', async () => {
+	let marker: unknown;
 
 	const fixture = syntheticPool(
 		{},
 		{
 			async release() {
 				fixture.events.push('release before cancel');
-				external.abort(marker);
+				void fixture.app.stop();
 
 				return { ok: true };
 			},
@@ -1531,9 +1529,13 @@ test('synthetic observer pre-admission cancellation reports committed data after
 	let outcome: Awaited<ReturnType<typeof attempt>> | undefined;
 
 	await fixture.app.start();
-	const run = fixture.app.run({ kind: 'command', signal: external.signal }, async (scope) => {
+	const run = fixture.app.run({ kind: 'command' }, async (scope) => {
 		outcome = await attempt(() =>
 			scope.resolve(DATABASE_SESSION_TOKEN).transaction((tx) => {
+				tx.afterCommit(() => {
+					observers++;
+				});
+
 				tx.afterCommit(() => {
 					observers++;
 				});
@@ -1541,6 +1543,7 @@ test('synthetic observer pre-admission cancellation reports committed data after
 				return 31;
 			}),
 		);
+		marker = scope.signal.reason;
 	});
 
 	try {
@@ -1558,7 +1561,13 @@ test('synthetic observer pre-admission cancellation reports committed data after
 			assert.equal(outcome.error.code, 'DATABASE_POST_COMMIT_FAILED');
 			assert.equal(outcome.error.data, 'committed');
 			assert.deepEqual(outcome.error.result, { ok: true, value: 31 });
-			assert.equal(outcome.error.cause, marker);
+			assert.ok(marker);
+			assert.ok(outcome.error.cause instanceof AggregateError);
+			assert.deepEqual(outcome.error.cause.errors, [marker, marker]);
+			assert.deepEqual(outcome.error.failedObservers, [
+				{ position: 1, cause: marker },
+				{ position: 2, cause: marker },
+			]);
 		}
 
 		assert.equal(observers, 0);
@@ -1570,6 +1579,106 @@ test('synthetic observer pre-admission cancellation reports committed data after
 		);
 	} finally {
 		await Promise.allSettled([run]);
+		await fixture.app.stop();
+	}
+});
+
+test('caller cancellation during release does not skip the first committed observer', async () => {
+	const external = new AbortController();
+
+	const fixture = syntheticPool(
+		{},
+		{
+			async release() {
+				external.abort();
+
+				return { ok: true };
+			},
+		},
+	);
+
+	let observers = 0;
+
+	await fixture.app.start();
+	try {
+		await fixture.app.run({ kind: 'request', signal: external.signal }, async (scope) => {
+			const captured = scope.resolve(CORE_EXECUTION_CONTEXT_TOKEN);
+
+			const start = Date.now();
+
+			const result = await scope.resolve(DATABASE_SESSION_TOKEN).transaction((tx) => {
+				tx.afterCommit(() => {
+					assert.equal(scope.signal.aborted, false);
+					assert.ok(captured.deadlineAtMs && captured.deadlineAtMs >= start + 30_000);
+					assert.equal(scope.context.deadlineAtMs, captured.deadlineAtMs);
+					observers++;
+				});
+
+				return 31;
+			});
+
+			assert.equal(result, 31);
+			assert.equal(captured.deadlineAtMs, undefined);
+			assert.equal(scope.signal.reason, external.signal.reason);
+		});
+		assert.equal(observers, 1);
+	} finally {
+		await fixture.app.stop();
+	}
+});
+
+test('a draining request gets one post-commit deadline even if its own deadline elapsed during release', async () => {
+	const realNow = Date.now;
+
+	let now = 1000;
+
+	const fixture = syntheticPool(
+		{},
+		{
+			async release() {
+				now = 2000;
+				void fixture.app.stop();
+
+				return { ok: true };
+			},
+		},
+	);
+
+	const attempts: number[] = [];
+
+	await fixture.app.start();
+	try {
+		Date.now = () => now;
+		await fixture.app.run({ kind: 'request', deadlineAtMs: 2000 }, async (scope) => {
+			const error = await rejected(
+				scope.resolve(DATABASE_SESSION_TOKEN).transaction((tx) => {
+					tx.afterCommit(() => {
+						assert.equal(scope.signal.aborted, false);
+						assert.equal(scope.context.deadlineAtMs, 32_000);
+						attempts.push(1);
+						now += 30_000;
+					});
+					tx.afterCommit(() => {
+						attempts.push(2);
+					});
+				}),
+			);
+
+			assert.ok(error instanceof PersistenceError);
+			assert.equal(error.code, 'DATABASE_POST_COMMIT_FAILED');
+			assert.equal(error.data, 'committed');
+			assert.deepEqual(
+				error.failedObservers?.map((entry) => entry.position),
+				[2],
+			);
+			assert.ok(error.cause instanceof Error);
+			assert.equal(error.cause.message, 'EXECUTION_DEADLINE');
+			assert.equal(Reflect.get(error.cause, 'executionId'), scope.context.executionId);
+			assert.equal(scope.context.deadlineAtMs, 2000);
+		});
+		assert.deepEqual(attempts, [1]);
+	} finally {
+		Date.now = realNow;
 		await fixture.app.stop();
 	}
 });
@@ -2075,6 +2184,7 @@ test('synthetic internal joined admission rejection starts no business node and 
 			// Narrow fault at the actual internal admission seam: all admitted C work/resources
 			// still use the real kernel port. The injected J rejection reserves no second node.
 			const ownership: OwnedExecution = {
+				...actual,
 				joined(work, enter) {
 					joins++;
 
@@ -2195,6 +2305,7 @@ for (const stage of ['before checkout', 'after checkout'] as const) {
 				const real = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
 
 				const ownership: OwnedExecution = {
+					...real,
 					joined: (work, enter) =>
 						real.joined((task) => {
 							if (stage === 'before checkout') {

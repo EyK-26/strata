@@ -66,6 +66,7 @@ function createFakeCluster(existing: string[] = []) {
 								rolsuper: false,
 								rolbypassrls: false,
 								owns_rls_tables: false,
+								has_privileged_membership: false,
 							},
 						] as T[];
 					}
@@ -108,7 +109,13 @@ function fakeSql(
 
 			if (query.includes('FROM pg_roles')) {
 				return [
-					{ rolname: 'strata_app', rolsuper: false, rolbypassrls: false, owns_rls_tables: false },
+					{
+						rolname: 'strata_app',
+						rolsuper: false,
+						rolbypassrls: false,
+						owns_rls_tables: false,
+						has_privileged_membership: false,
+					},
 				] as T[];
 			}
 
@@ -336,15 +343,28 @@ describe('postgresAppRole', () => {
 			rolsuper: false,
 			rolbypassrls: false,
 			owns_rls_tables: false,
+			has_privileged_membership: false,
 		});
 		assertPostgresRoleCannotBypassRls(allowed, 'APP_DATABASE_URL');
 		expect(() =>
 			assertPostgresRoleCannotBypassRls({ ...allowed, owns_rls_tables: 0 } as never),
 		).toThrow(/could not inspect/);
+		expect(() =>
+			assertPostgresRoleCannotBypassRls({
+				...allowed,
+				has_privileged_membership: 'false',
+			} as never),
+		).toThrow(/could not inspect/);
 		expect(() => assertPostgresRoleCannotBypassRls(null)).toThrow(/could not inspect/);
 		expect(() =>
 			assertPostgresRoleCannotBypassRls(
-				{ rolname: 'deploy', rolsuper: true, rolbypassrls: false, owns_rls_tables: false },
+				{
+					rolname: 'deploy',
+					rolsuper: true,
+					rolbypassrls: false,
+					owns_rls_tables: false,
+					has_privileged_membership: false,
+				},
 				'DATABASE_URL',
 			),
 		).toThrow(/role deploy is rolsuper or rolbypassrls/);
@@ -354,6 +374,7 @@ describe('postgresAppRole', () => {
 				rolsuper: false,
 				rolbypassrls: true,
 				owns_rls_tables: false,
+				has_privileged_membership: false,
 			}),
 		).toThrow(/role app is rolsuper or rolbypassrls/);
 	});

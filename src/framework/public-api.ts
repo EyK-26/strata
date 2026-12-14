@@ -703,6 +703,7 @@ export type {
 	ScheduledTaskContext,
 	SchedulerLease,
 	SchedulerLeaseStore,
+	SchedulerRunError,
 	SchedulerRunOptions,
 } from '../core/scheduler/schedule.ts';
 export {

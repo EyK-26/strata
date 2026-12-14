@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { RecordNotFoundError, withDatabaseErrorHandling } from '@getstrata/core/database/errors';
 
 import {
@@ -34,14 +36,14 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 	if (updateColumns?.length) {
 		for (const column of ports.table.columns) {
 			if (
-				(!Object.hasOwn(values, column) || values[column] === undefined) &&
+				!conflictColumns.includes(column) &&
+				!updateColumns.includes(column) &&
 				Object.hasOwn(transformed, column) &&
 				transformed[column] !== undefined &&
-				!conflictColumns.includes(column) &&
-				!updateColumns.includes(column)
+				(!Object.hasOwn(values, column) || !isDeepStrictEqual(values[column], transformed[column]))
 			) {
 				throw new TypeError(
-					`transformWrite added ${column} to the upsert. Include it in updateColumns or omit the list.`,
+					`transformWrite added or changed ${column} in the upsert. Include it in updateColumns or omit the list.`,
 				);
 			}
 		}

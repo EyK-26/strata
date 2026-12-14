@@ -361,6 +361,11 @@ function printNextSteps(
 	console.log('  bun install');
 
 	console.log('  bun run db:migrate');
+
+	if (plan.decisions.rls) {
+		console.log('  On a fresh database, create workspace 1 as shown in README.md under "Run it".');
+	}
+
 	console.log('  bun run dev\n');
 	console.log('The strata binary is local to the app, so use the bun run scripts above.');
 	console.log('Run it directly with bun strata <command> from inside the app directory.\n');

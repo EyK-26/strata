@@ -6,7 +6,10 @@ import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
 import { defaultLayers } from '../../../packages/strata-starter/src/presets';
-import { renderStarterSchemaMigration } from '../../../packages/strata-starter/src/renderMigrations';
+import {
+	renderRollbackTs,
+	renderStarterSchemaMigration,
+} from '../../../packages/strata-starter/src/renderMigrations';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../../helpers/nativePersistenceApplication';
 
@@ -30,6 +33,7 @@ test('generated queue schema declares nullable text handoff alongside its JSONB 
 	expect(statement).toMatch(/\n\s+handoff TEXT,\n/);
 	expect(statement).not.toMatch(/handoff TEXT NOT NULL/);
 	expect(statement).toContain('payload JSONB NOT NULL');
+	expect(statement).toContain('delivery_key TEXT UNIQUE');
 });
 
 test('generated schema supports unsigned and signed failed-job storage and verified manual recovery', async () => {
@@ -97,4 +101,14 @@ test('generated schema supports unsigned and signed failed-job storage and verif
 		await fixture.close();
 		await isolated.drop();
 	}
+});
+
+test('generated rollback reports progress before execution and success only for a completed batch', () => {
+	const source = renderRollbackTs();
+
+	expect(source).toContain('Rolling back ');
+	expect(source).not.toContain('rolled back ');
+	expect(source).toMatch(
+		/if \(rolledBack === 0\) \{\s*console.log\("Nothing to roll back."\);\s*\} else \{\s*console.log\("Rolled back last migration batch."\);/,
+	);
 });

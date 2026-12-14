@@ -63,6 +63,9 @@ test('owned execution token is reserved and aliases preserve exact implicit exec
 	);
 
 	const fake: OwnedExecution = {
+		afterCommit: async () => {
+			throw new Error('fake');
+		},
 		joined: async () => {
 			throw new Error('fake');
 		},
@@ -702,6 +705,17 @@ test('owned membership follows actual active descendants and rejects captured ou
 
 		otherRun = app.run(async () => {
 			crossRun = attempt(boundary.assertWithin);
+			const foreign = await observe(
+				ownership.afterCommit(async () => {
+					crossRunEffects++;
+				}),
+			);
+
+			assert.equal(foreign.ok, false);
+
+			if (!foreign.ok) {
+				code(foreign.error, 'APPLICATION_SCOPE_EXPIRED');
+			}
 
 			return observe(
 				ownership.joined(() => {

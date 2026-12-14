@@ -80,7 +80,8 @@ describe('queueWorkCommand', () => {
 		).text();
 
 		expect(source).toContain('runQueueWorkerCommand');
-		expect(source).toContain('bootQueueApplication(true)');
+		expect(source).toContain('timeoutMs: resolveShutdownTimeoutMs(environment)');
+		expect(source).toContain('bootQueueApplication(true, { environment })');
 		expect(assembly).toContain('assertProductionSecrets');
 		expect(assembly).toContain('createAppContext');
 		expect(assembly).toContain('transports:');

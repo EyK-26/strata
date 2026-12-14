@@ -10,12 +10,16 @@ type QueueWorkerBoot = () => QueueCommandApplication | Promise<QueueCommandAppli
 async function runQueueWorkerCommand(options: {
 	boot: QueueWorkerBoot;
 	lifecycle?: LifecycleCoordinator;
+	timeoutMs?: number;
 }): Promise<void> {
 	let application: QueueCommandApplication | undefined;
 
 	const lifecycle =
 		options.lifecycle ??
-		new LifecycleCoordinator({ ownerTimeoutMs: () => application?.config?.shutdownTimeoutMs });
+		new LifecycleCoordinator({
+			timeoutMs: options.timeoutMs,
+			ownerTimeoutMs: () => application?.config?.shutdownTimeoutMs,
+		});
 
 	if (lifecycle.isShuttingDown) {
 		throw new Error('Cannot start a worker during shutdown.');

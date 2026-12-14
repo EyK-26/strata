@@ -7,6 +7,12 @@ import {
 import type { AuthUserRecord } from '@getstrata/core/contracts/authUserDirectory';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { ConflictError, ValidationError } from '@getstrata/core/errors/http';
+import { appLogger } from '@getstrata/core/logging/logger';
+import {
+	type MailMessage,
+	type MailSender,
+	transportErrorCodes,
+} from '@getstrata/core/mail/mailer';
 import {
 	emailRule,
 	maxLength,
@@ -265,6 +271,22 @@ export async function prepareAccountMail<Ports>(
 	const link = options.sign(message.path, 3600, { ...message.extra, token: issued.plain });
 
 	return { to: message.to, subject: message.subject, body: `${message.subject}\n\n${link}\n` };
+}
+
+/** Only for post-commit delivery. Preparing and committing the reset must still fail loudly. */
+export async function deliverPasswordResetMail(
+	sender: MailSender,
+	message: MailMessage,
+): Promise<void> {
+	try {
+		await sender.send(message);
+	} catch (error) {
+		try {
+			appLogger.error('Password reset mail delivery failed', { codes: transportErrorCodes(error) });
+		} catch {
+			// A failing log writer must not reveal that the account exists either.
+		}
+	}
 }
 
 /** A reset is neutral even for an unknown account. Verification requires a trusted principal.

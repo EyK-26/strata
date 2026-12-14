@@ -15,6 +15,7 @@ type AppFactory = (options: {
 }) => Promise<CommandApp>;
 
 import { createScheduleRunOptions } from '@getstrata/bootstrap/schedule';
+import { resolveShutdownTimeoutMs } from '@getstrata/core/lifecycle/gracefulShutdown';
 
 import {
 	createOpenApiCheckCommand,
@@ -53,10 +54,12 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 	const commands: StrataCommandMap = {
 		'queue:work': async () => () =>
 			runQueueWorkerCommand({
+				timeoutMs: resolveShutdownTimeoutMs(process.env),
 				boot: async () => (await load()).bootstrapApp({ migrate: false, mode: 'worker' }),
 			}),
 		'outbox:work': async () => () =>
 			runOutboxWorkerCommand({
+				timeoutMs: resolveShutdownTimeoutMs(process.env),
 				boot: async () => (await load()).bootstrapApp({ migrate: false, mode: 'outbox-worker' }),
 			}),
 		'outbox:failed': async () => outboxFailed.outboxFailedCommand,
@@ -110,6 +113,7 @@ function applicationCommands(config: StrataAppConfig): StrataCommandMap {
 				},
 				{
 					scheduler: createScheduleRunOptions(environment),
+					timeoutMs: resolveShutdownTimeoutMs(environment),
 					ownerTimeoutMs: () => app?.config?.shutdownTimeoutMs,
 				},
 			)();

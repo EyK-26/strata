@@ -72,7 +72,7 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 					id=NULLIF(current_setting('app.tenant_id',true),'')::integer);
 				GRANT SELECT ON tenant TO ${mainRole},${operationsRole};
 				CREATE TABLE failed_job(id BIGSERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,
-					handoff TEXT,payload JSONB NOT NULL,exception TEXT NOT NULL,
+					handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,
 					failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 				GRANT SELECT,INSERT,DELETE ON failed_job TO ${operationsRole};
 				GRANT USAGE,SELECT ON SEQUENCE failed_job_id_seq TO ${operationsRole};

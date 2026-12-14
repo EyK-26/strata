@@ -1,5 +1,7 @@
 import { appLogger } from '../logging/logger';
 
+import { failedTaskNames } from './failures';
+
 const DEFAULT_SCHEDULE_RUN_EXPRESSION = '* * * * *';
 
 const OS_CRON_JOB_TITLE = 'getstrata-schedule-run';
@@ -72,13 +74,10 @@ function registerInProcessScheduleRunner(
 			await run();
 		} catch (error) {
 			// The logger hides exception text by default. Keep task identifiers separate.
-			const failedTasks =
-				Error.isError(error) && error instanceof AggregateError
-					? Object.getOwnPropertyDescriptor(error, 'failedTasks')?.value
-					: undefined;
+			const failedTasks = failedTaskNames(error);
 
 			appLogger.error('In-process scheduler occurrence failed', {
-				...(Array.isArray(failedTasks) ? { failedTasks } : {}),
+				...(failedTasks ? { failedTasks } : {}),
 				error,
 			});
 		}

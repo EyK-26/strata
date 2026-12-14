@@ -54,6 +54,7 @@ const layerModules: Readonly<Record<string, readonly string[]>> = {
 	postgresPool: ['database/rawPostgres'],
 	nativeTransactions: ['database/nativeTransactions'],
 	nativeDriver: ['database/postgresNative'],
+	postgresCodes: ['database/postgresCodes'],
 	metricsIdentity: ['database/acquisitionMetrics'],
 	persistenceErrors: ['database/errors'],
 	httpErrors: ['errors/http'],
@@ -286,6 +287,7 @@ const layerDependencies: Readonly<
 		values: ['metricsIdentity', 'nativeTransactions', 'nativeDriver', 'dialect'],
 		types: ['applicationTypes', 'persistenceTypesPort'],
 	},
+	nativeDriver: { values: ['postgresCodes'], types: [] },
 	nativeTransactions: { values: ['transactionSql'], types: ['persistenceTypesPort'] },
 	httpErrors: { values: ['authOutcome', 'authPolicy', 'persistenceErrors'], types: [] },
 	databaseHttp: { values: ['persistenceErrors', 'httpErrors'], types: [] },
@@ -727,6 +729,7 @@ function allows(file: string, edge: DependencyEdge): boolean {
 			PATH('database/modelRegistry'),
 			PATH('database/modelFacade'),
 			PATH('database/modelAttributes'),
+			PATH('database/repositoryWrites'),
 			PATH('database/model'),
 		].includes(file) &&
 		edge.path === 'node:util'

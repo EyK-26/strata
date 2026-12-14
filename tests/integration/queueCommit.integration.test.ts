@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 
 import { PersistenceError } from '@getstrata/core/database/errors';
+import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { Job } from '@getstrata/core/queue';
 import {
 	createIdentityQueue,
@@ -93,6 +94,24 @@ for (const driver of ['sync', 'redis'] as const) {
 					).rejects.toThrow('rollback root');
 					expect(await values()).toEqual([0, 1, 2, 5]);
 					for (const rollback of [true, false]) {
+						const savepoint = Promise.withResolvers<void>();
+
+						await db.transaction(async (parent) => {
+							let delayed: Promise<void> | undefined;
+
+							await parent.transaction((child) => {
+								delayed = savepoint.promise.then(() => sender.dispatch(report, { value: 91 }));
+
+								if (rollback) {
+									child.requestRollback();
+								}
+							});
+							savepoint.resolve();
+							await expect(delayed).rejects.toMatchObject({
+								name: 'PersistenceError',
+								code: 'DATABASE_TRANSACTION_FINISHED',
+							});
+						});
 						const gate = Promise.withResolvers<void>();
 
 						let late: Promise<void> | undefined;
@@ -112,6 +131,66 @@ for (const driver of ['sync', 'redis'] as const) {
 						expect(await values()).toEqual([0, 1, 2, 5]);
 					}
 
+					const client = new AbortController();
+
+					const events: string[] = [];
+
+					await fixture.application.run(
+						{ kind: 'request', signal: client.signal, tenant: { id: 42 } },
+						async (scope) => {
+							const requestSignal = scope.signal;
+
+							const session = scope.resolve(DATABASE_SESSION_TOKEN);
+
+							const disconnected = Promise.withResolvers<void>();
+
+							const sibling = disconnected.promise.then(async () => {
+								expect(scope.signal).toBe(requestSignal);
+								await expect(session.execute({ text: 'SELECT 1', params: [] })).rejects.toBe(
+									client.signal.reason,
+								);
+							});
+
+							await session.transaction(async (tx) => {
+								tx.afterCommit(async () => {
+									client.abort();
+									disconnected.resolve();
+									await sibling;
+									await expect(scope.spawn(() => events.push('escaped'))).rejects.toBe(
+										client.signal.reason,
+									);
+									await expect(
+										scope.acquire<number>({
+											name: 'request resource',
+											open: () => ({ ok: true, value: events.push('opened') }),
+											close: () => {},
+										}),
+									).rejects.toBe(client.signal.reason);
+									expect(scope.signal.aborted).toBe(false);
+									expect(scope.context.tenant?.id).toBe(42);
+									events.push('disconnect');
+								});
+								await sender.dispatch(report, { value: 7 });
+								tx.afterCommit(async () => {
+									const lifetime = scope.signal;
+
+									expect(await session.execute({ text: 'SELECT 1 AS id', params: [] })).toEqual([
+										{ id: 1 },
+									]);
+									await session.transaction((next) => {
+										next.afterCommit(() => {
+											expect(scope.signal).toBe(lifetime);
+											events.push('nested');
+										});
+									});
+									events.push('complete');
+								});
+							});
+							expect(scope.signal.reason).toBe(client.signal.reason);
+						},
+					);
+					expect(events).toEqual(['disconnect', 'nested', 'complete']);
+					expect(await values()).toEqual([0, 1, 2, 5, 7]);
 					await db.execute({ text: 'CREATE TABLE commit_probe(id int)', params: [] });
 					await expect(
 						db.transaction(async (tx) => {
@@ -212,6 +291,7 @@ test('a Redis publication failure leaves later observers runnable and reports ev
 					{ position: 3, cause: mailFailure },
 				]);
 				expect(Object.isFrozen(failure.failedObservers)).toBe(true);
+				expect(Object.getOwnPropertyDescriptor(failure, 'failedObservers')?.enumerable).toBe(false);
 				expect(JSON.stringify(failure)).not.toContain('private');
 			});
 		} finally {

@@ -121,6 +121,7 @@ test('main role errors name both logins without exposing credentials', async () 
 		rolsuper: false,
 		rolbypassrls: false,
 		owns_rls_tables: false,
+		has_privileged_membership: false,
 	})).catch((error: unknown) => error);
 
 	expect(String(failure)).toContain('APP_DATABASE_URL');

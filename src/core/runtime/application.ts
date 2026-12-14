@@ -58,9 +58,13 @@ type ProviderOwner = {
 	readonly group: ResourceGroup;
 };
 
-type TaskFrame = {
-	readonly application: object;
+type TaskLifetime = {
 	readonly context: ExecutionContext;
+	readonly committed: ReturnType<typeof ownExecutionContext> | undefined;
+};
+
+type TaskFrame = TaskLifetime & {
+	readonly application: object;
 	readonly lease: { active: boolean };
 	readonly operation: ExecutionOperations['operation'];
 	readonly joined: OwnedExecution['joined'];
@@ -77,7 +81,7 @@ class ApplicationStateError extends Error {
 }
 
 class OwnedApplication implements Application {
-	private readonly taskStorage = new AsyncLocalStorage<TaskFrame | undefined>();
+	private readonly taskStorage = new AsyncLocalStorage<TaskFrame | TaskLifetime | undefined>();
 	readonly id = crypto.randomUUID();
 	readonly completion: Promise<CompletionResult>;
 	private readonly completed = deferred<CompletionResult>();
@@ -261,7 +265,38 @@ class OwnedApplication implements Application {
 		const owner = ownExecutionContext(envelope, this.id, this.cancellation.signal);
 
 		try {
-			const { context } = owner;
+			// Only the observer subtree switches lifetimes. Concurrent work and native
+			// continuations bound to a different frame retain their own cancellation.
+			const committed = () => {
+				const frame = this.taskStorage.getStore();
+
+				return frame?.context === context ? frame.committed : undefined;
+			};
+
+			const check = () => (committed() ?? owner).check();
+
+			const currentContext = (): ExecutionContext => (committed() ?? owner).context;
+
+			const snapshot = {
+				...owner.context,
+				get signal() {
+					return currentContext().signal;
+				},
+			};
+
+			// Preserve the frozen envelope's own keys when no deadline was supplied.
+			// Captured context references still read the observer deadline in that subtree.
+			const context: ExecutionContext =
+				envelope.deadlineAtMs === undefined
+					? new Proxy(Object.freeze(snapshot), {
+							get: (target, key) =>
+								key === 'deadlineAtMs' ? currentContext().deadlineAtMs : Reflect.get(target, key),
+						})
+					: Object.freeze(
+							Object.defineProperty(snapshot, 'deadlineAtMs', {
+								get: () => currentContext().deadlineAtMs,
+							}),
+						);
 
 			if (this.phase !== 'ready' || this.cancellation.signal.aborted) {
 				throw new ApplicationStateError('APPLICATION_NOT_READY', this.id);
@@ -276,6 +311,7 @@ class OwnedApplication implements Application {
 
 				if (
 					!frame ||
+					!('lease' in frame) ||
 					frame.application !== this ||
 					frame.context !== context ||
 					!frame.lease.active
@@ -289,7 +325,7 @@ class OwnedApplication implements Application {
 			const activeFrame = (): TaskFrame => {
 				const frame = identityFrame();
 
-				owner.check();
+				check();
 
 				return frame;
 			};
@@ -309,6 +345,30 @@ class OwnedApplication implements Application {
 
 			services.set(CORE_EXECUTION_OPERATIONS_TOKEN, operations);
 			const ownership: OwnedExecution = Object.freeze({
+				afterCommit: async (work: () => Promise<void>) => {
+					const frame = identityFrame();
+
+					if (frame.committed) {
+						return work();
+					}
+
+					const lifetime = ownExecutionContext(
+						{
+							...envelope,
+							signal: undefined,
+							deadlineAtMs: Date.now() + 30_000,
+						},
+						this.id,
+						drainOnStop ? this.cleanupCancellation.signal : this.cancellation.signal,
+						context.executionId,
+					);
+
+					try {
+						await this.taskStorage.run({ ...frame, committed: lifetime }, work);
+					} finally {
+						lifetime.dispose();
+					}
+				},
 				joined: <T>(
 					work: (task: OwnedBoundary) => T | Promise<T>,
 					enter?: OwnedInvocation,
@@ -360,7 +420,7 @@ class OwnedApplication implements Application {
 
 				return Object.freeze({
 					acquire: <T>(spec: ResourceSpec<T> & NonPromisePayload<T>) =>
-						this.journal.acquire(group, spec, context.signal, assertServicePayload, owner.check),
+						this.journal.acquire(group, spec, context.signal, assertServicePayload, check),
 					child: () => taskResources(group),
 					seal: () => this.journal.sealGroup(group),
 					finalize: () =>
@@ -379,24 +439,34 @@ class OwnedApplication implements Application {
 
 							return work(scope);
 						},
-						owner.check,
+						check,
 						(body, spawn, resources, dispatch) => {
 							const lease = { active: true };
 
 							const frame: TaskFrame = Object.freeze({
 								application: this,
 								context,
+								committed: committed(),
 								lease,
 								operation: dispatch.operation,
 								joined: dispatch.joined,
 								path: dispatch.path,
 							});
 
+							// A captured scope admits siblings on its own task, outside the
+							// observer join. Never lend them a temporary commit lifetime.
+							const withinScope = <T>(work: () => T) =>
+								frame.committed === committed()
+									? work()
+									: this.taskStorage.run({ context, committed: frame.committed }, work);
+
 							const scope: CommandScope = Object.freeze({
 								applicationId: this.id,
 								config: this.definition.config,
 								context,
-								signal: context.signal,
+								get signal() {
+									return context.signal;
+								},
 								resolve: <T>(token: ServiceToken<T>): T => {
 									if (!lease.active) {
 										throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
@@ -410,9 +480,11 @@ class OwnedApplication implements Application {
 											throw new ApplicationStateError('APPLICATION_SCOPE_EXPIRED', this.id);
 										}
 
-										owner.check();
+										return withinScope(() => {
+											check();
 
-										return resources.acquire(spec);
+											return resources.acquire(spec);
+										});
 									} catch (error) {
 										return observed(Promise.reject(error));
 									}
@@ -426,7 +498,7 @@ class OwnedApplication implements Application {
 										);
 									}
 
-									return spawn(childWork);
+									return withinScope(() => spawn(childWork));
 								},
 							});
 
@@ -482,7 +554,7 @@ class OwnedApplication implements Application {
 											}
 
 											return this.taskStorage.run(frame, () => {
-												owner.check();
+												check();
 
 												return observed(work(...args));
 											});
@@ -553,7 +625,8 @@ class OwnedApplication implements Application {
 							};
 						},
 						taskResources(),
-						(work) => this.taskStorage.run(undefined, work),
+						// Retain the lifetime while clearing the parent body authority.
+						(work) => this.taskStorage.run({ context, committed: committed() }, work),
 					)
 				: {
 						invoked: false,

@@ -824,6 +824,79 @@ class TransactionRuntime {
 		}
 	}
 
+	private async runObservers<T>(business: Extract<Business<T>, { kind: 'joined' }>): Promise<void> {
+		const observers = business.observers;
+
+		const failures: { position: number; cause: unknown }[] = [];
+
+		let index = 0;
+
+		for (let current = observers[index]; current; current = observers[++index]) {
+			const position = index + 1;
+
+			const observer = current;
+
+			const collected = [observer];
+
+			if (observer.batch) {
+				let next = observers[index + 1];
+
+				while (next?.batch?.key === observer.batch.key) {
+					collected.push(next);
+					index++;
+					next = observers[index + 1];
+				}
+			}
+
+			let observed: Joined<void>;
+
+			try {
+				observed = await this.ownership.joined(
+					async () => {
+						const identity = Object.freeze({});
+
+						for (const entry of collected) {
+							entry.batch?.collect(identity);
+						}
+
+						await observer.work();
+					},
+					(invoke) => this.storage.run(undefined, invoke),
+				);
+			} catch (error) {
+				failures.push({ position, cause: error });
+				continue;
+			}
+
+			if (!observed.body.ok || observed.strictFailed || observed.retained) {
+				const errors: unknown[] = [];
+
+				if (observed.invoked && !observed.body.ok) {
+					errors.push(observed.body.error);
+				}
+
+				for (const item of observed.strict) {
+					errors.push(item.error);
+				}
+
+				failures.push({ position, cause: summary(errors) });
+			}
+		}
+
+		if (failures.length) {
+			const error = new PersistenceError('DATABASE_POST_COMMIT_FAILED', {
+				data: 'committed',
+				result: actualResult(business),
+				cause: summary(failures.map((failure) => failure.cause)),
+			});
+
+			Object.defineProperty(error, 'failedObservers', {
+				value: Object.freeze(failures.map((failure) => Object.freeze(failure))),
+			});
+			throw error;
+		}
+	}
+
 	run<T>(
 		pool: RawPool,
 		work: (tx: TransactionSession) => T | Promise<T>,
@@ -914,78 +987,12 @@ class TransactionRuntime {
 				if (
 					attempt.terminal?.data === 'committed' &&
 					attempt.releaseAcknowledged &&
-					attempt.business?.kind === 'joined'
+					attempt.business?.kind === 'joined' &&
+					attempt.business.observers.length > 0
 				) {
-					const observers = attempt.business.observers;
+					const business = attempt.business;
 
-					const failures: { position: number; cause: unknown }[] = [];
-
-					let index = 0;
-
-					for (let current = observers[index]; current; current = observers[++index]) {
-						const position = index + 1;
-
-						const observer = current;
-
-						const collected = [observer];
-
-						if (observer.batch) {
-							let next = observers[index + 1];
-
-							while (next?.batch?.key === observer.batch.key) {
-								collected.push(next);
-								index++;
-								next = observers[index + 1];
-							}
-						}
-
-						let observed: Joined<void>;
-
-						try {
-							observed = await this.ownership.joined(
-								async () => {
-									const identity = Object.freeze({});
-
-									for (const entry of collected) {
-										entry.batch?.collect(identity);
-									}
-
-									await observer.work();
-								},
-								(invoke) => this.storage.run(undefined, invoke),
-							);
-						} catch (error) {
-							failures.push({ position, cause: error });
-							continue;
-						}
-
-						if (!observed.body.ok || observed.strictFailed || observed.retained) {
-							const errors: unknown[] = [];
-
-							if (observed.invoked && !observed.body.ok) {
-								errors.push(observed.body.error);
-							}
-
-							for (const item of observed.strict) {
-								errors.push(item.error);
-							}
-
-							failures.push({ position, cause: summary(errors) });
-						}
-					}
-
-					if (failures.length) {
-						const error = new PersistenceError('DATABASE_POST_COMMIT_FAILED', {
-							data: 'committed',
-							result: actualResult(attempt.business),
-							cause: summary(failures.map((failure) => failure.cause)),
-						});
-
-						Object.defineProperty(error, 'failedObservers', {
-							value: Object.freeze(failures.map((failure) => Object.freeze(failure))),
-						});
-						throw error;
-					}
+					await this.ownership.afterCommit(() => this.runObservers(business));
 				}
 
 				return value;

@@ -19,9 +19,20 @@ class FailedJobRepository extends BaseRepository<FailedJobRecord, 'id'> {
 			...(values.failed_at === undefined
 				? {}
 				: { failed_at: this.selected.dialect.timestampValue(values.failed_at) }),
-		};
+		} as MutationValues<FailedJobRecord>;
 
-		return hydrateFailure(await super.create(stored as MutationValues<FailedJobRecord>));
+		// Keep the first failure intact when a lease lapses during the SQL write.
+		// Updating only the conflict key returns that same row atomically.
+		const row =
+			values.delivery_key === undefined || values.delivery_key === null
+				? await super.create(stored)
+				: await super.upsert(stored, ['delivery_key'], ['delivery_key']);
+
+		if (!row) {
+			throw new Error('Failure storage returned no recovery record.');
+		}
+
+		return hydrateFailure(row);
 	}
 
 	override async findAll(options: QueryOptions<FailedJobRecord> = {}): Promise<FailedJobRecord[]> {

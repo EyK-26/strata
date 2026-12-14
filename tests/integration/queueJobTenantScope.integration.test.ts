@@ -20,7 +20,7 @@ postgresAdminTest(
 	async () => {
 		await withPostgresProvisioningFixture(async (fixture) => {
 			await fixture.admin.unsafe(
-				`CREATE TABLE scoped_entries(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,value INTEGER NOT NULL); INSERT INTO scoped_entries VALUES(1,1,0),(2,1,0),(3,2,0); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)`,
+				`CREATE TABLE scoped_entries(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,value INTEGER NOT NULL); INSERT INTO scoped_entries VALUES(1,1,0),(2,1,0),(3,2,0); CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,delivery_key TEXT UNIQUE,payload JSONB NOT NULL,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL)`,
 			);
 			await fixture.admin.unsafe(generatedRlsBootstrapSql(['scoped_entries']));
 			await fixture.admin.unsafe(
