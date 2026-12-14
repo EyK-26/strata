@@ -11,7 +11,9 @@
  * Counted, once each: `process.env`, `globalThis.process.env`, `Bun.env` and `import.meta.env`
  * (casts included), `env` destructured from `process`, every `env = process.env` parameter
  * default, and each call that leaves such an argument out or passes `undefined` for it, also
- * through a renamed import.
+ * through a renamed import. Also follows named class expressions, static methods,
+ * direct super() calls and local environment aliases. Destructured parameter defaults
+ * count omitted arguments. Object contents at a call site are not inferred.
  * Not counted, as finding them needs type information: instance methods with such a
  * default, default exports, and an optional `env` passed through and defaulted further in.
  * Helpers are matched by name across files, so give each helper a distinct name.
@@ -119,11 +121,28 @@ function destructuresEnv(node: AstNode): boolean {
 	);
 }
 
-function walk(source: string, filePath: string, visit: (node: AstNode) => void): void {
+type ClassScope = { name?: string; base?: string };
+
+function walk(
+	source: string,
+	filePath: string,
+	visit: (node: AstNode, scope: ClassScope) => void,
+): void {
 	const { ast } = parseForESLint(source, { filePath, sourceType: 'module' });
 
-	const step = (node: AstNode): void => {
-		visit(node);
+	const step = (node: AstNode, enclosing: ClassScope, parent?: AstNode): void => {
+		let scope = enclosing;
+
+		if (node.type === 'ClassDeclaration' || node.type === 'ClassExpression') {
+			const id = parent?.type === 'VariableDeclarator' ? parent.id : node.id;
+
+			scope = {
+				name: isAstNode(id) ? String(id.name) : undefined,
+				base: isAstNode(node.superClass) ? String(node.superClass.name) : undefined,
+			};
+		}
+
+		visit(node, scope);
 
 		for (const [key, value] of Object.entries(node)) {
 			if (key === 'parent') {
@@ -132,41 +151,40 @@ function walk(source: string, filePath: string, visit: (node: AstNode) => void):
 
 			for (const child of Array.isArray(value) ? value : [value]) {
 				if (isAstNode(child)) {
-					step(child);
+					step(child, scope, node);
 				}
 			}
 		}
 	};
 
 	if (isAstNode(ast)) {
-		step(ast);
+		step(ast, {});
 	}
 }
 
 /** The name and parameters of a function declaration, or of a function assigned to a const. */
-function namedFunction(node: AstNode): { name: string; params: unknown[] } | undefined {
+function namedFunction(
+	node: AstNode,
+	scope: ClassScope,
+): { name: string; params: unknown[] } | undefined {
+	if (
+		node.type === 'MethodDefinition' &&
+		scope.name &&
+		isAstNode(node.value) &&
+		Array.isArray(node.value.params)
+	) {
+		if (node.kind === 'constructor') {
+			return { name: scope.name, params: node.value.params };
+		}
+
+		if (node.static && isAstNode(node.key) && node.key.type === 'Identifier') {
+			return { name: `${scope.name}.${node.key.name}`, params: node.value.params };
+		}
+	}
+
 	const target = node.type === 'VariableDeclarator' ? node.init : node;
 
 	const id = node.id;
-
-	if (
-		node.type === 'ClassDeclaration' &&
-		isAstNode(id) &&
-		isAstNode(node.body) &&
-		Array.isArray(node.body.body)
-	) {
-		const initializer = node.body.body.find(
-			(item) => isAstNode(item) && item.kind === 'constructor',
-		);
-
-		if (
-			isAstNode(initializer) &&
-			isAstNode(initializer.value) &&
-			Array.isArray(initializer.value.params)
-		) {
-			return { name: String(id.name), params: initializer.value.params };
-		}
-	}
 
 	if (
 		!isAstNode(target) ||
@@ -191,8 +209,28 @@ export function ambientDefaultHelpers(
 ): Map<string, number> {
 	const helpers = new Map<string, number>();
 
-	walk(source, filePath, (node) => {
-		const fn = namedFunction(node);
+	const aliases = new Set<string>();
+
+	function readsEnvironment(value: unknown): boolean {
+		const target = unwrapped(value);
+
+		return (
+			isProcessEnv(target) ||
+			(isAstNode(target) && target.type === 'Identifier' && aliases.has(String(target.name)))
+		);
+	}
+
+	walk(source, filePath, (node, scope) => {
+		if (
+			node.type === 'VariableDeclarator' &&
+			isAstNode(node.id) &&
+			node.id.type === 'Identifier' &&
+			readsEnvironment(node.init)
+		) {
+			aliases.add(String(node.id.name));
+		}
+
+		const fn = namedFunction(node, scope);
 
 		const position =
 			fn?.params.findIndex((parameter) => {
@@ -207,7 +245,21 @@ export function ambientDefaultHelpers(
 
 				const value = unwrapped(param.right);
 
-				if (isProcessEnv(value)) {
+				if (
+					isAstNode(param.left) &&
+					param.left.type === 'ObjectPattern' &&
+					Array.isArray(param.left.properties)
+				) {
+					return param.left.properties.some(
+						(field) =>
+							isAstNode(field) &&
+							isAstNode(field.value) &&
+							field.value.type === 'AssignmentPattern' &&
+							readsEnvironment(field.value.right),
+					);
+				}
+
+				if (readsEnvironment(value)) {
 					return true;
 				}
 
@@ -272,7 +324,7 @@ export function countAmbientEnvReads(
 
 	let count = 0;
 
-	walk(source, filePath, (node) => {
+	walk(source, filePath, (node, scope) => {
 		if (isProcessEnv(node) || destructuresEnv(node)) {
 			count += 1;
 		}
@@ -280,11 +332,25 @@ export function countAmbientEnvReads(
 		if (
 			(node.type === 'CallExpression' || node.type === 'NewExpression') &&
 			isAstNode(node.callee) &&
-			node.callee.type === 'Identifier' &&
 			Array.isArray(node.arguments) &&
 			!node.arguments.some((argument) => isAstNode(argument) && argument.type === 'SpreadElement')
 		) {
-			const position = callable.get(String(node.callee.name));
+			const callee = node.callee;
+
+			const name =
+				callee.type === 'Super'
+					? scope.base
+					: callee.type === 'Identifier'
+						? String(callee.name)
+						: callee.type === 'MemberExpression' &&
+							  isAstNode(callee.object) &&
+							  callee.object.type === 'Identifier' &&
+							  isAstNode(callee.property) &&
+							  !callee.computed
+							? `${callee.object.name}.${callee.property.name}`
+							: undefined;
+
+			const position = name === undefined ? undefined : callable.get(name);
 
 			if (
 				position !== undefined &&
