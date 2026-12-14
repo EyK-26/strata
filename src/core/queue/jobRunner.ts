@@ -5,7 +5,6 @@ import { QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
 
 import { copyApplicationConfig } from '../config/configSnapshot';
 import { appLogger } from '../logging/logger';
-import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
 import { validTraceparent } from '../tracing/traceContext';
 
 import type { Job, JobContext } from './index';
@@ -249,7 +248,7 @@ function handleAttempt(job: Job, envelope: QueueJobEnvelope, context: JobContext
 		return job.handle(envelope.payload, context);
 	}
 
-	const { database, policy, tenant, ...rest } = context;
+	const { withTenantDatabase, tenant, ...rest } = context;
 
 	if (!tenant) {
 		throw new Error(
@@ -257,14 +256,14 @@ function handleAttempt(job: Job, envelope: QueueJobEnvelope, context: JobContext
 		);
 	}
 
-	if (!database || !policy) {
+	if (!withTenantDatabase) {
 		throw new Error(
 			`Job "${envelope.name}" runs in its tenant's database scope and needs an application queue.`,
 		);
 	}
 
-	return runWithTenantDatabase(database, policy, tenant, (tenantDatabase) =>
-		job.handle(envelope.payload, { ...rest, policy, tenant, tenantDatabase }),
+	return withTenantDatabase((tenantDatabase) =>
+		job.handle(envelope.payload, { ...rest, tenant, tenantDatabase }),
 	);
 }
 

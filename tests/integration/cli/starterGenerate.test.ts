@@ -160,6 +160,7 @@ const ENV_KEYS = [
 	'MIGRATION_DATABASE_URL',
 	'OPERATIONS_DATABASE_URL',
 	'KMS_ENCRYPTION_KEYRING',
+	'LOGIN_RATE_LIMIT_PER_WINDOW',
 	'FEATURE_MFA',
 	'FEATURE_EMAIL_VERIFICATION',
 	'FEATURE_REGISTRATION',
@@ -1000,8 +1001,8 @@ describe('create-strata generate', () => {
 		expect(schema).toContain('LANGUAGE plpgsql AS $$');
 		expect(schema).toContain('REFERENCES workspace_memberships (tenant_id, user_id)');
 		expect(schema).toContain('ALTER TABLE auth_one_time_tokens FORCE ROW LEVEL SECURITY');
-		expect(schema).toContain('u.id = sessions.user_id');
-		expect(schema).toContain('u.id = auth_one_time_tokens.user_id');
+		expect(schema).toContain('sessions.user_id = ANY(ARRAY(');
+		expect(schema).toContain('auth_one_time_tokens.user_id = ANY(ARRAY(');
 		expect(schema).toContain('auth_saml_assertions');
 		const migrate = await readFile(join(app, 'src/db/migrate.ts'), 'utf8');
 
@@ -2731,6 +2732,8 @@ export default probeModule;
 				FRONTEND_MODE: 'react',
 				TENANCY_DRIVER: 'none',
 				AUTH_DEV_HEADERS: 'false',
+				LOGIN_RATE_LIMIT_PER_WINDOW: '6',
+				APP_KEY_PREFIX: `verification-${crypto.randomUUID()}`,
 				SESSION_SECRET: 'dev-verification-secret-at-least-32-characters',
 				MAIL_DRIVER: 'log',
 				CACHE_DRIVER: 'array',
@@ -2743,7 +2746,7 @@ export default probeModule;
 
 			const { AuthOneTimeToken } = await import(join(app, 'src/models/AuthOneTimeToken.ts'));
 
-			const { generateOneTimeToken, AUTH_ONE_TIME_PURPOSES } =
+			const { hashOneTimeToken, generateOneTimeToken, AUTH_ONE_TIME_PURPOSES } =
 				await import('@getstrata/core/auth/oneTimeToken');
 
 			const { absoluteTemporarySignedUrl } = await import('@getstrata/core/http/signedUrl');
@@ -2841,6 +2844,10 @@ export default probeModule;
 							{
 								token: issued.plain,
 								id: String(id),
+								address: hashOneTimeToken(
+									String(user.get('email')),
+									resolveTokenPepper(process.env),
+								),
 							},
 							process.env.APP_URL ?? 'http://localhost:3000',
 							requireConfiguredSecret(
@@ -2996,6 +3003,7 @@ export default probeModule;
 						{
 							token: issued.plain,
 							id: String(nextId),
+							address: hashOneTimeToken(String(next.get('email')), resolveTokenPepper(process.env)),
 						},
 						process.env.APP_URL ?? 'http://localhost:3000',
 						requireConfiguredSecret(
@@ -3039,6 +3047,66 @@ export default probeModule;
 						).get('password'),
 					).toBe(password);
 				}
+
+				const forgot = () =>
+					fetch(`${origin}/forgot-password`, {
+						method: 'POST',
+						redirect: 'manual',
+						headers: { ...csrf.headers, 'content-type': 'application/x-www-form-urlencoded' },
+						body: new URLSearchParams({ _token: csrf.token, email: 'missing@example.test' }),
+					}).then((response) => response.status);
+
+				expect(await forgot()).toBe(302);
+				const email = 'verification-neighbor@example.test';
+
+				const login = await fetch(`${origin}/api/v1/auth/login`, {
+					method: 'POST',
+					headers: csrf.headers,
+					body: JSON.stringify({ email, password: 'Initial!Password123' }),
+				});
+
+				expect(login.status).toBe(200);
+				const signed = await jsonCsrfHeaders(origin, mergeCookies(login, csrf.cookie));
+
+				const resend = (html: boolean) =>
+					fetch(
+						origin +
+							(html
+								? '/email/verification-notification'
+								: '/api/v1/auth/verification-notification'),
+						{
+							method: 'POST',
+							redirect: 'manual',
+							headers: {
+								...signed.headers,
+								'content-type': html ? 'application/x-www-form-urlencoded' : 'application/json',
+							},
+							body: html ? new URLSearchParams({ _token: signed.token }) : '{}',
+						},
+					).then((response) => response.status);
+
+				const proofs = () =>
+					executeFixture(
+						run,
+						"SELECT id FROM auth_one_time_tokens WHERE user_id=$1 AND purpose='email_verify'",
+						[neighbor.get('id')],
+					);
+
+				expect(await Promise.all([resend(true), resend(false)])).toEqual([302, 200]);
+				expect(await proofs()).toHaveLength(1);
+				await executeFixture(run, 'UPDATE users SET email_verified_at=now() WHERE id=$1', [
+					neighbor.get('id'),
+				]);
+				await executeFixture(run, 'DELETE FROM auth_one_time_tokens WHERE user_id=$1', [
+					neighbor.get('id'),
+				]);
+				expect(await resend(true)).toBe(302);
+				expect(await resend(false)).toBe(200);
+				expect(await proofs()).toHaveLength(0);
+				expect(await resend(true)).toBe(429);
+				expect(await resend(false)).toBe(429);
+
+				expect(await forgot()).toBe(429);
 			} finally {
 				observerFailureId = undefined;
 				await boot.context.dispose();

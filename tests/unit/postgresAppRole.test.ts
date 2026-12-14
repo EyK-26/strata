@@ -41,8 +41,8 @@ function createFakeCluster(existing: string[] = []) {
 				async unsafe<T>(query: string, params?: readonly unknown[]) {
 					calls.push(`${query} ${JSON.stringify(params ?? [])} @${new URL(url).pathname}`);
 
-					if (query === 'SELECT 1') {
-						return [] as T[];
+					if (query === 'SELECT current_database() AS name') {
+						return [{ name: new URL(url).pathname.slice(1) }] as T[];
 					}
 
 					if (query.includes('FROM pg_database')) {
@@ -81,7 +81,11 @@ function fakeSql(
 		async unsafe<T>(query: string, params?: readonly unknown[]) {
 			calls.push(`${query} ${JSON.stringify(params ?? [])}`);
 
-			if (options.failPing && query === 'SELECT 1') {
+			if (!options.failPing && query === 'SELECT current_database() AS name') {
+				return [{ name: 'hiroapp' }] as T[];
+			}
+
+			if (options.failPing && query === 'SELECT current_database() AS name') {
 				throw new Error('ping failed');
 			}
 
@@ -378,6 +382,18 @@ describe('postgresAppRole', () => {
 		expect(urls).toEqual(['postgresql://postgres:dev-postgres-change-me@localhost/hiroapp']);
 	});
 
+	test('refuses administrative SQL on a misdirected connection', async () => {
+		const calls: string[] = [];
+
+		await expect(
+			dropPostgresTablesAsAdmin(['notes'], {
+				runtimeUrl: 'postgresql://strata_app:secret@localhost/requested',
+				connect: () => fakeSql(calls),
+			}),
+		).rejects.toThrow('different database');
+		expect(calls.some((query) => query.startsWith('DROP'))).toBe(false);
+		expect(calls).toContain('close');
+	});
 	test('uses Bun.SQL when no connect override is provided', async () => {
 		await expect(
 			openPostgresAdminConnection({
@@ -452,9 +468,9 @@ describe('postgresAppRole', () => {
 
 	test('dropPostgresTablesAsAdmin still closes when DROP throws', async () => {
 		const sql: PostgresSql = {
-			async unsafe(query: string) {
-				if (query === 'SELECT 1') {
-					return [];
+			async unsafe<T>(query: string) {
+				if (query === 'SELECT current_database() AS name') {
+					return [{ name: 'hiroapp' }] as T[];
 				}
 
 				throw new Error('cannot drop');
@@ -473,9 +489,9 @@ describe('postgresAppRole', () => {
 		await dropPostgresTablesAsAdmin(['notes'], {
 			runtimeUrl: 'postgresql://strata_app:secret@localhost/hiroapp',
 			connect: () => ({
-				async unsafe(query: string) {
-					if (query === 'SELECT 1') {
-						return [];
+				async unsafe<T>(query: string) {
+					if (query === 'SELECT current_database() AS name') {
+						return [{ name: 'hiroapp' }] as T[];
 					}
 
 					return [];
@@ -493,15 +509,15 @@ describe('postgresAppRole', () => {
 		const sql = await openPostgresAdminConnection({
 			runtimeUrl: 'postgresql://strata_app:secret@localhost/hiroapp',
 			connect: () => ({
-				async unsafe(query: string) {
-					if (query === 'SELECT 1') {
+				async unsafe<T>(query: string) {
+					if (query === 'SELECT current_database() AS name') {
 						pings += 1;
 
 						if (pings === 1) {
 							throw new Error('first ping failed');
 						}
 
-						return [];
+						return [{ name: 'hiroapp' }] as T[];
 					}
 
 					return [];

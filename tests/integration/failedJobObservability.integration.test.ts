@@ -18,6 +18,7 @@ import {
 } from '@getstrata/core/queue/queueMetrics';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { failedJobTable } from '../../src/core/queue/failedJobTable';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
@@ -55,7 +56,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 			throw new Error('Dedicated database credentials required.');
 		}
 
-		control = new SQL(adminUrl);
+		control = new SQL(postgresUrlOptions(adminUrl));
 		await control.unsafe(`CREATE DATABASE ${database}`);
 		created = true;
 		const a = new URL(adminUrl);
@@ -65,9 +66,9 @@ describe.skipIf(!adminUrl || !restrictedUrl)('bounded Postgres failed-job observ
 
 		r.pathname = `/${database}`;
 		workerUrl = r.toString();
-		admin = new SQL(a.toString());
+		admin = new SQL(postgresUrlOptions(a.toString()));
 		operations = await createOperationsRole(a.href);
-		pool = new SQL({ url: workerUrl, max: 2 });
+		pool = new SQL({ ...postgresUrlOptions(workerUrl), max: 2 });
 		const [role] = await pool.unsafe<{ role: string; rolsuper: boolean; rolbypassrls: boolean }[]>(
 			'SELECT current_user AS role, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user',
 		);

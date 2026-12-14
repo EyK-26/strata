@@ -7,6 +7,7 @@ import { buildSelectQuery } from '@getstrata/core/database/query';
 import { dialectFor } from '@getstrata/core/database/sqlDialects';
 import { defineTable } from '@getstrata/core/database/table';
 
+import { repositoryPlan } from '../../../src/core/database/modelQuery';
 import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
@@ -116,8 +117,8 @@ describe('typed row locks', () => {
 			const query = bound.query().lockForUpdate({ of });
 
 			of[0] = 'bad';
-			expect(query.query.getOptions().lock).toEqual({ mode: 'update', of: ['stock'] });
-			expect(bound.query().sharedLock().query.getOptions().lock?.mode).toBe('share');
+			expect(repositoryPlan(query).getOptions().lock).toEqual({ mode: 'update', of: ['stock'] });
+			expect(repositoryPlan(bound.query().sharedLock()).getOptions().lock?.mode).toBe('share');
 			await expect(query.count()).rejects.toThrow('row selection');
 			await expect(query.select('id').first()).rejects.toThrow('explicit transaction');
 		}));

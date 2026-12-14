@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import {
 	verifyGeneratedAuthHttp,
 	verifyGeneratedScimHttp,
@@ -463,7 +464,7 @@ console.log('Packed admission errors preserve exact contracts, no-store, denial 
 				const url = new URL(raw);
 
 				url.pathname = new URL(other.url).pathname;
-				const client = new SQL(url.href, { max: 1 });
+				const client = new SQL({ ...postgresUrlOptions(url.href), max: 1 });
 
 				clients.push(client);
 

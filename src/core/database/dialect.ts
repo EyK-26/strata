@@ -16,14 +16,9 @@ function currentSqlDialect(): SqlDialect {
 	return dialect;
 }
 
-/** Format a timestamp parameter for whichever engine is active. */
-function sqlTimestamp(value: Date = new Date()): string {
-	return currentSqlDialect().timestampValue(value);
-}
-
 function runWithSqlDialect<T>(driver: DatabaseDriver, callback: () => T): T {
 	return dialectContext.run(dialectFor(driver), callback);
 }
 
 export type { SqlDialect };
-export { currentSqlDialect, dialectFor, runWithSqlDialect, sqlTimestamp };
+export { currentSqlDialect, dialectFor, runWithSqlDialect };

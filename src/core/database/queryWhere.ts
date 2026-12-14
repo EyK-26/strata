@@ -49,7 +49,15 @@ function assertDefinedFilter(
 	if (Array.isArray(value)) {
 		assertDefinedValues(value);
 	} else if (isQueryOperator(value)) {
-		for (const operand of Object.values(value)) {
+		const operands = Object.values(value);
+
+		if (!operands.length || (Object.hasOwn(value, 'isNull') && typeof value.isNull !== 'boolean')) {
+			throw new TypeError(
+				`WHERE operator for ${column} must produce a condition. Use isNull with a boolean.`,
+			);
+		}
+
+		for (const operand of operands) {
 			assertDefinedValues(Array.isArray(operand) ? operand : [operand]);
 		}
 	}
@@ -135,6 +143,10 @@ function buildOperatorClauses(
 		const { query, config } = textSearchQuery(operator.tsMatch);
 
 		clauses.push(`${column} @@ plainto_tsquery('${config}', ${pushParam(dialect, params, query)})`);
+	}
+
+	if (!clauses.length) {
+		throw new TypeError(`WHERE operator for ${column} must produce a condition.`);
 	}
 
 	return clauses;

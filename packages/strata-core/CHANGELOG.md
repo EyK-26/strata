@@ -2,6 +2,9 @@
 
 ## 7.0.0
 
+- Reject empty query operators and apply repository transformations to supported bulk writes. Use the database model subpath for advanced plain model construction.
+- Stage application queue dispatch until commit. Use short tenant database callbacks in signed jobs. In-process cron reports failures and continues running.
+- Unknown roles receive no implicit grants. Pass the application environment explicitly to tenancy helpers.
 - Import pool construction, connection creation and connection context helpers from their dedicated database subpaths.
 - Use PostgreSQL for persistence and Redis Streams for distributed jobs. Start with a fresh schema and drain old queues before upgrading.
 - Keep transaction ownership explicit. Query and relationship operations use the current database session. Cache invalidation and queue replay respect application and tenant boundaries.

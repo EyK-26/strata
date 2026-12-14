@@ -47,6 +47,7 @@ describe('tenant RLS inventory', () => {
 			['auth_one_time_tokens', 'sessions', 'api_tokens'],
 		);
 
+		expect(sql).not.toMatch(/app[._]bypass_rls/i);
 		expect(sql).toContain('app.bypass_identifier');
 		expect(sql).toContain('app_bypass_identifier()');
 		expect(sql).toContain('id::text = app_bypass_identifier()');

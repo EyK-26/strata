@@ -127,7 +127,7 @@ describe('job tenantScope = database', () => {
 		expect(job.seen).toBeUndefined();
 	});
 
-	test('jobs without tenantScope keep the unscoped database and open no scope', async () => {
+	test('tenant jobs without tenantScope only receive the short transaction capability', async () => {
 		const job = new PlainReport();
 
 		const { scopes, failedJobs } = harness({ id: 5 });
@@ -135,7 +135,9 @@ describe('job tenantScope = database', () => {
 		await runQueueJob(envelope, failedJobs, registryWith(job));
 
 		expect(scopes).toEqual([]);
-		expect(job.seen?.database).toBe(root);
+		expect(job.seen?.database).toBeUndefined();
+		expect(job.seen?.policy).toBeDefined();
+		expect(job.seen?.withTenantDatabase).toBeFunction();
 		expect(job.seen?.tenantDatabase).toBeUndefined();
 	});
 

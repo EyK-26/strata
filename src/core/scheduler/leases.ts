@@ -17,6 +17,10 @@ interface SchedulerLeaseStore {
 // Lua errors do not roll back earlier commands. No keyspace scans are used.
 
 class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
+	private disposed = false;
+	get closed(): boolean {
+		return this.disposed;
+	}
 	private readonly client: Pick<RedisClient, 'send'>;
 	private readonly owned?: RedisClient;
 	private readonly namespace: string;
@@ -94,7 +98,7 @@ class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
 
 			return result === 1;
 		} catch (error) {
-			this.owned?.close();
+			this.close();
 			throw error;
 		} finally {
 			clearTimeout(timer);
@@ -113,6 +117,7 @@ class RedisSchedulerLeaseStore implements SchedulerLeaseStore {
 		await this.execute('release', lease, 1);
 	}
 	close(): void {
+		this.disposed = true;
 		this.owned?.close();
 	}
 }

@@ -137,7 +137,7 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 				appends: [...entity.#appended],
 			}),
 			accept: (entity, record) => entity.#acceptPersistedAttributes(record),
-			acceptRelation: (entity, record, key) => entity.#acceptAssociation(record, key),
+			acceptRelation: (entity, record, key) => entity.#acceptReturnedColumn(record, key),
 			saveRelated: (entity, forced) =>
 				entity.#mutateSnapshot(forced, (attributes, id, values) => {
 					getBindingPorts(entity.#binding).assertMutation(entity.#exists ? 'updated' : 'created');
@@ -149,8 +149,8 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 		});
 	}
 
-	/** Accept only the written foreign key. Other attributes can contain unsaved edits. */
-	#acceptAssociation(record: TEntity, key: keyof TEntity & string): void {
+	/** Accept only the written foreign key or soft-delete marker. Other attributes can contain unsaved edits. */
+	#acceptReturnedColumn(record: TEntity, key: keyof TEntity & string): void {
 		const previous = this.#attributes[key];
 
 		const hadKey = Object.hasOwn(this.#attributes, key);
@@ -217,6 +217,16 @@ class Model<TEntity extends object, PrimaryKey extends keyof TEntity & string> {
 			attributes: () => this.attributes,
 			repository: () => this.repository,
 			exists: () => this.#exists,
+			markDeleted: () => {
+				const existed = this.#exists;
+
+				getBindingPorts(this.#binding).registerRestore(() => {
+					this.#exists = existed;
+
+					return undefined;
+				});
+				this.#exists = false;
+			},
 			original: () => this.#originalAttributes,
 			accept: (record) => this.#acceptPersistedAttributes(record),
 			relations: () => this.#loadedRelations,

@@ -2,13 +2,10 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import {
-	createMemoryLoginThrottleMiddleware,
-	resolveLoginEmail,
-} from '@getstrata/core/http/loginThrottleMiddleware';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 
 import { createGeneratedSourceApps } from '../helpers/generatedSourceApps';
+import { createMemoryLoginThrottleMiddleware, resolveLoginEmail } from '../helpers/loginThrottle';
 
 const generated = createGeneratedSourceApps({ rlsAuth: 'cookie-token-jwt' });
 

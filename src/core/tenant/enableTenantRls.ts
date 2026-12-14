@@ -67,14 +67,14 @@ function userOwnedIdentifierPredicate(table: string, userIdColumn: string): stri
 	const userIdMatch = `${table}.${userIdColumn}::text = app_bypass_identifier()`;
 
 	if (table === 'sessions') {
-		return `(app_bypass_identifier() IS NOT NULL AND (${table}.id::text = app_bypass_identifier() OR ${userIdMatch}))`;
+		return `((SELECT app_bypass_identifier()) IS NOT NULL AND (${table}.id::text = app_bypass_identifier() OR ${userIdMatch}))`;
 	}
 
 	if (table === 'api_tokens' || table === 'auth_one_time_tokens') {
-		return `(app_bypass_identifier() IS NOT NULL AND (${table}.token_hash = app_bypass_identifier() OR ${userIdMatch}))`;
+		return `((SELECT app_bypass_identifier()) IS NOT NULL AND (${table}.token_hash = app_bypass_identifier() OR ${userIdMatch}))`;
 	}
 
-	return `(app_bypass_identifier() IS NOT NULL AND ${userIdMatch})`;
+	return `((SELECT app_bypass_identifier()) IS NOT NULL AND ${userIdMatch})`;
 }
 
 function enableUserOwnedRlsSql(tableName: string, userIdColumn = 'user_id'): string {
@@ -84,11 +84,9 @@ function enableUserOwnedRlsSql(tableName: string, userIdColumn = 'user_id'): str
 
 	return tenantIsolationPolicy(
 		table,
-		`EXISTS (
-    SELECT 1 FROM users u
-    WHERE u.id = ${table}.${column}
-      AND u.tenant_id = app_current_tenant_id()
-  )
+		`${table}.${column} = ANY(ARRAY(
+    SELECT u.id FROM users u WHERE u.tenant_id = app_current_tenant_id()
+  ))
   OR ${userOwnedIdentifierPredicate(table, column)}`,
 	);
 }
@@ -113,6 +111,7 @@ export {
 	inspectCurrentPostgresRole,
 	isPostgresUrl,
 	openPostgresAdminConnection,
+	POSTGRES_RUNTIME_ROLE_SQL,
 	POSTGRES_APP_ROLE,
 	POSTGRES_APP_ROLE_PASSWORD,
 	POSTGRES_SUPERUSER_PASSWORD,

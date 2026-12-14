@@ -1,5 +1,6 @@
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole.ts';
 
 export async function postgresIdentity(sql: Pick<SQL, 'unsafe'>) {
@@ -83,7 +84,7 @@ export async function withPostgresProvisioningFixture<T>(
 	}
 
 	base.pathname = '/postgres';
-	const control = new SQL({ url: base.href, max: 1 });
+	const control = new SQL({ ...postgresUrlOptions(base.href), max: 1 });
 
 	const suffix = crypto.randomUUID().replaceAll('-', '');
 
@@ -121,7 +122,7 @@ export async function withPostgresProvisioningFixture<T>(
 			url.password = password;
 		}
 
-		const sql = new SQL({ url: url.href, max: 2, connectionTimeout: 5 });
+		const sql = new SQL({ ...postgresUrlOptions(url.href), max: 2, connectionTimeout: 5 });
 
 		clients.push(sql);
 

@@ -100,6 +100,11 @@ import type { WhereNode } from './whereBuilder.ts';
 
 const RELATED_REPOSITORY = Symbol('relatedRepositoryDefinition');
 
+let softDeleteReturning: <R extends object, K extends keyof R & string>(
+	repository: BaseRepository<R, K>,
+	id: R[K],
+) => Promise<R | null>;
+
 let getRepositoryBinding: <R extends object, K extends keyof R & string>(
 	repository: BaseRepository<R, K>,
 ) => RepositoryBinding<R, K>;
@@ -117,6 +122,8 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 	}
 
 	static {
+		softDeleteReturning = (repository, id) =>
+			repository.runTerminal([id], (key) => softDeleteRowById(repository.#ports, key));
 		getRepositoryBinding = <R extends object, K extends keyof R & string>(
 			repository: BaseRepository<R, K>,
 		): RepositoryBinding<R, K> => repository.#binding;
@@ -399,8 +406,15 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 	): Promise<TEntity | null> {
 		return this.runTerminal(
 			[id, column, amount, extra, scope],
-			(id, column, amount, extra, scope) =>
-				incrementRowById(this.#ports, id, column, amount, extra, scope),
+			async (id, column, amount, extra, scope) => {
+				if (getBindingPorts(this.#binding).hooks?.transformWrite) {
+					throw new TypeError(
+						'SQL increments and decrements cannot apply transformWrite. Lock the row and use updateById instead.',
+					);
+				}
+
+				return incrementRowById(this.#ports, id, column, amount, extra, scope);
+			},
 		);
 	}
 
@@ -419,7 +433,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 		return this.runTerminal([values], (values) => createRow(this.#ports, values));
 	}
 
-	/** Insert driver-ready rows atomically. No per-row hooks, observers or repository effects run. */
+	/** Transform each payload, then insert atomically without observers or repository effects. */
 	insertMany(values: readonly MutationValues<TEntity>[]): Promise<number> {
 		return this.runTerminal([values], async (rows) => {
 			if (!rows.length) {
@@ -427,6 +441,16 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 			}
 
 			const { dialect, table, session } = this.#binding;
+
+			if (getBindingPorts(this.#binding).hooks?.transformWrite) {
+				const transformed: MutationValues<TEntity>[] = [];
+
+				for (const row of rows) {
+					transformed.push(await this.#ports.transformWrite('insertMany', row));
+				}
+
+				rows = transformed;
+			}
 
 			return withDatabaseErrorHandling(() =>
 				session.transaction(async (tx) => {
@@ -494,7 +518,7 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 	}
 
 	softDeleteById(id: TEntity[PrimaryKey]): Promise<boolean> {
-		return this.runTerminal([id], (id) => softDeleteRowById(this.#ports, id));
+		return softDeleteReturning(this, id).then((row) => row !== null);
 	}
 
 	forceDeleteById(id: TEntity[PrimaryKey]): Promise<boolean> {
@@ -804,5 +828,5 @@ class BaseRepository<TEntity extends object, PrimaryKey extends keyof TEntity & 
 }
 
 export type { NumericAggregateValue, ScalarAggregateValue } from './types';
-export { BaseRepository, getRepositoryBinding };
+export { BaseRepository, getRepositoryBinding, softDeleteReturning };
 export default BaseRepository;

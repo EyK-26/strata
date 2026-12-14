@@ -1,3 +1,4 @@
+import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
 
 type Sql = { unsafe<T>(text: string, params?: readonly unknown[]): Promise<T[]> };
@@ -162,16 +163,16 @@ async function ensureLocalPostgresOperationsRole(
 	}
 
 	await sql.unsafe(postgresOperationsRoleSql(options));
-	const probe = new Bun.SQL({ url: options.url, max: 1, connectionTimeout: 5 });
+	const probe = createBunSqlPool({ url: options.url, max: 1, connectionTimeout: 5 });
 
 	try {
-		const [role] = await probe.unsafe<Array<{ name: string; safe: boolean }>>(
-			`SELECT current_user AS name, NOT rolsuper AND rolbypassrls AND NOT rolcreatedb
+		const [role] = await probe.unsafe<Array<{ name: string; database: string; safe: boolean }>>(
+			`SELECT current_user AS name,current_database() AS database, NOT rolsuper AND rolbypassrls AND NOT rolcreatedb
         AND NOT rolcreaterole AND NOT rolreplication AND NOT rolinherit AND rolcanlogin AS safe
       FROM pg_roles WHERE rolname = current_user`,
 		);
 
-		if (role?.name !== options.role || role.safe !== true) {
+		if (role?.name !== options.role || role.database !== options.database || role.safe !== true) {
 			throw new Error(
 				'OPERATIONS_DATABASE_URL did not authenticate the dedicated operations role.',
 			);

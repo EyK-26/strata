@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { removeOwnedDockerContainers } from '../tests/helpers/ownedDockerContainers';
 import { resetFixtureDatabase } from '../tests/helpers/resetFixtureDatabase';
 import { WORKER_ENVIRONMENT_KEYS } from '../tests/helpers/testWorkerEnvironment';
@@ -89,7 +90,10 @@ async function withTestWorkers<T>(
 		redis: compose.services.redis.image,
 	};
 
-	const primarySql = new SQL({ url: primary.MIGRATION_DATABASE_URL, max: 1 });
+	const primarySql = new SQL({
+		...postgresUrlOptions(primary.MIGRATION_DATABASE_URL ?? ''),
+		max: 1,
+	});
 
 	let primaryVersion: number;
 
@@ -224,7 +228,9 @@ async function withTestWorkers<T>(
 
 			assert.ok(postgres && redis);
 
-			const sql = new SQL(`postgresql://postgres:${PASSWORD}@127.0.0.1:${postgres}/postgres`);
+			const sql = new SQL(
+				postgresUrlOptions(`postgresql://postgres:${PASSWORD}@127.0.0.1:${postgres}/postgres`),
+			);
 
 			try {
 				const [row] = await sql.unsafe<{ version: number }[]>(

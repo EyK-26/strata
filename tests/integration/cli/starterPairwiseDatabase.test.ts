@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { postgresAdminTest } from '../../helpers/infrastructure';
 import {
 	createStarterPairwiseDatabase,
@@ -42,11 +43,11 @@ postgresAdminTest(
 
 		const runtimeRole = decodeURIComponent(new URL(fixture.runtimeUrl).username);
 
-		const admin = new SQL(fixture.migrationUrl);
+		const admin = new SQL(postgresUrlOptions(fixture.migrationUrl));
 
-		const operations = new SQL(fixture.operationsUrl);
+		const operations = new SQL(postgresUrlOptions(fixture.operationsUrl));
 
-		const runtime = new SQL(fixture.runtimeUrl);
+		const runtime = new SQL(postgresUrlOptions(fixture.runtimeUrl));
 
 		try {
 			const [role] = await operations.unsafe(
@@ -115,7 +116,7 @@ postgresAdminTest(
 			throw new Error('Missing administrator fixture');
 		}
 
-		const control = new SQL(migrationUrl);
+		const control = new SQL(postgresUrlOptions(migrationUrl));
 
 		try {
 			expect(

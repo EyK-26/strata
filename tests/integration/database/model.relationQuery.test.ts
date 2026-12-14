@@ -562,7 +562,7 @@ describe('Eloquent-style model relations', () => {
 
 				const tagsRelation = user.tags();
 
-				tagsRelation.applyEagerLoad(UserModel.query().query as never, 'tags');
+				tagsRelation.applyEagerLoad(UserModel.repository().query() as never, 'tags');
 				expect(tagsRelation.hydrateEager({}, 'tags')).toEqual([]);
 				expect(user.applications().hydrateEager({}, 'applications')).toEqual([]);
 			},
@@ -687,12 +687,12 @@ describe('Eloquent-style model relations', () => {
 					id: 1,
 				});
 
-				pictured.images().applyEagerLoad(PicturedUser.query().query as never, 'images');
+				pictured.images().applyEagerLoad(PicturedUser.repository().query() as never, 'images');
 				pictured
 					.avatar()
 					.where({ url: '/a.png' })
-					.applyEagerLoad(PicturedUser.query().query as never, 'avatar');
-				image.imageable().applyEagerLoad(ImageableModel.query().query as never, 'imageable');
+					.applyEagerLoad(PicturedUser.repository().query() as never, 'avatar');
+				image.imageable().applyEagerLoad(ImageableModel.repository().query() as never, 'imageable');
 				connection.queue([]);
 				expect(await pictured.avatar().get()).toBeNull();
 				connection.queue([]);

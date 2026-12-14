@@ -13,6 +13,7 @@ import {
 } from '../../../src/cli/commands/queueFailed';
 import { queueWorkCommand } from '../../../src/cli/commands/queueWork';
 import { commands } from '../../../src/cli/register';
+import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../../helpers/isolatedPostgres';
 import { createOperationsRole } from '../../helpers/operationsRole';
 import { restoreEnvVar } from '../../helpers/restoreEnv';
@@ -90,7 +91,7 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 		await rm(directory, { recursive: true, force: true });
 	});
 
-	const native = new SQL({ url: database.url, max: 1 });
+	const native = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 	// Restores run last in, first out: pools close, database drops, then owned roles drop.
 	restores.push(async () => {
@@ -98,7 +99,7 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 			const controlUrl = new URL(database.url);
 
 			controlUrl.pathname = '/postgres';
-			const control = new SQL(controlUrl.href, { max: 1 });
+			const control = new SQL({ ...postgresUrlOptions(controlUrl.href), max: 1 });
 
 			try {
 				await control.unsafe(`DROP ROLE IF EXISTS ${role}`);
@@ -119,7 +120,7 @@ async function postgresWorkspace(overrides: Record<string, string | undefined> =
 		restoreEnvVar('OPERATIONS_DATABASE_URL', operations.url);
 	}
 
-	const runtime = role ? new SQL({ url: runtimeUrl.href, max: 1 }) : native;
+	const runtime = role ? new SQL({ ...postgresUrlOptions(runtimeUrl.href), max: 1 }) : native;
 
 	if (runtime !== native) {
 		restores.push(() => runtime.close());

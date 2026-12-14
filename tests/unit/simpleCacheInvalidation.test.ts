@@ -14,6 +14,15 @@ function deferred<T>() {
 	return { promise, resolve };
 }
 
+async function beforeOlderFill(pending: Promise<number>) {
+	return Promise.race([
+		pending,
+		new Promise<never>((_, reject) =>
+			setImmediate(() => reject(new Error('Fresh local lookup joined the invalidated fill.'))),
+		),
+	]);
+}
+
 for (const invalidation of ['forget', 'clear', 'prefix', 'tag'] as const) {
 	test(`${invalidation} fences an older local fill`, async () => {
 		const cache = new CacheRepository(
@@ -114,7 +123,7 @@ test('a tag invalidated after fill admission cannot attach to that older fill', 
 		return 2;
 	});
 
-	expect(await second).toBe(2);
+	expect(await beforeOlderFill(second)).toBe(2);
 	old.resolve(1);
 	expect(await first).toBe(1);
 	expect(refreshed).toBe(1);
@@ -142,7 +151,7 @@ test('tag invalidation history is retained while an unrelated fill is active', a
 	await started.promise;
 	await cache.tags('b').flush();
 	await cache.remember('other', async () => 3);
-	expect(await cache.tags('b').remember('row', async () => 2)).toBe(2);
+	expect(await beforeOlderFill(cache.tags('b').remember('row', async () => 2))).toBe(2);
 	old.resolve(1);
 	expect(await first).toBe(1);
 	expect(await cache.get('row')).toBe(2);

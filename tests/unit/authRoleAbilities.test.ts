@@ -53,6 +53,29 @@ for (const source of ['session', 'basic', 'bearer'] as const) {
 	});
 }
 
+test('development headers do not default missing or unknown roles to member', () => {
+	const guard = new GuestGuard({
+		production: false,
+		allowDevHeaders: true,
+		abilities: { admin: ['manage'], member: ['read'] },
+	});
+
+	for (const role of ['', 'owner', 'member', 'admin']) {
+		const user = guard.resolve(
+			new Request('https://auth.test/', {
+				headers: {
+					'x-authenticated-user-id': '7',
+					...(role ? { 'x-authenticated-user-role': role } : {}),
+				},
+			}),
+		);
+
+		expect(user?.abilities).toEqual(
+			role === 'admin' ? ['manage'] : role === 'member' ? ['read'] : [],
+		);
+	}
+});
+
 test('guests stay anonymous while dev-header principals receive role grants', async () => {
 	let resolutions = 0;
 

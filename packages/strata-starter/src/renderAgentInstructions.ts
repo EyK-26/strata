@@ -42,6 +42,12 @@ ${decisions.serverViews ? '- resources/js/Pages/ contains the React pages render
 Optional folders need not exist until their first feature is added. Larger domains
 may use modules; ordinary CRUD needs no module, forwarding service or repository layer.
 
+Generated policies deny access by default. For grouped CRUD with make:module, register the model,
+review the migration and implement the module policy. Grant the plural resource's list, view,
+create, update and delete abilities individually in ${plan.decisions.tenantTable ? 'src/config/auth.ts for the intended workspace role' : 'auth.roleAbilities in src/bootstrap/createApp.ts'}.
+The view policy without a record controls the whole list. Test allowed and denied requests
+with each supported credential and keep token scopes narrow.
+
 ## Add a feature
 
 Use the local CLI from this directory; inspect each command's help before guessing flags:

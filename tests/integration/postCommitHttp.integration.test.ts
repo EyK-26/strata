@@ -21,6 +21,7 @@ import { appLogger } from '@getstrata/core/logging/logger';
 import { PrometheusRegistry } from '@getstrata/core/metrics/prometheus';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { createMockDependencies } from '../unit/testHelpers';
@@ -57,7 +58,7 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 		const maintenanceUrl = new URL(adminUrl);
 
 		maintenanceUrl.pathname = '/postgres';
-		control = new SQL(maintenanceUrl.href);
+		control = new SQL(postgresUrlOptions(maintenanceUrl.href));
 		await control.unsafe(`CREATE DATABASE ${table}`);
 		createdDatabase = true;
 		const runtimeUrl = new URL(restrictedUrl),
@@ -65,8 +66,8 @@ describe.skipIf(!restrictedUrl || !adminUrl)('real HTTP post-commit boundaries',
 
 		runtimeUrl.pathname = migrationUrl.pathname = `/${table}`;
 		runtimeDatabaseUrl = runtimeUrl.href;
-		pool = new SQL({ url: runtimeDatabaseUrl, max: 5 });
-		admin = new SQL(migrationUrl.href);
+		pool = new SQL({ ...postgresUrlOptions(runtimeDatabaseUrl), max: 5 });
+		admin = new SQL(postgresUrlOptions(migrationUrl.href));
 		const [role] = await pool.unsafe<{ role: string; rolsuper: boolean; rolbypassrls: boolean }[]>(
 			'SELECT current_user AS role, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
 		);

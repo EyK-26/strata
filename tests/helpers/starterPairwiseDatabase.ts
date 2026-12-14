@@ -6,6 +6,8 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+
 import { GeneratedSecurityAppOwner } from './generatedSecurityAppOwner';
 
 export function starterLocalFixtureUrl(
@@ -61,7 +63,7 @@ export async function createStarterPairwiseDatabase(
 
 			control.pathname = '/postgres';
 			owner.connectionAttempted = true;
-			owner.postgres = new SQL(control.href);
+			owner.postgres = new SQL(postgresUrlOptions(control.href));
 			owner.database = 'attempted';
 			await owner.postgres.unsafe(`CREATE DATABASE ${databaseName}`);
 			owner.database = 'acquired';

@@ -291,16 +291,10 @@ ${
 						`async (request, _ports) => {
             const email = await parseJsonBody(request, parseForgotPasswordEmail);
 
-            const refused = await authServices.credentialAdmission(request, email);
+            const refused = await issueSignedAuthMail(_ports, authServices, request, email, "${htmlAuth ? '/reset-password' : '/api/v1/auth/reset-password'}");
 
             if (refused) {
               return refused;
-            }
-
-            const user = await authServices.directory(_ports).findByEmail?.(email);
-
-            if (user) {
-              await issueSignedAuthMail(_ports, authServices, email, "Reset your password", "${htmlAuth ? '/reset-password' : '/api/v1/auth/reset-password'}", AUTH_ONE_TIME_PURPOSES.passwordReset, user.id, { email });
             }
 
             return privateJsonResponse({ ok: true });
@@ -359,17 +353,11 @@ ${
 						actions,
 						'sendVerification',
 						`async (request, _ports) => {
-            const user = await _ports.auth.requireUser(request);
+            const refused = await issueSignedAuthMail(_ports, authServices, request, await _ports.auth.requireUser(request), "${htmlAuth ? '/email/verify' : '/api/v1/auth/verify-email'}");
 
-            await runWithLockedAccount(_ports, Number(user.id), async (record, _ports) => {
-              if (!record?.is_active || record.auth_version !== user.authVersion) {
-                throw new ConflictError("Account changed. Sign in again.");
-              }
-
-              if (!record.email_verified_at) {
-                await issueSignedAuthMail(_ports, authServices, record.email ?? "", "Verify your email", "${htmlAuth ? '/email/verify' : '/api/v1/auth/verify-email'}", AUTH_ONE_TIME_PURPOSES.emailVerify, record.id, { id: String(record.id) });
-              }
-            });
+            if (refused) {
+              return refused;
+            }
 
             return privateJsonResponse({ ok: true });
           }`,

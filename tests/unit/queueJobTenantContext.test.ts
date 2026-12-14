@@ -12,7 +12,6 @@ import {
 	type QueueTenantResolver,
 } from '@getstrata/core/queue/queueServices';
 import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
-import { runWithTenantDatabase } from '@getstrata/core/tenant/tenantDatabaseScope';
 
 const invoke: QueueInvocation = async (_envelope, work) =>
 	work({ database: {} as Parameters<Parameters<QueueInvocation>[1]>[0]['database'] });
@@ -24,9 +23,10 @@ const resolveTenant = async (id: number) => tenants.get(id) ?? null;
 const services = (
 	tenant?: ExecutionEnvelope['tenant'],
 	resolver: QueueTenantResolver | null = resolveTenant,
+	policy?: ScopedPolicy,
 ) =>
 	createQueueServices({
-		invoke,
+		invoke: (envelope, work) => invoke(envelope, (ports) => work({ ...ports, policy })),
 		...(resolver ? { resolveTenant: resolver } : {}),
 		attemptEnvelope: () => ({
 			kind: 'job',
@@ -72,16 +72,26 @@ describe('queue job tenant context', () => {
 		expect(observed).toEqual({ id: 5, slug: 'five' });
 	});
 
-	test('a job without a tenant keeps the ambient context of an inline (sync) dispatch', async () => {
+	test('a nested system job cannot inherit the ambient tenant cache partition', async () => {
 		let observed: unknown = 'unset';
 
-		await runWithTenant({ id: 9, slug: 'nine' }, () =>
-			services().runAttempt(job, context, async () => {
-				observed = currentTenant();
-			}),
+		const cache = new CacheRepository(
+			createCacheStore({ driver: 'array', ttlMs: 60000, maxEntries: 10 }),
 		);
 
-		expect(observed).toEqual({ id: 9, slug: 'nine' });
+		await services({ id: 5 }).runAttempt(job, context, async () => {
+			await cache.put('report', 'tenant five');
+			await services().runAttempt(job, context, async (system) => {
+				observed = currentTenant();
+				expect(system.database).toBeDefined();
+				expect(await cache.get('report')).toBeUndefined();
+				await cache.put('report', 'system');
+			});
+			expect(currentTenant()?.id).toBe(5);
+			expect(await cache.get('report')).toBe('tenant five');
+		});
+		expect(observed).toBeNull();
+		expect(await cache.get('report')).toBe('system');
 	});
 
 	test('tenant-signed jobs write to their tenant cache partition', async () => {
@@ -111,18 +121,23 @@ describe('queue job tenant context', () => {
 		let inScope: unknown;
 
 		// The envelope carries only the id; the job gets the resolved tenant.
-		await services({ id: 5 }).runAttempt(job, context, async (jobContext) => {
-			expect(jobContext.tenant).toEqual({ id: 5, slug: 'five' });
-			const { database, tenant } = jobContext;
+		await services({ id: 5 }, resolveTenant, policy).runAttempt(
+			job,
+			context,
+			async (jobContext) => {
+				expect(jobContext.tenant).toEqual({ id: 5, slug: 'five' });
+				expect(jobContext.database).toBeUndefined();
+				const { withTenantDatabase, tenant } = jobContext;
 
-			if (!database || !tenant) {
-				throw new Error('database and tenant expected');
-			}
+				if (!withTenantDatabase || !tenant) {
+					throw new Error('database and tenant expected');
+				}
 
-			await runWithTenantDatabase(database, policy, tenant, async () => {
-				inScope = currentTenant()?.id;
-			});
-		});
+				await withTenantDatabase(async () => {
+					inScope = currentTenant()?.id;
+				});
+			},
+		);
 
 		expect(scopes).toEqual([{ kind: 'tenant', tenantId: 5 }]);
 		expect(inScope).toBe(5);

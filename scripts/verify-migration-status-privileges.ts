@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
@@ -23,9 +24,12 @@ const fixture = await createGeneratedSecurityApp(
 	{ publishedVersion },
 );
 
-const admin = new SQL({ url: fixture.migrationUrl, max: 1 });
+const admin = new SQL({ ...postgresUrlOptions(fixture.migrationUrl), max: 1 });
 
-const control = new SQL({ url: process.env.MIGRATION_DATABASE_URL, max: 1 });
+const control = new SQL({
+	...postgresUrlOptions(process.env.MIGRATION_DATABASE_URL ?? ''),
+	max: 1,
+});
 
 const readerName = `status_reader_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -141,7 +145,7 @@ try {
 	await admin.unsafe(
 		`GRANT CONNECT ON DATABASE ${database} TO ${readerName};GRANT USAGE ON SCHEMA public TO ${readerName};GRANT SELECT ON framework_migrations TO ${readerName}`,
 	);
-	const reader = new SQL({ url: readerUrl.href, max: 1 });
+	const reader = new SQL({ ...postgresUrlOptions(readerUrl.href), max: 1 });
 
 	try {
 		const [identity] = await reader.unsafe(
@@ -245,7 +249,7 @@ try {
 			);
 
 			assert.deepEqual(plain(row), { can_delete: true, can_truncate: false, can_create: false });
-			const runtime = new SQL({ url: fixture.runtimeUrl, max: 1 });
+			const runtime = new SQL({ ...postgresUrlOptions(fixture.runtimeUrl), max: 1 });
 
 			try {
 				assert.equal((await runtime.unsafe('SELECT * FROM notes')).length, 0);

@@ -3,7 +3,11 @@ import type { StrataAppConfig } from '../types.ts';
 
 import { migrateCommand } from './migrate.ts';
 
-async function startCommand(app: StrataAppConfig, options: string[] = []): Promise<void> {
+async function startCommand(
+	app: StrataAppConfig,
+	options: string[] = [],
+	launch = spawnBun,
+): Promise<void> {
 	if (options.some((arg) => arg !== '--migrate')) {
 		throw new Error('start supports only --migrate.');
 	}
@@ -20,7 +24,7 @@ async function startCommand(app: StrataAppConfig, options: string[] = []): Promi
 
 	const args = app.preload ? ['--preload', app.preload, app.server] : [app.server];
 
-	const code = await spawnBun(app, args);
+	const code = await launch(app, args);
 
 	if (code !== 0) {
 		process.exitCode = code;

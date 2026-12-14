@@ -1,3 +1,4 @@
+import { createBunSqlPool } from '../database/bunSql';
 import { isProductionEnv } from '../runtime/appEnv';
 
 /**
@@ -35,6 +36,7 @@ type LivePostgresRole = {
 	rolname: string;
 	rolsuper: boolean;
 	rolbypassrls: boolean;
+	owns_rls_tables?: boolean;
 };
 
 type PostgresAdminOptions = {
@@ -208,7 +210,7 @@ function resolveTargetDatabaseName(options: {
 }
 
 function defaultConnect(url: string): PostgresSql {
-	return new Bun.SQL(url);
+	return createBunSqlPool({ url, max: 1 });
 }
 
 async function closePostgres(sql: PostgresSql): Promise<void> {
@@ -223,8 +225,14 @@ async function closePostgres(sql: PostgresSql): Promise<void> {
 	}
 }
 
-async function pingPostgres(sql: PostgresSql): Promise<void> {
-	await sql.unsafe('SELECT 1');
+async function verifyDatabase(sql: PostgresSql, candidate: string): Promise<void> {
+	const [current] = await sql.unsafe<{ name: string }>('SELECT current_database() AS name');
+
+	if (current?.name !== postgresDatabaseNameFromUrl(candidate)) {
+		throw new Error(
+			'PostgreSQL connection reached a different database. Refusing administrative changes.',
+		);
+	}
 }
 
 async function connectFirstSuccessful(
@@ -237,7 +245,7 @@ async function connectFirstSuccessful(
 		const sql = connect(candidate);
 
 		try {
-			await pingPostgres(sql);
+			await verifyDatabase(sql, candidate);
 
 			return sql;
 		} catch (error) {
@@ -422,11 +430,12 @@ async function dropPostgresTablesAsAdmin(
 	}
 }
 
+const POSTGRES_RUNTIME_ROLE_SQL = `SELECT current_user AS rolname, r.rolsuper, r.rolbypassrls,
+ EXISTS (SELECT 1 FROM pg_class c WHERE c.relrowsecurity AND pg_has_role(r.oid,c.relowner,'MEMBER')) AS owns_rls_tables
+ FROM pg_roles r WHERE r.rolname = current_user`;
+
 async function inspectCurrentPostgresRole(sql: PostgresSql): Promise<LivePostgresRole | null> {
-	const rows = await sql.unsafe<LivePostgresRole>(
-		`SELECT current_user AS rolname, r.rolsuper, r.rolbypassrls
-     FROM pg_roles r WHERE r.rolname = current_user`,
-	);
+	const rows = await sql.unsafe<LivePostgresRole>(POSTGRES_RUNTIME_ROLE_SQL);
 
 	return rows[0] ?? null;
 }
@@ -438,6 +447,12 @@ function assertPostgresRoleCannotBypassRls(
 	if (!role) {
 		throw new Error(
 			`Production startup blocked: could not inspect the live Postgres role for ${source}.`,
+		);
+	}
+
+	if (role.owns_rls_tables && !role.rolsuper) {
+		throw new Error(
+			`Production startup blocked: ${source} role ${role.rolname} owns RLS tables directly or through membership. Use a separate migration owner.`,
 		);
 	}
 
@@ -459,6 +474,7 @@ export {
 	inspectCurrentPostgresRole,
 	isPostgresUrl,
 	openPostgresAdminConnection,
+	POSTGRES_RUNTIME_ROLE_SQL,
 	POSTGRES_APP_ROLE,
 	POSTGRES_APP_ROLE_PASSWORD,
 	POSTGRES_SUPERUSER_PASSWORD,

@@ -19,9 +19,17 @@ import type { TransactionSession } from '@getstrata/core/database/session';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { jsonCsrfHeaders, mergeCookies } from '../tests/helpers/jsonCsrf';
 import { startOwnedMailpit } from '../tests/helpers/ownedMailpit';
-import { starterJourneyProfiles } from '../tests/helpers/starterJourneyProfiles';
+import {
+	guardRegressionProfiles,
+	starterJourneyProfiles,
+} from '../tests/helpers/starterJourneyProfiles';
 
-const selectedProfile = starterJourneyProfiles.find((item) => item.name === process.argv[2]);
+const internal = process.argv.includes('--internal-guard');
+
+assert.ok(!internal || !process.argv.some((arg) => arg.startsWith('--published=')));
+const selectedProfile = (internal ? guardRegressionProfiles : starterJourneyProfiles).find(
+	(item) => item.name === process.argv[2],
+);
 
 assert.ok(selectedProfile, 'Choose a registered starter journey profile.');
 const profile = selectedProfile;
@@ -47,7 +55,11 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-metrics',
 		'--no-docker',
 	],
-	{ publishedVersion, parentDirectory: process.env.STARTER_JOURNEY_PARENT },
+	{
+		publicProfile: !internal,
+		publishedVersion,
+		parentDirectory: process.env.STARTER_JOURNEY_PARENT,
+	},
 );
 
 const container = `strata-signup-mail-${crypto.randomUUID()}`;
@@ -344,7 +356,7 @@ try {
 			},
 		);
 
-		command.stdin.write(operator.password + '\n');
+		command.stdin.write(`${operator.password}\n`);
 		command.stdin.end();
 		assert.equal(await command.exited, 0, 'initial administrator command');
 	}
@@ -512,7 +524,7 @@ try {
 			signal: AbortSignal.timeout(10000),
 			headers: {
 				cookie: explicitCookie,
-				...(bearer ? { authorization: 'Bearer ' + bearer } : {}),
+				...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
 				origin,
 				accept: browserRequest ? 'text/html' : 'application/json',
 				...(body
@@ -595,7 +607,7 @@ try {
 		}
 
 		const authenticated = (path: string, body?: Record<string, string>) =>
-			request('/api/v1/auth/' + path, body, false, cookie, bearer);
+			request(`/api/v1/auth/${path}`, body, false, cookie, bearer);
 
 		await status(await authenticated('mfa'), 403, 'verification required before enrollment');
 		await status(

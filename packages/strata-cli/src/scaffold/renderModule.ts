@@ -42,19 +42,24 @@ export type { ${moduleName}Record };
 			`policies/${moduleName}Policy.ts`,
 			`import type { AuthUser } from "@getstrata/core/auth/authContext";
 import { Policy } from "@getstrata/core/auth/policy";
-import type { ${moduleName}Record } from "../models/${moduleName}";
+import type { ${moduleName} } from "../models/${moduleName}";
 
 class ${moduleName}Policy extends Policy {
+  // Collections call view without a record. Define list and record access explicitly.
+  override view(_user: AuthUser | null, _resource?: ${moduleName}): boolean {
+    return false;
+  }
+
   override create(_user: AuthUser | null): boolean {
-    return true;
+    return false;
   }
 
-  override update(_user: AuthUser | null, _resource: ${moduleName}Record): boolean {
-    return true;
+  override update(_user: AuthUser | null, _resource: ${moduleName}): boolean {
+    return false;
   }
 
-  override delete(user: AuthUser | null, _resource: ${moduleName}Record): boolean {
-    return user?.role === "admin" || user?.role === "member";
+  override delete(_user: AuthUser | null, _resource: ${moduleName}): boolean {
+    return false;
   }
 }
 
@@ -183,7 +188,6 @@ export type { ${moduleName}Resource };
 			`http/controllers/${moduleName}Controller.ts`,
 			`import type { BusinessRequestPorts } from "@getstrata/bootstrap/persistenceContracts";
 import type { CachedJson } from "@getstrata/core/contracts/di";
-import { bindRouteModel } from "@getstrata/core/http/routeModelBinding";
 import { buildRequestCacheKey } from "@getstrata/core/http/validation";
 import {type RouteModelBindingPorts, securedBindRouteModel } from "@getstrata/core/http/securedRouteModelBinding";
 import type { RouteRequest } from "@getstrata/core/http/route";
@@ -242,12 +246,14 @@ class ${moduleName}Controller {
   };
 
   readonly show = (request: RouteRequest<${moduleName}IdParams>): Promise<Response> =>
-    bindRouteModel(
+    securedBindRouteModel(
       "id",
       (id) => this.find(id),
+      { resource: "${moduleSlug}", action: "view" },
       async (_request: RouteRequest<${moduleName}IdParams>, record) => {
         return jsonResponse(to${moduleName}Resource(record.toObject()));
       },
+      this.binding,
     )(request);
 
   readonly store = async (request: Request): Promise<Response> => {
@@ -309,11 +315,11 @@ function create${moduleName}Routes(
 
   return {
     ${withWeb ? '[apiBase]' : `"/${pluralSlug}"`}: {
-      GET: kernel.route((request: Request, ports: BusinessRequestPorts) => controller(ports).index(request), { auth: "required" }),
+      GET: kernel.route((request: Request, ports: BusinessRequestPorts) => controller(ports).index(request), { auth: "required", ability: "${pluralSlug}:list", policy: { resource: "${moduleSlug}", action: "view" } }),
       POST: kernel.route((request: Request, ports: BusinessRequestPorts) => controller(ports).store(request), { auth: "required", ability: "${pluralSlug}:create", policy: { resource: "${moduleSlug}", action: "create" } }),
     },
     ${withWeb ? `[\`\${apiBase}/:id\`]` : `"/${pluralSlug}/:id"`}: {
-      GET: kernel.route((request: RouteRequest<${moduleName}IdParams>, ports: BusinessRequestPorts) => controller(ports).show(request), { auth: "required" }),
+      GET: kernel.route((request: RouteRequest<${moduleName}IdParams>, ports: BusinessRequestPorts) => controller(ports).show(request), { auth: "required", ability: "${pluralSlug}:view" }),
       PATCH: kernel.route((request: RouteRequest<${moduleName}IdParams>, ports: BusinessRequestPorts) => controller(ports).update(request), { auth: "required", ability: "${pluralSlug}:update" }),
       DELETE: kernel.route((request: RouteRequest<${moduleName}IdParams>, ports: BusinessRequestPorts) => controller(ports).destroy(request), { auth: "required", ability: "${pluralSlug}:delete" }),
     },
@@ -447,7 +453,7 @@ function create${moduleName}WebRoutes(dependencies: AppDependencies, kernel: Htt
 
   return {
     "/${pluralSlug}": {
-      GET: kernel.route((request: Request, ports: BusinessRequestPorts) => new ${moduleName}WebController(views, ports.database).index(request), { surface: "web", auth: "public-read" }),
+      GET: kernel.route((request: Request, ports: BusinessRequestPorts) => new ${moduleName}WebController(views, ports.database).index(request), { surface: "web", auth: "required", ability: "${pluralSlug}:list", policy: { resource: "${moduleSlug}", action: "view" } }),
     },
   };
 }

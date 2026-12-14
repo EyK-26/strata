@@ -132,7 +132,11 @@ const gate = new PolicyGate();
 const policy = module.policies?.invoice;
 if (!(policy instanceof InvoicePolicy)) throw new Error("Generated module lost genuine policy construction.");
 for (const [name, policy] of Object.entries(module.policies ?? {})) gate.register(name,policy);
-if (!(await gate.allows("invoice", "create", { id: 1, role: "member" }))) throw new Error("Generated module did not declare typed policy.");
+for(const user of [null, {id: 1, role:"member"}, {id: 2, role:"admin", abilities:["*"]}]) {
+ for (const action of ["create","view","update","delete"] as const) {
+  if(await gate.allows("invoice",action,user,{id:5,name:"private"})) throw new Error("Unexpected default grant: "+action);
+ }
+}
 console.log("typed generated policy registered");
 `;
 

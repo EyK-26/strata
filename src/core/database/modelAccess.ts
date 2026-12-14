@@ -35,6 +35,7 @@ interface ModelPort<TEntity extends object, PrimaryKey extends keyof TEntity & s
 	/** The protected `repository` getter, so subclass overrides still apply. */
 	repository(): BaseRepository<TEntity, PrimaryKey>;
 	exists(): boolean;
+	markDeleted(): void;
 	original(): Partial<TEntity>;
 	accept(record: TEntity): void;
 	/** The live loaded-relations record. */

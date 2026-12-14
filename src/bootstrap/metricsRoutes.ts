@@ -75,16 +75,16 @@ interface MetricsRoutesOptions {
 	failedJobs?: Pick<FailedJobMetricsCollector, 'collect'>;
 }
 
+function metricsAuthorization(environment: Readonly<Record<string, string | undefined>>) {
+	return { token: environment.METRICS_TOKEN, production: isProductionEnv(environment) };
+}
+
 function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 	const registry = options.registry ?? new PrometheusRegistry();
 
-	const authorization = Object.freeze({
-		token: (
-			options.authorization?.token ??
-			(options.authorization ? undefined : process.env.METRICS_TOKEN)
-		)?.trim(),
-		production: options.authorization?.production ?? isProductionEnv(),
-	});
+	const { token, production } = options.authorization ?? metricsAuthorization(process.env);
+
+	const authorization = Object.freeze({ token: token?.trim(), production });
 
 	// One concurrent collection per route instance, including failed/timed-out scrapes.
 	let collection: Promise<string> | undefined;

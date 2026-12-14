@@ -8,7 +8,7 @@ import {
 import { webServerResource } from '@getstrata/bootstrap/web/server';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 
-import { createRoutes } from '../bootstrap/createRoutes';
+import { createRoutes } from '../../src/bootstrap/createRoutes';
 
 interface CreateTestAppOptions {
 	/** Explicit overrides let integration tests use their own migrated database. */

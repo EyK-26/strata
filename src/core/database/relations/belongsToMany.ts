@@ -5,7 +5,6 @@ import { getRepositoryBinding } from '../baseRepository.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { buildInClause } from '../queryMembership.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
-import { assertDefinedWhere } from '../queryWhere.ts';
 import type { BelongsToManyRelation } from '../relationships.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
 import type { QueryOptions, QueryWhere } from '../types.ts';
@@ -20,6 +19,7 @@ import {
 	relatedOptions,
 	relatedRead,
 	type RelatedRecord,
+	relationFilter,
 	type RelationHost,
 	type RelationKind,
 	runtimeColumn,
@@ -135,8 +135,7 @@ class BelongsToManyRelationQuery<
 	}
 
 	where(where: QueryWhere<TRelated>): this {
-		assertDefinedWhere(where);
-		this.extraWhere.push({ ...where });
+		this.extraWhere.push(relationFilter(where));
 
 		return this;
 	}

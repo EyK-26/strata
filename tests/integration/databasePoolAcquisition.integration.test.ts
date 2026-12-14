@@ -78,13 +78,50 @@ test('a checkout deadline does not become an active PostgreSQL statement timeout
 		const native = createNativePostgresPool({ url: database.url, max: 1 });
 
 		await native.unsafe('SELECT 1');
-		const pool = createRawPostgresPoolFromNative(native, { poolTimeout: 0.02 });
+		const deadlines = new Set<() => void>();
+
+		const admitted = Promise.withResolvers<void>();
+
+		const unblock = Promise.withResolvers<void>();
+
+		const pool = createRawPostgresPoolFromNative(
+			{
+				close: () => native.close(),
+				unsafe: (text, params) => native.unsafe(text, params),
+				async reserve(options) {
+					const lease = await native.reserve(options);
+
+					return {
+						release: () => lease.release(),
+						close: (options) => lease.close(options),
+						async unsafe(text, params) {
+							admitted.resolve();
+							await unblock.promise;
+
+							return await lease.unsafe(text, params);
+						},
+					};
+				},
+			},
+			{
+				poolTimeout: 0.02,
+				scheduleDeadline(expire, ms) {
+					expect(ms).toBe(20);
+					deadlines.add(expire);
+
+					return () => deadlines.delete(expire);
+				},
+			},
+		);
 
 		try {
-			const rows = await bounded(
-				pool.execute({ text: 'SELECT 7 AS value FROM pg_sleep(0.12)', params: [] }),
-				'slow admitted query',
-			);
+			const pending = pool.execute({ text: 'SELECT 7 AS value', params: [] });
+
+			expect(deadlines.size).toBe(1);
+			await bounded(admitted.promise, 'reservation admission');
+			expect(deadlines.size).toBe(0);
+			unblock.resolve();
+			const rows = await bounded(pending, 'admitted query');
 
 			expect(rows).toHaveLength(1);
 			expect(rows[0]).toEqual({ value: 7 });
@@ -94,6 +131,7 @@ test('a checkout deadline does not become an active PostgreSQL statement timeout
 			expect(next).toHaveLength(1);
 			expect(next[0]).toEqual({ value: 9 });
 		} finally {
+			unblock.resolve();
 			await pool.close();
 		}
 	}, 'pool_query'));

@@ -12,14 +12,14 @@
  * (casts included), `env` destructured from `process`, every `env = process.env` parameter
  * default, and each call that leaves such an argument out or passes `undefined` for it, also
  * through a renamed import.
- * Not counted, as finding them needs type information: methods and constructors with such a
+ * Not counted, as finding them needs type information: instance methods with such a
  * default, default exports, and an optional `env` passed through and defaulted further in.
  * Helpers are matched by name across files, so give each helper a distinct name.
  */
 import { parseForESLint } from 'eslint-parser-oxc';
 
 /** Exact number of ambient environment reads allowed under src/core and src/bootstrap. */
-export const AMBIENT_ENV_LIMIT = 37;
+export const AMBIENT_ENV_LIMIT = 32;
 
 type AstNode = { type: string; [key: string]: unknown };
 
@@ -150,6 +150,25 @@ function namedFunction(node: AstNode): { name: string; params: unknown[] } | und
 	const id = node.id;
 
 	if (
+		node.type === 'ClassDeclaration' &&
+		isAstNode(id) &&
+		isAstNode(node.body) &&
+		Array.isArray(node.body.body)
+	) {
+		const initializer = node.body.body.find(
+			(item) => isAstNode(item) && item.kind === 'constructor',
+		);
+
+		if (
+			isAstNode(initializer) &&
+			isAstNode(initializer.value) &&
+			Array.isArray(initializer.value.params)
+		) {
+			return { name: String(id.name), params: initializer.value.params };
+		}
+	}
+
+	if (
 		!isAstNode(target) ||
 		!Array.isArray(target.params) ||
 		!isAstNode(id) ||
@@ -165,19 +184,49 @@ function namedFunction(node: AstNode): { name: string; params: unknown[] } | und
  * Names of functions with a parameter that defaults to `process.env`, mapped to that
  * parameter's position. A call that stops before the position reads the live process.
  */
-export function ambientDefaultHelpers(source: string, filePath = 'source.ts'): Map<string, number> {
+export function ambientDefaultHelpers(
+	source: string,
+	filePath = 'source.ts',
+	known: ReadonlyMap<string, number> = new Map(),
+): Map<string, number> {
 	const helpers = new Map<string, number>();
 
 	walk(source, filePath, (node) => {
 		const fn = namedFunction(node);
 
 		const position =
-			fn?.params.findIndex(
-				(param) =>
-					isAstNode(param) &&
-					param.type === 'AssignmentPattern' &&
-					isProcessEnv(unwrapped(param.right)),
-			) ?? -1;
+			fn?.params.findIndex((parameter) => {
+				const param =
+					isAstNode(parameter) && parameter.type === 'TSParameterProperty'
+						? parameter.parameter
+						: parameter;
+
+				if (!isAstNode(param) || param.type !== 'AssignmentPattern') {
+					return false;
+				}
+
+				const value = unwrapped(param.right);
+
+				if (isProcessEnv(value)) {
+					return true;
+				}
+
+				if (
+					!isAstNode(value) ||
+					value.type !== 'CallExpression' ||
+					!isAstNode(value.callee) ||
+					!Array.isArray(value.arguments)
+				) {
+					return false;
+				}
+
+				const slot = known.get(String(value.callee.name));
+
+				return (
+					slot !== undefined &&
+					(slot >= value.arguments.length || isUndefinedArgument(value.arguments[slot]))
+				);
+			}) ?? -1;
 
 		if (fn !== undefined && position >= 0) {
 			helpers.set(fn.name, position);
@@ -229,7 +278,7 @@ export function countAmbientEnvReads(
 		}
 
 		if (
-			node.type === 'CallExpression' &&
+			(node.type === 'CallExpression' || node.type === 'NewExpression') &&
 			isAstNode(node.callee) &&
 			node.callee.type === 'Identifier' &&
 			Array.isArray(node.arguments) &&
@@ -256,6 +305,27 @@ export function countSources(sources: ReadonlyMap<string, string>): Array<[strin
 	for (const [path, source] of sources) {
 		for (const [name, position] of ambientDefaultHelpers(source, path)) {
 			helpers.set(name, Math.min(position, helpers.get(name) ?? position));
+		}
+	}
+
+	// Follow defaults such as constructor(private keys = configuredKeys()) across files.
+	let changed = true;
+
+	while (changed) {
+		changed = false;
+		for (const [path, source] of sources) {
+			if (!source.includes('=')) {
+				continue;
+			}
+
+			const known = new Map([...helpers, ...renamedImports(source, path, helpers)]);
+
+			for (const [name, index] of ambientDefaultHelpers(source, path, known)) {
+				if (index < (helpers.get(name) ?? Infinity)) {
+					helpers.set(name, index);
+					changed = true;
+				}
+			}
 		}
 	}
 

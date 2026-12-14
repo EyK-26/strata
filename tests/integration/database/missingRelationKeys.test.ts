@@ -136,9 +136,25 @@ for (const missing of [undefined, null]) {
 
 				const Children = database.model(childDefinition);
 
-				const parent = Parents.newFromTrustedRecord({ id: missing, name: 'No key' });
+				const parent =
+					missing === undefined
+						? Parents.newRecord({ name: 'Unsaved' })
+						: Parents.newFromTrustedRecord({ id: missing, name: 'No key' });
 
 				const child = Children.newRecord({ name: 'Unrelated' });
+
+				for (const relation of [
+					parent.children(),
+					parent.images(),
+					parent.through(),
+					parent.child(),
+					parent.image(),
+					child.parent(),
+					child.imageable(),
+				]) {
+					expect(() => relation.where({ id: {} })).toThrow(TypeError);
+					expect(() => relation.where({ id: { eq: undefined } })).toThrow(TypeError);
+				}
 
 				for (const relation of [parent.children(), parent.images(), parent.through()]) {
 					expect(await relation.get()).toEqual([]);

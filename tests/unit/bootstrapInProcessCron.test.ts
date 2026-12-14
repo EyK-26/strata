@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { createInProcessCronResource } from '@getstrata/bootstrap/inProcessCron';
 import { createApplication } from '@getstrata/core/runtime/application';
-import { Schedule } from '@getstrata/core/scheduler/schedule';
+import { RedisSchedulerLeaseStore, Schedule } from '@getstrata/core/scheduler/schedule';
 
 type CronHandler = () => void | Promise<void>;
 
@@ -104,4 +104,44 @@ describe('in-process cron resource', () => {
 		await tick();
 		expect(runs).toEqual(['tick']);
 	});
+});
+
+test('owned Redis lease store persists across idle ticks and closes on drain', async () => {
+	const native = captureNativeCron();
+
+	const close = spyOn(RedisSchedulerLeaseStore.prototype, 'close');
+
+	const app = createApplication({
+		providers: [
+			{
+				name: 'idle-cron',
+				async setup(scope) {
+					await scope.acquire(
+						createInProcessCronResource(new Schedule(), {
+							coordination: 'redis',
+							redisUrl: 'redis://localhost:6379',
+							namespace: 'idle-test',
+						}),
+					);
+				},
+			},
+		],
+	});
+
+	await app.start();
+	try {
+		expect(native.handlers).toHaveLength(1);
+		const [tick] = native.handlers;
+
+		await tick?.();
+		await tick?.();
+	} finally {
+		try {
+			expect((await app.stop()).successful).toBe(true);
+			expect(close).toHaveBeenCalledTimes(1);
+		} finally {
+			close.mockRestore();
+		}
+	}
+	expect(native.stopped()).toBe(1);
 });

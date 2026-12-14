@@ -5,7 +5,6 @@ import { getBindingPorts } from '#strata-orm-internal';
 import { getRepositoryBinding } from '../baseRepository.ts';
 import { qualifyColumn, quoteIdentifier } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
-import { assertDefinedWhere } from '../queryWhere.ts';
 import type { BelongsToRelation } from '../relationships.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
 import type { QueryOptions, QueryWhere, UpdateValues } from '../types.ts';
@@ -20,6 +19,7 @@ import {
 	relatedOptions,
 	relatedRead,
 	type RelatedRecord,
+	relationFilter,
 	type RelationHost,
 	type RelationKind,
 	requireRelationKey,
@@ -84,8 +84,7 @@ class BelongsToRelationQuery<
 	}
 
 	where(where: QueryWhere<TParent>): this {
-		assertDefinedWhere(where);
-		this.extraWhere.push({ ...where });
+		this.extraWhere.push(relationFilter(where));
 
 		return this;
 	}

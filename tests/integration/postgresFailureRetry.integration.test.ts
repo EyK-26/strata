@@ -14,11 +14,12 @@ import { mapDatabaseHttpError } from '@getstrata/core/http/databaseError';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 test('Bun PostgreSQL errors retain their native SQLSTATE and safe uniqueness contract', async () => {
 	await withIsolatedPostgres(async (database) => {
-		const sql = new SQL({ url: database.url, max: 1 });
+		const sql = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
 			await sql.unsafe('CREATE TABLE failure_rows (id integer PRIMARY KEY, label text UNIQUE)');
@@ -68,7 +69,7 @@ test('Bun PostgreSQL errors retain their native SQLSTATE and safe uniqueness con
 
 test('explicit idempotent retry resolves a real PostgreSQL serialization conflict', async () => {
 	await withIsolatedPostgres(async (database) => {
-		const sql = new SQL({ url: database.url, max: 3 });
+		const sql = new SQL({ ...postgresUrlOptions(database.url), max: 3 });
 
 		let snapshotReady!: () => void;
 

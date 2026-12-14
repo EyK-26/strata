@@ -9,7 +9,7 @@ import type {
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 
-import { createTestApp } from '../../src/testing/createTestApp';
+import { createTestApp } from '../helpers/createContextServer';
 import { pinSeededIntegrationEnv } from '../helpers/integrationEnv';
 import { createIsolatedPostgres, type IsolatedPostgres } from '../helpers/isolatedPostgres';
 

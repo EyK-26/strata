@@ -208,7 +208,7 @@ export function createWorkspacePolicy(base: readonly string[], extra: WorkspaceG
 
 type WorkspaceExecution = { readonly tenant?: { readonly id: number } } & Pick<
 	import('@getstrata/core/queue/job').JobContext,
-	'actor' | 'database' | 'policy'
+	'actor' | 'database' | 'policy' | 'withTenantDatabase'
 >;
 
 /** Call with the verified job context or trusted command envelope and its ports.
@@ -222,7 +222,7 @@ export async function runWorkspaceAction<T>(
 ): Promise<T> {
 	const { actor, tenant, database, policy: scope } = context;
 
-	if (!database || !scope || !tenant || actor?.kind !== 'principal') {
+	if (!scope || !tenant || actor?.kind !== 'principal') {
 		throw new ForbiddenError('Workspace principal required.');
 	}
 
@@ -243,7 +243,7 @@ export async function runWorkspaceAction<T>(
 		throw new ForbiddenError('Dispatch did not authorize this action.');
 	}
 
-	return scope.run(database, { kind: 'tenant', tenantId: tenant.id }, async (tx) => {
+	const authorize = async (tx: TransactionSession) => {
 		const user = await scope.run(tx, { kind: 'identifier', identifier: id }, async (account) => {
 			const [row] = await account.execute<{ verified: Date | null; enrolled: boolean }>({
 				text: `SELECT email_verified_at AS verified, (to_jsonb(u)->>'mfa_enabled')::boolean AS enrolled
@@ -284,5 +284,15 @@ export async function runWorkspaceAction<T>(
 		}
 
 		return work(tx, user);
-	});
+	};
+
+	if (context.withTenantDatabase) {
+		return context.withTenantDatabase(authorize);
+	}
+
+	if (!database) {
+		throw new ForbiddenError('Workspace principal required.');
+	}
+
+	return scope.run(database, { kind: 'tenant', tenantId: tenant.id }, authorize);
 }

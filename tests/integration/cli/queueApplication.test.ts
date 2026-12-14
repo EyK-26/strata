@@ -11,6 +11,7 @@ import type { QueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTran
 import { RedisClient, SQL } from 'bun';
 
 import { bootQueueApplication } from '../../../src/cli/commands/queueApplication';
+import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { bounded } from '../../fixtures/applicationOwnershipSupport';
 import { redisTest } from '../../helpers/infrastructure';
 import {
@@ -183,7 +184,7 @@ async function schema(app: LiveApplication) {
 
 /** The committed effects, read over a connection that is independent of the application's pool. */
 async function nativeEffects(database: IsolatedPostgres) {
-	const sql = new SQL({ url: database.url, max: 1 });
+	const sql = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 	try {
 		return await sql.unsafe('SELECT id::int AS id FROM queue_effects ORDER BY id');

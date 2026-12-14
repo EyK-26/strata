@@ -203,6 +203,12 @@ function postgresPin(lease: PostgresLease): RawPin {
 	});
 }
 
+function scheduleDeadline(expire: () => void, ms: number) {
+	const timer = setTimeout(expire, ms);
+
+	return () => clearTimeout(timer);
+}
+
 function poolTimeoutMilliseconds(seconds = 10): number {
 	if (
 		typeof seconds !== 'number' ||
@@ -218,7 +224,10 @@ function poolTimeoutMilliseconds(seconds = 10): number {
 
 function createRawPostgresPoolFromNative(
 	pool: PostgresNativePool,
-	options: { poolTimeout?: number } = {},
+	options: {
+		poolTimeout?: number;
+		scheduleDeadline?: (expire: () => void, ms: number) => () => void;
+	} = {},
 ): RawPool {
 	const timeoutMs = poolTimeoutMilliseconds(options.poolTimeout);
 
@@ -246,10 +255,10 @@ function createRawPostgresPoolFromNative(
 
 			let settled = false;
 
-			let timer: ReturnType<typeof setTimeout> | undefined;
+			let cancelDeadline: () => void;
 
 			const cleanup = () => {
-				clearTimeout(timer);
+				cancelDeadline();
 				signal?.removeEventListener('abort', abort);
 				waiting.delete(abandon);
 			};
@@ -267,7 +276,7 @@ function createRawPostgresPoolFromNative(
 
 			waiting.add(abandon);
 			signal?.addEventListener('abort', abort, { once: true });
-			timer = setTimeout(() => {
+			cancelDeadline = (options.scheduleDeadline ?? scheduleDeadline)(() => {
 				const error = new Error(`PostgreSQL pool acquisition timed out after ${timeoutMs}ms.`);
 
 				error.name = 'DatabasePoolTimeoutError';

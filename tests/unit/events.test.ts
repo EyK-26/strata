@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { EventBus, modelEventName } from '@getstrata/core/events';
+import { EventBus } from '@getstrata/core/events';
 
 describe('EventBus', () => {
 	test('dispatches events to registered listeners in registration order', async () => {
@@ -8,7 +8,7 @@ describe('EventBus', () => {
 
 		const order: string[] = [];
 
-		const event = modelEventName('task', 'created');
+		const event = 'task.created';
 
 		expect(event).toBe('task.created');
 		bus.listen(event, () => {
@@ -190,7 +190,7 @@ test('events public surface retains caller-owned dispatch and excludes ambient o
 	const surface = await import('@getstrata/core/events');
 
 	expect(surface.EventBus).toBe(EventBus);
-	expect(surface.modelEventName).toBe(modelEventName);
+	expect('modelEventName' in surface).toBe(false);
 	for (const name of [
 		'eventBus',
 		'readSharedEventBus',
@@ -208,11 +208,11 @@ test('events public surface retains caller-owned dispatch and excludes ambient o
 
 	let count = 0;
 
-	first.listen(modelEventName('owned', 'created'), () => {
+	first.listen('owned.created', () => {
 		count++;
 	});
-	await second.dispatch(modelEventName('owned', 'created'), {});
+	await second.dispatch('owned.created', {});
 	expect(count).toBe(0);
-	await first.dispatch(modelEventName('owned', 'created'), {});
+	await first.dispatch('owned.created', {});
 	expect(count).toBe(1);
 });

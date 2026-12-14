@@ -84,6 +84,36 @@ function resolveHttpResponsePolicy(
 	});
 }
 
+/** Both context providers and defineApp publish the settings used to build their resources. */
+export function applicationConfigValues({
+	source,
+	app,
+	cache,
+	queue,
+}: {
+	source: Readonly<Record<string, string | undefined>>;
+	app: ReturnType<typeof loadApplicationConfig>;
+	cache: ReturnType<typeof cacheStoreOptionsFromEnvironment>;
+	queue: Pick<QueueConfig, 'driver'>;
+}) {
+	return Object.freeze({
+		[DATABASE_URL_CONFIG_KEY]: app.databaseUrl,
+		[APP_PORT_CONFIG_KEY]: app.port,
+		[CACHE_TTL_MS_CONFIG_KEY]: cache.ttlMs,
+		[CACHE_MAX_ENTRIES_CONFIG_KEY]: cache.maxEntries,
+		[CACHE_DRIVER_CONFIG_KEY]: cache.driver,
+		[REDIS_URL_CONFIG_KEY]: source.REDIS_URL ?? '',
+		'logging.level': app.logLevel,
+		'app.debug': source.APP_DEBUG === 'true',
+		'app.url': app.appUrl,
+		[APP_API_PREFIX_CONFIG_KEY]: apiPrefix(source),
+		'queue.driver': queue.driver,
+		...(source.CSRF_TARGET_ORIGIN !== undefined
+			? { [CSRF_TARGET_ORIGIN_CONFIG_KEY]: source.CSRF_TARGET_ORIGIN }
+			: {}),
+	});
+}
+
 /** Validate once and share the resolved settings with the providers that construct stores. */
 function resolveCoreProviderConfig(
 	input: Readonly<Record<string, string | undefined>>,
@@ -105,12 +135,7 @@ function resolveCoreProviderConfig(
 	const queue = resolvedQueue ? Object.freeze({ ...resolvedQueue }) : resolveQueueConfig(source);
 
 	const values = Object.freeze({
-		[DATABASE_URL_CONFIG_KEY]: app.databaseUrl,
-		[APP_PORT_CONFIG_KEY]: app.port,
-		[CACHE_TTL_MS_CONFIG_KEY]: cache.ttlMs,
-		[CACHE_MAX_ENTRIES_CONFIG_KEY]: cache.maxEntries,
-		[CACHE_DRIVER_CONFIG_KEY]: cache.driver,
-		[REDIS_URL_CONFIG_KEY]: source.REDIS_URL ?? '',
+		...applicationConfigValues({ source, app, cache, queue }),
 		'http.responsePolicy': resolveHttpResponsePolicy({ ...source, APP_URL: app.appUrl }),
 		'http.features': Object.freeze({
 			emailVerificationRequired: source.FEATURE_EMAIL_VERIFICATION === 'true',
@@ -127,19 +152,11 @@ function resolveCoreProviderConfig(
 		'auth.defaultTokenExpiryDays': resolveDefaultTokenExpiryDays(
 			source.API_TOKEN_DEFAULT_EXPIRY_DAYS,
 		),
-		'logging.level': app.logLevel,
 		'app.name': source.APP_NAME?.trim() || 'Strata',
 		'app.env': effectiveAppEnv(source),
-		'app.debug': source.APP_DEBUG === 'true',
-		'app.url': app.appUrl,
-		[APP_API_PREFIX_CONFIG_KEY]: apiPrefix(source),
 		'auth.allowDevHeaders': envFlagEnabled(source.AUTH_DEV_HEADERS),
-		'queue.driver': queue.driver,
 		'queue.maxAttempts': queue.maxAttempts,
 		'queue.backoffMs': queue.backoffMs,
-		...(source.CSRF_TARGET_ORIGIN !== undefined
-			? { [CSRF_TARGET_ORIGIN_CONFIG_KEY]: source.CSRF_TARGET_ORIGIN }
-			: {}),
 	});
 
 	const provider: ServiceProvider = Object.freeze({

@@ -4,6 +4,8 @@ import { Job } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import type { FailedJobId } from '@getstrata/core/queue/types';
 
+import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
+
 const jobRegistry = new JobRegistry();
 
 import {
@@ -25,10 +27,12 @@ describe.skipIf(!redisUrl)('failed-job SQL recovery and Redis admission', () => 
 		process.env.APP_KEY_PREFIX = `retry-test-${crypto.randomUUID()}`;
 		const client = new RedisClient(redisUrl);
 
-		const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+		const { queueKeys } = resolveQueueRuntimeConfig(process.env);
+
+		const queue = new RedisStreamsQueue(redisUrl, jobRegistry, queueKeys);
 
 		await withQueuePersistence(async ({ services: service }) => {
-			const key = streamQueueKey(queueKeyForPriority('high'));
+			const key = streamQueueKey(queueKeyForPriority('high', queueKeys));
 
 			let id: FailedJobId | undefined;
 

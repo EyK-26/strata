@@ -101,7 +101,11 @@ export function registerReceipts(app: BootstrappedApp, environment: NodeJS.Proce
 	});
 	return async (payload: Receipt) => {
 		const { notifiable, notification } = resolve(payload);
-		await dispatcher.queue(notifiable, notification, { queue: app.queue, delivery, payload });
+		await dispatcher.queue(notifiable, notification, {
+			queue: { dispatch: (job, data) => app.queue.dispatch(job, data, { immediate: true }) },
+			delivery,
+			payload,
+		});
 	};
 }
 

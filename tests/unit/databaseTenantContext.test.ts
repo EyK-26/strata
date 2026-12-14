@@ -41,7 +41,7 @@ describe('explicit PostgreSQL policy helpers', () => {
 			).toBe('ok');
 		});
 		expect(calls[0]).toEqual({
-			text: "SELECT set_config('app.bypass_identifier', $1, true)",
+			text: "SELECT set_config('app.bypass_identifier', $1, true), set_config('app.tenant_id', '', true)",
 			params: ['user@example.test'],
 		});
 		expect(calls[1]?.text).toBe('SELECT 1');
@@ -69,7 +69,7 @@ describe('explicit PostgreSQL policy helpers', () => {
 			}),
 		);
 		expect(calls[1]).toEqual({
-			text: "SELECT set_config('app.bypass_identifier', $1, true)",
+			text: "SELECT set_config('app.bypass_identifier', $1, true), set_config('app.tenant_id', '', true)",
 			params: ['user@example.test'],
 		});
 		expect(calls.filter((call) => call.params.includes('true'))).toEqual([]);

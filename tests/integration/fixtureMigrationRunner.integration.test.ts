@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import {
 	ensureMigrationsTable,
 	freshDatabase,
@@ -24,7 +25,7 @@ test('the fixture runner creates history, then refreshes with and without seed d
 		throw new Error('MIGRATION_DATABASE_URL required');
 	}
 
-	const control = new SQL({ url: process.env.MIGRATION_DATABASE_URL, max: 1 });
+	const control = new SQL({ ...postgresUrlOptions(process.env.MIGRATION_DATABASE_URL), max: 1 });
 
 	const name = `fresh_fixture_${crypto.randomUUID().replaceAll('-', '')}_test`;
 
@@ -37,7 +38,7 @@ test('the fixture runner creates history, then refreshes with and without seed d
 
 	try {
 		await control.unsafe(`CREATE DATABASE ${name}`);
-		db = new SQL({ url: databaseUrl, max: 1 });
+		db = new SQL({ ...postgresUrlOptions(databaseUrl), max: 1 });
 
 		await ensureMigrationsTable({ databaseUrl });
 		expect(await db.unsafe("SELECT to_regclass('framework_migrations')::text AS name")).toEqual([

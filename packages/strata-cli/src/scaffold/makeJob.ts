@@ -27,7 +27,7 @@ async function makeJobCommand(...args: string[]): Promise<void> {
 
 	const directory = join(process.cwd(), 'src', 'jobs');
 
-	const jobPath = join(directory, `${jobSlug}Job.ts`);
+	const jobPath = join(directory, `${jobClass}.ts`);
 
 	try {
 		await access(jobPath);

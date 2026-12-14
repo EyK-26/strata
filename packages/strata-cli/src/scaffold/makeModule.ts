@@ -77,10 +77,6 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 		throw new Error(`Module already exists: ${directory}`);
 	} catch (error) {
 		if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT') {
-			if (error instanceof Error && error.message.startsWith('Module already exists:')) {
-				throw error;
-			}
-
 			throw error;
 		}
 	}
@@ -153,6 +149,9 @@ async function makeModuleCommand(...args: string[]): Promise<void> {
 	}
 
 	console.log(`Module will be auto-discovered from the app modules directory (${moduleSlug}/)`);
+	console.log(
+		`Access is denied until you configure auth.roleAbilities for ${pluralSlug}:list, :view, :create, :update and :delete as needed and implement ${moduleName}Policy.`,
+	);
 	console.log(`Next: strata make:migration create_${moduleSlug} && strata migrate`);
 
 	console.log(

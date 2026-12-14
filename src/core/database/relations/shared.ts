@@ -8,9 +8,16 @@ import { Model } from '../model.ts';
 import { acceptRelationRecord } from '../modelAccess.ts';
 import { buildJoinClause, buildQueryWhereClause } from '../query.ts';
 import { snapshotQueryPlan } from '../queryPlanSnapshot.ts';
+import { assertDefinedWhere } from '../queryWhere.ts';
 import type { RepositoryQuery } from '../repositoryQuery.ts';
 import type { SqlDialect } from '../sqlDialects';
 import type { QueryOptions, QueryWhere } from '../types.ts';
+
+export function relationFilter<R extends object>(where: QueryWhere<R>): QueryWhere<R> {
+	assertDefinedWhere(where);
+
+	return { ...where };
+}
 
 function reselectRelated<R extends object, K extends keyof R & string>(
 	repository: BaseRepository<R, K>,

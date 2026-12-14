@@ -17,6 +17,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
+import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { postgresAdminTest } from '../../helpers/infrastructure';
 import { createOperationsRole } from '../../helpers/operationsRole';
@@ -86,7 +87,7 @@ postgresAdminTest(
 
 		const name = `scim_${crypto.randomUUID().replaceAll('-', '')}`;
 
-		const control = new SQL(adminSource);
+		const control = new SQL(postgresUrlOptions(adminSource));
 
 		let created = false;
 

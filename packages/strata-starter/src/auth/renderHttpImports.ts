@@ -24,6 +24,7 @@ export function renderAuthHttpImports(
 	if (target === 'account') {
 		add(
 			'prepareAccountMail',
+			'requestAccountMail',
 			'recordAuthEventAfterCommit',
 			'registerAccount',
 			'completeAccountToken',
@@ -62,12 +63,7 @@ export function renderAuthHttpImports(
 		}
 
 		if (target === 'web' || jsonAccounts) {
-			add(
-				'parseRegisterCredentials',
-				'parseForgotPasswordEmail',
-				'hashPassword',
-				'AUTH_ONE_TIME_PURPOSES',
-			);
+			add('parseRegisterCredentials', 'parseForgotPasswordEmail', 'hashPassword');
 		}
 
 		if (target === 'web') {
@@ -128,7 +124,7 @@ export function renderAuthHttpImports(
 				);
 			}
 
-			if (accountManagement && (verify || (cookie && mfa))) {
+			if (accountManagement && cookie && mfa) {
 				add('ConflictError');
 			}
 
@@ -150,26 +146,7 @@ export function renderAuthHttpImports(
 		}
 	}
 
-	// The catalogue contains named imports only. Select declared dependencies while
-	// retaining aliases and type-only imports; never inspect or rewrite handler code.
-	const imports = renderAuthImports(context).flatMap((line) => {
-		const match = /^(import (?:type )?\{ )(.+)( \} from .+;)$/.exec(line);
-
-		if (!match) {
-			throw new Error(`Unsupported auth import declaration: ${line}`);
-		}
-
-		const bindings = (match[2] ?? '').split(', ').filter((binding) =>
-			names.has(
-				binding
-					.split(' as ')
-					.at(-1)
-					?.replace(/^type /, '') ?? '',
-			),
-		);
-
-		return bindings.length ? [`${match[1]}${bindings.join(', ')}${match[3]}`] : [];
-	});
+	const imports = selectAuthImports(renderAuthImports(context), names);
 
 	if (target !== 'account') {
 		imports.push(
@@ -187,8 +164,12 @@ export function renderAuthHttpImports(
 			'runWithLoginUser',
 		];
 
+		if (target === 'web' || jsonAccounts || (accountManagement && verify)) {
+			helpers.push('issueSignedAuthMail');
+		}
+
 		if (target === 'web' || jsonAccounts) {
-			helpers.push('issueSignedAuthMail', 'createRegistration', 'completeSignedPasswordReset');
+			helpers.push('createRegistration', 'completeSignedPasswordReset');
 		}
 
 		if (target === 'web') {
@@ -222,7 +203,7 @@ export function renderAuthHttpImports(
 				helpers.push('deferAuthEffect');
 			}
 
-			if (accountManagement && (verify || (cookie && mfa))) {
+			if (accountManagement && cookie && mfa) {
 				helpers.push('runWithLockedAccount');
 			}
 
@@ -235,4 +216,30 @@ export function renderAuthHttpImports(
 	}
 
 	return `${imports.join('\n')}\n`;
+}
+
+export function selectAuthImports(
+	declarations: readonly string[],
+	names: ReadonlySet<string>,
+): string[] {
+	// The catalogue contains named imports only. Select declared dependencies while
+	// retaining aliases and type-only imports; never inspect or rewrite handler code.
+	return declarations.flatMap((line) => {
+		const match = /^(import (?:type )?\{ )(.+)( \} from .+;)$/.exec(line);
+
+		if (!match) {
+			throw new Error(`Unsupported auth import declaration: ${line}`);
+		}
+
+		const bindings = (match[2] ?? '').split(', ').filter((binding) =>
+			names.has(
+				binding
+					.split(' as ')
+					.at(-1)
+					?.replace(/^type /, '') ?? '',
+			),
+		);
+
+		return bindings.length ? [`${match[1]}${bindings.join(', ')}${match[3]}`] : [];
+	});
 }

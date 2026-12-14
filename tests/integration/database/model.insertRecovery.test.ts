@@ -13,6 +13,7 @@ import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import type { TransactionSession } from '../../../src/core/database/transactionSession';
 import { withBoundDatabase } from '../../helpers/boundRepositoryHarness';
 import { createIsolatedPostgres, isolatedConnection } from '../../helpers/isolatedPostgres';
@@ -55,7 +56,7 @@ async function fixture(
 ) {
 	const database = await createIsolatedPostgres('model_insert_recovery');
 
-	const native = new SQL({ url: database.url, max: 1 });
+	const native = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 	try {
 		await native.unsafe(

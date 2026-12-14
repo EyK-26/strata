@@ -1,4 +1,4 @@
-import { withDatabaseErrorHandling } from '@getstrata/core/database/errors';
+import { RecordNotFoundError, withDatabaseErrorHandling } from '@getstrata/core/database/errors';
 
 import {
 	buildConditionalWriteQuery,
@@ -27,7 +27,7 @@ export async function upsertRow<TEntity extends object, PrimaryKey extends keyof
 	conflictColumns: readonly (keyof TEntity & string)[],
 	updateColumns: readonly (keyof TEntity & string)[] | undefined,
 ): Promise<TEntity | null> {
-	values = await ports.transformWrite('created', values);
+	values = await ports.transformWrite('upsert', values);
 	const dialect = ports.dialect;
 
 	return await withDatabaseErrorHandling(async () => {
@@ -82,7 +82,7 @@ export async function createRow<TEntity extends object, PrimaryKey extends keyof
 	const dialect = ports.dialect;
 
 	ports.assertMutation('created');
-	values = await ports.transformWrite('created', values);
+	values = await ports.transformWrite('create', values);
 
 	return await ports.mutation('created', (repository) =>
 		withDatabaseErrorHandling(async () => {
@@ -119,7 +119,7 @@ export async function updateRowsWhereReturning<
 		dialect,
 		ports.table,
 		'update',
-		changes,
+		await transformChanges(ports, 'updateWhereReturning', changes),
 		options,
 		columns,
 	);
@@ -127,8 +127,17 @@ export async function updateRowsWhereReturning<
 	return withDatabaseErrorHandling(() => ports.unsafe<Pick<TEntity, K>>(text, params));
 }
 
-/** Not async: a query-builder error surfaces from the caller's own async terminal. */
-export function executeConditionalWrite<
+function transformChanges<TEntity extends object, PrimaryKey extends keyof TEntity & string>(
+	ports: RepositoryPorts<TEntity, PrimaryKey>,
+	operation: 'updateWhere' | 'updateWhereReturning' | 'updateById',
+	changes: UpdateValues<TEntity, PrimaryKey>,
+) {
+	// Every key of UpdateValues belongs to TEntity, but TypeScript cannot relate
+	// generic Partial<Omit<TEntity, PrimaryKey>> to Partial<TEntity>.
+	return ports.transformWrite(operation, changes as Partial<TEntity>);
+}
+
+export async function executeConditionalWrite<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
 >(
@@ -143,7 +152,7 @@ export function executeConditionalWrite<
 		dialect,
 		ports.table,
 		operation,
-		changes,
+		operation === 'update' ? await transformChanges(ports, 'updateWhere', changes) : changes,
 		options,
 	);
 
@@ -161,9 +170,7 @@ export async function updateRowById<
 	const dialect = ports.dialect;
 
 	ports.assertMutation('updated');
-	// Every key of UpdateValues is a key of TEntity, but TypeScript cannot relate the generic
-	// Partial<Omit<...>> to Partial<TEntity>.
-	changes = await ports.transformWrite('updated', changes as Partial<TEntity>);
+	changes = await transformChanges(ports, 'updateById', changes);
 
 	return await ports.mutation('updated', (repository) =>
 		withDatabaseErrorHandling(async () => {
@@ -197,7 +204,10 @@ export async function updateRowByIdOrThrow<
 		return record;
 	}
 
-	throw errorFactory?.(id) ?? new Error(`${ports.table.name} ${String(id)} was not found.`);
+	throw (
+		errorFactory?.(id) ??
+		new RecordNotFoundError(`${ports.table.name} ${String(id)} was not found.`)
+	);
 }
 
 export async function deleteRowById<
@@ -214,7 +224,7 @@ export async function deleteRowById<
 export async function softDeleteRowById<
 	TEntity extends object,
 	PrimaryKey extends keyof TEntity & string,
->(ports: RepositoryPorts<TEntity, PrimaryKey>, id: TEntity[PrimaryKey]): Promise<boolean> {
+>(ports: RepositoryPorts<TEntity, PrimaryKey>, id: TEntity[PrimaryKey]): Promise<TEntity | null> {
 	const dialect = ports.dialect;
 
 	ports.assertMutation('deleted');
@@ -226,12 +236,14 @@ export async function softDeleteRowById<
 			const [record] = await repository.unsafe<TEntity & Record<string, unknown>>(text, params);
 
 			if (!record) {
-				return false;
+				return null;
 			}
 
-			await repository.publish('deleted', repository.hydrateRow(record));
+			const deleted = repository.hydrateRow(record);
 
-			return true;
+			await repository.publish('deleted', deleted);
+
+			return deleted;
 		}),
 	);
 }

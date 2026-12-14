@@ -7,8 +7,14 @@ import {
 } from '../../src/core/auth/abilityCatalog';
 
 describe('abilityCatalog', () => {
+	test('unrecognized roles never inherit member grants', () => {
+		for (const role of ['owner', 'constructor', '', null, undefined]) {
+			expect(resolveAbilitiesForRole(role)).toEqual([]);
+		}
+	});
 	test('resolves platform admin and member abilities', () => {
-		expect(resolveAbilitiesForRole('admin')).toEqual(['*']);
+		expect(resolveAbilitiesForRole('admin')).toEqual([...ADMIN_ABILITIES]);
+		expect(ADMIN_ABILITIES).not.toContain('*');
 		expect(resolveAbilitiesForRole('member')).toEqual([...MEMBER_ABILITIES]);
 		expect(MEMBER_ABILITIES).toContain('profile:read');
 		expect(MEMBER_ABILITIES).toContain('auth:tokens:delete');

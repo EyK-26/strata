@@ -3,12 +3,7 @@
  */
 
 export { createCsrfProtection, type ParsedForm, parseFormBody } from './forms.ts';
-export {
-	createRouteKernel,
-	routeParams,
-	toRouteRequest,
-	wrapSecuredRouteModelByKey,
-} from './routing.ts';
+export { routeParams, toRouteRequest, wrapSecuredRouteModelByKey } from './routing.ts';
 export {
 	convertAppRoutesToBunRoutes,
 	createWebServer,

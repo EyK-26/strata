@@ -14,16 +14,15 @@ import {
 	type RelationNameInput,
 	resolveModelRelation,
 } from './modelQuery.ts';
-import { quoteIdentifier } from './query.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot.ts';
-import { type AnyRelationQuery, asWhere } from './relationQuery.ts';
+import type { AnyRelationQuery } from './relationQuery.ts';
 import type {
 	BelongsToManyRelation,
 	BelongsToRelation,
 	HasManyRelation,
 	HasOneRelation,
 } from './relationships.ts';
-import { getByRelationKey, indexBelongsToManyRelation } from './relationships.ts';
+import { getByRelationKey } from './relationships.ts';
 import type { QueryOptions } from './types.ts';
 
 /*
@@ -31,7 +30,12 @@ import type { QueryOptions } from './types.ts';
  * loadBelongsToMany. Each reads a snapshot of the owner's attributes inside its binding.
  */
 
-function readTerminal<TEntity extends object, PrimaryKey extends keyof TEntity & string, A, V>(
+function readTerminal<
+	TEntity extends object,
+	PrimaryKey extends keyof TEntity & string,
+	A extends { as: string },
+	V,
+>(
 	owner: Model<TEntity, PrimaryKey>,
 	port: ModelPort<TEntity, PrimaryKey>,
 	prepare: () => A,
@@ -45,6 +49,12 @@ function readTerminal<TEntity extends object, PrimaryKey extends keyof TEntity &
 		getBindingPorts(port.binding).assertEditable(owner);
 		attributes = snapshotAttributes(port.ownAttributes());
 		input = snapshotQueryPlan(prepare());
+
+		if (input.as in owner) {
+			throw new TypeError(
+				`The relation alias "${input.as}" already exists on the model. Choose a distinct alias.`,
+			);
+		}
 	} catch (error) {
 		return port.binding.run(() => {
 			throw error;
@@ -244,34 +254,14 @@ function loadBelongsToManyInto<
 			options,
 		}),
 		async (attributes, plan) => {
-			const connection = port.binding.session;
-
-			const dialect = port.binding.dialect;
+			const grouped = await port.binding.repository.loadBelongsToManyForParents(
+				[attributes],
+				plan.relation,
+				port.binding.session.repository(plan.definition),
+				plan.options,
+			);
 
 			const parentId = attributes[plan.relation.parentKey];
-
-			const pivotRows = await connection.execute<Pivot>({
-				text: `SELECT * FROM ${quoteIdentifier(dialect, plan.relation.pivotTable)} WHERE ${quoteIdentifier(dialect, String(plan.relation.foreignPivotKey))} = ${dialect.placeholder(1)}`,
-				params: [parentId],
-			});
-
-			if (pivotRows.length === 0) {
-				return assignRelation(owner, plan.as, []);
-			}
-
-			const relatedIds = [...new Set(pivotRows.map((row) => row[plan.relation.relatedPivotKey]))];
-
-			const relatedRows = await connection.repository(plan.definition).findAll({
-				...plan.options,
-				where: asWhere<TRelated>({ [plan.relation.relatedKey]: relatedIds }),
-			});
-
-			const grouped = indexBelongsToManyRelation(
-				[attributes],
-				[...pivotRows],
-				relatedRows,
-				plan.relation,
-			);
 
 			const loaded = getByRelationKey(grouped, parentId) ?? [];
 

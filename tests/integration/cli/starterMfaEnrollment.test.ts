@@ -29,6 +29,7 @@ import {
 	generateProject,
 	resolveTemplateRoot,
 } from '../../../packages/strata-starter/src/generate.ts';
+import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../../helpers/encryptionKeyring';
 import { bootOnFreePort } from '../../helpers/freePort.ts';
 import { jsonCsrfHeaders, mergeCookies } from '../../helpers/jsonCsrf';
@@ -130,7 +131,7 @@ async function withApp(
 			throw new Error('Dedicated Postgres roles required');
 		}
 
-		control = new SQL(adminSource);
+		control = new SQL(postgresUrlOptions(adminSource));
 		await control.unsafe(`CREATE DATABASE ${name}`);
 		created = true;
 		const a = new URL(adminSource),
@@ -146,7 +147,7 @@ async function withApp(
 			process.env.OPERATIONS_DATABASE_URL = operations.url;
 		}
 
-		admin = new SQL(a.href);
+		admin = new SQL(postgresUrlOptions(a.href));
 
 		await verify(app, admin);
 	} finally {

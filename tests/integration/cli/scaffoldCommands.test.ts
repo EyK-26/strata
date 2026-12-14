@@ -286,7 +286,7 @@ describe('makeFactoryCommand', () => {
 			const output = captureConsole();
 
 			try {
-				await makeFactoryCommand('widget');
+				await makeFactoryCommand('WidgetFactory');
 			} finally {
 				output.restore();
 			}
@@ -333,7 +333,7 @@ describe('makeJobCommand', () => {
 				output.restore();
 			}
 
-			const jobPath = join(workspace, 'src/jobs/send-invoiceJob.ts');
+			const jobPath = join(workspace, 'src/jobs/SendInvoiceJob.ts');
 
 			expect(await Bun.file(jobPath).exists()).toBe(true);
 			const jobSource = await Bun.file(jobPath).text();
@@ -375,6 +375,27 @@ describe('makePolicyCommand', () => {
 			expect(source).toContain('class InventoryPolicy extends Policy');
 			expect(source).not.toContain('return true;');
 			expect(source).toContain('return false;');
+			const probe = Bun.spawn(
+				[
+					process.execPath,
+					'--tsconfig-override',
+					join(repoRoot, 'tsconfig.json'),
+					'-e',
+					`
+import assert from "node:assert/strict";
+import InventoryPolicy from ${JSON.stringify(path)};
+const policy=new InventoryPolicy();
+for (const user of [null, {id: 1,role:"member"}, {id: 2,role:"admin"}]){
+for(const action of ["create","view","update","delete"]){
+assert.equal(await policy[action](user,{id:5}),false,action);
+}
+}
+`,
+				],
+				{ cwd: repoRoot, stderr: 'pipe' },
+			);
+
+			expect(await probe.exited, await new Response(probe.stderr).text()).toBe(0);
 			await expect(makePolicyCommand('InventoryPolicy')).rejects.toThrow('already exists');
 			expect(await Bun.file(path).text()).toBe(source);
 		});
@@ -503,7 +524,7 @@ test('job names with a Job suffix do not repeat it', async () => {
 		const { makeJobCommand } = await import('../../../src/cli/commands/makeJob');
 
 		await makeJobCommand('SendInvoiceJob');
-		const source = await Bun.file(join(workspace, 'src/jobs/send-invoiceJob.ts')).text();
+		const source = await Bun.file(join(workspace, 'src/jobs/SendInvoiceJob.ts')).text();
 
 		expect(source).toContain('class SendInvoiceJob extends Job<SendInvoicePayload>');
 		expect(source).toContain('jobName = "send-invoice"');
@@ -524,6 +545,19 @@ test('model listeners reference existing standalone and module model classes', a
 			'Model Contact was not found',
 		);
 		expect(await Bun.file(join(workspace, 'src/listeners/missing.ts')).exists()).toBe(false);
+		await expect(makeListenerCommand('NotifyCustomer')).rejects.toThrow('requires an event');
+		for (const [model, table] of [
+			['Category', 'categories'],
+			['Status', 'status'],
+			['Child', 'children'],
+		] as const) {
+			await makeModelCommand(model);
+			await makeListenerCommand(table, `${table}.created`);
+			expect(await Bun.file(join(workspace, 'src/listeners', `${table}.ts`)).text()).toContain(
+				`defineModelListener(${model}, "created"`,
+			);
+		}
+
 		await makeModelCommand('Contact');
 		await makeListenerCommand('welcome', 'contacts.created');
 		const source = await Bun.file(join(workspace, 'src/listeners/welcome.ts')).text();

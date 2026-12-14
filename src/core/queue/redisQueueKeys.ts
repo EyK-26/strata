@@ -1,27 +1,10 @@
-import { namespacedRedisKey } from '../runtime/appKeyPrefix';
-
 import type { QueuePriority } from './index';
+import { DEFAULT_QUEUE_RUNTIME_CONFIG } from './queueConfig';
 
-function queueDefaultKey(): string {
-	return namespacedRedisKey('queue:default');
-}
-
-function queueHighKey(): string {
-	return namespacedRedisKey('queue:high');
-}
-
-function queueLowKey(): string {
-	return namespacedRedisKey('queue:low');
-}
-
-const QUEUE_DEFAULT_KEY = 'strata:queue:default';
-
-const QUEUE_HIGH_KEY = 'strata:queue:high';
-
-const QUEUE_LOW_KEY = 'strata:queue:low';
+const [QUEUE_HIGH_KEY, QUEUE_DEFAULT_KEY, QUEUE_LOW_KEY] = DEFAULT_QUEUE_RUNTIME_CONFIG.queueKeys;
 
 function defaultQueueKeys(): readonly [string, string, string] {
-	return [queueHighKey(), queueDefaultKey(), queueLowKey()];
+	return DEFAULT_QUEUE_RUNTIME_CONFIG.queueKeys;
 }
 
 function queueKeyForPriority(

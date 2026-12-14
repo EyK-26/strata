@@ -10,7 +10,7 @@ Install [Bun](https://bun.sh). The framework repository and its Docker stages us
 the version in [.bun-version](.bun-version). Generated apps carry their own runtime
 and Docker pins. Use the generated project’s pinned version for its scripts.
 
-Strata apps use PostgreSQL. The following command creates a server-rendered React application and starts PostgreSQL with Docker Compose.
+Strata supports PostgreSQL 16 and later. Generated Compose projects and full release qualification use PostgreSQL 19. The following command creates a server-rendered React application and starts PostgreSQL with Docker Compose.
 
 ```sh
 bunx create-strata my-app --frontend react --docker --yes
@@ -20,6 +20,11 @@ bun install
 bun run db:migrate
 bun run dev
 ```
+
+Generated modules deny access until your application grants the required abilities
+and implements the action policies. See [module authorization](docs/GENERATORS.md)
+for the configuration steps. [Queue dispatch](docs/QUEUES.md) waits for an owned
+database transaction to commit by default.
 
 Review the private `.env` created by the CLI and the generated README for your selected configuration. Demo data is opt-in via
 `bun run db:seed:demo` and is restricted to development/test environments. Replace

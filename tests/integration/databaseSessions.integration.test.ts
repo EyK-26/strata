@@ -9,6 +9,8 @@ import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+
 function gate() {
 	let resolve!: () => void;
 
@@ -82,7 +84,7 @@ for (const driver of drivers) {
 				runtimeUrl.pathname,
 				'owned URLs must name the same database',
 			);
-			admin = new SQL({ url: adminUrl, max: 1 });
+			admin = new SQL({ ...postgresUrlOptions(adminUrl), max: 1 });
 			created = true;
 			await admin.unsafe(`CREATE TABLE ${table} (value INTEGER PRIMARY KEY)`);
 			// Commit-time constraint checking: a deferred reference is only verified at COMMIT.

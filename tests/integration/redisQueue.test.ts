@@ -3,6 +3,8 @@ import { describe, expect, test } from 'bun:test';
 import { Job } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
+import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
+
 const jobRegistry = new JobRegistry();
 
 import {
@@ -101,12 +103,19 @@ test('Redis producers retain their application namespace after process environme
 
 	registry.register(Owned.jobName, () => new Owned());
 	process.env.APP_KEY_PREFIX = prefix;
-	const streams = new RedisStreamsQueue(url, registry);
+	const config = resolveQueueRuntimeConfig(process.env);
 
-	const key = queueKeyForPriority();
+	const streams = new RedisStreamsQueue(url, registry, config.queueKeys);
+
+	const key = queueKeyForPriority('default', config.queueKeys);
+
+	expect(key).toBe(`${prefix}:queue:default`);
+	expect(queueKeyForPriority()).toBe(QUEUE_DEFAULT_KEY);
 
 	process.env.APP_KEY_PREFIX = driftPrefix;
-	const driftKey = queueKeyForPriority();
+	const driftKey = queueKeyForPriority('default', resolveQueueRuntimeConfig(process.env).queueKeys);
+
+	expect(driftKey).not.toBe(key);
 
 	try {
 		await streams.dispatch(new Owned(), {});

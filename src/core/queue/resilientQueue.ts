@@ -25,6 +25,7 @@ class ResilientQueue implements Queue {
 		private readonly registry: JobRegistry,
 		retryPolicy: QueueRetryPolicy = DEFAULT_QUEUE_RETRY_POLICY,
 		runtime: QueueRuntimeConfig = DEFAULT_QUEUE_RUNTIME_CONFIG,
+		private readonly defer?: (work: () => Promise<void>) => boolean,
 	) {
 		this.retryPolicy = snapshotQueueRetryPolicy(retryPolicy);
 		this.queueKeys = snapshotQueueRuntimeConfig(runtime).queueKeys;
@@ -35,7 +36,7 @@ class ResilientQueue implements Queue {
 		payload: TPayload,
 		options?: QueueDispatchOptions,
 	): Promise<void> {
-		await this.admit(job, payload, options);
+		await this.admit(job, payload, options, undefined, undefined, options?.immediate !== true);
 	}
 
 	async replay<TPayload extends object>(
@@ -80,6 +81,7 @@ class ResilientQueue implements Queue {
 		options?: QueueDispatchOptions,
 		jobId?: string,
 		recordFailure = this.failedJobs.recordFailure.bind(this.failedJobs),
+		allowDeferral = false,
 	): Promise<boolean> {
 		this.assertOpen();
 		const name = this.registry.requireName(job);
@@ -98,29 +100,36 @@ class ResilientQueue implements Queue {
 
 		let failed = false;
 
-		await this.track(
-			Promise.resolve().then(async () => {
-				try {
-					await runQueueJob(
-						envelope,
-						{ runAttempt: this.failedJobs.runAttempt.bind(this.failedJobs), recordFailure },
-						this.registry,
-						{
-							retryPolicy: this.retryPolicy,
-							inline: true,
-							recordFactoryFailure: true,
-							onFailureRecorded: () => {
-								failed = true;
+		const publish = async () => {
+			this.assertOpen();
+			await this.track(
+				Promise.resolve().then(async () => {
+					try {
+						await runQueueJob(
+							envelope,
+							{ runAttempt: this.failedJobs.runAttempt.bind(this.failedJobs), recordFailure },
+							this.registry,
+							{
+								retryPolicy: this.retryPolicy,
+								inline: true,
+								recordFactoryFailure: true,
+								onFailureRecorded: () => {
+									failed = true;
+								},
 							},
-						},
-					);
-				} catch (error) {
-					if (!failed) {
-						throw error;
+						);
+					} catch (error) {
+						if (!failed) {
+							throw error;
+						}
 					}
-				}
-			}),
-		);
+				}),
+			);
+		};
+
+		if (!allowDeferral || !this.defer?.(publish)) {
+			await publish();
+		}
 
 		return !failed;
 	}

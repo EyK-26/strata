@@ -5,7 +5,6 @@ import { SimpleCache } from '@getstrata/core/cache/simpleCache';
 import { SimpleCacheStore } from '@getstrata/core/cache/simpleCacheStore';
 import { createStorageDriver, StorageManager } from '@getstrata/core/storage/storage';
 
-import App from '../../src/bootstrap/app';
 import { CORE_CONFIG_TOKEN, REDIS_URL_CONFIG_KEY } from '../../src/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '../../src/bootstrap/contracts';
 import {
@@ -13,6 +12,7 @@ import {
 	createHealthRoutes,
 	type HealthProbeRuntime,
 } from '../../src/bootstrap/health';
+import App from '../helpers/contextServer';
 
 import { createMockDependencies } from './testHelpers';
 

@@ -1,5 +1,5 @@
+import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import type { DatabaseConnectionOptions } from '@getstrata/core/database/session';
-import { SQL } from 'bun';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -132,7 +132,7 @@ type OperationsSql = {
 type ConnectOperationsDatabase = (options: DatabaseConnectionOptions) => OperationsSql;
 
 function connectOperationsDatabase(options: DatabaseConnectionOptions): OperationsSql {
-	return new SQL({
+	return createBunSqlPool({
 		url: options.url,
 		max: 1,
 		connectionTimeout: options.connectionTimeout ?? 10,

@@ -55,7 +55,7 @@ describe('enableTenantRls', () => {
 		expect(sql).toContain('ALTER TABLE sessions ENABLE ROW LEVEL SECURITY');
 		expect(sql).toContain('ALTER TABLE sessions FORCE ROW LEVEL SECURITY');
 		expect(sql).toContain('CREATE POLICY tenant_isolation ON sessions');
-		expect(sql).toContain('u.id = sessions.user_id');
+		expect(sql).toContain('sessions.user_id = ANY(ARRAY(');
 		expect(sql).toContain('u.tenant_id = app_current_tenant_id()');
 		expect(sql).toContain('sessions.id::text = app_bypass_identifier()');
 		expect(sql).toContain('sessions.user_id::text = app_bypass_identifier()');
@@ -77,8 +77,8 @@ describe('enableTenantRls', () => {
 		expect(sql).toContain('ALTER TABLE sessions FORCE ROW LEVEL SECURITY');
 		expect(sql).toContain('ALTER TABLE api_tokens FORCE ROW LEVEL SECURITY');
 		expect(sql).toContain('ALTER TABLE auth_one_time_tokens FORCE ROW LEVEL SECURITY');
-		expect(sql).toContain('u.id = api_tokens.user_id');
-		expect(sql).toContain('u.id = auth_one_time_tokens.user_id');
+		expect(sql).toContain('api_tokens.user_id = ANY(ARRAY(');
+		expect(sql).toContain('auth_one_time_tokens.user_id = ANY(ARRAY(');
 		expect(sql).toContain('api_tokens.token_hash = app_bypass_identifier()');
 		expect(sql).toContain('auth_one_time_tokens.token_hash = app_bypass_identifier()');
 		expect(sql).not.toMatch(

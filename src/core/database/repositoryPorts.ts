@@ -1,7 +1,11 @@
 import { getBindingPorts } from '#strata-orm-internal';
 
 import type BaseRepository from './baseRepository.ts';
-import type { RepositoryAction, RepositoryBinding } from './definitions.ts';
+import type {
+	RepositoryAction,
+	RepositoryBinding,
+	RepositoryWriteOperation,
+} from './definitions.ts';
 import { snapshotQueryPlan } from './queryPlanSnapshot';
 import type { SqlDialect } from './sqlDialects';
 import type { TableDefinition } from './table.ts';
@@ -63,7 +67,10 @@ export interface RepositoryPorts<
 	/** Whether the bound session is an explicit transaction (row locks need one). */
 	inTransaction(): boolean;
 	unsafe<R>(text: string, params?: readonly unknown[]): Promise<R[]>;
-	transformWrite(action: RepositoryAction, values: Partial<TEntity>): Promise<Partial<TEntity>>;
+	transformWrite(
+		operation: RepositoryWriteOperation,
+		values: Partial<TEntity>,
+	): Promise<Partial<TEntity>>;
 	hydrateRow(row: TEntity): TEntity;
 	publish(action: RepositoryAction, row: Readonly<TEntity>): Promise<void>;
 	publishForceDeleted(id: TEntity[PrimaryKey]): Promise<void>;
@@ -128,12 +135,17 @@ export function createRepositoryPorts<
 		inTransaction: () => 'requestRollback' in binding.session,
 		unsafe: <R>(text: string, params: readonly unknown[] = []): Promise<R[]> =>
 			binding.session.execute<R>({ text, params }).then((rows) => [...rows]),
-		transformWrite: (action, values) => {
+		transformWrite: (operation, values) => {
+			const action =
+				operation === 'insertMany' || operation === 'create' || operation === 'upsert'
+					? 'created'
+					: 'updated';
+
 			const hook = getBindingPorts(binding).hooks?.transformWrite;
 
-			return Promise.resolve(hook ? hook(action, snapshotQueryPlan(values), binding) : values).then(
-				(output) => snapshotQueryPlan(output),
-			);
+			return Promise.resolve(
+				hook ? hook(action, snapshotQueryPlan(values), binding, operation) : values,
+			).then((output) => snapshotQueryPlan(output));
 		},
 		hydrateRow: (row) => {
 			const hook = getBindingPorts(binding).hooks?.hydrateRow;

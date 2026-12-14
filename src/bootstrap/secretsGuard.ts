@@ -339,6 +339,7 @@ type LivePostgresRoleInspector = () => Promise<{
 	rolname: string;
 	rolsuper: boolean;
 	rolbypassrls: boolean;
+	owns_rls_tables?: boolean;
 } | null>;
 
 /**
@@ -424,7 +425,12 @@ async function assertRlsLiveDatabaseRole(
 	assertRlsUsesAppDatabaseRole(env);
 	const expected = postgresUrlUsername(runtime.raw);
 
-	let role: { rolname: string; rolsuper: boolean; rolbypassrls: boolean } | null;
+	let role: {
+		rolname: string;
+		rolsuper: boolean;
+		rolbypassrls: boolean;
+		owns_rls_tables?: boolean;
+	} | null;
 
 	try {
 		const inspected = await inspect();
@@ -444,7 +450,7 @@ async function assertRlsLiveDatabaseRole(
 			throw new TypeError('Malformed live PostgreSQL role.');
 		}
 
-		role = { rolname, rolsuper, rolbypassrls };
+		role = { rolname, rolsuper, rolbypassrls, owns_rls_tables: inspected.owns_rls_tables };
 	} catch {
 		throw new Error(
 			`TENANCY_DRIVER=rls startup blocked: could not inspect the live Postgres role for ${source} ` +

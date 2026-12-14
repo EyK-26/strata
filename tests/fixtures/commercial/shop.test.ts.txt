@@ -2,9 +2,9 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { hashPassword } from '@getstrata/core/auth/password';
+import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import { runDueScheduledTasks } from '@getstrata/core/scheduler/schedule';
 import { generateTotp } from '@getstrata/core/security/totp';
-import { SQL } from 'bun';
 
 import { bootstrapApp, type BootstrappedApp } from '../src/bootstrap/createApp.ts';
 import { receiptSchedule, registerReceipts } from '../src/shop.ts';
@@ -13,16 +13,18 @@ const password = 'Commercial-test-2026!';
 const buyer = 'buyer@example.test';
 const tenant = { 'x-tenant-id': '1' };
 
-async function mail(subject: string) {
+async function mail(subject: string, recipient = buyer, total = 1) {
 	const base = process.env.MAIL_API + '/api/v1/';
 	const list = (await (await fetch(base + 'messages')).json()) as {
 		messages: { ID: string; Subject: string; To: { Address: string }[] }[];
 	};
-	const matches = list.messages.filter((item) => item.Subject === subject);
+	const deliveries = list.messages.filter((item) => item.Subject === subject);
+	assert.equal(deliveries.length, total, subject);
+	const matches = deliveries.filter((item) => item.To.some((to) => to.Address === recipient));
 	assert.equal(matches.length, 1, subject);
 	assert.deepEqual(
 		matches[0].To.map((to) => to.Address),
-		[buyer],
+		[recipient],
 	);
 	const message = (await (await fetch(base + 'message/' + matches[0].ID)).json()) as {
 		Text: string;
@@ -50,7 +52,7 @@ test('workspace storefront and account recovery', async () => {
 
 	process.env.APP_URL = origin;
 	process.env.PORT = String(port);
-	const db = new SQL(process.env.MIGRATION_DATABASE_URL!);
+	const db = createBunSqlPool({ url: process.env.MIGRATION_DATABASE_URL! });
 	let app: BootstrappedApp | undefined;
 	let worker: BootstrappedApp | undefined;
 	try {
@@ -157,17 +159,23 @@ test('workspace storefront and account recovery', async () => {
 		for (const [headers, status] of [
 			[member, 403],
 			[scopedOut, 403],
+			[{ ...owner, 'x-tenant-id': '2' }, 403],
 			[owner, 204],
 		] as const)
 			await request('/api/products?product=1', status, { method: 'POST', headers, body: form });
 		const [photo] = await db`SELECT thumbnail FROM products WHERE tenant_id=1 AND id=1`;
 		assert.equal(Buffer.from(photo.thumbnail).toString('ascii', 8, 12), 'WEBP');
-		const order = (reference: string, product = 1) =>
+		assert.deepEqual(await (await request('/api/products', 200, { headers: other })).json(), [
+			{ id: 1, name: 'Other', stock: 9, bytes: null },
+		]);
+		const order = (reference: string, product = 1, credentials = member) =>
 			fetch(origin + '/api/orders', {
 				method: 'POST',
-				headers: { ...member, 'content-type': 'application/json' },
+				headers: { ...credentials, 'content-type': 'application/json' },
 				body: JSON.stringify({ product, reference }),
 			});
+		assert.equal((await order('forbidden', 1, { ...member, 'x-tenant-id': '2' })).status, 403);
+		assert.equal((await order('absent', 2, other)).status, 409);
 		const competing = await Promise.all([order('first'), order('second')]);
 		assert.deepEqual(competing.map((r) => r.status).sort(), [201, 409]);
 		const winner = competing[0].status === 201 ? 'first' : 'second';
@@ -178,10 +186,23 @@ test('workspace storefront and account recovery', async () => {
 			),
 			[0, 3, 9],
 		);
-		assert.equal((await db`SELECT * FROM orders`).length, 1);
+		assert.equal((await order('other-workspace', 1, other)).status, 201);
+		assert.deepEqual(
+			Array.from(
+				await db`SELECT tenant_id,user_id,product_id,reference FROM orders ORDER BY tenant_id`,
+			),
+			[
+				{ tenant_id: 1, user_id: 2, product_id: 1, reference: winner },
+				{ tenant_id: 2, user_id: 3, product_id: 1, reference: 'other-workspace' },
+			],
+		);
+		assert.deepEqual(Array.from(await db`SELECT stock,thumbnail FROM products WHERE tenant_id=2`), [
+			{ stock: 8, thumbnail: null },
+		]);
 		worker = await bootstrapApp({ mode: 'worker', migrate: false });
 		registerReceipts(worker, process.env);
-		const schedule = receiptSchedule(app, 1, registerReceipts(app, process.env));
+		const enqueue = registerReceipts(app, process.env);
+		const schedule = receiptSchedule(app, 1, enqueue);
 		const now = new Date();
 		const config = {
 			coordination: 'redis' as const,
@@ -190,13 +211,21 @@ test('workspace storefront and account recovery', async () => {
 		};
 		assert.equal(await runDueScheduledTasks(schedule, now, config), 1);
 		assert.equal(await runDueScheduledTasks(schedule, now, config), 0);
+		assert.deepEqual(
+			Array.from(await db`SELECT tenant_id FROM orders WHERE queued_at IS NOT NULL`),
+			[{ tenant_id: 1 }],
+		);
+		assert.equal(await runDueScheduledTasks(receiptSchedule(app, 2, enqueue), now, config), 1);
 		assert.ok(worker.worker);
 		// Credential writes can enqueue cache invalidation ahead of the receipt.
 		let drained = 0;
 		while (await worker.worker.processNext()) assert.ok(++drained <= 32);
-		assert.ok(drained > 0);
+		assert.ok(drained >= 2);
 		assert.equal((await db`select exception from failed_job`).length, 0);
-		assert.ok((await mail('Order received')).includes(winner));
+		const first = await mail('Order received', buyer, 2);
+		const second = await mail('Order received', 'other@example.test', 2);
+		assert.ok(first.includes(winner) && !first.includes('other-workspace'));
+		assert.ok(second.includes('other-workspace') && !second.includes(winner));
 		// Seed credential metadata for the buyer and an unrelated account before recovery.
 		await db`INSERT INTO auth_passkeys(id,user_id,name,public_key,counter,device_type,backed_up)
 			VALUES('buyer',2,'Laptop','fixture',0,'singleDevice',false),('other',3,'Phone','fixture',0,'singleDevice',false)`;
@@ -219,8 +248,16 @@ test('workspace storefront and account recovery', async () => {
 			headers: { ...tenant, origin, cookie },
 			body: new URLSearchParams({ _token: csrf, email: buyer, password: replacement }),
 		});
-		assert.deepEqual((await db`SELECT user_id FROM auth_passkeys`).map((row: {user_id: number}) => row.user_id), [3]);
-		assert.deepEqual((await db`SELECT user_id FROM auth_passkey_challenges`).map((row: {user_id: number}) => row.user_id), [3]);
+		assert.deepEqual(
+			(await db`SELECT user_id FROM auth_passkeys`).map((row: { user_id: number }) => row.user_id),
+			[3],
+		);
+		assert.deepEqual(
+			(await db`SELECT user_id FROM auth_passkey_challenges`).map(
+				(row: { user_id: number }) => row.user_id,
+			),
+			[3],
+		);
 		await request('/api/products', 401, { headers: member });
 		await request('/api/products', 200, { headers: await authenticate(buyer, '1', replacement) });
 	} finally {

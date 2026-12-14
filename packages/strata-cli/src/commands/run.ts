@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { spawnBun } from '../spawnBun.ts';
 import type { StrataAppConfig } from '../types.ts';
 
-async function runCommand(app: StrataAppConfig, args: string[]): Promise<void> {
+async function runCommand(app: StrataAppConfig, args: string[], launch = spawnBun): Promise<void> {
 	const [file, ...rest] = args;
 
 	if (!file) {
@@ -14,7 +14,7 @@ async function runCommand(app: StrataAppConfig, args: string[]): Promise<void> {
 
 	const bunArgs = app.preload ? ['--preload', app.preload, filePath, ...rest] : [filePath, ...rest];
 
-	const code = await spawnBun(app, bunArgs);
+	const code = await launch(app, bunArgs);
 
 	if (code !== 0) {
 		process.exitCode = code;

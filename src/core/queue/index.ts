@@ -15,6 +15,8 @@ function assertUnscopedJob(job: Job<never>): void {
 }
 
 interface QueueDispatchOptions {
+	/** Publish even if the current transaction later rolls back. */
+	readonly immediate?: boolean;
 	/** Opaque authenticated identity snapshot created by application composition. */
 	readonly handoff?: string;
 }

@@ -2,6 +2,9 @@
 
 ## 7.0.0
 
+- Pin administrative PostgreSQL connections to the configured database and check the target before schema changes.
+- Use one role resolver and shared account mail workflows for HTML and API clients. Configure SCIM through the authentication integration.
+- Use `createHttpKernel` for routes and `defineApp` for application assembly.
 - Use `@getstrata/bootstrap/auth/passkeys` for account-scoped challenges and WebAuthn verification with the application’s SimpleWebAuthn dependency.
 
 - Use `defineAuth` for guard selection, `applicationRoutes` for route composition, `readyAfterMigration` for readiness and `testEnvironment` to isolate HTTP test connections.

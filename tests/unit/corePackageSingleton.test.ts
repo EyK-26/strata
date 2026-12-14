@@ -86,12 +86,12 @@ describe('@getstrata/core published bundle singletons', () => {
 		const events = await import(join(CORE_DIST, 'entries/events.js'));
 
 		expect(events.EventBus).toBe(main.EventBus);
-		expect(events.modelEventName).toBe(main.modelEventName);
+		expect('modelEventName' in events).toBe(false);
 		const bus = new events.EventBus();
 
 		let calls = 0;
 
-		const name = events.modelEventName('installed', 'created');
+		const name = 'installed.created';
 
 		bus.listen(name, () => {
 			calls++;
@@ -142,8 +142,8 @@ describe('@getstrata/core published bundle singletons', () => {
 
 		expect(typeof loginThrottle.resolveLoginIdentity).toBe('function');
 		expect(typeof loginThrottle.resolveLoginEmail).toBe('function');
-		expect(typeof loginThrottle.createMemoryLoginThrottleMiddleware).toBe('function');
-		expect(loginThrottle.resolveLoginIdentity).toBe(main.resolveLoginIdentity);
+		expect('createMemoryLoginThrottleMiddleware' in loginThrottle).toBe(false);
+		expect('createLoginThrottleMiddleware' in loginThrottle).toBe(false);
 
 		expect(typeof view.renderWebErrorHtml).toBe('function');
 		expect(view.renderWebErrorHtml).toBe(main.renderWebErrorHtml);

@@ -4,11 +4,12 @@ import { createOutboxMigration } from '@getstrata/core/events/outbox';
 import { generatedRlsBootstrapSql } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 test('a restricted request role cannot expand tenant visibility with the blanket bypass setting', () =>
 	withIsolatedPostgres(async (database) => {
-		const admin = new SQL({ url: database.url, max: 1 });
+		const admin = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
 			await admin.unsafe('CREATE TABLE notes (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL)');
@@ -31,6 +32,11 @@ test('a restricted request role cannot expand tenant visibility with the blanket
 				'GRANT SELECT, INSERT, UPDATE ON notes, strata_outbox_event, strata_outbox_delivery TO strata_app',
 			);
 
+			await admin.unsafe("SET app.bypass_rls = 'true'");
+			await admin.begin(async (request) => {
+				await request.unsafe('SET LOCAL ROLE strata_app');
+				expect(await request.unsafe('SELECT id FROM notes')).toEqual([]);
+			});
 			await admin.begin(async (request) => {
 				await request.unsafe('SET LOCAL ROLE strata_app');
 				await request.unsafe("SELECT set_config('app.bypass_rls', 'true', true)");
@@ -52,6 +58,10 @@ test('a restricted request role cannot expand tenant visibility with the blanket
 				).toEqual([]);
 			});
 
+			await admin.begin(async (request) => {
+				await request.unsafe('SET LOCAL ROLE strata_app');
+				expect(await request.unsafe('SELECT id FROM notes')).toEqual([]);
+			});
 			await expect(
 				admin.begin(async (request) => {
 					await request.unsafe('SET LOCAL ROLE strata_app');

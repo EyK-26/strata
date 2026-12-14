@@ -19,6 +19,7 @@ import { withJsonErrorHandling } from '@getstrata/core/http/response';
 import { enableTenantRlsSql, RLS_HELPER_SQL } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { defined } from '../helpers/defined';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
@@ -52,7 +53,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 	async () => {
 		const name = `cache_outbox_${crypto.randomUUID().replaceAll('-', '')}`;
 
-		const control = new SQL(defined(adminUrl));
+		const control = new SQL(postgresUrlOptions(defined(adminUrl)));
 
 		let admin: SQL | undefined;
 
@@ -73,9 +74,9 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 			const r = new URL(defined(restrictedUrl));
 
 			r.pathname = `/${name}`;
-			admin = new SQL(a.href);
+			admin = new SQL(postgresUrlOptions(a.href));
 			operations = await createOperationsRole(a.href);
-			pool = new SQL({ url: r.href, max: 4 });
+			pool = new SQL({ ...postgresUrlOptions(r.href), max: 4 });
 			const [role] = await pool.unsafe(
 				'SELECT current_user AS role, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user',
 			);

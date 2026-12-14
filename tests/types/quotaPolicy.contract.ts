@@ -63,7 +63,7 @@ export function boundedMemoryContracts(): void {
 	createMemoryThrottleMiddleware({ maxAttempts: 1, decaySeconds: 60, maxBuckets: 'unbounded' });
 }
 
-import { createLoginThrottleMiddleware } from '@getstrata/core/http/loginThrottleMiddleware';
+import * as login from '@getstrata/core/http/loginThrottleMiddleware';
 import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
 import { createRedisThrottleConsumer } from '@getstrata/core/http/throttleMiddleware';
 
@@ -76,7 +76,8 @@ export function redisOwnershipContracts(): void {
 	};
 
 	createThrottleMiddleware(options).dispose();
-	createLoginThrottleMiddleware(options).dispose();
+	// @ts-expect-error Raw login middleware is not a public route policy.
+	login.createLoginThrottleMiddleware(options);
 	createScimThrottleMiddleware(options).dispose();
 	const consumer = createRedisThrottleConsumer(options);
 

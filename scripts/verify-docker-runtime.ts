@@ -483,7 +483,7 @@ try {
     if (process.env.NODE_EXTRA_CA_CERTS || process.env.STRATA_DOCKER_PROXY_CA) throw new Error("Build-only CA configuration leaked into runtime");
     if (await Bun.file("/run/secrets/proxy_ca").exists()) throw new Error("Build-only CA secret copied into release image");
     if (await Bun.file("/workspace/apps/hiroapp/package.json").exists() || await Bun.file("/app/apps/hiroapp/package.json").exists()) throw new Error("Legacy app copied into image");
-    const db = new Bun.SQL(process.env.DATABASE_URL);
+    const db = new Bun.SQL({url:process.env.DATABASE_URL,database:decodeURIComponent(new URL(process.env.DATABASE_URL).pathname.slice(1))});
     console.log(JSON.stringify(await db.unsafe("SELECT rolname,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user")));
     await db.close();`,
 	]);

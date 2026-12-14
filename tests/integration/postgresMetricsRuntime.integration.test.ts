@@ -6,6 +6,7 @@ import { Schema } from '@getstrata/core/database/schema';
 import { createOutboxMigration } from '@getstrata/core/events/outbox';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { restoreEnvVar } from '../helpers/restoreEnv';
@@ -14,7 +15,7 @@ test('PostgreSQL metrics runtime coalesces authenticated scrapes, isolates a fai
 	withIsolatedPostgres(async (database) => {
 		const configured = isolatedConnection(database);
 
-		const admin = new SQL(database.url, { max: 1 });
+		const admin = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		const native = await createNativePersistenceApplication({
 			default: 'test',

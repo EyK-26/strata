@@ -3,7 +3,11 @@ import type { StrataAppConfig } from '../types.ts';
 
 import { migrateCommand } from './migrate.ts';
 
-async function devCommand(app: StrataAppConfig, options: string[] = []): Promise<void> {
+async function devCommand(
+	app: StrataAppConfig,
+	options: string[] = [],
+	launch = runDevServer,
+): Promise<void> {
 	if (options.some((arg) => arg !== '--migrate')) {
 		throw new Error('dev supports only --migrate.');
 	}
@@ -22,7 +26,7 @@ async function devCommand(app: StrataAppConfig, options: string[] = []): Promise
 		? ['--preload', app.preload, '--watch', app.server]
 		: ['--watch', app.server];
 
-	const code = await runDevServer(app, args);
+	const code = await launch(app, args);
 
 	if (code !== 0) {
 		process.exitCode = code;

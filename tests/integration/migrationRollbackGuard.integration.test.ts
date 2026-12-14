@@ -11,13 +11,14 @@ import type { Migration } from '@getstrata/core/database/migrations/types';
 import { Schema } from '@getstrata/core/database/schema';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 test('guarded application history survives rollback and legacy reset; explicit reset reapplies', async () => {
 	return withIsolatedPostgres(
 		(database) =>
 			runWithSqlDialect('pgsql', async () => {
-				const db = new SQL(database.url, { max: 1 });
+				const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 				let reads = 0;
 

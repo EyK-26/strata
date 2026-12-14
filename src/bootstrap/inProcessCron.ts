@@ -4,6 +4,7 @@ import {
 	registerInProcessScheduleRunner,
 } from '@getstrata/core/scheduler/osCron';
 import {
+	RedisSchedulerLeaseStore,
 	runDueScheduledTasks,
 	type Schedule,
 	type SchedulerRunOptions,
@@ -18,9 +19,29 @@ export function createInProcessCronResource(
 		throw new TypeError('Cron coordination, namespace and Redis selection must be explicit.');
 	}
 
-	const configured = Object.freeze({ ...options });
+	const configured = Object.freeze({ ...options, namespace: options.namespace });
 
 	const admission = new AbortController();
+
+	let owned: RedisSchedulerLeaseStore | undefined;
+
+	function leases() {
+		if (configured.coordination !== 'redis' || configured.leaseStore || !configured.redisUrl) {
+			return configured.leaseStore;
+		}
+
+		if (!owned || owned.closed) {
+			owned = new RedisSchedulerLeaseStore({
+				redisUrl: configured.redisUrl,
+				namespace: configured.namespace,
+				commandTimeoutMs:
+					configured.commandTimeoutMs ??
+					Math.min(1000, Math.floor((configured.leaseMs ?? 30000) / 4)),
+			});
+		}
+
+		return owned;
+	}
 
 	const active = new Set<Promise<unknown>>();
 
@@ -35,6 +56,7 @@ export function createInProcessCronResource(
 
 				const running = runDueScheduledTasks(schedule, new Date(), {
 					...configured,
+					leaseStore: leases(),
 					signal: admission.signal,
 				});
 
@@ -53,6 +75,6 @@ export function createInProcessCronResource(
 		drain: async () => {
 			await Promise.allSettled([...active]);
 		},
-		close: () => undefined,
+		close: () => owned?.close(),
 	};
 }

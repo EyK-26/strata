@@ -244,7 +244,7 @@ test('cancellation awaits cleanup and stops further admission', async () => {
 	}
 });
 
-test('in-process cron propagates failures after later work and drains on stop', async () => {
+test('in-process cron reports failures without rejecting after later work and drains on stop', async () => {
 	type CronHandler = () => void | Promise<void>;
 
 	const originalCron = Bun.cron;
@@ -341,9 +341,7 @@ test('in-process cron propagates failures after later work and drains on stop', 
 		release.resolve();
 		const result = await bounded(running, 'cron tick');
 
-		expect(result).toBeInstanceOf(AggregateError);
-		expect((result as AggregateError).errors[0]).toBe(failure);
-		expect((result as AggregateError).errors).toHaveLength(1);
+		expect(result).toBeUndefined();
 		expect((await bounded(stopping, 'cron drain')).successful).toBe(true);
 		await callback();
 		expect(order).toEqual(['first', 'later', 'finished']);
@@ -353,4 +351,32 @@ test('in-process cron propagates failures after later work and drains on stop', 
 		await app.stop();
 		runtime.cron = originalCron;
 	}
+});
+
+// Bun.cron only supports minute intervals. Drive the same fire-and-forget callback
+// from two native timer turns so an unhandled rejection kills the child immediately.
+test('a rejected in-process occurrence is reported and the Bun host survives the next tick', async () => {
+	const source = `
+ import { registerInProcessScheduleRunner } from '${import.meta.dir}/../../src/core/scheduler/osCron';
+ let runs=0;
+ registerInProcessScheduleRunner(async () => {
+ if (++runs===1) throw new Error('first occurrence failed');
+ console.log('continued');
+ }, undefined, (_, tick) => {
+ setTimeout(() => { void tick(); setTimeout(() => void tick(), 0); }, 0);
+ return {unref() { return this }};
+ });
+ `;
+
+	const child = Bun.spawn([process.execPath, '-e', source], { stdout: 'pipe', stderr: 'pipe' });
+
+	const [status, out, err] = await Promise.all([
+		child.exited,
+		new Response(child.stdout).text(),
+		new Response(child.stderr).text(),
+	]);
+
+	expect(status).toBe(0);
+	expect(out.trim()).toBe('continued');
+	expect(err).toContain('In-process scheduler occurrence failed');
 });

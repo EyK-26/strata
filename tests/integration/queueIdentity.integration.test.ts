@@ -97,7 +97,8 @@ integration(
 							logicalIds.push(context.jobId);
 							expect(context?.actor).toEqual({ kind: 'principal', claims: { id: 7 } });
 							expect(context?.tenant).toEqual({ id: 1, slug: 'tenant-1' });
-							const database = defined(context.database);
+							expect(context.database).toBeUndefined();
+							expect(context.policy).toBeDefined();
 
 							const actor = defined(context.actor);
 
@@ -105,28 +106,24 @@ integration(
 								throw new Error('principal required');
 							}
 
-							await defined(context.policy).run(
-								database,
-								{ kind: 'tenant', tenantId: payload.tenant ?? Number(defined(context.tenant).id) },
-								async (tx) => {
-									const inserted = await tx.execute({
-										text: 'INSERT INTO queue_effects(job_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING job_id',
-										params: [context.jobId],
+							await defined(context.withTenantDatabase)(async (tx) => {
+								const inserted = await tx.execute({
+									text: 'INSERT INTO queue_effects(job_id) VALUES($1) ON CONFLICT DO NOTHING RETURNING job_id',
+									params: [context.jobId],
+								});
+
+								if (inserted.length) {
+									await tx.execute({
+										text: 'UPDATE queue_entries SET value=value+1 WHERE id=$1 AND owner_id=$2 RETURNING id',
+										params: [payload.id, actor.claims.id],
 									});
+								}
 
-									if (inserted.length) {
-										await tx.execute({
-											text: 'UPDATE queue_entries SET value=value+1 WHERE id=$1 AND owner_id=$2 RETURNING id',
-											params: [payload.id, actor.claims.id],
-										});
-									}
-
-									if (payload.retry && first) {
-										first = false;
-										throw new Error('rollback then retry');
-									}
-								},
-							);
+								if (payload.retry && first) {
+									first = false;
+									throw new Error('rollback then retry');
+								}
+							});
 						}
 					}
 
@@ -185,7 +182,7 @@ integration(
 						expect(await worker.processNext()).toBe(true);
 						expect(handlerCalls).toBe(3);
 						await producer.dispatch(job, { id: 2 });
-						await producer.dispatch(job, { id: 3 });
+						await producer.dispatch(job, { id: 3, tenant: 2 });
 						expect(await worker.processNext()).toBe(true);
 						expect(await worker.processNext()).toBe(true);
 						const beforeBad = handlerCalls;

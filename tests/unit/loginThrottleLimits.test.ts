@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
 	createLoginThrottleMiddleware,
 	createMemoryLoginThrottleMiddleware,
-} from '@getstrata/core/http/loginThrottleMiddleware';
+} from '../helpers/loginThrottle';
 
 function login(email: string): Request {
 	return new Request('http://example.test/login', {

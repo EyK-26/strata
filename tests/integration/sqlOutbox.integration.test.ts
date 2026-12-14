@@ -35,6 +35,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { snapshotQuery } from '../../src/core/events/outbox/metrics';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import { sessionSql } from '../helpers/nativePersistenceApplication';
@@ -182,7 +183,7 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 			throw new Error('Dedicated test database URLs required.');
 		}
 
-		control = new SQL(adminUrl);
+		control = new SQL(postgresUrlOptions(adminUrl));
 		await control.unsafe(`CREATE DATABASE ${database}`);
 		created = true;
 		const a = new URL(adminUrl);
@@ -192,9 +193,9 @@ describe.skipIf(!adminUrl || !restrictedUrl)('Postgres outbox with restricted-ro
 
 		r.pathname = `/${database}`;
 		workerUrl = r.toString();
-		admin = new SQL(a.toString());
+		admin = new SQL(postgresUrlOptions(a.toString()));
 		operations = await createOperationsRole(a.href);
-		pool = new SQL({ url: workerUrl, max: 8 });
+		pool = new SQL({ ...postgresUrlOptions(workerUrl), max: 8 });
 		const [role] = await pool.unsafe<{ role: string; rolsuper: boolean; rolbypassrls: boolean }[]>(
 			'SELECT current_user AS role, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user',
 		);
@@ -1277,7 +1278,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 
 			const name = `finish_${crypto.randomUUID().replaceAll('-', '')}`;
 
-			const control = new SQL(adminUrl);
+			const control = new SQL(postgresUrlOptions(adminUrl));
 
 			let admin: SQL | undefined;
 
@@ -1342,7 +1343,7 @@ for (const boundary of ['drain', 'failure', 'expired lease', 'shutdown deadline'
 				const runtimeUrl = new URL(restrictedUrl);
 
 				runtimeUrl.pathname = `/${name}`;
-				admin = new SQL(ownerUrl.toString());
+				admin = new SQL(postgresUrlOptions(ownerUrl.toString()));
 				operations = await createOperationsRole(ownerUrl.href);
 				const operationsRole = operations.role;
 

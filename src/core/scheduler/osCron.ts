@@ -1,3 +1,5 @@
+import { appLogger } from '../logging/logger';
+
 const DEFAULT_SCHEDULE_RUN_EXPRESSION = '* * * * *';
 
 const OS_CRON_JOB_TITLE = 'getstrata-schedule-run';
@@ -66,7 +68,11 @@ function registerInProcessScheduleRunner(
 	register: RegisterInProcessCron = Bun.cron,
 ): InProcessCronJob {
 	return register(expression, async () => {
-		await run();
+		try {
+			await run();
+		} catch (error) {
+			appLogger.error('In-process scheduler occurrence failed', { error });
+		}
 	}).unref();
 }
 

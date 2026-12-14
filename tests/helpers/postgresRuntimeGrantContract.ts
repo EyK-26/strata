@@ -14,6 +14,7 @@ import {
 import { SQL } from 'bun';
 
 import { migrateDatabase } from '../../src/core/database/migrations/runner';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 import { createNativePersistenceApplication } from './nativePersistenceApplication';
 
@@ -46,7 +47,7 @@ export async function observePostgresRuntimeGrants(
 
 	const password = crypto.randomUUID();
 
-	const control = new SQL({ url: adminUrl, max: 1 });
+	const control = new SQL({ ...postgresUrlOptions(adminUrl), max: 1 });
 
 	const clients: SQL[] = [],
 		roles: string[] = [];
@@ -68,7 +69,7 @@ export async function observePostgresRuntimeGrants(
 		const target = new URL(adminUrl);
 
 		target.pathname = `/${database}`;
-		const admin = new SQL({ url: target.href, max: 1 });
+		const admin = new SQL({ ...postgresUrlOptions(target.href), max: 1 });
 
 		clients.push(admin);
 
@@ -77,7 +78,7 @@ export async function observePostgresRuntimeGrants(
 			target.password = password;
 		}
 
-		const migration = new SQL({ url: target.href, max: 1 });
+		const migration = new SQL({ ...postgresUrlOptions(target.href), max: 1 });
 
 		clients.push(migration);
 		const migrationDb: MigrationDatabase = {
@@ -168,7 +169,7 @@ export async function observePostgresRuntimeGrants(
 		await apply(); // Re-provisioning must not restore maintenance capabilities.
 		target.username = role;
 		target.password = password;
-		const runtime = new SQL({ url: target.href, max: 1 });
+		const runtime = new SQL({ ...postgresUrlOptions(target.href), max: 1 });
 
 		clients.push(runtime);
 		const [identity] = await runtime.unsafe<

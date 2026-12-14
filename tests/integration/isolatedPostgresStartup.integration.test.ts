@@ -3,6 +3,7 @@ import { expect } from 'bun:test';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import {
 	cleanupIsolatedPostgres,
@@ -22,7 +23,10 @@ for (const installation of ['before', 'after'] as const) {
 				'startup_receipt',
 			]);
 
-			const admin = new SQL(process.env.MIGRATION_DATABASE_URL ?? '', { max: 1 });
+			const admin = new SQL({
+				...postgresUrlOptions(process.env.MIGRATION_DATABASE_URL ?? ''),
+				max: 1,
+			});
 
 			const failure = new Error('isolated startup failure');
 
@@ -79,7 +83,10 @@ postgresAdminTest(
 	async () => {
 		const database = await createIsolatedPostgres('startup_handoff');
 
-		const admin = new SQL(process.env.MIGRATION_DATABASE_URL ?? '', { max: 1 });
+		const admin = new SQL({
+			...postgresUrlOptions(process.env.MIGRATION_DATABASE_URL ?? ''),
+			max: 1,
+		});
 
 		const application = createApplication({ providers: [isolatedPostgresProvider(database)] });
 
@@ -106,7 +113,10 @@ postgresAdminTest(
 postgresAdminTest('a failed parallel allocation drops its successful native siblings', async () => {
 	const label = `allocation_${crypto.randomUUID().replaceAll('-', '').slice(0, 10)}`;
 
-	const admin = new SQL(process.env.MIGRATION_DATABASE_URL ?? '', { max: 1 });
+	const admin = new SQL({
+		...postgresUrlOptions(process.env.MIGRATION_DATABASE_URL ?? ''),
+		max: 1,
+	});
 
 	try {
 		await expect(createIsolatedPostgresDatabases([label, 'invalid-label', label])).rejects.toThrow(
@@ -126,7 +136,10 @@ postgresAdminTest('a failed parallel allocation drops its successful native sibl
 postgresAdminTest(
 	'outbox setup failure before application construction drops its owned database',
 	async () => {
-		const admin = new SQL(process.env.MIGRATION_DATABASE_URL ?? '', { max: 1 });
+		const admin = new SQL({
+			...postgresUrlOptions(process.env.MIGRATION_DATABASE_URL ?? ''),
+			max: 1,
+		});
 
 		const prefix = `strata_b2_outbox_${process.pid}_`;
 

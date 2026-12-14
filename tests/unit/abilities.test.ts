@@ -11,7 +11,8 @@ describe('abilities', () => {
 		expect(abilities).not.toContain('*');
 	});
 
-	test('platform admins receive wildcard abilities', () => {
-		expect(resolveAbilitiesForRole('admin')).toEqual(['*']);
+	test('admins receive only explicit grants', () => {
+		expect(resolveAbilitiesForRole('admin')).toContain('audit:export');
+		expect(resolveAbilitiesForRole('admin')).not.toContain('*');
 	});
 });

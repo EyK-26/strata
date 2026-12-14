@@ -6,7 +6,7 @@ import {
 } from '@getstrata/core/auth/passwordLogin';
 import type { AuthUserRecord } from '@getstrata/core/contracts/authUserDirectory';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
-import { ValidationError } from '@getstrata/core/errors/http';
+import { ConflictError, ValidationError } from '@getstrata/core/errors/http';
 import {
 	emailRule,
 	maxLength,
@@ -265,4 +265,68 @@ export async function prepareAccountMail<Ports>(
 	const link = options.sign(message.path, 3600, { ...message.extra, token: issued.plain });
 
 	return { to: message.to, subject: message.subject, body: `${message.subject}\n\n${link}\n` };
+}
+
+/** A reset is neutral even for an unknown account. Verification requires a trusted principal.
+ * Never rely on bearer credentials carrying an email address. Read it under the account lock.
+ */
+export async function requestAccountMail<Ports>(
+	request: Request,
+	target: string | { id: number | string; authVersion?: number },
+	options: {
+		admit: (request: Request, email: string) => Promise<Response | undefined>;
+		lookup: (email: string) => Promise<{ id: number } | null>;
+		lock: (
+			id: number,
+			work: (account: AuthUserRecord | null, child: Ports) => Promise<Response | undefined>,
+		) => Promise<Response | undefined>;
+		issue: (child: Ports, id: number, email: string, verification: boolean) => Promise<void>;
+	},
+): Promise<Response | undefined> {
+	let id: number;
+
+	if (typeof target === 'string') {
+		const refusal = await options.admit(request, target);
+
+		if (refusal) {
+			return refusal;
+		}
+
+		const candidate = await options.lookup(target);
+
+		if (!candidate) {
+			return undefined;
+		}
+
+		id = candidate.id;
+	} else {
+		id = Number(target.id);
+	}
+
+	return options.lock(id, async (account, child) => {
+		if (typeof target === 'string') {
+			if (!account?.is_active || account.email !== target) {
+				return undefined;
+			}
+		} else {
+			if (
+				!account?.is_active ||
+				!account.email ||
+				target.authVersion === undefined ||
+				account.auth_version !== target.authVersion
+			) {
+				throw new ConflictError('Account changed. Sign in again.');
+			}
+
+			const refusal = await options.admit(request, account.email);
+
+			if (refusal || account.email_verified_at) {
+				return refusal;
+			}
+		}
+
+		await options.issue(child, id, account.email, typeof target !== 'string');
+
+		return undefined;
+	});
 }

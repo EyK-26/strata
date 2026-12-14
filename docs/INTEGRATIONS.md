@@ -2,7 +2,9 @@
 
 Strata ships hooks for SCIM, billing webhooks, SIEM export, and SSO. Core routes and jobs exist. Provider SDKs and IdP-specific behavior are yours to finish in small adapters in **your app**. Keep vendor SDKs out of `src/core/` when you can.
 
-`create-strata` extras (`--scim`, `--mfa`, `--oauth-github`, `--oidc`, `--saml`, `--billing`, `--webhooks`) are **off by default**. Cookie apps with those extras on also ship MFA pages, email verification, a SCIM `/Users` adapter, GitHub cookie login, OIDC cookie login, a Stripe webhook stub, or outbound `webhook.dispatch`. Copy patterns from [AUTH.md](./AUTH.md) and [BUILDING-APPS.md](./BUILDING-APPS.md). Generated `.env.example` includes configuration only for selected integrations. Browser SSO requires React with cookie authentication; select `--saml` explicitly and enable `FEATURE_SAML` after configuring the IdP.
+Password-authenticated starters include email verification and MFA enrollment. Ordinary users can choose whether to enroll. Administrator access requires both verified email and MFA. See [authentication](AUTH.md) for the account workflows.
+
+Choose optional integrations with `--scim`, `--oauth-github`, `--oidc`, `--saml`, `--billing` or `--webhooks`. The generated `.env.example` lists settings for the selected integrations. Browser SSO requires React with cookie authentication. Enable `FEATURE_SAML` after configuring the IdP.
 
 There is no `registerWebhookJobs()` API. Put a job class with `static jobName` in `src/jobs/` and discover it into the application-owned job registry (generated queue providers and `queue:work` already do). `--webhooks` writes `DispatchOutboundWebhookJob` as `webhook.dispatch`.
 
@@ -12,7 +14,11 @@ Validate env: `APP_ENV=production bun strata secrets:check`
 
 ## SCIM 2.0 (`FEATURE_SCIM=true`)
 
-Set `SCIM_BEARER_TOKEN` to a long random secret (not `strata-scim-test-token`). Empty tokens are rejected. Optional multi-tenant tokens: `SCIM_TENANT_TOKENS=1:token-a,2:token-b`. The fallback bearer maps to tenant 1 and is platform-admin for that tenant only. Generated apps with `--scim` expose `/scim/v2/Users` and `/scim/v2/ServiceProviderConfig` and scope user SQL to `currentTenant().id` (throws if ALS is missing). `--tenancy=rls` FORCE RLS is on `users` and the selected account tables. Extend that module if you need Groups.
+Generate with `--scim` or run `bunx create-strata install:scim`. The generated authentication configuration reads `FEATURE_SCIM` at boot and supplies one token resolver to the directory adapter and the HTTP kernel. Restart after rotating credentials.
+
+Set `SCIM_TENANT_TOKENS` to a comma-separated list of `tenantId:secret` pairs. Use a distinct random secret per tenant. A separate `SCIM_BEARER_TOKEN` is optional and maps only to tenant 1. Rejecting ambiguous credentials at startup prevents one credential from selecting multiple tenants.
+
+The adapter exposes `/scim/v2/Users` and `/scim/v2/ServiceProviderConfig`. It scopes user queries to the established tenant and refuses missing tenant context. With `--tenancy=rls`, PostgreSQL also enforces row isolation on users and the selected account tables. Extend the module if you need Groups.
 
 ### Minimal generated SCIM mutation contract
 
@@ -51,7 +57,7 @@ Local receivers on private IPs need `WEBHOOK_ALLOW_PRIVATE=true` **and** a non-p
 
 1. Set `SIEM_EXPORT_URL` to an HTTP ingest endpoint that passes SSRF checks (no private IPs in production).
 2. Optional `SIEM_EXPORT_TOKEN`.
-3. The schedule task `export-audit-logs` pushes pending rows.
+3. The schedule task `audit-export` pushes pending rows.
 
 ## GitHub OAuth / OIDC / SAML
 

@@ -1,15 +1,8 @@
 import { readClientIp, throttleAddressIdentity } from './clientIp';
+import type { MemoryThrottleStoreOptions } from './memoryThrottleMiddleware';
 import {
-	createMemoryThrottleStore,
-	type DisposableMemoryThrottle,
-	type MemoryThrottleStoreOptions,
-} from './memoryThrottleMiddleware';
-import {
-	admissionMiddleware,
 	assertThrottlePolicy,
 	attemptOrUnavailable,
-	createRedisThrottleStore,
-	type DisposableThrottle,
 	type RedisThrottleClient,
 	redisThrottleKey,
 	type ThrottleAdmission,
@@ -111,41 +104,5 @@ function createLoginAdmission(
 	};
 }
 
-function createMemoryLoginThrottleMiddleware(
-	options: LoginThrottleOptions,
-): DisposableMemoryThrottle {
-	assertThrottlePolicy(options);
-
-	const store = createMemoryThrottleStore(options);
-
-	const throttle = admissionMiddleware(createLoginAdmission(store, options), () => store.dispose());
-
-	return Object.assign(throttle, { stats: () => store.stats() });
-}
-
-/** Over the shared `store` when given; otherwise over a Redis or memory store it owns. */
-function createLoginThrottleMiddleware(options: LoginThrottleOptions): DisposableThrottle {
-	if (options.store) {
-		return admissionMiddleware(createLoginAdmission(options.store, options), () => undefined);
-	}
-
-	const redisUrl = options.redisUrl?.trim() ?? '';
-
-	if (!redisUrl) {
-		return createMemoryLoginThrottleMiddleware(options);
-	}
-
-	assertThrottlePolicy(options);
-
-	const store = createRedisThrottleStore({ ...options, redisUrl });
-
-	return admissionMiddleware(createLoginAdmission(store, options), () => store.dispose());
-}
-
 export type { LoginThrottleOptions };
-export {
-	createLoginThrottleMiddleware,
-	createMemoryLoginThrottleMiddleware,
-	resolveLoginEmail,
-	resolveLoginIdentity,
-};
+export { createLoginAdmission, resolveLoginEmail, resolveLoginIdentity };

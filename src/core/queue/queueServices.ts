@@ -9,7 +9,13 @@ import {
 import type { ExecutionEnvelope, ExecutionOptions } from '../contracts/application';
 import type { DatabaseSession } from '../database/session';
 import { normalizeExecutionEnvelope } from '../runtime/executionContext';
-import { runWithTenant, snapshotTenantContext, type TenantContext } from '../tenant/tenantContext';
+import {
+	runWithTenant,
+	snapshotTenantContext,
+	type TenantContext,
+	tenantContext,
+} from '../tenant/tenantContext';
+import { runWithTenantDatabase } from '../tenant/tenantDatabaseScope';
 
 import type FailedJobService from './failedJobService';
 import { FailedJobService as LiveFailedJobService } from './failedJobService';
@@ -52,7 +58,7 @@ interface QueueServices extends Pick<
 type QueueTenantResolver = (id: number) => Promise<TenantContext | null>;
 
 interface QueueInvocationConfig {
-	/** Failure storage may use a separate session. Job handlers always receive the application session. */
+	/** Failure storage may use a separate session. Tenant jobs only receive scoped transaction access. */
 	readonly invokeRecovery?: QueueInvocation;
 	readonly jobContext?: Readonly<Pick<JobContext, 'cache' | 'auditExport'>>;
 	readonly invoke: QueueInvocation;
@@ -123,7 +129,7 @@ function runInJobTenant<T>(
 	work: (tenant: TenantContext | undefined) => Promise<T>,
 ): Promise<T> {
 	return tenant === undefined
-		? work(undefined)
+		? tenantContext.exit(() => work(undefined))
 		: Promise.resolve(runWithTenant(tenant, () => work(tenant)));
 }
 
@@ -191,16 +197,32 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 				invoke(
 					envelope,
 					({ database, policy }) =>
-						runInJobTenant(resolved, (tenant) =>
-							work({
-								...context,
-								...jobContext,
-								database,
-								policy,
+						runInJobTenant(resolved, (tenant) => {
+							const attempt = {
+								jobId: context.jobId,
+								attempt: context.attempt,
+								signal: context.signal,
+								deadlineAtMs: context.deadlineAtMs,
+								cache: jobContext.cache,
 								actor: envelope.actor,
 								tenant,
-							}),
-						),
+							};
+
+							if (!tenant) {
+								return work({ ...attempt, database, policy, auditExport: jobContext.auditExport });
+							}
+
+							if (!policy) {
+								return work(attempt);
+							}
+
+							return work({
+								...attempt,
+								policy,
+								withTenantDatabase: (callback) =>
+									runWithTenantDatabase(database, policy, tenant, callback),
+							});
+						}),
 					{ drainOnStop: true },
 				),
 			);
@@ -209,7 +231,7 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 }
 
 interface SystemQueueServicesOptions {
-	/** Failure storage may use a separate session. Job handlers always receive the application session. */
+	/** Failure storage may use a separate session. Tenant jobs only receive scoped transaction access. */
 	readonly invokeRecovery?: QueueInvocation;
 	readonly jobContext?: Readonly<Pick<JobContext, 'cache' | 'auditExport'>>;
 	/** Verifies signed identity handoffs; without one, only unsigned system work runs. */

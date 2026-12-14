@@ -35,6 +35,7 @@ import {
 	ModelQuery,
 	primaryKeyWhere,
 	type RelationNameInput,
+	repositoryPlan,
 	snapshotModelQuery,
 } from './modelQuery.ts';
 import type { RelatedRef } from './modelRelationTypes';
@@ -372,7 +373,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	): Promise<void> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				await capturedQuery.query.chunk(input.count, async (rows) => {
+				await repositoryPlan(capturedQuery).chunk(input.count, async (rows) => {
 					return await input.callback(rows.map((row) => facade.newFromRecord(row, true)));
 				});
 			},
@@ -405,7 +406,7 @@ class BoundModelFacade<R extends object, K extends keyof R & string, M extends M
 	}> {
 		return modelStatics(this).terminal(
 			async (facade, input, capturedQuery) => {
-				const page = await capturedQuery.query.cursorPaginate({
+				const page = await repositoryPlan(capturedQuery).cursorPaginate({
 					perPage: input.options.perPage,
 					cursor: input.options.cursor,
 				});

@@ -160,7 +160,6 @@ export {
 	BaseRepository,
 	BelongsToManyRelationQuery,
 	BelongsToRelationQuery,
-	createModel,
 	defineModel,
 	field,
 	HasManyRelationQuery,
@@ -273,12 +272,7 @@ export {
 export { createDatabaseBindings } from '../core/database/bindings';
 export type { DatabaseConnection } from '../core/database/connectionContracts.ts';
 export type { SqlDialect } from '../core/database/dialect.ts';
-export {
-	currentSqlDialect,
-	dialectFor,
-	runWithSqlDialect,
-	sqlTimestamp,
-} from '../core/database/dialect.ts';
+export { currentSqlDialect, dialectFor, runWithSqlDialect } from '../core/database/dialect.ts';
 export {
 	foreignKeyFromTable,
 	pivotTableName,
@@ -409,7 +403,7 @@ export type { WhereNode } from '../core/database/whereBuilder.ts';
 export { WhereBuilder } from '../core/database/whereBuilder.ts';
 export type { EventDispatcher, EventListener } from '../core/events/eventBusClass';
 export { EventBus } from '../core/events/eventBusClass';
-export { modelEventName } from '../core/events/index.ts';
+
 export type {
 	DurableEvent,
 	DurableListener,
@@ -512,12 +506,7 @@ export {
 	withMiddleware,
 	wrapRouteHandler,
 } from '../core/http/index.ts';
-export {
-	createLoginThrottleMiddleware,
-	createMemoryLoginThrottleMiddleware,
-	resolveLoginEmail,
-	resolveLoginIdentity,
-} from '../core/http/loginThrottleMiddleware.ts';
+
 export type {
 	DisposableMemoryThrottle,
 	MemoryThrottleOptions,

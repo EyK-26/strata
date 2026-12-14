@@ -283,9 +283,13 @@ describe('Model persistence', () => {
 				updated_at: new Date(),
 			});
 
+			connection.queue([]);
+			expect(await article.delete()).toBeFalse();
+			expect(article.$exists).toBeTrue();
 			connection.queue([{ deleted_id: 3 }]);
 
 			expect(await article.delete()).toBe(true);
+			expect(article.$exists).toBeFalse();
 			expect(connection.calls[0]?.query).toContain('DELETE');
 		});
 	});
@@ -348,6 +352,13 @@ describe('Model relationships', () => {
 				foreignKey: 'article_id',
 			});
 
+			for (const alias of ['save', 'constructor', '__proto__', 'id']) {
+				await expect(article.loadHasMany(alias, relation, commentRepository)).rejects.toThrow(
+					'relation alias',
+				);
+			}
+
+			expect(connection.calls).toEqual([]);
 			connection.queue([{ id: 10, article_id: 1, body: 'Nice post' }]);
 
 			const loaded = await article.loadHasMany('comments', relation, commentRepository);

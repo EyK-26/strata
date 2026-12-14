@@ -101,6 +101,30 @@ scopes. Raw repository writes have a separate contract and bypass model assignme
 casts and instance observers. Eager-loaded model queries cannot perform conditional
 writes. Explicit projections are not filtered by `$hidden`.
 
+## Write contract
+
+| Write path                                                               | Model handling                                              | Repository `transformWrite`                 | Row effects |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------- | ----------- |
+| Instance create and save                                                 | Assignment rules at input, casts, timestamps, observers     | Once per written payload                    | Yes         |
+| Model `insertMany` and query `update`                                    | Assignment, casts and timestamps without instance observers | Once per input row or shared update payload | No          |
+| Repository `create` and `updateById`                                     | None                                                        | Once per payload                            | Yes         |
+| Repository `insertMany`, `updateWhere`, `updateWhereReturning`, `upsert` | None                                                        | Once per input row or shared update payload | No          |
+| Conditional delete, pivot membership changes and raw SQL                 | None                                                        | None                                        | No          |
+
+A custom hook receives `(action, values, binding, operation)`. Inserts and upserts
+use `created`, updates use `updated`. The operation names the repository method.
+Keep the transformation local to the supplied values. If an update needs the
+original row, throw for `updateWhere` and `updateWhereReturning` and apply an
+individual update inside a transaction with the row locked. One shared update
+cannot produce a different value for each row. Repositories declaring this hook
+reject SQL increments and decrements because the final value depends on stored data.
+
+Instance increments run update observers and publish a row effect. Direct repository
+increments skip both. Deletion and restoration manage the deletion marker internally.
+By-id deletes and restores publish effects for affected rows. For writes without row
+effects, invalidate cache tags explicitly after commit. Use a transactional outbox
+for durable delivery. See [application caching](BUILDING-APPS.md).
+
 ## Batches and scopes
 
 ```ts
@@ -117,7 +141,9 @@ await database
 skips when processing changes the matched rows. Keep the primary key unchanged;
 grouped queries and projections without the primary key reject. Existing limits
 bound total rows, and an offset applies only to the initial page. It is not a
-database snapshot or one transaction across batches. `chunk` uses offset pages;
+database snapshot or one transaction across batches. Standard `chunk` seeks by
+ascending primary key for plain queries. Custom ordering can require offset
+pages with a deterministic tie breaker. Use `chunkById` when changing the result set.
 `lazy(count?)` yields models asynchronously using bounded batches. Await all work
 before the owning execution ends.
 
@@ -133,8 +159,8 @@ function inCategory(query: ModelQuery<Note>, categoryId: number) {
 const rows = await inCategory(database.model(Note).query(), categoryId).get();
 ```
 
-Class authoring does not discover Laravel-style `scopeX` methods or static
-`$scopes`. Lower-level `createModel` / model definitions accept explicit
+Class authoring ignores Laravel-style `scopeX` methods and rejects static
+`$scopes` during registration. Lower-level `createModel` / model definitions accept explicit
 `scopes: [query => query.where(...)]`. Those registered predicates compose as
 protected AND groups; later OR conditions cannot escape them. Query scopes are
 not database RLS. A qualified read does not authorize a later instance/by-id write.
@@ -152,7 +178,9 @@ Ordinary reads and relations hide deleted rows. `withTrashed()` includes them;
 `onlyTrashed()` selects only deleted rows. Instance `delete()` and model-query
 `delete()` mark the configured column. Load a trashed model with
 `withTrashed().findOrFail(id)` and call `restore()` to clear it.
-`forceDelete()` permanently removes an instance. Restore and force-delete hooks
+Restore a trashed instance before saving edits. By-id updates on a deleted row
+raise `RecordNotFoundError` through the model. Successful soft deletes update the
+instance marker. A permanent delete clears `$exists`. Rollback restores both. Restore and force-delete hooks
 follow the [model lifecycle](DATABASE.md#select-models-from-the-current-session);
 bulk-query/repository writes do not fire per-instance observers.
 
@@ -175,6 +203,10 @@ or a lazy `() => Class` reference for circular imports.
 Defaults derive keys from the declared tables/primary keys. Specify keys explicitly
 for a differing schema. Morph type strings must match the configured map.
 Relationship reads support filters/order and remain in the selected execution.
+Missing source keys return empty reads. Use distinct aliases for explicit eager
+loads. On a persisted model, await `associate(parent)` or `dissociate()` to write
+the foreign key immediately. These repository updates preserve pending edits,
+invalidate loaded relations and skip model timestamps and observers.
 Many-to-many writes include `attach(ids)`, `detach(ids?)`, `toggle(ids)`,
 `sync(ids)` and `withPivotValues(values)` for extra
 pivot write columns. `sync` replaces this parent’s memberships; use `attach` to add memberships.

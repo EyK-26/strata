@@ -5,6 +5,41 @@ Read every section between your current version and the target before deploying.
 
 ## 6.x → 7.0
 
+- Start new models with `defineModel`. Import the advanced `createModel` factory
+  from `@getstrata/core/database/model`. It has left the root entry point.
+- Use `resolveAbilitiesForRole` from `@getstrata/core/auth/abilityCatalog`
+  for default grants. Unknown roles have none. Replace `PLATFORM_ADMIN_ABILITIES`
+  with explicit application permissions. Admin does not imply a wildcard.
+  Configure [module grants and policies](GENERATORS.md) for reads and writes.
+- Supply an event to `make:listener`, for example
+  `bun strata make:listener NotifyBuyer orders.created`. Check imports for
+  newly generated job files such as `SendInvoiceJob.ts`.
+- Replace `createAppQueue` with `createProductionQueue(driver, { redisUrl, failedJobs, registry })`.
+  Replace `countPendingQueueJobs` with `(await readRedisQueueDepth(redisUrl, queueKeys)).total`
+  from `@getstrata/core/queue/queueMetrics`. Pass your boot
+  environment to tenancy helpers and explicit queue keys to standalone Redis
+  clients when using a custom namespace.
+- Application queue dispatch inside an owned transaction runs after commit. Use
+  `{ immediate: true }` only for work that may survive rollback. A publication
+  failure after commit cannot undo SQL. Use a transactional outbox for durable
+  delivery. Signed tenant jobs should use `context.withTenantDatabase` for short
+  transactions. See [queues](QUEUES.md) for the full execution contract.
+
+Use `defineApp` to assemble applications. Replace `createRouteKernel` with
+`createHttpKernel` from `@getstrata/bootstrap/httpKernel`. Use the generated
+credential flow for login. The standalone login throttle middleware factories
+are removed. Low-level identity parsers remain on the
+`@getstrata/core/http/loginThrottleMiddleware` subpath.
+
+Choose explicit event names for `EventBus` and use model listeners for model
+lifecycle events. The unused `modelEventName` formatter was removed. Replace
+`sqlTimestamp(date)` with `dialectFor('pgsql').timestampValue(date)`.
+
+Remove the `scim` option from `defineApp`. Configure SCIM through the selected
+authentication integration and `FEATURE_SCIM`. Remove unused `FEATURE_SEARCH`,
+`FEATURE_WEBHOOKS` and `FEATURE_AUDIT_LOG` settings. They never activated
+runtime behavior. See [integrations](INTEGRATIONS.md) for webhook and audit export setup.
+
 Application handlers receive a selected database session. If you maintain a
 database adapter, import `createBunSqlPool` from `@getstrata/core/database/bunSql`
 and `createDatabaseConnection` from `@getstrata/core/database/connection`.
@@ -214,7 +249,10 @@ fields straight off `TenantContext`, need the changes below.
   tenant of work that is already running. `currentTenant()` in a job or listener is
   therefore not the resolver's object; compare tenants by `id`.
 - `runWithTenantDatabase(database, policy, tenant, work)` now takes a `TenantContext`.
-  Pass `context.tenant` from a job, or a tenant you resolved yourself.
+  Commands supply a trusted, resolved tenant. Tenant-signed jobs no longer receive
+  an unscoped session. Use `context.withTenantDatabase(work)` for a short transaction
+  or `tenantScope = 'database'` for an atomic attempt. Inline system jobs now use the
+  application-wide cache partition even when dispatched by a tenant job.
 
 ### Drain signed jobs before switching to 7.0
 
@@ -639,10 +677,9 @@ that names PostgreSQL:
 - **Errors.** `SQLITE_*` driver codes are no longer classified: `mapDatabaseError` reports
   `DATABASE_OPERATION_FAILED` for them and `mapDatabaseHttpError` a 500. The outbox worker's
   RLS check now reads `RLS outbox workers require at least two configured connections.`
-- **Testing.** `createTestApp()` no longer defaults to an in-memory SQLite database. Pass
-  `databaseUrl` (a PostgreSQL URL) for its default application, or `application` for your
-  own. With neither it throws a `TypeError` that names both options. It never reads
-  `process.env`, so pass the URL your test environment provides.
+- **Testing.** Import `createTestApp` from `@getstrata/bootstrap/testing` and supply
+  `{ start, environment }`. Pass your migrated PostgreSQL URL through the test
+  environment. See the [testing guide](TESTING.md) for the start factory.
 - **Starter.** `create-strata` no longer has a `--database` option and the wizard no longer
   asks for one. An explicit `--database`, whatever its value, fails with a message that names
   PostgreSQL. `strata.layers.json` still records `"database": "postgres"`; a layers file that
@@ -661,8 +698,8 @@ that names PostgreSQL:
 **Action:** move the application's data to PostgreSQL before upgrading, then point
 `DATABASE_URL` and `MIGRATION_DATABASE_URL` at it with `postgres://` or `postgresql://`
 URLs and remove `DB_CONNECTION=sqlite`. Replace `createSqliteConnection` and
-`{ driver: 'sqlite', filename }` with `{ driver: 'pgsql', url }`, give `createTestApp` a
-`databaseUrl`, and drop `--database` from scripts that run `create-strata`. Review raw SQL for
+`{ driver: 'sqlite', filename }` with `{ driver: 'pgsql', url }`, set the test database URL in your
+test environment, and drop `--database` from scripts that run `create-strata`. Review raw SQL for
 `?` placeholders and SQLite functions such as `strftime`, `julianday` and `typeof`;
 PostgreSQL uses `$1` placeholders, and `timestamptz` columns read back as `Date`, not ISO
 text.
@@ -752,6 +789,33 @@ those variables or on `?dbname=` to choose the database, put the name in the URL
 A URL without a database in its path, or in a form Bun reads itself (such as `host:5432/app`),
 behaves as before. A path that is not valid percent-encoding is now refused with an error
 instead of being replaced from the environment.
+
+### Model data and writes
+
+For PostgreSQL JSON and JSONB columns, use `json`. A native string remains a string.
+For serialized JSON stored in a TEXT column, switch to `json-text` to keep parsing
+on read and serializing on write. The `json` cast reads TEXT as plain text.
+
+Review older JSONB rows before switching. Some 6.x writers stored an object or array
+as a JSON string containing serialized JSON. Find candidates with
+`jsonb_typeof(metadata) = 'string'`. Back up the data and inspect the expected
+shape per column. Decode one layer only for confirmed double-encoded rows,
+write the verified object or array back as native JSONB and check a round trip.
+Preserve legitimate strings, including those that look like numbers or JSON.
+
+- Omit optional filter keys explicitly. Undefined values and empty operator objects
+  now throw. Use `null` for a null comparison.
+- Use `newRecord` for mass assignment and `set` for trusted fields. The first
+  save preserves explicit attributes, including relationship keys.
+- Use the selected model's `query()` for scoped writes. The underlying
+  `ModelQuery.query` has been removed. Advanced `repository()` access bypasses
+  model scopes. Replace static `$scopes` with reusable query functions or
+  registered definition scopes. Choose eager aliases that do not shadow model members.
+- Custom `transformWrite` hooks now run on batches and conditional updates.
+  Remove duplicate manual transformations. For SQL increments on these repositories,
+  lock the row and use an individual update instead. See the [write contract](ORM-REFERENCE.md#write-contract).
+- Cursor metadata uses `current_cursor` for the supplied cursor. Update consumers
+  that used `prev_cursor` and keep navigation history in the client.
 
 ### Application events and audit exports
 

@@ -87,7 +87,7 @@ describe('web bootstrap barrel', () => {
 		expect(web.parseFormBody).toBe(parseFormBody);
 		expect(web.createCsrfProtection).toBe(coreCreateCsrfProtection);
 		expect(web.slugify).toBe(slugify);
-		expect(web.createRouteKernel).toBe(routing.createRouteKernel);
+		expect('createRouteKernel' in web).toBe(false);
 		expect(web.routeParams).toBe(routing.routeParams);
 		expect(web.toRouteRequest).toBe(routing.toRouteRequest);
 		expect(web.wrapSecuredRouteModelByKey).toBe(routing.wrapSecuredRouteModelByKey);
@@ -115,7 +115,7 @@ describe('web routing helpers', () => {
 
 		container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 
-		return routing.createRouteKernel(
+		return createHttpKernel(
 			createMockDependencies(
 				container,
 				new CacheRepository(new SimpleCacheStore(new SimpleCache(60_000, 20))),
@@ -123,13 +123,13 @@ describe('web routing helpers', () => {
 		);
 	}
 
-	test('createRouteKernel builds an HttpKernel for the given dependencies', async () => {
+	test('createHttpKernel builds an HttpKernel for the given dependencies', async () => {
 		const container = new ServiceContainer();
 
 		container.set(CORE_AUTH_TOKEN, new AuthManager(new GuestGuard(guestGuardOptions())));
 		const dependencies = createMockDependencies(container);
 
-		const routeKernel = routing.createRouteKernel(dependencies);
+		const routeKernel = createHttpKernel(dependencies);
 
 		expect(routeKernel).toBeInstanceOf(createHttpKernel(dependencies).constructor);
 		const page = routeKernel.route(async () => new Response('page'), { surface: 'web' });

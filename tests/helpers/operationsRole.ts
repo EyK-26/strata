@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+
 function identifier(value: string): string {
 	return `"${value.replaceAll('"', '""')}"`;
 }
@@ -30,7 +32,7 @@ export async function createOperationsRole(
 
 	const drop = () =>
 		(dropped ??= (async () => {
-			const control = new SQL(controlUrl.href, { max: 1 });
+			const control = new SQL({ ...postgresUrlOptions(controlUrl.href), max: 1 });
 
 			try {
 				await control.unsafe(`DROP ROLE IF EXISTS ${role}`);
@@ -42,7 +44,7 @@ export async function createOperationsRole(
 			}
 		})());
 
-	const target = new SQL(migrationUrl, { max: 1 });
+	const target = new SQL({ ...postgresUrlOptions(migrationUrl), max: 1 });
 
 	let attempted = false;
 
@@ -84,7 +86,7 @@ export async function createOperationsRole(
 		}
 
 		// Transactions roll setup back. Reconcile an uncertain commit before losing its receipt.
-		const reconcile = new SQL(migrationUrl, { max: 1 });
+		const reconcile = new SQL({ ...postgresUrlOptions(migrationUrl), max: 1 });
 
 		try {
 			const present = await reconcile.unsafe('SELECT rolname FROM pg_roles WHERE rolname=$1', [

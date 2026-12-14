@@ -5,6 +5,7 @@ import { Schema } from '@getstrata/core/database/schema';
 import { SQL } from 'bun';
 
 import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 for (const driver of ['pgsql'] as const) {
 	const enabled = Boolean(process.env.MIGRATION_DATABASE_URL);
@@ -12,7 +13,7 @@ for (const driver of ['pgsql'] as const) {
 	(enabled ? test : test.skip)(
 		`${driver}: bigId generates values beyond signed 32-bit range`,
 		async () => {
-			const pool = new SQL(process.env.MIGRATION_DATABASE_URL ?? '');
+			const pool = new SQL(postgresUrlOptions(process.env.MIGRATION_DATABASE_URL ?? ''));
 
 			const db: DatabaseConnection = {
 				async unsafe<T>(text: string, params: readonly unknown[] = []) {

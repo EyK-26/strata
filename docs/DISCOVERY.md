@@ -29,7 +29,7 @@ Module discovery requires an explicit `ensureModulesLoaded({ directory: director
 import { registerDefaultJobs } from '@getstrata/bootstrap';
 import { discoverJobs } from '@getstrata/bootstrap/discoverJobs';
 import { discoverListeners } from '@getstrata/bootstrap/discoverListeners';
-import { createAppQueue, type QueueServices } from '@getstrata/core/queue/createAppQueue';
+import { createProductionQueue, type QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
 async function assembleQueue(
@@ -40,7 +40,7 @@ async function assembleQueue(
 	const registry = new JobRegistry();
 	registerDefaultJobs(registry);
 	await discoverJobs(registry);
-	return { registry, queue: createAppQueue(driver, redisUrl, failedJobs, registry) };
+	return { registry, queue: createProductionQueue(driver, { redisUrl, failedJobs, registry }) };
 }
 
 const declarations = await discoverListeners();
@@ -49,7 +49,7 @@ const listenerEffects = declarations.flatMap((entry) => entry.repositoryEffects)
 // Include these in the application's database bindings before runtime construction.
 ```
 
-Await job discovery before constructing the queue. `createAppQueue` requires the same owned registry and has no `registerJobs` callback. Queue producers and workers must use registries with matching job names and factories; do not share a mutable registry across independent applications.
+Await job discovery before constructing the queue. `createProductionQueue` requires the same owned registry and has no `registerJobs` callback. Queue producers and workers must use registries with matching job names and factories; do not share a mutable registry across independent applications.
 
 Job discovery shares pending/successful loads only within the supplied registry; failures are evicted for retry. Listener discovery performs a fresh collection on each call and has no shared discovery cache. Native ESM caching still applies to imported modules: this is startup discovery, not a hot-reload or cache-busting API. Retain the collected declarations for application assembly.
 

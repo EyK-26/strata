@@ -132,6 +132,10 @@ class ModelProjection<TEntity extends object, K extends keyof TEntity & string> 
 	}
 }
 
+type RawModelQuery = RepositoryQuery<Record<string, unknown>, 'id'>;
+
+let repositoryPlan: <M extends object, C extends string>(query: ModelQuery<M, C>) => RawModelQuery;
+
 let snapshotModelQuery: <M extends object, C extends string>(
 	query: ModelQuery<M, C>,
 ) => ModelQuery<M, C>;
@@ -140,19 +144,23 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	private readonly eager: Array<{ name: string; path: string; relationQuery: AnyRelationQuery }> =
 		[];
 
+	readonly #query: RawModelQuery;
 	constructor(
 		private readonly modelClass: object,
-		readonly query: RepositoryQuery<Record<string, unknown>, 'id'>,
-	) {}
+		query: RawModelQuery,
+	) {
+		this.#query = query;
+	}
 
 	static {
+		repositoryPlan = (query) => query.#query;
 		snapshotModelQuery = (query) => query.snapshot();
 	}
 	private snapshot(): ModelQuery<TModel, TCounts> {
 		getBindingPorts(modelStatics(this.modelClass).binding).assertActive();
 		const plan = new ModelQuery<TModel, TCounts>(
 			this.modelClass,
-			snapshotRepositoryQuery(this.query),
+			snapshotRepositoryQuery(this.#query),
 		);
 
 		plan.eager.push(
@@ -205,20 +213,20 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			const relationQuery = this.relationQuery(dummy, name);
 
 			this.eager.push({ name, path, relationQuery });
-			relationQuery.applyEagerLoad(this.query, name);
+			relationQuery.applyEagerLoad(this.#query, name);
 		}
 
 		return this;
 	}
 
 	where(input: ModelWhereInput<ModelAttributes<TModel>>): this {
-		this.query.where(erasedWhere(input));
+		this.#query.where(erasedWhere(input));
 
 		return this;
 	}
 
 	orWhere(input: ModelWhereInput<ModelAttributes<TModel>>): this {
-		this.query.orWhere(erasedWhere(input));
+		this.#query.orWhere(erasedWhere(input));
 
 		return this;
 	}
@@ -229,7 +237,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		query: string,
 		options: FullTextOptions = {},
 	): this {
-		this.query.whereFullText(columns, query, options);
+		this.#query.whereFullText(columns, query, options);
 
 		return this;
 	}
@@ -240,14 +248,14 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		query: string,
 		options: FullTextOptions = {},
 	): this {
-		this.query.orWhereFullText(columns, query, options);
+		this.#query.orWhereFullText(columns, query, options);
 
 		return this;
 	}
 
 	/** Qualified/dynamic filters retain existing SQL semantics through an explicit escape hatch. */
 	whereDynamic(input: QueryWhere<object>): this {
-		this.query.where(input);
+		this.#query.where(input);
 
 		return this;
 	}
@@ -270,8 +278,8 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 				this.terminal(
 					async (plan, captured) => {
 						const rows = await delegateOrmTerminal(
-							plan.query,
-							plan.query.project,
+							plan.#query,
+							plan.#query.project,
 							RepositoryQuery.prototype.project,
 							captured.columns,
 							captured.limit,
@@ -285,8 +293,8 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 				this.terminal(
 					async (plan, captured) => {
 						const page = await delegateOrmTerminal(
-							plan.query,
-							plan.query.projectKeyset,
+							plan.#query,
+							plan.#query.projectKeyset,
 							RepositoryQuery.prototype.projectKeyset,
 							captured.columns,
 							erasedKeysetOptions(captured.options),
@@ -304,8 +312,8 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 					async (plan, captured) => {
 						const row = (
 							await delegateOrmTerminal(
-								plan.query,
-								plan.query.project,
+								plan.#query,
+								plan.#query.project,
 								RepositoryQuery.prototype.project,
 								captured.columns,
 								1,
@@ -320,43 +328,43 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	}
 
 	lockForUpdate(options: QueryLockOptions = {}): this {
-		this.query.lockForUpdate(options);
+		this.#query.lockForUpdate(options);
 
 		return this;
 	}
 
 	sharedLock(options: QueryLockOptions = {}): this {
-		this.query.sharedLock(options);
+		this.#query.sharedLock(options);
 
 		return this;
 	}
 
 	orderBy(orderBy: QueryOptions<ModelAttributes<TModel>>['orderBy']): this {
-		this.query.orderBy(orderBy as QueryOptions<Record<string, unknown>>['orderBy']);
+		this.#query.orderBy(orderBy as QueryOptions<Record<string, unknown>>['orderBy']);
 
 		return this;
 	}
 
 	limit(limit: number): this {
-		this.query.limit(limit);
+		this.#query.limit(limit);
 
 		return this;
 	}
 
 	offset(offset: number): this {
-		this.query.offset(offset);
+		this.#query.offset(offset);
 
 		return this;
 	}
 
 	whereNull(column: keyof ModelAttributes<TModel> & string): this {
-		this.query.whereNull(column);
+		this.#query.whereNull(column);
 
 		return this;
 	}
 
 	whereNotNull(column: keyof ModelAttributes<TModel> & string): this {
-		this.query.whereNotNull(column);
+		this.#query.whereNotNull(column);
 
 		return this;
 	}
@@ -365,7 +373,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		column: K,
 		values: readonly ModelAttributes<TModel>[K][],
 	): this {
-		this.query.whereIn(column, values);
+		this.#query.whereIn(column, values);
 
 		return this;
 	}
@@ -374,31 +382,31 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		column: K,
 		values: readonly ModelAttributes<TModel>[K][],
 	): this {
-		this.query.whereNotIn(column, values);
+		this.#query.whereNotIn(column, values);
 
 		return this;
 	}
 
 	groupBy(groupBy: QueryOptions<object>['groupBy']): this {
-		this.query.groupBy(groupBy);
+		this.#query.groupBy(groupBy);
 
 		return this;
 	}
 
 	having(having: QueryWhere<object>): this {
-		this.query.having(having);
+		this.#query.having(having);
 
 		return this;
 	}
 
 	join(left: `${string}.${string}`, right: `${string}.${string}`): this {
-		this.query.join(left, right);
+		this.#query.join(left, right);
 
 		return this;
 	}
 
 	leftJoin(left: `${string}.${string}`, right: `${string}.${string}`): this {
-		this.query.leftJoin(left, right);
+		this.#query.leftJoin(left, right);
 
 		return this;
 	}
@@ -411,8 +419,8 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			const eager = [...plan.eager];
 
 			const { data, meta } = await delegateOrmTerminal(
-				plan.query,
-				plan.query.paginate,
+				plan.#query,
+				plan.#query.paginate,
 				RepositoryQuery.prototype.paginate,
 				captured,
 			);
@@ -422,13 +430,13 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	}
 
 	whereExists(sql: string, params: readonly unknown[] = []): this {
-		this.query.whereExists(sql, params);
+		this.#query.whereExists(sql, params);
 
 		return this;
 	}
 
 	whereNotExists(sql: string, params: readonly unknown[] = []): this {
-		this.query.whereNotExists(sql, params);
+		this.#query.whereNotExists(sql, params);
 
 		return this;
 	}
@@ -464,7 +472,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			options?: Omit<QueryOptions<TChild>, 'where'>,
 		]
 	): this {
-		this.query.withHasMany(...args);
+		this.#query.withHasMany(...args);
 
 		return this;
 	}
@@ -482,7 +490,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			options?: Omit<QueryOptions<TParent>, 'where'>,
 		]
 	): this {
-		this.query.withBelongsTo(...args);
+		this.#query.withBelongsTo(...args);
 
 		return this;
 	}
@@ -511,7 +519,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			options?: Omit<QueryOptions<TRelated>, 'where'>,
 		]
 	): this {
-		this.query.withBelongsToMany(...args);
+		this.#query.withBelongsToMany(...args);
 
 		return this;
 	}
@@ -536,7 +544,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			options?: Omit<QueryOptions<TChild>, 'where'>,
 		]
 	): this {
-		this.query.withMorphMany(...args);
+		this.#query.withMorphMany(...args);
 
 		return this;
 	}
@@ -561,7 +569,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			options?: Omit<QueryOptions<TChild>, 'where'>,
 		]
 	): this {
-		this.query.withMorphOne(...args);
+		this.#query.withMorphOne(...args);
 
 		return this;
 	}
@@ -580,7 +588,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			optionsByType?: ReadonlyMap<string, QueryOptions<TParent>>,
 		]
 	): this {
-		this.query.withMorphTo(...args);
+		this.#query.withMorphTo(...args);
 
 		return this;
 	}
@@ -605,19 +613,19 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			options?: Omit<QueryOptions<TFar>, 'where'>,
 		]
 	): this {
-		this.query.withHasManyThrough(...args);
+		this.#query.withHasManyThrough(...args);
 
 		return this;
 	}
 
 	withTrashed(): this {
-		this.query.withTrashed();
+		this.#query.withTrashed();
 
 		return this;
 	}
 
 	onlyTrashed(): this {
-		this.query.onlyTrashed();
+		this.#query.onlyTrashed();
 
 		return this;
 	}
@@ -629,7 +637,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 			const payload = await prepareModelUpdate(modelStatics(plan.modelClass), values);
 
-			return plan.query.update(payload);
+			return plan.#query.update(payload);
 		}, changes);
 	}
 
@@ -638,7 +646,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 		return this.terminal((plan) => {
 			plan.assertNoWriteEagerLoads();
 
-			return plan.query.delete();
+			return plan.#query.delete();
 		});
 	}
 
@@ -653,7 +661,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			const eager = [...plan.eager];
 
 			return await plan.hydrateRows(
-				await delegateOrmTerminal(plan.query, plan.query.get, RepositoryQuery.prototype.get),
+				await delegateOrmTerminal(plan.#query, plan.#query.get, RepositoryQuery.prototype.get),
 				eager,
 			);
 		});
@@ -668,8 +676,8 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	): Promise<void> {
 		return this.terminal(async (plan) =>
 			delegateOrmTerminal(
-				plan.query,
-				plan.query.chunk,
+				plan.#query,
+				plan.#query.chunk,
 				RepositoryQuery.prototype.chunk,
 				count,
 				async (rows) => callback(await plan.hydrateRows(rows)),
@@ -686,8 +694,8 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	): Promise<void> {
 		return this.terminal(async (plan) =>
 			delegateOrmTerminal(
-				plan.query,
-				plan.query.chunkById,
+				plan.#query,
+				plan.#query.chunkById,
 				RepositoryQuery.prototype.chunkById,
 				count,
 				async (rows) => callback(await plan.hydrateRows(rows)),
@@ -698,7 +706,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	lazy(count = 1000): AsyncGenerator<ModelQueryResult<TModel, TCounts>> {
 		const plan = this.snapshot();
 
-		const rows = plan.query.lazy(count);
+		const rows = plan.#query.lazy(count);
 
 		const binding = modelStatics(plan.modelClass).binding;
 
@@ -725,8 +733,8 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			const eager = [...plan.eager];
 
 			const page = await delegateOrmTerminal(
-				plan.query,
-				plan.query.keysetPaginate,
+				plan.#query,
+				plan.#query.keysetPaginate,
 				RepositoryQuery.prototype.keysetPaginate,
 				erasedKeysetOptions(captured),
 			);
@@ -796,7 +804,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	first(): Promise<ModelQueryResult<TModel, TCounts> | null> {
 		return this.terminal(async (plan) => {
-			plan.query.limit(1);
+			plan.#query.limit(1);
 			const models = await delegateOrmTerminal(plan, plan.get, ModelQuery.prototype.get);
 
 			return models[0] ?? null;
@@ -805,7 +813,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 
 	count(): Promise<number> {
 		return this.terminal(async (plan) => {
-			return delegateOrmTerminal(plan.query, plan.query.count, RepositoryQuery.prototype.count);
+			return delegateOrmTerminal(plan.#query, plan.#query.count, RepositoryQuery.prototype.count);
 		});
 	}
 
@@ -814,12 +822,12 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	pluck(column: string, keyBy?: string): Promise<unknown[] | Map<unknown, unknown>> {
 		return this.terminal(async (plan) => {
 			if (keyBy === undefined) {
-				const values = await plan.query.pluck(column);
+				const values = await plan.#query.pluck(column);
 
 				return values.map((value) => castPluckedValue(plan.modelClass, column, value));
 			}
 
-			const keyed = await plan.query.pluck(column, keyBy);
+			const keyed = await plan.#query.pluck(column, keyBy);
 
 			const result = new Map<unknown, unknown>();
 
@@ -837,8 +845,8 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 	value(column: string): Promise<unknown> {
 		return this.terminal(async (plan) => {
 			const value = await delegateOrmTerminal(
-				plan.query,
-				plan.query.value,
+				plan.#query,
+				plan.#query.value,
 				RepositoryQuery.prototype.value,
 				column,
 			);
@@ -916,7 +924,7 @@ class ModelQuery<TModel extends object = AnyModel, TCounts extends string = neve
 			throw new Error(`Cannot count relation ${name}: unexpected subquery shape.`);
 		}
 
-		this.query.withSubqueryCount(
+		this.#query.withSubqueryCount(
 			alias,
 			`SELECT COUNT(*) ${exists.sql.slice('SELECT 1 '.length)}`,
 			exists.params,
@@ -958,5 +966,6 @@ export {
 	ModelQuery,
 	primaryKeyWhere,
 	resolveModelRelation,
+	repositoryPlan,
 	snapshotModelQuery,
 };

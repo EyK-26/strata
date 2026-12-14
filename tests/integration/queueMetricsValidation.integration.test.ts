@@ -11,6 +11,7 @@ import {
 import { queueKeyForPriority, streamQueueKey } from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
 
+import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 import { restoreEnvVar } from '../helpers/restoreEnv';
 import { type ScriptedRedisServer, startScriptedRedis } from '../helpers/scriptedRedisServer';
 
@@ -82,9 +83,11 @@ describe('collectQueueMetrics with the Redis driver', () => {
 		process.env.APP_KEY_PREFIX = `queue-metrics-${crypto.randomUUID()}`;
 		const client = new RedisClient(redisUrl);
 
-		const high = streamQueueKey(queueKeyForPriority('high'));
+		const { queueKeys } = resolveQueueRuntimeConfig(process.env);
 
-		const low = streamQueueKey(queueKeyForPriority('low'));
+		const high = streamQueueKey(queueKeyForPriority('high', queueKeys));
+
+		const low = streamQueueKey(queueKeyForPriority('low', queueKeys));
 
 		try {
 			await client.send('XADD', [high, '*', 'payload', 'a']);
@@ -94,6 +97,7 @@ describe('collectQueueMetrics with the Redis driver', () => {
 			const metrics = await collectQueueMetrics(noFailures, {
 				driver: 'redis',
 				redisUrl,
+				queueKeys,
 			});
 
 			expect(metrics.pending).toEqual({ high: 2, default: 0, low: 1, total: 3 });

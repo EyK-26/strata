@@ -7,6 +7,7 @@ import type { TransactionSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { defined } from '../helpers/defined';
 import {
 	createIsolatedPostgres,
@@ -63,7 +64,7 @@ describe.skipIf(!url || !adminUrl)('Postgres conditional writes under restricted
 	let native: Awaited<ReturnType<typeof createNativePersistenceApplication>>;
 
 	beforeAll(async () => {
-		owner = new SQL(defined(adminUrl));
+		owner = new SQL(postgresUrlOptions(defined(adminUrl)));
 		native = await createNativePersistenceApplication({
 			default: 'test',
 			connections: { test: { driver: 'pgsql', url: defined(url), max: 5 } },

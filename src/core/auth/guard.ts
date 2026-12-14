@@ -26,7 +26,11 @@ import {
 	registerGuardDelegate,
 } from './guardResolution';
 import { requireAuthCapability } from './requireAuthCapability';
-import { type RoleAbilityResolver, scopeTokenAbilities } from './tokenAbilityScope';
+import {
+	catalogAbilities,
+	type RoleAbilityResolver,
+	scopeTokenAbilities,
+} from './tokenAbilityScope';
 
 class GuestGuard implements AuthGuard {
 	readonly schemes = Object.freeze(['']);
@@ -61,9 +65,7 @@ class GuestGuard implements AuthGuard {
 		return authenticatedAuth(
 			{
 				id: userId,
-				abilities: [
-					...(role === 'admin' ? this.options.abilities.admin : this.options.abilities.member),
-				],
+				abilities: catalogAbilities(role, this.options.abilities),
 				...(role ? { role } : {}),
 				emailVerifiedAt: verified === 'true' ? new Date(0) : null,
 			},

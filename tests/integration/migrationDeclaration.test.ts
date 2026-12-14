@@ -5,12 +5,13 @@ import { defineMigration } from '@getstrata/core/database/migrations/declaration
 import type { MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 /** Runs `work` against a fresh PostgreSQL database, closing its pool and dropping the database. */
 function withFixture(work: (db: MigrationDatabase) => Promise<void>): Promise<void> {
 	return withIsolatedPostgres(async (database) => {
-		const sql = new SQL({ url: database.url, max: 1 });
+		const sql = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		const db: MigrationDatabase = {
 			async unsafe<T = unknown>(query: string, params: readonly unknown[] = []): Promise<T[]> {

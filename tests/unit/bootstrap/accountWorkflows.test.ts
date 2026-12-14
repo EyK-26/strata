@@ -11,6 +11,7 @@ import {
 	parseTokenCredentials,
 	prepareAccountMail,
 	registerAccount,
+	requestAccountMail,
 	withLoginAccount,
 } from '@getstrata/bootstrap/auth/accountWorkflows';
 import { hashPassword } from '@getstrata/core/auth/password';
@@ -513,4 +514,84 @@ test('prepared login verification rejects changed passwords and uses fresh accou
 	);
 
 	expect(missing).toEqual({ ok: false, error: 'invalid_credentials' });
+});
+
+test('mail admission precedes reset lookup and binds verification to current account state', async () => {
+	const request = new Request('https://example.test/mail');
+
+	const email = 'user@example.test';
+
+	const actor = { id: '7', authVersion: 3 };
+
+	const refusal = new Response(null, { status: 429 });
+
+	const scope = { locked: true };
+
+	const issued: unknown[] = [];
+
+	const account = { id: 7, role: 'member', email, auth_version: 3, is_active: true };
+
+	let current: (typeof account & { email_verified_at?: string }) | null = account;
+
+	let limited = true;
+
+	let known = true;
+
+	let lookups = 0;
+
+	const send = (target: Parameters<typeof requestAccountMail>[1]) =>
+		requestAccountMail<typeof scope>(request, target, {
+			admit: async (input, address) => {
+				expect(input).toBe(request);
+				expect(address).toBe(email);
+
+				return limited ? refusal : undefined;
+			},
+			lookup: async (address) => {
+				lookups++;
+				expect(address).toBe(email);
+
+				return known ? account : null;
+			},
+			lock: async (id, work) => {
+				expect(id).toBe(account.id);
+
+				return work(current, scope);
+			},
+			issue: async (child, ...message) => {
+				expect(child).toBe(scope);
+				issued.push(message);
+			},
+		});
+
+	expect(await send(email)).toBe(refusal);
+	expect(await send(actor)).toBe(refusal);
+	expect(lookups).toBe(0);
+	limited = false;
+	known = false;
+	expect(await send(email)).toBeUndefined();
+	known = true;
+	for (current of [
+		null,
+		{ ...account, is_active: false },
+		{ ...account, email: 'changed@example.test' },
+	]) {
+		expect(await send(email)).toBeUndefined();
+	}
+
+	current = { ...account, is_active: false };
+	await expect(send(actor)).rejects.toThrow('Account changed');
+	current = account;
+	await expect(send({ id: 7 })).rejects.toThrow('Account changed');
+	await expect(send({ ...actor, authVersion: 2 })).rejects.toThrow('Account changed');
+	current = { ...account, email_verified_at: '2026-01-01' };
+	expect(await send(actor)).toBeUndefined();
+	expect(issued).toEqual([]);
+	expect(await send(email)).toBeUndefined();
+	current = account;
+	expect(await send(actor)).toBeUndefined();
+	expect(issued).toEqual([
+		[7, email, false],
+		[7, email, true],
+	]);
 });

@@ -21,6 +21,7 @@ class RedisStreamsQueue implements Queue {
 		redisUrl: string,
 		private readonly registry: JobRegistry,
 		private readonly queueKeys: readonly [string, string, string] = defaultQueueKeys(),
+		private readonly defer?: (work: () => Promise<void>) => boolean,
 	) {
 		this.queueKeys = Object.freeze([...queueKeys]);
 		this.client = new RedisClient(redisUrl);
@@ -33,7 +34,7 @@ class RedisStreamsQueue implements Queue {
 		payload: TPayload,
 		options?: QueueDispatchOptions,
 	): Promise<void> {
-		await this.admit(job, payload, {}, undefined, options?.handoff);
+		await this.admit(job, payload, {}, undefined, options?.handoff, options?.immediate !== true);
 	}
 	async enqueue<TPayload extends object>(
 		job: Job<TPayload>,
@@ -67,6 +68,7 @@ class RedisStreamsQueue implements Queue {
 		options: StreamsEnqueueOptions,
 		replayId?: string,
 		handoff?: string,
+		allowDeferral = false,
 	): Promise<string> {
 		if (options.cancellable !== undefined && typeof options.cancellable !== 'boolean') {
 			throw new Error('cancellable must be a boolean');
@@ -114,7 +116,13 @@ class RedisStreamsQueue implements Queue {
 				envelope,
 			]);
 		} else {
-			await this.client.send('XADD', [streamQueueKey(key), '*', 'payload', envelope]);
+			const publish = async () => {
+				await this.client.send('XADD', [streamQueueKey(key), '*', 'payload', envelope]);
+			};
+
+			if (!allowDeferral || !this.defer?.(publish)) {
+				await publish();
+			}
 		}
 
 		return jobId;

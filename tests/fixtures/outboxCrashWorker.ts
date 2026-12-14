@@ -6,6 +6,8 @@ import { createSqlOutboxBindings } from '@getstrata/core/events/outbox';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+
 const workerUrl = process.env.OUTBOX_TEST_DATABASE_URL;
 if (!workerUrl) throw new Error('Dedicated restricted-role database URL required.');
 const operationsUrl = process.env.OUTBOX_TEST_OPERATIONS_DATABASE_URL;
@@ -13,7 +15,7 @@ if (!operationsUrl) throw new Error('Dedicated outbox operations database URL re
 let application!: ReturnType<typeof createApplication>;
 const adminUrl = process.env.OUTBOX_TEST_ADMIN_URL;
 if (!adminUrl) throw new Error('Dedicated test admin URL required.');
-const admin = new SQL(adminUrl);
+const admin = new SQL(postgresUrlOptions(adminUrl));
 const operationsToken = createServiceToken<DatabaseSession>('test.outbox-crash.operations');
 const bindings = createSqlOutboxBindings({
 	invoke: (input, work) => createPersistenceInvocation(application, 'main')(input, work),

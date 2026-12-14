@@ -14,6 +14,10 @@ async function makeFactoryCommand(...args: string[]): Promise<void> {
 
 	const classParts = name.split('/').map(toPascalCase);
 
+	const leaf = classParts.at(-1) ?? '';
+
+	classParts[classParts.length - 1] = leaf.replace(/Factory$/, '') || leaf;
+
 	const modelName = classParts.join('');
 
 	const filePath = join(process.cwd(), ...factorySegments(classParts));
@@ -24,7 +28,7 @@ async function makeFactoryCommand(...args: string[]): Promise<void> {
 
 	const standalone = `${join(process.cwd(), 'src', 'models', ...classParts)}.ts`;
 
-	const module = await moduleDirectory(toKebabCase(name));
+	const module = await moduleDirectory(toKebabCase(modelName));
 
 	const candidates = [
 		standalone,

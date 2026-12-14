@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 
 import { Job, type JobContext } from '@getstrata/core/queue';
-import { createAppQueue, createQueueWorker } from '@getstrata/core/queue/createAppQueue';
+import { createProductionQueue, createQueueWorker } from '@getstrata/core/queue/createAppQueue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 
 const jobRegistry = new JobRegistry();
@@ -10,7 +10,6 @@ const jobRegistry = new JobRegistry();
 import { readRedisQueueDepth } from '@getstrata/core/queue/queueMetrics';
 import type { QueueServices } from '@getstrata/core/queue/queueServices';
 import {
-	queueKeyForPriority,
 	RedisStreamsQueue,
 	RedisStreamsWorker,
 	STREAM_GROUP,
@@ -20,6 +19,7 @@ import {
 } from '@getstrata/core/queue/redisQueue';
 import { RedisClient } from 'bun';
 
+import { resolveQueueRuntimeConfig } from '../../src/core/queue/queueConfig';
 import {
 	cancelStreamJob,
 	promoteStreamRetries,
@@ -74,11 +74,7 @@ async function fixture(
 	const previousPrefix = process.env.APP_KEY_PREFIX;
 
 	process.env.APP_KEY_PREFIX = `streams-test-${crypto.randomUUID()}`;
-	const keys: [string, string, string] = [
-		queueKeyForPriority('high'),
-		queueKeyForPriority(),
-		queueKeyForPriority('low'),
-	];
+	const keys: [string, string, string] = [...resolveQueueRuntimeConfig(process.env).queueKeys];
 
 	const client = new RedisClient(redisUrl);
 
@@ -187,12 +183,19 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			const name = tracked(job);
 
 			process.env.APP_KEY_PREFIX = `other-${crypto.randomUUID()}`;
-			const inline = createAppQueue('sync', undefined, service, jobRegistry, undefined, {
-				queueKeys: keys,
-				visibilityMs: FIXTURE_VISIBILITY_MS,
+			const inline = createProductionQueue('sync', {
+				failedJobs: service,
+				registry: jobRegistry,
+				runtime: {
+					queueKeys: keys,
+					visibilityMs: FIXTURE_VISIBILITY_MS,
+				},
 			});
 
-			const foreign = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const foreignKeys = resolveQueueRuntimeConfig(process.env).queueKeys;
+
+			expect(foreignKeys[0]).not.toBe(keys[0]);
+			const foreign = new RedisStreamsQueue(redisUrl, jobRegistry, foreignKeys);
 
 			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
@@ -255,7 +258,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 			const name = tracked(job);
 
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(redisUrl, service, jobRegistry, 0, keys);
 
@@ -343,7 +346,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 			const name = tracked(job);
 
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(redisUrl, service, jobRegistry, 0, keys);
 
@@ -390,7 +393,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			})();
 
 			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const failed = {
 				recordFailure: async (failure: { exception: string }) => {
@@ -438,7 +441,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				expect(calls).toBe(0);
 				expect(failures).toBe(2);
 				expect(await client.send('EXISTS', [streamControlKey(keys[1], id)])).toBe(0);
-				const fresh = new RedisStreamsQueue(redisUrl, jobRegistry);
+				const fresh = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 				try {
 					expect(await fresh.cancel(id)).toBe(false);
@@ -466,7 +469,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			})();
 
 			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(
 				redisUrl,
@@ -540,7 +543,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				})();
 
 				tracked(job);
-				const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+				const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 				const worker = createFixtureWorker(
 					redisUrl,
@@ -585,7 +588,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 	});
 	test('cancellation fences retry scheduling and stale owners cannot erase the control record', async () => {
 		await fixture(async (client, keys, failedJobs, _persistence) => {
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const job = new (class extends Job {
 				async handle() {}
@@ -649,7 +652,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 			const name = tracked(job);
 
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, keys);
 
@@ -711,7 +714,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			})();
 
 			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, keys);
 
@@ -743,7 +746,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 	});
 	test('cancellation during a failing handler blocks its deferred retry', async () => {
 		await fixture(async (client, keys, _failedJobs, persistence) => {
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			let failures = 0;
 
@@ -798,7 +801,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			})();
 
 			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			try {
 				const id = await queue.enqueue(job, {});
@@ -835,7 +838,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			})();
 
 			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(redisUrl, failedJobs, jobRegistry, 0, keys);
 
@@ -867,7 +870,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			})();
 
 			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(
 				redisUrl,
@@ -931,7 +934,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			})();
 
 			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(
 				redisUrl,
@@ -974,7 +977,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			})();
 
 			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const failed = {
 				recordFailure: async () => {
@@ -1045,7 +1048,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			})();
 
 			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(
 				redisUrl,
@@ -1084,7 +1087,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			})();
 
 			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			try {
 				for (const timeoutMs of [0, -1, 0.1, NaN, Infinity, 2147483648]) {
@@ -1115,7 +1118,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			const job = new Retry();
 
 			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const failed = {
 				recordFailure: async () => {
@@ -1137,7 +1140,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					try {
 						expect(await worker.processNext()).toBe(true);
 						expect(identities.length).toBe(attempt + 1);
-						expect((await readRedisQueueDepth(redisUrl)).total).toBe(attempt < 2 ? 1 : 0);
+						expect((await readRedisQueueDepth(redisUrl, keys)).total).toBe(attempt < 2 ? 1 : 0);
 						expect(await worker.processNext()).toBe(false);
 						expect(await entries(client, keys[1])).toEqual([]);
 
@@ -1177,7 +1180,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 			const name = tracked(job);
 
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, keys);
 
@@ -1229,7 +1232,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 			const name = tracked(job);
 
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, keys);
 
@@ -1311,7 +1314,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 				}
 			}
 
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, keys);
 
@@ -1323,13 +1326,13 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 					await queue.dispatch(job, { marker: priority });
 				}
 
-				expect((await readRedisQueueDepth(redisUrl)).total).toBe(3);
+				expect((await readRedisQueueDepth(redisUrl, keys)).total).toBe(3);
 				for (let i = 0; i < 3; i++) {
 					expect(await worker.processNext()).toBe(true);
 				}
 
 				expect(seen).toEqual(['high', 'default', 'low']);
-				expect((await readRedisQueueDepth(redisUrl)).total).toBe(0);
+				expect((await readRedisQueueDepth(redisUrl, keys)).total).toBe(0);
 				for (const key of keys) {
 					expect(await entries(client, key)).toEqual([]);
 					expect(
@@ -1347,7 +1350,11 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 
 	test('Redis factories create Streams producers and workers', async () => {
 		await fixture(async (_client, _keys, failedJobs, _persistence) => {
-			const queue = createAppQueue('redis', redisUrl, failedJobs as never, jobRegistry);
+			const queue = createProductionQueue('redis', {
+				redisUrl,
+				failedJobs: failedJobs as never,
+				registry: jobRegistry,
+			});
 
 			const worker = createQueueWorker(redisUrl, failedJobs as never, jobRegistry);
 
@@ -1455,7 +1462,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			tracked(job);
 			let records = 0;
 
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(
 				redisUrl,
@@ -1550,7 +1557,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			const job = new Slow();
 
 			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, [key]);
 
@@ -1628,7 +1635,7 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			tracked(job);
 			let recorded = 0;
 
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(
 				redisUrl,
@@ -1696,7 +1703,8 @@ describe.skipIf(!redisUrl)('Redis Streams queue recovery', () => {
 			const source = join(import.meta.dir, '../../src/core/queue');
 
 			const script = `
-        import { RedisClient } from "bun";
+        import {resolveQueueRuntimeConfig} from '../../src/core/queue/queueConfig';
+import { RedisClient } from "bun";
         import { Job } from ${JSON.stringify(`${source}/index.ts`)};
         import { JobRegistry } from ${JSON.stringify(`${source}/jobRegistry.ts`)};
 const jobRegistry = new JobRegistry();
@@ -1964,7 +1972,7 @@ const jobRegistry = new JobRegistry();
 			const job = new Cooperative();
 
 			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			const worker = createFixtureWorker(redisUrl, failedJobs as never, jobRegistry, 0, [key]);
 
@@ -2019,7 +2027,7 @@ const jobRegistry = new JobRegistry();
 			const job = new Cooperative();
 
 			tracked(job);
-			const queue = new RedisStreamsQueue(redisUrl, jobRegistry);
+			const queue = new RedisStreamsQueue(redisUrl, jobRegistry, keys);
 
 			let recorded = 0;
 
@@ -2103,7 +2111,7 @@ test('Streams workers keep same-name factories owned and construct only admitted
 				},
 			};
 		});
-		const queue = new RedisStreamsQueue(redisUrl, a);
+		const queue = new RedisStreamsQueue(redisUrl, a, keys);
 
 		const workerA = createFixtureWorker(redisUrl, services, a, 0, keys);
 

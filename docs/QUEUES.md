@@ -1,10 +1,20 @@
 # Queues and recovery
 
-Choose `QUEUE_DRIVER=sync` for inline work during development and tests. Use `QUEUE_DRIVER=redis` and `REDIS_URL` for durable background jobs. Generated providers and CLI commands use `createAppQueue` and `createQueueWorker` with Redis Streams.
+Choose `QUEUE_DRIVER=sync` for inline work during development and tests. Use `QUEUE_DRIVER=redis` and `REDIS_URL` for durable background jobs. Generated providers and CLI commands use `createProductionQueue` and `createQueueWorker` with Redis Streams.
 
-Create an application-owned `JobRegistry`, pass it to `registerDefaultJobs(registry)` and `await discoverJobs(registry, options)`, and supply it as the fourth argument to `createAppQueue(driver, redisUrl, failedJobs, registry)`. `RedisStreamsQueue(redisUrl, registry)` also requires this explicit registry. `createQueueWorker(redisUrl, failedJobs, registry, options)` receives the registry as its third argument; use matching registrations for producers and workers.
+Create an application-owned `JobRegistry`, pass it to `registerDefaultJobs(registry)` and `await discoverJobs(registry, options)`, and supply it as the registry option to `createProductionQueue(driver, { redisUrl, failedJobs, registry })`. `RedisStreamsQueue(redisUrl, registry)` also requires this explicit registry. `createQueueWorker(redisUrl, failedJobs, registry, options)` receives the registry as its third argument; use matching registrations for producers and workers.
 
 Type injected workers with `ReturnType<typeof createQueueWorker>`. Jobs can implement `handle(payload)` or accept a second argument for the execution context.
+
+## Dispatch and transactions
+
+Application queues snapshot the job payload and signed identity at dispatch. In an owned database transaction, `await queue.dispatch(job, payload)` registers publication for after commit. This applies to sync and Redis, including RLS requests. A released savepoint passes its registrations to the parent. Rolling back a savepoint or the outer transaction discards the corresponding work. Outside a transaction dispatch starts immediately.
+
+Use `await queue.dispatch(job, payload, { immediate: true })` only when publication should survive rollback. Low-level transport constructors, direct Streams `enqueue` and administrative replay also publish immediately.
+
+If publication fails after commit, the transaction reports `DATABASE_POST_COMMIT_FAILED` with `data: 'committed'`. Do not retry the business write. Later callbacks may remain unpublished. A process crash between commit and publication can lose work. For durable delivery, write a transactional outbox event alongside the business change and make its listener idempotent.
+
+For tenant jobs use [scoped database access](TENANCY.md#background-jobs). Use `runWorkspaceAction` to recheck workspace authority at execution.
 
 ## Worker concurrency
 
