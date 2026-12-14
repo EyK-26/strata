@@ -419,7 +419,7 @@ export default function ResetPassword({ data }: PageProps) {
 export default function VerifyEmail({ data }: PageProps) {
   return (
     <AuthForm data={data} title="Verify your email" action="/email/verification-notification" submit="Resend link">
-      <p>We sent a signed link to your inbox (or the mail log when <code>MAIL_DRIVER=log</code>).</p>
+      <p>Check your inbox for a verification link. If you need a new link, request one below.</p>
     </AuthForm>
   );
 }

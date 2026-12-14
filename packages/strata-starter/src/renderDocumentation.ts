@@ -4,6 +4,21 @@ import { renderDockerCompose } from './renderDocker.ts';
 import { renderSupportingToolsReadme } from './renderSupportingTools.ts';
 import type { GenerateOptions } from './types.ts';
 
+const accountSetup = `For anonymous and cookie-authenticated JSON writes, including login, fetch \`GET /api/v1/auth/csrf\` first. Keep its cookie and send the JSON \`token\` as \`X-CSRF-Token\`. The \`Origin\` header must match the app's public origin (scheme, host and port). Browsers send it automatically. For a local CLI client, include \`Origin: http://localhost:3000\` when using that origin.
+
+\`MAIL_DRIVER=log\` redacts signed links. To test verification and password reset locally, start Mailpit and set these values in \`.env\` for an app running on the same host. Restart the app, request a fresh link and open the Mailpit inbox at http://localhost:8025.
+
+\`\`\`dotenv
+MAIL_DRIVER=smtp
+MAIL_HOST=127.0.0.1
+MAIL_PORT=1025
+MAIL_FROM=noreply@example.test
+MAIL_SECURE=false
+MAIL_ALLOW_INSECURE_LOCAL=true
+\`\`\`
+
+Use these plaintext settings only for local loopback delivery.`;
+
 /**
  * Written per layer so it can only list routes this app actually serves.
  * A static template drifts the moment the auth stack changes.
@@ -156,6 +171,7 @@ Add application resources with the CLI commands below. The starter contains only
 ## Auth
 
 ${authNote}
+${plan.decisions.users ? `\n${accountSetup}\n` : ''}
 
 ## Adding a route
 
@@ -312,7 +328,7 @@ absent. RLS presets also need TEST_OPERATIONS_DATABASE_URL for the same database
 the operations role. Keep application secrets in your private test environment.
 
 The example boots createApp with migrations disabled and makes socket-free requests
-through @getstrata/bootstrap/testing. It explicitly uses memory cache, synchronous queue
+through @getstrata/bootstrap/testing. It explicitly uses the in-memory array cache, synchronous queue
 and log mail. Each app.client() has independent cookies and credentials. withCsrf()
 fetches the real token endpoint; cookie authentication uses the real login route.
 actingAs({ bearer: token }) mutates that client and uses the application's real guard.
@@ -370,6 +386,8 @@ ${renderSupportingToolsReadme(projectName, plan)}${
 			? `
 ${layers.passkeys ? 'Passkeys require the exact HTTPS browser origin in `APP_URL` (localhost HTTP is supported for development). Password recovery clears saved passkeys. Enrolled MFA still applies. Read the [passkey API and recovery guide](https://github.com/EyK-26/strata/blob/main/docs/PASSKEYS.md).\n\n' : ''}See \`src/config/auth.ts\` for installed guards. Public registration starts ${layers.registration ? 'enabled' : 'disabled'}. Set \`FEATURE_REGISTRATION\` to change it. ${plan.decisions.mfa && plan.decisions.emailVerification ? 'Verify the email address and enroll MFA before using administrator privileges.' : 'Privileged access requires a verified email and MFA. Provide both before enabling administrator access.'}
 
+${accountSetup}
+
 Use \`POST /api/v1/auth/credentials\` with \`{ password }\` to list credentials${plan.decisions.cookie ? ' from a signed-in session with CSRF' : ' with the current API token'}. Send a listed handle in \`revoke\` to remove it.${plan.decisions.rls ? ' The host selects the workspace. Access requires an active membership there.' : ''}
 
 From the app root, use \`bunx create-strata install:scim\` for provisioning${plan.decisions.serverViews ? ', `install:oidc` or `install:saml` for browser sign-in, and `install:api` for external API tokens' : ''}. Review changes and copy required settings from \`.env.example\` with your own secrets. Run \`bun install\` and \`bun run db:migrate\`.
@@ -401,7 +419,7 @@ Edit the account pages in \`resources/js/Pages/Auth\` and the stylesheet in \`pu
 - Sign in: \`/login\`
 - Register when enabled: \`/register\`
 - Forgot password: \`/forgot-password\`
-- Reset password: signed \`/reset-password\` (mail log when \`MAIL_DRIVER=log\`)
+- Reset password: signed \`/reset-password\`
 ${layers.extras.emailVerification ? '- Verify email: `/email/verify`\n' : ''}${layers.extras.mfa ? '- MFA challenge: `/login/mfa` and setup: `/account/mfa`\n' : ''}${layers.extras.oauthGithub ? '- GitHub: `/auth/github` (needs `FEATURE_OAUTH=true`). Failures on the callback are JSON, not the login page. State is signed and bound to the browser by the HttpOnly `oauth_state` cookie from `createOAuthStateCookie()`. The callback requires the matching cookie and clears it.\n' : ''}${layers.extras.oidc ? '- OIDC: `/auth/oidc` (needs `FEATURE_OAUTH=true` plus `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`; otherwise the login link stays hidden and the route is 404). AES-256-GCM encrypted PKCE cookie `oidc_pkce`. Callback failures are JSON, not the login page.\n' : ''}
 The cookie defaults to \`<APP_KEY_PREFIX>_session\`. Forms send CSRF as \`_token\`.
 
@@ -498,7 +516,7 @@ The image sets \`APP_ENV=production\` and \`AUTH_DEV_HEADERS=false\`; everything
 \`createApp\` calls \`assertProductionSecrets()\` unless \`APP_ENV\` is \`local\`, \`development\`, \`dev\`, \`test\`, \`testing\` or \`ci\`. An unset \`APP_ENV\` counts as production unless \`NODE_ENV\` is \`development\` or \`test\`, and \`NODE_ENV=production\` always does. That check fails closed, so read this before your first production boot.
 
 - Give production its own secrets, for example from \`openssl rand -base64 48\` (generate two independent 32-byte keys for \`KMS_ENCRYPTION_KEYRING\`; see the framework encryption rotation guide). The guard rejects the \`change-me\` placeholders in \`.env.example\`, published encryption/lookup keys, and signing secrets shorter than 32 characters.
-- Set \`MAIL_DRIVER=smtp\` and the SMTP settings. Production boot rejects any other driver; \`log\` would only print password-reset mail. Keep \`MAIL_DRIVER=log\` with \`MAIL_ALLOW_LOG_IN_PRODUCTION=true\` only when the app sends no mail or sends it through an injected Mailer.
+- Set \`MAIL_DRIVER=smtp\` and the SMTP settings. Production boot rejects any other driver; \`log\` redacts signed links and does not deliver messages. Keep \`MAIL_DRIVER=log\` with \`MAIL_ALLOW_LOG_IN_PRODUCTION=true\` only when the app sends no mail or sends it through an injected Mailer.
 - Set \`DATABASE_URL\` to the existing application database using its restricted runtime login. \`APP_DATABASE_URL\`, when set, selects the runtime URL instead. Keep migration/provisioning administrator credentials in the separate deploy command.\n- Set \`APP_URL\` to the public origin (for example \`https://app.example.com\`). Signed links and redirects are built from it; localhost is rejected.
 - Set \`AUTH_DEV_HEADERS=false\`.
 - Routes declared with \`kernel.route(handler, { auth: "public-read" })\` follow \`FEATURE_PUBLIC_READS\`. The generated \`false\` default requires login; \`true\` permits anonymous reads. With tenancy enabled, production guests require an application-approved host resolver bound to \`CORE_PUBLIC_TENANCY_TOKEN\`; unknown hosts fail closed. Keep \`TENANT_DEV_HEADERS=false\` in production. See the framework TENANCY guide for proxy trust and rollout.
