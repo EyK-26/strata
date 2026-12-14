@@ -335,7 +335,7 @@ import { User } from "../models/User.ts";
 
 	const applicationImports = rlsOn
 		? `import { bootstrapApp } from "../bootstrap/createApp.ts";
-import { POSTGRES_RUNTIME_ROLE_SQL } from "@getstrata/core/tenant/enableTenantRls";
+import { type LivePostgresRole, POSTGRES_RUNTIME_ROLE_SQL } from "@getstrata/core/tenant/enableTenantRls";
 import { assertRlsLiveDatabaseRole } from "@getstrata/bootstrap/secretsGuard";
 `
 		: `import { createApplication } from "@getstrata/core/runtime/application";
@@ -354,7 +354,7 @@ import { createPersistenceInvocation } from "@getstrata/bootstrap/persistenceInv
 	const invocation = rlsOn
 		? `    await app.invoke({kind:"command",actor:{kind:"system",policy:"starter-demo-seed-role"}}, async ({database}) => {
       await assertRlsLiveDatabaseRole(environment, async () => {
-        const rows = await database.execute<{rolname:string;rolsuper:boolean;rolbypassrls:boolean}>({text:POSTGRES_RUNTIME_ROLE_SQL,params:[]});
+        const rows = await database.execute<LivePostgresRole>({text:POSTGRES_RUNTIME_ROLE_SQL,params:[]});
 
         return rows[0] ?? null;
       });

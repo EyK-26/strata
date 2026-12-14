@@ -1,7 +1,10 @@
 import { resourceService, type ServiceDeclaration } from '@getstrata/core/contracts/services';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { DATABASE_MANAGER_TOKEN } from '@getstrata/core/database/tokens';
-import { POSTGRES_RUNTIME_ROLE_SQL } from '@getstrata/core/tenant/enableTenantRls';
+import {
+	type LivePostgresRole,
+	POSTGRES_RUNTIME_ROLE_SQL,
+} from '@getstrata/core/tenant/enableTenantRls';
 
 import { assertRlsLiveDatabaseRole } from './secretsGuard';
 
@@ -26,11 +29,7 @@ export function createDatabaseReadinessBindings(
 
 						await pool.execute({ text: 'SELECT 1', params: [] }, { signal });
 						await assertRlsLiveDatabaseRole({ ...snapshot }, async () => {
-							const rows = await pool.execute<{
-								rolname: string;
-								rolsuper: boolean;
-								rolbypassrls: boolean;
-							}>(
+							const rows = await pool.execute<LivePostgresRole>(
 								{
 									text: POSTGRES_RUNTIME_ROLE_SQL,
 									params: [],

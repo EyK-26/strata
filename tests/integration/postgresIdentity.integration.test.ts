@@ -126,3 +126,25 @@ test('provisioning checks the intended target and startup rejects a runtime role
 			}
 		}
 	}));
+
+test('runtime membership in a protected table owner fails startup even without direct ownership', () =>
+	withPostgresProvisioningFixture(async (f) => {
+		await f.owner.unsafe(
+			'CREATE TABLE membership_owned(id int); ALTER TABLE membership_owned ENABLE ROW LEVEL SECURITY',
+		);
+		const inspect = () => inspectCurrentPostgresRole(f.runtime);
+
+		assertPostgresRoleCannotBypassRls(await inspect());
+		await f.admin.unsafe(`GRANT ${f.ownerRole} TO ${f.runtimeRole}`);
+		const member = await inspect();
+
+		expect(member).toEqual({
+			rolname: f.runtimeRole,
+			rolsuper: false,
+			rolbypassrls: false,
+			owns_rls_tables: true,
+		});
+		expect(() => assertPostgresRoleCannotBypassRls(member)).toThrow('owns RLS tables');
+		await f.admin.unsafe(`REVOKE ${f.ownerRole} FROM ${f.runtimeRole}`);
+		assertPostgresRoleCannotBypassRls(await inspect());
+	}));

@@ -564,7 +564,12 @@ describe('assertProductionSecrets', () => {
 					TENANCY_DRIVER: 'rls',
 					DATABASE_URL: 'postgresql://deploy:rotated-secret@db.example/app',
 				},
-				async () => ({ rolname: 'deploy', rolsuper: true, rolbypassrls: false }),
+				async () => ({
+					rolname: 'deploy',
+					rolsuper: true,
+					rolbypassrls: false,
+					owns_rls_tables: false,
+				}),
 			),
 		).rejects.toThrow(/role deploy is rolsuper or rolbypassrls/);
 	});
@@ -580,7 +585,12 @@ describe('assertProductionSecrets', () => {
 					DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 					APP_DATABASE_URL: 'postgresql://app:rotated-secret@db.example/app',
 				},
-				async () => ({ rolname: 'app', rolsuper: false, rolbypassrls: true }),
+				async () => ({
+					rolname: 'app',
+					rolsuper: false,
+					rolbypassrls: true,
+					owns_rls_tables: false,
+				}),
 			),
 		).rejects.toThrow(/APP_DATABASE_URL role app is rolsuper or rolbypassrls/);
 	});
@@ -595,7 +605,12 @@ describe('assertProductionSecrets', () => {
 					TENANCY_DRIVER: 'rls',
 					DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 				},
-				async () => ({ rolname: 'strata_app', rolsuper: false, rolbypassrls: false }),
+				async () => ({
+					rolname: 'strata_app',
+					rolsuper: false,
+					rolbypassrls: false,
+					owns_rls_tables: false,
+				}),
 			),
 		).resolves.toBeUndefined();
 	});
@@ -640,7 +655,12 @@ describe('assertProductionSecrets', () => {
 					DATABASE_URL: 'postgresql://postgres:postgres@localhost/bun_testing_test',
 					APP_DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@localhost/hiroapp_test',
 				},
-				async () => ({ rolname: 'strata_app', rolsuper: false, rolbypassrls: false }),
+				async () => ({
+					rolname: 'strata_app',
+					rolsuper: false,
+					rolbypassrls: false,
+					owns_rls_tables: false,
+				}),
 			),
 		).resolves.toBeUndefined();
 		await expect(
@@ -650,7 +670,12 @@ describe('assertProductionSecrets', () => {
 					TENANCY_DRIVER: 'rls',
 					DATABASE_URL: 'postgresql://deploy:rotated-secret@db.example/app',
 				},
-				async () => ({ rolname: 'deploy', rolsuper: true, rolbypassrls: false }),
+				async () => ({
+					rolname: 'deploy',
+					rolsuper: true,
+					rolbypassrls: false,
+					owns_rls_tables: false,
+				}),
 			),
 		).rejects.toThrow(/role deploy is rolsuper or rolbypassrls/);
 		await expect(
@@ -660,7 +685,12 @@ describe('assertProductionSecrets', () => {
 					TENANCY_DRIVER: 'rls',
 					DATABASE_URL: 'postgresql://strata_app:rotated-app-secret@db.example/app',
 				},
-				async () => ({ rolname: 'strata_app', rolsuper: false, rolbypassrls: false }),
+				async () => ({
+					rolname: 'strata_app',
+					rolsuper: false,
+					rolbypassrls: false,
+					owns_rls_tables: false,
+				}),
 			),
 		).resolves.toBeUndefined();
 		await expect(
@@ -737,11 +767,18 @@ describe('explicit live-role inspection boundary', () => {
 		await expect(untyped(target)).rejects.toThrow('could not inspect the live Postgres role');
 	});
 	for (const malformed of [
+		{ rolname: 'strata_app', rolsuper: false, rolbypassrls: false },
+		...[null, 0, 'false', []].map((owns_rls_tables) => ({
+			rolname: 'strata_app',
+			rolsuper: false,
+			rolbypassrls: false,
+			owns_rls_tables,
+		})),
 		null,
 		{},
 		{ rolname: 'app' },
-		{ rolname: '', rolsuper: false, rolbypassrls: false },
-		{ rolname: 'app', rolsuper: 'false', rolbypassrls: false },
+		{ rolname: '', rolsuper: false, rolbypassrls: false, owns_rls_tables: false },
+		{ rolname: 'app', rolsuper: 'false', rolbypassrls: false, owns_rls_tables: false },
 	]) {
 		test(`fails closed for malformed inspector result ${JSON.stringify(malformed)}`, async () => {
 			const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
@@ -752,6 +789,18 @@ describe('explicit live-role inspection boundary', () => {
 		});
 	}
 
+	test('a complete inspection rejects a login with RLS table ownership', async () => {
+		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
+
+		await expect(
+			assertRlsLiveDatabaseRole(target, async () => ({
+				rolname: 'strata_app',
+				rolsuper: false,
+				rolbypassrls: false,
+				owns_rls_tables: true,
+			})),
+		).rejects.toThrow('owns RLS tables');
+	});
 	test('URL denylist runs before the selected inspector', async () => {
 		const { assertRlsLiveDatabaseRole } = await import('@getstrata/bootstrap/secretsGuard');
 

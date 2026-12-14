@@ -162,36 +162,46 @@ test('actual PostgreSQL premature release retains an active logical slot and doe
 		}
 	}, 'b3_raw'));
 
-test('a metered PostgreSQL pin confirms a deferred constraint rejection at commit', () =>
-	withRawPostgresPool(async (pool) => {
-		await pool.execute({
-			text: 'CREATE TABLE sample (id INTEGER UNIQUE DEFERRABLE INITIALLY DEFERRED)',
-			params: [],
-		});
-		const pin = await pool.checkout({ metrics: createTransactionAcquisitionMetrics() });
+for (const [code, schema] of [
+	['23505', 'CREATE TABLE sample (id INTEGER UNIQUE DEFERRABLE INITIALLY DEFERRED)'],
+	['23503', 'CREATE TABLE sample (id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)'],
+] as const) {
+	test(`a metered PostgreSQL pin confirms deferred ${code} rejection at commit`, () =>
+		withRawPostgresPool(async (pool) => {
+			if (code === '23503') {
+				await pool.execute({ text: 'CREATE TABLE parent (id INTEGER PRIMARY KEY)', params: [] });
+			}
 
-		assert.equal(pin.ok, true);
-		try {
-			expect(pool.metrics?.snapshot().inflight).toBe(1);
-			const terminal = await pin.value.begin(async (tx) => {
-				await tx.execute({ text: 'INSERT INTO sample VALUES (1), (1)', params: [] });
-
-				return { finish: 'commit', result: 1 };
+			await pool.execute({
+				text: schema,
+				params: [],
 			});
+			const pin = await pool.checkout({ metrics: createTransactionAcquisitionMetrics() });
 
-			expect(terminal.data).toBe('rolled-back');
-			expect(terminal.phases.find((entry) => entry.phase === 'commit')).toMatchObject({
-				acknowledgement: 'confirmed-reply',
-				failure: { error: expect.any(SQL.PostgresError) },
-			});
-		} finally {
-			expect(await pin.value.release()).toEqual({ ok: true });
-		}
-		expect(pool.metrics?.snapshot().inflight).toBe(0);
-		expect(plain(await pool.execute({ text: 'SELECT id FROM sample', params: [] }))).toEqual([]);
-	}));
+			assert.equal(pin.ok, true);
+			try {
+				expect(pool.metrics?.snapshot().inflight).toBe(1);
+				const terminal = await pin.value.begin(async (tx) => {
+					await tx.execute({ text: 'INSERT INTO sample VALUES (1), (1)', params: [] });
 
-for (const code of ['40001', 'P0001']) {
+					return { finish: 'commit', result: 1 };
+				});
+
+				expect(terminal.data).toBe('rolled-back');
+				expect(terminal.failure?.error).toMatchObject({ errno: code });
+				expect(terminal.phases.find((entry) => entry.phase === 'commit')).toMatchObject({
+					acknowledgement: 'confirmed-reply',
+					failure: { error: expect.any(SQL.PostgresError) },
+				});
+			} finally {
+				expect(await pin.value.release()).toEqual({ ok: true });
+			}
+			expect(pool.metrics?.snapshot().inflight).toBe(0);
+			expect(plain(await pool.execute({ text: 'SELECT id FROM sample', params: [] }))).toEqual([]);
+		}));
+}
+
+for (const code of ['22003', '25001', '28000', '40001', 'P0001']) {
 	test(`deferred server error ${code} leaves the commit outcome unknown`, () =>
 		withRawPostgresPool(async (pool) => {
 			for (const text of [

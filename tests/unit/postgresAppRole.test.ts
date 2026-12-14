@@ -60,7 +60,14 @@ function createFakeCluster(existing: string[] = []) {
 					}
 
 					if (query.includes('FROM pg_roles')) {
-						return [{ rolname: 'strata_app', rolsuper: false, rolbypassrls: false }] as T[];
+						return [
+							{
+								rolname: 'strata_app',
+								rolsuper: false,
+								rolbypassrls: false,
+								owns_rls_tables: false,
+							},
+						] as T[];
 					}
 
 					return [] as T[];
@@ -100,7 +107,9 @@ function fakeSql(
 			}
 
 			if (query.includes('FROM pg_roles')) {
-				return [{ rolname: 'strata_app', rolsuper: false, rolbypassrls: false }] as T[];
+				return [
+					{ rolname: 'strata_app', rolsuper: false, rolbypassrls: false, owns_rls_tables: false },
+				] as T[];
 			}
 
 			return [] as T[];
@@ -322,12 +331,20 @@ describe('postgresAppRole', () => {
 	test('inspects the live role and rejects bypass capabilities', async () => {
 		const allowed = await inspectCurrentPostgresRole(fakeSql([]));
 
-		expect(allowed).toEqual({ rolname: 'strata_app', rolsuper: false, rolbypassrls: false });
+		expect(allowed).toEqual({
+			rolname: 'strata_app',
+			rolsuper: false,
+			rolbypassrls: false,
+			owns_rls_tables: false,
+		});
 		assertPostgresRoleCannotBypassRls(allowed, 'APP_DATABASE_URL');
+		expect(() =>
+			assertPostgresRoleCannotBypassRls({ ...allowed, owns_rls_tables: 0 } as never),
+		).toThrow(/could not inspect/);
 		expect(() => assertPostgresRoleCannotBypassRls(null)).toThrow(/could not inspect/);
 		expect(() =>
 			assertPostgresRoleCannotBypassRls(
-				{ rolname: 'deploy', rolsuper: true, rolbypassrls: false },
+				{ rolname: 'deploy', rolsuper: true, rolbypassrls: false, owns_rls_tables: false },
 				'DATABASE_URL',
 			),
 		).toThrow(/role deploy is rolsuper or rolbypassrls/);
@@ -336,6 +353,7 @@ describe('postgresAppRole', () => {
 				rolname: 'app',
 				rolsuper: false,
 				rolbypassrls: true,
+				owns_rls_tables: false,
 			}),
 		).toThrow(/role app is rolsuper or rolbypassrls/);
 	});

@@ -183,13 +183,23 @@ test('the existing main-role guard rejects a remapped live login despite safe ro
 	await expect(
 		assertRlsLiveDatabaseRole(
 			{ TENANCY_DRIVER: 'rls', APP_DATABASE_URL: runtimeUrl },
-			async () => ({ rolname: 'other_runtime', rolsuper: false, rolbypassrls: false }),
+			async () => ({
+				rolname: 'other_runtime',
+				rolsuper: false,
+				rolbypassrls: false,
+				owns_rls_tables: false,
+			}),
 		),
 	).rejects.toThrow('does not match its configured login');
 	await expect(
 		assertRlsLiveDatabaseRole(
 			{ TENANCY_DRIVER: 'rls', APP_DATABASE_URL: runtimeUrl },
-			async () => ({ rolname: 'runtime', rolsuper: false, rolbypassrls: false }),
+			async () => ({
+				rolname: 'runtime',
+				rolsuper: false,
+				rolbypassrls: false,
+				owns_rls_tables: false,
+			}),
 		),
 	).resolves.toBeUndefined();
 });
