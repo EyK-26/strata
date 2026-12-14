@@ -201,17 +201,19 @@ test('legacy queue and scheduler retain operations and tenant job authority', ()
 				await services.runAttempt(
 					{ name, payload, handoff: handoff.seal(name, payload, { actor, tenant: { id: 1 } }) },
 					{ jobId: 'legacy-tenant', signal: new AbortController().signal },
-					async ({ database: selected, policy }) => {
-						ok(selected);
+					async ({ database, withTenantDatabase, policy }) => {
+						expect(database).toBeUndefined();
+						ok(withTenantDatabase);
 						ok(policy);
 						expect(currentTenant()?.id).toBe(1);
-						const [role] = await selected.execute<{ role: string }>({
-							text: 'SELECT current_user AS role',
-							params: [],
-						});
+						await withTenantDatabase(async (tenantSql) => {
+							const [role] = await tenantSql.execute<{ role: string }>({
+								text: 'SELECT current_user AS role',
+								params: [],
+							});
 
-						expect(role?.role).toBe(mainRole);
-						await policy.run(selected, { kind: 'tenant', tenantId: 1 }, async (tenantSql) => {
+							expect(role?.role).toBe(mainRole);
+
 							expect(
 								await tenantSql.execute({
 									text: 'SELECT id FROM tenant ORDER BY id',
