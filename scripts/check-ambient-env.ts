@@ -148,6 +148,7 @@ function namedFunction(node: AstNode): { name: string; params: unknown[] } | und
 	const target = node.type === 'VariableDeclarator' ? node.init : node;
 
 	const id = node.id;
+
 	if (
 		node.type === 'ClassDeclaration' &&
 		isAstNode(id) &&
@@ -157,6 +158,7 @@ function namedFunction(node: AstNode): { name: string; params: unknown[] } | und
 		const initializer = node.body.body.find(
 			(item) => isAstNode(item) && item.kind === 'constructor',
 		);
+
 		if (
 			isAstNode(initializer) &&
 			isAstNode(initializer.value) &&
@@ -198,17 +200,28 @@ export function ambientDefaultHelpers(
 					isAstNode(parameter) && parameter.type === 'TSParameterProperty'
 						? parameter.parameter
 						: parameter;
-				if (!isAstNode(param) || param.type !== 'AssignmentPattern') return false;
+
+				if (!isAstNode(param) || param.type !== 'AssignmentPattern') {
+					return false;
+				}
+
 				const value = unwrapped(param.right);
-				if (isProcessEnv(value)) return true;
+
+				if (isProcessEnv(value)) {
+					return true;
+				}
+
 				if (
 					!isAstNode(value) ||
 					value.type !== 'CallExpression' ||
 					!isAstNode(value.callee) ||
 					!Array.isArray(value.arguments)
-				)
+				) {
 					return false;
+				}
+
 				const slot = known.get(String(value.callee.name));
+
 				return (
 					slot !== undefined &&
 					(slot >= value.arguments.length || isUndefinedArgument(value.arguments[slot]))
@@ -297,11 +310,16 @@ export function countSources(sources: ReadonlyMap<string, string>): Array<[strin
 
 	// Follow defaults such as constructor(private keys = configuredKeys()) across files.
 	let changed = true;
+
 	while (changed) {
 		changed = false;
 		for (const [path, source] of sources) {
-			if (!source.includes('=')) continue;
+			if (!source.includes('=')) {
+				continue;
+			}
+
 			const known = new Map([...helpers, ...renamedImports(source, path, helpers)]);
+
 			for (const [name, index] of ambientDefaultHelpers(source, path, known)) {
 				if (index < (helpers.get(name) ?? Infinity)) {
 					helpers.set(name, index);

@@ -94,6 +94,7 @@ export async function createGeneratedSecurityApp(
 	];
 
 	const candidateFlags = options.publicProfile ? publishedStarterArgs(flags, '7.0.0') : flags;
+
 	const layers = fixtureLayers(parseFixtureArgs(['security-acceptance', ...candidateFlags]));
 
 	if (!['none', 'rls'].includes(layers.tenancy)) {

@@ -83,6 +83,7 @@ function createMetricsRoutes(options: MetricsRoutesOptions = {}) {
 	const registry = options.registry ?? new PrometheusRegistry();
 
 	const { token, production } = options.authorization ?? metricsAuthorization(process.env);
+
 	const authorization = Object.freeze({ token: token?.trim(), production });
 
 	// One concurrent collection per route instance, including failed/timed-out scrapes.

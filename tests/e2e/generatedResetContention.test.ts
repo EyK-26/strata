@@ -11,6 +11,7 @@ for (const profile of [
 	...guardRegressionProfiles.map(({ name }) => name),
 ]) {
 	const internal = !starterResetRaceProfiles.includes(profile);
+
 	test(`${internal ? 'internal guard' : 'starter'} reset contention ${profile}: one proof, two guest clients, one committed password`, async () => {
 		const child = Bun.spawn(
 			[

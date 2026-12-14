@@ -23,6 +23,7 @@ import { StarterQualificationRoot } from './starter-qualification-root';
 // A guard renderer can support combinations that the public CLI intentionally
 // does not offer. Keep those compiler checks distinct from public starter evidence.
 const inventory = createStarterPairwiseInventory();
+
 const publicProfiles = starterJourneyProfiles.map(({ name, frontend, tenancy, auth }) => {
 	const layers = layersFromFlags(
 		parseCreateStrataArgs([
@@ -33,11 +34,14 @@ const publicProfiles = starterJourneyProfiles.map(({ name, frontend, tenancy, au
 			...(auth === 'cookie-token' ? ['--api-tokens'] : []),
 		]),
 	);
+
 	assert.equal(layers.auth, auth);
 	assert.equal(layers.frontend, frontend);
 	assert.equal(layers.tenancy, tenancy);
+
 	return { name: `public-${name}`, layers, source: 'public' as const };
 });
+
 assert.equal(publicProfiles.length, 6);
 const profiles = [...publicProfiles, ...inventory.profiles];
 

@@ -80,7 +80,9 @@ const profiles = [
 export const starterJourneyProfiles = profiles.filter(({ frontend, auth }) =>
 	frontend === 'api' ? auth === 'token' : auth === 'cookie' || auth === 'cookie-token',
 );
+
 export const guardRegressionProfiles = profiles.filter(
 	(profile) => !starterJourneyProfiles.includes(profile),
 );
+
 export const starterResetRaceProfiles = starterJourneyProfiles.map(({ name }) => name);

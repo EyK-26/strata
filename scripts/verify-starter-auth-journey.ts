@@ -25,6 +25,7 @@ import {
 } from '../tests/helpers/starterJourneyProfiles';
 
 const internal = process.argv.includes('--internal-guard');
+
 assert.ok(!internal || !process.argv.some((arg) => arg.startsWith('--published=')));
 const selectedProfile = (internal ? guardRegressionProfiles : starterJourneyProfiles).find(
 	(item) => item.name === process.argv[2],

@@ -5,6 +5,7 @@ import { guardRegressionProfiles, starterJourneyProfiles } from '../helpers/star
 
 for (const profile of [...starterJourneyProfiles, ...guardRegressionProfiles]) {
 	const internal = guardRegressionProfiles.includes(profile);
+
 	test(`${internal ? 'internal guard' : 'starter journey'} ${profile.name}: signup, SMTP verification, reset, replay and credential revocation`, async () => {
 		const child = Bun.spawn(
 			[
