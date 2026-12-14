@@ -7,20 +7,23 @@ type QueuePriority = 'high' | 'default' | 'low';
 
 /** Logical identity is stable across automatic recovery and supported manual replay. */
 interface JobContext {
-	/** Verified execution identity and owned policy supplied by application queue services. */
+	/** Verified execution identity supplied by application queue services. */
 	readonly actor?: import('../contracts/application').ExecutionActor;
 	/**
 	 * Tenant of a tenant-signed job, resolved through the application's tenant resolver before
-	 * the attempt starts. Pass it with `database` and `policy` to `runWithTenantDatabase` for
-	 * tenant-scoped queries.
+	 * the attempt starts. Use withTenantDatabase for short units of tenant work.
 	 */
 	readonly tenant?: import('../tenant/tenantContext').TenantContext;
 	readonly policy?: import('../contracts/persistence').ScopedPolicy;
-	/** One-based execution attempt supplied by the framework retry owner. */
+	/** Application-wide exporter for system work without a tenant. */
 	readonly auditExport?: (signal?: AbortSignal) => Promise<number>;
 	readonly cache?: import('../../types/services').CacheLike;
-	/** Unscoped application database. Absent for jobs with `tenantScope = 'database'`. */
+	/** Owned session for jobs without a tenant. */
 	readonly database?: import('../database/session').DatabaseSession;
+	/** A short transaction bound to this attempt's verified tenant. */
+	readonly withTenantDatabase?: <T>(
+		work: (tx: import('../database/session').TransactionSession) => T | Promise<T>,
+	) => Promise<T>;
 	/**
 	 * The tenant-scoped transaction of a job with `tenantScope = 'database'`: tenant queries
 	 * are filtered to the job's tenant, and the job's writes commit or roll back together.
@@ -33,8 +36,8 @@ interface JobContext {
 }
 
 /**
- * How a tenant-signed job reaches the database. Leave unset to receive `context.database`
- * (unscoped; enter the tenant with `runWithTenantDatabase` yourself). Set `'database'` to
+ * How a tenant-signed job reaches the database. Leave unset for short
+ * transactions through `context.withTenantDatabase`. Set `'database'` to
  * run the whole attempt inside the tenant's database scope and receive
  * `context.tenantDatabase` instead. That holds one transaction for the attempt, so keep
  * such jobs short and avoid slow external calls inside them.

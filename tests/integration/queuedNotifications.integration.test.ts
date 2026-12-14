@@ -21,7 +21,6 @@ import {
 } from '@getstrata/core/queue/redisQueue';
 import { ResilientQueue } from '@getstrata/core/queue/resilientQueue';
 import { currentTenantId } from '@getstrata/core/tenant/tenantContext';
-import { runWithTenantDatabase } from '@getstrata/core/tenant/tenantDatabaseScope';
 import { RedisClient } from 'bun';
 
 import { redisTest } from '../helpers/infrastructure';
@@ -171,14 +170,15 @@ redisTest('channel jobs isolate retries and replay with signed tenant ownership'
 				expect(context.tenant).toMatchObject({ id: 3, slug: 'three' });
 				expect(currentTenantId()).toBe(3);
 				expect(data).toEqual({ userId: 7, message: 'private-original-message' });
-				const { database, policy, tenant } = context;
+				expect(context.database).toBeUndefined();
+				const { withTenantDatabase, tenant } = context;
 
-				if (!database || !policy || !tenant) {
+				if (!withTenantDatabase || !tenant) {
 					throw new Error('Missing owned tenant persistence capabilities');
 				}
 
 				const save = (channel: string) =>
-					runWithTenantDatabase(database, policy, tenant, async (selected) => {
+					withTenantDatabase(async (selected) => {
 						const [scope] = await selected.execute<{ tenant: string }>({
 							text: "SELECT current_setting('app.tenant_id') AS tenant",
 							params: [],

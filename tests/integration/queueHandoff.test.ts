@@ -120,7 +120,8 @@ describe('authenticated queue identity handoff', () => {
 					context?: import('../../src/core/queue/index').JobContext,
 				) {
 					expect(payload.value).toBe(3);
-					expect(context?.database).toBeDefined();
+					expect(context?.database).toBeUndefined();
+					expect(context?.withTenantDatabase).toBeUndefined();
 					ids.push(defined(context).jobId);
 
 					if (++attempts === 1) {
