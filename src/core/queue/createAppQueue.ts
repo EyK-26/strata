@@ -7,7 +7,6 @@ import {
 	createQueueWorker,
 	createSystemQueueServices,
 	createTrackedJob,
-	type QueueServices,
 } from './publicQueue';
 import { resolveQueueConfig } from './queueConfig';
 

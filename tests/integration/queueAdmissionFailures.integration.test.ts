@@ -57,6 +57,7 @@ interface Scenario {
 	readonly verifier?: boolean;
 	/** Execution starts that fail before the job is constructed (application not ready). */
 	readonly startFailures?: number;
+	readonly factoryFailure?: boolean;
 	readonly maxAttempts?: number;
 	readonly expected: {
 		readonly outcome: Outcome;
@@ -93,6 +94,23 @@ const signedFor =
 		});
 
 const SCENARIOS: readonly Scenario[] = [
+	{
+		name: 'a blank job id',
+		message: unsigned({ name: JOB, payload: PAYLOAD, jobId: ' \t ' }),
+		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
+	},
+	{
+		name: 'a payload nested beyond the snapshot limit',
+		message: () =>
+			`{"name":"report","payload":${'{"nested":'.repeat(12000)}{}${'}'.repeat(12000)}}`,
+		expected: { outcome: 'quarantined', reason: 'QUEUE_ENVELOPE_INVALID', lookups: 0 },
+	},
+	{
+		name: 'a throwing factory after successful admission',
+		message: signed({ actor: SYSTEM }),
+		factoryFailure: true,
+		expected: { outcome: 'recorded', failure: 'factory failed', lookups: 0 },
+	},
 	{
 		name: 'a signed job without a tenant',
 		message: signed({ actor: SYSTEM }),
@@ -336,6 +354,7 @@ async function admit(scenario: Scenario) {
 
 		registry.register(JOB, () => {
 			factories++;
+			if (scenario.factoryFailure) throw new Error('factory failed');
 
 			return new Report();
 		});
@@ -425,7 +444,7 @@ describe.skipIf(!redisUrl)('queue admission failures', () => {
 					expect(result.reasons).toEqual([]);
 					break;
 				case 'recorded':
-					expect(result.factories).toBe(0);
+					expect(result.factories).toBe(scenario.factoryFailure ? 1 : 0);
 					expect(result.handled).toBe(0);
 					expect(result.failures).toHaveLength(1);
 					expect(result.failures[0]).toContain(failure ?? '');
