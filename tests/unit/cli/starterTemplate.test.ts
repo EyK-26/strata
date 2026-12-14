@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
 import { renderPackageJson } from '../../../packages/strata-starter/src/renderProjectMetadata';
-import { createConfigProvider } from '../../../src/bootstrap/application/services';
+import { createApplicationConfigProvider } from '../../../src/bootstrap/application/services';
 import { CSRF_TARGET_ORIGIN_CONFIG_KEY } from '../../../src/bootstrap/config';
 import { ConfigStore, ServiceContainer } from '../../../src/core/contracts/container';
 import type { ServiceProvider } from '../../../src/core/contracts/di';
@@ -125,11 +125,11 @@ test('CSRF guidance stays outside slim env and explicit target values reach conf
 	expect(docs).toContain('Empty or invalid explicit values refuse kernel construction.');
 	expect(env.split('\n').some((line) => line.startsWith('CSRF_TARGET_ORIGIN='))).toBe(false);
 	const values = await registerConfig(
-		createConfigProvider(appConfig, { CSRF_TARGET_ORIGIN: 'https://app.example.com' }),
+		createApplicationConfigProvider(appConfig, { CSRF_TARGET_ORIGIN: 'https://app.example.com' }),
 	);
 
 	expect(values.get(CSRF_TARGET_ORIGIN_CONFIG_KEY)).toBe('https://app.example.com');
-	const unset = await registerConfig(createConfigProvider(appConfig, {}));
+	const unset = await registerConfig(createApplicationConfigProvider(appConfig, {}));
 
 	expect(unset.has(CSRF_TARGET_ORIGIN_CONFIG_KEY)).toBe(false);
 	const { createCsrfMiddleware } = await import('@getstrata/core/http/csrfMiddleware');
@@ -177,8 +177,8 @@ test("config providers capture each owner's debug setting before registration", 
 	const firstEnv = { APP_DEBUG: 'true' },
 		secondEnv = { APP_DEBUG: 'false' };
 
-	const first = createConfigProvider(appConfig, firstEnv),
-		second = createConfigProvider(appConfig, secondEnv);
+	const first = createApplicationConfigProvider(appConfig, firstEnv),
+		second = createApplicationConfigProvider(appConfig, secondEnv);
 
 	firstEnv.APP_DEBUG = 'false';
 	secondEnv.APP_DEBUG = 'true';

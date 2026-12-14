@@ -28,7 +28,6 @@ import {
 	createCsrfTokenCookie,
 	csrfTokenOptionsFromEnvironment,
 } from '@getstrata/core/http/csrfToken';
-import { createLoginThrottleMiddleware } from '@getstrata/core/http/loginThrottleMiddleware';
 import {
 	assertMemoryThrottleStoreOptions,
 	createMemoryThrottleStore,
@@ -45,6 +44,7 @@ import { HTTP_PERSISTENCE_OPTIONS } from '../../src/bootstrap/httpPersistence';
 import { resolveHttpResponsePolicy } from '../../src/bootstrap/providers/config';
 import { guestGuardOptions } from '../helpers/devAuthHeaders';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
+import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 import { createMockDependencies } from '../unit/testHelpers';
 
 type Phases = string[];

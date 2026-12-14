@@ -105,8 +105,8 @@ describe('@getstrata/core public API', () => {
 		expect(typeof core.assertSafeOutboundUrl).toBe('function');
 		expect(typeof core.webErrorResponse).toBe('function');
 		expect(typeof core.renderWebErrorHtml).toBe('function');
-		expect(typeof core.createMemoryLoginThrottleMiddleware).toBe('function');
-		expect(typeof core.resolveLoginIdentity).toBe('function');
+		expect('createMemoryLoginThrottleMiddleware' in core).toBe(false);
+		expect('createLoginThrottleMiddleware' in core).toBe(false);
 	});
 });
 
@@ -128,7 +128,8 @@ test('root API excludes ambient owners while retaining canonical bindings and ev
 
 	expect(typeof core.createDatabaseBindings).toBe('function');
 	expect(typeof core.EventBus).toBe('function');
-	expect(core.modelEventName('orders', 'created')).toBe('orders.created');
+	expect('modelEventName' in core).toBe(false);
+	expect('sqlTimestamp' in core).toBe(false);
 });
 
 test('root and Factory subpath definitions bind through either public export', () => {

@@ -13,11 +13,15 @@ import {
 	type ApplicationContextHandle,
 	collectProviders,
 	createApplicationContext,
-} from './context';
-import { type AppRouteMap, assertAppDependenciesComplete, type ServiceProvider } from './contracts';
-import { createRoutes } from './createRoutes';
-import { createInProcessCronResource } from './inProcessCron';
-import { type NativeServerOptions, webServerResource } from './web/server';
+} from '../../src/bootstrap/context';
+import {
+	type AppRouteMap,
+	assertAppDependenciesComplete,
+	type ServiceProvider,
+} from '../../src/bootstrap/contracts';
+import { createRoutes } from '../../src/bootstrap/createRoutes';
+import { createInProcessCronResource } from '../../src/bootstrap/inProcessCron';
+import { type NativeServerOptions, webServerResource } from '../../src/bootstrap/web/server';
 
 export interface AppOptions extends AppContextOptions {
 	readonly providers?: readonly ServiceProvider[];

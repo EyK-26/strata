@@ -34,7 +34,6 @@ import {
 import { JobRegistry, QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { resolveQueueConfig, resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
 import { isProductionEnv } from '@getstrata/core/runtime/appEnv';
-import { apiPrefix } from '@getstrata/core/runtime/appKeyPrefix';
 import { isViewsMode, parseFrontendMode } from '@getstrata/core/runtime/frontendMode';
 import {
 	createStorageDriver,
@@ -48,16 +47,12 @@ import { readTenancyDriver } from '@getstrata/core/tenant/tenancyConfig';
 import type { AppDefinition, ApplicationAuthServices } from '../application';
 import { cacheStoreOptionsFromEnvironment } from '../cacheStoreOptions';
 import {
-	APP_API_PREFIX_CONFIG_KEY,
-	APP_PORT_CONFIG_KEY,
 	CORE_ABILITY_CHECKER_TOKEN,
 	CORE_AUTH_TOKEN,
 	CORE_CONFIG_TOKEN,
 	CORE_PUBLIC_TENANCY_TOKEN,
-	CSRF_TARGET_ORIGIN_CONFIG_KEY,
-	DATABASE_URL_CONFIG_KEY,
-	REDIS_URL_CONFIG_KEY,
 } from '../config';
+import { applicationConfigValues } from '../providers/config';
 import { createPolicyProvider } from '../providers/policy';
 import { createTracingProvider } from '../providers/tracing';
 import { createViewProvider } from '../providers/view';
@@ -276,22 +271,39 @@ export function createApplicationServices(
 	]);
 }
 
-export function createApplicationProviders<A extends ApplicationAuthServices>(
-	definition: AppDefinition<A>,
-	env: Readonly<Record<string, string | undefined>>,
-	auth: A,
-	cache: CacheRepository,
-	dispatchQueue: QueueDispatcher,
-	queueServices: QueueServices,
-	events: import('@getstrata/core/events').EventBus,
-	billing: Readonly<{ enabled: boolean; stripeSecret: string }>,
-	storage: StorageManager,
-	registry: JobRegistry,
-	appConfig: ReturnType<typeof loadApplicationConfig> = loadApplicationConfig(env),
-	publicTenancy?: PublicTenancyOptions,
-	serviceConfig?: ApplicationServiceConfig,
-	logger: LogWriter = appLogger,
-): readonly ServiceProvider[] {
+interface ApplicationProviderOptions<A extends ApplicationAuthServices> {
+	definition: AppDefinition<A>;
+	env: Readonly<Record<string, string | undefined>>;
+	auth: A;
+	cache: CacheRepository;
+	dispatchQueue: QueueDispatcher;
+	queueServices: QueueServices;
+	events: import('@getstrata/core/events').EventBus;
+	billing: Readonly<{ enabled: boolean; stripeSecret: string }>;
+	storage: StorageManager;
+	registry: JobRegistry;
+	appConfig?: ReturnType<typeof loadApplicationConfig>;
+	publicTenancy?: PublicTenancyOptions;
+	serviceConfig?: ApplicationServiceConfig;
+	logger?: LogWriter;
+}
+
+export function createApplicationProviders<A extends ApplicationAuthServices>({
+	definition,
+	env,
+	auth,
+	cache,
+	dispatchQueue,
+	queueServices,
+	events,
+	billing,
+	storage,
+	registry,
+	appConfig = loadApplicationConfig(env),
+	publicTenancy,
+	serviceConfig,
+	logger = appLogger,
+}: ApplicationProviderOptions<A>): readonly ServiceProvider[] {
 	env = Object.freeze({ ...env });
 
 	return Object.freeze([
@@ -301,7 +313,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 				container.set(CORE_LOGGER_TOKEN, logger);
 			},
 		},
-		createConfigProvider(appConfig, env, publicTenancy, serviceConfig),
+		createApplicationConfigProvider(appConfig, env, publicTenancy, serviceConfig),
 		{
 			name: 'starter.billing-config',
 			register({ container }) {
@@ -377,7 +389,7 @@ export function createApplicationProviders<A extends ApplicationAuthServices>(
 	]);
 }
 
-export function createConfigProvider(
+export function createApplicationConfigProvider(
 	appConfig: ReturnType<typeof loadApplicationConfig>,
 	env: Readonly<Record<string, string | undefined>>,
 	publicTenancy?: PublicTenancyOptions,
@@ -392,21 +404,12 @@ export function createConfigProvider(
 
 	const queue = settings?.retryPolicy ?? resolveQueueConfig(env);
 
-	const values = Object.freeze({
-		'cache.driver': cache.driver,
-		'cache.ttlMs': cache.ttlMs,
-		'cache.maxEntries': cache.maxEntries,
-		'queue.driver': queue.driver,
-	});
+	const values = applicationConfigValues({ source: env, app: appConfig, cache, queue });
 
 	return {
 		name: 'application.config',
 		register({ container, config }) {
 			container.set(CORE_CONFIG_TOKEN, config);
-
-			if (env.CSRF_TARGET_ORIGIN !== undefined) {
-				config.set(CSRF_TARGET_ORIGIN_CONFIG_KEY, env.CSRF_TARGET_ORIGIN);
-			}
 
 			const tenantHosts =
 				publicTenancy ?? resolveApplicationPublicTenancy(appConfig.appUrl, isProductionEnv(env));
@@ -415,13 +418,6 @@ export function createConfigProvider(
 				container.set(CORE_PUBLIC_TENANCY_TOKEN, tenantHosts);
 			}
 
-			config.set(DATABASE_URL_CONFIG_KEY, appConfig.databaseUrl);
-			config.set(APP_PORT_CONFIG_KEY, appConfig.port);
-			config.set(APP_API_PREFIX_CONFIG_KEY, apiPrefix(env));
-			config.set(REDIS_URL_CONFIG_KEY, env.REDIS_URL ?? '');
-			config.set('logging.level', appConfig.logLevel);
-			config.set('app.url', appConfig.appUrl);
-			config.set('app.debug', env.APP_DEBUG === 'true');
 			for (const [key, value] of Object.entries(values)) {
 				config.set(key, value);
 			}

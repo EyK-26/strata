@@ -20,7 +20,7 @@ function renderConfigTs(plan: StarterFeaturePlan, projectName: string): string {
 	};
 
 	return `/** Application choices; secrets and deployment values belong in the environment. */
-export default ${JSON.stringify({ frontend: layers.frontend, tenancy: layers.tenancy, scim: layers.extras.scim, metrics: layers.extras.metrics, defaults }, null, 2)} as const;
+export default ${JSON.stringify({ frontend: layers.frontend, tenancy: layers.tenancy, metrics: layers.extras.metrics, defaults }, null, 2)} as const;
 `;
 }
 

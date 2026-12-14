@@ -124,7 +124,6 @@ export {
 	CookieSessionStore,
 	createCookieSessionAuthManager,
 	createCsrfProtection,
-	createRouteKernel,
 	createWebServer,
 	type LoadSessionUser,
 	type MapSessionUser,

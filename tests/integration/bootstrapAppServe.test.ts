@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import App, { type AppOptions } from '@getstrata/bootstrap/app';
 import { collectProviders } from '@getstrata/bootstrap/context';
 import type { ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import { Schedule } from '@getstrata/core/scheduler/schedule';
 
+import App, { type AppOptions } from '../helpers/contextServer';
 import { UNOPENED_POSTGRES } from '../helpers/isolatedPostgres';
 
 async function unusedPort(): Promise<number> {

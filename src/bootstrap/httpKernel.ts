@@ -1,5 +1,5 @@
 import type { AuthReader } from '@getstrata/core/auth/authReader';
-import { createLoginThrottleMiddleware } from '@getstrata/core/http/loginThrottleMiddleware';
+import { createLoginAdmission } from '@getstrata/core/http/loginThrottleMiddleware';
 import {
 	assertMemoryThrottleStoreOptions,
 	createMemoryThrottleStore,
@@ -12,6 +12,7 @@ import {
 } from '@getstrata/core/http/scimThrottleMiddleware';
 import type { RouteModelBindingPorts } from '@getstrata/core/http/securedRouteModelBinding';
 import {
+	admissionMiddleware,
 	assertThrottlePolicy,
 	createCredentialAdmission,
 	createRedisThrottleStore,
@@ -409,7 +410,7 @@ class HttpKernel {
 
 		return this.ownThrottle(
 			scope === 'login'
-				? createLoginThrottleMiddleware(policy)
+				? admissionMiddleware(createLoginAdmission(policy.store, policy), () => undefined)
 				: createThrottleMiddleware({ ...policy, keyPrefix: 'register-throttle:' }),
 		);
 	}

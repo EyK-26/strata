@@ -18,7 +18,7 @@ export async function explicitPublicOwnershipContract(
 
 	const listener: EventListener = async (_payload) => {};
 
-	const off: () => void = bus.listen(events.modelEventName('orders', 'created'), listener);
+	const off: () => void = bus.listen('orders.created', listener);
 
 	off();
 	const options: TransactionOptions = { acquisitionSignal: new AbortController().signal };

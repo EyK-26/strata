@@ -28,9 +28,9 @@ import {
 	APPLICATION_CACHE,
 	APPLICATION_QUEUE_SERVICES,
 	APPLICATION_STORAGE,
+	createApplicationConfigProvider,
 	createApplicationProviders,
 	createApplicationServices,
-	createConfigProvider,
 	resolveApplicationServiceConfig,
 } from '../../src/bootstrap/application/services';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
@@ -207,19 +207,19 @@ test('application providers use captured frontend, config and dispatch capabilit
 		connection: 'main',
 		definition: { providers: [], services: createApplicationServices(env, unusedInvoke, root) },
 		providersFromScope(scope) {
-			const providers = createApplicationProviders(
-				definition(root),
+			const providers = createApplicationProviders({
+				definition: definition(root),
 				env,
 				auth,
-				scope.resolve(APPLICATION_CACHE),
-				scope.resolve(CORE_QUEUE_TOKEN),
-				scope.resolve(APPLICATION_QUEUE_SERVICES),
-				scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
-				scope.resolve(APPLICATION_BILLING),
-				scope.resolve(APPLICATION_STORAGE),
-				scope.resolve(QUEUE_JOB_REGISTRY_TOKEN),
+				cache: scope.resolve(APPLICATION_CACHE),
+				dispatchQueue: scope.resolve(CORE_QUEUE_TOKEN),
+				queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
+				events: scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
+				billing: scope.resolve(APPLICATION_BILLING),
+				storage: scope.resolve(APPLICATION_STORAGE),
+				registry: scope.resolve(QUEUE_JOB_REGISTRY_TOKEN),
 				appConfig,
-			);
+			});
 
 			env.FRONTEND_MODE = 'api';
 			env.APP_NAME = 'Changed';
@@ -379,7 +379,7 @@ test('production config snapshots normalized public host and explicitly configur
 		logLevel: 'info' as const,
 	};
 
-	const provider = createConfigProvider(config, env);
+	const provider = createApplicationConfigProvider(config, env);
 
 	env.CSRF_TARGET_ORIGIN = 'https://changed.example';
 	config.appUrl = 'https://changed.example';
@@ -395,7 +395,7 @@ test('production config snapshots normalized public host and explicitly configur
 });
 
 test('production config refuses malformed public tenant hosts', async () => {
-	const provider = createConfigProvider(
+	const provider = createApplicationConfigProvider(
 		{
 			port: 8080,
 			appUrl: 'https://bad_host.example',
@@ -514,18 +514,18 @@ test('application view data renders established users, guest state and captured 
 		connection: 'main',
 		definition: { providers: [], services: createApplicationServices(env, unusedInvoke, root) },
 		providersFromScope(scope) {
-			const providers = createApplicationProviders(
-				definition(root),
+			const providers = createApplicationProviders({
+				definition: definition(root),
 				env,
 				auth,
-				scope.resolve(APPLICATION_CACHE),
-				scope.resolve(CORE_QUEUE_TOKEN),
-				scope.resolve(APPLICATION_QUEUE_SERVICES),
-				scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
-				scope.resolve(APPLICATION_BILLING),
-				scope.resolve(APPLICATION_STORAGE),
-				scope.resolve(QUEUE_JOB_REGISTRY_TOKEN),
-			);
+				cache: scope.resolve(APPLICATION_CACHE),
+				dispatchQueue: scope.resolve(CORE_QUEUE_TOKEN),
+				queueServices: scope.resolve(APPLICATION_QUEUE_SERVICES),
+				events: scope.resolve(APPLICATION_EVENT_BUS_TOKEN),
+				billing: scope.resolve(APPLICATION_BILLING),
+				storage: scope.resolve(APPLICATION_STORAGE),
+				registry: scope.resolve(QUEUE_JOB_REGISTRY_TOKEN),
+			});
 
 			env.OIDC_CLIENT_SECRET = '';
 			env.APP_NAME = 'changed';
@@ -642,7 +642,7 @@ test('config publishes the settings used to build services without resolving the
 		'/tmp',
 	);
 
-	const provider = createConfigProvider(
+	const provider = createApplicationConfigProvider(
 		{
 			port: 8080,
 			appUrl: 'https://fixture.example',
@@ -673,6 +673,10 @@ test('standalone config rejects cache and queue settings during declaration', ()
 		logLevel: 'info' as const,
 	};
 
-	expect(() => createConfigProvider(config, { CACHE_DRIVER: 'invalid' })).toThrow('CACHE_DRIVER');
-	expect(() => createConfigProvider(config, { QUEUE_DRIVER: 'invalid' })).toThrow('QUEUE_DRIVER');
+	expect(() => createApplicationConfigProvider(config, { CACHE_DRIVER: 'invalid' })).toThrow(
+		'CACHE_DRIVER',
+	);
+	expect(() => createApplicationConfigProvider(config, { QUEUE_DRIVER: 'invalid' })).toThrow(
+		'QUEUE_DRIVER',
+	);
 });

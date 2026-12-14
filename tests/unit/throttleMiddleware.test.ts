@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import { createLoginThrottleMiddleware } from '@getstrata/core/http/loginThrottleMiddleware';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { createScimThrottleMiddleware } from '@getstrata/core/http/scimThrottleMiddleware';
 import {
@@ -12,6 +11,8 @@ import {
 	resolveThrottleIdentity,
 } from '@getstrata/core/http/throttleMiddleware';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
+
+import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 
 describe('resolveThrottleIdentity', () => {
 	test('prefers token id for bearer-authenticated requests', () => {

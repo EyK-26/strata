@@ -1,13 +1,10 @@
 import type { RouteHandler } from '@getstrata/core/http/middleware';
 import type { RouteRequest } from '@getstrata/core/http/route';
 
-import type { AppDependencies } from '../contracts.ts';
 import {
 	type RouteModelBindingPorts,
 	securedBindRouteModelByKey,
 } from '../http/securedRouteModelBinding.ts';
-import type { HttpKernel } from '../httpKernel.ts';
-import { createHttpKernel } from '../httpKernel.ts';
 
 /** Read Bun native `:param` values from a route handler request. */
 export function routeParams(request: Request): Record<string, string> {
@@ -72,9 +69,4 @@ export function wrapSecuredRouteModelByKey<
 	const bound = securedBindRouteModelByKey(param, resolver, authorization, handler, ports);
 
 	return async (request) => bound(toRouteRequest<TParams>(request));
-}
-
-/** Convenience alias for `createHttpKernel`. */
-export function createRouteKernel(dependencies: AppDependencies): HttpKernel {
-	return createHttpKernel(dependencies);
 }

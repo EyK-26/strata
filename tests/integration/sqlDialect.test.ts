@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { dialectFor, runWithSqlDialect, sqlTimestamp } from '@getstrata/core/database/dialect';
+import { currentSqlDialect, dialectFor, runWithSqlDialect } from '@getstrata/core/database/dialect';
 import { SQL } from 'bun';
 
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -13,21 +13,23 @@ describe('dialect timestampValue', () => {
 	});
 });
 
-describe('sqlTimestamp', () => {
+describe('currentSqlDialect', () => {
 	test('requires an explicit context', () => {
-		expect(() => sqlTimestamp(SAMPLE)).toThrow('SQL dialect context is required');
+		expect(() => currentSqlDialect().timestampValue(SAMPLE)).toThrow(
+			'SQL dialect context is required',
+		);
 	});
 	test('follows the active dialect', () => {
 		runWithSqlDialect('pgsql', () => {
-			expect(sqlTimestamp(SAMPLE)).toBe('2026-09-20T18:41:51.597Z');
+			expect(currentSqlDialect().timestampValue(SAMPLE)).toBe('2026-09-20T18:41:51.597Z');
 		});
 	});
 
-	test('defaults to the current time', () => {
+	test('renders the current time', () => {
 		runWithSqlDialect('pgsql', () => {
 			const before = Date.now();
 
-			const rendered = sqlTimestamp();
+			const rendered = currentSqlDialect().timestampValue(new Date());
 
 			expect(rendered).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
 			expect(new Date(rendered).getTime()).toBeGreaterThanOrEqual(before);
@@ -38,7 +40,7 @@ describe('sqlTimestamp', () => {
 describe('postgres nowExpression matches timestampValue', () => {
 	test('renders the current instant in a form timestampValue parses back', async () => {
 		await withIsolatedPostgres(async (database) => {
-			const sql = new SQL({ url: database.url, max: 1 });
+			const sql = new SQL({ url: database.url, database: database.name, max: 1 });
 
 			try {
 				const [row] = await sql.unsafe(
@@ -55,7 +57,7 @@ describe('postgres nowExpression matches timestampValue', () => {
 
 	test('an expired timestampValue is not greater than now and a future one is', async () => {
 		await withIsolatedPostgres(async (database) => {
-			const sql = new SQL({ url: database.url, max: 1 });
+			const sql = new SQL({ url: database.url, database: database.name, max: 1 });
 
 			try {
 				const dialect = dialectFor('pgsql');

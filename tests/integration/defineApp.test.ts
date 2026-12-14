@@ -36,6 +36,7 @@ import { createSystemQueueServices } from '@getstrata/core/queue/createAppQueue'
 import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { defineProvider } from '@getstrata/core/runtime/application';
+import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
 import {
 	ensurePostgresAppRole,
 	POSTGRES_APP_ROLE_PASSWORD,
@@ -139,7 +140,7 @@ async function provision(label = 'b5_define_app'): Promise<IsolatedPostgres> {
 
 /** A connection to the database, independent of any application pool, closed after the test. */
 function connect(database: IsolatedPostgres): SQL {
-	const connection = new SQL({ url: database.url, max: 1 });
+	const connection = new SQL({ url: database.url, database: database.name, max: 1 });
 
 	connections.push(connection);
 
@@ -219,7 +220,7 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 		},
 		auth: {
 			token: createServiceToken<ApplicationAuthServices>('test.auth'),
-			create: () => ({
+			create: ({ environment }) => ({
 				metadata: () => ({
 					authenticate: async () =>
 						({ status: 'absent', user: null, credentialSource: null }) as const,
@@ -229,6 +230,8 @@ async function fixture(overrides: Partial<AppDefinition<ApplicationAuthServices>
 				}),
 				config: {
 					signatureSecret: 'test-secret',
+					scimTenantForToken:
+						environment.FEATURE_SCIM === 'true' ? createScimTokenResolver(environment) : undefined,
 					sessionCookie: { cookieName: 'test_session', production: false },
 					passwordConfirmation: {
 						secret: 'test-secret',
@@ -1365,7 +1368,6 @@ test('native HTTP owns health/metrics, public routes and cleanup independently o
 
 	const { root, definition } = await fixture({
 		metrics: true,
-		scim: true,
 		health: async () => {
 			if (!healthy) {
 				throw new Error('schema missing');
@@ -1448,7 +1450,6 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 
 	const { app, database } = await fixture({
 		tenancy: 'rls',
-		scim: true,
 		async resolveTenant(database, id) {
 			const [row] = await database.execute<{ id: number; slug: string; locale: string }>({
 				text: 'SELECT id, slug, locale FROM tenant WHERE id = $1',
@@ -1486,6 +1487,7 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 		APP_ENV: 'development',
 		CACHE_DRIVER: 'array',
 		QUEUE_DRIVER: 'sync',
+		FEATURE_SCIM: 'true',
 		SCIM_TENANT_TOKENS: '7:fixture-directory-token,8:missing-tenant-token',
 	};
 
@@ -2109,7 +2111,11 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 		return undefined as never;
 	}) as typeof process.exit;
 	try {
-		const environment = { ...process.env, SHUTDOWN_TIMEOUT_MS: '4321' };
+		const environment = {
+			...process.env,
+			SHUTDOWN_TIMEOUT_MS: '4321',
+			METRICS_TOKEN: 'captured-metrics-token-000000000000000000000000000000000000000000000000000',
+		};
 
 		// The coordinator takes the boot snapshot's timeout; the process value is never read.
 		process.env.SHUTDOWN_TIMEOUT_MS = 'not-a-number';
@@ -2125,6 +2131,17 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 
 		delete process.env.SHUTDOWN_TIMEOUT_MS;
 		expect(boot.config.shutdownTimeoutMs).toBe(4321);
+		const metrics = new URL('/metrics', defined(boot.server).url);
+
+		const authorization = 'Bearer ' + environment.METRICS_TOKEN;
+
+		environment.METRICS_TOKEN = 'changed-after-boot';
+		expect((await fetch(metrics)).status).toBe(404);
+		expect(
+			(await fetch(metrics, { headers: { authorization: 'Bearer ' + environment.METRICS_TOKEN } }))
+				.status,
+		).toBe(404);
+		expect((await fetch(metrics, { headers: { authorization } })).status).toBe(200);
 
 		const options = boot.context.container.resolve(HTTP_PERSISTENCE_OPTIONS);
 
@@ -2138,8 +2155,19 @@ test('production entrypoint snapshots host policy and drains HTTP on its install
 			.find((item) => ![...defined(previous.get('SIGTERM'))].some((old) => old === item));
 
 		ok(listener, 'Expected a new SIGTERM listener');
-		listener('SIGTERM');
-		expect(await exitCode).toBe(0);
+		const deadlines = spyOn(globalThis, 'setTimeout');
+
+		try {
+			listener('SIGTERM');
+			expect(await exitCode).toBe(0);
+			const durations = deadlines.mock.calls.map((call) => call[1]);
+
+			expect(durations).toContain(4321);
+			expect(durations).toContain(4321 + 250);
+		} finally {
+			deadlines.mockRestore();
+		}
+
 		expect((await boot.application.completion).successful).toBe(true);
 	} finally {
 		process.exit = originalExit;
@@ -2337,7 +2365,7 @@ test('application auth factories receive no ambient session reader and role-scop
 	admin.push('mutated');
 	expect(captured.roleAbilities('admin')).toEqual([...ADMIN_ABILITIES]);
 	expect(captured.roleAbilities('member')).toEqual([...MEMBER_ABILITIES]);
-	expect(captured.roleAbilities('unknown-role')).toEqual([...MEMBER_ABILITIES]);
+	expect(captured.roleAbilities('unknown-role')).toEqual([]);
 	await boot.application.stop({ reason: 'TEST_DONE' });
 });
 

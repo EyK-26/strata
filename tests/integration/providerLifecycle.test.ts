@@ -306,7 +306,7 @@ test('HTTP startup rejects a delayed provider before socket admission and cleans
 	const repo = join(import.meta.dir, '../..');
 
 	const script = `
-    import App from ${JSON.stringify(join(repo, 'src/bootstrap/app.ts'))};
+    import App from ${JSON.stringify(join(repo, 'tests/helpers/contextServer.ts'))};
     import { ensureModulesLoaded } from ${JSON.stringify(join(repo, 'src/bootstrap/discoverModules.ts'))};
     import { collectProviders } from ${JSON.stringify(join(repo, 'src/bootstrap/context.ts'))};
     import { createDatabaseBindings } from ${JSON.stringify(join(repo, 'src/core/database/bindings.ts'))};

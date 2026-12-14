@@ -67,7 +67,7 @@ test('cold public root/events retain caller-owned identity without eager global 
  assert.equal(Object.hasOwn(globalThis,key),false);
  for(const name of ['afterCommit','runInTransaction','requestTransactionRollback','hasActiveTransaction','isActiveTransactionConnection','eventBus','readSharedEventBus','dispatchModelEvent','runWithDeferredModelEvents','onDeferredModelRollback'])assert.equal(name in core,false,name);
  for(const name of ['eventBus','readSharedEventBus','dispatchModelEvent','runWithDeferredModelEvents','afterCommit','onDeferredModelRollback'])assert.equal(name in events,false,name);
- assert.equal(core.EventBus,events.EventBus);assert.equal(core.modelEventName,events.modelEventName);
+ assert.equal(core.EventBus,events.EventBus);assert.ok(!('modelEventName' in core));
  assert.equal(typeof core.createDatabaseBindings,'function');const runtime=await import('@getstrata/core/runtime/application');assert.equal(typeof runtime.createApplication,'function');assert.equal(typeof core.createTransactionAcquisitionMetrics,'function');
  for(const name of ['bindDatabaseConnection','getBoundDatabaseConnection','resetBoundDatabaseConnection','registerDefaultDatabasePool','getDefaultDatabasePool','getDefaultDatabaseQuery','isDefaultDatabaseConnection','resetDefaultDatabasePoolForTests','bindBunSql','getNamedConnection','hasNamedConnection','registerNamedConnection','resetNamedConnections','runOnNamedConnection','unregisterNamedConnection','repositoryConnection','resolveRepositoryConnection'])assert.equal(name in core,false,name);
  for(const key of ['@getstrata/defaultDatabaseConnection','@getstrata/boundDatabaseConnection','@getstrata/namedConnections'])assert.equal(Object.hasOwn(globalThis,Symbol.for(key)),false,key);
@@ -78,7 +78,7 @@ test('cold public root/events retain caller-owned identity without eager global 
  for(const name of ['mailer','resetDefaultStorage','jobRegistry','getTracingRuntime','acquireTracingRuntime'])assert.equal(name in core,false,name);
  const native=await import('@getstrata/core/database/bunSql');assert.equal('createBunSqlPool' in core,false);assert.equal(typeof native.createBunSqlPool,'function');assert.equal(typeof core.createDatabaseQueryProxy,'function');assert.equal('bindBunSql' in native,false);
  const bus=new events.EventBus();const other=new core.EventBus();let calls=0;
- const name=events.modelEventName('orders','created');assert.equal(name,'orders.created');
+ const name='orders.created';assert.equal(name,'orders.created');
  bus.listen(name,async()=>{await Promise.resolve();calls++;});await other.dispatch(name,{});assert.equal(calls,0);await bus.dispatch(name,{});assert.equal(calls,1);
  assert.equal(Object.hasOwn(globalThis,key),false);console.log('legacy-public-cold-ok');
  `,

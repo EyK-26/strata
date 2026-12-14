@@ -1,6 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
-import { createLoginThrottleMiddleware } from '@getstrata/core/http/loginThrottleMiddleware';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import {
 	createScimThrottleMiddleware,
@@ -14,6 +13,8 @@ import {
 } from '@getstrata/core/http/throttleMiddleware';
 import { currentTenant, runWithTenant } from '@getstrata/core/tenant/tenantContext';
 import { RedisClient } from 'bun';
+
+import { createLoginThrottleMiddleware } from '../helpers/loginThrottle';
 
 const redisUrl = process.env.REDIS_URL?.trim() ?? '';
 
