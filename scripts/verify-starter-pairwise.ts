@@ -325,6 +325,7 @@ try {
 						);
 						await run([process.execPath, probe], app, env);
 						record.stages.boot = 'pass';
+
 						// The test uses guest routes. Provision only the documented default workspace.
 						if (item.profile.layers.tenancy === 'rls') {
 							const db = createNativePostgresPool({ url: fixture.migrationUrl, max: 1 });
