@@ -8,6 +8,7 @@ import {
 	resolveDatabaseOptions,
 	withMigrationDatabase,
 } from '../../src/bootstrap/databaseCommands';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 test('database configuration copies explicit URLs and limits network defaults to development', () => {
@@ -140,7 +141,7 @@ test('PostgreSQL migration execution selects the dialect and closes its own conn
 		}
 
 		await expect(retained.unsafe('SELECT 1')).rejects.toThrow();
-		const reader = new SQL({ url: database.url, max: 1 });
+		const reader = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
 			expect([
@@ -181,7 +182,7 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 
 		const adminUrl = process.env.MIGRATION_DATABASE_URL ?? '';
 
-		const control = new SQL(adminUrl);
+		const control = new SQL(postgresUrlOptions(adminUrl));
 
 		const name = `strata_command_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -226,7 +227,7 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 			}
 
 			await expect(retained.unsafe('SELECT 1')).rejects.toThrow();
-			const reader = new SQL(runtime.href);
+			const reader = new SQL(postgresUrlOptions(runtime.href));
 
 			try {
 				expect(await reader.unsafe('SELECT id FROM owned_command')).toEqual([{ id: 7 }]);

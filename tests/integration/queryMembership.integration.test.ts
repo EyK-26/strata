@@ -2,6 +2,7 @@ import { expect } from 'bun:test';
 
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { buildLimitedHasManyQuery } from '../../src/core/database/querySelect';
 import { buildWhereClause } from '../../src/core/database/queryWhere';
 import {
@@ -18,7 +19,7 @@ const dialect = dialectFor('pgsql');
 
 async function withSql(work: (sql: SQL) => Promise<void>): Promise<void> {
 	await withIsolatedPostgres(async (database) => {
-		const sql = new SQL({ url: database.url, max: 1 });
+		const sql = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
 			await work(sql);

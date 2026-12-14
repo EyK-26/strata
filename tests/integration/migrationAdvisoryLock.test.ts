@@ -10,6 +10,8 @@ import {
 import type { Migration, MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+
 const databaseUrl = process.env.DATABASE_URL;
 
 test('advisory-locked migrate and fresh run every migration while holding the Postgres migration lock', async () => {
@@ -22,7 +24,7 @@ test('advisory-locked migrate and fresh run every migration while holding the Po
 	const schema = `migration_lock_${crypto.randomUUID().replaceAll('-', '')}`;
 
 	// One pooled connection keeps this fixture's search_path fixed.
-	const sql = new SQL({ url: databaseUrl, max: 1 });
+	const sql = new SQL({ ...postgresUrlOptions(databaseUrl), max: 1 });
 
 	const db: MigrationDatabase = {
 		begin: (work) =>

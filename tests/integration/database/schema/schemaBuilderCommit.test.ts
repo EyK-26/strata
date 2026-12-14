@@ -8,11 +8,12 @@ import {
 } from '@getstrata/core/database/schema';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../../../helpers/isolatedPostgres';
 
 test('a bound schema builder commits its queued statements to its own database', async () => {
 	await withIsolatedPostgres(async (database) => {
-		const sql = new SQL({ url: database.url, max: 1 });
+		const sql = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		const db: MigrationDatabase = {
 			async unsafe<T>(query: string) {

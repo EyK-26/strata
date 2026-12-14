@@ -14,6 +14,7 @@ import {
 import { RedisClient, SQL } from 'bun';
 
 import { staticFileResponse } from '../src/bootstrap/web/staticFileResponse';
+import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { parseMultipartUploadStream } from '../src/core/http/streamingUpload';
 import { encryptionKeyring } from '../tests/helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
@@ -154,7 +155,7 @@ async function generated() {
 		measurements.generated = Object.fromEntries(
 			Object.entries(samples).map(([name, values]) => [name, stats(values)]),
 		);
-		const db = new SQL(fixture.runtimeUrl, { max: 4 });
+		const db = new SQL({ ...postgresUrlOptions(fixture.runtimeUrl), max: 4 });
 
 		try {
 			await measure('select', async () => db`SELECT 1`);

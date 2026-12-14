@@ -8,6 +8,7 @@ import { defineTable } from '@getstrata/core/database/table';
 import type { KeysetCursor } from '@getstrata/core/pagination';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { defined } from '../helpers/defined';
 import {
 	createNativePersistenceApplication,
@@ -47,7 +48,7 @@ describe.skipIf(!runtimeUrl || !process.env.MIGRATION_DATABASE_URL)(
 		const repoFor = (selected: TransactionSession) => selected.repository(repositoryDefinition);
 
 		beforeAll(async () => {
-			owner = new SQL(defined(process.env.MIGRATION_DATABASE_URL));
+			owner = new SQL(postgresUrlOptions(defined(process.env.MIGRATION_DATABASE_URL)));
 			native = await createNativePersistenceApplication(
 				{
 					default: 'test',

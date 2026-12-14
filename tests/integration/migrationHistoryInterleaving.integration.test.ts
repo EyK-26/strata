@@ -4,14 +4,15 @@ import { migrateDatabase, rollbackDatabase } from '@getstrata/core/database/migr
 import type { Migration, MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 function postgres(work: (first: SQL, second: SQL) => Promise<void>) {
 	return withIsolatedPostgres(async (database) => {
-		const first = new SQL({ url: database.url, max: 1 });
+		const first = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
-		const second = new SQL({ url: database.url, max: 1 });
+		const second = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
 			await work(first, second);

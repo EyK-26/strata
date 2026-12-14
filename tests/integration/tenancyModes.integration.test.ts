@@ -22,6 +22,7 @@ import { cacheStoreOptionsFromEnvironment } from '../../src/bootstrap/cacheStore
 import { createHttpPersistence } from '../../src/bootstrap/httpPersistence';
 import { resolveOperationsDatabase } from '../../src/bootstrap/operationsDatabase';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { SqlOutbox } from '../../src/core/events/outbox/sqlOutbox';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
@@ -123,7 +124,7 @@ test('none and RLS retain their mode, cache partition and explicit operations co
 
 test('HTTP none retains its default tenant while RLS selects and isolates the trusted tenant', () =>
 	withIsolatedPostgres(async (database) => {
-		const admin = new SQL({ url: database.url, max: 1 });
+		const admin = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
 			await admin.unsafe(

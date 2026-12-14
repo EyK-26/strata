@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test';
 import type { DurableListener } from '@getstrata/core/events/outbox';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { withOutboxes } from '../helpers/outboxApplication';
 
@@ -255,7 +256,7 @@ test('an idle worker can recover when a claim exhausts its transient retry budge
 
 test('a worker rejects an admin event-name correction committed between eligibility and event reads', () =>
 	withIsolatedPostgres(async (database) => {
-		const admin = new SQL(database.url, { max: 1 });
+		const admin = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		let handled = 0;
 

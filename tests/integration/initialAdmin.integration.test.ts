@@ -19,6 +19,7 @@ import {
 import { renderInitialAdminMigration } from '../../packages/strata-starter/src/renderInitialAdmin.ts';
 import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { installGeneratedAppDependencies } from '../unit/cli/helpers';
 
@@ -387,7 +388,7 @@ async function withRestrictedPostgres(
 		operations: { role: string; url: string },
 	) => Promise<void>,
 ) {
-	const control = new SQL(process.env.MIGRATION_DATABASE_URL ?? '');
+	const control = new SQL(postgresUrlOptions(process.env.MIGRATION_DATABASE_URL ?? ''));
 
 	const isolated = await createIsolatedPostgres('b2_admin');
 
@@ -412,13 +413,13 @@ async function withRestrictedPostgres(
 			`CREATE ROLE ${operationsRole} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS LOGIN PASSWORD '${password}'`,
 		);
 		roles.push(operationsRole);
-		database = new SQL(isolated.url);
+		database = new SQL(postgresUrlOptions(isolated.url));
 		const runtimeUrl = new URL(isolated.url);
 
 		runtimeUrl.username = role;
 		runtimeUrl.password = password;
 		await database.unsafe(`GRANT CONNECT ON DATABASE ${isolated.name} TO ${role}`);
-		const runtime = new SQL(runtimeUrl.href);
+		const runtime = new SQL(postgresUrlOptions(runtimeUrl.href));
 
 		try {
 			const [actual] = await runtime.unsafe(

@@ -21,6 +21,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import {
 	isolatedConnection,
@@ -230,7 +231,7 @@ test(
 				assert.equal(closed.successful, true);
 				assert.deepEqual(closed.snapshot.retainedResources, []);
 				// The application is closed: inspect through an independent connection.
-				const inspection = new SQL({ url: database.url, max: 1 });
+				const inspection = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 				try {
 					const [row] = await inspection<{ status: string }[]>`
@@ -505,7 +506,7 @@ for (const fault of ['none', 'listener', 'renewal'] as const) {
 				}
 
 				// The application is closed: inspect through an independent connection.
-				const inspection = new SQL({ url: database.url, max: 1 });
+				const inspection = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 				try {
 					const [row] = await inspection<

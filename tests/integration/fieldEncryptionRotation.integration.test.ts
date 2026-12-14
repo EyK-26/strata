@@ -23,6 +23,7 @@ import { Schema } from '@getstrata/core/database/schema';
 import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import {
@@ -543,7 +544,7 @@ test('restricted-role Postgres RLS batches serialize, bind tenant checkpoints an
 
 	const { SQL } = await import('bun');
 
-	const owner = new SQL(admin);
+	const owner = new SQL(postgresUrlOptions(admin));
 
 	const schema = `rotate_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -676,7 +677,7 @@ test('Postgres published entrypoints resume and serialize maintenance batches ac
 
 		const { resolve } = await import('node:path');
 
-		const root = new SQL(admin);
+		const root = new SQL(postgresUrlOptions(admin));
 
 		const consumerDirectory = await mkdtemp(join(tmpdir(), 'rotation-published-consumer-'));
 
@@ -692,7 +693,7 @@ test('Postgres published entrypoints resume and serialize maintenance batches ac
 
 		try {
 			await root.unsafe(`CREATE DATABASE ${database}`);
-			db = new SQL(url.toString());
+			db = new SQL(postgresUrlOptions(url.toString()));
 			await createFieldEncryptionRotationMigration('rotation', 'pgsql').up(db);
 			await Schema.run(db, 'pgsql', (schema) => {
 				schema.create(table.name, (t) => {
@@ -807,7 +808,7 @@ test('explicit development fresh reset drops populated checkpoints while rollbac
 				const { freshDatabase, migrateDatabase, rollbackDatabase } =
 					await import('@getstrata/core/database/migrations/runner');
 
-				const db = new SQL(isolated.url, { max: 1 });
+				const db = new SQL({ ...postgresUrlOptions(isolated.url), max: 1 });
 
 				const migration = createFieldEncryptionRotationMigration('rotation', 'pgsql');
 
@@ -885,7 +886,7 @@ test('Postgres encryption-key rotation preserves account lookups and MFA', async
 
 test('PostgreSQL checkpoint completion is BOOLEAN NOT NULL with a native false default', () =>
 	withIsolatedPostgres(async (fixture) => {
-		const database = new SQL(fixture.url);
+		const database = new SQL(postgresUrlOptions(fixture.url));
 
 		try {
 			await createFieldEncryptionRotationMigration('boolean-contract', 'pgsql').up(database);

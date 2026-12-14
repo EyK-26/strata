@@ -10,6 +10,7 @@ import type {
 	SqlStatement,
 } from '../../src/core/database/driverPorts';
 import { type NativeControl, nativeTransaction } from '../../src/core/database/nativeTransactions';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 type Step = Readonly<{
@@ -435,7 +436,7 @@ test('raw branch and concurrent pin guards reject before executing native work',
 
 test('actual PostgreSQL deferred constraint failing COMMIT stays unproven and the acknowledged rollback recovers', async () => {
 	await withIsolatedPostgres(async (isolated) => {
-		const sql = new SQL({ url: isolated.url, max: 1 });
+		const sql = new SQL({ ...postgresUrlOptions(isolated.url), max: 1 });
 
 		const connection = await sql.reserve();
 

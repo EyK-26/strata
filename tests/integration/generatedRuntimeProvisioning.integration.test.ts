@@ -15,6 +15,7 @@ import {
 } from '../../packages/strata-starter/src/generate.ts';
 import { collectSpawnOutput } from '../../scripts/bun-test-output.ts';
 import { candidatePackage } from '../../scripts/candidate-packages.ts';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createOperationsRole } from '../helpers/operationsRole';
 import { installQualificationNotes } from '../helpers/qualificationNotes';
@@ -54,7 +55,7 @@ for (const [frontend, auth, tenancy] of [
 				throw new Error('Missing fixture admin URL');
 			}
 
-			const control = new SQL(adminUrl);
+			const control = new SQL(postgresUrlOptions(adminUrl));
 
 			let owner: SQL | undefined;
 
@@ -74,7 +75,7 @@ for (const [frontend, auth, tenancy] of [
 				const url = new URL(adminUrl);
 
 				url.pathname = `/${name}`;
-				owner = new SQL(url.href);
+				owner = new SQL(postgresUrlOptions(url.href));
 
 				if (tenancy === 'rls') {
 					operations = await createOperationsRole(url.href);
@@ -379,7 +380,7 @@ try {
 						}
 					}
 
-					const runtime = new SQL(url.href);
+					const runtime = new SQL(postgresUrlOptions(url.href));
 
 					try {
 						expect((await runtime.unsafe('SELECT 1 AS ok'))[0].ok).toBe(1);

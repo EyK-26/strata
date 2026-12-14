@@ -21,6 +21,7 @@ import { defaultLayers } from '../../packages/strata-starter/src/presets';
 import { renderStarterSchemaMigration } from '../../packages/strata-starter/src/renderMigrations';
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { acknowledgeAuditLogs } from '../../src/core/audit/exportStore';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import {
@@ -466,7 +467,7 @@ for (const tenancy of ['none', 'rls'] as const) {
 					),
 				).rejects.toThrow('Cannot roll back audit_log while it contains data.');
 
-				observer = new SQL(database.url, { max: 1 });
+				observer = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 				const activity = observer;
 
 				const batches: Array<Array<{ event_id: string; payload: Record<string, unknown> }>> = [];

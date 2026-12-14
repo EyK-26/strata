@@ -8,6 +8,7 @@ import { DATABASE_SESSION_TOKEN } from '@getstrata/core/database/tokens';
 import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createRawPostgresPoolFromNative } from '../../src/core/database/rawPostgres';
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -230,7 +231,7 @@ test('transaction options snapshot and reject invalid inputs before admission', 
 
 test('native pre-COMMIT loss proves rollback after physical disposal', async () => {
 	await withIsolatedPostgres(async (isolated) => {
-		const control = new SQL(isolated.url, { max: 1 });
+		const control = new SQL({ ...postgresUrlOptions(isolated.url), max: 1 });
 
 		const app = createApplication({
 			providers: [],
@@ -288,9 +289,9 @@ test('native pre-COMMIT loss proves rollback after physical disposal', async () 
 
 test('applied COMMIT with a lost acknowledgement stays unknown after rollback', async () => {
 	await withIsolatedPostgres(async (isolated) => {
-		const native = new SQL(isolated.url, { max: 1 });
+		const native = new SQL({ ...postgresUrlOptions(isolated.url), max: 1 });
 
-		const control = new SQL(isolated.url, { max: 1 });
+		const control = new SQL({ ...postgresUrlOptions(isolated.url), max: 1 });
 
 		const lost = new Error('COMMIT acknowledgement lost');
 

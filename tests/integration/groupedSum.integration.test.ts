@@ -5,6 +5,7 @@ import { defineRepository } from '@getstrata/core/database/definitions';
 import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 type Line = {
@@ -30,7 +31,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 
 		const name = `grouped_sum_${crypto.randomUUID().replaceAll('-', '')}`;
 
-		const control = new SQL(adminUrl);
+		const control = new SQL(postgresUrlOptions(adminUrl));
 
 		let created = false;
 
@@ -45,7 +46,7 @@ test.skipIf(!adminUrl || !restrictedUrl)(
 				r = new URL(restrictedUrl);
 
 			a.pathname = r.pathname = `/${name}`;
-			admin = new SQL(a.href);
+			admin = new SQL(postgresUrlOptions(a.href));
 			const repository = defineRepository({
 				name: 'lines.repository',
 				table: defineTable<Line, 'id'>({

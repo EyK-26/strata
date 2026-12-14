@@ -6,6 +6,7 @@ import {
 	assertOperationsDatabase,
 	resolveOperationsDatabase,
 } from '../../src/bootstrap/operationsDatabase.ts';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole.ts';
 import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture.ts';
 
@@ -84,7 +85,7 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 					assertOperationsDatabase(
 						options,
 						() => {
-							const sql = new SQL({ url, max: 1 });
+							const sql = new SQL({ ...postgresUrlOptions(url), max: 1 });
 
 							return {
 								unsafe: (query, params) => sql.unsafe(query, params ?? []),
@@ -102,7 +103,7 @@ describe.skipIf(!loopback)('operations database isolated PostgreSQL roles', () =
 				ALTER TABLE operations_visible FORCE ROW LEVEL SECURITY;
 				GRANT SELECT ON operations_visible TO ${role}, ${fixture.runtimeRole}`);
 
-			const connected = new SQL({ url: operations.href, max: 1 });
+			const connected = new SQL({ ...postgresUrlOptions(operations.href), max: 1 });
 
 			try {
 				expect(await fixture.runtime.unsafe('SELECT id FROM operations_visible')).toHaveLength(0);

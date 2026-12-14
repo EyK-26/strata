@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { fixtureDatabaseTarget, fixtureDatabaseUrl } from '../../src/db/fixtureSchemaOwner';
 import { fixtureDatabaseReachable } from '../helpers/resetFixtureDatabase';
 import { restoreEnvVar } from '../helpers/restoreEnv';
@@ -174,7 +175,7 @@ test('private PostgreSQL commands retain 40 migrations, 3 seeders, command rollb
 		throw new Error('MIGRATION_DATABASE_URL required');
 	}
 
-	const control = new SQL({ url: process.env.MIGRATION_DATABASE_URL, max: 1 });
+	const control = new SQL({ ...postgresUrlOptions(process.env.MIGRATION_DATABASE_URL), max: 1 });
 
 	const name = `owned_fixture_${crypto.randomUUID().replaceAll('-', '')}_test`;
 
@@ -207,8 +208,8 @@ test('private PostgreSQL commands retain 40 migrations, 3 seeders, command rollb
 		created = true;
 		await control.unsafe(`CREATE DATABASE ${decoyName}`);
 		decoyCreated = true;
-		decoy = new SQL({ url: decoyUrl.href, max: 1 });
-		db = new SQL({ url: url.href, max: 1 });
+		decoy = new SQL({ ...postgresUrlOptions(decoyUrl.href), max: 1 });
+		db = new SQL({ ...postgresUrlOptions(url.href), max: 1 });
 		const absent = await command(url.href, 'await m.getMigrationStatus()', false);
 
 		expect(absent.stderr).toContain('framework_migrations');
@@ -382,7 +383,7 @@ test('private PostgreSQL commands retain 40 migrations, 3 seeders, command rollb
 
 		restrictedUrl.username = role;
 		restrictedUrl.password = 'owned-only-test-password';
-		restricted = new SQL({ url: restrictedUrl.href, max: 1 });
+		restricted = new SQL({ ...postgresUrlOptions(restrictedUrl.href), max: 1 });
 		expect((await restricted.unsafe('SELECT count(*)::int AS n FROM organization'))[0].n).toBe(0);
 		await restricted.unsafe("SELECT set_config('app.tenant_id','1',false)");
 		expect((await restricted.unsafe('SELECT count(*)::int AS n FROM organization'))[0].n).toBe(2);
@@ -448,7 +449,7 @@ test('two real fixture processes contend on the selected transaction advisory lo
 		throw new Error('MIGRATION_DATABASE_URL required');
 	}
 
-	const control = new SQL({ url: process.env.MIGRATION_DATABASE_URL, max: 1 });
+	const control = new SQL({ ...postgresUrlOptions(process.env.MIGRATION_DATABASE_URL), max: 1 });
 
 	const name = `owned_fixture_lock_${crypto.randomUUID().replaceAll('-', '')}_test`;
 

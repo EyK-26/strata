@@ -14,6 +14,8 @@ import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { runQueueJob } from '@getstrata/core/queue/jobRunner';
 import type { FailedJobId } from '@getstrata/core/queue/types';
 
+import { postgresUrlOptions } from '../../../src/core/database/postgresNative';
+
 const jobRegistry = new JobRegistry();
 
 import { createQueueWorkerTransport } from '@getstrata/core/queue/queueWorkerTransport';
@@ -553,7 +555,7 @@ test('queue worker factory failure retains unknown acquisition and never fabrica
 
 	const nativeDatabase = await createIsolatedPostgres('b5_factory');
 
-	const seed = new SQL({ url: nativeDatabase.url, max: 1 });
+	const seed = new SQL({ ...postgresUrlOptions(nativeDatabase.url), max: 1 });
 
 	await seed.unsafe('CREATE TABLE factory_owned (id INTEGER PRIMARY KEY)');
 	await seed.unsafe('INSERT INTO factory_owned VALUES (19)');
@@ -570,7 +572,7 @@ test('queue worker factory failure retains unknown acquisition and never fabrica
 		queueServices: persistence.services,
 		createWorker: () => {
 			factories++;
-			native = new SQL({ url: nativeDatabase.url, max: 1 });
+			native = new SQL({ ...postgresUrlOptions(nativeDatabase.url), max: 1 });
 			throw failure;
 		},
 	});

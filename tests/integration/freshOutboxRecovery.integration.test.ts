@@ -11,6 +11,7 @@ import { Schema } from '@getstrata/core/database/schema';
 import { createOutboxMigration } from '@getstrata/core/events/outbox';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 type Driver = 'pgsql';
@@ -18,7 +19,7 @@ type Driver = 'pgsql';
 async function fixture(driver: Driver, run: (db: MigrationDatabase) => Promise<void>) {
 	return runWithSqlDialect(driver, () =>
 		withIsolatedPostgres(async (database) => {
-			const db = new SQL(database.url);
+			const db = new SQL(postgresUrlOptions(database.url));
 
 			try {
 				await run(db);

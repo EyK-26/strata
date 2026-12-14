@@ -5,6 +5,7 @@ import type { MigrationDatabase } from '@getstrata/core/database/migrations/type
 import { Schema } from '@getstrata/core/database/schema';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import fixtureMigration from '../../src/db/migrations/0038_add_failed_job_identity';
 import migration from '../fixtures/migrations/failedJobIdentity';
 
@@ -50,7 +51,7 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 			throw new Error('Missing test database URL');
 		}
 
-		const control = new SQL(url);
+		const control = new SQL(postgresUrlOptions(url));
 
 		const name = `failed_identity_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -61,7 +62,7 @@ test.skipIf(!process.env.MIGRATION_DATABASE_URL)(
 			const target = new URL(url);
 
 			target.pathname = `/${name}`;
-			db = new SQL(target.href);
+			db = new SQL(postgresUrlOptions(target.href));
 			await upgrade(db);
 			await fixtureMigration.up(db);
 			expect(

@@ -5,6 +5,7 @@ import FailedJobService from '@getstrata/core/queue/failedJobService';
 import { grantPostgresAppRolePrivileges } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 test('native PostgreSQL retains JSONB object storage, restricted-role replay and legacy string recovery', async () => {
@@ -15,7 +16,7 @@ test('native PostgreSQL retains JSONB object storage, restricted-role replay and
 		throw new Error('Owned migration and runtime PostgreSQL URLs are required.');
 	}
 
-	const control = new SQL({ url: process.env.MIGRATION_DATABASE_URL, max: 1 });
+	const control = new SQL({ ...postgresUrlOptions(process.env.MIGRATION_DATABASE_URL), max: 1 });
 
 	const database = `owned_failed_json_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -31,7 +32,7 @@ test('native PostgreSQL retains JSONB object storage, restricted-role replay and
 		const adminUrl = new URL(process.env.MIGRATION_DATABASE_URL);
 
 		adminUrl.pathname = `/${database}`;
-		owner = new SQL({ url: adminUrl.href, max: 1 });
+		owner = new SQL({ ...postgresUrlOptions(adminUrl.href), max: 1 });
 		await owner.unsafe(
 			"CREATE TABLE failed_job(id SERIAL PRIMARY KEY,job_name TEXT NOT NULL,job_id TEXT,handoff TEXT,payload JSONB NOT NULL DEFAULT '{}'::jsonb,exception TEXT NOT NULL,failed_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
 		);

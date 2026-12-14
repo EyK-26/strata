@@ -5,13 +5,14 @@ import { getMigrationStatus, migrateDatabase } from '@getstrata/core/database/mi
 import type { Migration } from '@getstrata/core/database/migrations/types';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 test('migration status reports missing history without creating it', async () => {
 	return withIsolatedPostgres(
 		(database) =>
 			runWithSqlDialect('pgsql', async () => {
-				const db = new SQL(database.url, { max: 1 });
+				const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 				try {
 					await expect(getMigrationStatus(db, [])).rejects.toThrow(/framework_migrations/);
@@ -31,7 +32,7 @@ test('migration status reads existing history under read-only admission', async 
 	return withIsolatedPostgres(
 		(database) =>
 			runWithSqlDialect('pgsql', async () => {
-				const db = new SQL(database.url, { max: 1 });
+				const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 				let calls = 0;
 

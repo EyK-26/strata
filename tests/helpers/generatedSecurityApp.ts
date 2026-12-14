@@ -10,6 +10,7 @@ import {
 	resolveTemplateRoot,
 } from '../../packages/strata-starter/src/generate.ts';
 import { candidatePackage } from '../../scripts/candidate-packages';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 
 import { GeneratedSecurityAppOwner } from './generatedSecurityAppOwner';
 import { fixtureLayers, parseFixtureArgs, publishedStarterArgs } from './starterFixture.ts';
@@ -113,7 +114,7 @@ export async function createGeneratedSecurityApp(
 
 		controlUrl.pathname = '/postgres';
 		owner.connectionAttempted = true;
-		const control = new SQL(controlUrl.href);
+		const control = new SQL(postgresUrlOptions(controlUrl.href));
 
 		owner.postgres = control;
 
@@ -206,7 +207,7 @@ export async function createGeneratedSecurityApp(
 				`CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`,
 			);
 			owner.roleState = 'acquired';
-			const target = new SQL(admin.href, { max: 1 });
+			const target = new SQL({ ...postgresUrlOptions(admin.href), max: 1 });
 
 			try {
 				const migrationRole = `"${decodeURIComponent(admin.username).replaceAll('"', '""')}"`;

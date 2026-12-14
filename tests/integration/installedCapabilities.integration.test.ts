@@ -16,6 +16,7 @@ import {
 	layersFromFlags,
 	parseCreateStrataArgs,
 } from '../../packages/strata-starter/src/parseArgs.ts';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 type Migration = Parameters<typeof migrateDatabase>[1][number];
@@ -27,7 +28,7 @@ for (const tenancy of ['none', 'rls']) {
 
 			const app = join(root, 'shop');
 
-			const database = new SQL(url);
+			const database = new SQL(postgresUrlOptions(url));
 
 			const templateRoot = resolveTemplateRoot();
 

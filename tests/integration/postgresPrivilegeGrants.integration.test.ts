@@ -6,6 +6,7 @@ import {
 } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { type PostgresSql, quoteSqlLiteral } from '../../src/core/tenant/postgresAppRole';
 
 const adminUrl = process.env.MIGRATION_DATABASE_URL;
@@ -25,7 +26,7 @@ test.skipIf(!adminUrl)(
 
 		const password = crypto.randomUUID();
 
-		const control = new SQL({ url: adminUrl, max: 1 });
+		const control = new SQL({ ...postgresUrlOptions(adminUrl), max: 1 });
 
 		const createdRoles: string[] = [];
 
@@ -45,12 +46,15 @@ test.skipIf(!adminUrl)(
 			const target = new URL(adminUrl);
 
 			target.pathname = `/${database}`;
-			const admin = new SQL({ url: target.href, max: 1 });
+			const admin = new SQL({ ...postgresUrlOptions(target.href), max: 1 });
 
 			clients.push(admin);
 			target.username = ownerRole;
 			target.password = password;
-			const delegated = Array.from({ length: 8 }, () => new SQL({ url: target.href, max: 1 }));
+			const delegated = Array.from(
+				{ length: 8 },
+				() => new SQL({ ...postgresUrlOptions(target.href), max: 1 }),
+			);
 
 			clients.push(...delegated);
 			const real = delegated[0];
@@ -125,7 +129,7 @@ test.skipIf(!adminUrl)(
 			const appUrl = new URL(target.href);
 
 			appUrl.username = appRole;
-			const app = new SQL({ url: appUrl.href, max: 1 });
+			const app = new SQL({ ...postgresUrlOptions(appUrl.href), max: 1 });
 
 			clients.push(app);
 			await app.unsafe(

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../src/core/database/postgresNative';
 import { createGeneratedSecurityApp } from '../tests/helpers/generatedSecurityApp';
 import { installQualificationNotes } from '../tests/helpers/qualificationNotes';
 
@@ -194,7 +195,8 @@ async function run(args: string[], runtimeOnly = false) {
 }
 
 const contract = `import assert from "node:assert/strict";
-import { SQL } from "bun";
+import type { SQL } from "bun";
+import { createBunSqlPool } from "@getstrata/core/database/bunSql";
 import type { Application } from "@getstrata/core/contracts/application";
 import { failedJobRepository } from "@getstrata/core/queue/failedJobRepository";
 import {BaseRepository} from '@getstrata/core/database/baseRepository';
@@ -211,7 +213,7 @@ const futureNotes=defineRepository({
 let owner:Application|undefined;let sql:SQL|undefined;const errors:unknown[]=[];
 try {
   const app = await bootstrapApp({migrate:false,mode:'command',persistence:{repositories:[futureNotes]},onConstructed:application=>{owner=application;return undefined;}});
-  sql = new SQL({ url: process.env.DATABASE_URL!, max: 1 });
+  sql = createBunSqlPool({ url: process.env.DATABASE_URL!, max: 1 });
   const [identity] = await sql.unsafe<
     { current_user: string; rolsuper: boolean; rolbypassrls: boolean; rolcreatedb:boolean; rolcreaterole:boolean; rolinherit:boolean }[]
   >("SELECT current_user,rolsuper,rolbypassrls,rolcreatedb,rolcreaterole,rolinherit FROM pg_roles WHERE rolname=current_user");
@@ -320,7 +322,7 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 try {
 	checkInterrupted();
-	admin = new SQL({ url: fixture.migrationUrl, max: 1 });
+	admin = new SQL({ ...postgresUrlOptions(fixture.migrationUrl), max: 1 });
 	assert.equal(decodeURIComponent(runtime.username), 'strata_app');
 	const cli = join(fixture.app, 'node_modules/.bin/strata');
 
@@ -428,7 +430,7 @@ const migration: Migration = { name:${JSON.stringify(file.slice(0, -3))}, async 
 		let restored: SQL | undefined;
 
 		try {
-			restored = new SQL({ url: fixture.runtimeUrl, max: 1 });
+			restored = new SQL({ ...postgresUrlOptions(fixture.runtimeUrl), max: 1 });
 			const [identity] = await restored.unsafe<{ current_user: string }[]>('SELECT current_user');
 
 			assert.equal(

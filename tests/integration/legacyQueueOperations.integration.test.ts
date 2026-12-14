@@ -19,11 +19,12 @@ import { SQL } from 'bun';
 
 import { bootQueueApplication } from '../../src/cli/commands/queueApplication';
 import { scheduleRunCommand } from '../../src/cli/commands/scheduleRun';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 test('legacy queue and scheduler retain operations and tenant job authority', () =>
 	withIsolatedPostgres(async (database) => {
-		const admin = new SQL({ url: database.url, max: 1 });
+		const admin = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		const suffix = crypto.randomUUID().replaceAll('-', '').slice(0, 20);
 

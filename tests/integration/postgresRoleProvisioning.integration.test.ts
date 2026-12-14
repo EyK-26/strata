@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 import { SQL } from 'bun';
 
 import { renderPostgresAppRoleInitSql } from '../../packages/strata-starter/src/renderEnv.ts';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import {
 	ensurePostgresAppRole,
 	postgresAppRoleSql,
@@ -25,7 +26,7 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		const url = new URL(adminUrl);
 
 		url.pathname = `/${database}`;
-		const sql = new SQL({ url: url.href, max: 1, connectionTimeout: 5 });
+		const sql = new SQL({ ...postgresUrlOptions(url.href), max: 1, connectionTimeout: 5 });
 
 		clients.push(sql);
 
@@ -46,7 +47,7 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		url.pathname = `/${database}`;
 		url.username = role;
 		url.password = password;
-		const runtime = new SQL({ url: url.href, max: 1, connectionTimeout: 5 });
+		const runtime = new SQL({ ...postgresUrlOptions(url.href), max: 1, connectionTimeout: 5 });
 
 		try {
 			const [row] = await runtime.unsafe<
@@ -94,7 +95,7 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 	}
 
 	beforeAll(async () => {
-		control = new SQL(adminUrl);
+		control = new SQL(postgresUrlOptions(adminUrl));
 		for (const database of databases) {
 			await control.unsafe(`CREATE DATABASE ${database}`);
 		}
@@ -106,6 +107,7 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		// Remove only fixture objects, including default ACL dependencies in both databases.
 		for (const database of databases) {
 			const cleanup = new SQL({
+				database,
 				url: (() => {
 					const url = new URL(adminUrl);
 
@@ -381,7 +383,7 @@ describe.skipIf(!adminUrl)('real Postgres cluster-wide role provisioning', () =>
 		url.pathname = `/${databases[0]}`;
 		url.username = config.role;
 		url.password = config.password;
-		const runtime = new SQL(url.href);
+		const runtime = new SQL(postgresUrlOptions(url.href));
 
 		try {
 			const failure = await ensurePostgresAppRole(runtime, config).then(

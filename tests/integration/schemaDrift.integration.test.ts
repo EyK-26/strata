@@ -3,11 +3,12 @@ import { expect, test } from 'bun:test';
 import { Schema } from '@getstrata/core/database/schema';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 test('schema creation rejects drift and concurrent indexes report conflicting definitions', () =>
 	withIsolatedPostgres(async (database) => {
-		const db = new SQL(database.url, { max: 1 });
+		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
 			await db.unsafe('CREATE TABLE orders (id integer primary key, total integer)');

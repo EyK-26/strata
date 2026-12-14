@@ -4,6 +4,8 @@ import { strict as assert } from 'node:assert';
 import { Schema } from '@getstrata/core/database/schema';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+
 const url = process.env.MIGRATION_DATABASE_URL;
 
 const databaseTest = url ? test : test.skip;
@@ -15,7 +17,7 @@ databaseTest(
 			throw new Error('MIGRATION_DATABASE_URL is required.');
 		}
 
-		const control = new SQL(url);
+		const control = new SQL(postgresUrlOptions(url));
 
 		const name = `schema_contract_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -26,7 +28,7 @@ databaseTest(
 			const target = new URL(url);
 
 			target.pathname = `/${name}`;
-			db = new SQL(target.href);
+			db = new SQL(postgresUrlOptions(target.href));
 			await Schema.run(db, 'pgsql', (schema) => {
 				schema.create('orders', (table) => {
 					table.integer('tenant_id');
@@ -123,7 +125,7 @@ async function createBindings(db: MigrationDatabase, driver: DatabaseDriver) {
 
 test('PostgreSQL enforces generated composite bindings, uniqueness, checks and indexes', () =>
 	withIsolatedPostgres(async (database) => {
-		const db = new SQL(database.url, { max: 1 });
+		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
 			await createBindings(db, 'pgsql');

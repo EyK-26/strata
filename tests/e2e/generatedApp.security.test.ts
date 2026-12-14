@@ -10,6 +10,7 @@ import { absoluteTemporarySignedUrl } from '@getstrata/core/http/signedUrl';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 import { waitForHealthStatus } from '../helpers/healthProbeExpiry';
 import { jsonCsrfHeaders } from '../helpers/jsonCsrf';
@@ -229,7 +230,7 @@ beforeAll(async () => {
 		throw new Error('MIGRATION_DATABASE_URL is required for fixture setup');
 	}
 
-	sql = new Bun.SQL(migrationUrl);
+	sql = new Bun.SQL(postgresUrlOptions(migrationUrl));
 	mainApp = await startOwned();
 	const server = mainApp.server;
 
@@ -1267,7 +1268,7 @@ describe('Generated application security', () => {
 			roleCreated = true;
 			await sql.unsafe(`GRANT CONNECT ON DATABASE ${database} TO ${role}`);
 			await sql.unsafe(`GRANT USAGE ON SCHEMA public TO ${role}`);
-			credentialProbe = new Bun.SQL(stagingUrl.toString());
+			credentialProbe = new Bun.SQL(postgresUrlOptions(stagingUrl.toString()));
 			probeClosed = false;
 			const rows = await credentialProbe.unsafe(
 				'SELECT current_user AS rolname, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname=current_user',
@@ -1881,7 +1882,7 @@ describe('Generated application security', () => {
 
 			probeUrl.username = role;
 			probeUrl.password = password;
-			probe = new Bun.SQL(probeUrl.toString());
+			probe = new Bun.SQL(postgresUrlOptions(probeUrl.toString()));
 			probeClosed = false;
 			await probe.begin(async (appSql) => {
 				await appSql.unsafe("SELECT set_config('app.tenant_id', $1, false)", ['1']);

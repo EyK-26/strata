@@ -4,11 +4,12 @@ import { createOutboxMigration } from '@getstrata/core/events/outbox';
 import { generatedRlsBootstrapSql } from '@getstrata/core/tenant/enableTenantRls';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 test('a restricted request role cannot expand tenant visibility with the blanket bypass setting', () =>
 	withIsolatedPostgres(async (database) => {
-		const admin = new SQL({ url: database.url, max: 1 });
+		const admin = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
 			await admin.unsafe('CREATE TABLE notes (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL)');

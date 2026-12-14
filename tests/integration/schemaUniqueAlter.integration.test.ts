@@ -3,11 +3,12 @@ import { expect, test } from 'bun:test';
 import { Schema } from '@getstrata/core/database/schema';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 test('PostgreSQL applies column-level ALTER uniqueness together with the rest of its schema plan', () =>
 	withIsolatedPostgres(async (database) => {
-		const db = new SQL(database.url, { max: 1 });
+		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
 			await Schema.run(db, 'pgsql', (schema) => {
@@ -48,7 +49,7 @@ test('PostgreSQL applies column-level ALTER uniqueness together with the rest of
 
 test('explicit unique-index addition preserves populated rows, nullable identities, constraints and rollback', () =>
 	withIsolatedPostgres(async (database) => {
-		const db = new SQL(database.url, { max: 1 });
+		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
 			await Schema.run(db, 'pgsql', (schema) => {
@@ -110,7 +111,7 @@ test('explicit unique-index addition preserves populated rows, nullable identiti
 
 test('CREATE retains column-level UUID uniqueness', () =>
 	withIsolatedPostgres(async (database) => {
-		const db = new SQL(database.url, { max: 1 });
+		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
 			await Schema.run(db, 'pgsql', (schema) => {

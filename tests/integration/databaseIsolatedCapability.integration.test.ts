@@ -9,6 +9,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
 
 import { assertOwnedSession, DATABASE_OWNERSHIP_TOKEN } from '../../src/core/database/ormInternal';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
@@ -37,7 +38,7 @@ test('Postgres isolated sessions share the registry and retain separate ownershi
 			}),
 		});
 
-		const control = new SQL(fixture.url);
+		const control = new SQL(postgresUrlOptions(fixture.url));
 
 		const pids: number[] = [];
 

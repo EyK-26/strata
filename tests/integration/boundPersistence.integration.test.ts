@@ -14,6 +14,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { runWithScopedTenantTransaction } from '@getstrata/core/tenant/databaseTenantContext';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createScopedPolicy } from '../../src/core/tenant/scopedDatabasePolicy';
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
@@ -34,7 +35,7 @@ test('BP8 native PostgreSQL scoped policy joins descendant SQL, restores before 
 	const adminUrl = process.env.MIGRATION_DATABASE_URL;
 
 	assert.ok(adminUrl, 'The owned PostgreSQL fixture must supply its separate admin setup URL');
-	const admin = new SQL(adminUrl);
+	const admin = new SQL(postgresUrlOptions(adminUrl));
 
 	const scratch = `bound_policy_${crypto.randomUUID().replaceAll('-', '')}`;
 

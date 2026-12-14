@@ -14,6 +14,7 @@ import { generateRecoveryCodes, hashRecoveryCode } from '@getstrata/core/securit
 import { generateTotp } from '@getstrata/core/security/totp';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
@@ -78,7 +79,7 @@ for (const driver of ['pgsql'] as const) {
 
 			const name = `mfa_claim_${crypto.randomUUID().replaceAll('-', '')}`;
 
-			const control = new SQL(source);
+			const control = new SQL(postgresUrlOptions(source));
 
 			let created = false;
 
@@ -124,7 +125,7 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 
 		const name = `mfa_rls_${crypto.randomUUID().replaceAll('-', '')}`;
 
-		const control = new SQL(rlsAdmin);
+		const control = new SQL(postgresUrlOptions(rlsAdmin));
 
 		let created = false;
 
@@ -139,7 +140,7 @@ test.skipIf(!rlsAdmin || !rlsRuntime)(
 				r = new URL(rlsRuntime);
 
 			a.pathname = r.pathname = `/${name}`;
-			admin = new SQL(a.href);
+			admin = new SQL(postgresUrlOptions(a.href));
 			const owner = await createNativePersistenceApplication({
 				default: 'main',
 				connections: { main: { driver: 'pgsql', url: r.href, max: 2 } },

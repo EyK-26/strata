@@ -11,6 +11,7 @@ import { defineTable } from '@getstrata/core/database/table';
 import { SQL } from 'bun';
 
 import type { DatabaseConnection } from '../../src/core/database/connectionContracts';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withBoundDatabase } from '../helpers/boundRepositoryHarness';
 import { defined } from '../helpers/defined';
 
@@ -38,7 +39,7 @@ for (const driver of ['pgsql'] as const) {
 						throw new Error('A disposable migration administrator URL is required.');
 					}
 
-					const controlPool = new SQL(url);
+					const controlPool = new SQL(postgresUrlOptions(url));
 
 					control = {
 						async unsafe<T>(sql: string, params: readonly unknown[] = []) {
@@ -54,7 +55,7 @@ for (const driver of ['pgsql'] as const) {
 					target.pathname = `/${name}`;
 					persistenceUrl = target.href;
 
-					const pool = new SQL(target.href);
+					const pool = new SQL(postgresUrlOptions(target.href));
 
 					db = {
 						async unsafe<T>(sql: string, params: readonly unknown[] = []) {

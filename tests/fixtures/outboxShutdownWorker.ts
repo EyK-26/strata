@@ -15,6 +15,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createIsolatedPostgres, isolatedConnection } from '../helpers/isolatedPostgres';
 
 if (process.argv.includes('--boot-failure')) {
@@ -88,7 +89,7 @@ app = createApplication({
 					drain: async () => {
 						if (!settled)
 							throw new Error('Infrastructure drained before actual listener settlement');
-						const inspection = new SQL({ url: isolated.url, max: 1 });
+						const inspection = new SQL({ ...postgresUrlOptions(isolated.url), max: 1 });
 						try {
 							const [row] = await inspection<{ status: string }[]>`
 								SELECT status FROM strata_outbox_delivery`;

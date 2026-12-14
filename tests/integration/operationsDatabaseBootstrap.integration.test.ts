@@ -11,6 +11,7 @@ import { createServiceToken } from '@getstrata/core/contracts/token';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 async function identity(database: SelectedSession) {
@@ -32,9 +33,9 @@ test('bootstrap isolates operations tenancy, audit and metrics from the tenant a
 
 	const root = await mkdtemp(join(tmpdir(), 'strata-operations-'));
 
-	const control = new SQL(migrationUrl, { max: 1 });
+	const control = new SQL({ ...postgresUrlOptions(migrationUrl), max: 1 });
 
-	const admin = new SQL(database.url, { max: 1 });
+	const admin = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 	const suffix = crypto.randomUUID().replaceAll('-', '').slice(0, 20);
 

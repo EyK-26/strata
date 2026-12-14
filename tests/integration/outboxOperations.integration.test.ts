@@ -15,6 +15,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
@@ -41,7 +42,7 @@ async function withOperations(
 }
 
 async function operationsFixture(url: string) {
-	const admin = new SQL({ url, max: 2 });
+	const admin = new SQL({ ...postgresUrlOptions(url), max: 2 });
 
 	const suffix = crypto.randomUUID().replaceAll('-', '');
 

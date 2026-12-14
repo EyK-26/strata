@@ -21,6 +21,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { SQL } from 'bun';
 
 import { prepareRegistry, snapshotRegistry } from '../../src/core/database/modelRegistry';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createDatabaseSession } from '../../src/core/database/sessionFactory';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { isolatedConnection, withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -123,7 +124,7 @@ async function fixture(
 	}) => Promise<void>,
 ) {
 	await withIsolatedPostgres(async (isolated) => {
-		const seed = new SQL(isolated.url, { max: 1 });
+		const seed = new SQL({ ...postgresUrlOptions(isolated.url), max: 1 });
 
 		try {
 			await seed.unsafe(`CREATE TABLE boundary_costs (

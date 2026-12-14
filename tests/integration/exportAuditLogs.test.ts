@@ -8,6 +8,7 @@ import {
 import { SQL } from 'bun';
 
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
 const originalFetch = globalThis.fetch;
@@ -185,7 +186,7 @@ describe('createAuditExporter', () => {
 			throw new Error('The real Postgres fixture is required.');
 		}
 
-		const observer = new SQL(databaseUrl);
+		const observer = new SQL(postgresUrlOptions(databaseUrl));
 
 		try {
 			process.env.SIEM_EXPORT_URL = 'http://1.1.1.1/siem-transaction-boundary';

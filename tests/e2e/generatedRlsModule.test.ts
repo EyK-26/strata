@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { encryptionKeyring } from '../helpers/encryptionKeyring';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
 import { postgresAdminTest } from '../helpers/infrastructure';
@@ -27,9 +28,9 @@ postgresAdminTest(
 			'--no-metrics',
 		]);
 
-		const admin = new SQL(fixture.migrationUrl);
+		const admin = new SQL(postgresUrlOptions(fixture.migrationUrl));
 
-		const runtime = new SQL(fixture.runtimeUrl);
+		const runtime = new SQL(postgresUrlOptions(fixture.runtimeUrl));
 
 		const pepper = 'module-acceptance-only-token-hash-pepper';
 

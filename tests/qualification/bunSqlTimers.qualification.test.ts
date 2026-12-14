@@ -3,10 +3,16 @@ import { describe, expect, test } from 'bun:test';
 import { createBunSqlPool, type CreateBunSqlPoolOptions } from '@getstrata/core/database/bunSql';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+
 // Use independent pools and SELECTs only: no default-connection rebinding,
 // application tables, shortened worker leases or retries of ambiguous writes.
 const factories = [
-	{ name: 'native Bun.SQL', create: (options: CreateBunSqlPoolOptions) => new SQL(options) },
+	{
+		name: 'native Bun.SQL',
+		create: (options: CreateBunSqlPoolOptions) =>
+			new SQL({ ...options, ...postgresUrlOptions(options.url) }),
+	},
 	{ name: 'public createBunSqlPool', create: createBunSqlPool },
 ];
 

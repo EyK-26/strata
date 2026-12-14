@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { migrateDatabase, rollbackDatabase } from '../../src/db/migrations/runner';
 import { seedDatabase } from '../../src/db/seeders/runner';
 import { captureConsole } from '../unit/cli/helpers';
@@ -11,7 +12,7 @@ test('the fixture schema migrates, seeds and rolls back completely in its own da
 		throw new Error('MIGRATION_DATABASE_URL required');
 	}
 
-	const control = new SQL({ url: process.env.MIGRATION_DATABASE_URL, max: 1 });
+	const control = new SQL({ ...postgresUrlOptions(process.env.MIGRATION_DATABASE_URL), max: 1 });
 
 	const name = `seeded_fixture_${crypto.randomUUID().replaceAll('-', '')}_test`;
 
@@ -44,7 +45,7 @@ test('the fixture schema migrates, seeds and rolls back completely in its own da
 			'Seeding 0003_seed_notifications...',
 			'Ran 3 seeder(s).',
 		]);
-		db = new SQL({ url: url.href, max: 1 });
+		db = new SQL({ ...postgresUrlOptions(url.href), max: 1 });
 		const [organizations] = await db.unsafe<{ n: number }[]>(
 			'SELECT count(*)::int AS n FROM organization',
 		);

@@ -7,6 +7,7 @@ import { Schema } from '@getstrata/core/database/schema';
 import type { DatabaseDriver } from '@getstrata/core/database/schema/driver';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 
@@ -132,7 +133,7 @@ test('account-state additive migration and transactional revocation on Postgres'
 		throw new Error('MIGRATION_DATABASE_URL required; run with scripts/with-host-env.sh');
 	}
 
-	const control = new SQL(url);
+	const control = new SQL(postgresUrlOptions(url));
 
 	const name = `account_state_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -145,7 +146,7 @@ test('account-state additive migration and transactional revocation on Postgres'
 		const target = new URL(url);
 
 		target.pathname = `/${name}`;
-		connection = new SQL(target.href, { max: 1 });
+		connection = new SQL({ ...postgresUrlOptions(target.href), max: 1 });
 		const owner = await createNativePersistenceApplication({
 			default: 'main',
 			connections: { main: { driver: 'pgsql', url: target.href, max: 1 } },
@@ -163,7 +164,7 @@ test('account-state additive migration and transactional revocation on Postgres'
 
 test('account-state migration defaults do not require cookie storage', () =>
 	withIsolatedPostgres(async (database) => {
-		const connection = new SQL(database.url, { max: 1 });
+		const connection = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
 			await connection.unsafe('CREATE TABLE users (id INTEGER PRIMARY KEY)');

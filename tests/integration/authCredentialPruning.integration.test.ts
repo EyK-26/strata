@@ -11,6 +11,7 @@ import {
 	renderAuthCredentialIndexesMigration,
 	renderStarterSchemaMigration,
 } from '../../packages/strata-starter/src/renderMigrations';
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import { createNativePersistenceApplication } from '../helpers/nativePersistenceApplication';
 import { createOperationsRole } from '../helpers/operationsRole';
@@ -42,7 +43,7 @@ test('credential pruning rejects an unknown table at schedule creation', () => {
 test('generated credential pruning bounds and retries native RLS deletes', async () => {
 	const isolated = await createIsolatedPostgres('auth_pruning');
 
-	const admin = new SQL(isolated.url);
+	const admin = new SQL(postgresUrlOptions(isolated.url));
 
 	let operations: Awaited<ReturnType<typeof createOperationsRole>> | undefined;
 
@@ -144,7 +145,7 @@ test('generated credential pruning bounds and retries native RLS deletes', async
 		expect(await remaining()).toEqual({ one_time: 2, sessions: 3, tokens: 1003 });
 		await admin.unsafe(`GRANT DELETE ON api_tokens TO ${operations.role}`);
 
-		const lock = new SQL(isolated.url);
+		const lock = new SQL(postgresUrlOptions(isolated.url));
 
 		try {
 			await lock.begin(async (transaction) => {

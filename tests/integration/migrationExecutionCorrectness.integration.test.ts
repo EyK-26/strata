@@ -13,12 +13,13 @@ import {
 import type { Migration, MigrationDatabase } from '@getstrata/core/database/migrations/types';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
 function postgres(work: (db: SQL, url: string) => Promise<void>) {
 	return withIsolatedPostgres(async (database) => {
-		const db = new SQL({ url: database.url, max: 1 });
+		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });
 
 		try {
 			await work(db, database.url);
@@ -138,9 +139,9 @@ for (const transactional of [true, false]) {
 	for (const direction of ['up', 'down'] as const) {
 		test(`concurrent ${transactional ? 'transactional' : 'nontransactional'} ${direction} runners recheck history after the lock`, () =>
 			postgres(async (first, url) => {
-				const second = new SQL({ url, max: 1 });
+				const second = new SQL({ ...postgresUrlOptions(url), max: 1 });
 
-				const oracle = new SQL({ url, max: 1 });
+				const oracle = new SQL({ ...postgresUrlOptions(url), max: 1 });
 
 				const entered = deferred();
 
@@ -314,7 +315,7 @@ test('read-only status includes applied migrations whose definitions are missing
 
 test('interleaved migration runs keep later dependencies in later batches', () =>
 	postgres(async (first, url) => {
-		const second = new SQL({ url, max: 1 });
+		const second = new SQL({ ...postgresUrlOptions(url), max: 1 });
 
 		const firstCommitted = deferred();
 

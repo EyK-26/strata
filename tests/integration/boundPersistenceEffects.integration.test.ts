@@ -25,6 +25,8 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { createScopedPolicy } from '@getstrata/core/tenant/scopedDatabasePolicy';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+
 type Row = { id: number; tenant_id: number; title: string };
 
 function gate() {
@@ -100,7 +102,7 @@ async function fixture(
 		throw new Error('MIGRATION_DATABASE_URL required for owned PG fixture');
 	}
 
-	const control = new SQL({ url: process.env.MIGRATION_DATABASE_URL, max: 1 });
+	const control = new SQL({ ...postgresUrlOptions(process.env.MIGRATION_DATABASE_URL), max: 1 });
 
 	const name = `owned_effect_${crypto.randomUUID().replaceAll('-', '')}`;
 
@@ -126,7 +128,7 @@ async function fixture(
 	try {
 		await control.unsafe(`CREATE DATABASE ${name}`);
 		created = true;
-		owner = new SQL({ url: url.href, max: 1 });
+		owner = new SQL({ ...postgresUrlOptions(url.href), max: 1 });
 		await owner.unsafe(
 			`CREATE TABLE ${table}(id INTEGER PRIMARY KEY,tenant_id INTEGER NOT NULL,title TEXT NOT NULL)`,
 		);

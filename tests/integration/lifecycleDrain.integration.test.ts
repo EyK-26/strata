@@ -4,6 +4,8 @@ import { createWebServer } from '@getstrata/bootstrap/web/server';
 import { LifecycleCoordinator } from '@getstrata/core/lifecycle/gracefulShutdown';
 import { SQL } from 'bun';
 
+import { postgresUrlOptions } from '../../src/core/database/postgresNative';
+
 const restricted = process.env.RLS_TEST_DATABASE_URL ?? process.env.APP_DATABASE_URL;
 
 const migration = process.env.MIGRATION_DATABASE_URL;
@@ -17,9 +19,9 @@ describe.skipIf(!restricted || !migration)(
 					throw new Error('Dedicated databases required');
 				}
 
-				const admin = new SQL(migration);
+				const admin = new SQL(postgresUrlOptions(migration));
 
-				const pool = new SQL({ url: restricted, max: 2 });
+				const pool = new SQL({ ...postgresUrlOptions(restricted), max: 2 });
 
 				const table = `drain_${crypto.randomUUID().replaceAll('-', '')}`;
 
