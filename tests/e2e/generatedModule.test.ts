@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 
 const profiles = [
+	{ name: 'api-token-list-denied-by-policy', flags: ['--auth=token', '--list-grant-only'] },
 	{
 		name: 'cookie-with-web-list-denied-by-policy',
 		flags: ['--auth=cookie', '--with-web', '--list-grant-only'],

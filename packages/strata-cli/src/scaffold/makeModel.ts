@@ -198,8 +198,8 @@ export { ${className} };
 	);
 	console.log(
 		migration
-			? 'Review the generated schema before strata migrate.'
-			: `Next: strata make:migration create_${table}; define schema explicitly before strata migrate.`,
+			? 'Review the generated schema before bun strata migrate.'
+			: `Next: bun strata make:migration create_${table}; define schema explicitly before bun strata migrate.`,
 	);
 }
 

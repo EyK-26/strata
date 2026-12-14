@@ -487,7 +487,7 @@ export default migration;
 	}
 
 	if (listGrantOnly) {
-		// This session has the list ability. Both collection routes must still consult the untouched policy.
+		// This identity has the list ability. Collection routes must still consult the untouched policy.
 		await configureGeneratedModuleAbilities(fixture.app, ['targets:list']);
 	}
 
@@ -640,17 +640,19 @@ export default migration;
 				: JSON.stringify({
 						email: 'demo@example.com',
 						password: 'StrataDemo!ChangeMe',
-						...(crud
-							? {
-									abilities: [
-										'targets:list',
-										'targets:view',
-										'targets:create',
-										'targets:update',
-										'targets:delete',
-									],
-								}
-							: {}),
+						...(listGrantOnly
+							? { abilities: ['targets:list'] }
+							: crud
+								? {
+										abilities: [
+											'targets:list',
+											'targets:view',
+											'targets:create',
+											'targets:update',
+											'targets:delete',
+										],
+									}
+								: {}),
 					}),
 			redirect: 'manual',
 		});
@@ -671,7 +673,7 @@ export default migration;
 
 	const grantFile = join(fixture.app, 'qualification-grant.ts');
 
-	if (tokenCrud) {
+	if (tokenCrud || (listGrantOnly && auth !== 'cookie')) {
 		assert.ok(issuedToken);
 		await writeFile(
 			grantFile,
@@ -690,6 +692,10 @@ try {
   const tokens=database.model(ApiToken);const hash=hashApiToken(plain, resolveTokenPepper(process.env));
   const token=await tokens.where({token_hash:hash}).first();assert.ok(token,'Grant only the token issued through actual login.');
   assert.equal(token.get('token_hash'),hash);
+  if(process.env.MODULE_QUALIFICATION_ROLE==='list-only'){
+   assert.deepEqual(JSON.parse(String(token.get('abilities'))), ['targets:list']);
+   return;
+  }
   const targets=['targets:list','targets:view','targets:create','targets:update','targets:delete'];
   if(process.env.MODULE_QUALIFICATION_ROLE==='unscoped'){
    const granted=JSON.parse(String(token.get('abilities')));
@@ -708,11 +714,11 @@ if(owner)try{const stopped=await owner.stop({reason:'Issued module token grant c
 if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError(errors,'Module token grant and cleanup failed.');
 `,
 		);
-		// The login now carries the requested member grants. Narrow the
+		// Verify the issued grants. For the CRUD profile, narrow the
 		// token explicitly before testing that the role alone cannot authorize a write.
 		await run([grantFile], {
 			MODULE_QUALIFICATION_TOKEN: issuedToken,
-			MODULE_QUALIFICATION_ROLE: 'unscoped',
+			MODULE_QUALIFICATION_ROLE: listGrantOnly ? 'list-only' : 'unscoped',
 		});
 	}
 
