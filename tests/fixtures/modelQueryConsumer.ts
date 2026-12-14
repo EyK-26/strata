@@ -108,7 +108,8 @@ try {
 			{ id: last.id, scope: 'query-visible', label: 'query last' },
 		]);
 
-		const direct = new ModelQuery<QueryEntryEntity>(QueryEntry, QueryEntry.query().query);
+		const direct = QueryEntry.query();
+		assert.equal('query' in direct, false);
 		assert.ok(direct instanceof ModelQuery);
 		const rows = await direct.where({ id: last.id });
 		assert.ok(Array.isArray(rows));

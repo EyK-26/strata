@@ -18,6 +18,7 @@ import {
 import type { DatabaseSession } from '@getstrata/core/database/session';
 import { defineTable } from '@getstrata/core/database/table';
 
+import { repositoryPlan } from '../../../src/core/database/modelQuery';
 import { withIsolatedBoundDatabase } from '../../helpers/isolatedBoundDatabase';
 import { UNOPENED_POSTGRES } from '../../helpers/isolatedPostgres';
 
@@ -159,7 +160,7 @@ describe('public Model query and projection contracts', () => {
 		await fixture(async (db) => {
 			const Entry = db.model(EntryDefinition);
 
-			const query = new ModelQuery<EntryEntity>(Entry, Entry.query().query);
+			const query = new ModelQuery<EntryEntity>(Entry, repositoryPlan(Entry.query()));
 
 			expect(query).toBeInstanceOf(ModelQuery);
 			const rows = await query.where({ id: 3 });
@@ -185,7 +186,10 @@ describe('public Model query and projection contracts', () => {
 
 	test('a query over something other than a bound model facade fails with a TypeError', async () => {
 		await fixture(async (db) => {
-			const query = new ModelQuery<EntryEntity>({}, db.model(EntryDefinition).query().query);
+			const query = new ModelQuery<EntryEntity>(
+				{},
+				repositoryPlan(db.model(EntryDefinition).query()),
+			);
 
 			expect(() => query.count()).toThrow(new TypeError('Expected a bound model facade.'));
 		});

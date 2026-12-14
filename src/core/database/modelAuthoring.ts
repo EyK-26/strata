@@ -297,6 +297,12 @@ function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
 		throw new TypeError('Expected an authored model class.');
 	}
 
+	if ('$scopes' in model) {
+		throw new TypeError(
+			'Static $scopes is unsupported. Use a reusable query function or register scopes on a model definition.',
+		);
+	}
+
 	const name = declaration.name ?? staticName(model);
 
 	const repository = defineRepository({
@@ -332,7 +338,6 @@ function createClassModelDefinition(model: AnyModelClass): AnyModelDefinition {
 		aliases: staticValue(model, '$aliases') as readonly string[] | undefined,
 		observers: staticValue(model, '$observers') as
 			readonly ServiceToken<ModelObserver<Model<Record<string, unknown>, string>>>[] | undefined,
-		// Static scopes are deliberately not executed or copied into runtime metadata.
 		construct: (state, binding) => new model(state, binding),
 	});
 }

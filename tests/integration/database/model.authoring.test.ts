@@ -376,3 +376,17 @@ describe('class model authoring', () => {
 		);
 	});
 });
+
+test('class registration rejects inherited static scopes without invoking them', () => {
+	class ScopedCategory extends Category {
+		static get $scopes() {
+			throw new Error('must never be invoked');
+		}
+	}
+
+	class DerivedCategory extends ScopedCategory {}
+
+	expect(() => createClassModelDefinition(DerivedCategory)).toThrow(
+		'Static $scopes is unsupported',
+	);
+});
