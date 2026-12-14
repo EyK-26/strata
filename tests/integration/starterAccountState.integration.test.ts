@@ -1114,6 +1114,20 @@ for (const tenancy of ['rls'] as const) {
 						await admin.unsafe('DROP FUNCTION reject_proof()');
 					}
 
+					// Authenticated verification must still surface post-commit delivery failures.
+					const delivery = spyOn(services.mail, 'send').mockRejectedValueOnce(
+						new Error('SMTP outage'),
+					);
+
+					try {
+						await expect(resend()).rejects.toMatchObject({
+							code: 'DATABASE_POST_COMMIT_FAILED',
+							data: 'committed',
+						});
+					} finally {
+						delivery.mockRestore();
+					}
+
 					await resend();
 					const superseded = request();
 
@@ -1202,3 +1216,106 @@ for (const tenancy of ['rls'] as const) {
 		60000,
 	);
 }
+
+test(
+	'generated password recovery stays neutral during a post-commit SMTP outage',
+	async () =>
+		withApp('rls', async (app, admin) => {
+			const listener = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
+
+			const port = listener.port;
+
+			listener.stop(true);
+			Object.assign(process.env, {
+				FEATURE_OAUTH: 'false',
+				JWT_SECRET: 'fixture-account-state-jwt-secret-at-least-32-characters',
+				LOGIN_RATE_LIMIT_PER_WINDOW: '4',
+				MAIL_DRIVER: 'smtp',
+				MAIL_HOST: '127.0.0.1',
+				MAIL_PORT: String(port),
+				MAIL_FROM: 'sender@example.test',
+				MAIL_USERNAME: '',
+				MAIL_PASSWORD: '',
+				MAIL_SECURE: 'false',
+				MAIL_ALLOW_INSECURE_LOCAL: 'true',
+			});
+			const { bootstrapApp } = await import(join(app, 'src/bootstrap/createApp.ts'));
+
+			const { fixtureObserverService } = await import(join(app, 'src/models/User.ts'));
+
+			const logs: string[] = [];
+
+			const { value: boot, origin } = await bootOnFreePort(async (port) =>
+				bootstrapApp({
+					migrate: false,
+					mode: 'http',
+					server: { port, native: { hostname: '127.0.0.1' } },
+					services: [fixtureObserverService({})],
+					logging: {
+						sink: {
+							write(line: string) {
+								logs.push(line);
+							},
+						},
+					},
+				}),
+			);
+
+			const known = 'known@example.test';
+
+			const missing = 'missing@example.test';
+
+			try {
+				await admin.unsafe("INSERT INTO tenant (slug) VALUES ('one')");
+				await admin.unsafe(
+					"INSERT INTO users (tenant_id, name, email, password, is_admin) VALUES (1, 'Target', $1, $2, false)",
+					[known, await hashPassword('Initial!Password123')],
+				);
+				const csrf = await jsonCsrfHeaders(origin);
+
+				const submit = (email: string, browser: boolean) =>
+					fetch(origin + (browser ? '/forgot-password' : '/api/v1/auth/forgot-password'), {
+						method: 'POST',
+						redirect: 'manual',
+						headers: {
+							...csrf.headers,
+							'content-type': browser ? 'application/x-www-form-urlencoded' : 'application/json',
+							accept: browser ? 'text/html' : 'application/json',
+						},
+						body: browser
+							? new URLSearchParams({ email, _token: csrf.token })
+							: JSON.stringify({ email }),
+					});
+
+				for (const email of [missing, known]) {
+					const api = await submit(email, false);
+
+					expect(api.status).toBe(200);
+					expect(await api.json()).toEqual({ ok: true });
+					const browser = await submit(email, true);
+
+					expect(browser.status).toBe(302);
+					expect(browser.headers.get('location')).toBe('/forgot-password');
+					expect(
+						await admin.unsafe(
+							"SELECT id FROM auth_one_time_tokens WHERE purpose='password_reset'",
+						),
+					).toHaveLength(email === known ? 1 : 0);
+				}
+
+				expect((await submit(known, false)).status).toBe(429);
+				expect((await submit(missing, true)).status).toBe(429);
+			} finally {
+				await boot.context.dispose();
+			}
+			const failures = logs.filter((line) => line.includes('Password reset mail delivery failed'));
+
+			expect(failures).toHaveLength(2);
+			for (const line of failures) {
+				expect(line).toContain('SMTP_CONNECTION_FAILED');
+				expect(line).not.toContain(known);
+				expect(line).not.toContain('reset-password?');
+			}
+		}),
+	60000,
+);

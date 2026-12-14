@@ -24,6 +24,7 @@ export function renderAuthHttpImports(
 	if (target === 'account') {
 		add(
 			'prepareAccountMail',
+			'deliverPasswordResetMail',
 			'requestAccountMail',
 			'recordAuthEventAfterCommit',
 			'registerAccount',
