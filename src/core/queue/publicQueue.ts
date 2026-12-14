@@ -1,5 +1,7 @@
 import FailedJobRepository from '@getstrata/core/queue/failedJobRepository';
 
+import { deferUntilCommit } from '../database/transactionSession';
+
 import FailedJobService from './failedJobService.ts';
 import type { Job, Queue } from './index.ts';
 import type { JobRegistry } from './jobRegistry.ts';
@@ -49,7 +51,12 @@ function createProductionQueue(
 
 		const runtime = snapshotQueueRuntimeConfig(options.runtime ?? DEFAULT_QUEUE_RUNTIME_CONFIG);
 
-		return new RedisStreamsQueue(options.redisUrl, options.registry, runtime.queueKeys);
+		return new RedisStreamsQueue(
+			options.redisUrl,
+			options.registry,
+			runtime.queueKeys,
+			deferUntilCommit,
+		);
 	}
 
 	if (driver !== 'sync') {
@@ -61,6 +68,7 @@ function createProductionQueue(
 		options.registry,
 		snapshotQueueRetryPolicy(options.retryPolicy ?? DEFAULT_QUEUE_RETRY_POLICY),
 		options.runtime,
+		deferUntilCommit,
 	);
 }
 

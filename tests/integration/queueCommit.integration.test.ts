@@ -1,0 +1,93 @@
+import { expect, test } from 'bun:test';
+
+import { Job } from '@getstrata/core/queue';
+import {
+	createIdentityQueue,
+	createProductionQueue,
+	createQueueHandoff,
+	createSystemQueueServices,
+} from '@getstrata/core/queue/createAppQueue';
+import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
+import { resolveQueueRuntimeConfig } from '@getstrata/core/queue/queueConfig';
+import { streamQueueKey } from '@getstrata/core/queue/redisQueue';
+import { RedisClient } from 'bun';
+
+import { withQueuePersistence } from '../helpers/queuePersistence';
+
+for (const driver of ['sync', 'redis'] as const) {
+	test(`${driver} dispatch follows commit and savepoint outcomes with explicit immediate override`, async () => {
+		await withQueuePersistence(async (fixture) => {
+			const redisUrl = process.env.REDIS_URL;
+			const registry = new JobRegistry();
+			const seen: number[] = [];
+			class Report extends Job<{ value: number }> {
+				async handle({ value }: { value: number }) {
+					seen.push(value);
+				}
+			}
+			registry.register('report', () => new Report());
+			const report = registry.track('report', new Report());
+			const runtime = resolveQueueRuntimeConfig({ APP_KEY_PREFIX: crypto.randomUUID() });
+			const handoff = createQueueHandoff({ key: new Uint8Array(32).fill(42), audience: 'reports' });
+			const failedJobs = createSystemQueueServices(fixture.invoke, { handoff });
+			const queue = createProductionQueue(driver, { registry, redisUrl, failedJobs, runtime });
+			const sender = createIdentityQueue(queue, registry, handoff, {
+				actor: { kind: 'system', policy: 'reports' },
+			});
+			const redis = driver === 'redis' ? new RedisClient(redisUrl) : undefined;
+			const key = streamQueueKey(runtime.queueKeys[1]);
+			const values = async () => {
+				if (!redis) return [...seen];
+				const entries = await redis.send('XRANGE', [key, '-', '+']);
+				return entries.map((entry: [string, string[]]) => {
+					const data = JSON.parse(entry[1][1] ?? '');
+					expect(handoff.verify(data)).toEqual({ actor: { kind: 'system', policy: 'reports' } });
+					return data.payload.value;
+				});
+			};
+			try {
+				await sender.dispatch(report, { value: 0 });
+				await fixture.run(async (db) => {
+					await db.transaction(async (tx) => {
+						const payload = { value: 1 };
+						await sender.dispatch(report, payload);
+						payload.value = 999;
+						await tx.transaction(async () => sender.dispatch(report, { value: 2 }));
+						await expect(
+							tx.transaction(async () => {
+								await sender.dispatch(report, { value: 3 });
+								throw Error('rollback savepoint');
+							}),
+						).rejects.toThrow('rollback savepoint');
+						expect(await values()).toEqual([0]);
+					});
+					expect(await values()).toEqual([0, 1, 2]);
+					await expect(
+						db.transaction(async (tx) => {
+							await tx.transaction(async () => sender.dispatch(report, { value: 4 }));
+							await sender.dispatch(report, { value: 5 }, { immediate: true });
+							expect(await values()).toEqual([0, 1, 2, 5]);
+							throw Error('rollback root');
+						}),
+					).rejects.toThrow('rollback root');
+					expect(await values()).toEqual([0, 1, 2, 5]);
+					await db.execute({ text: 'CREATE TABLE commit_probe(id int)', params: [] });
+					await expect(
+						db.transaction(async (tx) => {
+							await tx.execute({ text: 'INSERT INTO commit_probe VALUES(1)', params: [] });
+							await sender.dispatch(report, { value: 6 });
+							await queue.close?.();
+						}),
+					).rejects.toMatchObject({ code: 'DATABASE_POST_COMMIT_FAILED', data: 'committed' });
+					expect(await db.execute({ text: 'SELECT id FROM commit_probe', params: [] })).toEqual([
+						{ id: 1 },
+					]);
+				});
+			} finally {
+				await queue.close?.();
+				await redis?.del(key);
+				redis?.close();
+			}
+		});
+	});
+}

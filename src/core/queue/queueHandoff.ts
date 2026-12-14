@@ -4,7 +4,7 @@ import { copyApplicationConfig } from '../config/configSnapshot';
 import type { ExecutionActor, TenantRef } from '../contracts/application';
 import { normalizeExecutionEnvelope } from '../runtime/executionContext';
 
-import type { Job, QueueDispatcher } from './index';
+import type { Job, QueueDispatcher, QueueDispatchOptions } from './index';
 import type { JobRegistry } from './jobRegistry';
 import type { QueueJobEnvelope } from './jobRunner';
 
@@ -180,12 +180,19 @@ function createIdentityQueue(
 	const captured = snapshotIdentity(identity);
 
 	return Object.freeze({
-		async dispatch<TPayload extends object>(job: Job<TPayload>, payload: TPayload): Promise<void> {
+		async dispatch<TPayload extends object>(
+			job: Job<TPayload>,
+			payload: TPayload,
+			options?: QueueDispatchOptions,
+		): Promise<void> {
 			const name = registry.requireName(job);
 
 			const snapshot = copyApplicationConfig(payload) as TPayload;
 
-			await queue.dispatch(job, snapshot, { handoff: handoff.seal(name, snapshot, captured) });
+			await queue.dispatch(job, snapshot, {
+				immediate: options?.immediate,
+				handoff: handoff.seal(name, snapshot, captured),
+			});
 		},
 	});
 }

@@ -48,6 +48,17 @@ interface TransactionSession extends BoundRegistry {
 	requestRollback(): void;
 }
 
+// Source-private registration only. Dispatchers never receive the session, and
+// the facade still checks branch identity, ownership and lifetime at registration.
+const commitRegistration = new AsyncLocalStorage<TransactionSession['afterCommit']>();
+
+export function deferUntilCommit(work: () => Promise<void>): boolean {
+	const register = commitRegistration.getStore();
+	if (!register) return false;
+	register(work);
+	return true;
+}
+
 type Observer = {
 	readonly work: () => void | Promise<void>;
 	readonly batch: AfterCommitBatch | undefined;
@@ -461,7 +472,8 @@ class TransactionRuntime {
 			const observation = await this.ownership.joined(
 				(task) => {
 					try {
-						return work(this.facade(branch, task));
+						const session = this.facade(branch, task);
+						return commitRegistration.run(session.afterCommit, () => work(session));
 					} finally {
 						branch.phase = 'joining';
 					}
