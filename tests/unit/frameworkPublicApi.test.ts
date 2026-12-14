@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { BaseRepository } from '@getstrata/core/database/baseRepository';
+import { createBunSqlPool } from '@getstrata/core/database/bunSql';
 import { defineFactory, Factory } from '@getstrata/core/database/factory';
 
 import * as core from '../../src/framework/public-api.ts';
@@ -87,7 +88,8 @@ describe('@getstrata/core public API', () => {
 		expect('registerDefaultDatabasePool' in core).toBe(false);
 		expect('getBoundDatabaseConnection' in core).toBe(false);
 		expect('resetBoundDatabaseConnection' in core).toBe(false);
-		expect(typeof core.createBunSqlPool).toBe('function');
+		expect(typeof createBunSqlPool).toBe('function');
+		expect('createBunSqlPool' in core).toBe(false);
 		expect(typeof core.createDatabaseQueryProxy).toBe('function');
 		expect(typeof core.rssResponse).toBe('function');
 		expect('resetMemoryThrottleForTests' in core).toBe(false);

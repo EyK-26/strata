@@ -76,7 +76,7 @@ test('cold public root/events retain caller-owned identity without eager global 
  const lifecycle=await import('@getstrata/core/lifecycle/gracefulShutdown');
  for(const name of ['registerShutdownHandler','runGracefulShutdown','resetGracefulShutdownForTests']){assert.equal(name in core,false,name);assert.equal(name in lifecycle,false,name);}
  for(const name of ['mailer','resetDefaultStorage','jobRegistry','getTracingRuntime','acquireTracingRuntime'])assert.equal(name in core,false,name);
- const native=await import('@getstrata/core/database/bunSql');assert.equal(core.createBunSqlPool,native.createBunSqlPool);assert.equal(typeof core.createDatabaseQueryProxy,'function');assert.equal('bindBunSql' in native,false);
+ const native=await import('@getstrata/core/database/bunSql');assert.equal('createBunSqlPool' in core,false);assert.equal(typeof native.createBunSqlPool,'function');assert.equal(typeof core.createDatabaseQueryProxy,'function');assert.equal('bindBunSql' in native,false);
  const bus=new events.EventBus();const other=new core.EventBus();let calls=0;
  const name=events.modelEventName('orders','created');assert.equal(name,'orders.created');
  bus.listen(name,async()=>{await Promise.resolve();calls++;});await other.dispatch(name,{});assert.equal(calls,0);await bus.dispatch(name,{});assert.equal(calls,1);
