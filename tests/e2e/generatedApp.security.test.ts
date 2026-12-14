@@ -9,6 +9,7 @@ import { createMfaSecretCodec, protectMfaSecret } from '@getstrata/core/crypto/m
 import { absoluteTemporarySignedUrl } from '@getstrata/core/http/signedUrl';
 import { requireConfiguredSecret } from '@getstrata/core/runtime/appKeyPrefix';
 import { generateTotp, generateTotpSecret } from '@getstrata/core/security/totp';
+import type { LivePostgresRole } from '@getstrata/core/tenant/enableTenantRls';
 
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { createGeneratedSecurityApp } from '../helpers/generatedSecurityApp';
@@ -504,27 +505,19 @@ describe('Generated application security', () => {
 			fixture.resolve('@getstrata/bootstrap/secretsGuard')
 		);
 
+		const { POSTGRES_RUNTIME_ROLE_SQL } = await import(
+			fixture.resolve('@getstrata/core/tenant/enableTenantRls')
+		);
+
+		const [role] = await runtimeQuery<LivePostgresRole>(POSTGRES_RUNTIME_ROLE_SQL);
+
 		await expect(
-			assertRlsLiveDatabaseRole({ ...process.env }, async () => {
-				const rows = await runtimeQuery<{
-					rolname: string;
-					rolsuper: boolean;
-					rolbypassrls: boolean;
-				}>(
-					'SELECT current_user AS rolname, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname=current_user',
-				);
-
-				return rows[0] ?? null;
-			}),
+			assertRlsLiveDatabaseRole({ ...process.env }, async () => role ?? null),
 		).resolves.toBeUndefined();
-		const rows = (await runtimeQuery(
-			`SELECT current_user AS rolname, r.rolsuper, r.rolbypassrls
-       FROM pg_roles r WHERE r.rolname = current_user`,
-		)) as Array<{ rolname: string; rolsuper: boolean; rolbypassrls: boolean }>;
-
-		expect(rows[0]?.rolname).toBe('strata_app');
-		expect(rows[0]?.rolsuper).toBe(false);
-		expect(rows[0]?.rolbypassrls).toBe(false);
+		expect(role?.rolname).toBe('strata_app');
+		expect(role?.rolsuper).toBe(false);
+		expect(role?.rolbypassrls).toBe(false);
+		expect(role?.owns_rls_tables).toBe(false);
 	});
 
 	test('health requires the starter migration marker and read permission', async () => {
