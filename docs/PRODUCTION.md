@@ -10,6 +10,11 @@ Use Bun >=1.4.5 for generated apps. They pin the tested Bun 1.4.5 runtime. Quali
 4. Run `bun run db:migrate` once as an explicit deployment step with migration credentials.
 5. Start HTTP and required workers with runtime credentials; admit traffic after `/health` succeeds.
 
+When changing the PostgreSQL major version, use a supported data migration
+procedure such as backup and restore, and verify the new instance before
+redirecting production traffic. Apply application schema migrations separately
+from the PostgreSQL server update.
+
 `strata start` does not migrate in production. Do not run fresh/reset commands or demo seeding against production. Provision the first administrator with the [initial-admin command](INITIAL-ADMIN.md).
 
 The generated Dockerfile uses a non-root user and starts the local CLI directly. Build it from the generated app directory:
