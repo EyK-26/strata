@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 
-import { BasicAuthGuard } from '@getstrata/core/auth/basicAuthGuard';
+import { BasicAuthGuard, CredentialAdmissionError } from '@getstrata/core/auth/basicAuthGuard';
 import { createMfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { AuthEvents, logSecurityEvent } from '@getstrata/core/security/securityEvents';
 
@@ -75,4 +75,69 @@ test('a failed logging sink cannot replace an authentication outcome', async () 
 	});
 
 	expect((await guard.authenticate(request)).status).toBe('invalid');
+});
+
+test('Basic logging distinguishes a rejected quota from unavailable authentication', async () => {
+	const info = mock(() => {});
+
+	const warn = mock((_message: string, _context?: Record<string, unknown>) => {});
+
+	const failure = new Error('private credential backend failure');
+
+	const verifyCredentials = mock(async () => {
+		throw failure;
+	});
+
+	const guard = new BasicAuthGuard({
+		accounts: { findByIdOrThrow: async () => ({ id: 7, role: 'member' }) },
+		credentials: { verifyCredentials },
+		mfaSecrets: createMfaSecretCodec({}),
+		persistRecovery: async () => true,
+		authEvents: new AuthEvents({ info, warn }),
+		credentialAdmission: async (request) => {
+			const path = new URL(request.url).pathname;
+
+			if (path === '/limited') {
+				return new Response(null, { status: 429 });
+			}
+
+			if (path === '/unavailable') {
+				return new Response(null, { status: 503 });
+			}
+		},
+	});
+
+	for (const [path, status] of [
+		['limited', 429],
+		['unavailable', 503],
+	] as const) {
+		const request = new Request(`https://example.test/${path}`, {
+			headers: { authorization: `Basic ${btoa('private@example.test:password')}` },
+		});
+
+		const outcome = await guard.authenticate(request);
+
+		expect(outcome.status).toBe('error');
+
+		if (outcome.status === 'error') {
+			expect(outcome.error).toBeInstanceOf(CredentialAdmissionError);
+			expect(outcome.error).toMatchObject({ response: { status } });
+		}
+	}
+
+	expect(verifyCredentials).not.toHaveBeenCalled();
+	const backend = await guard.authenticate(
+		new Request('https://example.test/backend', {
+			headers: { authorization: `Basic ${btoa('private@example.test:password')}` },
+		}),
+	);
+
+	expect(backend).toMatchObject({ status: 'error', error: failure });
+	expect(verifyCredentials).toHaveBeenCalledTimes(1);
+	expect(info).not.toHaveBeenCalled();
+	expect(warn.mock.calls).toEqual([
+		['Security event', { event: 'auth.login', outcome: 'rate-limited', mechanism: 'basic' }],
+		['Security event', { event: 'auth.login', outcome: 'unavailable', mechanism: 'basic' }],
+		['Security event', { event: 'auth.login', outcome: 'unavailable', mechanism: 'basic' }],
+	]);
 });

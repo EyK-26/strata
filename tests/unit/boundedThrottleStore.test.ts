@@ -74,4 +74,16 @@ describe('bounded process-local windows', () => {
 		expect(defaults.consume('a')).toBe(1);
 		defaults.dispose();
 	});
+
+	test('a reservation fails closed at capacity without resetting existing lockouts', () => {
+		const store = new BoundedThrottleStore(100, { maxBuckets: 1 }, () => 0);
+
+		expect(store.reserve('locked', 1)).toBeFunction();
+		expect(store.reserve('new', 1)).toBeNull();
+		expect(store.reserve('locked', 1)).toBe('limited');
+		expect(store.stats().retainedBuckets).toBe(1);
+		store.dispose();
+		expect(store.reserve('locked', 1)).toBeNull();
+		expect(store.stats().retainedBuckets).toBe(0);
+	});
 });

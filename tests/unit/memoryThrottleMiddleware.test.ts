@@ -1,11 +1,24 @@
 import { describe, expect, test } from 'bun:test';
 
 import { runWithAuthUser } from '@getstrata/core/auth/authContext';
-import { createMemoryThrottleMiddleware } from '@getstrata/core/http/memoryThrottleMiddleware';
+import {
+	createMemoryThrottleMiddleware,
+	createMemoryThrottleStore,
+} from '@getstrata/core/http/memoryThrottleMiddleware';
 import { runWithRequestMeta } from '@getstrata/core/http/requestMetaContext';
 import { runWithTenant } from '@getstrata/core/tenant/tenantContext';
 
 import { restoreEnvVar } from '../helpers/restoreEnv';
+
+test('a disposed memory throttle cannot reserve a previously unseen partition', async () => {
+	const store = createMemoryThrottleStore({ now: () => 0 });
+
+	store.dispose();
+	await expect(
+		store.reserve?.('late', { scope: 'new-scope', maxAttempts: 1, decaySeconds: 30 }),
+	).resolves.toBe('unavailable');
+	expect(store.stats()).toEqual({ disposed: true, retainedBuckets: 0, prunedOnLastConsume: 0 });
+});
 
 describe('createMemoryThrottleMiddleware', () => {
 	test('allows requests until the attempt limit is exceeded', async () => {
