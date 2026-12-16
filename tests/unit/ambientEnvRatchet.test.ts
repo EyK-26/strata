@@ -187,3 +187,55 @@ test('omitted environment defaults in patterns, class expressions, static method
 	expect(countAmbientEnvReads('function f({env = process.env} = {}) {} f();')).toBe(2);
 	expect(countAmbientEnvReads('const E = process.env; function f(env = E) {} f();')).toBe(2);
 });
+
+test.each([
+	['nested global destructuring', 'const { process: { env } } = globalThis;', 1],
+	['static template access', 'const environment = process[`env`];', 1],
+	['process alias', 'const p = process; const environment = p.env;', 1],
+	['reflective access', "const environment = Reflect.get(process, 'env');", 1],
+	['late environment alias', 'function f(env = E) {} const E = process.env; f();', 2],
+	[
+		'rebound helper',
+		'function f(env = process.env) {} let alias = () => {}; alias = f; alias();',
+		2,
+	],
+	['helper rebound away', 'let f = (env = process.env) => {}; f = () => {}; f();', 1],
+	[
+		'shadowed alias',
+		'const E = process.env; function outer(E: object) { function f(env = E) {} f(); }',
+		1,
+	],
+	['shadowed helper', 'function f(env = process.env) {} function outer(f: () => void) { f(); }', 1],
+	[
+		'class receivers',
+		'class Parent { static load(env = process.env) {} static call() { this.load(); } } class Child extends Parent { static call() { super.load(); this.load(); } } Child.load();',
+		5,
+	],
+	[
+		'member expression base',
+		'const registry = { Parent: class { constructor(env = process.env) {} } }; class Child extends registry.Parent { constructor() { super(); } }',
+		2,
+	],
+	['object method', 'const registry = { load(env = process.env) {} }; registry.load();', 2],
+])('counts %s according to its binding', (_name, source, expected) => {
+	expect(countAmbientEnvReads(source)).toBe(expected);
+});
+
+test('follows renamed re-exports and namespace members from their own module', () => {
+	expect(
+		countSources(
+			new Map([
+				['src/file.ts', 'export function load(env = process.env) {}'],
+				['src/reexport.ts', 'export { load as make } from "./file.ts";'],
+				[
+					'src/b.ts',
+					'import { make } from "./reexport.js"; import * as ns from "./reexport"; import * as unrelated from "./other"; make(); ns.make(); unrelated.make();',
+				],
+				['src/other.ts', 'export const make = () => {};'],
+			]),
+		),
+	).toEqual([
+		['src/file.ts', 1],
+		['src/b.ts', 2],
+	]);
+});
