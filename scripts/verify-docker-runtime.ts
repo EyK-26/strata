@@ -55,6 +55,7 @@ async function run(
 	timeout = 60000,
 	expected = 0,
 	environment: Record<string, string> = {},
+	outputStream: 'stdout' | 'combined' = expected === 0 ? 'stdout' : 'combined',
 ) {
 	const child = Bun.spawn(args, {
 		cwd: root,
@@ -82,7 +83,8 @@ async function run(
 			throw new Error(`${args[0]} ${args[1]} exited ${code}, expected ${expected}: ${diagnostic}`);
 		}
 
-		let output = `${stdout}\n${stderr}`.trim();
+		// Successful commands may still emit diagnostics on stderr. Keep structured stdout parseable.
+		let output = (outputStream === 'stdout' ? stdout : `${stdout}\n${stderr}`).trim();
 
 		for (const secret of secrets) {
 			output = output.replaceAll(secret, '[redacted]');
@@ -428,8 +430,10 @@ try {
 	}
 
 	if (!ready) {
+		const logs = await run(['docker', 'logs', server], 60000, 0, {}, 'combined');
+
 		throw new Error(
-			`Production image did not become ready (${lastReadiness}): ${await run(['docker', 'logs', server])}; health=${await run(['docker', 'inspect', server, '--format', '{{json .State.Health}}'])}`,
+			`Production image did not become ready (${lastReadiness}): ${logs}; health=${await run(['docker', 'inspect', server, '--format', '{{json .State.Health}}'])}`,
 		);
 	}
 
