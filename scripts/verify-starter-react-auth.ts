@@ -43,7 +43,7 @@ const fixture = await createGeneratedSecurityApp(
 		'--no-scim',
 		'--no-metrics',
 	],
-	{ publishedVersion, publicProfile: true },
+	{ publishedVersion, publicProfile: true, runtimeRole: 'dedicated' },
 );
 
 let reserve: ReturnType<typeof Bun.serve> | undefined;
@@ -856,6 +856,8 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 
 	const limitEmail = `credential-limit-${crypto.randomUUID()}@example.test`;
 
+	const apiHeaders = { origin, 'x-csrf-token': csrfField };
+
 	const browserReset = await browserPage.request.post(`${origin}/forgot-password`, {
 		form: { _token: csrfField, email: limitEmail },
 		headers: { origin },
@@ -863,26 +865,54 @@ if(errors.length===1)throw errors[0];if(errors.length>1)throw new AggregateError
 	});
 
 	assert.equal(browserReset.status(), 302);
+	assert.equal(browserReset.headers().location, '/forgot-password');
+	const requestJsonReset = (email: string) =>
+		browserPage.request.post(`${origin}/api/v1/auth/forgot-password`, {
+			headers: apiHeaders,
+			data: { email },
+		});
 
-	const jsonReset = await browserPage.request.post(`${origin}/api/v1/auth/forgot-password`, {
-		headers: { origin, 'x-csrf-token': csrfField },
-		data: { email: limitEmail.toUpperCase() },
-	});
+	const jsonReset = await requestJsonReset(limitEmail.toUpperCase());
 
 	assert.equal(jsonReset.status(), 200);
+	assert.deepEqual(await jsonReset.json(), { ok: true });
+	const recoveryRefused = await requestJsonReset(limitEmail);
+
+	assert.equal(recoveryRefused.status(), 429, 'Browser and API recovery share the account budget');
+	assert.equal(recoveryRefused.headers()['retry-after'], '60');
+	const password = 'Invalid!Password123';
+
+	const requestBrowserLogin = () =>
+		browserPage.request.post(`${origin}/login`, {
+			form: { _token: csrfField, email: limitEmail, password },
+			headers: { origin },
+			maxRedirects: 0,
+		});
+
+	const browserLogin = await requestBrowserLogin();
+
+	assert.equal(
+		browserLogin.status(),
+		200,
+		'Recovery exhaustion must not block password verification',
+	);
+	assert.match(await browserLogin.text(), /These credentials do not match our records/);
+	const jsonLogin = await browserPage.request.post(`${origin}/api/v1/auth/login`, {
+		headers: apiHeaders,
+		data: { email: limitEmail.toUpperCase(), password },
+	});
+
+	assert.equal(jsonLogin.status(), 422);
+	assert.deepEqual(await jsonLogin.json(), { error: 'Invalid credentials' });
 
 	const refused =
 		auth === 'cookie'
-			? await browserPage.request.post(`${origin}/login`, {
-					form: { _token: csrfField, email: limitEmail, password: 'Invalid!Password123' },
-					headers: { origin },
-					maxRedirects: 0,
-				})
+			? await requestBrowserLogin()
 			: await browserPage.request.get(`${origin}/api/v1/auth/me`, {
-					headers: { authorization: `Basic ${btoa(`${limitEmail}:Invalid!Password123`)}` },
+					headers: { authorization: `Basic ${btoa(`${limitEmail}:${password}`)}` },
 				});
 
-	assert.equal(refused.status(), 429, 'Credential admission shares the browser and API budget');
+	assert.equal(refused.status(), 429, 'Browser and API logins share the account budget');
 	assert.equal(refused.headers()['retry-after'], '60');
 	assert.deepEqual(errors, [], 'React documents must work without client JavaScript');
 	checkInterrupted();
