@@ -554,6 +554,18 @@ describe('M3a explicit persistence boundaries', () => {
 		['src/core/database/rawPostgres.ts', 'import { resolve } from "node:path";'],
 		['src/core/database/postgresCodes.ts', 'import { SQL } from "bun";'],
 		['src/core/database/repositoryWrites.ts', 'import { SQL } from "bun";'],
+		['src/core/database/repositoryWrites.ts', 'import { inspect } from "node:util";'],
+		[
+			'src/core/database/repositoryWrites.ts',
+			'import { isDeepStrictEqual, inspect } from "node:util";',
+		],
+		[
+			'src/core/database/repositoryWrites.ts',
+			'import * as util from "node:util"; util.inspect(1);',
+		],
+		['src/core/database/repositoryWrites.ts', 'import util from "node:util"; util.inspect(1);'],
+		['src/core/database/repositoryWrites.ts', 'export { isDeepStrictEqual } from "node:util";'],
+		['src/core/database/repositoryWrites.ts', 'import("node:util");'],
 		['src/core/database/postgresNative.ts', 'import { Database } from "bun:sqlite";'],
 		['src/core/database/postgresNative.ts', 'const path = "bun"; const load = import(path);'],
 		['src/core/database/postgresNative.ts', 'const load = import("bun");'],
