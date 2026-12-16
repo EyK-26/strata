@@ -23,7 +23,7 @@ import { renderAuditWidthMigration } from '../../packages/strata-starter/src/ren
 import { createPersistenceInvocation } from '../../src/bootstrap/persistenceInvocation';
 import { acknowledgeAuditLogs, readPendingAuditLogs } from '../../src/core/audit/exportStore';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
-import widenRootAudit from '../../src/db/migrations/0044_widen_audit_identifiers';
+import widenRootAudit from '../../src/db/migrations/0043_widen_audit_identifiers';
 import { postgresAdminTest } from '../helpers/infrastructure';
 import { createIsolatedPostgres } from '../helpers/isolatedPostgres';
 import {
