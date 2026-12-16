@@ -5,6 +5,7 @@ import { createPersistenceInvocation } from '@getstrata/bootstrap/persistenceInv
 import type { Application } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
+import type { Migration } from '@getstrata/core/database/migrations/types';
 import {
 	createOutboxMigration,
 	createOutboxWorkerTransport,
@@ -15,6 +16,7 @@ import { createApplication } from '@getstrata/core/runtime/application';
 import { currentTenant } from '@getstrata/core/tenant/tenantContext';
 import { SQL } from 'bun';
 
+import { renderOutboxRetentionMigration } from '../../packages/strata-starter/src/renderStorageMigrations';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { bounded, deferred } from '../fixtures/applicationOwnershipSupport';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
@@ -269,7 +271,17 @@ async function operationsFixture(url: string) {
 
 test('outbox pruning deletes only bounded fully completed events through the RLS operations owner', () =>
 	withOperations(async ({ admin, invoke, outbox, phases, publish, delivery }) => {
-		const ids = ['oldest', 'older', 'old', 'failed', 'pending', 'processing', 'recent', 'unknown'];
+		const ids = [
+			'oldest',
+			'older',
+			'old',
+			'failed',
+			'pending',
+			'processing',
+			'recent',
+			'unknown',
+			'two-days',
+		];
 
 		for (const [index, id] of ids.entries()) {
 			await publish(id, (index % 2) + 1);
@@ -283,12 +295,25 @@ test('outbox pruning deletes only bounded fully completed events through the RLS
 				VALUES ('failed', 'other', 'failed', 2, 100),
 				('pending', 'other', 'pending', 2, 100), ('processing', 'other', 'processing', 2, 100);
 			UPDATE strata_outbox_delivery SET completed_at = 32503680000000 WHERE event_id = 'recent';
+			UPDATE strata_outbox_delivery SET completed_at =
+				(EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint - 172800000 WHERE event_id = 'two-days';
 			UPDATE strata_outbox_delivery SET completed_at = NULL WHERE event_id = 'unknown';`);
-		expect(
-			(await admin.unsafe("SELECT to_regclass('strata_outbox_retention')::text AS name"))[0],
-		).toEqual({
-			name: 'strata_outbox_retention',
-		});
+		const retentionIndex = async () =>
+			(await admin.unsafe("SELECT to_regclass('strata_outbox_retention')::text AS name"))[0]?.name;
+
+		expect(await retentionIndex()).toBe('strata_outbox_retention');
+		const javascript = new Bun.Transpiler({ loader: 'ts' }).transformSync(
+			renderOutboxRetentionMigration(),
+		);
+
+		const { default: migration }: { default: Migration } = await import(
+			`data:text/javascript;base64,${Buffer.from(javascript).toString('base64')}`
+		);
+
+		await migration.down(admin);
+		expect(await retentionIndex()).toBeNull();
+		await migration.up(admin);
+		expect(await retentionIndex()).toBe('strata_outbox_retention');
 		await expect(outbox.pruneCompleted(0)).rejects.toThrow('between 1 and 36500 days');
 		await expect(outbox.pruneCompleted(7, 1001)).rejects.toThrow('between 1 and 1000 events');
 		await expect(
@@ -307,7 +332,8 @@ test('outbox pruning deletes only bounded fully completed events through the RLS
 		expect(await delivery('oldest')).toBeNull();
 		expect(await outbox.pruneCompleted()).toBe(1);
 		expect(await outbox.pruneCompleted()).toBe(0);
-		expect(phases).toEqual(['outbox.prune', 'outbox.prune', 'outbox.prune', 'outbox.prune']);
+		expect(await outbox.pruneCompleted(1)).toBe(1);
+		expect(phases).toEqual(Array(5).fill('outbox.prune'));
 		expect(
 			Array.from(await admin.unsafe('SELECT id FROM strata_outbox_event ORDER BY id')),
 		).toEqual(['failed', 'pending', 'processing', 'recent', 'unknown'].map((id) => ({ id })));
