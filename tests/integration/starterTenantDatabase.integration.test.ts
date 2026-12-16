@@ -31,11 +31,14 @@ async function migrateStarter(sql: SQL, tenancy: 'rls' | 'none') {
 				name,
 				'--yes',
 				'--frontend=react',
-				'--auth=cookie-token-jwt',
+				'--auth=cookie-token',
+				'--email-verification',
+				'--mfa',
 				`--tenancy=${tenancy}`,
 				'--saml',
 				'--billing',
 				'--webhooks',
+				'--passkeys',
 			]),
 		),
 	);
@@ -124,6 +127,8 @@ postgresAdminTest(
 			INSERT INTO sessions(id,user_id) VALUES('tenant-two',2);
 			INSERT INTO api_tokens(tenant_id,user_id,name,token_hash) VALUES(2,2,'other','tenant-two-token');
 			INSERT INTO auth_one_time_tokens(purpose,user_id,token_hash) VALUES('reset',2,'tenant-two-reset');
+			INSERT INTO auth_passkeys(id,user_id,name,public_key,counter,device_type,backed_up) VALUES('other-passkey',2,'other','fixture',0,'singleDevice',false);
+			INSERT INTO auth_passkey_challenges(user_id,purpose,workspace,auth_version,challenge,expires_at) VALUES(2,'register','second',0,'other-challenge',now());
 			INSERT INTO strata_outbox_event(id,name,version,tenant_id,payload,created_at,publication_token) VALUES('other','created',1,2,'private',0,'publication');
 			INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at) VALUES('other','listener','pending',3,0);
 		`);
@@ -158,6 +163,8 @@ postgresAdminTest(
 					['sessions', 'id', 'tenant-two'],
 					['auth_one_time_tokens', 'token_hash', 'tenant-two-reset'],
 					['api_tokens', 'token_hash', 'tenant-two-token'],
+					['auth_passkeys', 'id', 'other-passkey'],
+					['auth_passkey_challenges', 'user_id', 2],
 					['audit_log', 'tenant_id', 2],
 					['subscription', 'tenant_id', 2],
 					['strata_outbox_event', 'id', 'other'],
@@ -209,6 +216,12 @@ postgresAdminTest(
 					await sql.unsafe(
 						"DELETE FROM api_tokens WHERE token_hash='tenant-two-token' RETURNING id",
 					),
+				).toEqual([]);
+				expect(
+					await sql.unsafe("DELETE FROM auth_passkeys WHERE id='other-passkey' RETURNING id"),
+				).toEqual([]);
+				expect(
+					await sql.unsafe('DELETE FROM auth_passkey_challenges WHERE user_id=2 RETURNING user_id'),
 				).toEqual([]);
 				expect(
 					await sql.unsafe(
