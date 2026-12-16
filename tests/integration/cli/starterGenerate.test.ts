@@ -733,12 +733,12 @@ describe('create-strata generate', () => {
 	test('in-repo sibling README is not dogfood copy', async () => {
 		const root = await tempDir();
 
-		const name = 'hiroapp-hobby';
+		const name = 'strata-hobby';
 
 		generateProject({
 			projectName: name,
 			targetDir: join(root, name),
-			layers: exampleAppLayers('hiroapp-hobby'),
+			layers: exampleAppLayers('strata-hobby'),
 			templateRoot: resolveTemplateRoot(),
 			inRepoExample: true,
 		});
@@ -757,12 +757,12 @@ describe('create-strata generate', () => {
 	test('legacy dogfood option labels a generated acceptance fixture', async () => {
 		const root = await tempDir();
 
-		const name = 'hiroapp';
+		const name = 'strata-enterprise';
 
 		generateProject({
 			projectName: name,
 			targetDir: join(root, name),
-			layers: exampleAppLayers('hiroapp'),
+			layers: exampleAppLayers('strata-enterprise'),
 			templateRoot: resolveTemplateRoot(),
 			inRepoExample: true,
 			dogfood: true,
@@ -946,14 +946,14 @@ describe('create-strata generate', () => {
 	});
 
 	test('example app maps retain distinct React hobby, team and enterprise capabilities', () => {
-		expect(exampleAppLayers('hiroapp-hobby').frontend).toBe('react');
-		expect(exampleAppLayers('hiroapp-team').frontend).toBe('react');
-		expect(exampleAppLayers('hiroapp').frontend).toBe('react');
-		expect(exampleAppLayers('hiroapp').tenancy).toBe('rls');
-		expect(exampleAppLayers('hiroapp').auth).toBe('cookie-token');
-		expect(exampleAppLayers('hiroapp-hobby').docker.services.adminer).toBe(false);
-		expect(exampleAppLayers('hiroapp-team').docker.services.adminer).toBe(false);
-		expect(exampleAppLayers('hiroapp').docker.services.adminer).toBe(false);
+		expect(exampleAppLayers('strata-hobby').frontend).toBe('react');
+		expect(exampleAppLayers('strata-team').frontend).toBe('react');
+		expect(exampleAppLayers('strata-enterprise').frontend).toBe('react');
+		expect(exampleAppLayers('strata-enterprise').tenancy).toBe('rls');
+		expect(exampleAppLayers('strata-enterprise').auth).toBe('cookie-token');
+		expect(exampleAppLayers('strata-hobby').docker.services.adminer).toBe(false);
+		expect(exampleAppLayers('strata-team').docker.services.adminer).toBe(false);
+		expect(exampleAppLayers('strata-enterprise').docker.services.adminer).toBe(false);
 		expect('database' in defaultLayers()).toBe(false);
 	});
 
@@ -1001,9 +1001,10 @@ describe('create-strata generate', () => {
 		expect(schema).toContain('LANGUAGE plpgsql AS $$');
 		expect(schema).toContain('REFERENCES workspace_memberships (tenant_id, user_id)');
 		expect(schema).toContain('ALTER TABLE auth_one_time_tokens FORCE ROW LEVEL SECURITY');
-		expect(schema).toContain('u.id = sessions.user_id AND u.tenant_id = app_current_tenant_id()');
+		expect(schema).toContain('owner_tenant_id = (SELECT app_current_tenant_id())');
+		expect(schema).toContain('CREATE INDEX idx_sessions_owner_tenant ON sessions(owner_tenant_id)');
 		expect(schema).toContain(
-			'u.id = auth_one_time_tokens.user_id AND u.tenant_id = app_current_tenant_id()',
+			'CREATE INDEX idx_auth_one_time_tokens_owner_tenant ON auth_one_time_tokens(owner_tenant_id)',
 		);
 		expect(schema).toContain('auth_saml_assertions');
 		const migrate = await readFile(join(app, 'src/db/migrate.ts'), 'utf8');
@@ -1021,8 +1022,8 @@ describe('create-strata generate', () => {
 		const authModule = await generatedAuthSource(app);
 
 		expect(authModule).toContain('authenticatePasswordAccount(user, password, mfaCode');
-		expect(authModule).toMatch(/loginWithToken[\s\S]*?credentialAdmission\(request, email\)/);
-		expect(authModule).toMatch(/loginWithJwt[\s\S]*?credentialAdmission\(request, email\)/);
+		expect(authModule).toMatch(/loginWithToken[\s\S]*?reserveCredential\(authServices, request, email\)/);
+		expect(authModule).toMatch(/loginWithJwt[\s\S]*?reserveCredential\(authServices, request, email\)/);
 		expect(authModule).toContain('withAuthIdentifier');
 		expect(authModule).toContain('runAuthWrite');
 		expect(authModule).toContain('createSamlStateCookie(authServices.config.oauth)');
@@ -1136,7 +1137,8 @@ describe('create-strata generate', () => {
 
 		expect(init).toBe(ensure);
 		expect(init).toContain('already-existing volume');
-		expect(init).toContain('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public');
+		expect(init).toContain("WHEN 'failed_job' THEN NULL");
+		expect(init).toContain("WHEN 'tenant' THEN NULL");
 		const site = await readFile(join(app, 'src/http/controllers/HomeController.ts'), 'utf8');
 
 		expect(site).not.toContain('/health');
@@ -3105,9 +3107,14 @@ export default probeModule;
 				expect(await resend(true)).toBe(302);
 				expect(await resend(false)).toBe(200);
 				expect(await proofs()).toHaveLength(0);
+				expect(await resend(true)).toBe(302);
+				expect(await resend(false)).toBe(200);
 				expect(await resend(true)).toBe(429);
 				expect(await resend(false)).toBe(429);
 
+				for (let attempt = 0; attempt < 5; attempt++) {
+					expect(await forgot()).toBe(302);
+				}
 				expect(await forgot()).toBe(429);
 			} finally {
 				observerFailureId = undefined;

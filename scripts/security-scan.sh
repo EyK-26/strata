@@ -18,7 +18,6 @@ if rg -n \
   --glob '!README.md' \
   --glob '!scripts/security-scan.sh' \
   --glob '!scripts/smoke-test.ts' \
-  --glob '!scripts/load/**' \
   --glob '!tests/**' \
   --glob '!src/domain/**' \
   --glob '!src/bootstrap/secretsGuard.ts' \

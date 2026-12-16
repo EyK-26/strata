@@ -19,7 +19,7 @@ const MAIL_DRIVERS = ['log', 'smtp'] as const;
 
 const DOCKER_SERVICE_NAMES = ['postgres', 'redis', 'mailpit', 'adminer'] as const;
 
-const EXAMPLE_APP_IDS = ['hiroapp-hobby', 'hiroapp-team', 'hiroapp'] as const;
+const EXAMPLE_APP_IDS = ['strata-hobby', 'strata-team', 'strata-enterprise'] as const;
 
 type FrontendMode = (typeof FRONTENDS)[number];
 
@@ -242,7 +242,6 @@ export {
 	DOCKER_SERVICE_NAMES,
 	dockerComposeUpCommand,
 	dockerLayerForNeeded,
-	EXAMPLE_APP_IDS,
 	emptyDockerServices,
 	enableDockerServices,
 	extraApplies,

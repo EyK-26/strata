@@ -79,7 +79,7 @@ try {
 		MIGRATION_DATABASE_URL: fixture.migrationUrl,
 		APP_ENV: productionRls ? 'production' : 'local',
 		APP_DEBUG: 'false',
-		APP_NAME: 'HiroApp',
+		APP_NAME: 'Strata',
 		APP_KEY_PREFIX: `runtime_${crypto.randomUUID()}`,
 		APP_URL: productionRls ? 'https://q01.example.test' : 'http://localhost:3000',
 		API_PREFIX: '/api',
@@ -119,7 +119,6 @@ try {
 	};
 
 	delete env.DOGFOOD_APP;
-	delete env.HIROAPP_TEST;
 	delete env.STRATA_SCHEMA;
 
 	if (productionRls) {
@@ -644,7 +643,7 @@ if(failures.length===1)throw failures[0];if(failures.length>1)throw new Aggregat
 
 		if (productionRls) {
 			const servers = [
-				{ url: `${env.APP_URL}/api`, description: 'HiroApp API' },
+				{ url: `${env.APP_URL}/api`, description: 'Strata API' },
 				{ url: env.APP_URL, description: 'Root (health, metrics, SCIM)' },
 			];
 

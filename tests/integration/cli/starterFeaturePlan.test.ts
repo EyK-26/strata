@@ -63,7 +63,7 @@ describe('starter feature compilation', () => {
 	test('ships credential indexes and pruning only for the installed authentication tables', () => {
 		const cookie = compileStarterFeatures(defaultLayers());
 
-		const rls = compileStarterFeatures(exampleAppLayers('hiroapp'));
+		const rls = compileStarterFeatures(exampleAppLayers('strata-enterprise'));
 
 		const guest = compileStarterFeatures({ ...defaultLayers(), auth: 'headers', frontend: 'api' });
 
@@ -86,7 +86,7 @@ describe('starter feature compilation', () => {
 	});
 
 	test('freezes an independent snapshot and derives capabilities and requirements', () => {
-		const input = exampleAppLayers('hiroapp');
+		const input = exampleAppLayers('strata-enterprise');
 
 		const plan = compileStarterFeatures(input);
 
@@ -225,7 +225,7 @@ describe('starter feature compilation', () => {
 		expect(existsSync(join(options.targetDir, 'frontend'))).toBe(false);
 	});
 
-	test.each(['hiroapp-hobby', 'hiroapp-team', 'hiroapp'] as const)(
+	test.each(['strata-hobby', 'strata-team', 'strata-enterprise'] as const)(
 		'renders compiled artifacts and records selected layers for %s',
 		(profile) => {
 			const options = fixture();
@@ -255,7 +255,7 @@ describe('compiled decision consumption', () => {
 		(frontend) => {
 			const options = fixture();
 
-			options.layers = { ...exampleAppLayers('hiroapp-team'), frontend };
+			options.layers = { ...exampleAppLayers('strata-team'), frontend };
 			options.layers.extras.mfa = true;
 			const plan = compileStarterFeatures(options.layers);
 

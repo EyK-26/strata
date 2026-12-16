@@ -13,7 +13,7 @@ await mkdir(packs, { recursive: true });
 generateProject({
 	projectName: 'docker-acceptance',
 	targetDir: app,
-	layers: exampleAppLayers('hiroapp'),
+	layers: exampleAppLayers('strata-enterprise'),
 	templateRoot: resolveTemplateRoot(),
 });
 const manifestPath = join(app, 'package.json');
