@@ -295,7 +295,7 @@ Without an explicit resolver, generated apps keep the production/staging default
 
 ### Shared tenant lookups across adapters
 
-Set `defineApp({ resolveTenant })` to customize the trusted tenant lookup used by requests, SCIM, jobs and durable outbox delivery in RLS apps. Use the supplied database session and tenant ID. A missing tenant or an identity mismatch denies the operation. Authentication and membership checks continue to use the restricted runtime connection.
+Set `defineApp({ resolveTenant })` to customize the trusted tenant lookup used by the built-in HTTP auth adapters, SCIM, jobs and durable outbox delivery in RLS apps. Use the supplied database session and tenant ID. A missing tenant or an identity mismatch denies the operation. A custom HTTP metadata adapter supplies its own tenant lookup. Authentication and membership checks continue to use the restricted runtime connection.
 
 Core tenant and account lookups use typed repositories with bound identifiers. Under RLS, keep tenant-specific work on the database session supplied to the request or job.
 

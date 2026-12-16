@@ -119,7 +119,7 @@ import { buildWebModuleRoutes } from './buildWebModuleRoutes';
 import type { AppModule } from './contracts';
 import { frameworkEnvSchema } from './env';
 import { assertOperationsDatabase, resolveOperationsDatabase } from './operationsDatabase';
-import type { HttpPersistenceOptions } from './persistenceContracts';
+import type { HttpPersistenceOptions, MetadataPorts } from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
 import type { MetadataAuthOptions } from './providers/auth';
 import { createPrivilegedTenantResolver } from './tenantResolution';
@@ -190,6 +190,7 @@ export type ApplicationAuthOptions = Omit<
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly sessionSecret?: string;
 	readonly signatureSecret?: string;
+	readonly resolveTenant?: MetadataPorts['tenant'];
 	readonly dispatchPasswordReset: PasswordResetDispatcher;
 };
 
@@ -386,12 +387,14 @@ function createBootAuth<A extends ApplicationAuthServices>(
 		production,
 		authEvents,
 		credentialAdmission,
+		resolveTenant,
 		dispatchPasswordReset,
 	}: {
 		env: NonNullable<BootstrapOptions['environment']>;
 		production: boolean;
 		authEvents: AuthEvents;
 		credentialAdmission: NonNullable<ApplicationAuthOptions['credentialAdmission']>;
+		resolveTenant: ApplicationAuthOptions['resolveTenant'];
 		dispatchPasswordReset: PasswordResetDispatcher;
 	},
 ): A {
@@ -407,6 +410,7 @@ function createBootAuth<A extends ApplicationAuthServices>(
 		environment: env,
 		authEvents,
 		credentialAdmission,
+		resolveTenant,
 		dispatchPasswordReset,
 		production,
 		allowDevHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
@@ -567,6 +571,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			? { connection: 'operations', token: createServiceToken<DatabaseSession>('app.operations') }
 			: undefined;
 
+		const tenantResolver = definition.resolveTenant ?? resolveTenant;
+
+		const requestTenantResolver = isolated
+			? createPrivilegedTenantResolver(invokeRequestTenancy, tenantResolver)
+			: undefined;
+
 		const mode = options.mode ?? 'command';
 
 		let workerRedisUrl = '';
@@ -618,6 +628,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			production,
 			authEvents,
 			credentialAdmission: http.credentialAdmission,
+			resolveTenant: requestTenantResolver,
 			dispatchPasswordReset: createPasswordResetDispatcher(run, logger),
 		});
 
@@ -675,12 +686,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			runAttempt: (...args) => readyQueueServices.runAttempt(...args),
 		};
 
-		const tenantResolver = definition.resolveTenant ?? resolveTenant;
-
-		const requestTenantResolver = isolated
-			? createPrivilegedTenantResolver(invokeRequestTenancy, tenantResolver)
-			: undefined;
-
 		const outbox = createSqlOutboxBindings({
 			invoke: run,
 			operations: isolated && { connection: isolated.connection, invoke: operations },
@@ -718,7 +723,6 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			connection: 'main',
 			http: {
 				metadata: auth.metadata,
-				resolveTenant: requestTenantResolver,
 				authEvents,
 				invalidSessionCookie: {
 					name: sessionBrowserCookieName(

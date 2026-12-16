@@ -20,7 +20,7 @@ import {
 	type WorkspaceGrants,
 	workspaceMetadata,
 } from '../membershipService';
-import type { MetadataFactory } from '../persistenceContracts';
+import type { MetadataFactory, MetadataPorts } from '../persistenceContracts';
 import { createPersistentAuthManager, type MetadataAuthOptions } from '../providers/auth';
 import { createCookieSessionAuthManager } from '../web/session';
 
@@ -38,6 +38,7 @@ export type AccountServicesOptions = Omit<
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly sessionSecret?: string;
 	readonly signatureSecret?: string;
+	readonly resolveTenant?: MetadataPorts['tenant'];
 	readonly oauthStateSecret?: string;
 	readonly passwordConfirmation?: PasswordConfirmWriteOptions;
 };
@@ -121,7 +122,7 @@ export function createGuestServices(options: AccountServicesOptions, authConfig:
 			memberships: async () => Object.freeze([]),
 			userTenantId: async () => 1,
 			tenant: authConfig.tenantTable
-				? (id) => resolveTenant(ports.database, id)
+				? (snapshot.resolveTenant ?? ((id) => resolveTenant(ports.database, id)))
 				: async (id) => ({ id, slug: 'default' }),
 		};
 	};
@@ -221,7 +222,7 @@ export function createAccountServices(
 				? workspaceMetadata(ports, workspace.abilities)
 				: { memberships: async () => Object.freeze([]), userTenantId: async () => 1 }),
 			tenant: authConfig.tenantTable
-				? (id) => resolveTenant(ports.database, id)
+				? (snapshot.resolveTenant ?? ((id) => resolveTenant(ports.database, id)))
 				: async (id) => ({ id, slug: 'default' }),
 		};
 	};

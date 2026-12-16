@@ -37,10 +37,7 @@ import { QUEUE_JOB_REGISTRY_TOKEN } from '@getstrata/core/queue/jobRegistry';
 import { createQueueHandoff } from '@getstrata/core/queue/queueHandoff';
 import { defineProvider } from '@getstrata/core/runtime/application';
 import { createScimTokenResolver } from '@getstrata/core/security/scimTenantTokens';
-import {
-	ensurePostgresAppRole,
-	POSTGRES_APP_ROLE_PASSWORD,
-} from '@getstrata/core/tenant/enableTenantRls';
+import { ensurePostgresAppRole } from '@getstrata/core/tenant/enableTenantRls';
 import type { PublicTenancyOptions } from '@getstrata/core/tenant/publicTenantHost';
 import { currentTenant, type TenantContext } from '@getstrata/core/tenant/tenantContext';
 import {
@@ -61,6 +58,7 @@ import {
 } from '../../src/bootstrap/application';
 import type { ApplicationAuthOptions } from '../../src/bootstrap/application';
 import { APPLICATION_QUEUE } from '../../src/bootstrap/application/services';
+import { createGuestServices, defineAuth } from '../../src/bootstrap/auth/accounts';
 import { bounded } from '../fixtures/applicationOwnershipSupport';
 import { defined } from '../helpers/defined';
 import { waitForHealthDegradation } from '../helpers/healthProbeExpiry';
@@ -83,11 +81,14 @@ const connections: SQL[] = [];
 
 const operationsRoles: Awaited<ReturnType<typeof createOperationsRole>>[] = [];
 
+const runtimeRoles = new Map<string, string>();
+
 const tenancyConnections = new WeakMap<
 	IsolatedPostgres,
 	{
 		connection: ReturnType<typeof isolatedConnection>;
 		operationsUrl: string;
+		role: string;
 	}
 >();
 
@@ -98,17 +99,26 @@ async function rlsConfiguration(database: IsolatedPostgres) {
 		return cached;
 	}
 
-	await ensurePostgresAppRole(connect(database), { database: database.name });
+	const role = `qrun_${crypto.randomUUID().replaceAll('-', '')}`;
+
+	const password = crypto.randomUUID();
+
+	const control = new URL(database.url);
+
+	control.pathname = '/postgres';
+	runtimeRoles.set(role, control.href);
+	await ensurePostgresAppRole(connect(database), { database: database.name, role, password });
 	const operations = await createOperationsRole(database.url);
 
 	operationsRoles.push(operations);
 	const url = new URL(database.url);
 
-	url.username = 'strata_app';
-	url.password = POSTGRES_APP_ROLE_PASSWORD;
+	url.username = role;
+	url.password = password;
 	const configuration = {
 		connection: { ...isolatedConnection(database), url: url.href },
 		operationsUrl: operations.url,
+		role,
 	};
 
 	tenancyConnections.set(database, configuration);
@@ -162,6 +172,17 @@ afterEach(async () => {
 
 	for (const role of operationsRoles.splice(0)) {
 		await role.drop();
+	}
+
+	for (const [role, url] of runtimeRoles) {
+		const control = new SQL({ url, max: 1 });
+
+		try {
+			await control.unsafe(`DROP ROLE IF EXISTS ${role}`);
+			runtimeRoles.delete(role);
+		} finally {
+			await control.close();
+		}
 	}
 
 	for (const root of roots.splice(0)) {
@@ -1525,7 +1546,9 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 
 	await seed.unsafe('CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT, locale TEXT)');
 	await seed.unsafe("INSERT INTO tenant VALUES (7, 'fixture', 'fr')");
-	await seed.unsafe('REVOKE ALL ON tenant FROM strata_app');
+	const { role } = await rlsConfiguration(database);
+
+	await seed.unsafe(`REVOKE ALL ON tenant FROM ${role}`);
 
 	const environment = {
 		APP_ENV: 'development',
@@ -1766,6 +1789,59 @@ async function startPublicTenantServer(
 
 	return { request, tenancy: context.container.resolve(CORE_PUBLIC_TENANCY_TOKEN) };
 }
+
+test('starter guest metadata resolves the tenant directory through operations', async () => {
+	const tenant = { id: 7, slug: 'catalog' };
+
+	const domains = new Map([
+		['catalog.example.test', tenant.id],
+		['missing.example.test', 8],
+	]);
+
+	const { app, database } = await fixture({
+		tenancy: 'rls',
+		auth: {
+			token: createServiceToken<ApplicationAuthServices>('fixture.guest-auth'),
+			create: (options) =>
+				createGuestServices(options, {
+					...defineAuth({ guards: [] }),
+					serverViews: false,
+					tenantTable: true,
+				}),
+		},
+		publicTenancy: { resolveTenantId: async (host) => domains.get(host) ?? null },
+		routes: (dependencies) => ({
+			'/tenant': createHttpKernel(dependencies).route(
+				async (_request, { established }) => Response.json(established.tenant),
+				{ auth: 'public-read', allowAnonymous: true },
+			),
+		}),
+	});
+
+	const { role } = await rlsConfiguration(database);
+
+	await connect(database).unsafe(`
+		CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT);
+		INSERT INTO tenant VALUES (7, 'catalog');
+		REVOKE ALL ON tenant FROM ${role};
+	`);
+
+	const boot = await app.createAppServer({
+		migrate: false,
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		onConstructed(owner) {
+			owners.push(owner);
+		},
+	});
+
+	const url = new URL('/tenant', defined(boot.server).url);
+
+	const response = await fetch(url, { headers: { host: 'catalog.example.test' } });
+
+	expect(response.status).toBe(200);
+	expect(await response.json()).toEqual(tenant);
+	expect((await fetch(url, { headers: { host: 'missing.example.test' } })).status).toBe(403);
+});
 
 test('starter resolves app-owned domains from each boot database and proxy policy', async () => {
 	// Provisioned first: the fixture clears the database variables the administrator connection reads.
