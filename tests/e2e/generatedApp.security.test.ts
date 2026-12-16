@@ -742,6 +742,8 @@ describe('Generated application security', () => {
 		expect(confirmedAgain.headers.get('location')).toBe('/account/mfa');
 		cookies = cookieHeader(confirmedAgain, nextCookies);
 
+		const enrollmentCode = generateTotp(secret);
+
 		const enrolled = await fetch(`${origin}/account/mfa`, {
 			method: 'POST',
 			headers: {
@@ -752,7 +754,7 @@ describe('Generated application security', () => {
 			body: new URLSearchParams({
 				_token: setupCsrf,
 				secret,
-				code: generateTotp(secret),
+				code: enrollmentCode,
 			}),
 		});
 
@@ -813,12 +815,16 @@ describe('Generated application security', () => {
 		const recovery = /<li><code>([^<]+)<\/code><\/li>/.exec(enrolledHtml)?.[1];
 
 		expect(recovery).toBeTruthy();
-		const completed = await fetch(`${origin}/login/mfa`, {
-			method: 'POST',
-			headers: { cookie: cookies, origin, 'content-type': 'application/x-www-form-urlencoded' },
-			body: new URLSearchParams({ _token: setupCsrf, code: recovery ?? '' }),
-			redirect: 'manual',
-		});
+		const mfaProof = (code: string) =>
+			fetch(`${origin}/login/mfa`, {
+				method: 'POST',
+				headers: { cookie: cookies, origin, 'content-type': 'application/x-www-form-urlencoded' },
+				body: new URLSearchParams({ _token: setupCsrf, code }),
+				redirect: 'manual',
+			});
+
+		expect((await mfaProof(enrollmentCode)).status).toBe(422);
+		const completed = await mfaProof(recovery ?? '');
 
 		expect(completed.headers.get('location')).toBe(destination);
 		expect(

@@ -3229,10 +3229,16 @@ export default probeModule;
 
 					let cookie = csrf.cookie;
 
-					async function post(path: string, body: object | URLSearchParams | string, raw = false) {
+					async function post(
+						path: string,
+						body: object | URLSearchParams | string,
+						raw = false,
+						signal?: AbortSignal,
+					) {
 						const response = await fetch(new URL(path, origin), {
 							method: 'POST',
 							redirect: 'manual',
+							signal,
 							headers: {
 								...csrf.headers,
 								cookie,
@@ -3335,6 +3341,8 @@ export default probeModule;
 						post(
 							html ? '/forgot-password' : '/api/v1/auth/forgot-password',
 							html ? new URLSearchParams({ _token: csrf.token, email }) : { email },
+							false,
+							AbortSignal.timeout(2000),
 						);
 
 					try {
