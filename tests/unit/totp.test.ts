@@ -11,7 +11,7 @@ import {
 import { restoreEnvVar } from '../helpers/restoreEnv';
 
 describe('totp', () => {
-	const secret = 'JBSWY3DPEHPK3PXP';
+	const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 
 	test('generates six digit codes', () => {
 		const code = generateTotp(secret, 59_999_999);
@@ -44,6 +44,18 @@ describe('totp', () => {
 		expect(verifyTotp('!!!!', '123456')).toBe(false);
 		expect(verifyTotp('', generateTotp(''))).toBe(false);
 		expect(verifyTotp('A', generateTotp('A'))).toBe(false);
+	});
+
+	test('TOTP secrets require at least 128 bits for enrollment proofs', () => {
+		const below = 'A'.repeat(25);
+
+		const atLimit = 'A'.repeat(26);
+
+		const above = 'A'.repeat(28);
+
+		expect(verifyTotp(below, generateTotp(below))).toBe(false);
+		expect(verifyTotp(atLimit, generateTotp(atLimit))).toBe(true);
+		expect(verifyTotp(above, generateTotp(above))).toBe(true);
 	});
 
 	test('generateTotpSecret produces a verifiable secret', () => {
@@ -93,7 +105,7 @@ describe('totp', () => {
 test('step proofs identify the accepted counter and preserve boolean verification', () => {
 	const originalNow = Date.now;
 
-	const secret = 'JBSWY3DPEHPK3PXP';
+	const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 
 	try {
 		Date.now = () => 1_700_000_000_000;

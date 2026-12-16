@@ -105,10 +105,10 @@ function findTotpStep(secret: string, token: string, window = 1): number | null 
 		return null;
 	}
 
-	// Enrollment receives a caller-supplied proposal. Invalid encoding is a failed
-	// proof, while generateTotp deliberately remains strict for trusted callers.
+	// Enrollment receives a caller-supplied proposal. Invalid encoding and keys
+	// below 128 bits are failed proofs, while generateTotp remains strict for callers.
 	try {
-		if (decodeBase32(secret).length === 0) {
+		if (decodeBase32(secret).length < 16) {
 			return null;
 		}
 	} catch {
