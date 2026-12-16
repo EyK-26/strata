@@ -5,7 +5,7 @@
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/EyK-26/strata.git",
+		"url": "git+https://github.com/EyK-26/strata.git",
 		"directory": "packages/strata-starter"
 	},
 	"bin": {
@@ -13,7 +13,9 @@
 	},
 	"files": [
 		"dist",
-		"README.md"
+		"LICENSE",
+		"README.md",
+		"CHANGELOG.md"
 	],
 	"type": "module",
 	"publishConfig": {

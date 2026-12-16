@@ -1,9 +1,9 @@
 {
-	"name": "bun-testing",
+	"name": "strata-workspace",
 	"private": true,
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/EyK-26/strata.git"
+		"url": "git+https://github.com/EyK-26/strata.git"
 	},
 	"workspaces": [
 		"packages/*"

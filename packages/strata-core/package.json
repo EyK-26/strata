@@ -5,11 +5,12 @@
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/EyK-26/strata.git",
+		"url": "git+https://github.com/EyK-26/strata.git",
 		"directory": "packages/strata-core"
 	},
 	"files": [
 		"dist",
+		"LICENSE",
 		"README.md",
 		"CHANGELOG.md"
 	],
@@ -1093,8 +1094,7 @@
 		"@xmldom/xmldom": "^0.9.12"
 	},
 	"peerDependencies": {
-		"@node-saml/node-saml": "^5.1.0",
-		"typescript": "^5.9.0 || ^6.0.0 || ^7.0.0"
+		"@node-saml/node-saml": "^5.1.0"
 	},
 	"peerDependenciesMeta": {
 		"@node-saml/node-saml": {
