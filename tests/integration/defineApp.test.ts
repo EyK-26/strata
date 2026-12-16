@@ -1443,6 +1443,49 @@ test('outbox worker acquires and releases its polling resource', async () => {
 	await polling;
 });
 
+test('SCIM in an app without RLS resolves the authenticated directory', async () => {
+	const { app, database } = await fixture({
+		routes: (dependencies) => ({
+			'/directory': createHttpKernel(dependencies).route(
+				async (_request, { established }) => Response.json(established.tenant),
+				{ scim: [] },
+			),
+		}),
+	});
+
+	await connect(database).unsafe(`
+		CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT);
+		INSERT INTO tenant VALUES (7, 'directory');
+	`);
+
+	const boot = await app.createAppServer({
+		environment: {
+			APP_ENV: 'development',
+			CACHE_DRIVER: 'array',
+			QUEUE_DRIVER: 'sync',
+			FEATURE_SCIM: 'true',
+			SCIM_TENANT_TOKENS: '7:fixture-directory-token,8:missing-tenant-token',
+		},
+		migrate: false,
+		server: { port: 0, native: { hostname: '127.0.0.1' } },
+		onConstructed: (owner) => {
+			owners.push(owner);
+		},
+	});
+
+	const url = new URL('/directory', defined(boot.server).url);
+
+	const response = await fetch(url, {
+		headers: { authorization: 'Bearer fixture-directory-token' },
+	});
+
+	expect(response.status).toBe(200);
+	expect(await response.json()).toEqual({ id: 7, slug: 'directory' });
+	expect(
+		(await fetch(url, { headers: { authorization: 'Bearer missing-tenant-token' } })).status,
+	).toBe(401);
+});
+
 test('starter shares selected tenant metadata between SCIM and durable delivery', async () => {
 	const delivered: (TenantContext | null)[] = [];
 
@@ -1482,6 +1525,7 @@ test('starter shares selected tenant metadata between SCIM and durable delivery'
 
 	await seed.unsafe('CREATE TABLE tenant (id INTEGER PRIMARY KEY, slug TEXT, locale TEXT)');
 	await seed.unsafe("INSERT INTO tenant VALUES (7, 'fixture', 'fr')");
+	await seed.unsafe('REVOKE ALL ON tenant FROM strata_app');
 
 	const environment = {
 		APP_ENV: 'development',
