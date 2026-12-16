@@ -1,6 +1,5 @@
 import { expect } from 'bun:test';
 
-import type { DatabaseSession } from '@getstrata/core/database/session';
 import { Job } from '@getstrata/core/queue';
 import { JobRegistry } from '@getstrata/core/queue/jobRegistry';
 import { createQueueHandoff, QueueHandoffError } from '@getstrata/core/queue/queueHandoff';
@@ -18,8 +17,8 @@ import {
 import { RedisClient } from 'bun';
 
 import { streamControlKey, streamRetryKey } from '../../src/core/queue/redisStreamsProtocol';
-import { normalizeExecutionEnvelope } from '../../src/core/runtime/executionContext';
 import { redisTest } from '../helpers/infrastructure';
+import { createQueuePersistenceFixture } from '../helpers/queuePersistence';
 
 type Failure = Parameters<QueueServices['recordFailure']>[0];
 
@@ -47,6 +46,8 @@ async function fixture(
 		throw new Error('Redis admission tests require REDIS_URL.');
 	}
 
+	const persistence = await createQueuePersistenceFixture();
+
 	const key = `strata:test:stream-admission:${crypto.randomUUID()}`;
 
 	const client = new RedisClient(url);
@@ -70,11 +71,12 @@ async function fixture(
 
 	let recordingDelay = 0;
 
-	const invoke: QueueInvocation = async (envelope, run) => {
-		normalizeExecutionEnvelope(envelope);
-		invocations++;
+	const invoke: QueueInvocation = (envelope, run, options) => {
+		if (envelope.kind === 'job') {
+			invocations++;
+		}
 
-		return run({ database: {} as DatabaseSession });
+		return persistence.invoke(envelope, run, options);
 	};
 
 	const services = {
@@ -198,15 +200,21 @@ async function fixture(
 		});
 	} finally {
 		worker.close();
-		const controls = (await client.send('KEYS', [`${streamQueueKey(key)}:control:*`])) as string[];
+		try {
+			const controls = (await client.send('KEYS', [
+				`${streamQueueKey(key)}:control:*`,
+			])) as string[];
 
-		await client.del(
-			streamQueueKey(key),
-			streamDeadLetterKey(key),
-			streamRetryKey(key),
-			...controls,
-		);
-		client.close();
+			await client.del(
+				streamQueueKey(key),
+				streamDeadLetterKey(key),
+				streamRetryKey(key),
+				...controls,
+			);
+		} finally {
+			client.close();
+			expect((await persistence.close()).successful).toBe(true);
+		}
 	}
 }
 

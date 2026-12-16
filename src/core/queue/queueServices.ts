@@ -151,11 +151,9 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 			work(createFailedJobService(database)),
 		);
 
-	const assertStorageReady = async () => {
+	const probeStorage = async (database: DatabaseSession) => {
 		try {
-			await invokeRecovery(recoveryEnvelope(), async ({ database }) => {
-				await database.execute({ text: 'SELECT delivery_key FROM failed_job LIMIT 0', params: [] });
-			});
+			await database.execute({ text: 'SELECT delivery_key FROM failed_job LIMIT 0', params: [] });
 		} catch (cause) {
 			throw new Error(
 				'Failed-job storage is unavailable. Check the recovery database connection and permissions and apply the failed_job delivery_key migration.',
@@ -165,7 +163,8 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 	};
 
 	return Object.freeze({
-		assertStorageReady,
+		assertStorageReady: () =>
+			invokeRecovery(recoveryEnvelope(), ({ database }) => probeStorage(database)),
 		countForMetrics: () =>
 			invokeRecovery(recoveryEnvelope(), async ({ database }) => {
 				const [row] = await database.execute<{ count: number }>({
@@ -179,11 +178,12 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 			operate((service) => service.recordFailure(input), input),
 		recordRetryFailure: (id: RecoveryId, input: FailureInput) =>
 			operate((service) => service.recordRetryFailure(id, input), input),
-		async listRecent(limit?: number) {
-			await assertStorageReady();
+		listRecent: (limit?: number) =>
+			invokeRecovery(recoveryEnvelope(), async ({ database }) => {
+				await probeStorage(database);
 
-			return operate((service) => service.listRecent(limit));
-		},
+				return createFailedJobService(database).listRecent(limit);
+			}),
 		retry: (id: FailedJobId, enqueue: Parameters<FailedJobService['retry']>[1]) =>
 			operate((service) =>
 				service.retry(id, (record) => {

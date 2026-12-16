@@ -166,20 +166,24 @@ for (const driver of ['sync', 'redis'] as const) {
 											close: () => {},
 										}),
 									).rejects.toBe(client.signal.reason);
-									expect(scope.signal.aborted).toBe(false);
+									expect(scope.signal).toBe(requestSignal);
+									expect(scope.signal.aborted).toBe(true);
+									expect(scope.context.signal.aborted).toBe(false);
 									expect(scope.context.tenant?.id).toBe(42);
 									events.push('disconnect');
 								});
 								await sender.dispatch(report, { value: 7 });
 								tx.afterCommit(async () => {
-									const lifetime = scope.signal;
+									const lifetime = scope.context.signal;
+
+									expect(lifetime.aborted).toBe(false);
 
 									expect(await session.execute({ text: 'SELECT 1 AS id', params: [] })).toEqual([
 										{ id: 1 },
 									]);
 									await session.transaction((next) => {
 										next.afterCommit(() => {
-											expect(scope.signal).toBe(lifetime);
+											expect(scope.context.signal).toBe(lifetime);
 											events.push('nested');
 										});
 									});
