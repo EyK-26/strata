@@ -234,7 +234,10 @@ try {
       await note.delete();
       assert.equal((await notes.all()).length, 1);
     }));
-  await app.invoke({kind:'command',actor:{kind:'system',policy:'fixture.postgres-failed-job'}},async({database})=>{
+  await app.invoke({kind:'command',tenant:{id:1},actor:{kind:'system',policy:'fixture.postgres-restricted-job'}},({database})=>
+    assert.rejects(database.repository(failedJobRepository).findAll()));
+  assert.ok(app.operations);
+  await app.operations({kind:'command',actor:{kind:'system',policy:'fixture.postgres-failed-job'}},async({database})=>{
   const failures = database.repository(failedJobRepository);
   const failure = await failures.create({
     job_name: "owned-grants",

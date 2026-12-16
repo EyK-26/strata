@@ -1,3 +1,5 @@
+import { enableTenantRlsSql } from '../../../src/core/tenant/enableTenantRls.ts';
+
 import { ControllerActions, renderAction, type RenderedHttpFeature } from './controllerActions.ts';
 import type { StarterFeaturePlan } from './featurePlan.ts';
 import { SQL_COLUMNS } from './renderMigrations.ts';
@@ -125,6 +127,11 @@ function renderBillingMigration(plan: StarterFeaturePlan): string | null {
     created_at ${d.timestamp},
     updated_at ${d.timestamp}
   )`);
+
+	if (plan.decisions.rls) {
+		up.push(enableTenantRlsSql('subscription'));
+	}
+
 	const eventTenant = tenancyOn ? `\n    tenant_id INTEGER,` : '';
 
 	up.push(`CREATE TABLE IF NOT EXISTS stripe_webhook_event (

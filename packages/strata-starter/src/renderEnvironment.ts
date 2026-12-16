@@ -43,6 +43,7 @@ function renderPostgresAppRoleInitSql(projectName: string, plan?: StarterFeature
 ${postgresAppRoleSql({
 	database: appDatabaseName(projectName),
 	role: GENERATED_POSTGRES_APP_ROLE,
+	rls: plan?.decisions.rls,
 	password: GENERATED_POSTGRES_APP_PASSWORD,
 })}${operations}COMMIT;
 `;
@@ -57,6 +58,8 @@ function renderEnvExample(projectName: string, plan: StarterFeaturePlan): string
 		'APP_ENV=local',
 		'PORT=3000',
 		'APP_URL=http://localhost:3000',
+		'# Set to the public https:// origin when TLS terminates before this app.',
+		'# CSRF_TARGET_ORIGIN=',
 		`DATABASE_URL=${defaultDatabaseUrl(projectName)}`,
 		'# APP_DATABASE_URL= (optional separate runtime database URL)',
 		...postgresAppRoleEnvNotes(plan),

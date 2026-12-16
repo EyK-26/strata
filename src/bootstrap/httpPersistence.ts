@@ -210,7 +210,7 @@ export function createHttpPersistence(
 				const workspace = options.tenancy === 'rls' && lookup.workspaceAbilities;
 
 				const resolveTenant = async (id: number) => {
-					const result = await lookup.tenant(id);
+					const result = await (options.resolveTenant?.(id) ?? lookup.tenant(id));
 
 					if (result === null) {
 						return null;

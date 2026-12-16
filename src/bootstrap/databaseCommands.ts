@@ -185,6 +185,7 @@ export async function ensureDatabase(options: ProvisionDatabaseOptions): Promise
 		{
 			runtimeUrl: options.runtimeUrl,
 			migrationUrl: options.migrationUrl,
+			rls: options.rls,
 			password: options.password ?? POSTGRES_APP_ROLE_PASSWORD,
 		},
 		operations,

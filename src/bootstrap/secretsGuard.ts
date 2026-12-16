@@ -227,6 +227,12 @@ function warnSingleProcessDrivers(env: Record<string, string | undefined>): void
 			`[production] QUEUE_DRIVER is ${queue}: jobs run in the process that dispatches them and are lost when it stops. Use QUEUE_DRIVER=redis for background work.`,
 		);
 	}
+
+	if ((env.STORAGE_DRIVER?.trim() || 'local') === 'local') {
+		console.warn(
+			'[production] STORAGE_DRIVER is local: uploads need persistent storage to survive container replacement. Each replica has its own files unless they share a volume. Set STORAGE_DRIVER=s3 for shared object storage.',
+		);
+	}
 }
 
 function assertPublishedTestTokensRotated(env: Record<string, string | undefined>): void {
@@ -430,30 +436,19 @@ async function assertRlsLiveDatabaseRole(
 	assertRlsUsesAppDatabaseRole(env);
 	const expected = postgresUrlUsername(runtime.raw);
 
-	let role: LivePostgresRole;
+	let role: LivePostgresRole | null;
 
 	try {
 		const inspected = await inspect();
 
-		if (!inspected) {
-			throw new TypeError('Missing live PostgreSQL role.');
-		}
-
-		const { rolname, rolsuper, rolbypassrls, owns_rls_tables, has_privileged_membership } =
-			inspected;
-
-		if (
-			typeof rolname !== 'string' ||
-			!rolname.trim() ||
-			typeof rolsuper !== 'boolean' ||
-			typeof rolbypassrls !== 'boolean' ||
-			typeof owns_rls_tables !== 'boolean' ||
-			typeof has_privileged_membership !== 'boolean'
-		) {
-			throw new TypeError('Malformed live PostgreSQL role.');
-		}
-
-		role = { rolname, rolsuper, rolbypassrls, owns_rls_tables, has_privileged_membership };
+		// Snapshot the inspected properties before validating the identity.
+		role = inspected && {
+			rolname: inspected.rolname,
+			rolsuper: inspected.rolsuper,
+			rolbypassrls: inspected.rolbypassrls,
+			owns_rls_tables: inspected.owns_rls_tables,
+			has_privileged_membership: inspected.has_privileged_membership,
+		};
 	} catch {
 		throw new Error(
 			`TENANCY_DRIVER=rls startup blocked: could not inspect the live Postgres role for ${source} ` +

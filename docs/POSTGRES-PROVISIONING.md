@@ -40,6 +40,7 @@ try {
 	await grantPostgresAppRolePrivileges(owner, {
 		database: postgresDatabaseNameFromUrl(runtimeUrl),
 		role: decodeURIComponent(new URL(runtimeUrl).username),
+		rls: true, // Use the grant profile that matches the application's tenancy.
 	});
 } finally {
 	await owner.close();
@@ -101,7 +102,31 @@ For rollback, restore only the specific grant or membership actually removed, un
 
 ## Runtime table and sequence privileges
 
-The corrected shared renderer reserves table maintenance for the migration/administrator identity. It revokes the runtime role's existing direct table and sequence grants, then grants table `SELECT, INSERT, UPDATE, DELETE` and sequence `USAGE, SELECT`. It likewise replaces the executing migration identity's per-schema default grants for future tables/sequences. Full provisioning, the grant-only helper and generated init/repeatable SQL share this policy. Schema `USAGE` and function `EXECUTE` remain unchanged.
+The shared renderer reserves table maintenance for the migration or administrator
+identity. It replaces the runtime login's direct table and sequence privileges
+whenever the migration command reapplies grants. Non-RLS applications receive
+table `SELECT, INSERT, UPDATE, DELETE` and sequence `USAGE, SELECT`, including
+the executing migration owner's default ACLs for future objects.
+
+For RLS applications, the renderer applies grants after each migration run.
+Tables with enabled and forced RLS receive ordinary DML, subject to their
+policies. These framework tables have narrower access:
+
+| Table                                                                        | Runtime privileges       |
+| ---------------------------------------------------------------------------- | ------------------------ |
+| `tenant`, `failed_job`, `initial_admin_provisioning`, `stripe_webhook_event` | None                     |
+| `framework_migrations`, `webhooks`                                           | `SELECT`                 |
+| `auth_saml_assertions`                                                       | `SELECT, INSERT, DELETE` |
+| `webhook_deliveries`                                                         | `INSERT`                 |
+| `subscription` (forced RLS)                                                  | `SELECT`                 |
+| `audit_log`, `strata_outbox_event`, `strata_outbox_delivery` (forced RLS)    | `SELECT, INSERT`         |
+
+Runtime sequence permissions cover sequences owned by columns on tables where
+runtime can insert. The RLS profile grants no default table or sequence
+privileges. Apply explicit grants after creating custom platform-wide tables
+that need runtime access, and keep those grants in your provisioning command.
+Schema `USAGE` and function `EXECUTE` remain available. Full provisioning,
+the grant-only helper and generated init and repeatable SQL use these rules.
 
 The grant helper also removes direct `TRUNCATE`, `REFERENCES`, `TRIGGER`, PostgreSQL 17+ `MAINTAIN` and sequence `UPDATE` (`setval`) privileges. Run schema changes, maintenance and sequence resets through a separate administrative command. Keep migration credentials out of HTTP servers and workers.
 
@@ -132,7 +157,7 @@ FROM pg_default_acl;
 
 A surviving maintenance right may come from PUBLIC, inherited/assumable roles, ownership or global defaults rather than the helper's direct grant. Use the membership/ownership inspection above and inspect table ACLs (`pg_class.relacl`) and schema ACLs as well. A runtime owner, superuser or BYPASSRLS identity is not repaired into a non-owning role merely by changing object grants.
 
-The installed generated-app acceptance exercises fresh grants, CLI repair without a pending migration, and the emitted init/repeatable SQL against installed candidate packages. It boots without runtime administrator credentials, uses generated models for tenant CRUD and verifies failed-job persistence. Managed-provider behavior, including Neon, remains unverified. Existing apps' explicit migration adaptation remains necessary where cluster provisioning is unavailable.
+The installed generated-app acceptance exercises fresh grants, CLI repair without a pending migration, and the emitted init/repeatable SQL against installed candidate packages. It boots without runtime administrator credentials, uses generated models for tenant CRUD and verifies failed-job persistence through the operations connection. Managed-provider behavior, including Neon, remains unverified. Existing apps' explicit migration adaptation remains necessary where cluster provisioning is unavailable.
 
 For rollback, separate application rollback from ACL rollback. Installing an older release does not restore revoked privileges, but rerunning its old provisioning helper/SQL will reintroduce broad grants. Keep the corrected ACL policy in administrative tooling when rolling back application code. If a custom maintenance operation fails, grant only its reviewed requirement to a separate maintenance identity; do not blindly restore runtime `ALL`.
 

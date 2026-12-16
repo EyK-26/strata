@@ -53,15 +53,19 @@ postgresAdminTest(
 				operationsUrl: operations.href,
 			});
 
-			const suffix = f.runtimeRole.slice(-32);
-
-			const sharedRoles = () =>
+			const otherFixtureRoles = () =>
 				f.admin.unsafe(
-					'SELECT rolname,rolsuper,rolcreatedb,rolcreaterole,rolbypassrls,rolinherit,rolcanlogin FROM pg_roles WHERE rolname NOT LIKE $1 ORDER BY rolname',
-					[`%${suffix}`],
+					'SELECT rolname,rolsuper,rolcreatedb,rolcreaterole,rolbypassrls,rolinherit,rolcanlogin FROM pg_roles WHERE rolname = ANY($1::text[]) ORDER BY rolname',
+					[[f.ownerRole, f.creatorRole]],
 				);
 
-			const sharedBefore = await sharedRoles();
+			const unchangedBefore = await otherFixtureRoles();
+
+			// Simulate cluster activity between inspections without modifying a shared role.
+			const parallelRole = `strata_peer_${f.runtimeRole.slice(-32)}_active`;
+
+			f.ownRole(parallelRole);
+			await f.admin.unsafe(`CREATE ROLE ${parallelRole} NOLOGIN`);
 
 			await f.admin.unsafe('CREATE TABLE provisioned_items(id SERIAL PRIMARY KEY,value TEXT)');
 
@@ -109,7 +113,7 @@ postgresAdminTest(
 			await expect(retained.unsafe('SELECT 1')).rejects.toThrow();
 			expect((await postgresIdentity(f.runtime)).rolbypassrls).toBe(false);
 			expect((await postgresIdentity(f.connection(role))).rolbypassrls).toBe(true);
-			expect(await sharedRoles()).toEqual(sharedBefore);
+			expect(await otherFixtureRoles()).toEqual(unchangedBefore);
 
 			const failure = new Error('runtime provisioning refused');
 
@@ -162,7 +166,7 @@ postgresAdminTest(
 			).rejects.toThrow('Existing local operations role has unsafe attributes');
 			await expect(retained.unsafe('SELECT 1')).rejects.toThrow();
 			expect((await postgresIdentity(f.connection(role))).rolbypassrls).toBe(false);
-			expect(await sharedRoles()).toEqual(sharedBefore);
+			expect(await otherFixtureRoles()).toEqual(unchangedBefore);
 		});
 	},
 	30_000,
@@ -177,7 +181,9 @@ postgresAdminTest(
 			const role = decodeURIComponent(operations.username);
 
 			f.ownRole(role);
-			await f.admin.unsafe('CREATE TABLE existing_command_items(id SERIAL PRIMARY KEY,value TEXT)');
+			await f.admin.unsafe(
+				'CREATE TABLE existing_command_items(id SERIAL PRIMARY KEY,value TEXT); ALTER TABLE existing_command_items ENABLE ROW LEVEL SECURITY; ALTER TABLE existing_command_items FORCE ROW LEVEL SECURITY; CREATE POLICY command_items ON existing_command_items USING (true)',
+			);
 			const environment = {
 				APP_ENV: 'local',
 				TENANCY_DRIVER: 'rls',
@@ -194,7 +200,13 @@ postgresAdminTest(
 
 			await grantMigrationDatabaseRoles(f.admin, runtime.href, environment, native);
 			await grantMigrationDatabaseRoles(f.admin, runtime.href, environment, native);
-			await f.admin.unsafe('CREATE TABLE future_command_items(id SERIAL PRIMARY KEY,value TEXT)');
+			await f.admin.unsafe(
+				'CREATE TABLE future_command_items(id SERIAL PRIMARY KEY,value TEXT); ALTER TABLE future_command_items ENABLE ROW LEVEL SECURITY; ALTER TABLE future_command_items FORCE ROW LEVEL SECURITY; CREATE POLICY command_items ON future_command_items USING (true)',
+			);
+			await expect(
+				f.runtime.unsafe('SELECT value FROM future_command_items'),
+			).rejects.toMatchObject({ errno: '42501' });
+			await grantMigrationDatabaseRoles(f.admin, runtime.href, environment, native);
 			const operationsSql = f.connection(role);
 
 			for (const table of ['existing_command_items', 'future_command_items']) {

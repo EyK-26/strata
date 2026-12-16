@@ -1,0 +1,414 @@
+import { expect } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type { SQL } from 'bun';
+
+import { compileStarterFeatures } from '../../packages/strata-starter/src/featurePlan';
+import {
+	renderBillingMigration,
+	renderWebhooksMigration,
+} from '../../packages/strata-starter/src/renderIntegrations';
+import {
+	renderAuthCredentialIndexesMigration,
+	renderStarterSchemaMigration,
+} from '../../packages/strata-starter/src/renderMigrations';
+import { ensureLocalPostgresOperationsRole } from '../../src/bootstrap/postgresOperationsRole';
+import type { Migration } from '../../src/core/database/migrations/types';
+import { createOutboxMigration } from '../../src/core/events/outbox/migration';
+import { grantPostgresAppRolePrivileges } from '../../src/core/tenant/postgresAppRole';
+import { postgresAdminTest } from '../helpers/infrastructure';
+import { withPostgresProvisioningFixture } from '../helpers/postgresProvisioningFixture';
+import { fixtureLayers, parseFixtureArgs } from '../helpers/starterFixture';
+
+const name = 'starter-tenancy';
+
+async function migrateStarter(sql: SQL, tenancy: 'rls' | 'none') {
+	const plan = compileStarterFeatures(
+		fixtureLayers(
+			parseFixtureArgs([
+				name,
+				'--yes',
+				'--frontend=react',
+				'--auth=cookie-token-jwt',
+				`--tenancy=${tenancy}`,
+				'--saml',
+				'--billing',
+				'--webhooks',
+			]),
+		),
+	);
+
+	const root = await mkdtemp(join(tmpdir(), name));
+
+	try {
+		for (const [index, source] of [
+			renderStarterSchemaMigration(plan),
+			renderAuthCredentialIndexesMigration(plan),
+			renderBillingMigration(plan),
+			renderWebhooksMigration(plan),
+		].entries()) {
+			if (!source) {
+				throw new Error('Missing starter migration.');
+			}
+
+			const file = join(root, `migration-${index}.ts`);
+
+			await writeFile(
+				file,
+				source.replace(
+					'@getstrata/core/database/schema',
+					import.meta.resolve('@getstrata/core/database/schema'),
+				),
+			);
+			const { default: migration }: { default: Migration } = await import(file);
+
+			await migration.up(sql);
+
+			if (index === 0) {
+				await migration.down(sql);
+				await migration.up(sql);
+			}
+		}
+
+		await createOutboxMigration('outbox', 'pgsql', { rls: plan.decisions.rls }).up(sql);
+	} finally {
+		await rm(root, { force: true, recursive: true });
+	}
+}
+
+postgresAdminTest(
+	'generated RLS grants isolate framework tables while preserving runtime work',
+	async () => {
+		await withPostgresProvisioningFixture(async (f) => {
+			await migrateStarter(f.admin, 'rls');
+			const database = f.databases[0];
+
+			const operationsRole = f.runtimeRole.replace('_app_', '_ops_');
+
+			const operationsUrl = new URL(process.env.MIGRATION_DATABASE_URL ?? '');
+
+			operationsUrl.pathname = `/${database}`;
+			operationsUrl.username = operationsRole;
+			operationsUrl.password = f.password;
+			f.ownRole(operationsRole);
+			await ensureLocalPostgresOperationsRole(
+				f.admin,
+				{ database, role: operationsRole, password: f.password, url: operationsUrl.href },
+				{ APP_ENV: 'local' },
+			);
+			const operations = f.connection(operationsRole);
+
+			await f.admin.unsafe(`
+			CREATE TABLE framework_migrations(name TEXT PRIMARY KEY);
+			CREATE TABLE initial_admin_provisioning(id INT PRIMARY KEY,email TEXT);
+			CREATE TABLE unprotected_tenant_data(tenant_id INT NOT NULL,payload TEXT NOT NULL);
+			INSERT INTO framework_migrations VALUES ('0001_starter_schema');
+			INSERT INTO initial_admin_provisioning VALUES (1,'other@example.test');
+			INSERT INTO unprotected_tenant_data VALUES (2,'private data');
+			GRANT ALL ON ALL TABLES IN SCHEMA public TO ${f.runtimeRole};
+			GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO ${f.runtimeRole};
+			ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ${f.runtimeRole};
+		`);
+			await grantPostgresAppRolePrivileges(f.admin, { database, role: f.runtimeRole, rls: true });
+
+			await operations.unsafe(`
+			INSERT INTO tenant(id,slug) VALUES(1,'first'),(2,'second');
+			INSERT INTO users(id,name,email,password,tenant_id) VALUES(1,'First','first@example.test','fixture',1),(2,'Second','second@example.test','fixture',2);
+			INSERT INTO failed_job(job_name,payload,exception) VALUES('private','{"tenantId":2}','private failure');
+			INSERT INTO stripe_webhook_event(id,event_type,tenant_id) VALUES('other','subscription',2);
+			INSERT INTO subscription(id,tenant_id) VALUES(1,1),(2,2);
+			INSERT INTO webhooks(url,secret) VALUES('https://hooks.example.test/','fixture');
+			INSERT INTO audit_log(tenant_id,action,subject_type) VALUES(2,'created','request');
+			INSERT INTO sessions(id,user_id) VALUES('tenant-two',2);
+			INSERT INTO api_tokens(tenant_id,user_id,name,token_hash) VALUES(2,2,'other','tenant-two-token');
+			INSERT INTO auth_one_time_tokens(purpose,user_id,token_hash) VALUES('reset',2,'tenant-two-reset');
+			INSERT INTO strata_outbox_event(id,name,version,tenant_id,payload,created_at,publication_token) VALUES('other','created',1,2,'private',0,'publication');
+			INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at) VALUES('other','listener','pending',3,0);
+		`);
+
+			const inTenant = <T>(work: (sql: Pick<SQL, 'unsafe'>) => Promise<T>) =>
+				f.runtime.begin(async (tx) => {
+					await tx.unsafe("SET LOCAL app.tenant_id = '1'");
+
+					return work(tx);
+				});
+
+			for (const [table, column] of [
+				['failed_job', 'job_name'],
+				['tenant', 'slug'],
+				['stripe_webhook_event', 'event_type'],
+				['initial_admin_provisioning', 'email'],
+				['unprotected_tenant_data', 'payload'],
+				['webhook_deliveries', 'event'],
+			]) {
+				await expect(
+					inTenant((sql) => sql.unsafe(`SELECT ${column} FROM ${table}`)),
+				).rejects.toMatchObject({ errno: '42501' });
+				await expect(
+					inTenant((sql) => sql.unsafe(`UPDATE ${table} SET ${column} = 'runtime value'`)),
+				).rejects.toMatchObject({ errno: '42501' });
+			}
+
+			await inTenant(async (sql) => {
+				for (const [table, column, value] of [
+					['users', 'id', 2],
+					['workspace_memberships', 'tenant_id', 2],
+					['sessions', 'id', 'tenant-two'],
+					['auth_one_time_tokens', 'token_hash', 'tenant-two-reset'],
+					['api_tokens', 'token_hash', 'tenant-two-token'],
+					['audit_log', 'tenant_id', 2],
+					['subscription', 'tenant_id', 2],
+					['strata_outbox_event', 'id', 'other'],
+					['strata_outbox_delivery', 'event_id', 'other'],
+				]) {
+					expect(
+						await sql.unsafe(`SELECT ${column} FROM ${table} WHERE ${column} = $1`, [value]),
+					).toEqual([]);
+				}
+
+				await sql.unsafe(
+					"INSERT INTO audit_log (tenant_id,action,subject_type) VALUES (1,'created','request')",
+				);
+				await sql.unsafe(
+					"INSERT INTO strata_outbox_event(id,name,version,tenant_id,payload,created_at,publication_token) VALUES('same','created',1,1,'{}',0,'publication')",
+				);
+				await sql.unsafe(
+					"INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at) VALUES('same','listener','pending',3,0)",
+				);
+				expect(await sql.unsafe('SELECT status FROM strata_outbox_delivery')).toEqual([
+					{ status: 'pending' },
+				]);
+				expect(await sql.unsafe('SELECT plan FROM subscription')).toEqual([{ plan: 'free' }]);
+				expect(await sql.unsafe('SELECT name FROM framework_migrations')).toEqual([
+					{ name: '0001_starter_schema' },
+				]);
+				expect(await sql.unsafe('SELECT url FROM webhooks')).toEqual([
+					{ url: 'https://hooks.example.test/' },
+				]);
+				await sql.unsafe(
+					"INSERT INTO webhook_deliveries(webhook_id,event,payload) VALUES(1,'updated','{}')",
+				);
+				await sql.unsafe("INSERT INTO auth_saml_assertions(assertion_id) VALUES('verified')");
+				await sql.unsafe(
+					"DELETE FROM auth_saml_assertions WHERE consumed_at < now() + interval '1 minute'",
+				);
+				expect(await sql.unsafe("UPDATE users SET name='changed' WHERE id=2 RETURNING id")).toEqual(
+					[],
+				);
+				expect(await sql.unsafe("DELETE FROM sessions WHERE id='tenant-two' RETURNING id")).toEqual(
+					[],
+				);
+				expect(
+					await sql.unsafe(
+						"DELETE FROM auth_one_time_tokens WHERE token_hash='tenant-two-reset' RETURNING id",
+					),
+				).toEqual([]);
+				expect(
+					await sql.unsafe(
+						"DELETE FROM api_tokens WHERE token_hash='tenant-two-token' RETURNING id",
+					),
+				).toEqual([]);
+				expect(
+					await sql.unsafe(
+						"UPDATE workspace_memberships SET status='suspended' WHERE tenant_id=2 RETURNING user_id",
+					),
+				).toEqual([]);
+			});
+
+			for (const query of [
+				"INSERT INTO strata_outbox_event(id,name,version,tenant_id,payload,created_at,publication_token) VALUES('foreign','created',1,2,'{}',0,'token')",
+				"INSERT INTO strata_outbox_delivery(event_id,listener_name,status,max_attempts,available_at) VALUES('other','different','pending',3,0)",
+				"INSERT INTO audit_log(tenant_id,action,subject_type) VALUES(2,'attempt','request')",
+				"UPDATE subscription SET plan='private' WHERE tenant_id=2",
+			]) {
+				await expect(inTenant((sql) => sql.unsafe(query))).rejects.toMatchObject({
+					errno: '42501',
+				});
+			}
+
+			await expect(f.runtime.unsafe("SELECT nextval('failed_job_id_seq')")).rejects.toMatchObject({
+				errno: '42501',
+			});
+			expect(await operations.unsafe('SELECT count(*)::int AS count FROM failed_job')).toEqual([
+				{ count: 1 },
+			]);
+			expect(
+				await operations.unsafe('SELECT count(*)::int AS count FROM strata_outbox_delivery'),
+			).toEqual([{ count: 2 }]);
+			expect(
+				await operations.unsafe('SELECT count(*)::int AS count FROM webhook_deliveries'),
+			).toEqual([{ count: 1 }]);
+		});
+	},
+	30_000,
+);
+
+postgresAdminTest(
+	'generated credential scope uses the home index and follows account moves',
+	async () => {
+		await withPostgresProvisioningFixture(async (f) => {
+			await migrateStarter(f.admin, 'rls');
+			await grantPostgresAppRolePrivileges(f.admin, {
+				database: f.databases[0],
+				role: f.runtimeRole,
+				rls: true,
+			});
+			await f.admin.unsafe(`
+			INSERT INTO tenant(id,slug) SELECT id, 'tenant-' || id FROM generate_series(1,1000) id;
+			INSERT INTO users(id,name,email,password,tenant_id)
+				SELECT id, 'User', 'user-' || id || '@example.test', 'fixture', 1+(id%1000)
+				FROM generate_series(1,10000) id;
+			INSERT INTO sessions(id,user_id) SELECT 'session-' || id,id FROM users;
+			INSERT INTO auth_one_time_tokens(purpose,user_id,token_hash)
+				SELECT 'reset',id,'token-' || id FROM users;
+			ANALYZE users;
+			ANALYZE sessions;
+			ANALYZE auth_one_time_tokens;
+		`);
+			const inScope = <T>(
+				setting: 'tenant_id' | 'bypass_identifier',
+				value: string,
+				work: (sql: Pick<SQL, 'unsafe'>) => Promise<T>,
+			) =>
+				f.runtime.begin(async (tx) => {
+					await tx.unsafe("SELECT set_config('app.' || $1,$2,true)", [setting, value]);
+
+					return work(tx);
+				});
+
+			await inScope('tenant_id', '1', async (sql) => {
+				for (const table of ['sessions', 'auth_one_time_tokens']) {
+					const plan = await sql.unsafe<{ 'QUERY PLAN': string }[]>(
+						`EXPLAIN (COSTS OFF) SELECT id FROM ${table}`,
+					);
+
+					expect(plan.map((row) => row['QUERY PLAN']).join('\n')).toContain(
+						`idx_${table}_owner_tenant`,
+					);
+					expect(await sql.unsafe(`SELECT count(*)::int AS count FROM ${table}`)).toEqual([
+						{ count: 10 },
+					]);
+				}
+			});
+
+			await inScope('bypass_identifier', '1000', async (sql) => {
+				expect(
+					await sql.unsafe(
+						"INSERT INTO sessions(id,user_id,owner_tenant_id) VALUES('owned',1000,2) RETURNING owner_tenant_id",
+					),
+				).toEqual([{ owner_tenant_id: 1 }]);
+				expect(
+					await sql.unsafe(
+						"INSERT INTO auth_one_time_tokens(purpose,user_id,token_hash,owner_tenant_id) VALUES('reset',1000,'owned-token',2) RETURNING owner_tenant_id",
+					),
+				).toEqual([{ owner_tenant_id: 1 }]);
+			});
+			await expect(
+				inScope('tenant_id', '1', (sql) =>
+					sql.unsafe("INSERT INTO sessions(id,user_id,owner_tenant_id) VALUES('unowned',1001,1)"),
+				),
+			).rejects.toMatchObject({ errno: '23503' });
+			await expect(
+				inScope('bypass_identifier', 'owned', (sql) =>
+					sql.unsafe("UPDATE sessions SET owner_tenant_id=2 WHERE id='owned'"),
+				),
+			).rejects.toMatchObject({ errno: '23503' });
+
+			await f.admin.unsafe('UPDATE users SET tenant_id=2 WHERE id=1000');
+			for (const [tenant, visible] of [
+				['1', []],
+				['2', [{ user_id: 1000 }]],
+			] as const) {
+				await inScope('tenant_id', tenant, async (sql) => {
+					expect(await sql.unsafe("SELECT user_id FROM sessions WHERE id='owned'")).toEqual(
+						visible,
+					);
+					expect(
+						await sql.unsafe(
+							"SELECT user_id FROM auth_one_time_tokens WHERE token_hash='owned-token'",
+						),
+					).toEqual(visible);
+				});
+			}
+
+			expect(
+				await inScope('bypass_identifier', 'owned', (sql) =>
+					sql.unsafe("SELECT user_id FROM sessions WHERE id='owned'"),
+				),
+			).toEqual([{ user_id: 1000 }]);
+			expect(
+				await inScope('bypass_identifier', 'owned-token', (sql) =>
+					sql.unsafe("SELECT user_id FROM auth_one_time_tokens WHERE token_hash='owned-token'"),
+				),
+			).toEqual([{ user_id: 1000 }]);
+		});
+	},
+	30_000,
+);
+
+for (const tenancy of ['rls', 'none'] as const) {
+	postgresAdminTest(
+		`generated ${tenancy} credentials enforce their user and home workspace boundaries`,
+		async () => {
+			await withPostgresProvisioningFixture(async (f) => {
+				await migrateStarter(f.admin, tenancy);
+				const admin = f.admin;
+
+				const tokenTenant = tenancy === 'rls' ? ', tenant_id' : '';
+
+				const tokenValue = tenancy === 'rls' ? ', 1' : '';
+
+				if (tenancy === 'rls') {
+					await admin.unsafe("INSERT INTO tenant(id,slug) VALUES(1,'one'),(2,'two')");
+					await expect(
+						admin.unsafe(
+							"INSERT INTO users(name,email,password) VALUES('Nobody','none@example.test','fixture')",
+						),
+					).rejects.toMatchObject({ errno: '23502' });
+					await expect(
+						admin.unsafe(
+							"INSERT INTO users(name,email,password,tenant_id) VALUES('Nobody','none@example.test','fixture',3)",
+						),
+					).rejects.toMatchObject({ errno: '23503' });
+				}
+
+				for (const query of [
+					"INSERT INTO sessions(id,user_id) VALUES('session',1)",
+					"INSERT INTO auth_one_time_tokens(purpose,user_id,token_hash) VALUES('reset',1,'hash')",
+					`INSERT INTO api_tokens(name,user_id,token_hash${tokenTenant}) VALUES('cli',1,'api'${tokenValue})`,
+				]) {
+					await expect(admin.unsafe(query)).rejects.toMatchObject({ errno: '23503' });
+				}
+
+				if (tenancy === 'rls') {
+					await admin.unsafe(
+						"INSERT INTO users(id,name,email,password,tenant_id) VALUES(1,'Home','home@example.test','fixture',1)",
+					);
+					await admin.unsafe(
+						"INSERT INTO workspace_memberships(tenant_id,user_id,role,status) VALUES(2,1,'member','active')",
+					);
+					await expect(admin.unsafe('DELETE FROM tenant WHERE id=1')).rejects.toMatchObject({
+						errno: '23503',
+					});
+				} else {
+					await admin.unsafe(
+						"INSERT INTO users(id,name,email,password) VALUES(1,'Home','home@example.test','fixture')",
+					);
+				}
+
+				await admin.unsafe(`
+				INSERT INTO sessions(id,user_id) VALUES('session',1);
+				INSERT INTO auth_one_time_tokens(purpose,user_id,token_hash) VALUES('reset',1,'hash');
+				INSERT INTO api_tokens(name,user_id,token_hash${tokenTenant}) VALUES('cli',1,'api'${tokenValue});
+				DELETE FROM users WHERE id=1;
+			`);
+				for (const table of ['sessions', 'auth_one_time_tokens', 'api_tokens']) {
+					expect(await admin.unsafe(`SELECT user_id FROM ${table}`)).toEqual([]);
+				}
+			});
+		},
+		30_000,
+	);
+}

@@ -10,7 +10,7 @@ export function createAuthRenderingContext(plan: StarterFeaturePlan) {
 
 	const verify = plan.decisions.emailVerification;
 
-	const tenantInsert = plan.decisions.tenantTable;
+	const tenantInsert = plan.decisions.schemaTenants;
 
 	const tenantCreateField = tenantInsert
 		? `

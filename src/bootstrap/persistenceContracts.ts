@@ -57,6 +57,8 @@ export type BusinessRouteHandler<TRequest extends Request = Request> = (
 export interface HttpPersistenceOptions {
 	readonly authEvents?: import('@getstrata/core/security/securityEvents').AuthEvents;
 	readonly metadata: MetadataFactory;
+	/** A trusted lookup for applications with a separate tenant directory connection. */
+	readonly resolveTenant?: (id: number) => Promise<TenantContext | null>;
 	readonly features?: Readonly<{
 		emailVerificationRequired: boolean;
 		viewsEnabled: boolean;

@@ -12,6 +12,7 @@ const PRODUCTION_BASELINE = {
 	MAIL_DRIVER: 'smtp',
 	CACHE_DRIVER: 'redis',
 	QUEUE_DRIVER: 'redis',
+	STORAGE_DRIVER: 's3',
 } as const;
 
 describe('assertProductionSecrets', () => {
@@ -804,9 +805,16 @@ describe('explicit live-role inspection boundary', () => {
 			has_privileged_membership: false,
 		},
 		{
-			rolname: 'app',
+			rolname: 'strata_app',
 			rolsuper: 'false',
 			rolbypassrls: false,
+			owns_rls_tables: false,
+			has_privileged_membership: false,
+		},
+		{
+			rolname: 'strata_app',
+			rolsuper: false,
+			rolbypassrls: 'false',
 			owns_rls_tables: false,
 			has_privileged_membership: false,
 		},
@@ -1166,6 +1174,25 @@ describe('production key strength, pepper and mail', () => {
 			warn.mockClear();
 
 			assertProductionSecrets({ ...valid, CACHE_DRIVER: 'redis', QUEUE_DRIVER: 'redis' });
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	test('warns about the default and explicit local storage only in production', () => {
+		const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+		try {
+			for (const STORAGE_DRIVER of [undefined, 'local']) {
+				expect(() => assertProductionSecrets({ ...valid, STORAGE_DRIVER })).not.toThrow();
+				expect(warn).toHaveBeenCalledTimes(1);
+				expect(String(warn.mock.calls[0]?.[0])).toContain('STORAGE_DRIVER is local');
+				warn.mockClear();
+			}
+
+			assertProductionSecrets({ ...valid, STORAGE_DRIVER: 's3' });
+			assertProductionSecrets({ ...valid, APP_ENV: 'local', STORAGE_DRIVER: 'local' });
 			expect(warn).not.toHaveBeenCalled();
 		} finally {
 			warn.mockRestore();
