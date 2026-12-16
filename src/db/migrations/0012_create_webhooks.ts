@@ -8,7 +8,11 @@ const migration: Migration = {
 		await Schema.run(db, 'pgsql', (schema) => {
 			schema.create('webhook', (table) => {
 				table.id();
-				table.foreignId('organization_id').nullable().constrained('organization').cascadeOnDelete();
+				table
+					.foreignId('organization_id', 'integer')
+					.nullable()
+					.constrained('organization')
+					.cascadeOnDelete();
 				table.text('url');
 				table.text('secret');
 				table.jsonb('events').defaultRaw('\'["*"]\'::jsonb');
@@ -18,7 +22,7 @@ const migration: Migration = {
 
 			schema.create('webhook_delivery', (table) => {
 				table.id();
-				table.foreignId('webhook_id').constrained('webhook').cascadeOnDelete();
+				table.foreignId('webhook_id', 'integer').constrained('webhook').cascadeOnDelete();
 				table.string('event');
 				table.jsonb('payload');
 				table.integer('response_status').nullable();

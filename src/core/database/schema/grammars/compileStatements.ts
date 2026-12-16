@@ -220,7 +220,26 @@ function compileSpecialIndex(
 }
 
 function defaultIndexName(tableName: string, columns: string[], kind: string): string {
-	return `idx_${tableName}_${columns.join('_')}_${kind}`;
+	const name = `idx_${tableName}_${columns.join('_')}_${kind}`;
+
+	const encoder = new TextEncoder();
+
+	const bytes = encoder.encode(name);
+
+	const maxBytes = 63;
+
+	if (bytes.length <= maxBytes) {
+		return name;
+	}
+
+	const suffix = `_${new Bun.CryptoHasher('sha256').update(bytes).digest('hex').slice(0, 16)}`;
+
+	// Stream decoding omits a partial UTF-8 code point at the byte boundary.
+	const prefix = new TextDecoder().decode(bytes.subarray(0, maxBytes - suffix.length), {
+		stream: true,
+	});
+
+	return `${prefix}${suffix}`;
 }
 
 function compileBlueprint(driver: DatabaseDriver, blueprint: Blueprint): string[] {
@@ -236,4 +255,4 @@ function compileBlueprint(driver: DatabaseDriver, blueprint: Blueprint): string[
 	}
 }
 
-export { compileBlueprint };
+export { compileBlueprint, defaultIndexName };

@@ -8,7 +8,7 @@ const migration: Migration = {
 		await Schema.run(db, 'pgsql', (schema) => {
 			schema.create('audit_log', (table) => {
 				table.id();
-				table.foreignId('user_id').nullable().constrained('users').nullOnDelete();
+				table.foreignId('user_id', 'integer').nullable().constrained('users').nullOnDelete();
 				table.string('action');
 				table.string('subject_type');
 				table.integer('subject_id').nullable();

@@ -299,6 +299,13 @@ Schema details worth deciding before migration:
 - Unsupported alterations reject rather than disappear.
 - `schema.drop` uses PostgreSQL CASCADE. Use explicit restrictive SQL when dependent
   data must prevent a rollback.
+- Default index names longer than PostgreSQL's 63-byte limit keep a prefix and
+  receive a stable hash suffix. Explicit index names should fit the limit.
+  If a migration already ran with a long default name, inspect `pg_indexes`
+  and add a forward migration to create any missing index or rename a truncated one.
+- `foreignId(name)` uses `BIGINT` for references to `bigId` keys. Use
+  `foreignId(name, 'integer')` for a 32-bit `id` key when the column should
+  remain `INTEGER`. PostgreSQL's native driver returns `BIGINT` values as text.
 
 For supported constraints and explicit engine selection, see the
 [schema reference](ORM-REFERENCE.md#schema-and-migrations).
@@ -316,10 +323,15 @@ repository’s `hooks.transformWrite` also applies to bulk writes.
 
 For `repository.upsert(values, conflictColumns, updateColumns?)`, omitting
 `updateColumns` updates all supplied non-conflict columns after transformation.
-An empty list keeps the existing row on conflict. For a nonempty list, Strata
-rejects the write before SQL if any listed column is missing or `undefined`
-after transformation. The list must also include every non-conflict column
-that `transformWrite` adds or changes.
+An empty list keeps the existing row on conflict. Strata checks column names
+against the table declaration and requires each update column to have a defined
+insert value after transformation. A nonempty update list must include every
+non-conflict column that `transformWrite` adds or changes, unless the caller
+explicitly declares a supplied, independent column in the fourth argument.
+For example, `repository.upsert(values, ['id'], ['name'], { insertOnlyColumns: ['email'] })`
+allows a hook to normalize the supplied email for insertion while updating only
+the name on conflict. Declare a column insert-only only if its stored value can
+remain valid when any listed update column changes.
 
 For example, if the hook derives `email_digest` from `email`, leave the digest
 out of the input and pass `['email', 'email_digest']` as the update list. Strata

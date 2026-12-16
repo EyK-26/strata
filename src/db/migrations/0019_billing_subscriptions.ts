@@ -12,7 +12,7 @@ const migration: Migration = {
 
 			schema.create('subscription', (table) => {
 				table.id();
-				table.foreignId('tenant_id').constrained('tenant').cascadeOnDelete();
+				table.foreignId('tenant_id', 'integer').constrained('tenant').cascadeOnDelete();
 				table.string('stripe_subscription_id').nullable().unique();
 				table.string('plan').check("plan IN ('free', 'pro', 'enterprise')");
 				table

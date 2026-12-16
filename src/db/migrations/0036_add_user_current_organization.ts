@@ -8,7 +8,7 @@ const migration: Migration = {
 		await Schema.run(db, 'pgsql', (schema) => {
 			schema.table('users', (table) => {
 				table
-					.foreignId('current_organization_id')
+					.foreignId('current_organization_id', 'integer')
 					.nullable()
 					.constrained('organization')
 					.nullOnDelete();

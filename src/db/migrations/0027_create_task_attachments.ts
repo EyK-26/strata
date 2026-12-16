@@ -8,9 +8,9 @@ const migration: Migration = {
 		await Schema.run(db, 'pgsql', (schema) => {
 			schema.create('task_attachment', (table) => {
 				table.id();
-				table.foreignId('task_id').constrained('task').cascadeOnDelete();
-				table.foreignId('tenant_id').constrained('tenant');
-				table.foreignId('user_id').constrained('users');
+				table.foreignId('task_id', 'integer').constrained('task').cascadeOnDelete();
+				table.foreignId('tenant_id', 'integer').constrained('tenant');
+				table.foreignId('user_id', 'integer').constrained('users');
 				table.string('original_name');
 				table.string('storage_path').unique();
 				table.string('mime_type');

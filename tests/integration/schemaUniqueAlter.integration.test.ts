@@ -6,6 +6,42 @@ import { SQL } from 'bun';
 import { postgresUrlOptions } from '../../src/core/database/postgresNative';
 import { withIsolatedPostgres } from '../helpers/isolatedPostgres';
 
+test('PostgreSQL installs both unnamed unique indexes with a shared long name prefix', () =>
+	withIsolatedPostgres(async (database) => {
+		const db = new SQL(postgresUrlOptions(database.url));
+
+		const name = `invoices_${'a'.repeat(48)}`;
+
+		try {
+			await Schema.run(db, 'pgsql', (schema) => {
+				schema.create(name, (table) => {
+					table.id();
+					table.string('external_invoice_first');
+					table.string('external_invoice_second');
+				});
+				schema.table(name, (table) => {
+					table.unique('external_invoice_first');
+					table.unique('external_invoice_second');
+				});
+			});
+			await db.unsafe(
+				`INSERT INTO "${name}" (external_invoice_first, external_invoice_second) VALUES ('first', 'second')`,
+			);
+			await expect(
+				db.unsafe(
+					`INSERT INTO "${name}" (external_invoice_first, external_invoice_second) VALUES ('first', 'other')`,
+				),
+			).rejects.toThrow(/unique/i);
+			await expect(
+				db.unsafe(
+					`INSERT INTO "${name}" (external_invoice_first, external_invoice_second) VALUES ('other', 'second')`,
+				),
+			).rejects.toThrow(/unique/i);
+		} finally {
+			await db.close();
+		}
+	}, 'long_index_names'));
+
 test('PostgreSQL applies column-level ALTER uniqueness together with the rest of its schema plan', () =>
 	withIsolatedPostgres(async (database) => {
 		const db = new SQL({ ...postgresUrlOptions(database.url), max: 1 });

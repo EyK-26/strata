@@ -8,7 +8,7 @@ const migration: Migration = {
 		await Schema.run(db, 'pgsql', (schema) => {
 			schema.create('task', (table) => {
 				table.id();
-				table.foreignId('project_id').constrained('project').cascadeOnDelete();
+				table.foreignId('project_id', 'integer').constrained('project').cascadeOnDelete();
 				table.string('title');
 				table.string('status').default('todo').check("status IN ('todo', 'in_progress', 'done')");
 				table.integer('priority').default(0).check('priority >= 0 AND priority <= 5');

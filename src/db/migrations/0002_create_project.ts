@@ -8,7 +8,7 @@ const migration: Migration = {
 		await Schema.run(db, 'pgsql', (schema) => {
 			schema.create('project', (table) => {
 				table.id();
-				table.foreignId('organization_id').constrained('organization').cascadeOnDelete();
+				table.foreignId('organization_id', 'integer').constrained('organization').cascadeOnDelete();
 				table.string('name');
 				table.string('status').default('draft').check("status IN ('draft', 'active', 'archived')");
 				table.timestamps();

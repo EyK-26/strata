@@ -7,7 +7,7 @@ const migration: Migration = {
 	async up(db) {
 		await Schema.run(db, 'pgsql', (schema) => {
 			schema.table('users', (table) => {
-				table.foreignId('tenant_id').nullable().constrained('tenant');
+				table.foreignId('tenant_id', 'integer').nullable().constrained('tenant');
 			});
 		});
 
