@@ -933,17 +933,25 @@ describe('production feature and token checks', () => {
 	});
 
 	test('FEATURE_SCIM requires a configured, rotated SCIM bearer token', () => {
-		for (const SCIM_BEARER_TOKEN of [undefined, '  ', 'strata-scim-test-token']) {
-			expect(() =>
-				assertProductionSecrets({ ...base, FEATURE_SCIM: 'true', SCIM_BEARER_TOKEN }),
-			).toThrow(/rotate SCIM_BEARER_TOKEN away from published test defaults/);
-		}
+		expect(() =>
+			assertProductionSecrets({ ...base, FEATURE_SCIM: 'true', SCIM_BEARER_TOKEN: undefined }),
+		).toThrow(/rotate SCIM_BEARER_TOKEN away from published test defaults/);
+		expect(() =>
+			assertProductionSecrets({ ...base, FEATURE_SCIM: 'true', SCIM_BEARER_TOKEN: '  ' }),
+		).toThrow(/rotate SCIM_BEARER_TOKEN away from published test defaults/);
+		expect(() =>
+			assertProductionSecrets({
+				...base,
+				FEATURE_SCIM: 'true',
+				SCIM_BEARER_TOKEN: 'strata-scim-test-token',
+			}),
+		).toThrow(/rotate SCIM_BEARER_TOKEN away from published test defaults/);
 
 		expect(() =>
 			assertProductionSecrets({
 				...base,
 				FEATURE_SCIM: 'true',
-				SCIM_BEARER_TOKEN: 'rotated-scim-token',
+				SCIM_BEARER_TOKEN: 'rotated-scim-token-with-sufficient-length',
 			}),
 		).not.toThrow();
 	});
@@ -1046,6 +1054,22 @@ describe('production key strength, pepper and mail', () => {
 				new RegExp(`${name} must be at least 32 characters`),
 			);
 			expect(() => assertProductionSecrets({ ...valid, [name]: 'x'.repeat(32) })).not.toThrow();
+		});
+	}
+
+	for (const name of ['METRICS_TOKEN', 'SCIM_BEARER_TOKEN'] as const) {
+		test(`${name} must be at least 32 characters when configured`, () => {
+			const configured = name === 'SCIM_BEARER_TOKEN' ? { FEATURE_SCIM: 'true' } : {};
+
+			expect(() =>
+				assertProductionSecrets({ ...valid, ...configured, [name]: 'x'.repeat(31) }),
+			).toThrow(new RegExp(`${name} must be at least 32 characters`));
+			expect(() =>
+				assertProductionSecrets({ ...valid, ...configured, [name]: 'x'.repeat(32) }),
+			).not.toThrow();
+			expect(() =>
+				assertProductionSecrets({ ...valid, ...configured, [name]: 'x'.repeat(33) }),
+			).not.toThrow();
 		});
 	}
 

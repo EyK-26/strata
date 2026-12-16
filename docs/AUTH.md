@@ -149,7 +149,7 @@ Browser state lasts ten minutes, validates canonical encodings and rejects issua
 
 Only the winning request may proceed. A competing request, including one using another code from a now-stale snapshot, must reload/authenticate again; the helper does not retry stale decisions. A rejected stale write cannot reintroduce previously consumed hashes. Hashes and plaintext recovery codes are never included in rejection details. Ordinary TOTP and non-MFA logins perform no recovery-code write. Basic authentication maps rejected claims to no authenticated user and uses the verified user identifier's RLS scope, restoring the caller's scope afterwards.
 
-This is an atomic claim, not an atomic transaction with later credential creation or external effects. A failure after a successful claim may leave that code spent; do not restore it from an old snapshot. Published callers should retain the generated await-before-issuance ordering. This does not add TOTP replay prevention or change recovery-code generation/cryptography.
+This is an atomic claim, not an atomic transaction with later credential creation or external effects. A failure after a successful claim may leave that code spent; do not restore it from an old snapshot. Published callers should retain the generated await-before-issuance ordering. TOTP replay prevention is enforced with `users.mfa_last_totp_step`; a previously accepted time step cannot be accepted again. Recovery-code generation and cryptography are unchanged.
 
 ## Basic authentication within one HTTP request
 

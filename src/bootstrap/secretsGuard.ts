@@ -30,6 +30,9 @@ const HMAC_SECRETS = [
 	'CSRF_SECRET',
 ] as const;
 
+/** Bearer tokens must have the same minimum strength as signing secrets. */
+const BEARER_SECRETS = ['METRICS_TOKEN'] as const;
+
 /** Example encryption keys published in framework and generator sources (hex). */
 const PUBLISHED_ENCRYPTION_KEYS = new Set([
 	'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
@@ -134,7 +137,7 @@ function assertSessionSecret(env: Record<string, string | undefined>): void {
 
 /** Each HMAC key that is set must be long enough to resist offline guessing. */
 function assertSecretLengths(env: Record<string, string | undefined>): void {
-	const weak = HMAC_SECRETS.filter((name) => {
+	const weak = [...HMAC_SECRETS, ...BEARER_SECRETS].filter((name) => {
 		const value = env[name]?.trim() ?? '';
 
 		return value !== '' && value.length < MIN_SECRET_LENGTH;
@@ -269,6 +272,12 @@ function assertFeatureProductionSecrets(env: Record<string, string | undefined>)
 		) {
 			throw new Error(
 				'Production startup blocked: rotate SCIM_BEARER_TOKEN away from published test defaults.',
+			);
+		}
+
+		if (scimToken && scimToken.length < MIN_SECRET_LENGTH) {
+			throw new Error(
+				`Production startup blocked: SCIM_BEARER_TOKEN must be at least ${MIN_SECRET_LENGTH} characters. Generate one with \`openssl rand -base64 48\`.`,
 			);
 		}
 	}
