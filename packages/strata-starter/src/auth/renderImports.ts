@@ -126,7 +126,7 @@ export function renderAuthImports({
 			`import { generateRecoveryCodes, hashRecoveryCode } from "@getstrata/core/security/recoveryCodes";`,
 		);
 		imports.push(
-			`import { buildOtpauthUrl, findTotpStep, generateTotpSecret } from "@getstrata/core/security/totp";`,
+			`import { buildOtpauthUrl, findTotpStep, generateTotpSecret, isValidTotpEnrollmentSecret } from "@getstrata/core/security/totp";`,
 		);
 	}
 

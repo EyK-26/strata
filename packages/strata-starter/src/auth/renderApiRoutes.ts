@@ -444,7 +444,7 @@ ${
             }
 
 `
-}            const step = findTotpStep(secret, String(fields.code).trim());
+}            const step = isValidTotpEnrollmentSecret(secret) ? findTotpStep(secret, String(fields.code).trim()) : null;
 
             if (step === null) {
               return privateJsonResponse({ error: "Could not confirm that code." }, { status: 422 });

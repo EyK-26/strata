@@ -105,10 +105,9 @@ function findTotpStep(secret: string, token: string, window = 1): number | null 
 		return null;
 	}
 
-	// Enrollment receives a caller-supplied proposal. Invalid encoding and keys
-	// below 128 bits are failed proofs, while generateTotp remains strict for callers.
+	// Invalid encoding is a failed proof, while generateTotp remains strict for callers.
 	try {
-		if (decodeBase32(secret).length < 16) {
+		if (decodeBase32(secret).length === 0) {
 			return null;
 		}
 	} catch {
@@ -130,8 +129,24 @@ function findTotpStep(secret: string, token: string, window = 1): number | null 
 	return matched;
 }
 
+/** Enrollment proposals must contain at least 128 bits of secret material. */
+function isValidTotpEnrollmentSecret(secret: string): boolean {
+	try {
+		return decodeBase32(secret).length >= 16;
+	} catch {
+		return false;
+	}
+}
+
 function verifyTotp(secret: string, token: string, window = 1): boolean {
 	return findTotpStep(secret, token, window) !== null;
 }
 
-export { buildOtpauthUrl, findTotpStep, generateTotp, generateTotpSecret, verifyTotp };
+export {
+	buildOtpauthUrl,
+	findTotpStep,
+	generateTotp,
+	generateTotpSecret,
+	isValidTotpEnrollmentSecret,
+	verifyTotp,
+};

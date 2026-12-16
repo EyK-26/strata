@@ -5,6 +5,7 @@ import {
 	findTotpStep,
 	generateTotp,
 	generateTotpSecret,
+	isValidTotpEnrollmentSecret,
 	verifyTotp,
 } from '@getstrata/core/security/totp';
 
@@ -46,16 +47,18 @@ describe('totp', () => {
 		expect(verifyTotp('A', generateTotp('A'))).toBe(false);
 	});
 
-	test('TOTP secrets require at least 128 bits for enrollment proofs', () => {
+	test('enrollment accepts only secrets with at least 128 bits', () => {
 		const below = 'A'.repeat(25);
 
 		const atLimit = 'A'.repeat(26);
 
 		const above = 'A'.repeat(28);
 
-		expect(verifyTotp(below, generateTotp(below))).toBe(false);
-		expect(verifyTotp(atLimit, generateTotp(atLimit))).toBe(true);
-		expect(verifyTotp(above, generateTotp(above))).toBe(true);
+		expect(isValidTotpEnrollmentSecret(below)).toBe(false);
+		expect(isValidTotpEnrollmentSecret(atLimit)).toBe(true);
+		expect(isValidTotpEnrollmentSecret(above)).toBe(true);
+		expect(isValidTotpEnrollmentSecret('!')).toBe(false);
+		expect(verifyTotp(below, generateTotp(below))).toBe(true);
 	});
 
 	test('generateTotpSecret produces a verifiable secret', () => {
