@@ -948,6 +948,49 @@ class SqlOutbox {
 		});
 	}
 
+	/** Delete retained events only after all of their deliveries have completed and aged out. */
+	pruneCompleted(retentionDays = 7, limit = 1_000): Promise<number> {
+		try {
+			assertNoOwnedTransaction(this.owner);
+			assertNoOwnedTransaction(this.coordinator);
+
+			if (!Number.isSafeInteger(retentionDays) || retentionDays < 1 || retentionDays > 36_500) {
+				throw new RangeError('Outbox retention must be between 1 and 36500 days.');
+			}
+
+			if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1_000) {
+				throw new RangeError('Outbox prune limit must be between 1 and 1000 events.');
+			}
+		} catch (error) {
+			return rejected(error);
+		}
+
+		return this.privileged('prune', async (db) => {
+			const cutoff = (await clock(db)) - retentionDays * 86_400_000;
+
+			const [cutoffParameter, limitParameter] = placeholders(db, 2);
+
+			const deleted = await sql<{ id: string }>(
+				db,
+				`WITH candidates AS (
+          SELECT event.id FROM strata_outbox_event AS event
+          WHERE event.created_at < ${cutoffParameter} AND EXISTS (
+            SELECT 1 FROM strata_outbox_delivery AS delivery WHERE delivery.event_id = event.id
+          ) AND NOT EXISTS (
+            SELECT 1 FROM strata_outbox_delivery AS delivery WHERE delivery.event_id = event.id
+              AND (delivery.status <> 'completed' OR delivery.completed_at IS NULL OR delivery.completed_at >= ${cutoffParameter})
+          )
+          ORDER BY event.created_at, event.id LIMIT ${limitParameter} FOR UPDATE OF event SKIP LOCKED
+        )
+        DELETE FROM strata_outbox_event AS event USING candidates
+        WHERE event.id = candidates.id RETURNING event.id`,
+				[cutoff, limit],
+			);
+
+			return deleted.length;
+		});
+	}
+
 	/** Operator operation: retains the event and atomically makes one failed delivery eligible. */
 	replay(eventId: string, listenerName: string): Promise<boolean> {
 		try {

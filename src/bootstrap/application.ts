@@ -36,7 +36,7 @@ import {
 import { intendedUrlCookieOptionsFromEnvironment } from '@getstrata/core/auth/intendedUrlCookie';
 import { definePolicies, type Policy } from '@getstrata/core/auth/policy';
 import { createScimAuthenticator } from '@getstrata/core/auth/scimAuthMiddleware';
-import { clearSessionCookie } from '@getstrata/core/auth/sessionCookie';
+import { clearSessionCookie, sessionBrowserCookieName } from '@getstrata/core/auth/sessionCookie';
 import { displayableValue, validateEnv } from '@getstrata/core/config/envSchema';
 import type { Application, ProviderDefinition } from '@getstrata/core/contracts/application';
 import type { PersistenceInvocation, SelectedSession } from '@getstrata/core/contracts/persistence';
@@ -193,7 +193,9 @@ export type PublicTenancyFactory = (options: {
 	readonly invoke: PersistenceInvocation;
 }) => PublicTenancyOptions | undefined;
 
-export type OutboxCommandOperations = Readonly<Pick<SqlOutbox, 'listFailed' | 'replay'>>;
+export type OutboxCommandOperations = Readonly<
+	Pick<SqlOutbox, 'listFailed' | 'replay' | 'pruneCompleted'>
+>;
 
 export type OutboxOperations = Readonly<Pick<SqlOutbox, 'getDelivery' | 'replay'>>;
 
@@ -653,8 +655,12 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		let healthProbes!: HealthProbeRuntime;
 
-		const queueServices: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'> = {
+		const queueServices: Pick<
+			QueueServices,
+			'admit' | 'assertStorageReady' | 'recordFailure' | 'runAttempt'
+		> = {
 			admit: (...args) => readyQueueServices.admit(...args),
+			assertStorageReady: () => readyQueueServices.assertStorageReady(),
 			recordFailure: (...args) => readyQueueServices.recordFailure(...args),
 			runAttempt: (...args) => readyQueueServices.runAttempt(...args),
 		};
@@ -700,7 +706,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				metadata: auth.metadata,
 				authEvents,
 				invalidSessionCookie: {
-					name: auth.config.sessionCookie.cookieName,
+					name: sessionBrowserCookieName(
+						auth.config.sessionCookie.cookieName,
+						auth.config.sessionCookie.production,
+					),
 					expiredHeader: clearSessionCookie(auth.config.sessionCookie),
 				},
 				responsePolicy,
@@ -766,6 +775,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 					outboxOperations = Object.freeze({
 						listFailed: coordinator.listFailed.bind(coordinator),
 						replay: coordinator.replay.bind(coordinator),
+						pruneCompleted: coordinator.pruneCompleted.bind(coordinator),
 					});
 				}
 
@@ -869,6 +879,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			definition: {
 				config: { application: { url: config.appUrl, production } },
 				shutdownTimeoutMs: config.shutdownTimeoutMs,
+				postCommitTimeoutMs: config.postCommitTimeoutMs,
 				providers: [
 					...definition.providers,
 					...(options.providers ?? []),
