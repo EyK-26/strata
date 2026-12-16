@@ -109,7 +109,16 @@ async function queueForgetQuarantinedCommand(
 	});
 }
 
-async function queueFlushQuarantinedCommand(open: QueueQuarantineOpener): Promise<void> {
+async function queueFlushQuarantinedCommand(
+	open: QueueQuarantineOpener,
+	force?: string,
+): Promise<void> {
+	if (force !== '--force') {
+		throw new Error(
+			'queue:flush-quarantined deletes all quarantined messages. Pass --force to confirm.',
+		);
+	}
+
 	await withQuarantine(open, async (quarantine) => {
 		console.log(`Deleted ${await quarantine.flush()} quarantined message(s).`);
 	});
@@ -128,7 +137,7 @@ function createQueueQuarantineCommands(
 	return {
 		queueQuarantinedCommand: (limit?: string) => queueQuarantinedCommand(open, limit),
 		queueForgetQuarantinedCommand: (id?: string) => queueForgetQuarantinedCommand(open, id),
-		queueFlushQuarantinedCommand: () => queueFlushQuarantinedCommand(open),
+		queueFlushQuarantinedCommand: (force?: string) => queueFlushQuarantinedCommand(open, force),
 	};
 }
 

@@ -150,7 +150,7 @@ function scaffoldArguments(
 ): [string, ...string[]] | undefined {
 	if (args.includes('--help') || args.includes('-h')) {
 		console.log(
-			`Usage: strata ${command} <Name>${command === 'make:listener' ? ' <event>' : ''}${flags.map((flag) => ` [${flag}]`).join('')}`,
+			`Usage: bun strata ${command} <Name>${command === 'make:listener' ? ' <event>' : ''}${flags.map((flag) => ` [${flag}]`).join('')}`,
 		);
 
 		return;
