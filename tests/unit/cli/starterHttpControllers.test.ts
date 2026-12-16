@@ -220,6 +220,11 @@ test('generated credential checks share admission without a route-local login wr
 
 	const files = renderHttpFiles(plan);
 
+	const web = files['http/controllers/AuthWebController.ts'] ?? '';
+
+	expect(web).toContain('signInBrowser');
+	expect(web).not.toContain('sessionUser');
+
 	for (const [file, methods] of [
 		[
 			'http/controllers/AuthController.ts',

@@ -183,7 +183,7 @@ export function renderAuthHttpImports(
 		}
 
 		if (target === 'web') {
-			helpers.push('redirectTo', 'sessionUser', 'signInBrowser');
+			helpers.push('redirectTo', 'signInBrowser');
 
 			if (mfa) {
 				helpers.push('runWithLockedAccount', 'persistAuthRecovery', 'persistAuthTotp', 'enrollMfa');
