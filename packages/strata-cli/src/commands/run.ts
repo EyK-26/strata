@@ -7,7 +7,7 @@ async function runCommand(app: StrataAppConfig, args: string[], launch = spawnBu
 	const [file, ...rest] = args;
 
 	if (!file) {
-		throw new Error('run requires a file path. Example: strata run src/scripts/backfill.ts');
+		throw new Error('run requires a file path. Example: bun strata run src/scripts/backfill.ts');
 	}
 
 	const filePath = resolve(app.root, file);

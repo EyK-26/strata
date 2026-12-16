@@ -181,7 +181,9 @@ describe('monorepo queue:failed commands', () => {
 			'queue:retry requires a positive integer failed job id.',
 		);
 
-		expect((await captured(() => queueFlushFailedCommand())).logs).toEqual([
+		await expect(queueFlushFailedCommand()).rejects.toThrow('--force');
+		expect(await db.all('SELECT id::int AS id FROM failed_job')).toEqual([{ id: 1 }]);
+		expect((await captured(() => queueFlushFailedCommand('--force'))).logs).toEqual([
 			'Removed 1 failed job(s).',
 		]);
 		expect(await db.all('SELECT id::int AS id FROM failed_job')).toEqual([]);

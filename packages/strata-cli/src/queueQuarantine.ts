@@ -111,11 +111,11 @@ async function queueForgetQuarantinedCommand(
 
 async function queueFlushQuarantinedCommand(
 	open: QueueQuarantineOpener,
-	force?: string,
+	...args: string[]
 ): Promise<void> {
-	if (force !== '--force') {
+	if (args.length !== 1 || args[0] !== '--force') {
 		throw new Error(
-			'queue:flush-quarantined deletes all quarantined messages. Pass --force to confirm.',
+			'queue:flush-quarantined requires exactly one --force option to confirm deletion.',
 		);
 	}
 
@@ -137,7 +137,7 @@ function createQueueQuarantineCommands(
 	return {
 		queueQuarantinedCommand: (limit?: string) => queueQuarantinedCommand(open, limit),
 		queueForgetQuarantinedCommand: (id?: string) => queueForgetQuarantinedCommand(open, id),
-		queueFlushQuarantinedCommand: (force?: string) => queueFlushQuarantinedCommand(open, force),
+		queueFlushQuarantinedCommand: (...args) => queueFlushQuarantinedCommand(open, ...args),
 	};
 }
 

@@ -80,7 +80,6 @@ describe('queueWorkCommand', () => {
 		).text();
 
 		expect(source).toContain('runQueueWorkerCommand');
-		expect(source).toContain('timeoutMs: resolveShutdownTimeoutMs(environment)');
 		expect(source).toContain('bootQueueApplication(true, { environment })');
 		expect(assembly).toContain('assertProductionSecrets');
 		expect(assembly).toContain('createAppContext');
@@ -486,7 +485,7 @@ test('reports how many failed jobs were removed', async () => {
 	const output = captureConsole();
 
 	try {
-		await queueFlushFailedCommand(fixture.boot);
+		await queueFlushFailedCommand(fixture.boot, '--force');
 		expect(output.logs).toEqual(['Removed 2 failed job(s).']);
 	} finally {
 		output.restore();

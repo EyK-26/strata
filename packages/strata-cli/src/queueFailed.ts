@@ -128,9 +128,9 @@ async function queueRetryCommand(id: string | undefined, boot: QueueFailedBoot):
 	);
 }
 
-async function queueFlushFailedCommand(boot: QueueFailedBoot, force?: string): Promise<void> {
-	if (force !== '--force') {
-		throw new Error('queue:flush-failed deletes all failed jobs. Pass --force to confirm.');
+async function queueFlushFailedCommand(boot: QueueFailedBoot, ...args: string[]): Promise<void> {
+	if (args.length !== 1 || args[0] !== '--force') {
+		throw new Error('queue:flush-failed requires exactly one --force option to confirm deletion.');
 	}
 
 	await withQueueApplication(boot, async ({ queueServices }) => {
@@ -146,7 +146,7 @@ function createQueueFailedCommands(boot: QueueFailedBoot): {
 	return {
 		queueFailedCommand: () => queueFailedCommand(boot),
 		queueRetryCommand: (id?: string) => queueRetryCommand(id, boot),
-		queueFlushFailedCommand: (force?: string) => queueFlushFailedCommand(boot, force),
+		queueFlushFailedCommand: (...args) => queueFlushFailedCommand(boot, ...args),
 	};
 }
 

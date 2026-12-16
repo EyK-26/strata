@@ -82,3 +82,9 @@ test('compound names inflect only their final component and preserve casing', ()
 	expect(pivotTableName('people', 'companies')).toBe('company_person');
 	expect(pivotTableName('sales_people', 'fish')).toBe('fish_sales_person');
 });
+
+test('Datum uses Data for collection names and preserves data as a mass noun', () => {
+	expect(pluralize('Datum')).toBe('Data');
+	expect(pluralize('measurement_datum')).toBe('measurement_data');
+	expect(singularize('measurement_data')).toBe('measurement_data');
+});

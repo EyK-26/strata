@@ -5,7 +5,10 @@ import { join } from 'node:path';
 
 import { migrateCommand } from '../../../packages/strata-cli/src/commands/migrate.ts';
 import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan.ts';
-import { renderMigrateTs } from '../../../packages/strata-starter/src/renderMigrations.ts';
+import {
+	renderMigrateTs,
+	renderRollbackTs,
+} from '../../../packages/strata-starter/src/renderMigrations.ts';
 import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture.ts';
 
 import { captureConsole } from './helpers';
@@ -92,4 +95,42 @@ test('generated migrations connect native progress and return the applied count'
 	expect(source).toContain('const applied = await migrate();');
 	expect(source).toContain('No pending migrations.');
 	expect(source).not.toContain('Database migrated.');
+});
+
+test('generated rollback logs the completed steps if a later migration fails', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-rollback-output-'));
+
+	const output = captureConsole();
+
+	try {
+		const path = join(root, 'rollback.ts');
+
+		await writeFile(
+			join(root, 'fixture.ts'),
+			`
+export function databaseEnvironment(input) { return input; }
+export async function ensureAppDatabase() {}
+export async function loadStarterMigrations() { return []; }
+export async function withMigrationDatabase(work) { return work({}); }
+export async function rollbackDatabase(db, definitions, { onMigration, onRolledBack }) {
+	onMigration('0002_completed');
+	onRolledBack?.('0002_completed');
+	onMigration('0001_failed');
+	throw new Error('forced down failure');
+}
+`,
+		);
+		await writeFile(path, renderRollbackTs().replaceAll(/from "[^"]+"/g, 'from "./fixture.ts"'));
+		const { rollback } = await import(path);
+
+		await expect(rollback({})).rejects.toThrow('forced down failure');
+		expect(output.logs).toEqual([
+			'Rolling back 0002_completed...',
+			'Rolled back 0002_completed.',
+			'Rolling back 0001_failed...',
+		]);
+	} finally {
+		output.restore();
+		await rm(root, { force: true, recursive: true });
+	}
 });

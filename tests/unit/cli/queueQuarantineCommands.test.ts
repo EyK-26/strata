@@ -123,7 +123,10 @@ describe('queue:flush-quarantined', () => {
 	test('requires explicit force before opening quarantine or deleting messages', async () => {
 		const fake = fakeQuarantine([message({})]);
 
-		await expect(fake.commands.queueFlushQuarantinedCommand()).rejects.toThrow('--force');
+		for (const args of [[], ['--help'], ['--force', '--help']]) {
+			await expect(fake.commands.queueFlushQuarantinedCommand(...args)).rejects.toThrow('--force');
+		}
+
 		expect(fake.calls).toEqual([]);
 		expect(fake.closed()).toBe(0);
 	});

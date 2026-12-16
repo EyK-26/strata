@@ -1,5 +1,10 @@
 import { pathToFileURL } from 'node:url';
 
+import {
+	parseCommandArguments,
+	printCommandHelp,
+	validateCommandArguments,
+} from './commandArguments.ts';
 import { devCommand } from './commands/dev.ts';
 import { printHelp } from './commands/help.ts';
 import { migrateCommand, migrateFreshCommand } from './commands/migrate.ts';
@@ -9,7 +14,7 @@ import { loadAppCommands, resolveApp } from './resolveApp.ts';
 import { scaffoldCommands } from './scaffold/index.ts';
 import type { RunCliOptions, StrataAppConfig, StrataCommandMap } from './types.ts';
 
-const HELP_FLAGS = new Set(['--help', '-h', 'help']);
+const HELP_FLAGS = new Set(['--help', '-h']);
 
 function builtinCommands(app: StrataAppConfig): StrataCommandMap {
 	const commands: StrataCommandMap = {
@@ -83,10 +88,6 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 
 	const app = await resolveApp(options.cwd ?? process.cwd());
 
-	if (!options.skipBoot && app.preload) {
-		await import(pathToFileURL(app.preload).href);
-	}
-
 	const appCommands = options.commands ?? (await loadAppCommands(app));
 
 	const registry: StrataCommandMap = {
@@ -104,13 +105,18 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 
 	const argv = options.argv ?? process.argv.slice(2);
 
-	const verbose = argv.includes('--verbose');
+	const commandIndex = argv.findIndex((arg) => arg !== '--verbose');
 
-	const [requested = 'help', ...args] = argv.filter((arg) => arg !== '--verbose');
+	const requested = argv[commandIndex] ?? 'help';
 
 	const command = HELP_FLAGS.has(requested) ? 'help' : requested;
 
-	const loadHandler = registry[command];
+	const { args, scriptArgs, help, verbose } = parseCommandArguments(
+		command,
+		commandIndex < 0 ? [] : argv.slice(commandIndex + 1),
+	);
+
+	const loadHandler = Object.hasOwn(registry, command) ? registry[command] : undefined;
 
 	const fail = (code: number): number => {
 		if (exitProcess) {
@@ -128,13 +134,35 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 	}
 
 	try {
+		if (help) {
+			if (command === 'help') {
+				printHelp(commandNames);
+			} else {
+				printCommandHelp(command);
+			}
+
+			return 0;
+		}
+
+		validateCommandArguments(command, args);
+
+		if (command !== 'help' && !options.skipBoot && app.preload) {
+			await import(pathToFileURL(app.preload).href);
+		}
+
 		const handler = await loadHandler();
 
-		await handler(...args);
+		await handler(...args, ...scriptArgs);
 
 		return typeof process.exitCode === 'number' ? process.exitCode : 0;
 	} catch (error) {
-		console.error(verbose ? error : error instanceof Error ? error.message : String(error));
+		console.error(
+			verbose || argv[0] === '--verbose'
+				? error
+				: error instanceof Error
+					? error.message
+					: String(error),
+		);
 
 		return fail(1);
 	}

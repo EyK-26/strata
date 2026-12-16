@@ -379,7 +379,7 @@ Use `bun strata queue:failed` and `bun strata queue:retry`. Retry retains the fa
 record until queue admission succeeds; a retry is not an exactly-once guarantee.
 Messages a worker cannot read or trust are quarantined instead: review them with
 `bun strata queue:quarantined` and delete them with `queue:forget-quarantined` or
-`queue:flush-quarantined`. See [queues](QUEUES.md) for worker settings and recovery.
+`queue:flush-quarantined --force`. See [queues](QUEUES.md) for worker settings and recovery.
 
 Keep the application handle in custom entrypoints. Call
 `await app.application.stop({ reason: "MANUAL" })` and inspect `result.successful`.

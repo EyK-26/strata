@@ -266,7 +266,11 @@ async function rollbackSelected(
 	migrations: Migration[],
 	applied: AppliedMigrationRow[],
 	selectedNames: ReadonlySet<string>,
-	options: { onMigration?: (name: string) => void; destructive?: boolean },
+	options: {
+		onMigration?: (name: string) => void;
+		onRolledBack?: (name: string) => void;
+		destructive?: boolean;
+	},
 ): Promise<number> {
 	const expected = new Map(applied.map((row) => [row.name, Number(row.batch)]));
 
@@ -305,6 +309,7 @@ async function rollbackSelected(
 
 		if (removed) {
 			count++;
+			options.onRolledBack?.(name);
 		}
 	}
 
@@ -314,7 +319,11 @@ async function rollbackSelected(
 async function rollbackDatabase(
 	db: MigrationDatabase,
 	migrations: Migration[],
-	options: { onMigration?: (name: string) => void } = {},
+	options: {
+		onMigration?: (name: string) => void;
+		/** Runs after the down step and its history deletion have completed. */
+		onRolledBack?: (name: string) => void;
+	} = {},
 ): Promise<number> {
 	validateMigrations(migrations);
 	const applied = await withMigrationTransaction(db, getAppliedMigrations);

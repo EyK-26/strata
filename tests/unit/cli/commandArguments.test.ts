@@ -1,0 +1,125 @@
+import { expect, test } from 'bun:test';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { runCli } from '@getstrata/cli';
+
+import { applicationCommands } from '../../../packages/strata-cli/src/applicationCommands';
+import { scaffoldCommands } from '../../../packages/strata-cli/src/scaffold';
+import { compileStarterFeatures } from '../../../packages/strata-starter/src/featurePlan';
+import { renderCliRegisterTs } from '../../../packages/strata-starter/src/renderCli';
+import { renderReadme } from '../../../packages/strata-starter/src/renderDocumentation';
+import { commands as repositoryCommands } from '../../../src/cli/register';
+import { fixtureLayers, parseFixtureArgs } from '../../helpers/starterFixture';
+
+import { captureConsole } from './helpers';
+
+test('HTTP test instructions join the generated database credentials for each tenancy choice', () => {
+	for (const tenancy of ['none', 'rls']) {
+		const plan = compileStarterFeatures(
+			fixtureLayers(parseFixtureArgs(['--frontend=api', '--yes', `--tenancy=${tenancy}`])),
+		);
+
+		const heading = '`TEST_DATABASE_URL` (restricted runtime role)';
+
+		const migration = '`TEST_MIGRATION_DATABASE_URL` (migration owner)';
+
+		expect(renderReadme('app', plan)).toContain(
+			tenancy === 'rls'
+				? `${heading}, ${migration} and \`TEST_OPERATIONS_DATABASE_URL\``
+				: `${heading} and ${migration} for the same dedicated test database`,
+		);
+	}
+});
+
+test('all shipped commands show help and reject unknown options before boot or dispatch', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-command-options-'));
+
+	const captured = captureConsole();
+
+	const sentinel = 'throw new Error("must not import application, preload or command entry");';
+
+	try {
+		await mkdir(join(root, 'src/cli'), { recursive: true });
+		await writeFile(
+			join(root, 'strata.config.ts'),
+			`export default {
+			application: './sentinel.ts', schedule: './sentinel.ts', preload: './sentinel.ts',
+			migrate: './sentinel.ts', fresh: './sentinel.ts', migrateStatus: './sentinel.ts', rollback: './sentinel.ts',
+		};`,
+		);
+		await writeFile(join(root, 'sentinel.ts'), sentinel);
+		await writeFile(join(root, 'src/cli/initialAdmin.ts'), sentinel);
+		await writeFile(
+			join(root, 'src/cli/register.ts'),
+			renderCliRegisterTs(
+				compileStarterFeatures(fixtureLayers(parseFixtureArgs(['--frontend=api', '--yes']))),
+			),
+		);
+
+		for (const registry of [repositoryCommands, undefined]) {
+			const names = new Set([
+				'help',
+				'dev',
+				'start',
+				'run',
+				'migrate',
+				'migrate:fresh',
+				'migrate:status',
+				'migrate:rollback',
+				...Object.keys(scaffoldCommands),
+				...Object.keys(
+					applicationCommands({ root, application: 'sentinel.ts', schedule: 'sentinel.ts' }),
+				),
+				...Object.keys(registry ?? { 'auth:provision-admin': true }),
+			]);
+
+			for (const command of names) {
+				for (const flag of ['--help', '-h']) {
+					const status = await runCli({
+						cwd: root,
+						exitProcess: false,
+						commands: registry,
+						argv: [command, flag],
+					});
+
+					expect(status, `${command} ${flag}`).toBe(0);
+					expect(captured.logs.at(-1)).toContain(
+						command === 'help' ? 'Available commands:' : `Usage: bun strata ${command}`,
+					);
+				}
+
+				expect(
+					await runCli({
+						cwd: root,
+						exitProcess: false,
+						commands: registry,
+						argv: [command, '--typo'],
+					}),
+					command,
+				).toBe(1);
+				expect(captured.errors.at(-1)).toContain(`Unknown option for ${command}: --typo.`);
+			}
+
+			for (const command of ['queue:flush-failed', 'queue:flush-quarantined']) {
+				expect(
+					await runCli({ cwd: root, exitProcess: false, commands: registry, argv: [command] }),
+				).toBe(1);
+				expect(captured.errors.at(-1)).toContain('--force option to confirm deletion');
+				expect(
+					await runCli({
+						cwd: root,
+						exitProcess: false,
+						commands: registry,
+						argv: [command, '--force', '--help'],
+					}),
+				).toBe(0);
+				expect(captured.logs.at(-1)).toContain(`Usage: bun strata ${command} --force`);
+			}
+		}
+	} finally {
+		captured.restore();
+		await rm(root, { force: true, recursive: true });
+	}
+});
