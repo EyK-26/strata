@@ -50,6 +50,8 @@ export interface PasswordConfirmReadOptions {
 	readonly secret: string;
 	readonly cookieName: string;
 	readonly ttlSeconds: number;
+	/** Safe HTML destination after confirming an interrupted non-GET action. */
+	readonly fallbackPath?: string;
 }
 
 export interface PasswordConfirmWriteOptions extends PasswordConfirmReadOptions {
