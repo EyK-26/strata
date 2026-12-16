@@ -115,6 +115,8 @@ JSON APIs can use `kernel.route(handler, { ability: "products:create" })` to req
 
 For HTML admin screens limited to `users.is_admin`, use `kernel.route(handler, { surface: "web", auth: "verified", admin: true })`. This requires authentication, verified email when enabled, and global-admin admission. It does not check `products:create`. Use `{ surface: "web", auth: "verified", ability: "products:create" }` when staff share an ability catalog with the API.
 
+The account `role` returned by `/api/v1/auth/me` is `admin` only after the account has both verified its email and completed MFA enrollment. An initial provisioned administrator who has not completed those steps receives `role: "member"`; this is intentional and prevents pre-verification/pre-MFA admin authority from being represented as active. The global-admin guard applies the same checks.
+
 A public HTML catalog can use `{ surface: "web", auth: "public-read", allowAnonymous: true }`, JSON writes can combine `ability` and `policy`, and `/admin/products` can require `admin`. Grant JSON abilities separately from `is_admin`. More app-level guidance: [BUILDING-APPS.md](./BUILDING-APPS.md).
 
 ## Email verification and password confirm
