@@ -703,7 +703,6 @@ export type {
 	ScheduledTaskContext,
 	SchedulerLease,
 	SchedulerLeaseStore,
-	SchedulerRunError,
 	SchedulerRunOptions,
 } from '../core/scheduler/schedule.ts';
 export {
@@ -712,6 +711,7 @@ export {
 	SCHEDULER_COORDINATIONS,
 	Schedule,
 	SchedulerLeaseLostError,
+	SchedulerRunError,
 	schedulerCoordination,
 } from '../core/scheduler/schedule.ts';
 export { guestCanViewResource, isPublicReadsEnabled } from '../core/security/publicReads.ts';
