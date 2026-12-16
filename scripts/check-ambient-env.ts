@@ -497,10 +497,10 @@ class Analysis {
 		const next = new Set([...seen, node]);
 
 		if (isClass(node) && astNode(node.body)) {
-			const constructor = nodes(node.body.body).find((item) => item.kind === 'constructor');
+			const constructorMethod = nodes(node.body.body).find((item) => item.kind === 'constructor');
 
-			return constructor
-				? this.positions(this.resolve(constructor.value, file), next)
+			return constructorMethod
+				? this.positions(this.resolve(constructorMethod.value, file), next)
 				: this.positions(this.resolve(node.superClass, file), next);
 		}
 

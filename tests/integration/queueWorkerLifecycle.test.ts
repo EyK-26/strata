@@ -175,6 +175,7 @@ describe('RedisStreamsWorker lifecycle', () => {
 				'payload',
 				JSON.stringify({ name: 'test.redis.fail', payload: {}, attempts: 0 }),
 			]);
+
 			const jobId = `${streamQueueKey(keys[0])}/${String(reservationId)}`;
 
 			const worker = new RedisStreamsWorker(redisUrl, persistence.services, jobRegistry, 1, keys);
