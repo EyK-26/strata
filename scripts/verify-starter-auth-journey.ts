@@ -59,6 +59,7 @@ const fixture = await createGeneratedSecurityApp(
 		publicProfile: !internal,
 		publishedVersion,
 		parentDirectory: process.env.STARTER_JOURNEY_PARENT,
+		runtimeRole: 'dedicated',
 	},
 );
 
@@ -560,15 +561,51 @@ try {
 		return body;
 	}
 
-	async function mailLink(subject: string, recipient = email) {
-		const list = (await (await journeyFetch(`${mailApi}/api/v1/messages`)).json()) as {
-			messages: { ID: string; Subject: string; To: { Address: string }[] }[];
-		};
+	type InboxMessage = { ID: string; Subject: string; To: { Address: string }[] };
 
-		const message = list.messages.find(
-			(item: { Subject: string; To: { Address: string }[] }) =>
-				item.Subject === subject && item.To.some((to) => to.Address === recipient),
-		);
+	async function inbox(signal?: AbortSignal): Promise<InboxMessage[]> {
+		const response = await journeyFetch(`${mailApi}/api/v1/messages`, { signal });
+
+		assert.ok(response.ok, `Owned SMTP inbox returned HTTP ${response.status}.`);
+		const list = (await response.json()) as { messages: InboxMessage[] };
+
+		return list.messages;
+	}
+
+	async function inboxIds(): Promise<ReadonlySet<string>> {
+		return new Set((await inbox()).map(({ ID }) => ID));
+	}
+
+	async function mailLink(subject: string, recipient = email, existingIds?: ReadonlySet<string>) {
+		const matches = (item: InboxMessage) =>
+			item.Subject === subject &&
+			!existingIds?.has(item.ID) &&
+			item.To.some((to) => to.Address === recipient);
+
+		let message: InboxMessage | undefined;
+
+		if (existingIds) {
+			// A neutral reset response returns before the application finishes sending.
+			const signal = AbortSignal.timeout(10000);
+
+			try {
+				while (!signal.aborted) {
+					message = (await inbox(signal)).find(matches);
+
+					if (message) {
+						break;
+					}
+
+					await Bun.sleep(50);
+				}
+			} catch (error) {
+				if (!signal.aborted || termination.signal.aborted) {
+					throw error;
+				}
+			}
+		} else {
+			message = (await inbox()).find(matches);
+		}
 
 		assert.ok(message, `Actual SMTP must deliver ${subject} to this owned recipient.`);
 		const full = (await (await journeyFetch(`${mailApi}/api/v1/message/${message.ID}`)).json()) as {
@@ -586,11 +623,7 @@ try {
 	}
 
 	async function deliveredTo(recipient: string) {
-		const list = (await (await journeyFetch(`${mailApi}/api/v1/messages`)).json()) as {
-			messages: { To: { Address: string }[] }[];
-		};
-
-		return list.messages.filter((item) => item.To.some((to) => to.Address === recipient)).length;
+		return (await inbox()).filter((item) => item.To.some((to) => to.Address === recipient)).length;
 	}
 
 	if (provision) {
@@ -761,12 +794,14 @@ try {
 	await protectedStatus(200);
 	// A separate guest can request/reset while the original credential is still live.
 	cookie = csrf.cookie;
+	const priorResetMail = await inboxIds();
+
 	await status(
 		await request(browser ? '/forgot-password' : '/api/v1/auth/forgot-password', { email }),
 		browser ? 302 : 200,
 		'forgot password SMTP',
 	);
-	const reset = await mailLink('Reset your password');
+	const reset = await mailLink('Reset your password', email, priorResetMail);
 
 	if (browser) {
 		await status(await request(reset), 200, 'reset form');
@@ -1018,6 +1053,8 @@ try {
 
 		const forgotPath = browser ? '/forgot-password' : '/api/v1/auth/forgot-password';
 
+		const priorCompetingMail = await inboxIds();
+
 		const unknownResponse = await status(
 			await request(forgotPath, { email: unknownEmail }),
 			browser ? 302 : 200,
@@ -1039,7 +1076,7 @@ try {
 			assert.deepEqual(JSON.parse(unknownResponse), JSON.parse(knownResponse));
 		}
 
-		const competingReset = await mailLink('Reset your password');
+		const competingReset = await mailLink('Reset your password', email, priorCompetingMail);
 
 		assert.notEqual(competingReset, reset, 'Each issuance must carry a new proof.');
 		const pendingResetProofs = () =>
@@ -1056,6 +1093,7 @@ try {
 		// Public transactional publication runs AFTER the actual UPDATE. A separate
 		// fault owner avoids requiring unrelated baseline writes to be transactional.
 		await closeApplication();
+		assert.equal(await deliveredTo(unknownEmail), 0);
 		const resetFailure = new Error('injected post-update reset persistence failure');
 
 		const ResetFault =
