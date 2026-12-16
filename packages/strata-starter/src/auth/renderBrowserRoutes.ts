@@ -436,7 +436,7 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
               return refused;
             }
 
-            const step = isValidTotpEnrollmentSecret(secret) ? findTotpStep(secret, submitted) : null;
+            const step = secret && isValidTotpEnrollmentSecret(secret) ? findTotpStep(secret, submitted) : null;
 
             if (step === null) {
               return views.render("mfa-setup", {

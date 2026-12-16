@@ -79,6 +79,7 @@ export function renderAuthHttpImports(
 					'buildOtpauthUrl',
 					'generateTotpSecret',
 					'findTotpStep',
+					'isValidTotpEnrollmentSecret',
 				);
 			}
 
@@ -142,6 +143,7 @@ export function renderAuthHttpImports(
 					'buildOtpauthUrl',
 					'generateTotpSecret',
 					'findTotpStep',
+					'isValidTotpEnrollmentSecret',
 				);
 			}
 		}
