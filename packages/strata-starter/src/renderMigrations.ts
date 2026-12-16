@@ -344,12 +344,15 @@ import { User } from "../models/User.ts";
 	const tenant = plan.decisions.schemaTenants
 		? `
     const [existingTenant] = await selected.execute<{id:number}>({text:"SELECT id FROM tenant ORDER BY id LIMIT 1",params:[]});
+
     const [homeTenant] = existingTenant ? [existingTenant] : await selected.execute<{id:number}>({
       text:"INSERT INTO tenant (slug) VALUES ('default') RETURNING id",
       params:[],
     });
 
-    if (!homeTenant) throw new Error("Demo seeding could not find a home workspace.");`
+    if (!homeTenant) {
+      throw new Error("Demo seeding could not find a home workspace.");
+    }`
 		: '';
 
 	const users = usersOn
