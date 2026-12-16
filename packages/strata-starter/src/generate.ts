@@ -38,6 +38,10 @@ import {
 	renderPostgresAppRoleInitSql,
 	renderReadme,
 } from './renderEnv.ts';
+import {
+	failedJobStorageMigrationName,
+	renderFailedJobStorageMigration,
+} from './renderFailedJobStorageMigration.ts';
 import { renderHttpFiles } from './renderHttp.ts';
 import { renderInitialAdminCommand, renderInitialAdminMigration } from './renderInitialAdmin.ts';
 import {
@@ -69,6 +73,12 @@ import {
 	renderUserModel,
 } from './renderModels.ts';
 import { renderPasskeyBrowser } from './renderPasskeys.ts';
+import {
+	auditWidthMigrationName,
+	outboxRetentionMigrationName,
+	renderAuditWidthMigration,
+	renderOutboxRetentionMigration,
+} from './renderStorageMigrations.ts';
 import { renderHttpTest } from './renderTesting.ts';
 import {
 	renderWorkTrackerDomain,
@@ -223,6 +233,15 @@ function writeGeneratedFiles(options: GenerateOptions, plan: StarterFeaturePlan)
 	writeText(join(src, 'db/migrationRuntime.ts'), renderMigrationRuntimeTs(plan));
 	writeText(join(src, 'db/migrations/0001_starter_schema.ts'), renderStarterSchemaMigration(plan));
 	writeText(join(src, 'db/migrations/0005_outbox.ts'), renderOutboxMigration(plan));
+	writeText(
+		join(src, `db/migrations/${failedJobStorageMigrationName}.ts`),
+		renderFailedJobStorageMigration(),
+	);
+	writeText(join(src, `db/migrations/${auditWidthMigrationName}.ts`), renderAuditWidthMigration());
+	writeText(
+		join(src, `db/migrations/${outboxRetentionMigrationName}.ts`),
+		renderOutboxRetentionMigration(),
+	);
 
 	if (decisions.users) {
 		writeText(join(src, 'db/migrations/0006_account_state.ts'), renderAccountStateMigration(plan));

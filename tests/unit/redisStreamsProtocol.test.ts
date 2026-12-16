@@ -85,7 +85,7 @@ function replies(values: unknown[]) {
 }
 
 test('a hit on an empty priority key is rejected before job admission', async () => {
-	const protocol = replies(['OK', ['1', '1', '1-0', 'payload', '0-0']]);
+	const protocol = replies(['OK', ['1', '1', '1-0', 'payload', 1, '0-0']]);
 
 	const send = spyOn(RedisClient.prototype, 'send').mockImplementation(protocol.send);
 
@@ -310,13 +310,16 @@ describe('pollStreamPriorities', () => {
 			hit: null,
 		});
 
-		const hit = replies([['1', '1', '9-1', '{"id":1}', '8-0', '0-0']]);
+		const hit = replies([['1', '1', '9-1', '{"id":1}', 2, '8-0', '0-0']]);
 
 		await expect(
 			pollStreamPriorities(hit as never, ['high', 'low'], 'owner', ['0-0', '0-0']),
 		).resolves.toEqual({
 			cursors: ['8-0', '0-0'],
-			hit: { index: 0, reservation: { id: '9-1', owner: 'owner', payload: '{"id":1}' } },
+			hit: {
+				index: 0,
+				reservation: { id: '9-1', owner: 'owner', payload: '{"id":1}', deliveries: 2 },
+			},
 		});
 	});
 
@@ -329,12 +332,25 @@ describe('pollStreamPriorities', () => {
 		).rejects.toThrow('stream poll response');
 		await expect(
 			pollStreamPriorities(
-				replies([['1', '2', '9-1', 'body', '0-0']]) as never,
+				replies([['1', '2', '9-1', 'body', 1, '0-0']]) as never,
 				['high'],
 				'owner',
 				['0-0'],
 			),
 		).rejects.toThrow('stream poll response');
+	});
+
+	test('rejects invalid delivery counts', async () => {
+		for (const count of [0, -1, 1.5, 'invalid']) {
+			await expect(
+				pollStreamPriorities(
+					replies([['1', '1', '9-1', 'body', count, '0-0']]) as never,
+					['high'],
+					'owner',
+					['0-0'],
+				),
+			).rejects.toThrow('Invalid Redis stream delivery count');
+		}
 	});
 });
 

@@ -11,6 +11,7 @@ import type { Job, JobContext } from './index';
 import type { JobRegistry } from './jobRegistry';
 import {
 	DEFAULT_QUEUE_RETRY_POLICY,
+	MAX_STREAM_RETRY_DELAY_MS,
 	type QueueRetryPolicy,
 	snapshotQueueRetryPolicy,
 } from './queueConfig';
@@ -282,6 +283,8 @@ async function runQueueJob(
 		recordFactoryFailure?: boolean;
 		context?: JobContext;
 		deferRetry?: (envelope: QueueJobEnvelope, delayMs: number) => Promise<void>;
+		/** A source of samples in [0, 1), injectable for deterministic testing. */
+		random?: () => number;
 	} = {},
 ): Promise<void> {
 	envelope = snapshotQueueJobEnvelope(envelope);
@@ -367,20 +370,34 @@ async function runQueueJob(
 				? nextAttempt
 				: retryPolicy.maxAttempts;
 
+		const attempt = { jobName: envelope.name, jobId: context.jobId, attempt: nextAttempt };
+
 		if (nextAttempt < maxAttempts) {
-			const backoffMs = job?.backoffMs ?? retryPolicy.backoffMs;
+			const backoffMs = (job?.backoffMs ?? retryPolicy.backoffMs) * nextAttempt;
+
+			const jitter =
+				Number.isSafeInteger(backoffMs) && backoffMs > 0 && backoffMs <= MAX_STREAM_RETRY_DELAY_MS;
+
+			const delayMs =
+				options.inline && !options.deferRetry
+					? 0
+					: jitter
+						? Math.max(1, Math.floor(backoffMs * (0.75 + 0.25 * (options.random ?? Math.random)())))
+						: backoffMs;
+
+			appLogger.debug('Queue job attempt failed', { ...attempt, nextDelayMs: delayMs });
 
 			if (options.deferRetry) {
 				await options.deferRetry(
 					{ ...envelope, jobId: context.jobId, attempts: nextAttempt },
-					backoffMs * nextAttempt,
+					delayMs,
 				);
 
 				return;
 			}
 
 			if (!options.inline) {
-				await delay(backoffMs * nextAttempt, undefined, { signal: options.context?.signal });
+				await delay(delayMs, undefined, { signal: options.context?.signal });
 			}
 
 			await runQueueJob(
@@ -396,6 +413,7 @@ async function runQueueJob(
 			return;
 		}
 
+		appLogger.error('Queue job failed', { ...attempt, nextDelayMs: null });
 		await failedJobs.recordFailure({
 			jobName: envelope.name,
 			...(envelope.handoff === undefined ? {} : { handoff: envelope.handoff }),

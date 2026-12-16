@@ -11,13 +11,14 @@ import { createCoreProviders } from '@getstrata/bootstrap/providers';
 import { createQueueProvider } from '@getstrata/bootstrap/providers/queue';
 import { assertProductionSecrets } from '@getstrata/bootstrap/secretsGuard';
 import type { QueueCommandApplication } from '@getstrata/cli/queueFailed';
+import { resolveEnv } from '@getstrata/core/config/envSchema';
 import type { Application } from '@getstrata/core/contracts/application';
 import type { ServiceContainerLike } from '@getstrata/core/contracts/container';
 import type { PersistenceInvocation } from '@getstrata/core/contracts/persistence';
 import { createServiceToken } from '@getstrata/core/contracts/token';
 import { createDatabaseBindings } from '@getstrata/core/database/bindings';
 import type { DatabaseSession } from '@getstrata/core/database/session';
-import { resolveShutdownTimeoutMs } from '@getstrata/core/lifecycle/gracefulShutdown';
+import { lifecycleEnvSchema } from '@getstrata/core/lifecycle/gracefulShutdown';
 import type { Queue } from '@getstrata/core/queue';
 import { FAILED_JOB_SERVICE_TOKEN, type QueueServices } from '@getstrata/core/queue/createAppQueue';
 import { failedJobRepository } from '@getstrata/core/queue/failedJobRepository';
@@ -44,7 +45,8 @@ async function bootQueueApplication(
 
 	const retryPolicy = resolveQueueConfig(environment);
 
-	const shutdownTimeoutMs = resolveShutdownTimeoutMs(environment);
+	const { SHUTDOWN_TIMEOUT_MS: shutdownTimeoutMs, POST_COMMIT_TIMEOUT_MS: postCommitTimeoutMs } =
+		resolveEnv(lifecycleEnvSchema, environment);
 
 	assertProductionSecrets(environment);
 	const url = environment.DATABASE_URL;
@@ -101,8 +103,12 @@ async function bootQueueApplication(
 
 	const selectedServices = () => queueContainer.resolve(FAILED_JOB_SERVICE_TOKEN);
 
-	const workerServices: Pick<QueueServices, 'admit' | 'recordFailure' | 'runAttempt'> = {
+	const workerServices: Pick<
+		QueueServices,
+		'admit' | 'assertStorageReady' | 'recordFailure' | 'runAttempt'
+	> = {
 		admit: (...args) => selectedServices().admit(...args),
+		assertStorageReady: () => selectedServices().assertStorageReady(),
 		recordFailure: (input) => selectedServices().recordFailure(input),
 		runAttempt: (...args) => selectedServices().runAttempt(...args),
 	};
@@ -144,6 +150,7 @@ async function bootQueueApplication(
 			definition: {
 				providers: [],
 				shutdownTimeoutMs,
+				postCommitTimeoutMs,
 				transports: worker ? [worker.transport] : [],
 				services: [
 					...(rls

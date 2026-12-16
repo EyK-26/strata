@@ -45,6 +45,8 @@ interface QueueServices extends Pick<
 	FailedJobService,
 	'recordFailure' | 'recordRetryFailure' | 'listRecent' | 'retry' | 'delete' | 'flush'
 > {
+	assertStorageReady(): Promise<void>;
+	countForMetrics(): Promise<number>;
 	/** Verify identity and execution shape without opening an execution or resolving a tenant. */
 	admit(job: QueueJobEnvelope, context: JobContext): QueueAttemptAdmission;
 	runAttempt(
@@ -149,12 +151,39 @@ function createQueueServices(config: QueueInvocationConfig): QueueServices {
 			work(createFailedJobService(database)),
 		);
 
+	const assertStorageReady = async () => {
+		try {
+			await invokeRecovery(recoveryEnvelope(), async ({ database }) => {
+				await database.execute({ text: 'SELECT delivery_key FROM failed_job LIMIT 0', params: [] });
+			});
+		} catch (cause) {
+			throw new Error(
+				'Failed-job storage is unavailable. Check the recovery database connection and permissions and apply the failed_job delivery_key migration.',
+				{ cause },
+			);
+		}
+	};
+
 	return Object.freeze({
+		assertStorageReady,
+		countForMetrics: () =>
+			invokeRecovery(recoveryEnvelope(), async ({ database }) => {
+				const [row] = await database.execute<{ count: number }>({
+					text: 'SELECT count(*)::int AS count FROM (SELECT id FROM failed_job LIMIT 1000) AS sample',
+					params: [],
+				});
+
+				return row?.count ?? 0;
+			}),
 		recordFailure: (input: FailureInput) =>
 			operate((service) => service.recordFailure(input), input),
 		recordRetryFailure: (id: RecoveryId, input: FailureInput) =>
 			operate((service) => service.recordRetryFailure(id, input), input),
-		listRecent: (limit?: number) => operate((service) => service.listRecent(limit)),
+		async listRecent(limit?: number) {
+			await assertStorageReady();
+
+			return operate((service) => service.listRecent(limit));
+		},
 		retry: (id: FailedJobId, enqueue: Parameters<FailedJobService['retry']>[1]) =>
 			operate((service) =>
 				service.retry(id, (record) => {

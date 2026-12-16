@@ -62,7 +62,7 @@ describe('Streams reservations', () => {
 	test('poll replies with trailing data or an unknown queue slot are rejected', async () => {
 		for (const reply of [
 			'*3\r\n$1\r\n0\r\n$3\r\n0-0\r\n$1\r\nx\r\n',
-			'*5\r\n$1\r\n1\r\n$1\r\n2\r\n$3\r\n1-0\r\n$2\r\n{}\r\n$3\r\n0-0\r\n',
+			'*6\r\n$1\r\n1\r\n$1\r\n2\r\n$3\r\n1-0\r\n$2\r\n{}\r\n:1\r\n$3\r\n0-0\r\n',
 		]) {
 			const server = startScriptedRedis((command) => (command[0] === 'EVAL' ? reply : '+OK\r\n'));
 

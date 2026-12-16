@@ -169,12 +169,13 @@ describe('RedisStreamsWorker lifecycle', () => {
 
 			clients.push(client);
 			await clearQueueKeys();
-			await client.send('XADD', [
+			const reservationId = await client.send('XADD', [
 				streamQueueKey(keys[0]),
 				'*',
 				'payload',
 				JSON.stringify({ name: 'test.redis.fail', payload: {}, attempts: 0 }),
 			]);
+			const jobId = `${streamQueueKey(keys[0])}/${String(reservationId)}`;
 
 			const worker = new RedisStreamsWorker(redisUrl, persistence.services, jobRegistry, 1, keys);
 
@@ -191,14 +192,19 @@ describe('RedisStreamsWorker lifecycle', () => {
 				channel: 'app',
 				message: 'Queue job failed',
 				timestamp: expect.any(String),
-				error: { name: 'Error', message: '[redacted]' },
+				jobName: 'test.redis.fail',
+				jobId,
+				attempt: 1,
+				nextDelayMs: null,
 			});
+			expect(failures[0]).not.toHaveProperty('error');
 			expect(JSON.stringify(failures)).not.toContain('boom');
 			const recorded = (await persistence.services.listRecent()).find(
 				(entry) => entry.job_name === 'test.redis.fail',
 			);
 
 			expect(recorded).toBeDefined();
+			expect(recorded?.job_id).toBe(jobId);
 			expect(recorded?.exception).toContain('boom');
 			expect(Number(await client.send('XLEN', [streamQueueKey(keys[0])]))).toBe(0);
 		} finally {

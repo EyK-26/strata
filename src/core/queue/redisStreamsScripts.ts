@@ -96,14 +96,16 @@ for i = 1, #KEYS / 2 do
     end
     cursors[i] = claimed[1]
     if #claimed[2] > 0 then
-      return {'1', tostring(i), claimed[2][1][1], payloadOf(claimed[2][1][2]), unpack(cursors)}
+      local id = claimed[2][1][1]
+      local pending = redis.call('XPENDING', stream, group, id, id, 1)
+      return {'1', tostring(i), id, payloadOf(claimed[2][1][2]), pending[1][4], unpack(cursors)}
     end
     local fresh = redis.call('XREADGROUP', 'GROUP', group, owner, 'COUNT', 1, 'STREAMS', stream, '>')
     if not fresh and #redis.call('XPENDING', stream, group, '-', '+', 1, owner) == 0 then
       redis.call('XGROUP', 'DELCONSUMER', stream, group, owner)
     end
     if fresh and #fresh > 0 and #fresh[1][2] > 0 then
-      return {'1', tostring(i), fresh[1][2][1][1], payloadOf(fresh[1][2][1][2]), unpack(cursors)}
+      return {'1', tostring(i), fresh[1][2][1][1], payloadOf(fresh[1][2][1][2]), 1, unpack(cursors)}
     end
   end
 end
@@ -122,6 +124,8 @@ if ARGV[5] == 'renew' then
   return #claimed
 end
 if ARGV[5] == 'quarantine' then
+  local minDeliveries = tonumber(ARGV[9])
+  if minDeliveries and pending[1][4] < minDeliveries then return 0 end
   local kind = redis.call('TYPE', KEYS[2]).ok
   if kind ~= 'none' and kind ~= 'stream' then return redis.error_reply('Invalid stream quarantine key type') end
   -- From 7.0 the entry also names its reason; earlier releases stored sourceId and payload.
