@@ -384,7 +384,7 @@
 			"Dockerfile": "912cee76f0884f5cf54950b2ed088751852d0ae32af8f0c4dbc0e4bc57abe960",
 			"README.md": "1b6ff8796e9b828c0b54c68eee28d15c6c11bcc6b7a75073f2f9319340a6df46",
 			"db/ensure-postgres-app-role.sql": "4aad569deb6c7b3c4899f1b6ae9d5f599386d89805bc7775b144a23644c121a7",
-			"docs/API.md": "396ed684d9f38ae1d100cae59e76ebe61c4d9a1744ac3169861f1287a139de35",
+			"docs/API.md": "bba5bfd6bd87b17cdbc61d392533e1512f8da49b4211b347c3053a01953d6afe",
 			"package.json": "fdbbe34c1b3478417bdfbc7cdd4098c012b8f0c76000981164c7fb37d8e9b995",
 			"src/bootstrap/auth.ts": "f33dba68c9b1e5019069f22bdcd13e57d4c8f71c908ef9a5eb3e3615c8d880f8",
 			"src/bootstrap/authDirectory.ts": "e252111b0e146d220a68a0b68682a84a984be4f2d2683849ac38f10945381b03",
