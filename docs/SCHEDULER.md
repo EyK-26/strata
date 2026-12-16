@@ -6,7 +6,7 @@
 
 The application registers `audit-export` every minute only when `FEATURE_SIEM_EXPORT=true` at schedule creation. Credential pruning runs independently every 15 minutes when configured. There is no default heartbeat. An idle schedule acquires no leases and opens no job scopes.
 
-The runner continues with later due tasks after an individual task fails. At the end it throws an `AggregateError` typed as `SchedulerRunError`. Its frozen, non-enumerable `failedTasks` array pairs each `failedTasks[i]` with the original `errors[i]`. If releasing a failed task also fails, that task name appears twice. In-process cron logs these identifiers separately from redacted error details. Use stable task names free of sensitive data. Custom callback errors cannot supply their own `failedTasks` log field.
+The runner continues with later due tasks after an individual task fails. At the end it throws a `SchedulerRunError`, an `AggregateError` subclass. Import it from `@getstrata/core` or `@getstrata/core/scheduler/schedule` and narrow it with `instanceof`. Its frozen, non-enumerable `failedTasks` array pairs each `failedTasks[i]` with the original `errors[i]`. If releasing a failed task also fails, that task name appears twice. In-process cron logs these identifiers separately from redacted error details. Use stable task names free of sensitive data. Custom callback errors cannot supply their own `failedTasks` log field.
 
 ## Redis coordination
 

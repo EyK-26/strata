@@ -344,6 +344,25 @@ test('invalid queue configuration is rejected before any application resources o
 	).toThrow('QUEUE_DRIVER="unknown": expected one of sync, redis');
 });
 
+test('application config validates the observer budget independently of the shutdown budget', () => {
+	const env = {
+		DATABASE_URL: 'postgres://fixture/app',
+		SHUTDOWN_TIMEOUT_MS: '987',
+	};
+
+	expect(loadApplicationConfig(env)).toMatchObject({
+		shutdownTimeoutMs: 987,
+		postCommitTimeoutMs: 30_000,
+	});
+	expect(loadApplicationConfig({ ...env, POST_COMMIT_TIMEOUT_MS: '777' })).toMatchObject({
+		shutdownTimeoutMs: 987,
+		postCommitTimeoutMs: 777,
+	});
+	expect(() => loadApplicationConfig({ ...env, POST_COMMIT_TIMEOUT_MS: '0' })).toThrow(
+		'POST_COMMIT_TIMEOUT_MS',
+	);
+});
+
 for (const appUrl of [
 	'ftp://fixture.example',
 	'https://user:password@fixture.example',

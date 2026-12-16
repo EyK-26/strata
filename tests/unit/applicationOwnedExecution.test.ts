@@ -1,4 +1,4 @@
-import { test } from 'bun:test';
+import { spyOn, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
 
@@ -11,7 +11,11 @@ import {
 	type OwnedInvocation,
 } from '@getstrata/core/contracts/executionOwnership';
 import { aliasService, service, valueService } from '@getstrata/core/contracts/services';
-import { createServiceToken, serviceTokenName } from '@getstrata/core/contracts/token';
+import {
+	createServiceToken,
+	eraseServiceToken,
+	serviceTokenName,
+} from '@getstrata/core/contracts/token';
 import { createApplication } from '@getstrata/core/runtime/application';
 
 import { bounded, deferred, pending } from '../fixtures/applicationOwnershipSupport';
@@ -71,11 +75,15 @@ test('owned execution token is reserved and aliases preserve exact implicit exec
 		},
 	};
 
+	const incomplete = valueService(eraseServiceToken(CORE_EXECUTION_OWNERSHIP_TOKEN), {
+		joined: fake.joined,
+	});
+
 	let effects = 0;
 
 	for (const definition of [
-		{ providers: [], services: [valueService(CORE_EXECUTION_OWNERSHIP_TOKEN, fake)] },
-		{ providers: [], overrides: [valueService(CORE_EXECUTION_OWNERSHIP_TOKEN, fake)] },
+		{ providers: [], services: [incomplete] },
+		{ providers: [], overrides: [incomplete] },
 		{
 			providers: [
 				{
@@ -114,6 +122,13 @@ test('owned execution token is reserved and aliases preserve exact implicit exec
 					? 'SERVICE_GRAPH_CAPTIVE_DEPENDENCY'
 					: 'SERVICE_GRAPH_RESERVED_TOKEN',
 			);
+
+			if (
+				result.error instanceof Error &&
+				Reflect.get(result.error, 'code') === 'SERVICE_GRAPH_RESERVED_TOKEN'
+			) {
+				assert.match(result.error.message, /core\.execution\.ownership/);
+			}
 		}
 	}
 
@@ -149,6 +164,84 @@ test('owned execution token is reserved and aliases preserve exact implicit exec
 		);
 		assert.equal(Object.isFrozen(resolved[0]), true);
 	} finally {
+		await app.stop();
+	}
+});
+
+test('post-commit expiry warns once and keeps waiting for an admitted callback', async () => {
+	assert.throws(
+		() => createApplication({ providers: [], postCommitTimeoutMs: 0 }),
+		/Post-commit observer timeout/,
+	);
+	const app = createApplication({ providers: [], postCommitTimeoutMs: 1137 });
+
+	const start = 10_000;
+
+	const clock = spyOn(Date, 'now').mockReturnValue(start);
+
+	const timers = spyOn(globalThis, 'setTimeout');
+
+	const warnings = spyOn(console, 'warn').mockImplementation(() => {});
+
+	const entered = deferred();
+
+	const finish = deferred();
+
+	let observerSignal: AbortSignal | undefined;
+
+	let executionId: string | undefined;
+
+	await app.start();
+	const run = app.run(async (scope) => {
+		const ownership = scope.resolve(CORE_EXECUTION_OWNERSHIP_TOKEN);
+
+		assert.ok('deadlineAtMs' in scope.context);
+		assert.equal(scope.context.deadlineAtMs, undefined);
+		await ownership.afterCommit(async () => {
+			executionId = scope.context.executionId;
+			observerSignal = scope.context.signal;
+			entered.resolve();
+			assert.ok(Object.keys(scope.context).includes('deadlineAtMs'));
+			assert.equal(scope.context.deadlineAtMs, start + 1137);
+			await ownership.afterCommit(async () => {
+				assert.equal(scope.context.signal, observerSignal);
+				await finish.promise;
+			});
+		});
+	});
+
+	try {
+		await Promise.race([entered.promise, run]);
+		assert.ok(observerSignal);
+		assert.equal(observerSignal.aborted, false);
+		assert.equal(warnings.mock.calls.length, 0);
+		const expiry = timers.mock.calls.find((call) => call[1] === 1137)?.[0];
+
+		assert.equal(typeof expiry, 'function', 'observer used its configured budget');
+
+		if (typeof expiry === 'function') {
+			clock.mockReturnValue(start + 1137);
+			Reflect.apply(expiry, undefined, []);
+		}
+
+		assert.equal(observerSignal.aborted, true);
+		code(observerSignal.reason, 'EXECUTION_DEADLINE');
+		assert.deepEqual(warnings.mock.calls, [
+			[
+				'[application] Post-commit observers exceeded their deadline.',
+				{ applicationId: app.id, executionId },
+			],
+		]);
+		await pending(run);
+		finish.resolve();
+		await run;
+		assert.equal(warnings.mock.calls.length, 1);
+	} finally {
+		finish.resolve();
+		await Promise.allSettled([run]);
+		warnings.mockRestore();
+		timers.mockRestore();
+		clock.mockRestore();
 		await app.stop();
 	}
 });

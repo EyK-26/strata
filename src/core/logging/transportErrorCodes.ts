@@ -1,10 +1,10 @@
-import { postgresServerError } from '../database/postgresCodes';
+import { postgresTransportCodes } from '../database/postgresCodes';
 import { smtpFailure } from '../mail/smtpCodes';
 import { redisConnectionClosed } from '../queue/redisCodes';
 
 const safeCodes = new Set([
 	...Object.values(smtpFailure),
-	postgresServerError,
+	...postgresTransportCodes,
 	redisConnectionClosed,
 	// Common socket and resolver errors shared by the native transports.
 	'ECONNREFUSED',
@@ -28,7 +28,17 @@ export function transportErrorCodes(error: unknown): string[] {
 
 		seen.add(value);
 		try {
-			const code: unknown = Object.getOwnPropertyDescriptor(value, 'code')?.value;
+			let descriptor = Object.getOwnPropertyDescriptor(value, 'code');
+
+			if (!descriptor && Error.isError(value)) {
+				const prototype = Object.getPrototypeOf(value);
+
+				if (prototype) {
+					descriptor = Object.getOwnPropertyDescriptor(prototype, 'code');
+				}
+			}
+
+			const code: unknown = descriptor?.value;
 
 			if (typeof code === 'string' && safeCodes.has(code)) {
 				codes.push(code);

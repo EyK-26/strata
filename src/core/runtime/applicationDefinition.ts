@@ -14,16 +14,15 @@ type Definition = {
 	transports: readonly ProviderDefinition[];
 	shutdownTimeoutMs: number;
 	startupCleanupTimeoutMs: number;
+	postCommitTimeoutMs: number;
 	services: ServiceGraph;
 };
 
-function timeout(value: number | undefined): number {
+function timeout(value: number | undefined, purpose = 'Application cleanup'): number {
 	const result = value === undefined ? 30_000 : value;
 
 	if (!Number.isSafeInteger(result) || result <= 0 || result > 2_147_483_647) {
-		throw new RangeError(
-			'Application cleanup timeout must be an integer between 1 and 2147483647.',
-		);
+		throw new RangeError(`${purpose} timeout must be an integer between 1 and 2147483647.`);
 	}
 
 	return result;
@@ -151,6 +150,7 @@ function normalize(input: ApplicationDefinition): Definition {
 		transports: orderedTransports,
 		shutdownTimeoutMs: timeout(input.shutdownTimeoutMs),
 		startupCleanupTimeoutMs: timeout(input.startupCleanupTimeoutMs),
+		postCommitTimeoutMs: timeout(input.postCommitTimeoutMs, 'Post-commit observer'),
 		services: compileServiceGraph(
 			[
 				...(input.services ?? []),

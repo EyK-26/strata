@@ -19,12 +19,14 @@ const SHUTDOWN_MARGIN_MS = 250;
 /** The typed lifecycle variables the framework reads, with the defaults it applies. */
 const lifecycleEnvSchema = defineEnvSchema({
 	SHUTDOWN_TIMEOUT_MS: { integer: true, minimum: 1, maximum: MAX_TIMER_MS, default: '30000' },
+	POST_COMMIT_TIMEOUT_MS: { integer: true, minimum: 1, maximum: MAX_TIMER_MS, default: '30000' },
 });
 
 function resolveShutdownTimeoutMs(
 	environment: Readonly<Record<string, string | undefined>>,
 ): number {
-	return resolveEnv(lifecycleEnvSchema, environment).SHUTDOWN_TIMEOUT_MS;
+	return resolveEnv({ SHUTDOWN_TIMEOUT_MS: lifecycleEnvSchema.SHUTDOWN_TIMEOUT_MS }, environment)
+		.SHUTDOWN_TIMEOUT_MS;
 }
 
 function validatedTimeout(timeoutMs: number): number {

@@ -27,13 +27,16 @@ import type { ExecutionResourceTemplate, ResourceGroup, ResourceJournal } from '
 type ResourceAcquisition = Pick<ResourceJournal, 'acquire'>;
 
 class ServiceGraphError extends Error {
-	constructor(readonly code: string) {
-		super(code);
+	constructor(
+		readonly code: string,
+		detail?: string,
+	) {
+		super(detail === undefined ? code : `${code}: ${detail}`);
 	}
 }
 
-function fail(code: string): never {
-	throw new ServiceGraphError(`SERVICE_GRAPH_${code}`);
+function fail(code: string, detail?: string): never {
+	throw new ServiceGraphError(`SERVICE_GRAPH_${code}`, detail);
 }
 
 function field(record: unknown, name: string): unknown {
@@ -172,7 +175,7 @@ function compileServiceGraph(
 		const key = serviceTokenKey(item.token);
 
 		if (implicit.has(key)) {
-			return fail('RESERVED_TOKEN');
+			return fail('RESERVED_TOKEN', serviceTokenName(item.token));
 		}
 
 		if (nodes.has(key)) {
@@ -190,7 +193,7 @@ function compileServiceGraph(
 		const key = serviceTokenKey(item.token);
 
 		if (implicit.has(key)) {
-			return fail('RESERVED_TOKEN');
+			return fail('RESERVED_TOKEN', serviceTokenName(item.token));
 		}
 
 		if (!nodes.has(key)) {

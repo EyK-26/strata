@@ -277,26 +277,15 @@ class OwnedApplication implements Application {
 
 			const currentContext = (): ExecutionContext => (committed() ?? owner).context;
 
-			const snapshot = {
+			const context: ExecutionContext = Object.freeze({
 				...owner.context,
 				get signal() {
 					return currentContext().signal;
 				},
-			};
-
-			// Preserve the frozen envelope's own keys when no deadline was supplied.
-			// Captured context references still read the observer deadline in that subtree.
-			const context: ExecutionContext =
-				envelope.deadlineAtMs === undefined
-					? new Proxy(Object.freeze(snapshot), {
-							get: (target, key) =>
-								key === 'deadlineAtMs' ? currentContext().deadlineAtMs : Reflect.get(target, key),
-						})
-					: Object.freeze(
-							Object.defineProperty(snapshot, 'deadlineAtMs', {
-								get: () => currentContext().deadlineAtMs,
-							}),
-						);
+				get deadlineAtMs() {
+					return currentContext().deadlineAtMs;
+				},
+			});
 
 			if (this.phase !== 'ready' || this.cancellation.signal.aborted) {
 				throw new ApplicationStateError('APPLICATION_NOT_READY', this.id);
@@ -356,16 +345,22 @@ class OwnedApplication implements Application {
 						{
 							...envelope,
 							signal: undefined,
-							deadlineAtMs: Date.now() + 30_000,
+							deadlineAtMs: Date.now() + this.definition.postCommitTimeoutMs,
 						},
 						this.id,
 						drainOnStop ? this.cleanupCancellation.signal : this.cancellation.signal,
 						context.executionId,
+						() =>
+							console.warn('[application] Post-commit observers exceeded their deadline.', {
+								applicationId: this.id,
+								executionId: context.executionId,
+							}),
 					);
 
 					try {
 						await this.taskStorage.run({ ...frame, committed: lifetime }, work);
 					} finally {
+						lifetime.refreshDeadline();
 						lifetime.dispose();
 					}
 				},
@@ -465,7 +460,11 @@ class OwnedApplication implements Application {
 								config: this.definition.config,
 								context,
 								get signal() {
-									return context.signal;
+									const lifetime = frame.committed ?? owner;
+
+									lifetime.refreshDeadline();
+
+									return lifetime.context.signal;
 								},
 								resolve: <T>(token: ServiceToken<T>): T => {
 									if (!lease.active) {

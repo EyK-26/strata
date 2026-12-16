@@ -238,6 +238,7 @@ function ownExecutionContext(
 	applicationId: string,
 	appSignal: AbortSignal,
 	executionId: string = crypto.randomUUID(),
+	onDeadline?: () => void,
 ) {
 	const controller = new AbortController();
 
@@ -286,14 +287,22 @@ function ownExecutionContext(
 		// Timers can be delayed behind synchronous work and promise microtasks. Check
 		// wall time at each admission/publication boundary without scheduling more timers.
 		const refreshDeadline = (): number | undefined => {
-			if (disposed || controller.signal.aborted || deadline === undefined) {
+			if (disposed || deadline === undefined || (controller.signal.aborted && !onDeadline)) {
 				return;
 			}
 
 			const remaining = deadline - Date.now();
 
 			if (remaining <= 0) {
-				controller.abort(new ExecutionDeadlineError(applicationId, executionId));
+				const report = onDeadline;
+
+				onDeadline = undefined;
+
+				if (!controller.signal.aborted) {
+					controller.abort(new ExecutionDeadlineError(applicationId, executionId));
+				}
+
+				report?.();
 
 				return;
 			}
@@ -326,12 +335,14 @@ function ownExecutionContext(
 			applicationId,
 			executionId,
 			signal: controller.signal,
+			deadlineAtMs: deadline,
 		});
 
 		return {
 			context,
 			dispose,
 			check,
+			refreshDeadline,
 			admit(drainSignal: AbortSignal): void {
 				check();
 				subscribe(drainSignal);

@@ -116,6 +116,12 @@ descendants finish before the next callback starts or the transaction promise
 completes. An observer failure stops later observers and reports committed data;
 it does not retry business work or claim rollback.
 
+Inside a post-commit callback, the execution context exposes the observer’s own
+`signal` and `deadlineAtMs`. Read the signal inside the callback, pass it to I/O,
+and return promptly on cancellation. A captured command scope’s `signal` stays
+with its own `acquire` and `spawn` operations. The runtime logs a warning when
+joined observer work exceeds `POST_COMMIT_TIMEOUT_MS` and waits for it to settle.
+
 Persistence failures use the canonical `PersistenceError` from
 `@getstrata/core/database/errors`, also exported by the core root. Its `code` is
 transport-neutral. Transaction failures can expose `data` as `not-started`,
