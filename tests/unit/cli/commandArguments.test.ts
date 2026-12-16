@@ -117,9 +117,68 @@ test('all shipped commands show help and reject unknown options before boot or d
 				).toBe(0);
 				expect(captured.logs.at(-1)).toContain(`Usage: bun strata ${command} --force`);
 			}
+
+			expect(
+				await runCli({
+					cwd: root,
+					exitProcess: false,
+					commands: registry,
+					argv: ['queue:failed', 'extra'],
+				}),
+			).toBe(1);
+			expect(captured.errors.at(-1)).toContain('queue:failed received too many arguments');
 		}
+
+		expect(
+			await runCli({ cwd: root, exitProcess: false, argv: ['auth:provision-admin', '--email'] }),
+		).toBe(1);
+		expect(captured.errors.at(-1)).toContain(
+			'Missing value for auth:provision-admin option --email',
+		);
 	} finally {
 		captured.restore();
+		await rm(root, { force: true, recursive: true });
+	}
+});
+
+test('recognized options and arguments owned by the command reach its handler', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'strata-command-valid-options-'));
+
+	const calls: string[][] = [];
+
+	const handler =
+		async () =>
+		(...args: string[]) => {
+			calls.push(args);
+		};
+
+	const commands = {
+		run: handler,
+		'make:model': handler,
+		'outbox:replay': handler,
+		'auth:provision-admin': handler,
+		'custom:command': handler,
+	};
+
+	try {
+		for (const argv of [
+			['run', '--verbose', 'script.ts', '--help', '--verbose'],
+			['make:model', 'Item', '-mfsc', '--table=custom_items'],
+			['outbox:replay', '--', '--old-event', '-listener'],
+			['auth:provision-admin', '--password-stdin', '--name', '-h'],
+			['custom:command', '--custom-setting=value'],
+		]) {
+			expect(await runCli({ cwd: root, commands, argv, exitProcess: false })).toBe(0);
+		}
+
+		expect(calls).toEqual([
+			['script.ts', '--help', '--verbose'],
+			['Item', '-mfsc', '--table=custom_items'],
+			['--old-event', '-listener'],
+			['--password-stdin', '--name', '-h'],
+			['--custom-setting=value'],
+		]);
+	} finally {
 		await rm(root, { force: true, recursive: true });
 	}
 });

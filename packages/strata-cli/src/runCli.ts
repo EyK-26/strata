@@ -111,7 +111,7 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 
 	const command = HELP_FLAGS.has(requested) ? 'help' : requested;
 
-	const { args, scriptArgs, help, verbose } = parseCommandArguments(
+	const { args, literalArgs, scriptArgs, help, verbose } = parseCommandArguments(
 		command,
 		commandIndex < 0 ? [] : argv.slice(commandIndex + 1),
 	);
@@ -144,7 +144,7 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 			return 0;
 		}
 
-		validateCommandArguments(command, args);
+		validateCommandArguments(command, args, literalArgs.length);
 
 		if (command !== 'help' && !options.skipBoot && app.preload) {
 			await import(pathToFileURL(app.preload).href);
@@ -152,7 +152,7 @@ async function executeCli(options: RunCliOptions = {}): Promise<number> {
 
 		const handler = await loadHandler();
 
-		await handler(...args, ...scriptArgs);
+		await handler(...args, ...literalArgs, ...scriptArgs);
 
 		return typeof process.exitCode === 'number' ? process.exitCode : 0;
 	} catch (error) {

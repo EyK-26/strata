@@ -8,6 +8,7 @@ interface CommandSyntax {
 	inline?: readonly string[];
 	maxPositionals?: number;
 	confirmDeletion?: boolean;
+	literalPositionals?: boolean;
 }
 
 const newValues = ['--frontend', '--tenancy', '--cache', '--queue', '--mail', '--docker-services'];
@@ -72,7 +73,11 @@ const syntax: Record<string, CommandSyntax> = {
 	'queue:flush-failed': { usage: '--force', flags: ['--force'], confirmDeletion: true },
 	'queue:flush-quarantined': { usage: '--force', flags: ['--force'], confirmDeletion: true },
 	'outbox:failed': { usage: '[limit]', maxPositionals: 1 },
-	'outbox:replay': { usage: '<event-id> <listener>', maxPositionals: 2 },
+	'outbox:replay': {
+		usage: '[--] <event-id> <listener>',
+		maxPositionals: 2,
+		literalPositionals: true,
+	},
 	'outbox:prune': { usage: '[retention-days] [limit]', maxPositionals: 2 },
 	'auth:provision-admin': {
 		usage: '--email <address> --name <name> --password-stdin [--tenant <id>]',
@@ -102,14 +107,22 @@ function printCommandHelp(command: string): void {
 }
 
 function parseCommandArguments(command: string, raw: string[]) {
+	const syntax = commandSyntax(command);
+
+	const separator = syntax?.literalPositionals ? raw.indexOf('--') : -1;
+
+	const literalArgs = separator < 0 ? [] : raw.slice(separator + 1);
+
+	const tokens = separator < 0 ? raw : raw.slice(0, separator);
+
 	// The script owns everything after its path, including flags named --help and --verbose.
-	const scriptIndex = command === 'run' ? raw.findIndex((arg) => !arg.startsWith('-')) : -1;
+	const scriptIndex = command === 'run' ? tokens.findIndex((arg) => !arg.startsWith('-')) : -1;
 
-	const options = scriptIndex < 0 ? raw : raw.slice(0, scriptIndex + 1);
+	const options = scriptIndex < 0 ? tokens : tokens.slice(0, scriptIndex + 1);
 
-	const scriptArgs = scriptIndex < 0 ? [] : raw.slice(scriptIndex + 1);
+	const scriptArgs = scriptIndex < 0 ? [] : tokens.slice(scriptIndex + 1);
 
-	const values = commandSyntax(command)?.values;
+	const values = syntax?.values;
 
 	const args: string[] = [];
 
@@ -135,10 +148,14 @@ function parseCommandArguments(command: string, raw: string[]) {
 		}
 	}
 
-	return { args, scriptArgs, help, verbose };
+	return { args, literalArgs, scriptArgs, help, verbose };
 }
 
-function validateCommandArguments(command: string, args: string[]): void {
+function validateCommandArguments(
+	command: string,
+	args: string[],
+	literalPositionals: number,
+): void {
 	const contract = commandSyntax(command);
 
 	if (!contract) {
@@ -146,7 +163,7 @@ function validateCommandArguments(command: string, args: string[]): void {
 		return;
 	}
 
-	let positional = 0;
+	let positional = literalPositionals;
 
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index] ?? '';
