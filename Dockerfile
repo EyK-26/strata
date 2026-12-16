@@ -24,7 +24,8 @@ RUN --mount=type=secret,id=proxy_ca \
 
 FROM oven/bun:1.4.5 AS release
 WORKDIR /app
-COPY --from=build --chown=bun:bun /opt/strata-acceptance/ ./
+COPY --from=build /opt/strata-acceptance/ ./
+RUN mkdir -p storage && chown bun:bun storage
 ENV NODE_ENV=production
 USER bun
 EXPOSE 3000

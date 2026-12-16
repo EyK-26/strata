@@ -20,11 +20,13 @@ services:
   redis:
     image: redis:7.4-alpine
     container_name: bun-testing-redis
+    environment:
+      REDIS_PASSWORD: dev-redis-change-me
     command: ['redis-server', '--requirepass', 'dev-redis-change-me']
     ports:
       - '127.0.0.1:6379:6379'
     healthcheck:
-      test: ['CMD', 'redis-cli', '-a', 'dev-redis-change-me', 'ping']
+      test: ['CMD-SHELL', 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli --raw ping | grep -qx PONG']
       interval: 2s
       timeout: 5s
       retries: 20

@@ -548,8 +548,10 @@ Bun >=1.4.5 is required. The generated \`.bun-version\` and Docker stages pin Bu
 
 \`\`\`bash
 docker build -t ${projectName} .
-docker run --rm -p 3000:3000 --env-file .env.production ${projectName}
+docker run --rm --stop-timeout 35 -p 3000:3000 --env-file .env.production ${projectName}
 \`\`\`
+
+Choose a container stop timeout longer than the application’s \`SHUTDOWN_TIMEOUT_MS\` (default 30000 ms). The example allows 35 seconds. If you deploy the app or a worker with Compose, use \`stop_grace_period\` for the same budget.
 
 Migrations are a deploy step, not a boot step: run \`docker run --rm --env-file .env.production ${projectName} bun run db:migrate\` before the new version takes traffic. Migrations and resets do not seed by default. Demo seeding is an explicit development command, \`bun run db:seed:demo\`, and refuses production/staging. Existing demo accounts must be disabled or have their credentials and sessions/tokens rotated before deployment.
 The image sets \`APP_ENV=production\` and \`AUTH_DEV_HEADERS=false\`; everything else in the Production list below comes from your environment (the \`.env.production\` file above is one way).

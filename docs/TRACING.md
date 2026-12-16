@@ -12,6 +12,12 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the trusted collector's base HTTP(S) URL (S
 
 `createTracingRuntime(options)` accepts an exporter or exact endpoint, service name, root sample ratio and bounded batch controls. An explicit `sampleRatio` selects parent-based ratio sampling. Defaults: queue 2,048 spans; batch 512; delay 5,000 ms; export/flush timeout 5,000 ms; HTTP exporter concurrency one. Queue/batch bounds must be positive integers at most 1,000,000, batch cannot exceed queue; delay/timeout must be positive integers at most 60,000 ms. Span attributes are capped at 16 and 256 characters per value; events/links at eight. The SDK drops excess queued spans during overload: telemetry is best effort, not a durable business event channel. Opt-in health observations expose SDK queue/drop signals and exporter outcomes; see [runtime metrics](RUNTIME-METRICS.md#opt-in-tracing-health). Additional SDK diagnostics remain application-owned. Flush failures reach the lifecycle coordinator and make shutdown unsuccessful; its hard deadline remains the outer bound.
 
+## Compose monitoring overlay
+
+Add `-f docker-compose.monitoring.yml` after `-f docker-compose.prod.yml` in acceptance-stack Compose commands. With `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318` in the Compose environment, HTTP and worker containers export traces to the collector over the Compose network. A host process can use `http://127.0.0.1:4318`. The collector's basic debug exporter reports received batches to its log.
+
+Prometheus scrapes `app:3000/metrics` with the same `METRICS_TOKEN` the app uses for authorization. Compose mounts the token as a secret for Prometheus. The collector endpoint and Prometheus UI (`http://127.0.0.1:9090`) are published on loopback. `bash scripts/validate-monitoring.sh` checks the Compose, collector and Prometheus configurations.
+
 ## Lifecycle and application instrumentation
 
 Current generated provider lists call `createTracingProvider({ env })` from `@getstrata/bootstrap`; the default core provider factory does the same. Each context receives its own runtime/exporter and registers `forceFlush` in the flush phase and idempotent shutdown in close. Stopping one context never shuts down another context’s tracing. HTTP/workers drain before flushing. Set `SHUTDOWN_TIMEOUT_MS` above your intended flush budget.

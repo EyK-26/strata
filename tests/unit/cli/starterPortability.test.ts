@@ -774,6 +774,8 @@ describe('generated deploy files', () => {
 		expect(dockerfile).toContain('ENV APP_ENV=production');
 		expect(dockerfile).toContain('ENV AUTH_DEV_HEADERS=false');
 		expect(dockerfile).toContain('USER bun');
+		expect(dockerfile).toContain('RUN mkdir -p storage && chown bun:bun storage');
+		expect(dockerfile).not.toContain('chown -R');
 		expect(dockerfile).not.toContain('VOLUME');
 		expect(dockerfile).toContain('HEALTHCHECK');
 		expect(dockerfile).toContain('CMD ["bun", "./node_modules/.bin/strata", "start"]');
@@ -782,7 +784,17 @@ describe('generated deploy files', () => {
 		const ignore = await readFile(join(app, '.dockerignore'), 'utf8');
 
 		expect(ignore.split('\n')).toEqual(
-			expect.arrayContaining(['.env', 'node_modules', '.git', '!.env.example']),
+			expect.arrayContaining([
+				'.env',
+				'node_modules',
+				'.git',
+				'!.env.example',
+				'storage',
+				'tests',
+				'docker',
+				'.strata',
+				'logs',
+			]),
 		);
 		expect(ignore).not.toContain('frontend/dist');
 
@@ -790,7 +802,34 @@ describe('generated deploy files', () => {
 
 		expect(readme).toContain('## Deploy');
 		expect(readme).toContain('docker build -t deploy-lite .');
+		expect(readme).toContain('docker run --rm --stop-timeout 35');
+		expect(readme).toContain('longer than the application’s `SHUTDOWN_TIMEOUT_MS`');
 		expect(readme).not.toContain('mount a volume');
+	});
+
+	test('generated Git ignore rules protect dotenv variants and local runtime output', async () => {
+		const root = await tempDir();
+
+		const app = generateFromArgs(root, ['deploy-ignore', '--yes']);
+
+		expect(Bun.spawnSync(['git', 'init', '--quiet'], { cwd: app }).exitCode).toBe(0);
+		const cases = [
+			'.env',
+			'.env.local',
+			'.env.production',
+			'storage/uploads/image.jpg',
+			'logs/runtime.log',
+			'.env.example',
+			'.strata/generator.json',
+		];
+
+		const ignored = Bun.spawnSync(['git', 'check-ignore', '--stdin'], {
+			cwd: app,
+			stdin: Buffer.from(`${cases.join('\n')}\n`),
+		});
+
+		expect(ignored.exitCode).toBe(0);
+		expect(ignored.stdout.toString().trim().split('\n')).toEqual(cases.slice(0, 5));
 	});
 
 	test('combined React app ships server pages without a client build or volume', async () => {
