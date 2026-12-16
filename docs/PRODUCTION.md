@@ -16,10 +16,10 @@ The generated Dockerfile uses a non-root user and starts the local CLI directly.
 
 ```bash
 docker build -t my-app .
-docker run --rm -p 3000:3000 --env-file .env.production my-app
+docker run --rm --stop-timeout 35 -p 3000:3000 --env-file .env.production my-app
 ```
 
-Mount persistent storage for local uploads. Generated Compose files and `.env.example` are development starting points; replace credentials and review network exposure before deployment. Keep databases, Redis, and administrative tools off public ingress.
+Mount persistent storage at the configured path for local uploads, or use a shared S3 bucket. See [storage configuration](STORAGE.md). Generated Compose files and `.env.example` are development starting points; replace credentials and review network exposure before deployment. Keep databases, Redis, and administrative tools off public ingress.
 
 ## Environment and secrets
 
@@ -45,9 +45,11 @@ Invalid environment:
   AUTH_DEV_HEADERS="1": expected true or false
 ```
 
-Flags accept exactly `true` or `false`. A blank value counts as unset. A `DATABASE_URL` whose
-scheme does not match the application's database driver is rejected by name, without its
-credentials.
+Flags accept exactly `true` or `false`. Integer settings accept whole decimal
+numbers. A blank value counts as unset and falls back to the application
+default, then the framework default. Explicit settings for disabled features
+also undergo validation. Supply a complete `postgres://` or `postgresql://` URL
+for the database. Validation reports its variable name and keeps credentials private.
 
 Production checks also apply to staging, `NODE_ENV=production`, unrecognized `APP_ENV` values, and an unset `APP_ENV` unless `NODE_ENV` is `development` or `test`. Generated application startup runs `assertProductionSecrets()`; check configuration before promotion from inside the app:
 
@@ -133,7 +135,7 @@ bun run outbox:work
 
 Run only workers the app needs. Outbox delivery requires migrations and registered listeners; Redis queue workers require `QUEUE_DRIVER=redis` and `REDIS_URL`. Share application configuration, database, Redis namespace, and `APP_KEY_PREFIX` across the relevant processes. Idle polling is normal and is not evidence of dependency health.
 
-Keep termination grace longer than `SHUTDOWN_TIMEOUT_MS` (generated default: 30 seconds). The CLI forwards SIGINT/SIGTERM; application lifecycle ownership stops admission, drains active work, flushes telemetry, and closes owned resources. Test SIGTERM with active requests and jobs on the deployed image. Coordinate code and schema rollback; restoring an older lockfile does not reverse database changes.
+Keep termination grace longer than `SHUTDOWN_TIMEOUT_MS` (default 30 seconds). The acceptance Compose stack sets `STOP_GRACE_PERIOD` to 35 seconds by default for its HTTP and worker services. Increase the grace period when you raise the application budget. The CLI forwards SIGINT/SIGTERM; application lifecycle ownership stops admission, drains active work, flushes telemetry, and closes owned resources. Test SIGTERM with active requests and jobs on the deployed image. Coordinate code and schema rollback; restoring an older lockfile does not reverse database changes.
 
 See [lifecycle](LIFECYCLE.md), [queues](QUEUES.md), and [scheduler ownership](SCHEDULER.md). Production scheduling uses Redis coordination by default; effects still require application idempotency, and leases do not supply database fencing or automatic catch-up.
 

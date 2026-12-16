@@ -133,8 +133,8 @@ Check these invariants before handing a change over.
 
 ## Working agreements
 
-- Discuss public breaking changes and document the resulting consumer contract in
-  `docs/UPGRADING.md`. Avoid relying on assumptions about who consumes a release.
+- Breaking changes are acceptable in this prototype. Keep the topical guides
+  accurate for the current framework behavior and document the consumer contract there.
 - Maintainers bump versions and changelogs (`bun run bump`); do not edit package
   versions or `CHANGELOG.md`.
 - Do not poll CI or schedule checks; the maintainer reports CI results.

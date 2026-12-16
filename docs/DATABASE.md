@@ -215,17 +215,21 @@ const sameCategory = await database
 ```
 
 Relationship `where()` accepts a plain predicate object, including inside
-`whereHas` callbacks. Pass `relation.where({ id: { in: ids } })`. Passing a
-callback to the relation's own `where()` throws. The relation copies the
-predicate when you add it, so later changes to `ids` leave the query unchanged.
+`whereHas` callbacks. Pass `relation.where({ id: { in: ids } })` with an array
+for either `in` or `notIn`. A callback or malformed membership operand throws
+when you compose the filter. Omit absent filter keys and use `null` for a null
+comparison. The relation copies the predicate when you add it, so later
+changes to `ids` leave the query unchanged.
 
 Use eager loading (`with`) for lists to avoid a query per row. `withCount` adds
 relation counts without loading the related rows. Other builders include
 `hasMany`, `hasOne`, `belongsToMany`, through and polymorphic relationships;
 [relationship reference](ORM-REFERENCE.md#relationship-methods) specifies their keys and pivot options.
 Class-reference relationships preserve the related subclass. Heterogeneous
-`morphTo` maps retain less specific typing. Eager child queries do not inherit a
-parent row lock. Relationships do not replace ownership checks or database RLS.
+`morphTo` maps retain less specific typing. Eager loads take the relation and
+parent key from a single snapshot when the query runs. Eager child queries do
+not inherit a parent row lock. Relationships do not replace ownership checks
+or database RLS.
 
 ## Transactions and tenancy
 
@@ -286,7 +290,11 @@ reset, not a production upgrade. Restore missing historical files before rollbac
 
 `defineMigration` executes the accumulated schema plan after its callback resolves.
 Raw `db.unsafe(...)` calls run immediately: use a later migration or explicit
-`Schema.run` before data changes that depend on newly created tables. The migration runner defaults to a transaction for each migration; use
+`Schema.run` before data changes that depend on newly created tables. The migration
+runner uses an advisory lock when it checks migration history and defaults to a
+transaction for each migration. A failed transactional migration rolls back its
+schema and history changes. Previous successful migrations stay applied.
+`migrate:status` also reports applied migrations whose source files are missing. Use
 `transactional: false` for operations that PostgreSQL requires outside transactions.
 The setting applies to rollback too.
 

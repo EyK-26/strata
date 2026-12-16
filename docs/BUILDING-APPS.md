@@ -367,6 +367,18 @@ for server options, body limits, WebSockets and response streaming.
 
 `dev` and `start` run HTTP. Run `bun run queue:work` separately for Redis jobs.
 
+### Application events
+
+Register in-process listeners with `EventBus.listen(event, handler)` and
+publish with `await EventBus.dispatch(event, payload)`. Dispatch captures
+the current listeners and awaits each in registration order. A failure leaves
+later listeners eligible and dispatch then rejects with `AggregateError`.
+Its `errors` array contains handler failures in order. Retrying dispatch can
+repeat the effects of listeners that already ran successfully.
+
+Use a transactional repository effect to reject a write before commit or
+`transaction.afterCommit` to publish an in-process event after commit.
+
 ### Durable events
 
 Publish durable outbox events in the same transaction as the business writes.
@@ -389,8 +401,8 @@ for shared services and startup work; see [application ownership](APPLICATION-OW
 ### Adopting file migrations from a legacy inline migrate.ts
 
 Move schema changes into `src/db/migrations` and use the generated migration runner.
-Preserve existing data and migration names; upgrading packages does not rewrite
-application files or deployed schemas. `migrate:fresh` is a destructive development
+Preserve existing data and migration names when adopting the file runner.
+Apply schema changes through application-owned migrations. `migrate:fresh` is a destructive development
 reset. See [migration guidance](DATABASE.md#application-migrations) before adoption.
 
 ## Continue
