@@ -255,7 +255,7 @@ class HttpKernel {
 		return this.apiAdmission;
 	}
 
-	async admitCredential(request: Request, account?: string | null): Promise<Response | undefined> {
+	async admitCredential(...args: Parameters<CredentialAdmission>): Promise<Response | undefined> {
 		if (this.disposed) {
 			return throttleUnavailableResponse();
 		}
@@ -266,7 +266,7 @@ class HttpKernel {
 				namespace: this.responsePolicy.namespace,
 			});
 
-			const refusal = await this.credentialAdmission(request, account);
+			const refusal = await this.credentialAdmission(...args);
 
 			return this.disposed ? throttleUnavailableResponse() : refusal;
 		} catch {

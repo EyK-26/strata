@@ -31,6 +31,7 @@ export function renderAuthImports({
 		`import type { BusinessRequestPorts } from "@getstrata/bootstrap/persistenceContracts";`,
 	);
 	imports.push(`import type { SelectedSession } from "@getstrata/core/contracts/persistence";`);
+	imports.push(`import type { AccountPersistence } from "@getstrata/bootstrap/auth/accounts";`);
 	imports.push(
 		`import { STARTER_AUTH_SERVICES, type StarterAuthServices } from "../../bootstrap/auth.ts";`,
 	);
@@ -80,6 +81,9 @@ export function renderAuthImports({
 
 	if (htmlAuth) {
 		imports.push(`import { flashResponse } from "@getstrata/core/http/flashSession";`);
+		imports.push(
+			`import { readIntendedUrl, clearIntendedUrlCookie } from "@getstrata/core/auth/intendedUrlCookie";`,
+		);
 
 		if (mfa) {
 			imports.push(`import { sanitizeInternalPath } from "@getstrata/core/http/safeInternalPath";`);

@@ -32,6 +32,7 @@ export function renderAuthHttpImports(
 			'authenticatePasswordAccount',
 			'withLoginAccount',
 			'BusinessRequestPorts',
+			'AccountPersistence',
 			'SelectedSession',
 			'isUniqueConstraintError',
 			'hashPassword',
@@ -53,6 +54,10 @@ export function renderAuthHttpImports(
 
 		if (saml || github || oidc) {
 			add('randomBytes', 'privateJsonResponse');
+		}
+
+		if (context.htmlAuth) {
+			add('readIntendedUrl', 'clearIntendedUrlCookie');
 		}
 
 		if (mfa) {
@@ -162,28 +167,30 @@ export function renderAuthHttpImports(
 
 		const helpers = [
 			'recordAuthRefusal',
+			'reserveCredential',
+			'deferAuthEffect',
 			'authenticatePasswordUser',
 			'recordAuthSuccess',
 			'runWithLoginUser',
 		];
 
-		if (target === 'web' || jsonAccounts || (accountManagement && verify)) {
+		if (verify && (target === 'web' || accountManagement)) {
 			helpers.push('issueSignedAuthMail');
 		}
 
 		if (target === 'web' || jsonAccounts) {
-			helpers.push('createRegistration', 'completeSignedPasswordReset');
+			helpers.push('createRegistration', 'completeSignedPasswordReset', 'requestPasswordReset');
 		}
 
 		if (target === 'web') {
-			helpers.push('redirectTo', 'sessionUser');
+			helpers.push('redirectTo', 'sessionUser', 'signInBrowser');
 
 			if (mfa) {
 				helpers.push('runWithLockedAccount', 'persistAuthRecovery', 'persistAuthTotp', 'enrollMfa');
 			}
 
 			if (verify) {
-				helpers.push('deferAuthEffect', 'completeSignedEmailVerification');
+				helpers.push('completeSignedEmailVerification');
 			}
 		} else {
 			if (plan.decisions.token) {
@@ -200,10 +207,6 @@ export function renderAuthHttpImports(
 
 			if (plan.decisions.jsonVerification) {
 				helpers.push('completeSignedEmailVerification');
-			}
-
-			if (jsonAccounts && verify) {
-				helpers.push('deferAuthEffect');
 			}
 
 			if (accountManagement && cookie && mfa) {

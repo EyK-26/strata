@@ -8,6 +8,7 @@ import { appCookieName, requireConfiguredSecret, requireSigningKey } from '../ru
 import { browserCookieName, purposeKey } from '../security/purposeKey';
 
 import { matchesAuthVersion } from './accountState';
+import { sessionBrowserCookieName } from './sessionCookie';
 
 const PASSWORD_CONFIRM_COOKIE = 'strata_password_confirmed';
 
@@ -52,6 +53,8 @@ export interface PasswordConfirmReadOptions {
 	readonly ttlSeconds: number;
 	/** Safe HTML destination after confirming an interrupted non-GET action. */
 	readonly fallbackPath?: string;
+	/** When configured, a proof is valid only for the browser session that confirmed it. */
+	readonly sessionCookie?: Readonly<{ cookieName: string; production: boolean }>;
 }
 
 export interface PasswordConfirmWriteOptions extends PasswordConfirmReadOptions {
@@ -63,6 +66,7 @@ function signPasswordConfirm(
 	confirmedAt: number,
 	authVersion?: number,
 	secret?: string,
+	session?: string,
 ): string {
 	const payload =
 		authVersion === undefined
@@ -76,9 +80,23 @@ function signPasswordConfirm(
 		// Session cookies can use the same key and legacy userId.timestamp payload.
 		// Bind the proof to confirmation so a session cannot satisfy this challenge.
 		.update(`password-confirm:${payload}`)
+		.update(session === undefined ? '' : `:${session}`)
 		.digest('hex');
 
 	return `${payload}.${signature}`;
+}
+
+function readConfirmingSession(
+	request: Request | undefined,
+	options: PasswordConfirmReadOptions,
+): string | undefined {
+	if (!request || !options.sessionCookie) {
+		return undefined;
+	}
+
+	const { cookieName, production } = options.sessionCookie;
+
+	return readRequestCookie(request, sessionBrowserCookieName(cookieName, production)) ?? undefined;
 }
 
 function hasFreshPasswordConfirmation(
@@ -93,6 +111,12 @@ function hasFreshPasswordConfirmation(
 	);
 
 	if (!cookieValue) {
+		return false;
+	}
+
+	const session = readConfirmingSession(request, options);
+
+	if (options.sessionCookie && !session) {
 		return false;
 	}
 
@@ -142,6 +166,7 @@ function hasFreshPasswordConfirmation(
 		confirmedAt,
 		proofVersion,
 		options.secret,
+		session,
 	)
 		.split('.')
 		.pop();
@@ -165,6 +190,7 @@ function createPasswordConfirmCookie(
 	userId: number,
 	authVersion: number | undefined,
 	options: PasswordConfirmWriteOptions,
+	request?: Request,
 ): string {
 	if (authVersion !== undefined && (!Number.isSafeInteger(authVersion) || authVersion < 0)) {
 		throw new Error('Invalid authentication version.');
@@ -172,7 +198,13 @@ function createPasswordConfirmCookie(
 
 	const confirmedAt = Date.now();
 
-	const value = signPasswordConfirm(userId, confirmedAt, authVersion, options.secret);
+	const session = readConfirmingSession(request, options);
+
+	if (options.sessionCookie && !session) {
+		throw new Error('Password confirmation requires a browser session.');
+	}
+
+	const value = signPasswordConfirm(userId, confirmedAt, authVersion, options.secret, session);
 
 	const secure = options.production ? '; Secure' : '';
 

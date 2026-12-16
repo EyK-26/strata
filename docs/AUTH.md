@@ -121,11 +121,27 @@ A public HTML catalog can use `{ surface: "web", auth: "public-read", allowAnony
 
 ## Email verification and password confirm
 
-Browser and API resends and password reset requests share the login limiter. Both
+Browser and API verification resends share the credential limiter. Both
 `POST /email/verification-notification` and `POST /api/v1/auth/verification-notification`
 require a current authenticated account. A verified account receives the normal
 success response without another email. An exhausted budget returns HTTP 429.
-Reset requests return a neutral response for unknown or inactive accounts.
+Password reset requests and signed-link submissions have separate limits. The
+reset request response is the same for known, unknown and inactive accounts,
+including when account lookup, token preparation or delivery fails. The starter
+accepts up to 32 concurrent recovery tasks per running app. It performs lookup
+and token writes in a fresh application-owned execution, then sends mail after
+commit. Accepted tasks may drain during normal shutdown. When this capacity is
+full or the process exits abruptly, a user can submit a new request.
+
+Password and MFA checks reserve attempts before verification. A successful
+credential check releases its own reservations. The per-address-and-account
+limit is `LOGIN_RATE_LIMIT_PER_WINDOW` (5 per 15 minutes by default in production).
+A single address can use ten times that budget across accounts, and an account
+has five times that budget across addresses. These ceilings let users behind a
+shared network sign in and limit distributed guessing without letting one address
+spend the full account budget. Basic authentication and all generated login
+types share the same counters. Recovery requests and link submissions debit
+their own corresponding limits on every attempt.
 
 The framework service `requestAccountMail` checks the current account under a
 row lock. Only the newest link for each account and purpose works, even when
@@ -260,7 +276,7 @@ The generated SCIM adapter accepts boolean `active` on create, PUT and PATCH. Cr
 
 `@getstrata/core/auth/pendingMfaCookie` owns the purpose-bound pending proof, canonical identity/version parsing, ten-minute expiry, signature and secure cookie flags. The generated helper delegates to it with the explicit application session secret. The MFA POST matches the signed epoch against the locked current account before accepting a code or issuing credentials. Password confirmations optionally carry an epoch via `createPasswordConfirmCookie(id, authVersion, options)`; the official confirmation middleware checks it against the admitted principal. An old confirmation cannot authorize a fresh post-reactivation session. Legacy confirmation callers without account metadata retain their payload format. Both confirmation formats now bind their HMAC to the password-confirmation purpose, so a signed session cannot substitute for a confirmation. Previously issued confirmation cookies require one fresh password confirmation after upgrading; session cookies remain valid.
 
-Shared request-cookie parsing treats malformed percent encoding as an absent credential rather than throwing URIError. Signed-session and password-confirmation readers reuse it. This preserves existing valid cookie payloads while removing generated pending-MFA crypto duplication.
+Shared request-cookie parsing treats malformed percent encoding as an absent credential rather than throwing URIError. Signed-session and password-confirmation readers reuse it. Password confirmation in the starter is scoped to the current session, so signing in again requires a fresh confirmation. Successful browser sign-in, including a separate MFA challenge, redirects to the sanitized path saved when authentication was required and clears that destination.
 
 ### Explicit cache privacy for authentication responses
 

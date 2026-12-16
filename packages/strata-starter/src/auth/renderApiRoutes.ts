@@ -40,7 +40,7 @@ export function renderApiAuthRoutes(
 						`async (request, _ports) => {
             const { email, password, mfa_code, tokenName, abilities } = await parseJsonBody(request, parseTokenCredentials);
 
-            const refused = await authServices.credentialAdmission(request, email);
+            const { refused, refund } = await reserveCredential(authServices, request, email);
 
             if (refused) {
               recordAuthRefusal(authServices, refused, "password");
@@ -56,6 +56,10 @@ export function renderApiAuthRoutes(
 
               if (mfaResult.error === "invalid_credentials") {
                 return privateJsonResponse({ error: "Invalid credentials" }, { status: 422 });
+              }
+
+              if (mfaResult.error === "mfa_required") {
+                await deferAuthEffect(_ports, refund);
               }
 
               return privateJsonResponse({ error: mfaResult.error }, { status: mfaResult.error === "mfa_required" ? 401 : 422 });
@@ -98,6 +102,7 @@ ${
             });
             const payload = privateJsonResponse({ token: plain, expires_at: expiresAt.toISOString() });
 
+            await deferAuthEffect(_ports, refund);
             recordAuthSuccess(_ports, authServices, "login", "password");
 
             return payload;
@@ -172,7 +177,7 @@ ${
 						`async (request, _ports) => {
             const { email, password, mfa_code } = await parseJsonBody(request, parseLoginCredentials);
 
-            const refused = await authServices.credentialAdmission(request, email);
+            const { refused, refund } = await reserveCredential(authServices, request, email);
 
             if (refused) {
               recordAuthRefusal(authServices, refused, "password");
@@ -188,6 +193,10 @@ ${
 
               if (mfaResult.error === "invalid_credentials") {
                 return privateJsonResponse({ error: "Invalid credentials" }, { status: 422 });
+              }
+
+              if (mfaResult.error === "mfa_required") {
+                await deferAuthEffect(_ports, refund);
               }
 
               return privateJsonResponse({ error: mfaResult.error }, { status: mfaResult.error === "mfa_required" ? 401 : 422 });
@@ -212,6 +221,7 @@ ${
 							}
             }, signing);
 
+            await deferAuthEffect(_ports, refund);
             recordAuthSuccess(_ports, authServices, "login", "password");
 
             return privateJsonResponse({
@@ -291,7 +301,7 @@ ${
 						`async (request, _ports) => {
             const email = await parseJsonBody(request, parseForgotPasswordEmail);
 
-            const refused = await issueSignedAuthMail(_ports, authServices, request, email, "${htmlAuth ? '/reset-password' : '/api/v1/auth/reset-password'}");
+            const refused = await requestPasswordReset(_ports, authServices, request, email, "${htmlAuth ? '/reset-password' : '/api/v1/auth/reset-password'}");
 
             if (refused) {
               return refused;
@@ -310,7 +320,7 @@ ${
 
             const password = typeof body === "object" && body !== null && "password" in body ? body.password : undefined;
 
-            const refused = await authServices.credentialAdmission(request, new URL(request.url).searchParams.get("email"));
+            const refused = await authServices.credentialAdmission(request, new URL(request.url).searchParams.get("email"), undefined, "recovery-complete");
 
             if (refused) {
               return refused;
@@ -383,7 +393,7 @@ ${
                 throw new ConflictError("Account changed. Sign in again.");
               }
 
-              const refused = await authServices.credentialAdmission(request, record.email);
+              const { refused, refund } = await reserveCredential(authServices, request, record.email);
 
               if (refused) {
                 return refused;
@@ -393,9 +403,11 @@ ${
                 return privateJsonResponse({ error: "That password is not correct." }, { status: 422 });
               }
 
+              await deferAuthEffect(_ports, refund);
+
               const response = privateJsonResponse({ ok: true });
 
-              response.headers.append("set-cookie", createPasswordConfirmCookie(Number(user.id), record.auth_version, authServices.config.passwordConfirmation));
+              response.headers.append("set-cookie", createPasswordConfirmCookie(Number(user.id), record.auth_version, authServices.config.passwordConfirmation, request));
 
               return response;
             });
@@ -430,7 +442,7 @@ ${
 
             const record = await authServices.directory(_ports).findByIdOrThrow(Number(user.id));
 
-            const refused = await authServices.credentialAdmission(request, record.email);
+            const { refused, refund } = await reserveCredential(authServices, request, record.email);
 
             if (refused) {
               return refused;
@@ -451,6 +463,8 @@ ${
             }
 
             const recoveryCodes = await enrollMfa(_ports, authServices, user, secret, step);
+
+            await deferAuthEffect(_ports, refund);
 
             return privateJsonResponse({ recoveryCodes });
           }`,
@@ -480,7 +494,7 @@ ${
 
             const { email } = await authServices.directory(_ports).findByIdOrThrow(userId);
 
-            const refused = await authServices.credentialAdmission(request, email ?? null);
+            const { refused, refund } = await reserveCredential(authServices, request, email ?? null);
 
             if (refused) {
               return refused;
@@ -490,6 +504,8 @@ ${
               if (!account?.is_active || account.id !== userId || account.auth_version !== user.authVersion || !verified(account.password)) {
                 return privateJsonResponse({ error: "Confirm your password." }, { status: 403 });
               }
+
+              await deferAuthEffect(ports, refund);
 ${
 	cookie
 		? `
@@ -554,7 +570,7 @@ ${
 						`async (request, _ports) => {
             const { email, password, mfa_code } = await parseJsonBody(request, parseLoginCredentials);
 
-            const refused = await authServices.credentialAdmission(request, email);
+            const { refused, refund } = await reserveCredential(authServices, request, email);
 
             if (refused) {
               recordAuthRefusal(authServices, refused, "password");
@@ -572,6 +588,10 @@ ${
                 return privateJsonResponse({ error: "Invalid credentials" }, { status: 422 });
               }
 
+              if (mfaResult.error === "mfa_required") {
+                await deferAuthEffect(_ports, refund);
+              }
+
               return privateJsonResponse({ error: mfaResult.error }, { status: mfaResult.error === "mfa_required" ? 401 : 422 });
             }
 
@@ -585,6 +605,7 @@ ${
 
             payload.headers.append("set-cookie", setCookie);
 
+            await deferAuthEffect(_ports, refund);
             recordAuthSuccess(_ports, authServices, "login", "password");
 
             return payload;

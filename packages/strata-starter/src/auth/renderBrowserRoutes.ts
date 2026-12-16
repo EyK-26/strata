@@ -46,7 +46,7 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
               return failed;
             }
 
-            const refused = await authServices.credentialAdmission(request, record.email);
+            const { refused, refund } = await reserveCredential(authServices, request, record.email);
 
             if (refused) {
               recordAuthRefusal(authServices, refused, "mfa");
@@ -64,9 +64,10 @@ export function renderMfaChallengeRoutes(actions?: ControllerActions): string {
 
             await persistAuthTotp(_ports, pending.userId, record.mfa_secret, mfaResult.consumedTotpStep);
             await persistAuthRecovery(_ports, pending.userId, record.mfa_recovery_codes, mfaResult.consumedRecoveryHash);
-            const signed = await authServices.session(_ports).signInRedirect(sessionUser(record), "/", 302, { request });
+            const signed = await signInBrowser(request, _ports, authServices, record);
 
             signed.headers.append("set-cookie", authServices.pendingMfa.clearCookie());
+            await deferAuthEffect(_ports, refund);
             recordAuthSuccess(_ports, authServices, "login", "mfa");
 
             return signed;
@@ -89,6 +90,8 @@ export function renderBrowserAuthRoutes(
 
                   pending.headers.append("set-cookie", authServices.pendingMfa.setCookie(mfaResult.user.id, mfaResult.user.auth_version));
                   authServices.events.record("login", "challenge", "password");
+
+                  await deferAuthEffect(_ports, refund);
 
                   return pending;
                 }`
@@ -144,7 +147,7 @@ ${
 
               const { email, password, mfa_code } = parseLoginCredentials(fields);
 
-              const refused = await authServices.credentialAdmission(request, email);
+              const { refused, refund } = await reserveCredential(authServices, request, email);
 
               if (refused) {
                 recordAuthRefusal(authServices, refused, "password");
@@ -159,9 +162,10 @@ ${
 
               const user = mfaResult.user;
 
-              const signed = await authServices.session(_ports).signInRedirect(sessionUser(user), "/", 302, { request });
+              const signed = await signInBrowser(request, _ports, authServices, user);
 
-              recordAuthSuccess(_ports, authServices, "login", "password");
+              await deferAuthEffect(_ports, refund);
+            recordAuthSuccess(_ports, authServices, "login", "password");
 
               return signed;
               });
@@ -235,7 +239,7 @@ ${
 
             const email = parseForgotPasswordEmail(fields);
 
-            const refused = await issueSignedAuthMail(_ports, authServices, request, email, "/reset-password");
+            const refused = await requestPasswordReset(_ports, authServices, request, email, "/reset-password");
 
             if (refused) {
               return refused;
@@ -268,7 +272,7 @@ ${
 
             const password = fields.password ?? "";
 
-            const refused = await authServices.credentialAdmission(request, email);
+            const refused = await authServices.credentialAdmission(request, email, undefined, "recovery-complete");
 
             if (refused) {
               return refused;
@@ -371,7 +375,7 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
               return redirectTo("/login");
             }
 
-            const refused = await authServices.credentialAdmission(request, record.email);
+            const { refused, refund } = await reserveCredential(authServices, request, record.email);
 
             if (refused) {
               return refused;
@@ -381,11 +385,13 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
               return views.render("confirm-password", { layout: { title: "Confirm password" }, errors: { password: "That password is not correct." }, password: "" }, { request });
             }
 
-            const next = sanitizeInternalPath(new URL(request.url).searchParams.get("redirect") ?? "/account/mfa");
+            await deferAuthEffect(_ports, refund);
+
+            const next = sanitizeInternalPath(new URL(request.url).searchParams.get("redirect") ?? "/account/mfa", "/account/mfa");
 
             const confirmed = redirectTo(next);
 
-            confirmed.headers.append("set-cookie", createPasswordConfirmCookie(Number(user.id), record.auth_version, authServices.config.passwordConfirmation));
+            confirmed.headers.append("set-cookie", createPasswordConfirmCookie(Number(user.id), record.auth_version, authServices.config.passwordConfirmation, request));
 
             return confirmed;
             });
@@ -430,7 +436,7 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
 
             const record = await authServices.directory(_ports).findByIdOrThrow(Number(user.id));
 
-            const refused = await authServices.credentialAdmission(request, record.email);
+            const { refused, refund } = await reserveCredential(authServices, request, record.email);
 
             if (refused) {
               return refused;
@@ -449,6 +455,8 @@ ${renderMfaChallengeRoutes(actions)}        "/confirm-password": {
             }
 
             const recoveryCodes = await enrollMfa(_ports, authServices, user, secret, step);
+
+            await deferAuthEffect(_ports, refund);
 
             return views.render("mfa-setup", {
                 layout: { title: "MFA" },

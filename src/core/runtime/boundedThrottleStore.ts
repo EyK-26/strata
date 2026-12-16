@@ -57,6 +57,33 @@ class BoundedThrottleStore {
 
 	/** null means closed or saturated: callers must fail closed, never evict live buckets. */
 	consume(key: string): number | null {
+		return this.bucket(key)?.count ?? null;
+	}
+
+	reserve(key: string, limit: number): (() => void) | 'limited' | null {
+		const bucket = this.bucket(key);
+
+		if (!bucket) {
+			return null;
+		}
+
+		if (bucket.count > limit) {
+			bucket.count--;
+
+			return 'limited';
+		}
+
+		let refunded = false;
+
+		return () => {
+			if (!refunded && this.buckets.get(key) === bucket) {
+				refunded = true;
+				bucket.count--;
+			}
+		};
+	}
+
+	private bucket(key: string): { count: number; resetAt: number } | null {
 		this.pruned = 0;
 
 		if (this.disposed) {
@@ -83,7 +110,7 @@ class BoundedThrottleStore {
 		if (existing && existing.resetAt > now) {
 			existing.count = Math.min(Number.MAX_SAFE_INTEGER, existing.count + 1);
 
-			return existing.count;
+			return existing;
 		}
 
 		this.buckets.delete(key);
@@ -92,9 +119,11 @@ class BoundedThrottleStore {
 			return null;
 		}
 
-		this.buckets.set(key, { count: 1, resetAt: now + this.decayMs });
+		const bucket = { count: 1, resetAt: now + this.decayMs };
 
-		return 1;
+		this.buckets.set(key, bucket);
+
+		return bucket;
 	}
 
 	clear(): void {

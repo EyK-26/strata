@@ -109,7 +109,7 @@ test('CORS guidance stays outside slim env and preserves explicit safe policy', 
 	expect(env.split('\n').some((line) => line.startsWith('CORS_ALLOWED_ORIGINS='))).toBe(false);
 });
 
-test('CSRF guidance stays outside slim env and explicit target values reach config', async () => {
+test('CSRF deployment guidance and env example describe the optional public target', async () => {
 	const { renderEnvExample } = await import('../../../packages/strata-starter/src/renderEnv.ts');
 
 	const { layersFromFlags, parseCreateStrataArgs } =
@@ -123,6 +123,7 @@ test('CSRF guidance stays outside slim env and explicit target values reach conf
 
 	expect(docs).toContain('CSRF_TARGET_ORIGIN=https://app.example.com');
 	expect(docs).toContain('Empty or invalid explicit values refuse kernel construction.');
+	expect(env).toContain('# CSRF_TARGET_ORIGIN=');
 	expect(env.split('\n').some((line) => line.startsWith('CSRF_TARGET_ORIGIN='))).toBe(false);
 	const values = await registerConfig(
 		createApplicationConfigProvider(appConfig, { CSRF_TARGET_ORIGIN: 'https://app.example.com' }),

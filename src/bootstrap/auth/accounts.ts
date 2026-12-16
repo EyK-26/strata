@@ -79,6 +79,7 @@ export type AccountConfig = AuthRuntimeFeatures & {
 	readonly workspaceGrants?: WorkspaceGrants;
 	readonly tenantTable: boolean;
 	readonly serverViews: boolean;
+	readonly passwordConfirmFallbackPath?: string;
 };
 
 function runtime(options: AccountServicesOptions, authConfig: AccountConfig) {

@@ -18,7 +18,6 @@ import { CORE_WEB_ERROR_VIEW_TOKEN } from '@getstrata/core/view/tokens';
 
 import { CORE_CONFIG_TOKEN, CSRF_TARGET_ORIGIN_CONFIG_KEY } from './config';
 import type { AppDependencies } from './contracts';
-import { HTTP_PERSISTENCE_OPTIONS } from './httpPersistence';
 import type { HttpPersistenceOptions } from './persistenceContracts';
 import { resolveLoginRateLimit, resolveRegisterRateLimit } from './rateLimit';
 
@@ -80,6 +79,7 @@ function resolveHttpResponseSettings(
 	const configuredCsrfMiddleware = createCsrfMiddleware(csrf);
 
 	return {
+		production: http?.production ?? true,
 		emailVerificationRequired,
 		viewsEnabled,
 		publicReadsEnabled,
@@ -110,7 +110,11 @@ function createHttpResponseMiddleware(
 				: bodyLimit(request, next);
 		},
 		...(dependencies.container.has(CORE_TRACING_RUNTIME_TOKEN)
-			? [createTracingMiddleware(dependencies.container.resolve(CORE_TRACING_RUNTIME_TOKEN))]
+			? [
+					createTracingMiddleware(dependencies.container.resolve(CORE_TRACING_RUNTIME_TOKEN), {
+						serverTiming: !settings.production,
+					}),
+				]
 			: []),
 		createMetricsMiddleware(
 			dependencies.container.has(CORE_HTTP_METRICS_TOKEN)
@@ -129,10 +133,7 @@ function createHttpResponseMiddleware(
 			? createJsonErrorMiddleware()
 			: createWebErrorMiddleware({
 					enabled: settings.viewsEnabled,
-					production: dependencies.container.has(HTTP_PERSISTENCE_OPTIONS)
-						? (dependencies.container.resolve<HttpPersistenceOptions>(HTTP_PERSISTENCE_OPTIONS)
-								.production ?? true)
-						: true,
+					production: settings.production,
 					render: dependencies.container.has(CORE_WEB_ERROR_VIEW_TOKEN)
 						? dependencies.container.resolve(CORE_WEB_ERROR_VIEW_TOKEN)
 						: undefined,

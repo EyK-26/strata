@@ -55,8 +55,15 @@ interface ThrottleAttempt {
 
 interface ThrottleStore {
 	attempt(key: string, attempt: ThrottleAttempt): Promise<ThrottleDecision>;
+	/** Reserve before verifying. The returned function refunds only this window. */
+	reserve?(
+		key: string,
+		attempt: ThrottleAttempt,
+	): Promise<ThrottleRefund | 'limited' | 'unavailable'>;
 	dispose(): void;
 }
+
+type ThrottleRefund = () => void | Promise<void>;
 
 /** A store that throws cannot decide: the request is refused, never admitted. */
 async function attemptOrUnavailable(
@@ -87,6 +94,8 @@ type ThrottleAdmission = (request: Request) => Promise<Response | undefined>;
 type CredentialAdmission = (
 	request: Request,
 	account?: string | null,
+	reservation?: (refund: () => Promise<void>) => void,
+	purpose?: 'recovery-request' | 'recovery-complete',
 ) => Promise<Response | undefined>;
 
 function resolveThrottleIdentity(): string {
@@ -118,6 +127,30 @@ end
 return count
 `;
 
+const RESERVE_THROTTLE = `
+local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+if count >= tonumber(ARGV[2]) then
+  return 0
+end
+redis.call('INCR', KEYS[1])
+if redis.call('PTTL', KEYS[1]) < 0 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+return redis.call('PEXPIRETIME', KEYS[1])
+`;
+
+const REFUND_THROTTLE = `
+if redis.call('PEXPIRETIME', KEYS[1]) == tonumber(ARGV[2]) then
+  local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+  if count > 0 then
+    redis.call('DECR', KEYS[1])
+  end
+end
+return 0
+`;
+
+type RedisReservation = { kind: 'reserve'; limit: number } | { kind: 'refund'; expiresAt: number };
+
 function redisThrottleKey(
 	request: Request,
 	prefix: string,
@@ -141,6 +174,7 @@ async function consumeRedisThrottle(
 	decaySeconds: number,
 	timeoutMs = 1000,
 	signal?: AbortSignal,
+	reservation?: RedisReservation,
 ): Promise<number> {
 	const expiryMs = Math.max(1, Math.ceil(decaySeconds * 1000));
 
@@ -173,7 +207,17 @@ async function consumeRedisThrottle(
 				throw new Error('Throttle consumer is disposed.');
 			}
 
-			return client.send('EVAL', [CONSUME_THROTTLE, '1', key, String(expiryMs)]);
+			const args = [CONSUME_THROTTLE, '1', key, String(expiryMs)];
+
+			if (reservation?.kind === 'reserve') {
+				args[0] = RESERVE_THROTTLE;
+				args.push(String(reservation.limit));
+			} else if (reservation?.kind === 'refund') {
+				args[0] = REFUND_THROTTLE;
+				args.push(String(reservation.expiresAt));
+			}
+
+			return client.send('EVAL', args);
 		});
 
 		const result = await Promise.race([
@@ -186,7 +230,7 @@ async function consumeRedisThrottle(
 
 		const count = Number(result);
 
-		if (!Number.isSafeInteger(count) || count < 1) {
+		if (!Number.isSafeInteger(count) || count < (reservation ? 0 : 1)) {
 			throw new Error('Invalid throttle store response.');
 		}
 
@@ -251,7 +295,11 @@ function createRedisThrottleConsumer(
 		return current;
 	};
 
-	const consume = async (key: string, decaySeconds: number): Promise<number> => {
+	const consume = async (
+		key: string,
+		decaySeconds: number,
+		reservation?: RedisReservation,
+	): Promise<number> => {
 		if (controller.signal.aborted) {
 			throw new Error('Throttle consumer is disposed.');
 		}
@@ -273,6 +321,7 @@ function createRedisThrottleConsumer(
 				decaySeconds,
 				options.commandTimeoutMs,
 				controller.signal,
+				reservation,
 			);
 
 			if (controller.signal.aborted) {
@@ -352,6 +401,30 @@ function createRedisThrottleStore(options: RedisThrottleStoreOptions): ThrottleS
 	const consume = createRedisThrottleConsumer(options);
 
 	return Object.freeze({
+		async reserve(key: string, { maxAttempts, decaySeconds }: ThrottleAttempt) {
+			try {
+				const expiresAt = await consume(key, decaySeconds, { kind: 'reserve', limit: maxAttempts });
+
+				if (consume.isDisposed()) {
+					return 'unavailable' as const;
+				}
+
+				if (expiresAt === 0) {
+					return 'limited' as const;
+				}
+
+				let refunded = false;
+
+				return async () => {
+					if (!refunded) {
+						refunded = true;
+						await consume(key, decaySeconds, { kind: 'refund', expiresAt });
+					}
+				};
+			} catch {
+				return 'unavailable' as const;
+			}
+		},
 		async attempt(key: string, { maxAttempts, decaySeconds }: ThrottleAttempt) {
 			let attempts: number;
 
@@ -429,7 +502,7 @@ function createThrottleAdmission(
 	};
 }
 
-/** One application budget for credential checks across transports, methods, and tenants. */
+/** Shared across transports, methods and tenants, with separate address and account limits. */
 function createCredentialAdmission(
 	store: ThrottleStore,
 	policy: Pick<ThrottlePolicy, 'maxAttempts' | 'decaySeconds' | 'namespace'>,
@@ -438,43 +511,74 @@ function createCredentialAdmission(
 
 	assertThrottlePolicy({ maxAttempts, decaySeconds });
 
-	const attempt = (scope: string, identity: string) => {
+	const limit = (multiplier: number) => Math.min(Number.MAX_SAFE_INTEGER, maxAttempts * multiplier);
+
+	const reserve = (scope: string, identity: string, maxAttempts: number) => {
 		const hash = createHash('sha256').update(identity).digest('hex');
 
-		return attemptOrUnavailable(store, `${namespace}:${scope}:${hash}`, {
-			scope,
-			maxAttempts,
-			decaySeconds,
-		});
+		const key = `${namespace}:${scope}:${hash}`;
+
+		const options = { scope, maxAttempts, decaySeconds };
+
+		return store.reserve?.(key, options) ?? attemptOrUnavailable(store, key, options);
 	};
 
-	return async (request, account) => {
+	return async (request, account, reservation, purpose) => {
 		const address = readClientIp();
 
-		const ipDecision = await attempt(
-			'credential-ip',
-			address === undefined ? 'unknown' : throttleAddressIdentity(address),
-		);
+		const ip = address === undefined ? 'unknown' : throttleAddressIdentity(address);
 
-		// Exhausted clients cannot spend another account's budget.
 		const normalized = account?.trim().toLowerCase();
 
-		const decision =
-			ipDecision === 'allowed' && normalized
-				? await attempt('credential-account', normalized)
-				: ipDecision;
+		const prefix = purpose ? `credential-v2-${purpose}` : 'credential-v2';
 
-		if (decision === 'limited') {
-			return await tooManyRequestsResponse(
-				request,
-				'Too many credential attempts. Try again later.',
-				decaySeconds,
-			);
+		const refunds: ThrottleRefund[] = [];
+
+		const refund = async () => {
+			// A repeated success notification cannot refund twice. A failed refund leaves the reservation spent.
+			await Promise.allSettled(refunds.splice(0).map(async (release) => release()));
+		};
+
+		const charge = async (scope: string, identity: string, maxAttempts: number) => {
+			try {
+				const result = await reserve(scope, identity, maxAttempts);
+
+				if (typeof result === 'function') {
+					refunds.push(result);
+
+					return 'allowed';
+				}
+
+				return result;
+			} catch {
+				return 'unavailable';
+			}
+		};
+
+		let decision = await charge(`${prefix}-ip`, ip, limit(10));
+
+		// Exhausted addresses and pairs cannot spend another account's distributed budget.
+		if (decision === 'allowed' && normalized) {
+			decision = await charge(`${prefix}-pair`, JSON.stringify([normalized, ip]), maxAttempts);
+
+			if (decision === 'allowed') {
+				decision = await charge(`${prefix}-account`, normalized, limit(5));
+			}
 		}
 
 		if (decision !== 'allowed') {
-			return throttleUnavailableResponse();
+			await refund();
+
+			return decision === 'limited'
+				? await tooManyRequestsResponse(
+						request,
+						'Too many credential attempts. Try again later.',
+						decaySeconds,
+					)
+				: throttleUnavailableResponse();
 		}
+
+		reservation?.(refund);
 
 		return undefined;
 	};

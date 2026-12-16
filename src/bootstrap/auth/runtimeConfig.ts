@@ -32,6 +32,7 @@ export interface AuthRuntimeFeatures {
 	readonly oidc?: boolean;
 	readonly saml?: typeof readSamlEnvOptions;
 	readonly scim?: boolean;
+	readonly passwordConfirmFallbackPath?: string;
 }
 
 /** Resolve security options once at composition, before any request can observe them. */
@@ -83,12 +84,14 @@ export function createAuthRuntimeConfig(
 
 	const scim = features.scim === true && env.FEATURE_SCIM === 'true';
 
+	const sessionCookie = Object.freeze({
+		cookieName:
+			env.SESSION_COOKIE_NAME?.trim() || `${env.APP_KEY_PREFIX?.trim() || 'strata'}_session`,
+		production,
+	});
+
 	return Object.freeze({
-		sessionCookie: Object.freeze({
-			cookieName:
-				env.SESSION_COOKIE_NAME?.trim() || `${env.APP_KEY_PREFIX?.trim() || 'strata'}_session`,
-			production,
-		}),
+		sessionCookie,
 		tokenPepper: features.users
 			? resolveTokenPepper({ ...env, ...(production ? { APP_ENV: 'production' } : {}) })
 			: '',
@@ -152,6 +155,10 @@ export function createAuthRuntimeConfig(
 							: 'strata_password_confirmed',
 						ttlSeconds: features.cookie ? passwordConfirmTtlSeconds(env) : 10800,
 						production,
+						...(features.cookie ? { sessionCookie } : {}),
+						...(features.passwordConfirmFallbackPath
+							? { fallbackPath: features.passwordConfirmFallbackPath }
+							: {}),
 					},
 		),
 	});

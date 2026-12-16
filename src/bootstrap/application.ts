@@ -1,5 +1,9 @@
 import { join, resolve } from 'node:path';
 
+import {
+	createPasswordResetDispatcher,
+	type PasswordResetDispatcher,
+} from '@getstrata/bootstrap/auth/accountWorkflows';
 import { createApplicationContext, type InitializedAppContext } from '@getstrata/bootstrap/context';
 import type { AppRouteMap, ServiceProvider } from '@getstrata/bootstrap/contracts';
 import { createDatabaseReadinessBindings } from '@getstrata/bootstrap/databaseReadiness';
@@ -118,6 +122,7 @@ import { assertOperationsDatabase, resolveOperationsDatabase } from './operation
 import type { HttpPersistenceOptions } from './persistenceContracts';
 import { createPersistenceInvocation } from './persistenceInvocation';
 import type { MetadataAuthOptions } from './providers/auth';
+import { createPrivilegedTenantResolver } from './tenantResolution';
 
 export interface BootstrapOptions {
 	/** Per-boot bounded logging; external sink closure requires closeSink: true. */
@@ -185,6 +190,7 @@ export type ApplicationAuthOptions = Omit<
 	readonly environment: Readonly<Record<string, string | undefined>>;
 	readonly sessionSecret?: string;
 	readonly signatureSecret?: string;
+	readonly dispatchPasswordReset: PasswordResetDispatcher;
 };
 
 export type PublicTenancyFactory = (options: {
@@ -380,11 +386,13 @@ function createBootAuth<A extends ApplicationAuthServices>(
 		production,
 		authEvents,
 		credentialAdmission,
+		dispatchPasswordReset,
 	}: {
 		env: NonNullable<BootstrapOptions['environment']>;
 		production: boolean;
 		authEvents: AuthEvents;
 		credentialAdmission: NonNullable<ApplicationAuthOptions['credentialAdmission']>;
+		dispatchPasswordReset: PasswordResetDispatcher;
 	},
 ): A {
 	const secret = env.SESSION_SECRET?.trim() ?? '';
@@ -399,6 +407,7 @@ function createBootAuth<A extends ApplicationAuthServices>(
 		environment: env,
 		authEvents,
 		credentialAdmission,
+		dispatchPasswordReset,
 		production,
 		allowDevHeaders: !production && env.AUTH_DEV_HEADERS === 'true',
 		// Never the session secret: one leaked key must not also forge JWTs. Production JWT
@@ -521,7 +530,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const operations: PersistenceInvocation = (...args) =>
 			runWithLogger(logger, () => invokeOperations(...args));
 
-		const invokePublicTenancy: PersistenceInvocation = (envelope, work, options) => {
+		const invokeRequestTenancy: PersistenceInvocation = (envelope, work, options) => {
 			const requestSignal = currentRequestMeta().request?.signal;
 
 			if (!requestSignal) {
@@ -540,7 +549,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 		const configuredTenancy =
 			snapshotPublicTenancy(
 				definition.createPublicTenancy?.(
-					Object.freeze({ environment: env, invoke: invokePublicTenancy }),
+					Object.freeze({ environment: env, invoke: invokeRequestTenancy }),
 				),
 			) ?? definition.publicTenancy;
 
@@ -609,6 +618,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			production,
 			authEvents,
 			credentialAdmission: http.credentialAdmission,
+			dispatchPasswordReset: createPasswordResetDispatcher(run, logger),
 		});
 
 		await definition.ensureDatabase?.({ provision: !production && runMigrate, environment: env });
@@ -667,6 +677,10 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 
 		const tenantResolver = definition.resolveTenant ?? resolveTenant;
 
+		const requestTenantResolver = isolated
+			? createPrivilegedTenantResolver(invokeRequestTenancy, tenantResolver)
+			: undefined;
+
 		const outbox = createSqlOutboxBindings({
 			invoke: run,
 			operations: isolated && { connection: isolated.connection, invoke: operations },
@@ -704,6 +718,7 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 			connection: 'main',
 			http: {
 				metadata: auth.metadata,
+				resolveTenant: requestTenantResolver,
 				authEvents,
 				invalidSessionCookie: {
 					name: sessionBrowserCookieName(
@@ -734,7 +749,9 @@ export function defineApp<A extends ApplicationAuthServices>(input: AppDefinitio
 				scim: auth.config.scimTenantForToken
 					? createScimAuthenticator({
 							resolveToken: auth.config.scimTenantForToken,
-							resolveTenant: tenantResolver,
+							resolveTenant: requestTenantResolver
+								? (_database, id) => requestTenantResolver(id)
+								: tenantResolver,
 						})
 					: undefined,
 			},

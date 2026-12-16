@@ -23,7 +23,10 @@ const methods = new Set([
 	'TRACE',
 ]);
 
-function createTracingMiddleware(runtime: TracingRuntime): Middleware {
+function createTracingMiddleware(
+	runtime: TracingRuntime,
+	{ serverTiming = true }: { readonly serverTiming?: boolean } = {},
+): Middleware {
 	const { ROOT_CONTEXT, SpanKind, SpanStatusCode, trace }: typeof import('@opentelemetry/api') =
 		requireTelemetry('@opentelemetry/api');
 
@@ -75,7 +78,10 @@ function createTracingMiddleware(runtime: TracingRuntime): Middleware {
 					telemetry.propagator.inject(trace.setSpan(parent, span), headers, {
 						set: (carrier, key, value) => carrier.set(key, value),
 					});
-					headers.set('server-timing', `app;dur=${(performance.now() - started).toFixed(2)}`);
+
+					if (serverTiming) {
+						headers.set('server-timing', `app;dur=${(performance.now() - started).toFixed(2)}`);
+					}
 
 					return new Response(response.body, {
 						status: response.status,

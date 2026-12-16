@@ -20,7 +20,10 @@ import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { InMemorySpanExporter, type SpanExporter } from '@opentelemetry/sdk-trace';
 
 import { ConfigStore, type ProviderContext, ServiceContainer } from '../../src/bootstrap/contracts';
+import { createHttpKernel } from '../../src/bootstrap/httpKernel';
 import { createTracingProvider } from '../../src/bootstrap/providers/tracing';
+
+import { createMockDependencies } from './testHelpers';
 
 const runtimes: TracingRuntime[] = [];
 
@@ -38,6 +41,29 @@ function memory(options: Parameters<typeof createTracingRuntime>[0] = {}) {
 }
 
 const incoming = `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01`;
+
+test('HTTP kernel retains trace correlation and emits timing only outside production', async () => {
+	const { runtime } = memory();
+
+	for (const production of [false, true]) {
+		const container = new ServiceContainer();
+
+		container.set(CORE_TRACING_RUNTIME_TOKEN, runtime);
+		const dependencies = createMockDependencies(container, undefined, undefined, undefined, {
+			production,
+		});
+
+		const kernel = createHttpKernel(dependencies);
+
+		const response = await kernel.runPublic(
+			new Request('https://app.test/'),
+			() => new Response('ok'),
+		);
+
+		expect(response.headers.get('x-trace-id')).toMatch(/^[a-f0-9]{32}$/);
+		expect(response.headers.has('server-timing')).toBe(!production);
+	}
+});
 
 test('Bun collector receives consistent W3C identities, epoch timestamps and server error status', async () => {
 	const payloads: unknown[] = [];

@@ -78,7 +78,7 @@ function executeFixture(run: FixtureRun, text: string, params: readonly unknown[
 	return run((database) => database.execute({ text, params }));
 }
 
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -1022,8 +1022,12 @@ describe('create-strata generate', () => {
 		const authModule = await generatedAuthSource(app);
 
 		expect(authModule).toContain('authenticatePasswordAccount(user, password, mfaCode');
-		expect(authModule).toMatch(/loginWithToken[\s\S]*?reserveCredential\(authServices, request, email\)/);
-		expect(authModule).toMatch(/loginWithJwt[\s\S]*?reserveCredential\(authServices, request, email\)/);
+		expect(authModule).toMatch(
+			/loginWithToken[\s\S]*?reserveCredential\(authServices, request, email\)/,
+		);
+		expect(authModule).toMatch(
+			/loginWithJwt[\s\S]*?reserveCredential\(authServices, request, email\)/,
+		);
 		expect(authModule).toContain('withAuthIdentifier');
 		expect(authModule).toContain('runAuthWrite');
 		expect(authModule).toContain('createSamlStateCookie(authServices.config.oauth)');
@@ -3115,6 +3119,7 @@ export default probeModule;
 				for (let attempt = 0; attempt < 5; attempt++) {
 					expect(await forgot()).toBe(302);
 				}
+
 				expect(await forgot()).toBe(429);
 			} finally {
 				observerFailureId = undefined;
@@ -3173,7 +3178,20 @@ export default probeModule;
 
 			const { hashPassword, verifyPassword } = await import('@getstrata/core/auth/password');
 
+			process.env.LOGIN_RATE_LIMIT_PER_WINDOW = '12';
+			process.env.APP_KEY_PREFIX = `reset-runtime-${crypto.randomUUID()}`;
+			let failedRecovery = Promise.withResolvers<string>();
+
 			const boot = await bootstrapOnFreePort(bootstrapApp, {
+				logging: {
+					sink: {
+						write(line: string) {
+							if (line.includes('Password reset work unavailable')) {
+								failedRecovery.resolve(line);
+							}
+						},
+					},
+				},
 				migrate: true,
 				mode: 'http',
 				server: { native: { hostname: '127.0.0.1' } },
@@ -3187,6 +3205,10 @@ export default probeModule;
 
 			process.env.APP_URL = origin;
 			try {
+				const { STARTER_AUTH_SERVICES } = await import(join(app, 'src/bootstrap/auth.ts'));
+
+				const authServices = boot.context.container.resolve(STARTER_AUTH_SERVICES);
+
 				for (const html of [false, true]) {
 					const password = 'Initial!Password123';
 
@@ -3241,6 +3263,12 @@ export default probeModule;
 
 					const credentials = { email: user.get('email'), password };
 
+					for (let attempt = 0; attempt < 13; attempt++) {
+						const signed = await post('/api/v1/auth/login', credentials);
+
+						expect(signed.status).toBe(200);
+					}
+
 					const session = await post('/api/v1/auth/login', credentials);
 
 					expect(session.status).toBe(200);
@@ -3289,6 +3317,64 @@ export default probeModule;
 						expect(await credentialStatus(bearer)).toBe(200);
 					}
 
+					const entered = Promise.withResolvers<string>();
+
+					const release = Promise.withResolvers<void>();
+
+					const delivered = Promise.withResolvers<void>();
+
+					const mail = spyOn(authServices.mail, 'send').mockImplementation(
+						async (message: { to: string }) => {
+							entered.resolve(message.to);
+							await release.promise;
+							delivered.resolve();
+						},
+					);
+
+					const forgot = (email: string) =>
+						post(
+							html ? '/forgot-password' : '/api/v1/auth/forgot-password',
+							html ? new URLSearchParams({ _token: csrf.token, email }) : { email },
+						);
+
+					try {
+						const known = forgot(String(credentials.email));
+
+						expect(await entered.promise).toBe(credentials.email);
+						const accepted = await known;
+
+						const unknown = await forgot(`unknown-reset-${html}@example.test`);
+
+						expect(accepted.status).toBe(html ? 302 : 200);
+						expect(unknown.status).toBe(accepted.status);
+						expect(await unknown.text()).toBe(await accepted.text());
+						expect(mail).toHaveBeenCalledTimes(1);
+					} finally {
+						release.resolve();
+						await delivered.promise;
+						mail.mockRestore();
+					}
+
+					await executeFixture(
+						run,
+						"DELETE FROM auth_one_time_tokens WHERE user_id = $1 AND purpose = 'password_reset'",
+						[id],
+					);
+					await executeFixture(run, REJECT_WRITE_FUNCTION);
+					await executeFixture(
+						run,
+						'CREATE TRIGGER reject_reset_request BEFORE INSERT ON auth_one_time_tokens FOR EACH ROW EXECUTE FUNCTION reject_write()',
+					);
+					failedRecovery = Promise.withResolvers<string>();
+					try {
+						const failed = await forgot(String(credentials.email));
+
+						expect(failed.status).toBe(html ? 302 : 200);
+						expect(await failedRecovery.promise).not.toContain(String(credentials.email));
+					} finally {
+						await executeFixture(run, 'DROP TRIGGER reject_reset_request ON auth_one_time_tokens');
+					}
+
 					const issued = generateOneTimeToken(resolveTokenPepper(process.env));
 
 					await run(async (database) =>
@@ -3334,7 +3420,9 @@ export default probeModule;
 								: { password: value },
 						);
 
-					expect((await submit('short')).status).toBe(html ? 200 : 403);
+					const short = await submit('short');
+
+					expect(short.status, await short.text()).toBe(html ? 200 : 403);
 					expect(await consumed()).toBeNull();
 
 					if (!html) {

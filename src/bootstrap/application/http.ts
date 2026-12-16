@@ -55,10 +55,8 @@ export function createHttpAssembly({
 }: HttpAssemblyOptions) {
 	let kernel!: ReturnType<typeof createHttpKernel>;
 
-	const credentialAdmission: CredentialAdmission = (request, account) =>
-		kernel
-			? kernel.admitCredential(request, account)
-			: Promise.resolve(throttleUnavailableResponse());
+	const credentialAdmission: CredentialAdmission = (...args) =>
+		kernel ? kernel.admitCredential(...args) : Promise.resolve(throttleUnavailableResponse());
 
 	let server: Server<unknown> | undefined;
 

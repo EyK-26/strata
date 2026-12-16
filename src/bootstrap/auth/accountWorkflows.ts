@@ -5,9 +5,13 @@ import {
 	preparePasswordVerification,
 } from '@getstrata/core/auth/passwordLogin';
 import type { AuthUserRecord } from '@getstrata/core/contracts/authUserDirectory';
+import type {
+	ExecutionPersistence,
+	PersistenceInvocation,
+} from '@getstrata/core/contracts/persistence';
 import type { MfaSecretCodec } from '@getstrata/core/crypto/mfaSecret';
 import { ConflictError, ValidationError } from '@getstrata/core/errors/http';
-import { appLogger } from '@getstrata/core/logging/logger';
+import { appLogger, type Logger } from '@getstrata/core/logging/logger';
 import {
 	type MailMessage,
 	type MailSender,
@@ -273,7 +277,7 @@ export async function prepareAccountMail<Ports>(
 	return { to: message.to, subject: message.subject, body: `${message.subject}\n\n${link}\n` };
 }
 
-/** Only for post-commit delivery. Preparing and committing the reset must still fail loudly. */
+/** Delivery runs only after the prepared token commits. */
 export async function deliverPasswordResetMail(
 	sender: MailSender,
 	message: MailMessage,
@@ -287,6 +291,63 @@ export async function deliverPasswordResetMail(
 			// A failing log writer must not reveal that the account exists either.
 		}
 	}
+}
+
+export type PasswordResetDispatcher = (
+	tenantId: number,
+	work: (ports: ExecutionPersistence) => Promise<void>,
+) => void;
+
+/** Recovery owns a fresh execution and may drain after the HTTP response or client abort. */
+export function createPasswordResetDispatcher(
+	invoke: PersistenceInvocation,
+	logger: Pick<Logger, 'error'>,
+): PasswordResetDispatcher {
+	const maxPending = 32;
+
+	let pending = 0;
+
+	const report = (error?: unknown) => {
+		try {
+			logger.error('Password reset work unavailable', { codes: transportErrorCodes(error) });
+		} catch {
+			// A logging failure cannot alter the accepted response.
+		}
+	};
+
+	return (tenantId, work) => {
+		if (pending === maxPending) {
+			report();
+
+			return;
+		}
+
+		pending++;
+		const execute = async () => {
+			try {
+				await invoke(
+					{
+						kind: 'command',
+						tenant: { id: tenantId },
+						actor: { kind: 'system', policy: 'auth.password-reset' },
+					},
+					async (ports) => {
+						// Yield before any account-specific database work.
+						await Bun.sleep(0);
+						await work(ports);
+					},
+					{ drainOnStop: true },
+				);
+			} catch (error) {
+				report(error);
+			} finally {
+				pending--;
+			}
+		};
+
+		// The application retains the invocation through settlement. This observer handles all failures.
+		void execute();
+	};
 }
 
 /** A reset is neutral even for an unknown account. Verification requires a trusted principal.

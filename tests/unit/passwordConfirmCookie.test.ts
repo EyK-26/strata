@@ -12,6 +12,41 @@ import {
 } from '@getstrata/core/auth/passwordConfirmCookie';
 
 describe('passwordConfirmCookie', () => {
+	for (const production of [false, true]) {
+		test(`proofs are scoped to one browser session (production=${production})`, () => {
+			const name = production ? '__Host-session' : 'session';
+
+			const options = {
+				cookieName: 'confirmed',
+				production,
+				ttlSeconds: 100,
+				secret: 'fixture-confirmation-secret',
+				sessionCookie: { cookieName: 'session', production },
+			};
+
+			const request = (...cookies: string[]) =>
+				new Request('https://example.test/confirm-password', {
+					headers: { cookie: cookies.join('; ') },
+				});
+
+			const original = `${name}=first-session`;
+
+			const confirmation =
+				createPasswordConfirmCookie(42, 3, options, request(original)).split(';')[0] ?? '';
+
+			expect(hasFreshPasswordConfirmation(request(original, confirmation), 42, 3, options)).toBe(
+				true,
+			);
+			expect(
+				hasFreshPasswordConfirmation(request(`${name}=new-session`, confirmation), 42, 3, options),
+			).toBe(false);
+			expect(hasFreshPasswordConfirmation(request(confirmation), 42, 3, options)).toBe(false);
+			expect(() => createPasswordConfirmCookie(42, 3, options)).toThrow(
+				'requires a browser session',
+			);
+		});
+	}
+
 	const originalAppEnv = process.env.APP_ENV;
 
 	const originalSessionSecret = process.env.SESSION_SECRET;
